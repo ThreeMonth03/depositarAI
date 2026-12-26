@@ -148,10 +148,10 @@ def build_candidate(
 ):
     active = state["active"]
     check(candidate["slot"] != active["slot"])
-    seed_index = catalog_index_name(cfg["seed"])
+    first_catalog_index = catalog_index_name(cfg["seed"])
     check(
         catalog_index_name(candidate)
-        not in {seed_index, catalog_index_name(active)}
+        not in {first_catalog_index, catalog_index_name(active)}
     )
     claim = cfg["cache_claim"]
     spec = candidate_spec(spec, claim, candidate)

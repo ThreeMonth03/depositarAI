@@ -3,19 +3,19 @@
 import asyncio
 import tempfile
 import unittest
+from contextlib import asynccontextmanager
 from copy import deepcopy
 from pathlib import Path
 from unittest.mock import patch
 
 import httpx
+from asgi_lifespan import LifespanManager
 
 from depositarai import eligibility, scope_classifier
 from depositarai.api.conversation import app as conversation_app
 from depositarai.api.conversation import message
-from depositarai.api.conversation.engine import (
-    ConversationEngine,
-    PlainSearch,
-)
+from depositarai.api.conversation.engine import ConversationEngine
+from depositarai.api.conversation.execute.plain_search import PlainSearch
 from depositarai.api.conversation.wire.public_replies import MESSAGES
 from depositarai.api.conversation.wire.turn_replies import TurnResponse
 from depositarai.api.conversation.wire.types import SearchState, TurnRequest
@@ -452,7 +452,8 @@ class PlainSearchTests(unittest.IsolatedAsyncioTestCase):
                     await engine.turn(
                         self.request(), "same", "c" * 64, network
                     )
-                self.assertEqual(engine.plain_keys, {network})
+                self.assertEqual(engine.search.public_plain.used, 1)
+                self.assertEqual(engine.search.plain_slots.used, 1)
                 release.set()
                 self.assert_plain(await first, self.request())
                 # Once it is done, the network may search plainly again.
@@ -461,7 +462,7 @@ class PlainSearchTests(unittest.IsolatedAsyncioTestCase):
                     self.request(), "again", "c" * 64, network
                 )
         self.assert_plain(again, self.request())
-        self.assertEqual(engine.plain_keys, set())
+        self.assertFalse(engine.search.public_plain.has_searches)
 
     async def test_without_a_network_each_client_runs_one_plain_search(self):
         engine = self.engine(waiting=0)
@@ -474,6 +475,89 @@ class PlainSearchTests(unittest.IsolatedAsyncioTestCase):
                 result = await engine.turn(self.request(), "other", "c" * 64)
         self.assert_plain(result, self.request())
         self.assertEqual(engine.plain_keys, {"b" * 64})
+
+    async def test_late_release_before_timeout_is_uncharged(self):
+        engine = self.engine(waiting=0)
+        public = engine.search.public_plain
+        loop = asyncio.get_running_loop()
+        now = loop.time()
+        queued = asyncio.Event()
+        public.observe = lambda event: (
+            queued.set() if event == "queue" else None
+        )
+        with patch.object(loop, "time", lambda: now):
+            async with engine.slots.claim("owner"):
+                async with engine.search.plain_capacity("first"):
+                    second = asyncio.create_task(
+                        engine.turn(self.request(), "second", "b", "other")
+                    )
+                    await queued.wait()
+                    now += public.wait_seconds
+                with self.assertRaises(Busy) as refused:
+                    await second
+        self.assertFalse(refused.exception.charged)
+        self.assertFalse(self.backend.calls)
+        self.assertEqual(0, public.used)
+        self.assertFalse(public.has_searches)
+
+    async def test_cancel_after_plain_handoff_frees_the_next_turn(self):
+        engine = self.engine(waiting=0)
+        public = engine.search.public_plain
+        waiting = asyncio.Event()
+        public.observe = lambda event: (
+            waiting.set() if event == "queue" else None
+        )
+
+        async with engine.slots.claim("owner"):
+            async with engine.search.plain_capacity("first"):
+                second = asyncio.create_task(
+                    engine.turn(self.request(), "second", "b", "other")
+                )
+                await waiting.wait()
+            # The queue has transferred the permit before the task resumes.
+            self.assertEqual(public.used, 1)
+            with self.assertRaises(Busy):
+                async with engine.search.plain_capacity("new"):
+                    self.fail("a new arrival took the handed-off place")
+            second.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await second
+            self.assertFalse(public.has_searches)
+            third = await engine.turn(self.request(), "third", "c", "other")
+        self.assert_plain(third, self.request())
+
+    async def test_only_eligible_first_questions_use_the_waiting_place(self):
+        engine = self.engine(waiting=0)
+        public = engine.search.public_plain
+        queued = asyncio.Event()
+        public.observe = lambda event: (
+            queued.set() if event == "queue" else None
+        )
+        followup = TurnRequest(query="PDF", state=STATE)
+        async with (
+            engine.slots.claim("owner"),
+            engine.search.plain_capacity("first"),
+        ):
+            with self.assertRaises(Busy):
+                await engine.turn(followup, "followup", "b", "other")
+            with (
+                patch.dict("os.environ", SEARCH_API_SCOPE_USE="answer"),
+                self.assertRaises(Busy),
+            ):
+                await engine.turn(self.request(), "first", "c", "other")
+            self.assertFalse(queued.is_set())
+            self.assertEqual(self.backend.calls, [])
+
+    async def test_planner_fallback_cannot_wait_for_a_public_place(self):
+        engine = self.engine()
+        async with engine.search.plain_capacity("first"):
+            with self.assertRaises(Busy):
+                await engine.search.plain_search(
+                    RetrievalRequest(query="水質", top_k=5),
+                    "fallback",
+                    network="other",
+                )
+            self.assertEqual(self.backend.calls, [])
 
     async def test_a_failed_plain_search_is_unavailable_and_keeps_state(self):
         engine, request = self.engine(waiting=0), self.request()
@@ -539,22 +623,112 @@ class DegradedHTTPTests(unittest.IsolatedAsyncioTestCase):
         key.chmod(0o600)
         self.backend = ConversationFixture()
         self.line = FairQueue(waiting=0)
-        app = conversation_app.create_app(
-            settings(key), self.backend, queue=self.line
-        )
+        config = settings(key)
+        engine = ConversationEngine(config, self.backend, slots=self.line)
+        self.public = engine.search.public_plain
+        with patch.object(
+            conversation_app, "ConversationEngine", return_value=engine
+        ):
+            self.app = conversation_app.create_app(
+                config, self.backend, queue=self.line
+            )
         self.client = httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=app),
+            transport=httpx.ASGITransport(app=self.app),
             base_url="http://testserver",
             headers={"Authorization": "Bearer " + KEY},
         )
         self.addAsyncCleanup(self.client.aclose)
 
-    async def turn(self, query="請找水質資料", state=None):
+    async def turn(
+        self, query="請找水質資料", state=None, *, client="b", network=None
+    ):
+        headers = {"X-Depositar-Client": client * 64}
+        if network:
+            headers["X-Depositar-Client-Network"] = network * 64
         return await self.client.post(
             "/v1/turn",
             json={"query": query, "state": state or {}, "context": CLOCK},
-            headers={"X-Depositar-Client": "b" * 64},
+            headers=headers,
         )
+
+    @asynccontextmanager
+    async def waiting_for_plain_search(self):
+        entered, release, waiting = (asyncio.Event() for _ in range(3))
+        call = self.backend.call
+
+        async def hold(operation, payload, timeout):
+            if operation == "retrieve" and not entered.is_set():
+                entered.set()
+                await release.wait()
+            return await call(operation, payload, timeout)
+
+        self.backend.call = hold
+
+        def observe(event):
+            if event == "queue":
+                waiting.set()
+
+        self.public.observe = observe
+
+        async with self.line.claim("owner"):
+            first = asyncio.create_task(self.turn(network="a"))
+            tasks = [first]
+            try:
+                await entered.wait()
+                same = await self.turn(client="e", network="a")
+                self.assertEqual(same.status_code, 429)
+                second = asyncio.create_task(
+                    self.turn(client="c", network="d")
+                )
+                tasks.append(second)
+                await waiting.wait()
+                yield release, first, second
+            finally:
+                for task in tasks:
+                    task.cancel()
+                await asyncio.gather(*tasks, return_exceptions=True)
+
+    async def test_public_plain_handoff_and_one_waiter(self):
+        async with self.waiting_for_plain_search() as (release, first, second):
+            refused = await self.turn(client="e", network="f")
+            self.assertEqual(refused.status_code, 429)
+            self.assertNotIn("x-depositar-turn-charged", refused.headers)
+            self.assertEqual(self.public.used, 1)
+            self.assertEqual([op for op, *_ in self.backend.calls], ["scope"])
+            release.set()
+            for task in (first, second):
+                self.assertEqual((await task).json()["status"], "degraded")
+        self.assertEqual(
+            [op for op, *_ in self.backend.calls],
+            ["scope", "retrieve", "scope", "retrieve"],
+        )
+
+    async def test_plain_wait_expires_uncharged_before_the_subject_check(self):
+        loop = asyncio.get_running_loop()
+        clock = loop.time
+        async with self.waiting_for_plain_search() as (_, first, second):
+            self.assertEqual(self.public.wait_seconds, 2)
+            with patch.object(loop, "time", lambda: clock() + 2):
+                loop.call_soon(lambda: None)
+                refused = await second
+                self.assertEqual(refused.status_code, 429)
+                self.assertEqual(refused.json()["error"]["code"], "busy")
+                self.assertEqual(refused.headers["retry-after"], "2")
+                self.assertNotIn("x-depositar-turn-charged", refused.headers)
+                self.assertFalse(first.done())
+                self.assertEqual(
+                    [op for op, *_ in self.backend.calls], ["scope"]
+                )
+
+    async def test_shutdown_cancels_a_plain_waiter(self):
+        async with self.waiting_for_plain_search() as (_, first, second):
+            async with LifespanManager(self.app):
+                self.assertFalse(second.done())
+            with self.assertRaises(asyncio.CancelledError):
+                await second
+            self.assertFalse(first.done())
+            self.assertEqual([op for op, *_ in self.backend.calls], ["scope"])
+        self.assertFalse(self.public.has_searches)
 
     async def test_a_full_line_preserves_the_search_for_retry(self):
         self.backend.plan = {"kind": "new_search", "topic": "water quality"}

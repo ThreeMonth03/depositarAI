@@ -53,7 +53,7 @@ class Loader(yaml.SafeLoader):
     def _field(self, row: yaml.Node | None, node: yaml.Node):
         if isinstance(row, yaml.MappingNode):
             for key, value in row.value:
-                if key.value in ("id", "class", "next") and (
+                if key.value in ("id", "entry", "class", "next") and (
                     value.start_mark.index
                     <= node.start_mark.index
                     < value.end_mark.index
@@ -72,6 +72,7 @@ class Loader(yaml.SafeLoader):
                     "literal",
                     "summary",
                     "id",
+                    "entry",
                     "class",
                     "next",
                 ):

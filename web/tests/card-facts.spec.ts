@@ -2,6 +2,8 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import type { Card } from "../src/api/endpoints";
+import site from "../src/generated/site";
+import { submitWithEnter } from "./ask";
 import { fixture, reply, results, sampleCards } from "./english-fixture";
 
 const texts = {
@@ -49,7 +51,7 @@ async function show(page: Page, language: Language, changes: Partial<Card>[]) {
   await page.goto(`/?lang=${language}`);
   const input = page.getByRole("textbox", { name: texts[language].input });
   await input.fill("River water quality");
-  await input.press("Enter");
+  await submitWithEnter(page);
   await page.locator(".more-results > button").click();
   await expect(bylines(page)).toHaveCount(cards.length);
 }
@@ -82,6 +84,64 @@ for (const language of ["zh-TW", "en"] as const)
     );
     await expect(bylines(page)).toContainText(terms);
   });
+
+test("long titles, publishers and file names fit at 320px", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 256 });
+  const word = "Hydrometeorological".repeat(5);
+  const title = "河川 " + word + " 2024";
+  const publisher = "https://example.test/" + word;
+  const url = site.address + "/dataset/water-0";
+  const name = word + ".csv";
+  await show(page, "en", [
+    {
+      title,
+      organization_title: publisher,
+      url,
+      matched_resources: [
+        { name, format: "CSV", url: url + "/resource/observations" },
+        { name, format: "CSV", url: publisher },
+      ],
+    },
+    {},
+  ]);
+  const card = page.locator(".result-card").first();
+  const link = card.getByRole("link", { name: title, exact: true });
+  await expect(link).toBeVisible();
+  await expect(card.locator(".card-source")).toContainText(publisher);
+  const files = card.locator(".resource-name");
+  await expect(files).toHaveCount(2);
+  await expect(files.first().getByRole("link")).toContainText(name);
+  await expect(files.last().getByRole("link")).toHaveCount(0);
+  await expect(files.last()).toContainText(name);
+
+  const fields = [link, bylines(page).first(), ...(await files.all())];
+  for (const size of ["100%", "200%"]) {
+    await page.addStyleTag({ content: `:root { font-size: ${size} }` });
+    await page.evaluate(() => document.fonts.ready);
+    for (const field of fields) {
+      const layout = await field.evaluate((node) => {
+        const bounds = node.closest(".result-card")!.getBoundingClientRect();
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        const pieces = [...range.getClientRects()].filter((r) => r.width);
+        return {
+          lines: new Set(pieces.map((r) => r.top)).size,
+          outside: pieces.filter(
+            (r) => r.left < bounds.left - 1 || r.right > bounds.right + 1,
+          ).length,
+        };
+      });
+      expect.soft(layout.lines, size).toBeGreaterThan(1);
+      expect.soft(layout.outside, size).toBe(0);
+    }
+    const spare = await card.evaluate(
+      (node) => node.clientWidth - node.scrollWidth,
+    );
+    expect.soft(spare, size).toBe(0);
+  }
+});
 
 test("a long publisher wraps but its file count stays together", async ({
   page,
@@ -149,7 +209,7 @@ test("the site sends both facts with a search", async ({ page }) => {
   await page.goto("/?lang=zh-TW");
   const input = page.getByRole("textbox", { name: texts["zh-TW"].input });
   await input.fill("樣本觀測");
-  await input.press("Enter");
+  await submitWithEnter(page);
   await expect(bylines(page)).toContainText([
     " · CC BY · 1 個檔案",
     " · CC BY-NC-SA · 2 個檔案",

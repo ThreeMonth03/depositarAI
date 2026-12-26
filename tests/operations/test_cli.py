@@ -129,6 +129,52 @@ class CLIStartupTests(unittest.TestCase):
                 usage = f"usage: depositarai.py {command} "
                 self.assertEqual(usage, output[: len(usage)])
 
+    def test_operator_help_explains_actions_and_environment(self):
+        for command, terms in (
+            (
+                "k3s-refresh",
+                (
+                    "interrupted",
+                    "last switch",
+                    "source",
+                    "next refresh",
+                    "preflight",
+                    "scheduled",
+                    "namespace",
+                    "CKAN site",
+                ),
+            ),
+            (
+                "entry",
+                (
+                    "asks for it",
+                    "quotas",
+                    "KUBECONFIG",
+                    "HELM_RELEASE",
+                    "SITE_NAMESPACE",
+                    "REFRESH_ROOT",
+                ),
+            ),
+            (
+                "install",
+                (
+                    "install nothing",
+                    "KUBECONFIG",
+                    "SITE_NAMESPACE",
+                    "HELM_RELEASE",
+                    "DEPOSITAR_SITE",
+                    "K3S_IMAGE_STORE",
+                ),
+            ),
+        ):
+            with self.subTest(command=command):
+                output = subprocess.check_output(
+                    [sys.executable, "-I", "-B", LAUNCHER, command, "--help"],
+                    text=True,
+                )
+                for term in terms:
+                    self.assertIn(term, output)
+
     def test_request_finds_the_same_id_without_printing_question_text(self):
         prefix = "0123456789ab"
         full = prefix + "c" * 20

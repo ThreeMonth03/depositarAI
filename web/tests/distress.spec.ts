@@ -1,8 +1,11 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
-import { helpPlace, namesSubject } from "../src/crisis-lines";
+import { helpPlace, helpText, namesSubject } from "../src/crisis-lines";
+import startSite from "../src/generated/site";
+import { getMessages, setLocale, setSite } from "../src/locale";
 import type { SearchMessage } from "../src/search/messages";
+import { renderNotice } from "../src/search/notices";
 import { searchNeedsHelp } from "../src/search/turn-views";
 import { activeAlert } from "./access-fixture";
 import { ask } from "./ask";
@@ -354,4 +357,20 @@ test("only plain names of the subject bring the line", () => {
     "the end of life on Mars",
   ])
     expect(namesSubject(text), text).toBe(false);
+});
+
+test("another site shows no words about numbers it doesn't have", async () => {
+  const notice = { code: "distress", params: {} } as const;
+  setSite({ ...startSite, address: "https://example.org" });
+  try {
+    for (const locale of ["zh-TW", "en"] as const) {
+      await setLocale(locale);
+      const m = getMessages();
+      expect(renderNotice(notice, m.notices)).toBe(m.support);
+      expect(helpText(m)).toBe([m.support, m.emergency].join("\n"));
+    }
+  } finally {
+    setSite(startSite);
+    await setLocale("zh-TW");
+  }
 });

@@ -18,11 +18,11 @@ from depositarai.catalog.index_response import complete_shards
 from depositarai.catalog.policy import SHA256_RE
 from depositarai.conditions import index_fields as filters
 from depositarai.operations.catalog import chunks, schema, verify_projection
-from depositarai.operations.catalog.errors import CatalogBuildError
 from depositarai.operations.catalog.transport import MAX_REQUEST_BYTES
 from depositarai.serialization import mutable_json
 from depositarai.transport.http import UrllibTransport
 
+from .errors import BulkWriteError, CatalogBuildError
 from .transport import OpenSearchClient
 
 PAGE = 8
@@ -257,6 +257,52 @@ def _existing(client: OpenSearchClient, index: str, identities: Sequence[str]):
         yield source
 
 
+def _bulk_failure(identifier: str, item: Mapping[str, Any]):
+    error = item.get("error")
+    kind = error.get("type") if type(error) is dict else None
+    # Even an error type can contain arbitrary text from the server.
+    if type(kind) is not str or kind not in {
+        "mapper_parsing_exception",
+        "document_parsing_exception",
+        "illegal_argument_exception",
+        "version_conflict_engine_exception",
+        "cluster_block_exception",
+        "circuit_breaking_exception",
+        "rejected_execution_exception",
+        "es_rejected_execution_exception",
+        "unavailable_shards_exception",
+    }:
+        kind = "unknown"
+    return {"dataset_id": identifier, "status": item["status"], "type": kind}
+
+
+def _bulk_item(row: Any, index: str, identifier: str):
+    item = row.get("create") if type(row) is dict else None
+    if (
+        type(item) is not dict
+        or set(row) != {"create"}
+        or item.get("_index") != index
+        or item.get("_id") != identifier
+        or type(item.get("status")) is not int
+        or not 100 <= item["status"] <= 599
+    ):
+        raise CatalogBuildError("catalog_direct_bulk_item_invalid")
+    return item
+
+
+def _check_created(item: Mapping[str, Any]):
+    if (
+        item["status"] != 201
+        or item.get("result") != "created"
+        or "error" in item
+    ):
+        raise CatalogBuildError("catalog_direct_bulk_item_invalid")
+    _require(
+        complete_shards(item),
+        "catalog_direct_bulk_shards_invalid",
+    )
+
+
 def _bulk(
     client: OpenSearchClient,
     index: str,
@@ -271,29 +317,26 @@ def _bulk(
         ndjson=True,
     )
     rows = response.get("items")
+    errors = response.get("errors")
     if (
-        response.get("errors") is not False
+        type(errors) is not bool
         or type(rows) is not list
         or len(rows) != len(identifiers)
     ):
         raise CatalogBuildError("catalog_direct_bulk_response_invalid")
+    failures = []
     for identifier, row in zip(identifiers, rows, strict=True):
-        item = row.get("create") if type(row) is dict else None
-        if (
-            type(item) is not dict
-            or set(row) != {"create"}
-            or item.get("_index") != index
-            or item.get("_id") != identifier
-            or type(item.get("status")) is not int
-            or item.get("status") != 201
-            or item.get("result") != "created"
-            or "error" in item
+        item = _bulk_item(row, index, identifier)
+        if not errors:
+            _check_created(item)
+        elif len(failures) < PAGE and (
+            item["status"] >= 400 or "error" in item
         ):
-            raise CatalogBuildError("catalog_direct_bulk_item_invalid")
-        _require(
-            complete_shards(item),
-            "catalog_direct_bulk_shards_invalid",
-        )
+            failures.append(_bulk_failure(identifier, item))
+    if failures:
+        raise BulkWriteError(failures)
+    if errors:
+        raise CatalogBuildError("catalog_direct_bulk_response_invalid")
 
 
 def _write(

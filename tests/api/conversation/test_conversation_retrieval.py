@@ -1713,9 +1713,21 @@ class ConversationRankingLatencyTests(unittest.IsolatedAsyncioTestCase):
             ],
         )
 
-    async def test_mixed_cached_and_fresh_versions_omit_replay(self):
+    async def test_changed_prompt_keeps_retrieval_order_on_refinement(self):
         _, refined, _ = await self.simulate_turns(2048, "e" * 64)
-        self.assertEqual("applied", refined.search.rerank_status)
+        self.assertEqual("fallback", refined.search.rerank_status)
+        self.assertEqual(
+            ["unknown_condition_results_retained", "rerank_unavailable"],
+            refined.search.warnings,
+        )
+        # The first retrieved row has unknown CSV status, so it follows
+        # the confirmed matches in their original order.
+        self.assertEqual(
+            [IDS[i] for i in (1, 0, 6, 4, 5, 2)],
+            [card.dataset_id for card in refined.search.cards],
+        )
+        self.assertIsNone(refined.search.rerank_scores)
+        self.assertIsNone(refined.search.relevant_count)
         self.assertIsNone(refined.search._rerank_replay)
 
 

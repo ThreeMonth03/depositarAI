@@ -1,114 +1,173 @@
-prepared: false  # Set by install.
-# Keep the name on existing Pods. A new site uses the chart name.
-nameOverride: ""  # Set by install.
-# The privacy page promises that the machine deletes its old logs every day. Set this
-# to true when you have tried the timer for it. Without it, the chart accepts no
-# public entry and no questions in full.
-# docs/guide/operations/visitor-data.md#set-up-the-deletion explains how.
-logCleanupConfirmed: false
-# Whether the logs keep each question in full beside the masked one.
-rawQuestionEvents: false
-# Set a new string per Deployment name to roll its Pod template through Helm.
-restartNonce: {}
-# A changed file restarts what reads it.
-inputChecksums: {}  # Set by release. office-origin, public-edge
-# To count visits by country, name the namespace and the Helm release of the
-# monitoring. The release of the site sets entrySettings.
-countryCollector:
-  namespace: ""
-  release: ""
-  entrySettings: ""  # Set by release with a listener.
-# How many searches and model calls run at the same time.
-aiConcurrency:
-  max_inflight_turns: 1
-  scope_slots: 1
-  answer_slots: 1
-  scope_ollama_parallel: 1
-  answer_ollama_parallel: 1
-# On which machine and cards the site runs.
+# What you choose
+# Edit your copy of my-site/site.yaml. Leave out lines marked "Set by".
+# The values below show what the chart uses when you leave a setting out.
+
+# Give both the name and the email address for a site open to visitors.
+# For a private site, leave both empty to show no operator.
+# For security reports, add security with an HTTPS address or use email.
+operator:
+  name: ""  # The privacy page shows who runs the site.
+  email: ""  # Visitors write here about their data.
+
+# Leave this empty to search depositar. For your own CKAN catalog, give
+# its HTTPS address and name here or pass a JSON file with
+# --set-file site=site.json.
+# See docs/guide/operations/another-ckan-site.md for filters, types and fields.
+site:
+
+# For your own catalog the page uses its English name, our logo and
+# Chinese for shared links. Set title, logo or language to change these.
+# See my-site/site.yaml for examples, description, map and help_lines.
+page: {}
+
+# Where the site keeps its data and passwords.
+# Change the sizes before creating the storage if your site needs more.
+storage:
+  # Give install a folder on this machine. For a first install it must
+  # be empty or contain only the models folder. If you install by hand
+  # and already have the storage Kubernetes needs, leave this empty.
+  folder: ""
+  bundle: ""  # Set by install.
+  index: 32Gi  # The search index of the catalog.
+  sessions: 512Mi  # The conversations that the site remembers.
+  visitorCounters: 512Mi  # Counts for the limits on visitors' searches.
+
+# The site runs on one machine. Leave the labels empty unless you use
+# these Kubernetes labels to restrict where the programs may run.
 placement:
-  # The name of the machine in Kubernetes.
   nodeName: ""  # Set by install.
-  # Only if your machine has the node labels depositarai-data and depositarai-gpu:
-  # their values. Otherwise leave both empty.
+  # Set this to the value of depositarai-data for programs without cards.
   dataNodeLabel: ""
+  # Set this to the value of depositarai-gpu for models with named cards.
   gpuNodeLabel: ""
-  # The RuntimeClass for cards that you name under device.
+  # For named cards, give the Kubernetes RuntimeClass that lets programs
+  # use them. Change nvidia only if your machine uses a different name.
   gpuRuntimeClass: nvidia
-# Where each model runs: docs/guide/operations/models.md. As it stands, the chart starts
-# our own four, the embedding on the CPU and the others on cards that the NVIDIA
-# device plug-in hands out.
-#
-# api selects the protocol. ollama uses /api/chat for the model checked
-#   by digest. openai uses /chat/completions, also on your own Ollama.
-#   For another model on your Ollama, set api: openai, give its address
-#   ending in /v1, set model to its name and provider: own. See
-#   docs/guide/operations/models.md#use-a-model-on-your-own-ollama.
-#   Only openai takes model, effort, keySecret (a Secret with the entry
-#   "key") and provider (who gets the questions, for "Data and privacy").
-# address: the chart starts nothing and the search asks there.
-# device: cpu, all, or the cards: "0", "0,1" or "GPU-<uuid>". Kubernetes then
-#   doesn't count the cards or keep other programs away from them.
+
+# The chart starts four models here. To use a service elsewhere, give its
+# address and leave device empty. For a search without a language model,
+# set answer to null and omit agents. See docs/guide/operations/models.md.
 models:
-  answer: {api: ollama, address: "", model: "", effort: "", keySecret: "", provider: "", device: ""}
-  # {use: answer} starts no model for the subject check. The answer model does it.
-  scope: {use: "", api: ollama, address: "", model: "", effort: "", keySecret: "", provider: "", device: ""}
-  # summary: a service that writes the AI summary instead of the answer model, for
-  # example a larger model. It takes the same settings, but only api: openai.
-  # Without the reranker, the results keep the order of the index, and there is no AI
-  # summary, even with models.summary. Then leave address and device empty.
-  reranker: {enabled: true, address: "", device: ""}
-  embedding: {device: ""}
-# The most CPU and memory that a model may use, instead of those in
-# workloads.yaml: {answer-model: {cpu: "16", memory: 32Gi}}
-limits: {}
-# CPU and memory that Kubernetes keeps free for a container, by its name in
-# workloads.yaml: {reranker: {cpu: 250m, memory: 4Gi}}. The limits stay as they are,
-# and the chart refuses more than the limit.
-requests: {}
-# embeddingManifest is the hash of an embedding model of your own.
+  # Reads each question and writes the AI summary. The same settings
+  # apply to scope. For a separate summary service, add summary with
+  # api set to openai and give its address, model and provider.
+  answer:
+    # Ollama runs the model we chose. Use openai for a service that
+    # accepts OpenAI chat requests, even on your own Ollama.
+    api: ollama
+    # For openai, give the HTTPS address ending in /v1. For our model on
+    # your own Ollama, use its private address without /v1.
+    address: ""
+    model: ""  # With openai, give the name the service accepts.
+    effort: ""  # With openai, ask for low or medium effort if supported.
+    # If openai needs a key, name the Kubernetes Secret with the entry "key".
+    keySecret: ""
+    # With openai, name the service that gets the questions.
+    # The privacy page shows this name.
+    # Use own for a service you run on your private network.
+    provider: ""
+    # Kubernetes chooses two cards. To choose yourself, give a card number,
+    # a list such as "0,1", all or cpu. If you name cards, choose for every
+    # model that needs one and keep other programs off those cards yourself.
+    device: ""
+  # Checks whether the visitor asks for data. Our model isn't available
+  # for download yet, so choose a service or reuse the answer model.
+  scope:
+    use: ""  # Set to answer to skip the separate model and its settings.
+    api: ollama  # Use openai for the same kind of service as for answer.
+    address: ""  # Give the service address to run the check elsewhere.
+    model: ""  # With openai, give the model name.
+    effort: ""  # With openai, choose low or medium if supported.
+    keySecret: ""  # Name the Secret if the service needs a key.
+    provider: ""  # With openai, name the provider or use own as above.
+    device: ""  # Kubernetes chooses one card unless you choose as above.
+  # Sorts the results again and chooses datasets for the AI summary.
+  reranker:
+    # On a smaller machine, set this to false to skip both steps. The site
+    # then also ignores models.summary.
+    enabled: true
+    address: ""  # Give the address if you run our reranker elsewhere.
+    device: ""  # Kubernetes chooses one card. Name one to choose it yourself.
+  # Compares the meaning of the question and the dataset descriptions.
+  embedding:
+    device: ""  # Uses the CPU. Name a card to run the model on it instead.
+
+# The search checks which embedding model made the index.
 identity:
   uid: 1000  # Set by install.
   gid: 1000  # Set by install.
   bundle: ""  # Set by install.
   manifest: ""  # Set by install.
+  # Install uses the model we chose. For your own, give the SHA-256
+  # of its manifest, the file that lists the parts of the model.
   embeddingManifest: ""
-# The API and the website report the commit, because an
-# image names only the commit that built it.
-sourceRevision: development  # Set by release.
-# Who runs the site, and the e-mail address for questions about visitor data. The
-# page "Data and privacy" shows both. Give both or none. The public entry doesn't
-# start without them. "security" can be a web address for reports of security
-# problems. Without it, they go to the e-mail address.
-operator:
-  name: ""
-  email: ""
-# What the page "Data and privacy" says about the monitoring. This switch doesn't
-# start or stop it. With true, the monitoring tells the website for how many days it
-# keeps the logs. Set this to false only if there is no monitoring, because the page
-# then says that nothing keeps these logs.
-monitoringKeepsLogs: true
-# Another CKAN site, with the names of docs/guide/operations/another-ckan-site.md,
-# or its file: --set-file site=site.json. If it is empty, the images use depositar.
-site:
-# The title, the logo, the examples and the other things that visitors see, also in
-# docs/guide/operations/another-ckan-site.md.
-page: {}
-# Published digests of the images that we build.
-# Pin images.frontMachineListener separately so edge releases leave its listener up.
+
+# Without this folder the site has no custom agents or tools.
+# See docs/guide/operations/your-own-agents.md.
+agents:
+  # To add your own agents and tools, name a folder beside site.yaml
+  # with extensions.yaml and your Python files for install to read.
+  folder: ""
+  services: {}  # Set by install. Service address and optional keySecret.
+
+# By default the entry checks browsers and limits searches.
+# To open the site, give operator.name, operator.email and entry.origin
+# and confirm daily log deletion with logCleanupConfirmed.
+publicEntry:
+  # Set to false for a private site. Then open it on this machine
+  # with the port forwarding command that install prints.
+  enabled: true
+
+# For visitors, follow docs/guide/operations/open-to-visitors.md.
+entry:
+  # Give the HTTPS address visitors open, without a path.
+  origin: ""
+  # A second machine passes requests to a program here, the listener.
+  # Both switches are off until you test it or open the site.
+  proxy:
+    # Set to true to test the listener from this machine alone.
+    precheck: false
+    # After the test, set precheck to false and this to true to open
+    # the port for the machine in front.
+    enabled: false
+    bindAddress: ""  # Give the site machine's IPv4 address to open the port.
+    bindPort: ""  # For an open port, give its number from 1 to 65535.
+    # For a test or an open port, give the source IPv4 address with /32.
+    frontMachineCIDR: ""
+    # For a test or an open port, give the SHA-256 of the client
+    # certificate of the machine in front.
+    # During a change, list the old and new ones together.
+    clientFingerprints: []
+    settings: ""  # Set by release.
+    tls: ""  # Name the Secret with the listener's certificates and key.
+
+# For a listener, give at least one limit on searches or new conversations.
+# See docs/guide/reference/limits.md#quotas for the defaults and the
+# tighter limits you can set in tightened_quotas for an emergency.
+#
+# Only for your own tests, list their networks in abuse_allowlist.
+# Set observability_access to true only if you need to log visitors'
+# network addresses. By default the list is empty and logging is off.
+entryPolicy: {}
+
+# The release supplies the images for the site. For a listener, you
+# must also set images.frontMachineListener to the full name and digest
+# of the public-edge image. This keeps it on that version across releases.
 # Set by release. conversation-api, filtered-embedding, opensearch-search,
 # Set by release. public-edge, reranker, resource-extractor, scope-model,
 # Set by release. session-redis, web, web-nginx
 images: {}
-# Names of ConfigMaps, Secrets and volumes. Never put a password here.
+
+# Names of the storage, settings and Secrets the site reads.
+# Give only names here, never passwords.
 inputs:
+  # Leave empty to hide the catalog download. To offer it, name the
+  # storage for the nightly refresh. Use cache with install.
+  catalogDownload: ""
   modelCache: ""  # Set by install.
   catalogBundle: ""  # Set by install.
   catalogSettings: ""  # Set by install.
   catalogDictionary: ""  # Set by install.
-  # Volume of the nightly refresh, with the file that visitors can download.
-  # Without it, the website answers 404 for that file, and Help doesn't offer it.
-  catalogDownload: ""
   catalogTLS: ""  # Set by install.
   queryBinding: ""  # Set by install.
   queryCredentials: ""  # Set by install.
@@ -123,77 +182,92 @@ inputs:
   entryTLS: ""  # Set by install.
   entryMode: ""  # Set by install.
   agents: ""  # Set by install.
-  # install maps each keySecret to an immutable copy of the key it read.
-  serviceKeys: {}  # Set by install.
-# Your own agents: a folder of this machine with extensions.yaml and your Python
-# files. Only the install command reads it. It fills in the rest from that file:
-# inputs.agents, and for each service the address and the Secret with the key.
-agents:
-  folder: ""
-  services: {}  # Set by install. Each service: address, keySecret
-# Quotas, the protection against bots, and the way in for visitors. Without
-# them, the site answers only through kubectl port-forward on 127.0.0.1:18083.
-publicEntry:
-  enabled: true
-# With a machine in front, the release renders entrySettings, gatewaySettings,
-# sessionsSettings and entry.proxy.settings from its commit, and sets the
-# names above. docs/guide/reference/limits.md#quotas explains the quotas.
-# abuse_allowlist has the address ranges of your own tests, and
-# observability_access writes the network addresses of visitors into the logs.
-entryPolicy: {}
-# Which monitoring may read when the site last looked for withdrawn datasets.
-withdrawals:
-  metricsNamespace: ""
-  metricsRelease: ""
-# Whether the site renews its catalog every night, and how many files it reads.
-refresh:
-  # The release names the copy of the catalog that answers searches.
-  slot: ""  # Set by release.
-  # The first copy keeps its own label when another one serves searches.
-  firstSlot: ""  # Set by release.
-  # The Kubernetes user in the kubeconfig of the nightly refresh. The chart gives
-  # this user its rights. The install command takes your own account.
-  user: ""  # Set by install.
-  # Whether the install command turns the refresh on, and how much a night may read.
-  # docs/guide/operations/nightly-refresh.md has the names and the defaults.
-  enabled: false
-  files: {}
-# Searches that visitors choose to share. Verify the deletion timer first.
-sharedSearches:
-  enabled: false
-  deletionTimerVerified: false
-  hostPath: ""
-  nodeHostname: ""
-  directory: /search-traces
-# Where the data of the site lies, and how much space it gets.
-storage:
-  # A folder on the disk of this machine for all data of the site. The chart then
-  # makes the volumes in it. Without it, all claims must exist.
-  folder: ""
-  # Where the catalog is in its volume. Empty for a volume that holds only one.
-  bundle: ""  # Set by install.
-  # The size of each volume: the index, the open conversations, and the counts of the
-  # searches for the quotas.
-  index: 32Gi
-  sessions: 512Mi
-  visitorCounters: 512Mi
-# How visitors reach the site.
-entry:
-  # The address of the site for visitors, such as https://search.example.org.
-  origin: ""
-  proxy:
-    # Starts the listener, but opens no port of the machine for it. Set this to true
-    # to try the entry on the machine itself before you let visitors in, and back to
-    # false together with enabled: true.
-    precheck: false
-    enabled: false
-    bindAddress: ""
-    bindPort: ""
-    frontMachineCIDR: ""
-    # SHA-256 of the client certificate of the machine in front, or of the old and the new one.
-    clientFingerprints: []
-    settings: ""  # Set by release.
-    tls: ""
+  serviceKeys: {}  # Set by install. Copies of the keys named by keySecret.
 
-# Start only the index and the embedding, which build the first catalog.
+# Install keeps the first day's catalog unless you turn on the refresh.
+refresh:
+  # Set to true for the nightly update and the hourly check for
+  # withdrawn datasets. A site open to visitors needs both.
+  enabled: false
+  # The refresh reads up to 30 files a night. Set per_night to 0 to
+  # skip files. See docs/guide/operations/nightly-refresh.md for limits.
+  files: {}
+  # Leave empty when install uses your account. For a separate account,
+  # name the Kubernetes user that needs rights to refresh the catalog.
+  user: ""
+  slot: ""  # Set by release. The copy of the catalog that answers searches.
+  firstSlot: ""  # Set by release. The name of the first copy, first or seed.
+
+# To let monitoring check when the site last looked for withdrawn
+# datasets, turn on scrapeWithdrawals there and give both names here.
+withdrawals:
+  metricsNamespace: ""  # The Kubernetes namespace of the monitoring.
+  metricsRelease: ""  # Its Helm release name.
+
+# The privacy page says that monitoring keeps logs. Set this to false
+# if no monitoring collects them. This changes only what the page says.
+monitoringKeepsLogs: true
+
+# Set to true once you have tested daily deletion of old logs.
+# A public entry or full questions in logs require this confirmation.
+# See docs/guide/operations/visitor-data.md#set-up-the-deletion.
+logCleanupConfirmed: false
+
+# Logs use masked questions by default. Set to true only if you need
+# to keep the original question beside the masked one.
+rawQuestionEvents: false
+
+# To count visits by country, turn on the country collector in your
+# monitoring and give both names here. Leave them empty to skip it.
+countryCollector:
+  namespace: ""  # The Kubernetes namespace of the monitoring.
+  release: ""  # Its Helm release name.
+  entrySettings: ""  # Set by release with a listener.
+
+# Visitors can choose to share a search only if you turn this on.
+# See docs/guide/operations/visitor-data.md#let-visitors-share-a-search.
+sharedSearches:
+  enabled: false  # Set to true after preparing the folder and timer.
+  # Set to true only after checking that the timer deletes old records daily.
+  deletionTimerVerified: false
+  hostPath: ""  # Give the full path to the folder on the site's disk.
+  # Give the kubernetes.io/hostname label only if it differs from nodeName.
+  nodeHostname: ""
+  # The website sees the folder here. Change only if that path is in use.
+  directory: /search-traces
+
+# Fine tuning
+# Kubernetes reserves the CPU and memory in workloads.yaml for each part.
+# Change them by container name if your machine needs different amounts,
+# for example {web: {cpu: 250m, memory: 256Mi}}. Stay within the limits.
+requests: {}
+
+# The most CPU and memory a model may use. To override the limits in
+# workloads.yaml for a larger model, use a setting such as
+# {answer-model: {cpu: "16", memory: 32Gi}}.
+limits: {}
+
+# Each limit starts at one. Raise it only if the machine or service
+# can handle more. Keep each model's calls within its Ollama limit.
+aiConcurrency:
+  max_inflight_turns: 1  # Up to four searches at once.
+  scope_slots: 1  # Up to two calls at once for the subject check.
+  answer_slots: 1  # Up to two calls at once for the answer model.
+  scope_ollama_parallel: 1  # Up to two at once in the local scope Ollama.
+  answer_ollama_parallel: 1  # Up to two at once in the local answer Ollama.
+
+# To restart one program by hand, give its Kubernetes Deployment name
+# a new string, for example {web: restart-1}. Leave empty for no restart.
+restartNonce: {}
+
+# What the commands fill in
+# A first installation starts only the index and the embedding model.
 onlyIndex: false  # Set by install.
+prepared: false  # Set by install.
+# A new site uses the chart name. An existing site keeps its name.
+nameOverride: ""  # Set by install.
+# The API and the website report the commit of the release.
+sourceRevision: development  # Set by release.
+# A changed file restarts the program that reads it. office-origin takes
+# requests from the machine in front and passes them to public-edge.
+inputChecksums: {}  # Set by release. office-origin, public-edge

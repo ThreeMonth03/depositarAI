@@ -14,7 +14,8 @@ from typing import Any
 from depositarai import private_io
 from depositarai.operations.shared import openssl
 
-_VM_GENERATION = re.compile(r"generation-[0-9a-f]{32}")
+_GENERATION = re.compile(r"generation-[0-9a-f]{32}")
+# Keep the role names printed by inventory-front-machine.
 _FILES = {
     "vm_server": "server.crt",
     "vm_client": "client.crt",
@@ -30,21 +31,21 @@ _KEY_SELECTION_CODES = {
 }
 
 
-def _vm_directory(root: Path):
-    """Accept a flat VM snapshot or a local selector to a copied generation."""
+def _certificate_directory(root: Path):
+    """Read a flat proxy folder or its selected certificate generation."""
     directory = private_io.open_directory_path(root)
     try:
         try:
             name = os.readlink("current", dir_fd=directory)
         except FileNotFoundError:
-            if any(_VM_GENERATION.fullmatch(n) for n in os.listdir(directory)):
+            if any(_GENERATION.fullmatch(n) for n in os.listdir(directory)):
                 raise
             return root
         except OSError as error:
             if error.errno == errno.EINVAL:
                 raise ValueError("tls_inventory_invalid") from None
             raise
-        if not _VM_GENERATION.fullmatch(name):
+        if not _GENERATION.fullmatch(name):
             raise ValueError("tls_inventory_invalid")
         selected = root / name
         os.close(private_io.open_directory_path(selected))
@@ -55,7 +56,7 @@ def _vm_directory(root: Path):
 
 def _inventory_paths(root: Path):
     try:
-        directory = _vm_directory(root)
+        directory = _certificate_directory(root)
     except FileNotFoundError:
         return dict.fromkeys(_FILES, "tls_inventory_missing")
     except (ValueError, RecursionError):
@@ -186,11 +187,11 @@ def worst_result(rows: Sequence[Mapping[str, Any]]):
     return max(certificates + keys, key=lambda result: severity[result[0]])
 
 
-def vm_expiry(vm_dir: Path | str):
-    """Inspect the actual VM generation on the VM operator's host."""
+def front_proxy_expiry(front_dir: Path | str):
+    """Read the certificates in use on the machine in front."""
     now = datetime.now(timezone.utc)
     return [
         row
-        for role, path in _inventory_paths(Path(vm_dir).absolute()).items()
+        for role, path in _inventory_paths(Path(front_dir).absolute()).items()
         for row in _role_rows(role, path, now)
     ]

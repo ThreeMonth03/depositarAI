@@ -19,7 +19,7 @@ import pytest
 
 from depositarai import private_io
 from depositarai.operations import cli
-from depositarai.operations.deployment import office_proxy_config
+from depositarai.operations.deployment import front_proxy_config
 from depositarai.operations.deployment.public_entry import mode
 from depositarai.operations.deployment.release import (
     commands as release_commands,
@@ -230,6 +230,31 @@ def test_summary_switch_keeps_quotas_and_syncs_the_website(
             assert cli.main(["entry", action]) == 0
             assert data == {"open": start, "other": "keep", "summary": action}
             assert synced == {"old", "new"}
+
+
+@pytest.mark.parametrize(
+    ("models", "state"),
+    [
+        ({"answer": {"api": "ollama"}, "reranker": {"enabled": True}}, "on"),
+        ({"answer": {"api": "ollama"}, "reranker": {"enabled": False}}, "off"),
+        ({"reranker": {"enabled": True}}, "off"),
+    ],
+)
+@pytest.mark.parametrize("action", ["manual", "automatic"])
+def test_entry_reports_summary_mode_and_availability(
+    models, state, action, capsys
+):
+    with (
+        patch.object(settings, "entry_mode", return_value={"data": {}}),
+        patch.object(mode, "_write"),
+        patch.object(mode, "_sync"),
+    ):
+        mode._apply(
+            ("--namespace", "site"), VALUES | {"models": models}, action
+        )
+    out = capsys.readouterr().out
+    assert out.startswith(f"Summary mode: {action}.\n")
+    assert ("writes no summaries" in out) == (state == "off")
 
 
 def test_a_release_checks_the_switch_before_visitors_arrive(site, capsys):
@@ -632,7 +657,7 @@ def test_the_first_html_and_outages_name_the_same_search(site, capsys):
     description = {"zh": "找 <資料>", "en": "Find & read"}
     page = {"title": title, "description": description}
     items, names, _ = site[0](capsys, page=page)
-    vm = office_proxy_config.render_vm(
+    vm = front_proxy_config.render_front_proxy(
         "https://search.example.org",
         "origin.example.org",
         "192.0.2.1",

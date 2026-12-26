@@ -11,6 +11,7 @@ import {
   pauseClock,
   privateAccess,
 } from "./access-fixture";
+import { searchEnded } from "./ask";
 
 const queryKey = "depositar.verification.query";
 const cooldownKey = "depositar.verification.redirectedAt";
@@ -92,22 +93,28 @@ test("first access verifies in the same tab and accepts the first search", async
   page,
   context,
 }) => {
+  const gate = Promise.withResolvers<void>();
   const visits = await stubVerification(page);
   const calls: string[] = [];
-  await page.route("**/api/**", (route) => {
+  await page.route("**/api/**", async (route) => {
     const path = new URL(route.request().url()).pathname;
     calls.push(path);
-    if (!route.request().headers().cookie?.includes("test_challenge=passed"))
+    if (!route.request().headers().cookie?.includes("test_challenge=passed")) {
+      await gate.promise;
       return requireVerification(route);
+    }
     if (path === "/api/access") return route.fulfill({ json: anonymousAccess });
     if (path === "/api/session") return session(route, "verification-test");
     return reply(route, 1);
   });
 
   await page.goto("/");
-  await expect(input(page)).toBeEnabled();
+  await input(page).fill("河川水質");
+  gate.resolve();
+  await expect.poll(() => visits).toEqual(["/verify"]);
+  await searchEnded(page);
+  await expect(input(page)).toHaveValue("河川水質");
   await expect(page.locator("html")).toHaveAttribute("lang", "zh-TW");
-  expect(visits).toEqual(["/verify"]);
   expect(calls).toEqual(["/api/access", "/api/access"]);
   expect(context.pages()).toEqual([page]);
   await expect(page).toHaveURL(/\/$/);
@@ -117,14 +124,9 @@ test("first access verifies in the same tab and accepts the first search", async
   expect(
     await page.evaluate((key) => sessionStorage.getItem(key), queryKey),
   ).toBeNull();
-  await search(page, "河川水質");
+  await page.getByRole("button", { name: "送出搜尋" }).click();
   await expect(page.locator(".assistant")).toContainText(replyMessage);
-  expect(calls).toEqual([
-    "/api/access",
-    "/api/access",
-    "/api/session",
-    "/api/turn",
-  ]);
+  expect(calls.slice(2)).toEqual(["/api/session", "/api/turn"]);
   expect(context.pages()).toEqual([page]);
 });
 
@@ -199,7 +201,7 @@ test("an explicit English URL survives first-visit verification", async ({
   );
 
   await page.goto("/?lang=en");
-  await expect(page.getByRole("textbox")).toBeEnabled();
+  await searchEnded(page);
   expect(visits).toEqual(["/verify?lang=en"]);
   await expect(page).toHaveURL(/\/\?lang=en$/);
   await expect(page.locator("html")).toHaveAttribute("lang", "en");
@@ -224,7 +226,6 @@ test("verification uses the language chosen in Help before Back", async ({
   await page.getByRole("banner").getByRole("link", { name: "Help" }).click();
   await page.getByRole("button", { name: /Switch to Chinese/ }).click();
   await page.goBack();
-  await expect(input(page)).toBeEnabled();
   await search(page, "河川水質");
   await expect(page.locator(".assistant")).toContainText(replyMessage);
   expect(visits).toEqual(["/verify?lang=zh-TW"]);
@@ -343,7 +344,6 @@ test("expiry while waiting for verification saves a manual draft", async ({
   const visit = page.waitForRequest("**/verify");
   await retryButton(page).click();
   await visit;
-  await expect(input(page)).toBeEnabled();
   await expect(input(page)).toHaveValue(question);
   await expect(agent).toHaveAttribute("aria-pressed", "true");
   expect(turns).toEqual(["水質", question]);
@@ -398,7 +398,7 @@ test("a second challenge offers same-tab verification and the automatic cooldown
   await expect(retry).toBeVisible();
   verified = true;
   await retry.click();
-  await expect(input(page)).toBeEnabled();
+  await searchEnded(page);
   expect(visits).toEqual(["/verify", "/verify", "/verify"]);
   expect(context.pages()).toEqual([page]);
   expect(
@@ -468,7 +468,7 @@ test("a private access reply drops a pending guest query without creating a sess
     return route.fulfill({ json: privateAccess });
   });
   await page.goto("/");
-  await expect(input(page)).toBeEnabled();
+  await searchEnded(page);
   expect(calls).toEqual(["/api/access"]);
   expect(visits).toEqual([]);
   expect(
@@ -516,7 +516,7 @@ test("new search cancels an imminent verification and forgets the refused query"
   await search(page, "取消的河川水質查詢");
   await expect(page.getByRole("status")).toContainText("正在驗證瀏覽器");
   await page.getByRole("button", { name: /新搜尋/ }).click();
-  await expect(input(page)).toBeEnabled();
+  await searchEnded(page);
   await expect(input(page)).toHaveValue("");
   await expect(retryButton(page)).toHaveCount(0);
   await page.clock.runFor(2000);
@@ -619,7 +619,7 @@ test("a new blank search can verify automatically after an interrupted conversat
   expect(visits).toEqual([]);
   await page.getByRole("button", { name: /新搜尋/ }).click();
   await expect.poll(() => visits).toEqual(["/verify"]);
-  await expect(input(page)).toBeEnabled();
+  await searchEnded(page);
   await expect(input(page)).toHaveValue("");
   await expect(page.locator(".assistant")).toHaveCount(0);
   expect(turns).toBe(2);
@@ -649,7 +649,6 @@ test("retrying a failed verification preserves the edited draft for manual submi
   expect((await failed).status()).toBe(503);
   await expect(page).toHaveURL(/\/verify$/);
   await page.getByRole("link", { name: "回到搜尋" }).click();
-  await expect(input(page)).toBeEnabled();
   await expect(input(page)).toHaveValue(query);
   await expect(activeAlert(page)).toContainText(
     "請確認瀏覽器允許 cookie 與 JavaScript",
@@ -665,7 +664,6 @@ test("retrying a failed verification preserves the edited draft for manual submi
   await retryButton(page).click();
   expect((await succeeded).status()).toBe(302);
   await expect(page).toHaveURL(/\/$/);
-  await expect(input(page)).toBeEnabled();
   await expect(input(page)).toHaveValue(edited);
   expect(visits).toEqual(["/verify", "/verify"]);
   expect(turns).toEqual([]);
@@ -789,7 +787,7 @@ for (const blocked of ["storage disabled", "query write quota"]) {
     await retry.click();
     await expect(warning).toBeVisible();
     await page.getByRole("button", { name: "繼續驗證", exact: true }).click();
-    await expect(input(page)).toBeEnabled();
+    await searchEnded(page);
     await expect(input(page)).toHaveValue("");
     expect(visits).toEqual(["/verify"]);
     expect(turns).toEqual([]);
@@ -918,6 +916,7 @@ test("a search by hand replaces a query that is still on its way back", async ({
   await expect(page.locator(".assistant")).toHaveCount(1);
   await decideReplay();
   await expect(input(page)).toBeEnabled();
+  await expect(input(page)).toHaveValue("驗證前的查詢");
   await search(page, "接著追問");
   await expect(page.locator(".assistant").last()).toContainText(replyMessage);
   await expect.poll(() => turns).toEqual(["手動送出的查詢", "接著追問"]);

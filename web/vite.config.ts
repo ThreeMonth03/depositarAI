@@ -5,7 +5,7 @@ export default defineConfig({
   plugins: [
     react(),
     {
-      // Build the start script as a file of its own and load it first.
+      // Build the start script as a file of its own.
       name: "startup-recovery",
       apply: "build",
       buildStart() {
@@ -14,32 +14,36 @@ export default defineConfig({
       },
       transformIndexHtml: {
         order: "post",
-        handler(_html, { bundle = {} }) {
-          return Object.values(bundle)
-            .filter(({ name }) => name === "startup-recovery")
-            .map(({ fileName }) => ({
-              tag: "script",
-              attrs: { src: `/${fileName}` },
-              injectTo: "head-prepend" as const,
-            }));
-        },
-      },
-    },
-    {
-      name: "preload-entry-css",
-      apply: "build",
-      transformIndexHtml: {
-        order: "post",
-        handler(html) {
-          // Reuse Vite's stylesheet URL and credentials mode for the preload.
-          const links = html.matchAll(
-            /<link rel="stylesheet" crossorigin href="([^"]+)">/g,
+        handler(html, { bundle = {} }) {
+          const recovery = Object.values(bundle).find(
+            ({ name }) => name === "startup-recovery",
           );
-          return Array.from(links, ([, href]) => ({
-            tag: "link",
-            attrs: { rel: "preload", as: "style", href, crossorigin: "" },
-            injectTo: "head-prepend",
-          }));
+          if (!recovery) throw new Error("Missing startup-recovery");
+          // Keep the preload in the head. The parser must reach the notice
+          // before it waits for recovery, and install the error listener
+          // before it reaches the stylesheet or runs the deferred module.
+          const stylesheet =
+            /<link rel="stylesheet" crossorigin href="([^"]+)">/;
+          const link = stylesheet.exec(html);
+          if (!link) throw new Error("Missing entry stylesheet");
+          const script = `<script src="/${recovery.fileName}"></script>`;
+          return {
+            html: html
+              .replace(stylesheet, "")
+              .replace("</body>", `${script}\n    ${link[0]}\n  </body>`),
+            tags: [
+              {
+                tag: "link",
+                attrs: {
+                  rel: "preload",
+                  as: "style",
+                  href: link[1],
+                  crossorigin: "",
+                },
+                injectTo: "head-prepend",
+              },
+            ],
+          };
         },
       },
     },

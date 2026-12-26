@@ -17,7 +17,7 @@ import { getMessages } from "../src/locale";
 import { gap } from "../src/result-conditions";
 import { resultSections } from "../src/search/result-sections";
 import { privateAccess } from "./access-fixture";
-import { ask } from "./ask";
+import { ask, submitWithEnter } from "./ask";
 
 type Search = NonNullable<TurnResult["search"]>;
 // reply overrides the turn result around the search, e.g. its status.
@@ -334,7 +334,7 @@ for (const locale of ["zh-TW", "en"] as const)
           name: en ? "Search or ask a follow-up" : "搜尋或追問",
         });
         await input.fill(query);
-        await input.press("Enter");
+        await submitWithEnter(page);
         const results = latest(page);
         const capture = async (state: string) => {
           await page.evaluate(() => document.fonts.ready.then(() => undefined));

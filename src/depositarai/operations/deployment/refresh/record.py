@@ -20,6 +20,8 @@ NAMESPACE = os.environ.get("SITE_NAMESPACE", LEGACY_NAMESPACE)
 FOLDER_LABEL = "depositarai-folder"
 API = "conversation-api"
 SLOT = "depositarai-catalog-slot"
+# The settings key "seed" holds the first catalog even after promotion.
+# Its slot is "first" on new sites. Older selectors and journals use "seed".
 FIRST_SLOTS = ("first", "seed")
 STATE = "refresh.json"
 SETTINGS = "refresh-settings.json"
@@ -88,6 +90,16 @@ def rejected(state: Mapping[str, Any], digest: str):
     )
 
 
+def rollback_catalog(state: Mapping[str, Any]) -> Mapping[str, Any] | None:
+    """A release can change again, but a rejected copy stays rejected."""
+    previous = state.get("previous")
+    if not previous or state.get("previous_unserved"):
+        return None
+    if rejected(state, previous["bundle_id"]):
+        return None
+    return previous
+
+
 def resume(state: dict[str, Any]):
     """End the scheduling pause without making a rejected bundle eligible."""
     if digest := state.pop("rejected", None):
@@ -106,6 +118,7 @@ def initial_catalog(seed: Mapping[str, Any]):
 
 
 def name(slot: str):
+    """Return the API Deployment for this slot. The first has no suffix."""
     return API if slot in FIRST_SLOTS else f"{API}-{slot}"
 
 

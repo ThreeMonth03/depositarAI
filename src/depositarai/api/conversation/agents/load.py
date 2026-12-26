@@ -182,26 +182,23 @@ def _load_flow(folder: Path | None, *, literal: bool = False):
     overrides = plan.keys() if path != DEFAULT else ()
     plan = ours | plan
     name = "literal" if literal else "message"
-    steps = _prepare(path if name in overrides else DEFAULT, name, plan[name])
-    summary = {}
-    effective = {name: steps}
-    if not literal:
-        if "literal" in overrides:
-            _prepare(path, "literal", plan["literal"])
-        summary = _prepare(
-            path if "summary" in overrides else DEFAULT,
-            "summary",
-            plan["summary"],
-        )
-        effective["summary"] = summary
+    if not literal and "literal" in overrides:
+        _prepare(path, "literal", plan["literal"])
+    lists = (name,) if literal else (name, "summary")
+    effective = {
+        key: _prepare(path if key in overrides else DEFAULT, key, plan[key])
+        for key in lists
+    }
     missing = {
         name: tuple(
-            row["id"] for row in ours[name] if row["id"] not in effective[name]
+            row["id"]
+            for row in ours[name]
+            if "id" in row and row["id"] not in effective[name]
         )
         for name in overrides
         if name in effective
     }
-    return steps, summary, missing
+    return effective[name], effective.get("summary", {}), missing
 
 
 @cache
@@ -213,7 +210,7 @@ def default_summary():
 def _prepare(path: Path, name: str, rows: Any):
     try:
         if name == "summary":
-            return prepare(rows, SummaryPiece, OverviewRequest, SummaryReply)
+            return prepare(rows, SummaryPiece, SummaryReply, OverviewRequest)
         return prepare(rows, MessagePiece)
     except SettingsError as error:
         raise SettingsError(

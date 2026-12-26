@@ -6,15 +6,15 @@ from collections.abc import Iterable, Sequence
 
 from depositarai.catalog.formats import EXTENSION_FORMATS, literal_extension
 from depositarai.catalog.query import MAX_QUERY_CHARS
-from depositarai.conditions.query import FORMAT_SPELLINGS, FORMATS
+from depositarai.conditions.query import FORMATS
 
 from .dates.calendar import calendar_text
 from .dates.civil_dates import stated_civil_periods
 from .dates.time import literal_spec, relative_literals
 from .wire.file_edits import (
     FORMAT_ALIASES,
-    FORMAT_FULL_NAMES,
     FORMAT_SPECIFIER,
+    FORMAT_WORDS,
     NEGATIVE_OPERATION,
     REPLACEMENT,
     exclusion_pattern,
@@ -50,7 +50,7 @@ def _format_tokens(names: Iterable[str]):
     """Group the fixed format vocabulary by initial for repeated scans."""
     groups = {}
     for name in sorted(names, key=len, reverse=True):
-        groups.setdefault(name[0], []).append(name[1:])
+        groups.setdefault(re.escape(name[0]), []).append(re.escape(name[1:]))
     alternatives = "|".join(
         first + "(?:" + "|".join(suffixes) + ")"
         for first, suffixes in groups.items()
@@ -58,13 +58,12 @@ def _format_tokens(names: Iterable[str]):
     return "(?=[" + "".join(groups) + "])(?:" + alternatives + ")"
 
 
-_FULL_FORMAT_WORDS = _format_tokens(FORMAT_FULL_NAMES).replace(" ", r"[-\s]++")
-_FORMAT_NAMES = (*FORMATS, *FORMAT_SPELLINGS)
+_FORMAT_NAMES = (*FORMATS, *FORMAT_WORDS["bare"])
 _BARE_FORMAT_WORDS = _format_tokens(_FORMAT_NAMES)
 _FORMAT_NAME = rf"(?<![a-z0-9]){_BARE_FORMAT_WORDS}(?![a-z0-9])"
-_SHORT_FORMAT_WORDS = _format_tokens(
-    (*_FORMAT_NAMES, "JPG", "TIF", "HTM", "YML", "SHAPEFILE", "MARKDOWN")
-)
+_FORMAT_WORDS = _format_tokens(
+    (*_FORMAT_NAMES, *FORMAT_WORDS["names"])
+).replace(r"\ ", r"[-\s]++")
 _OR = re.compile(r"或(?:者是?|是)?(?![許许])|[還还]是|\bor\b", re.IGNORECASE)
 _AND = re.compile(r"[和與与及跟]|\band\b", re.IGNORECASE)
 _DOTTED_SUFFIX = r"\.[a-z0-9]+(?:\.[a-z0-9]+)*"
@@ -108,15 +107,24 @@ _OFFICE_SUFFIX = (
     r"\b(?:format|files?|documents?|records?|spreadsheets?|workbooks?)\b|"
     r"[/,;。!?)）]|$)"
 )
-_OFFICE_WORD = (
-    rf"(?:EXCEL|WORD)(?={_OFFICE_SUFFIX})"
-    r"|(?:\bSPREADSHEETS?\b|[試试]算表)"
-    r"|(?:可[編编][輯辑]的?\s*文件|\bEDITABLE\s+DOCUMENTS?\b)"
+_OFFICE = "|".join(map(re.escape, FORMAT_WORDS["office"]))
+_SPREADSHEET = "|".join(
+    rf"\b{re.escape(name)}S?\b" if name.isascii() else re.escape(name)
+    for name in FORMAT_WORDS["spreadsheet"]
 )
-# Singular and plural short names share the same trailing word boundary.
+_EDITABLE = "|".join(
+    r"\b" + re.escape(name).replace(r"\ ", r"\s+") + r"S?\b"
+    if name.isascii()
+    else re.escape(name).replace("文件", r"\s*文件")
+    for name in (*FORMAT_WORDS["editable"], *FORMAT_WORDS["mixed"])
+)
+_OFFICE_WORD = (
+    rf"(?:{_OFFICE})(?={_OFFICE_SUFFIX})"
+    rf"|(?:{_SPREADSHEET})|(?:{_EDITABLE})"
+)
 _FORMAT_TOKEN = (
-    rf"{_FULL_FORMAT_WORDS}s?+|{_SHORT_FORMAT_WORDS}s?+"
-    rf"|逗[號号]分隔|{_OFFICE_WORD}"
+    rf"{_FORMAT_WORDS}s?+"
+    rf"|{_format_tokens(FORMAT_WORDS['literal'])}|{_OFFICE_WORD}"
 )
 _FORMAT_WORD = re.compile(
     rf"(?<![a-z0-9.])(?:{_FORMAT_TOKEN})(?![a-z0-9])", re.I

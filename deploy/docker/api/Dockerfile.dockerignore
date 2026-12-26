@@ -6,6 +6,16 @@
 !src/depositarai/limits.json
 !src/depositarai/flow.yaml
 !src/depositarai/site.json
+!src/depositarai/words/en/file_access.toml
+!src/depositarai/words/en/format.toml
+!src/depositarai/words/en/language.toml
+!src/depositarai/words/en/licence.toml
+!src/depositarai/words/en/period.toml
+!src/depositarai/words/zh-TW/file_access.toml
+!src/depositarai/words/zh-TW/format.toml
+!src/depositarai/words/zh-TW/language.toml
+!src/depositarai/words/zh-TW/licence.toml
+!src/depositarai/words/zh-TW/period.toml
 !src/depositarai/api/*.py
 !src/depositarai/api/conversation/*.py
 !src/depositarai/api/conversation/agents/*.py

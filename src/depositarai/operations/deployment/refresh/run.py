@@ -11,7 +11,10 @@ from typing import Any
 
 from depositarai import private_io
 from depositarai.operations import refresh_policy
-from depositarai.operations.catalog.errors import CatalogBuildError
+from depositarai.operations.catalog.errors import (
+    BulkWriteError,
+    CatalogBuildError,
+)
 from depositarai.operations.deployment import certificate_check
 from depositarai.operations.deployment.release import capacity
 from depositarai.operations.documents.pending_extraction import (
@@ -36,12 +39,13 @@ from .preflight import (
     run_preflight,
 )
 from .prepare import prepare
-from .previous import use_previous
+from .previous import check_withdrawals, use_previous
 from .promotion import promote
 from .record import (
     MAX_BYTES,
     STATE,
     RefreshStateError,
+    name,
     rejected,
     require_clear_journal,
     resume,
@@ -86,6 +90,8 @@ def refresh_once(
         cluster.deadline = deadline - VERIFY_RESERVE
         candidate = state["pending"]
         cluster.probe(cluster.target(candidate)[1], candidate, retry=False)
+        row = cluster.get("deployment", name(candidate["slot"]))
+        check_withdrawals(cluster, state["active"], row["spec"])
         service = cluster.service(state["service_uid"])
         deadline = promotion_deadline(schedule, deadline)
     except BaseException as error:
@@ -277,12 +283,11 @@ def _failed(error: Exception, stage: str, *, restore: bool = False):
         result["reason"] = str(error)
     if isinstance(error, InvalidFileLimitError):
         result["error_code"] = "k3s_refresh_file_limit_invalid"
-        result["next_step"] = (
-            f"{error}. Correct the limit in the site settings "
-            "and run install again."
-        )
+        result["file_limit"] = error.field
     if isinstance(error, (CatalogBuildError, RefreshStateError)):
         result["error_code"] = str(error)
+    if isinstance(error, BulkWriteError):
+        result["bulk_failures"] = error.failures
     if isinstance(error, APIStatusError):
         result["http_status"] = error.http_status
     if subcommand := getattr(error, "kubectl_subcommand", None):
@@ -291,16 +296,41 @@ def _failed(error: Exception, stage: str, *, restore: bool = False):
 
 
 def main(argv: Sequence[str] | None = None):
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("config", type=Path)
+    parser = argparse.ArgumentParser(
+        description="Refresh the catalog during the nightly window.",
+        epilog=(
+            "The settings name the namespace, the CKAN site and the "
+            "kubeconfig. Environment variables don't change them."
+        ),
+    )
+    parser.add_argument("config", type=Path, help="refresh-settings.json")
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--rollback", action="store_true")
-    mode.add_argument("--use-previous", action="store_true")
-    mode.add_argument("--resume", action="store_true")
-    mode.add_argument("--preflight", action="store_true")
+    mode.add_argument(
+        "--rollback",
+        action="store_true",
+        help="go back after an interrupted switch",
+    )
+    mode.add_argument(
+        "--use-previous",
+        action="store_true",
+        help="go back to the catalog before the last switch",
+    )
+    mode.add_argument(
+        "--resume",
+        action="store_true",
+        help="let the next refresh run, after you have checked the source",
+    )
+    mode.add_argument(
+        "--preflight",
+        action="store_true",
+        help="check the certificates, the API and the index, change nothing",
+    )
     # Remove after 2027-03-31: older nightly units use --scheduled.
     mode.add_argument(
-        "--record-scheduled-result", "--scheduled", action="store_true"
+        "--record-scheduled-result",
+        "--scheduled",
+        action="store_true",
+        help="also write down the result for site and the alarms",
     )
     args = parser.parse_args(argv)
     returning = args.use_previous or args.resume

@@ -252,7 +252,7 @@ def test_preview_with_agents_does_not_need_their_keys(machine, file, agents):
     before = set(agents.iterdir())
     status, out, err = test_run.invoke(file, "--check")
     assert (status, err) == (0, "")
-    assert len(out.splitlines()) == 1
+    assert "looked only at the settings" in out
     assert set(agents.iterdir()) == before
     assert not machine.asked and not machine.changes
 

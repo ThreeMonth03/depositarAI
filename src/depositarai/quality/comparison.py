@@ -1,9 +1,9 @@
 """Compare paired search rankings, giving each conversation one vote."""
 
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
-from math import fsum, isclose, log2
+from math import comb, fsum, isclose, log2
 from random import Random
 from statistics import fmean
 from typing import Any
@@ -11,11 +11,59 @@ from typing import Any
 from depositarai.api.retrieval.metadata import separate_copies
 from depositarai.api.retrieval.schemas import relevance_cutoff
 
-from .contract import bind_plan, plan_digest, review_judgments, validate_cases
+from .contract import (
+    plan_digest,
+    question_index,
+    review_judgments,
+    validate_cases,
+)
 from .evaluator import check_turn, ranked_ids, relevance_prefix
 
 DISCOUNTS = tuple(1 / log2(rank + 1) for rank in range(1, 11))
 IDEAL = tuple(fsum(DISCOUNTS[:n]) for n in range(11))
+
+
+def _question_id(key: tuple[str, int]) -> dict[str, str | int]:
+    return {"case": key[0], "turn": key[1]}
+
+
+class QuestionMismatchError(ValueError):
+    """Report only validated question IDs, never the questions themselves."""
+
+    def __init__(self, differences: Mapping[str, set[tuple[str, int]]]):
+        self.details = {
+            name: [_question_id(key) for key in sorted(keys)]
+            for name, keys in differences.items()
+        }
+        super().__init__(str(self.details))
+
+
+def _check_questions(
+    baseline: Any, candidate: Any, plan: Mapping[str, Any]
+) -> None:
+    planned = question_index(validate_cases(plan))
+    old = question_index(
+        validate_cases(baseline, captured=True, allow_empty=True)
+    )
+    new = question_index(
+        validate_cases(candidate, captured=True, allow_empty=True)
+    )
+    keys = planned.keys() | old.keys() | new.keys()
+    differences = {
+        "missing_baseline": keys - old.keys(),
+        "missing_candidate": keys - new.keys(),
+        "changed_questions": {
+            key
+            for key in old.keys() & new.keys()
+            if old[key] != new[key] or old[key] != planned.get(key)
+        },
+    }
+    if any(differences.values()):
+        raise QuestionMismatchError(differences)
+    # An extra empty case has no turn ID in the index.
+    for run in (baseline, candidate):
+        if any(not case["turns"] for case in run["cases"]):
+            raise ValueError("empty comparison case")
 
 
 @dataclass(frozen=True)
@@ -78,10 +126,8 @@ def _ranking(turn: Mapping[str, Any], report: Mapping[str, Any]) -> Ranking:
 
 
 def _rankings(
-    capture: Any, plan: Mapping[str, Any], manifests: set[str]
+    capture: Mapping[str, Any], manifests: set[str]
 ) -> dict[tuple[str, int], Ranking]:
-    validate_cases(capture, captured=True)
-    bind_plan(capture, plan)
     rankings: dict[tuple[str, int], Ranking] = {}
     revisions = set()
     for case in capture["cases"]:
@@ -298,8 +344,7 @@ def _question(
         else ("candidate", after.cards)
     )
     return changes[dataset], {
-        "case": key[0],
-        "turn": key[1],
+        **_question_id(key),
         "capture": side,
         "rank": cards.index(dataset) + 1,
     }
@@ -360,12 +405,70 @@ def _rank_loss(stages: Mapping[str, Any], key: str, cutoff: float | None):
     return "reranking"
 
 
+def _sign_test(gains: int, losses: int) -> float:
+    # Under equal odds, either tail can be at least this far from a tie.
+    changed = gains + losses
+    tail = sum(comb(changed, k) for k in range(min(gains, losses) + 1))
+    return min(1.0, 2 * tail / 2**changed)
+
+
+class FirstCards:
+    def __init__(self):
+        self.ids: dict[str, list[dict[str, str | int]]] = defaultdict(list)
+
+    def record(
+        self, key: tuple[str, int], before: Ranking, after: Ranking, pool: Pool
+    ) -> None:
+        question = _question_id(key)
+        if not before.cards:
+            self.ids["missing_baseline"].append(question)
+        if not after.cards:
+            self.ids["missing_candidate"].append(question)
+        if not before.cards or not after.cards:
+            return
+        old, new = before.cards[0], after.cards[0]
+        if old in pool.unknown or new in pool.unknown:
+            self.ids["unknown"].append(question)
+        elif pool.relevant:
+            hit = old in pool.relevant, new in pool.relevant
+            outcome = {
+                (True, True): "both",
+                (False, False): "neither",
+                (False, True): "gains",
+                (True, False): "losses",
+            }
+            self.ids[outcome[hit]].append(question)
+
+    def report(self) -> dict[str, Any]:
+        both = len(self.ids["both"])
+        unchanged = both + len(self.ids["neither"])
+        gains, losses = len(self.ids["gains"]), len(self.ids["losses"])
+        return {
+            "baseline": both + losses,
+            "candidate": both + gains,
+            "compared": unchanged + gains + losses,
+            "unchanged": unchanged,
+            "p_value": _sign_test(gains, losses),
+            **{
+                name: self.ids[name]
+                for name in (
+                    "gains",
+                    "losses",
+                    "missing_baseline",
+                    "missing_candidate",
+                    "unknown",
+                )
+            },
+        }
+
+
 def _conversation(
     case: Mapping[str, Any],
     baseline: dict[tuple[str, int], Ranking],
     candidate: dict[tuple[str, int], Ranking],
     totals: dict[str, Counter[str]],
     questions: list[tuple[float, dict[str, Any]]],
+    first_cards: FirstCards,
 ) -> tuple[Score, dict[str, Any]] | None:
     scores = []
     rows = []
@@ -375,6 +478,7 @@ def _conversation(
         key = case["id"], number
         before, after = baseline[key], candidate[key]
         pool = _pool(before, after)
+        first_cards.record(key, before, after, pool)
         score, changes = _score(before, after, pool)
         if changes:
             questions.append(_question(key, before, after, changes))
@@ -447,9 +551,10 @@ def compare(
     baseline: Any, candidate: Any, plan: Mapping[str, Any]
 ) -> dict[str, Any]:
     """Compare two captures of one plan on the same catalog."""
+    _check_questions(baseline, candidate, plan)
     manifests: set[str] = set()
-    first = _rankings(baseline, plan, manifests)
-    second = _rankings(candidate, plan, manifests)
+    first = _rankings(baseline, manifests)
+    second = _rankings(candidate, manifests)
     if len(manifests) != 1:
         raise ValueError("comparison requires one catalog")
     totals: dict[str, Counter[str]] = {
@@ -459,8 +564,11 @@ def compare(
     scores = []
     cases = []
     questions: list[tuple[float, dict[str, Any]]] = []
+    first_cards = FirstCards()
     for case in plan["cases"]:
-        result = _conversation(case, first, second, totals, questions)
+        result = _conversation(
+            case, first, second, totals, questions, first_cards
+        )
         if result is not None:
             score, row = result
             scores.append(score)
@@ -490,4 +598,5 @@ def compare(
         "baseline_top10": _coverage(totals["baseline"]),
         "candidate_top10": _coverage(totals["candidate"]),
         "strong_matches": _strong_matches(cases),
+        "first_card": first_cards.report(),
     }

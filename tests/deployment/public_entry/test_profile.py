@@ -41,7 +41,7 @@ def entry(**settings):
             policy,
             dns_service_ip="203.0.113.53",
             internal_cidrs=["203.0.113.0/25"],
-            office_peer="192.0.2.7",
+            front_machine_peer="192.0.2.7",
             client_fingerprints=["a" * 64],
         )["entrySettings"]
 

@@ -1,7 +1,13 @@
 import type { Page } from "@playwright/test";
 import { expect as baseExpect, test } from "@playwright/test";
 
-import { activeAlert, pauseClock, privateAccess } from "./access-fixture";
+import {
+  activeAlert,
+  newSession,
+  pauseClock,
+  privateAccess,
+  submitRivers,
+} from "./access-fixture";
 
 // A page that loads again by itself takes a few seconds longer.
 const expect = baseExpect.configure({ timeout: 10_000 });
@@ -100,6 +106,29 @@ test("the page does not reload itself without storage", async ({ page }) => {
   expect(seen).toEqual({ loads: 1, refused: 1 });
 });
 
+for (const running of [false, true])
+  test(`missing styles keep a ${running ? "running search" : "draft"}`, async ({
+    page,
+  }) => {
+    await pauseClock(page);
+    const seen = await refuse(page, styles, 1);
+    await page.route("**/api/session", (route) =>
+      route.fulfill({ json: newSession }),
+    );
+    await page.route("**/api/turn", () => {});
+    await page.goto("/");
+    const input = page.getByRole("search").getByRole("textbox");
+    if (running) {
+      await submitRivers(page);
+      await expect(page.locator(".search-progress")).toBeVisible();
+    } else await input.fill("河川水質");
+    await page.clock.runFor(latestReloadMs);
+    await expect(page.locator(".start-notice").getByRole("link")).toBeVisible();
+    expect(seen).toEqual({ loads: 1, refused: 1 });
+    if (running) await expect(page.locator(".search-progress")).toBeVisible();
+    else await expect(input).toHaveValue("河川水質");
+  });
+
 test("the notice appears below a page without its style", async ({ page }) => {
   await refuse(page, styles, Infinity);
   await page.goto("/");
@@ -107,9 +136,7 @@ test("the notice appears below a page without its style", async ({ page }) => {
   await expect(page.getByRole("main")).toBeVisible();
 });
 
-test("the notice appears if no file arrives at all", async ({ page }) => {
-  await refuse(page, "**/assets/**", Infinity);
-  await page.goto("/");
+async function expectBilingualNotice(page: Page) {
   const notice = page.locator(".start-notice");
   await expect(notice).toBeHidden();
   // Skip the wait of the style sheet that belongs to the notice.
@@ -118,6 +145,24 @@ test("the notice appears if no file arrives at all", async ({ page }) => {
   );
   for (const locale of locales)
     await expect(notice.getByText(notices[locale].text)).toBeVisible();
+}
+
+test("the notice appears if no file arrives at all", async ({ page }) => {
+  await refuse(page, "**/assets/**", Infinity);
+  await page.goto("/");
+  await expectBilingualNotice(page);
+});
+
+test("the notice is in the page while recovery is still loading", async ({
+  page,
+}) => {
+  const recovery = "**/assets/startup-recovery-*.js";
+  await page.route(recovery, () => {});
+  const requested = page.waitForRequest(recovery);
+  await page.goto("/", { waitUntil: "commit" });
+  await requested;
+  await expectBilingualNotice(page);
+  await expect(page.locator("#root")).toBeEmpty();
 });
 
 test.describe("without JavaScript", () => {

@@ -7,6 +7,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import yaml
+
 from depositarai.api.shared import model_service
 from depositarai.api.shared.model_service import ModelService
 from depositarai.api.shared.setup_errors import SetupError
@@ -263,6 +265,29 @@ class PlaceTests(ModelsCase):
 class SummaryTests(ModelsCase):
     """A service of its own that writes the summary."""
 
+    def test_without_reranking_the_summary_service_is_unused(self):
+        off = ("--set", "models.reranker.enabled=false")
+        self.assertEqual(
+            render(*off),
+            render(*off, *outside("summary", keySecret="summary-key")),
+        )
+
+    def test_unused_summary_skips_only_its_own_model_and_address(self):
+        off = ("--set", "models.reranker.enabled=false")
+        address = "http://models.example/v1"
+        for options in (
+            outside("summary", model=""),
+            outside("summary", address=address),
+        ):
+            with self.subTest(options=options):
+                self.assertEqual(render(*off), render(*off, *options))
+        self.assert_refused(
+            "models.answer.address needs https://",
+            *off,
+            *outside("summary", address=address),
+            *outside("answer", address=address),
+        )
+
     def test_only_the_search_and_the_website_learn_of_it(self):
         before = render()
         after = render(*outside("summary", keySecret="summary-key"))
@@ -385,6 +410,28 @@ class SubjectCheckTests(ModelsCase):
 
 
 class AddressTests(ModelsCase):
+    def test_follow_the_repair_for_a_named_ollama_model(self):
+        address = "http://ollama.models.svc:11434"
+        bad = setting("answer", address=address, model="some-model")
+        result = helm(*bad)
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("models.answer.model", result.stderr)
+        self.assertIn("api", result.stderr)
+        self.assertIn("provider", result.stderr)
+        example = re.search(r"\{api: openai, [^}]+\}", result.stderr)
+        assert example is not None
+        fixed = example.group().replace("<address>", address)
+        fixed = fixed.replace("<name>", "some-model")
+        text = render(*setting("answer", **yaml.safe_load(fixed)))
+        found = containers(text)
+        api = environment(found["conversation-api"])
+        self.assertEqual(api["SEARCH_API_ANSWER_API"], "openai")
+        self.assertEqual(api["SEARCH_API_ANSWER_MODEL"], "some-model")
+        self.assertEqual(api["SEARCH_API_ANSWER_ADDRESS"], address + "/v1")
+        self.assertEqual(
+            environment(found["web"])["WEB_ANSWER_PROVIDER"], "own"
+        )
+
     def test_nothing_is_started_for_a_model_with_an_address(self):
         text = render(*MODELS)
         for name in ("answer-model", "scope-model"):

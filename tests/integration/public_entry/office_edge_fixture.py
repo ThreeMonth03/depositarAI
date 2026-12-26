@@ -18,7 +18,7 @@ from unittest.mock import patch
 from urllib.parse import urlsplit
 
 from depositarai.operations.deployment import (
-    office_proxy_config,
+    front_proxy_config,
     proxy_tls_config,
 )
 from depositarai.operations.shared.container_logging import logging_config
@@ -29,7 +29,7 @@ from tests.integration.public_entry.office_edge_probe import (
     assert_response_policy,
 )
 from tests.support import public_entry_compose
-from tests.support.public_entry_images import office_vm_service
+from tests.support.public_entry_images import front_proxy_service
 
 ORIGIN_NAME = "origin.example.test"
 DOWNLOAD_PATH = "/_fixture-download"
@@ -257,7 +257,7 @@ class OfficeEdgeFixture:
                 *args,
                 "--entrypoint",
                 NGINX,
-                office_vm_service()["image"],
+                front_proxy_service()["image"],
                 "-c",
                 edge.DIRECTORY + "/nginx.conf",
                 "-g",
@@ -304,7 +304,7 @@ class OfficeEdgeFixture:
     def install(self, services, clients):
         self.start_origin(transport=proxy_tls_config.DIRECT)
         vm = self.certs / "vm"
-        config = office_proxy_config.render_vm(
+        config = front_proxy_config.render_front_proxy(
             self.public_origin,
             ORIGIN_NAME,
             str(self.subnet[2]),
@@ -325,7 +325,7 @@ class OfficeEdgeFixture:
                 ).encode(),
             )
         )
-        service = office_vm_service()
+        service = front_proxy_service()
         service["ports"] = ["127.0.0.1::8443"]
         service["user"] = f"{os.geteuid()}:{os.getegid()}"
         service["volumes"][0]["source"] = str(vm)
@@ -359,13 +359,13 @@ class OfficeEdgeFixture:
         assets = proxy_tls_config.ASSETS
         vm_dir = self.certs / "vm"
         port = urlsplit(self.public_origin).port
-        config = office_proxy_config.render_vm(
+        config = front_proxy_config.render_front_proxy(
             self.public_origin,
             ORIGIN_NAME,
             "127.0.0.1",
             forward_port,
             transport=proxy_tls_config.SSH_REVERSE,
-            vm_bind_address="127.0.0.1",
+            front_bind_address="127.0.0.1",
             client_cidrs=(f"{proxy_tls_config.LOOPBACK}/32",),
         )
         (vm_dir / "nginx-rendered.conf").write_bytes(config)

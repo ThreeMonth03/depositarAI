@@ -13,7 +13,9 @@ from typing import Any
 from redis.asyncio import Redis
 from redis.asyncio.retry import Retry
 from redis.backoff import NoBackoff
+from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import RedisError, ResponseError
+from redis.exceptions import TimeoutError as RedisTimeoutError
 
 from depositarai.api.shared.schemas import Feedback
 from depositarai.http_server.request_audit import mark_event
@@ -44,12 +46,13 @@ SNAPSHOT_QUEUE = KEY_PREFIX + "snapshots"
 # live session's generation has the same expiry as its session record.
 CACHE_GENERATION = KEY_PREFIX + "cache-generation"
 TRACE_VISITORS = KEY_PREFIX + "trace-visitors"
-# The turn client caps upstream JSON at 1 MiB. Leave room for the BFF envelope
-# while also bounding allocations when replaying a compressed snapshot.
+# The turn client caps upstream JSON at 1 MiB. Leave room for the website
+# server's envelope and limit the size of a decompressed snapshot.
 MAX_SNAPSHOT_JSON_BYTES = 2 * 1024**2
 # Longer than the browser waits for a turn. An abandoned turn releases
 # its claim after this interval, and only the current claimant can commit.
 TURN_LEASE_SECONDS = 150
+RELEASE_TIMEOUT_SECONDS = 4
 CAS_ATTEMPTS = 4
 
 _FORGET = """
@@ -138,10 +141,10 @@ return claimed
 """
 
 _EXPIRY = """
-local function expires_at(key)
+local function expires_at(ttl)
     local now = redis.call('TIME')
     local ms = now[1] * 1000 + math.floor(now[2] / 1000)
-    return ms + redis.call('PTTL', key)
+    return ms + ttl
 end
 """
 
@@ -166,7 +169,7 @@ if ARGV[5] ~= '' then
 end
 redis.call('SET', KEYS[2], ARGV[2], 'PX', math.min(ttl, tonumber(ARGV[3])))
 -- A session created before generation tracking starts at generation zero.
-return {redis.call('GET', KEYS[3]) or '0', expires_at(KEYS[1])}
+return {redis.call('GET', KEYS[3]) or '0', expires_at(ttl)}
 """
 )
 
@@ -175,6 +178,7 @@ if ARGV[3] ~= '' and redis.call('GET', KEYS[2]) ~= ARGV[3] then
     return -1
 end
 if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
+if redis.call('PTTL', KEYS[1]) <= 0 then return 0 end
 redis.call('SET', KEYS[1], ARGV[2], 'XX', 'KEEPTTL')
 if KEYS[3] then redis.call('DEL', KEYS[3], KEYS[4]) end
 return 1
@@ -200,11 +204,13 @@ redis.call('DEL', KEYS[1])
 _READ_TURN = (
     _EXPIRY
     + """
+local ttl = redis.call('PTTL', KEYS[1])
 return {
     redis.call('GET', KEYS[1]),
     redis.call('GET', KEYS[2]),
     redis.call('GET', KEYS[3]),
-    expires_at(KEYS[1])
+    expires_at(ttl),
+    ttl
 }
 """
 )
@@ -280,8 +286,12 @@ def _decode(raw: bytes):
     return Session(expires=0, **fields)
 
 
+class _UncertainCommandError(SessionError):
+    """Redis may have run the command before its reply was lost."""
+
+
 class RedisSessions(Sessions):
-    """Share committed private-release sessions between BFF processes.
+    """Share committed sessions between website server processes.
 
     Redis owns expiry and admission indexes. Compare-and-set updates keep
     overview consumption independent of a running turn. Turn claim IDs
@@ -321,6 +331,10 @@ class RedisSessions(Sessions):
     ) -> Any:
         try:
             return await self.redis.execute_command(*command)
+        except (RedisTimeoutError, RedisConnectionError):
+            raise _UncertainCommandError(
+                503, "session_store_unavailable"
+            ) from None
         except RedisError as error:
             code = (
                 rejected_code
@@ -442,8 +456,8 @@ class RedisSessions(Sessions):
     async def _load(
         self, key: str, owner: str | None
     ) -> tuple[bytes, Session]:
-        raw = await self._call("GET", key)
-        return raw, self._owned(raw, owner)
+        raw, session, _, _ = await self._load_turn(key, owner)
+        return raw, session
 
     async def read(self, token: str, owner: str | None):
         return (await self._load_turn(self._key(token), owner))[1]
@@ -465,13 +479,19 @@ class RedisSessions(Sessions):
         return previous.decode("ascii") or None
 
     async def _load_turn(self, key: str, owner: str | None):
+        # Charge the round trip against the lifetime. Only the API cache
+        # needs the absolute Redis time.
+        started = self.clock()
         record = await self._script(
             _READ_TURN, [key, key + ":turn", key + ":attempts"]
         )
         if record is None:
             raise SessionError(503, "session_store_unavailable")
-        raw, claim, attempts, expiry = record
+        raw, claim, attempts, expiry, ttl = record
+        if ttl <= 0:
+            raise SessionError(410, "session_expired")
         session = self._owned(raw, owner)
+        session.expires = started + ttl / 1000
         session.expires_at_ms = expiry
         return raw, session, claim, attempts
 
@@ -626,22 +646,29 @@ class RedisSessions(Sessions):
         for _ in range(CAS_ATTEMPTS):
             raw, session, _, _ = await self._load_turn(key, owner)
             self.check_turn(session, version)
-            result = await self._script(
-                _CLAIM,
-                [
-                    key,
-                    key + ":turn",
-                    key + ":cache-generation",
-                    key + ":attempts",
-                ],
-                raw,
-                claim,
-                TURN_LEASE_SECONDS * 1000,
-                version,
-                attempt or "",
-                MAX_TURN_ATTEMPTS,
-                int(protect_attempt),
-            )
+            try:
+                result = await self._script(
+                    _CLAIM,
+                    [
+                        key,
+                        key + ":turn",
+                        key + ":cache-generation",
+                        key + ":attempts",
+                    ],
+                    raw,
+                    claim,
+                    TURN_LEASE_SECONDS * 1000,
+                    version,
+                    attempt or "",
+                    MAX_TURN_ATTEMPTS,
+                    int(protect_attempt),
+                )
+            except (SessionError, asyncio.CancelledError):
+                # The claim may have run. Release only its lease, retaining
+                # the admission even when the search never reached the API.
+                with suppress(SessionError):
+                    await self._release_claim(key, claim, "", version)
+                raise
             if result == 2:
                 raise SessionError(429, "session_busy")
             if result == 3:
@@ -679,12 +706,38 @@ class RedisSessions(Sessions):
             raw, latest = await self._load(key, owner)
             if latest.version != version:
                 break
-            status = await self._update(key, raw, session, claim)
+            try:
+                status = await self._update(key, raw, session, claim)
+            except _UncertainCommandError:
+                status = await self._recover_update(
+                    key, owner, version, session, claim
+                )
             if status == -1:
                 break
             if status == 1:
                 return
         raise SessionError(409, "session_changed")
+
+    async def _recover_update(
+        self,
+        key: str,
+        owner: str | None,
+        version: int,
+        session: Session,
+        claim: str,
+    ):
+        """Resolve a lost update reply under the original turn lease."""
+        raw, current, holder, _ = await self._load_turn(key, owner)
+        if holder != claim.encode():
+            return -1
+        if current.version == version:
+            # Retry the fenced write once, with any concurrent overview
+            # change accounted for. The search has already run.
+            return await self._update(key, raw, session, claim)
+        # Only this claim can have published this snapshot ID.
+        if current.version == session.version and current.snapshot_id == claim:
+            return 1
+        return -1
 
     @asynccontextmanager
     async def turn(
@@ -729,16 +782,9 @@ class RedisSessions(Sessions):
     async def _release_claim(
         self, key: str, claim: str, attempt: str, version: int
     ):
-        # A second cancellation can arrive during cleanup. Join the bounded
-        # Redis call before returning the slot, even if cancellation repeats.
+        # Join cleanup before returning the slot, even if cancellation repeats.
         release = asyncio.create_task(
-            self._script(
-                _RELEASE,
-                [key + ":turn", key + ":attempts"],
-                claim,
-                attempt,
-                version,
-            )
+            self._release_with_retry(key, claim, attempt, version)
         )
         cancelled = False
         while not release.done():
@@ -752,6 +798,27 @@ class RedisSessions(Sessions):
             release.exception()
             raise asyncio.CancelledError
         release.result()
+
+    async def _release_with_retry(
+        self, key: str, claim: str, attempt: str, version: int
+    ):
+        # The script checks the claim before touching either key. Repeating
+        # it once is safe even if the first reply was lost after the refund.
+        for _ in range(2):
+            try:
+                async with asyncio.timeout(RELEASE_TIMEOUT_SECONDS):
+                    await self._script(
+                        _RELEASE,
+                        [key + ":turn", key + ":attempts"],
+                        claim,
+                        attempt,
+                        version,
+                    )
+            except (_UncertainCommandError, TimeoutError):
+                continue
+            else:
+                return
+        raise SessionError(503, "session_store_unavailable")
 
     async def _take_overview(self, key: str, owner: str | None, version: int):
         for _ in range(CAS_ATTEMPTS):

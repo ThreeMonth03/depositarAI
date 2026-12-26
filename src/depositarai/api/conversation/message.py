@@ -1,4 +1,4 @@
-"""Read the message, check its subject and let an agent answer."""
+"""Understand the message."""
 
 import asyncio
 import logging
@@ -9,6 +9,7 @@ from typing import ClassVar, NamedTuple
 from depositarai.api.shared.admission import Busy
 from depositarai.api.shared.backend import (
     BackendFailure,
+    LocalBackend,
     observe_stage,
 )
 from depositarai.api.shared.model_service import checked_by_answer_model
@@ -18,7 +19,7 @@ from depositarai.http_server.request_audit import log_diagnostic
 from . import catalog_answers, scope, second_opinion
 from .agents import answer as agents
 from .agents.catalog_search import SEARCH_MODELS
-from .context import Request, TurnContext
+from .context import TurnContext
 from .flow import MessagePiece
 from .turn.mentions import (
     Mention,
@@ -29,9 +30,6 @@ from .turn.mentions import (
 from .turn.roles import (
     KINDS,
     OVERRULED_KINDS,
-)
-from .wire.condition_edits import (
-    ConditionEditRequest,
 )
 from .wire.public_replies import MESSAGES
 from .wire.turn_replies import TurnResponse
@@ -63,23 +61,8 @@ class Judged(NamedTuple):
     refusal_if_no_plan: str | None = None
 
 
-class Dispatch(MessagePiece[Request]):
-    """Distinguish a message from an edit in the condition row."""
-
-    Input = Request
-    Output: ClassVar[dict[str, type]] = {
-        "message": TurnRequest,
-        "edit": ConditionEditRequest,
-    }
-
-    async def run(self, turn: TurnContext, value: Request):
-        if isinstance(value, ConditionEditRequest):
-            return "edit", value
-        return "message", value
-
-
 class ReadMessage(MessagePiece[TurnRequest, TurnRequest]):
-    """Find conditions in the words and on the map.
+    """Find dates, places, formats and other filters in the message.
 
     Return a replacement TurnRequest before this step. Here it becomes
     turn.request for later steps. After this point change the value passed
@@ -148,14 +131,25 @@ class ReadMessage(MessagePiece[TurnRequest, TurnRequest]):
         return mention
 
 
+def has_separate_subject(backend: LocalBackend):
+    """Overflow may use only a subject model independent of the answer."""
+    slots = getattr(backend, "model_slots", None)
+    return not checked_by_answer_model() and (
+        not slots or slots.separate_scope()
+    )
+
+
 class JudgeMessage(MessagePiece[MessageReading, TurnRequest]):
-    """Decide what the message may ask for."""
+    """Decide whether the site may answer."""
 
     Input = MessageReading
     Output: ClassVar[dict[str, type]] = {
         "judged": Judged,
+        "agents": Judged,
         "refused": TurnResponse,
     }
+
+    optional = ("agents",)
 
     def __init__(self):
         self._answer_only = checked_by_answer_model()
@@ -171,15 +165,15 @@ class JudgeMessage(MessagePiece[MessageReading, TurnRequest]):
         if isinstance(decision, TurnResponse):
             return "refused", decision
         turn.let_through = bool(decision.allowed_kinds)
+        site = turn.extensions
+        if "agents" in self.connected and site and site.agents:
+            return "agents", decision
         return "judged", decision
 
     async def _crowded(
         self, turn: TurnContext[TurnRequest], read: MessageReading
     ):
         """Ask only the independent subject model, once, or return busy."""
-        slots = getattr(turn.backend, "model_slots", None)
-        if self._answer_only or (slots and not slots.separate_scope()):
-            raise Busy()
         try:
             with observe_stage("Check"):
                 async with asyncio.timeout(CROWDED_CHECK_SECONDS):
@@ -295,7 +289,7 @@ class JudgeMessage(MessagePiece[MessageReading, TurnRequest]):
 
 
 class AskAgents(MessagePiece[Judged, TurnRequest]):
-    """Offer a harmless message to the operator's agents."""
+    """Let an agent of this site answer, if one fits the question."""
 
     Input = Judged
     Output: ClassVar[dict[str, type]] = {

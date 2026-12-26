@@ -57,10 +57,10 @@ INPUTS = {
     "gateway-settings": "gatewaySettings",
     "sessions-settings": "sessionsSettings",
 }
-OFFICE = "office-origin-settings"  # `entry.proxy.settings` names it.
+LISTENER_SETTINGS = "office-origin-settings"
 
 
-def vm_address(value: str):
+def front_machine_address(value: str):
     if type(value) is not str or not value.endswith("/32"):
         raise ValueError("vm_address_invalid")
     return proxy_tls_config.ipv4(value.removesuffix("/32"))
@@ -74,7 +74,7 @@ FORMS = {
         "at the end, such as https://search.example.org",
     ),
     "entry.proxy.frontMachineCIDR": (
-        vm_address,
+        front_machine_address,
         "one IPv4 address with /32, such as 192.0.2.7/32",
     ),
     "entry.proxy.clientFingerprints": (
@@ -288,13 +288,13 @@ def show_images(folder: str | Path):
 
 def require_listener(values: Mapping[str, Any]):
     """Report independent listener errors before reading any certificates."""
-    entry, office = values["entry"], values["entry"]["proxy"]
+    entry, proxy = values["entry"], values["entry"]["proxy"]
     given = {
         "inputs.entryTLS": (values.get("inputs") or {}).get("entryTLS"),
         "entryPolicy": values.get("entryPolicy"),
         "entry.origin": entry.get("origin"),
-        "entry.proxy.frontMachineCIDR": office.get("frontMachineCIDR"),
-        "entry.proxy.clientFingerprints": office.get("clientFingerprints"),
+        "entry.proxy.frontMachineCIDR": proxy.get("frontMachineCIDR"),
+        "entry.proxy.clientFingerprints": proxy.get("clientFingerprints"),
     }
     missing = [name for name, value in given.items() if not value]
     _require(not missing, f"set {', '.join(missing)}")
@@ -306,6 +306,15 @@ def require_listener(values: Mapping[str, Any]):
             errors.append(f"{name}: expected {form}")
     if errors:
         raise ReleaseError("\n".join(errors))
+
+
+def summaries_enabled(values: Mapping[str, Any]) -> bool | None:
+    """Read summary availability from the complete Helm values."""
+    models = values.get("models", {})
+    enabled = models.get("reranker", {}).get("enabled")
+    if isinstance(enabled, bool):
+        return enabled and bool(models.get("answer"))
+    return None
 
 
 def entry_mode(namespace: str, name: str):
@@ -333,7 +342,7 @@ def entry_mode(namespace: str, name: str):
 def render(namespace: str, values: Mapping[str, Any], title: str):
     """Return the files of each object for the site with these values."""
     require_listener(values)
-    inputs, office = values["inputs"], values["entry"]["proxy"]
+    inputs, proxy = values["inputs"], values["entry"]["proxy"]
     switch = entry_mode(namespace, inputs.get("entryMode", ""))
     if not values["entryPolicy"].get("tightened_quotas"):
         _require(
@@ -370,13 +379,15 @@ def render(namespace: str, values: Mapping[str, Any], title: str):
             )
             .decode()
             .split(),
-            office_peer=vm_address(office["frontMachineCIDR"]),
-            client_fingerprints=office["clientFingerprints"],
+            front_machine_peer=front_machine_address(
+                proxy["frontMachineCIDR"]
+            ),
+            client_fingerprints=proxy["clientFingerprints"],
             country_collector=collector,
             namespace=namespace,
         )
     files = {name: settings[key] for name, key in INPUTS.items()}
-    return {**files, OFFICE: settings["officeOriginSettings"]}
+    return {**files, LISTENER_SETTINGS: settings["officeOriginSettings"]}
 
 
 def render_inner(namespace: str, entry_tls: str):
@@ -486,9 +497,9 @@ def _release_values(
 
 def _entry_files(namespace: str, values: Mapping[str, Any], title: str):
     """Choose the listener, the inner gateway or the site's own settings."""
-    office = _proxy(values)
+    proxy = _proxy(values)
     inputs = values.get("inputs", {})
-    if _uses_listener(office):
+    if _uses_listener(proxy):
         files = render(namespace, values, title)
     elif inputs.get("entryTLS") and (
         not inputs.get("gatewaySettings")
@@ -517,7 +528,7 @@ def _settings_objects(
     gateway_config.add_page(gateway, public)
     installed = installed_inputs(folder) | values.get("inputs", {})
     installed = {name: installed.get(key) for name, key in INPUTS.items()}
-    installed[OFFICE] = _proxy(values).get("settings")
+    installed[LISTENER_SETTINGS] = _proxy(values).get("settings")
     country = values.get("countryCollector", {}).get("release")
     objects, names = [], {}
     print("Settings that change (- installed, + new):")
@@ -528,8 +539,8 @@ def _settings_objects(
         names[name] = objects[-1]["metadata"]["name"]
     inputs = {INPUTS[name]: names[name] for name in INPUTS if name in names}
     bindings = {"inputs": inputs}
-    if OFFICE in names:
-        bindings["entry"] = {"proxy": {"settings": names[OFFICE]}}
+    if LISTENER_SETTINGS in names:
+        bindings["entry"] = {"proxy": {"settings": names[LISTENER_SETTINGS]}}
     if country and "entry-settings" in names:
         bindings["countryCollector"] = {
             "entrySettings": names["entry-settings"]

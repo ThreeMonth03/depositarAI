@@ -28,6 +28,7 @@ from depositarai.catalog import resources
 from depositarai.catalog.build import normalize
 from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.errors import CatalogError
+from depositarai.operations import refresh_policy
 from depositarai.operations.documents import enrichment, extractor
 from depositarai.operations.metadata_sync import transport
 from depositarai.operations.metadata_sync.errors import MetadataSourceError
@@ -59,6 +60,10 @@ _DAMAGED = (*_ERRORS, TypeError, LookupError, AttributeError, RecursionError)
 class InvalidFileLimitError(ValueError):
     """A limit failed validation. Only the field name and bound are public."""
 
+    def __init__(self, field: str):
+        self.field = field
+        super().__init__(refresh_policy.file_limit_message(field))
+
 
 @dataclass(frozen=True)
 class Limits:
@@ -76,11 +81,9 @@ class Limits:
 
     def __post_init__(self):
         for name, value in vars(self).items():
-            least = 0 if name in {"per_night", "reread_per_night"} else 1
+            least = refresh_policy.FILE_LIMIT_MINIMUMS[name]
             if type(value) is not int or value < least:
-                raise InvalidFileLimitError(
-                    f"files.{name}: expected an integer of {least} or more"
-                )
+                raise InvalidFileLimitError(name)
 
 
 class _Reader(Protocol):
@@ -297,6 +300,7 @@ def _encoding(raw: bytes, file_format: str):
 def _entry(
     reader: _Reader,
     raw: bytes,
+    digest: str,
     resource: Mapping[str, Any],
     dataset_url: str,
     manifest_sha256: str,
@@ -309,7 +313,6 @@ def _entry(
         expected_format=file_format,
         header_policy="first_record",
     )
-    digest = hashlib.sha256(raw).hexdigest()
     if report["input_sha256"] != digest:
         raise extractor.ExtractorError("document_extractor_input_changed")
     if "page_count" in report:
@@ -465,6 +468,8 @@ def _validate_attempt(entry: Mapping[str, Any]):
     pages = entry.get("page_count", 1)
     if type(pages) is not int or pages < 0:
         raise ValueError
+    if type(entry.get("may_require_ocr", False)) is not bool:
+        raise ValueError
     _validate_reason(entry)
 
 
@@ -517,6 +522,7 @@ class PendingExtraction:
         # The catalog that the site uses at the start of the night.
         self.manifest_sha256 = manifest_sha256
         self.today = datetime.now(timezone.utc).date()
+        self._removed = False
         # What came out, for the result of the refresh.
         self.counts = dict.fromkeys(
             (
@@ -553,7 +559,7 @@ class PendingExtraction:
                 try:
                     self._read(routed_bundle, built, texts, deadline)
                 finally:
-                    if not self.counts["read"]:
+                    if not self.counts["read"] and not self._removed:
                         self.memory.pop("catalog", None)
         except StoppedError as reason:
             stopped_by["stopped_by"] = str(reason)
@@ -726,6 +732,27 @@ class PendingExtraction:
         self.memory["catalog"] = self.manifest_sha256
         self.save()
 
+    def _previous(
+        self,
+        texts: dict[str, list[dict[str, Any]]],
+        dataset_id: str,
+        identifier: str,
+        digest: str,
+    ):
+        # A replacement invalidates the old text even if the reader fails.
+        known = texts.get(dataset_id, [])
+        for item in known:
+            if item["context"]["resource_id"] != identifier:
+                continue
+            if item["content_sha256"] == digest:
+                return item
+            known.remove(item)
+            if not known:
+                del texts[dataset_id]
+            self._removed = True
+            break
+        return None
+
     def _add(
         self,
         raw: bytes,
@@ -737,6 +764,9 @@ class PendingExtraction:
         """Add a text, or raise the error that would stop the whole build."""
         entry = self.memory["tried"][resource["id"]]
         entry.pop("reason")
+        digest = hashlib.sha256(raw).hexdigest()
+        dataset_id = dataset["dataset_id"]
+        previous = self._previous(texts, dataset_id, resource["id"], digest)
         encoding = _encoding(raw, resource["format"].strip().upper())
         entry["encoding"] = encoding
         entry["guessed"] = encoding == "cp950" or (
@@ -747,19 +777,11 @@ class PendingExtraction:
         status, text = _entry(
             self.reader,
             raw,
+            digest,
             resource,
             dataset["url"],
             manifest_sha256,
             entry,
-        )
-        known = texts.get(dataset["dataset_id"], [])
-        previous = next(
-            (
-                item
-                for item in known
-                if item["context"]["resource_id"] == resource["id"]
-            ),
-            None,
         )
         if previous and _keep_previous(previous, text):
             self.counts["kept"] += 1
@@ -770,11 +792,12 @@ class PendingExtraction:
                 self.counts[status] += 1
             return
         if text:
+            known = texts.get(dataset_id, [])
             known = [item for item in known if item is not previous]
             known.append(text)
             known.sort(key=lambda item: item["context"]["resource_id"])
             normalize.resource_enrichment(dataset, known, {}, sealed=True)
-            texts[dataset["dataset_id"]] = known
+            texts[dataset_id] = known
             entry["profile_sha256"] = text["profile_sha256"]
             if entry.get("may_require_ocr"):
                 self.counts["partial"] += 1

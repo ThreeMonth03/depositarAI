@@ -25,6 +25,8 @@ from depositarai.operations.metadata_sync import ckan, transport, visibility
 from depositarai.operations.shared.digests import canonical_json_sha256
 from depositarai.serialization import strict_json
 
+from .cluster import withdrawal_list
+
 if TYPE_CHECKING:
     from depositarai.catalog.bundle import CatalogBundle
 
@@ -79,8 +81,7 @@ def _validate_approval(program: str, entry: Mapping[str, Any]):
 def _read(fd: int):
     """Read the differences. A file that can't be read accepts nothing.
 
-    An approval is optional, but the hourly check must go on without it. Only
-    the check takes a dataset that became private out of the search.
+    An approval is optional, but the hourly check must go on without it.
     """
     try:
         found = strict_json(
@@ -208,33 +209,30 @@ def review_retirement(
     }
 
 
-def confirmed_gone(cluster: Cluster, spec: Mapping[str, Any]):
-    """Return what the hourly check found private or deleted at the source."""
-    [volume] = [
-        item
-        for item in spec["template"]["spec"]["volumes"]
-        if item["name"] == "eligibility"
-    ]
-    listed = cluster.get("configmap", volume["configMap"]["name"])
-    withdrawn = eligibility.parse(
-        listed["data"][eligibility.FILE_NAME].encode("ascii")
+def _listed(cluster: Cluster, spec: Mapping[str, Any]):
+    configmap = cluster.get("configmap", withdrawal_list(spec))
+    listed = eligibility.parse(
+        configmap["data"][eligibility.FILE_NAME].encode("ascii")
     )
-    return {
-        key
-        for key, entry in withdrawn.datasets.items()
-        if entry["evidence"] in visibility.GONE
-    }
+    return configmap, listed
 
 
-def _confirmed_missing(missing: set[str], deadline: float):
-    """Apply the hourly check's rule to new absences in two short scans."""
-    if len(missing) > withdrawals.MAX_CONFIRMATIONS:
-        return False
+def _confirmed_missing(
+    missing: set[str], deadline: float, approved: frozenset[str]
+):
+    """Check unapproved absences first and collect definite withdrawals."""
+    pending = missing - approved
+    ordered = sorted(pending) + sorted(missing & approved)
+    confirmed = {}
+    complete = len(pending) <= withdrawals.MAX_CONFIRMATIONS
     pace = transport.Pace()
     pace.wait_from_now()
-    for key in sorted(missing):
+    for key in ordered[: withdrawals.MAX_CONFIRMATIONS]:
         answer = pace.fetch(visibility.dataset_state, key, deadline=deadline)
         if answer in visibility.GONE:
+            confirmed[key] = answer
+            continue
+        if key in approved:
             continue
         # A public record may have left a filtered catalog.
         if (
@@ -243,8 +241,8 @@ def _confirmed_missing(missing: set[str], deadline: float):
             and pace.fetch(ckan.outside_filter, key, deadline=deadline)
         ):
             continue
-        return False
-    return True
+        complete = False
+    return confirmed, complete
 
 
 def review(
@@ -253,33 +251,45 @@ def review(
     spec: Mapping[str, Any],
     diff: Mapping[str, Any],
     before: CatalogBundle,
-    checks: Sequence[Mapping[str, Any]],
+    *,
+    oversized: Sequence[str] = (),
 ):
     """Compare what changed at the source with the limits."""
     root = config["root"]
     states = dict.fromkeys(diff["missing"]) | {
         item["dataset_id"]: item["after_state"] for item in diff["changed"]
     }
-    waived = frozenset(key for key, _ in states.items() & accepted(root))
+    approved = frozenset(key for key, _ in states.items() & accepted(root))
     missing = set(diff["missing"])
-    gone = confirmed_gone(cluster, spec) & missing if missing else set()
-    waived |= gone
+    configmap, listed = (
+        _listed(cluster, spec) if missing else ({}, eligibility.EMPTY)
+    )
+    gone = {
+        key
+        for key in missing & listed.ids
+        if listed.datasets[key]["evidence"] in visibility.GONE
+    }
     status, reason, counts = refresh_policy.review(
         diff,
         refresh_policy.DEFAULT_MAX_MISSING,
         refresh_policy.DEFAULT_MAX_CHANGED,
-        waived=waived,
+        waived=approved | gone,
     )
-    # Approval waives a size limit. Only the source can confirm an absence.
-    unconfirmed = missing - gone
-    if (
-        status == "changed"
-        and unconfirmed
-        and len(checks) == 2
-        and all(check["max_delta"] > 0 for check in checks)
-        and not _confirmed_missing(unconfirmed, cluster.deadline)
-    ):
-        status, reason = "paused", "refresh_unconfirmed_missing"
+    # Both scans saw these IDs but the records exceeded the catalog limit.
+    unconfirmed = missing - gone - set(oversized)
+    if status == "changed" and unconfirmed:
+        confirmed, complete = _confirmed_missing(
+            unconfirmed, cluster.deadline, approved
+        )
+        if confirmed:
+            # The hourly check also reads this module for approvals.
+            from . import visibility as watchdog
+
+            watchdog.publish_missing(
+                cluster, root, configmap, listed, confirmed
+            )
+        if not complete:
+            status, reason = "paused", "refresh_unconfirmed_missing"
     result = {"status": status, "reason": reason, "diff": counts}
     if reason in refresh_policy.ACCEPTABLE:
         titles = {row["dataset_id"]: row["title"] for row in before.documents}

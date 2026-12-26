@@ -11,6 +11,8 @@ from hypothesis import strategies as st
 
 from depositarai.api.retrieval import index, query
 from depositarai.api.retrieval.engine import RetrievalEngine
+from depositarai.api.retrieval.pins import pin_first
+from depositarai.api.retrieval.ranking import ordered_rows
 from depositarai.api.retrieval.schemas import RetrievalRequest
 from depositarai.api.shared.config import Settings
 from depositarai.api.shared.identifiers import (
@@ -189,3 +191,28 @@ def test_withdrawn_identifiers_cannot_be_pinned_by_a_link(withdrawn):
             key = row["dataset_id"]
             expected = [] if key in withdrawn else [key]
             assert [match.dataset_id for match in matches] == expected
+
+
+@settings(max_examples=24)
+@given(
+    size=st.integers(2, 20),
+    position=st.integers(1, 19),
+    title=st.sampled_from(
+        ["River water quality", "河川水質監測", "Station 2.5"]
+    ),
+)
+def test_a_recalled_unique_title_beats_a_stronger_distractor(
+    size, position, title
+):
+    rows = [result(i, 1 / i) for i in range(1, size + 1)]
+    slot = min(position, size - 1)
+    chosen = rows[slot] | {"title": title}
+    rows[slot] = chosen
+    key = chosen["dataset_id"]
+    report = {
+        "rerank_status": "applied",
+        "_relevant": {rows[0]["dataset_id"]},
+        "_scores": {r["dataset_id"]: 6.0 - i for i, r in enumerate(rows)},
+    }
+    pin_first(RetrievalRequest(query=title), report, rows, title, ())
+    assert ordered_rows(rows, report)[0]["dataset_id"] == key

@@ -12,59 +12,30 @@ from depositarai.api.retrieval.schemas import (
 )
 from depositarai.api.shared.schemas import StrictModel
 from depositarai.catalog.formats import MAX_EXTENSION_CHARS, literal_extension
+from depositarai.catalog.names import read_names
 from depositarai.conditions.query import (
-    FORMAT_SPELLINGS,
     FORMATS,
     FormatName,
 )
 
 MAX_FORMAT_VALUES = 4
 
-FORMAT_FULL_NAMES = {
-    "JUPYTER NOTEBOOK": "IPYNB",
-    "JUPYTER 筆記本": "IPYNB",
-    "JUPYTER 笔记本": "IPYNB",
-    "NETCDF": "NC",
-    "NETWORK COMMON DATA FORM": "NC",
-    "PORTABLE DOCUMENT FORMAT": "PDF",
-    "PORTABLE NETWORK GRAPHICS": "PNG",
-    "SCALABLE VECTOR GRAPHICS": "SVG",
-    "TAGGED IMAGE FILE FORMAT": "TIFF",
-    "EXTENSIBLE MARKUP LANGUAGE": "XML",
-    # https://www.ogc.org/standards/kml/
-    "KEYHOLE MARKUP LANGUAGE": "KML",
-    # https://www.ogc.org/standards/gml/
-    "GEOGRAPHY MARKUP LANGUAGE": "GML",
-    # https://www.topografix.com/gpx.asp
-    "GPS EXCHANGE FORMAT": "GPX",
-    # https://learn.microsoft.com/en-us/office/compatibility/office-file-format-reference
-    "OPENDOCUMENT SPREADSHEET": "ODS",
-    # https://www.loc.gov/preservation/digital/formats/fdd/fdd000398.shtml
-    "OFFICE OPEN XML SPREADSHEET": "XLSX",
-    # https://www.rfc-editor.org/info/rfc4180
-    "COMMA SEPARATED VALUES": "CSV",
-    # https://www.iana.org/assignments/media-types/text/tab-separated-values
-    "TAB SEPARATED VALUES": "TSV",
-    # https://www.rfc-editor.org/info/rfc8259
-    "JAVASCRIPT OBJECT NOTATION": "JSON",
-    # https://www.loc.gov/preservation/digital/formats/fdd/fdd000531.shtml
-    "TAPE ARCHIVE": "TAR",
-    # https://www.loc.gov/preservation/digital/formats/fdd/fdd000450.shtml
-    "ROSHAL ARCHIVE": "RAR",
-}
+FORMAT_WORDS = read_names(
+    "format",
+    FORMATS,
+    "bare",
+    "names",
+    "office",
+    "literal",
+    "spreadsheet",
+    "editable",
+    "mixed",
+    reserved=FORMATS,
+)
 FORMAT_ALIASES = {
-    **FORMAT_SPELLINGS,
-    **FORMAT_FULL_NAMES,
-    "JPG": "JPEG",
-    "TIF": "TIFF",
-    "HTM": "HTML",
-    "YML": "YAML",
-    "SHAPEFILE": "SHP",
-    "MARKDOWN": "MD",
-    "EXCEL": "XLSX",
-    "WORD": "DOCX",
-    "逗號分隔": "CSV",
-    "逗号分隔": "CSV",
+    word: values[0]
+    for kind in ("bare", "names", "office", "literal")
+    for word, values in FORMAT_WORDS[kind].items()
 }
 FORMAT_SPECIFIER = re.compile(
     r"(?:\s|[,，:：–—-]|\bfiles?\b|[檔档]案?|格式)*"
@@ -78,10 +49,12 @@ _FORMAT_NAME_SPACING = re.compile(r"[-\s]+")
 def format_word_values(word: str) -> tuple[str, ...]:
     """Map a matched format word to its canonical values."""
     word = _FORMAT_NAME_SPACING.sub(" ", word.upper())
-    if word.startswith("SPREADSHEET") or word.endswith(("試算表", "试算表")):
-        return ("CSV", "XLSX")
-    if word.startswith(("可編輯", "可编辑", "EDITABLE ")):
-        return ("DOCX",)
+    singular = word.removesuffix("S")
+    if singular in FORMAT_WORDS["spreadsheet"]:
+        return FORMAT_WORDS["spreadsheet"][singular]
+    editable = singular.replace(" 文件", "文件")
+    if editable in FORMAT_WORDS["editable"]:
+        return FORMAT_WORDS["editable"][editable]
     if (
         word.endswith("S")
         and word not in FORMATS

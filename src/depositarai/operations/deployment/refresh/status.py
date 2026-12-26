@@ -113,7 +113,10 @@ def _file_streak(record: Mapping[str, Any]):
         reason = record.get("reason")
         if record["status"] not in SUCCEEDED:
             return {}
-        if reason not in refresh_policy.FILE_REASONS:
+        if (
+            not isinstance(reason, str)
+            or reason not in refresh_policy.FILE_REASONS
+        ):
             return {}
         ended = datetime.fromisoformat(record["ended_at"])
         since = datetime.fromisoformat(
@@ -147,6 +150,47 @@ def _record_files(status: dict[str, Any], previous: Mapping[str, Any]):
             )
 
 
+def _diagnosis(result: Mapping[str, Any]):
+    """Use the same allowlist across both sides of the public record."""
+    outcome = result["status"]
+    reason = result.get("reason")
+    if outcome == "failed":
+        allowed = refresh_policy.FAILURE_REASONS
+    elif outcome == "paused":
+        allowed = refresh_policy.PAUSE_REASONS
+    elif outcome in SUCCEEDED:
+        allowed = refresh_policy.FILE_REASONS
+    else:
+        allowed = {
+            "prepare_deadline",
+            "scheduler_capacity",
+            "promotion_window_missed",
+            "already_started",
+        }
+    if not isinstance(reason, str) or reason not in allowed:
+        return {}
+    details: dict[str, Any] = {"reason": reason}
+    if reason == "refresh_space":
+        details.update(refresh_policy.space_details(result))
+    if reason == "k3s_refresh_file_limit_invalid":
+        field = result.get("file_limit")
+        if (
+            isinstance(field, str)
+            and field in refresh_policy.FILE_LIMIT_MINIMUMS
+        ):
+            details["file_limit"] = field
+    return details
+
+
+def _public_outcome(result: Mapping[str, Any]):
+    outcome = result["status"]
+    if outcome in ("blocked", "scheduler_capacity_unavailable"):
+        return {**result, "status": "failed", "reason": outcome}
+    if outcome not in SUCCEEDED | QUIET | {"paused"}:
+        return {**result, "status": "failed"}
+    return result
+
+
 def _publish(result: Mapping[str, Any]):
     now = datetime.now(timezone.utc).isoformat()
     previous = _previous()
@@ -155,6 +199,9 @@ def _publish(result: Mapping[str, Any]):
         # Keep the outcome of the run that did tonight's work.
         return
     success = _last_success(previous)
+    result = _public_outcome(result)
+    if result["status"] == "failed":
+        result = {**result, "reason": refresh_policy.failure_reason(result)}
     if result["status"] in SUCCEEDED:
         success = now
     status = {
@@ -162,12 +209,9 @@ def _publish(result: Mapping[str, Any]):
         "ended_at": now,
         "last_success_at": success,
     }
-    if reason := result.get("reason"):
-        status["reason"] = reason
-    if "next_step" in result:
-        if "error_code" in result:
-            status["reason"] = result["error_code"]
-        status["next_step"] = result["next_step"]
+    details = _diagnosis(result)
+    status.update(details)
+    status.update(refresh_policy.next_step(status))
     if "kubeconfig" in result:
         status["kubeconfig"] = _credential(result)
     _record_files(status, previous)
@@ -229,6 +273,8 @@ def last_refresh():
     """Read the last scheduled result without copying free text into output."""
     record = _previous()
     try:
+        if record["status"] in ("blocked", "scheduler_capacity_unavailable"):
+            record = _public_outcome(record)
         outcome = record["status"]
         if outcome not in SUCCEEDED | QUIET | {"failed", "paused"}:
             return None
@@ -240,13 +286,8 @@ def last_refresh():
             "ended_at": ended.isoformat(),
             "last_success_at": _last_success(record),
         }
-        reason = record.get("reason")
-        if (
-            outcome == "paused"
-            and isinstance(reason, str)
-            and reason in refresh_policy.PAUSE_REASONS
-        ):
-            result["reason"] = reason
+        if outcome in ("paused", "failed"):
+            result.update(_diagnosis(record))
         if "kubeconfig" in record:
             result["kubeconfig"] = _credential(record)
         result.update(_file_streak(record))

@@ -22,7 +22,7 @@ import pytest
 from depositarai.operations.deployment import proxy_tls_config as edge
 from tests.integration.network_fixture import retry_networks
 from tests.integration.public_entry.entry_fixture import reserve_port
-from tests.support.public_entry_images import office_vm_service
+from tests.support.public_entry_images import front_proxy_service
 
 pytestmark = pytest.mark.docker(job="entry-gateway")
 
@@ -162,7 +162,7 @@ class NativeFirstHopBudgetTests(unittest.TestCase):
             "NATIVE_TLS_DIR": str(directory),
             "NATIVE_TLS_ABUSE_SCRIPT": str(edge.ASSETS / edge.ABUSE_SCRIPT),
             "NATIVE_TLS_CONFIG_SHA256": sha256(rendered).hexdigest(),
-            "NATIVE_TLS_IMAGE": office_vm_service()["image"],
+            "NATIVE_TLS_IMAGE": front_proxy_service()["image"],
         }
         cls.addClassCleanup(cls.command, "down", "--timeout", "2")
         listener.close()

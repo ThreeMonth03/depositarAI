@@ -4,7 +4,7 @@ import { expect, test } from "@playwright/test";
 import { topicLink } from "../src/copy-link";
 import type { SearchMessage } from "../src/search/messages";
 import { anonymousAccess, privateAccess } from "./access-fixture";
-import { searchEnded } from "./ask";
+import { searchEnded, submitWithEnter } from "./ask";
 import { conditions, fixture, reply, results } from "./english-fixture";
 
 test("literal links belong only to typed messages without help", () => {
@@ -49,7 +49,7 @@ const box = (page: Page, language: Language = "zh-TW") =>
 
 async function search(page: Page, language: Language, question: string) {
   await box(page, language).fill(question);
-  await box(page, language).press("Enter");
+  await submitWithEnter(page);
 }
 
 const linkTo = (question: string) =>
@@ -283,7 +283,7 @@ for (const way of ["by itself", "by hand"] as const)
       await expect(box(page)).toHaveValue(question);
       await page.getByRole("button", { name: "重新驗證" }).click();
     }
-    await expect(box(page)).toBeEnabled();
+    await searchEnded(page);
     await expect(box(page)).toHaveValue(question);
     await expect(page).toHaveURL(/\/$/);
     expect(calls).toEqual(["/api/access", "/api/access"]);

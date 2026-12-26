@@ -13,6 +13,7 @@ import type {
   PublicSession,
 } from "../src/generated/public-types";
 import { privateAccess } from "./access-fixture";
+import { submitWithEnter } from "./ask";
 
 const datasetTitle = "河川水質監測紀錄";
 export const switchToChinese = "Switch to Chinese, 中文";
@@ -127,7 +128,7 @@ export const advance = (page: Page) =>
 
 export async function search(page: Page, query = "Find river monitoring data") {
   await advance(page).fill(query);
-  await advance(page).press("Enter");
+  await submitWithEnter(page);
 }
 
 export async function fixture(

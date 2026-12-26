@@ -828,6 +828,11 @@ h1[tabindex="-1"]:focus,
   color: var(--muted);
 }
 
+/* Reserve the same space for an empty box and a multiline draft. */
+.viewport:has(.search-progress) .composer textarea {
+  max-height: var(--target);
+}
+
 .composer button {
   border: 0;
   background: var(--action);
@@ -1660,8 +1665,12 @@ figure.resource-context,
 }
 
 .resource-name > span {
-  flex: none;
   font-size: var(--text-xs);
+}
+
+/* An unlinked file is a span too. Only the format keeps its width. */
+.resource-name > span:first-child:not(:last-child) {
+  flex: none;
 }
 
 .resource-context a {
@@ -1912,6 +1921,14 @@ figure.resource-context,
 .overview-cite:hover {
   background: var(--action);
   color: var(--on-action);
+}
+
+@media (forced-colors: active) {
+  /* Keep the ring inside the clipped line, clear of the one-pixel border. */
+  .overview-cite:focus-visible {
+    outline-color: Highlight;
+    outline-offset: -4px;
+  }
 }
 
 .overview-status {
@@ -2607,5 +2624,51 @@ figure.resource-context,
 
   .condition-action.tucked {
     display: revert;
+  }
+}
+
+@media print {
+  .app-shell:has(.results)
+    :is(
+      button:not(:where(.condition-control > :first-child)),
+      .condition-remove,
+      .condition-editor,
+      .header-actions,
+      .composer-area,
+      .copy-link,
+      .result-export,
+      .compare-choice,
+      .answer-feedback,
+      .card-feedback
+    ) {
+    display: none;
+  }
+
+  /* Keep the count of omitted results without the button or arrow. */
+  .app-shell:has(.results) .more-results-toggle[aria-expanded="false"] {
+    display: contents;
+    color: var(--ink);
+  }
+
+  .more-results-toggle > span {
+    display: none;
+  }
+
+  .card-title {
+    break-inside: avoid;
+    break-after: avoid;
+    text-wrap: wrap;
+  }
+
+  .card-title a {
+    display: block;
+  }
+
+  .card-title a::after {
+    display: block;
+    content: attr(href);
+    overflow-wrap: anywhere;
+    font-size: var(--text-sm);
+    font-weight: normal;
   }
 }

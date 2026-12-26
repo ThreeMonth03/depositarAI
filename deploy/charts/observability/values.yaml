@@ -2,7 +2,8 @@ collectLogs: true
 # Count ephemeral country observations from the product entry.
 collectCountry: false
 storageClassName: observability-quota
-# Every Pod of a site has one of these labels. Older sites keep the second.
+# Select the site's Pods by their application label. New sites use depositarai.
+# Older sites keep depositarai-shadow so their Services still select them.
 productPodSelector: app.kubernetes.io/name in (depositarai,depositarai-shadow)
 # Read product logs in this namespace. Empty uses the release namespace.
 productNamespace: ""

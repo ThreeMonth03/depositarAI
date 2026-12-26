@@ -113,6 +113,31 @@ def test_scheduled_reason_survives_without_advice(site, reason):
     assert "next_step" not in public
 
 
+def test_public_record_discards_untrusted_diagnostics(site):
+    site.refresh(
+        {
+            "status": "failed",
+            "reason": "private",
+            "error_code": "private",
+            "next_step": "private",
+        }
+    )
+    assert "private" not in site.status_file.read_text()
+    assert "reason" not in refresh_status.last_refresh()
+
+
+@pytest.mark.parametrize("code", ["blocked", "scheduler_capacity_unavailable"])
+def test_refusals_are_readable_as_failures(site, code):
+    refresh_status.record({"status": code, "exception": "private"})
+    saved = json.loads(site.status_file.read_bytes())
+    assert saved["status"] == "failed" and saved["reason"] == code
+    assert "private" not in json.dumps(saved)
+    for status in ("failed", code):
+        site.status_file.write_text(json.dumps({**saved, "status": status}))
+        last = refresh_status.last_refresh()
+        assert last["status"] == "failed" and last["reason"] == code
+
+
 def test_previous_timer_still_records_a_result(site):
     site.refresh(ValueError("blocked"), options=("--scheduled",))
     assert site.check() == "refresh_failed"

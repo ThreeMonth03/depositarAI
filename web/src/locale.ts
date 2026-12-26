@@ -106,7 +106,9 @@ function show(next: Locale, texts: typeof zhTW) {
       label: name[language],
     }));
     messages.helpElsewhere = messages.emergency;
-    messages.distressMessage = messages.support;
+    const { support } = messages;
+    messages.distressMessage = support;
+    messages.notices = { ...messages.notices, distress: () => support };
     messages.helpNote = messages.helpLines.length
       ? messages.helpLines
           .map(({ number, label }) => `${number} ${label}`)

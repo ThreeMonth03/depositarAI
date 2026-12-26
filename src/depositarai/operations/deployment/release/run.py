@@ -243,8 +243,8 @@ class Release(SlotSync, RoutedVerification):
             replica_set_deployments=self.scale_down_owners(live, scale_downs),
             scale_down_only=scale_down_only,
         )
-        self.office_gap = _office_origin_change(rendered, old, live)
-        report["office_origin_template_changed"] = self.office_gap
+        self.listener_changed = _listener_changed(rendered, old, live)
+        report["office_origin_template_changed"] = self.listener_changed
         print(json.dumps(report), flush=True)
         _require(not report["reasons"], "scheduler capacity")
         return previous, live, candidate
@@ -721,7 +721,7 @@ class Release(SlotSync, RoutedVerification):
         return revision
 
 
-def _office_origin_change(
+def _listener_changed(
     rendered: Deployments, old: Deployments, live: Deployments
 ):
     name = "office-origin"
@@ -827,7 +827,7 @@ def _apply_release(
     print(f"release_revision={revision}")
     _print_receipt(
         revision=revision,
-        office_origin_template_changed=transaction.office_gap,
+        office_origin_template_changed=transaction.listener_changed,
         **fields,
     )
 

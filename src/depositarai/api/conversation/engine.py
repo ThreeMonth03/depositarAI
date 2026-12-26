@@ -4,43 +4,29 @@ import asyncio
 import logging
 import time
 from contextlib import AsyncExitStack
-from typing import ClassVar, Literal
 
 from depositarai.api.retrieval.engine import RetrievalEngine
-from depositarai.api.retrieval.schemas import (
-    RetrievalRequest,
-    RetrievalResponse,
-    RetrievalText,
-)
 from depositarai.api.shared.admission import Busy, FairQueue, ScoreSession
 from depositarai.api.shared.backend import (
     LocalBackend,
-    observe_stage,
 )
 from depositarai.api.shared.config import Settings
-from depositarai.api.shared.stages import Action
-from depositarai.conditions.clock import normalize_context
 from depositarai.http_server.request_audit import log_diagnostic
 
 from .agents.load import Extensions, extensions_from_environment
-from .changes import conditions
-from .commit import (
-    record_commit,
-)
 from .context import TurnContext
 from .dates.calendar_cache import calendar_turn_cache
 from .execute.answer import finish_reply
-from .execute.search import retrieval_failure
-from .flow import MessagePiece, run
-from .message import Judged, rejected
+from .flow import run
+from .message import Judged, has_separate_subject, rejected
 from .planning import NoPlan
 from .wire.condition_edits import (
     ConditionEditRequest,
     InvalidCatalogConditionError,
 )
-from .wire.public_replies import MESSAGES, UNAVAILABLE
+from .wire.public_replies import UNAVAILABLE
 from .wire.turn_replies import TurnResponse
-from .wire.types import SearchState, TurnRequest
+from .wire.types import TurnRequest
 
 LOGGER = logging.getLogger(__name__)
 _QUEUE_CAUSES = {
@@ -66,8 +52,7 @@ class ConversationEngine:
         self.extensions = extensions or extensions_from_environment(
             literal=settings.literal_search
         )
-        # Admission keys with a plain search running: one each, so one
-        # network or client cannot hold every plain search.
+        # Direct callers without a network still share the two CPU slots.
         self.plain_keys = set()
 
     @calendar_turn_cache()
@@ -97,6 +82,7 @@ class ConversationEngine:
             request,
             *options,
             arrived=now,
+            network=network,
             started=now,
             extensions=self.extensions,
         )
@@ -145,6 +131,7 @@ class ConversationEngine:
                 # Only the planner can distinguish a new topic from a
                 # follow-up. A plain search would replace the whole state.
                 or request.state.has_search
+                or not has_separate_subject(self.backend)
             ):
                 raise
             log_diagnostic(
@@ -153,13 +140,14 @@ class ConversationEngine:
                 turn.request_id,
                 cause=str(busy) if str(busy) in _QUEUE_CAUSES else "busy",
             )
-            await stack.enter_async_context(self.search.plain_capacity())
-            key = client if network is None else network
-            if key in self.plain_keys:
-                raise Busy("plain search already running") from None
-            if key is not None:
-                self.plain_keys.add(key)
-                stack.callback(self.plain_keys.discard, key)
+            await stack.enter_async_context(
+                self.search.plain_capacity(network, wait=True)
+            )
+            if network is None and client is not None:
+                if client in self.plain_keys:
+                    raise Busy("plain search already running") from None
+                self.plain_keys.add(client)
+                stack.callback(self.plain_keys.discard, client)
             return True
         return False
 
@@ -202,54 +190,3 @@ class ConversationEngine:
                 failure=turn.failure or None,
             )
             return turn.response("unavailable", UNAVAILABLE)
-
-
-class PlainSearch(MessagePiece[NoPlan]):
-    """Search literally for a first message, keeping any existing search."""
-
-    Input = NoPlan
-    possible_models = ("embedding",)
-    Output: ClassVar[dict[str, type]] = {"reply": TurnResponse}
-
-    async def run(self, turn: TurnContext, value: NoPlan):
-        reason: Literal["none", "plan_unavailable"] = "none"
-        if value.cause is not None:
-            log_diagnostic(
-                LOGGER,
-                "conversation_degraded",
-                turn.request_id,
-                cause=value.cause,
-            )
-            if turn.request.state.has_search:
-                return "reply", turn.response("unavailable", UNAVAILABLE)
-            reason = "plan_unavailable"
-        return "reply", await self._plain(turn, reason)
-
-    async def _plain(
-        self, turn: TurnContext, reason: Literal["none", "plan_unavailable"]
-    ):
-        """Search for the literal text on the CPU, without conditions."""
-        turn.stage = "plain_search"
-        text, previous = turn.request.query, turn.request.state
-        state = SearchState(topic=text)
-        result = await turn.retrieval.plain_search(
-            RetrievalRequest(query=text, top_k=turn.request.top_k),
-            turn.request_id,
-            admitted=turn.crowded,
-        )
-        result["context_used"] = normalize_context(turn.clock)
-        search = RetrievalResponse.model_validate(result)
-        turn.timing |= {"search_" + k: v for k, v in search.timing_ms.items()}
-        if search.status != "ok":
-            return retrieval_failure(turn, search)
-        with observe_stage("Commit"):
-            dropped = [field for field, *_ in conditions(previous)]
-            record_commit(Action.NEW_SEARCH, previous, state, dropped)
-        return turn.response(
-            "degraded",
-            MESSAGES["degraded" if reason == "none" else reason],
-            state=state,
-            search=search,
-            reason=reason,
-            retrieval_text=RetrievalText(query=text),
-        )

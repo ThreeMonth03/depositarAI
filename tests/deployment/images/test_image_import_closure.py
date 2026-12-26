@@ -63,6 +63,7 @@ def _modules_of_the_flow() -> set[str]:
         step["class"].rpartition(".")[0]
         for steps in flows.values()
         for step in steps
+        if "class" in step
     }
 
 

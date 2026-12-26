@@ -295,6 +295,30 @@ class CatalogQuestions(unittest.TestCase):
         self.assertIn("air quality", reply.message)
         self.assertEqual(self.backend.calls, [])
 
+    def test_a_site_step_can_pass_ordinary_plans_through_count(self):
+        counter = CountCatalog()
+        counter.connected = frozenset({"search", "answered"})
+        for query in ("river water quality", "氣候"):
+            request = TurnRequest(query=query)
+            turn = TurnContext(
+                self.engine.settings,
+                self.backend,
+                self.engine.search,
+                request,
+                "test",
+                arrived=0,
+                started=0,
+            )
+            read = MessageReading(request.state, (), False)
+            decision = PlannerDecision(
+                Judged(read, ("new_search",)),
+                Reply(kind="new_search", topic=query),
+            )
+            self.assertEqual(
+                ("search", decision), asyncio.run(counter.run(turn, decision))
+            )
+        self.assertEqual(self.backend.calls, [])
+
     def test_count_waits_for_the_search_slot_before_translating(self):
         self.backend.plan = {"kind": "count", "topic": "air quality"}
         self.backend.translation = {"topic_zh": "空氣品質"}

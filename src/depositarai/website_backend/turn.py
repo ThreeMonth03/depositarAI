@@ -259,7 +259,9 @@ async def send_turn_and_update_session(
                 }
             )
     except UpstreamError as error:
-        session.upstream_busy = error.status == 429
+        # A charged refusal ran the subject check. Keep its attempt so
+        # a lost reply cannot authorize another submission.
+        session.upstream_busy = error.status == 429 and not error.charged
         response = _upstream_problem(error, problem)
         response.charged = error.charged
     finally:

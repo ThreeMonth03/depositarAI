@@ -9,11 +9,14 @@ from typing import Any
 from uuid import uuid4
 
 from depositarai.catalog.build.identity import RECIPE_VERSION
+from depositarai.catalog.bundle import CatalogBundle
 from depositarai.operations.catalog import (
     chunks,
+    reuse,
 )
 from depositarai.operations.catalog.transport import (
     OpenSearchClient,
+    TransportError,
 )
 from depositarai.operations.deployment.release import capacity
 from depositarai.operations.metadata_sync import (
@@ -79,7 +82,6 @@ def prepare(
 def disk_space(
     root: Path, active: Mapping[str, Any], client: OpenSearchClient
 ):
-    page = "docs/guide/operations/nightly-refresh.md#make-room-on-the-disk"
     index = catalog_index_name(active)
     try:
         status, data = client.request("GET", f"/{index}/_stats/store")
@@ -88,15 +90,30 @@ def disk_space(
         check(data["_shards"]["failed"] == 0)
         store = data["indices"][index]["primaries"]["store"]["size_in_bytes"]
         check(type(store) is int and store > 0)
+    except (OSError, ValueError, KeyError, TypeError):
+        return {"space_error": "index_size"}
+    try:
         bundle = Path(active["bundle_path"])
         size = sum(file.stat().st_size for file in bundle.iterdir())
         check(size > 0)
         missing = 2 * (size + store) - shutil.disk_usage(root).free
     except (OSError, ValueError, KeyError, TypeError):
-        return f"Check the catalog and index sizes. See Make room ({page})."
+        return {"space_error": "disk_usage"}
     if missing > 0:
-        return f"Need {missing} bytes more. Make room ({page})."
+        return {"missing_bytes": missing}
     return None
+
+
+def _inventory_matches(
+    client: OpenSearchClient, bundle: CatalogBundle, index: str
+):
+    try:
+        reuse.verify_stored_inventory(client, bundle, index)
+    except TransportError:
+        raise
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return False
+    return True
 
 
 def prepare_catalog(
@@ -129,7 +146,7 @@ def prepare_catalog(
         return {
             "status": "failed",
             "reason": "refresh_space",
-            "next_step": problem,
+            **problem,
         }
     progress.stage = "scheduler_capacity"
     generation = uuid4().hex[:16]
@@ -161,11 +178,19 @@ def prepare_catalog(
     progress.oversized_record_ids = last.get("oversized_record_ids")
     remaining(cluster.deadline, 1)
     result = difference.review(
-        cluster, cfg, spec, report["diff"], bundle, checks
+        cluster,
+        cfg,
+        spec,
+        report["diff"],
+        bundle,
+        oversized=progress.oversized_record_ids or (),
     )
     if rejected(state, report.get("bundle_id", active["bundle_id"])):
         return {"status": "paused", "reason": "catalog_rejected"}
     if result["status"] == "unchanged":
+        progress.stage = "verify_inventory"
+        if not _inventory_matches(client, bundle, catalog_index_name(active)):
+            return {"status": "failed", "reason": "refresh_index_mismatch"}
         return {**result, "fetched_at": report["fetched_at"]}
     if result["status"] != "changed":
         return result

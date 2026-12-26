@@ -518,6 +518,70 @@ for (const cause of ["offline", "503", "invalid", "timeout"])
     ]);
   });
 
+test("a saved search keeps the focus and the word typed across both reads", async ({
+  page,
+}) => {
+  const access = Promise.withResolvers<void>();
+  const resume = Promise.withResolvers<void>();
+  await earlier(page, () => resume.promise);
+  await page.route("**/api/access", async (route) => {
+    await access.promise;
+    return route.fallback();
+  });
+  await page.reload();
+  const box = advance(page);
+  await box.fill("Birds");
+  const read = page.waitForRequest("**/api/session");
+  access.resolve();
+  await read;
+  await expect(page.locator(".search-progress")).toBeVisible();
+  await expect(box).toBeFocused();
+  await page.keyboard.type(" and more");
+  resume.resolve();
+  await expect(action(page, 1)).toBeVisible();
+  await expect(box).toBeFocused();
+  await expect(box).toHaveValue("Birds and more");
+});
+
+test("stopping a reload before a session opens keeps the draft", async ({
+  page,
+}) => {
+  const hold = Promise.withResolvers<void>();
+  await earlier(page, () => hold.promise);
+  await page.reload();
+  const box = advance(page);
+  await expect(page.locator(".search-progress")).toBeVisible();
+  await box.fill("Birds");
+  await page.getByRole("button", { name: "Stop waiting" }).click();
+  await expect(box).toHaveValue("Birds");
+  await expect(box).toBeFocused();
+  hold.resolve();
+});
+
+test("an expired search keeps the draft typed during access", async ({
+  page,
+}) => {
+  await earlier(page);
+  const gate = Promise.withResolvers<void>();
+  await page.route("**/api/access", async (route) => {
+    await gate.promise;
+    return route.fallback();
+  });
+  await page.route("**/api/session", (route) =>
+    route.fulfill({
+      status: 410,
+      json: { error: { code: "session_expired" } },
+    }),
+  );
+  await page.reload();
+  await advance(page).fill("Birds in 2024");
+  gate.resolve();
+  await expect(activeAlert(page)).toContainText("no longer kept");
+  await expect(advance(page)).toHaveValue("Birds in 2024");
+  await expect(page.getByRole("search").getByRole("button")).toBeEnabled();
+  await expect(page.locator(".message")).toHaveCount(0);
+});
+
 test("a failed access check keeps the search for retry", async ({ page }) => {
   await earlier(page);
   await page.route("**/api/access", (route) => route.abort(), { times: 1 });
@@ -569,7 +633,7 @@ for (const outcome of endings) {
     expect(await handle(page)).toBeNull();
     expect(reads).toBe(1);
     await page.reload();
-    await expect(advance(page)).toBeEnabled();
+    await searchEnded(page);
     expect(reads).toBe(1);
   });
 }

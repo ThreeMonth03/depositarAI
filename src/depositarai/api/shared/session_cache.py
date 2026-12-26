@@ -33,6 +33,13 @@ class SessionCache:
         kept.move_to_end(key)
         return kept[key][0]
 
+    def discard_scores(self, session: ScoreSession):
+        """Forget all scores of one conversation and cancel their expiry."""
+        kept = self.kinds["score"]
+        for key in tuple(kept):
+            if key[0] == session.key:
+                kept.pop(key)[1].cancel()
+
     def put(
         self,
         kind: str,

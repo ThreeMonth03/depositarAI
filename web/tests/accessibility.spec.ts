@@ -671,3 +671,28 @@ test("recording disclosure returns focus on Escape", async ({ page }) => {
   await expect(disclosure).toHaveJSProperty("open", false);
   await expectFocusMark(trigger);
 });
+
+test("the empty composer leaves Stop waiting clear at 200% text", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto("/?lang=en");
+  await page.addStyleTag({ content: "html { font-size: 200% }" });
+  await page.route("**/api/turn", () => {});
+  const box = page.getByRole("search").getByRole("textbox");
+  await box.fill("River");
+  await expect(page.getByRole("search").getByRole("button")).toBeEnabled();
+  await box.press("Enter");
+  const stop = page.getByRole("button", { name: "Stop waiting" });
+  await expect(stop).toBeInViewport();
+  await expect(box).toHaveValue("");
+  await expect
+    .poll(() =>
+      stop.evaluate(
+        (button) =>
+          button.getBoundingClientRect().bottom <=
+          document.querySelector(".composer-area")!.getBoundingClientRect().top,
+      ),
+    )
+    .toBe(true);
+});

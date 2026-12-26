@@ -44,21 +44,100 @@ class ShortScanTests(unittest.TestCase):
             patch.object(ckan, "SITE", SimpleNamespace(filter="parks")),
         ):
             fetch = pace.return_value.fetch
+
+            def check(*keys):
+                return difference._confirmed_missing(set(keys), 1, frozenset())
+
             fetch.side_effect = [visibility.PRIVATE, visibility.NOT_FOUND]
-            self.assertTrue(difference._confirmed_missing({"a", "b"}, 1))
-            self.assertFalse(difference._confirmed_missing({"a", "b", "c"}, 1))
+            self.assertEqual(
+                ({"a": visibility.PRIVATE, "b": visibility.NOT_FOUND}, True),
+                check("a", "b"),
+            )
+            fetch.side_effect = [visibility.PRIVATE, visibility.NOT_FOUND]
+            self.assertFalse(check("a", "b", "c")[1])
             fetch.side_effect = [visibility.PUBLIC, True, visibility.UNKNOWN]
-            self.assertFalse(difference._confirmed_missing({"a", "b"}, 1))
+            self.assertFalse(check("a", "b")[1])
             fetch.side_effect = [visibility.PUBLIC, True]
-            self.assertTrue(difference._confirmed_missing({"a"}, 1))
+            self.assertEqual(({}, True), check("a"))
             fetch.side_effect = [visibility.UNKNOWN, True]
-            self.assertFalse(difference._confirmed_missing({"a"}, 1))
-            self.assertEqual(8, fetch.call_count)
+            self.assertFalse(check("a")[1])
+            self.assertEqual(10, fetch.call_count)
             with patch.object(ckan, "SITE", SimpleNamespace(filter="")):
                 fetch.side_effect = [visibility.PUBLIC]
-                self.assertFalse(difference._confirmed_missing({"a"}, 1))
+                self.assertFalse(check("a")[1])
 
-    def test_an_approval_cannot_confirm_an_absence(self):
+    def test_two_hundred_changes_and_one_confirmed_removal(self):
+        diff = {
+            "status": "review_required",
+            "added": [],
+            "changed": [
+                {"dataset_id": str(i), "after_state": "a" * 64}
+                for i in range(200)
+            ],
+            "missing": ["gone"],
+            "review_reasons": [],
+        }
+        with (
+            patch.object(difference, "accepted", return_value=set()),
+            patch.object(
+                difference, "_listed", return_value=({}, eligibility.EMPTY)
+            ),
+            patch.object(difference.transport, "Pace") as pace,
+            patch.object(watchdog, "publish_missing") as publish,
+        ):
+            pace.return_value.fetch.return_value = visibility.NOT_FOUND
+            result = difference.review(
+                SimpleNamespace(deadline=1),
+                {"root": "fixture"},
+                {},
+                diff,
+                None,
+            )
+            self.assertEqual("changed", result["status"])
+            self.assertEqual(
+                {"gone": visibility.NOT_FOUND}, publish.call_args.args[-1]
+            )
+
+    def test_accepted_absences_over_the_budget_can_proceed(self):
+        missing = [str(i) for i in range(101)]
+        diff = {
+            "status": "review_required",
+            "added": [],
+            "changed": [],
+            "missing": missing,
+            "review_reasons": [],
+        }
+        with (
+            patch.object(
+                difference,
+                "accepted",
+                return_value=set(dict.fromkeys(missing).items()),
+            ),
+            patch.object(
+                difference, "_listed", return_value=({}, eligibility.EMPTY)
+            ),
+            patch.object(difference.transport, "Pace") as pace,
+            patch.object(ckan, "SITE", SimpleNamespace(filter="parks")),
+            patch.object(watchdog, "publish_missing") as publish,
+        ):
+            fetch = pace.return_value.fetch
+            fetch.side_effect = [visibility.PUBLIC] * 99 + [visibility.PRIVATE]
+            result = difference.review(
+                SimpleNamespace(deadline=1),
+                {"root": "fixture"},
+                {},
+                diff,
+                None,
+            )
+            self.assertEqual("changed", result["status"])
+            self.assertEqual(100, fetch.call_count)
+            publish.assert_called_once()
+            self.assertEqual(
+                {sorted(missing)[99]: visibility.PRIVATE},
+                publish.call_args.args[-1],
+            )
+
+    def test_approval_still_checks_for_withdrawals(self):
         diff = {
             "status": "review_required",
             "added": [],
@@ -69,26 +148,18 @@ class ShortScanTests(unittest.TestCase):
         cluster = SimpleNamespace(deadline=1)
         with (
             patch.object(difference, "accepted", return_value={("a", None)}),
-            patch.object(difference, "confirmed_gone", return_value=set()),
             patch.object(
-                difference, "_confirmed_missing", return_value=False
+                difference, "_listed", return_value=({}, eligibility.EMPTY)
+            ),
+            patch.object(
+                difference, "_confirmed_missing", return_value=({}, True)
             ) as confirm,
         ):
-            for deltas, expected in (
-                ([1, 1], "paused"),
-                ([1, 0], "changed"),
-                ([1], "changed"),
-            ):
-                result = difference.review(
-                    cluster,
-                    {"root": "fixture"},
-                    {},
-                    diff,
-                    None,
-                    [{"max_delta": n} for n in deltas],
-                )
-                self.assertEqual(expected, result["status"])
-            confirm.assert_called_once_with({"a"}, 1)
+            result = difference.review(
+                cluster, {"root": "fixture"}, {}, diff, None
+            )
+            self.assertEqual("changed", result["status"])
+            confirm.assert_called_once_with({"a"}, 1, frozenset({"a"}))
 
     def test_only_unconfirmed_removals_need_another_source_request(self):
         diff = {
@@ -98,22 +169,31 @@ class ShortScanTests(unittest.TestCase):
             "missing": ["a"],
             "review_reasons": [],
         }
-        scans = [{"max_delta": 1}] * 2
         with (
             patch.object(difference, "accepted", return_value=set()),
-            patch.object(difference, "confirmed_gone", return_value={"a"}),
+            patch.object(
+                difference,
+                "_listed",
+                return_value=(
+                    {},
+                    SimpleNamespace(
+                        ids={"a"},
+                        datasets={"a": {"evidence": visibility.PRIVATE}},
+                    ),
+                ),
+            ),
             patch.object(difference, "_confirmed_missing") as confirm,
         ):
             cluster = SimpleNamespace(deadline=1)
             result = difference.review(
-                cluster, {"root": "fixture"}, {}, diff, None, scans
+                cluster, {"root": "fixture"}, {}, diff, None
             )
             self.assertEqual("changed", result["status"])
             confirm.assert_not_called()
             diff["review_reasons"] = ["dataset_count_more_than_doubled"]
             diff["missing"] = ["b"]
             result = difference.review(
-                cluster, {"root": "fixture"}, {}, diff, None, scans
+                cluster, {"root": "fixture"}, {}, diff, None
             )
             self.assertEqual("refresh_count_anomaly", result["reason"])
             confirm.assert_not_called()
@@ -327,6 +407,12 @@ class RecipeRetirementTests(DifferenceFixture):
 class NightlyDifferenceTests(DifferenceFixture):
     document_count = 45
 
+    def setUp(self):
+        super().setUp()
+        self.use_patch(
+            visibility, "dataset_state", return_value=visibility.NOT_FOUND
+        )
+
     def assert_paused(self, result, reason):
         self.assertEqual(
             ("paused", reason), (result["status"], result["reason"])
@@ -359,6 +445,23 @@ class NightlyDifferenceTests(DifferenceFixture):
         self.assertEqual(
             self.document_count - GONE, self.state()["active"]["documents"]
         )
+
+    def test_accept_public_absence_only_for_the_named_dataset(self):
+        missing = self.rows.pop()["id"]
+        with patch.object(
+            visibility, "dataset_state", return_value=visibility.PUBLIC
+        ):
+            paused = self.night(15)
+            self.assert_paused(paused, "refresh_unconfirmed_missing")
+            self.assertIn("k3s-difference", paused["next_step"])
+            self.accept(paused)
+            self.rows.pop()
+            second = self.night(16)
+            self.assert_paused(second, "refresh_unconfirmed_missing")
+            self.assertNotEqual(paused["difference"], second["difference"])
+            self.accept(second)
+            self.assertEqual("refreshed", self.night(17)["status"])
+            self.assertNotIn(missing, self.withdrawn)
 
     def test_an_approval_covers_nothing_that_happens_later(self):
         del self.rows[:21]

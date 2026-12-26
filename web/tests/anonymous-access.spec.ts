@@ -251,9 +251,7 @@ test("a user principal never enables search", async ({ page }) => {
   );
   await page.goto("/");
   await expect(activeAlert(page)).toContainText("暫時無法確認使用狀態");
-  await expect(
-    page.getByRole("textbox", { name: "搜尋或追問" }),
-  ).toBeDisabled();
+  await expect(page.getByRole("button", { name: "送出搜尋" })).toBeDisabled();
   await expectNoLogin(page);
 });
 

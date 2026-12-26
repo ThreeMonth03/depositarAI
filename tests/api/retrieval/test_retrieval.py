@@ -67,6 +67,7 @@ from tests.support.dataset_fixtures import (
     browse_bundle,
     condition_parts,
     formats,
+    ranked_with_digests,
     report,
     result,
 )
@@ -1456,6 +1457,64 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
         self.backend.retrieval["manifest_sha256"] = "c" * 64
         self.assertEqual([("氣候", 1)], await ranked())
         self.assertEqual([], await ranked())
+
+    async def test_changed_model_falls_back_once_for_this_session(self):
+        self.backend.retrieval = report("氣候", count=1)
+        self.backend.rerank = ranked_with_digests([1])
+        await self.search()
+
+        self.backend.retrieval = report("氣候", count=2)
+        self.backend.rerank = ranked_with_digests([3])
+        self.backend.rerank["_reranker_digests"][0] = "e" * 64
+        result = await self.search()
+        self.assertEqual("fallback", result["rerank_status"])
+        self.assertEqual(["rerank_unavailable"], result["warnings"])
+        self.assertEqual(IDS[:2], [c["dataset_id"] for c in result["cards"]])
+        self.assertIsNone(result["rerank_scores"])
+        self.assertFalse(self.engine.session_cache.kinds["score"])
+        self.backend.rerank = ranked_with_digests([1, 3])
+        self.backend.rerank["_reranker_digests"][0] = "e" * 64
+        for _ in range(4):
+            result = await self.search()
+            self.assertEqual("applied", result["rerank_status"])
+            self.assertEqual(IDS[1], result["cards"][0]["dataset_id"])
+        self.assertEqual(
+            [("氣候", 1), ("氣候", 1), ("氣候", 2)], self.rerank_calls()
+        )
+
+    async def test_disagreement_only_clears_the_sessions_ranking(self):
+        cache = self.engine.session_cache
+        other = dataclasses.replace(SESSION, key="e" * 64)
+        key = (other.key, "catalog", "model", "version", b"key")
+        cache.put("score", other, {key: (1, None)})
+        cache.put("translation", SESSION, {(SESSION.key, "water"): "水"})
+
+        async def call(operation, payload, timeout):
+            return ranked_with_digests([1], payload["query"] * 64)
+
+        rank = self.engine.reranker.rank_passages
+        scope = (SESSION, "catalog")
+        await rank(["a"], ["river"], call, float("inf"), scope)
+        await rank(["b"], ["lake"], call, float("inf"), scope)
+        with self.assertRaisesRegex(ValueError, "versions disagree"):
+            await rank(["a", "c"], ["river", "sea"], call, float("inf"), scope)
+        self.assertEqual([key], list(cache.kinds["score"]))
+        self.assertEqual(
+            "水", cache.get("translation", (SESSION.key, "water"))
+        )
+
+    async def test_separate_calls_must_agree_even_without_replay(self):
+        async def call(operation, payload, timeout):
+            if payload["query"] == "water":
+                return ranked_with_digests([1])
+            return ranked_with_digests([2], "e" * 64)
+
+        for scope in (None, (SESSION, "catalog")):
+            with self.subTest(scope=scope), self.assertRaises(ValueError):
+                await self.engine.reranker.rank_passages(
+                    ["water", "水"], ["river", "河"], call, float("inf"), scope
+                )
+        self.assertFalse(self.engine.session_cache.kinds["score"])
 
     async def test_a_partial_order_cannot_replace_scores_from_another_turn(
         self,

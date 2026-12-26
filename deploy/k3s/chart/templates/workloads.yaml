@@ -16,7 +16,7 @@
 {{- $proxy := .Values.entry.proxy }}
 {{- $slot := (.Values.refresh | default dict).slot }}
 {{- $first := include "depositarai.firstSlot" . }}
-{{- $office := or $proxy.precheck $proxy.enabled }}
+{{- $withListener := or $proxy.precheck $proxy.enabled }}
 {{- $ai := .Values.aiConcurrency }}
 {{- range $role := list "scope" "answer" }}
 {{- $slots := printf "%s_slots" $role }}
@@ -27,7 +27,7 @@
 {{- $_ := set $faults $reason true }}
 {{- end }}
 {{- end }}
-{{- if $office }}
+{{- if $withListener }}
 {{- $_ := set $groups "office-origin" (list "office-origin") }}
 {{- end }}
 {{- $storage := dict "opensearch-search" "index"
@@ -192,7 +192,7 @@ spec:
       containers:
         {{- range $name := $containers }}
         {{- $contract := deepCopy (get $contracts $name) }}
-        {{- if and $office (eq $name "public-edge") }}
+        {{- if and $withListener (eq $name "public-edge") }}
         {{- $_ := merge $contract.mounts.entryTLS (dict
           "office-hop-ca.pem" "/run/secrets/local-tls/office-hop-ca.pem"
           "public-edge-hop.pem" "/run/secrets/local-tls/public-edge-hop.pem"
@@ -302,7 +302,7 @@ spec:
         {{- include "depositarai.input" (dict "root" $ "key" $key) | nindent 8 }}
         {{- end }}
         {{- end }}
-{{- if and (ne $group "office-origin") (not $primary.onDemand) (or (ne $group "public-edge") $office) }}
+{{- if and (ne $group "office-origin") (not $primary.onDemand) (or (ne $group "public-edge") $withListener) }}
 ---
 apiVersion: v1
 kind: Service

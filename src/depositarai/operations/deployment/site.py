@@ -11,16 +11,22 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, TextIO
 
+from depositarai import eligibility
 from depositarai.operations import refresh_policy
 from depositarai.serialization import strict_json
 
 from . import storage
-from .refresh import inspection, record
+from .refresh import inspection, record, withdrawal_status
 from .release import commands, settings, start, verify
 
 ERRORS = inspection.ERRORS
 COMMAND = inspection.COMMAND
 CLUSTER_HINT = f"sudo env KUBECONFIG={start.KUBECONFIG} {COMMAND}"
+SUMMARY_MODES = {
+    "manual": ", when a visitor asks for one",
+    "automatic": ", for each search with good results",
+    "unknown": ", mode unknown",
+}
 
 
 def _read(tool: str, scope: Sequence[str], action: str, *args: str) -> Any:
@@ -70,17 +76,40 @@ def _sites():
     return sites
 
 
-def _entry(scope: Sequence[str], values: Mapping[str, Any]):
-    if values["publicEntry"]["enabled"] is False:
-        return "private"
-    switch = _name(values["inputs"]["entryMode"])
-    data = _read("kubectl", scope, "get", "configmap", switch).get("data", {})
+def _entry(data: Mapping[str, Any]):
     mode = data.get("open")
     if mode is None:
         return "closed"
     if mode not in ("normal", "tightened"):
         raise ValueError
     return "open" if mode == "normal" else "limited"
+
+
+def _switch(
+    scope: Sequence[str], values: Mapping[str, Any], report: dict[str, Any]
+):
+    private = values["publicEntry"]["enabled"] is False
+    if private:
+        report["entry"] = "private"
+    name = values["inputs"]["entryMode"]
+    data = {}
+    if name:
+        switch = _read("kubectl", scope, "get", "configmap", _name(name))
+        data = switch.get("data", {})
+    mode = data.get("summary", "automatic")
+    if mode in ("manual", "automatic"):
+        report["summary_mode"] = mode
+    if not private:
+        report["entry"] = _entry(data)
+
+
+def _withdrawals(scope: Sequence[str], values: Mapping[str, Any]):
+    inputs = values["inputs"]
+    name = inputs.get("withdrawals") or inputs["eligibility"]
+    data = _read("kubectl", scope, "get", "configmap", _name(name))["data"]
+    listed = eligibility.parse(data[eligibility.FILE_NAME].encode("ascii"))
+    waiting = withdrawal_status.waiting_ids(listed, data)
+    return {"count": len(listed.ids), **withdrawal_status.report(waiting)}
 
 
 def _since(scope: Sequence[str], release: str):
@@ -273,7 +302,11 @@ def _summary(health: Mapping[str, Any]):
 
 
 def show_health(
-    health: Mapping[str, Any], *, step: str = "", stream: TextIO | None = None
+    health: Mapping[str, Any],
+    *,
+    step: str = "",
+    summary_mode: str = "",
+    stream: TextIO | None = None,
 ):
     """Show the same three lines after installation and in site."""
     failed = [
@@ -286,7 +319,10 @@ def show_health(
     }
     print(f"Site: {step or state[health.get('website')]}", file=stream)
     print(f"Search: {_search(health)}", file=stream)
-    print(f"Summary: {_summary(health)}", file=stream)
+    line = _summary(health)
+    if line.startswith("on "):
+        line += SUMMARY_MODES.get(summary_mode, "")
+    print(f"Summary: {line}", file=stream)
 
 
 def installed(scope: Sequence[str]):
@@ -360,6 +396,7 @@ def _report(namespace: str, release: str, method: str, config: Path | None):
             "next_refresh",
             "entry",
             "summaries",
+            "summary_mode",
             "hint",
         )
     )
@@ -381,12 +418,11 @@ def _report(namespace: str, release: str, method: str, config: Path | None):
     if lease and Path(lease).is_absolute() and lease.isprintable():
         report["site_lease"] = lease
     with _optional_read(report):
-        report["entry"] = _entry(scope, values)
+        _switch(scope, values, report)
     with _optional_read(report):
-        enabled = values["models"]["reranker"]["enabled"]
-        if isinstance(enabled, bool):
-            answer = values["models"].get("answer")
-            report["summaries"] = enabled and bool(answer)
+        report["withdrawals"] = _withdrawals(scope, values)
+    with _optional_read(report):
+        report["summaries"] = settings.summaries_enabled(values)
     with _optional_read(report):
         service = _read("kubectl", scope, "get", "service", record.API)
         _serving(report, scope, service, values, config, root)
@@ -455,6 +491,13 @@ def _show(report: Mapping[str, Any]):
     if report["pending"]:
         print("Refresh interrupted or in progress. A slot is pending.")
     _show_last_refresh(report["last_refresh"])
+    if listed := report.get("withdrawals"):
+        print(
+            f"Withdrawn {listed['count']}  "
+            f"Public again {listed['waiting_for_refresh']}"
+        )
+        if listed.get("message"):
+            print(listed["message"])
     if report["timer"] == "off":
         print("Timer off")
     else:
@@ -463,7 +506,7 @@ def _show(report: Mapping[str, Any]):
     health = report["health"]
     if health["api"] is False and report["summaries"] is not None:
         health = {**health, "enabled": report["summaries"]}
-    show_health(health)
+    show_health(health, summary_mode=field("summary_mode"))
     if report["hint"]:
         print(report["hint"])
 

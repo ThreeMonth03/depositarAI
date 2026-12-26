@@ -35,6 +35,12 @@ function mayReload() {
 const isBroken = () =>
   unstyled || !document.getElementById("root")?.hasChildNodes();
 
+function showNotice() {
+  const { classList } = document.documentElement;
+  classList.add("start-failed");
+  classList.toggle("start-unstyled", unstyled);
+}
+
 function handleMissingFile() {
   if (reloading) return;
   if (isBroken() && mayReload()) {
@@ -44,16 +50,16 @@ function handleMissingFile() {
       () => {
         reloading = false;
         // The program can do without some files, for example the English texts.
-        if (isBroken()) location.reload();
+        if (!isBroken()) return;
+        const box =
+          document.querySelector<HTMLTextAreaElement>(".composer textarea");
+        if (box?.value || document.querySelector(".search-progress"))
+          showNotice();
+        else location.reload();
       },
       1000 + Math.random() * 2000,
     );
-  } else {
-    // index.html shows its notice if the page has no style, or is empty.
-    const { classList } = document.documentElement;
-    classList.add("start-failed");
-    classList.toggle("start-unstyled", unstyled);
-  }
+  } else showNotice();
 }
 
 showOneLanguage();
@@ -62,9 +68,9 @@ addEventListener(
   ({ target }) => {
     const style =
       target instanceof HTMLLinkElement && target.rel === "stylesheet";
-    // The first style sheet is that of the page. Later ones belong to one part.
-    if (style && target === document.querySelector("link[rel=stylesheet]"))
-      unstyled = true;
+    // The style sheet of the page stands in the body. Those of a part that
+    // loads later go into the head.
+    if (style && document.body.contains(target)) unstyled = true;
     if (style || target instanceof HTMLScriptElement) handleMissingFile();
   },
   true,

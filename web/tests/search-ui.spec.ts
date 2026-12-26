@@ -871,7 +871,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
       });
       await previewFixture(page, { hold });
       await page.goto("/");
-      await expect(textbox(page)).toBeEnabled();
+      await searchEnded(page);
       await expect(page.locator("html")).toHaveCSS("color-scheme", scheme);
       await expect(page.getByLabel("結果數")).toHaveCount(0);
       await expect(page.locator(".trace-choice")).toHaveCount(0);

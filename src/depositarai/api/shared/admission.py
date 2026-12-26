@@ -6,7 +6,6 @@ import asyncio
 import math
 import time
 from contextlib import asynccontextmanager
-from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Callable
 
@@ -20,6 +19,7 @@ SEARCH_WAITING = 4
 SEARCH_WAIT_SECONDS = 30
 # Reserve space before a short subject check and hold it through retrieval.
 PLAIN_SEARCH_CAPACITY = 2
+PLAIN_WAIT_SECONDS = 2
 # A missing client key: trusted direct callers, such as release probes, share
 # one place in the queue instead of taking one each.
 DIRECT_CLIENT = ""
@@ -33,8 +33,6 @@ SESSION_EXPIRY_HEADER = "X-Depositar-Session-Expiry"
 SESSION_TTL_SECONDS = LIMITS["searchMinutes"] * 60
 # Bounds of the Retry-After hint, in seconds.
 RETRY_AFTER_SECONDS = (2, 30)
-# The authenticated turn endpoint sets this from the BFF's network key.
-PUBLIC_PLAIN_LIMIT = ContextVar("public_plain_limit", default=None)
 
 # A request header with value "1" opts into the private body extension.
 RERANK_REPLAY_HEADER = "X-Search-Rerank-Replay-V3"
@@ -88,6 +86,9 @@ class ConcurrencyLimit:
         finally:
             self.used -= 1
             self.public_used -= public
+
+
+_Waiter = tuple[float, asyncio.Future[bool]]
 
 
 class FairQueue:
@@ -145,13 +146,18 @@ class FairQueue:
 
     @asynccontextmanager
     async def claim(
-        self, client: str | None = None, network: str | None = None
+        self,
+        client: str | None = None,
+        network: str | None = None,
+        *,
+        wait: bool = True,
     ):
         """Wait in line for a slot; raise ``Busy`` beyond the bounds.
 
         :param client: opaque client key; None for a direct caller.
         :param network: opaque source-network key; None keeps fairness
             between clients only.
+        :param wait: False refuses a claim that would have to wait.
         """
         key = DIRECT_CLIENT if client is None else client
         if key in self._clients:
@@ -159,6 +165,8 @@ class FairQueue:
         waiter = self._networks.get(network)
         if waiter is not None and not waiter.done():
             raise self._throttled("network", "network already waiting")
+        if not wait and self.used >= self.capacity:
+            raise Busy()
         line = self._waiting_line(network)
         self._clients.add(key)
         try:
@@ -171,6 +179,12 @@ class FairQueue:
                 self._release()
         finally:
             self._clients.discard(key)
+
+    def cancel_waiters(self):
+        """Cancel pending claims on shutdown."""
+        for line in (self._line, self._private, self._first):
+            for _, turn in line:
+                turn.cancel()
 
     def _waiting_line(self, network: str | None):
         private = self.private_reserve and network is None
@@ -201,7 +215,7 @@ class FairQueue:
 
     async def _acquire(
         self,
-        line: list[asyncio.Future[None]],
+        line: list[_Waiter],
         seconds: float,
         network: str | None = None,
     ):
@@ -210,35 +224,40 @@ class FairQueue:
         if self.used < self.capacity:
             self.used += 1
             return
-        turn = asyncio.get_running_loop().create_future()
-        line.append(turn)
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + seconds
+        turn: asyncio.Future[bool] = loop.create_future()
+        waiter = (deadline, turn)
+        line.append(waiter)
         if network is not None:
             self._networks[network] = turn
         try:
             if self.observe is not None:
                 self.observe("queue")
-            async with asyncio.timeout(seconds):
-                await turn
-        except TimeoutError:
-            if turn.done() and not turn.cancelled():
-                return  # The slot arrived together with the deadline.
-            self._leave(line, turn)
-            raise Busy("waited too long", self.retry_after()) from None
-        except BaseException:
-            if turn.done() and not turn.cancelled():
-                # Handed a slot after cancellation began: pass it on.
-                self._release()
-            else:
-                self._leave(line, turn)
+            async with asyncio.timeout_at(deadline):
+                granted = await turn
+        except BaseException as error:
+            self._abandon(line, waiter)
+            if isinstance(error, TimeoutError):
+                raise Busy("waited too long", self.retry_after()) from None
             raise
         finally:
             if network is not None and self._networks.get(network) is turn:
                 del self._networks[network]
 
-    @staticmethod
-    def _leave(line: list[asyncio.Future[None]], turn: asyncio.Future[None]):
-        if turn in line:
-            line.remove(turn)
+        if granted:
+            if loop.time() < deadline:
+                return
+            self._release()
+        raise Busy("waited too long", self.retry_after())
+
+    def _abandon(self, line: list[_Waiter], waiter: _Waiter):
+        _, turn = waiter
+        if waiter in line:
+            line.remove(waiter)
+        elif turn.done() and not turn.cancelled() and turn.result():
+            # A cancellation can arrive after the slot was transferred.
+            self._release()
 
     def _release(self):
         self.used -= 1
@@ -255,19 +274,25 @@ class FairQueue:
             self._private_next = False
             return True
         if self._handoff(self._line):
-            self._private_next = any(not turn.done() for turn in self._private)
+            self._private_next = any(
+                not turn.done() for _, turn in self._private
+            )
             return True
         self._private_next = False
         return self._handoff(self._private)
 
-    def _handoff(self, line: list[asyncio.Future[None]]):
+    def _handoff(self, line: list[_Waiter]):
         while line:
-            turn = line.pop(0)
-            if not turn.done():
-                # Transfer the slot before a new arrival can claim it.
-                turn.set_result(None)
-                self.used += 1
-                return True
+            deadline, turn = line.pop(0)
+            if turn.done():
+                continue
+            if turn.get_loop().time() >= deadline:
+                turn.set_result(False)
+                continue
+            # Transfer the slot before a new arrival can claim it.
+            turn.set_result(True)
+            self.used += 1
+            return True
         return False
 
     def _observe(self, seconds: float):

@@ -96,8 +96,9 @@ def _stored_record(item: Mapping[str, Any]):
         (choice.declared_labels(item), choice.declared_groups(item))
         for choice in CHOICES
     )
+    identifiers = tuple(declared_identifiers(item))
     presentation = presentation_digest(
-        display_row(corpus, item), tuple(declared_identifiers(item)), ()
+        display_row(corpus, item, identifiers), identifiers, ()
     )
     return compact_json(corpus), resources, choices, presentation
 

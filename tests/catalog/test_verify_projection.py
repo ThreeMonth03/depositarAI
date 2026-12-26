@@ -9,6 +9,7 @@ import tempfile
 import unittest
 from dataclasses import replace
 from pathlib import Path
+from unittest.mock import patch
 
 from depositarai import private_io
 from depositarai.catalog.build import builder
@@ -564,6 +565,22 @@ class CatalogVectorVerificationTests(unittest.TestCase):
         ):
             self.verify()
         self.assert_readonly()
+
+    def test_inventory_reads_only_identities_on_every_page(self):
+        with patch.object(verify_projection, "IDENTITY_PAGE_SIZE", 50):
+            verify_projection.verify_inventory(self.client, self.bundle, INDEX)
+        pages = [call[2] for call in self.client.calls]
+        self.assertEqual([0, 50, 100], [page["from"] for page in pages])
+        for page in pages:
+            self.assertEqual(
+                set(page["_source"]),
+                {
+                    "dataset_id",
+                    "url",
+                    "depositar_bundle_id",
+                    "depositar_document_sha256",
+                },
+            )
 
     def test_all_pages_of_a_large_catalog_are_read(self):
         with tempfile.TemporaryDirectory(

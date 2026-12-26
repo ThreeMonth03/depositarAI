@@ -77,6 +77,7 @@ class FileProblems(SyncFixture):
         row = report["publishers"][0]["files"][0]
         self.assertEqual(3, row["attempts"])
         self.assertIn("File reading is off", self.report())
+        self.assertIn("--cause failed", self.report())
 
     def test_disabled_reading_reports_only_saved_evidence(self):
         file = file_entry(1)
@@ -86,6 +87,7 @@ class FileProblems(SyncFixture):
         self.assertFalse(self.report("--json")["reading_enabled"])
         self.assertIn("File reading is off", self.report())
         self.assertNotIn("No file problems found", self.report())
+        self.assertNotIn("--cause", self.report())
         save(self.memory, {"tried": {file["id"]: attempt(file, "empty")}})
         report = self.report("--cause", "empty", "--json")
         self.assertFalse(report["reading_enabled"])
@@ -144,7 +146,9 @@ class FileProblems(SyncFixture):
         self.assertEqual(4, counts["not-found"])
         self.assertEqual(2, counts["refused"])
         self.assertEqual(set(counts), {cause for cause, _ in cases})
-        self.assertEqual(len(counts), len(self.report().splitlines()))
+        lines = self.report().splitlines()
+        self.assertEqual(len(counts) + 1, len(lines))
+        self.assertIn("file-problems CONFIG --cause not-found", lines[-1])
         groups = self.report("--cause", "not-found", "--json")["publishers"]
         self.assertEqual(["Parks", "Water"], [g["publisher"] for g in groups])
         self.assertEqual(3, len(groups[1]["files"]))
@@ -156,10 +160,37 @@ class FileProblems(SyncFixture):
         self.assertEqual(1, first["attempts"])
         self.assertEqual(404, first["http_status"])
         text = self.report("--cause", "refused")
+        self.assertNotIn("--cause", text)
         self.assertIn("403", text)
         self.assertIn("429", text)
         self.assertNotIn("broken", text.lower())
         self.assertNotIn("File 0", text)
+
+    def test_only_partly_read_pdfs_are_listed_as_partial(self):
+        cover, full, scan, old = files = [file_entry(i) for i in range(4)]
+        self.catalog(dataset(resources=files))
+        tried = {
+            cover["id"]: attempt(
+                cover, "read", page_count=3, may_require_ocr=True
+            ),
+            full["id"]: attempt(
+                full, "read", page_count=2, may_require_ocr=False
+            ),
+            scan["id"]: attempt(
+                scan, "empty", page_count=2, may_require_ocr=True
+            ),
+            old["id"]: attempt(old, "read"),
+        }
+        save(self.memory, {"tried": tried})
+        summary = self.report("--json")["causes"]
+        self.assertEqual(
+            {"partial": 1, "empty": 1},
+            {row["cause"]: row["files"] for row in summary},
+        )
+        groups = self.report("--cause", "partial", "--json")["publishers"]
+        self.assertEqual(
+            ["File 0"], [row["file"] for row in groups[0]["files"]]
+        )
 
     def test_older_results_and_changed_versions(self):
         files = [file_entry(i) for i in range(6)]
@@ -278,6 +309,7 @@ class FileProblems(SyncFixture):
             {"http_status": "private"},
             {"fingerprint": "private"},
             {"attempts": True},
+            {"status": "read", "may_require_ocr": "private"},
             {"day": "2026-02-30"},
         ):
             with self.subTest(changes=changes):

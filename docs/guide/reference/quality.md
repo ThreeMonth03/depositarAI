@@ -107,8 +107,21 @@ question are judged one by one.
    --compare new.json`. For `--compare`, exit 0 means a win or tie, 1 means a loss or
    an inconclusive result, and 2 means invalid input. Read `verdict` for the outcome.
 
-The comparison also counts two mistakes that a ranking doesn't show. Each version, `baseline` and
-`candidate`, gets these numbers under `strong_matches`:
+Two versions can both get 72 of 80 first cards right and still differ: five questions got better, and
+five got worse. So `first_card` compares them question by question:
+
+- `gains` lists the questions with a right first card only in the candidate, `losses` those with one
+  only in the baseline. `unchanged` counts the others.
+- `missing_baseline` and `missing_candidate` list the questions without any result, and `unknown`
+  those where nobody has decided whether the first card is right. They don't count. Neither do
+  questions without a known relevant dataset.
+- `p_value` says how often chance alone would split the changes at least this unevenly, if a gain
+  and a loss were equally likely. It is only right if the questions don't depend on each other.
+
+If a capture doesn't have the questions of the plan, the comparison stops, and
+`question_set_mismatch` lists what is missing or different.
+
+Each version, `baseline` and `candidate`, also gets these numbers under `strong_matches`:
 
 - `false_positive`: of the questions without a relevant dataset (`no_relevant`), those that still got
   a strong card

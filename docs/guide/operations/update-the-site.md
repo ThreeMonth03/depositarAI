@@ -58,6 +58,17 @@ python3 scripts/depositarai.py install --check ~/my-site &&
   python3 scripts/depositarai.py install ~/my-site/site.yaml
 ```
 
+The [log timer](open-to-visitors.md#limit-the-logs-of-the-machine) covers only your site's
+namespace. To include monitoring in `metrics` and the Traefik ingress in `kube-system`, replace
+the `-path` test in `depositarai-k3s-expiry.service` with this group before installing it.
+Use your own namespace and Pod names.
+
+```text
+( -path "/var/log/pods/depositarai_*/*/*" \
+  -o -path "/var/log/pods/metrics_*/*/*" \
+  -o -path "/var/log/pods/kube-system_traefik-*/*/*" )
+```
+
 ### After the first refresh
 
 The new version still searches the old catalog. The next refresh makes a new one, so [look at its

@@ -5,7 +5,6 @@ A page that lost the connection, or was loaded again, asks for both.
 
 import json
 import re
-import time
 
 from rest_framework.request import Request
 from rest_framework.response import Response
@@ -118,7 +117,7 @@ async def session_status(
     if header is None:
         session = await sessions.read(token, owner)
         data = {"trace": trace.status(session)}
-        remaining = session.expires_at_ms / 1000 - time.time()
+        remaining = session.expires - sessions.clock()
         if session.history and remaining > 0:
             data["resume"] = {
                 "version": session.version,

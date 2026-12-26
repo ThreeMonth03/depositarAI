@@ -141,16 +141,16 @@ def _query_security_resource(path: str):
 def _operation(
     method: str,
     path: str,
-    shadow_index: str | None = None,
+    build_index: str | None = None,
     retired_index: str | None = None,
 ):
     if type(method) is not str or type(path) is not str or len(path) > 256:
         raise TransportError("catalog_transport_operation_invalid")
-    if shadow_index is not None:
+    if build_index is not None:
         suffix = r"(?:/_(?:mapping|mget|search|bulk|refresh|block/write))?"
-        if not re.fullmatch("/" + re.escape(shadow_index) + suffix, path):
+        if not re.fullmatch("/" + re.escape(build_index) + suffix, path):
             raise TransportError("catalog_transport_operation_invalid")
-        if method == "PUT" and path == f"/{shadow_index}/_block/write":
+        if method == "PUT" and path == f"/{build_index}/_block/write":
             return
     allowed = (
         method == "GET"
@@ -240,6 +240,12 @@ class _PinnedHTTPSConnection(AbortableConnection, http.client.HTTPSConnection):
 
 
 class OpenSearchClient:
+    """Send catalog operations to OpenSearch.
+
+    A build client can touch only its own index, including sealing it
+    against writes. A cleanup client may delete only the retired index.
+    """
+
     def __init__(
         self,
         peer: str,
@@ -249,13 +255,13 @@ class OpenSearchClient:
         clock: Callable[[], float] = time.monotonic,
         budget_seconds: float = TOTAL_SECONDS,
         deadline: float | None = None,
-        shadow_index: str | None = None,
+        build_index: str | None = None,
         retired_index: str | None = None,
     ):
-        self._shadow_index = shadow_index
+        self._build_index = build_index
         self._retired_index = retired_index
-        if shadow_index is not None and not re.fullmatch(
-            DIRECT_INDEX, shadow_index
+        if build_index is not None and not re.fullmatch(
+            DIRECT_INDEX, build_index
         ):
             raise TransportError("catalog_transport_peer_invalid")
         if retired_index is not None and not re.fullmatch(
@@ -321,7 +327,7 @@ class OpenSearchClient:
         ndjson: bool,
     ):
         """Validate an operation and return encoded body and auth bytes."""
-        _operation(method, path, self._shadow_index, self._retired_index)
+        _operation(method, path, self._build_index, self._retired_index)
         if (username is None) != (password is None):
             raise TransportError("catalog_transport_credentials_invalid")
         if username is None:

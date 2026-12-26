@@ -1071,10 +1071,9 @@ def test_install_without_an_answer_then_add_one(
     file.write_text(yaml.safe_dump(site))
     status, preview, _ = invoke(file, "--check")
     assert status == 0
-    assert "filtered-embedding" in preview
-    assert "answer-model" not in preview
-    assert "scope-model" not in preview
-    assert "reranker" not in preview
+    assert "without a language model" in preview
+    assert "no AI summary" in preview and "Without the reranker" in preview
+    assert "Example Ltd." not in preview
     out = installed(file)
     assert "Search: words, meaning (literal search)" in out
     assert "Summary: off (models.answer: null)" in out
@@ -1767,16 +1766,74 @@ def test_check_renders_both_phases_without_touching_the_site(
     before = file.read_bytes()
     status, out, err = invoke(file.parent if directory else file, "--check")
     assert (status, err) == (0, "")
-    assert len(out.splitlines()) == 1
-    first, last = out.split(", then ")
-    assert "filtered-embedding" in first and "web" not in first
-    assert "web" in last and "conversation-api" in last
+    assert "Only this machine can open it" in out
+    assert "Example Ltd." in out
+    assert "Each question goes in full to Example Ltd." in out.splitlines()
+    assert "no AI summary" in out and "Without the reranker" in out
+    assert "Nothing updates the catalog" in out
+    assert "monitoring keeps no logs" in out
+    assert "model-key" not in out and "models.example" not in out
     assert file.read_bytes() == before
     assert not machine.asked and not machine.changes
     assert not machine.copy.called
     assert all("template" in words for words in machine.programs)
     renders = [words for words in machine.programs if str(CHART) in words]
     assert len(renders) == 2
+
+
+def test_check_the_shipped_site(machine):
+    status, out, err = invoke(EXAMPLE, "--check")
+    assert (status, err) == (0, "")
+    assert "the catalog at https://ckan.example.org" in out
+    assert "Example Ltd." in out and "asks for data" in out
+    assert "Example Ltd.." not in out
+    assert "updated every night" in out and "every hour" in out
+    assert "monitoring keeps no logs" in out
+
+
+@pytest.mark.parametrize("shared", [True, False])
+def test_check_who_receives_the_question(machine, file, shared):
+    values = yaml.safe_load(file.read_text())
+    values["monitoringKeepsLogs"] = True
+    values.pop("site")
+    values["models"] = {
+        "scope": {"use": "answer"} if shared else values["models"]["answer"]
+    }
+    file.write_text(yaml.safe_dump(values))
+    status, out, err = invoke(file, "--check")
+    assert (status, err) == (0, "")
+    assert "the catalog at https://data.depositar.io" in out
+    assert "Each question goes in full to your answer model." in out
+    assert ("Example Ltd." in out) is not shared
+    check = (
+        "checks whether it asks for data" if shared else "checks the subject"
+    )
+    assert check in out and "reranker" not in out
+    assert "monitoring keeps logs" in out
+    assert "The AI summary comes from your answer model." in out
+
+
+def test_check_uses_the_final_web_and_api_settings(machine, file, monkeypatch):
+    render_phase = run._render
+    rendered = {
+        "WEB_ANSWER_PROVIDER": "Rendered service",
+        "SEARCH_API_SCOPE_USE": "",
+    }
+
+    def changed(values, made):
+        rows = render_phase(values, made)
+        for row in rows:
+            if row["kind"] == "Deployment":
+                [container] = row["spec"]["template"]["spec"]["containers"]
+                for entry in container["env"]:
+                    if entry["name"] in rendered:
+                        entry["value"] = rendered[entry["name"]]
+        return rows
+
+    monkeypatch.setattr(run, "_render", changed)
+    status, out, err = invoke(file, "--check")
+    assert (status, err) == (0, "")
+    assert "Rendered service" in out and "Example Ltd." in out
 
 
 @pytest.mark.parametrize("flags", [(), ("--check",)])
@@ -2025,6 +2082,7 @@ def test_only_the_api_restarts_with_the_tested_key(
 ):
     settings = yaml.safe_load(file.read_text())
     roles = settings["models"]
+    roles["reranker"]["enabled"] = True
     for other in ("scope", "summary"):
         roles[other] = roles["answer"] | {"keySecret": f"{other}-key"}
         replace_key(machine, f"{other}-key", other)
@@ -2060,6 +2118,34 @@ def test_only_the_api_restarts_with_the_tested_key(
         installed(file)
         assert templates(machine, tmp_path, file) == after
     assert machine.questions == [question]
+
+
+def test_disabled_summary_needs_no_key_or_question(machine, file, tmp_path):
+    values = yaml.safe_load(file.read_text())
+    roles = values["models"]
+    roles["summary"] = roles["answer"] | {
+        "address": "https://summary.example/v1",
+        "provider": "Summary service",
+        "keySecret": "summary-key",
+    }
+    file.write_text(yaml.safe_dump(values))
+    status, out, err = invoke(file, "--check")
+    assert (status, err) == (0, "")
+    assert "models.summary has no effect" in out
+    assert "Summary service" not in out
+    replace_key(machine, "summary-key", "example")
+    assert "models.summary has no effect" in installed(file)
+    assert not any("summary-key" in words for words in machine.programs)
+    assert len(machine.questions) == 1
+    assert "summary-key" not in machine.values["inputs"]["serviceKeys"]
+    assert "summary-model-key" not in str(templates(machine, tmp_path, file))
+
+    roles["reranker"]["enabled"] = True
+    file.write_text(yaml.safe_dump(values))
+    assert "Summary service" in invoke(file, "--check")[1]
+    installed(file)
+    assert machine.asked[-1] == "https://summary.example/v1/chat/completions"
+    assert "summary-model-key" in str(templates(machine, tmp_path, file))
 
 
 @pytest.mark.parametrize("status", [401, 403])
@@ -2215,7 +2301,9 @@ def test_withdraw_on_a_site_without_timers(machine, folder, file):
             visibility.refresh_cluster, "Cluster", return_value=cluster
         ),
         patch.object(
-            visibility, "catalog_datasets", return_value={dataset: "a"}
+            visibility,
+            "catalog_datasets",
+            return_value={dataset: visibility.Dataset("a", "a", "a")},
         ),
         patch.object(visibility.refresh_export, "replace_outdated"),
         patch.object(sys, "argv", ["depositarai.py"]),
@@ -2579,7 +2667,7 @@ def test_old_setting_names_are_checked_before_writes(machine, file, flags):
     assert file.read_text() == legacy
     if flags:
         assert not machine.changes and not machine.asked
-        assert out.startswith("Would install ")
+        assert out.startswith("The site searches the catalog")
 
 
 def test_check_names_every_replacement_in_the_previous_release(machine, file):

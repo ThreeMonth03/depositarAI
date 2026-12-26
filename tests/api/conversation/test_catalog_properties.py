@@ -1,0 +1,206 @@
+"""Check relations between searches on invented catalogs, without a model."""
+
+from contextlib import contextmanager
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from hypothesis import example, given, settings, target
+from hypothesis import strategies as st
+
+from depositarai.api.conversation.execute import periods
+from depositarai.api.conversation.execute.card_order import order_as_shown
+from depositarai.api.conversation.wire.condition_edits import (
+    ConditionEditRequest,
+)
+from depositarai.api.conversation.wire.types import SearchState
+from depositarai.api.retrieval import query
+from depositarai.api.retrieval.conditions import (
+    executable_conditions,
+    public_conditions,
+)
+from depositarai.api.shared.config import Settings
+from depositarai.catalog.bundle import CatalogBundle
+from depositarai.conditions import index_fields
+from depositarai.conditions.query import supplemental_formats
+from tests.support.dataset_fixtures import condition_document, formats, result
+from tests.support.sealed_catalog_fixture import evaluate
+
+SETTINGS = Settings("a" * 40, "b" * 64, Path("catalog"), Path("unused"))
+KINDS = st.sampled_from(("CSV", "PDF", "GPKG"))
+YEARS = st.sampled_from((None, "2023", "2024", "2025"))
+ROWS = st.lists(
+    st.tuples(
+        st.lists(st.one_of(st.just(""), KINDS), max_size=3),
+        YEARS,
+        YEARS,
+        st.booleans(),
+    ),
+    min_size=1,
+    max_size=20,
+)
+
+
+def _catalog(rows):
+    docs, metadata, withdrawn = [], {}, set()
+    for number, (files, start, end, hidden) in enumerate(rows, 1):
+        if start and end and start > end:
+            start, end = end, start
+        meta = condition_document(start, end, formats=files)
+        doc = result(number, 1 / number)
+        doc.update(
+            title=f"River station {number}",
+            url=f"https://example.org/dataset/station-{number}",
+            resource_formats=meta["resource_formats"],
+            resource_count=len(files),
+        )
+        docs.append(doc)
+        key = doc["dataset_id"]
+        metadata[key] = meta
+        if hidden:
+            withdrawn.add(key)
+    bundle = CatalogBundle("a" * 64, "b" * 64, tuple(docs), {}, metadata)
+    return bundle, withdrawn
+
+
+@contextmanager
+def _sealed(catalog):
+    bundle, withdrawn = catalog
+    with (
+        patch.object(periods, "sealed_bundle", return_value=bundle),
+        patch.object(
+            periods, "withdrawals", return_value=SimpleNamespace(ids=withdrawn)
+        ),
+    ):
+        yield
+
+
+def _page(catalog, state, size=20, shown=()):
+    request = ConditionEditRequest(
+        state=state,
+        edit={"op": "repeat"},
+        top_k=size,
+        previous_dataset_ids=list(shown),
+    )
+    with _sealed(catalog):
+        page = periods.browse_search(SETTINGS, request, state, "a" * 32, None)
+    return order_as_shown(page, request.previous_dataset_ids)
+
+
+def _ids(page):
+    return [card.dataset_id for card in page.cards]
+
+
+def _groups(catalog, filters):
+    state = SearchState(browse=True, formats=filters)
+    page = _page(catalog, state)
+    matched = {
+        c.dataset_id for c in page.cards if c.condition_status == "match"
+    }
+    unknown = {
+        c.dataset_id for c in page.cards if c.condition_status == "unknown"
+    }
+    assert len(page.cards) == len(matched) + len(unknown)
+    # Check the count before it becomes a sentence in either language.
+    with (
+        _sealed(catalog),
+        patch.object(periods, "_total", wraps=periods._total) as total,
+    ):
+        periods.count_catalog(SETTINGS, state, (), "count", 1, "format")
+    total.assert_called_once_with(len(matched), len(unknown), "format", 1)
+    return matched, unknown
+
+
+def _edit(state, edit):
+    request = ConditionEditRequest(state=state, edit=edit)
+    return request.plan().apply(state)
+
+
+@settings(max_examples=24)
+@example(
+    rows=[
+        (["CSV"], None, None, False),
+        (["PDF"], None, None, False),
+        ([""], None, None, False),
+        (["CSV"], None, None, True),
+    ],
+    kind="CSV",
+)
+@given(rows=ROWS, kind=KINDS)
+def test_opposites_partition_the_catalog_with_unknowns_counted_once(
+    rows, kind
+):
+    catalog = _catalog(rows)
+    universe = set(_ids(_page(catalog, SearchState(browse=True))))
+    yes, unknown = _groups(catalog, formats([kind]))
+    no, missing = _groups(catalog, formats(exclude=[kind]))
+    assert missing == unknown
+    assert yes | no | unknown == universe
+    assert len(yes) + len(no) + len(unknown) == len(universe)
+    assert universe == set(catalog[0].by_id) - catalog[1]
+
+
+@settings(max_examples=24)
+@given(rows=ROWS, kind=KINDS)
+def test_edits_commute_and_undo_across_browse_and_index(rows, kind):
+    catalog = _catalog(rows)
+    base = SearchState(browse=True)
+    year = {
+        "op": "add",
+        "value": {"group": "time", "start_year": 2024, "end_year": 2024},
+    }
+    file = {
+        "op": "add",
+        "value": {"group": "formats_include", "values": [kind], "mode": "any"},
+    }
+    single = _edit(base, file)
+    both = _edit(single, year)
+    before = _ids(_page(catalog, single))
+    narrowed = _ids(_page(catalog, both))
+    assert set(narrowed) <= set(before)
+    assert _ids(_page(catalog, _edit(_edit(base, year), file))) == narrowed
+    restored = _edit(both, {"op": "remove", "group": "time"})
+    assert _ids(_page(catalog, restored)) == before
+
+    bundle, withdrawn = catalog
+    conditions = executable_conditions(public_conditions(both.model_dump()))
+    keys = [
+        key
+        for key, meta in bundle.condition_metadata.items()
+        if kind in supplemental_formats(meta)
+    ]
+    clause = query.condition_filter(conditions, format_keys={kind: keys})
+    kept = set()
+    for key, meta in bundle.condition_metadata.items():
+        fields = index_fields.metadata(meta, bundle.bundle_id)
+        flat = {
+            f"{index_fields.FIELD}.{name}": v for name, v in fields.items()
+        }
+        if key not in withdrawn and evaluate(clause, flat | {"_id": key}):
+            kept.add(key)
+    assert kept == set(narrowed)
+
+
+@settings(max_examples=24)
+@example(
+    rows=[(["CSV"], None, None, False)] * 10
+    + [([""], None, None, False)] * 10,
+    kind="CSV",
+    size=10,
+)
+@given(rows=ROWS, kind=KINDS, size=st.integers(1, 10))
+def test_load_more_extends_a_frozen_browse_order(rows, kind, size):
+    catalog = _catalog(rows)
+    state = SearchState(browse=True, formats=formats([kind]))
+    first = _ids(_page(catalog, state, size))
+    more = _ids(_page(catalog, state, 2 * size, first))
+    page = _page(catalog, state)
+    whole = _ids(page)
+    # Reward a full first page followed by unknowns, with the change of
+    # status at the page break. Empty pages should score poorly.
+    matches = page.condition_counts.match
+    unknowns = page.condition_counts.unknown
+    target(min(matches, unknowns, size) - abs(matches - size))
+    assert len(more) == len(set(more))
+    assert first == whole[:size]
+    assert more == whole[: 2 * size]

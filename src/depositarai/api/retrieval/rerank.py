@@ -94,6 +94,32 @@ class Reranker:
         self.cache = cache
         self.reranker_scores: bool | None = None
 
+    async def _rank(
+        self,
+        call: Callable[[str, dict[str, Any], float], Awaitable[Any]],
+        deadline: float,
+        payload: dict[str, Any],
+    ):
+        value = await rank_when_free(
+            lambda left: call("rerank", payload, left), deadline
+        )
+        _remaining(deadline)
+        digests = value.pop("_reranker_digests", None) if value else None
+        order, scores = validate_ranking(value, len(payload["passages"]))
+        self.reranker_scores = scores is not None
+        return order, scores, tuple(digests) if digests else None
+
+    def _check_versions(
+        self,
+        versions: Collection[tuple[str, ...] | None],
+        session: ScoreSession | None,
+    ):
+        # A missing digest can only agree with another missing one.
+        if len(versions) > 1:
+            if session is not None:
+                self.cache.discard_scores(session)
+            raise ValueError("reranker versions disagree")
+
     async def _rank_group(
         self,
         payload: dict[str, Any],
@@ -136,12 +162,7 @@ class Reranker:
             for i, score in zip(missing, fresh, strict=True):
                 learned[keys[i]] = score, version
                 scores[i] = score
-        return (
-            sorted(range(len(scores)), key=lambda i: (-scores[i], i)),
-            scores,
-            missing,
-            versions,
-        )
+        return None, scores, missing, versions
 
     def _cached_scores(self, keys: Sequence[CacheKey], reuse: bool):
         scores: list[Any] = [None] * len(keys)
@@ -200,25 +221,10 @@ class Reranker:
                 time.monotonic() + REQUEST_DEADLINE_S, deadline
             )
 
-            async def rank(payload: dict[str, Any]):
-                value = await rank_when_free(
-                    lambda left: call("rerank", payload, left),
-                    ranking_deadline,
-                )
-                _remaining(ranking_deadline)
-                digests = (
-                    value.pop("_reranker_digests", None)
-                    if value is not None
-                    else None
-                )
-                order, scores = validate_ranking(
-                    value, len(payload["passages"])
-                )
-                self.reranker_scores = scores is not None
-                return order, scores, tuple(digests) if digests else None
-
+            rank = partial(self._rank, call, ranking_deadline)
             reuse = self.reranker_scores is True
             parts = []
+            all_versions: set[tuple[str, ...] | None] = set()
             learned: dict[CacheKey, tuple[float, tuple[str, ...] | None]] = {}
             for text, group in ranking_calls(texts):
                 _remaining(ranking_deadline)
@@ -231,6 +237,14 @@ class Reranker:
                 )
                 if record is not None:
                     record(group, payload, sent, versions)
+                all_versions.update(versions)
+                self._check_versions(all_versions, session)
+                if order is None:
+                    assert scores is not None
+                    group_scores = scores
+                    order = sorted(
+                        range(len(scores)), key=lambda i: (-group_scores[i], i)
+                    )
                 parts.append((group, order, scores))
             _remaining(ranking_deadline)
             ranking = merged_ranking(parts, len(passages))

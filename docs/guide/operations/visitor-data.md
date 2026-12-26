@@ -111,7 +111,7 @@ Look once a month, and after each restart of the machine. Run these commands on 
 ```sh
 systemctl list-timers 'depositarai-*'
 kubectl --namespace "$SITE_NAMESPACE" get pods session-redis-0 quota-redis-0
-sudo find /var/log/pods \( -path '/var/log/pods/depositarai*' -o -path "/var/log/pods/${SITE_NAMESPACE}_*" \) \
+sudo find /var/log/pods -path "/var/log/pods/${SITE_NAMESPACE:?}_*" \
   -name '*.log.*' -mtime +2
 ```
 
@@ -120,7 +120,8 @@ sudo find /var/log/pods \( -path '/var/log/pods/depositarai*' -o -path "/var/log
    that one is a user unit, use `systemctl --user` with its account.
 2. Both Redis Pods must show `1/1`. Each one writes a new file without the old data every hour, and
    isn't ready any more if this hasn't worked for two hours.
-3. The last command must print nothing. It looks for log files that should have gone already.
+3. The last command must print nothing. It looks for log files that should have gone already. If the
+   timer covers more namespaces, run the command for each of them.
 
 For the monitoring, first see in which folders its volumes are. Set `qa_volume` to the folder of the
 claim that ends with `-qa-0`, and `access_volume` to that of `-access-0`. The other two commands

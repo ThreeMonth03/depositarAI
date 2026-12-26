@@ -8,42 +8,43 @@ from ipaddress import IPv4Network
 from depositarai.operations.deployment import proxy_tls_config as tls
 from depositarai.operations.deployment.public_entry import policy
 
+# The nginx template and the maintenance header keep the VM names.
 VM_MAINTENANCE_FILE = "maintenance"
 VM_MAINTENANCE_HEADER = "X-DepositAR-Maintenance"
 
 
-class VMClientAllowlistError(ValueError):
+class ClientAllowlistError(ValueError):
     code = "edge_tls_vm_client_allowlist_invalid"
 
     def __init__(self):
         super().__init__(self.code)
 
 
-def _vm_client_access(cidrs: Sequence[str]):
+def _client_access(cidrs: Sequence[str]):
     if not isinstance(cidrs, (list, tuple)) or not cidrs:
-        raise VMClientAllowlistError()
+        raise ClientAllowlistError()
     rules = []
     for cidr in cidrs:
         if not isinstance(cidr, str):
-            raise VMClientAllowlistError()
+            raise ClientAllowlistError()
         try:
             network = IPv4Network(cidr)
         except ValueError:
-            raise VMClientAllowlistError() from None
+            raise ClientAllowlistError() from None
         if network.prefixlen == 0 or str(network) != cidr:
-            raise VMClientAllowlistError()
+            raise ClientAllowlistError()
         rules.append(f"\n        allow {network};")
     return "".join(rules) + "\n        deny all;"
 
 
-def render_vm(
+def render_front_proxy(
     public_origin: str,
     origin_name: str,
     origin_address: str,
     origin_port: int,
     *,
     transport: str = tls.DIRECT,
-    vm_bind_address: str | None = None,
+    front_bind_address: str | None = None,
     client_cidrs: Sequence[str] = (),
     hsts: bool = True,
     title: str = "depositar AI",
@@ -52,9 +53,9 @@ def render_vm(
     authority_parts = tls.public_authority(public_origin)
     if transport == tls.SSH_REVERSE:
         _, _, port = authority_parts
-        listen = f"{tls.ipv4(vm_bind_address)}:{port}"
+        listen = f"{tls.ipv4(front_bind_address)}:{port}"
     else:
-        if vm_bind_address is not None:
+        if front_bind_address is not None:
             raise ValueError("edge_tls_vm_bind_requires_ssh_reverse")
         listen = str(tls.PORT)
     return tls.render_proxy(
@@ -63,7 +64,7 @@ def render_vm(
         "$proxy_protocol_addr",
         listen,
         tls.ConnectionBudget(),
-        client_access=_vm_client_access(client_cidrs),
+        client_access=_client_access(client_cidrs),
         hsts=hsts,
         VM_MAINTENANCE_PATH=f"{tls.DIRECTORY}/{VM_MAINTENANCE_FILE}",
         VM_MAINTENANCE_HEADER=VM_MAINTENANCE_HEADER,

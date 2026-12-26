@@ -1,14 +1,15 @@
 """Coordinate retrieval, eligibility, ranking and the final page."""
 
 import contextvars
-from contextlib import asynccontextmanager, nullcontext
+from contextlib import AsyncExitStack, asynccontextmanager, nullcontext
 from typing import TYPE_CHECKING
 
 from depositarai.api.shared.admission import (
     PLAIN_SEARCH_CAPACITY,
-    PUBLIC_PLAIN_LIMIT,
+    PLAIN_WAIT_SECONDS,
     Busy,
     ConcurrencyLimit,
+    FairQueue,
     ScoreSession,
 )
 from depositarai.api.shared.backend import LocalBackend, observe_stage
@@ -55,16 +56,30 @@ class RetrievalEngine:
         self.facets = FacetLabels(settings)
         # Separate, so plain searches never take an admitted turn's room.
         self.plain_slots = ConcurrencyLimit(PLAIN_SEARCH_CAPACITY)
+        # Keep one slot free of public traffic. A waiter holds no CPU slot.
+        self.public_plain = FairQueue(
+            PLAIN_SEARCH_CAPACITY - 1,
+            waiting=1,
+            wait_seconds=PLAIN_WAIT_SECONDS,
+        )
 
     @asynccontextmanager
-    async def plain_capacity(self):
+    async def plain_capacity(
+        self, network: str | None = None, *, wait: bool = False
+    ):
         """Reserve both limits before doing any work on a plain search."""
-        public = PUBLIC_PLAIN_LIMIT.get()
-        async with (
-            self.plain_slots.claim(),
-            public.claim() if public is not None else nullcontext(),
-        ):
-            yield
+        async with AsyncExitStack() as stack:
+            if network is not None:
+                # The network is the client key, so it cannot hold both places.
+                try:
+                    await stack.enter_async_context(
+                        self.public_plain.claim(network, wait=wait)
+                    )
+                except Busy:
+                    # Keep the fixed retry hint of the old public limit.
+                    raise Busy() from None
+            async with self.plain_slots.claim():
+                yield
 
     async def plain_search(
         self,
@@ -72,6 +87,7 @@ class RetrievalEngine:
         request_id: str,
         *,
         admitted: bool = False,
+        network: str | None = None,
     ):
         """Search with only the CPU index and embedding services.
 
@@ -82,7 +98,10 @@ class RetrievalEngine:
         """
         token = _PLAIN.set(True)
         try:
-            async with nullcontext() if admitted else self.plain_capacity():
+            capacity = (
+                nullcontext() if admitted else self.plain_capacity(network)
+            )
+            async with capacity:
                 return await self.search(request, request_id)
         finally:
             _PLAIN.reset(token)

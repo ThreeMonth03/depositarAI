@@ -2,6 +2,7 @@
 
 import re
 from abc import ABC, abstractmethod
+from collections.abc import Mapping
 from types import UnionType
 from typing import TYPE_CHECKING, Any, ClassVar, Generic, NamedTuple, TypeVar
 
@@ -10,7 +11,9 @@ from depositarai.api.shared.model_slots import CHAT_ROLES
 from .agents.classes import check_call, collect_mistakes, create
 from .context import Request, TurnContext
 from .wire.agent_settings import SettingsError
+from .wire.condition_edits import ConditionEditRequest
 from .wire.turn_replies import TurnResponse
+from .wire.types import TurnRequest
 
 if TYPE_CHECKING:
     from .overview.ask import Summary
@@ -31,6 +34,9 @@ class Piece(ABC, Generic[_Turn, _Value]):
 
     Input: ClassVar[type | UnionType]
     Output: ClassVar[dict[str, type]]
+    # Outcomes that a flow may leave out, and those that this flow connects.
+    optional: ClassVar[tuple[str, ...]] = ()
+    connected: frozenset[str] = frozenset()
     # Roles the piece may ask, for the picture. This does not select models.
     possible_models: tuple[str, ...] = ()
 
@@ -45,22 +51,28 @@ class Piece(ABC, Generic[_Turn, _Value]):
 class MessagePiece(
     Piece[TurnContext[_Request], _Value], Generic[_Value, _Request]
 ):
-    """Handle a message or edit using TurnContext.
+    """Handle a message or a changed filter.
 
+    The turn is a TurnContext.
     Use turn.locale for the page language, or None for older callers.
     See turn.answer for a standalone reply and TurnResponse for searches.
     """
 
 
 class SummaryPiece(Piece["Summary", _Value]):
-    """Handle a summary using Summary. Return SummaryReply at the end."""
+    """Write the AI summary.
+
+    The turn is a Summary. Return SummaryReply at the end.
+    """
 
 
 class PlacedPiece(NamedTuple, Generic[_Turn]):
     piece: Piece[_Turn]
     targets: dict[str, str]
+    entries: tuple[str, ...] = ()
 
 
+_ENTRIES = {"message": TurnRequest, "edit": ConditionEditRequest}
 _ROLES = sorted(CHAT_ROLES | {"embedding", "reranker"})
 
 
@@ -108,6 +120,9 @@ def _check_types(piece: Piece):
     outputs = getattr(piece, "Output", None)
     if not isinstance(outputs, dict) or not outputs:
         raise SettingsError("declare Output as a nonempty mapping")
+    optional = piece.optional
+    if not isinstance(optional, tuple) or set(optional) - outputs.keys():
+        raise SettingsError("optional must be a tuple of Output keys")
     for name, kind in outputs.items():
         if not isinstance(name, str) or not name:
             raise SettingsError("Output keys must be nonempty names")
@@ -132,66 +147,117 @@ def _row(
         raise SettingsError("use only id, class and next")
     piece = _piece(row.get("class"), base)
     targets = row.get("next")
-    if not isinstance(targets, dict) or targets.keys() != piece.Output.keys():
-        raise SettingsError(f"next: use exactly {list(piece.Output)}")
-    steps[name] = PlacedPiece(piece, targets)
+    ports = piece.Output.keys()
+    needed = ports - set(piece.optional)
+    if not isinstance(targets, dict) or not needed <= targets.keys() <= ports:
+        optional = (
+            f", optional {list(piece.optional)}" if piece.optional else ""
+        )
+        raise SettingsError(f"next: use exactly {sorted(needed)}{optional}")
+    steps[name] = PlacedPiece(piece, targets.copy())
 
 
 def prepare(
     rows: Any,
     base: type[Piece[_Turn]],
-    start: type | UnionType = Request,
     finish: type = TurnResponse,
+    start: type | None = None,
 ) -> dict[str, PlacedPiece[_Turn]]:
     if not isinstance(rows, list) or not rows:
         raise SettingsError("give a nonempty list of steps")
+    # A list for messages begins with their two entries, one for the summary
+    # with its first step.
+    begin = 1 if start else 2
     steps: dict[str, PlacedPiece[_Turn]] = {}
     mistakes: list[str] = []
-    for index, row in enumerate(rows, 1):
+    links = {}
+    if start is None:
+        with collect_mistakes("row 1", mistakes):
+            links = _entry_links(rows[0])
+    for index, row in enumerate(rows[begin - 1 :], begin):
         with collect_mistakes(f"row {index}", mistakes):
             _row(row, steps, base)
     if mistakes:
         raise SettingsError(*mistakes)
-    first = next(iter(steps))
-    if steps[first].piece.Input != start:
-        expected = start.__name__ if isinstance(start, type) else "Request"
-        raise SettingsError(f"row 1: class: start with Input = {expected}")
-    _check(steps, first, finish)
-    if base is MessagePiece:
-        _check_fallback(steps)
+    if start is None:
+        _entries(steps, links)
+    elif next(iter(steps.values())).piece.Input is not start:
+        raise SettingsError(
+            f"row 1: class: start with Input = {start.__name__}"
+        )
+    _check(steps, finish, begin)
+    if start is None:
+        _check_message(steps)
     return steps
 
 
-def _check_fallback(steps: dict[str, PlacedPiece]):
+def _entry_links(row: object):
+    if isinstance(row, dict):
+        for key in row:
+            if key != "entry":
+                name = (
+                    key
+                    if isinstance(key, str) and key.isidentifier()
+                    else "key"
+                )
+                raise SettingsError(f"{name}: use only entry")
+    links = row.get("entry") if isinstance(row, dict) else None
+    if not isinstance(links, dict) or links.keys() != _ENTRIES.keys():
+        raise SettingsError("begin with entry: {message: STEP, edit: STEP}")
+    return links
+
+
+def _entries(steps: dict[str, PlacedPiece], links: Mapping[str, Any]):
+    for port, kind in _ENTRIES.items():
+        name = links[port]
+        if (
+            not isinstance(name, str)
+            or name not in steps
+            or steps[name].piece.Input not in (kind, Request)
+        ):
+            raise SettingsError(
+                f"row 1: entry.{port} must name a step taking {kind.__name__}"
+            )
+        step = steps[name]
+        steps[name] = step._replace(entries=(*step.entries, port))
+
+
+def _check_message(steps: dict[str, PlacedPiece]):
     # Steps import this module to declare their inputs and outputs.
     from .message import Judged
-    from .planning import NoPlan
+    from .planning import CountCatalog, NoPlan, PlanSearch
 
-    if not any(
-        Judged in step.piece.Output.values() for step in steps.values()
-    ):
-        return
-    entries = sum(step.piece.Input is NoPlan for step in steps.values())
-    if entries != 1:
+    for index, step in enumerate(steps.values(), 2):
+        if isinstance(step.piece, PlanSearch) and "planned" in step.targets:
+            target = steps[step.targets["planned"]]
+            if isinstance(target.piece, CountCatalog):
+                raise SettingsError(
+                    f"row {index}: next.planned: send ordinary plans to "
+                    "ApplyPlan. Use next.count for CountCatalog."
+                )
+
+    judged = any(Judged in s.piece.Output.values() for s in steps.values())
+    if judged and sum(s.piece.Input is NoPlan for s in steps.values()) != 1:
         raise SettingsError(
             "For a full queue, a flow returning Judged needs exactly "
             "one step with Input = NoPlan."
         )
 
 
-def _check(steps: dict[str, PlacedPiece[_Turn]], first: str, finish: type):
-    reached = {first}
-    later = {name: f"row {n}" for n, name in enumerate(steps, 1)}
-    for index, (name, (piece, targets)) in enumerate(steps.items(), 1):
+def _check(steps: dict[str, PlacedPiece[_Turn]], finish: type, begin: int):
+    reached = {k for k, s in steps.items() if s.entries} or {next(iter(steps))}
+    later = dict(enumerate(steps, begin))
+    for index, (name, (piece, targets, _)) in enumerate(steps.items(), begin):
         place = f"row {index}: "
-        del later[name]
+        del later[index]
         if name not in reached:
             raise SettingsError(f"{place}id: connect an earlier outcome to it")
+        piece.connected = frozenset(targets)
         for port, target in targets.items():
             given = piece.Output[port]
             allowed = {
-                key: f"{key} ({row})"
-                for key, row in later.items()
+                key: f"{key} (row {row})"
+                for row, key in later.items()
                 if steps[key].piece.Input is given
             }
             if given is finish:
@@ -205,6 +271,14 @@ def _check(steps: dict[str, PlacedPiece[_Turn]], first: str, finish: type):
             reached.add(target)
 
 
+def first_step(steps: Mapping[str, PlacedPiece], kind: type) -> str:
+    """Name the entry for this type, or else the step that takes it."""
+    for name, step in steps.items():
+        if any(_ENTRIES[port] is kind for port in step.entries):
+            return name
+    return next(k for k, s in steps.items() if s.piece.Input is kind)
+
+
 async def run(
     steps: dict[str, PlacedPiece[_Turn]],
     turn: _Turn,
@@ -213,20 +287,11 @@ async def run(
     start: object | None = None,
 ) -> object:
     """Run the configured steps, optionally stopping at a typed boundary."""
-    name = next(iter(steps))
-    value: object = turn.request
-    if start is not None:
-        entries = [
-            key
-            for key, step in steps.items()
-            if step.piece.Input is type(start)
-        ]
-        if len(entries) != 1:
-            raise ValueError("expected one entry for the fallback")
-        name, value = entries[0], start
+    value = turn.request if start is None else start
+    name = first_step(steps, type(value))
     while name != "end":
         turn.step = name
-        piece, targets = steps[name]
+        piece, targets, _ = steps[name]
         result = await piece.run(turn, value)
         if not isinstance(result, tuple) or len(result) != 2:
             turn.failure = "return (outcome, value)"

@@ -16,7 +16,7 @@ from depositarai.api.shared import readiness
 from depositarai.api.shared.admission import SEARCH_WAIT_SECONDS
 from depositarai.operations.deployment import (
     entry_settings,
-    office_proxy_config,
+    front_proxy_config,
     proxy_tls_config,
     tls,
 )
@@ -62,10 +62,10 @@ def servers():
             policy,
             dns_service_ip="203.0.113.53",
             internal_cidrs=["203.0.113.0/25"],
-            office_peer="192.0.2.7",
+            front_machine_peer="192.0.2.7",
             client_fingerprints=["a" * 64],
         )
-    vm = office_proxy_config.render_vm(
+    vm = front_proxy_config.render_front_proxy(
         ORIGIN,
         "origin.example.test",
         "192.0.2.7",

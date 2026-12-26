@@ -53,7 +53,7 @@ Then it changes the list of withdrawn datasets:
 | Answer | What happens |
 | --- | --- |
 | Not found, deleted or private | The dataset goes on the list. |
-| Public | It comes off the list when a later refresh has read it, unless a person has put it there. |
+| Public | It comes off the list when the catalog in use has read it again, and the one that you could go back to has too, or doesn't contain it. A dataset that a person has put on the list stays there. |
 | An error or a timeout | The check stops and changes nothing. |
 
 The search API reads the list at each request. A dataset on it takes no place in the
@@ -232,8 +232,7 @@ error stops the run, because it can come from your disk or the network.
 | `failed` | The source didn't answer (`withdrawal_source_unavailable`), or something on the site stopped the check (`k3s_visibility_blocked`). [`cause` says what](../operations/withdraw-a-dataset.md#if-it-cant-be-taken-out). |
 | `skipped` | The refresh or another check is running. |
 
-`waiting_for_refresh` is the number of datasets that are public again and come back after the next
-refresh.
+`waiting_for_refresh` counts the datasets that are public again but still hidden.
 
 After `anomaly`, look at the source. If the datasets are really gone, you can
 [accept the change](../operations/nightly-refresh.md#accept-a-large-change).

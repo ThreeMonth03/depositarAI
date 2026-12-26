@@ -77,6 +77,22 @@ class OperatorTransportTests(unittest.TestCase):
             "POST", "/" + INDEX + "/_search", {}, **kwargs
         )
 
+    def test_build_client_can_seal_only_its_own_index(self):
+        client = transport.OpenSearchClient(
+            PEER, b"synthetic CA", PASSWORD, build_index=INDEX
+        )
+        other = catalog_index("b" * 64)
+        for method, path in (
+            ("PUT", f"/{other}/_block/write"),
+            ("POST", f"/{other}/_bulk"),
+            ("DELETE", f"/{INDEX}"),
+        ):
+            with self.assertRaises(transport.TransportError):
+                client.request(method, path, None)
+        self.factory.assert_not_called()
+        client.request("PUT", f"/{INDEX}/_block/write", None)
+        self.factory.assert_called_once()
+
     def test_tls_context_enforces_hostname_and_certificate(self):
         self.context.load_verify_locations.assert_called_once_with(
             cadata="synthetic CA"

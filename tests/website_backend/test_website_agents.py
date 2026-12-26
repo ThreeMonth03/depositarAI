@@ -39,8 +39,8 @@ HEADERS = {"X-Depositar-Access-Version": "3", "Origin": ORIGIN}
 
 
 def test_the_previous_site_still_corrects_the_model(tmp_path, monkeypatch):
-    """Never edit previous_site. If this fails, keep reading the old form
-    and write the change into the release notes.
+    """From the first release on, never edit previous_site. If this fails,
+    keep reading the old form and write the change into the release notes.
     """
     folder = Path(__file__).parents[1] / "fixtures/previous_site"
     shutil.copytree(folder, tmp_path, dirs_exist_ok=True)

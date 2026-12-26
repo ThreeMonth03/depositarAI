@@ -6,7 +6,7 @@ import type {
   PublicTurnReply,
 } from "../src/generated/public-types";
 import { activeAlert, privateAccess } from "./access-fixture";
-import { ask, searchEnded } from "./ask";
+import { ask, searchEnded, submitWithEnter } from "./ask";
 import { observeLateReply } from "./late-reply";
 
 const session = {
@@ -66,14 +66,10 @@ for (const code of ["session_required", "unavailable"])
     await expect(
       page.getByRole("link", { name: "免費登入", exact: true }),
     ).toHaveCount(0);
-    await expect(
-      page.getByRole("textbox", { name: "搜尋或追問" }),
-    ).toBeDisabled();
+    await expect(page.getByRole("button", { name: "送出搜尋" })).toBeDisabled();
     expect(calls).toEqual(["/api/access"]);
     await page.getByRole("button", { name: "重新確認" }).click();
-    await expect(
-      page.getByRole("textbox", { name: "搜尋或追問" }),
-    ).toBeEnabled();
+    await searchEnded(page);
     expect(calls).toEqual(["/api/access", "/api/access"]);
   });
 
@@ -516,7 +512,7 @@ test("a failed reset replaces the retry offer for the previous turn", async ({
   await page.goto("/");
   const input = page.getByRole("textbox", { name: "搜尋或追問" });
   await input.fill("河川水質");
-  await input.press("Enter");
+  await submitWithEnter(page);
   const retry = page.getByRole("button", { name: "重試這次搜尋" });
   await expect(retry).toBeVisible();
   await page.getByRole("button", { name: "＋ 新搜尋" }).click();
@@ -548,7 +544,7 @@ test("a restored page can search before the old turn finishes", async ({
     const input = page.getByRole("textbox");
     const old = page.waitForRequest("**/api/turn");
     await input.fill("舊問題");
-    await input.press("Enter");
+    await submitWithEnter(page);
     await old;
     await page.evaluate(() => {
       window.dispatchEvent(

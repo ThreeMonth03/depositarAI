@@ -14,6 +14,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any, Literal, NamedTuple
 
+from .names import read_names
 from .policy import catalog_label
 
 CatalogField = Literal[
@@ -111,6 +112,28 @@ class Choice:
         )
 
 
+_LICENCE_LABELS = {
+    "open": Text("開放（可商用）", "Open (commercial use allowed)"),
+    # These IDs of CKAN name no version, so the names don't either.
+    "cc-by": Text("CC BY", "CC BY"),
+    "cc-by-sa": Text("CC BY-SA", "CC BY-SA"),
+    "cc-by-nc-sa": Text("CC BY-NC-SA", "CC BY-NC-SA"),
+    "cc-zero": Text("CC0 1.0", "CC0 1.0"),
+    "pd": Text("公眾領域", "Public domain"),
+    "twogd": Text("政府資料開放授權條款", "Taiwan OGDL"),
+    "odc-odbl": Text("ODbL 1.0", "ODbL 1.0"),
+    "gfdl": Text("GFDL", "GFDL"),
+    "other": Text("其他授權", "Another licence"),
+}
+
+_FILE_ACCESS_LABELS = {
+    "available": Text("有提供檔案", "Files provided"),
+    "on_request": Text(
+        "未公開（可洽發布者）", "Not public (ask the publisher)"
+    ),
+    "none": Text("沒有提供檔案", "No files provided"),
+}
+
 CHOICES = (
     Choice("publisher", Text("發布者", "Publisher"), "organization.title"),
     Choice("data_type", Text("資料類型", "Data type"), "data_type"),
@@ -140,95 +163,14 @@ CHOICES = (
         gaps=("notspecified",),
         # True for the licences that allow any use, also a commercial one.
         groups={"open": "isopen"},
-        value_labels={
-            "open": Text("開放（可商用）", "Open (commercial use allowed)"),
-            # These IDs of CKAN name no version, so the names don't either.
-            "cc-by": Text("CC BY", "CC BY"),
-            "cc-by-sa": Text("CC BY-SA", "CC BY-SA"),
-            "cc-by-nc-sa": Text("CC BY-NC-SA", "CC BY-NC-SA"),
-            "cc-zero": Text("CC0 1.0", "CC0 1.0"),
-            "pd": Text("公眾領域", "Public domain"),
-            "twogd": Text("政府資料開放授權條款", "Taiwan OGDL"),
-            "odc-odbl": Text("ODbL 1.0", "ODbL 1.0"),
-            "gfdl": Text("GFDL", "GFDL"),
-            "other": Text("其他授權", "Another licence"),
-        },
+        value_labels=_LICENCE_LABELS,
         meaning="what people may do with the data, not what it is about",
         # Reading "none that forbids X" as "no X" would offer data that the
         # visitor may not use.
         from_question=("include",),
         aliases=("授權條款", "授权", "license"),
         examples=Text("可以商用、CC BY", "for commercial use, CC BY"),
-        words={
-            "可以商用": ("open",),
-            "可商用": ("open",),
-            "能商用": ("open",),
-            "商業使用": ("open",),
-            "商业使用": ("open",),
-            "商業用途": ("open",),
-            "商业用途": ("open",),
-            "開放授權": ("open",),
-            "开放授权": ("open",),
-            "自由使用": ("open",),
-            "use commercially": ("open",),
-            "use it commercially": ("open",),
-            "use them commercially": ("open",),
-            "used commercially": ("open",),
-            "commercial use": ("open",),
-            "commercial reuse": ("open",),
-            "commercial purpose": ("open",),
-            "open licence": ("open",),
-            "open license": ("open",),
-            "openly licensed": ("open",),
-            # The open licences allow this too.
-            "非商業使用": ("open", "cc-by-nc-sa"),
-            "非商業用途": ("open", "cc-by-nc-sa"),
-            "非商業": ("open", "cc-by-nc-sa"),
-            "非商用": ("open", "cc-by-nc-sa"),
-            "非商业": ("open", "cc-by-nc-sa"),
-            "non-commercial use": ("open", "cc-by-nc-sa"),
-            "non-commercial": ("open", "cc-by-nc-sa"),
-            "noncommercial": ("open", "cc-by-nc-sa"),
-            "創用 CC": ("cc-by", "cc-by-sa", "cc-by-nc-sa", "cc-zero"),
-            "創用CC": ("cc-by", "cc-by-sa", "cc-by-nc-sa", "cc-zero"),
-            "Creative Commons": (
-                "cc-by",
-                "cc-by-sa",
-                "cc-by-nc-sa",
-                "cc-zero",
-            ),
-            "CC BY": ("cc-by",),
-            "CC BY 4.0": ("cc-by",),
-            "CC BY-SA": ("cc-by-sa",),
-            "CC BY-SA 4.0": ("cc-by-sa",),
-            "CC BY-NC-SA": ("cc-by-nc-sa",),
-            "CC BY-NC-SA 4.0": ("cc-by-nc-sa",),
-            "Creative Commons Zero": ("cc-zero",),
-            "CC0": ("cc-zero",),
-            "CC0 1.0": ("cc-zero",),
-            "公眾領域": ("pd", "cc-zero"),
-            "公有領域": ("pd", "cc-zero"),
-            "公有领域": ("pd", "cc-zero"),
-            "public domain": ("pd", "cc-zero"),
-            "政府資料開放授權條款": ("twogd",),
-            "政府資料開放授權": ("twogd",),
-            "Open Government Data License": ("twogd",),
-            "OGDL": ("twogd",),
-            "Open Database License": ("odc-odbl",),
-            "ODbL": ("odc-odbl",),
-            "GNU Free Documentation License": ("gfdl",),
-            "GFDL": ("gfdl",),
-            # The site has no dataset with one of these.
-            "CC BY-NC": (),
-            "CC BY-ND": (),
-            "CC BY-NC-ND": (),
-            "ODC-By": (),
-            "Open Government Licence": (),
-            "GNU General Public License": (),
-            "Apache License": (),
-            "MIT License": (),
-            "BSD License": (),
-        },
+        words=read_names("licence", {*_LICENCE_LABELS, "notice"})["names"],
     ),
     Choice(
         "file_access",
@@ -238,13 +180,7 @@ CHOICES = (
         common=True,
         # A catalog from before the step has no value.
         unknown_if_missing=True,
-        value_labels={
-            "available": Text("有提供檔案", "Files provided"),
-            "on_request": Text(
-                "未公開（可洽發布者）", "Not public (ask the publisher)"
-            ),
-            "none": Text("沒有提供檔案", "No files provided"),
-        },
+        value_labels=_FILE_ACCESS_LABELS,
         on_card={
             "on_request": Text(
                 "檔案未公開，請洽發布者。",
@@ -256,21 +192,7 @@ CHOICES = (
         meaning="whether people can download its files",
         from_question=("include",),
         examples=Text("可以下載", "that I can download"),
-        words={
-            "可以下載": ("available",),
-            "可以下载": ("available",),
-            "可下載": ("available",),
-            "可下载": ("available",),
-            "能下載": ("available",),
-            "能下载": ("available",),
-            "直接下載": ("available",),
-            "直接下载": ("available",),
-            "can download": ("available",),
-            "be downloaded": ("available",),
-            "downloadable": ("available",),
-            "available for download": ("available",),
-            "available to download": ("available",),
-        },
+        words=read_names("file_access", _FILE_ACCESS_LABELS)["names"],
     ),
 )
 CATALOG_FIELDS = tuple(choice.name for choice in CHOICES)

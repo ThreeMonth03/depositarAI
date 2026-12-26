@@ -9,14 +9,14 @@ import pytest
 
 from tests.integration.public_entry.test_k3s_office import (
     local_config,
-    render_vm,
+    render_front_proxy,
 )
 
 
 def test_vm_config_references_files_inside_the_mount(tmp_path):
     vm_dir = tmp_path.resolve() / "tls" / "vm"
     vm_dir.mkdir(parents=True)
-    config = local_config(vm_dir, render_vm(vm_dir, 29443), 18443)
+    config = local_config(vm_dir, render_front_proxy(vm_dir, 29443), 18443)
 
     _check_mount(vm_dir, config)
 

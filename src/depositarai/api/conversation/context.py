@@ -43,6 +43,7 @@ class TurnContext(Generic[_Request]):
     capture_replay: bool = False
     _: KW_ONLY
     arrived: float
+    network: str | None = None
     extensions: "Extensions | None" = None
     # Set again when a slot is free, so the total excludes the wait.
     started: float

@@ -7,11 +7,12 @@ from itertools import count
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
-from depositarai.api.conversation import engine, planning
+from depositarai.api.conversation import planning
 from depositarai.api.conversation.conversation_backend import (
     plan as worker_plan,
 )
 from depositarai.api.conversation.engine import ConversationEngine
+from depositarai.api.conversation.execute import plain_search
 from depositarai.api.conversation.message import MessageReading
 from depositarai.api.conversation.turn.ask import (
     MAX_TOPIC_CHARS,
@@ -577,7 +578,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
             with (
                 self.subTest(cause=cause),
                 patch.object(planning, "MIN_RETRY_S", retry_s),
-                self.assertLogs(engine.LOGGER, "WARNING") as logs,
+                self.assertLogs(plain_search.LOGGER, "WARNING") as logs,
             ):
                 value, _ = self.planned_turn("只要冬天的鳥", *first)
                 self.assertEqual("unavailable", value["status"])

@@ -1,4 +1,7 @@
-"""Derive the offline place table from the four pinned MOI CSV files."""
+"""Build the offline table of place names.
+
+The four CSV files come from Taiwan's Ministry of the Interior (MOI).
+"""
 
 import argparse
 import csv

@@ -20,8 +20,14 @@ from unittest.mock import DEFAULT, Mock, call, patch
 from urllib.parse import parse_qs, urlsplit
 
 from depositarai import eligibility, private_io
+from depositarai.api.conversation.overview import evidence
+from depositarai.api.retrieval import index
 from depositarai.api.retrieval.index import load_binding
-from depositarai.api.shared.catalog import catalog_display_metadata
+from depositarai.api.shared.catalog import (
+    catalog_display_metadata,
+    withdrawals,
+)
+from depositarai.api.shared.config import Settings
 from depositarai.catalog import embedding, policy
 from depositarai.catalog.build import identity
 from depositarai.catalog.build.policy import MAX_LINE_BYTES
@@ -75,7 +81,7 @@ from depositarai.operations.shared import openssl, source_identity
 from depositarai.serialization import canonical_json
 from depositarai.transport.http import HTTPResponse, UrllibTransport
 from tests.catalog.test_access import AccessClient
-from tests.catalog.test_direct_writer import VECTOR, ShadowIndex
+from tests.catalog.test_direct_writer import VECTOR, RecordingIndex
 from tests.catalog.test_export import saved_contents
 from tests.metadata_sync.fixtures import keyset_page
 from tests.metadata_sync.sync_fixture import dataset
@@ -129,7 +135,7 @@ class RefreshFixture(unittest.TestCase):
         ):
             seed = self.sync_bundle(target)
         bundle = self.bundle
-        self.seed = ShadowIndex(bundle)
+        self.seed = RecordingIndex(bundle)
         proof = writer.write_documents(
             lambda: self.seed,
             bundle,
@@ -186,6 +192,8 @@ class RefreshFixture(unittest.TestCase):
         self.scale_error = None
         self.users = {}
         self.withdrawn = {}
+        self.withdrawal_data = {}
+        self.withdrawal_version = 1
         self.probes = []
         self.patches = []
         self.embedding_inputs = []
@@ -246,6 +254,7 @@ class RefreshFixture(unittest.TestCase):
         )
         self.use_patch(refresh_export, "datetime", self.clock)
         self.use_patch(difference, "datetime", self.clock)
+        self.use_patch(difference.transport, "time", self.time)
         self.use_patch(sync, "sync", self.sync_bundle)
         self.use_patch(transport.ssl, "SSLContext")
         self.use_patch(
@@ -259,7 +268,11 @@ class RefreshFixture(unittest.TestCase):
             refresh_cluster, "read_routed_version", self.routed_version
         )
 
-    def index_read(self, method, path):
+    def index_read(self, method, path, payload=None):
+        if not path.endswith(("/_mapping", "/_stats/store")):
+            return self.indexes[path.split("/")[1]].request(
+                method, path, payload
+            )
         if path.endswith("/_mapping"):
             return 200, {}
         index = refresh_preflight.catalog_index_name(self.cfg["seed"])
@@ -328,16 +341,18 @@ class RefreshFixture(unittest.TestCase):
             self.assertNotEqual(self.seed.index, index)
             return (200 if self.indexes.pop(index, None) else 404), {}
         if index not in self.indexes:
-            self.assertEqual(client._shadow_index, index)
-            shadow = ShadowIndex(self.bundle)
-            shadow.index = index
-            shadow.persist_block = self.block_candidate_writes
-            self.indexes[index] = shadow
+            self.assertEqual(client._build_index, index)
+            candidate = RecordingIndex(self.bundle)
+            candidate.index = index
+            candidate.persist_block = self.block_candidate_writes
+            self.indexes[index] = candidate
         return self.indexes[index].request(
             method, path, payload, ndjson=ndjson
         )
 
-    def kube_call(self, verb, kind, *args, **_):
+    def kube_call(self, verb, kind, *args, **options):
+        if kind == "configmap" and args[0] == "eligibility-fixture":
+            return self.withdrawal_map(verb, options.get("body", []))
         if verb == "rollout":
             self.assertEqual("status", kind)
             self.assertNotEqual(
@@ -393,12 +408,38 @@ class RefreshFixture(unittest.TestCase):
             return {"items": self.standby_pods(record.name(slot))}
         if args[0] == "filtered-embedding":
             return self.deployment("seed")
-        if args[0] == "eligibility-fixture":
-            listed = eligibility.encode(1, self.withdrawn).decode()
-            return {"data": {eligibility.FILE_NAME: listed}}
         if "--ignore-not-found" in args:
             return self.standbys.get(args[0])
         return json.loads(json.dumps(self.standbys[args[0]]))
+
+    def withdrawal_map(self, verb, patch):
+        listed = eligibility.encode(self.withdrawal_version, self.withdrawn)
+        config = {
+            "metadata": {
+                "name": "eligibility-fixture",
+                "uid": "fixture",
+                "resourceVersion": str(self.withdrawal_version),
+            },
+            "data": {
+                **self.withdrawal_data,
+                eligibility.FILE_NAME: listed.decode(),
+            },
+        }
+        if verb == "get":
+            return config
+        self.assertEqual("patch", verb)
+        for change in patch:
+            _, section, key = change["path"].split("/")
+            if change["op"] == "test":
+                self.assertEqual(config[section][key], change["value"])
+            else:
+                config[section][key] = change["value"]
+        data = config["data"]
+        saved = eligibility.parse(data.pop(eligibility.FILE_NAME).encode())
+        self.withdrawn = {k: dict(v) for k, v in saved.datasets.items()}
+        self.withdrawal_version = saved.version
+        self.withdrawal_data = data
+        return config
 
     def target(self, slot):
         self.assertEqual(1, self.replicas[slot])
@@ -1036,6 +1077,12 @@ class PreviousCatalogTests(RefreshFixture):
         self.assertIn((SEED_POD_IP, "seed", "/readyz"), self.probes)
         self.assertIn((SERVICE_IP, "seed", "/readyz"), self.probes)
 
+    def test_a_hole_in_the_previous_index_prevents_return(self):
+        self.seed.documents.pop(self.rows[-1]["id"])
+        self.assertEqual(1, self.leave()[0])
+        self.assert_unchanged()
+        self.assertEqual([], self.patches)
+
     def test_missing_index_or_deployment_refuses_before_switching(self):
         self.preflight_client.request.side_effect = None
         self.preflight_client.request.return_value = (404, {})
@@ -1093,6 +1140,44 @@ class PreviousCatalogTests(RefreshFixture):
 
 
 class RefreshTests(RefreshFixture):
+    def test_an_unreachable_index_is_not_a_mismatch(self):
+        self.extent(EXTENT_A)
+        self.set_window()
+        failure = transport.TransportError(
+            "catalog_transport_peer_invalid", transport="refused"
+        )
+        with patch.object(
+            reuse, "verify_stored_inventory", side_effect=failure
+        ):
+            code, result = self.run_cli("--record-scheduled-result")
+        self.assertEqual((1, "failed"), (code, result["status"]))
+        self.assertEqual("TransportError", result["exception"])
+        self.assertEqual("verify_inventory", result["stage"])
+        self.assertNotIn("recovery.md", result.get("next_step", ""))
+
+    def test_a_quiet_night_rejects_a_hole_or_wrong_digest(self):
+        self.extent(EXTENT_A)
+        self.set_window()
+        code, result = self.run_cli("--record-scheduled-result")
+        self.assertEqual((0, "unchanged"), (code, result["status"]))
+        active = self.state()["active"]
+        last = json.loads((self.root / "last-run.json").read_bytes())
+        key = self.rows[-1]["id"]
+        self.seed.documents[key]["depositar_document_sha256"] = "0" * 64
+        for day in (16, 17):
+            self.set_window(day)
+            code, result = self.run_cli("--record-scheduled-result")
+            self.assertEqual((1, "failed"), (code, result["status"]))
+            self.assertEqual("refresh_index_mismatch", result["reason"])
+            self.assertIn("next_step", result)
+            self.assertEqual(active, self.state()["active"])
+            status = json.loads((self.root / "last-run.json").read_bytes())
+            self.assertEqual(
+                last["last_success_at"], status["last_success_at"]
+            )
+            self.assertFalse(self.patches)
+            self.seed.documents.pop(key, None)
+
     def test_disk_shortage_stops_before_the_journal_and_sync(self):
         self.set_window()
         bundle = Path(self.cfg["seed"]["bundle_path"])
@@ -1105,6 +1190,8 @@ class RefreshTests(RefreshFixture):
         self.assertEqual((1, "refresh_space"), (code, result["reason"]))
         self.assertIn("1 byte", result["next_step"])
         self.assertIn("Make room", result["next_step"])
+        self.assertEqual(1, result["missing_bytes"])
+        self.assertEqual(1, refresh_status.last_refresh()["missing_bytes"])
         self.assertFalse((self.root / record.STATE).exists())
         self.assertFalse(self.patches)
         with patch.object(
@@ -1116,8 +1203,12 @@ class RefreshTests(RefreshFixture):
         self.set_window()
         self.preflight_client.request.side_effect = None
         self.preflight_client.request.return_value = (200, {})
-        code, report = self.run_cli()
+        code, report = self.run_cli("--record-scheduled-result")
         self.assertEqual((1, "refresh_space"), (code, report["reason"]))
+        self.assertIn("index size", report["next_step"])
+        self.assertEqual(
+            "index_size", refresh_status.last_refresh()["space_error"]
+        )
         self.assertFalse((self.root / record.STATE).exists())
 
     def overcount(self):
@@ -1132,6 +1223,18 @@ class RefreshTests(RefreshFixture):
         self.use_patch(sys.modules[__name__], "keyset_page", short_page)
         return self.use_patch(visibility, "dataset_state")
 
+    def test_exact_counts_cannot_hide_a_public_dataset(self):
+        missing = self.rows.pop()["id"]
+        lookup = self.use_patch(
+            visibility, "dataset_state", return_value=visibility.PUBLIC
+        )
+        result = self.run_window()
+        self.assertEqual("paused", result["status"])
+        self.assertEqual("refresh_unconfirmed_missing", result["reason"])
+        self.assertEqual(missing, lookup.call_args.args[0])
+        self.assertFalse(self.withdrawn)
+        self.assertFalse(self.patches)
+
     def test_short_scans_keep_public_datasets_until_confirmed(self):
         missing = self.rows.pop()["id"]
         lookup = self.overcount()
@@ -1143,11 +1246,6 @@ class RefreshTests(RefreshFixture):
                     "evidence": "manual",
                     "observed_at": "2026-12-15T18:05:00Z",
                 }
-                self.use_patch(
-                    difference,
-                    "accepted",
-                    return_value={(missing, None)},
-                )
             lookup.return_value = answer
             self.set_window(day)
             code, result = self.run_cli()
@@ -1180,6 +1278,7 @@ class RefreshTests(RefreshFixture):
         self.assertEqual("paused", self.run_window()["status"])
         query.return_value = {"count": 0, "results": []}
         self.assertEqual("refreshed", self.run_window(16)["status"])
+        self.assertFalse(self.withdrawn)
         params = parse_qs(urlsplit(query.call_args.args[0].full_url).query)
         self.assertEqual(
             [f"organization:parks AND id:{missing['id']}"], params["fq"]
@@ -1195,22 +1294,20 @@ class RefreshTests(RefreshFixture):
         self.assertEqual("refreshed", self.run_window()["status"])
         lookup.assert_not_called()
 
-    def check_return(self, expected, *, waiting=0):
-        key = self.rows[0]["id"]
+    def check_public(self):
         names = {row["name"] for row in self.rows}
-
-        def publish(_cluster, _map, _previous, datasets, **_options):
-            self.withdrawn = datasets
-            return {"count": len(datasets)}
 
         with (
             patch.object(watchdog, "time", self.time),
             patch.object(watchdog.withdrawals, "time", self.time),
-            patch.object(watchdog, "publish", side_effect=publish),
             patch.object(visibility, "public_names", return_value=names),
             patch.object(visibility, "dataset_state", return_value="public"),
         ):
-            result = watchdog.run(self.cfg, watchdog.CHECK)
+            return watchdog.run(self.cfg, watchdog.CHECK)
+
+    def check_return(self, expected, *, waiting=0):
+        key = self.rows[0]["id"]
+        result = self.check_public()
         self.assertEqual("checked", result["status"])
         self.assertEqual(expected, key in self.withdrawn)
         self.assertEqual(waiting, result["waiting_for_refresh"])
@@ -1223,6 +1320,107 @@ class RefreshTests(RefreshFixture):
             "evidence": "private",
             "observed_at": "2026-12-15T18:00:00Z",
         }
+
+    def test_night_hour_and_return_keep_a_private_dataset_hidden(self):
+        self.set_window()
+        key = self.rows.pop()["id"]
+        lookup = self.use_patch(
+            visibility, "dataset_state", return_value=visibility.PRIVATE
+        )
+        self.assertFalse(self.withdrawn)
+        self.assertEqual("refreshed", self.run_cli()[1]["status"])
+        self.assertEqual(key, lookup.call_args.args[0])
+        self.assertNotIn(key, self.downloaded())
+        self.assertEqual("checked", self.check_public()["status"])
+        self.assertEqual(
+            "restored", self.run_cli("--use-previous")[1]["status"]
+        )
+        self.assertNotIn(key, self.downloaded())
+        self.assertEqual("private", self.withdrawn[key]["evidence"])
+
+    def test_failed_withdrawal_stops_before_switching(self):
+        self.set_window()
+        self.rows.pop()
+        self.use_patch(
+            visibility, "dataset_state", return_value=visibility.NOT_FOUND
+        )
+        with patch.object(watchdog, "publish", side_effect=OSError):
+            self.assertEqual("failed", self.run_cli()[1]["status"])
+        self.assertEqual("seed", self.routed)
+        self.assertFalse(self.patches)
+
+    def test_resume_and_repeat_keep_the_first_withdrawal(self):
+        self.set_window()
+        removed, manual = (self.rows.pop()["id"] for _ in range(2))
+        self.withdrawn[manual] = {
+            "evidence": "manual",
+            "observed_at": "2026-12-15T18:00:00Z",
+        }
+        self.withdrawal_data[eligibility.CHECKED_AT] = "1"
+        lookup = self.use_patch(
+            visibility, "dataset_state", return_value=visibility.NOT_FOUND
+        )
+        with patch.object(prepare, "build_candidate", side_effect=OSError):
+            self.assertEqual("failed", self.run_cli()[1]["status"])
+        self.assertEqual("seed", self.routed)
+        self.assertEqual("manual", self.withdrawn[manual]["evidence"])
+        self.assertEqual("not_found", self.withdrawn[removed]["evidence"])
+        self.assertEqual("1", self.withdrawal_data[eligibility.CHECKED_AT])
+        self.assertEqual("resumed", self.run_cli("--resume")[1]["status"])
+        self.set_window(16)
+        self.assertEqual("refreshed", self.run_cli()[1]["status"])
+        self.assertEqual(2, self.withdrawal_version)
+        self.assertEqual(3, lookup.call_count)
+        self.assertNotIn(removed, self.downloaded())
+
+    def test_return_to_previous_cannot_show_withdrawn_text(self):
+        self.withdraw_first()
+        key = self.rows[0]["id"]
+        self.rows[0]["notes"] = "New public description"
+        self.assertEqual("refreshed", self.run_cli()[1]["status"])
+        report = self.check_public()
+        code, result = self.run_cli("--use-previous")
+        self.assertEqual((0, "restored"), (code, result["status"]))
+        active = self.state()["active"]
+        settings = Settings(
+            REVISION,
+            active["manifest"],
+            Path(active["bundle_path"]),
+            Path(self.cfg["api_key"]),
+            eligibility_root=self.root,
+        )
+        bundle = CatalogBundle.load(
+            settings.bundle_path,
+            expected_manifest_sha256=settings.manifest_sha256,
+        )
+        self.assertEqual("Public dataset metadata", bundle.by_id[key]["notes"])
+        data = self.cluster.get("configmap", "eligibility-fixture")["data"]
+        path = self.root / eligibility.FILE_NAME
+        path.write_text(data[eligibility.FILE_NAME])
+        with self.subTest("search"):
+            excluded = withdrawals(settings).ids
+            with (
+                patch.object(index, "load_binding"),
+                patch.object(index, "service_address"),
+                patch.object(index.ssl, "create_default_context"),
+            ):
+                client = index.IndexClient(bundle, excluded)
+            self.assertEqual(
+                {"bool": {"must_not": [{"ids": {"values": [key]}}]}},
+                client.dataset_filter,
+            )
+        with self.subTest("download"):
+            self.assertNotIn(key, self.downloaded())
+        with self.subTest("summary"):
+            with self.assertRaises(eligibility.EligibilityError):
+                evidence.select_datasets([key], bundle, settings)
+        self.assertEqual(1, report["waiting_for_refresh"])
+
+    def test_identical_text_can_return_after_one_changed_night(self):
+        self.withdraw_first()
+        self.rows[1]["notes"] = "Another change"
+        self.assertEqual("refreshed", self.run_window()["status"])
+        self.check_return(False)
 
     def test_changed_text_waits_for_the_routed_catalog(self):
         self.withdraw_first()
@@ -1237,17 +1435,18 @@ class RefreshTests(RefreshFixture):
         self.assertIn(
             "New public description", catalog.documents[0]["content"]
         )
+        self.check_return(True, waiting=1)
+        self.assertEqual("unchanged", self.run_window(day=16)["status"])
+        self.check_return(True, waiting=1)
+        self.rows[1]["notes"] = "Another change"
+        self.assertEqual("refreshed", self.run_window(day=17)["status"])
         self.check_return(False)
 
     def test_unchanged_manual_refresh_allows_return(self):
         self.withdraw_first()
-        self.assertEqual("refreshed", self.run_window()["status"])
-        self.withdrawn[self.rows[0]["id"]]["observed_at"] = (
-            "2026-12-16T18:00:00Z"
-        )
-        self.set_window(day=16)
+        self.extent(EXTENT_A)
         self.check_return(True, waiting=1)
-        self.assertEqual("unchanged", self.run_window(day=16)["status"])
+        self.assertEqual("unchanged", self.run_window()["status"])
         self.check_return(False)
 
     def test_failed_night_after_comparison_keeps_withdrawal(self):
@@ -1616,8 +1815,8 @@ class RefreshTests(RefreshFixture):
         routed = watchdog.routed_inputs
 
         def upgraded(*args, **kwargs):
-            active, name = routed(*args, **kwargs)
-            return {**active, "revision": "2" * 40}, name
+            active, name, standby = routed(*args, **kwargs)
+            return {**active, "revision": "2" * 40}, name, standby
 
         with patch.object(watchdog, "routed_inputs", upgraded):
             refresh_export.replace_outdated(self.root / "config.json")
@@ -1680,7 +1879,7 @@ class RefreshTests(RefreshFixture):
                 with patch.object(self.cluster, field, return_value=answer):
                     with self.assertRaises(ValueError):
                         watchdog.routed_inputs(self.cluster, self.cfg, fd)
-            active, _ = watchdog.routed_inputs(self.cluster, self.cfg, fd)
+            active, _, _ = watchdog.routed_inputs(self.cluster, self.cfg, fd)
         with self.assertRaises(ValueError):
             watchdog.catalog_datasets({**active, "bundle_id": "other"})
 
@@ -2172,13 +2371,54 @@ class RefreshTests(RefreshFixture):
 
     def test_a_record_that_is_too_large_is_left_out_and_named(self):
         self.rows[0]["notes"] = "x" * MAX_LINE_BYTES
+        lookup = self.use_patch(visibility, "dataset_state")
         self.set_window()
         _, result = self.run_cli()
         self.assertEqual("refreshed", result["status"])
+        lookup.assert_not_called()
         self.assertEqual([self.rows[0]["id"]], result["oversized_record_ids"])
         self.assertEqual(
             len(self.rows) - 1, self.state()["active"]["documents"]
         )
+
+    def test_bulk_failure_details_stay_in_the_private_run_report(self):
+        original = RecordingIndex.bulk
+        failed = []
+
+        def reject(index, payload):
+            _, response = original(index, payload)
+            item = response["items"][-1]["create"]
+            item.update(
+                status=400,
+                error={
+                    "type": "mapper_parsing_exception",
+                    "reason": "private text",
+                },
+            )
+            del item["result"]
+            failed.append(item["_id"])
+            return 200, {**response, "errors": True}
+
+        self.set_window()
+        with patch.object(RecordingIndex, "bulk", reject):
+            code, result = self.run_cli("--record-scheduled-result")
+        self.assertEqual((1, "failed"), (code, result["status"]))
+        self.assertEqual("stage_candidate", result["stage"])
+        self.assertEqual(
+            [
+                {
+                    "dataset_id": failed[0],
+                    "status": 400,
+                    "type": "mapper_parsing_exception",
+                }
+            ],
+            result["bulk_failures"],
+        )
+        self.assertNotIn("private text", json.dumps(result))
+        public = (self.root / "last-run.json").read_text()
+        self.assertNotIn("bulk_failures", public)
+        self.assertNotIn(failed[0], public)
+        self.assertFalse(self.patches)
 
     def test_write_block_readback_refusal_keeps_candidate_unrouted(self):
         self.block_candidate_writes = False
@@ -2507,6 +2747,26 @@ class RefreshTests(RefreshFixture):
             [call(30), call(30)], self.candidate_status.call_args_list
         )
         self.assertEqual([], self.patches)
+        self.assert_rolled_back()
+
+    def test_a_different_withdrawal_list_during_wait_blocks_the_switch(self):
+        def change_list(seconds):
+            self.advance(seconds)
+            self.withdrawn[self.rows[0]["id"]] = {
+                "evidence": "manual",
+                "observed_at": "2026-12-15T18:05:00Z",
+            }
+            slot = self.state()["pending"]["slot"]
+            spec = self.standbys[record.name(slot)]["spec"]
+            for volume in spec["template"]["spec"]["volumes"]:
+                if volume["name"] == "eligibility":
+                    volume["configMap"]["name"] = "old-list"
+
+        self.time.sleep.side_effect = change_list
+        self.set_window()
+        code, result = self.run_cli()
+        self.assertEqual((1, "failed"), (code, result["status"]))
+        self.assertFalse(self.patches)
         self.assert_rolled_back()
 
     def test_ready_route_confirms_candidate_and_query_only_access(self):

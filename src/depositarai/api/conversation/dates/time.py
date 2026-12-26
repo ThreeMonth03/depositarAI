@@ -13,6 +13,7 @@ from typing import Literal
 from pydantic import Field, field_validator, model_validator
 
 from depositarai.api.shared.schemas import StrictModel
+from depositarai.catalog.names import read_names
 from depositarai.conditions.clock import normalize_context
 from depositarai.query_text import checked_query
 
@@ -62,37 +63,18 @@ _ROLLING = re.compile(
     rf"|(?<![A-Za-z0-9_])(?:past|last|recent)\s+(?P<en>{_E})\s+(?P<eu>years?|months?|weeks?|days?)(?![A-Za-z0-9_])",
     re.IGNORECASE,
 )
-_PREVIOUS_MONTH = ("上一個月", "上一个月", "前一個月", "前一个月")
-# Each row gives the meaning once, including variants in both scripts.
-_NAMED = {
-    ("year", 0): ("今年", "this year", "this calendar year"),
-    ("year", -1): (
-        "去年",
-        "上一個年度",
-        "上一个年度",
-        "前一個年度",
-        "前一个年度",
-        "last year",
-        "previous year",
-        "last calendar year",
-        "previous calendar year",
-    ),
-    ("year", -2): ("前年",),
-    ("month", 0): ("本月", "這個月", "这个月", "this month"),
-    ("month", -1): (
-        *_PREVIOUS_MONTH,
-        "上個月",
-        "上个月",
-        "上月",
-        "last month",
-    ),
-    ("week", 0): ("本週", "本周", "this week"),
-    ("week", -1): ("上週", "上周", "last week"),
-    ("day", 0): ("今天", "today"),
-    ("day", -1): ("昨天", "yesterday"),
-    ("day", -2): ("前天",),
+_OFFSETS = {
+    f"{unit}_{offset}": (unit, offset)
+    for unit in ("year", "month", "week", "day")
+    for offset in (0, -1)
 }
-_CALENDAR = {word: pair for pair, words in _NAMED.items() for word in words}
+_OFFSETS.update({"year_-2": ("year", -2), "day_-2": ("day", -2)})
+_PERIODS = read_names("period", _OFFSETS, "names", "anchored")
+_CALENDAR = {
+    word: _OFFSETS[value]
+    for names in _PERIODS.values()
+    for word, (value,) in names.items()
+}
 _TO_DATE = re.compile(
     r"(?P<zh>今年|本月|本週|本周)(?:截至今天|至今)"
     r"|(?<![A-Za-z0-9_])(?P<en>year|month|week)[ -]to[ -]date(?![A-Za-z0-9_])",
@@ -184,7 +166,9 @@ def relative_spans(query: str):
         (_NAMED_RE, unquoted),
     ):
         for match in _coverage_matches(pattern, source):
-            if match[0] in _PREVIOUS_MONTH and _has_civil_anchor(query, match):
+            if match[0] in _PERIODS["anchored"] and _has_civil_anchor(
+                query, match
+            ):
                 continue
             if not any(
                 span.start() < match.end() and match.start() < span.end()

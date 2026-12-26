@@ -1,10 +1,10 @@
 import { readFile } from "node:fs/promises";
 
-import type { Page, Route } from "@playwright/test";
+import type { Locator, Page, Route } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import { questionTexts } from "../src/search/question-texts";
-import { searchEnded } from "./ask";
+import { searchEnded, submitWithEnter } from "./ask";
 import {
   advance,
   conditions,
@@ -41,7 +41,7 @@ test("editing an empty linked search keeps the draft typed while waiting", async
   const box = advance(page);
   await expect(box).toHaveValue(question);
   const sent = page.waitForRequest("**/api/turn");
-  await box.press("Enter");
+  await submitWithEnter(page);
   await sent;
   await box.fill(draft);
   gate.release();
@@ -379,6 +379,58 @@ test("load more rebinds every source and download to the new order", async ({
     })),
   );
 });
+
+async function expectUncovered(button: Locator) {
+  await expect(button).toBeInViewport({ ratio: 1 });
+  const blocked = () =>
+    button.evaluate((element) => {
+      const { left, right, top, bottom } = element.getBoundingClientRect();
+      const [x, y] = [(left + right) / 2, (top + bottom) / 2];
+      // The corners of a round button belong to what is below it.
+      const points = [
+        [x, y],
+        [left + 4, y],
+        [right - 4, y],
+        [x, top + 4],
+        [x, bottom - 4],
+      ];
+      return points.filter(
+        ([across, down]) =>
+          !element.contains(document.elementFromPoint(across, down)),
+      );
+    });
+  // The page may still glide to the new search.
+  await expect.poll(blocked).toEqual([]);
+}
+
+for (const width of [320, 768, 1280]) {
+  test(`Stop waiting stays uncovered at ${width}px with a draft`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 800 });
+    const gate = hold();
+    await fixture(page, async (route) => {
+      if (route.request().postDataJSON().version) await gate.wait;
+      return reply(route);
+    });
+    await page.goto("/?lang=en");
+    await search(page);
+    await expect(page.locator(".overview-text")).toBeVisible();
+    await searchEnded(page);
+    try {
+      await search(page, "Find recent observations");
+      const stop = page.getByRole("button", { name: "Stop waiting" });
+      await expectUncovered(stop);
+      // A growing draft can reach past the space reserved for an empty box.
+      await advance(page).fill("River stations\n".repeat(7));
+      await expectUncovered(stop);
+      await stop.click();
+      await expect(stop).toHaveCount(0);
+    } finally {
+      gate.release();
+    }
+  });
+}
 
 test("only a fresh Enter sends the draft after the answer", async ({
   page,
@@ -880,7 +932,7 @@ for (const scenario of ["timer", "wake", "unavailable", "too late"]) {
     await page.goto("/?lang=zh-TW");
     const box = page.getByRole("search").getByRole("textbox");
     await box.fill("氣候");
-    await box.press("Enter");
+    await submitWithEnter(page);
     await searchEnded(page);
     const warning = page.locator(".results .result-expiry").filter({
       hasText: "這次搜尋將在兩分鐘內到期，結果和條件也會一併消失。",

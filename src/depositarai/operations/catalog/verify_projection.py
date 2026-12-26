@@ -10,7 +10,7 @@ names from an HTTP caller, and never imports research/deployment scripts.
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from typing import Any
 
 from depositarai import private_io
@@ -30,6 +30,13 @@ VECTOR_DIMENSION = chunks.DIMENSIONS
 # Fess 15.8 ChunkVectorHelper.DEFAULT_MAX_CHUNKS_PER_DOCUMENT; callers cannot
 # widen this recipe. The transport independently caps each response's bytes.
 MAX_CHUNKS_PER_DOCUMENT = chunks.MAX_CHUNKS
+IDENTITY_PAGE_SIZE = 500
+IDENTITY_FIELDS = (
+    "dataset_id",
+    "url",
+    "depositar_bundle_id",
+    "depositar_document_sha256",
+)
 SOURCE_FIELDS = (
     "dataset_id",
     "url",
@@ -203,7 +210,8 @@ def _inventory_page(
     start: int,
     count: int,
     *,
-    full_source: bool = False,
+    source: bool | list[str] | None = None,
+    size: int = PAGE_SIZE,
     query: dict[str, Any] | None = None,
 ):
     """One complete, untimed page of the index in URL order."""
@@ -213,13 +221,13 @@ def _inventory_page(
         "/" + index + "/_search",
         {
             "from": start,
-            "size": PAGE_SIZE,
+            "size": size,
             # Canonical, unique URLs retain their order across segment
             # merges.
             "sort": [{"url": "asc"}],
             "track_total_hits": True,
             "seq_no_primary_term": True,
-            "_source": True if full_source else list(SOURCE_FIELDS),
+            "_source": list(SOURCE_FIELDS) if source is None else source,
             "query": {"match_all": {}} if query is None else query,
         },
     )
@@ -235,7 +243,7 @@ def _inventory_page(
     if (
         not same_json(total, {"value": count, "relation": "eq"})
         or type(rows) is not list
-        or len(rows) != min(PAGE_SIZE, count - start)
+        or len(rows) != min(size, count - start)
     ):
         raise ProjectionError("catalog_projection_inventory_incomplete")
     return rows
@@ -264,6 +272,81 @@ def _check_row(row: Mapping[str, Any], index: str):
         raise ProjectionError("catalog_projection_inventory_changed")
 
 
+def _identify(
+    row: Mapping[str, Any],
+    index: str,
+    bundle: CatalogBundle,
+    previous_url: str | None,
+):
+    if type(row) is not dict or type(row.get("_source")) is not dict:
+        raise ProjectionError("catalog_projection_document_invalid")
+    _check_row(row, index)
+    source = row["_source"]
+    identifier = source.get("dataset_id")
+    document = (
+        bundle.by_id.get(identifier) if type(identifier) is str else None
+    )
+    if document is None or row.get("_id") != identifier:
+        raise ProjectionError("catalog_projection_inventory_changed")
+    url = document["url"]
+    if (
+        source.get("url") != url
+        or row.get("sort") != [url]
+        or previous_url is not None
+        and url <= previous_url
+        or source.get("depositar_bundle_id") != bundle.bundle_id
+        or source.get("depositar_document_sha256")
+        != bundle.by_url[url]["depositar_document_sha256"]
+    ):
+        raise ProjectionError("catalog_projection_inventory_changed")
+    return identifier, document, source
+
+
+def _identified_rows(
+    client: OpenSearchClient,
+    bundle: CatalogBundle,
+    index: str,
+    *,
+    full_source: bool = False,
+    identity_only: bool = False,
+) -> Iterator[tuple[str, Mapping[str, Any], dict[str, Any]]]:
+    count = len(bundle.documents)
+    seen = set()
+    size = IDENTITY_PAGE_SIZE if identity_only else PAGE_SIZE
+    fields = IDENTITY_FIELDS if identity_only else SOURCE_FIELDS
+    previous_url = None
+    for start in range(0, count, size):
+        rows = _inventory_page(
+            client,
+            index,
+            start,
+            count,
+            source=full_source or list(fields),
+            size=size,
+        )
+        for row in rows:
+            identifier, document, source = _identify(
+                row, index, bundle, previous_url
+            )
+            if identifier in seen:
+                raise ProjectionError("catalog_projection_inventory_changed")
+            seen.add(identifier)
+            previous_url = document["url"]
+            yield identifier, document, source
+    if seen != bundle.by_id.keys():
+        raise ProjectionError("catalog_projection_inventory_incomplete")
+
+
+def verify_inventory(
+    client: OpenSearchClient, bundle: CatalogBundle, index: str
+):
+    """Check every stored identity and digest without reading text."""
+    _bundle(bundle)
+    require_index(index)
+    for _ in _identified_rows(client, bundle, index, identity_only=True):
+        pass
+
+
 def _inventory(
     client: OpenSearchClient,
     bundle: CatalogBundle,
@@ -273,72 +356,40 @@ def _inventory(
     | None = None,
     verify_payload: Callable[[str, Mapping[str, Any]], None] | None = None,
 ):
-    expected = {row["dataset_id"]: row for row in bundle.documents}
-    expected_hashes = {
-        url: digest
-        for url, _bundle, digest in bundle.expected_inventory_entries
-    }
-    count = len(expected)
     reused = {}
     vector_hashes, chunk_count = {}, 0
-    previous_url = None
-    for start in range(0, count, PAGE_SIZE):
-        rows = _inventory_page(
-            client, index, start, count, full_source=verify_payload is not None
+    for identifier, document, source in _identified_rows(
+        client, bundle, index, full_source=verify_payload is not None
+    ):
+        if any(
+            not same_json(source.get(key), list(document[key]))
+            for key in ("role", "label", "virtual_host")
+        ):
+            raise ProjectionError("catalog_projection_inventory_changed")
+        _check_conditions(
+            source,
+            bundle.condition_metadata[identifier],
+            bundle.bundle_id,
         )
-        for row in rows:
-            if type(row) is not dict or type(row.get("_source")) is not dict:
-                raise ProjectionError("catalog_projection_document_invalid")
-            source = row["_source"]
-            identifier = source.get("dataset_id")
-            _check_row(row, index)
-            document = (
-                expected.get(identifier) if type(identifier) is str else None
+        if not same_json(
+            source.get("resource_context"),
+            mutable_json(document["resource_context"]),
+        ):
+            raise ProjectionError(
+                "catalog_projection_resource_context_changed"
             )
-            if (
-                document is None
-                or identifier in reused
-                or row.get("_id") != identifier
-                or source.get("url") != document["url"]
-                or row.get("sort") != [document["url"]]
-                or previous_url is not None
-                and document["url"] <= previous_url
-                or source.get("depositar_bundle_id") != bundle.bundle_id
-                or source.get("depositar_document_sha256")
-                != expected_hashes[document["url"]]
-                or any(
-                    not same_json(source.get(key), list(document[key]))
-                    for key in ("role", "label", "virtual_host")
-                )
-            ):
-                raise ProjectionError("catalog_projection_inventory_changed")
-            _check_conditions(
-                source,
-                bundle.condition_metadata[identifier],
-                bundle.bundle_id,
+        native = _native_chunks(source, document["content"])
+        _check_document(source, document)
+        if verify_payload is not None:
+            verify_payload(identifier, source)
+        vectors = native[filters.VECTOR_PATH]
+        chunk_count += len(vectors)
+        vector_hashes[identifier] = chunks.digest(native)
+        if capture is not None:
+            capture(
+                identifier, document["content"], native["content"], vectors
             )
-            if not same_json(
-                source.get("resource_context"),
-                mutable_json(document["resource_context"]),
-            ):
-                raise ProjectionError(
-                    "catalog_projection_resource_context_changed"
-                )
-            native = _native_chunks(source, document["content"])
-            _check_document(source, document)
-            if verify_payload is not None:
-                verify_payload(identifier, source)
-            vectors = native[filters.VECTOR_PATH]
-            chunk_count += len(vectors)
-            vector_hashes[identifier] = chunks.digest(native)
-            if capture is not None:
-                capture(
-                    identifier, document["content"], native["content"], vectors
-                )
-            reused[identifier] = source["depositar_embedding_reused"]
-            previous_url = document["url"]
-    if set(reused) != set(expected):
-        raise ProjectionError("catalog_projection_inventory_incomplete")
+        reused[identifier] = source["depositar_embedding_reused"]
     vector_digest = hashlib.sha256(
         private_io.canonical(sorted(vector_hashes.items()))
     ).hexdigest()

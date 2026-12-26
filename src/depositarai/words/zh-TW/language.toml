@@ -1,0 +1,21 @@
+[zho]
+prefix = ["中文"]
+label = ["華語"]
+names = ["华语", "漢語", "汉语"]
+# These mixed-script spellings count only outside a dataset phrase.
+standalone = ["华語", "華语", "漢语", "汉語"]
+match = "找中文資料"
+miss = "請用中文回答"
+
+[eng]
+prefix = ["英文"]
+writing = ["英語"]
+names = ["英语"]
+match = "找英文資料"
+miss = "請用英文回答"
+
+[notice]
+writing = ["日文"]
+names = ["日語", "日语"]
+match = "找日文資料"
+miss = "請用日文回答"

@@ -1,0 +1,50 @@
+# Words for the picture in reading-the-code.zh-TW.md, which show_flow draws.
+A visitor sends a message: 訪客送出訊息
+A visitor changes a filter: 訪客更改篩選條件
+Results or an answer: 搜尋結果或回答
+AI summary: AI 摘要
+"Can end here: {}": "可能在此結束：{}"
+"Models: {}": "模型：{}"
+", ": 、
+
+# Frames
+Handle a message or a changed filter: 處理訊息或條件變更
+Understand the message: 理解訊息
+Decide what the visitor wants: 判斷訪客要什麼
+Set the subject and the filters: 設定主題與條件
+Search the catalog: 搜尋資料集
+Search for the words as typed: 直接搜尋輸入的文字
+Write the AI summary: 撰寫 AI 摘要
+Draft each sentence and check it: 逐句撰寫並核對
+
+# Steps
+Find dates, places, formats and other filters in the message: 找出訊息中的日期、地點、格式等條件
+Decide whether the site may answer: 判斷網站是否可以回答
+Let an agent of this site answer, if one fits the question: 如果有適合的代理，就交給它回答
+Choose the subject of the search and the role of each filter: 決定搜尋主題和每個條件的用途
+Say how many datasets match: 回答有幾筆資料集符合
+Answer a question about a dataset on the page: 回答關於頁面上資料集的問題
+Turn the plan into the next search: 依照規劃更新搜尋
+Check and apply the changed filter: 檢查並套用變更的條件
+Find the datasets, sort them and remember this search: 找出資料集、排序，並記住這次搜尋
+Find datasets without any filter: 不套用條件，直接找資料集
+Check that the datasets are still public, and read their records: 確認資料集仍然公開，並讀取內容
+Write a draft of each sentence: 撰寫每一句的草稿
+Keep the sentences that the records support: 只保留有資料佐證的句子
+
+# Outcomes
+about a dataset: 詢問某筆資料集
+agents: 網站有代理
+answered: 已回答
+count: 詢問數量
+incomplete: 無法完成
+needs topic: 缺少主題
+no plan: 無法規劃
+refused: 拒絕回答
+
+# Models
+answer: 回答
+embedding: 向量
+reranker: 重排
+scope: 主題判斷
+summary: 摘要

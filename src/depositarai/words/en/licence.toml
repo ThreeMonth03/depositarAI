@@ -1,0 +1,82 @@
+[open]
+names = [
+    "use commercially",
+    "use it commercially",
+    "use them commercially",
+    "used commercially",
+    "commercial use",
+    "commercial reuse",
+    "commercial purpose",
+    "open licence",
+    "open license",
+    "openly licensed",
+]
+match = "Water data for commercial use"
+miss = "Commercial land prices"
+
+# Open licences also allow non-commercial use.
+["open cc-by-nc-sa"]
+names = ["non-commercial use", "non-commercial", "noncommercial"]
+match = "Data for non-commercial use"
+miss = "Can I download water data?"
+
+["cc-by cc-by-sa cc-by-nc-sa cc-zero"]
+names = ["Creative Commons"]
+match = "Data under Creative Commons"
+miss = "Can I download water data?"
+
+[cc-by]
+names = ["CC BY", "CC BY 4.0"]
+match = "Water data under CC BY"
+miss = "Data under CC BY-NC-SA"
+
+[cc-by-sa]
+names = ["CC BY-SA", "CC BY-SA 4.0"]
+match = "Data under CC BY-SA"
+miss = "Can I download water data?"
+
+[cc-by-nc-sa]
+names = ["CC BY-NC-SA", "CC BY-NC-SA 4.0"]
+match = "Data under CC BY-NC-SA"
+miss = "Can I download water data?"
+
+[cc-zero]
+names = ["Creative Commons Zero", "CC0", "CC0 1.0"]
+match = "Data under CC0"
+miss = "Can I download water data?"
+
+["pd cc-zero"]
+names = ["public domain"]
+match = "Data in the public domain"
+miss = "Can I download water data?"
+
+[twogd]
+names = ["Open Government Data License", "OGDL"]
+match = "Data under OGDL"
+miss = "Can I download water data?"
+
+[odc-odbl]
+names = ["Open Database License", "ODbL"]
+match = "Data under ODbL"
+miss = "Can I download water data?"
+
+[gfdl]
+names = ["GNU Free Documentation License", "GFDL"]
+match = "Data under GFDL"
+miss = "Can I download water data?"
+
+# The reader names the phrase in a notice without setting a filter.
+[notice]
+names = [
+    "CC BY-NC",
+    "CC BY-ND",
+    "CC BY-NC-ND",
+    "ODC-By",
+    "Open Government Licence",
+    "GNU General Public License",
+    "Apache License",
+    "MIT License",
+    "BSD License",
+]
+match = "Data under the CC BY-NC"
+miss = "Can I download water data?"

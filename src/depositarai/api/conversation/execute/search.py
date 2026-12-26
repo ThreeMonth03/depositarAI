@@ -1,4 +1,4 @@
-"""Run a planned search and record a successful change."""
+"""Search the catalog."""
 
 import asyncio
 import logging
@@ -67,7 +67,7 @@ TRANSLATION_DEADLINE_S = 15
 
 
 class Search(MessagePiece[PlannedSearch]):
-    """Search the catalog and record a successful change."""
+    """Find the datasets, sort them and remember this search."""
 
     Input = PlannedSearch
     Output: ClassVar[dict[str, type]] = {"reply": TurnResponse}
@@ -106,7 +106,7 @@ class Search(MessagePiece[PlannedSearch]):
 
 
 class LiteralSearch(Search):
-    """The literal flow uses only the embedding model."""
+    """Find the datasets with the index and the embedding model alone."""
 
     possible_models = ("embedding",)
 

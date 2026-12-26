@@ -1,4 +1,4 @@
-"""Plan the search or answer a question about a dataset."""
+"""Decide what the visitor wants."""
 
 import asyncio
 import logging
@@ -161,15 +161,17 @@ class Question(NamedTuple):
 
 
 class PlanSearch(MessagePiece[Judged, TurnRequest]):
-    """Ask for the subject and the roles of the conditions."""
+    """Choose the subject of the search and the role of each filter."""
 
     Input = Judged
     Output: ClassVar[dict[str, type]] = {
+        "planned": PlannerDecision,
         "refused": TurnResponse,
         "about_a_dataset": Question,
-        "planned": PlannerDecision,
+        "count": PlannerDecision,
         "no_plan": NoPlan,
     }
+    optional = ("count",)
     possible_models = ("answer",)
 
     async def run(self, turn: TurnContext[TurnRequest], value: Judged):
@@ -187,15 +189,12 @@ class PlanSearch(MessagePiece[Judged, TurnRequest]):
                 reason="file_contents_unavailable",
                 followup_notice=MESSAGES["file_contents_unavailable"],
             )
-        if value.allowed_kinds == KINDS and turn.extensions:
-            steps = turn.extensions.steps
-            target = steps[turn.step].targets["planned"]
-            if isinstance(steps[target].piece, CountCatalog):
-                value = value._replace(
-                    allowed_kinds=catalog_kinds(
-                        state, request.previous_dataset_ids
-                    )
+        if value.allowed_kinds == KINDS and "count" in self.connected:
+            value = value._replace(
+                allowed_kinds=catalog_kinds(
+                    state, request.previous_dataset_ids
                 )
+            )
         records = await asyncio.to_thread(
             catalog_answers.shown_records, turn.settings, request
         )
@@ -227,7 +226,8 @@ class PlanSearch(MessagePiece[Judged, TurnRequest]):
         if reply.kind == "record_question" or about_files:
             rank = cues.stated_rank(request.query) or reply.record
             return "about_a_dataset", Question(records, rank)
-        return "planned", PlannerDecision(value, reply)
+        outcome = "count" if reply.kind in COUNT_KINDS else "planned"
+        return outcome, PlannerDecision(value, reply)
 
     async def _reply(
         self,
@@ -437,7 +437,7 @@ def _basis(
 
 
 class CountCatalog(MessagePiece[PlannerDecision, TurnRequest]):
-    """Answer catalog questions before a search can commit a new state."""
+    """Say how many datasets match."""
 
     Input = PlannerDecision
     possible_models = ("answer",)
@@ -487,7 +487,7 @@ class CountCatalog(MessagePiece[PlannerDecision, TurnRequest]):
 
 
 class AnswerAboutDataset(MessagePiece[Question, TurnRequest]):
-    """Answer from the shown records or refer to an earlier list."""
+    """Answer a question about a dataset on the page."""
 
     Input = Question
     Output: ClassVar[dict[str, type]] = {"answered": TurnResponse}

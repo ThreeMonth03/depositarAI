@@ -30,7 +30,7 @@ def recover(
     cluster: Cluster,
     state: dict[str, Any],
     save: Callable[[], None],
-    seed_index: str,
+    first_catalog_index: str,
     progress: refresh_status.Progress,
 ):
     pending, active = state["pending"], state["active"]
@@ -50,7 +50,7 @@ def recover(
     if "returning" in state:
         undo_return(cluster, state, save, progress)
     else:
-        retain_candidate(cluster, state, save, seed_index, progress)
+        retain_candidate(cluster, state, save, first_catalog_index, progress)
 
 
 def undo_return(
@@ -175,7 +175,7 @@ def retain_candidate(
     cluster: Cluster,
     state: dict[str, Any],
     save: Callable[[], None],
-    seed_index: str,
+    first_catalog_index: str,
     progress: refresh_status.Progress,
     *,
     route_unchanged: bool = False,
@@ -183,7 +183,7 @@ def retain_candidate(
     pending, active = state["pending"], state["active"]
     slot = pending["slot"]
     retirable = catalog_index_name(pending) not in {
-        seed_index,
+        first_catalog_index,
         catalog_index_name(active),
     }
     if retirable:

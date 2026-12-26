@@ -49,7 +49,7 @@ from depositarai.operations.shared import source_identity
 from depositarai.site import SITE
 from depositarai.transport.http import HTTPResponse, UrllibTransport
 from tests.catalog.test_access import AccessClient
-from tests.catalog.test_direct_writer import VECTOR, ShadowIndex
+from tests.catalog.test_direct_writer import VECTOR, RecordingIndex
 from tests.catalog.test_transport import Response
 from tests.metadata_sync.fixtures import dataset, keyset_page
 from tests.support.sealed_catalog_fixture import _record
@@ -85,7 +85,7 @@ class Server:
     """Play OpenSearch and the program that computes the vectors."""
 
     def __init__(self, bundle):
-        self.index = ShadowIndex(bundle)
+        self.index = RecordingIndex(bundle)
         self.users = Users(len(bundle.documents), index=self.index.index)
         self.deleted = 0
         self.inputs = []

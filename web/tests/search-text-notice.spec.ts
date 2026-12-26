@@ -1,14 +1,14 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
-import { searchEnded } from "./ask";
+import { searchEnded, submitWithEnter } from "./ask";
 
 const latest = (page: Page) => page.locator(".message.assistant").last();
 
 async function ask(page: Page, query: string) {
   const composer = page.getByRole("textbox");
   await composer.fill(query);
-  await composer.press("Enter");
+  await submitWithEnter(page);
   await expect(page.locator(".message.user").last()).toContainText(query);
   await searchEnded(page);
 }

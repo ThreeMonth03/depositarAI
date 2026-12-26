@@ -36,6 +36,7 @@ _CAUSES = {
     "unsupported_format": "Format differs from the catalog",
     "protected": "PDF requires a password",
     "parse_error": "Could not read the file",
+    "partial": "Some PDF pages gave no text",
     "empty": "No text found",
     "unknown_columns": "CSV column names unclear",
     "address": "Invalid or repeatedly encoded address",
@@ -62,6 +63,8 @@ def _observation(entry: Mapping[str, Any]):
 
     status = entry["status"]
     cause = entry.get("reason", status)
+    if cause == "read" and entry.get("may_require_ocr") is True:
+        cause = "partial"
     return cause, {
         "last_try": entry["day"],
         "attempts": pending_extraction.attempt_count(entry),
@@ -207,6 +210,11 @@ def _print(report: Mapping[str, Any]):
         print("No file problems found.")
     for cause in report["causes"]:
         print(f"{cause['files']}  {cause['cause']}  {cause['description']}")
+    if report["causes"] and "publishers" not in report:
+        largest = max(report["causes"], key=lambda row: row["files"])
+        print(
+            f"Try depositarai file-problems CONFIG --cause {largest['cause']}"
+        )
     for group in report.get("publishers", []):
         print(f"\n{group['publisher']}")
         for row in group["files"]:

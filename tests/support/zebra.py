@@ -5,8 +5,8 @@ import re
 from pathlib import Path
 
 from depositarai.operations.deployment import (
+    front_proxy_config,
     gateway_config,
-    office_proxy_config,
     page,
 )
 from depositarai.operations.deployment.public_entry.antibot import (
@@ -48,7 +48,7 @@ def pages():
     edge = render_challenge_assets(
         ORIGIN, (), mode_enabled=False, title=first["title"]
     )
-    office = office_proxy_config.render_vm(
+    front = front_proxy_config.render_front_proxy(
         ORIGIN,
         "origin.example.org",
         "192.0.2.1",
@@ -58,7 +58,7 @@ def pages():
     )
     for name, config in (
         ("entry", edge["antibot-nginx.conf"]),
-        ("office", office.decode()),
+        ("office", front.decode()),
     ):
         html[name] = re.findall(r"<!doctype html>.*?</html>", config, re.S)
     return html

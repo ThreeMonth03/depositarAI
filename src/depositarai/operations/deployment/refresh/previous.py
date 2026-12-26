@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from depositarai.catalog.index_name import GENERATION
+from depositarai.operations.catalog import reuse
 from depositarai.operations.metadata_sync.storage import (
     Baseline,
 )
@@ -25,6 +26,7 @@ from .record import (
     SLOT,
     name,
     rejected,
+    rollback_catalog,
 )
 from .recovery import (
     MAX_ROLLOUT_WAIT,
@@ -49,13 +51,25 @@ def previous_target(
     check(bundle.catalog.bundle_id == previous["bundle_id"])
     client, _ = preflight.check_refresh_tls(cluster, cfg)
     verify_index(client, previous)
+    reuse.verify_stored_inventory(
+        client, bundle.catalog, preflight.catalog_index_name(previous)
+    )
     row = cluster.get("deployment", name(slot))
     spec = row["spec"]
     check(spec["selector"]["matchLabels"][SLOT] == slot)
     check(spec["replicas"] in (0, 1))
-    active = cluster.get("deployment", name(state["active"]["slot"]))
-    check(withdrawal_list(spec) == withdrawal_list(active["spec"]))
+    check_withdrawals(cluster, state["active"], spec)
     return row
+
+
+def check_withdrawals(
+    cluster: Cluster,
+    active: Mapping[str, Any],
+    target: Mapping[str, Any],
+):
+    """Require both deployments to mount the same withdrawal list."""
+    row = cluster.get("deployment", name(active["slot"]))
+    check(withdrawal_list(target) == withdrawal_list(row["spec"]))
 
 
 def use_previous(
@@ -77,11 +91,8 @@ def use_previous(
     ):
         return {"status": "already_restored"}
     progress.stage = "verify_previous"
-    if (
-        not previous
-        or state.get("previous_unserved")
-        or rejected(state, previous["bundle_id"])
-    ):
+    previous = rollback_catalog(state)
+    if not previous:
         return {"status": "failed", "reason": "no_previous_catalog"}
     # A release may have changed the API since the last refresh.
     if previous["revision"] != active["revision"]:
