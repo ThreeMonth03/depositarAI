@@ -25,7 +25,8 @@ function removedBox(
     return undefined;
   const previous = messages.filter(({ result: turn }) => turn?.search).at(-1);
   if (previous?.result?.state.topic !== result.state.topic) return undefined;
-  const place = result.changes?.removed.place;
+  // The reply to an edit in the filter bar doesn't list what it changed.
+  const { place } = previous.result.state;
   return place?.startsWith("bbox:") ? place : previous.removedBox;
 }
 
