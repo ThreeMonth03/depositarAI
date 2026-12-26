@@ -34,6 +34,7 @@ from depositarai.transport.http import (
     HTTPRequest,
     HTTPResponse,
     HTTPTransport,
+    ResponseLengthError,
     UrllibTransport,
 )
 
@@ -245,15 +246,7 @@ def _validate_response_headers(response: HTTPResponse) -> None:
         header_bytes += sum(len(part.encode("utf-8")) for part in item) + 4
     if header_bytes > 64 * 1024:
         raise OllamaAdapterError("invalid_upstream_response")
-    lengths = _header_values(response, "Content-Length")
-    if len(lengths) > 1 or (
-        lengths
-        and (
-            not lengths[0].isascii()
-            or not lengths[0].isdigit()
-            or int(lengths[0]) != len(response.body)
-        )
-    ):
+    if not response.length_matches():
         raise OllamaAdapterError("invalid_upstream_response")
     content_types = _header_values(response, "Content-Type")
     if (
@@ -417,6 +410,8 @@ class OllamaScopeClassifier:
             response = self._transport.send(
                 request, timeout=timeout, max_bytes=max_bytes
             )
+        except ResponseLengthError:
+            raise OllamaAdapterError("invalid_upstream_response") from None
         except Exception:  # noqa: BLE001
             # Sanitize any failure from the injected transport.
             raise OllamaAdapterError("upstream_unavailable") from None

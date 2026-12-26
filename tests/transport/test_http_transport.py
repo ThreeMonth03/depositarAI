@@ -116,6 +116,32 @@ class SharedHTTPTransportTests(unittest.TestCase):
             [mock.call(3), mock.call(2)],
         )
 
+    def test_a_short_body_is_rejected_even_when_json_is_complete(self):
+        response = self.response(b"{}")
+        response.headers["Content-Length"] = "9"
+        with self.assertRaises(OSError):
+            self.transport(response).send(
+                self.request, timeout=1, max_bytes=64
+            )
+        response.close.assert_called_once()
+
+    def test_length_counts_bytes_except_for_bodyless_responses(self):
+        for method, status, body, length in (
+            ("GET", 200, "水".encode(), "003"),
+            ("HEAD", 200, b"", "9"),
+            ("GET", 204, b"", "9"),
+            ("GET", 304, b"", "9"),
+        ):
+            with self.subTest(method=method, status=status):
+                response = self.response(body)
+                response.code = status
+                response.headers["content-length"] = length
+                request = HTTPRequest(method, self.request.url, ())
+                result = self.transport(response).send(
+                    request, timeout=1, max_bytes=64
+                )
+                self.assertEqual(body, result.body)
+
     def test_at_the_limit_the_next_byte_decides(self):
         for tail in (b"", b"x"):
             response = self.response()
