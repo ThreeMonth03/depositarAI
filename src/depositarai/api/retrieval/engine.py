@@ -5,11 +5,11 @@ from contextlib import asynccontextmanager, nullcontext
 from typing import TYPE_CHECKING
 
 from depositarai.api.shared.admission import (
-    PLAIN_SEARCH_SLOTS,
-    PUBLIC_PLAIN_SLOTS,
+    PLAIN_SEARCH_CAPACITY,
+    PUBLIC_PLAIN_LIMIT,
     Busy,
+    ConcurrencyLimit,
     ScoreSession,
-    Slots,
 )
 from depositarai.api.shared.backend import LocalBackend, observe_stage
 from depositarai.api.shared.backend_contract import BackendFailure
@@ -42,22 +42,24 @@ _NO_HINTS = SearchHints()
 class RetrievalEngine:
     def __init__(self, backend: LocalBackend | None, settings: Settings):
         self.backend, self.settings = backend, settings
-        self.retrieval_slots = Slots(max(2, settings.turn_slots))
+        self.retrieval_slots = ConcurrencyLimit(max(2, settings.turn_slots))
         # Injected adapters may still need a local group limit. Production
         # claims the shared runner at the actual HTTP exchange.
         rerank_slots = (
-            None if getattr(backend, "model_slots", None) else Slots(1)
+            None
+            if getattr(backend, "model_slots", None)
+            else ConcurrencyLimit(1)
         )
         self.session_cache = SessionCache()
         self.reranker = Reranker(rerank_slots, self.session_cache)
         self.facets = FacetLabels(settings)
         # Separate, so plain searches never take an admitted turn's room.
-        self.plain_slots = Slots(PLAIN_SEARCH_SLOTS)
+        self.plain_slots = ConcurrencyLimit(PLAIN_SEARCH_CAPACITY)
 
     @asynccontextmanager
     async def plain_capacity(self):
         """Reserve both limits before doing any work on a plain search."""
-        public = PUBLIC_PLAIN_SLOTS.get()
+        public = PUBLIC_PLAIN_LIMIT.get()
         async with (
             self.plain_slots.claim(),
             public.claim() if public is not None else nullcontext(),

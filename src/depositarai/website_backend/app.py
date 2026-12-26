@@ -17,11 +17,11 @@ from depositarai import site
 from depositarai.api.conversation.wire.public_replies import OverviewLanguage
 from depositarai.api.conversation.wire.turn_replies import TurnResponse
 from depositarai.api.shared.admission import (
-    SEARCH_SLOTS,
+    SEARCH_CAPACITY,
     SEARCH_WAITING,
     Busy,
+    ConcurrencyLimit,
     FairQueue,
-    Slots,
 )
 from depositarai.api.shared.schemas import StrictModel
 from depositarai.conditions.clock import normalize_context
@@ -96,7 +96,7 @@ class UserOverview(StrictModel):
 # requests well below the API server's 16 connections; with room for every
 # admitted turn, excess requests still reach the API and get its wait hint.
 # The same cap also fits four in-flight turns, four waiters and a plain turn.
-UPSTREAM_TURNS = 2 * (SEARCH_SLOTS + SEARCH_WAITING)
+UPSTREAM_TURNS = 2 * (SEARCH_CAPACITY + SEARCH_WAITING)
 
 
 class WebsiteView(APIView):
@@ -229,7 +229,7 @@ async def _turn(
     upstream: Upstream,
     sessions: Sessions,
     admission: Sessions,
-    slots: Slots,
+    slots: ConcurrencyLimit,
     trace: SearchTrace,
     revision: str,
     event: TurnEvent,
@@ -287,7 +287,7 @@ async def _observe_website_turn(
     upstream: Upstream,
     sessions: Sessions,
     admission: Sessions,
-    slots: Slots,
+    slots: ConcurrencyLimit,
     trace: SearchTrace,
     revision: str,
     events: AppEventSink | None,
@@ -619,7 +619,7 @@ def create_app(
             return captured
         return sessions
 
-    slots = Slots(UPSTREAM_TURNS, private_reserve=1)
+    slots = ConcurrencyLimit(UPSTREAM_TURNS, private_reserve=1)
     # Overviews share the API answer runner and stay one per session turn.
     overview_line = FairQueue(
         1,

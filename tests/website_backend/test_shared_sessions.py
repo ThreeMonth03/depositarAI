@@ -43,7 +43,7 @@ from depositarai.api.retrieval.schemas import (
     RetrievalResponse,
     RetrievalText,
 )
-from depositarai.api.shared.admission import FairQueue, Slots
+from depositarai.api.shared.admission import ConcurrencyLimit, FairQueue
 from depositarai.api.shared.schemas import Feedback
 from depositarai.catalog.formats import MAX_EXTENSION_CHARS
 from depositarai.conditions.predicates import FORMATS
@@ -450,7 +450,7 @@ class ClaimTests(unittest.IsolatedAsyncioTestCase):
         self.trace_sink = mock.Mock()
         self.trace = SearchTrace(SETTINGS, self.trace_sink)
         self.events = mock.Mock()
-        self.slots = Slots(2)
+        self.slots = ConcurrencyLimit(2)
 
     async def script(self, script, keys, *args):
         if script == redis_sessions._READ_TURN:

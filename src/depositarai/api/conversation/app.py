@@ -26,17 +26,17 @@ from depositarai.api.shared.admission import (
     CLIENT_HEADER,
     MAX_REPLAY_BYTES,
     NETWORK_HEADER,
-    PLAIN_SEARCH_SLOTS,
-    PUBLIC_PLAIN_SLOTS,
+    PLAIN_SEARCH_CAPACITY,
+    PUBLIC_PLAIN_LIMIT,
     RERANK_REPLAY_FIELD,
     RERANK_REPLAY_HEADER,
     SESSION_EXPIRY_HEADER,
     SESSION_HEADER,
     SESSION_TTL_SECONDS,
     Busy,
+    ConcurrencyLimit,
     FairQueue,
     ScoreSession,
-    Slots,
 )
 from depositarai.api.shared.backend import BackendFailure, LocalBackend
 from depositarai.api.shared.catalog import public_keys, withdrawals
@@ -466,7 +466,7 @@ def _respond(
 class Turn(PrivateView):
     http_method_names: ClassVar[list[str]] = ["post"]
     engine: ConversationEngine | None = None
-    public_plain_slots = None
+    public_plain_limit = None
     events = None
 
     async def post(self, request: Request):
@@ -515,8 +515,8 @@ class Turn(PrivateView):
         _, network, _ = keys
         engine = self.engine
         assert engine is not None
-        token = PUBLIC_PLAIN_SLOTS.set(
-            self.public_plain_slots if network is not None else None
+        token = PUBLIC_PLAIN_LIMIT.set(
+            self.public_plain_limit if network is not None else None
         )
         try:
             return await engine.turn(
@@ -527,7 +527,7 @@ class Turn(PrivateView):
                 == "1",
             )
         finally:
-            PUBLIC_PLAIN_SLOTS.reset(token)
+            PUBLIC_PLAIN_LIMIT.reset(token)
 
 
 def _turn_response_data(
@@ -613,7 +613,9 @@ def create_app(
         backend.summary = engine.extensions.summary
     # Keep legacy readiness placement at one turn. With pipelining, readiness
     # has its own request slot and priority at the contended embedding runner.
-    overviews = OverviewEngine(settings, backend, slots=Slots(1), turns=slots)
+    overviews = OverviewEngine(
+        settings, backend, slots=ConcurrencyLimit(1), turns=slots
+    )
     readiness = BackendReadiness(
         backend, slots=slots if settings.turn_slots == 1 else FairQueue()
     )
@@ -646,7 +648,7 @@ def create_app(
             Turn.as_view(
                 engine=engine,
                 events=events,
-                public_plain_slots=Slots(PLAIN_SEARCH_SLOTS - 1),
+                public_plain_limit=ConcurrencyLimit(PLAIN_SEARCH_CAPACITY - 1),
             ),
         ): "turn",
         path("v1/overview", Overview.as_view(engine=overviews)): "overview",

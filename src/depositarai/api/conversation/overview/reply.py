@@ -11,7 +11,7 @@ from depositarai.api.conversation.wire.public_replies import (
     OverviewResponse,
     sentence_counts,
 )
-from depositarai.api.shared.admission import Busy, FairQueue, Slots
+from depositarai.api.shared.admission import Busy, ConcurrencyLimit, FairQueue
 from depositarai.api.shared.backend import BackendFailure, LocalBackend
 from depositarai.api.shared.config import Settings
 from depositarai.api.shared.model_service import server
@@ -33,11 +33,11 @@ class OverviewEngine:
         settings: Settings,
         backend: LocalBackend,
         *,
-        slots: Slots | None = None,
+        slots: ConcurrencyLimit | None = None,
         turns: FairQueue | None = None,
     ):
         self.settings, self.backend = settings, backend
-        self.slots = slots if slots is not None else Slots(1)
+        self.slots = slots if slots is not None else ConcurrencyLimit(1)
         # Without its own service the summary uses the answer model.
         summary = server("summary")
         shared = not summary or summary in (server("answer"), server("scope"))

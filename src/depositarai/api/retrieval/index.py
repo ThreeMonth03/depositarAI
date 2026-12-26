@@ -14,7 +14,10 @@ from pathlib import Path
 from typing import Any
 
 from depositarai import eligibility
-from depositarai.api.shared.admission import PLAIN_SEARCH_SLOTS, SEARCH_SLOTS
+from depositarai.api.shared.admission import (
+    PLAIN_SEARCH_CAPACITY,
+    SEARCH_CAPACITY,
+)
 from depositarai.api.shared.backend_contract import current_deadline
 from depositarai.api.shared.catalog import (
     card_citation,
@@ -93,7 +96,7 @@ from .results import (
 _AREA_RECALL_WAIT_S = 0.25
 # Pair each admitted search's recall with an in-area request on a bounded pool.
 _area_recall_workers = ThreadPoolExecutor(
-    max_workers=PLAIN_SEARCH_SLOTS + SEARCH_SLOTS,
+    max_workers=PLAIN_SEARCH_CAPACITY + SEARCH_CAPACITY,
     thread_name_prefix="area-recall",
 )
 

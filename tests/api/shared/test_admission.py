@@ -4,12 +4,12 @@ import asyncio
 import unittest
 from contextlib import suppress
 
-from depositarai.api.shared.admission import Busy, FairQueue, Slots
+from depositarai.api.shared.admission import Busy, ConcurrencyLimit, FairQueue
 
 
 class AdmissionTests(unittest.IsolatedAsyncioTestCase):
     async def test_full_public_capacity_keeps_a_private_slot_available(self):
-        slots = Slots(2, private_reserve=1)
+        slots = ConcurrencyLimit(2, private_reserve=1)
         async with slots.claim(public=True):
             with self.assertRaises(Busy):
                 async with slots.claim(public=True):
@@ -23,7 +23,7 @@ class AdmissionTests(unittest.IsolatedAsyncioTestCase):
     async def test_capacity_rejects_excess_claims_without_consuming_a_slot(
         self,
     ):
-        slots = Slots(2)
+        slots = ConcurrencyLimit(2)
         async with slots.claim():
             async with slots.claim():
 
@@ -39,7 +39,7 @@ class AdmissionTests(unittest.IsolatedAsyncioTestCase):
                 pass
 
     async def test_exception_releases_capacity_for_the_next_request(self):
-        slots = Slots(1)
+        slots = ConcurrencyLimit(1)
         with self.assertRaisesRegex(ValueError, "^request failed$"):
             async with slots.claim():
                 raise ValueError("request failed")
@@ -47,7 +47,7 @@ class AdmissionTests(unittest.IsolatedAsyncioTestCase):
             pass
 
     async def test_cancelling_a_pending_request_releases_capacity(self):
-        slots = Slots(1)
+        slots = ConcurrencyLimit(1)
         entered, release = asyncio.Event(), asyncio.Event()
 
         async def hold_slot():

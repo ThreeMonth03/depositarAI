@@ -12,14 +12,14 @@ from typing import Callable
 
 from depositarai.limits import LIMITS
 
-SEARCH_SLOTS = 1
+SEARCH_CAPACITY = 1
 # Turns that may wait for a slot, at most one per client.
 SEARCH_WAITING = 4
 # Longest wait before a turn starts. It counts against the turn's own total
 # deadline, so the website and proxy deadlines need no extra room.
 SEARCH_WAIT_SECONDS = 30
 # Reserve space before a short subject check and hold it through retrieval.
-PLAIN_SEARCH_SLOTS = 2
+PLAIN_SEARCH_CAPACITY = 2
 # A missing client key: trusted direct callers, such as release probes, share
 # one place in the queue instead of taking one each.
 DIRECT_CLIENT = ""
@@ -34,7 +34,7 @@ SESSION_TTL_SECONDS = LIMITS["searchMinutes"] * 60
 # Bounds of the Retry-After hint, in seconds.
 RETRY_AFTER_SECONDS = (2, 30)
 # The authenticated turn endpoint sets this from the BFF's network key.
-PUBLIC_PLAIN_SLOTS = ContextVar("public_plain_slots", default=None)
+PUBLIC_PLAIN_LIMIT = ContextVar("public_plain_limit", default=None)
 
 # A request header with value "1" opts into the private body extension.
 RERANK_REPLAY_HEADER = "X-Search-Rerank-Replay-V3"
@@ -67,10 +67,8 @@ class Busy(RuntimeError):  # noqa: N818
         self.charged = False
 
 
-class Slots:
-    """Event-loop-owned counter: excess
-    requests fail immediately, never queue.
-    """
+class ConcurrencyLimit:
+    """Limit concurrent claims without a queue on one event loop."""
 
     def __init__(self, capacity: int, *, private_reserve: int = 0):
         self.capacity, self.used = capacity, 0
@@ -111,7 +109,7 @@ class FairQueue:
 
     def __init__(
         self,
-        capacity: int = SEARCH_SLOTS,
+        capacity: int = SEARCH_CAPACITY,
         *,
         waiting: int = SEARCH_WAITING,
         private_reserve: int = 0,

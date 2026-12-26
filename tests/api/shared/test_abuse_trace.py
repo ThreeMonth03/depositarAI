@@ -650,7 +650,7 @@ class AbuseTraceTests(unittest.IsolatedAsyncioTestCase):
                 await queued.wait()
                 degraded = await turn("3" * 32, "a")
                 with patch(
-                    "depositarai.api.retrieval.engine.Slots.claim",
+                    "depositarai.api.retrieval.engine.ConcurrencyLimit.claim",
                     side_effect=Busy("service busy"),
                 ):
                     busy = await turn("4" * 32, "a")

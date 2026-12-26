@@ -22,7 +22,7 @@ from depositarai.api.conversation.wire.types import SearchState, TurnRequest
 from depositarai.api.retrieval.schemas import RetrievalRequest
 from depositarai.api.shared import catalog
 from depositarai.api.shared.admission import (
-    PLAIN_SEARCH_SLOTS,
+    PLAIN_SEARCH_CAPACITY,
     Busy,
     FairQueue,
 )
@@ -362,7 +362,7 @@ class PlainSearchTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_full_plain_searches_refuse_as_busy_before_any_work(self):
         engine = self.engine(waiting=0)
-        engine.search.plain_slots.used = PLAIN_SEARCH_SLOTS
+        engine.search.plain_slots.used = PLAIN_SEARCH_CAPACITY
         async with engine.slots.claim("a" * 64):
             with (
                 self.assertLogs("depositarai.api.conversation"),
@@ -632,7 +632,7 @@ class DegradedHTTPTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(self.backend.opinion_calls, [])
             with (
                 patch(
-                    "depositarai.api.retrieval.engine.Slots.claim",
+                    "depositarai.api.retrieval.engine.ConcurrencyLimit.claim",
                     side_effect=Busy("service busy"),
                 ),
                 self.assertLogs("depositarai.api.conversation"),
