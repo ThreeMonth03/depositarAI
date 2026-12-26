@@ -516,6 +516,12 @@ const en = (site: string, siteTitle: string): Messages => ({
   earlierSearch: "Earlier search",
   resumedSearch:
     "The page was reloaded. You can go on asking, or go back to an earlier search.",
+  reloadUnavailable: "We couldn’t load your search just now.",
+  retryReload: "Try again",
+  startNewSearch: "Start a new search",
+  searchChanged:
+    "This search has changed. Try again to load the latest version.",
+  searchUpdated: "You’re seeing the latest version of your search.",
   earlierSearchUnavailable:
     "This search is no longer kept. Please enter it again.",
   unchangedWithHistory:

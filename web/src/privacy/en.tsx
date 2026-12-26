@@ -707,7 +707,9 @@ const cookies = {
           [
             "The key to your current search and when it ends, dismissed notices, and the time of the last check and automatic reload",
             "So that you can go on after a reload, a notice doesn’t come back and the page doesn’t leave again and again",
-            "Until you close the tab",
+            "Until you close the tab. The search page clears the key " +
+              "and expiry time when loading succeeds, you give up or " +
+              "the search expires.",
           ],
           [
             "Questions from before the check, and text that you haven’t sent",

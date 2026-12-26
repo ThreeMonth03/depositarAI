@@ -1,10 +1,11 @@
-import { useEffect, useEffectEvent, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import type { Session, TraceStatus } from "../api/endpoints";
 import {
   ApiError,
   classifySearchError,
   isPublicEntryMaintenance,
+  isSessionChanged,
   isVerificationRequired,
   maintenanceMessage,
 } from "../api/errors";
@@ -40,7 +41,12 @@ import {
   traceOf,
 } from "./attempt";
 import { useConversation } from "./conversation";
-import { rememberForReload, resumeSearch, takeReloadToken } from "./reload";
+import {
+  readReload,
+  rememberForReload,
+  resumeSearch,
+  searchEnded,
+} from "./reload";
 import { canReplay } from "./verification";
 
 export const MAX_QUERY_LENGTH = limits.questionCharacters;
@@ -68,9 +74,18 @@ type Notice = {
   message: LocalizedText;
   tone: "error" | "info";
 } & (
-  | { retry?: Retry; reset?: never }
-  | { reset: { restart?: Draft }; retry?: never }
+  | { retry?: Retry; reset?: never; resume?: never }
+  | { reset: { restart?: Draft }; retry?: never; resume?: boolean }
 );
+
+function reloadFailed(): Notice {
+  return {
+    message: (m) => m.reloadUnavailable,
+    tone: "error",
+    reset: {},
+    resume: true,
+  };
+}
 
 function recoveryFor(attempt: Attempt, err: unknown): Retry | undefined {
   if (isRefusedAsWritten(err)) return undefined;
@@ -103,10 +118,9 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
   const history = useConversation();
   const { messages, versions, clock, opened, epoch } = history.conversation;
   const { trace, recording, changeMessages } = history;
-  const [notice, setNotice] = useState<Notice | null>(null);
-  const requiredReset = notice?.reset;
-  const mustReset = !!requiredReset;
-  const restart = requiredReset?.restart;
+  const [feedback, setNotice] = useState<Notice | null>(null);
+  const [reload, setReload] = useState(() => readReload());
+  const hidden = useRef(false);
   const [draft, setDraft] = useState<{ text: string } | null>(null);
   const [agent, setAgent] = useState<string>();
   const work = useActivity();
@@ -124,11 +138,13 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     agent,
     hasConversation: messages.length > 0,
     onReady: () => {
-      void resume();
+      if (reload) void resume(reload);
     },
-    endSearch(error) {
+    endSearch(error, returning) {
+      const saved = returning && hidden.current ? readReload(true) : undefined;
+      hidden.current = false;
       work.cancel();
-      clearSession();
+      clearSession(null, saved);
       if (error) setError(error);
     },
     fillBox(query, toAgent) {
@@ -138,45 +154,99 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
       void submit(replay.query, { replay });
     },
   });
-  function clearSession(traceStatus: TraceStatus | null = null) {
+  const notice =
+    reload && access.status === "unavailable" ? reloadFailed() : feedback;
+  const requiredReset = notice?.reset;
+  const mustReset = !!requiredReset;
+  const restart = requiredReset?.restart;
+
+  function clearSession(
+    traceStatus: TraceStatus | null = null,
+    saved?: typeof reload,
+  ) {
     history.clear(traceStatus);
     check.end();
     setDraft(null);
-    rememberForReload(null, 0);
+    rememberForReload(saved);
+    setReload(saved);
     setNotice(null);
   }
 
-  async function resume() {
-    const token = takeReloadToken();
-    if (!token) return;
+  function endReload() {
+    work.cancel();
+    clearSession();
+    if (opened) keepText();
+    setError((m) => m.earlierSearchUnavailable);
+  }
+
+  async function resume(handle: NonNullable<typeof reload>) {
+    if (isBusy()) return;
+    if (handle.expiresAt <= Date.now()) {
+      endReload();
+      return;
+    }
     const operation = {
       kind: "resume" as const,
       controller: new AbortController(),
     };
     work.begin(operation);
+    setNotice(null);
     try {
-      const saved = await resumeSearch(token, operation.controller.signal);
+      const saved = await resumeSearch(handle, operation.controller.signal);
       if (!work.owns(operation)) return;
+      if (!saved || saved.expiresAt <= Date.now()) {
+        endReload();
+        return;
+      }
       history.restore(saved);
-      setNotice({ message: (m) => m.resumedSearch, tone: "info" });
+      rememberForReload();
+      setReload(undefined);
+      setNotice({
+        message: (m) => (opened ? m.searchUpdated : m.resumedSearch),
+        tone: "info",
+      });
       checkTurnLimit(saved.session);
-    } catch {
-      if (work.owns(operation)) setError((m) => m.earlierSearchUnavailable);
+    } catch (err) {
+      if (!work.owns(operation)) return;
+      if (searchEnded(err) || handle.expiresAt <= Date.now()) endReload();
+      else setNotice(reloadFailed());
     } finally {
       work.finish(operation);
     }
   }
 
+  const expireReload = useEffectEvent(endReload);
+  useEffect(() => {
+    if (!reload) {
+      rememberForReload();
+      return undefined;
+    }
+    const timer = setTimeout(() => {
+      expireReload();
+    }, reload.expiresAt - Date.now());
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [reload]);
+
   const save = useEffectEvent(() => {
+    if (reload) {
+      // A hidden page must not consume the handle while another page reads it.
+      if (work.current()?.kind === "resume") work.cancel();
+      rememberForReload(reload);
+      return;
+    }
     const available =
       versions.length > 0 && !mustReset && !trace.isBlocked && !work.current();
     rememberForReload(
-      available ? (opened?.session ?? null) : null,
-      opened?.expiresAt ?? 0,
+      available && opened
+        ? { token: opened.session.token, expiresAt: opened.expiresAt }
+        : undefined,
     );
   });
   useEffect(() => {
-    const onHide = () => {
+    const onHide = (event: PageTransitionEvent) => {
+      hidden.current = event.persisted;
       save();
     };
     window.addEventListener("pagehide", onHide);
@@ -189,6 +259,12 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     return !!work.current() || recording.isBusy();
   }
 
+  function finishReset(clearedTrace: TraceStatus | null) {
+    clearSession(clearedTrace);
+    if (restart || reload) keepText(restart);
+    if (access.status === "verify") access.recheck();
+  }
+
   async function reset() {
     if (isBusy()) return;
     const operation = {
@@ -198,15 +274,13 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     work.begin(operation);
     check.forgetQuestion();
     recording.begin();
-    const current = history.current()?.session;
+    const current = reload ? undefined : history.current()?.session;
     try {
       const clearedTrace = current
         ? await deleteSession(current, operation.controller.signal)
         : null;
       if (!work.owns(operation)) return;
-      clearSession(clearedTrace);
-      if (restart) keepText(restart);
-      if (access.status === "verify") access.recheck();
+      finishReset(clearedTrace);
     } catch (err) {
       if (!work.owns(operation)) return;
       resetFailed(err, current);
@@ -243,6 +317,8 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     work.cancel();
     if (!active) return;
     if (pending.kind === "resume") {
+      clearSession();
+      if (opened) keepText();
       setNotice({ tone: "info", message: (m) => m.stoppedUnsent });
       return;
     }
@@ -277,6 +353,7 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
   function canSearch() {
     return (
       !activity &&
+      !reload &&
       !trace.isBlocked &&
       !mustReset &&
       access.verification?.phase !== "leaving" &&
@@ -415,14 +492,14 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     endIfDue();
   });
   useEffect(() => {
-    if (!opened) return undefined;
+    if (!opened || reload) return undefined;
     const timer = setTimeout(() => {
       onExpiry();
     }, opened.expiresAt - Date.now());
     return () => {
       clearTimeout(timer);
     };
-  }, [opened]);
+  }, [opened, reload]);
 
   function sendAttempt(turn: Turn, current: Session) {
     const { attempt, controller } = turn;
@@ -476,6 +553,7 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
       return false;
     }
     forgetUnavailable(attempt, err);
+    if (offerRefresh(attempt, err)) return undefined;
     const { recovery, message } = classifySearchError(
       err,
       access.info,
@@ -492,6 +570,25 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
       tone: isPublicEntryMaintenance(err) ? "info" : "error",
     });
     return undefined;
+  }
+
+  function offerRefresh(attempt: Attempt, err: unknown) {
+    if (!isSessionChanged(err)) return false;
+    if (!opened || !versions.length || trace.isBlocked) return false;
+    if (!attempt.edit) keepText(attempt);
+    const handle = {
+      token: opened.session.token,
+      expiresAt: opened.expiresAt,
+    };
+    rememberForReload(handle);
+    setReload(handle);
+    setNotice({
+      message: (m) => m.searchChanged,
+      tone: "error",
+      reset: {},
+      resume: true,
+    });
+    return true;
   }
 
   function forgetUnavailable(attempt: Attempt, err: unknown) {
@@ -560,7 +657,7 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     withdrawTrace: () => {
       const current = history.current();
       if (current && work.current()?.kind !== "reset") {
-        rememberForReload(null, 0);
+        rememberForReload();
         history.withdraw(current.session);
       }
     },
@@ -571,6 +668,11 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     access,
     draft,
     retry: () => {
+      if (reload && !isBusy() && access.status !== "checking") {
+        setNotice(null);
+        access.recheck();
+        return;
+      }
       const query = notice?.retry?.query;
       if (query && (notice.retry?.until ?? 0) <= Date.now())
         void submit(query.text, { retry: query });

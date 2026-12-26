@@ -131,9 +131,14 @@ export function classifySearchError(
             : m.retryHint(error.retryAfterSeconds)),
       };
     switch (error.status) {
+      case 410:
+        if (error.code === "session_expired")
+          return { recovery: "reset", message: (m) => m.sessionExpired };
+        if (error.code === "turn_limit")
+          return { recovery: "reset", message: (m) => m.turnLimit };
+        return { recovery: "reset", message: (m) => m.searchOutOfSync };
       case 401:
       case 409:
-      case 410:
         return {
           recovery: "reset",
           message: (m) => m.searchOutOfSync,
@@ -224,5 +229,13 @@ export function isAttemptCapacity(error: unknown): boolean {
     error instanceof ApiError &&
     error.status === 409 &&
     error.code === "attempt_capacity"
+  );
+}
+
+export function isSessionChanged(error: unknown): boolean {
+  return (
+    error instanceof ApiError &&
+    error.status === 409 &&
+    error.code === "session_changed"
   );
 }

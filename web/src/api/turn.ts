@@ -19,7 +19,12 @@ import {
   type ResourceContext,
   type Session,
 } from "./endpoints";
-import { ApiError, isAttemptCapacity, isRecord } from "./errors";
+import {
+  ApiError,
+  isAttemptCapacity,
+  isRecord,
+  isSessionChanged,
+} from "./errors";
 import { fetchApi, request, REQUEST_TIMEOUT_MS } from "./http";
 
 export type ConditionGroup = keyof PublicConditionIds;
@@ -243,14 +248,6 @@ function isEntryLost(error: unknown): boolean {
   return (
     isLookupInterruption(error) ||
     (error instanceof ApiError && error.code === "service_unavailable")
-  );
-}
-
-function isSessionChanged(error: unknown): boolean {
-  return (
-    error instanceof ApiError &&
-    error.status === 409 &&
-    error.code === "session_changed"
   );
 }
 

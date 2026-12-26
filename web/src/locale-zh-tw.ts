@@ -465,6 +465,11 @@ const zhTW = (site: string, siteTitle: string) => ({
   restoredSearch: (description: string) => `回到先前的搜尋：${description}`,
   earlierSearch: "先前的搜尋",
   resumedSearch: "頁面已重新整理。你可以接著提問，或回到先前的搜尋。",
+  reloadUnavailable: "暫時無法載入你的搜尋。",
+  retryReload: "再試一次",
+  startNewSearch: "開始新搜尋",
+  searchChanged: "這次搜尋已變更。請再試一次，載入最新版本。",
+  searchUpdated: "你現在看到的是這次搜尋的最新版本。",
   earlierSearchUnavailable: "這次搜尋已不再保留，請重新輸入。",
   unchangedWithHistory:
     "這則訊息沒有改變搜尋。如果要回到先前的結果，請按該次結果旁的「回到這次搜尋」。",

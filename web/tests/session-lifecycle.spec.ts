@@ -820,7 +820,7 @@ for (const cause of [
       page.getByText(
         storeUnavailable
           ? "搜尋對話暫時無法確認。請在服務恢復後開始新搜尋。原有對話暫時保留。"
-          : "搜尋已到期或狀態不同步，請開始新搜尋。",
+          : "本次搜尋已到期，請開始新搜尋。",
       ),
     ).toBeVisible({ timeout: 12_000 });
     await expect(input).toBeDisabled();

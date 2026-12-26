@@ -352,6 +352,11 @@ function SearchNotice({
             {m.restartKeepQuestion}
           </button>
         )}
+        {notice.resume && (
+          <button ref={retry} onClick={onRetry} disabled={resetting}>
+            {m.retryReload}
+          </button>
+        )}
         {notice.retry && (
           <button ref={retry} onClick={onRetry} disabled={disabled || waiting}>
             {m.retrySearch}
@@ -408,7 +413,7 @@ function SearchApp() {
   );
   const hasConversation = messages.length > 0;
   const resetDisabled = isRunning || trace.isWithdrawing || isResetting;
-  const resetButton = (
+  const resetButton = () => (
     <button
       className="reset"
       onClick={() => {
@@ -418,7 +423,7 @@ function SearchApp() {
       }}
       disabled={resetDisabled}
     >
-      {m.newSearch}
+      {notice?.resume ? m.startNewSearch : m.newSearch}
     </button>
   );
   function fillQuery(query: string) {
@@ -437,6 +442,7 @@ function SearchApp() {
   const showConditionAccess = conditionAccess();
 
   function renderAccess() {
+    if (notice?.resume && access.status === "unavailable") return null;
     return (
       <SearchAccess
         status={access.status}
@@ -491,7 +497,7 @@ function SearchApp() {
           >
             {m.help}
           </a>
-          {hasConversation && resetButton}
+          {hasConversation && resetButton()}
         </SiteHeader>
         <div className="site-notice-slot">
           {siteNotice && (
@@ -519,14 +525,14 @@ function SearchApp() {
       <>
         {!showHelp && !showConditionAccess && accessNotice}
         {verificationReset() && (
-          <div className="notice-actions">{resetButton}</div>
+          <div className="notice-actions">{resetButton()}</div>
         )}
         {notice && help && !help.reply && <HelpNote />}
         {notice && (
           <SearchNotice
             key={notice.retry?.until}
             notice={notice}
-            resetButton={!hasConversation && resetButton}
+            resetButton={!hasConversation && resetButton()}
             disabled={composerDisabled}
             resetting={isResetting}
             restart={focus.restart}
