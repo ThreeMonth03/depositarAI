@@ -67,6 +67,7 @@ class Extensions:
     tools: dict[str, LoadedTool]
     steps: dict[str, PlacedPiece]
     summary: dict[str, PlacedPiece]
+    flow_overrides: frozenset[str]
     # Gets what failed, and why. Only the command of the operator prints it.
     explain: Callable[[str, BaseException], None] = _tell_nobody
 
@@ -120,14 +121,16 @@ def load(
             _check_offer(
                 [tools[tool] for tool in agent.tools if tool in tools]
             )
-    steps, summary = {}, {}
+    steps, summary, overrides = {}, {}, frozenset()
     try:
-        steps, summary = _load_flow(folder)
+        steps, summary, overrides = _load_flow(folder)
     except SettingsError as error:
         mistakes.extend(error.mistakes)
     if mistakes:
         raise SettingsError(*mistakes)
-    return Extensions(settings.chooser, agents, tools, steps, summary)
+    return Extensions(
+        settings.chooser, agents, tools, steps, summary, overrides
+    )
 
 
 def _load_flow(folder: Path | None):
@@ -143,10 +146,20 @@ def _load_flow(folder: Path | None):
     if not isinstance(plan, dict) or not plan or plan.keys() - ours.keys():
         raise SettingsError(f"{path.name}: use the lists message and summary")
     # A site only writes down the list that it changes.
+    overrides = frozenset(plan) if path != DEFAULT else frozenset()
     plan = ours | plan
     return (
-        _prepare(path, "message", plan["message"]),
-        _prepare(path, "summary", plan["summary"]),
+        _prepare(
+            path if "message" in overrides else DEFAULT,
+            "message",
+            plan["message"],
+        ),
+        _prepare(
+            path if "summary" in overrides else DEFAULT,
+            "summary",
+            plan["summary"],
+        ),
+        overrides,
     )
 
 

@@ -221,7 +221,7 @@ def test_the_form_has_all_fields_and_no_reference():
         ),
         (f"{HERE}.Missing", "tools.a: ImportError: .*Missing"),
         (f"{HERE}.Careful", "tools.a: .*Careful is no subclass of Tool"),
-        (f"{HERE}.Broken", "tools.a: OSError: there is no such table"),
+        (f"{HERE}.Broken", r"tools.a: .*constructor failed \(OSError\)"),
         (f"{HERE}.WithoutRun", "tools.a: the class has no method run"),
         (f"{HERE}.WithoutPurpose", "tools.a: the class has no purpose"),
         (f"{HERE}.Slow", "tools.a: seconds: at most 30"),
@@ -229,8 +229,9 @@ def test_the_form_has_all_fields_and_no_reference():
     ],
 )
 def test_a_class_that_can_not_work_is_refused(name, words):
-    with pytest.raises(SettingsError, match=words):
+    with pytest.raises(SettingsError, match=words) as error:
         loaded(tools={"a": {"class": name}})
+    assert "there is no such table" not in str(error.value)
 
 
 def test_every_class_that_can_not_work_is_named():

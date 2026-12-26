@@ -2,6 +2,7 @@
 
 import inspect
 from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import TypeVar
 
 from django.utils.module_loading import import_string
@@ -10,6 +11,17 @@ from depositarai.api.conversation.wire.agent_settings import SettingsError
 from depositarai.api.shared.setup_errors import SetupError
 
 _Code = TypeVar("_Code")
+_diagnostics = ContextVar("constructor_diagnostics", default=False)
+
+
+@contextmanager
+def operator_diagnostics():
+    """Only the operator's command gets messages from foreign constructors."""
+    token = _diagnostics.set(True)
+    try:
+        yield
+    finally:
+        _diagnostics.reset(token)
 
 
 @contextmanager
@@ -47,11 +59,11 @@ def create(path: str, base: type[_Code]) -> _Code:
             )
         try:
             return found()
-        except Exception as error:
-            if not piece:
-                raise
+        except Exception as error:  # noqa: BLE001
+            kind = type(error).__name__
+            if _diagnostics.get():
+                raise SettingsError(f"{path}: {kind}: {error}") from None
             raise SettingsError(
-                f"{label} constructor failed ({type(error).__name__}). "
-                "Construct it without arguments"
+                f"{label} constructor failed ({kind})"
             ) from None
     raise SettingsError(f"{label} is no subclass of {base.__name__}")

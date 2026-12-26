@@ -586,7 +586,8 @@ def test_failed_step_logs_only_the_contract(caplog, returned, expected):
         ),
         (
             "async def run(self, turn, value): pass\n"
-            "    def __init__(self): raise RuntimeError()",
+            "    def __init__(self):\n"
+            "        raise RuntimeError('EXAMPLE_PRIVATE_TEXT')",
             "constructor failed",
         ),
     ],
@@ -604,8 +605,11 @@ def test_invalid_methods_fail_at_start(tmp_path, monkeypatch, code, error):
     plan[2]["class"] = "bad_step.Bad"
     (tmp_path / "flow.yaml").write_text(yaml.safe_dump({"message": plan}))
     try:
-        with pytest.raises(SettingsError, match=f"flow.yaml.*row 3.*{error}"):
+        with pytest.raises(
+            SettingsError, match=f"flow.yaml.*row 3.*{error}"
+        ) as caught:
             extensions_from_environment()
+        assert "EXAMPLE_PRIVATE_TEXT" not in str(caught.value)
     finally:
         sys.modules.pop("bad_step", None)
 

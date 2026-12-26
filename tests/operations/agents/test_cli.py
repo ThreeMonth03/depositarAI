@@ -48,6 +48,49 @@ def run(folder, capsys):
     return started
 
 
+@pytest.mark.parametrize("name", ["flows.yaml", "flow.yaml", None])
+def test_check_names_the_effective_steps_and_agents(folder, run, name):
+    (folder / "extensions.yaml").write_text("{}")
+    if name:
+        shutil.copy(SITE_FLOW / "hours.py", folder)
+        (folder / name).write_text(
+            "message: [{id: hours, class: hours.Hours, next: {answered: end}}]"
+        )
+    code, shown = run("check")
+    assert code == 0
+    assert "extensions.yaml" in shown
+    assert "No agents configured" in shown
+    assert "summary (built-in)" in shown
+    if name == "flow.yaml":
+        assert "message (flow.yaml): hours" in shown
+    else:
+        assert "message (built-in): dispatch, read" in shown
+        assert "flows.yaml" not in shown
+
+
+def test_constructor_errors_name_the_class_and_row(folder, run):
+    (folder / "my_code.py").write_text(
+        "from depositarai.extension import Agent\n"
+        "from depositarai.api.conversation.flow import Piece\n"
+        "class Counter(Agent):\n"
+        "    def __init__(self): raise ValueError('wrong setting')\n"
+        "class Stop(Piece):\n"
+        "    def __init__(self): raise OSError('missing file')\n"
+        "    async def run(self, turn, value): pass\n"
+    )
+    agents = SETTINGS[SETTINGS.index("agents:") :]
+    (folder / "extensions.yaml").write_text(agents.replace("measure, ", ""))
+    (folder / "flow.yaml").write_text(
+        "message: [{id: stop, class: my_code.Stop, next: {}}]"
+    )
+    code, shown = run("check")
+    assert code == 1
+    assert "agents.counter" in shown and "wrong setting" in shown
+    assert "flow.yaml: message: row 1: class:" in shown
+    assert "my_code.Stop" in shown and "missing file" in shown
+    assert "without arguments" not in shown
+
+
 def test_check_shows_what_the_file_adds(run):
     code, shown = run("check")
     assert code == 0
