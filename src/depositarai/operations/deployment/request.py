@@ -21,7 +21,7 @@ _FIELDS = (
     "step",
     "fallback",
 )
-_CODE = re.compile(r"[a-zA-Z0-9_][a-zA-Z0-9_ -]{0,63}")
+_CODE = re.compile(r"[a-z0-9_.-]{1,64}")
 
 
 def _summary(row: dict):
@@ -30,12 +30,9 @@ def _summary(row: dict):
     result = {}
     for field in _FIELDS:
         value = row.get(field)
-        if (
-            isinstance(value, str)
-            and _CODE.fullmatch(value)
-            or type(value) is int
-            and 100 <= value <= 599
-        ):
+        if isinstance(value, str):
+            result[field] = value if _CODE.fullmatch(value) else "omitted"
+        elif type(value) is int and 100 <= value <= 599:
             result[field] = value
     upstream = row.get("upstream_request_id")
     if isinstance(upstream, str) and _ID.fullmatch(upstream):

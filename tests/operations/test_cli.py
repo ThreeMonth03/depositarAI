@@ -149,6 +149,10 @@ class CLIStartupTests(unittest.TestCase):
                 "request_id": full,
                 "event": "conversation_failed",
                 "stage": "eligibility_unavailable",
+                "reason": "please find my records",
+                "cause": "請幫我找這些資料。",
+                "step": "lookup.v2-1",
+                "kind": "MixedCase",
             },
             {"request_id": "e" * 32, "event": "request", "status": 200},
         ]
@@ -182,6 +186,10 @@ class CLIStartupTests(unittest.TestCase):
                     {
                         "event": "conversation_failed",
                         "stage": "eligibility_unavailable",
+                        "reason": "omitted",
+                        "cause": "omitted",
+                        "step": "lookup.v2-1",
+                        "kind": "omitted",
                     },
                 ],
             )
