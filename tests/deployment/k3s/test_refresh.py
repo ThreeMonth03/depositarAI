@@ -2250,6 +2250,8 @@ class RefreshTests(RefreshFixture):
         removed = self.rows.pop()
         with patch.object(visibility, "dataset_state", return_value="private"):
             journal = self.pending_switch()
+        # A dataset that only left the site's filter that night isn't listed.
+        del self.withdrawn[removed["id"]]
         self.routed = journal["active"]["slot"]
         names = {row["name"] for row in self.rows}
         data = {

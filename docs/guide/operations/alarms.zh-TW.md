@@ -445,8 +445,4 @@ AI 摘要使用另一個請求 `POST /api/overview`。這個請求的紀錄只�
 
 [完成設定](alarms-by-e-mail.zh-TW.md)之前，告警只會顯示在 Grafana 中。該頁也說明如何傳送測試告警，以及如何更換 ping key。
 
-<<<<<<< HEAD
-<!-- English: f87469459b6f -->
-=======
-<!-- English: 113144e94b85 -->
->>>>>>> c74f4c93 (Explain the single disk check and the change of alarms)
+<!-- English: 4cef48aef490 -->

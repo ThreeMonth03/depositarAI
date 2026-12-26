@@ -180,6 +180,7 @@ flowchart TB
 | --- | --- | --- |
 | 翻譯主題，因為有些資料集只有英文說明 | `topic_forms` | [search.py] |
 | 開始搜尋 | `Search.run`、`RetrievalEngine.search` | [search.py]、[retrieval engine.py] |
+| 以 `retrieve` 向背景執行緒要求候選資料集 | `request_candidates` | [candidates.py] |
 | 在 OpenSearch 同時進行兩種搜尋，並用條件篩選 | `retrieve_with_embedding` | [pipeline.py] |
 | 合併兩份結果 | `_reciprocal_rank_fusion` | [pipeline.py] |
 | 重排模型為每個資料集評分 | `rerank_candidates` | [rerank.py] |
@@ -208,14 +209,27 @@ flowchart TB
 
 ### 呼叫模型
 
-所有對模型和 OpenSearch 的呼叫都經過 `backend.call(名稱, …)`。搜尋這個名稱，就能找到另一端：
+所有對模型和 OpenSearch 的呼叫都經過 `backend.call(名稱, …)`。搜尋這個名稱，就能找到另一端。以 `retrieve` 為例，[search_run.py] 的 `SearchRun.call` 會呼叫 [backend.py] 的 `LocalBackend.call`，由它在另一個執行緒中執行。接著依序經過 [conversation_backend.py] 的 `ConversationBackend.dispatch` 和 [retrieval_backend.py] 的 `RetrievalBackend.dispatch`，最後到達 [backend_operations.py] 的 `run`。
 
 | 名稱 | 呼叫對象 | 函式 |
 | --- | --- | --- |
 | `scope` | 判斷提問是否在找資料的模型，僅限另外設定了這個模型的網站 | [backend_operations.py] 的 `run` |
 | `conversation_…` | 回答模型。`MODEL_TASKS` 列出所有名稱。如果另外設定了撰寫摘要的模型，`conversation_overview` 會呼叫該模型。 | [conversation_backend.py] 的 `ConversationBackend.dispatch` |
-| `retrieve` | OpenSearch 和向量模型 | [index.py] 的 `retrieve` |
+| `retrieve` | OpenSearch 和向量模型 | [index.py] 的 `retrieve_from_index` |
 | `rerank` | 重排模型 | [backend_operations.py] 的 `run` |
+
+<a id="a-new-dataset-overnight"></a>
+
+### 新的資料集如何在夜間加入
+
+[timer] 會啟動 [service]，由它執行 `k3s-refresh`。下表說明在目錄通過檢查的夜晚，一筆新的資料集會經過哪些步驟。
+
+| 做什麼 | 函式 | 檔案 |
+| --- | --- | --- |
+| 指令開始一次更新 | `main`、`run`、`_night`、`refresh_once` | [refresh run.py] |
+| 網站取得資料集的說明，並檢查有哪些變動 | `prepare`、`prepare_catalog`、`sync` | [prepare.py]、[sync.py] |
+| 新的資料集寫入另一份索引 | `build_candidate`、`stage`、`build`、`write_documents` | [candidate.py]、[build_index.py]、[writer.py] |
+| 新的 API 通過檢查後，搜尋改用新的索引 | `promote`、`Cluster.switch` | [promotion.py]、[cluster.py] |
 
 ## 搜尋為什麼出錯
 
@@ -363,5 +377,19 @@ make test TESTS="tests/website_backend tests/deployment/public_entry"
 [apply.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/turn/apply.py
 [flow.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/flow.py
 [flow.yaml]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/flow.yaml
+[candidates.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/retrieval/candidates.py
+[search_run.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/retrieval/search_run.py
+[backend.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/shared/backend.py
+[retrieval_backend.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/retrieval/retrieval_backend.py
+[timer]: https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/systemd/depositarai-k3s-refresh.timer
+[service]: https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/systemd/depositarai-k3s-refresh.service.example
+[refresh run.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/operations/deployment/refresh/run.py
+[prepare.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/operations/deployment/refresh/prepare.py
+[sync.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/operations/metadata_sync/sync.py
+[candidate.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/operations/deployment/refresh/candidate.py
+[build_index.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/operations/catalog/build_index.py
+[writer.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/operations/catalog/writer.py
+[promotion.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/operations/deployment/refresh/promotion.py
+[cluster.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/operations/deployment/refresh/cluster.py
 
-<!-- English: 41d329d6a53d -->
+<!-- English: 25b5f020ac13 -->

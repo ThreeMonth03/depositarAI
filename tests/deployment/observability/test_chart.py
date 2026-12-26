@@ -689,7 +689,7 @@ class ChartTests(unittest.TestCase):
     @unittest.skipUnless(shutil.which("promtool"), "local promtool required")
     def test_model_alarms(self):
         result = render("--set", "scrapeWithdrawals=true")
-        data = chart_files(list(yaml.safe_load_all(result.stdout)))
+        data = chart_files(list(kubernetes_yaml.objects(result.stdout)))
         group = yaml.safe_load(data["model-alerts.yaml"])["groups"][0]
         series = {
             "age_seconds": "0 20 21 0x23",
