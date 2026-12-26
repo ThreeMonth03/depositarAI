@@ -74,7 +74,11 @@ class LandUseFixture(ScoredFixture):
     def __init__(self, settings):
         super().__init__()
         self.settings = settings
-        self.plan = {"kind": "new_search", "topic": "土地利用"}
+        self.plan = {
+            "kind": "new_search",
+            "topic": "土地利用",
+            "roles": {"CSV": "include"},
+        }
         self.documents = (
             {
                 "dataset_id": IDS[0],

@@ -40,10 +40,13 @@ class ConversationHTTPTests(ConversationHTTPCase):
     def test_data_questions_search_their_subject(self):
         topics = ("降雨量", "翡翠水庫 石門水庫 水質", "水質 大腸桿菌群")
         states = ({}, {}, {"topic": "氣候"})
-        for query, topic, state in zip(DATA_QUESTIONS, topics, states):
+        roles = ({"2024 年": "include", "全台灣": "remove"}, {}, {})
+        for query, topic, state, choices in zip(
+            DATA_QUESTIONS, topics, states, roles, strict=True
+        ):
             with self.subTest(query=query):
                 self.backend.calls.clear()
-                self.backend.plan = {**PLAN, "topic": topic}
+                self.backend.plan = {**PLAN, "topic": topic, "roles": choices}
                 value = self.send(query=query, state=state).json()
                 self.assertEqual("ok", value["status"], value)
                 self.assertEqual(topic, value["state"]["topic"])
@@ -307,7 +310,16 @@ class ConversationHTTPTests(ConversationHTTPCase):
         self.assertIsNone(value["plan"])
 
     def test_two_separate_years_get_a_notice(self):
-        self.backend.plan = {**PLAN, "topic": "河川水質"}
+        self.backend.plan = {
+            **PLAN,
+            "topic": "河川水質",
+            "roles": {
+                "2020 年": "include",
+                "民國 112": "include",
+                "CSV": "include",
+                "PDF": "include",
+            },
+        }
         value = self.send(
             query="找 2020 年及民國 112 的河川水質，CSV 或 PDF 都可"
         ).json()

@@ -35,8 +35,12 @@ class RegionOmissionTests(ConversationHTTPCase):
         super().setUp()
         self.enterContext(patch.object(FacetLabels, "supports_place", True))
 
-    def turn(self, query: str, topic: str):
-        self.backend.plan = {**PLAN, "topic": topic}
+    def turn(self, query: str, topic: str, names: list[str]):
+        self.backend.plan = {
+            **PLAN,
+            "topic": topic,
+            "roles": dict.fromkeys(names, "include"),
+        }
         reply = self.send(query=query).json()
         self.assertEqual("ok", reply["status"], reply)
         self.assertIsNone(reply["state"].get("place"))
@@ -45,7 +49,7 @@ class RegionOmissionTests(ConversationHTTPCase):
     def test_one_notice_names_the_written_region(self):
         for template, topic, written, region in REGIONS:
             with self.subTest(written=written):
-                reply = self.turn(template.format(written), topic)
+                reply = self.turn(template.format(written), topic, [written])
                 (notice,) = reply["notice_details"]["notices"]
                 self.assertEqual(
                     [{"kind": "category", "value": f"region {region}"}],
@@ -56,7 +60,7 @@ class RegionOmissionTests(ConversationHTTPCase):
     def test_direction_lists_name_every_member(self):
         for written, names in LISTS:
             with self.subTest(written=written):
-                reply = self.turn(f"找{written}的蛾類紀錄", "蛾類紀錄")
+                reply = self.turn(f"找{written}的蛾類紀錄", "蛾類紀錄", names)
                 self.assertEqual(
                     " ".join([*names, "蛾類紀錄"]), reply["state"]["topic"]
                 )

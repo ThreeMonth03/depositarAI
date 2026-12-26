@@ -299,7 +299,11 @@ class RelativeConversationTests(unittest.TestCase):
         for title in ("《2023 年水質報告》", "〈民國112年水質報告〉"):
             with self.subTest(title=title):
                 self.backend.calls.clear()
-                self.backend.plan = {**PLAN, "topic": title}
+                self.backend.plan = {
+                    **PLAN,
+                    "topic": title,
+                    "roles": {"1": "include", "2": "topic"},
+                }
                 result = self.turn(f"找本年度第二季{title}的資料")
                 self.assertEqual("ok", result.status)
                 payload = next(
@@ -313,11 +317,17 @@ class RelativeConversationTests(unittest.TestCase):
 
     def test_resolve_then_format_followup_keeps_absolute_dates(self):
         self.use_topic("最近三年的水質")
+        self.backend.plan["roles"] = {"最近三年": "include"}
         first = self.turn()
         self.assertEqual(first.status, "ok")
         self.assertEqual(first.state.topic, "水質")
         self.assertEqual(first.state.time.start, "2023-09-18")
-        self.backend.plan = {**PLAN, "kind": "refine", "topic": None}
+        self.backend.plan = {
+            **PLAN,
+            "kind": "refine",
+            "topic": None,
+            "roles": {"CSV": "include"},
+        }
         second = self.turn("只要CSV", state=first.state)
         self.assertEqual(second.state.time, first.state.time)
         self.assertEqual(second.state.formats, CSV_ONLY)
@@ -331,6 +341,12 @@ class RelativeConversationTests(unittest.TestCase):
             "公開的，格式沒差但不要 PDF，謝謝！"
         )
         self.use_topic("台灣東部海岸 珊瑚白化 海水溫度")
+        self.backend.plan["roles"] = {
+            "台灣東部": "include",
+            "近十年": "include",
+            "格式沒差": "remove",
+            "PDF": "exclude",
+        }
         result = self.turn(query)
         self.assertEqual("ok", result.status, result.message)
         self.assertEqual(
@@ -350,7 +366,11 @@ class RelativeConversationTests(unittest.TestCase):
             result.notices,
         )
         self.backend.calls.clear()
-        self.backend.plan = {**PLAN, "topic": "氣象"}
+        self.backend.plan = {
+            **PLAN,
+            "topic": "氣象",
+            "roles": {"最近": "include"},
+        }
         result = self.turn("找最近的氣象資料")
         self.assertEqual("ok", result.status)
         self.assertIsNone(result.state.time)
@@ -362,7 +382,15 @@ class RelativeConversationTests(unittest.TestCase):
             "for 2017 through 2019, CSV files only."
         )
         time = {"start": "2017", "end": "2019"}
-        self.backend.plan = {**PLAN, "topic": "高雄 light rail ridership"}
+        self.backend.plan = {
+            **PLAN,
+            "topic": "高雄 light rail ridership",
+            "roles": {
+                "高雄": "include",
+                "2017 through 2019": "include",
+                "CSV": "include",
+            },
+        }
         result = self.turn(query)
         self.assertEqual("ok", result.status, result.message)
         self.assertEqual(time, result.state.time.model_dump())
@@ -375,18 +403,21 @@ class RelativeConversationTests(unittest.TestCase):
             retrieved["conditions"]["time"],
         )
 
-        for query, topic in (
+        for query, topic, roles in (
             (
                 "Find recent 高雄 light rail ridership, CSV only.",
                 "light rail ridership",
+                {"recent": "include", "高雄": "include", "CSV": "include"},
             ),
             (
                 "We recently moved; find recently collected ridership.",
                 "ridership",
+                {"recently": "include"},
             ),
         ):
             with self.subTest(query=query):
                 self.use_topic(topic)
+                self.backend.plan["roles"] = roles
                 result = self.turn(query)
                 self.assertEqual("ok", result.status)
                 self.assertIn("recent", "".join(result.notices))
@@ -410,6 +441,7 @@ class RelativeConversationTests(unittest.TestCase):
             **PLAN,
             "kind": "refine",
             "topic": None,
+            "roles": {"去年": "remove"},
         }
         result = self.turn(
             "取消去年的時間限制",
@@ -422,6 +454,7 @@ class RelativeConversationTests(unittest.TestCase):
 
     def test_a_lunar_period_is_no_civil_year(self):
         self.use_topic("潮位")
+        self.backend.plan["roles"] = {"今年農曆三月": "include"}
         result = self.turn("今年農曆三月的潮位資料")
         self.assertEqual("ok", result.status)
         self.assertIsNone(result.state.time)
@@ -432,6 +465,7 @@ class RelativeConversationTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.backend.calls.clear()
                 self.use_topic()
+                self.backend.plan["roles"] = {text: "include"}
                 result = asyncio.run(
                     self.engine.turn(
                         TurnRequest(query=f"找{text}水質資料"), "test"
@@ -445,7 +479,11 @@ class RelativeConversationTests(unittest.TestCase):
                 )
 
     def test_refine_relative_changes_only_time_and_clears_lunar(self):
-        self.backend.plan = {"kind": "refine", "topic": None}
+        self.backend.plan = {
+            "kind": "refine",
+            "topic": None,
+            "roles": {"最近三年": "include"},
+        }
         previous = SearchState(
             topic="水質",
             formats=CSV_ONLY,

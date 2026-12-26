@@ -204,8 +204,12 @@ class ConversationHTTPTests(ConversationHTTPCase):
             ("非商業用途的水質資料", "水質", ["open", "cc-by-nc-sa"]),
         ):
             with self.subTest(query):
-                self.backend.plan = {"kind": "new_search", "topic": topic}
-                self.assert_condition_search(
+                self.backend.plan = {
+                    "kind": "new_search",
+                    "topic": topic,
+                    "roles": {"1": "include"},
+                }
+                self.assert_only_retrieval_conditions(
                     query, licence=format_state(included)
                 )
 

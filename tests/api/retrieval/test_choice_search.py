@@ -212,24 +212,53 @@ class ChoiceSearchTests(ConversationHTTPCase):
             }
         )
         for query, roles, *matches in (
-            ("CC BY 的水質資料", {}, "by"),
-            ("CC BY 或 CC0 的水質資料", {}, "by", "zero"),
-            ("可以商用的水質資料", {}, "by", "taiwan", "zero"),
+            ("CC BY 的水質資料", {"CC BY": "include"}, "by"),
+            (
+                "CC BY 或 CC0 的水質資料",
+                {"CC BY": "include", "CC0": "include"},
+                "by",
+                "zero",
+            ),
+            (
+                "可以商用的水質資料",
+                {"可以商用": "include"},
+                "by",
+                "taiwan",
+                "zero",
+            ),
             # The narrower of the two decides.
-            ("可以商用的 CC BY 水質資料", {}, "by"),
-            ("只要可以商用的 CC BY 水質資料", {}, "by"),
-            ("non-commercial CC BY-NC-SA water data", {}, "by-nc-sa"),
+            (
+                "可以商用的 CC BY 水質資料",
+                {"可以商用": "include", "CC BY": "include"},
+                "by",
+            ),
+            (
+                "只要可以商用的 CC BY 水質資料",
+                {"可以商用": "include", "CC BY": "include"},
+                "by",
+            ),
+            (
+                "non-commercial CC BY-NC-SA water data",
+                {"non-commercial": "include", "CC BY-NC-SA": "include"},
+                "by-nc-sa",
+            ),
             # Nobody publishes under GFDL here, so it decides nothing.
-            ("可以商用的 GFDL 水質資料", {}, "by", "taiwan", "zero"),
+            (
+                "可以商用的 GFDL 水質資料",
+                {"可以商用": "include", "GFDL": "include"},
+                "by",
+                "taiwan",
+                "zero",
+            ),
             (
                 "water data for non-commercial use",
-                {},
+                {"non-commercial use": "include"},
                 *("by", "by-nc-sa", "taiwan", "zero"),
             ),
             (
                 # A question can't leave out a licence. A notice says so.
                 "可以商用的水質資料，但不要 CC BY",
-                {"CC BY": "exclude"},
+                {"可以商用": "include", "CC BY": "exclude"},
                 *("by", "taiwan", "zero"),
             ),
         ):
@@ -278,7 +307,10 @@ class ChoiceSearchTests(ConversationHTTPCase):
         )
         for query in ("可以下載的水質資料", "water data I can download"):
             with self.subTest(query):
-                self.assertEqual(({"linked"}, set()), self.found(query))
+                self.assertEqual(
+                    ({"linked"}, set()),
+                    self.found(query, roles={"1": "include"}),
+                )
         self.assertIn("file_access", self.search("找水質資料")["facets"])
         for include, exclude, *matches in (
             (["on_request"], [], "closed", "no-publisher"),

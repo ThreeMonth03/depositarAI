@@ -310,7 +310,7 @@ def test_without_count_the_original_planner_browses_by_format(monkeypatch):
         "depositarai.api.conversation.execute.periods.sealed_bundle",
         lambda _: browse_bundle(),
     )
-    backend.plan = {"kind": "new_search"}
+    backend.plan = {"kind": "new_search", "roles": {"CSV": "include"}}
     request = TurnRequest(query="How many datasets have a CSV file?")
     reply = asyncio.run(engine.turn(request, "test"))
     assert reply.state.browse and reply.search

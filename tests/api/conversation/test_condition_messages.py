@@ -34,8 +34,8 @@ BIRDS = {"topic": "鳥類調查", "time": {"start": "2012", "end": "2012"}}
 EXCLUDES_YEAR = {"kind": "new_search", "roles": {"1": "exclude"}}
 # The planner can read such a message as another search or as no request.
 READINGS = (
-    {"kind": "refine"},
-    {"kind": "new_search"},
+    {"kind": "refine", "roles": {"1": "include"}},
+    {"kind": "new_search", "roles": {"1": "include"}},
     {"error": "planner_incomplete"},
     BackendTimeout("synthetic"),
 )
@@ -139,7 +139,10 @@ class ConditionMessageTests(ConversationHTTPCase):
     def test_a_language_alone_keeps_the_subject_and_other_conditions(self):
         for query in ("English only", "in English only", "只要英文的"):
             with self.subTest(query):
-                self.backend.plan = {"kind": "new_search"}
+                self.backend.plan = {
+                    "kind": "new_search",
+                    "roles": {"1": "include"},
+                }
                 status, _, value = self.outcome(query)
                 self.assertEqual("ok", status, value)
                 self.assertEqual(SEARCH["topic"], value["state"]["topic"])
@@ -170,8 +173,12 @@ class ConditionMessageTests(ConversationHTTPCase):
             ("只要英文的，CSV", "英文"),
         ):
             with self.subTest(query):
-                self.backend.plan = {"kind": "new_search", "topic": topic}
-                reply = self.assert_condition_search(
+                self.backend.plan = {
+                    "kind": "new_search",
+                    "topic": topic,
+                    "roles": {topic: "include", "CSV": "only"},
+                }
+                reply = self.assert_only_retrieval_conditions(
                     query,
                     STOPS,
                     formats=formats(["CSV"]),
@@ -359,15 +366,18 @@ class ConditionMessageTests(ConversationHTTPCase):
             ("Yilan River basin fish", 10002),
             ("花蓮港船班", 10015),
         ):
-            for query, field in (
-                ("只要 KML", "formats"),
-                ("KML only", "formats"),
-                ("改成台南", "place"),
-                ("不限地區", "place"),
+            for query, field, role in (
+                ("只要 KML", "formats", "include"),
+                ("KML only", "formats", "include"),
+                ("改成台南", "place", "include"),
+                ("不限地區", "place", "remove"),
             ):
                 with self.subTest(topic, query=query):
                     state = {"topic": topic, "place": f"prefer:{area}"}
-                    self.backend.plan = {"kind": "refine"}
+                    self.backend.plan = {
+                        "kind": "refine",
+                        "roles": {"1": role},
+                    }
                     status, _, value = self.outcome(query, state)
                     self.assertEqual("ok", status, value)
                     self.assertEqual(topic, value["state"]["topic"])
@@ -383,7 +393,11 @@ class ConditionMessageTests(ConversationHTTPCase):
             ("2018 年 PDF 有哪些", "有哪些"),
         ):
             with self.subTest(query):
-                self.backend.plan = {"kind": "new_search", "topic": topic}
+                self.backend.plan = {
+                    "kind": "new_search",
+                    "topic": topic,
+                    "roles": {"1": "include", "PDF": "include"},
+                }
                 status, _, value = self.outcome(query, {})
                 self.assertEqual("ok", status, value)
                 self.assertTrue(value["state"]["browse"])

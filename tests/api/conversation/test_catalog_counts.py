@@ -56,8 +56,12 @@ class CatalogQuestions(unittest.TestCase):
             self.engine.turn(TurnRequest(**fields), "test", session=session)
         )
 
-    def ask(self, query, kind="count", topic=None, **fields):
-        self.backend.plan = {"kind": kind, "topic": topic}
+    def ask(self, query, kind="count", topic=None, roles=None, **fields):
+        self.backend.plan = {
+            "kind": kind,
+            "topic": topic,
+            "roles": roles or {},
+        }
         self.backend.calls.clear()
         reply = self.run_turn(query=query, top_k=1, **fields)
         self.assertEqual(reply.reason, "catalog_count")
@@ -122,6 +126,7 @@ class CatalogQuestions(unittest.TestCase):
         reply = self.ask(
             "How many air quality datasets have CSV files?",
             topic="air quality",
+            roles={"CSV": "include"},
         )
         self.assertIn("1 dataset matches:", reply.message)
         self.assertIn(
@@ -376,7 +381,7 @@ class CatalogQuestions(unittest.TestCase):
 
     def test_failed_area_lookup_never_counts_the_whole_catalog(self):
         with patch(f"{BROWSE}.area_members", side_effect=ValueError):
-            self.backend.plan = {"kind": "count"}
+            self.backend.plan = {"kind": "count", "roles": {"台南": "include"}}
             reply = self.run_turn(query="台南有幾筆資料集？")
         self.assertEqual("unavailable", reply.status)
         self.assertIsNone(reply.search)
@@ -384,9 +389,14 @@ class CatalogQuestions(unittest.TestCase):
     def test_topic_does_not_drop_the_county_filter(self):
         for doc in self.bundle.documents:
             doc["title"] = "水質"
-        reply = self.ask("台南有幾筆水質資料集？", topic="水質")
+        reply = self.ask(
+            "台南有幾筆水質資料集？", topic="水質", roles={"台南": "include"}
+        )
         self.assertIn("有 4 筆資料集符合：標題或描述", reply.message)
-        self.backend.plan = {"kind": "new_search"}
+        self.backend.plan = {
+            "kind": "new_search",
+            "roles": {"台南": "include"},
+        }
         browse = self.run_turn(query="找台南的資料")
         self.assertEqual(4, browse.search.condition_counts.match)
 
@@ -395,15 +405,21 @@ class CatalogQuestions(unittest.TestCase):
             doc.update(title="rainfall", notes="")
         self.backend.translation = {"topic_zh": "火山"}
         with_topic = self.ask(
-            "How many volcano datasets have a CSV file?", topic="volcano"
+            "How many volcano datasets have a CSV file?",
+            topic="volcano",
+            roles={"CSV": "include"},
         )
         self.assertIn("No dataset matches:", with_topic.message)
-        without_topic = self.ask("How many datasets have a CSV file?")
+        without_topic = self.ask(
+            "How many datasets have a CSV file?", roles={"CSV": "include"}
+        )
         self.assertIn("1 dataset matches: format CSV.", without_topic.message)
 
     def test_counts_before_page_limit_and_separates_unknowns(self):
         self.rows[1]["resource_declared_formats"] = [""]
-        reply = self.ask("How many datasets have a CSV file?")
+        reply = self.ask(
+            "How many datasets have a CSV file?", roles={"CSV": "include"}
+        )
         self.assertIn("CSV", reply.message)
         self.assertIn("1 dataset matches: format CSV.", reply.message)
         self.assertIn("1 more can’t be checked", reply.message)
@@ -416,7 +432,7 @@ class CatalogQuestions(unittest.TestCase):
             f"{BROWSE}.withdrawals",
             return_value=SimpleNamespace(ids={removed}),
         ):
-            reply = self.ask("台南有幾筆資料集？")
+            reply = self.ask("台南有幾筆資料集？", roles={"台南": "include"})
         self.assertIn("台南", reply.message)
         self.assertIn("有 2 筆資料集符合", reply.message)
         self.assertIn("另有 1 筆的資訊不足", reply.message)
@@ -538,16 +554,25 @@ class CatalogQuestions(unittest.TestCase):
         self.assertEqual(SearchState(), reply.state)
 
     def test_search_handles_conditions_outside_a_count(self):
-        for query, expected in (
+        for query, roles, expected in (
             (
                 "How many datasets have CSV or PDF?",
+                {"CSV": "include", "PDF": "include"},
                 {"include": ["CSV", "PDF"]},
             ),
-            ("有幾筆不是 PDF 的資料集？", {"exclude": ["PDF"]}),
-            ("台南和台北有幾筆資料集？", {"topic": "台南 台北"}),
+            (
+                "有幾筆不是 PDF 的資料集？",
+                {"PDF": "exclude"},
+                {"exclude": ["PDF"]},
+            ),
+            (
+                "台南和台北有幾筆資料集？",
+                {"台南": "include", "台北": "include"},
+                {"topic": "台南 台北"},
+            ),
         ):
             with self.subTest(query=query):
-                self.backend.plan = {"kind": "count"}
+                self.backend.plan = {"kind": "count", "roles": roles}
                 reply = self.run_turn(query=query)
                 self.assertEqual("ok", reply.status)
                 self.assertIsNotNone(reply.search)
@@ -565,14 +590,20 @@ class CatalogQuestions(unittest.TestCase):
         for name, tail in (("Bay Lab", "CSV only"), ("East Lab", "and CSV")):
             with self.subTest(name=name):
                 query = f"How many datasets published by {name} {tail}?"
-                self.backend.plan = {"kind": "count"}
+                self.backend.plan = {
+                    "kind": "count",
+                    "roles": {
+                        f"published by {name}": "include",
+                        "CSV": "include",
+                    },
+                }
                 reply = self.run_turn(query=query)
                 if name == "Bay Lab":
                     self.assertIn("Bay Lab", reply.message)
                     self.assertIn("1 dataset matches: ", reply.message)
                 else:
                     self.assertEqual("clarification_required", reply.status)
-                    self.backend.plan = {"kind": "new_search"}
+                    self.backend.plan["kind"] = "new_search"
                     reply = self.run_turn(query=query)
                     self.assertTrue(any(name in n for n in reply.notices))
 

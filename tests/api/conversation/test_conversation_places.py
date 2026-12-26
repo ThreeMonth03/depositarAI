@@ -102,7 +102,15 @@ class ConversationHTTPTests(ConversationHTTPCase):
         return {card["dataset_id"]: card for card in search["cards"]}
 
     def test_first_turn_keeps_date_and_format_with_unsupported_place(self):
-        self.backend.plan = {**PLAN, "topic": "風洞校正紀錄"}
+        self.backend.plan = {
+            **PLAN,
+            "topic": "風洞校正紀錄",
+            "roles": {
+                "2023 年": "include",
+                "只保留實驗區東南角內": "include",
+                "CSV": "include",
+            },
+        }
         condition = "只保留實驗區東南角內"
         result = self.run_turn(
             self.backend,
@@ -208,7 +216,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
             (
                 "找臺南的地下水位資料，最好有測站經緯度",
                 "臺南 地下水位",
-                {},
+                {"臺南": "include"},
                 [
                     searched_as_text("臺南"),
                     "未套用的條件：偏好測站經緯度。"
@@ -218,7 +226,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
             (
                 "找台北市政府發布的空氣品質資料",
                 "台北市政府 空氣品質",
-                {},
+                {"台北市政府發布": "include"},
                 ["未套用的條件：台北市政府發布。"],
             ),
         ):
@@ -232,7 +240,15 @@ class ConversationHTTPTests(ConversationHTTPCase):
                 )
 
     def test_all_unapplied_wording_fits_one_reply(self):
-        self.backend.plan = {**PLAN, "topic": "河川"}
+        self.backend.plan = {
+            **PLAN,
+            "topic": "河川",
+            "roles": {
+                "民國111年": "include",
+                "台北市": "exclude",
+                "英文資料": "include",
+            },
+        }
         value = self.send(
             query="請直接告訴我民國111年除了台北市以外的河川英文資料哪個比較好？"
             "最好有測站資料"
@@ -266,7 +282,11 @@ class ConversationHTTPTests(ConversationHTTPCase):
             ):
                 with self.subTest(query=query):
                     self.backend.calls.clear()
-                    self.backend.plan = {**PLAN, "topic": topic}
+                    self.backend.plan = {
+                        **PLAN,
+                        "topic": topic,
+                        "roles": dict.fromkeys(label.split(), "include"),
+                    }
                     value = self.send(query=query).json()
                     self.assertEqual("ok", value["status"])
                     self.assertNotIn("place", value["state"])
@@ -283,7 +303,11 @@ class ConversationHTTPTests(ConversationHTTPCase):
                     self.assertNotIn("place", call["conditions"])
 
     def test_taiwan_qualifier_wins_over_foreign_species_name(self):
-        self.backend.plan = {**PLAN, "topic": "德國蟑螂觀測"}
+        self.backend.plan = {
+            **PLAN,
+            "topic": "德國蟑螂觀測",
+            "roles": {"1": "include"},
+        }
         with patch.object(FacetLabels, "supports_place", True):
             for taiwan in ("台灣", "臺灣", "台湾"):
                 with self.subTest(taiwan=taiwan):
@@ -297,10 +321,14 @@ class ConversationHTTPTests(ConversationHTTPCase):
                     )
 
     def test_taiwan_area_is_applied_reported_and_ranked_first(self):
-        self.backend.plan = {**PLAN, "topic": "潮汐觀測"}
+        self.backend.plan = {
+            **PLAN,
+            "topic": "潮汐觀測",
+            "roles": {"台灣北部": "include"},
+        }
         with patch.object(FacetLabels, "supports_place", True):
             value = self.send(query="查潮汐觀測，只限台灣北部").json()
-            self.backend.plan = {"kind": "refine"}
+            self.backend.plan = {"kind": "refine", "roles": {"CSV": "include"}}
             later = self.send(query="只要 CSV", state=value["state"]).json()
         self.assertEqual("ok", value["status"])
         self.assertEqual("region:北部", value["state"]["place"])
@@ -318,7 +346,11 @@ class ConversationHTTPTests(ConversationHTTPCase):
         self.assertEqual("region:北部", call["conditions"]["place"])
 
     def test_a_region_alone_lists_the_datasets_in_it(self):
-        self.backend.plan = {"kind": "new_search", "topic": "資料"}
+        self.backend.plan = {
+            "kind": "new_search",
+            "topic": "資料",
+            "roles": {"1": "include"},
+        }
         with (
             patch.object(FacetLabels, "supports_place", True),
             patch(
@@ -338,7 +370,11 @@ class ConversationHTTPTests(ConversationHTTPCase):
         )
 
     def test_a_year_and_a_region_reach_retrieval(self):
-        self.backend.plan = {**PLAN, "topic": "空氣品質"}
+        self.backend.plan = {
+            **PLAN,
+            "topic": "空氣品質",
+            "roles": {"2024年": "include", "北部": "include"},
+        }
         with patch.object(FacetLabels, "supports_place", True):
             reply = self.send(query="找2024年的空氣品質資料，只限北部")
         self.assertEqual(200, reply.status_code, reply.text)
@@ -348,7 +384,11 @@ class ConversationHTTPTests(ConversationHTTPCase):
         self.assertEqual("2024-12-31", applied["time"]["end"])
 
     def test_a_region_and_a_pdf_exclusion_reach_retrieval(self):
-        self.backend.plan = {**PLAN, "topic": "潮汐"}
+        self.backend.plan = {
+            **PLAN,
+            "topic": "潮汐",
+            "roles": {"北部": "include", "PDF": "exclude"},
+        }
         with patch.object(FacetLabels, "supports_place", True):
             for comma in ("", "，"):
                 with self.subTest(comma=comma):
@@ -406,11 +446,19 @@ class ConversationHTTPTests(ConversationHTTPCase):
 
     def test_legacy_and_ambiguous_town_names_in_a_turn(self):
         with patch.object(FacetLabels, "supports_place", True):
-            self.backend.plan = {**PLAN, "topic": "潮汐"}
+            self.backend.plan = {
+                **PLAN,
+                "topic": "潮汐",
+                "roles": {"台南市安平區": "include"},
+            }
             reply = self.send(query="台南市安平區附近的潮汐")
             self.assertEqual(200, reply.status_code, reply.text)
             self.assertEqual("near:67000360", reply.json()["state"]["place"])
-            self.backend.plan = {**PLAN, "topic": "河川"}
+            self.backend.plan = {
+                **PLAN,
+                "topic": "河川",
+                "roles": {"新竹": "include"},
+            }
             reply = self.send(query="台灣新竹附近的河川")
             self.assertEqual(200, reply.status_code, reply.text)
             value = reply.json()
@@ -436,7 +484,11 @@ class ConversationHTTPTests(ConversationHTTPCase):
                     self.assertIn("半徑", "".join(value["notices"]))
 
     def test_coordinate_radius_is_capped_and_reported(self):
-        self.backend.plan = {**PLAN, "topic": "潮汐"}
+        self.backend.plan = {
+            **PLAN,
+            "topic": "潮汐",
+            "roles": {"1": "include"},
+        }
         with patch.object(FacetLabels, "supports_place", True):
             reply = self.send(query="座標 (25.05, 121.5) 半徑 500 公里的潮汐")
         self.assertEqual(200, reply.status_code, reply.text)
@@ -526,7 +578,14 @@ class ConversationHTTPTests(ConversationHTTPCase):
         ):
             with self.subTest(query=query):
                 self.backend.calls.clear()
-                self.backend.plan = {**PLAN, "topic": topic}
+                phrases = [place] if place else []
+                if omitted:
+                    phrases.extend(omitted.split("、"))
+                self.backend.plan = {
+                    **PLAN,
+                    "topic": topic,
+                    "roles": dict.fromkeys(phrases, "include"),
+                }
                 value = self.send(query=query).json()
                 self.assertEqual("ok", value["status"])
                 self.assertTrue(value["search"]["cards"])
@@ -558,7 +617,15 @@ class ConversationHTTPTests(ConversationHTTPCase):
                 self.assertIsNone(value["search"])
 
     def test_nearby_location_refinement_keeps_applied_conditions(self):
-        self.backend.plan = {**PLAN, "topic": "花蓮 港口潮位"}
+        self.backend.plan = {
+            **PLAN,
+            "topic": "花蓮 港口潮位",
+            "roles": {
+                "花蓮": "include",
+                "2021 年": "include",
+                "CSV": "include",
+            },
+        }
         first = self.send(query="找花蓮 2021 年的港口潮位，只要 CSV").json()
         self.assertEqual("ok", first["status"])
         self.backend.calls.clear()
@@ -566,6 +633,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
             **PLAN,
             "kind": "replace",
             "topic": "基隆 港口潮位",
+            "roles": {"基隆": "include"},
         }
         second = self.send(query="改成基隆鄰近", state=first["state"]).json()
         self.assertEqual("ok", second["status"])
@@ -579,7 +647,16 @@ class ConversationHTTPTests(ConversationHTTPCase):
         self.assertEqual([searched_as_text("基隆")], second["notices"])
 
     def test_distance_keeps_place_exclusion_date_and_format_handling(self):
-        self.backend.plan = {**PLAN, "topic": "彰化 淹水圖 桃園"}
+        self.backend.plan = {
+            **PLAN,
+            "topic": "彰化 淹水圖 桃園",
+            "roles": {
+                "彰化": "include",
+                "2022 年": "include",
+                "PDF": "include",
+                "桃園": "exclude",
+            },
+        }
         value = self.send(
             query="找彰化附近 2022 年的淹水圖，只要 PDF，除了桃園以外"
         ).json()
@@ -649,7 +726,11 @@ class FilterFailureTests(unittest.TestCase):
         return {**reply.model_dump(), "notice_details": notice_details(reply)}
 
     def test_failed_area_only_browse_keeps_the_place_and_retries(self):
-        self.backend.plan = {"kind": "new_search", "topic": "資料"}
+        self.backend.plan = {
+            "kind": "new_search",
+            "topic": "資料",
+            "roles": {"1": "include"},
+        }
         with (
             patch.object(FacetLabels, "supports_place", True),
             patch(
@@ -670,7 +751,7 @@ class FilterFailureTests(unittest.TestCase):
             )
             self.assertIn("condition_filter_unavailable", search["warnings"])
             self.assertNotIn("retrieve", [op for op, *_ in self.backend.calls])
-            self.backend.plan = {"kind": "refine"}
+            self.backend.plan = {"kind": "refine", "roles": {"CSV": "include"}}
             later = self.send(query="只要 CSV", state=value["state"])
         self.assertEqual(2, members.call_count)
         self.assertEqual("region:北部", later["state"]["place"])
@@ -683,7 +764,11 @@ class FilterFailureTests(unittest.TestCase):
         )
 
     def test_a_missing_facet_read_cannot_erase_an_explicit_county(self):
-        self.backend.plan = {"kind": "new_search", "topic": "資料"}
+        self.backend.plan = {
+            "kind": "new_search",
+            "topic": "資料",
+            "roles": {"1": "include"},
+        }
         with (
             patch.object(FacetLabels, "supports_place", False),
             patch(
@@ -715,7 +800,11 @@ class FilterFailureTests(unittest.TestCase):
                 self.assertEqual(area, value["state"]["place"])
 
     def test_failed_county_browse_still_filters_by_format(self):
-        self.backend.plan = {"kind": "new_search", "topic": "資料"}
+        self.backend.plan = {
+            "kind": "new_search",
+            "topic": "資料",
+            "roles": {"宜蘭縣": "include", "CSV": "include"},
+        }
         with (
             patch.object(FacetLabels, "supports_place", True),
             patch(

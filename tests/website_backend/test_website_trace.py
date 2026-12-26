@@ -245,6 +245,7 @@ class EngineUpstream:
             self.backend,
         )
         self.number = 0
+        self.roles = {"2024": "include", "CSV": "include"}
 
     async def catalog_snapshot(self):
         """Name no catalog, so that no count can be recovered."""
@@ -263,6 +264,7 @@ class EngineUpstream:
         self.backend.plan = {
             "kind": "new_search" if first else "refine",
             "topic": "氣候" if first else None,
+            "roles": self.roles if first else {"2023年": "include"},
         }
         with capture_stages(capture_replay) as stages:
             response = await self.engine.turn(
@@ -385,7 +387,11 @@ class StageBackend(LargeReplayBackend):
     async def call(self, operation, payload, timeout):
         if operation == "conversation_plan":
             topic = json.loads(payload["message"])["message"]
-            plan = {"kind": "new_search", "topic": topic}
+            plan = {
+                "kind": "new_search",
+                "topic": topic,
+                "roles": self.plan.get("roles", {}),
+            }
             return measure_model_call(
                 operation, lambda: planner_reply(payload, plan)
             )
@@ -1085,6 +1091,7 @@ class ConsentedWebsiteTests(unittest.TestCase):
             key.write_text(KEY + "\n")
             key.chmod(0o600)
             source = LargeReplayBackend()
+            source.plan["roles"] = {"2024": "include", "CSV": "include"}
             api = create_api(
                 Settings(
                     "b" * 40,
@@ -1115,6 +1122,7 @@ class ConsentedWebsiteTests(unittest.TestCase):
             key.chmod(0o600)
             settings = replace(self.settings, key_file=key)
             source = LargeReplayBackend()
+            source.plan["roles"] = {"2024": "include", "CSV": "include"}
             api = create_api(
                 Settings(
                     "b" * 40,
@@ -1299,6 +1307,7 @@ class ConsentedWebsiteTests(unittest.TestCase):
     def test_replay_keeps_overview_selection_beyond_the_first_five_cards(self):
         backend = StageBackend()
         backend.shared_publisher_cards = 5
+        backend.plan["roles"] = {"CSV": "include"}
         for query in ("Climate observations CSV", "氣候觀測 CSV"):
             with (
                 self.subTest(query=query),
@@ -1340,7 +1349,11 @@ class ConsentedWebsiteTests(unittest.TestCase):
 
     def test_search_ranking_and_overview_are_identical_with_consent(self):
         with tempfile.TemporaryDirectory() as temporary:
-            client, bridge, store = self._stage_website(Path(temporary))
+            backend = StageBackend()
+            backend.plan["roles"] = {"2024": "include", "CSV": "include"}
+            client, bridge, store = self._stage_website(
+                Path(temporary), backend=backend
+            )
             with (
                 patch(
                     "depositarai.website_backend.upstream.httpx.AsyncClient",
@@ -2382,9 +2395,9 @@ class ConsentedWebsiteTests(unittest.TestCase):
     def test_public_capture_total_budget_preserves_search_results(self):
         # Leave room for the manifest and its gap, but not the turn payload.
         limits = replace(PATIENT, max_total_bytes=1024)
-        client, root = self.public_client(
-            limits=limits, upstream=EngineUpstream()
-        )
+        upstream = EngineUpstream()
+        upstream.roles = {"今年": "include"}
+        client, root = self.public_client(limits=limits, upstream=upstream)
         value, headers = self.session(client, headers=public_headers())
         response = self.turn(client, headers, query="找今年的氣象觀測資料")
         self.assertEqual(response.status_code, 200, response.text)
