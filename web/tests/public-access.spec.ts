@@ -509,7 +509,7 @@ test.describe("office edge maintenance", () => {
       test(`${device} ${colorScheme} retains the query and offers one-click retry`, async ({
         page,
       }) => {
-        await page.clock.install({ time: new Date("2099-01-01T04:29:55Z") });
+        await page.clock.install({ time: new Date("2099-01-01T04:29:00Z") });
         await page.setViewportSize(viewport);
         await page.emulateMedia({ colorScheme });
         let sessions = 0;
@@ -547,7 +547,7 @@ test.describe("office edge maintenance", () => {
         expect(turns).toEqual([{ query: "河川水質", version: 0 }]);
         const retry = page.getByRole("button", { name: "重試這次搜尋" });
         await expect(retry).toBeDisabled();
-        await page.clock.fastForward(6000);
+        await page.clock.fastForward(61_000);
         await retry.click();
         await expect(page.locator(".assistant")).toContainText("測試搜尋回覆");
         await expect(draft).toHaveValue("");

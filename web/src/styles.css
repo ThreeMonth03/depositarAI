@@ -2630,7 +2630,7 @@ figure.resource-context,
 @media print {
   .app-shell:has(.results)
     :is(
-      button:not(.condition-control > :first-child),
+      button:not(:where(.condition-control > :first-child)),
       .condition-remove,
       .condition-editor,
       .header-actions,
