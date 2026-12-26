@@ -1,11 +1,11 @@
 import pytest
 
-from depositarai.api.conversation.execute.periods import selected_search
+from depositarai.api.conversation.execute.periods import browse_search
 from depositarai.api.conversation.wire.turn_replies import (
     MAX_TURN_RESPONSE_BYTES,
     TurnResponse,
 )
-from depositarai.api.conversation.wire.types import SearchState
+from depositarai.api.conversation.wire.types import SearchState, TurnRequest
 from depositarai.api.retrieval.results import (
     ResultError,
     ValidatedSearch,
@@ -13,7 +13,7 @@ from depositarai.api.retrieval.results import (
     validate_result,
 )
 from depositarai.api.retrieval.schemas import Card
-from depositarai.api.shared.catalog import clear, sealed_bundle
+from depositarai.api.shared.catalog import clear
 from depositarai.api.shared.config import Settings
 from depositarai.serialization import canonical_json
 from depositarai.website_backend.public_models import PublicCard
@@ -51,12 +51,10 @@ def test_citation_from_verified_catalog_on_both_card_paths():
         settings = Settings(
             "a" * 40, built.manifest_sha256, built.path, built.path / "unused"
         )
-        bundle = sealed_bundle(settings)
-        selected = selected_search(
+        selected = browse_search(
             settings,
-            bundle,
-            list(bundle.by_id),
-            SearchState(),
+            TurnRequest(query="CSV", top_k=4),
+            SearchState(browse=True),
             "test",
             None,
         )
@@ -70,6 +68,7 @@ def test_citation_from_verified_catalog_on_both_card_paths():
             query, report, conditions={}, manifest_sha256=built.manifest_sha256
         )
         for cards in (found.cards(), selected.model_dump()["cards"]):
+            cards.sort(key=lambda card: card["dataset_id"])
             for card in cards:
                 card.setdefault("condition_status", "not_checked")
                 card.setdefault("condition_parts", {})
