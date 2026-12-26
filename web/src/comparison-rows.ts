@@ -37,17 +37,33 @@ function missingColumns(card: Card, m: Messages) {
   return undefined;
 }
 
+function columnList(names: string[], separator: string) {
+  return names
+    .map((name) =>
+      name.includes(separator) || name.includes('"')
+        ? '"' + name.replaceAll('"', '""') + '"'
+        : name,
+    )
+    .join(separator);
+}
+
 function csvPreview(card: Card, m: Messages) {
-  return card.resource_context
+  const files = card.resource_context
     .filter((file) => file.format === "CSV")
     .map((file) => {
       const { count, names } = columnPreview(file, m);
       const meaning = rowMeaning(file, undefined, m);
-      return [file.name.trim(), count, names.join(m.listSeparator), meaning]
+      const columns = columnList(names, m.listSeparator);
+      const text = [file.name.trim(), count, columns, meaning]
         .filter(Boolean)
         .join("\n");
-    })
-    .join("\n\n");
+      return { text, columns: file.columns };
+    });
+  if (!files.length) return undefined;
+  return {
+    text: files.map(({ text }) => text).join("\n\n"),
+    key: JSON.stringify(files),
+  };
 }
 
 /** Count a label once per dataset, even when several files repeat it. */
@@ -77,7 +93,9 @@ function sharedPreview(card: Card, shared: Set<string>, m: Messages) {
     const names = [...new Set(columns.filter((column) => shared.has(column)))];
     if (!names.length) return [];
     return [
-      [name.trim(), names.join(m.listSeparator)].filter(Boolean).join("\n"),
+      [name.trim(), columnList(names, m.listSeparator)]
+        .filter(Boolean)
+        .join("\n"),
     ];
   });
   return lines.join("\n\n") || m.comparison.noShared;
@@ -95,7 +113,9 @@ function updated(card: Card, m: Messages) {
 /** Compare the displayed facts, keeping the order within each group. */
 export function comparisonRows(cards: Card[], m: Messages) {
   const { comparison, catalogNames } = m;
-  type Read = (card: Card) => string | undefined;
+  type Read = (
+    card: Card,
+  ) => string | { text: string; key: string } | undefined;
   const fields: [string, Read, Read?][] = [
     [
       comparison.period,
@@ -140,8 +160,13 @@ export function comparisonRows(cards: Card[], m: Messages) {
       (card) => missingColumns(card, m),
     ]);
   const rows = fields.flatMap(([label, read, reason]) => {
-    const cells = cards.map((card) => read(card)?.trim());
-    const known = cells.filter(Boolean);
+    const facts = cards.map(read);
+    const cells = facts.map((field) =>
+      typeof field === "string" ? field.trim() : field?.text,
+    );
+    const known = facts
+      .map((field) => (typeof field === "string" ? field.trim() : field?.key))
+      .filter(Boolean);
     const blanks = cards.map((card, i) =>
       cells[i] ? undefined : (reason?.(card) ?? comparison.unknown),
     );
@@ -153,14 +178,15 @@ export function comparisonRows(cards: Card[], m: Messages) {
       (value, i) =>
         value || (differentReasons && blanks[i]) || comparison.unknown,
     );
-    const same = values.every((value) => value === values[0]);
+    const different = new Set(known).size > 1;
+    const same = !different && values.every((value) => value === values[0]);
     return [
       {
         label,
         values,
         same,
         incomplete: known.length < cells.length,
-        different: new Set(known).size > 1,
+        different,
       },
     ];
   });

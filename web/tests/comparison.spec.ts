@@ -40,6 +40,38 @@ const labels = {
 
 type Language = keyof typeof labels;
 
+test("separators inside CSV names survive comparison and download", () => {
+  for (const language of [en, zhTW]) {
+    const m = language("Example", "Example");
+    const join = m.listSeparator;
+    const cards = sampleCards(2);
+    const left = "a" + join + "b";
+    const right = "b" + join + "c";
+    const file = {
+      resource_id: "11111111-1111-4111-8111-111111111111",
+      name: "readings.csv",
+      url: "https://example.org/dataset/other",
+      format: "CSV" as const,
+      excerpt: "" as const,
+    };
+    cards[0].resource_context = [{ ...file, columns: [left, "c"] }];
+    cards[1].resource_context = [{ ...file, columns: ["a", right] }];
+    const rows = comparisonRows(cards, m);
+    const csv = rows.find(({ label }) => label === m.csvExcerpt);
+    expect(csv).toMatchObject({ same: false, different: true });
+    const notes = comparisonNotes(
+      cards.map((card) => ({ card, weak: false })),
+      rows,
+      m,
+      "today",
+    );
+    for (const name of [left, right]) {
+      expect(csv?.values.join("\n")).toContain('"' + name + '"');
+      expect(notes).toContain('"' + name + '"');
+    }
+  }
+});
+
 test("shared names use datasets, not duplicate files or preview gaps", () => {
   const cards = sampleCards(3);
   const file = {
