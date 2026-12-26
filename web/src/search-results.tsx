@@ -272,14 +272,14 @@ function ListEnd({
   showMore,
   retryCheck,
   isSettled,
-  keywordOnly,
+  incomplete,
   conditionEditor,
 }: {
   hasCards: boolean;
   showMore: boolean;
   retryCheck: boolean;
   isSettled: boolean;
-  keywordOnly: boolean;
+  incomplete: boolean;
   conditionEditor?: ConditionEditor;
 }) {
   const m = useMessages();
@@ -298,7 +298,7 @@ function ListEnd({
         {retryCheck ? m.retrySearch : m.loadMoreResults}
       </button>
     );
-  if (!isSettled || keywordOnly || !hasCards) return null;
+  if (!isSettled || incomplete || !hasCards) return null;
   return <p className="end-of-list">{m.endOfList}</p>;
 }
 
@@ -715,9 +715,11 @@ function SearchWords({
               ) : null,
             )}
           </dl>
-          {words.translation_unavailable && m.translationUnavailable}
         </div>
       </details>
+      {words.translation_unavailable && (
+        <p className="result-context">{m.translationUnavailable}</p>
+      )}
       {words.missing_phrases.map((phrase) => (
         <p className="result-context" key={phrase}>
           {m.missingPhrase(phrase)}
@@ -734,7 +736,6 @@ function ResultFilters({
   filters,
   topic,
   conditionEditor,
-  keywordOnly,
   onJump,
 }: {
   search: Search;
@@ -743,7 +744,6 @@ function ResultFilters({
   filters: ReturnType<typeof resultFilters>;
   topic: string | null;
   conditionEditor?: ConditionEditor;
-  keywordOnly: boolean;
   onJump?: () => void;
 }) {
   const m = useMessages();
@@ -770,8 +770,11 @@ function ResultFilters({
       )}
       {words && <SearchWords words={words} />}
       {conditionEditor?.notice}
-      {keywordOnly && search.cards.length > 0 && (
+      {sections.keywordOnly && search.cards.length > 0 && (
         <p className="result-context">{m.keywordSearchNotice}</p>
+      )}
+      {search.warnings.includes("rerank_fallback") && (
+        <p className="result-context">{m.generalOrdering}</p>
       )}
       {counts && <p className="result-context">{counts}</p>}
     </>
@@ -783,9 +786,10 @@ function ResultFeedback({ overview }: { overview?: OverviewView }) {
   return <AnswerFeedback />;
 }
 
-function MissingDataset(props: { search: Search; email?: string }) {
+function MissingDataset({ view, email }: { view: ResultView; email?: string }) {
   const m = useMessages();
-  const link = missingDatasetLink(props.search, props.email);
+  if (view.sections.incomplete) return null;
+  const link = missingDatasetLink(view.result.search, email);
   return link ? (
     <p className="result-context">
       <a href={link}>{m.missingDataset}</a>
@@ -874,7 +878,6 @@ export function Results({
     panel.current?.querySelector<HTMLElement>(".result-card")?.focus();
   }
 
-  const { keywordOnly } = sections;
   const filters = resultFilters(
     result,
     result.search,
@@ -926,7 +929,6 @@ export function Results({
         filters={filters}
         topic={topic}
         conditionEditor={conditionEditor}
-        keywordOnly={keywordOnly}
         onJump={cards.length ? jumpToFirstCard : undefined}
       />
       {relax}
@@ -951,11 +953,11 @@ export function Results({
           showMore={view.showMore}
           retryCheck={sections.checkFailed && view.canChoosePlace}
           isSettled={view.isSettled}
-          keywordOnly={keywordOnly}
+          incomplete={sections.incomplete}
           conditionEditor={conditionEditor}
         />
       </ResultList>
-      <MissingDataset search={result.search} email={operatorEmail} />
+      <MissingDataset view={view} email={operatorEmail} />
     </div>
   );
 }

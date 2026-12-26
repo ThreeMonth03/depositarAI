@@ -2,6 +2,7 @@ import type { Card, TurnResult } from "../api/endpoints";
 import { catalogFields } from "../api/endpoints";
 import { getMessages } from "../locale";
 import { isAreaPreference, isMapArea } from "../map-area";
+import { hasNoticeCode } from "./notices";
 
 type Search = NonNullable<TurnResult["search"]>;
 
@@ -9,10 +10,25 @@ function keywordOnly(search: Search) {
   return search.warnings.includes("vector_recall_unavailable");
 }
 
-export function checkFailed(search: Search) {
+export function incompleteSearch(search: Search, result?: TurnResult) {
   return (
     search.warnings.includes("file_browse_verification_unavailable") ||
-    (search.cards.length === 0 && keywordOnly(search))
+    search.warnings.includes("condition_filter_unavailable") ||
+    search.warnings.includes("rerank_fallback") ||
+    keywordOnly(search) ||
+    Boolean(incompleteTurn(result))
+  );
+}
+
+function incompleteTurn(result?: TurnResult) {
+  return (
+    (result && result.status !== "ok") ||
+    result?.search_words?.translation_unavailable ||
+    result?.notices?.some(
+      (notice) =>
+        hasNoticeCode(notice, "conditions_omitted") ||
+        hasNoticeCode(notice, "place_exclusion_unapplied"),
+    )
   );
 }
 
@@ -78,7 +94,11 @@ function countUnknownPlaces(cards: Card[], groups: Map<number, number[]>) {
   ).length;
 }
 
-export function resultSections(search: Search, comparisonVisibleCount = 0) {
+export function resultSections(
+  search: Search,
+  comparisonVisibleCount = 0,
+  result?: TurnResult,
+) {
   const { cards, relevant_count: relevant } = search;
   const mapArea = isMapArea(search.applied_conditions?.place);
   const areaFilter = filtersByArea(search);
@@ -100,11 +120,13 @@ export function resultSections(search: Search, comparisonVisibleCount = 0) {
   const label = moreCount
     ? getMessages().resultWithMore(suffix, moreCount, shown.length > 0)
     : suffix;
+  const incomplete = incompleteSearch(search, result);
   return {
     conditioned,
     keywordOnly: keywordOnly(search),
-    checkFailed: cards.length === 0 && checkFailed(search),
-    emptyMessage: emptyMessage(search, conditioned),
+    incomplete,
+    checkFailed: cards.length === 0 && incomplete,
+    emptyMessage: emptyMessage(search, conditioned, incomplete),
     primary: shown,
     weaker: representatives(parts.weaker),
     pending: representatives(parts.pending),
@@ -132,16 +154,22 @@ export function mapCounts(search: Search, sections: ResultSections) {
   );
 }
 
-function emptyMessage(search: Search, conditioned: boolean): string {
+function emptyMessage(
+  search: Search,
+  conditioned: boolean,
+  incomplete: boolean,
+): string {
   if (search.cards.length === 0) {
     const m = getMessages();
     if (keywordOnly(search)) return m.noKeywordResults;
-    if (checkFailed(search)) return m.fileBrowseVerificationUnavailable;
+    if (search.warnings.includes("file_browse_verification_unavailable"))
+      return m.fileBrowseVerificationUnavailable;
     if (
       !conditioned &&
       search.warnings.includes("condition_filter_unavailable")
     )
       return m.onlyFilterUnavailable;
+    if (incomplete) return m.incompleteSearch;
     return conditioned ? m.noFilteredResults : m.noResults;
   }
   return "";

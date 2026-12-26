@@ -486,6 +486,7 @@ const zhTW = (site: string, siteTitle: string) => ({
   noFilteredResults: "這組條件沒有找到資料。可以放寬條件再試。",
   fileBrowseVerificationUnavailable: "暫時無法完成目錄查核，請稍後再試。",
   noResults: "沒有找到資料。可以換個關鍵字再試。",
+  incompleteSearch: "你的搜尋未完成，請再試一次。",
   noKeywordResults: "這次只能比對你輸入的字詞，沒有找到資料。請稍後再試一次。",
   identityChanged: "瀏覽器的使用資格已更新，請開始新搜尋。",
   resetUnconfirmed: "無法確認新搜尋是否完成，請重試。原有對話暫時保留。",

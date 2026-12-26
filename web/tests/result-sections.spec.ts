@@ -145,6 +145,58 @@ test("the disclosure counts groups across hidden sections", () => {
   expect(sections.countLabel).toContain("3");
 });
 
+test("an incomplete check cannot claim no match or invite a report", async () => {
+  const previous = getLocale();
+  const email = ["help", "example.test"].join("@");
+  const empty = results({
+    cards: [],
+    relevant_count: null,
+    data_version: "data-" + "a".repeat(24),
+  }).search!;
+  try {
+    for (const locale of ["en", "zh-TW"] as const) {
+      await setLocale(locale);
+      const m = getMessages();
+      expect(resultSections(empty).emptyMessage).toBe(m.noFilteredResults);
+      expect(missingDatasetLink(empty, email)).toBeDefined();
+      const partial = {
+        ...empty,
+        warnings: ["condition_filter_unavailable" as const],
+      };
+      expect(resultSections(partial).emptyMessage).toBe(m.incompleteSearch);
+      expect(resultSections(partial).checkFailed).toBe(true);
+      const weak = {
+        ...empty,
+        cards: sampleCards(1),
+        relevant_count: 0,
+        warnings: ["vector_recall_unavailable" as const],
+      };
+      expect(missingDatasetLink(weak, email)).toBeUndefined();
+      const original = results(empty);
+      for (const result of [
+        { ...original, status: "degraded" as const },
+        {
+          ...original,
+          search_words: {
+            your_words: "water",
+            translation: null,
+            translation_unavailable: true,
+            also_looked_for: [],
+            preferred_place: [],
+            missing_phrases: [],
+          },
+        },
+      ]) {
+        const sections = resultSections(empty, 0, result);
+        expect(sections.emptyMessage).toBe(m.incompleteSearch);
+        expect(sections.incomplete).toBe(true);
+      }
+    }
+  } finally {
+    await setLocale(previous);
+  }
+});
+
 test("a missing filter blocks overview and explains the browse", async () => {
   const search: NonNullable<TurnResult["search"]> = {
     cards: [],
