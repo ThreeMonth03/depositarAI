@@ -3,7 +3,7 @@ import { Fragment, useEffect, useLayoutEffect, useRef } from "react";
 
 import { inDistress } from "./api/turn";
 import type { SubmitEdit } from "./condition-editor";
-import { CopyLink } from "./copy-link";
+import { CopyLink, topicLink } from "./copy-link";
 import { bringsHelp, HelpLines, HelpNote, helpText } from "./crisis-lines";
 import {
   describeSearch,
@@ -23,20 +23,16 @@ import { mapCounts } from "./search/summary";
 import { AnswerFeedback, FeedbackProvider } from "./search-feedback";
 import { Results } from "./search-results";
 
-function topicLink(source: SearchMessage) {
-  return source.role === "user" ? <CopyLink question={source.text} /> : null;
-}
-
 function copyControls(
   source: SearchMessage,
   { messages, latest, latestResult }: TranscriptProps["turns"],
   helpReply?: SearchMessage,
   literal?: boolean,
 ) {
-  if (literal) return topicLink(source);
   const first = messages[0];
   if (first.role === "user" && bringsHelp(first, messages[1])) return null;
   if (source === first) return topicLink(source);
+  if (literal) return topicLink(source, messages[messages.indexOf(source) + 1]);
   if (source !== latestResult || helpReply || inDistress(latest?.result))
     return null;
   return currentLink(source.result);
