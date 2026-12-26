@@ -8,11 +8,10 @@ import signal
 import subprocess
 import sys
 import tempfile
-import time
 import unittest
 from contextlib import ExitStack, redirect_stderr, redirect_stdout, suppress
 from pathlib import Path
-from unittest.mock import call, patch
+from unittest.mock import Mock, call, patch
 
 from depositarai.operations.shared.paths import repository_root
 from scripts.ci.images import registry
@@ -253,44 +252,42 @@ class RegistryCommandDeadlineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             docker = root / "docker"
-            marker = root / "command"
             docker.write_text(
                 f"#!{sys.executable} -S\n"
-                "import pathlib, sys, time\n"
-                f"pathlib.Path({str(marker)!r}).write_text(sys.argv[1])\n"
-                "time.sleep(10)\n"
+                "import signal, sys\n"
+                "print(sys.argv[1], file=sys.stderr, flush=True)\n"
+                "signal.pause()\n"
             )
             docker.chmod(0o700)
             collect = registry._collect
+            spawn = subprocess.Popen
+
+            def capture_command(*args, **options):
+                options["stderr"] = subprocess.PIPE
+                return spawn(*args, **options)
 
             def collect_started_command(process, budget):
-                startup_deadline = time.monotonic() + 5
-                while not marker.exists() or not marker.stat().st_size:
-                    self.assertIsNone(process.poll(), "fixture exited early")
-                    self.assertLess(
-                        time.monotonic(),
-                        startup_deadline,
-                        "fixture did not start",
-                    )
-                    time.sleep(0.01)
-                budget.deadline = time.monotonic() + 0.5
+                self.assertEqual(process.stderr.readline(), command + "\n")
+                clock.monotonic.return_value = budget.deadline
                 return collect(process, budget)
 
             for operation, command in (
                 (lambda: registry.pull_images([IMAGE]), "image"),
                 (lambda: registry.bake_target("web", []), "buildx"),
             ):
-                marker.unlink(missing_ok=True)
+                clock = Mock()
+                clock.monotonic.return_value = 0
                 with (
                     self.subTest(command=command),
                     patch.dict(os.environ, {"PATH": temporary}),
+                    patch.object(registry, "time", clock),
+                    patch.object(subprocess, "Popen", capture_command),
                     patch.object(
                         registry, "_collect", collect_started_command
                     ),
                     redirect_stderr(io.StringIO()) as stderr,
                 ):
                     self.assertEqual(operation(), 124)
-                    self.assertEqual(marker.read_text(), command)
                     self.assertEqual(
                         stderr.getvalue(), registry.TIMEOUT_ERROR + "\n"
                     )
