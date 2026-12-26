@@ -12,6 +12,8 @@ An object is named after a hash of its content. So settings that stay the same
 keep their name, and each Helm revision names the settings that it ran with.
 """
 
+from __future__ import annotations
+
 import hmac
 import json
 import shutil
@@ -512,7 +514,7 @@ if __name__ == "__main__":
         main(*sys.argv[1:])
     except (OSError, ValueError, KeyError, TypeError) as error:
         # Other messages can repeat what they read.
-        known = isinstance(error, ReleaseError | PublicEntryError)
+        known = isinstance(error, (ReleaseError, PublicEntryError))
         detail = getattr(error, "detail", "") if known else ""
         shown = f"{error}: {detail}" if detail else error
         sys.exit(f"k3s_settings_failed ({shown if known else 'values'})")

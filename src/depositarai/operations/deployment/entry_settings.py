@@ -1,5 +1,7 @@
 """Render private ConfigMap data for k3s ingress and sessions."""
 
+from __future__ import annotations
+
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass

@@ -1,5 +1,7 @@
 """Run Helm and kubectl for a k3s release and read back its route."""
 
+from __future__ import annotations
+
 import math
 import os
 import subprocess
