@@ -46,6 +46,15 @@ LICENCES = {
 }
 
 
+def count_groups(counts, buckets, flat):
+    """Add one dataset to each group whose filter it passes."""
+    for group, clause in buckets.items():
+        if "match_none" in clause:
+            continue
+        if "match_all" in clause or evaluate(clause, flat):
+            counts[group]["doc_count"] += 1
+
+
 class IndexServer(index.IndexClient):
     requests: ClassVar[list] = []
 
@@ -76,11 +85,7 @@ class IndexServer(index.IndexClient):
             flat = {f"{index_fields.FIELD}.{k}": v for k, v in fields.items()}
             flat |= {**source, "_id": key}
             if all(evaluate(query, flat) for query in filters):
-                for group, clause in buckets.items():
-                    if "match_none" in clause:
-                        continue
-                    if "match_all" in clause or evaluate(clause, flat):
-                        counts[group]["doc_count"] += 1
+                count_groups(counts, buckets, flat)
                 source[index_fields.FIELD] = fields
                 hit = {"_index": self.binding["index"], "_source": source}
                 hits.append(hit | {"_score": 1.0})
