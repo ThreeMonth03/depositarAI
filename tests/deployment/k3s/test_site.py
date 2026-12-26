@@ -37,6 +37,7 @@ class Site:
         self.enabled = True
         self.denied = False
         self.deny_pods = False
+        self.health = {}
         self.extra = False
         self.chart = yaml.safe_load(
             (settings.CHART / "Chart.yaml").read_bytes()
@@ -142,20 +143,33 @@ class Site:
         if "service" in words:
             return {
                 "metadata": {"uid": "route"},
-                "spec": {"selector": {record.SLOT: self.slot}},
+                "spec": {
+                    "selector": {
+                        record.SLOT: self.slot,
+                        "app.kubernetes.io/name": "site",
+                        "app.kubernetes.io/component": record.API,
+                    }
+                },
             }
         if "configmap" in words:
             return {"data": {"previous": "normal", "extra": SECRET}}
-        assert "pods" in words and f"{record.SLOT}={self.slot}" in words
+        assert "pods" in words and "app.kubernetes.io/name=site" in words
         env = {
             "SOURCE_REVISION": COMMIT,
             "SEARCH_API_MANIFEST_SHA256": "c" * 64
             if self.slot in ("first", "seed")
             else "e" * 64,
             "OTHER": SECRET,
+            "SEARCH_API_RERANK_ENABLED": str(int(not self.install)),
         }
         pod = {
-            "metadata": {},
+            "metadata": {
+                "labels": {
+                    "app.kubernetes.io/name": "site",
+                    "app.kubernetes.io/component": record.API,
+                    record.SLOT: self.slot,
+                }
+            },
             "status": {
                 "phase": "Running",
                 "conditions": [{"type": "Ready", "status": "True"}],
@@ -171,7 +185,20 @@ class Site:
                 ]
             },
         }
-        return {"items": [pod]}
+        pods = [pod]
+        for name, ready in self.health.items():
+            labels = {
+                "app.kubernetes.io/name": "site",
+                "app.kubernetes.io/component": name,
+            }
+            condition = {"type": "Ready", "status": str(ready)}
+            pods.append(
+                {
+                    "metadata": {"labels": labels},
+                    "status": {"conditions": [condition]},
+                }
+            )
+        return {"items": pods}
 
 
 @pytest.fixture
@@ -417,3 +444,51 @@ def test_site_only_shows_known_pause_reasons(site, capsys, reason, expected):
     )
     result = report(capsys)
     assert result["last_refresh"].get("reason") == expected
+
+
+def test_status_uses_the_serving_pods_without_asking_models(site, capsys):
+    site.install = False
+    site.health = {
+        "web-nginx": True,
+        "opensearch-search": True,
+        "filtered-embedding": True,
+        "reranker": False,
+    }
+    assert cli.main(["site"]) == 0
+    out, err = capsys.readouterr()
+    assert not err and SECRET not in out
+    assert "Site: reachable" in out
+    assert "Search: words, meaning" in out
+    assert "Summary: off" in out and "models.reranker" in out
+
+
+def test_an_unreadable_route_cannot_prove_a_search(site, capsys):
+    site.deny_pods = True
+    assert cli.main(["site"]) == 0
+    out = capsys.readouterr().out
+    assert "Site: Unknown" in out
+    assert "Search: Unknown" in out
+    assert "Summary: Unknown" in out
+
+
+def test_words_only_and_the_live_reranker_setting(site, capsys):
+    site.health = {
+        "web-nginx": True,
+        "opensearch-search": True,
+        "filtered-embedding": False,
+        "reranker": True,
+    }
+    assert cli.main(["site"]) == 0
+    out = capsys.readouterr().out
+    assert "Search: words. Check filtered-embedding." in out
+    assert "Summary: off (models.reranker.enabled=false)" in out
+
+
+def test_ready_reranker_and_unknown_embedding(site, capsys):
+    site.install = False
+    site.health = {"reranker": True, "opensearch-search": True}
+    assert cli.main(["site"]) == 0
+    out = capsys.readouterr().out
+    assert "Site: Unknown" in out
+    assert "Search: words, meaning Unknown, reranker" in out
+    assert "Summary: on (models.reranker.enabled=true)" in out

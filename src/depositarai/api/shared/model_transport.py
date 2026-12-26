@@ -14,6 +14,7 @@ from depositarai.serialization import strict_json
 from depositarai.transport.http import (
     HTTPRequest,
     HTTPResponse,
+    HTTPTransport,
     UrllibTransport,
 )
 
@@ -31,7 +32,14 @@ class ModelTransport:
     translate the chat request and reply to and from the OpenAI protocol.
     """
 
-    def __init__(self, role: str, *, keep_alive: int | None = None):
+    def __init__(
+        self,
+        role: str,
+        *,
+        keep_alive: int | None = None,
+        service: ModelService | None = None,
+        transport: HTTPTransport | None = None,
+    ):
         if role not in {"scope", "answer", "summary"}:
             raise ValueError("invalid model role")
         if keep_alive is not None and (
@@ -41,7 +49,7 @@ class ModelTransport:
         # Readiness transports retain their original request bytes.
         # Only an explicit production factory opts into dedicated residency.
         self.keep_alive = keep_alive
-        self.service = ModelService.from_environment(role)
+        self.service = service or ModelService.from_environment(role)
         if role == "summary" and not self.service.address:
             # Without a model of its own, the answer model writes it.
             role = "answer"
@@ -50,7 +58,7 @@ class ModelTransport:
         self.origin = self.service.address or service_address(
             role + "-model", 11434
         )
-        self.transport = UrllibTransport()
+        self.transport = transport or UrllibTransport()
 
     @property
     def pinned(self):

@@ -23,11 +23,13 @@ from typing import Any
 from depositarai import private_io
 from depositarai.catalog.embedding import CATALOG_MANIFEST, MODEL_DIGEST
 from depositarai.catalog.errors import CatalogError
+from depositarai.operations.deployment import site
 from depositarai.operations.deployment.install import (
     agents,
     catalog,
     inputs,
     models,
+    network,
     nightly,
 )
 from depositarai.operations.deployment.refresh import reader
@@ -94,7 +96,7 @@ def check_site(file: Path, *, preview: bool):
 
 
 def install(file: Path, support: Support):
-    values, files, services, _ = check_site(file, preview=False)
+    values, files, services, phases = check_site(file, preview=False)
     support.step = "install.prepare"
     _use_site(values.get("site") or "")
     folder = Path(values["storage"]["folder"])
@@ -108,7 +110,7 @@ def install(file: Path, support: Support):
         has_refresh_journal = (folder / STATE).exists()
         _check_source(folder, has_refresh_journal)
         made, restart = _prepare(
-            folder, values, files, services, has_refresh_journal
+            folder, values, files, services, has_refresh_journal, phases[-1]
         )
         manifest = made["identity"]["embeddingManifest"]
         support.step = "install.catalog"
@@ -162,7 +164,8 @@ def install(file: Path, support: Support):
         if models.local_answer(values["models"]):
             support.step = "install.warm"
             _warm_answer()
-    print(f"The site runs. To open it, keep this running:\n  {WAY_IN}")
+    site.installed(SCOPE)
+    print(f"To open it, keep this running:\n  {WAY_IN}")
     print("Then go to http://127.0.0.1:18083 on this machine.")
 
 
@@ -239,10 +242,14 @@ def _render(values: dict[str, Any], made: dict[str, Any]):
         manifest = _run(
             "helm", SCOPE, "template", (RELEASE, CHART, *options), timeout=60
         )
+    return [row for row in yaml.safe_load_all(manifest) if row]
+
+
+def _programs(rows: Sequence[Mapping[str, Any]]):
     programs = sorted(
         row["metadata"]["name"]
-        for row in yaml.safe_load_all(manifest)
-        if row and row["kind"] in {"Deployment", "StatefulSet"}
+        for row in rows
+        if row["kind"] in {"Deployment", "StatefulSet"}
     )
     return ", ".join(programs)
 
@@ -306,6 +313,7 @@ def _prepare(
     own: dict[str, Any],
     services: dict[str, Any],
     has_refresh_journal: bool,
+    rows: Sequence[Mapping[str, Any]],
 ):
     """Check the cluster, store the inputs, and return the values.
 
@@ -335,11 +343,17 @@ def _prepare(
             missing <= 0,
             f"Need {missing} bytes more for install. Make room.",
         )
+    # With a key the namespace already exists. A first keyless installation
+    # needs its own namespace before Kubernetes can run the check there.
+    new_space = not _get("namespace", NAMESPACE)
+    if new_space:
+        _claim(folder, *owner)
     installed, versions = _preflight(
-        folder, values["models"], keys, last, has_refresh_journal
+        folder, values["models"], keys, last, has_refresh_journal, rows
     )
     lists, missing = inputs.lists(NAMESPACE, installed)
-    _claim(folder, *owner)
+    if not new_space:
+        _claim(folder, *owner)
     inputs.make_files(folder)
     if models.local_answer(values["models"]):
         models.prepare_answer(folder)
@@ -395,6 +409,7 @@ def _preflight(
     keys: Mapping[str, str],
     last: Sequence[Mapping[str, Any]],
     has_refresh_journal: bool,
+    rows: Sequence[Mapping[str, Any]],
 ):
     """Test the keys before changing the site, even during recovery."""
     deployed, rollback = _recovery(last, has_refresh_journal)
@@ -403,7 +418,7 @@ def _preflight(
         target = ("--revision", rollback) if rollback else ()
         installed = _helm("get", "values", RELEASE, *target, "--all")
     versions = inputs.service_keys(folder, keys)
-    _check_models(roles, keys, versions, installed)
+    _check_models(roles, keys, versions, installed, rows)
     if rollback:
         _run("helm", SCOPE, "rollback", (RELEASE, rollback), timeout=300)
     return installed, versions
@@ -414,6 +429,7 @@ def _check_models(
     keys: Mapping[str, str],
     versions: Mapping[str, Any],
     installed: Mapping[str, Any],
+    rows: Sequence[Mapping[str, Any]],
 ):
     """Ask only the changed services, so a renewal can run during an outage."""
     previous = installed.get("inputs", {}).get("serviceKeys", {})
@@ -424,14 +440,14 @@ def _check_models(
         or versions[name]["metadata"]["name"] != previous.get(name)
     }
     old = installed.get("models", {})
-    models.check(
-        {
-            role: model
-            for role, model in roles.items()
-            if model != old.get(role) or model.get("keySecret") in changed
-        },
-        keys,
-    )
+    selected = {
+        role: model
+        for role, model in roles.items()
+        if model != old.get(role) or model.get("keySecret") in changed
+    }
+    if any(model.get("api") == "openai" for model in selected.values()):
+        with network.probe(SCOPE, rows) as transport:
+            models.check(selected, keys, transport)
 
 
 def _store_inputs(
@@ -673,6 +689,7 @@ def main():
         _run_install(parser, support)
     except SystemExit as stopped:
         if stopped.code and "--check" not in sys.argv:
+            site.show_health({}, step=support.step, stream=sys.stderr)
             support.report(int(stopped.code))
         raise
 
@@ -692,7 +709,8 @@ def _run_install(parser: argparse.ArgumentParser, support: Support):
             raise ReleaseError("helm template failed")
         if options.check:
             with redirect_stdout(sys.stderr):
-                _, _, _, phases = check_site(file, preview=True)
+                _, _, _, rows = check_site(file, preview=True)
+                phases = [_programs(phase) for phase in rows]
             print(f"Would install {phases[0]}, then {phases[1]}.")
             return
         # The Pods run as this user, and nobody else needs the files.

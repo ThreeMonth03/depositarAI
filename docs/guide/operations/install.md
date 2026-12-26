@@ -271,11 +271,15 @@ it again isn't enough, because it keeps the first copy.
 After that, `Computing` shows how far the vectors have come. If nothing new appears for some
 minutes, the machine is downloading images, or it waits for the index.
 
-The first time, and after each change under `models`, the command says where the questions of
-visitors will go, and whether there will be an AI summary. Then it asks each service one invented
-question. If a reply doesn't follow a JSON schema, it stops, and your site gets none of the new
-settings. It skips service addresses in the cluster. With [two cards](models.md#use-two-cards-in-one-machine),
-it checks the answer model after the release, on each run.
+The first time, and after a change of a service or its key, the command asks that service one
+invented question. A short-lived Pod uses the search API image and the chart's network rules,
+also for addresses in the cluster. The answer model has to plan a search for rain. A service
+that only checks the subject or writes the summary still gets the question about grass.
+
+If the check fails, see [Messages and codes](messages.md#the-installation-stops). The running
+site keeps its settings. For a first installation without a key, the command may create the
+namespace first. With [two cards](models.md#use-two-cards-in-one-machine), it checks the local
+answer model after each release.
 
 Then it makes the passwords and certificates, downloads the programs, copies the metadata of your
 catalog, computes the vectors and starts the site. If it stops for any reason, start it again: it
@@ -287,10 +291,17 @@ don't start.
 
 ```text
 The site reads its catalog again every day at 19:30 UTC.
-The site runs. To open it, keep this running:
+Site: reachable (web-nginx /healthz)
+Search: words, meaning
+Summary: off (models.reranker.enabled=false)
+To open it, keep this running:
   kubectl --namespace depositarai port-forward --address=127.0.0.1 deployment/web-nginx 18083:8080
 Then go to http://127.0.0.1:18083 on this machine.
 ```
+
+Run `python3 scripts/depositarai.py site` for the same three lines later. They use the checks
+of the running Pods. [What the three lines mean](messages.md#what-works-now) explains
+`Unknown` and what to check next.
 
 ## Open the site
 

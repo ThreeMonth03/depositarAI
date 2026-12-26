@@ -34,6 +34,7 @@ from depositarai.operations.deployment.install import (
     catalog,
     inputs,
     models,
+    network,
     nightly,
     run,
 )
@@ -47,7 +48,7 @@ from depositarai.operations.models import preparation
 from depositarai.operations.shared import openssl
 from depositarai.secrets import read_secret
 from depositarai.serialization import compact_json
-from depositarai.transport.http import HTTPResponse
+from depositarai.transport.http import HTTPRequest, HTTPResponse
 from tests.api.shared.test_model_service import completion, refusal
 from tests.deployment.k3s.test_chart import (
     CHART,
@@ -119,7 +120,11 @@ class Machine:
         self.settings = "{}"  # the file of the installed release
         self.asked = []  # the address of each model service that was asked
         self.questions = []
-        self.reply = completion('{"colour": "green"}')
+        self.reply = completion(
+            '{"reply":{"kind":"new_search","topic":"rain","roles":{}}}'
+        )
+        self.probe_objects = {}
+        self.probe_history = []
         self.releases = []
         self.checks = []
         self.changes = []
@@ -147,6 +152,8 @@ class Machine:
             place = words.index("-days") + 1
             words[place] = str(int(words[place]) + self.days)
         # This one starts the timers, so it has a stand-in too.
+        if len(words) > 3 and Path(words[3]).name == "image-filesystem.py":
+            words = words[6:]
         if nightly.RELEASE in words:
             words = ["refresh_units", *words]
         elif {"openssl", "kubeconform", "template", sys.executable} & {*words}:
@@ -162,9 +169,10 @@ class Machine:
         """Answer the question to a model service."""
         self.asked.append(request.url)
         self.questions.append(request)
-        return HTTPResponse(
-            self.reply.status, (), self.reply.body, request.url
-        )
+        reply = self.reply
+        if "colour" in str(json.loads(request.body)["response_format"]):
+            reply = completion('{"colour":"green"}')
+        return HTTPResponse(reply.status, (), reply.body, request.url)
 
     def htpasswd_(self, words, options):
         assert words[1:] == ["-niBC", "12", "admin"]
@@ -250,7 +258,83 @@ class Machine:
     def kubectl_(self, words, _options):
         assert words[1] == "--namespace"
         action, *rest = words[3:]
+        if action == "get" and rest[0] == "pods":
+            return self.live_pods()
+        if (
+            action == "get"
+            and rest[:2] == ["service", "conversation-api"]
+            and "--ignore-not-found" not in rest
+        ):
+            return compact_json(self.objects["service", "conversation-api"])
+        if action in ("create", "delete", "wait") or "-i" in rest:
+            return self.network(action, rest, _options)
         return getattr(self, action.replace("-", "_"))(rest)
+
+    def live_pods(self):
+        config = yaml.safe_load(self.settings)["models"]
+        enabled = config.get("reranker", {}).get("enabled", True)
+        env = {
+            "SOURCE_REVISION": REVISION,
+            "SEARCH_API_MANIFEST_SHA256": RECORD["manifest"],
+            "SEARCH_API_RERANK_ENABLED": str(int(enabled)),
+        }
+        pods = []
+        for name in (
+            "conversation-api",
+            "web-nginx",
+            "opensearch-search",
+            "filtered-embedding",
+            "reranker",
+        ):
+            labels = {
+                "app.kubernetes.io/name": "site",
+                "app.kubernetes.io/component": name,
+                SLOT: self.values["refresh"]["slot"],
+            }
+            container = {
+                "name": name,
+                "env": [
+                    {"name": key, "value": value} for key, value in env.items()
+                ],
+            }
+            pods.append(
+                {
+                    "metadata": {"labels": labels},
+                    "spec": {"containers": [container]},
+                    "status": {
+                        "conditions": [{"type": "Ready", "status": "True"}]
+                    },
+                }
+            )
+        return compact_json({"items": pods})
+
+    def network(self, action, rest, options):
+        if action == "wait":
+            assert rest[1].removeprefix("pod/") in self.probe_objects
+            return b""
+        data = json.loads(options["input"])
+        if action == "exec":
+            assert rest[0] == "-i" and rest[1] in self.probe_objects
+            url, headers, body, _, _ = data
+            request = HTTPRequest(
+                "POST", url, tuple(map(tuple, headers)), base64.b64decode(body)
+            )
+            reply = self.send(request)
+            return compact_json(
+                [
+                    reply.status,
+                    reply.headers,
+                    base64.b64encode(reply.body).decode(),
+                ]
+            )
+        name = data["metadata"]["name"]
+        if action == "create":
+            assert name not in self.probe_objects
+            self.probe_objects[name] = data
+            self.probe_history.append(data)
+        else:
+            assert self.probe_objects.pop(name) == data
+        return b""
 
     def api_resources(self, _words):
         return b"configmaps\nevents\npersistentvolumeclaims\npods\nsecrets\n"
@@ -339,6 +423,13 @@ class Machine:
                 "clusterIP": "172.20.0.2",
                 "selector": {SLOT: made["refresh"]["slot"]},
             }
+            if name == "conversation-api":
+                spec["selector"].update(
+                    {
+                        "app.kubernetes.io/name": "site",
+                        "app.kubernetes.io/component": name,
+                    }
+                )
             self.objects["service", name] = {"spec": spec}
         env = [{"name": "A", "value": "1"}]
         container = {"image": self.image, "env": env}
@@ -425,7 +516,11 @@ def machine(file, tmp_path):
             "disk_usage",
             return_value=unittest.mock.Mock(free=60_000_000_000),
         ),
-        patch.object(models, "UrllibTransport", return_value=machine),
+        patch.object(
+            network,
+            "_image",
+            return_value=RELEASE["images"]["conversation-api"],
+        ),
         patch.object(nightly, "LINGER", tmp_path),
         patch.object(nightly.status, "STATUS_FILE", result),
         patch.object(run, "require_clean_revision", return_value=REVISION),
@@ -1880,7 +1975,11 @@ def test_only_the_api_restarts_with_the_tested_key(
     out = installed(file)
     [question] = machine.questions
     assert dict(question.headers)["Authorization"] == f"Bearer {key}"
-    assert json.loads(question.body)["messages"] == models.QUESTION["messages"]
+    body = json.loads(question.body)
+    if role == "answer":
+        assert "kind" in str(body["response_format"])
+    else:
+        assert body["messages"] == models.QUESTION["messages"]
     after = templates(machine, tmp_path, file)
     assert {n for n in before if before[n] != after[n]} == {"conversation-api"}
     volumes = after["conversation-api"]["spec"]["volumes"]
@@ -2413,3 +2512,72 @@ def test_old_name_errors_use_the_current_setting(machine, file, flags):
     assert code == 1 and "monitoringKeepsLogs" in err
     assert not machine.changes and not machine.asked
     assert file.read_text() == legacy
+
+
+def test_unusable_plan_stops_before_rollback_or_catalog(machine, file):
+    machine.reply = completion(
+        '{"reply":{"topic":null,"kind":"clarify","roles":{}}}'
+    )
+    err = refused(file, machine)
+    assert "usable" in err and "models.answer" in err
+    assert "Site: install.prepare" in err
+    assert "Search: Unknown" in err and "Summary: Unknown" in err
+    assert not machine.copy.called
+    assert len(machine.questions) == 1
+    assert not machine.probe_objects
+
+
+def test_install_reports_the_checked_site(machine, file):
+    out = installed(file)
+    assert "Site: reachable" in out
+    assert "Search: words, meaning" in out
+    assert "Summary: off (models.reranker.enabled=false)" in out
+    assert len(machine.questions) == 1
+
+
+def test_api_network_check_is_isolated_and_removed(machine, file):
+    file.write_text(
+        file.read_text().replace(
+            "https://models.example/v1", "http://ollama.models.svc:11434/v1"
+        )
+    )
+    installed(file)
+    assert not machine.probe_objects
+    [pod] = [row for row in machine.probe_history if row["kind"] == "Pod"]
+    labels = pod["metadata"]["labels"]
+    assert "app.kubernetes.io/component" not in labels
+    spec = pod["spec"]
+    assert not spec["automountServiceAccountToken"]
+    assert "volumes" not in spec
+    [worker] = spec["containers"]
+    assert worker["image"] == RELEASE["images"]["conversation-api"]
+    policies = [
+        row["spec"]
+        for row in machine.probe_history
+        if row["kind"] == "NetworkPolicy"
+    ]
+    assert all(p["podSelector"]["matchLabels"] == labels for p in policies)
+    assert len(policies) == 2
+    assert "models" in str(policies)
+    assert machine.asked == ["http://ollama.models.svc:11434/v1/chat/completions"]
+    assert "Bearer" not in str(machine.programs)
+    assert "Bearer" not in str(machine.probe_history)
+
+
+def test_failed_exec_does_not_report_a_bad_model_reply(
+    machine, file, monkeypatch
+):
+    real = machine.network
+
+    def failed(action, words, options):
+        if action == "exec":
+            raise subprocess.CalledProcessError(
+                1, words, stderr=b"private diagnostic"
+            )
+        return real(action, words, options)
+
+    monkeypatch.setattr(machine, "network", failed)
+    err = refused(file, machine)
+    assert "Check the model test Pod" in err
+    assert "private diagnostic" not in err
+    assert not machine.probe_objects and not machine.asked

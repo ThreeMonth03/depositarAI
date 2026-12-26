@@ -16,6 +16,7 @@ from depositarai.operations.deployment.refresh.record import (
     LEGACY_NAMESPACE,
     MAX_BYTES,
     START,
+    as_owner,
     start_on,
 )
 from depositarai.operations.deployment.release.commands import (
@@ -113,6 +114,32 @@ def installed_refresh(
     command = unit["ExecStart"].replace("%%", "%").replace("$$", "$")
     python, *_, config, _ = shlex.split(command)
     return Path(python), Path(config)
+
+
+def refresh_settings(config: Path, *, bounded: bool):
+    try:
+        raw = (
+            read_bounded(config, MAX_BYTES) if bounded else config.read_bytes()
+        )
+    except FileNotFoundError:
+        raise ReleaseError(
+            "the refresh settings file is missing. Check REFRESH_CONFIG "
+            "and the path in the installed refresh service"
+        ) from None
+    return strict_json(raw)
+
+
+def check_refresh_units(refresh_root: str):
+    """Refuse a running refresh, and name the units that will change."""
+    with as_owner(refresh_root):
+        python, config = installed_refresh()
+        require_absolute_paths(refresh_settings(config, bounded=True))
+        require_stopped_refresh()
+        drift = unit_drift(
+            user_unit_directory(),
+            render_units(Path.cwd(), python, config),
+        )
+    print(json.dumps({"refresh_unit_drift": drift}))
 
 
 def require_absolute_paths(settings: Mapping[str, Any]):
