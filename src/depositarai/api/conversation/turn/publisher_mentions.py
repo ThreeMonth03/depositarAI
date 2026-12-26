@@ -165,8 +165,6 @@ def _english_publisher(
         if len(values) == 1:
             return item._replace(field="publisher", values=values)
         return item
-    if not name:
-        return Found((start, begin), "other")
     return _publisher(name, Found((start, limit), "other"), labels)
 
 
