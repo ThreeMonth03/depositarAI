@@ -66,6 +66,8 @@ from depositarai.operations.deployment.release.verify import (
 from depositarai.operations.shared import source_identity
 from depositarai.serialization import strict_json
 
+from .visitor_data import record
+
 Deployments = Mapping[str, Mapping[str, Any]]
 
 CHART = "deploy/k3s/chart"
@@ -657,6 +659,7 @@ class Release(SlotSync, RoutedVerification):
             if previous:
                 self.rollback(previous, live, candidate)
             raise
+        record(self.namespace)
         return revision
 
 

@@ -106,11 +106,12 @@ def read_features(environment: Mapping[str, str]):
     return {} if all(features.values()) else {"features": features}
 
 
-def _monitoring(path: Path):
+def _monitoring(path: Path, data: bytes | None):
     try:
-        with path.open("rb") as handle:
-            raw = strict_json(handle.read(MAX_BYTES + 1))
-        return PublicMonitoring.model_validate(raw).model_dump()
+        if data is None:
+            with path.open("rb") as handle:
+                data = handle.read(MAX_BYTES + 1)
+        return PublicMonitoring.model_validate(strict_json(data)).model_dump()
     except (OSError, ValueError, RecursionError):
         return None
 
@@ -135,7 +136,7 @@ class RecordSettings:
             monitoring=switch(environment, "WEB_MONITORING_KEEPS_LOGS", "1"),
         )
 
-    def public(self):
+    def public(self, data: bytes | None = None):
         """Leave ``monitoring`` out if it is on but hasn't said its days.
 
         Logs exist then, so the page must not say that there are none.
@@ -146,5 +147,5 @@ class RecordSettings:
         }
         if not self.monitoring:
             return {**value, "monitoring": None}
-        found = _monitoring(self.monitoring_file)
+        found = _monitoring(self.monitoring_file, data)
         return value if found is None else {**value, "monitoring": found}

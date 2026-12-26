@@ -1,6 +1,7 @@
 """Settings of the website server and its search trace."""
 
 import os
+from collections.abc import Mapping
 from dataclasses import dataclass, field, fields
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -118,7 +119,7 @@ class WebSettings:
                 if os.environ.get("WEB_TRACE_ROOT")
                 else None
             ),
-            trace_limits=_trace_limits(),
+            trace_limits=trace_limits(os.environ),
             session_redis_host=os.environ.get("WEB_SESSION_REDIS_HOST"),
             session_redis_password_file=(
                 Path(session_password) if session_password else None
@@ -135,10 +136,10 @@ class WebSettings:
         )
 
 
-def _trace_limits():
+def trace_limits(environment: Mapping[str, str]):
     values = {}
     for item in fields(TraceLimits):
-        raw = os.environ.get("WEB_TRACE_" + item.name.upper())
+        raw = environment.get("WEB_TRACE_" + item.name.upper())
         if raw is not None:
             value = number(raw)
             # The digest of the limits tells 2 from 2.0.

@@ -49,6 +49,10 @@ MODULES = {
         "depositarai.operations.deployment.refresh.run",
         "refresh the catalog or restore the previous one",
     ),
+    "visitor-data": (
+        "depositarai.operations.deployment.release.visitor_data",
+        "show settings for a UTC day from the release journal on stdin",
+    ),
     "withdrawals": (
         "depositarai.operations.deployment.refresh.visibility",
         "check, withdraw or restore datasets in search",
