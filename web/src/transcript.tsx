@@ -43,7 +43,7 @@ function copyControls(
 
 function shareableState(source?: SearchMessage) {
   const result = source?.result;
-  return result?.status === "ok" ? result.state : undefined;
+  return result?.status === "ok" ? result : undefined;
 }
 
 function shortQuery(text: string): string {

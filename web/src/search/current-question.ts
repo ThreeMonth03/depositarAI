@@ -1,7 +1,15 @@
-import type { FormatCondition, SearchState } from "../api/endpoints";
+import type {
+  FormatCondition,
+  SearchState,
+  TurnResult,
+} from "../api/endpoints";
 import { getMessages } from "../locale";
 import { areaLabel, areas, regions } from "../map-area";
-import { conditionChips, wholeUnits } from "../result-conditions";
+import {
+  conditionChips,
+  missingConditions,
+  wholeUnits,
+} from "../result-conditions";
 import { queryTooLong } from "./session";
 
 function period(time: NonNullable<SearchState["time"]>) {
@@ -68,12 +76,24 @@ function omissions(state: SearchState, location: string, time: string) {
 }
 
 /** Write a fresh question from committed values, never from the draft. */
-export function currentQuestion(state: SearchState) {
+export function currentQuestion(
+  state: SearchState,
+  search?: TurnResult["search"],
+) {
+  const filters = search
+    ? (search.applied_conditions ?? { time: null, formats: null, place: null })
+    : state;
+  const applied = {
+    ...filters,
+    place: filters.place ?? undefined,
+    topic: state.topic,
+    unapplied_time: state.unapplied_time,
+  };
   const { separator, fileBreak } = getMessages().searchWording;
-  const time = state.time ? period(state.time) : "";
-  const location = state.place ? place(state.place) : "";
-  const formats = state.formats ? files(state.formats, false) : "";
-  const extensions = state.extensions ? files(state.extensions, true) : "";
+  const time = applied.time ? period(applied.time) : "";
+  const location = applied.place ? place(applied.place) : "";
+  const formats = applied.formats ? files(applied.formats, false) : "";
+  const extensions = applied.extensions ? files(applied.extensions, true) : "";
   const fileWords = [formats, extensions].filter(Boolean).join(fileBreak);
   const text = [state.topic.trim(), location, time, fileWords]
     .filter(Boolean)
@@ -82,6 +102,7 @@ export function currentQuestion(state: SearchState) {
   return {
     text: tooLong ? "" : text,
     tooLong,
-    omitted: omissions(state, location, time),
+    omitted: omissions(applied, location, time),
+    notApplied: missingConditions(state, search).map(({ label }) => label()),
   };
 }

@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import type { SearchState } from "./api/endpoints";
+import type { TurnResult } from "./api/endpoints";
 import { useMessages } from "./locale";
 import { currentQuestion } from "./search/current-question";
 import { linkToSearch } from "./search/link";
@@ -11,21 +11,29 @@ function selectAll(field: HTMLInputElement | null) {
 }
 
 function Preview({
-  state,
+  result,
   copy,
   pending,
 }: {
-  state: SearchState;
+  result: TurnResult;
   copy: (question: string) => Promise<void>;
   pending: boolean;
 }) {
   const m = useMessages();
-  const { text, tooLong, omitted } = currentQuestion(state);
+  const { text, tooLong, omitted, notApplied } = currentQuestion(
+    result.state,
+    result.search,
+  );
   if (tooLong) return <p>{m.linkTooLong}</p>;
   if (!text) return <p>{m.linkEmpty}</p>;
   return (
     <div className="copy-preview">
       <p>{text}</p>
+      {notApplied.length > 0 && (
+        <p>
+          {m.sentenceEnd(m.filtersOmitted(notApplied.join(m.listSeparator)))}
+        </p>
+      )}
       {omitted.length > 0 && (
         <p>{m.linkOmissions(omitted.join(m.listSeparator))}</p>
       )}
@@ -42,7 +50,7 @@ export function CopyLink({
   current,
 }: {
   question: string;
-  current?: SearchState;
+  current?: TurnResult;
 }) {
   const m = useMessages();
   const [preview, setPreview] = useState(false);
@@ -86,7 +94,7 @@ export function CopyLink({
         </button>
       )}
       {current && preview && (
-        <Preview state={current} copy={copy} pending={pending} />
+        <Preview result={current} copy={copy} pending={pending} />
       )}
       {/* A screen reader reads what changes in it, so it comes empty first. */}
       <span aria-live="polite">{outcome === "copied" && m.linkCopied}</span>

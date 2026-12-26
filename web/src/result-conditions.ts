@@ -291,17 +291,23 @@ export function resultChips(
   };
 }
 
-function unappliedChips(result: TurnResult) {
-  const search = result.search;
+export function missingConditions(
+  state: SearchState,
+  search?: TurnResult["search"],
+) {
   if (!search?.warnings.includes("condition_filter_unavailable")) return [];
   const applied = search.applied_conditions;
   const checked = applied ? conditionChips(applied) : [];
-  return conditionChips(search.parsed_conditions ?? result.state)
-    .filter((chip) => !checked.some(({ group }) => group === chip.group))
-    .map((chip) => {
-      const label = () => getMessages().filtersOmitted(chip.label());
-      return { ...chip, label, descriptions: [label()] };
-    });
+  return conditionChips(search.parsed_conditions ?? state).filter(
+    (chip) => !checked.some(({ group }) => group === chip.group),
+  );
+}
+
+function unappliedChips(result: TurnResult) {
+  return missingConditions(result.state, result.search).map((chip) => {
+    const label = () => getMessages().filtersOmitted(chip.label());
+    return { ...chip, label, descriptions: [label()] };
+  });
 }
 
 function catalogChips(

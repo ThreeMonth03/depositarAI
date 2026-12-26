@@ -4,6 +4,7 @@ import type { SearchState } from "../src/api/endpoints";
 import { getLocale, setLocale } from "../src/locale";
 import { currentQuestion } from "../src/search/current-question";
 import cases from "./current-search.json" with { type: "json" };
+import { conditions, results } from "./english-fixture";
 
 test("the page writes the same questions the planner reads", async () => {
   const previous = getLocale();
@@ -15,6 +16,35 @@ test("the page writes the same questions the planner reads", async () => {
         expect(draft.omitted).toEqual([]);
         expect(draft.text).toBe(example[locale]);
       }
+    }
+  } finally {
+    await setLocale(previous);
+  }
+});
+
+test("copy applied filters and name a refused area", async () => {
+  const previous = getLocale();
+  const result = results({
+    warnings: ["condition_filter_unavailable"],
+    parsed_conditions: { ...conditions, place: "county:63000" },
+  });
+  result.state.place = "county:63000";
+  try {
+    for (const [locale, area] of [
+      ["en", "Taipei City"],
+      ["zh-TW", "臺北市"],
+    ] as const) {
+      await setLocale(locale);
+      const draft = currentQuestion(result.state, result.search);
+      expect(draft.text).not.toContain(area);
+      expect(draft.text).toContain("CSV");
+      expect(draft.notApplied).toEqual([area]);
+      const none = currentQuestion(result.state, {
+        ...result.search!,
+        applied_conditions: null,
+      });
+      expect(none.text).toBe(result.state.topic);
+      expect(none.notApplied).toContain(area);
     }
   } finally {
     await setLocale(previous);

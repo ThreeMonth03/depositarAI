@@ -153,11 +153,40 @@ for (const language of ["en", "zh-TW"] as const)
     await other.context.close();
   });
 
+test("the copy preview identifies the refused area", async ({ page }) => {
+  await fixture(page, (route) => {
+    const result = results({
+      warnings: ["condition_filter_unavailable"],
+      parsed_conditions: { ...conditions, place: "county:63000" },
+    });
+    result.state.place = "county:63000";
+    return reply(route, result);
+  });
+  await page.goto("/?lang=en");
+  await search(page, "en", "rain");
+  await page.getByRole("button", { name: "Copy current search" }).click();
+  await expect(page.locator(".copy-preview p").first()).toHaveText(
+    "River water quality, 2020–2025, CSV",
+  );
+  await expect(page.locator(".copy-preview")).toContainText(
+    "Not applied: Taipei City.",
+  );
+});
+
 test("a filter the question cannot carry is named before copying", async ({
   page,
 }) => {
   await fixture(page, (route) => {
-    const result = results();
+    const result = results({
+      applied_conditions: {
+        ...conditions,
+        publisher: {
+          mode: "any",
+          include: ["Example"],
+          exclude: [],
+        },
+      },
+    });
     result.state.publisher = {
       mode: "any",
       include: ["Example"],
