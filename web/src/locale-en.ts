@@ -66,9 +66,9 @@ const notices: NoticeCatalog = {
     return `“${value || "This area"}” can mean ${places}.`;
   },
   degraded: () =>
-    "Search is busy. This time, only the words you typed were compared. No filters from your message were applied, and there is no AI summary. To filter, use the filter bar.",
+    "Search is busy. This time, we searched for your message as you typed it. No filters from it were applied, and there is no AI summary. To filter, use the filter bar.",
   plan_unavailable: () =>
-    "This time, only the words you typed were compared. No filters from your message were applied, and there is no AI summary. To filter, use the filter bar.",
+    "This time, we searched for your message as you typed it. No filters from it were applied, and there is no AI summary. To filter, use the filter bar.",
   file_contents_unavailable: () =>
     "I can’t read or calculate values from the files. Open the dataset to view the original files.",
   preference_unapplied: () =>

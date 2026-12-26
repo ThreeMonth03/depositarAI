@@ -338,7 +338,7 @@ that page, [set the names](#set-the-names).
 The command changes nothing before its first checks have passed. Its last lines say why it stopped,
 and [Messages and codes](messages.md#the-installation-stops) says what to do about it.
 
-If the site says that it compared only the words you typed, a model didn't answer. This shows why:
+If the site says that it searched for your message as you typed it, or compared only the words you typed, a model didn't answer. This shows why:
 
 ```sh
 kubectl --namespace "$SITE_NAMESPACE" logs service/conversation-api --tail=50
