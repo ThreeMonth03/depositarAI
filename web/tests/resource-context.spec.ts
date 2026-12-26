@@ -350,6 +350,42 @@ test("opening a CSV offers local text imports only for a checked layout", async 
   await expect(files.locator(".resource-columns").first()).toContainText("…");
 });
 
+test("a pending CSV copy reports its outcome in the current language", async ({
+  page,
+}) => {
+  await mockSearch(page, [
+    {
+      ...csv,
+      csv_layout: {
+        encoding: "utf-8-sig",
+        separator: ";",
+        header_line: 4,
+        column_count: 40,
+        positions: [1, 39, 40],
+        certain: true,
+      },
+    },
+  ]);
+  await ask(page);
+  await page.getByText("開啟這個檔案").click();
+  await page.evaluate(() => {
+    navigator.clipboard.writeText = () =>
+      new Promise<void>((resolve) => {
+        document.documentElement.dataset.copying = "true";
+        document.addEventListener("finish-copy", () => resolve(), {
+          once: true,
+        });
+      });
+  });
+  await page.getByRole("button", { name: "複製 Python 程式碼" }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-copying", "true");
+  await page.getByRole("button", { name: "English", exact: true }).click();
+  const example = page.locator(".csv-example").first();
+  await expect(example.getByRole("button")).toHaveText("Copy Python");
+  await page.evaluate(() => document.dispatchEvent(new Event("finish-copy")));
+  await expect(example.locator("[aria-live]")).toHaveText("Copied");
+});
+
 test("a row sentence already shown in a file description appears once", async ({
   page,
 }) => {
