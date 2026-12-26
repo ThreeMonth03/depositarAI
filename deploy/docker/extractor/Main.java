@@ -23,10 +23,7 @@ import org.apache.commons.csv.CSVParser;
 import org.apache.commons.csv.CSVRecord;
 import org.apache.commons.io.ByteOrderMark;
 import org.apache.commons.io.input.BOMInputStream;
-import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
-import org.apache.pdfbox.pdmodel.PDPage;
-import org.apache.pdfbox.text.PDFTextStripper;
 import org.apache.tika.Tika;
 import org.apache.tika.mime.MediaType;
 import org.codelibs.fess.crawler.entity.ExtractData;
@@ -53,44 +50,6 @@ public final class Main {
         @Override
         protected void extractAnnotations(
                 PDDocument document, Writer writer) { }
-    }
-
-    /** Count pages independently of the flattened, bounded Fess excerpt. */
-    private static final class PageCoverage extends PDFTextStripper {
-        private int pagesWithText;
-        private boolean hasText;
-
-        PageCoverage() throws java.io.IOException { }
-
-        @Override
-        protected void startPage(PDPage page) {
-            hasText = false;
-        }
-
-        @Override
-        protected void writeString(String text) {
-            if (!hasText && !text.replace('\0', ' ').isBlank()) {
-                pagesWithText++;
-                hasText = true;
-            }
-        }
-    }
-
-    private static void pageCoverage(byte[] bytes, Map<String, Object> result)
-            throws java.io.IOException {
-        try (PDDocument document = Loader.loadPDF(bytes)) {
-            int pages = document.getNumberOfPages();
-            boolean usable = result.get("status").equals("ok");
-            int withText = usable ? 1 : 0;
-            if (usable && pages > 1) {
-                PageCoverage counter = new PageCoverage();
-                counter.writeText(document, Writer.nullWriter());
-                withText = counter.pagesWithText;
-            }
-            result.put("page_count", pages);
-            result.put("pages_with_text", withText);
-            result.put("may_require_ocr", !usable || withText < pages);
-        }
     }
 
     private static Map<String, Object> empty(
@@ -391,10 +350,8 @@ public final class Main {
                             Map.of("resourceName", name));
                 }
             }
-            Map<String, Object> result = report(
-                    data, columns, csv, mime, digest);
-            if (!csv) pageCoverage(bytes, result);
-            return result;
+            // A second pass over the PDF could lose the entire excerpt.
+            return report(data, columns, csv, mime, digest);
         } catch (Exception error) {
             return empty("parse_error", mime, digest);
         }

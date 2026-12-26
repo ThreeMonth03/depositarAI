@@ -150,7 +150,7 @@ tries at most. `files` in the log says what came out:
 | In `files` | What it counts |
 | --- | --- |
 | `read` | Files whose text is in the new catalog |
-| `partial` | PDFs in `read` with pages without text |
+| `partial` | PDFs in `read` where the reader reported pages without text. A reader can omit the count. |
 | `reread` | Old files sent to the reader |
 | `kept` | Rereads that kept the old text, including unchanged results |
 | `empty` | Files without usable text, such as scans |
