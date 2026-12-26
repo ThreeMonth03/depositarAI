@@ -73,8 +73,8 @@ export const conditions = (usesTaiwan: boolean, clock?: string) => ({
       )}
       <p>
         “For commercial use” finds datasets with an open licence. Many datasets
-        name no licence, so read the terms on the source page before you use the
-        data.
+        name no licence, and a single file can have terms of its own. Read them
+        on the source page before you use the data.
       </p>
       <p>
         In the filter bar, you can also filter by {choiceTexts.en.names}, or
