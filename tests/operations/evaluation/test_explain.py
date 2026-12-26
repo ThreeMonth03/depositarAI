@@ -5,6 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from depositarai.api.conversation.execute import search
 from depositarai.api.retrieval import (
     candidates,
     facets,
@@ -226,6 +227,14 @@ def test_fallback_is_not_a_rerank(site, capsys):
     site.scores = None
     lines = run(capsys)
     assert "Rerank: fallback, rank=None, score=None" in lines
+
+
+def test_final_withdrawal_logs_eligibility(site, capsys, caplog, monkeypatch):
+    monkeypatch.setattr(
+        search, "withdrawals", lambda _: SimpleNamespace(ids={site.ids[0]})
+    )
+    assert run(capsys)[0] == "Search unavailable (none)"
+    assert caplog.text.count("stage=eligibility_unavailable") == 1
 
 
 def test_withdrawal_after_recall(site, capsys):

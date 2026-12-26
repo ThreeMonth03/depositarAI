@@ -172,6 +172,10 @@ def retrieval_failure(turn: TurnContext, search: RetrievalResponse):
         (cause for cause in RetrievalFailure if cause in search.warnings),
         RetrievalFailure.RETRIEVAL,
     )
+    return _refusal(turn, stage)
+
+
+def _refusal(turn: TurnContext, stage: RetrievalFailure):
     LOGGER.warning(
         "conversation_failed request_id=%s stage=%s", turn.request_id, stage
     )
@@ -193,7 +197,7 @@ async def _found(
     if not withdrawals(turn.settings).ids.isdisjoint(
         card.dataset_id for card in search.cards
     ):
-        return turn.response("unavailable", UNAVAILABLE)
+        return _refusal(turn, RetrievalFailure.ELIGIBILITY)
     return turn.response(
         "ok",
         f"找到 {len(search.cards)} 筆資料集。",
