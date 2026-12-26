@@ -14,6 +14,18 @@ from collections import Counter
 from collections.abc import Iterator, Mapping, Sequence
 from typing import Any
 
+from depositarai.api.conversation.dates.calendar_eras import (
+    _DIGITS,
+    _ROC,
+    _gregorian_year,
+    number,
+)
+from depositarai.api.conversation.dates.calendar_eras import (
+    _NUMBER as _YEAR_NUMBER,
+)
+from depositarai.api.conversation.dates.calendar_masking import (
+    _MEASUREMENT_UNIT,
+)
 from depositarai.api.conversation.wire.public_replies import (
     MAX_OVERVIEW_SENTENCE_CHARS,
 )
@@ -34,23 +46,23 @@ _TITLE_COLUMNS = 80
 
 _NUMBER_NAMES = (
     "two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|"
-    "fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty",
-    "二|三|四|五|六|七|八|九|十|十一|十二|十三|十四|十五|十六|十七|"
-    "十八|十九|二十",
-    "兩",
+    "fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty"
 )
 _NUMBER_WORDS = {
-    word: str(number)
-    for names in _NUMBER_NAMES
-    for number, word in enumerate(names.split("|"), 2)
+    word: str(value) for value, word in enumerate(_NUMBER_NAMES.split("|"), 2)
 }
 # "One" and 一 are also articles.
 _NUMBER = re.compile(
-    rf"\d+(?:[.,]\d+)*|\b(?:{_NUMBER_NAMES[0]})\b"
+    r"(?P<sign>(?:(?<![a-z\d])(?<!\d )[-−]|負) *)?"
+    rf"(?:(?P<roc>{_ROC}\s*(?P<year>{_YEAR_NUMBER}))(?!\d)"
+    r"|(?P<digits>(?:\d+|\.\d+)(?:[.,]\d+)*)"
+    rf"|\b(?:{_NUMBER_NAMES})\b"
     r"|(?!一(?![〇零一二三四五六七八九十百千萬]))"
-    r"[〇零一二三四五六七八九十廿卅百千萬兩]+",
+    r"[〇零一二三四五六七八九十廿卅百千萬兩]+)",
     re.IGNORECASE,
 )
+_GROUPED = re.compile(r"[1-9]\d{0,2}(?:,\d{3})+(?:\.\d+)?")
+_UNIT = re.compile(rf"\s*({_MEASUREMENT_UNIT})", re.IGNORECASE)
 # A dot in a number or name, or after an initial, does not end a sentence.
 _SENTENCE_END = re.compile(r"[。!！?？;；]|(?<!\b[A-Z])\.(?![.A-Za-z0-9])")
 # A comma, but not the comma in 1,250.
@@ -352,6 +364,10 @@ def _supported_part(
         text = _before_own_names(text, [*fields, request])
     record = "\n".join(fields)
     numbers = _numbers(record)
+    # The model also sees integer years from file names. Its source rank
+    # is an integer too, but it is not a fact about the dataset.
+    for year in dataset["file_years"]:
+        numbers.setdefault(str(year), set())
     formats = set(map(canonical_format, dataset["formats"]))
     description = " ".join(_normal(dataset["description"]).casefold().split())
     start = 0
@@ -359,7 +375,7 @@ def _supported_part(
         part = text[: end.start()]
         clause = text[start : end.start()].strip(" ,，")
         if not (
-            _numbers(part) <= numbers
+            _supports_numbers(part, numbers)
             and _supports_formats(clause, formats, description)
             and all(name in record for name in _other_names(part, english))
         ):
@@ -368,11 +384,61 @@ def _supported_part(
     return text
 
 
+def _decimal(digits: str):
+    """Keep leading zeros in identifiers and all parts of dotted codes."""
+    whole, dot, fraction = digits.partition(".")
+    if not dot or "." in fraction:
+        return digits
+    fraction = fraction.rstrip("0")
+    return (whole or "0") + (f".{fraction}" if fraction else "")
+
+
+def _numeral(match: re.Match[str]):
+    """Read Chinese numerals and explicit ROC years as in the calendar."""
+    value = match[0].removeprefix(match["sign"] or "")
+    if value in _NUMBER_WORDS:
+        return _NUMBER_WORDS[value]
+    try:
+        if match["roc"]:
+            return str(_gregorian_year(number(match["year"]), "roc"))
+        if all(char in _DIGITS for char in value):
+            return "".join(str(_DIGITS[char]) for char in value)
+        return str(number(value))
+    except ValueError:
+        return value
+
+
+def _values(match: re.Match[str]):
+    sign = "-" if match["sign"] else ""
+    if not (digits := match["digits"]):
+        return [sign + _numeral(match)]
+    # Only a whole, correctly grouped integer part may lose its commas.
+    if _GROUPED.fullmatch(digits):
+        digits = digits.replace(",", "")
+    first, *rest = digits.split(",")
+    return [sign + _decimal(first), *map(_decimal, rest)]
+
+
 def _numbers(text: str):
-    return {
-        _NUMBER_WORDS.get(number, number.replace(",", "").lstrip("0"))
-        for number in _NUMBER.findall(text.casefold())
-    }
+    """Keep a measurement unit with its number, not with the whole record."""
+    found: dict[str, set[str]] = {}
+    for match in _NUMBER.finditer(_normal(text).casefold()):
+        *others, last = _values(match)
+        for value in others:
+            found.setdefault(value, set())
+        units = found.setdefault(last, set())
+        if unit := _UNIT.match(match.string, match.end()):
+            units.add(unit[1])
+    return found
+
+
+def _supports_numbers(text: str, record: Mapping[str, set[str]]):
+    for value, units in _numbers(text).items():
+        if value not in record or (
+            record[value] and not units <= record[value]
+        ):
+            return False
+    return True
 
 
 def _supports_formats(clause: str, formats: set[str | None], description: str):
