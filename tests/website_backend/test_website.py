@@ -1957,6 +1957,7 @@ class WebHTTPTests(unittest.TestCase):
         return backend
 
     @patch.object(FacetLabels, "supports_place", True)
+    @patch.object(FacetLabels, "supports_place", True)
     def test_place_choice_belongs_to_the_current_search(self):
         backend = self.use_conversation_engine(rerank_enabled=True)
         backend.plan = {**PLAN, "topic": "道路"}
