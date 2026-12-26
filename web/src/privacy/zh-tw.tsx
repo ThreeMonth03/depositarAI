@@ -16,10 +16,11 @@ import {
   counted,
   ifShared,
   ifSummarized,
+  maySend,
   mixed,
-  onlyForAgents,
   providers,
 } from "./facts";
+import { sentCell } from "./inputs";
 import { chinese as searchLinks } from "./links";
 import { withNames } from "./names";
 import type { Texts } from "./outline";
@@ -266,14 +267,14 @@ const outsideInShort = (services: Service[], facts: Facts) => (
 );
 
 const forQuestions = {
-  gets: "提問原文、搜尋的主題和條件",
-  sent: "提問的原文；目前搜尋的主題、條件和列出的資料集標題，以及之前幾次搜尋的主題；找到的資料集的公開資訊，包括部分檔案內容",
+  gets: "提問原文、搜尋的主題和條件，以及資料集的公開資訊",
+  sent: sentCell("question", "zh-TW"),
 };
 const outside = {
   search: "搜尋在我們管理的伺服器上執行。",
   searchAndSummary: "搜尋和 AI 摘要都在我們管理的伺服器上執行。",
   inShort: (provider: string, { use, gets }: Work) =>
-    withNames`${use}時，會使用 ${provider} 的 AI 服務。對方會收到你的${gets}，以及資料集的公開資訊。`,
+    withNames`${use}時，會使用 ${provider} 的 AI 服務。對方會收到你的${gets}。`,
   agents: ofAgents.service,
   works: {
     answer: {
@@ -284,15 +285,15 @@ const outside = {
     question: { ...forQuestions, use: "理解提問", purpose: "理解提問" },
     summary: {
       use: "撰寫 AI 摘要",
-      gets: "提問原文，或搜尋的主題和條件",
+      gets: "提問原文，或搜尋的主題和你提到的地點，以及資料集的公開資訊",
       purpose: "撰寫 AI 摘要",
-      sent: "提問的原文，或目前搜尋的主題和條件；找到的資料集的公開資訊，包括部分檔案內容",
+      sent: sentCell("summary", "zh-TW"),
     },
     scope: {
       use: "判斷提問是否與資料有關",
-      gets: "提問原文、搜尋的主題",
+      gets: "提問原文、搜尋的主題，以及提問中出現的資料集代碼",
       purpose: "判斷提問是否與資料有關",
-      sent: "提問的原文；目前搜尋的主題；資料集的公開資訊",
+      sent: sentCell("scope", "zh-TW"),
     },
   },
 };
@@ -319,7 +320,7 @@ function sharing(facts: Facts) {
         {facts.services && (
           <p data-promise="sent-outside-anyway">
             在這兩種情況下，你的提問都
-            {onlyForAgents(facts.services) ? "可能" : "會"}傳送給
+            {maySend(facts.services) ? "可能" : "會"}傳送給
             <a href="#ai-services">{ofAgents.outside(facts.services)}</a>
             。撤回或刪除紀錄時，不會一併刪除對方保存的內容。
           </p>
@@ -606,7 +607,7 @@ const services = ({ services: known, ...facts }: Facts) => ({
       <p data-promise="outside-without-address">
         傳送的內容不包含你的 IP 位址、Cookie
         和瀏覽器的版本資訊。提問不會先遮蔽，其中的電子郵件、電話號碼等內容也
-        {onlyForAgents(known) ? "可能" : "會"}一併傳送。
+        {maySend(known) ? "可能" : "會"}一併傳送。
       </p>
       <p data-promise="rules-of-the-service">
         {rulesOf(known)}刪除網站上的紀錄時，不會一併刪除對方保存的內容。

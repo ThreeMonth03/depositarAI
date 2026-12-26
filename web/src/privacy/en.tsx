@@ -16,9 +16,10 @@ import {
   counted,
   ifShared,
   ifSummarized,
-  onlyForAgents,
+  maySend,
   providers,
 } from "./facts";
+import { sentCell } from "./inputs";
 import { english as searchLinks } from "./links";
 import type { Texts } from "./outline";
 import type { Work } from "./parts";
@@ -298,15 +299,15 @@ const outsideInShort = (services: Service[], facts: Facts) => (
 );
 
 const forQuestions = {
-  gets: "the original words of your question, the subject and the filters of your search",
-  sent: "The original words of your question; the subject, filters and listed titles of your current search, and the subjects of the searches before it; public information about the datasets found, including parts of their files",
+  gets: "the original words of your question, the subject and the filters of your search, and public information about datasets",
+  sent: sentCell("question", "en"),
 };
 const outside = {
   search: "The search runs on servers that we manage. ",
   searchAndSummary:
     "The search and the AI summary run on servers that we manage. ",
   inShort: (provider: string, { use, gets }: Work) =>
-    `The site also uses the AI service of ${provider} to ${use}. This service gets ${gets}, and public information about datasets.`,
+    `The site also uses the AI service of ${provider} to ${use}. This service gets ${gets}.`,
   agents: ofAgents.service,
   works: {
     answer: {
@@ -321,15 +322,15 @@ const outside = {
     },
     summary: {
       use: "write the AI summary",
-      gets: "the original words of your question, or the subject and filters of your search",
+      gets: "the original words of your question, or the subject of your search with a place that you named, and public information about datasets",
       purpose: "Writing the AI summary",
-      sent: "The original words of your question, or the subject and filters of your search so far; public information about the datasets found, including parts of their files",
+      sent: sentCell("summary", "en"),
     },
     scope: {
       use: "check whether your question is about data",
-      gets: "the original words of your question, the subject of your search",
+      gets: "the original words of your question, the subject of your search and any dataset IDs found in your question",
       purpose: "Checking whether your question is about data",
-      sent: "The original words of your question; the subject of your search so far; public information about datasets",
+      sent: sentCell("scope", "en"),
     },
   },
 };
@@ -359,7 +360,7 @@ function sharing(facts: Facts) {
         {facts.services && (
           <p data-promise="sent-outside-anyway">
             In both cases, your questions{" "}
-            {onlyForAgents(facts.services) ? "can be" : "are"} sent to{" "}
+            {maySend(facts.services) ? "can be" : "are"} sent to{" "}
             <a href="#ai-services">{ofAgents.outside(facts.services)}</a>. If a
             record is withdrawn or deleted here, that deletes nothing there.
           </p>
@@ -686,7 +687,7 @@ const services = ({ services: known, ...facts }: Facts) => ({
       <p data-promise="outside-without-address">
         Your IP address, your cookies and the version of your browser are not
         sent. The question isn’t masked first, so any email address or phone
-        number in it {onlyForAgents(known) ? "can be" : "is"} sent too.
+        number in it {maySend(known) ? "can be" : "is"} sent too.
       </p>
       <p data-promise="rules-of-the-service">
         {rulesOf(known)} If a record of this site is deleted, that deletes

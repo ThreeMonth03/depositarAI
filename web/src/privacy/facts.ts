@@ -74,9 +74,9 @@ export const mentioned = (services: Service[]) =>
 export const mixed = (services: Facts["services"]) =>
   !!services?.some(({ work }) => work === "agents");
 
-/** Whether a question goes outside only if an agent answers it. */
-export const onlyForAgents = (services: Service[]) =>
-  services.every(({ work }) => work === "agents");
+/** A summary or an agent may never be asked about a particular message. */
+export const maySend = (services: Service[]) =>
+  services.every(({ work }) => work === "agents" || work === "summary");
 
 /** Name each provider once. */
 export const providers = (services: Service[]) => [
