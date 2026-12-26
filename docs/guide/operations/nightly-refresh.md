@@ -138,7 +138,7 @@ come first. A file that is too large for the rest of the night waits, and a smal
 5,000 files.
 
 Each new reader can revisit single-column CSVs, guessed encodings and sparse PDFs once.
-New files come first. Failed or empty reads keep the old text.
+New files come first. A reread keeps the old text if it loses columns or at least a tenth of the text.
 
 It reads only files on the address of the CKAN site itself, and only if CKAN knows their size and
 the time of their last change. A file at another address stays unread.
@@ -152,6 +152,7 @@ tries at most. `files` in the log says what came out:
 | `read` | Files whose text is in the new catalog |
 | `partial` | PDFs in `read` with pages without text |
 | `reread` | Old files sent to the reader |
+| `kept` | Rereads that kept the old text, including unchanged results |
 | `empty` | Files without usable text, such as scans |
 | `unreadable` | Files the reader could not open |
 | `failed` | Files that couldn't be downloaded or read. They get a second try the next night and a third one a week later. |

@@ -140,18 +140,26 @@ def _priority(
             return None
         if tried.get("status") in {"empty", "unreadable"}:
             return True
-    elif text is not None and _settled(text, tried):
+    elif text is not None and tried.get("status") != "failed":
         return None
     if not _is_due(tried or None, fingerprint, today):
         return None
     return text is not None or bool(tried.get("reread"))
 
 
-def _settled(text: Mapping[str, Any], tried: Mapping[str, Any]):
-    # A failed build can leave a newer report than the routed catalog.
-    if tried.get("status") in {"empty", "unreadable"}:
+def _keep_previous(
+    previous: Mapping[str, Any], current: Mapping[str, Any] | None
+):
+    if current is None:
         return True
-    return tried.get("profile_sha256") == text.get("profile_sha256")
+    old, new = previous["index_text"], current["index_text"]
+    old_columns = previous["context"]["columns"]
+    new_columns = current["context"]["columns"]
+    return (
+        (old == new and old_columns == new_columns)
+        or len(new_columns) < len(old_columns)
+        or 10 * len(new) <= 9 * len(old)
+    )
 
 
 def _changed_at(resource: Mapping[str, Any]):
@@ -404,6 +412,7 @@ class PendingExtraction:
                 "failed",
                 "waiting",
                 "reread",
+                "kept",
             ),
             0,
         )
@@ -602,12 +611,25 @@ class PendingExtraction:
             manifest_sha256,
             entry,
         )
-        if text:
-            known = [
+        known = texts.get(dataset["dataset_id"], [])
+        previous = next(
+            (
                 item
-                for item in texts.get(dataset["dataset_id"], [])
-                if item["context"]["resource_id"] != resource["id"]
-            ]
+                for item in known
+                if item["context"]["resource_id"] == resource["id"]
+            ),
+            None,
+        )
+        if previous and _keep_previous(previous, text):
+            self.counts["kept"] += 1
+            entry["status"] = status
+            entry["profile_sha256"] = previous["profile_sha256"]
+            entry["tries"] = NO_MORE_TRIES
+            if not text:
+                self.counts[status] += 1
+            return
+        if text:
+            known = [item for item in known if item is not previous]
             known.append(text)
             known.sort(key=lambda item: item["context"]["resource_id"])
             normalize.resource_enrichment(dataset, known, {}, sealed=True)

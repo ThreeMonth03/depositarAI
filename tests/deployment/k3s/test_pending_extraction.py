@@ -241,6 +241,7 @@ class GoodNightTests(PendingExtractionFixture):
             {
                 "read": 2,
                 "reread": 0,
+                "kept": 0,
                 "partial": 0,
                 "empty": 0,
                 "unreadable": 0,
@@ -338,6 +339,42 @@ class RereadTests(PendingExtractionFixture):
         self.assertTrue(self.tried()[pdf["id"]]["may_require_ocr"])
         self.night(16)
         self.assertEqual([], self.requests)
+
+    def test_rereads_keep_shorter_text_and_lost_columns(self):
+        pdf, csv = file_entry(1), file_entry(2, format="CSV")
+        self.add_files(pdf, csv)
+        self.answer = lambda raw: (
+            report_of(raw, "0123456789")
+            if pdf["id"].encode() in raw
+            else report_of(raw, columns=["A B C", "D"])
+        )
+        with patch.object(pending_extraction, "READER_VERSION", 1):
+            self.night()
+        old = self.texts()
+        self.answer = lambda raw: (
+            report_of(raw, "012345678")
+            if pdf["id"].encode() in raw
+            else report_of(raw, columns=["A much longer name"])
+        )
+        result, _ = self.night(16)
+        self.assertEqual(old, self.texts())
+        self.assertEqual(2, result["files"]["kept"])
+        self.night(17)
+        self.assertEqual([], self.requests)
+
+    def test_unchanged_reread_leaves_room_for_a_new_file(self):
+        self.add_files(file_entry(1))
+        with patch.object(pending_extraction, "READER_VERSION", 1):
+            self.night()
+        result, _ = self.night(16)
+        self.assertEqual("unchanged", result["status"])
+        self.assertEqual(1, result["files"]["kept"])
+        new = file_entry(2)
+        self.rows[-1]["resources"].append(new)
+        self.contents[new["url"]] = b"content"
+        result, _ = self.night(17)
+        self.assertEqual(1, result["files"]["read"])
+        self.assertEqual(2, len(self.texts()))
 
     def test_a_bad_reread_keeps_the_old_text(self):
         pdf = file_entry(1)
