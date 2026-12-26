@@ -22,8 +22,8 @@ The dataset stays out until you bring it back, with `remove --dataset-id` and it
 `add --dataset-name` and its name. That doesn't ask the source, so look there first. Write down what
 you take out by hand, because the list is gone if the disk is gone.
 
-A dataset that the hourly check has taken out comes back by itself. If it is public again, this
-happens after the next nightly refresh, so that visitors never see its old text.
+If a dataset is public again, the hourly check brings it back once the current catalog has read it
+since withdrawal and any catalog you can return to has done the same or leaves it out.
 
 ## If it can't be taken out
 
@@ -53,8 +53,9 @@ page](release.md#show-the-maintenance-page) until it is repaired.**
 | `catalog_unreadable` | The folder of the current catalog is missing or damaged. | [Leave this catalog](recovery.md#leave-a-wrong-catalog). |
 | `list_not_changed` | Something else changed the list at the same moment, or the list is damaged. | Run the command again. If that doesn't help, [look at the list](#prepare-the-list). |
 
-The hourly check has the same causes. Its line also counts in `waiting_for_refresh` the datasets
-that are public again and come back after the next refresh.
+The hourly check has the same causes. It counts public datasets still waiting in
+`waiting_for_refresh`. So does `site`. To see which ones, run
+`withdrawals "$REFRESH_CONFIG" list`. An unchanged night keeps the previous catalog.
 
 If `k3s_refresh_catalog_file_failed` comes after the line of the command or of the check, visitors
 can't download the catalog as a file until the next check that works. With `older_file_not_deleted`,

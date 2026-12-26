@@ -26,6 +26,7 @@ from .record import (
     SLOT,
     name,
     rejected,
+    rollback_catalog,
 )
 from .recovery import (
     MAX_ROLLOUT_WAIT,
@@ -90,11 +91,8 @@ def use_previous(
     ):
         return {"status": "already_restored"}
     progress.stage = "verify_previous"
-    if (
-        not previous
-        or state.get("previous_unserved")
-        or rejected(state, previous["bundle_id"])
-    ):
+    previous = rollback_catalog(state)
+    if not previous:
         return {"status": "failed", "reason": "no_previous_catalog"}
     # A release may have changed the API since the last refresh.
     if previous["revision"] != active["revision"]:

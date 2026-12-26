@@ -6,7 +6,7 @@ import re
 import subprocess
 import sys
 import time
-from collections.abc import Mapping
+from collections.abc import Mapping, Set
 from http.client import HTTPException
 from pathlib import Path
 from typing import Any
@@ -18,7 +18,11 @@ from depositarai.operations import refresh_policy, withdrawals
 from depositarai.operations.deployment.refresh import (
     cluster as refresh_cluster,
 )
-from depositarai.operations.deployment.refresh import difference, record
+from depositarai.operations.deployment.refresh import (
+    difference,
+    record,
+    withdrawal_status,
+)
 from depositarai.operations.deployment.refresh import export as refresh_export
 from depositarai.operations.deployment.refresh import status as refresh_status
 from depositarai.operations.deployment.refresh.cluster import (
@@ -32,6 +36,7 @@ from depositarai.operations.deployment.refresh.record import (
 from depositarai.serialization import strict_json
 
 CHECK = "check"
+LIST = "list"
 WITHDRAW = "add"
 RESTORE = "remove"
 # Remove after 2027-03-31: old launchers and the reader of differences.json
@@ -74,10 +79,9 @@ def routed_inputs(
     withdrawing: bool = False,
 ):
     try:
-        journal = strict_json(
-            private_io.read_file(fd, record.STATE, mode=0o600, max_bytes=32768)
-        )
+        journal = record.read_record(fd)
     except FileNotFoundError:
+        journal = {}
         active = record.initial_catalog(config["seed"])
         service = cluster.get("service", record.API)
     else:
@@ -109,7 +113,7 @@ def routed_inputs(
         "catalog_manifest_sha256"
     ]
     refresh_cluster.check(manifest == active["manifest"])
-    return active, listed
+    return active, listed, record.rollback_catalog(journal)
 
 
 def catalog_datasets(active: Mapping[str, Any]):
@@ -121,6 +125,19 @@ def catalog_datasets(active: Mapping[str, Any]):
         bundle.bundle_id == active["bundle_id"] and bundle.documents
     )
     return {row["dataset_id"]: row["name"] for row in bundle.documents}
+
+
+def _standby(
+    previous: Mapping[str, Any] | None, listed: eligibility.Withdrawals
+):
+    if previous is None or not listed.ids:
+        return frozenset(), None
+    try:
+        catalog = catalog_datasets(previous)
+    except (CatalogError, OSError, ValueError, LookupError, TypeError):
+        # An unreadable standby must block restorations, not new withdrawals.
+        return listed.ids, None
+    return catalog.keys(), previous.get("fetched_at")
 
 
 def _last_observations(
@@ -150,6 +167,7 @@ def publish(
     *,
     checked_at: int | None,
     resume: str | None = None,
+    waiting: Set[str] = frozenset(),
 ):
     # Manual changes can replace an automatic withdrawal for the same ID.
     changed = datasets.keys() != previous.datasets.keys() or (
@@ -183,6 +201,15 @@ def publish(
         patch.append(
             {"op": "add", "path": "/data/" + OBSERVED, "value": observed}
         )
+    saved = withdrawal_status.encode(value, waiting)
+    if saved != configmap.get("data", {}).get(withdrawal_status.WAITING, ""):
+        patch.append(
+            {
+                "op": "add",
+                "path": "/data/" + withdrawal_status.WAITING,
+                "value": saved,
+            }
+        )
     if checked_at is not None:
         patch.append(
             {
@@ -206,42 +233,53 @@ def publish(
     return value.report()
 
 
-def plan_changes(
-    manual: tuple[str, str] | None,
+def _check(
     catalog: Mapping[str, str],
     previous: eligibility.Withdrawals,
     deadline: float,
     *,
     root: Path | str,
-    resume: str | None,
-    fetched_at: float | None,
+    data: Mapping[str, str],
+    active: Mapping[str, Any],
+    standby: Mapping[str, Any] | None,
 ):
-    if manual is None:
-        accepted = difference.accepted(root)
-        deadline = min(deadline, time.monotonic() + withdrawals.CHECK_SECONDS)
-        plan = withdrawals.plan_visibility(
-            catalog,
-            previous,
-            fetched_at=fetched_at,
-            deadline=deadline,
-            resume=resume,
-            accepted=frozenset(
-                key for key, state in accepted if state is None
-            ),
-        )
-        if time.monotonic() >= deadline:
-            raise withdrawals.WithdrawalError("withdrawal_source_unavailable")
-        checked_at = int(time.time()) if not plan["unknown"] else None
-        return (
-            {
-                "status": "checked" if checked_at else "incomplete",
-                "waiting_for_refresh": plan["waiting_for_refresh"],
-            },
-            withdrawals.planned_datasets(plan),
-            checked_at,
-            plan["resume"],
-        )
-    command, dataset_id = manual
+    accepted = difference.accepted(root)
+    deadline = min(deadline, time.monotonic() + withdrawals.CHECK_SECONDS)
+    plan = withdrawals.plan_visibility(
+        catalog,
+        _last_observations(previous, data),
+        fetched_at=active.get("fetched_at"),
+        standby=_standby(standby, previous),
+        deadline=deadline,
+        resume=data.get(RESUME),
+        accepted=frozenset(key for key, state in accepted if state is None),
+    )
+    if time.monotonic() >= deadline:
+        raise withdrawals.WithdrawalError("withdrawal_source_unavailable")
+    checked_at = int(time.time()) if not plan["unknown"] else None
+    waiting = withdrawal_status.waiting_ids(previous, data)
+    waiting.difference_update(plan["withdraw"], plan["restore"])
+    waiting.update(plan["waiting"])
+    return (
+        {
+            "status": "checked" if checked_at else "incomplete",
+            **withdrawal_status.report(waiting),
+        },
+        withdrawals.planned_datasets(plan),
+        checked_at,
+        plan["resume"],
+        waiting,
+    )
+
+
+def _manual(
+    command: str,
+    dataset_id: str,
+    catalog: Mapping[str, str],
+    previous: eligibility.Withdrawals,
+    data: Mapping[str, str],
+):
+    waiting = withdrawal_status.waiting_ids(previous, data) - {dataset_id}
     if command == WITHDRAW:
         if dataset_id not in catalog:
             raise withdrawals.WithdrawalError("withdrawal_dataset_unknown")
@@ -252,13 +290,36 @@ def plan_changes(
             ),
             None,
             None,
+            waiting,
         )
     return (
         {"status": "restored"},
         withdrawals.manual_restoration(previous, dataset_id),
         None,
         None,
+        waiting,
     )
+
+
+def _list(previous: eligibility.Withdrawals, data: Mapping[str, str]):
+    waiting = withdrawal_status.waiting_ids(previous, data)
+    confirmed = _last_observations(previous, data)
+    return {
+        "status": "listed",
+        "withdrawals": previous.report(),
+        **withdrawal_status.report(waiting),
+        "datasets": {
+            key: {
+                **entry,
+                "reason": (
+                    "waiting_for_refresh"
+                    if key in waiting
+                    else entry["evidence"]
+                ),
+            }
+            for key, entry in confirmed.datasets.items()
+        },
+    }
 
 
 def _named_id(catalog: Mapping[str, str], name: str):
@@ -281,7 +342,7 @@ def run(
     progress = refresh_status.Progress() if progress is None else progress
     root = Path(config["root"])
     manual = None
-    if command != CHECK and dataset_name is None:
+    if command in (WITHDRAW, RESTORE) and dataset_name is None:
         manual = command, withdrawals.validate_dataset_id(dataset_id)
     progress.stage = "initialize"
     with private_io.locked_directory(root) as fd:
@@ -290,7 +351,7 @@ def run(
             config, time.monotonic() + withdrawals.CHECK_SECONDS + 45
         )
         progress.stage = "verify_active"
-        active, name = routed_inputs(
+        active, name, standby = routed_inputs(
             cluster, config, fd, withdrawing=command == WITHDRAW
         )
         progress.stage = "change_list"
@@ -298,6 +359,8 @@ def run(
         previous = eligibility.parse(
             configmap["data"][eligibility.FILE_NAME].encode("ascii")
         )
+        if command == LIST:
+            return _list(previous, configmap["data"])
         progress.stage = "read_catalog"
         catalog = {} if command == RESTORE else catalog_datasets(active)
         if dataset_name is not None:
@@ -305,17 +368,20 @@ def run(
             manual = command, _named_id(catalog, dataset_name)
         progress.stage = "change_list"
         try:
-            report, datasets, checked_at, resume = plan_changes(
-                manual,
-                catalog,
-                _last_observations(previous, configmap["data"])
-                if manual is None
-                else previous,
-                cluster.deadline - 10,
-                root=config["root"],
-                fetched_at=active.get("fetched_at"),
-                resume=configmap["data"].get(RESUME),
-            )
+            if manual is None:
+                changes = _check(
+                    catalog,
+                    previous,
+                    cluster.deadline - 10,
+                    root=config["root"],
+                    active=active,
+                    standby=standby,
+                    data=configmap["data"],
+                )
+            else:
+                changes = _manual(
+                    *manual, catalog, previous, configmap["data"]
+                )
         except withdrawals.MissingLimitError as error:
             reason, states = str(error), dict.fromkeys(error.datasets)
             report = {
@@ -331,6 +397,7 @@ def run(
                 ),
             }
             return report | refresh_policy.next_step(report)
+        report, datasets, checked_at, resume, waiting = changes
         # Even IDs outside this catalog may be needed on rollback.
         if len(datasets) > eligibility.MAX_DATASETS:
             return {
@@ -351,6 +418,7 @@ def run(
                 datasets,
                 checked_at=checked_at,
                 resume=resume,
+                waiting=waiting,
             ),
         }
 
@@ -405,6 +473,7 @@ def _arguments():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("config", type=Path)
     actions = parser.add_subparsers(dest="command", required=True)
+    actions.add_parser(LIST, help="show withdrawn datasets and why they wait")
     for command, old in OLD_ACTIONS.items():
         action = actions.add_parser(command, aliases=[old])
         action.set_defaults(command=command)
@@ -468,6 +537,10 @@ def main():
         }:
             return int(failed)
     # Without the settings, nobody knows where the file for download is.
-    if report["status"] != "skipped" and report.get("stage") != "config":
+    if (
+        args.command != LIST
+        and report["status"] != "skipped"
+        and report.get("stage") != "config"
+    ):
         refresh_export.replace_outdated(args.config)
     return int(failed)

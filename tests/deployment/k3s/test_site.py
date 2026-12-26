@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 import yaml
 
+from depositarai import eligibility
 from depositarai.operations import cli
 from depositarai.operations.deployment import storage
 from depositarai.operations.deployment.refresh import (
@@ -246,6 +247,40 @@ def report(capsys, *args: str, code: int = 0):
     out, err = capsys.readouterr()
     assert SECRET not in out and not err
     return json.loads(out)
+
+
+def test_site_reports_waiting_without_printing_ids(site, capsys, monkeypatch):
+    key = "00000000-0000-4000-8000-000000000001"
+    entries = {
+        key: {"evidence": "private", "observed_at": "2026-01-01T00:00:00Z"}
+    }
+    data = {
+        eligibility.FILE_NAME: eligibility.encode(1, entries).decode(),
+        "visibility_waiting": '{"version":1,"positions":[0]}',
+    }
+    helm, kube = site.helm, site.kube
+
+    def values(words):
+        result = helm(words)
+        if "values" in words:
+            result["inputs"]["withdrawals"] = "withdrawals"
+        return result
+
+    monkeypatch.setattr(site, "helm", values)
+    monkeypatch.setattr(
+        site,
+        "kube",
+        lambda words: (
+            {"data": data} if "withdrawals" in words else kube(words)
+        ),
+    )
+    result = report(capsys)
+    assert key not in json.dumps(result)
+    assert result["withdrawals"]["waiting_for_refresh"] == 1
+    assert cli.main(["site"]) == 0
+    assert result["withdrawals"]["message"] in capsys.readouterr().out
+    data[eligibility.FILE_NAME] = eligibility.encode(2, {}).decode()
+    assert report(capsys)["withdrawals"]["waiting_for_refresh"] == 0
 
 
 def test_site_shows_the_disk_check_without_healthchecks(

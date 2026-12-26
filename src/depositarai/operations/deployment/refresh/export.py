@@ -106,7 +106,7 @@ def _write(config: Mapping[str, Any], fd: int, *, keep_current: bool):
     target, plain = offered(root), root / "catalog.sqlite"
     record = target.with_name("made-from")
     cluster = refresh_cluster.Cluster(config, time.monotonic() + 60)
-    active, name = visibility.routed_inputs(cluster, config, fd)
+    active, name, _ = visibility.routed_inputs(cluster, config, fd)
     listed = cluster.get("configmap", name)["data"][eligibility.FILE_NAME]
     withdrawn = eligibility.parse(listed.encode("ascii")).ids
     digest = hashlib.sha256(listed.encode("ascii")).hexdigest()

@@ -67,7 +67,7 @@ MODULES = {
     ),
     "withdrawals": (
         "depositarai.operations.deployment.refresh.visibility",
-        "check, withdraw or restore datasets in search",
+        "check, list, withdraw or restore datasets in search",
     ),
     "measure-search-capacity": (
         "depositarai.operations.capacity",

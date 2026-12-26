@@ -4,9 +4,10 @@ The visibility check publishes the list and the conversation API applies it on
 every request (see ``depositarai.eligibility``).
 
 Automatic entries record the last definite withdrawal. They leave only
-when the dataset is public again and the active catalog was compared with
-the source after that withdrawal. A check asks only about datasets in the
-current catalog. Manual entries leave only through an explicit restore.
+when the dataset is public again and every usable catalog containing it
+was compared with the source after that withdrawal. A check asks only
+about datasets in the current catalog. Manual entries leave only through
+an explicit restore.
 """
 
 from __future__ import annotations
@@ -54,7 +55,7 @@ class VisibilityPlan(TypedDict):
     previous: Withdrawals
     withdraw: dict[str, dict[str, str]]
     restore: list[str]
-    waiting_for_refresh: int
+    waiting: set[str]
     # Unasked IDs in this pass. An uncertain answer raises instead.
     unknown: int
     resume: str
@@ -66,6 +67,7 @@ def plan_visibility(
     *,
     deadline: float,
     fetched_at: float | None,
+    standby: tuple[Set[str], float | None],
     accepted: Set[str] = frozenset(),
     resume: str | None = None,
 ) -> VisibilityPlan:
@@ -80,6 +82,9 @@ def plan_visibility(
         raise WithdrawalError("withdrawal_source_unavailable") from None
     now = time.time()
     compared = _comparison_time(fetched_at, now)
+    standby_ids, standby_time = standby
+    # Both slots read the same list, including after a release rollback.
+    oldest = min(compared, _comparison_time(standby_time, now))
 
     missing, automatic = _candidates(catalog, previous.datasets, public)
     _check_missing_limit(len(catalog), missing, accepted)
@@ -90,7 +95,7 @@ def plan_visibility(
         previous=previous,
         withdraw={},
         restore=[],
-        waiting_for_refresh=0,
+        waiting=set(),
         unknown=0,
         resume="",
     )
@@ -106,7 +111,8 @@ def plan_visibility(
         budget -= 1
         time.sleep(pause)
         answer = visibility.dataset_state(key, deadline)
-        _apply_answer(plan, key, answer, compared, now)
+        read_at = oldest if key in standby_ids else compared
+        _apply_answer(plan, key, answer, read_at, now)
     return plan
 
 
@@ -212,7 +218,7 @@ def _apply_answer(
     if compared > entry["observed_at"]:
         plan["restore"].append(key)
     else:
-        plan["waiting_for_refresh"] += 1
+        plan["waiting"].add(key)
 
 
 def _resume_index(

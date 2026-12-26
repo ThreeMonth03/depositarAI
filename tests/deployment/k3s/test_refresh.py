@@ -20,8 +20,14 @@ from unittest.mock import DEFAULT, Mock, call, patch
 from urllib.parse import parse_qs, urlsplit
 
 from depositarai import eligibility, private_io
+from depositarai.api.conversation.overview import evidence
+from depositarai.api.retrieval import index
 from depositarai.api.retrieval.index import load_binding
-from depositarai.api.shared.catalog import catalog_display_metadata
+from depositarai.api.shared.catalog import (
+    catalog_display_metadata,
+    withdrawals,
+)
+from depositarai.api.shared.config import Settings
 from depositarai.catalog import embedding, policy
 from depositarai.catalog.build import identity
 from depositarai.catalog.build.policy import MAX_LINE_BYTES
@@ -1246,8 +1252,7 @@ class RefreshTests(RefreshFixture):
         self.assertEqual("refreshed", self.run_window()["status"])
         lookup.assert_not_called()
 
-    def check_return(self, expected, *, waiting=0):
-        key = self.rows[0]["id"]
+    def check_public(self):
         names = {row["name"] for row in self.rows}
 
         def publish(_cluster, _map, _previous, datasets, **_options):
@@ -1261,7 +1266,11 @@ class RefreshTests(RefreshFixture):
             patch.object(visibility, "public_names", return_value=names),
             patch.object(visibility, "dataset_state", return_value="public"),
         ):
-            result = watchdog.run(self.cfg, watchdog.CHECK)
+            return watchdog.run(self.cfg, watchdog.CHECK)
+
+    def check_return(self, expected, *, waiting=0):
+        key = self.rows[0]["id"]
+        result = self.check_public()
         self.assertEqual("checked", result["status"])
         self.assertEqual(expected, key in self.withdrawn)
         self.assertEqual(waiting, result["waiting_for_refresh"])
@@ -1274,6 +1283,49 @@ class RefreshTests(RefreshFixture):
             "evidence": "private",
             "observed_at": "2026-12-15T18:00:00Z",
         }
+
+    def test_return_to_previous_cannot_show_withdrawn_text(self):
+        self.withdraw_first()
+        key = self.rows[0]["id"]
+        self.rows[0]["notes"] = "New public description"
+        self.assertEqual("refreshed", self.run_cli()[1]["status"])
+        report = self.check_public()
+        code, result = self.run_cli("--use-previous")
+        self.assertEqual((0, "restored"), (code, result["status"]))
+        active = self.state()["active"]
+        settings = Settings(
+            REVISION,
+            active["manifest"],
+            Path(active["bundle_path"]),
+            Path(self.cfg["api_key"]),
+            eligibility_root=self.root,
+        )
+        bundle = CatalogBundle.load(
+            settings.bundle_path,
+            expected_manifest_sha256=settings.manifest_sha256,
+        )
+        self.assertEqual("Public dataset metadata", bundle.by_id[key]["notes"])
+        data = self.cluster.get("configmap", "eligibility-fixture")["data"]
+        path = self.root / eligibility.FILE_NAME
+        path.write_text(data[eligibility.FILE_NAME])
+        with self.subTest("search"):
+            excluded = withdrawals(settings).ids
+            with (
+                patch.object(index, "load_binding"),
+                patch.object(index, "service_address"),
+                patch.object(index.ssl, "create_default_context"),
+            ):
+                client = index.IndexClient(bundle, excluded)
+            self.assertEqual(
+                {"bool": {"must_not": [{"ids": {"values": [key]}}]}},
+                client.dataset_filter,
+            )
+        with self.subTest("download"):
+            self.assertNotIn(key, self.downloaded())
+        with self.subTest("summary"):
+            with self.assertRaises(eligibility.EligibilityError):
+                evidence.select_datasets([key], bundle, settings)
+        self.assertEqual(1, report["waiting_for_refresh"])
 
     def test_changed_text_waits_for_the_routed_catalog(self):
         self.withdraw_first()
@@ -1288,17 +1340,18 @@ class RefreshTests(RefreshFixture):
         self.assertIn(
             "New public description", catalog.documents[0]["content"]
         )
+        self.check_return(True, waiting=1)
+        self.assertEqual("unchanged", self.run_window(day=16)["status"])
+        self.check_return(True, waiting=1)
+        self.rows[1]["notes"] = "Another change"
+        self.assertEqual("refreshed", self.run_window(day=17)["status"])
         self.check_return(False)
 
     def test_unchanged_manual_refresh_allows_return(self):
         self.withdraw_first()
-        self.assertEqual("refreshed", self.run_window()["status"])
-        self.withdrawn[self.rows[0]["id"]]["observed_at"] = (
-            "2026-12-16T18:00:00Z"
-        )
-        self.set_window(day=16)
+        self.extent(EXTENT_A)
         self.check_return(True, waiting=1)
-        self.assertEqual("unchanged", self.run_window(day=16)["status"])
+        self.assertEqual("unchanged", self.run_window()["status"])
         self.check_return(False)
 
     def test_failed_night_after_comparison_keeps_withdrawal(self):
@@ -1667,8 +1720,8 @@ class RefreshTests(RefreshFixture):
         routed = watchdog.routed_inputs
 
         def upgraded(*args, **kwargs):
-            active, name = routed(*args, **kwargs)
-            return {**active, "revision": "2" * 40}, name
+            active, name, standby = routed(*args, **kwargs)
+            return {**active, "revision": "2" * 40}, name, standby
 
         with patch.object(watchdog, "routed_inputs", upgraded):
             refresh_export.replace_outdated(self.root / "config.json")
@@ -1731,7 +1784,7 @@ class RefreshTests(RefreshFixture):
                 with patch.object(self.cluster, field, return_value=answer):
                     with self.assertRaises(ValueError):
                         watchdog.routed_inputs(self.cluster, self.cfg, fd)
-            active, _ = watchdog.routed_inputs(self.cluster, self.cfg, fd)
+            active, _, _ = watchdog.routed_inputs(self.cluster, self.cfg, fd)
         with self.assertRaises(ValueError):
             watchdog.catalog_datasets({**active, "bundle_id": "other"})
 

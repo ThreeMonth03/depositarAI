@@ -11,11 +11,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, TextIO
 
+from depositarai import eligibility
 from depositarai.operations import refresh_policy
 from depositarai.serialization import strict_json
 
 from . import storage
-from .refresh import inspection, record
+from .refresh import inspection, record, withdrawal_status
 from .release import commands, settings, start, verify
 
 ERRORS = inspection.ERRORS
@@ -95,6 +96,15 @@ def _switch(
         report["summary_mode"] = mode
     if not private:
         report["entry"] = _entry(data)
+
+
+def _withdrawals(scope: Sequence[str], values: Mapping[str, Any]):
+    inputs = values["inputs"]
+    name = inputs.get("withdrawals") or inputs["eligibility"]
+    data = _read("kubectl", scope, "get", "configmap", _name(name))["data"]
+    listed = eligibility.parse(data[eligibility.FILE_NAME].encode("ascii"))
+    waiting = withdrawal_status.waiting_ids(listed, data)
+    return {"count": len(listed.ids), **withdrawal_status.report(waiting)}
 
 
 def _since(scope: Sequence[str], release: str):
@@ -403,6 +413,8 @@ def _report(namespace: str, release: str, method: str, config: Path | None):
     with _optional_read(report):
         _switch(scope, values, report)
     with _optional_read(report):
+        report["withdrawals"] = _withdrawals(scope, values)
+    with _optional_read(report):
         enabled = values["models"]["reranker"]["enabled"]
         if isinstance(enabled, bool):
             answer = values["models"].get("answer")
@@ -475,6 +487,13 @@ def _show(report: Mapping[str, Any]):
     if report["pending"]:
         print("Refresh interrupted or in progress. A slot is pending.")
     _show_last_refresh(report["last_refresh"])
+    if listed := report.get("withdrawals"):
+        print(
+            f"Withdrawn {listed['count']}  "
+            f"waiting_for_refresh {listed['waiting_for_refresh']}"
+        )
+        if listed.get("message"):
+            print(listed["message"])
     if report["timer"] == "off":
         print("Timer off")
     else:

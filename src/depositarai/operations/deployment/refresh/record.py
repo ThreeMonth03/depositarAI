@@ -90,6 +90,16 @@ def rejected(state: Mapping[str, Any], digest: str):
     )
 
 
+def rollback_catalog(state: Mapping[str, Any]) -> Mapping[str, Any] | None:
+    """A release can change again, but a rejected copy stays rejected."""
+    previous = state.get("previous")
+    if not previous or state.get("previous_unserved"):
+        return None
+    if rejected(state, previous["bundle_id"]):
+        return None
+    return previous
+
+
 def resume(state: dict[str, Any]):
     """End the scheduling pause without making a rejected bundle eligible."""
     if digest := state.pop("rejected", None):

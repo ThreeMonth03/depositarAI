@@ -69,7 +69,7 @@ class VisibilityTests(unittest.TestCase):
             patch.object(
                 watchdog,
                 "routed_inputs",
-                return_value=(self.active, "eligibility-fixture"),
+                return_value=(self.active, "eligibility-fixture", None),
             )
         )
         self.enterContext(
@@ -488,6 +488,81 @@ class VisibilityTests(unittest.TestCase):
         self.check(CATALOG.values(), [visibility.PUBLIC])
         self.assertEqual({}, self.listed())
 
+    def test_list_reports_public_datasets_waiting_without_checking_again(self):
+        config = {"root": self.root}
+        watchdog.run(config, watchdog.WITHDRAW, IDS[1])
+        self.check(["second", "third"], [visibility.PRIVATE])
+        raw = self.configmap["data"][eligibility.FILE_NAME]
+        checked = self.check(CATALOG.values(), [visibility.PUBLIC])
+        self.assertEqual(1, checked["waiting_for_refresh"])
+        self.assertEqual(raw, self.configmap["data"][eligibility.FILE_NAME])
+        self.calls.clear()
+        with patch.object(visibility, "public_names") as source:
+            code, output, errors = self.run_cli("list")
+        self.assertEqual((0, ""), (code, errors))
+        source.assert_not_called()
+        self.assertEqual([], self.calls)
+        self.write_file.assert_not_called()
+        report = json.loads(output)
+        self.assertEqual(1, report["waiting_for_refresh"])
+        self.assertEqual(checked["message"], report["message"])
+        self.assertEqual(
+            {IDS[0]: "waiting_for_refresh", IDS[1]: "manual"},
+            {key: row["reason"] for key, row in report["datasets"].items()},
+        )
+        self.check(["second", "third"], [visibility.PRIVATE])
+        self.assertEqual(
+            0, watchdog.run(config, "list")["waiting_for_refresh"]
+        )
+
+    def test_only_ids_in_the_older_catalog_wait(self):
+        clock = self.enterContext(patch.object(withdrawals.time, "time"))
+        clock.return_value = 100
+        self.check(["third"], [visibility.PRIVATE, visibility.PRIVATE])
+        self.active["fetched_at"] = 200
+        clock.return_value = 300
+        standby = {"fetched_at": 100}
+        with (
+            patch.object(
+                watchdog,
+                "routed_inputs",
+                return_value=(self.active, "eligibility-fixture", standby),
+            ),
+            patch.object(
+                watchdog,
+                "catalog_datasets",
+                side_effect=lambda slot: (
+                    CATALOG if slot is self.active else {IDS[0]: "old name"}
+                ),
+            ),
+        ):
+            self.check(CATALOG.values(), [visibility.PUBLIC] * 2)
+            self.assertEqual({IDS[0]: visibility.PRIVATE}, self.listed())
+            standby["fetched_at"] = 101
+            self.check(CATALOG.values(), [visibility.PUBLIC])
+            self.assertEqual({}, self.listed())
+
+    def test_unreadable_standby_only_blocks_restoration(self):
+        clock = self.enterContext(patch.object(withdrawals.time, "time"))
+        clock.return_value = 100
+        self.check(["second", "third"], [visibility.PRIVATE])
+        self.active["fetched_at"] = 200
+        clock.return_value = 300
+        standby = {"fetched_at": 50}
+        with (
+            patch.object(
+                watchdog,
+                "routed_inputs",
+                return_value=(self.active, "eligibility-fixture", standby),
+            ),
+            patch.object(
+                watchdog, "catalog_datasets", side_effect=[CATALOG, OSError]
+            ),
+        ):
+            result = self.check(["first", "third"], ["private", "public"])
+        self.assertEqual(1, result["waiting_for_refresh"])
+        self.assertEqual({IDS[0]: "private", IDS[1]: "private"}, self.listed())
+
     def test_confirmations_are_bounded_per_check(self):
         with patch.object(withdrawals, "MAX_CONFIRMATIONS", 1):
             report = self.check(["first"], [visibility.NOT_FOUND])
@@ -810,7 +885,7 @@ def test_a_damaged_catalog_is_a_cause_too(withdraw, tmp_path, monkeypatch):
     Path(active["bundle_path"]).mkdir()
     listed = {eligibility.FILE_NAME: eligibility.encode(0, {}).decode()}
     monkeypatch.setattr(
-        watchdog, "routed_inputs", lambda *_, **kw: (active, "list")
+        watchdog, "routed_inputs", lambda *_, **kw: (active, "list", None)
     )
     monkeypatch.setattr(
         refresh_cluster.Cluster, "get", lambda *_: {"data": listed}
