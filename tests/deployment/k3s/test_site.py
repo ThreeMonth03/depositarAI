@@ -38,6 +38,9 @@ class Site:
         self.enabled = True
         self.denied = False
         self.deny_pods = False
+        self.deny_switch = False
+        self.switch_reads = 0
+        self.switch = {"previous": "normal", "extra": SECRET}
         self.health = {"answer-model": True, "scope-model": True}
         self.model_env = {}
         self.literal = False
@@ -168,7 +171,10 @@ class Site:
                 }
             }
         if "configmap" in words:
-            return {"data": {"previous": "normal", "extra": SECRET}}
+            self.switch_reads += 1
+            if self.deny_switch:
+                raise subprocess.CalledProcessError(1, words)
+            return {"data": self.switch}
         assert "pods" in words and "app.kubernetes.io/name=site" in words
         env = {
             "SOURCE_REVISION": COMMIT,
@@ -524,6 +530,101 @@ def test_site_only_shows_known_pause_reasons(site, capsys, reason, expected):
     )
     result = report(capsys)
     assert result["last_refresh"].get("reason") == expected
+
+
+@pytest.mark.parametrize(
+    ("reason", "details", "advice"),
+    [
+        ("refresh_space", {"missing_bytes": 23}, "23 bytes more"),
+        ("refresh_space", {"space_error": "index_size"}, "index size"),
+        ("refresh_space", {}, "Check the catalog and index sizes"),
+        ("k3s_refresh_slot_pending", {}, "interrupted refresh"),
+        ("catalog_datasets_to_embed_limit", {}, "build a new index"),
+        ("source_connection_failed", {}, "Check the source"),
+    ],
+)
+def test_failed_refresh_shows_safe_advice(
+    site, capsys, reason, details, advice
+):
+    status.record(
+        {
+            "status": "failed",
+            "reason": "k3s_refresh_blocked",
+            "error_code": reason,
+            "next_step": SECRET,
+            **details,
+        }
+    )
+    saved = json.loads(status.STATUS_FILE.read_bytes())
+    assert SECRET not in json.dumps(saved)
+    site.write(
+        status.STATUS_FILE,
+        {
+            **saved,
+            "next_step": SECRET,
+            "error_code": SECRET,
+            "stage": "commit",
+        },
+    )
+    last = report(capsys)["last_refresh"]
+    assert last["reason"] == reason
+    assert details.items() <= last.items()
+    assert cli.main(["site"]) == 0
+    out = capsys.readouterr().out
+    assert SECRET not in out and reason in out and advice in out
+
+
+@pytest.mark.parametrize("value", [True, 0, -1, 1.5, SECRET, [], {}])
+def test_invalid_shortage_is_ignored(site, capsys, value):
+    status.record(
+        {"status": "failed", "reason": "refresh_space", "missing_bytes": value}
+    )
+    saved = json.loads(status.STATUS_FILE.read_bytes())
+    assert "missing_bytes" not in saved
+    site.write(
+        status.STATUS_FILE,
+        {**saved, "missing_bytes": value, "space_error": SECRET},
+    )
+    last = report(capsys)["last_refresh"]
+    assert last["reason"] == "refresh_space"
+    assert "missing_bytes" not in last
+    assert "space_error" not in last
+
+
+@pytest.mark.parametrize(
+    ("mode", "denied", "expected"),
+    [
+        ("manual", False, "manual"),
+        ("automatic", False, "automatic"),
+        (None, False, "automatic"),
+        (SECRET, False, None),
+        ("manual", True, None),
+    ],
+)
+def test_summary_mode_uses_the_entry_read(
+    site, capsys, mode, denied, expected
+):
+    site.install = False
+    site.health.update(reranker=True, **{"opensearch-search": True})
+    site.deny_switch = denied
+    if mode:
+        site.switch["summary"] = mode
+    data = report(capsys)
+    assert data["summary_mode"] == expected
+    assert data["entry"] == (None if denied else "closed")
+    assert site.switch_reads == 1
+    assert cli.main(["site"]) == 0
+    out = capsys.readouterr().out
+    assert SECRET not in out and site.switch_reads == 2
+    assert (expected or "unknown") in out.split("Summary: ")[1].splitlines()[0]
+
+
+def test_private_site_reads_summary_mode_too(site, capsys):
+    site.switch["summary"] = "manual"
+    data = report(capsys)
+    assert data["entry"] == "private"
+    assert data["summary_mode"] == "manual"
+    assert site.switch_reads == 1
 
 
 def test_status_uses_the_serving_pods_without_asking_models(site, capsys):

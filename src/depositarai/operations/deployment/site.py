@@ -70,17 +70,31 @@ def _sites():
     return sites
 
 
-def _entry(scope: Sequence[str], values: Mapping[str, Any]):
-    if values["publicEntry"]["enabled"] is False:
-        return "private"
-    switch = _name(values["inputs"]["entryMode"])
-    data = _read("kubectl", scope, "get", "configmap", switch).get("data", {})
+def _entry(data: Mapping[str, Any]):
     mode = data.get("open")
     if mode is None:
         return "closed"
     if mode not in ("normal", "tightened"):
         raise ValueError
     return "open" if mode == "normal" else "limited"
+
+
+def _switch(
+    scope: Sequence[str], values: Mapping[str, Any], report: dict[str, Any]
+):
+    private = values["publicEntry"]["enabled"] is False
+    if private:
+        report["entry"] = "private"
+    name = values["inputs"]["entryMode"]
+    data = {}
+    if name:
+        switch = _read("kubectl", scope, "get", "configmap", _name(name))
+        data = switch.get("data", {})
+    mode = data.get("summary", "automatic")
+    if mode in ("manual", "automatic"):
+        report["summary_mode"] = mode
+    if not private:
+        report["entry"] = _entry(data)
 
 
 def _since(scope: Sequence[str], release: str):
@@ -273,7 +287,11 @@ def _summary(health: Mapping[str, Any]):
 
 
 def show_health(
-    health: Mapping[str, Any], *, step: str = "", stream: TextIO | None = None
+    health: Mapping[str, Any],
+    *,
+    step: str = "",
+    summary_mode: str = "",
+    stream: TextIO | None = None,
 ):
     """Show the same three lines after installation and in site."""
     failed = [
@@ -286,7 +304,8 @@ def show_health(
     }
     print(f"Site: {step or state[health.get('website')]}", file=stream)
     print(f"Search: {_search(health)}", file=stream)
-    print(f"Summary: {_summary(health)}", file=stream)
+    mode = f"  Mode {summary_mode}" if summary_mode else ""
+    print(f"Summary: {_summary(health)}{mode}", file=stream)
 
 
 def installed(scope: Sequence[str]):
@@ -360,6 +379,7 @@ def _report(namespace: str, release: str, method: str, config: Path | None):
             "next_refresh",
             "entry",
             "summaries",
+            "summary_mode",
             "hint",
         )
     )
@@ -381,7 +401,7 @@ def _report(namespace: str, release: str, method: str, config: Path | None):
     if lease and Path(lease).is_absolute() and lease.isprintable():
         report["site_lease"] = lease
     with _optional_read(report):
-        report["entry"] = _entry(scope, values)
+        _switch(scope, values, report)
     with _optional_read(report):
         enabled = values["models"]["reranker"]["enabled"]
         if isinstance(enabled, bool):
@@ -463,7 +483,7 @@ def _show(report: Mapping[str, Any]):
     health = report["health"]
     if health["api"] is False and report["summaries"] is not None:
         health = {**health, "enabled": report["summaries"]}
-    show_health(health)
+    show_health(health, summary_mode=field("summary_mode"))
     if report["hint"]:
         print(report["hint"])
 
