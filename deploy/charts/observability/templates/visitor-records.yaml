@@ -9,5 +9,6 @@ metadata:
   namespace: {{ . | quote }}
   {{- end }}
 data:
-  records.json: {{ dict "questions_days" (int .Values.qa.retentionDays) "access_days" (int .Values.access.retentionDays) "metrics_days" (int .Values.metrics.retentionDays) "countries" .Values.collectCountry | toJson | quote }}
+  {{- $questions := include "observability.questionLogs" . | fromJson }}
+  records.json: {{ dict "questions_days" (int $questions.retentionDays) "access_days" (int .Values.access.retentionDays) "metrics_days" (int .Values.metrics.retentionDays) "countries" .Values.collectCountry | toJson | quote }}
 {{- end }}

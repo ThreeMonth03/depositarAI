@@ -6,6 +6,9 @@
 {{- $components := ternary (list "alloy" "metrics" "qa" "access" "grafana") (list "metrics" "grafana") .Values.collectLogs -}}
 {{- range $component := $components }}
 {{- $volume := get $.Values $component }}
+{{- if eq $component "qa" }}
+{{- $volume = include "observability.questionLogs" $ | fromJson }}
+{{- end }}
 {{- $loki := has $component (list "qa" "access") }}
 {{- $port := get $ports $component }}
 {{- $id := printf "%s-%s" $name $component }}

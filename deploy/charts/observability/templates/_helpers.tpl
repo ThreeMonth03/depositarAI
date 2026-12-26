@@ -7,6 +7,23 @@ app.kubernetes.io/name: depositarai-observability
 app.kubernetes.io/instance: {{ . | quote -}}
 {{- end -}}
 
+{{- define "observability.questionLogs" -}}
+{{- $logs := dict "retentionDays" 365 "quotaGiB" 24 "ingestionMiBPerSecond" 0.1 -}}
+{{- $given := .Values.questionLogs | default dict -}}
+{{- /* Remove after 2027-03-31: Helm merges chart defaults before rendering. */}}
+{{- range $key, $value := .Values.qa -}}
+  {{- if not (hasKey $logs $key) -}}
+    {{- fail "unknown setting below qa" -}}
+  {{- end -}}
+  {{- if and (hasKey $given $key) (ne (toJson (get $given $key)) (toJson $value)) -}}
+    {{- fail (printf "qa.%s and questionLogs.%s disagree" $key $key) -}}
+  {{- end -}}
+  {{- $_ := set $logs $key $value -}}
+{{- end -}}
+{{- $_ := mergeOverwrite $logs $given -}}
+{{- toJson $logs -}}
+{{- end -}}
+
 {{- define "observability.check" -}}
 {{- if or (not (kindIs "bool" .Values.collectCountry)) (and .Values.collectCountry (not .Values.collectLogs)) -}}
   {{- fail "collectCountry must be a boolean and requires log collection" -}}
@@ -117,16 +134,17 @@ app.kubernetes.io/instance: {{ . | quote -}}
   {{- fail "geoip.edition must be a year and month" -}}
 {{- end -}}
 {{- end -}}
-{{- $limits := dict "metrics" 395 "qa" 365 "access" 180 -}}
+{{- $questions := include "observability.questionLogs" . | fromJson -}}
+{{- $limits := dict "metrics" 395 "questionLogs" 365 "access" 180 -}}
 {{- range $layer, $limit := $limits -}}
-  {{- $days := (get $.Values $layer).retentionDays -}}
+  {{- $days := (ternary $questions (get $.Values $layer) (eq $layer "questionLogs")).retentionDays -}}
   {{- if or (not (regexMatch "^[1-9][0-9]{0,2}$" (toString $days))) (gt (int $days) $limit) -}}
     {{- fail (printf "%s.retentionDays must be an integer from 1 to %d" $layer $limit) -}}
   {{- end -}}
 {{- end -}}
 {{- $layers := dict "metrics" .Values.metrics "grafana" .Values.grafana -}}
 {{- if .Values.collectLogs -}}
-  {{- $_ := set $layers "qa" .Values.qa -}}
+  {{- $_ := set $layers "questionLogs" $questions -}}
   {{- $_ := set $layers "access" .Values.access -}}
 {{- end -}}
 {{- range $layer, $config := $layers -}}

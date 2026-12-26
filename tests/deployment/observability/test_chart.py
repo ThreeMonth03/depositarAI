@@ -935,7 +935,7 @@ class ChartTests(unittest.TestCase):
     def test_policy_values_override_and_invalid_inputs_fail(self):
         result = render(
             "--set",
-            "qa.retentionDays=91,access.retentionDays=45,"
+            "questionLogs.retentionDays=91,access.retentionDays=45,"
             "metrics.retentionDays=30",
         )
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -943,6 +943,8 @@ class ChartTests(unittest.TestCase):
         self.assertIn("retention_period: 1080h", result.stdout)
         self.assertIn("time: 30d", result.stdout)
         for layer, days in POLICY.items():
+            if layer == "qa":
+                layer = "questionLogs"
             for invalid in (0, days + 1):
                 with self.subTest(layer=layer, days=invalid):
                     result = render(
@@ -952,7 +954,7 @@ class ChartTests(unittest.TestCase):
                     self.assertIn(f"{layer}.retentionDays", result.stderr)
         for option in (
             "geoip.sha256=bad",
-            "qa.ingestionMiBPerSecond=4",
+            "questionLogs.ingestionMiBPerSecond=4",
             "access.quotaGiB=2",
         ):
             with self.subTest(option=option):
@@ -1120,6 +1122,24 @@ class ChartTests(unittest.TestCase):
                         self.assertEqual(
                             result.returncode, 0, result.stderr + result.stdout
                         )
+
+
+def test_question_logs_keep_the_old_volume_and_retention():
+    options = "retentionDays=91,questionLogs.quotaGiB=32"
+    result = render("--set", f"questionLogs.{options}")
+    assert result.returncode == 0, result.stderr
+    rows = list(yaml.safe_load_all(result.stdout))
+    assert "retention_period: 2184h" in chart_files(rows)["qa.yaml"]
+    assert "32Gi" in result.stdout
+    old = render("--set", "qa.retentionDays=91,qa.quotaGiB=32")
+    assert old.stdout == result.stdout
+    conflict = render(
+        "--set", "qa.retentionDays=91,questionLogs.retentionDays=90"
+    )
+    assert conflict.returncode != 0
+    assert "qa.retentionDays and questionLogs.retentionDays disagree" in (
+        conflict.stderr
+    )
 
 
 class DiskTests(unittest.TestCase):

@@ -124,7 +124,7 @@ each part outside waits ten seconds longer than the one behind it. A request may
 | New conversations of one network in an hour | 40 | `entryPolicy.session_per_network` |
 | New conversations of everybody in an hour | 1000 | `entryPolicy.session_global` |
 | The monitoring keeps its measurements for | 395 days | `metrics.retentionDays` |
-| It keeps questions and answers for | 365 days | `qa.retentionDays` |
+| It keeps questions and answers for | 365 days | `questionLogs.retentionDays` |
 | It keeps the requests with address and browser for | 180 days | `access.retentionDays` |
 
 The settings of the monitoring are in

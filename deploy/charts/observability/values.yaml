@@ -20,10 +20,11 @@ apiServer:
 metrics:
   retentionDays: 395
   quotaGiB: 16
-qa:
-  retentionDays: 365
-  quotaGiB: 24
-  ingestionMiBPerSecond: 0.1
+# Questions, answers and feedback. Set only the fields you want to change.
+questionLogs: {}
+#   retentionDays: 365
+#   quotaGiB: 24
+#   ingestionMiBPerSecond: 0.1
 access:
   retentionDays: 180
   quotaGiB: 16

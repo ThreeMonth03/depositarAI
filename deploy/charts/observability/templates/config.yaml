@@ -104,9 +104,11 @@ data:
           - targets: [conversation-api.{{ default .Release.Namespace .Values.productNamespace }}.svc:8000]
       {{- end }}
   {{- if .Values.collectLogs }}
+  {{- $questions := include "observability.questionLogs" . | fromJson }}
   {{- range $key := list "qa" "access" }}
+    {{- $layer := ternary $questions $.Values.access (eq $key "qa") }}
   {{ $key }}.yaml: |
-    {{- tpl ($.Files.Get "files/loki.yaml") (dict "layer" (get $.Values $key) "Template" $.Template) | nindent 4 }}
+    {{- tpl ($.Files.Get "files/loki.yaml") (dict "layer" $layer "Template" $.Template) | nindent 4 }}
   {{- end }}
   {{- end }}
   datasources.yaml: |

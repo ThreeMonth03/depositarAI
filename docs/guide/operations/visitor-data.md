@@ -452,7 +452,7 @@ passed, keep the site closed, collect no logs except for the test in step 3, and
    such as `dump.rdb` or a copy from a move.
 3. **Monitoring.** [Install its
    chart](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/charts/observability/README.md)
-   with `qa.retentionDays=1` and `access.retentionDays=1`, and make a test event. Two days later,
+   with `questionLogs.retentionDays=1` and `access.retentionDays=1`, and make a test event. Two days later,
    Loki must not find it any more, the log of its compactor must say that it deletes, and the counts
    in Prometheus must still be there. Then set the real times.
 4. **Shared searches,** if visitors may share them: the test in step 4 of [the section
