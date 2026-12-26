@@ -117,7 +117,12 @@ export function useOverviews(
     } catch (err) {
       if (!isCurrent()) return;
       if (target.session.version !== target.version || superseded(err)) {
-        show(id);
+        show(
+          id,
+          manual && target.session.version === target.version
+            ? empty
+            : undefined,
+        );
         return;
       }
       const failure = failureOf(err);

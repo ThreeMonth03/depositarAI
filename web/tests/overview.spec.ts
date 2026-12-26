@@ -252,6 +252,30 @@ test("an entry limit on a summary leaves the cards usable", async ({
   await expect(panel.locator(".overview-cite")).toHaveCount(2);
 });
 
+test("an unavailable requested summary keeps the focused heading", async ({
+  page,
+}) => {
+  await fixture(page, (route) =>
+    reply(route, results(), {}, { "X-Search-Summary": "manual" }),
+  );
+  await page.route("**/api/overview", (route) =>
+    route.fulfill({
+      status: 409,
+      json: { error: { code: "overview_unavailable" } },
+    }),
+  );
+  await page.goto("/?lang=zh-TW");
+  await ask(page, "颱風路徑");
+  const panel = overview(page);
+  await panel.getByRole("button", { name: "產生 AI 摘要" }).press("Enter");
+  await expect(panel.locator("[aria-live]")).toHaveText("這次沒有 AI 摘要。");
+  await expect(panel.locator(".overview-status")).toHaveText(
+    "這次沒有 AI 摘要。",
+  );
+  await expect(panel.getByRole("heading")).toBeFocused();
+  await expect(panel.getByRole("button")).toHaveCount(0);
+});
+
 test("a superseded summary leaves no panel", async ({ page }) => {
   await page.route("**/api/overview", (route) =>
     route.fulfill({
