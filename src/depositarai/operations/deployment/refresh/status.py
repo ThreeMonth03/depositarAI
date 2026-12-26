@@ -10,7 +10,7 @@ import os
 import sys
 import time
 from collections.abc import Mapping
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -269,10 +269,34 @@ def _download_failure():
     return None
 
 
-def last_refresh():
+def _unfinished(journal: Mapping[str, Any], result: Mapping[str, Any]):
+    # Older journals only recorded the day. A duplicate start can write
+    # "already_started" after a cut, but it didn't finish that attempt.
+    day = journal.get("scheduled_day", journal.get("day"))
+    if not day or day != journal.get("day"):
+        return None
+    started = date.fromisoformat(day)
+    if ended := result.get("ended_at"):
+        finished = (
+            datetime.fromisoformat(ended).astimezone(timezone.utc).date()
+        )
+        if finished > started or (
+            finished == started and result.get("reason") != "already_started"
+        ):
+            return None
+    return {
+        "status": "interrupted",
+        "started_on": started.isoformat(),
+        "last_success_at": _last_success(result),
+    }
+
+
+def last_refresh(journal: Mapping[str, Any] | None = None):
     """Read the last scheduled result without copying free text into output."""
     record = _previous()
     try:
+        if journal and (unfinished := _unfinished(journal, record)):
+            return unfinished
         if record["status"] in ("blocked", "scheduler_capacity_unavailable"):
             record = _public_outcome(record)
         outcome = record["status"]

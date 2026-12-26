@@ -138,9 +138,11 @@ hand, as long as the command can tell which slot serves the searches. This shows
 note:
 
 ```sh
-sudo jq '{active: .active.slot, previous: .previous.slot, pending: .pending.slot}' \
+sudo jq '{active: .active.slot, previous: .previous.slot, retiring: .retiring.slot, pending: .pending.slot}' \
   "$REFRESH_ROOT/refresh.json"
 ```
+
+If `retiring` names a slot, the next refresh finishes removing it. You can no longer go back to it.
 
 If `pending` isn't `null`, do [the steps before a repair](#before-you-repair-something). Don't hold
 the lock, because the next command takes it. `REFRESH_CONFIG` is the [settings file of the

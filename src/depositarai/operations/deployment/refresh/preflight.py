@@ -117,5 +117,5 @@ def run_preflight(cfg: Mapping[str, Any], progress: refresh_status.Progress):
                 else None,
                 "index": index,
             },
-            "last_refresh": refresh_status.last_refresh(),
+            "last_refresh": refresh_status.last_refresh(state),
         }

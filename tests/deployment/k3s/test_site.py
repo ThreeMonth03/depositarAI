@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from depositarai import eligibility
+from depositarai import eligibility, private_io
 from depositarai.operations import cli
 from depositarai.operations.deployment import site as site_report
 from depositarai.operations.deployment import storage
@@ -434,6 +434,41 @@ def test_pending_route_is_not_the_last_recorded_active(site, capsys):
     assert journal.read_bytes() == before
     site.slot = "seed"
     assert report(capsys)["catalog_day"] == "2026-01-02"
+
+
+def test_site_distinguishes_a_running_night_from_an_interruption(site, capsys):
+    site.write(
+        site.root / record.STATE,
+        {"active": site.seed, "service_uid": "route", "day": "2026-01-04"},
+    )
+    site.write(
+        status.STATUS_FILE,
+        {"status": "refreshed", "ended_at": "2026-01-03T20:00:00Z"},
+    )
+    with private_io.locked_directory(site.root):
+        assert report(capsys)["last_refresh"]["status"] == "in_progress"
+    assert report(capsys)["last_refresh"] == {
+        "status": "interrupted",
+        "started_on": "2026-01-04",
+    }
+    assert cli.main(["site"]) == 0
+    assert "Last refresh interrupted" in capsys.readouterr().out
+
+
+def test_site_shows_the_slot_being_removed(site, capsys):
+    site.write(
+        site.root / record.STATE,
+        {
+            "service_uid": "route",
+            "active": site.seed,
+            "retiring": {"slot": SLOT, "bundle_path": SECRET},
+        },
+    )
+    assert report(capsys)["retiring"] == SLOT
+    assert cli.main(["site"]) == 0
+    output = capsys.readouterr().out
+    assert f"Removing catalog {SLOT}" in output
+    assert SECRET not in output
 
 
 def test_disabled_install_has_no_unit_or_history(site, capsys):

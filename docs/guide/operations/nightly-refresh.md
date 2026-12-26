@@ -282,8 +282,8 @@ full:
 
 1. Turn the timer off, and wait until the service has ended.
 2. Move old catalogs to another disk, or delete them. They are read-only, so this needs `sudo`.
-   These must stay: the ones that the record names as `active`, `previous` and `pending`, the `seed`
-   in the settings, and what `cache/latest.json` names.
+   Keep the catalogs named by `active`, `previous`, `retiring` and `pending` in the record, `seed` in
+   the settings and `cache/latest.json`.
 3. Turn the timer on again.
 
 The refresh cleans `cache/runs` itself and keeps the last 14 reports. `metadata_run_kept` or

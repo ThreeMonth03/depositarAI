@@ -120,9 +120,11 @@ k3s 會自行啟動所有程式，幾分鐘後訪客就能搜尋。**因此請�
 如果這項確認也失敗，或每晚更新在途中被中斷，標示就會留下。處理完成之前，無法開始每晚更新或發行新版，每小時的檢查也會停止。只要指令能確認目前由哪個 slot 提供搜尋，你仍可手動移除資料集。請用下列指令確認是否有這種情形：
 
 ```sh
-sudo jq '{active: .active.slot, previous: .previous.slot, pending: .pending.slot}' \
+sudo jq '{active: .active.slot, previous: .previous.slot, retiring: .retiring.slot, pending: .pending.slot}' \
   "$REFRESH_ROOT/refresh.json"
 ```
+
+如果 `retiring` 列出一個 slot，下次更新會完成移除作業。你已經無法換回這份資料集目錄。
 
 如果 `pending` 不是 `null`，請完成[修復之前的步驟](#before-you-repair-something)，但不要持有每晚更新的鎖，因為下一個指令會自行取得。`REFRESH_CONFIG` 是[每晚更新的設定檔](nightly-refresh.md#check-it-without-running-it)：
 

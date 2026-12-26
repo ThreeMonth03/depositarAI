@@ -455,6 +455,9 @@ def _show_last_refresh(last: Mapping[str, Any] | None):
     if not last:
         print("Last refresh unknown")
         return
+    if started := last.get("started_on"):
+        print(f"Last refresh {last['status']}  Started {started}")
+        return
     print(f"Last refresh {last['status']}  Ended {last['ended_at']}")
     if since := last.get("download_failed_since"):
         print(
@@ -490,6 +493,8 @@ def _show(report: Mapping[str, Any]):
     print(f"Catalog {field('slot')}  Day {field('catalog_day')}")
     if report["pending"]:
         print("Refresh interrupted or in progress. A slot is pending.")
+    if slot := report.get("retiring"):
+        print(f"Removing catalog {slot}")
     _show_last_refresh(report["last_refresh"])
     if listed := report.get("withdrawals"):
         print(

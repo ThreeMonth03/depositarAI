@@ -26,7 +26,7 @@ from depositarai.operations.metadata_sync import (
 from depositarai.serialization import strict_json
 
 from . import export as refresh_export
-from . import reader, recovery
+from . import reader, recovery, retirement
 from . import status as refresh_status
 from .cluster import (
     APIStatusError,
@@ -174,8 +174,17 @@ def run(
             raise ValueError("k3s_refresh_verification_failed")
         deadline = started + (schedule.promote_end - now).total_seconds()
         require_clear_journal(state)
+        if "retiring" in state:
+            progress.stage = "retire_previous"
+            retirement.retire(cluster, cfg, state, save, progress)
         if _paused(state, scheduled):
             return {"status": "paused", "reason": "catalog_rejected"}
+        # A manual comparison also records "day", but has no scheduled
+        # result to match it. Publish this marker with the attempt itself.
+        if scheduled:
+            state["scheduled_day"] = schedule.prepare_end.date().isoformat()
+        else:
+            state.setdefault("scheduled_day", None)
         return _night(cluster, cfg, state, save, progress, schedule, deadline)
 
 
