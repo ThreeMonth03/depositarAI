@@ -165,6 +165,9 @@ async def _rank(
         capture_replay=turn.capture_replay,
         request_deadline=turn.deadline,
         hints=SearchHints(
+            facet_topic=text.model_copy(update={"query": state.topic})
+            if not planned.reference and state.topic
+            else None,
             literal_query=message or request.query,
             column_subject=text.model_copy(update={"query": state.topic})
             if message and state.topic == planned.previous.topic

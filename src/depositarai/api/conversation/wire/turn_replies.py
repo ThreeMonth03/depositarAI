@@ -139,7 +139,7 @@ def turn_response_budget(data: Mapping[str, Any]) -> int:
     """Leave room for the website's additions when the reply has facets."""
     search = data.get("search") or {}
     limit = turn_response_limit(search.get("cards", ()))
-    if search.get("facets"):
+    if search.get("facets") or search.get("alternatives"):
         return limit - 32 * 1024
     return limit
 

@@ -22,6 +22,7 @@ from depositarai.api.conversation.wire.turn_replies import (
 from depositarai.api.conversation.wire.types import MAX_SAVED_SEARCHES
 from depositarai.api.retrieval.schemas import (
     MAX_SUGGESTIONS,
+    AlternativeLabels,
     CatalogLabel,
     CitationDOI,
     CitationText,
@@ -330,6 +331,11 @@ class PublicFacets(PublicModel):
     pass
 
 
+@with_choices(AlternativeLabels | MISSING, MISSING)
+class PublicAlternatives(PublicModel):
+    pass
+
+
 class PublicConditionCounts(PublicModel):
     match: int = Field(ge=0)
     unknown: int = Field(ge=0)
@@ -340,6 +346,7 @@ class PublicConditionCounts(PublicModel):
 class PublicSearch(PublicModel):
     cards: list[PublicCard] = Field(max_length=MAX_TOP_K)
     facets: PublicFacets | MISSING = MISSING
+    alternatives: PublicAlternatives | MISSING = MISSING
     filter_suggestions: list[PublicFilterSuggestion] | MISSING = Field(
         default=MISSING, max_length=MAX_SUGGESTIONS
     )

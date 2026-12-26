@@ -18,7 +18,9 @@ from depositarai.api.conversation.wire.condition_edits import (
     ConditionEditRequest,
 )
 from depositarai.api.retrieval import index
+from depositarai.api.retrieval.engine import RetrievalEngine
 from depositarai.api.retrieval.retrieval_backend import RetrievalBackend
+from depositarai.api.retrieval.schemas import RetrievalRequest
 from depositarai.api.shared.backend_contract import BackendFailure
 from depositarai.api.shared.config import Settings
 from depositarai.catalog import steps
@@ -98,6 +100,44 @@ class RealRetrieval(ConversationFixture):
             self.record(operation, payload, timeout)
             return self.worker.dispatch(operation, payload)
         return await super().call(operation, payload, timeout)
+
+
+def test_second_publisher_uses_the_same_filtered_index_requests():
+    records = [
+        _record(i, name)
+        | {
+            "title": title,
+            "organization": {"title": name, "id": name, "name": name},
+        }
+        for i, (name, title) in enumerate(
+            [("bay", "Rain"), ("hill", "Rain"), ("city", "Sun")], 1
+        )
+    ]
+    built = SealedCatalogFixture(records)
+    try:
+        settings = Settings(
+            "a" * 40, built.manifest_sha256, built.path, Path("unused"), False
+        )
+        backend = RealRetrieval(settings)
+        engine = RetrievalEngine(backend, settings)
+        engine.facets.bundle = built.bundle
+        request = RetrievalRequest(
+            query="Rain", conditions={"publisher": formats(["bay"])}
+        )
+        with (
+            patch.object(index, "IndexClient", IndexServer),
+            patch.object(IndexServer, "requests", []),
+        ):
+            reply = asyncio.run(engine.search(request, "a" * 32))
+            assert len(IndexServer.requests) == 2
+        assert [op for op, _, _ in backend.calls] == [
+            "retrieve",
+            "condition_states",
+        ]
+        assert reply["facets"]["publisher"] == [{"value": "bay", "count": 1}]
+        assert reply["alternatives"]["publisher"] == ["hill"]
+    finally:
+        built.close()
 
 
 class ChoiceSearchTests(ConversationHTTPCase):

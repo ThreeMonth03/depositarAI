@@ -160,7 +160,7 @@ class RetrievalEngine:
             result.update(status="unavailable", warnings=[warning])
             return run.finish()
         try:
-            await verify_conditions(run, found)
+            await verify_conditions(run, found, self.facets.bundle, hints)
             found, changed = filter_eligible(run, found)
         except EligibilityError:
             eligibility_unavailable(result)

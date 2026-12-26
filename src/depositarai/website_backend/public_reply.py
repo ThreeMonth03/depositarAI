@@ -133,9 +133,12 @@ def current_page(request: Request):
 
 def _browser_search(search: dict[str, Any], key_file: Path, current: bool):
     search = search.copy()
-    # Remove after 2027-03-31: open pages only know short-list offers.
-    if not current and not search.get("cards"):
-        search.pop("filter_suggestions", None)
+    # Remove after 2027-03-31: open pages know only card counts and the
+    # offers of a short list.
+    if not current:
+        search.pop("alternatives", None)
+        if not search.get("cards"):
+            search.pop("filter_suggestions", None)
     # Older committed replies can contain the full private result.
     catalog = search.get("catalog_manifest_sha256")
     search.pop("data_version", None)

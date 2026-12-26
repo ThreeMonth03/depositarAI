@@ -1,4 +1,4 @@
-"""Preload optional catalog labels and bound the choices on returned cards."""
+"""Preload catalog labels and bound card counts and alternative choices."""
 
 import asyncio
 import json
@@ -106,6 +106,42 @@ def result_facets(
     )
 
 
+def _alternatives(
+    facets: Mapping[str, Sequence[dict[str, Any]]],
+    labels: Mapping[str, Mapping[str, Any]],
+    rows: Mapping[str, str | None],
+):
+    """Keep the card order and fill the remaining slots with other values."""
+    choices = {}
+    for choice in CHOICES:
+        name = choice.name
+        if name not in facets:
+            continue
+        existing = {option["value"] for option in facets[name]}
+        counts = Counter(
+            value
+            for key, field in rows.items()
+            if field is None or field == name
+            for value in set(choice.values(labels[key])) - existing
+        )
+        options = [
+            {"value": value, "count": count} for value, count in counts.items()
+        ]
+        options.sort(key=_facet_order)
+        choices[name] = options[: MAX_FACET_OPTIONS - len(existing)]
+    remaining = MAX_FACET_BYTES - _facet_size(facets)
+    extra: dict[str, list[str]] = {}
+    for name, option in _in_turn(choices):
+        value = option["value"]
+        size = len(json.dumps(value, ensure_ascii=False).encode()) + 1
+        if name not in extra:
+            size += len(name) + 5
+        if size <= remaining:
+            extra.setdefault(name, []).append(value)
+            remaining -= size
+    return extra
+
+
 class FacetLabels:
     """Share one optional catalog read across turns and readiness checks."""
 
@@ -183,7 +219,11 @@ class FacetLabels:
             if place_state(identifier, row, members, key) == "match"
         }
 
-    def add_facets(self, result: dict[str, Any]):
+    def add_facets(
+        self,
+        result: dict[str, Any],
+        candidates: Mapping[str, str | None] | None = None,
+    ):
         """Count labels from the preloaded metadata for the final card IDs."""
         labels = self.metadata
         if labels is None:
@@ -191,3 +231,7 @@ class FacetLabels:
         applied = result["applied_conditions"] or {}
         rows = [labels.get(card["dataset_id"], {}) for card in result["cards"]]
         result["facets"] = result_facets(rows, applied, self.empty_choices)
+        if candidates and (
+            extra := _alternatives(result["facets"], labels, candidates)
+        ):
+            result["alternatives"] = extra

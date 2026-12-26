@@ -1,6 +1,6 @@
 """Dispatch catalog searches, condition checks and service calls."""
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from typing import Any
 
 from depositarai.api import backend_operations
@@ -22,10 +22,11 @@ from depositarai.conditions.predicates import combine, project
 from depositarai.conditions.query import validate_conditions
 
 from . import index
+from .languages import alternate_queries
 from .metadata import card_coverage, card_licence
 from .pipeline import _reciprocal_rank_fusion
 from .results import coverage_counties
-from .schemas import MAX_SUGGESTIONS
+from .schemas import MAX_SUGGESTIONS, RetrievalText
 
 
 class RetrievalBackend(LocalBackend):
@@ -52,28 +53,96 @@ class RetrievalBackend(LocalBackend):
 
 
 def _condition_states(payload: dict[str, Any], settings: Settings):
-    if type(payload) is not dict or set(payload) != {"ids", "conditions"}:
+    if type(payload) is not dict or set(payload) - {"facet_topic"} != {
+        "ids",
+        "conditions",
+    }:
         raise ValueError("condition request shape")
     ids, conditions = payload["ids"], payload["conditions"]
     if (
         type(ids) is not list
-        or not 1 <= len(ids) <= MAX_RETRIEVED
+        or len(ids) > MAX_RETRIEVED
+        or (not ids and "facet_topic" not in payload)
         or any(type(k) is not str for k in ids)
         or len(set(ids)) != len(ids)
     ):
         raise ValueError("condition ID bound")
     bundle, area = _selection(settings, conditions)
+    return condition_report(
+        bundle, ids, conditions, area, payload.get("facet_topic")
+    )
+
+
+def condition_report(
+    bundle: CatalogBundle,
+    ids: list[str],
+    conditions: Mapping[str, Any],
+    area: frozenset[str] | None,
+    facet_topic: object,
+):
     parts = {
         k: index.condition_parts(
             k, bundle.condition_metadata[k], conditions, area
         )
         for k in ids
     }
-    return {
+    result: dict[str, Any] = {
         "manifest_sha256": bundle.manifest_sha256,
         "states": {k: combine(v.values()) for k, v in parts.items()},
         "parts": parts,
     }
+    if facet_topic is not None:
+        topic = RetrievalText.model_validate(facet_topic)
+        patterns = topic_patterns([topic.query, *alternate_queries(topic)])
+        keys = (
+            key
+            for key, doc in bundle.by_id.items()
+            if mentions_topic(doc, patterns)
+        )
+        result["facet_rows"] = {
+            key: field
+            for key, field, _ in facet_rows(
+                bundle, keys, conditions, area, checked=parts
+            )
+        }
+    return result
+
+
+def facet_rows(
+    bundle: CatalogBundle,
+    keys: Iterable[str],
+    conditions: Mapping[str, Any],
+    area: frozenset[str] | None,
+    *,
+    checked: Mapping[str, Mapping[str, str]] | None = None,
+):
+    """Yield IDs, the only inclusion to lift (if any), and the remaining state.
+
+    An admitted row can supply any field. A rejected row can supply only
+    the one field it failed, and only if it passes that field's exclusions.
+    """
+    choices = {choice.name: choice for choice in CHOICES}
+    for key in keys:
+        row = bundle.condition_metadata[key]
+        parts = (checked or {}).get(key) or index.condition_parts(
+            key, row, conditions, area
+        )
+        outside = [name for name, state in parts.items() if state == "outside"]
+        if not outside:
+            yield key, None, combine(parts.values())
+        elif len(outside) == 1 and outside[0] in choices:
+            name = outside[0]
+            values = choices[name].values(row)
+            if values and set(values).isdisjoint(conditions[name]["exclude"]):
+                yield (
+                    key,
+                    name,
+                    combine(
+                        state
+                        for field, state in parts.items()
+                        if field != name
+                    ),
+                )
 
 
 def _selection(settings: Settings, conditions: Mapping[str, Any]):

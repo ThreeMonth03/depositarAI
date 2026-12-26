@@ -405,6 +405,11 @@ class ResourceContext(StrictModel):
 ConditionName = Literal["time", "place", "formats", "extensions", CatalogField]
 
 
+AlternativeLabels = Annotated[
+    list[CatalogLabel], Field(min_length=1, max_length=MAX_FACET_OPTIONS)
+]
+
+
 class FacetOption(StrictModel):
     value: CatalogLabel
     count: int = Field(ge=0, le=MAX_TOP_K)
@@ -693,6 +698,9 @@ class RetrievalResponse(StrictModel):
         CatalogField,
         Annotated[list[FacetOption], Field(max_length=MAX_FACET_OPTIONS)],
     ] = Field(default_factory=dict, exclude_if=lambda value: not value)
+    alternatives: dict[CatalogField, AlternativeLabels] = Field(
+        default_factory=dict, exclude_if=lambda value: not value
+    )
     filter_suggestions: list[FilterSuggestion] | None = Field(
         default=None,
         max_length=MAX_SUGGESTIONS,
@@ -759,6 +767,22 @@ class RetrievalResponse(StrictModel):
                 for option in options
             ):
                 raise ValueError("invalid catalog facet counts")
+        return self
+
+    @model_validator(mode="after")
+    def distinct_alternatives(self):
+        for name, labels in self.alternatives.items():
+            group = getattr(self.applied_conditions, name, None)
+            selected = {*group.include, *group.exclude} if group else set()
+            options = self.facets.get(name, [])
+            used = selected | {option.value for option in options}
+            if (
+                len(options) + len(labels) > MAX_FACET_OPTIONS
+                or len(set(labels)) != len(labels)
+                or not used.isdisjoint(labels)
+                or not all(map(catalog_label, labels))
+            ):
+                raise ValueError("invalid catalog alternatives")
         return self
 
     @model_validator(mode="after")

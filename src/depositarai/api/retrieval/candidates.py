@@ -25,6 +25,8 @@ class SearchHints:
     exclude_version: Callable[[str], bool] | None = None
     # Card labels use the kept subject before ranking adds search words.
     column_subject: RetrievalText | None = None
+    # Before preferred places and extra search words are added for ranking.
+    facet_topic: RetrievalText | None = None
 
 
 def _without_withdrawn(found: ValidatedSearch, withdrawn: Collection[str]):
@@ -109,6 +111,8 @@ def confirm_eligible(
     if changed and run.result["rerank_status"] == "fallback":
         raise EligibilityError("ranking unavailable after withdrawal change")
     withdrawn = withdrawals(run.settings).ids
+    for key in withdrawn:
+        run.facet_rows.pop(key, None)
     if not withdrawn.isdisjoint(row["dataset_id"] for row in found.rows):
         trace = current_trace.get()
         explanation = trace.explanation if trace else None

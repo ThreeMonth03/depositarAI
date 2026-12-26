@@ -177,6 +177,7 @@ def render_cards(
             saved=hints.column_subject,
         ),
     )
+    facets.add_facets(result, run.facet_rows)
 
 
 def _label_cards(
@@ -212,7 +213,6 @@ def _label_cards(
         result["rerank_scores"] = [
             scores[card["dataset_id"]] for card in result["cards"]
         ]
-    facets.add_facets(result)
 
 
 _CODE = re.compile(r"[A-Z]{2,3}")

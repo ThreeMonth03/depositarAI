@@ -1106,6 +1106,63 @@ for (const [device, viewport] of Object.entries({
   }
 }
 
+test("a second publisher adds its 2024 dataset without clearing the first", async ({
+  page,
+}) => {
+  await firstSearch(page, "樣本觀測");
+  await byName(page, "時間").click();
+  expectTime(await setYears(page, "2024"), "2024");
+  await openList(page, "發布者");
+  const options = toolbar(page).getByRole("checkbox");
+  await toolbar(page)
+    .getByRole("checkbox", {
+      name: "測試氣候中心 2 筆",
+      exact: true,
+    })
+    .check();
+  const first = await apply(page);
+  expect(first.result.search?.cards).toHaveLength(2);
+  await byName(page, "修改條件：發布者 測試氣候中心").click();
+  await expect(options).toHaveCount(2);
+  await expect(toolbar(page).locator(".facet-count")).toHaveCount(0);
+  await expect(
+    toolbar(page).getByRole("checkbox", {
+      name: "測試氣候中心",
+      exact: true,
+    }),
+  ).toBeChecked();
+  await toolbar(page)
+    .getByRole("checkbox", {
+      name: "觀測研究室",
+      exact: true,
+    })
+    .check();
+  const both = await apply(page);
+  expectTime(both, "2024");
+  expect(both.result.search?.applied_conditions?.publisher?.include).toEqual([
+    "測試氣候中心",
+    "觀測研究室",
+  ]);
+  expect(both.result.search?.cards).toHaveLength(3);
+});
+
+test("a format can already be added from the site's list", async ({ page }) => {
+  await firstSearch(page, "樣本觀測");
+  await byName(page, "格式").click();
+  await toolbar(page)
+    .getByRole("checkbox", { name: "TIFF", exact: true })
+    .check();
+  const first = await apply(page);
+  expect(first.result.search?.cards).toHaveLength(3);
+  await byName(page, "格式").click();
+  await toolbar(page)
+    .getByRole("checkbox", { name: "CSV", exact: true })
+    .check();
+  const both = await apply(page);
+  expectFormats(both, ["TIFF", "CSV"], []);
+  expect(both.result.search?.cards).toHaveLength(4);
+});
+
 test("catalog filters show exact counts and combine with time and format", async ({
   page,
 }) => {

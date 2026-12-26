@@ -80,6 +80,7 @@ from depositarai.http_server.views import APIView, JSONRenderer
 from depositarai.query_text import message_refusal
 from depositarai.serialization import canonical_json
 from depositarai.transport.version import (
+    ALTERNATIVES_VERSION,
     CITATION_VERSION,
     OLDEST_VERSION,
     OVERVIEW_FIELDS_VERSION,
@@ -132,15 +133,21 @@ def error_response(status: int, request_id: str, retry_after: int = 2):
     return Response(data, status=status, headers=headers)
 
 
+def _downgrade_offers(search: dict[str, Any], version: int):
+    if version < ALTERNATIVES_VERSION:
+        search.pop("alternatives", None)
+    # Older readers only know the two short-list suggestions.
+    if version < REMOVAL_OFFERS_VERSION and not search.get("cards"):
+        search.pop("filter_suggestions", None)
+
+
 def _downgrade_turn(data: dict[str, Any], version: int):
     search = data.get("search") or {}
+    _downgrade_offers(search, version)
     if version < RESULT_NOTE_VERSION:
         data.pop("result_note", None)
     if version < SEARCH_WORDS_VERSION:
         data.pop("search_words", None)
-    # Older readers only know the two short-list suggestions.
-    if version < REMOVAL_OFFERS_VERSION and not search.get("cards"):
-        search.pop("filter_suggestions", None)
     if version >= TURN_LOCALE_VERSION:
         return
     if data["reason"] == "catalog_count":
@@ -222,11 +229,16 @@ def _downgrade_oldest_card(card: dict[str, Any], presentation: dict[str, Any]):
 
 def _fit_turn_facets(data: dict[str, Any]):
     search = data.get("search") or {}
-    if not (facets := search.get("facets")):
+    if not search.get("facets") and not search.get("alternatives"):
         return
     renderer = JSONRenderer()
     remaining = turn_response_budget(data) - len(renderer.render(data))
     if remaining >= 0:
+        return
+    # Extra choices must never displace selected labels or card details.
+    if search.pop("alternatives", None):
+        remaining = turn_response_budget(data) - len(renderer.render(data))
+    if remaining >= 0 or not (facets := search.get("facets")):
         return
     del search["facets"]
     hard_room = turn_response_limit(search.get("cards", ())) - len(

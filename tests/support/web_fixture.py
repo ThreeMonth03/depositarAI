@@ -18,6 +18,7 @@ from unittest.mock import patch
 from depositarai.api.conversation.app import create_app as gpu_app
 from depositarai.api.retrieval.index import code_area_members
 from depositarai.api.retrieval.metadata import card_licence
+from depositarai.api.retrieval.retrieval_backend import condition_report
 from depositarai.api.shared.admission import FairQueue
 from depositarai.api.shared.backend import BackendFailure, BackendTimeout
 from depositarai.api.shared.config import Settings
@@ -257,6 +258,20 @@ for _key, _licences, _access in zip(
     CATALOG_METADATA[_key]["inferred_file_access"] = _access
 
 
+def catalog_bundle(metadata):
+    bundle = facet_bundle(metadata)
+    topics = {
+        key: topic for topic, ids in CATALOG_QUERY_IDS.items() for key in ids
+    }
+    return replace(
+        bundle,
+        documents=tuple(
+            dict(doc, title=topics.get(doc["dataset_id"], ""), notes="")
+            for doc in bundle.documents
+        ),
+    )
+
+
 def _catalog_parts(ids, conditions, metadata=CATALOG_METADATA):
     return {
         key: classify_parts(project(metadata[key]), conditions) for key in ids
@@ -333,11 +348,20 @@ def _catalog_fixture(operation, payload, built, metadata):
         operation == "retrieve"
         and _geo_topic(payload["query"])
         or operation == "condition_states"
+        and payload["ids"]
         and payload["ids"][0] in _MAP_ROWS
     ):
         return _map_fixture(operation, payload)
     if operation == "retrieve":
         return _catalog_retrieve_fixture(payload, built)
+    if operation == "condition_states" and "facet_topic" in payload:
+        return condition_report(
+            catalog_bundle(metadata),
+            payload["ids"],
+            payload["conditions"],
+            None,
+            payload["facet_topic"],
+        )
     if operation == "condition_states" and payload["ids"][0] in metadata:
         parts = _catalog_parts(payload["ids"], payload["conditions"], metadata)
         return {
@@ -580,7 +604,7 @@ def conversation(slot: SearchSlot | None = None):
                 ),
                 patch(
                     "depositarai.api.shared.catalog.read_facet_bundle",
-                    return_value=facet_bundle(metadata),
+                    return_value=catalog_bundle(metadata),
                 ),
             ):
                 try:

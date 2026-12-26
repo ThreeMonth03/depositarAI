@@ -6,6 +6,7 @@ from typing import Any
 
 from depositarai.api.shared.backend import observe_stage
 from depositarai.api.shared.stages import current_trace
+from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.choices import CATALOG_FIELDS
 from depositarai.conditions.predicates import combine
 from depositarai.conditions.query import (
@@ -13,6 +14,7 @@ from depositarai.conditions.query import (
     validate_conditions,
 )
 
+from .candidates import SearchHints
 from .results import ValidatedSearch
 from .search_run import SearchRun
 
@@ -97,7 +99,59 @@ def _checked_condition_states(
     return states, parts
 
 
-async def verify_conditions(run: SearchRun, found: ValidatedSearch):
+def _facet_rows(
+    rows: Any,
+    bundle: CatalogBundle,
+    conditions: Mapping[str, Any],
+    hints: SearchHints,
+):
+    active = {
+        name
+        for name in CATALOG_FIELDS
+        if (conditions.get(name) or {}).get("include")
+    }
+    if type(rows) is not dict or any(
+        key not in bundle.by_id or (field is not None and field not in active)
+        for key, field in rows.items()
+    ):
+        raise ValueError("invalid facet rows")
+    return {
+        key: field
+        for key, field in rows.items()
+        if not hints.exclude_version
+        or not hints.exclude_version(bundle.by_id[key]["title"])
+    }
+
+
+def _condition_request(
+    ids: list[str],
+    conditions: dict[str, Any],
+    run: SearchRun,
+    bundle: CatalogBundle | None,
+    hints: SearchHints,
+):
+    payload: dict[str, Any] = {"ids": ids, "conditions": conditions}
+    if (
+        bundle
+        and not hints.exact_ids
+        and any(
+            (conditions.get(name) or {}).get("include")
+            for name in CATALOG_FIELDS
+        )
+    ):
+        topic = hints.facet_topic or run.request
+        payload["facet_topic"] = topic.model_dump(
+            include={"query", "query_zh", "query_en"}
+        )
+    return payload
+
+
+async def verify_conditions(
+    run: SearchRun,
+    found: ValidatedSearch,
+    bundle: CatalogBundle | None,
+    hints: SearchHints,
+):
     """Check every recalled ID against the filters that the reply names."""
     result = run.result
     conditions = executable_conditions(result["parsed_conditions"])
@@ -106,12 +160,19 @@ async def verify_conditions(run: SearchRun, found: ValidatedSearch):
     with observe_stage("conditions"):
         ids = [row["dataset_id"] for row in found.rows]
         states, parts = {}, {}
-        if ids:
+        payload = _condition_request(ids, conditions, run, bundle, hints)
+        if ids or "facet_topic" in payload:
             response = await run.call(
                 "condition_states",
-                {"ids": ids, "conditions": conditions},
+                payload,
                 10,
             )
+            if type(response) is dict and "facet_rows" in response:
+                if "facet_topic" not in payload or bundle is None:
+                    raise ValueError("unexpected facet rows")
+                run.facet_rows = _facet_rows(
+                    response.pop("facet_rows"), bundle, conditions, hints
+                )
             states, parts = _checked_condition_states(
                 response, ids, conditions, run.settings.manifest_sha256
             )

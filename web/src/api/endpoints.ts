@@ -19,7 +19,6 @@ export type {
   PublicAccess as Access,
   CaptureStatus,
   PublicCard as Card,
-  PublicFacets as CatalogFacets,
   PublicConditionEditor as ConditionEditor,
   PublicConditionSet as ConditionSet,
   ValueGroup as FormatCondition,

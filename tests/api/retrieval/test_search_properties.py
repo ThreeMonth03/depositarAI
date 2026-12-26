@@ -1,25 +1,26 @@
 """Check the index, the verification pass and the cards on the same rows."""
 
 import asyncio
+from collections import Counter
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
-from hypothesis import given, settings
+from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 from depositarai.api.retrieval import index, query
 from depositarai.api.retrieval.engine import RetrievalEngine
 from depositarai.api.retrieval.pins import pin_first
 from depositarai.api.retrieval.ranking import ordered_rows
+from depositarai.api.retrieval.retrieval_backend import facet_rows
 from depositarai.api.retrieval.schemas import RetrievalRequest
 from depositarai.api.shared.config import Settings
 from depositarai.api.shared.identifiers import (
     public_key_index,
     verified_public_keys,
 )
-from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.choices import CHOICES
 from depositarai.conditions import index_fields
 from depositarai.conditions.predicates import combine
@@ -32,11 +33,12 @@ from tests.support.web_fixture import (
     CATALOG_QUERY_IDS,
     CATALOG_TOPIC,
     Backend,
+    catalog_bundle,
 )
 
 IDS = CATALOG_QUERY_IDS[CATALOG_TOPIC]
 ROWS = {key: CATALOG_METADATA[key] for key in IDS}
-BUNDLE = CatalogBundle("a" * 64, "b" * 64, (), {}, ROWS)
+BUNDLE = catalog_bundle(ROWS)
 SETTINGS = Settings("a" * 40, "b" * 64, Path("catalog"), Path("unused"), False)
 
 
@@ -143,6 +145,68 @@ def _search(conditions, withdrawn):
         return_value=SimpleNamespace(ids=withdrawn),
     ):
         return asyncio.run(engine.search(request, "a" * 32))
+
+
+@pytest.mark.parametrize(
+    ("field", "first", "second", "year"),
+    [
+        ("publisher", "測試氣候中心", "觀測研究室", "2024"),
+        ("licence", "cc-by", "cc-by-nc-sa", "2024"),
+        ("language", "中文", "英文", "2024"),
+        ("data_type", "影像", "文件", "2024"),
+        ("file_access", "none", "on_request", "2023"),
+    ],
+)
+def test_can_add_another_value_with_the_year_still_set(
+    field, first, second, year
+):
+    conditions = {
+        "time": {"start": year, "end": year},
+        field: formats([first]),
+    }
+    reply = _search(conditions, set())
+    shown = {card["dataset_id"] for card in reply["cards"]}
+    assert shown
+    expanded = _search(conditions | {field: formats([first, second])}, set())
+    assert shown < {card["dataset_id"] for card in expanded["cards"]}
+    options = {o["value"] for o in reply["facets"][field]}
+    options.update(reply.get("alternatives", {}).get(field, ()))
+    assert second in options
+    if field == "publisher":
+        assert shown == set(IDS[:2])
+        assert options == {first, second}
+
+
+def test_withdrawal_before_rendering_removes_an_unseen_alternative():
+    conditions = {
+        "time": {"start": "2024", "end": "2024"},
+        "publisher": formats(["測試氣候中心"]),
+    }
+    engine = RetrievalEngine(Backend(), SETTINGS)
+    engine.facets.bundle = BUNDLE
+    before = SimpleNamespace(ids=set())
+    after = SimpleNamespace(ids={IDS[2]})
+    with patch(
+        "depositarai.api.retrieval.candidates.withdrawals",
+        side_effect=[before, before, before, after],
+    ):
+        reply = asyncio.run(
+            engine.search(
+                RetrievalRequest(query=CATALOG_TOPIC, conditions=conditions),
+                "a" * 32,
+            )
+        )
+    assert len(reply["cards"]) == 2
+    assert "publisher" not in reply.get("alternatives", {})
+
+
+def test_formats_are_already_independent_of_card_facets():
+    selected = {"formats": formats(["TIFF"])}
+    reply = _search(selected, set())
+    assert "formats" not in reply["facets"]
+    assert "formats" not in reply.get("alternatives", {})
+    expanded = _search({"formats": formats(["TIFF", "CSV"])}, set())
+    assert {card["dataset_id"] for card in expanded["cards"]} == set(IDS[:4])
 
 
 @pytest.mark.parametrize(
@@ -266,6 +330,66 @@ def test_cards_and_option_counts_follow_the_visible_rows(
             value: sum(value in choice.values(ROWS[key]) for key in shown)
             for value in values
         }
+
+
+def _added_rows(rows, choice, included, value):
+    """A row already admitted keeps its verdict when an OR grows."""
+    found = {}
+    for key, blocked, state in rows:
+        if blocked is not None and blocked != choice.name:
+            continue
+        values = choice.values(ROWS[key])
+        if set(values).intersection([*included, value]):
+            found[key] = state
+        elif not values and choice.unknown_if_missing:
+            found[key] = "unknown"
+    return found
+
+
+@settings(max_examples=64)
+@given(conditions=_conditions(), withdrawn=st.sets(st.sampled_from(IDS)))
+@example(conditions={"data_type": formats(["影像"])}, withdrawn=set())
+@example(
+    conditions={"data_type": formats(["文件"], exclude=["影像"])},
+    withdrawn={IDS[4]},
+)
+@example(conditions={"licence": formats(["open"])}, withdrawn={IDS[0]})
+def test_each_offer_agrees_with_applying_the_edit_to_every_row(
+    conditions, withdrawn
+):
+    eligible = set(IDS) - withdrawn
+    rows = list(facet_rows(BUNDLE, eligible, conditions, None))
+    reply = _search(conditions, withdrawn)
+    for choice in CHOICES:
+        field = choice.name
+        group = conditions.get(field, formats())
+        offered = {o["value"] for o in reply["facets"][field]} | set(
+            reply.get("alternatives", {}).get(field, ())
+        )
+        assert set(group["exclude"]).isdisjoint(
+            reply.get("alternatives", {}).get(field, ())
+        )
+        offered -= set(group["include"] + group["exclude"])
+        possible = {v for key in eligible for v in choice.values(ROWS[key])}
+        possible -= set(group["include"] + group["exclude"])
+        for value in possible:
+            edit = formats(
+                [*group["include"], value], exclude=group["exclude"]
+            )
+            parts = _verdicts(conditions | {field: edit})
+            slow = {
+                key: combine(parts[key].values())
+                for key in eligible
+                if combine(parts[key].values()) != "outside"
+            }
+            assert (value in offered) == any(
+                value in choice.values(ROWS[key]) for key in slow
+            )
+            if value in offered:
+                fast = _added_rows(rows, choice, group["include"], value)
+                assert fast.keys() == slow.keys()
+                assert Counter(fast.values()) == Counter(slow.values())
+                assert fast == slow
 
 
 @settings(max_examples=20)

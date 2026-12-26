@@ -30,6 +30,7 @@ from depositarai.api.conversation.wire.types import SearchState, TurnRequest
 from depositarai.api.retrieval.schemas import RetrievalText
 from depositarai.http_server.views import JSONRenderer
 from depositarai.transport.version import (
+    ALTERNATIVES_VERSION,
     CONVERSATION_CONTRACT_VERSION,
     OLDEST_VERSION,
     OVERVIEW_FIELDS_VERSION,
@@ -292,6 +293,7 @@ def _replies():
                 "facets": {
                     "file_access": [{"value": "available", "count": 1}]
                 },
+                "alternatives": {"file_access": ["on_request"]},
                 "filter_suggestions": [
                     {"group": "file_access_include", "count": 1}
                 ],
@@ -432,6 +434,60 @@ def test_empty_search_offers_reach_contract_38_and_later(group, count):
         assert sent["search"].get("filter_suggestions") == (
             [offer] if version >= REMOVAL_OFFERS_VERSION else None
         )
+
+
+def _with_alternatives():
+    return next(
+        item
+        for item in _replies()
+        if isinstance(item, TurnResponse)
+        and item.search
+        and item.search.alternatives
+    )
+
+
+def test_alternatives_reach_only_readers_that_know_them():
+    reply = _with_alternatives()
+    for version in SUPPORTED_CONTRACTS:
+        search = _sent(reply, version)["search"]
+        assert search.get("alternatives") == (
+            reply.search.alternatives
+            if version >= ALTERNATIVES_VERSION
+            else None
+        )
+    value = {
+        "version": 1,
+        "result": reply.model_dump(),
+        "context_used": {"reference_date": "2026-01-01", "timezone": "UTC"},
+    }
+    for current in (False, True):
+        public = browser_turn(value, SETTINGS.key_file, current=current)
+        shown = public["result"]["search"]
+        assert shown.get("alternatives") == (
+            reply.search.alternatives if current else None
+        )
+        assert shown["facets"] == value["result"]["search"]["facets"]
+
+
+def test_tight_reply_keeps_cards_and_selected_labels_before_alternatives():
+    reply = _with_alternatives()
+    full = _sent(reply, ALTERNATIVES_VERSION)
+    del full["search"]["alternatives"]
+    with patch(
+        "depositarai.api.conversation.app.turn_response_budget",
+        return_value=len(JSONRenderer().render(full)),
+    ):
+        assert _sent(reply, ALTERNATIVES_VERSION) == full
+
+
+@pytest.mark.parametrize(
+    "labels", [["available"], ["on_request", "on_request"], [" "], ["x"] * 32]
+)
+def test_invalid_alternatives_cannot_replace_counted_choices(labels):
+    data = _with_alternatives().model_dump()
+    data["search"]["alternatives"]["file_access"] = labels
+    with pytest.raises(ValidationError):
+        TurnResponse.model_validate(data)
 
 
 def test_four_offers_reach_only_the_new_page():

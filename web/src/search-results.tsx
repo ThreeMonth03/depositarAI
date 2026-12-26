@@ -12,7 +12,7 @@ import type {
 } from "./api/endpoints";
 import { CompareChoice, Comparison } from "./comparison";
 import type { ConditionChip, SubmitEdit } from "./condition-editor";
-import { ConditionToolbar } from "./condition-editor";
+import { ConditionToolbar, pickerFacets } from "./condition-editor";
 import type { RestoreAction } from "./earlier-results";
 import { makeTopicHighlighter } from "./highlight-topic";
 import { useMessages } from "./locale";
@@ -757,7 +757,7 @@ function ResultFilters({
           {...conditionEditor}
           onJump={onJump}
           chips={chips}
-          facets={search.facets}
+          facets={pickerFacets(search)}
           topic={topic}
           appliedCount={appliedCount}
         />

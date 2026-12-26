@@ -864,6 +864,68 @@
       "title": "PublicAgent",
       "type": "object"
     },
+    "PublicAlternatives": {
+      "additionalProperties": false,
+      "properties": {
+        "publisher": {
+          "items": {
+            "maxLength": 512,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 32,
+          "minItems": 1,
+          "title": "Publisher",
+          "type": "array"
+        },
+        "data_type": {
+          "items": {
+            "maxLength": 512,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 32,
+          "minItems": 1,
+          "title": "Data Type",
+          "type": "array"
+        },
+        "language": {
+          "items": {
+            "maxLength": 512,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 32,
+          "minItems": 1,
+          "title": "Language",
+          "type": "array"
+        },
+        "licence": {
+          "items": {
+            "maxLength": 512,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 32,
+          "minItems": 1,
+          "title": "Licence",
+          "type": "array"
+        },
+        "file_access": {
+          "items": {
+            "maxLength": 512,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 32,
+          "minItems": 1,
+          "title": "File Access",
+          "type": "array"
+        }
+      },
+      "title": "PublicAlternatives",
+      "type": "object"
+    },
     "PublicCard": {
       "additionalProperties": false,
       "properties": {
@@ -2616,6 +2678,9 @@
         },
         "facets": {
           "$ref": "#/$defs/PublicFacets"
+        },
+        "alternatives": {
+          "$ref": "#/$defs/PublicAlternatives"
         },
         "filter_suggestions": {
           "items": {

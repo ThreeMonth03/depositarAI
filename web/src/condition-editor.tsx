@@ -2,10 +2,10 @@ import type { ReactNode, RefObject } from "react";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
 import type {
-  CatalogFacets,
   CatalogField,
   ConditionEditor,
   SearchState,
+  TurnResult,
 } from "./api/endpoints";
 import { catalogFields, commonFields } from "./api/endpoints";
 import type { ConditionEdit, ConditionGroup, ConditionValue } from "./api/turn";
@@ -65,11 +65,30 @@ type Editor = {
   source: "chip" | "filter";
 };
 
+type Options = { value: string; count: number | null }[];
+
+export function pickerFacets(search: NonNullable<TurnResult["search"]>) {
+  const { facets, alternatives } = search;
+  if (!alternatives) return facets;
+  const options: Partial<Record<CatalogField, Options>> = { ...facets };
+  for (const field of catalogFields) {
+    const extra = alternatives[field];
+    if (!extra?.length) continue;
+    // Card totals would give two meanings to the numbers in one list.
+    const labels = (facets?.[field] ?? []).map(({ value }) => value);
+    options[field] = [...labels, ...extra].map((value) => ({
+      value,
+      count: null,
+    }));
+  }
+  return options;
+}
+
 type ToolProps = {
   tools: ConditionEditor;
   state: SearchState;
   disabled: boolean;
-  facets?: CatalogFacets;
+  facets?: Partial<Record<CatalogField, Options>>;
 };
 
 type Reject = (message: LocalizedText, until?: number | null) => boolean;
@@ -346,7 +365,7 @@ function visibleOptions(
 
 function choicesFor(
   tools: ConditionEditor,
-  facets: CatalogFacets | undefined,
+  facets: ToolProps["facets"],
   field: CatalogField | undefined,
 ) {
   const formats = () => tools.formats.map((value) => ({ value, count: null }));
