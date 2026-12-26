@@ -180,7 +180,7 @@ test("places answer feedback after the results when there is no overview", async
 test("a count under manual summaries is announced once as text", async ({
   page,
 }) => {
-  const text = "Entire catalog · Confirmed datasets: 5. Unconfirmed: 0.";
+  const text = "The catalog has 5 datasets.";
   const count = {
     ...results(),
     catalog_count: true as const,

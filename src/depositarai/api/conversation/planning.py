@@ -393,24 +393,28 @@ def _scope(request: TurnRequest, read: MessageReading, reply: Reply):
 
 
 def _basis(state: SearchState, mentions: tuple[Mention, ...], lang: int):
+    """Name the topic and the filters of a count in one line."""
     parts = []
     if state.topic:
         parts.append(
             (
-                f"標題或說明含「{state.topic}」",
+                f"標題或描述包含「{state.topic}」",
                 f"title or description contains “{state.topic}”",
             )[lang]
         )
     for item in mentions:
         if item.field == "formats" and state.formats:
-            label = ("資料集目錄格式", "Catalog format")[lang]
+            label = ("格式", "format")[lang]
             parts.append(f"{label} {' / '.join(state.formats.include)}")
         elif item.field == "time" and state.time:
+            label = ("時間", "period")[lang]
             start, end = state.time.start or "…", state.time.end or "…"
-            parts.append(f"{start}–{end}")
+            parts.append(
+                f"{label} {start}" + (f"–{end}" if end != start else "")
+            )
         else:
             parts.append(item.text)
-    return " · ".join(parts) or ("整份資料集目錄", "Entire catalog")[lang]
+    return ("，", ", ")[lang].join(parts)
 
 
 class CountCatalog(MessagePiece[PlannerDecision, TurnRequest]):
@@ -446,11 +450,16 @@ class CountCatalog(MessagePiece[PlannerDecision, TurnRequest]):
         fields = [item.field for item in read.condition_mentions]
         record_planning("Check", {"action": Action.COUNT, "fields": fields})
         answer = await asyncio.to_thread(
-            count_catalog, turn.settings, scope, reply.kind, lang
+            count_catalog,
+            turn.settings,
+            scope,
+            reply.kind,
+            lang,
+            _basis(scope, read.condition_mentions, lang),
         )
         return "answered", turn.response(
             "ok",
-            f"{_basis(scope, read.condition_mentions, lang)} · {answer}",
+            answer,
             reason="catalog_count",
         )
 

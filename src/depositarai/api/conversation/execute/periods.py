@@ -465,8 +465,8 @@ def _publishers(rows: list[Mapping[str, Any]], lang: int):
         missing += not labels
     if not counts:
         return (
-            f"沒有可比較的發布者。未標示發布者 {missing} 筆。",
-            f"No publisher labels to compare. Missing publisher: {missing}.",
+            "這些資料集都沒有標示發布者。",
+            "None of them names a publisher.",
         )[lang]
     largest = max(counts.values())
     leaders = sorted(k for k, n in counts.items() if n == largest)
@@ -474,12 +474,16 @@ def _publishers(rows: list[Mapping[str, Any]], lang: int):
     if len(leaders) > _LIMIT:
         names += ("（僅列前 10 個）", " (first 10 only)")[lang]
     each_zh, each_en = ("各 ", " each") if len(leaders) > 1 else ("", "")
-    return (
-        f"已知發布者中，最多的是 {names}，{each_zh}{largest} 筆。"
-        f"未標示發布者 {missing} 筆。",
-        f"Most by listed publisher name: {names} ({largest}{each_en}). "
-        f"Missing publisher: {missing}.",
+    text = (
+        f"發布最多的是 {names}（{each_zh}{largest:,} 筆）。",
+        f"The largest number comes from {names} ({largest:,}{each_en}).",
     )[lang]
+    if missing:
+        text += (
+            f"有 {missing:,} 筆沒有標示發布者。",
+            f" {missing:,} {_verb(missing, 'name')} no publisher.",
+        )[lang]
+    return text
 
 
 def _years(rows: list[Mapping[str, Any]], lang: int):
@@ -500,13 +504,51 @@ def _years(rows: list[Mapping[str, Any]], lang: int):
     )
     if len(merged) > _LIMIT:
         years += ("（僅列前 10 段）", " (first 10 ranges only)")[lang]
-    missing = len(rows) - len(spans)
-    return (
-        f"資料集目錄或標題標示的涵蓋年份：{years or '無'}。"
-        f"期間不完整或不明 {missing} 筆。",
-        f"Coverage years from catalog or title: {years or 'none'}. "
-        f"Incomplete or unknown periods: {missing}.",
+    if not years:
+        return (
+            "這些資料集都沒有標示完整的期間。",
+            "None of them gives a complete period.",
+        )[lang]
+    text = (
+        f"依目錄記載，涵蓋的年份是 {years}。",
+        f"According to their records, they cover {years}.",
     )[lang]
+    if missing := len(rows) - len(spans):
+        text += (
+            f"有 {missing:,} 筆沒有標示完整的期間。",
+            f" {missing:,} {_verb(missing, 'give')} no complete period.",
+        )[lang]
+    return text
+
+
+def _verb(count: int, word: str):
+    return word + "s" if count == 1 else word
+
+
+def _total(count: int, unknown: int, basis: str, lang: int):
+    """Say how many datasets match, and what was counted."""
+    if not basis:
+        return (
+            f"目錄共有 {count:,} 筆資料集。",
+            f"The catalog has {count:,} datasets.",
+        )[lang]
+    noun = "dataset" if count == 1 else "datasets"
+    text = (
+        f"有 {count:,} 筆資料集符合：{basis}。",
+        f"{count:,} {noun} {'matches' if count == 1 else 'match'}: {basis}.",
+    )[lang]
+    if not count:
+        text = (
+            f"沒有資料集符合：{basis}。",
+            f"No dataset matches: {basis}.",
+        )[lang]
+    if unknown:
+        text += (
+            f"另有 {unknown:,} 筆的資訊不足，無法確認是否符合。",
+            f" {unknown:,} more can’t be checked, because the catalog"
+            " doesn’t say enough about them.",
+        )[lang]
+    return text
 
 
 def count_catalog(
@@ -514,7 +556,9 @@ def count_catalog(
     state: SearchState,
     kind: str,
     lang: int,
+    basis: str,
 ):
+    """Count the whole catalog. `basis` names what was counted."""
     selection = _browse_candidates(settings, as_browse(state))
     if selection is None or selection[1].missing:
         raise EligibilityError("count conditions unavailable")
@@ -532,14 +576,11 @@ def count_catalog(
             rows.append(bundle.condition_metadata[doc["dataset_id"]])
         else:
             unknown += 1
-    answer = (
-        f"確認符合 {len(rows)} 筆資料集，另有 {unknown} 筆未確認。",
-        f"Confirmed datasets: {len(rows)}. Unconfirmed: {unknown}.",
-    )[lang]
-    if kind == "top_publisher":
-        answer += " " + _publishers(rows, lang)
-    elif kind == "years":
-        answer += " " + _years(rows, lang)
+    answer = _total(len(rows), unknown, basis, lang)
+    if rows and kind == "top_publisher":
+        answer += ("", " ")[lang] + _publishers(rows, lang)
+    elif rows and kind == "years":
+        answer += ("", " ")[lang] + _years(rows, lang)
     if withdrawals(settings).ids != excluded:
         raise EligibilityError("withdrawals changed during count")
     return answer

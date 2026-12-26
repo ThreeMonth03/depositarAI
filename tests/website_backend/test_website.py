@@ -3088,7 +3088,7 @@ class WebAdmissionTests(unittest.IsolatedAsyncioTestCase):
         result = TurnResponse(
             status="ok",
             reason="catalog_count",
-            message="Confirmed datasets: 1.",
+            message="1 dataset matches: format CSV.",
             state=SearchState(),
             revision="b" * 40,
         )

@@ -71,10 +71,11 @@ class CatalogQuestions(unittest.TestCase):
 
     def test_page_language_wins_over_the_question(self):
         self.assertIn(
-            "Entire catalog", self.ask("有幾筆資料集？", locale="en").message
+            "The catalog has 5 datasets.",
+            self.ask("有幾筆資料集？", locale="en").message,
         )
         self.assertIn(
-            "整份資料集目錄",
+            "目錄共有 5 筆資料集。",
             self.ask("How many datasets?", locale="zh-TW").message,
         )
 
@@ -89,7 +90,7 @@ class CatalogQuestions(unittest.TestCase):
         for doc in self.bundle.documents:
             doc["title"] = "水質"
         reply = self.ask("台南有幾筆水質資料集？", topic="水質")
-        self.assertIn("確認符合 4 筆", reply.message)
+        self.assertIn("有 4 筆資料集符合：標題或描述", reply.message)
         self.backend.plan = {"kind": "new_search"}
         browse = self.run_turn(query="找台南的資料")
         self.assertEqual(4, browse.search.condition_counts.match)
@@ -98,7 +99,8 @@ class CatalogQuestions(unittest.TestCase):
         self.rows[1]["resource_declared_formats"] = [""]
         reply = self.ask("How many datasets have a CSV file?")
         self.assertIn("CSV", reply.message)
-        self.assertIn("Confirmed datasets: 1. Unconfirmed: 1", reply.message)
+        self.assertIn("1 dataset matches: format CSV.", reply.message)
+        self.assertIn("1 more can’t be checked", reply.message)
         self.assertEqual(reply.state, SearchState())
 
     def test_place_uses_membership_and_skips_withdrawals(self):
@@ -110,8 +112,8 @@ class CatalogQuestions(unittest.TestCase):
         ):
             reply = self.ask("台南有幾筆資料集？")
         self.assertIn("台南", reply.message)
-        self.assertIn("確認符合 2 筆", reply.message)
-        self.assertIn("1 筆未確認", reply.message)
+        self.assertIn("有 2 筆資料集符合", reply.message)
+        self.assertIn("另有 1 筆的資訊不足", reply.message)
 
     def test_publisher_ties_use_only_literal_title_or_notes(self):
         for doc in self.bundle.documents:
@@ -128,9 +130,9 @@ class CatalogQuestions(unittest.TestCase):
             "water",
         )
         self.assertIn("title or description contains “water”", reply.message)
-        self.assertIn("Confirmed datasets: 3", reply.message)
+        self.assertIn("3 datasets match", reply.message)
         self.assertIn("A, B (1 each)", reply.message)
-        self.assertIn("Missing publisher: 1", reply.message)
+        self.assertIn("1 names no publisher.", reply.message)
 
     def test_coverage_intervals_keep_gaps_and_ignore_file_years(self):
         for doc in self.bundle.documents:
@@ -143,14 +145,14 @@ class CatalogQuestions(unittest.TestCase):
         self.rows[3]["file_years"] = [2023]
         reply = self.ask("哪些年份有空氣品質資料？", "years", "空氣品質")
         self.assertIn("2016–2020、2022", reply.message)
-        self.assertIn("不明 1 筆", reply.message)
+        self.assertIn("有 1 筆沒有標示完整的期間", reply.message)
         self.assertNotIn("2023", reply.message)
 
     def test_publisher_is_the_group_not_the_subject(self):
         self.rows[0]["publisher"] = ["A"]
         reply = self.ask("哪個發布者的資料集最多？", "top_publisher", "發布者")
-        self.assertIn("整份資料集目錄", reply.message)
-        self.assertIn("最多的是 A，1 筆。", reply.message)
+        self.assertIn("目錄共有 5 筆資料集。", reply.message)
+        self.assertIn("發布最多的是 A（1 筆）。", reply.message)
         english = self.ask(
             "Which publisher has the most datasets?", "top_publisher"
         )
@@ -176,14 +178,14 @@ class CatalogQuestions(unittest.TestCase):
                 reply = self.ask(
                     f"How many {topic}?", topic=topic, locale="en"
                 )
-                self.assertIn("Confirmed datasets: 1.", reply.message)
+                self.assertIn("1 dataset matches: ", reply.message)
 
     def test_count_uses_the_subject_without_the_dataset_noun(self):
         for doc in self.bundle.documents:
             doc.update(title="河川水質", notes="")
         reply = self.ask("有幾筆河川水質資料？", "count", "河川水質資料")
-        self.assertIn("含「河川水質」", reply.message)
-        self.assertIn("確認符合 5 筆", reply.message)
+        self.assertIn("包含「河川水質」", reply.message)
+        self.assertIn("有 5 筆資料集符合", reply.message)
 
     def test_more_than_ten_leaders_are_explicitly_truncated(self):
         for index, row in enumerate(self.rows):
@@ -195,12 +197,11 @@ class CatalogQuestions(unittest.TestCase):
 
     def test_no_topic_or_filter_counts_the_whole_catalog(self):
         reply = self.ask("How many datasets are there?")
-        self.assertIn("Entire catalog", reply.message)
-        self.assertIn("Confirmed datasets: 5", reply.message)
+        self.assertIn("The catalog has 5 datasets.", reply.message)
         reply = self.ask(
             "Which publisher has the most datasets?", "top_publisher"
         )
-        self.assertIn("Missing publisher: 5", reply.message)
+        self.assertIn("None of them names a publisher.", reply.message)
 
     def test_count_menu_is_only_for_an_independent_question(self):
         key = self.bundle.documents[0]["dataset_id"]
@@ -262,7 +263,7 @@ class CatalogQuestions(unittest.TestCase):
                 reply = self.run_turn(query=query)
                 if name == "Bay Lab":
                     self.assertIn("Bay Lab", reply.message)
-                    self.assertIn("Confirmed datasets: 1.", reply.message)
+                    self.assertIn("1 dataset matches: ", reply.message)
                 else:
                     self.assertEqual("clarification_required", reply.status)
                     self.backend.plan = {"kind": "new_search"}
