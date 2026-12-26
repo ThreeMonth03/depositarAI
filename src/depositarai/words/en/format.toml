@@ -1,0 +1,137 @@
+# bare works like a code (both GeoTIF and PDF). names allow plurals
+# and hyphens (JPGs, comma-separated values). office needs file context
+# (Word documents). literal matches as written (逗號分隔).
+# spreadsheet means CSV or XLSX. editable means DOCX (editable document).
+# mixed matches an editable phrase but keeps its spelling (可編辑文件).
+
+[GPKG]
+bare = ["GEOPACKAGE"]
+match = "Find GeoPackage files"
+miss = "Find data about rivers"
+
+[GEOTIFF]
+bare = ["GEOTIF"]
+match = "Find GeoTIF files"
+miss = "Find data about rivers"
+
+[IPYNB]
+names = ["JUPYTER NOTEBOOK"]
+match = "Find Jupyter notebooks"
+miss = "Find data about rivers"
+
+[NC]
+names = ["NETCDF", "NETWORK COMMON DATA FORM"]
+match = "Find NetCDF files"
+miss = "Find CC BY-NC-SA data"
+
+[PDF]
+names = ["PORTABLE DOCUMENT FORMAT"]
+match = "Find Portable Document Format files"
+miss = "Find data about rivers"
+
+[PNG]
+names = ["PORTABLE NETWORK GRAPHICS"]
+match = "Find Portable Network Graphics files"
+miss = "Find data about rivers"
+
+[SVG]
+names = ["SCALABLE VECTOR GRAPHICS"]
+match = "Find Scalable Vector Graphics files"
+miss = "Find data about rivers"
+
+[TIFF]
+names = ["TAGGED IMAGE FILE FORMAT", "TIF"]
+match = "Find Tagged Image File Format files"
+miss = "Find data about rivers"
+
+[XML]
+names = ["EXTENSIBLE MARKUP LANGUAGE"]
+match = "Find Extensible Markup Language files"
+miss = "Find data about rivers"
+
+[KML]
+names = ["KEYHOLE MARKUP LANGUAGE"]
+match = "Find Keyhole Markup Language files"
+miss = "Find data about rivers"
+
+[GML]
+names = ["GEOGRAPHY MARKUP LANGUAGE"]
+match = "Find Geography Markup Language files"
+miss = "Find data about rivers"
+
+[GPX]
+names = ["GPS EXCHANGE FORMAT"]
+match = "Find GPS Exchange Format files"
+miss = "Find data about rivers"
+
+[ODS]
+names = ["OPENDOCUMENT SPREADSHEET"]
+match = "Find OpenDocument Spreadsheet files"
+miss = "Find data about rivers"
+
+[XLSX]
+names = ["OFFICE OPEN XML SPREADSHEET"]
+office = ["EXCEL"]
+match = "Find Excel files"
+miss = "Find data about rivers"
+
+[CSV]
+names = ["COMMA SEPARATED VALUES"]
+match = "Find comma-separated values"
+miss = "Find data about commas"
+
+[TSV]
+names = ["TAB SEPARATED VALUES"]
+match = "Find Tab Separated Values files"
+miss = "Find data about rivers"
+
+[JSON]
+names = ["JAVASCRIPT OBJECT NOTATION"]
+match = "Find JavaScript Object Notation files"
+miss = "Find data about rivers"
+
+[TAR]
+names = ["TAPE ARCHIVE"]
+match = "Find Tape Archive"
+miss = "Find data about rivers"
+
+[RAR]
+names = ["ROSHAL ARCHIVE"]
+match = "Find Roshal Archive files"
+miss = "Find data about rivers"
+
+[JPEG]
+names = ["JPG"]
+match = "Find JPG files"
+miss = "Find data about rivers"
+
+[HTML]
+names = ["HTM"]
+match = "Find HTM files"
+miss = "Find data about rivers"
+
+[YAML]
+names = ["YML"]
+match = "Find YML files"
+miss = "Find data about rivers"
+
+[SHP]
+names = ["SHAPEFILE"]
+match = "Find Shapefile files"
+miss = "Find data about rivers"
+
+[MD]
+names = ["MARKDOWN"]
+match = "Find Markdown files"
+miss = "Find data about rivers"
+
+[DOCX]
+office = ["WORD"]
+editable = ["EDITABLE DOCUMENT"]
+match = "Find Word documents"
+miss = "Find words about rivers"
+
+["CSV XLSX"]
+spreadsheet = ["SPREADSHEET"]
+match = "Find spreadsheets"
+miss = "Find an Excel spreadsheet"

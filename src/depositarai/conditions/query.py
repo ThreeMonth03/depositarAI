@@ -82,7 +82,6 @@ FormatName = Literal[IndexFormatName, AddedFormatName]
 ADDED_FORMATS = get_args(AddedFormatName)
 FORMATS: tuple[FormatName, ...] = (*INDEX_FORMATS, *ADDED_FORMATS)
 
-FORMAT_SPELLINGS = {"GEOPACKAGE": "GPKG", "GEOTIF": "GEOTIFF"}
 _ADDED = frozenset(ADDED_FORMATS)
 
 

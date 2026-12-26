@@ -1,0 +1,26 @@
+[IPYNB]
+names = ["JUPYTER 筆記本", "JUPYTER 笔记本"]
+match = "找 Jupyter 筆記本"
+miss = "找河川資料"
+
+[CSV]
+literal = ["逗號分隔", "逗号分隔"]
+match = "找逗號分隔的資料"
+miss = "找河川資料"
+
+[DOCX]
+# These mixed-script spellings keep their literal value.
+mixed = ["可編辑文件", "可編辑的文件", "可编輯文件", "可编輯的文件"]
+editable = [
+    "可編輯文件",
+    "可編輯的文件",
+    "可编辑文件",
+    "可编辑的文件",
+]
+match = "找可編輯的文件"
+miss = "找編輯過的文件"
+
+["CSV XLSX"]
+spreadsheet = ["試算表", "试算表"]
+match = "找試算表"
+miss = "找 Excel 試算表"

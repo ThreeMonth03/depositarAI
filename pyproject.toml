@@ -41,7 +41,10 @@ include-package-data = false
 where = ["src"]
 
 [tool.setuptools.package-data]
-depositarai = ["limits.json", "site.json", "flow.yaml"]
+depositarai = [
+    "limits.json", "site.json", "flow.yaml",
+    "words/en/*.toml", "words/zh-TW/*.toml",
+]
 "depositarai.catalog.geo_data" = ["areas.json", "boundaries-0.json.gz.b85", "regions.json"]
 "depositarai.catalog.region_data" = ["places.tsv"]
 "depositarai.operations.agents" = ["datasets.json"]

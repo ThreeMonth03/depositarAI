@@ -14,6 +14,12 @@
 !src/depositarai/limits.json
 !src/depositarai/limits.py
 !src/depositarai/site.json
+!src/depositarai/words/en/file_access.toml
+!src/depositarai/words/en/format.toml
+!src/depositarai/words/en/licence.toml
+!src/depositarai/words/zh-TW/file_access.toml
+!src/depositarai/words/zh-TW/format.toml
+!src/depositarai/words/zh-TW/licence.toml
 !src/depositarai/site.py
 !src/depositarai/private_files.py
 !src/depositarai/query_text.py
@@ -26,6 +32,7 @@
 !src/depositarai/catalog/search_terms.py
 !src/depositarai/catalog/coverage.py
 !src/depositarai/catalog/errors.py
+!src/depositarai/catalog/names.py
 !src/depositarai/catalog/choices.py
 !src/depositarai/catalog/formats.py
 !src/depositarai/catalog/policy.py

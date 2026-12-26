@@ -35,10 +35,13 @@ from depositarai.api.conversation.format_wording import (
 )
 from depositarai.api.conversation.places.matching import _ADJACENT
 from depositarai.api.conversation.wire.file_edits import (
+    FORMAT_WORDS,
     REPLACEMENT,
     format_word_values,
 )
 from depositarai.catalog.choices import CHOICES, CatalogField
+from depositarai.catalog.names import read_names
+from depositarai.catalog.policy import INFERRED_LANGUAGES
 
 from .operands import Operand
 
@@ -202,8 +205,19 @@ BACK_LINK = re.compile(
     r"|\bback(?:wards?)?\s+(?:to|through|until)\b)[^\d.;。；]{0,8}",
     re.I,
 )
+_EXCEL = "|".join(
+    re.escape(word)
+    for word, values in FORMAT_WORDS["office"].items()
+    if values == ("XLSX",)
+)
+_SHEETS = "|".join(
+    re.escape(word)
+    for word in FORMAT_WORDS["spreadsheet"]
+    if not word.isascii()
+)
 _TOOL = re.compile(
-    r"(?<![a-z0-9.])(?:(?P<excel>excel)(?:\s*的?\s*[試试]算表)?|powerpoint|spss"
+    rf"(?<![a-z0-9.])(?:(?P<excel>{_EXCEL})"
+    rf"(?:\s*的?\s*(?:{_SHEETS}))?|powerpoint|spss"
     r"|stata|matlab|arcgis|qgis|autocad|google\s+earth)(?![a-z0-9])",
     re.I,
 )
@@ -378,26 +392,59 @@ _PUBLISHER = re.compile(
     r"(?=\s+(?:since|from|in|after|before|on|about)\b|[,;.]|$)",
     re.I,
 )
-# The reader can set two language codes. Other names can reach a notice.
+# A bare name can set only an inferred language. A dataset phrase can
+# also name an unsupported language, which reaches a notice.
+_LANGUAGES = read_names(
+    "language",
+    {*INFERRED_LANGUAGES, "notice"},
+    "prefix",
+    "writing",
+    "label",
+    "names",
+    "standalone",
+)
+_LANGUAGE_NAMES = {
+    word: values
+    for names in _LANGUAGES.values()
+    for word, values in names.items()
+}
+_LANGUAGE_CODES = {
+    code: re.compile(
+        "|".join(
+            re.escape(word)
+            for word, values in _LANGUAGE_NAMES.items()
+            if values == (code,)
+        ),
+        re.I,
+    )
+    for code in INFERRED_LANGUAGES
+}
+_PREFIX = "|".join(map(re.escape, _LANGUAGES["prefix"]))
+_WRITING = "|".join(map(re.escape, _LANGUAGES["writing"]))
+_LABEL = "|".join(map(re.escape, _LANGUAGES["label"]))
+_HAN_LANGUAGES = "|".join(
+    re.escape(word)
+    for word in _LANGUAGE_NAMES
+    if not word.isascii() and word not in _LANGUAGES["standalone"]
+)
+_EN_LANGUAGES = "|".join(
+    re.escape(word) for word in _LANGUAGE_NAMES if word.isascii()
+)
 _LANGUAGE_CONDITION = re.compile(
-    r"(英文|英語|英语|中文|華語|华语|漢語|汉语|日文|日語|日语)(?:版本?)?的?\s*"
+    rf"({_HAN_LANGUAGES})(?:版本?)?的?\s*"
     r"(?:資料集|资料集|資料|资料|數據|数据)"
-    r"|(?:語言|语言)(?:是|為|为|要|限|限定)?\s*(英文|英語|中文|華語|日文)"
-    r"|(?:以|用)(英文|英語|中文|日文)(?:撰寫|撰写|寫成|写成|書寫|描述|呈現)"
-    r"|\b(english|chinese|mandarin|japanese)(?:-language)?\s+"
+    rf"|(?:語言|语言)(?:是|為|为|要|限|限定)?\s*({_PREFIX}|{_WRITING}|{_LABEL})"
+    rf"|(?:以|用)({_PREFIX}|{_WRITING})(?:撰寫|撰写|寫成|写成|書寫|描述|呈現)"
+    rf"|\b({_EN_LANGUAGES})(?:-language)?\s+"
     r"(?:datasets?|data|metadata)\b"
     r"|\b(?:datasets?|data)\s+(?:written\s+)?in\s+"
-    r"(english|chinese|mandarin|japanese)\b",
+    rf"({_EN_LANGUAGES})\b",
     re.IGNORECASE,
 )
 _DATASET_LANGUAGE_PREFIX = re.compile(
     r"^((?:請|请)?\s*(?:幫我|帮我)?\s*(?:查找|搜尋|搜索|找)\s*)"
-    r"(中文|英文)的\s*(?![或和及與与且、])(?=\S)"
+    rf"({_PREFIX})的\s*(?![或和及與与且、])(?=\S)"
 )
-_LANGUAGE_CODES = {
-    "zho": re.compile(r"中文|[華华漢汉][語语]|chinese|mandarin", re.I),
-    "eng": re.compile(r"英[文語语]|english", re.I),
-}
 # 取消格式排除 lifts one half of a file limit, which no role can say.
 _HALF = r"(?:排除|包含|\bexclu\w+|\binclu\w+|\brequired\b)"
 # 清除格式「PDF」 lifts one value.
@@ -465,7 +512,7 @@ def lifts_value(clause: str):
 def tool_operands(query: str):
     """Read programs and file types that the shared reader leaves out."""
     for match in _TOOL.finditer(query):
-        values = format_word_values("excel") if match["excel"] else ()
+        values = format_word_values(match["excel"]) if match["excel"] else ()
         yield Operand("formats", match.span(), match[0], values)
     for name in omitted_file_formats(query):
         named = re.search(re.escape(name), query, re.I)

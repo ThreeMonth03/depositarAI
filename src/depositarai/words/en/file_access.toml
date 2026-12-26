@@ -1,0 +1,10 @@
+[available]
+names = [
+    "can download",
+    "be downloaded",
+    "downloadable",
+    "available for download",
+    "available to download",
+]
+match = "Find data that I can download"
+miss = "Where is the download page?"

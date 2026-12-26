@@ -1,0 +1,18 @@
+# names go with data (English data, 漢語資料). For Chinese wording,
+# label also fits 語言是華語, writing adds 用英語撰寫, and prefix adds
+# 找中文的水質. standalone (华語) is only for the fallback name search.
+
+[zho]
+names = ["chinese", "mandarin"]
+match = "Find datasets in Chinese"
+miss = "Answer in Chinese"
+
+[eng]
+names = ["english"]
+match = "Find English data"
+miss = "Answer in English"
+
+[notice]
+names = ["japanese"]
+match = "Find Japanese data"
+miss = "Answer in Japanese"

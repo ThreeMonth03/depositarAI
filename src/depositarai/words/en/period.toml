@@ -1,0 +1,44 @@
+[year_0]
+names = ["this year", "this calendar year"]
+match = "Find data from this year"
+miss = "Find data for last year"
+
+[year_-1]
+names = [
+    "last year",
+    "previous year",
+    "last calendar year",
+    "previous calendar year",
+]
+match = "Find data from last year"
+miss = "Find data about rivers"
+
+[month_0]
+names = ["this month"]
+match = "Find data from this month"
+miss = "Find data about rivers"
+
+[month_-1]
+names = ["last month"]
+match = "Find data from last month"
+miss = "Find data about rivers"
+
+[week_0]
+names = ["this week"]
+match = "Find data from this week"
+miss = "Find data about rivers"
+
+[week_-1]
+names = ["last week"]
+match = "Find data from last week"
+miss = "Find data about rivers"
+
+[day_0]
+names = ["today"]
+match = "Find data from today"
+miss = "Find data about rivers"
+
+[day_-1]
+names = ["yesterday"]
+match = "Find data from yesterday"
+miss = "Find data about rivers"
