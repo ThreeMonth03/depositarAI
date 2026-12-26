@@ -78,8 +78,10 @@ function announcementFor(
 function announce({ latest, sections }: TranscriptProps["turns"], m: Messages) {
   if (latest?.role !== "assistant") return "";
   const text = announcementFor(latest, m, sections.get(latest.id));
-  // "Load more" keeps the line read out with the first results.
-  if (!latest.result || latest.expandedResults) return text;
+  // The new list can have the same number of strong matches.
+  if (latest.expandedResults)
+    return `${m.sentenceEnd(m.moreResultsLoaded)} ${text}`;
+  if (!latest.result) return text;
   return `${text} ${conditionChanges(latest.result)}`.trim();
 }
 
