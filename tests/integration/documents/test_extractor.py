@@ -308,6 +308,8 @@ class ExtractorRuntimeTests(unittest.TestCase):
                 b"Survey\nsite,date\nA,2024-01-01\nB,2024-02-29",
                 ["site", "date"],
             ),
+            (b'"Temperature\n(C)"\n1\n2\n', ["Temperature\n(C)"]),
+            (b'site,"Depth,\nin m"\nA,1\n', ["site", "Depth,\nin m"]),
         ):
             with self.subTest(raw=raw):
                 report = self.extract_report(raw, "CSV")

@@ -226,9 +226,17 @@ public final class Main {
             // A ragged table must not become a one-column file under
             // another delimiter.
             multiple |= records.stream().anyMatch(row -> width(row) > 1);
-            if (candidate != null) single = candidate;
+            if (candidate != null && !quotedTable(candidate.get(0))) {
+                single = candidate;
+            }
         }
         return multiple ? null : single;
+    }
+
+    /** Whether one cell holds rows, because quotes surround the table. */
+    private static boolean quotedTable(String cell) {
+        return cell.strip().indexOf('\n') >= 0
+                && cell.chars().anyMatch(c -> DELIMITERS.indexOf(c) >= 0);
     }
 
     private static void addColumns(CSVRecord header, List<String> columns) {
