@@ -1,3 +1,30 @@
+/* The theme shows variables, options, operators and comments in one light grey.
+   Each color has a contrast of at least 4.5:1 on the background of code. */
+[data-md-color-scheme] {
+  --md-code-hl-variable-color: #9a5300;
+  --md-code-hl-operator-color: #5f6b73;
+  --md-code-hl-punctuation-color: #5f6b73;
+  --md-code-hl-comment-color: #5f6b73;
+}
+
+[data-md-color-scheme="slate"] {
+  --md-code-hl-constant-color: #a094e8;
+  --md-code-hl-number-color: #ec7b6e;
+  --md-code-hl-variable-color: #e0a35c;
+  --md-code-hl-operator-color: #a3a9b8;
+  --md-code-hl-punctuation-color: #a3a9b8;
+  --md-code-hl-comment-color: #a3a9b8;
+}
+
+.md-typeset .highlight .na {
+  color: var(--md-code-hl-keyword-color);
+}
+
+/* The theme shows the copy button so light that it is easy to miss. */
+.md-code__button {
+  color: var(--md-code-hl-comment-color);
+}
+
 /* In dark mode, the links of the theme are hard to read on the background of code. */
 [data-md-color-scheme="slate"][data-md-color-primary] {
   --md-typeset-a-color: #7ba6f5;

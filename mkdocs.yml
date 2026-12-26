@@ -83,6 +83,7 @@ theme:
   language: en
   font: false
   features:
+    - content.code.copy
     - navigation.sections
     - search.highlight
   palette:
@@ -111,10 +112,14 @@ markdown_extensions:
           # Another name than "mermaid", which the theme would draw itself.
           class: diagram
           format: !!python/name:pymdownx.superfences.fence_code_format
+  # shell_colors.py adds the commands and options of shell examples.
+  - pymdownx.highlight
   - sane_lists
   # A Chinese heading gets an address with its words, the same as on GitHub.
   - toc:
       slugify: !!python/object/apply:pymdownx.slugs.slugify {kwds: {case: lower}}
+
+hooks: [docs/theme/shell_colors.py]
 
 plugins:
   - search:
