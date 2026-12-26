@@ -711,6 +711,27 @@ def test_the_cluster_gets_the_files_of_the_folder(machine, folder, file):
     assert value.decode() == RECORD["bundle_id"]
 
 
+@pytest.mark.parametrize("key", inputs.SECRETS)
+def test_a_deleted_secret_returns_from_the_private_files(
+    machine, folder, file, key
+):
+    installed(file)
+    name = machine.values["inputs"][key]
+    original = machine.objects.pop(("secret", name))
+    private = {
+        Path(path).name: (folder / "private" / path).read_bytes()
+        for path in inputs.SECRETS[key]
+    }
+
+    installed(file)
+    assert machine.values["inputs"][key] == name
+    restored = machine.objects["secret", name]
+    assert restored == original
+    assert {
+        name: base64.b64decode(data) for name, data in restored["data"].items()
+    } == private
+
+
 def test_an_operator_change_to_index_users_survives_reinstallation(
     machine, folder, file
 ):
