@@ -244,7 +244,9 @@ def test_locations_with_substitutions_include_page_settings():
     config = Path("deploy/config/web-nginx/website-static.conf").read_text()
     locations = re.split(r"^location ", config, flags=re.M)[1:]
     for location in locations:
-        if "sub_filter " in location:
+        if location.startswith("= /opensearch.xml "):
+            assert "page-*.conf" not in location
+        elif "sub_filter " in location:
             assert "include /etc/nginx/k3s/page-*.conf;" in location
     assert "location = /help { rewrite ^ /index.html last; }" in config
     assert "location = /privacy { rewrite ^ /index.html last; }" in config
