@@ -237,6 +237,15 @@ def test_final_withdrawal_logs_eligibility(site, capsys, caplog, monkeypatch):
     assert caplog.text.count("stage=eligibility_unavailable") == 1
 
 
+def test_missing_settings_name_the_required_environment(capsys, monkeypatch):
+    def unavailable():
+        raise ValueError
+
+    monkeypatch.setattr(Settings, "from_environment", unavailable)
+    assert cli.main(["explain-search", "rain", "rain-1"]) == 1
+    assert "search API" in capsys.readouterr().out
+
+
 def test_withdrawal_after_recall(site, capsys):
     site.withdraw_after_recall = True
     lines = run(capsys)

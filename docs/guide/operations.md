@@ -256,6 +256,16 @@ back](operations/release.md#go-back) from the start. Both show how you find the 
 before, and you put that one on the site again. Don't begin with the steps above, because they take
 the newest `main`.
 
+## A dataset doesn't appear
+
+Run this in a full checkout with the search API's settings, mounted files and network access.
+Use a test question and the dataset's name or ID. The command runs a search and shows where the
+dataset dropped out.
+
+```sh
+python3 scripts/depositarai.py explain-search 'rainfall' 'rain-1' --top-k 5
+```
+
 ## A dataset must disappear now
 
 [Take it out of the search](operations/withdraw-a-dataset.md) with two commands.

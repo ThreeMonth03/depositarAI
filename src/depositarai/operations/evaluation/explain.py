@@ -187,6 +187,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         else:
             print("Missing from catalog")
     except (CatalogError, OSError, ValueError, RuntimeError, KeyError):
-        print("Cannot check this search")
+        print("Run in a checkout with the search API settings and files.")
         return 1
     return 0

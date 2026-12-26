@@ -211,6 +211,14 @@ sudo install -m 600 -o "$(id -un)" /etc/rancher/k3s/k3s.yaml ~/.kube/depositarai
 - 請使用舊版的設定。舊版不接受 `reread_per_night`。
 - 請另外[確認每晚更新的憑證到期日](operations/k3s-update.md#4-see-that-it-worked)（英文）。舊版沒有到期提醒。
 
+## 搜尋結果中找不到資料集
+
+請在完整的程式碼資料夾中執行。你需要搜尋 API 的設定、掛載的檔案和網路存取權限。請用測試問題和資料集名稱或 ID。這個指令會執行一次搜尋，顯示資料集在哪一步被排除。
+
+```sh
+python3 scripts/depositarai.py explain-search 'rainfall' 'rain-1' --top-k 5
+```
+
 ## 立即移除某個資料集
 
 用兩個指令就能[將資料集移出搜尋](operations/withdraw-a-dataset.md)，約一分鐘後生效。如果每小時的檢查正在執行，最多需要等待 21 分鐘。如果每晚更新正在執行，則須等到臺灣時間 4:48，也就是 20:48 UTC。
