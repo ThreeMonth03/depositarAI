@@ -36,6 +36,21 @@ async function followUp(page: Page, text: string) {
   );
 }
 
+test("an empty suggestion list still offers filter removal", async ({
+  page,
+}) => {
+  await firstSearch(page);
+  await page.route("**/api/turn", async (route) => {
+    const response = await route.fetch();
+    const reply: Reply = await response.json();
+    if (reply.result.search) reply.result.search.filter_suggestions = [];
+    await route.fulfill({ response, json: reply });
+  });
+  await byName(page, "時間").press("Enter");
+  await setYears(page, "2090");
+  await expect(relax(page).getByRole("button").first()).toBeVisible();
+});
+
 test("the suggested removal uses the current chip ID on Enter", async ({
   page,
 }) => {

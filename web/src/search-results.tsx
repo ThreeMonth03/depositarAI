@@ -461,7 +461,7 @@ function suggestedChoices(
   const available = chips.flatMap(({ group, label, id }) =>
     id && (group !== "place" || !preference) ? [{ group, label, id }] : [],
   );
-  if (!search.filter_suggestions) return available;
+  if (!search.filter_suggestions?.length) return available;
   return search.filter_suggestions.flatMap(({ group, count }) => {
     const chip = available.find((item) => item.group === group);
     return chip ? [{ ...chip, count }] : [];
