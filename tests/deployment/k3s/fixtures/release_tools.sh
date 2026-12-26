@@ -61,7 +61,10 @@ case $command in
     printf '%s\n' "${K3S_RELEASE_REVISION-} after ${K3S_INCUMBENT_REVISION-}" \
       "${KUBECONFIG-}"
     ;;
-  'id -u') echo "${CALLER_UID:-1000}" ;;
+  'id -u')
+    echo "${CALLER_UID:-1000}"
+    exit "${ID_FAILS:-0}"
+    ;;
   *release.start\ *) PYTHONPATH=$PWD/src exec "${REAL_PYTHON:?}" "$@" ;;
   'sudo '*) exec "$@" ;;
   'git clone '*)

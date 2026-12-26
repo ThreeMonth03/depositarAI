@@ -219,6 +219,12 @@ def test_the_lock_of_the_refresh_is_a_folder(launch, tmp_path):
     assert not any(line.startswith("git clone") for line in commands)
 
 
+def test_a_failed_identity_check_stops_before_launch(launch):
+    result, commands = launch(ID_FAILS="1")
+    assert result.returncode == 1
+    assert commands == ["id -u"]
+
+
 def test_root_does_not_start_a_release(launch):
     result, commands = launch(CALLER_UID="0")
     assert "not as root" in result.stderr
@@ -260,7 +266,10 @@ def test_the_preview_stops_at_a_value_that_the_chart_refuses(run):
 def test_a_site_without_refresh_needs_no_slot(run):
     result, commands = run(root="", NO_VALUES="release: not found")
     assert result.returncode == 0, result.stderr
-    assert not any("-refresh" in line for line in commands)
+    for line in commands:
+        assert "--check-refresh-units" not in line
+        assert "--active-refresh-slot" not in line
+        assert "refresh.slot=" not in line
 
 
 def test_a_site_pulls_only_the_images_of_its_parts(run, tmp_path):

@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
-# Release the images that main published for the commit of this checkout, from its root.
-#   k3s-release.sh [--pull-only] [--only-given] RELEASE NAMESPACE REFRESH_ROOT [OPTION...]
-# The Helm options change the installed values, or replace them with --only-given.
-# docs/guide/operations/release.md explains the steps and what the release checks.
+# Release the published images for this checkout, from its root.
+# See docs/guide/operations/release.md for the options and checks.
 set -euo pipefail
 export PYTHONPATH="$PWD/src"
 stop() {
@@ -44,8 +42,8 @@ refresh_root=${3?refresh root, or an empty string without a refresh}
 shift 3
 # The unit of the release has this folder.
 if [[ -n $refresh_root && -z $only_given && -z ${STATE_DIRECTORY-} ]]; then
-  user=$(id -u)
-  [[ $user != 0 ]] || stop 'Start the release as yourself, not as root.'
+  caller=$(id -u)
+  [[ $caller != 0 ]] || stop 'Start the release as yourself, not as root.'
   exec python3 -B -m depositarai.operations.deployment.release.start "${arguments[@]}"
 fi
 export KUBECONFIG=${KUBECONFIG:?} K3S_IMAGE_STORE=${K3S_IMAGE_STORE:?} K3S_RELEASE_REVISION
@@ -76,7 +74,6 @@ set -- --set-string "sourceRevision=$K3S_RELEASE_REVISION" \
 
 slot_check=()
 if [[ -z $pull_only && -n $refresh_root ]]; then
-  # With the lock of install, no refresh can start, and its timers may stay on.
   [[ -z $only_given ]] || flock --nonblock "${SITE_LOCK-}" || stop 'Start install instead.'
   [[ -n $only_given ]] || "${transaction[@]}" --check-refresh-units "$refresh_root"
   K3S_INCUMBENT_REVISION=$(jq -r '.sourceRevision //
@@ -88,10 +85,8 @@ if [[ -z $pull_only && -n $refresh_root ]]; then
   set -- "$@" --set-string "refresh.slot=$slot"
   slot_check=(--refresh-root "$refresh_root")
 fi
-
 "${settings[@]}" ${pull_only:+--pull-only} "$namespace" "$work" "$@"
 set -- -f "$work/normalized.json" -f "$work/settings.json"
-# This stops, also with --pull-only, if the chart refuses a stored value.
 helm template "$release" deploy/k3s/chart "${scope[@]}" "$@" > "$work/release.yaml"
 pull_images
 [[ -z $pull_only ]] || exit 0

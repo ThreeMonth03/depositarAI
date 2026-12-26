@@ -120,6 +120,15 @@ def site(monkeypatch, folder):
     return render, reads
 
 
+def mount_switch(folder, data):
+    for name in ("open", "previous"):
+        path = folder / name
+        if name in data:
+            path.write_text(data[name])
+        else:
+            path.unlink(missing_ok=True)
+
+
 @pytest.fixture
 def entry_switch(monkeypatch, tmp_path, start):
     data = {"open": start, "other": "keep"}
@@ -138,6 +147,15 @@ def entry_switch(monkeypatch, tmp_path, start):
     nginx = tmp_path / "nginx.conf"
     nginx.write_text(f"set $entry_open '{mounted}';\n")
 
+    def move_switch(args):
+        test, move = json.loads(args[-1])
+        assert test["value"] == config["metadata"]["resourceVersion"]
+        assert move["op"] == "move"
+        data[move["path"].split("/")[-1]] = data.pop(
+            move["from"].split("/")[-1]
+        )
+        synced.clear()
+
     def run(tool, scope, action, args, **options):
         assert scope == ("--namespace", "site")
         if tool == "helm":
@@ -146,20 +164,10 @@ def entry_switch(monkeypatch, tmp_path, start):
             row = config if args[0] == "configmap" else {"items": pods}
             return json.dumps(row).encode()
         if action == "patch":
-            test, move = json.loads(args[-1])
-            assert test["value"] == config["metadata"]["resourceVersion"]
-            assert move["op"] == "move"
-            data[move["path"].split("/")[-1]] = data.pop(
-                move["from"].split("/")[-1]
-            )
-            synced.clear()
+            move_switch(args)
         if action == "annotate":
             synced.add(args[1])
-            for path in (mounted, tmp_path / "previous"):
-                if path.name in data:
-                    path.write_text(data[path.name])
-                else:
-                    path.unlink(missing_ok=True)
+            mount_switch(tmp_path, data)
         if action == "exec":
             assert args[0] in synced
             shell = list(args[4:])

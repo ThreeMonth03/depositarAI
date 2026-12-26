@@ -419,6 +419,61 @@ def _release_values(
     return values
 
 
+def _entry_files(namespace: str, values: Mapping[str, Any], title: str):
+    """Choose the listener, the inner gateway or the site's own settings."""
+    office = _proxy(values)
+    inputs = values.get("inputs", {})
+    if _uses_listener(office):
+        files = render(namespace, values, title)
+    elif inputs.get("entryTLS") and (
+        not inputs.get("gatewaySettings")
+        or inputs["gatewaySettings"].startswith("gateway-settings-")
+    ):
+        files = render_inner(namespace, inputs["entryTLS"])
+        if inputs.get("sessionsSettings"):
+            del files["sessions-settings"]
+    else:
+        if inputs.get("entrySettings") and not values.get("onlyIndex"):
+            print("WARNING: Check the entry switch in your own entrySettings.")
+        return {}
+    return files
+
+
+def _settings_objects(
+    namespace: str,
+    folder: str,
+    values: Mapping[str, Any],
+    files: dict[str, dict[str, str]],
+    public: Mapping[str, Any],
+    logo: bytes,
+):
+    """Show the changes and bind the new names into the Helm values."""
+    gateway = files["gateway-settings"]
+    gateway["active.conf"] = gateway_config.with_page(
+        gateway["active.conf"], public
+    )
+    installed = installed_inputs(folder) | values.get("inputs", {})
+    installed = {name: installed.get(key) for name, key in INPUTS.items()}
+    installed[OFFICE] = _proxy(values).get("settings")
+    country = values.get("countryCollector", {}).get("release")
+    objects, names = [], {}
+    print("Settings that change (- installed, + new):")
+    for name, data in files.items():
+        show_changes(namespace, name, installed[name], data)
+        picture = logo if name == "gateway-settings" else b""
+        objects.append(stored(name, data, logo=picture))
+        names[name] = objects[-1]["metadata"]["name"]
+    inputs = {INPUTS[name]: names[name] for name in INPUTS if name in names}
+    bindings = {"inputs": inputs}
+    if OFFICE in names:
+        bindings["entry"] = {"proxy": {"settings": names[OFFICE]}}
+    if country and "entry-settings" in names:
+        bindings["countryCollector"] = {
+            "entrySettings": names["entry-settings"]
+        }
+    return objects, bindings
+
+
 def main(*arguments: str):
     if arguments[0] == "--check-site":
         _, namespace, *options = arguments
@@ -431,44 +486,14 @@ def main(*arguments: str):
     public, logo = _page(values, options)
     require_refresh_user(folder, values)
     chosen = Path(folder, "settings.json")
-    office = _proxy(values)
-    inputs = values.get("inputs", {})
-    if _uses_listener(office):
-        files = render(namespace, values, public["title"])
-    elif inputs.get("entryTLS") and (
-        not inputs.get("gatewaySettings")
-        or inputs["gatewaySettings"].startswith("gateway-settings-")
-    ):
-        files = render_inner(namespace, inputs["entryTLS"])
-        if inputs.get("sessionsSettings"):
-            del files["sessions-settings"]
-    else:
-        if inputs.get("entrySettings") and not values.get("onlyIndex"):
-            print("WARNING: Check the entry switch in your own entrySettings.")
+    files = _entry_files(namespace, values, public["title"])
+    if not files:
         chosen.write_text("{}")
         return
-    gateway = files["gateway-settings"]
-    gateway["active.conf"] = gateway_config.with_page(
-        gateway["active.conf"], public
+    objects, bindings = _settings_objects(
+        namespace, folder, values, files, public, logo
     )
-    installed = installed_inputs(folder) | inputs
-    installed = {name: installed.get(key) for name, key in INPUTS.items()}
-    installed[OFFICE] = office.get("settings")
-    country = values.get("countryCollector", {}).get("release")
-    objects, names = [], {}
-    print("Settings that change (- installed, + new):")
-    for name, data in files.items():
-        show_changes(namespace, name, installed[name], data)
-        picture = logo if name == "gateway-settings" else b""
-        objects.append(stored(name, data, logo=picture))
-        names[name] = objects[-1]["metadata"]["name"]
-    inputs = {INPUTS[name]: names[name] for name in INPUTS if name in names}
-    values = {"inputs": inputs}
-    if OFFICE in names:
-        values["entry"] = {"proxy": {"settings": names[OFFICE]}}
-    if country and "entry-settings" in names:
-        values["countryCollector"] = {"entrySettings": names["entry-settings"]}
-    chosen.write_text(json.dumps(values))
+    chosen.write_text(json.dumps(bindings))
     if pull_only:
         return
     store = Path(folder, "objects.json")
