@@ -1,12 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 import { privateAccess } from "./access-fixture";
-
-async function ask(page: import("@playwright/test").Page, query: string) {
-  await page.getByRole("textbox", { name: "搜尋或追問" }).fill(query);
-  await page.getByRole("button", { name: "送出搜尋" }).click();
-  await expect(page.locator(".search-progress")).toHaveCount(0);
-}
+import { ask } from "./ask";
 
 const latest = (page: import("@playwright/test").Page) =>
   page.locator(".results").last();
@@ -600,7 +595,9 @@ test("expired session demands a new search, never silently loses conditions", as
       body: '{"error":{"code":"session_expired"}}',
     }),
   );
-  await ask(page, "氣候").catch(() => {});
+  await page.getByRole("textbox", { name: "搜尋或追問" }).fill("氣候");
+  await page.getByRole("button", { name: "送出搜尋" }).click();
+  await expect(page.locator(".search-progress")).toHaveCount(0);
   await expect(page.getByRole("alert")).toContainText("請開始新搜尋");
   await expect(
     page.getByRole("textbox", { name: "搜尋或追問" }),

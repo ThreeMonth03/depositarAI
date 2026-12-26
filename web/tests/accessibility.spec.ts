@@ -3,6 +3,7 @@ import type { Locator, Page, Route, TestInfo } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import { privateAccess } from "./access-fixture";
+import { searchEnded } from "./ask";
 
 test.use({ launchOptions: { args: ["--disable-gpu"] } });
 
@@ -16,10 +17,16 @@ const errorQuery = "找空氣品質資料";
 const omittedAreaQuery = "只要附近的資料";
 const offTopicQuery = "請用目前的主題幫我想一個咖啡店名";
 
-async function ask(page: Page, text: string) {
+async function startSearch(page: Page, text: string) {
   await expect(query(page)).toBeEnabled();
   await query(page).fill(text);
   await page.keyboard.press("Enter");
+}
+
+// The browser marks the focus only after a key, not after a click.
+async function ask(page: Page, text: string) {
+  await startSearch(page, text);
+  await searchEnded(page);
 }
 
 function holdResponse(page: Page, path: string) {
@@ -100,7 +107,7 @@ async function visitStates(
   await turn.install();
   await overview.install();
   try {
-    await ask(page, "颱風路徑");
+    await startSearch(page, "颱風路徑");
     await expect(page.locator(".progress")).toContainText("正在處理你的搜尋");
     await inspect("loading");
     turn.release();
@@ -591,7 +598,7 @@ test("reduced motion stops the loading pulse and map animation", async ({
   const turn = holdResponse(page, "**/api/turn");
   await turn.install();
   try {
-    await ask(page, "颱風路徑");
+    await startSearch(page, "颱風路徑");
     const pulse = page.locator(".progress .pulse");
     await expect(pulse).toHaveCSS("animation-name", "none");
     await page.emulateMedia({ reducedMotion: "no-preference" });
@@ -601,7 +608,7 @@ test("reduced motion stops the loading pulse and map animation", async ({
   } finally {
     turn.release();
   }
-  await expect(query(page)).toBeEnabled();
+  await searchEnded(page);
   await mapTrigger(page).press("Enter");
   const zoom = findMap(page).getByRole("button", { name: "放大地圖" });
   const ready = findMap(page).getByRole("button", { name: "框選範圍" });

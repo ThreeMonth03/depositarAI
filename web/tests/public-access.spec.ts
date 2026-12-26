@@ -7,6 +7,7 @@ import type {
   PublicTurnReply,
 } from "../src/generated/public-types";
 import { anonymousAccess, privateAccess } from "./access-fixture";
+import { searchEnded } from "./ask";
 
 const session = {
   token: "test-search-session-token",
@@ -260,7 +261,7 @@ test("a guest can retry invalid input and unavailable service with the same sess
   await page.goto("/");
   await submit(page);
   await expect(page.getByRole("alert")).toContainText("無法讀取這個問題");
-  await expect(page.getByRole("textbox", { name: "搜尋或追問" })).toBeEnabled();
+  await searchEnded(page);
   expect(turns).toHaveLength(1);
   await submit(page);
   await expect(page.getByRole("alert")).toContainText("暫時無法完成搜尋");
@@ -268,7 +269,7 @@ test("a guest can retry invalid input and unavailable service with the same sess
     "border-left-color",
     "rgb(138, 48, 39)",
   );
-  await expect(page.getByRole("textbox", { name: "搜尋或追問" })).toBeEnabled();
+  await searchEnded(page);
   expect(turns).toHaveLength(2);
   await submit(page);
   await expect(page.locator(".assistant")).toContainText("測試搜尋回覆");

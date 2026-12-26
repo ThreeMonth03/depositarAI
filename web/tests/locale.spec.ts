@@ -9,6 +9,7 @@ import englishTexts from "../src/locale-en";
 import chineseTexts from "../src/locale-zh-tw";
 import { noticeLabels } from "../src/search/notices";
 import { privateAccess } from "./access-fixture";
+import { searchEnded } from "./ask";
 import {
   conditions,
   expectEnglish,
@@ -193,7 +194,7 @@ test("switching languages updates existing filter actions and result labels", as
   await expect(page.locator(".message-text").last()).toHaveText(
     "移除條件：CSV",
   );
-  await expect(composer).toBeEnabled();
+  await searchEnded(page);
   await page
     .getByRole("button", { name: "English", exact: true })
     .press("Enter");

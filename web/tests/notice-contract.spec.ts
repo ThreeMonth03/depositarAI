@@ -3,6 +3,7 @@ import { expect, test } from "@playwright/test";
 
 import type { PublicTurnResult } from "../src/generated/public-types";
 import { isPublicTurnReply } from "../src/generated/public-validators.mjs";
+import { searchEnded } from "./ask";
 import { fixture, reply as answer, results } from "./english-fixture";
 
 const EAST_ASIAN =
@@ -186,6 +187,7 @@ test("a carried county preference has no omission in the public turn", async ({
   expect((await submit(page, "Find Yilan County coastal erosion")).ok()).toBe(
     true,
   );
+  await searchEnded(page);
   const response = await submit(page, "For these results, CSV only");
   expect(response.ok()).toBe(true);
   const reply: unknown = await response.json();

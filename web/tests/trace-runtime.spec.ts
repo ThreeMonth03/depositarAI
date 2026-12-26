@@ -3,6 +3,8 @@ import { readdir, readFile } from "node:fs/promises";
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
+import { searchEnded } from "./ask";
+
 // Enable this flow only against the deterministic CPU HTTP fixture.
 test.skip(
   process.env.DEPOSITAR_TEST_TRACE_RUNTIME !== "1",
@@ -17,7 +19,7 @@ async function ask(page: Page, query: string) {
   await page.getByRole("textbox", { name: "搜尋或追問" }).fill(query);
   await page.getByRole("button", { name: "送出搜尋" }).click();
   const value = await (await response).json();
-  await expect(page.getByRole("textbox", { name: "搜尋或追問" })).toBeEnabled();
+  await searchEnded(page);
   return value;
 }
 

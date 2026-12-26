@@ -7,6 +7,7 @@ import { expect, test } from "@playwright/test";
 import type { Reply } from "../src/api/endpoints";
 import type { ConditionEdit } from "../src/api/turn";
 import { anonymousAccess } from "./access-fixture";
+import { searchEnded } from "./ask";
 import {
   apply,
   byName,
@@ -715,9 +716,7 @@ for (const operation of ["remove", "update"] as const) {
       await expect(byName(page, "修改條件：2023 年")).toBeVisible();
     }
     await expect(page.getByRole("alert")).toHaveCount(0);
-    await expect(
-      page.getByRole("textbox", { name: "搜尋或追問" }),
-    ).toBeEnabled();
+    await searchEnded(page);
     expect(attempts[0]).toMatch(/^v2:2:[a-f0-9]{32}$/);
     expect(attempts).toEqual([attempts[0], attempts[0]]);
     expect(lookups).toEqual(attempts.map((attempt) => attempt.slice(3)));
@@ -1123,6 +1122,7 @@ for (const [locale, name, open, chip, possible, unknown, missing, messages] of [
 
     for (const [index, message] of messages.entries()) {
       const box = page.getByRole("textbox");
+      await searchEnded(page);
       await box.fill(message);
       const reply = await turn(page, () => box.press("Enter"));
       expect(reply.result.state.licence?.include).toEqual(

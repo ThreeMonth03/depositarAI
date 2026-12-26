@@ -13,6 +13,7 @@ import type {
   PublicTurnReply,
 } from "../src/generated/public-types";
 import { privateAccess } from "./access-fixture";
+import { ask } from "./ask";
 
 async function mockSearch(page: Page, coverage: TemporalCoverage) {
   await page.route("**/api/**", (route) => {
@@ -67,12 +68,6 @@ async function mockSearch(page: Page, coverage: TemporalCoverage) {
       } satisfies PublicTurnReply,
     });
   });
-}
-
-async function ask(page: Page, query: string) {
-  await page.getByRole("textbox", { name: "搜尋或追問" }).fill(query);
-  await page.getByRole("button", { name: "送出搜尋" }).click();
-  await expect(page.getByRole("textbox", { name: "搜尋或追問" })).toBeEnabled();
 }
 
 const cases: { name: string; coverage: TemporalCoverage; label: string }[] = [

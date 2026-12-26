@@ -8,6 +8,7 @@ import type {
 import { isPublicTurnReply } from "../src/generated/public-validators.mjs";
 import { getLocale, setLocale } from "../src/locale";
 import { conditionChanges } from "../src/result-conditions";
+import { searchEnded } from "./ask";
 import {
   fixture,
   reply as sendReply,
@@ -24,7 +25,7 @@ async function ask(page: Page, query: string) {
   await composer.fill(query);
   await composer.press("Enter");
   await expect(page.locator(".message.user").last()).toContainText(query);
-  await expect(composer).toBeEnabled();
+  await searchEnded(page);
 }
 
 const copy = {

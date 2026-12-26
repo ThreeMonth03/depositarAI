@@ -3,6 +3,7 @@ import { expect, test } from "@playwright/test";
 
 import { readReload } from "../src/search/reload";
 import { anonymousAccess } from "./access-fixture";
+import { searchEnded } from "./ask";
 import {
   advance,
   fixture,
@@ -92,6 +93,7 @@ async function earlier(
   await expect(page.locator(".result-card").first()).toContainText(
     "河川水質監測紀錄",
   );
+  await searchEnded(page);
   await search(page, "Birds");
   await expect(page.locator(".previous-results")).toHaveCount(1);
 }
@@ -644,7 +646,7 @@ test("two tabs recover the current version without resending a turn", async ({
   await search(other, "Only CSV");
   await expect(retry(other)).toBeVisible();
   await retry(other).click();
-  await expect(advance(other)).toBeEnabled();
+  await searchEnded(other);
   await expect(action(other, 2)).toBeVisible();
   await expect(advance(other)).toHaveValue("Only CSV");
   await expect(other.locator(".state-notice")).toHaveText(
@@ -670,7 +672,7 @@ test("a dropped search loses its button without offering a retry", async ({
   await expect(page.getByRole("alert")).toContainText("no longer kept");
   await expect(action(page, 1)).toHaveCount(0);
   await expect(page.getByRole("button", { name: /retry/i })).toHaveCount(0);
-  await expect(page.getByRole("textbox")).toBeEnabled();
+  await searchEnded(page);
   await expect(page.getByRole("textbox")).toBeFocused();
 });
 

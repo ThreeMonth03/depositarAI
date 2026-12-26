@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
+import { searchEnded } from "./ask";
 import { fixture, reply, results, search } from "./english-fixture";
 
 async function ask(page: Page, query: string) {
@@ -182,6 +183,7 @@ test("empty lists each accept their own vote", async ({ page }) => {
   await page.goto("/?lang=en");
   const answers = page.locator(".message.assistant");
   for (const version of [1, 2]) {
+    await searchEnded(page);
     await search(page);
     await expect(answers).toHaveCount(version);
     const answer = answers.last();

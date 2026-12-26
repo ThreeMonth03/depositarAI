@@ -6,6 +6,7 @@ import { expect, test } from "@playwright/test";
 
 import type { Overview, Reply } from "../src/api/endpoints";
 import { privateAccess } from "./access-fixture";
+import { searchEnded } from "./ask";
 
 const viewports = {
   desktop: { width: 1440, height: 900 },
@@ -211,6 +212,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
       await route.abort().catch(() => {});
     });
     try {
+      await searchEnded(page);
       await textbox(page).fill(followUp);
       await page.evaluate(() => window.scrollTo(0, 0));
       await textbox(page).press("Enter");
@@ -246,7 +248,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
       query: followUp,
       version: 0,
     });
-    await expect(textbox(page)).toBeEnabled();
+    await searchEnded(page);
   });
 
   test(`examples can be reviewed before submitting on ${device}`, async ({

@@ -1,14 +1,10 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
+import { ask } from "./ask";
+
 // The CI fixture reranker scores "火星探測影像" below the relevance floor for
 // every result, and "颱風路徑" above it for the first two results only.
-async function ask(page: Page, query: string) {
-  await page.getByRole("textbox", { name: "搜尋或追問" }).fill(query);
-  await page.getByRole("button", { name: "送出搜尋" }).click();
-  await expect(page.getByRole("textbox", { name: "搜尋或追問" })).toBeEnabled();
-}
-
 function lastAnswer(page: Page) {
   return page.locator(".message.assistant").last();
 }

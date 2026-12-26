@@ -3,6 +3,7 @@ import { expect, test } from "@playwright/test";
 
 import { boxKey } from "../src/map-area";
 import { privateAccess } from "./access-fixture";
+import { searchEnded } from "./ask";
 import { conditions, fixture, reply, results } from "./english-fixture";
 
 test("a box must still have an area after rounding for the search", () => {
@@ -403,6 +404,7 @@ test("drawing applies to the current result and keeps the two result groups", as
   await expect(unknown).toBeHidden();
   await latest(page).getByText("查看其他 1 筆可能相關的結果").press("Enter");
   await expect(unknown).toBeVisible();
+  await searchEnded(page);
   await query(page, "請繼續搜尋");
   await expect(
     latest(page).getByText(/框選範圍內 1 筆 · 無法確認 1 筆/),

@@ -12,6 +12,7 @@ import {
   serializeResultExport,
 } from "../src/search/export";
 import { anonymousAccess, privateAccess } from "./access-fixture";
+import { ask, searchEnded } from "./ask";
 
 const DATA_A = "data-" + "a".repeat(24);
 const DATA_B = "data-" + "b".repeat(24);
@@ -590,12 +591,7 @@ async function mockWebsite(page: Page, options: MockOptions = {}) {
   return calls;
 }
 
-async function ask(page: Page, query = "raw-prompt-sentinel 氣候") {
-  await page.getByRole("textbox", { name: "搜尋或追問" }).fill(query);
-  await page.getByRole("button", { name: "送出搜尋" }).click();
-  await expect(page.getByRole("textbox", { name: "搜尋或追問" })).toBeEnabled();
-}
-
+const defaultQuestion = "raw-prompt-sentinel 氣候";
 const exportMenu = (page: Page) => page.locator(".result-export > summary");
 const exportOption = (page: Page, format: "CSV" | "JSON") =>
   page
@@ -650,7 +646,7 @@ test("browser downloads the displayed snapshot without API, storage or link fetc
   });
   const calls = await mockWebsite(page);
   await page.goto("/");
-  await ask(page);
+  await ask(page, defaultQuestion);
   // The page loads the map and the English texts after the first result.
   await expect
     .poll(() => network.filter((url) => /map-canvas|locale-en/.test(url)))
@@ -697,7 +693,7 @@ test("refinements preserve an independent export for each accepted search", asyn
     },
   });
   await page.goto("/");
-  await ask(page);
+  await ask(page, defaultQuestion);
   const first = JSON.parse(await download(page, "JSON"));
   expect(first.metadata.requested_top_k).toBe(10);
   expect(first.metadata.turn_version).toBe(1);
@@ -723,12 +719,12 @@ test("zero-result browser files retain metadata and malformed export fields only
     },
   });
   await page.goto("/");
-  await ask(page);
+  await ask(page, defaultQuestion);
   expect(JSON.parse(await download(page, "JSON")).items).toEqual([]);
   expect(csvRows(await download(page, "CSV"))).toHaveLength(2);
   await ask(page, "再搜尋");
   await expect(exportOption(page, "JSON")).toBeDisabled();
-  await expect(page.getByRole("textbox", { name: "搜尋或追問" })).toBeEnabled();
+  await searchEnded(page);
   await expect(page.locator(".results").last()).toContainText("0 筆確認符合");
   const unavailable = page.getByText("目前無法下載這份清單。");
   await expect(unavailable).toHaveCount(0);
@@ -752,7 +748,7 @@ test("a rejected accepted reply cannot fall back to the previous export", async 
     },
   });
   await page.goto("/");
-  await ask(page);
+  await ask(page, defaultQuestion);
   await expect(exportOption(page, "JSON")).toBeEnabled();
   await ask(page, "unsupported request");
   await expect(exportOption(page, "JSON")).toBeDisabled();
@@ -772,7 +768,7 @@ test("a failed download reports the error only after choosing a format", async (
     };
   });
   await page.goto("/");
-  await ask(page);
+  await ask(page, defaultQuestion);
   const menu = page.locator("details.result-export");
   await menu.evaluate((element) => {
     // Opening the disclosure dispatches a queued toggle that clears errors.
@@ -799,7 +795,7 @@ test("failed reset preserves the old session but successful reset removes export
 }) => {
   await mockWebsite(page, { failReset: true });
   await page.goto("/");
-  await ask(page);
+  await ask(page, defaultQuestion);
   await page.getByRole("button", { name: "新搜尋" }).click();
   await expect(
     page.getByText("無法確認新搜尋是否完成，請重試。原有對話暫時保留。"),
@@ -842,7 +838,7 @@ test("BFCache clears the live click guard and late replies cannot restore export
     };
   });
   await page.goto("/");
-  await ask(page);
+  await ask(page, defaultQuestion);
   await page
     .getByRole("textbox", { name: "搜尋或追問" })
     .fill("late refinement");
@@ -888,7 +884,7 @@ test("expiry clears export state and each successful Blob URL is revoked once", 
     };
   });
   await page.goto("/");
-  await ask(page);
+  await ask(page, defaultQuestion);
   await download(page, "JSON");
   await page.clock.fastForward(100);
   expect(
@@ -914,7 +910,7 @@ test("owner restoration clears a previously authorized export", async ({
   let access: Access = privateAccess;
   await mockWebsite(page, { access: () => access });
   await page.goto("/");
-  await ask(page);
+  await ask(page, defaultQuestion);
   access = anonymousAccess;
   await page.evaluate(() =>
     window.dispatchEvent(

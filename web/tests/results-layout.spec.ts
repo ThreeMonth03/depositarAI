@@ -2,6 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import type { Reply } from "../src/api/endpoints";
+import { searchEnded } from "./ask";
 import { fixture, reply, results } from "./english-fixture";
 
 for (const width of [360, 1280]) {
@@ -29,7 +30,7 @@ for (const width of [360, 1280]) {
         }
         await expect(page.locator(".turn-heading")).toHaveCount(turn);
         await expect(page.locator(".turn-heading").last()).toBeFocused();
-        await expect(input).toBeEnabled();
+        await searchEnded(page);
         await expect(input).toBeInViewport({ ratio: 1 });
         await expect(send).toBeInViewport({ ratio: 1 });
         await expect(page.locator(".overview-text:visible")).toHaveCount(1);

@@ -17,6 +17,7 @@ import { getMessages } from "../src/locale";
 import { gap } from "../src/result-conditions";
 import { resultSections } from "../src/search/summary";
 import { privateAccess } from "./access-fixture";
+import { ask } from "./ask";
 
 type Search = NonNullable<TurnResult["search"]>;
 // reply overrides the turn result around the search, e.g. its status.
@@ -121,12 +122,6 @@ function card(
           : "match",
     condition_parts: parts,
   };
-}
-
-async function ask(page: Page, query: string) {
-  await page.getByRole("textbox", { name: "搜尋或追問" }).fill(query);
-  await page.getByRole("button", { name: "送出搜尋" }).click();
-  await expect(page.getByRole("textbox", { name: "搜尋或追問" })).toBeEnabled();
 }
 
 const latest = (page: Page) => page.locator(".results").last();
@@ -557,14 +552,7 @@ test("shows one disclosure for omitted conditions and none for applied filters",
     const width = locale === "en" ? 375 : 320;
     await page.setViewportSize({ width, height: 780 });
     await page.goto("/?lang=" + locale);
-    if (locale === "en") {
-      await page
-        .getByRole("textbox", { name: "Search or ask a follow-up" })
-        .fill("literal");
-      await page.getByRole("button", { name: "Search", exact: true }).click();
-    } else {
-      await ask(page, "literal");
-    }
+    await ask(page, "literal");
     const caption = notice(page).locator(".condition-caption");
     await expect(caption).toContainText("2042-11-29");
     await expect(caption).toHaveCSS("white-space", "normal");
@@ -751,9 +739,7 @@ test("unconfirmed filters name the requested place and language", async ({
     ["both", "Taipei City, Language English"],
     ["language", "Language English"],
   ]) {
-    const box = page.getByRole("textbox");
-    await box.fill(query);
-    await box.press("Enter");
+    await ask(page, query);
     await expect(page.locator(".results")).toHaveCount(
       query === "both" ? 1 : 2,
     );

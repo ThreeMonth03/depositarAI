@@ -6,6 +6,7 @@ import type {
   PublicTurnReply,
 } from "../src/generated/public-types";
 import { privateAccess } from "./access-fixture";
+import { ask, searchEnded } from "./ask";
 import { observeLateReply } from "./late-reply";
 
 const session = {
@@ -273,16 +274,10 @@ test("malformed successful turns keep prior results and require an explicit new 
     invalid = changed;
     sessions = 0;
     turns.length = 0;
-    const ask = async () => {
-      await page.getByRole("textbox", { name: "搜尋或追問" }).fill("河川水質");
-      await page.getByRole("button", { name: "送出搜尋" }).click();
-    };
-    await ask();
-    await expect(
-      page.getByRole("textbox", { name: "搜尋或追問" }),
-    ).toBeEnabled();
+    await ask(page, "河川水質");
     await expect(page.locator(".result-card:visible")).toHaveCount(1);
-    await ask();
+    await page.getByRole("textbox", { name: "搜尋或追問" }).fill("河川水質");
+    await page.getByRole("button", { name: "送出搜尋" }).click();
     await expect(page.getByRole("alert")).toContainText("請開始新搜尋");
     await expect(page.locator(".result-card:visible")).toHaveCount(1);
     await expect(
@@ -292,7 +287,7 @@ test("malformed successful turns keep prior results and require an explicit new 
     expect(sessions).toBe(1);
     await page.getByRole("button", { name: "＋ 新搜尋" }).click();
     await expect(page.locator(".result-card")).toHaveCount(0);
-    await ask();
+    await ask(page, "河川水質");
     await expect(page.locator(".result-card:visible")).toHaveCount(1);
     expect(turns).toEqual([
       { version: 0, token: "Bearer session-1" },
@@ -335,14 +330,10 @@ for (const end of ["the website", "the timer"] as const)
 
     await page.goto("/");
     const input = page.getByRole("textbox", { name: "搜尋或追問" });
-    const submit = async (query: string) => {
-      await input.fill(query);
-      await input.press("Enter");
-    };
-    await submit("河川水質");
+    await ask(page, "河川水質");
     await expect(page.locator(".result-card")).toHaveCount(1);
     if (end === "the website") {
-      await submit("只要 CSV");
+      await ask(page, "只要 CSV");
       const retry = page.getByRole("button", { name: "重試這次搜尋" });
       await expect(retry).toBeVisible();
       await input.fill("宜蘭的空氣品質");
@@ -421,12 +412,13 @@ test("an open page reads the replies of a newer site", async ({ page }) => {
   await page.getByRole("button", { name: "下載清單 JSON" }).click();
   await downloaded;
 
+  await searchEnded(page);
   await question.fill("只要 CSV");
   await question.press("Enter");
   const remove = page.getByRole("button", { name: "移除條件：CSV" });
   await remove.click();
   await expect(remove).toHaveCount(0);
-  await expect(question).toBeEnabled();
+  await searchEnded(page);
   await expect(page.getByRole("alert")).toHaveCount(0);
   // The summary of the last search can still be on its way.
   await page.unrouteAll({ behavior: "ignoreErrors" });

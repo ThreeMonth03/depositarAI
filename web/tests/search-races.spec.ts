@@ -4,6 +4,7 @@ import type { Page, Route } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import { questionTexts } from "../src/search/question-texts";
+import { searchEnded } from "./ask";
 import {
   advance,
   conditions,
@@ -73,6 +74,7 @@ test("a late summary belongs only to its own open results", async ({
   await page.goto("/?lang=en");
   const requested = page.waitForRequest("**/api/overview");
   await search(page, "Rivers");
+  await searchEnded(page);
   await requested;
   await search(page, "Lakes");
   const current = page.locator(".message.assistant").last();
@@ -132,6 +134,7 @@ test("a late failure leaves the newer answer and draft alone", async ({
   await page.goto("/?lang=en");
   const requested = page.waitForRequest("**/api/overview");
   await search(page, "Rivers");
+  await searchEnded(page);
   await requested;
   await search(page, "Lakes");
   await expect(page.locator(".overview-text")).toHaveText(/Lakes/);
@@ -303,6 +306,7 @@ test("a focused follow-up stays above the visible keyboard during a reply", asyn
   });
   await page.goto("/?lang=en");
   await search(page);
+  await searchEnded(page);
   await expect(page.locator(".results")).toBeVisible();
   await search(page, "Changes since 2021");
   await expect(page.locator(".search-progress")).toBeVisible();
@@ -357,6 +361,7 @@ test("new search clears both texts and the previous result actions", async ({
   });
   await page.goto("/?lang=en");
   await search(page);
+  await searchEnded(page);
   await expect(page.locator(".results")).toBeVisible();
   await search(page, "Find stations");
   await expect(page.locator(".search-progress")).toBeVisible();
@@ -431,7 +436,7 @@ for (const flow of [
           .click();
       }
       gate.release();
-      await expect(box).toBeEnabled();
+      await searchEnded(page);
       await expect(box).toHaveValue(draft);
       await expect(previous).toContainText(question);
       gate = hold();
@@ -697,7 +702,7 @@ test("a click in the box as a filter closes gets the next key", async ({
   const { x, y, width, height } = (await box.boundingBox())!;
   await page.mouse.click(x + width / 2, y + height / 2);
   gate.release();
-  await expect(box).toBeEnabled();
+  await searchEnded(page);
   await page.keyboard.type("a");
   await expect(box).toHaveValue("a");
   await expect(box).toBeFocused();

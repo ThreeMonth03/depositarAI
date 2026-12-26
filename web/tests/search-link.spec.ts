@@ -2,6 +2,7 @@ import type { Browser, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import { anonymousAccess, privateAccess } from "./access-fixture";
+import { searchEnded } from "./ask";
 import { conditions, fixture, reply, results } from "./english-fixture";
 
 const texts = {
@@ -77,6 +78,7 @@ for (const language of ["zh-TW", "en"] as const)
       await page.goto(`/?lang=${language}`);
       await search(page, language, question);
       await expect(page.locator(".results")).toHaveCount(1);
+      await searchEnded(page);
       await search(page, language, "CSV");
       await expect(page.locator(".message.user")).toHaveCount(2);
       const button = page.getByRole("button", { name: copy, exact: true });
@@ -132,6 +134,7 @@ for (const language of ["en", "zh-TW"] as const)
     await page.goto(`/?lang=${language}`);
     await search(page, language, question);
     await expect(page.locator(".results")).toHaveCount(1);
+    await searchEnded(page);
     await search(page, language, "2022");
     await expect(page.locator(".message.assistant")).toHaveCount(2);
     await box(page, language).fill("Unsent");

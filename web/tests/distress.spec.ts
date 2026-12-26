@@ -2,6 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import { namesSubject } from "../src/crisis-lines";
+import { ask } from "./ask";
 
 const languages = {
   "zh-TW": {
@@ -15,13 +16,6 @@ const languages = {
 } as const;
 const NUMBERS = ["1925", "1995", "1980", "119"];
 
-async function ask(page: Page, query: string) {
-  const composer = page.getByRole("textbox");
-  await composer.fill(query);
-  await composer.press("Enter");
-  await expect(composer).toBeEnabled({ timeout: 15_000 });
-}
-
 const lastReply = (page: Page) => page.locator(".message.assistant").last();
 const numbers = (area: Page | Locator) => area.locator('a[href^="tel:"]');
 
@@ -32,7 +26,7 @@ for (const [language, copy] of Object.entries(languages)) {
     }) => {
       await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
       await page.goto(`/?lang=${language}`);
-      await ask(page, "求助測試");
+      await ask(page, "求助測試", 15_000);
 
       const reply = page.locator(".message.assistant").last();
       await expect(reply).toContainText(copy.opening);
@@ -68,7 +62,7 @@ for (const [language, copy] of Object.entries(languages)) {
 
 test("a wrong reply leads to the search with one click", async ({ page }) => {
   await page.goto("/?lang=zh-TW");
-  await ask(page, "求助測試");
+  await ask(page, "求助測試", 15_000);
   const search = page.getByRole("button", { name: "我是要找資料集" });
   await expect(search).toBeVisible();
   // Nobody is asked to share such a message.
@@ -84,11 +78,11 @@ test("no link is offered for a question that brings the help lines", async ({
   const copy = page.getByRole("button", {
     name: /Copy link|Copy current search/,
   });
-  await ask(page, "suicide rates by county");
+  await ask(page, "suicide rates by county", 15_000);
   await expect(lastReply(page).locator(".help-note + .results")).toHaveCount(1);
   await expect(copy).toHaveCount(0);
   // The line moves on with the next question, but the first one stays as it is.
-  await ask(page, "typhoon tracks");
+  await ask(page, "typhoon tracks", 15_000);
   await expect(page.locator(".message.assistant")).toHaveCount(2);
   await expect(page.locator(".help-note")).toHaveCount(0);
   await expect(copy).toHaveCount(0);
@@ -96,12 +90,12 @@ test("no link is offered for a question that brings the help lines", async ({
 
 test("a search works before and after the reply", async ({ page }) => {
   await page.goto("/?lang=zh-TW");
-  await ask(page, "颱風路徑");
-  await ask(page, "求助測試");
+  await ask(page, "颱風路徑", 15_000);
+  await ask(page, "求助測試", 15_000);
   const reply = page.locator(".message.assistant").last();
   await expect(reply.locator('a[href^="tel:"]')).toHaveText(NUMBERS);
   await expect(reply.locator(".turn-notice")).toHaveCount(0);
-  await ask(page, "颱風路徑");
+  await ask(page, "颱風路徑", 15_000);
   await expect(page.locator(".message.assistant").last()).toContainText(
     "颱風路徑",
   );
@@ -117,7 +111,7 @@ for (const [language, query] of [
     }) => {
       await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
       await page.goto(`/?lang=${language}`);
-      await ask(page, query);
+      await ask(page, query, 15_000);
       const reply = lastReply(page);
       await expect(numbers(reply)).toHaveText(NUMBERS);
       await expect(reply.locator(".help-note")).toContainText(
@@ -135,13 +129,13 @@ for (const [language, query] of [
 test("one line follows the last typed message", async ({ page }) => {
   await page.goto("/?lang=zh-TW");
   const line = page.locator(".help-note");
-  await ask(page, "颱風路徑");
+  await ask(page, "颱風路徑", 15_000);
   await expect(line).toHaveCount(0);
-  await ask(page, "用 Python 畫自殺率");
+  await ask(page, "用 Python 畫自殺率", 15_000);
   await expect(lastReply(page).locator(".results")).toHaveCount(0);
   await expect(numbers(lastReply(page))).toHaveText(NUMBERS);
   // A second match moves the line, and a filter goes on with the same search.
-  await ask(page, "自傷通報");
+  await ask(page, "自傷通報", 15_000);
   await expect(line).toHaveCount(1);
   await expect(lastReply(page).locator(".help-note + .results")).toHaveCount(1);
   const filters = page.getByRole("group", { name: "調整搜尋條件" });
@@ -151,7 +145,7 @@ test("one line follows the last typed message", async ({ page }) => {
   await expect(page.locator(".message.assistant")).toHaveCount(4);
   await expect(line).toHaveCount(1);
   await expect(lastReply(page).locator(".help-note + .results")).toHaveCount(1);
-  await ask(page, "颱風路徑");
+  await ask(page, "颱風路徑", 15_000);
   await expect(lastReply(page).locator(".results")).toHaveCount(1);
   await expect(line).toHaveCount(0);
 });
@@ -161,7 +155,7 @@ test("the line moves with more results, and is read out once before them", async
 }) => {
   await page.goto("/?lang=zh-TW");
   const spoken = page.locator(".turn-announcement");
-  await ask(page, "氣候觀測樣本，自殺");
+  await ask(page, "氣候觀測樣本，自殺", 15_000);
   await expect(spoken).toHaveText(/^如果你或身邊的人需要聊聊，.*119。.*筆/);
   await page.getByRole("button", { name: "載入更多結果" }).click();
   await expect(page.getByText("已載入更多結果", { exact: true })).toBeVisible();
@@ -177,8 +171,8 @@ test("the line comes before the one about changed conditions", async ({
   await page.goto("/?lang=zh-TW");
   const spoken = page.locator(".turn-announcement");
   const both = lastReply(page).locator(".help-note, .condition-changes");
-  await ask(page, "找氣候觀測樣本，只要 PDF");
-  await ask(page, "改成 CSV，自殺");
+  await ask(page, "找氣候觀測樣本，只要 PDF", 15_000);
+  await ask(page, "改成 CSV，自殺", 15_000);
   await expect(both).toHaveText([/1925/, /^新增：CSV。移除：PDF。/]);
   await expect(spoken).toHaveText(/119。 [^。]+。 新增：CSV。/);
   await page.getByRole("button", { name: "載入更多結果" }).click();
@@ -186,7 +180,7 @@ test("the line comes before the one about changed conditions", async ({
   await expect(both).toHaveText([/1925/, /^新增：CSV。移除：PDF。/]);
   await expect(spoken).not.toHaveText(/1925|CSV/);
   // The help for a person in distress comes without that line.
-  await ask(page, "求助測試");
+  await ask(page, "求助測試", 15_000);
   await expect(both).toHaveCount(0);
   await expect(spoken).toHaveText(/^聽起來你現在很難受。/);
   await expect(spoken).not.toContainText("條件");
@@ -194,7 +188,7 @@ test("the line comes before the one about changed conditions", async ({
 
 test("the full help text never comes with the line", async ({ page }) => {
   await page.goto("/?lang=zh-TW");
-  await ask(page, "求助測試，自殺");
+  await ask(page, "求助測試，自殺", 15_000);
   await expect(numbers(page)).toHaveText(NUMBERS);
   await expect(page.locator(".crisis-lines")).toHaveCount(1);
   await expect(page.locator(".help-note")).toHaveCount(0);
@@ -208,7 +202,7 @@ test("shows the line above an error", async ({ page }) => {
       json: { error: { code: "upstream_unavailable" } },
     }),
   );
-  await ask(page, "自殺防治");
+  await ask(page, "自殺防治", 15_000);
   await expect(page.getByRole("alert")).toBeVisible();
   await expect(numbers(page)).toHaveText(NUMBERS);
   await expect(page.locator(".turn-announcement")).toContainText("1925");
