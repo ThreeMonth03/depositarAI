@@ -91,9 +91,8 @@ def _chinese_publisher(
         return Found((begin, _data_end(text, match.end())), "other")
     if starts_list(text[match.end() :]):
         return Found((begin, match.end()), "other")
-    if names and phrase and (
-        item := _chinese_name(phrase, begin, match.end(), names)
-    ):
+    item = _chinese_name(phrase, begin, match.end(), names) if names else None
+    if item:
         return item
     if "或" in phrase and (match["zh"] or names):
         return Found((begin, _data_end(text, match.end())), "other")
