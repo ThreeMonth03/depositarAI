@@ -13,7 +13,9 @@ from typing import Any
 from depositarai import private_io
 from depositarai.serialization import strict_json
 
-NAMESPACE = os.environ.get("SITE_NAMESPACE", "depositarai")
+# Remove after 2027-03-31: earlier settings lacked environment.
+LEGACY_NAMESPACE = "depositarai-shadow"
+NAMESPACE = os.environ.get("SITE_NAMESPACE", LEGACY_NAMESPACE)
 API = "conversation-api"
 SLOT = "depositarai-catalog-slot"
 FIRST_SLOTS = ("first", "seed")

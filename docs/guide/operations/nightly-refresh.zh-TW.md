@@ -1,0 +1,405 @@
+# 每晚更新
+
+以下說明暫以英文提供。暫停更新和舊設定的說明請見下方中文段落。
+
+Run [`site`](../operations.md) to see the serving slot, the last result and the next start.
+
+Every night, the site copies the metadata of all public datasets again. If something has changed, it
+builds a new copy of the index and of the search API beside the old one, checks it, and then moves
+the searches to it. Such a copy is called a slot. Until the last step, visitors use the old one.
+
+**After a failed night, the site normally runs on with the old catalog,** so nobody has to get up
+for it. **But see the same day whether [a slot is still
+`pending`](recovery.md#finish-an-interrupted-refresh),** also if the searches work. With one, no
+refresh and no release starts, and the hourly check stops too. You can still [take out a
+dataset](withdraw-a-dataset.md) yourself.
+
+## What happens at night
+
+| Time (UTC) | What happens |
+| --- | --- |
+| 19:30 | The refresh starts, and never later than 19:32. |
+| until 20:35 | It reads the source twice, builds the new slot and checks it. |
+| 20:40 | It checks the new slot again, and moves the searches to it. |
+| 20:45 | The last moment for going back to the old slot |
+| 20:46 | systemd stops a refresh that still runs. |
+
+Don't release, repair or test during this time. [What runs when](../operations.md#what-runs-when)
+has the exact limits, also in Taiwanese time.
+
+A second timer runs every hour. It asks the source which datasets are still public, and [takes the
+others out of the search](withdraw-a-dataset.md).
+
+## See whether it worked
+
+For the result and the log, see [Did the nightly refresh work?](../operations.md#did-the-nightly-refresh-work).
+Use the following tables for the details of a particular night.
+
+| `status` | What it means | What to do |
+| --- | --- | --- |
+| `refreshed`, `unchanged` | It worked. With `unchanged`, there was nothing new for the search. | Nothing, unless `reason` starts with `files_`. Then it couldn't read [the files of new datasets](#files-of-new-datasets). |
+| `skipped` | It had started already that day, and was cut off early. It starts only once a day. | [See whether a slot is `pending`](recovery.md#finish-an-interrupted-refresh). If not, there is nothing to do, as long as `last_success_at` is less than 50 hours old. |
+| `deferred` | There wasn't enough time or room for the new slot. | Nothing, if `last_success_at` is less than 50 hours old. Otherwise read `reason` in the log: `prepare_deadline` and `promotion_window_missed` are about time, and `scheduler_capacity` is about CPU, memory or GPUs. If a new site has no room in its second night, start `install` again. It stops the first search API, which nothing uses any more. |
+| `paused` | The refresh waits for you. | Look up `reason` [below](#it-has-paused). |
+| `failed` | Something broke. | First [see whether a slot is `pending`](recovery.md#finish-an-interrupted-refresh). Then read `stage`, `exception` and `error_code` in the log. The next table has the usual reasons. |
+
+| If it has failed with | What to do |
+| --- | --- |
+| `refresh_space` | The disk has no room for a new catalog, so the refresh stopped before it changed anything. `next_step` says how much is missing. [Make room](#make-room-on-the-disk) before the next night. |
+| `outside_start_window` | The timer started at the wrong time. [Install it again](release.md#finish). |
+| `start_window_missed_after_lock` | It began on time, but had to wait too long for the machine. Look what else worked at that time. The next night does it again. |
+| `k3s_refresh_file_limit_invalid` | A number under `refresh.files` in the settings is too small. `next_step` names it and the smallest one. Correct it, and start `install` again. |
+| `k3s_refresh_journal_missing` | The record `refresh.json` isn't in the refresh root. See whether this is the right folder, and [what is running](recovery.md#see-what-is-running), before you put back a copy. |
+| `k3s_refresh_revision_mismatch` | The code of the refresh isn't the version of the site. On a site from `install`, start `install` again. Otherwise, [give the refresh the version that runs](release.md#finish). |
+| `product_operation_busy` | Another program had the lock. Find out who worked on the site at that time. The next night does it again. |
+| `catalog_datasets_to_embed_limit` | More than 50 datasets need new vectors, and these are more than 5 % of all. One night may be too short for that. [Build the index again](#when-the-index-must-be-built-again). |
+
+`stage` in the log says how far it came, and `seconds` how long each step took. These are the steps
+in the order of the night:
+
+| `stage` | What the refresh did there | If it has failed there, look at |
+| --- | --- | --- |
+| `config`, `initialize`, `certificates` | It read its settings and checked its certificates. | The settings file, and [the certificates](certificates.md#see-what-expires) |
+| `verify_active` | It compared the site with its own record. | [What is running](recovery.md#see-what-is-running) |
+| `disk_space` | It looked for room for a new catalog. | [The room on the disk](#make-room-on-the-disk) |
+| `sync_source` | It read the source, and some files of new datasets. | Whether the source answers. The next night does it again. |
+| `scheduler_capacity` | It looked for room for the new slot. | `reason` |
+| `prepare_candidate`, `retire_previous`, `stage_candidate` | It wrote the new catalog, deleted the slot before last, and built the new index. | The Pods `opensearch-search` and `filtered-embedding`, and the room on the disk |
+| `deploy_candidate`, `candidate_readiness` | It started the new search API. | `kubectl describe pod` of the newest `conversation-api` |
+| `wait_for_promotion` to `commit`, `recover` | It moved the searches, or went back. | Whether there is [a `pending` slot](recovery.md#finish-an-interrupted-refresh) |
+
+### It has paused
+
+Start with the reason in `site` or the result of the refresh. A pause leaves the
+serving slot in place.
+
+| `reason` | What it means | What to do |
+| --- | --- | --- |
+| `catalog_rejected` | Somebody went back to the catalog of the night before. | When the source is right again, [let the refresh run](recovery.md#leave-a-wrong-catalog). |
+| `refresh_recipe_changed` | The new version of the program builds the catalog in another way. The copy from before is your way back to the old version, so the refresh doesn't delete it without your word. | If you no longer want to go back, [accept it](#accept-a-large-change). |
+| `refresh_missing_limit` | More than 20 datasets are gone. Those that the hourly check has taken out don't count. That check has [a limit of its own](../reference/catalog.md#if-the-hourly-check-fails). | [Look at them, and accept it](#accept-a-large-change). |
+| `refresh_changed_limit` | More than 200 datasets have changed. | The same. If you have just released a new version, read first [what a new version does](#after-a-version-that-fills-a-new-field). |
+| `refresh_unconfirmed_missing` | Twice, the source sent fewer datasets than it counted, and it doesn't confirm that all the missing ones are gone. | See whether the source works. The refresh tries again the next night. |
+| `refresh_count_anomaly` | There are more than twice as many datasets as before. | See whether the source is right. If so, [build the index again](#when-the-index-must-be-built-again). |
+| `catalog_embedding_identity_changed` | The vectors of the index come from another model. | [Build the index again](#when-the-index-must-be-built-again). |
+
+With `refresh_recipe_changed`, you can take your time. The alarm `refresh_failed` comes each night
+until you decide, but the hourly check still takes withdrawn datasets out of both copies. After you
+have accepted it, the next refresh can delete the old copy even if its new index fails.
+
+### Accept a large change
+
+This is also for the hourly check, if its log says `anomaly`. The names are those of [the
+check](#check-it-without-running-it).
+
+1. **See what is different.** Check `found_at`, because old entries stay in the list.
+   A change at the source shows up to five examples. An entry with `k3s-refresh-retirement` asks
+   about the copy from before a new version: `catalogs.active` should be the slot that
+   [`site`](../operations.md) prints, and `catalogs.previous` is the one that would be deleted.
+
+    ```sh
+    as_refresh python3 -I -B scripts/depositarai.py k3s-difference "$REFRESH_CONFIG"
+    ```
+
+2. **Look at the source.** Open some of these datasets there. **Stop if** the source has a problem,
+   for example if it shows only half of its datasets. When it is repaired, the next run goes on by
+   itself.
+3. **Accept it.** Set `difference` to the value of the entry that you have checked:
+
+    ```sh
+    as_refresh python3 -I -B scripts/depositarai.py k3s-difference "$REFRESH_CONFIG" \
+      --accept "$difference"
+    ```
+
+    It must print `"status": "accepted"`. With `unknown`, there is a newer change, so start again
+    with step 1.
+
+Each approval lasts 30 hours and covers only the exact change. The hourly check still asks
+the source about each missing dataset before it takes it out. A new version of the program can
+compare more than the one before, such as the size of a file. Then the refresh asks once more.
+
+If the log says `differences_unreadable`, delete `differences.json`. The next run that needs
+approval writes it again.
+
+### After a version that fills a new field
+
+A new version of the code can fill a field in many datasets at once, for example a location that it
+finds in their files. The pull request says so, and `RECIPE_VERSION` in
+[identity.py](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/catalog/build/identity.py)
+is higher than before. Then the change isn't at the source, but it counts toward the same limit:
+
+| When | What happens | What you do |
+| --- | --- | --- |
+| Release | The new version still uses the old catalog, so visitors don't see the new field yet. | Nothing |
+| First night | The refresh stops with `refresh_changed_limit`. Visitors keep the old catalog. | [Accept the change](#accept-a-large-change) before the next night. The number should be about the one in the pull request. |
+| Second night | The refresh builds the new catalog and moves the searches to it. | Search for something that only the new field can find. |
+
+With 200 datasets or fewer, the first night already does what the second one does here.
+
+The night after that, the refresh pauses with `refresh_recipe_changed`, because it would delete the
+last catalog of the old version. [Accept it](#accept-a-large-change) when you no longer want to go
+back.
+
+## Files of new datasets
+
+The search also finds words that are only in a file: the column names of a CSV file, and the
+beginning of a PDF file. So each night, the refresh downloads up to 30 files whose text isn't in the
+catalog yet. Each dataset gets one file before any gets its second, and the files that changed last
+come first. A file that is too large for the rest of the night waits, and a smaller one goes first.
+A new site has none of these texts on its first day, and needs about half a year for 5,000 files.
+
+A new version of the program that reads the files can sometimes read more. So the refresh reads some
+old files once again after the new ones: CSV files with a single column, files whose encoding was
+only a guess, and PDF files with little text. If the new text has fewer columns or is at least a tenth
+shorter, the old one stays.
+
+A CSV file that was read before keeps its column names, and gets no description of its layout until
+its source changes or a second reading finds more.
+
+It reads only files on the address of the CKAN site itself, and only if CKAN knows their size and
+the time of their last change. A file at another address stays unread.
+
+A problem with one file doesn't change the rest of the night. If the new catalog can't be built with
+the new texts, that night is lost, and the next one goes without files. The same file gets three
+tries at most. `files` in the log says what came out:
+
+| In `files` | What it counts |
+| --- | --- |
+| `read` | Files whose text is in the new catalog |
+| `partial` | PDF files in `read` with some pages that have no text, such as scanned ones |
+| `reread` | Old files that were read again |
+| `kept` | Those of them that keep their old text, also because nothing has changed |
+| `empty` | Files without any text, such as scans |
+| `unknown_columns` | CSV files with data in which the column names can't be told |
+| `unreadable` | Files that aren't what their format says |
+| `failed` | Files that couldn't be downloaded or read. They get a second try the next night and a third one a week later. |
+| `waiting` | Files for later nights |
+
+If it ended early, `stopped_by` says why. The last four also stand as `reason` in `last-run.json`,
+with `files_` before them:
+
+| `stopped_by` | What it means | What to do |
+| --- | --- | --- |
+| `time_up` | The minutes for the files were over. | Nothing. The rest comes in the next nights. |
+| `many_changes` | So many datasets have changed at the source that there was no room for files. | Nothing |
+| `last_night_unused` | The night before read files, but its catalog didn't get to the site. This night goes without files, in case they were the reason. | Find out why that night failed. |
+| `reader_not_started` | The Pod that reads the files wasn't ready within a minute. | Look at `kubectl --namespace "$SITE_NAMESPACE" describe deployment resource-extractor` and at the newest events. The Pod needs its image and 512 MiB of free memory. |
+| `reader_failed` | Three files in a row broke the reader, or it didn't come back after one. | Nothing in the first two nights, because the same files get a second try. If it stays, the reader is broken, so open an Issue. |
+| `source_refused` | Three downloads in a row failed. Or the `robots.txt` of the source forbids files, or can't be read. | Open its `robots.txt` and one of the new files in a browser. If the source doesn't want this, [turn it off](#how-much-a-night-may-read). |
+| `step_failed` | The program made a mistake. The log says `k3s_refresh_files_failed` and the kind of error. | If it stays, open an Issue. |
+
+The refresh asks for a file without a text again only if its entry at the source changes, or if a new
+version of the program may read more. The list of these files is `files.json` in the refresh root. To
+ask for all of them again, for example after three nights that failed for another reason, delete it.
+If the refresh can't read it, the log says `k3s_refresh_files_list_damaged`. The refresh then renames it to
+`files.json.damaged` and starts a new list.
+
+`k3s_refresh_reader_failed` in the log means that the refresh couldn't start or stop the Pod
+`resource-extractor`. If it still runs in the morning, the next night stops it, unless you turn the
+reading off. Then stop it yourself with
+`kubectl --namespace "$SITE_NAMESPACE" scale deployment resource-extractor --replicas=0`.
+
+### How much a night may read
+
+These limits are `refresh.files` in the settings file of `install`. You need to write only what you
+change, for example `refresh: {enabled: true, files: {per_night: 0}}` to turn the reading off:
+
+| Limit | Default | Why |
+| --- | --- | --- |
+| `per_night` | 30 | So many files take about 7 minutes, and give the index about 200 new vectors. |
+| `reread_per_night` | 3 | Of the files of a night, at most so many are old ones that are read again. New files are more useful. 0 turns this off. |
+| `minutes` | 10 | The refresh has 25 minutes for reading the source, and the metadata takes about 7 of them. |
+| `mebibytes` | 200 | This is twice what 30 files usually have. It keeps a night with huge files short. |
+| `pause_seconds` | 10 | depositar asks for this pause between two requests. If the `robots.txt` of the source asks for a longer one, the refresh keeps to that. |
+
+### If a file is harmful
+
+Anybody who can publish a dataset can publish a harmful file. So the refresh doesn't open the files
+itself. It sends them to `resource-extractor`, a Pod that runs only during these minutes, with no
+way into the network, no secrets and a user of its own. In it, each file gets a new process, which
+ends after 25 seconds at the latest. If a file leaves another process behind, the whole container
+ends and starts again.
+
+One risk stays. A file that takes over its process can falsify its own text. If it also takes over
+the service beside it, it can change the texts of the files that are read after it in the same
+night. The refresh cleans all texts in the same way as the metadata, so the harm ends at wrong words
+in the search.
+
+<a id="if-it-cant-be-taken-out"></a>
+<a id="where-it-still-is"></a>
+
+## Withdraw a dataset
+
+If a dataset is no longer public, the hourly check takes it out of the search by itself. To do it
+now, or to delete the copies too, follow [Withdraw a dataset](withdraw-a-dataset.md).
+
+## Check it without running it
+
+This checks the certificates, the index, and that the searches go to the slot in the record. It
+changes nothing, and you can do it at any time when the refresh isn't running:
+
+```sh
+as_refresh python3 -I -B scripts/depositarai.py k3s-refresh "$REFRESH_CONFIG" --preflight
+```
+
+Before that, set the [names in the commands](../operations.md#names-in-the-commands).
+
+The output also says how long the refresh may still use the cluster. `days_left` under `kubeconfig`
+counts the days until its certificate ends. At 30 days, [renew
+it](k3s-update.md#4-see-that-it-worked). If it can't be read, `code` is
+`refresh_certificate_unavailable`, so compare the path in [the settings](#the-settings). With a token
+in place of a certificate, `code` is `refresh_token_no_expiry`.
+
+If the refresh is off, this check fails, because its settings are missing. Then [see what is
+running](recovery.md#see-what-is-running), and search on the site instead.
+
+## Make room on the disk
+
+The refresh starts only if the disk has twice the room of the present catalog and its index. `df -h
+"$REFRESH_ROOT"` shows what is free. If the refresh can't measure the two, `next_step` says `Check
+the catalog and index sizes`. Then see whether the [index is
+damaged](recovery.md#the-index-is-gone-or-damaged).
+
+Once a month, look at the size of `cache` in the refresh root. Nothing deletes the old catalogs in
+`cache/bundles` and `cache/snapshots`. One for 3,700 datasets has about 30 MB. When the disk gets
+full:
+
+1. Turn the timer off, and wait until the service has ended.
+2. Move old catalogs to another disk, or delete them. They are read-only, so this needs `sudo`.
+   These must stay: the ones that the record names as `active`, `previous` and `pending`, the `seed`
+   in the settings, and what `cache/latest.json` names.
+3. Turn the timer on again.
+
+The refresh cleans `cache/runs` itself and keeps the last 14 reports. `metadata_run_kept` or
+`metadata_runs_kept` in its log means that it couldn't delete some. The volume of the index needs
+room for three catalogs: the first one, the one in use, and the new one.
+
+## When the index must be built again
+
+The refresh [copies the vectors](../reference/catalog-build.md#what-a-refresh-reuses) of all
+datasets that haven't changed. It can't do that when the model for the vectors changes, or the rules
+that make the search text. Then the site needs a new first catalog, and nobody can search for hours
+while you [make it anew](update-the-site.md#make-the-catalog-anew). If your site isn't from
+`install`, [rebuild it from empty storage](recovery.md#rebuild-from-empty-storage) instead.
+
+A record of more than 1 MiB doesn't get into the catalog. The result names up to 20 of them in
+`oversized_record_ids`. If more than 5 records can't be used, and more than 2 % of all, the refresh
+fails.
+
+## Turn it on or off
+
+[`install`](install.md#the-refresh-at-night) turns the refresh on with the first installation, as
+the example settings say. The refresh runs as your account, and its root is the folder of the site.
+
+- **Off:** write `refresh: {enabled: false}` into your settings, and start `install`. The site keeps
+  its last catalog, and you can still [withdraw a dataset](withdraw-a-dataset.md) yourself.
+- **On again:** write `refresh: {enabled: true}`, and start `install`. If the site is from the time
+  before there was this setting, first type the last two commands of [Install
+  Kubernetes](install.md#install-kubernetes).
+
+### The folder for the result
+
+Everybody may read this folder, because it holds only the status of the last run, its times, and why
+it stopped. It must belong to the
+account that runs the refresh. If this is yours:
+
+```sh
+sudo install -d -m 0755 -o "$(id -un)" /var/lib/depositarai-refresh-status
+```
+
+### Rights in the cluster
+
+After `install`, the refresh uses the kubeconfig of your account, which may do everything. So you
+need this part only if the refresh has an account and a Kubernetes user of its own, as on our site.
+`REFRESH_KUBECONFIG` is the `kubeconfig` in [its settings](#the-settings). This shows the name of
+the user:
+
+```bash
+refresh_user=$(as_refresh kubectl --kubeconfig "$REFRESH_KUBECONFIG" auth whoami \
+  --output 'jsonpath={.status.userInfo.username}') && echo "$refresh_user"
+```
+
+This name must be in `refresh.user` in the values of the site. The chart then gives the user the
+rights to build a new search API, move the Service to it and delete the old one, to see how much
+room the node has, and to change the [list of withdrawn
+datasets](withdraw-a-dataset.md#prepare-the-list) and the
+[notice](release.md#tell-visitors-about-the-work).
+
+Then check each right. Set `list_name` to the ConfigMap in `inputs.withdrawals`, and `notice_name`
+to the one in `inputs.notice`:
+
+```bash
+may() {
+  printf '%s: ' "$*"
+  as_refresh kubectl --kubeconfig "$REFRESH_KUBECONFIG" --namespace "$SITE_NAMESPACE" auth can-i "$@"
+}
+for verb in get list watch create patch delete; do may "$verb" deployments.apps; done
+for verb in create delete; do may "$verb" configmaps; may "$verb" secrets; done
+for name in service/conversation-api "configmap/$list_name" "configmap/$notice_name"; do
+  for verb in get patch; do may "$verb" "$name"; done
+done
+may list endpointslices.discovery.k8s.io
+may list nodes
+may list pods --all-namespaces
+echo "These must be no:"
+may create secrets --all-namespaces
+for verb in get patch; do may "$verb" configmaps; may "$verb" secrets; done
+```
+
+**Stop if** a line before `These must be no:` says `no`, or a line after it says `yes`.
+
+<a id="the-settings"></a>
+
+### 設定
+
+`install` writes `refresh-settings.json` into the folder of the site, and writes it anew each time.
+So change `~/my-site/site.yaml` and not this file. Only the account of the refresh may read it, and
+all paths in it are absolute. If the refresh is off, the file has only `environment`, `root`,
+`kubeconfig`, `api_key` and `seed`, because [the command that takes out a
+dataset](withdraw-a-dataset.md) needs nothing else:
+
+| Key | What it is |
+| --- | --- |
+| `environment` | 網站的命名空間和[你使用的 CKAN 網站](another-ckan-site.md)，以 JSON 表示。舊檔案如果沒有 `environment`，就會使用 `depositarai-shadow` 命名空間和 depositar。 |
+| `root` | The refresh root, which is `REFRESH_ROOT` in the commands |
+| `cache_claim` | The claim whose volume is the folder `cache` in the root |
+| `kubeconfig` | The way into the cluster |
+| `api_key`, `admin_password`, `ca` | The files with the key of the search API, the administrator's password for the index, and the CA of the index |
+| `embedding`, `seed` | How the vectors were computed, and what the first catalog is. Its slot is `first` on a new site and `seed` on an older one. |
+| `files` | [How much a night may read](#how-much-a-night-may-read) |
+
+<a id="prepare-the-list"></a>
+
+## Offer the catalog as a file
+
+Visitors can download the whole catalog and search it with their own tools. The home page then links
+to the page `/catalog`, also without JavaScript. The page has the file `catalog.sqlite.gz`, its size
+and date, the guide and the local search program. To turn this on, name the claim of the cache once.
+On a site from `install`, write `inputs: {catalogDownload: cache}` into `~/my-site/site.yaml`, and
+start `install` again. On another site, do it in a [release](release.md). `CACHE_CLAIM` is the
+`cache_claim` of the settings:
+
+```sh
+make release ARGS="$SITE --set-string inputs.catalogDownload=$CACHE_CLAIM"
+```
+
+The refresh writes the file at its end, and withdrawn datasets are not in it. If that fails, the
+refresh still counts as done, the log says `k3s_refresh_catalog_file_failed`, and the address
+answers 404. The hourly check writes the file again when it is missing or no longer right.
+
+In version 2, `site` gives the `schema_version` and a fresh `snapshot_id` for each copy.
+The program uses that ID to detect old references. In `files`, `canonical_format` gives
+the recognized format beside the publisher's spelling. For example, `text/csv` gives
+`CSV`. The years in `datasets` come from the declared start and end.
+
+The file has what the site publishes, and what the refresh read from CSV and PDF files. Contact
+persons, e-mail addresses and telephone numbers are left out as far as the program recognises them.
+Names in descriptions stay, because authors belong to a record. Whoever wants a correction asks the
+publisher of the dataset.
+
+You can make such a file for any other CKAN site too, from its saved records and without the
+contents of files:
+
+```sh
+PYTHONPATH=src python3.13 -m depositarai.catalog.export records.jsonl --site https://ckan.example.org
+```

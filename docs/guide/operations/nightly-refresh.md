@@ -356,7 +356,7 @@ dataset](withdraw-a-dataset.md) needs nothing else:
 
 | Key | What it is |
 | --- | --- |
-| `environment` | The namespace of the site, and [your CKAN site](another-ckan-site.md) as JSON. Older files use the default namespace and depositar. |
+| `environment` | The namespace of the site, and [your CKAN site](another-ckan-site.md) as JSON. Files without `environment` use `depositarai-shadow` and depositar. |
 | `root` | The refresh root, which is `REFRESH_ROOT` in the commands |
 | `cache_claim` | The claim whose volume is the folder `cache` in the root |
 | `kubeconfig` | The way into the cluster |

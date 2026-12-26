@@ -31,7 +31,7 @@ def settings_file(path: Path):
     """Read a refresh configuration, even without environment."""
     data = strict_json(read_bounded(path, record.MAX_BYTES))
     namespace = data.get("environment", {}).get(
-        "SITE_NAMESPACE", record.NAMESPACE
+        "SITE_NAMESPACE", record.LEGACY_NAMESPACE
     )
     root = Path(data["root"])
     if not root.is_absolute() or not str(root).isprintable():

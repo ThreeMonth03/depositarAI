@@ -10,7 +10,11 @@ import pytest
 import yaml
 
 from depositarai.operations import cli
-from depositarai.operations.deployment.refresh import record, status
+from depositarai.operations.deployment.refresh import (
+    inspection,
+    record,
+    status,
+)
 from depositarai.operations.deployment.release import settings, units
 
 COMMIT = "a" * 40
@@ -188,6 +192,17 @@ def report(capsys, *args: str, code: int = 0):
     out, err = capsys.readouterr()
     assert SECRET not in out and not err
     return json.loads(out)
+
+
+def test_settings_without_environment_keep_the_old_namespace(
+    site, monkeypatch
+):
+    monkeypatch.setenv("SITE_NAMESPACE", "library")
+    data = json.loads(site.config.read_bytes())
+    del data["environment"]
+    site.write(site.config, data)
+    namespace, _, _ = inspection.settings_file(site.config)
+    assert namespace == "depositarai-shadow"
 
 
 def test_install_without_unit(site, capsys):
