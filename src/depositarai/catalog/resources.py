@@ -23,7 +23,6 @@ MAX_RESOURCE_NAME_CHARS = 160
 MAX_INDEX_TEXT_CHARS = 8192
 MAX_URL_CHARS = 2048
 MAX_SLUG_CHARS = 256
-DOI_TEXT = r"10\.[0-9]{4,9}/[A-Za-z0-9._/%~+;()-]+"
 DATASET_URL_PREFIX = SITE.address + "/dataset/"
 PUBLISHER_URL_PREFIX = SITE.address + "/organization/"
 PUBLISHER_SLUG = re.compile(r"[a-z0-9_-]{2,100}")

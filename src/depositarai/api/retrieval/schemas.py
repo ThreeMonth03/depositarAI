@@ -33,7 +33,6 @@ from depositarai.catalog.query import (
     normalize_query,
 )
 from depositarai.catalog.resources import (
-    DOI_TEXT,
     MAX_COLUMNS,
     MAX_EXCERPT_CHARS,
     MAX_RESOURCE_NAME_CHARS,
