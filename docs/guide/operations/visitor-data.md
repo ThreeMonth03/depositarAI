@@ -1,26 +1,27 @@
 # Visitor data
 
-The site keeps some data about its visitors for a limited time, and then deletes it without your
-help, once you have [set up the deletion](#set-up-the-deletion). This page says what is kept, how
-you check that it is really deleted, and what you must do yourself.
+[Set up deletion](#set-up-the-deletion) before opening the site. The table gives the defaults.
+For a past search, [check the settings of that day](#what-was-in-force) first.
 
 ## What is kept, and for how long
 
 | Data | Where | How long |
 | --- | --- | --- |
-| A conversation: the questions, the conditions and the results | Session Redis | 30 minutes from its start, and about one hour longer in the file on the disk |
+| A conversation: the questions, the conditions and the results | Session Redis, or website memory for a shared search | 30 minutes from its start. Replies last up to 10 minutes. Redis rewrites its disk file about hourly. |
 | How often a visitor or a network has searched | Quota Redis | Until the counter ends, and about one hour longer in the file on the disk |
 | The browser check, with the network address and the start of the browser's name | Memory of the program that checks (Anubis), never on the disk | At most 35 minutes |
-| One event per search, AI summary request, click and rating. The question is masked, or also kept in full if you turn that on. | Logs of the Pods | Three files of 10 MiB for each container. A full file is deleted within two days. The one that is still being written stays until it is full, or until the Pod is replaced. |
+| A turn can have two events, from the website and the API. Summaries, clicks and ratings have their own events. The question is masked, or also kept in full if you turn that on. | Logs of the Pods | Three files of 10 MiB for each container. A full file is deleted within two days. The one that is still being written stays until it is full, or until the Pod is replaced. |
 | | Monitoring (Loki) | 1 year (365 days) |
-| Signs of abuse, and requests with network address and browser if you turn that on | Logs of the Pods, and of the [machine in front of the site](machine-in-front.md) | As above |
+| Signs of abuse, and requests with network address and browser if you turn that on | Logs of the Pods | As above |
+| Requests at the [machine in front](machine-in-front.md) | Proxy containers, including stopped ones | Three files of 10 MiB, replaced by size or when the container is removed |
 | | Monitoring (Loki) | 6 months (180 days) |
 | A search that the visitor [shares with us](#let-visitors-share-a-search) | A folder of its own | 7 days |
 | Counts without persons: searches, errors, times, countries | Monitoring (Prometheus) | 13 months (395 days) |
 
-The privacy page of the site promises these times to the visitors. If a disk of the monitoring gets
-full, old data goes earlier. No other part writes down what visitors do, so leave the slow log and
-the audit log of OpenSearch off.
+The API also caches scores and translations in memory until the search expires. The browser can
+keep a draft during verification, a search key and a link with the first question after `#`.
+Only the visitor can clear browser history or copies of a link. Leave the slow log and the audit
+log of OpenSearch off.
 
 [Logs and events](../reference/logs.md#search-events) lists what an event contains.
 
@@ -56,6 +57,40 @@ monitoring](alarms-by-e-mail.md#set-it-up) first. If your site has no monitoring
 `monitoringKeepsLogs=false`. Set it to `true` before the monitoring gets the first log of a visitor,
 or the page says that nobody keeps these logs.
 
+## What was in force
+
+For one site, read the release journal in time order. Here the day starts at midnight UTC:
+
+```sh
+sudo journalctl --output=cat --grep='^\{"visitor_data":' \
+  _SYSTEMD_UNIT=depositarai-k3s-release + SYSLOG_IDENTIFIER=depositarai-visitor-data |
+  python3 scripts/depositarai.py visitor-data 2027-01-20
+```
+
+The first line gives the last settings before that day, if available. Each change that day adds a
+line with its time, the site's commit and the same log switches and periods as the page.
+Missing `features` means all features are on. `retention_days` applies only to sharing.
+`monitoring: null` means off. A missing `monitoring` means the days are unknown.
+
+A successful site release prints the entry after the checks. After changing monitoring alone,
+a manual release or a rollback, wait for the settings to reach the page and record them too.
+Use Bash and the account that can read the website Deployment and monitoring ConfigMap:
+
+```sh
+set -o pipefail
+python3 scripts/depositarai.py visitor-data --record "$SITE_NAMESPACE" |
+  systemd-cat -t depositarai-visitor-data
+```
+
+Check the journal for the new line. Keep these lines with your existing release records before
+the journal rotates. For older days, feed the saved lines in order to the same command.
+Keep one site's history at a time. If the first entry is later than the search, a release failed,
+or a line says `unknown`, check the original release notes and both Helm histories for gaps.
+
+The time marks a read-back. During a rollout, check both versions. A shorter period can hide
+older lines from Loki queries before the disk copy is gone. Turning off raw questions or
+addresses leaves earlier copies intact. Check the commit for the masking rules in force then.
+
 ## See that it is deleted
 
 Look once a month, and after each restart of the machine. Run these commands on the host, with the
@@ -86,7 +121,8 @@ sudo find "$qa_volume/chunks/fake" -type f -mtime +366
 sudo find "$access_volume/chunks/fake" -type f -mtime +181
 ```
 
-If something is too old, delete it today, and then find out why it was left. A site that is younger
+These are checks for the defaults. Use each site's days plus one instead. File age is a clue,
+so check the compactor and the actual records before removing anything. A site that is younger
 than a year can't prove much with the last two commands. There, the test in [Set up the
 deletion](#set-up-the-deletion) is the proof.
 
@@ -100,77 +136,112 @@ advice.
 
 ### Find it
 
-A record doesn't say whose it is, so the words and the time are the only way to it. Ask the person
-for both, because only the one who searched is likely to know them. Don't ask for an identity card:
-there is nothing in the record that you could compare it with.
+Ask for the words and approximate time, with the time zone. For a shared search, ask for
+the record ID shown on the page. Never ask for a session key, cookie or identity card.
+Keep the request and your notes private. An ID links records, but doesn't prove who wrote them.
 
-The monitoring keeps two kinds of logs, and Grafana shows them under two names. **Questions and
-feedback** has the searches, requests for AI summaries, clicks and ratings.
-**Access and abuse** has the requests that the entry refused or found unusual.
-
-1. **Find the question.** In [Grafana](alarms-by-e-mail.md#send-a-test-alarm), open **Explore** and
-    choose **Questions and feedback**. Set the time to an hour before and after the search, and look
-    for a harmless word of the question:
+1. **Find the turn.** In Grafana, open **Explore** with **Questions and feedback**. Start an
+   hour either side of the time. Use a harmless word, or omit the filter and read the lines
+   locally. Loki logs queries, so never type personal details, even in a deletion request.
 
     ```text
     {event="turn"} |= "水質"
     ```
 
-    Most searches have two lines, from `web` and from `conversation-api`. If you are sure that this
-    is the question, copy its `session_id` and its time. If nothing fits, go on with [your
-    answer](#answer-the-person).
+    Check both servers. A filter change may have no question. A private turn can have only
+    result IDs, and recognized distress leaves no turn. Look for `[PHONE]`, `[EMAIL]` or
+    `[TAIWAN_ID]` too. If nothing fits, check the source files and ask for a better time.
 
-    **Never type a name or a number of the person,** because Loki writes your query into its own
-    log. If the question has no harmless word, leave out `|= "水質"`, and read all questions of that
-    time. A telephone number or an e-mail address shows as `[PHONE]` or `[EMAIL]`, and you can look
-    for that.
-
-2. **Find the whole conversation.** So far, you have only one line of it. A conversation lasts at
-    most 30 minutes, so set the time anew: from one hour before this question to one hour after it.
-    This shows all its searches, requests for AI summaries, clicks and ratings:
+2. **Follow the conversation.** Copy the matching `session_id`. Search from before the first
+   turn to after the last retry, summary, click or rating. Widen the range for uncertain times.
+   Read all pages, including the first and last lines.
 
     ```text
     {job=~".+"} |= "<session_id>"
     ```
 
-    Copy each `request_id`, and join all of them with `|`. Look for this list in **Questions and
-    feedback** and then in **Access and abuse**, where the entry may have written about the same
-    requests. Write down how many lines each of the two shows:
+    Copy every `request_id`. In both **Questions and feedback** and **Access and abuse**,
+    use the list below. Repeat on the source files too. When either `request_id` or
+    `upstream_request_id` matches, add the other ID and repeat until no new ID appears.
+    A rollback can give the browser and the website different IDs. Count matching lines
+    separately in each Loki, including both copies of a turn.
 
     ```text
     {job=~".+"} |~ "<session_id>|<request_id>|<request_id>"
     ```
 
+    For a private local copy of the JSON lines, set `known` to one confirmed request ID.
+    This prints both ends of each link, whichever end you started with. Repeat with each new
+    ID. Keep the copy with your other [copies to delete](#delete-it).
+
+    ```sh
+    jq -r --arg id "${known:?}" '
+      select(.request_id == $id or .upstream_request_id == $id)
+      | select(.upstream_request_id != null and .upstream_request_id != "")
+      | [.request_id, .upstream_request_id] | @tsv
+    ' "${lines:?}"
+    ```
+
 ### Decide
 
-Delete the search if its words really identify the person who asks, and nothing speaks against it.
-For example, the law may require the record, or somebody may be looking into a misuse of the site
-just now. Then you may refuse.
+Delete a confirmed match unless a duty to keep it or a current abuse investigation prevents it.
+If two searches fit, ask for a narrower time without disclosing either search. A shared record
+can be deleted by its own ID even when there is no matching turn.
 
 ### Delete it
 
-Wait until the search is 90 minutes old, because the site itself keeps the conversation until then.
-If the person has shared the search with you, also [delete that
-record](../reference/logs.md#read-a-record).
+1. **Check the live copies.** Ask the visitor to stop sharing and delete the record while the
+   search is active. Otherwise wait for the search to expire and the website to reap it.
+   Check that no request is still running. Allow for the API cache and the next **successful**
+   Redis rewrite after expiry. A fixed wait alone proves nothing. Check both Redis Pods and
+   their files as [after a restart](#after-a-time-offline), including old segments and temporary
+   files in `/data`. The event ID can't open a session. Quotas expire by period, and the
+   browser check, rate limits and blocks expire in memory. Don't clear a whole network's counts.
 
-1. **Delete the log files first,** because the collector can read them again when it restarts. On
-   the host, set the [names in the commands](../operations.md#names-in-the-commands), and `ids` to
-   the list from above. The second command prints each file that has one of them:
+2. **Remove the shared record.** Use [the record folder](../reference/logs.md#read-a-record)
+   even if sharing is off now. Check the ID and the search before deleting. The last command
+   must show an empty list. If the record has gone already, check the copies anyway.
 
     ```sh
-    ids='<session_id>|<request_id>|<request_id>'
-    sudo find /var/log/pods -path "/var/log/pods/${SITE_NAMESPACE}_*" -type f \
-      -exec zgrep -lE -- "${ids:?}" {} +
+    python3 scripts/depositarai.py search-traces inspect --root "$trace_root" --session "$record_id"
+    python3 scripts/depositarai.py search-traces delete --root "$trace_root" --session "$record_id"
+    python3 scripts/depositarai.py search-traces inspect --root "$trace_root"
     ```
 
-    Delete a file with `.log.` in its name. A file that ends with `.log` is still in use, and its
-    path names the Pod. [Restart this part](release-by-hand.md#restart-one-part), or wait for the
-    next release. For `conversation-api-<slot>`, delete the Pod. **Go on only if** the command
-    prints nothing.
+3. **Check source files.** In Bash, set `ids` to the confirmed IDs, separated by `|`.
+   Use only complete lowercase hexadecimal IDs, 32 or 64 digits. Use the same check in each
+   terminal. For each site namespace, including old ones, look in current and rotated files.
+   The command prints paths only. A read error stops the check.
 
-2. **Delete the lines in both Lokis.** The first one has **Questions and feedback**, and the second
-    one **Access and abuse**. Open a way to each, in a terminal of its own with the same names, and
-    leave both commands running:
+    ```bash
+    valid='^([0-9a-f]{32}|[0-9a-f]{64})(\|([0-9a-f]{32}|[0-9a-f]{64}))*$'
+    [[ $ids =~ $valid ]] || exit 1
+    sudo find /var/log/pods -path "/var/log/pods/${SITE_NAMESPACE:?}_*" -type f \
+      -exec sh -c 'ids=$1; shift; zgrep -lE -- "$ids" "$@" || test "$?" = 1' sh "$ids" {} +
+    ```
+
+    Confirm the links privately. Check old namespaces, ingress logs and any separate log
+    collector too. Wait for rotation or [replace the affected Pod](release-by-hand.md#restart-one-part)
+    under the site lease. Remove a closed file only with authority to lose the other lines.
+    Never edit an open file. Repeat until no files match. Check that the collector has finished
+    sending buffered lines before deleting from Loki.
+
+4. **Check the machine in front.** List all containers, including the stopped proxy kept for
+   rollback. For each proxy, set `container` to its ID. Check both streams and all retained
+   files. A positive count means a match. A failed read is inconclusive.
+
+    ```bash
+    docker ps --all
+    set -o pipefail
+    docker logs "${container:?}" 2>&1 | awk -v ids="${ids:?}" '$0 ~ ids {n++} END {print n+0}'
+    ```
+
+    The proxy's local log rotates by size. Wait for the lines to rotate out or arrange a
+    [replacement](machine-in-front.md#set-up-the-machine) under maintenance. Once the new
+    proxy works and you no longer need the old one for rollback, remove the stopped container
+    with `docker rm "$container"`. Check again, including old containers and any backups.
+
+5. **Delete from each Loki that held lines.** Open a terminal for each of these commands:
 
     ```sh
     kubectl --namespace "$OBS_NAMESPACE" port-forward "service/$OBS_RELEASE-obs-qa" 3100
@@ -180,37 +251,50 @@ record](../reference/logs.md#read-a-record).
     kubectl --namespace "$OBS_NAMESPACE" port-forward "service/$OBS_RELEASE-obs-access" 3101:3100
     ```
 
-    In a third terminal, set `ids` again, and set `from_utc` and `to_utc` to the two hours around
-    the question, for example `2026-12-21T08:00:00Z`. This must print `204` twice:
+    In a third terminal set the checked `ids`, and `from_utc` and `to_utc` to UTC times
+    bracketing **all** matching lines, for example `2027-01-20T08:00:00Z`. Use only ports
+    with confirmed matches. Each request must print `204`.
 
-    ```sh
+    ```bash
     for port in 3100 3101; do
-      curl --silent --show-error --output /dev/null --write-out '%{http_code}\n' \
+      curl --silent --show-error --fail --output /dev/null --write-out '%{http_code}\n' \
         --request POST --get "http://127.0.0.1:$port/loki/api/v1/delete" \
         --data-urlencode "query={job=~\".+\"} |~ \"${ids:?}\"" \
-        --data-urlencode "start=${from_utc:?}" --data-urlencode "end=${to_utc:?}"
+        --data-urlencode "start=${from_utc:?}" --data-urlencode "end=${to_utc:?}" || exit 1
     done
     ```
 
-3. **See that they are gone.** After five minutes, the search for the whole list must show nothing
-    any more in Grafana, in neither of the two. Loki deletes the lines from the disk one day later,
-    and then writes how many there were. `deleted_lines` must be the numbers that you wrote down:
+    A 204 means accepted. Set `port` to each port in turn and check the request ID and status:
 
     ```sh
-    kubectl --namespace "$OBS_NAMESPACE" logs "statefulset/$OBS_RELEASE-obs-qa" --container qa \
-      --since 48h | grep 'marked as processed'
-    kubectl --namespace "$OBS_NAMESPACE" logs "statefulset/$OBS_RELEASE-obs-access" \
-      --container access --since 48h | grep 'marked as processed'
+    curl --silent --show-error --fail "http://127.0.0.1:$port/loki/api/v1/delete"
     ```
+
+    Wait for processing and the compactor's deletion delay. Match the request, time and
+    `deleted_lines` against your counts. Repeat the searches in both systems. Verify the old
+    chunks have gone from the volumes, including any retained volumes. A blank result alone
+    can mean the lookback was shortened or the query already filters those lines.
+
+    ```bash
+    for layer in qa access; do
+      kubectl --namespace "$OBS_NAMESPACE" logs "statefulset/$OBS_RELEASE-obs-$layer" \
+        --container "$layer" --since 48h | grep 'marked as processed'
+    done
+    ```
+
+6. **Check copies you made.** Follow [the list of copies](../reference/logs.md#what-you-must-delete-yourself).
+   Include exports, evaluation plans, reports, screenshots, downloaded logs, support mail,
+   snapshots and backups of the site, proxy, Redis, monitoring and shared folder. Look for
+   excerpts and translations as well as IDs. Ask each holder to remove their copy and confirm.
+   For a backup you can't edit, keep it out of use until it expires or is destroyed. If you
+   restore it, repeat the deletion before opening the site. Record the outcome for each copy
+   and the next check, without copying the question again.
 
 ### Answer the person
 
-- **Deleted:** say so when the last step above is done. If your site or one of its agents uses a service
-  outside, say also that this service may have received the question too, and that you can't delete
-  it there.
-- **Not found:** say that no search fits these words and this time. Other words or a more exact time
-  can help, because we keep neither an account nor the network address with a search.
-- **Refused:** say so. The privacy page doesn't promise a reason.
+Say what you deleted and what is still pending. Confirm completion only after the checks above.
+If a service outside received the question or file excerpts, explain that its own rules apply.
+If you found no match, say which times and copies you checked. If you refuse, say so.
 
 ## Somebody official asks about a search
 
@@ -225,10 +309,9 @@ what they don't:
   connected.
 - **Perhaps the network address.** By default, no log of the site has it. Only if
   `observability_access` in `entryPolicy` was on at that time, **Access and abuse** has the address
-  and the browser of the request, with the same `request_id` as the question.
+  and the browser of the request. Follow both IDs if the request changed hands.
 
-The questions are deleted after a year, and the requests after six months, as in [the
-table](#what-is-kept-and-for-how-long). Don't hand over anything by yourself. Ask your legal office
+Check the [periods of that day](#what-was-in-force) and the local files. Don't hand over anything by yourself. Ask your legal office
 who may request what. This isn't legal advice.
 
 ## After a time offline
