@@ -70,6 +70,15 @@ for (const outcome of ["ready", "failed"]) {
             .height,
         }));
       await page.evaluate(() => document.fonts.ready);
+      if (outcome === "failed") {
+        // A missing summary gives its space back. Test the page's own
+        // correction with the browser's scroll anchoring switched off.
+        await page.addStyleTag({ content: "html { overflow-anchor: none; }" });
+        await card.evaluate((element) =>
+          element.scrollIntoView({ block: "start" }),
+        );
+        await expect(panel).not.toBeInViewport();
+      }
       const before = await position();
       expect(before.width).toBe(320);
       held.resolve();
@@ -78,10 +87,13 @@ for (const outcome of ["ready", "failed"]) {
           ? "AI summary is ready."
           : "No AI summary for this search.",
       );
+      const after = await position();
+      expect(Math.abs(after.top - before.top)).toBeLessThan(1);
       if (outcome === "ready") {
-        const after = await position();
-        expect(Math.abs(after.top - before.top)).toBeLessThan(1);
         expect(after).toEqual({ ...before, top: after.top });
+      } else {
+        expect(after.height).toBeLessThan(before.height);
+        expect(after.scroll).toBeLessThan(before.scroll);
       }
     } finally {
       held.resolve();

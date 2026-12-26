@@ -899,7 +899,9 @@ for (const [device, viewport] of Object.entries(viewports)) {
       await search(page, "颱風路徑");
       try {
         expect((await request).postDataJSON().top_k).toBe(10);
-        await expect(page.locator(".skeleton")).toBeVisible();
+        await expect(page.locator(".search-progress")).toContainText(
+          "等待時可以先寫下一個問題。",
+        );
         await expect(page.locator(".turn-announcement")).toContainText(
           "正在處理你的搜尋",
         );

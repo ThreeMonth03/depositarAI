@@ -753,6 +753,7 @@ const zhTW = (site: string, siteTitle: string) => ({
   progressSearching: "正在處理你的搜尋",
   progressElapsed: (seconds: number) => `已等候 ${seconds} 秒`,
   progressStop: "停止等待",
+  progressDraft: "等待時可以先寫下一個問題。",
   progressKeepQuestion: "你可以停止等待，問題會保留下來。",
   retryLater: (seconds: number) => `約 ${seconds} 秒後再按「${retrySearch}」。`,
   retryNow: `現在可以按「${retrySearch}」。`,

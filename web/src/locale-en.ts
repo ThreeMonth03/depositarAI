@@ -824,6 +824,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   progressSearching: "Searching…",
   progressElapsed: (seconds) => `Elapsed time: ${seconds} s`,
   progressStop: "Stop waiting",
+  progressDraft: "You can draft your next question while you wait.",
   progressKeepQuestion: "You can stop waiting and keep your question.",
   retryLater: (delay) =>
     `Choose “${retrySearch}” in about ${secondFormat.format(delay)}.`,

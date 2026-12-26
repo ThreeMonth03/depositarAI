@@ -512,6 +512,11 @@ test("waiting shows actual elapsed time, not fabricated stream stages", async ({
     await page.getByRole("button", { name: "送出搜尋" }).click();
     await expect(progress).toContainText("正在處理你的搜尋");
     await expect(live).toHaveText("正在處理你的搜尋");
+    const stop = page.getByRole("button", { name: "停止等待" });
+    await expect(stop).toBeInViewport();
+    await expect(page.locator(".search-progress")).toContainText(
+      "等待時可以先寫下一個問題。",
+    );
     await expect(progress.getByRole("timer")).toHaveAttribute(
       "aria-live",
       "off",
@@ -537,9 +542,11 @@ test("waiting shows actual elapsed time, not fabricated stream stages", async ({
     });
     await page.clock.fastForward(4_000);
     await expect(hint).toBeEmpty();
+    const before = await stop.boundingBox();
     await page.clock.fastForward(1_000);
     const message = "你可以停止等待，問題會保留下來。";
     await expect(hint).toHaveText(message);
+    expect(await stop.boundingBox()).toEqual(before);
     await page.clock.fastForward(5_000);
     expect(await hints.jsonValue()).toEqual([message]);
     expect(await updates.jsonValue()).toEqual(["正在處理你的搜尋"]);

@@ -423,6 +423,9 @@ for (const width of [320, 768, 1280]) {
       await search(page, "Find recent observations");
       const stop = page.getByRole("button", { name: "Stop waiting" });
       await expectUncovered(stop);
+      await expect(page.locator(".search-progress")).toContainText(
+        "You can draft your next question while you wait.",
+      );
       // A growing draft can reach past the space reserved for an empty box.
       await advance(page).fill("River stations\n".repeat(7));
       await page.keyboard.down("Enter");

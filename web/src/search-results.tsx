@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ReactNode, RefObject } from "react";
 import { Component, useEffect, useId, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
@@ -468,7 +468,11 @@ function ResultList({
   );
 }
 
-type SummarySpace = { overview?: OverviewView; children: ReactNode };
+type SummarySpace = {
+  overview?: OverviewView;
+  panel: RefObject<HTMLDivElement | null>;
+  children: ReactNode;
+};
 
 // Read the card before React removes the reserved space. A layout effect
 // would already see the shorter panel, even without browser scroll anchoring.
@@ -476,8 +480,14 @@ class KeepCardInPlace extends Component<SummarySpace> {
   getSnapshotBeforeUpdate(previous: SummarySpace) {
     const { overview } = this.props;
     if (!previous.overview || previous.overview === overview) return null;
-    if (!overview) return visibleCard() ?? null;
-    return null;
+    if (overview) {
+      if (overview.state !== "failed" || overview.retry) return null;
+      // Let someone reading the summary see its failure in the same place.
+      const preview =
+        this.props.panel.current?.querySelector(".overview-preview");
+      if (!preview || preview.getBoundingClientRect().bottom > 0) return null;
+    }
+    return visibleCard() ?? null;
   }
 
   componentDidUpdate(
@@ -902,7 +912,7 @@ export function Results({
   );
   return (
     <div className="results" ref={panel}>
-      <KeepCardInPlace overview={overview}>
+      <KeepCardInPlace overview={overview} panel={panel}>
         <ResultHeader
           cards={cards}
           anchor={anchor}

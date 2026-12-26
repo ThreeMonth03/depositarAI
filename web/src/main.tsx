@@ -593,6 +593,7 @@ function SearchApp() {
   const progress = isRunning && (
     <SearchProgress
       visible={!showHelp}
+      canDraft={drafting === "turn"}
       phase={phase}
       waiting={waiting}
       onStop={() => {

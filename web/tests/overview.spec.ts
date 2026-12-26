@@ -916,6 +916,7 @@ for (const [path, panel, text] of [
       const region = page.getByRole("region", { name: panel });
       const status = region.locator(".overview-status");
       await expect(status).toBeVisible();
+      await expect(region).toBeInViewport();
       const waiting = (await region.boundingBox())!;
       arrival.resolve();
       await expect(status).toHaveText(text);
