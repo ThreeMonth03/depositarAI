@@ -129,6 +129,19 @@ def test_a_list_for_messages_begins_with_its_entries(first):
         prepare([first, *rows()[1:]], MessagePiece)
 
 
+@pytest.mark.parametrize("name", ["message", "literal"])
+@pytest.mark.parametrize("key", ["id", "next", "extra"])
+def test_only_entry_belongs_in_the_first_row(tmp_path, name, key):
+    plan = yaml.safe_load(DEFAULT.read_bytes())[name]
+    plan[0][key] = "EXAMPLE_PRIVATE_TEXT"
+    (tmp_path / "flow.yaml").write_text(yaml.safe_dump({name: plan}))
+    with pytest.raises(
+        SettingsError, match=f"flow.yaml: {name}: row 1: {key}: use only entry"
+    ) as caught:
+        load.load(load.read_settings(None), tmp_path)
+    assert "EXAMPLE_PRIVATE_TEXT" not in str(caught.value)
+
+
 def test_step_for_the_wrong_list_fails_at_start():
     plan = rows()
     plan[1]["class"] = f"{WriteDrafts.__module__}.WriteDrafts"

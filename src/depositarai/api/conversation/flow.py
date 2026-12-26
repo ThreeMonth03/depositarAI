@@ -187,12 +187,26 @@ def prepare(
     return steps
 
 
-def _entries(steps: dict[str, PlacedPiece], row: object):
+def _entry_links(row: object):
+    if isinstance(row, dict):
+        for key in row:
+            if key != "entry":
+                name = (
+                    key
+                    if isinstance(key, str) and key.isidentifier()
+                    else "key"
+                )
+                raise SettingsError(f"row 1: {name}: use only entry")
     links = row.get("entry") if isinstance(row, dict) else None
     if not isinstance(links, dict) or links.keys() != _ENTRIES.keys():
         raise SettingsError(
             "row 1: begin with entry: {message: STEP, edit: STEP}"
         )
+    return links
+
+
+def _entries(steps: dict[str, PlacedPiece], row: object):
+    links = _entry_links(row)
     for port, kind in _ENTRIES.items():
         name = links[port]
         if (
