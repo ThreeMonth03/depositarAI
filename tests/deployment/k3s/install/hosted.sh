@@ -430,6 +430,7 @@ night() { # A dataset changes, and the refresh brings it into the search.
     and .diff == {added: 0, missing: 0, changed: 4}'
   jq --exit-status '.status == "refreshed"' /var/lib/depositarai-refresh-status/last-run.json
   search 海龜
+  ours first_search csv
 }
 
 another_catalog() { # The site reads a second CKAN site, after nights with the first one.
