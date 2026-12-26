@@ -106,7 +106,10 @@ const en = (site: string, siteTitle: string): Messages => ({
   csvSettings: (encoding: string, separator: string, line: number) =>
     `The reader used ${encoding} with a ${separator} separator ` +
     `and found the header on line ${String(line)}.`,
-  csvInstructions: "Save the file as data.csv to preview five rows as text.",
+  csvInstructions:
+    "Save the file as data.csv to preview up to five rows as text.",
+  csvRows: (count: string) => `First ${count} rows`,
+  csvHeaderChanged: "The CSV header has changed. Check the file.",
   copyCode: (language: string) => `Copy ${language}`,
   codeCopied: "Copied",
   copyCodeByHand: "Copying failed. Select the code and copy it yourself.",

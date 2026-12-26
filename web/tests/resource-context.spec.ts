@@ -1,3 +1,8 @@
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
@@ -6,11 +11,13 @@ import { decodeReply } from "../src/api/turn";
 import { comparisonRows } from "../src/comparison-rows";
 import { firstNames, importExamples, rowMeaning } from "../src/csv";
 import type {
+  CsvLayout,
   PublicFileQuote,
   PublicSession,
   PublicVersionResource,
 } from "../src/generated/public-types";
 import en from "../src/locale-en";
+import zhTW from "../src/locale-zh-tw";
 import { activeAlert, privateAccess } from "./access-fixture";
 import { results, sampleCards } from "./english-fixture";
 
@@ -139,23 +146,158 @@ test("comparison shows physical gaps and old files give only the name count", ()
   expect(row?.values[1]).not.toContain("40 columns");
 });
 
+const checked: CsvLayout = {
+  encoding: "utf-8",
+  separator: ",",
+  header_line: 1,
+  column_count: 3,
+  positions: [1, 2, 3],
+  certain: true,
+};
+const columns = ["縣市代碼", "日期", "水溫"];
+const english = en("", "");
+const chinese = zhTW("", "");
+
+function runPython(code: string, file: string | Buffer) {
+  const cwd = mkdtempSync(join(tmpdir(), "csv-"));
+  try {
+    writeFileSync(join(cwd, "data.csv"), file);
+    return spawnSync("python3", ["-B", "-c", code], {
+      cwd,
+      encoding: "utf8",
+    });
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+}
+
 test("local examples skip physical lines and preserve codes as text", () => {
-  const layout = {
-    encoding: "utf-8-sig" as const,
-    separator: "\t" as const,
-    header_line: 4,
-    column_count: 3,
-    positions: [1, 2, 3],
-    certain: true,
-  };
-  const examples = importExamples(layout);
-  expect(examples?.python).toContain("range(3)");
-  expect(examples?.python).toContain('delimiter="\\t"');
-  expect(examples?.python).toContain("csv.reader");
+  const examples = importExamples(
+    { ...checked, encoding: "utf-8-sig", separator: "\t", header_line: 4 },
+    columns,
+    english,
+  );
   expect(examples?.r).toContain("skip=3");
   expect(examples?.r).toContain('colClasses="character", na.strings=NULL');
-  expect(importExamples({ ...layout, certain: false })).toBeUndefined();
-  expect(importExamples({ ...layout, encoding: "cp950" })).toBeUndefined();
+  expect(
+    importExamples({ ...checked, certain: false }, columns, english),
+  ).toBeUndefined();
+});
+
+test("Python reads the first five CSV records as text", () => {
+  const rows = [
+    ["09007", "民國113年1月2日", "NA"],
+    ["001", "113/01/03", "12.5"],
+    ["002", "113/01/04", "a,b"],
+    ["003", "113/01/05", "a;b"],
+    ["004", "113/01/06", "a\nb"],
+    ["005", "113/01/07", "last"],
+  ];
+  const data = rows.map((row) => row.map((cell) => '"' + cell + '"'));
+  const expected = [
+    "['縣市代碼', '日期', '水溫']",
+    "[['09007', '民國113年1月2日', 'NA'], ['001', '113/01/03', '12.5'],",
+    "['002', '113/01/04', 'a,b'], ['003', '113/01/05', 'a;b'],",
+    "['004', '113/01/06', 'a\\nb']]",
+  ].join(" ");
+  for (const separator of [",", ";", "\t"] as const) {
+    const file = [columns, ...data].map((row) => row.join(separator));
+    const code = importExamples({ ...checked, separator }, columns, english);
+    const result = runPython(code!.python, file.join("\r\n"));
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout.trim()).toBe("First 5 rows " + expected);
+  }
+});
+
+test("Python counts two rows after notes and a quoted header", () => {
+  for (const [notes, line] of [
+    ["調查", 2],
+    ["調查\n標題", 3],
+    ['"調查\n標題"', 3],
+  ] as const) {
+    const settings: CsvLayout = {
+      ...checked,
+      encoding: "utf-8-sig",
+      separator: ";",
+      header_line: line,
+    };
+    const code = importExamples(settings, columns, chinese)!.python;
+    const file = [
+      "\uFEFF" + notes,
+      '縣市代碼;日期;"水\n溫"',
+      "09007;113/01/01;18",
+      "09007;113/01/02;19",
+    ].join("\n");
+    const result = runPython(code, file);
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout.trim()).toBe(
+      "前 2 列 ['縣市代碼', '日期', '水\\n溫'] " +
+        "[['09007', '113/01/01', '18'], ['09007', '113/01/02', '19']]",
+    );
+  }
+});
+
+test("Python stops when a displayed name changes after a gap", () => {
+  const settings = { ...checked, column_count: 4, positions: [1, 2, 4] };
+  const code = importExamples(settings, columns, english)!.python;
+  const file =
+    "縣市代碼,日期,未顯示,水溫\n09007,113/01/01,1,18\n001,113/01/02,2,19";
+  expect(runPython(code, file).status).toBe(0);
+  for (const header of ["水深", "水溫,另一欄", ""]) {
+    const result = runPython(code, file.replace("水溫", header));
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("The CSV header has changed.");
+    expect(result.stdout).toBe("");
+  }
+  const empty = runPython(code, "");
+  expect(empty.stderr).toContain("The CSV header has changed.");
+  expect(empty.stdout).toBe("");
+});
+
+test("Python treats quotes and backslashes in a header as data", () => {
+  const name = '水溫 "A" \\n';
+  const code = importExamples(checked, ["代碼", "日期", name], chinese)!;
+  const file =
+    '代碼,日期,"水溫 ""A"" \\n"\n09007,113/01/01,18\n001,113/01/02,19';
+  expect(runPython(code.python, file).status).toBe(0);
+  const changed = runPython(code.python, file.replace("水溫", "水深"));
+  expect(changed.stderr).toContain("CSV 欄名已變更");
+});
+
+test("Big5 and single-column files have no confirmed import recipe", () => {
+  // Big5 bytes for the same three column names as the UTF-8 fixture.
+  const big5 = Buffer.concat([
+    Buffer.from("bfa4a5aba54ebd582ca4e9b4c12ca4f4b7c5", "hex"),
+    Buffer.from("\n09007,113/01/01,18\n001,113/01/02,19"),
+  ]);
+  const single = "代碼\n09007\n001\n";
+  const code = importExamples(checked, columns, english)!.python;
+  const wrongEncoding = runPython(code, big5);
+  expect(wrongEncoding.stderr).toContain("UnicodeDecodeError");
+  expect(wrongEncoding.stdout).toBe("");
+  expect(runPython(code, single).stderr).toContain(
+    "The CSV header has changed.",
+  );
+  expect(
+    importExamples(
+      { ...checked, encoding: "cp950", certain: false },
+      columns,
+      english,
+    ),
+  ).toBeUndefined();
+  expect(
+    importExamples(
+      {
+        ...checked,
+        separator: null,
+        certain: false,
+        column_count: 1,
+        positions: [1],
+      },
+      ["代碼"],
+      english,
+    ),
+  ).toBeUndefined();
 });
 
 test("row evidence is suppressed only for the same displayed file", () => {
@@ -200,6 +342,7 @@ test("opening a CSV offers local text imports only for a checked layout", async 
   await expect(files.getByText("開啟這個檔案")).toHaveCount(1);
   await files.getByText("開啟這個檔案").click();
   await expect(files).toContainText("第 4 行");
+  await expect(files).toContainText("最多五列");
   await expect(files.locator("pre").first()).toContainText("csv.reader");
   await expect(files.locator("pre").last()).toContainText("colClasses");
   await files

@@ -101,7 +101,9 @@ const zhTW = (site: string, siteTitle: string) => ({
   csvSeparators: { ",": "逗號", ";": "分號", "\t": "定位字元" },
   csvSettings: (encoding: string, separator: string, line: number) =>
     `讀取時使用 ${encoding} 編碼，以${separator}分隔，欄名在第 ${String(line)} 行。`,
-  csvInstructions: "你可以將檔案存成 data.csv，以文字預覽前五列。",
+  csvInstructions: "你可以將檔案存成 data.csv，以文字預覽前幾列，最多五列。",
+  csvRows: (count: string) => `前 ${count} 列`,
+  csvHeaderChanged: "CSV 欄名已變更，請你確認檔案。",
   copyCode: (language: string) => `複製 ${language} 程式碼`,
   codeCopied: "已複製",
   copyCodeByHand: "無法自動複製，請選取程式碼後自行複製。",
