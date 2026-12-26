@@ -167,13 +167,13 @@ def last_refresh():
             "ended_at": ended.isoformat(),
             "last_success_at": _last_success(record),
         }
-        if outcome == "paused" and record.get("reason") in (
-            *refresh_policy.ACCEPTABLE,
-            "catalog_rejected",
-            "refresh_recipe_changed",
-            "refresh_unconfirmed_missing",
+        reason = record.get("reason")
+        if (
+            outcome == "paused"
+            and isinstance(reason, str)
+            and reason in refresh_policy.PAUSE_REASONS
         ):
-            result["reason"] = record["reason"]
+            result["reason"] = reason
         if "kubeconfig" in record:
             result["kubeconfig"] = _credential(record)
     except _INVALID:

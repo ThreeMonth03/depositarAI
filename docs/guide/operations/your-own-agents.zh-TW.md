@@ -113,6 +113,9 @@ agents() { python3 ~/depositarAI/scripts/depositarai.py agents "$@"; }
 | `agents ask extensions.yaml "3 feet in metres?"` | 以你的模型服務回答一則訊息 |
 | `agents choose extensions.yaml messages.yaml` | 統計模型選對代理的次數。`messages.yaml` 為每個代理列出一組訊息，另有一組屬於 `search`。 |
 
+請先看 `message` 和 `summary` 兩列。每列依序列出實際執行的步驟和來源。
+如果類別初始化失敗，請你在終端機查看類別名稱和錯誤訊息。網站紀錄只會顯示類別和錯誤類型。
+
 採用 `chooser: model` 之前，以及每次增加代理之前，請為每一類準備至少 20 則訊息並統計結果。代理誤收搜尋，比漏掉一則訊息的影響更大。
 
 `agents ask` 也可以不使用模型：`--agent units --replies replies.yaml` 會依序採用檔案中的回覆。試用時，`catalog_search` 只會找到四個虛構的資料集。

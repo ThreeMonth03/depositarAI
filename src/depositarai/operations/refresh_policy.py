@@ -28,6 +28,16 @@ _NEEDS_NEW_INDEX = {
     # Remove after 2027-03-31: reports from the previous release.
     "catalog_shadow_cache_miss_limit",
 }
+# Only fixed codes may pass from the scheduled result to the site command.
+PAUSE_REASONS = (
+    ACCEPTABLE
+    | _NEEDS_NEW_INDEX
+    | {
+        "catalog_rejected",
+        "refresh_recipe_changed",
+        "refresh_unconfirmed_missing",
+    }
+)
 _LOOK_UP = (
     "Look up the cause, repair it, and run the command again "
     f"(see {_WITHDRAW_PAGE}#if-it-cant-be-taken-out)"

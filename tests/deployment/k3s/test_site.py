@@ -363,3 +363,27 @@ def test_paused_retirement_reports_the_serving_copy(site, capsys, slot):
     assert result["last_refresh"]["reason"] == "refresh_recipe_changed"
     assert cli.main(["site"]) == 0
     assert "k3s-difference" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("reason", "expected"),
+    [
+        (
+            "catalog_embedding_identity_changed",
+            "catalog_embedding_identity_changed",
+        ),
+        ("refresh_count_anomaly", "refresh_count_anomaly"),
+        (SECRET, None),
+    ],
+)
+def test_site_only_shows_known_pause_reasons(site, capsys, reason, expected):
+    site.write(
+        status.STATUS_FILE,
+        {
+            "status": "paused",
+            "reason": reason,
+            "ended_at": "2026-01-03T20:00:00Z",
+        },
+    )
+    result = report(capsys)
+    assert result["last_refresh"].get("reason") == expected

@@ -139,6 +139,10 @@ agents() { python3 ~/depositarAI/scripts/depositarai.py agents "$@"; }
 | `agents ask extensions.yaml "3 feet in metres?"` | Answers a message with your model service |
 | `agents choose extensions.yaml messages.yaml` | Counts how often the model chooses the right agent. `messages.yaml` has a list of messages for each agent, and one for `search`. |
 
+Read the `message` and `summary` rows first. Each names the steps that run, in order,
+and where they come from. If a class fails to start, check its name and the error
+in your terminal. The site log shows only the class and the kind of error.
+
 Before you use `chooser: model`, and before you add an agent, count with at least 20 messages of each
 kind. An agent that takes searches away does more harm than one that misses a message.
 
