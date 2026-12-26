@@ -81,11 +81,9 @@ serving slot in place.
 | `refresh_count_anomaly` | There are more than twice as many datasets as before. | See whether the source is right. If so, [build the index again](#when-the-index-must-be-built-again). |
 | `catalog_embedding_identity_changed` | The vectors of the index come from another model. | [Build the index again](#when-the-index-must-be-built-again). |
 
-With `refresh_recipe_changed`, the alarm says `refresh_failed` each night, but the hourly check
-still hides withdrawn datasets in both slots. Use steps 1 and 3 below to see both copies and
-approve deletion only when you can give up the way back to the earlier program. Approval lasts
-30 hours for these two catalogs and this release, and the next refresh can delete the previous
-slot even if its new index fails. The pause has no time limit.
+With `refresh_recipe_changed`, you can take your time. The alarm `refresh_failed` comes each night
+until you decide, but the hourly check still takes withdrawn datasets out of both copies. After you
+have accepted it, the next refresh can delete the old copy even if its new index fails.
 
 ### Accept a large change
 
