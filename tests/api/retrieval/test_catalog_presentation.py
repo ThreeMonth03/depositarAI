@@ -2,6 +2,9 @@ import copy
 import unittest
 from unittest.mock import patch
 
+from hypothesis import example, given
+from hypothesis import strategies as st
+
 from depositarai.api.retrieval import metadata as presentation_metadata
 from depositarai.api.retrieval.metadata import (
     DISPLAY_STRING_LIMITS,
@@ -15,6 +18,7 @@ from depositarai.api.retrieval.metadata import (
 from depositarai.api.retrieval.results import catalog_card
 from depositarai.api.shared.catalog import catalog_display_metadata
 from depositarai.catalog.metadata import STRING_LIMITS
+from depositarai.catalog.presentation import repeated_descriptions
 from depositarai.conditions.predicates import project
 from depositarai.conditions.query import classify_parts
 from depositarai.website_backend.public_models import PublicCardPresentation
@@ -63,6 +67,61 @@ def test_repetition_counts_unrelated_datasets_once_per_publisher():
         assert texts == [["河口逐日鹽度"], [], [], ["下載本資料集。"]]
     finally:
         built.close()
+
+
+def _marks(titles):
+    rows = [
+        {
+            "dataset_id": f"d-{index:04d}",
+            "organization": {"id": "lab"},
+            "title": title,
+            "resources": [{"description": "Download the report"}],
+        }
+        for index, title in enumerate(titles)
+    ]
+    return set(repeated_descriptions(rows, 6))
+
+
+def test_a_combined_title_cannot_unmark_183_editions():
+    subjects = ["River salinity", "Bird counts", "Bus routes"]
+    titles = [
+        f"{subject} {year}"
+        for year in range(1960, 2021)
+        for subject in subjects
+    ]
+    assert len(_marks(titles)) == 183
+    combined = " ".join(subjects)
+    assert len(_marks([combined, *titles])) == 184
+    assert len(_marks([*titles, combined])) == 184
+
+
+_title = st.sets(
+    st.sampled_from(["river", "bird", "bus", "soil", "rain", "lake"]),
+    min_size=1,
+).map(" ".join)
+
+
+@given(st.lists(_title, max_size=12), _title)
+@example(["river", "bird", "bus"], "river bird bus")
+def test_an_added_title_preserves_every_existing_mark(titles, added):
+    before = _marks(titles)
+    after = _marks([added, *titles])
+    assert len(after) == len(_marks([*titles, added]))
+    assert len(after) == len(_marks([*reversed(titles), added]))
+    # The inserted record takes d-0000. Count changes on the old IDs.
+    changed = sum(
+        (f"d-{index:04d}" in before) != (f"d-{index + 1:04d}" in after)
+        for index in range(len(titles))
+    )
+    assert changed == (len(titles) if after and not before else 0)
+    if before:
+        assert len(after) == len(before) + 1
+
+
+def test_the_third_subject_can_mark_a_whole_series():
+    titles = ["River salinity"] * 182 + ["Bird counts"]
+    assert not _marks(titles)
+    assert len(_marks([*titles, "Bus routes"])) == 184
 
 
 def test_a_series_of_editions_can_repeat_its_description():

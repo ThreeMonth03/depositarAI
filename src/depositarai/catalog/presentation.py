@@ -81,16 +81,24 @@ def _display_resource(resource: Mapping[str, Any], raw: Mapping[str, Any]):
 def _unrelated_titles(titles: Sequence[str]):
     # Count a series of editions as one subject. A shared project name
     # alone need not make two reports about the same thing.
-    subjects: list[set[str]] = []
+    subjects: dict[frozenset[str], int] = {}
     for title in titles:
-        words = {term for term in subject_terms(title) if not term.isdigit()}
-        if words and all(
-            2 * len(words & seen) < min(len(words), len(seen))
-            for seen in subjects
-        ):
-            subjects.append(words)
-            if len(subjects) == 3:
+        words = frozenset(
+            term for term in subject_terms(title) if not term.isdigit()
+        )
+        if not words or words in subjects:
+            continue
+        # Each mask names the earlier subjects unrelated to its key.
+        # A third subject completes a triple if it meets both ends
+        # of any such pair. Adding a title cannot destroy that evidence.
+        unrelated = 0
+        for index, (seen, earlier) in enumerate(subjects.items()):
+            if 2 * len(words & seen) >= min(len(words), len(seen)):
+                continue
+            if earlier & unrelated:
                 return True
+            unrelated |= 1 << index
+        subjects[words] = unrelated
     return False
 
 
@@ -124,7 +132,7 @@ def repeated_descriptions(
     repeated: dict[str, list[int]] = defaultdict(list)
     for group in _description_groups(records):
         if len(group) >= 3 and _unrelated_titles(
-            [titles[key] for key in sorted(group)]
+            [titles[key] for key in group]
         ):
             for identifier, positions in group.items():
                 repeated[identifier].extend(positions)
