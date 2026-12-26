@@ -374,10 +374,15 @@ class ProductHealthAlertTests(unittest.TestCase):
 
     def alert(self, uid, **labels):
         rule = self.rules[uid]
+        annotations = dict(rule["annotations"])
+        for name, value in labels.items():
+            annotations["summary"] = annotations["summary"].replace(
+                f"{{{{ $labels.{name} }}}}", value
+            )
         return [
             {
                 "exp_labels": rule["labels"] | labels,
-                "exp_annotations": rule["annotations"],
+                "exp_annotations": annotations,
             }
         ]
 
