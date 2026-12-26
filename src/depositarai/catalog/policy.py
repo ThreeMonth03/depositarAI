@@ -8,6 +8,7 @@ from collections.abc import Iterable, Mapping
 from typing import Any, Literal, get_args
 
 CATALOG_LABEL = "depositar-public-dataset"
+DOI_TEXT = r"10\.[0-9]{4,9}/[A-Za-z0-9._/%~+;()-]+"
 
 
 CATALOG_SEARCH_ROLE = "Rdepositar_catalog"

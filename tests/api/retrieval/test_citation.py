@@ -57,6 +57,7 @@ def test_citation_from_verified_catalog_on_both_card_paths():
             SearchState(browse=True),
             "test",
             None,
+            filters,
         )
         assert selected is not None
         query = "水質"

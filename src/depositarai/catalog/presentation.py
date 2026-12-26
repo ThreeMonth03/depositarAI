@@ -13,6 +13,7 @@ from depositarai.site import SITE
 
 from .formats import alternate_urls, file_urls
 from .metadata import STRING_LIMITS, ordered_resources
+from .policy import DOI_TEXT
 from .resources import edition_labels
 
 _DOI = re.compile(DOI_TEXT, re.I | re.ASCII)
