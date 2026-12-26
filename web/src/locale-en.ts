@@ -192,6 +192,9 @@ const en = (site: string, siteTitle: string): Messages => ({
   overviewExpand: "Show full summary",
   overviewCollapse: "Show less",
   overviewRequest: "Generate AI summary",
+  whereToLook: "Where to look",
+  columnPosition: (name: string, position: number) =>
+    `${name} (Column ${String(position)})`,
   overviewRetry: "Try again",
   overviewRetrying: "Writing the AI summary again.",
   weakerLabel: "Possible match",

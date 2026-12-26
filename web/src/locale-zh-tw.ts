@@ -197,6 +197,9 @@ const zhTW = (site: string, siteTitle: string) => ({
   overviewExpand: "展開完整摘要",
   overviewCollapse: "收合摘要",
   overviewRequest: "產生 AI 摘要",
+  whereToLook: "你可以從這裡查",
+  columnPosition: (name: string, position: number) =>
+    `${name}（第 ${String(position)} 欄）`,
   overviewRetry: "再試一次",
   overviewRetrying: "正在重新產生 AI 摘要。",
   weakerLabel: "可能相關",

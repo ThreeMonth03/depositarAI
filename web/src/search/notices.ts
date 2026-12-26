@@ -32,6 +32,16 @@ export function hasNoticeCode<K extends Code>(
   return "code" in notice && notice.code === code;
 }
 
+export function isValueSearch(result: PublicTurnResult) {
+  return (
+    result.status === "ok" &&
+    !!result.search &&
+    (result.notices ?? []).some((notice) =>
+      hasNoticeCode(notice, "value_not_answered"),
+    )
+  );
+}
+
 const regionKeys = {
   北部: "regionNorth",
   中部: "regionCentral",

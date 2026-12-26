@@ -21,7 +21,7 @@ import { cardAnchor, ResultCard } from "./result-cards";
 import type { AppliedConditions } from "./result-conditions";
 import { gaps, resultChips } from "./result-conditions";
 import { ConditionChanges, ResultNotices } from "./result-notices";
-import { OverviewPanel } from "./result-overview";
+import { OverviewPanel, WhereToLook } from "./result-overview";
 import type { ResultExportSnapshot } from "./search/export";
 import {
   downloadFile,
@@ -30,6 +30,7 @@ import {
 } from "./search/export";
 import type { OverviewView } from "./search/messages";
 import { missingDatasetLink } from "./search/missing-dataset-link";
+import { isValueSearch } from "./search/notices";
 import { mapCounts, type ResultSections } from "./search/result-sections";
 import type { ResultView } from "./search/turn-views";
 import { AnswerFeedback } from "./search-feedback";
@@ -455,6 +456,9 @@ function ResultHeader({
   const m = useMessages();
   return (
     <>
+      {isValueSearch(view.result) && (
+        <WhereToLook cards={cards} sections={view.sections} />
+      )}
       {overview && anchor && (
         <OverviewPanel
           overview={overview}

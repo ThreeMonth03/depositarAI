@@ -1,13 +1,16 @@
 """Check turn replies for value questions, refusals and omissions."""
 
+from typing import Any
+
 from depositarai.api.conversation.scope import VALUE_FRAME
 from depositarai.api.conversation.wire.public_replies import MESSAGES
 from depositarai.api.conversation.wire.types import SearchState, TurnRequest
+from depositarai.api.shared.config import Settings
 from tests.support.conversation_http import (
     DATA_QUESTIONS,
     ConversationHTTPCase,
 )
-from tests.support.dataset_fixtures import PLAN, REFUSAL_CALLS
+from tests.support.dataset_fixtures import PLAN, REFUSAL_CALLS, report
 from tests.support.dataset_fixtures import formats as format_state
 
 
@@ -55,11 +58,9 @@ class ConversationHTTPTests(ConversationHTTPCase):
                         MESSAGES["file_contents_unavailable"],
                         value["followup_notice"],
                     )
-                    self.assertEqual([], value["notices"])
-                else:
-                    self.assertEqual(
-                        [MESSAGES["value_not_answered"]], value["notices"]
-                    )
+                self.assertEqual(
+                    [MESSAGES["value_not_answered"]], value["notices"]
+                )
                 operation, payload, _ = self.backend.calls[0]
                 self.assertEqual("scope", operation)
                 # The scope gate is told how the question is handled; it
@@ -208,14 +209,84 @@ class ConversationHTTPTests(ConversationHTTPCase):
         self.assertEqual(422, response.status_code)
         self.assertEqual([], self.backend.calls)
 
+    def test_value_searches_after_another_topic_and_as_a_followup(self):
+        for topic, other, question, followup, header in (
+            (
+                "Taipei water temperature",
+                "birds",
+                "What was the average water temperature in Taipei in 2020?",
+                "Calculate the average water temperature in 2021",
+                "temperature",
+            ),
+            (
+                "台北 水溫",
+                "鳥類",
+                "2020 年台北的平均水溫是多少？",
+                "幫我計算 2021 年的平均水溫",
+                "水溫",
+            ),
+        ):
+            with self.subTest(question=question):
+                self.backend.plan = {**PLAN, "topic": topic}
+                self.backend.retrieve.side_effect = self.water_file(header)
+                self.check_value(question, {}, topic, "2020")
+                state = self.check_value(
+                    question, {"topic": other}, topic, "2020"
+                )
+                self.backend.plan = {**self.backend.plan, "kind": "refine"}
+                self.check_value(followup, state, topic, "2021")
+
+    def water_file(self, header: str):
+        def retrieve(payload: dict[str, Any], settings: Settings):
+            found = report(
+                payload["query"], count=1, conditions=payload["conditions"]
+            )
+            found["manifest_sha256"] = settings.manifest_sha256
+            row = found["results"][0]
+            row["resource_context"] = [
+                {
+                    "resource_id": row["dataset_id"],
+                    "name": "readings.csv",
+                    "format": "CSV",
+                    "url": row["url"] + "/resource/" + row["dataset_id"],
+                    "columns": ["station", "depth", header],
+                    "excerpt": "",
+                }
+            ]
+            return found
+
+        return retrieve
+
+    def check_value(
+        self, query: str, state: dict[str, Any], topic: str, year: str
+    ):
+        result = self.send(query=query, state=state).json()
+        self.assertEqual("ok", result["status"], result)
+        (card,) = result["search"]["cards"]
+        (file,) = card["resource_context"]
+        self.assertEqual(
+            card["url"] + "/resource/" + card["dataset_id"], file["url"]
+        )
+        self.assertEqual([2], file["matching_columns"])
+        self.assertEqual(topic, result["state"]["topic"])
+        self.assertEqual({"start": year, "end": year}, result["state"]["time"])
+        code = (
+            "file_contents_unavailable"
+            if year == "2021"
+            else "direct_value_unavailable"
+        )
+        self.assertEqual(MESSAGES[code], result["followup_notice"])
+        self.assertIn(
+            "value_not_answered",
+            [n["code"] for n in result["notice_details"]["notices"]],
+        )
+        return result["state"]
+
     def test_a_question_about_the_file_contents_gets_a_notice(self):
         self.backend.plan = {"kind": "refine", "topic": "Python"}
         for query, show_notice in (
             ("裡面有寫到怎麼用 pandas 嗎？", True),
             ("這個資料集包含哪些欄位？", True),
-            ("幫我算一下平均值", True),
-            ("幫我統計這份資料各測站的筆數", True),
-            ("幫我計算這份資料每個測站的超標比例", True),
             ("幫我找一下這份資料有哪些欄位", True),
             ("這份資料有經緯度嗎？", True),
             ("這份資料有測站代碼嗎？", True),
@@ -240,6 +311,26 @@ class ConversationHTTPTests(ConversationHTTPCase):
                 self.assertEqual(
                     [] if show_notice else [MESSAGES["search_unchanged"]],
                     value["notices"],
+                )
+
+    def test_computations_get_the_value_notice(self):
+        self.backend.plan = {"kind": "refine", "topic": "Python"}
+        for query in (
+            "幫我算一下平均值",
+            "幫我統計這份資料各測站的筆數",
+            "幫我計算這份資料每個測站的超標比例",
+        ):
+            with self.subTest(query=query):
+                value = self.send(
+                    query=query, state={"topic": "Python"}
+                ).json()
+                self.assertEqual("ok", value["status"], value)
+                self.assertEqual(
+                    MESSAGES["file_contents_unavailable"],
+                    value["followup_notice"],
+                )
+                self.assertEqual(
+                    [MESSAGES["value_not_answered"]], value["notices"]
                 )
 
     def test_an_explicit_code_request_stays_refused(self):

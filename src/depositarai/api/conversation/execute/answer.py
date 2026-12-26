@@ -48,14 +48,15 @@ def _with_file_notice(request: TurnRequest, reply: TurnResponse):
         or not cues.asks_file_contents(request.query)
     ):
         return reply
+    # The file notice also covers questions about the schema. Keep the
+    # value notice on searches that need the rows, even for "算一下".
+    notices = list(reply.notices)
+    if reply.search is not None and cues.needs_file_rows(request.query):
+        notices.append(MESSAGES["value_not_answered"])
     return reply.model_copy(
         update={
             "followup_notice": MESSAGES["file_contents_unavailable"],
-            "notices": [
-                notice
-                for notice in reply.notices
-                if notice != MESSAGES["value_not_answered"]
-            ],
+            "notices": pack_notices(notices),
         }
     )
 

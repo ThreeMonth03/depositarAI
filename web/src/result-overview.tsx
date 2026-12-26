@@ -1,13 +1,63 @@
 import { Fragment, useEffect, useId, useRef, useState } from "react";
 
 import type { Card, OverviewSentence } from "./api/endpoints";
+import { safeDatasetUrl } from "./api/endpoints";
+import type { CsvResourceContext } from "./generated/public-types";
 import { citationStart } from "./graphemes";
 import { localize, useMessages } from "./locale";
-import { cardAnchor } from "./result-cards";
+import { cardAnchor, ResourceLanding } from "./result-cards";
 import type { OverviewView } from "./search/messages";
+import type { ResultSections } from "./search/result-sections";
 import { overviewAnchor } from "./search/turn-views";
 import { AnswerFeedback } from "./search-feedback";
 import { useRetryCountdown } from "./search-progress";
+
+function matchingFiles(cards: Card[], { primary, relevant }: ResultSections) {
+  const files = new Map<string, CsvResourceContext>();
+  for (const index of primary) {
+    if (relevant !== null && index >= relevant) continue;
+    for (const file of cards[index].resource_context) {
+      if (file.format !== "CSV" || !file.matching_columns) continue;
+      if (files.has(file.url) || !safeDatasetUrl(file.url)) continue;
+      files.set(file.url, file);
+      if (files.size === 3) return [...files.values()];
+    }
+  }
+  return [...files.values()];
+}
+
+export function WhereToLook({
+  cards,
+  sections,
+}: {
+  cards: Card[];
+  sections: ResultSections;
+}) {
+  const m = useMessages();
+  const files = matchingFiles(cards, sections);
+  if (!files.length) return null;
+  return (
+    <section className="overview" aria-label={m.whereToLook}>
+      <h3 className="overview-title">{m.whereToLook}</h3>
+      <div className="resource-contexts">
+        {files.map((file) => (
+          <div className="resource-context" key={file.url}>
+            <ResourceLanding resource={file} />{" "}
+            {file.matching_columns
+              ?.map((index) => {
+                const name = file.columns[index];
+                const layout = file.csv_layout;
+                return layout?.certain
+                  ? m.columnPosition(name, layout.positions[index])
+                  : name;
+              })
+              .join(m.listSeparator)}
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
 
 function statusText(overview: OverviewView, m: ReturnType<typeof useMessages>) {
   if (overview.state === "loading" && overview.manual)

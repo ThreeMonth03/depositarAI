@@ -9,6 +9,7 @@ import type { Attempt, NewAttempt } from "./attempt";
 import type { ResultExportSnapshot } from "./export";
 import { createResultExport } from "./export";
 import type { SearchMessage } from "./messages";
+import { isValueSearch } from "./notices";
 import { useOverviews } from "./overview";
 import type { resumeSearch } from "./resume-after-reload";
 import { useSharedSearch } from "./shared-search";
@@ -256,7 +257,7 @@ export function useConversation() {
           version: reply.version,
           cited,
         },
-        summaryOnRequest,
+        summaryOnRequest || isValueSearch(reply.result),
       );
     }
   }
