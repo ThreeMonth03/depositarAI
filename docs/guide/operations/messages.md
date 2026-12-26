@@ -78,6 +78,7 @@ it goes on where it was. If it stops with the same message, look here:
 | `start this as yourself, not as root` | Start it without `sudo`, because your account must own the files. |
 | `Another install or the nightly refresh works in this folder` | The command runs in another shell, or the release of a run that was killed hasn't ended. Or [the refresh or its hourly check](install.md#the-refresh-at-night) runs. The check needs up to 21 minutes, and the refresh ends by 20:48 UTC. Wait for it. |
 | `the namespace … has things of others` | This folder didn't make what is in the namespace, so the command doesn't touch it. Use the folder of that site, or another namespace. |
+| `The ConfigMaps eligibility and withdrawals differ` | Compare the two lists in the namespace. Keep all withdrawals in `withdrawals`, then remove `eligibility` and start again. |
 | `nameOverride must keep the name on the running Pods` | Remove `nameOverride` from your settings. The site keeps the label that selects its running Pods. |
 | `the site needs a namespace of its own` | [Set the names](install.md#set-the-names) with another namespace than `default`. |
 | `… must be empty, or made for this namespace and cluster` | The folder has other files, or belongs to another site. Only the folder `models` may be there before. If it is the folder of this site, and only Kubernetes is new, [say so](#the-folder-of-a-site-on-a-new-kubernetes). |

@@ -338,11 +338,11 @@ def _prepare(
     installed, versions = _preflight(
         folder, values["models"], keys, last, has_refresh_journal
     )
+    lists, missing = inputs.lists(NAMESPACE, installed)
     _claim(folder, *owner)
     inputs.make_files(folder)
     if models.local_answer(values["models"]):
         models.prepare_answer(folder)
-    lists, missing = inputs.lists(NAMESPACE, installed)
     objects = inputs.objects(folder) | missing | own
     names = _store_inputs(
         folder, objects, versions or inputs.service_keys(folder, keys)

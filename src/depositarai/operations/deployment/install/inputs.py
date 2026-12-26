@@ -26,6 +26,7 @@ from depositarai.operations.models.preparation import import_embedding
 from depositarai.operations.shared.openssl import expiry
 from depositarai.operations.shared.paths import repository_root
 from depositarai.secrets import read_secret
+from depositarai.serialization import strict_json
 
 ROOT = repository_root()
 OPENSEARCH = ROOT / "deploy/config/opensearch"
@@ -244,14 +245,37 @@ def reader(folder: Path, record: Mapping[str, Any]):
     }
 
 
+def _withdrawal_name(namespace: str, installed: Mapping[str, Any]):
+    # Remove after 2027-03-31: older charts call the input eligibility.
+    previous = installed.get("inputs", {})
+    name = previous.get("withdrawals") or previous.get("eligibility")
+    if name:
+        return name
+
+    # Uninstall leaves the lists but removes the Helm values.
+    copies = {}
+    for key in ("eligibility", "withdrawals"):
+        raw = get(namespace, "configmap", key, output="json")
+        if raw:
+            row = strict_json(raw)
+            copies[key] = (row.get("data") or {}, row.get("binaryData") or {})
+    if len(copies) == 2 and copies["eligibility"] != copies["withdrawals"]:
+        raise ValueError(
+            "The ConfigMaps eligibility and withdrawals differ. "
+            "Keep all withdrawals in withdrawals, then remove eligibility "
+            "before installing again."
+        )
+    return (
+        "withdrawals"
+        if "withdrawals" in copies or not copies
+        else "eligibility"
+    )
+
+
 def lists(namespace: str, installed: Mapping[str, Any]):
     """Keep the existing list even when its ConfigMap has the old name."""
     names = LISTS.copy()
-    previous = installed.get("inputs", {})
-    # Remove after 2027-03-31: older charts call the input eligibility.
-    name = previous.get("withdrawals") or previous.get("eligibility")
-    if name:
-        names["withdrawals"] = name
+    names["withdrawals"] = _withdrawal_name(namespace, installed)
     empty = {eligibility.FILE_NAME: eligibility.encode(0, {}).decode()}
     data = {"withdrawals": empty, "entryMode": {"open": "normal"}}
     kind = {"apiVersion": "v1", "kind": "ConfigMap"}

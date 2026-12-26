@@ -868,10 +868,72 @@ def test_reinstall_preserves_the_withdrawal_list(machine, file):
     listing["metadata"]["name"] = "eligibility"
     names["eligibility"] = "eligibility"
     machine.objects["configmap", "eligibility"] = listing
+    machine.objects["configmap", "withdrawals"] = {"data": {}}
     installed(file)
     assert machine.values["inputs"]["withdrawals"] == "eligibility"
-    assert ("configmap", "withdrawals") not in machine.objects
+    assert machine.objects["configmap", "withdrawals"] == {"data": {}}
     assert machine.objects["configmap", "eligibility"] == listing
+
+
+@pytest.mark.parametrize("other", ["absent", "same", "different"])
+def test_uninstalled_site_keeps_withdrawals(machine, file, other):
+    installed(file)
+    listing = machine.objects.pop(("configmap", "withdrawals"))
+    listing["metadata"]["name"] = "eligibility"
+    dataset = "a" * 8 + "-aaaa-aaaa-aaaa-" + "a" * 12
+    entry = {"evidence": "manual", "observed_at": "2026-01-01T00:00:00Z"}
+    listing["data"][eligibility.FILE_NAME] = eligibility.encode(
+        1, {dataset: entry}
+    ).decode()
+    machine.objects["configmap", "eligibility"] = listing
+    if other != "absent":
+        copy_of_list = copy.deepcopy(listing)
+        copy_of_list["metadata"]["name"] = "withdrawals"
+        if other == "different":
+            copy_of_list["data"][eligibility.FILE_NAME] = eligibility.encode(
+                0, {}
+            ).decode()
+        machine.objects["configmap", "withdrawals"] = copy_of_list
+
+    machine.helm.clear()
+    machine.objects.pop(("service", "conversation-api"))
+    machine.changes.clear()
+    machine.releases.clear()
+    if other == "different":
+        error = refused(file, machine)
+        assert "eligibility and withdrawals differ" in error
+        assert "remove eligibility" in error
+        return
+    installed(file)
+    name = machine.values["inputs"]["withdrawals"]
+    assert name == ("eligibility" if other == "absent" else "withdrawals")
+    assert machine.objects["configmap", name]["data"] == listing["data"]
+    assert (("configmap", "withdrawals") in machine.objects) == (
+        other == "same"
+    )
+
+
+def test_interruption_after_own_uninstall_keeps_the_old_list(machine, file):
+    installed(file)
+    listing = machine.objects.pop(("configmap", "withdrawals"))
+    listing["metadata"]["name"] = "eligibility"
+    names = machine.values["inputs"]
+    names.pop("withdrawals")
+    names["eligibility"] = "eligibility"
+    machine.objects["configmap", "eligibility"] = listing
+
+    def interrupt():
+        if not machine.helm:
+            raise KeyboardInterrupt
+
+    with later(machine, 366):
+        machine.before = interrupt
+        assert invoke(file)[0] == 130
+        assert "uninstall" in machine.changes and not machine.helm
+        machine.before = lambda: None
+        installed(file)
+    assert machine.values["inputs"]["withdrawals"] == "eligibility"
+    assert ("configmap", "withdrawals") not in machine.objects
 
 
 def test_a_second_run_makes_nothing_again(machine, folder, file):
