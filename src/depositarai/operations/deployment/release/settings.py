@@ -308,6 +308,15 @@ def require_listener(values: Mapping[str, Any]):
         raise ReleaseError("\n".join(errors))
 
 
+def summaries_enabled(values: Mapping[str, Any]) -> bool | None:
+    """Read summary availability from the complete Helm values."""
+    models = values.get("models", {})
+    enabled = models.get("reranker", {}).get("enabled")
+    if isinstance(enabled, bool):
+        return enabled and bool(models.get("answer"))
+    return None
+
+
 def entry_mode(namespace: str, name: str):
     """Read the mutable switch without changing a closure during release."""
     error = (

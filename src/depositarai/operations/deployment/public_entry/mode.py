@@ -135,7 +135,11 @@ def _confirm(
 
 def _values(scope: tuple[str, str], release: str):
     raw = settings._run(
-        "helm", scope, "get", ("values", release, "-o", "json"), timeout=5
+        "helm",
+        scope,
+        "get",
+        ("values", release, "--all", "-o", "json"),
+        timeout=5,
     )
     return strict_json(raw)
 
@@ -181,11 +185,14 @@ def _apply(scope: tuple[str, str], values: Mapping[str, Any], action: str):
         _sync(scope, expected)
     except (ReleaseError, OSError, KeyError, TypeError, ValueError):
         raise ReleaseError(UNCONFIRMED) from None
+    if expected in ("manual", "automatic"):
+        enabled = settings.summaries_enabled(values)
+        state = {True: "on", False: "off", None: "unknown"}[enabled]
+        print(f"Summary mode: {expected}. Summaries {state}.")
+        return
     print(
         {
             None: "Entry closed.",
-            "manual": "Summaries only when a visitor asks for one.",
-            "automatic": "A summary for each search.",
             "normal": "Entry open. Normal quotas.",
             "tightened": "Entry open. Tightened quotas.",
         }[expected]
@@ -228,8 +235,8 @@ def main():
             "open       Open it again, with the quotas from before.\n"
             "limit      Use the smaller quotas (tightened_quotas).\n"
             "normal     Go back to the normal quotas.\n"
-            "manual     Write a summary only when a visitor asks for it.\n"
-            "automatic  Write a summary for each search.\n\n"
+            "manual     Wait for a visitor to request a summary.\n"
+            "automatic  Summarize eligible results automatically.\n\n"
             "Set SITE_NAMESPACE and HELM_RELEASE. Kubectl uses KUBECONFIG.\n"
             "Set REFRESH_ROOT if the release has no storage.folder."
         ),

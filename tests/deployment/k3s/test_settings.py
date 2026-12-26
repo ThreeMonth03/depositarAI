@@ -232,6 +232,31 @@ def test_summary_switch_keeps_quotas_and_syncs_the_website(
             assert synced == {"old", "new"}
 
 
+@pytest.mark.parametrize(
+    ("models", "state"),
+    [
+        ({"answer": {"api": "ollama"}, "reranker": {"enabled": True}}, "on"),
+        ({"answer": {"api": "ollama"}, "reranker": {"enabled": False}}, "off"),
+        ({"reranker": {"enabled": True}}, "off"),
+    ],
+)
+@pytest.mark.parametrize("action", ["manual", "automatic"])
+def test_entry_reports_summary_mode_and_availability(
+    models, state, action, capsys
+):
+    with (
+        patch.object(settings, "entry_mode", return_value={"data": {}}),
+        patch.object(mode, "_write"),
+        patch.object(mode, "_sync"),
+    ):
+        mode._apply(
+            ("--namespace", "site"), VALUES | {"models": models}, action
+        )
+    assert capsys.readouterr().out == (
+        f"Summary mode: {action}. Summaries {state}.\n"
+    )
+
+
 def test_a_release_checks_the_switch_before_visitors_arrive(site, capsys):
     render, _ = site
     with pytest.raises(ValueError, match="inputs.entryMode"):

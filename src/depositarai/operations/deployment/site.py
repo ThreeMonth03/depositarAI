@@ -24,7 +24,7 @@ COMMAND = inspection.COMMAND
 CLUSTER_HINT = f"sudo env KUBECONFIG={start.KUBECONFIG} {COMMAND}"
 SUMMARY_MODES = {
     "manual": ", when a visitor asks for one",
-    "automatic": ", for each search",
+    "automatic": ", automatically for eligible results",
     "unknown": ", mode unknown",
 }
 
@@ -422,10 +422,7 @@ def _report(namespace: str, release: str, method: str, config: Path | None):
     with _optional_read(report):
         report["withdrawals"] = _withdrawals(scope, values)
     with _optional_read(report):
-        enabled = values["models"]["reranker"]["enabled"]
-        if isinstance(enabled, bool):
-            answer = values["models"].get("answer")
-            report["summaries"] = enabled and bool(answer)
+        report["summaries"] = settings.summaries_enabled(values)
     with _optional_read(report):
         service = _read("kubectl", scope, "get", "service", record.API)
         _serving(report, scope, service, values, config, root)
