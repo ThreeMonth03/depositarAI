@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 import httpx
 
-from depositarai import eligibility
+from depositarai import eligibility, scope_classifier
 from depositarai.api.conversation import app as conversation_app
 from depositarai.api.conversation import message
 from depositarai.api.conversation.engine import (
@@ -190,6 +190,19 @@ class PlainSearchTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("waiting line full", logs.output[0])
         self.assertEqual(engine.slots.used, 0)
         self.assertEqual(engine.search.plain_slots.used, 0)
+
+    async def test_oversize_prompt_is_busy_before_charging(self):
+        engine = self.engine(waiting=0)
+        async with engine.slots.claim("owner"):
+            with (
+                patch.object(
+                    scope_classifier.OllamaScopeClassifier, "num_ctx", 900
+                ),
+                self.assertRaises(Busy) as busy,
+            ):
+                await engine.turn(self.request("水" * 512), "test", "guest")
+        self.assertFalse(busy.exception.charged)
+        self.assertFalse(self.backend.calls)
 
     async def test_crowded_subject_uses_the_same_corrections(self):
         self.backend.subject = {"asks_for": "nothing"}

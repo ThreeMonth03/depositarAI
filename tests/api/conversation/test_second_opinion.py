@@ -39,6 +39,7 @@ from tests.support.dataset_fixtures import (
     REFUSAL_CALLS,
 )
 from tests.support.dataset_fixtures import formats as format_state
+from tests.test_scope_classifier import chat
 
 DATA = {"asks_for": "data"}
 DISTRESS = {"asks_for": "distress"}
@@ -647,6 +648,18 @@ class SecondOpinionWorkerTests(unittest.TestCase):
                 self.assertRaises(ValueError),
             ):
                 self.generate(output, payload)
+
+    def test_crowded_check_sends_the_full_long_question(self):
+        payload = {"message": "水" * 512, "search": None}
+        with patch.object(second_opinion, "ModelTransport") as transport:
+            transport.return_value.pinned = False
+            ready = transport.return_value.send
+            model = second_opinion.OllamaScopeClassifier.model
+            ready.return_value = chat(model, '{"asks_for":"data"}')
+            self.assertEqual(DATA, second_opinion.subject(payload))
+        ready.assert_called_once()
+        body = json.loads(ready.call_args.args[0].body)
+        self.assertEqual(json.loads(body["messages"][1]["content"]), payload)
 
     def test_the_crowded_check_asks_the_scope_model_once(self):
         with (
