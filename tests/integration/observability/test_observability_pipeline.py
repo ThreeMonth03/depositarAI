@@ -33,6 +33,7 @@ from depositarai.http_server.app_events import (
 from depositarai.operations.deployment.entry_settings import (
     enable_country_observations,
 )
+from depositarai.operations.shared import kubernetes_yaml
 from tests.deployment.observability.test_chart import (
     CHART,
     HELM,
@@ -399,7 +400,7 @@ class ProductDashboardTests(unittest.TestCase):
     def setUp(self):
         result = render()
         self.assertEqual(result.returncode, 0, result.stderr)
-        files = chart_files(yaml.safe_load_all(result.stdout))
+        files = chart_files(kubernetes_yaml.objects(result.stdout))
         self.panels = {
             panel["id"]: panel
             for panel in json.loads(files["product.json"])["panels"]
@@ -526,7 +527,7 @@ class ProducerCollectorTests(unittest.TestCase):
         )
         result = render("--set", f"collectCountry={str(country).lower()}")
         self.assertEqual(result.returncode, 0, result.stderr)
-        items = list(yaml.safe_load_all(result.stdout))
+        items = list(kubernetes_yaml.objects(result.stdout))
         assert_prometheus_retention(self, items, "13926MB")
         for layer in ("qa", "access"):
             assert_loki_retention(self, items, layer)

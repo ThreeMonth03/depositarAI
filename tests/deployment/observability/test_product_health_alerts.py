@@ -9,6 +9,7 @@ from unittest.mock import Mock, call, patch
 
 import yaml
 
+from depositarai.operations.shared import kubernetes_yaml
 from tests.deployment.observability.test_chart import (
     CHART,
     HELM,
@@ -304,7 +305,7 @@ class ProductHealthAlertTests(unittest.TestCase):
             "productHealth.secretNames={fixture-tls}",
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        items = list(yaml.safe_load_all(result.stdout))
+        items = list(kubernetes_yaml.objects(result.stdout))
         _, grafana = workload(items, "grafana")
         (mount,) = (
             m

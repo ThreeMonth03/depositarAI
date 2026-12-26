@@ -8,6 +8,7 @@ from pathlib import Path
 
 import yaml
 
+from depositarai.operations.shared import kubernetes_yaml
 from tests.deployment.observability.test_chart import (
     CHART,
     HELM,
@@ -35,7 +36,7 @@ class NotificationTests(unittest.TestCase):
     def objects(self, *options):
         result = render(*EVERY_RULE, *options)
         self.assertEqual(result.returncode, 0, result.stderr)
-        return list(yaml.safe_load_all(result.stdout))
+        return list(kubernetes_yaml.objects(result.stdout))
 
     def provisioned(self, items):
         """Return the alerting files that Grafana reads, by name."""
@@ -95,7 +96,7 @@ class NotificationTests(unittest.TestCase):
     def test_log_alarm_follows_log_collection(self):
         result = render()
         self.assertEqual(result.returncode, 0, result.stderr)
-        files = self.provisioned(list(yaml.safe_load_all(result.stdout)))
+        files = self.provisioned(list(kubernetes_yaml.objects(result.stdout)))
         group = files["log-collection-alerts.yaml"]["groups"][0]
         (rule,) = group["rules"]
         self.assertEqual(rule["for"], "5m")

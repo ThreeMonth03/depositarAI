@@ -7,11 +7,10 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-import yaml
-
 from depositarai.api.shared import model_service
 from depositarai.api.shared.model_service import ModelService
 from depositarai.api.shared.setup_errors import SetupError
+from depositarai.operations.shared import kubernetes_yaml
 from tests.deployment.k3s.test_chart import (
     GPU_MODELS,
     LISTENER,
@@ -74,7 +73,7 @@ def gpu_label():
 def objects(text, kind):
     return {
         item["metadata"]["name"]: item
-        for item in yaml.safe_load_all(text)
+        for item in kubernetes_yaml.objects(text)
         if item["kind"] == kind
     }
 

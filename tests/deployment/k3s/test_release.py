@@ -17,8 +17,6 @@ from tempfile import TemporaryDirectory
 from threading import Event
 from unittest.mock import MagicMock, call, patch
 
-import yaml
-
 from depositarai.catalog.build.identity import RECIPE_VERSION
 from depositarai.catalog.policy import recipe_source_identity
 from depositarai.operations import cli
@@ -36,6 +34,7 @@ from depositarai.operations.deployment.release import (
 from depositarai.operations.deployment.release import run as release
 from depositarai.operations.deployment.release.slot import stored_slot
 from depositarai.operations.metadata_sync import storage
+from depositarai.operations.shared import kubernetes_yaml
 from depositarai.operations.shared.paths import repository_root
 from tests.deployment.k3s.test_capacity import scheduled_pod
 from tests.deployment.k3s.test_chart import helm
@@ -1440,7 +1439,7 @@ class ReleaseTests(unittest.TestCase):
             self.assertEqual(0, rendered.returncode, rendered.stderr)
             [row] = (
                 row
-                for row in yaml.safe_load_all(rendered.stdout)
+                for row in kubernetes_yaml.objects(rendered.stdout)
                 if row["kind"] == "Deployment"
                 and row["metadata"]["name"] == release.API
             )

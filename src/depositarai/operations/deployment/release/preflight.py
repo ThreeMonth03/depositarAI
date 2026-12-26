@@ -537,14 +537,12 @@ def release_workloads(manifest: str | bytes, namespace: str):
     # Only release rendering needs YAML. The refresh service uses the stdlib.
     try:
         import yaml
+
+        from depositarai.operations.shared import kubernetes_yaml
     except ImportError:
         raise ValueError("k3s_tls_yaml_unavailable") from None
     try:
-        workloads = [
-            document
-            for document in yaml.safe_load_all(manifest)
-            if document is not None
-        ]
+        workloads = list(kubernetes_yaml.objects(manifest))
     except yaml.YAMLError:
         raise ValueError("k3s_tls_release_input_invalid") from None
     if not workloads or any(

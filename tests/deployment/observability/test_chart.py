@@ -21,6 +21,7 @@ import yaml
 
 from depositarai.api.conversation.planning import PlannerRetry
 from depositarai.http_server.app_events import OverviewOutcome
+from depositarai.operations.shared import kubernetes_yaml
 from depositarai.operations.shared.paths import repository_root
 
 ROOT = repository_root()
@@ -322,7 +323,7 @@ def assert_loki_retention(test, items, layer):
 def test_log_collection_follows_both_product_names():
     result = render()
     assert result.returncode == 0, result.stderr
-    config = chart_files(yaml.safe_load_all(result.stdout))
+    config = chart_files(kubernetes_yaml.objects(result.stdout))
     assert (
         "app.kubernetes.io/name in (depositarai,depositarai-shadow)"
         in (config["config.alloy"])
@@ -335,7 +336,7 @@ class ReleaseNameTests(unittest.TestCase):
             with self.subTest(name=name):
                 result = render(release=name)
                 self.assertEqual(result.returncode, 0, result.stderr)
-                for item in yaml.safe_load_all(result.stdout):
+                for item in kubernetes_yaml.objects(result.stdout):
                     if item["kind"] == "Service":
                         selector = item["spec"]["selector"]
                         self.assertEqual(
@@ -362,7 +363,7 @@ class ChartTests(unittest.TestCase):
     def test_external_rules_share_the_mount_with_the_log_alarm(self):
         result = render("--set", "grafana.alertRulesConfigMap=external")
         self.assertEqual(result.returncode, 0, result.stderr)
-        items = list(yaml.safe_load_all(result.stdout))
+        items = list(kubernetes_yaml.objects(result.stdout))
         pod, grafana = workload(items, "grafana")
         folder = "/etc/grafana/provisioning/alerting"
         (mount,) = [
@@ -391,7 +392,7 @@ class ChartTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         assert_egress(
             self,
-            list(yaml.safe_load_all(result.stdout)),
+            list(kubernetes_yaml.objects(result.stdout)),
             {
                 "dns-egress": (("grafana", "metrics", "alloy"), [DNS_EGRESS]),
                 "grafana-egress": (
@@ -430,7 +431,7 @@ class ChartTests(unittest.TestCase):
             namespace="fixture-observability",
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        items = list(yaml.safe_load_all(result.stdout))
+        items = list(kubernetes_yaml.objects(result.stdout))
         self.assert_product_health_identity(items)
         self.assert_product_health_egress(items)
         schema = CHART / "schemas/{{.ResourceKind}}{{.KindSuffix}}.json"
@@ -648,7 +649,7 @@ class ChartTests(unittest.TestCase):
             namespace="fixture-observability",
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        items = list(yaml.safe_load_all(result.stdout))
+        items = list(kubernetes_yaml.objects(result.stdout))
         data = chart_files(items)
         job = next(
             job
@@ -683,7 +684,7 @@ class ChartTests(unittest.TestCase):
         enabled = render("--set", "imageFilesystem.claimName=fixture-imagefs")
         self.assertEqual(baseline.returncode, 0, baseline.stderr)
         self.assertEqual(enabled.returncode, 0, enabled.stderr)
-        items = list(yaml.safe_load_all(enabled.stdout))
+        items = list(kubernetes_yaml.objects(enabled.stdout))
         schema = CHART / "schemas/{{.ResourceKind}}{{.KindSuffix}}.json"
         schema_check = command(
             KUBECONFORM,
@@ -698,7 +699,7 @@ class ChartTests(unittest.TestCase):
             [obj for obj in items if obj["kind"] in network_kinds],
             [
                 obj
-                for obj in yaml.safe_load_all(baseline.stdout)
+                for obj in kubernetes_yaml.objects(baseline.stdout)
                 if obj["kind"] in network_kinds
             ],
         )
@@ -748,7 +749,7 @@ class ChartTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             return {
                 (entry["kind"], entry["metadata"]["name"]): entry
-                for entry in yaml.safe_load_all(result.stdout)
+                for entry in kubernetes_yaml.objects(result.stdout)
             }
 
         before = items("--set", "productNamespace=fixture-product")
@@ -792,7 +793,7 @@ class ChartTests(unittest.TestCase):
         if result.returncode:
             raise AssertionError(result.stderr)
         cls.manifest = result.stdout
-        cls.items = list(yaml.safe_load_all(result.stdout))
+        cls.items = list(kubernetes_yaml.objects(result.stdout))
         cls.files = chart_files(cls.items)
 
     def test_grafana_cutover_removes_existing_rows(self):
@@ -878,7 +879,7 @@ class ChartTests(unittest.TestCase):
         result = render("--set", "access.retentionDays=3")
         self.assertEqual(result.returncode, 0, result.stderr)
         assert_grafana_retention(
-            self, list(yaml.safe_load_all(result.stdout)), "3d"
+            self, list(kubernetes_yaml.objects(result.stdout)), "3d"
         )
 
     def test_retention_gate_rejects_runtime_flag_mutations(self):
@@ -1128,7 +1129,7 @@ def test_question_logs_keep_the_old_volume_and_retention():
     options = "retentionDays=91,questionLogs.quotaGiB=32"
     result = render("--set", f"questionLogs.{options}")
     assert result.returncode == 0, result.stderr
-    rows = list(yaml.safe_load_all(result.stdout))
+    rows = list(kubernetes_yaml.objects(result.stdout))
     assert "retention_period: 2184h" in chart_files(rows)["qa.yaml"]
     assert "32Gi" in result.stdout
     old = render("--set", "qa.retentionDays=91,qa.quotaGiB=32")
@@ -1214,7 +1215,7 @@ class MetricsOnlyTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         assert_egress(
             self,
-            list(yaml.safe_load_all(result.stdout)),
+            list(kubernetes_yaml.objects(result.stdout)),
             {
                 "dns-egress": (("grafana", "metrics"), [DNS_EGRESS]),
                 "grafana-egress": (
@@ -1245,7 +1246,7 @@ class MetricsOnlyTests(unittest.TestCase):
         self.assertEqual(
             checked.returncode, 0, checked.stdout + checked.stderr
         )
-        objects = list(yaml.safe_load_all(result.stdout))
+        objects = list(kubernetes_yaml.objects(result.stdout))
         self.assertNotIn("log-collection-alerts.yaml", result.stdout)
         self.assertEqual(
             {obj["kind"] for obj in objects},
@@ -1285,7 +1286,7 @@ class MetricsOnlyTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         (files,) = (
             obj["data"]
-            for obj in yaml.safe_load_all(result.stdout)
+            for obj in kubernetes_yaml.objects(result.stdout)
             if obj["kind"] == "ConfigMap"
         )
         self.assertEqual(
@@ -1322,7 +1323,7 @@ class ProductProfileTests(unittest.TestCase):
     def product_objects(self):
         result = self.render_product()
         self.assertEqual(result.returncode, 0, result.stderr)
-        return list(yaml.safe_load_all(result.stdout))
+        return list(kubernetes_yaml.objects(result.stdout))
 
     def test_strict_vendored_schemas(self):
         result = self.render_product()

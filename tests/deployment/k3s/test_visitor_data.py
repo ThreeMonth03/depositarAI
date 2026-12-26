@@ -3,9 +3,9 @@
 import json
 
 import pytest
-import yaml
 
 from depositarai.api.conversation.wire.agent_settings import ONE_LINE
+from depositarai.operations.shared import kubernetes_yaml
 from depositarai.website_backend.visitor_data import (
     EMAIL,
     MONITORING_FILE,
@@ -29,7 +29,7 @@ SWITCHES = (
 
 def rendered(result):
     assert result.returncode == 0, result.stderr
-    return [item for item in yaml.safe_load_all(result.stdout) if item]
+    return [item for item in kubernetes_yaml.objects(result.stdout) if item]
 
 
 def website(*options):

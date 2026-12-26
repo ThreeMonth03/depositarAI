@@ -32,7 +32,7 @@ another_catalog() { # The site reads a second CKAN site, after nights with the f
   sed --in-place -e 's|https://ckan.example.org|https://second.example.org|' \
     -e 's|organization:parks|organization:roads|' "$HOME/my-site/site.yaml"
   # Without the commands of the page, the site and its nights stay as they are.
-  refused 'invalid public metadata cache marker' "$HOME/my-site/site.yaml"
+  refused 'site changed. See update-the-site.md#make-the-catalog-anew' "$HOME/my-site/site.yaml"
   search 海龜
   systemctl --user is-active depositarai-k3s-{refresh,visibility}.timer
   follow 'Make the catalog anew' update-the-site.md

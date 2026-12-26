@@ -47,7 +47,7 @@ from depositarai.operations.deployment.release import run as release
 from depositarai.operations.deployment.release.retired_settings import RENAMES
 from depositarai.operations.metadata_sync import cache
 from depositarai.operations.models import preparation
-from depositarai.operations.shared import openssl
+from depositarai.operations.shared import kubernetes_yaml, openssl
 from depositarai.secrets import read_secret
 from depositarai.serialization import compact_json
 from depositarai.transport.http import HTTPResponse
@@ -604,7 +604,7 @@ def render(tmp_path, made, file, namespace="depositarai"):
 def pods(text):
     return {
         row["metadata"]["name"]: row["spec"]["template"]["spec"]
-        for row in yaml.safe_load_all(text)
+        for row in kubernetes_yaml.objects(text)
         if row["kind"] in {"Deployment", "StatefulSet", "Job"}
     }
 
@@ -876,7 +876,7 @@ def test_the_chart_takes_what_the_command_makes(
         known = machine.of_kind("configmap") | {"gateway", "sessions"}
         known |= {
             row["metadata"]["name"]
-            for row in yaml.safe_load_all(text)
+            for row in kubernetes_yaml.objects(text)
             if row["kind"] == "ConfigMap"
         }
         for volume in itertools.chain.from_iterable(
@@ -895,7 +895,7 @@ def test_a_site_can_have_any_namespace(machine, file, tmp_path, name):
     for _, made, _ in machine.releases:
         text = render(tmp_path, made, file, name)
         assert validate(text).returncode == 0
-        for row in yaml.safe_load_all(text):
+        for row in kubernetes_yaml.objects(text):
             assert row["metadata"].get("namespace", name) == name
             claim = row.get("spec", {}).get("claimRef", {})
             assert claim.get("namespace", name) == name
@@ -907,7 +907,7 @@ def test_a_site_can_have_any_namespace(machine, file, tmp_path, name):
 def test_each_volume_is_a_folder_that_stays(machine, folder, file, tmp_path):
     installed(file)
     made = machine.releases[-1][1]
-    rows = [*yaml.safe_load_all(render(tmp_path, made, file))]
+    rows = [*kubernetes_yaml.objects(render(tmp_path, made, file))]
     volumes = [row for row in rows if row["kind"] == "PersistentVolume"]
     # Only the public entry counts the searches of each visitor.
     assert len(volumes) == len(inputs.VOLUMES) - 1
@@ -1953,7 +1953,7 @@ def test_two_cards_install_and_warm_only_the_answer(
     } in answer["volumeMounts"]
     ingress = [
         row["spec"]["ingress"]
-        for row in yaml.safe_load_all(text)
+        for row in kubernetes_yaml.objects(text)
         if row["kind"] == "NetworkPolicy"
         and row["spec"]["podSelector"]
         .get("matchLabels", {})
@@ -2009,7 +2009,7 @@ def templates(machine, tmp_path, file):
     text = render(tmp_path, machine.releases[-1][1], file)
     return {
         row["metadata"]["name"]: row["spec"]["template"]
-        for row in yaml.safe_load_all(text)
+        for row in kubernetes_yaml.objects(text)
         if row["kind"] in {"Deployment", "StatefulSet", "Job"}
     }
 

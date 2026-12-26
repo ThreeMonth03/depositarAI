@@ -7,6 +7,7 @@ from tempfile import TemporaryDirectory
 
 import yaml
 
+from depositarai.operations.shared import kubernetes_yaml
 from tests.deployment.observability.test_chart import (
     HELM,
     command,
@@ -25,7 +26,7 @@ class K3sCertificateAlertTests(unittest.TestCase):
     def render(self):
         result = render("--set", "scrapeK3sCertificates=true")
         self.assertEqual(result.returncode, 0, result.stderr)
-        return list(yaml.safe_load_all(result.stdout))
+        return list(kubernetes_yaml.objects(result.stdout))
 
     def config(self, items, name):
         (data,) = (

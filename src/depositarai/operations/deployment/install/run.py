@@ -235,7 +235,7 @@ def _render_phases(values: dict[str, Any], made: dict[str, Any]):
 
 
 def _render(values: dict[str, Any], made: dict[str, Any]):
-    import yaml
+    from depositarai.operations.shared import kubernetes_yaml
 
     # Helm has removed the key. Preserve the explicit null across the
     # second merge, which would otherwise restore the chart's answer model.
@@ -250,7 +250,7 @@ def _render(values: dict[str, Any], made: dict[str, Any]):
         manifest = _run(
             "helm", SCOPE, "template", (RELEASE, CHART, *options), timeout=60
         )
-    return [row for row in yaml.safe_load_all(manifest) if row]
+    return list(kubernetes_yaml.objects(manifest))
 
 
 def _programs(rows: Sequence[Mapping[str, Any]]):
