@@ -10,7 +10,8 @@ the searches to it. Such a copy is called a slot. Until the last step, visitors 
 **After a failed night, the site normally runs on with the old catalog,** so nobody has to get up
 for it. **But see the same day whether [a slot is still
 `pending`](recovery.md#finish-an-interrupted-refresh),** also if the searches work. With one, no
-refresh and no release starts, and you can't take a dataset out of the search.
+refresh and no release starts, and the hourly check stops too. You can still [take out a
+dataset](withdraw-a-dataset.md) yourself.
 
 ## What happens at night
 
@@ -48,7 +49,12 @@ sudo journalctl --since "3 days ago" _SYSTEMD_USER_UNIT=$unit + USER_UNIT=$unit
 
 | If it has failed with | What to do |
 | --- | --- |
+| `refresh_space` | The disk has no room for a new catalog, so the refresh stopped before it changed anything. `next_step` says how much is missing. [Make room](#make-room-on-the-disk) before the next night. |
 | `outside_start_window` | The timer started at the wrong time. [Install it again](release.md#finish). |
+| `start_window_missed_after_lock` | It began on time, but had to wait too long for the machine. Look what else worked at that time. The next night does it again. |
+| `k3s_refresh_file_limit_invalid` | A number under `refresh.files` in the settings is too small. `next_step` names it and the smallest one. Correct it, and start `install` again. |
+| `k3s_refresh_journal_missing` | The record `refresh.json` isn't in the refresh root. See whether this is the right folder, and [what is running](recovery.md#see-what-is-running), before you put back a copy. |
+| `k3s_refresh_revision_mismatch` | The code of the refresh isn't the version of the site. On a site from `install`, start `install` again. Otherwise, [give the refresh the version that runs](release.md#finish). |
 | `product_operation_busy` | Another program had the lock. Find out who worked on the site at that time. The next night does it again. |
 | `catalog_datasets_to_embed_limit` | More than 50 datasets need new vectors, and these are more than 5 % of all. One night may be too short for that. [Build the index again](#when-the-index-must-be-built-again). |
 
@@ -59,6 +65,7 @@ in the order of the night:
 | --- | --- | --- |
 | `config`, `initialize`, `certificates` | It read its settings and checked its certificates. | The settings file, and [the certificates](certificates.md#see-what-expires) |
 | `verify_active` | It compared the site with its own record. | [What is running](recovery.md#see-what-is-running) |
+| `disk_space` | It looked for room for a new catalog. | [The room on the disk](#make-room-on-the-disk) |
 | `sync_source` | It read the source, and some files of new datasets. | Whether the source answers. The next night does it again. |
 | `scheduler_capacity` | It looked for room for the new slot. | `reason` |
 | `prepare_candidate`, `retire_previous`, `stage_candidate` | It wrote the new catalog, deleted the slot before last, and built the new index. | The Pods `opensearch-search` and `filtered-embedding`, and the room on the disk |
@@ -72,6 +79,7 @@ says:
 
 | `reason` | What it means | What to do |
 | --- | --- | --- |
+| `catalog_rejected` | Somebody went back to the catalog of the night before. | When the source is right again, [let the refresh run](recovery.md#leave-a-wrong-catalog). |
 | `refresh_missing_limit` | More than 20 datasets are gone. Those that the hourly check has taken out don't count. That check has [a limit of its own](../reference/catalog.md#if-the-hourly-check-fails). | [Look at them, and accept it](#accept-a-large-change). |
 | `refresh_changed_limit` | More than 200 datasets have changed. | The same. If you have just released a new version, read first [what a new version does](#after-a-version-that-fills-a-new-field). |
 | `refresh_unconfirmed_missing` | Twice, the source sent fewer datasets than it counted, and it doesn't confirm that all the missing ones are gone. | See whether the source works. The refresh tries again the next night. |
@@ -235,7 +243,21 @@ isn't from `install`, `REFRESH_CONFIG` is the path before `--record-scheduled-re
 as_refresh systemctl --user cat depositarai-k3s-refresh.service
 ```
 
+The output also says how long the refresh may still use the cluster. `days_left` under `kubeconfig`
+counts the days until its certificate ends. At 30 days, [renew
+it](k3s-update.md#4-see-that-it-worked). If it can't be read, `code` is
+`refresh_certificate_unavailable`, so compare the path in [the settings](#the-settings). With a token
+in place of a certificate, `code` is `refresh_token_no_expiry`.
+
+If the refresh is off, this check fails, because its settings are missing. Then [see what is
+running](recovery.md#see-what-is-running), and search on the site instead.
+
 ## Make room on the disk
+
+The refresh starts only if the disk has twice the room of the present catalog and its index. `df -h
+"$REFRESH_ROOT"` shows what is free. If the refresh can't measure the two, `next_step` says `Check
+the catalog and index sizes`. Then see whether the [index is
+damaged](recovery.md#the-index-is-gone-or-damaged).
 
 Once a month, look at the size of `cache` in the refresh root. Nothing deletes the old catalogs in
 `cache/bundles` and `cache/snapshots`. One for 3,700 datasets has about 30 MB. When the disk gets
@@ -243,8 +265,8 @@ full:
 
 1. Turn the timer off, and wait until the service has ended.
 2. Move old catalogs to another disk, or delete them. They are read-only, so this needs `sudo`.
-   These must stay: the ones that the record names as `active` and `previous`, the `seed` in the
-   settings, and what `cache/latest.json` names.
+   These must stay: the ones that the record names as `active`, `previous` and `pending`, the `seed`
+   in the settings, and what `cache/latest.json` names.
 3. Turn the timer on again.
 
 The refresh cleans `cache/runs` itself and keeps the last 14 reports. `metadata_run_kept` or
@@ -269,7 +291,7 @@ fails.
 the example settings say. The refresh runs as your account, and its root is the folder of the site.
 
 - **Off:** write `refresh: {enabled: false}` into your settings, and start `install`. The site keeps
-  its last catalog, and no program checks whether a dataset is still public.
+  its last catalog, and you can still [withdraw a dataset](withdraw-a-dataset.md) yourself.
 - **On again:** write `refresh: {enabled: true}`, and start `install`. If the site is from the time
   before there was this setting, first type the last two commands of [Install
   Kubernetes](install.md#install-kubernetes).
@@ -328,8 +350,10 @@ for verb in get patch; do may "$verb" configmaps; may "$verb" secrets; done
 ### The settings
 
 `install` writes `refresh-settings.json` into the folder of the site, and writes it anew each time.
-So change `my-site.yaml` and not this file. Only the account of the refresh may read it, and all
-paths in it are absolute:
+So change `~/my-site/site.yaml` and not this file. Only the account of the refresh may read it, and
+all paths in it are absolute. If the refresh is off, the file has only `environment`, `root`,
+`kubeconfig`, `api_key` and `seed`, because [the command that takes out a
+dataset](withdraw-a-dataset.md) needs nothing else:
 
 | Key | What it is |
 | --- | --- |
@@ -345,8 +369,10 @@ paths in it are absolute:
 
 ## Offer the catalog as a file
 
-Visitors can download the whole catalog as `/catalog.sqlite.gz`, and search it with their own tools
-or with the skill in `skills/ckan-catalog`. To turn this on, name the claim of the cache once, in a
+Visitors can download the whole catalog and search it with their own tools. The home page then links
+to the page `/catalog`, which has the file, its size and date, and a guide for SQL. To turn this on,
+name the claim of the cache once. On a site from `install`, write `inputs: {catalogDownload: cache}`
+into `~/my-site/site.yaml`, and start `install` again. On another site, do it in a
 [release](release.md). `CACHE_CLAIM` is the `cache_claim` of the settings:
 
 ```sh

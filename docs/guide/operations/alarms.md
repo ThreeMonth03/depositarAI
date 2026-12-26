@@ -118,6 +118,7 @@ also says what to do.
 
 | `code` | What to do |
 | --- | --- |
+| `refresh_space` | The disk has no room for a new catalog. `next_step` in the result says how much is missing. [Make room](nightly-refresh.md#make-room-on-the-disk) before the next night. |
 | `refresh_failed` | The last run failed, or it waits for you. The table that you have just read has the reasons. |
 | `refresh_overdue` | No run has ended for 26 hours. This is normal if you turned the timer off last night. Otherwise, look at the timer with `as_refresh systemctl --user list-timers --all`. If its next run isn't at 19:30 UTC, [install it again](release.md#finish). |
 | `refresh_stale` | No run has worked for 50 hours. Read `reason` of each night. |
@@ -245,7 +246,7 @@ maintenance page](release.md#show-the-maintenance-page) until the refresh has en
     ```
 
     If the new one isn't ready after ten minutes, leave the maintenance page on. For
-    `conversation-api`, go back to [the catalog of the day
+    `conversation-api`, if it began with a nightly refresh, go back to [the catalog of the day
     before](recovery.md#leave-a-wrong-catalog). For `opensearch-search`, the index may be damaged.
     While you [build it again](recovery.md#the-index-is-gone-or-damaged), nobody can search for
     [some hours](install.md#tested), so read the log with a second person first.
@@ -286,12 +287,15 @@ kubectl --namespace "$SITE_NAMESPACE" logs --since 30m --tail=-1 \
 
 | Reason | What it means, and what to do |
 | --- | --- |
-| `waiting line full`, `waited too long` | Too many people search at once. It ends by itself. |
-| `unreadable reply`, `refinement without a change` | The model answers, but not in the form that the search needs. If you have just changed the model or its settings, go back to the ones before. |
-| Any other, such as `BackendTimeout` | The model doesn't answer. |
+| `BackendTimeout`, `BackendFailure`, `TimeoutError` | The model doesn't answer. |
+| `waiting line full`, `waited too long`, `BackendBusy` | Too many people search at once. It ends by itself. |
+| `client already admitted`, `network already waiting` | One visitor or one network sent several searches at once. It ends by itself. |
+| `unreadable reply`, `refinement without a change`, `topic from elsewhere`, `refused beside titles` | The model answers, but the search can't use its plan. If you have just changed the model or its settings, go back to the ones before. |
+| Any other | Read the whole lines, and don't restart anything yet. |
 
-**If the model doesn't answer and runs in your cluster,** delete its Pod, and the cluster starts a
-new one. Until the model is in the GPU again, all searches show plain results for some minutes:
+**Only if the model doesn't answer, and it runs in your cluster,** delete its Pod. The cluster starts
+a new one. Until the model is in the GPU again, all searches show plain results for some minutes, so
+this does harm if the model is well:
 
 ```sh
 kubectl --namespace "$SITE_NAMESPACE" delete pod --selector app.kubernetes.io/component=answer-model
@@ -359,6 +363,8 @@ as_refresh systemctl --user enable --now depositarai-k3s-visibility.timer
 
 **If that doesn't help,** look for one of these in the log:
 
+- `withdrawal_list_full`: the list of withdrawn datasets takes no more. [Take one out of
+  it](withdraw-a-dataset.md#if-it-cant-be-taken-out).
 - `anomaly`: too many datasets were missing at once, and the check changed nothing. If they are
   really gone, [accept it](nightly-refresh.md#accept-a-large-change).
 - `k3s_visibility_blocked`: something stopped the check. `cause` says what, and [this
@@ -402,42 +408,33 @@ they are real visitors, compare their number with the
 
 ### Close or limit the entry
 
-The switch for this is the key `open` in a ConfigMap. **It works only if `entryPolicy` has
-`tightened_quotas`,** also for closing. So put these smaller quotas into your settings before you
-need them, as in the example of [Turn on the entry](open-to-visitors.md#turn-on-the-entry). The
-first command prints the name of the ConfigMap, and the second one the six numbers:
+Run these commands on the host, in a checkout of the version that the site runs, with the [names in
+the commands](../operations.md#names-in-the-commands). Each one changes a switch, waits until the
+entry has read it, and prints the new state, such as `Entry closed.` Nothing restarts.
+
+**Close the entry.** The home page and all searches then answer with 503:
 
 ```sh
-ENTRY_MODE=$(helm get values "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" --output json |
-  jq -r .inputs.entryMode) && echo "$ENTRY_MODE"
-helm get values "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" --output json |
-  jq .entryPolicy.tightened_quotas
+python3 scripts/depositarai.py entry close
 ```
 
-If the second one prints `null`, the switch changes nothing. Then only the [maintenance
-page](release.md#show-the-maintenance-page) keeps visitors out. Otherwise, each of these changes
-works after about a minute, without a restart. Look at the site through its public address then.
-
-**Limit the entry** to the smaller quotas:
+**Open it again,** with the quotas from before:
 
 ```sh
-kubectl --namespace "$SITE_NAMESPACE" patch configmap "$ENTRY_MODE" \
-  --type merge --patch '{"data":{"open":"tightened"}}'
+python3 scripts/depositarai.py entry open
 ```
 
-**Close it.** This deletes the key. Without it, the home page and every search answer with 503:
+**Limit the entry** to the smaller quotas in `entryPolicy.tightened_quotas`. If your settings don't
+have these, the command changes nothing. `normal` in place of `limit` brings back the usual quotas:
 
 ```sh
-kubectl --namespace "$SITE_NAMESPACE" patch configmap "$ENTRY_MODE" \
-  --type merge --patch '{"data":{"open":null}}'
+python3 scripts/depositarai.py entry limit
 ```
 
-**Open it again** with the usual quotas:
-
-```sh
-kubectl --namespace "$SITE_NAMESPACE" patch configmap "$ENTRY_MODE" \
-  --type merge --patch '{"data":{"open":"normal"}}'
-```
+If a command prints `Check the public address and run the command again`, it couldn't see whether the
+entry has read the change, so do that. With `The site folder is locked`, another program is at work,
+for example the hourly check, which can take 21 minutes. If visitors can still get in and you can't
+wait, [show the maintenance page](release.md#show-the-maintenance-page).
 
 For planned work, use the maintenance page instead, because it says that somebody works on the site.
 
@@ -461,12 +458,15 @@ request_lines web web
 request_lines conversation-api conversation-api
 ```
 
-This is the way of a request, from the listener for the machine in front to the search API. **The
-last part that knows the request is where it ended.** Compare `event`, `status` and `duration_ms`,
-and look up the errors in [Messages and codes](messages.md#the-entry-answers-with-an-error).
+This is the way of a request, from the listener for the machine in front to the search API. The
+request usually ended at the last part that has a line about it. Compare `event`, `status` and
+`duration_ms`, and look up the errors in [Messages and
+codes](messages.md#the-entry-answers-with-an-error).
 
-- After the first refresh, the last name is `conversation-api-<slot>`. `kubectl get deployments`
-  shows it.
+- After the first refresh, the last name is `conversation-api-<slot>`, and `conversation-api` has no
+  Pod any more. `kubectl --namespace "$SITE_NAMESPACE" get deployments` shows both.
+- A part without a line may still have had the request, because the command shows only lines in JSON.
+  Nginx writes its own errors as text, so read its log without `jq` too.
 - The command reads one Pod and its newest log file. For another Pod, write `pod/<name>`. Older
   files are in `/var/log/pods` on the host.
 - On the machine in front, use `docker logs --since "$from_utc"` with the ID of the container, and

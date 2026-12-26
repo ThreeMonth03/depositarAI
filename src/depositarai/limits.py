@@ -12,3 +12,5 @@ from depositarai.serialization import strict_json
 LIMITS: dict[str, int] = strict_json(
     Path(__file__).with_name("limits.json").read_bytes()
 )
+
+DEFAULT_TRACE_TTL = LIMITS["sharedRecordDays"] * 86400

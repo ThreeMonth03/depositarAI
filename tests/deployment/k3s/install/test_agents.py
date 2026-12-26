@@ -40,7 +40,7 @@ EXAMPLE = Path(__file__).parents[1] / "fixtures/agents"
 @pytest.fixture
 def agents(tmp_path, file, machine):
     """Name a folder with agents in the settings of the site."""
-    agents = tmp_path / "my-agents"
+    agents = file.parent / "my-agents"
     shutil.copytree(EXAMPLE, agents)
     # What an editor and Python leave behind stays here.
     (agents / ".notes").mkdir()
@@ -357,6 +357,30 @@ def test_the_package_can_fill_its_budget_exactly(agents, monkeypatch):
         package, "MAX_BYTES", size + len(json.dumps(settings).encode())
     )
     assert package.read(agents)[0]["agents"]["kind"] == "Secret"
+
+
+def test_agents_count_from_the_settings_file(
+    machine, file, agents, monkeypatch
+):
+    text = file.read_text().replace(str(agents), agents.name)
+    file.write_text(text)
+    monkeypatch.chdir(agents)
+    test_run.installed(file)
+    assert (
+        "secret",
+        machine.releases[-1][1]["inputs"]["agents"],
+    ) in machine.objects
+
+
+@pytest.mark.parametrize(
+    "name", ["../outside", "link", "agents/../../outside"]
+)
+def test_relative_agents_stay_inside_the_site(machine, file, name):
+    file.with_name("link").symlink_to(file.parent.parent)
+    with file.open("a") as settings:
+        settings.write(f"agents: {{folder: {name}}}\n")
+    error = test_run.refused(file, machine)
+    assert "agents.folder" in error
 
 
 def test_a_site_without_agents_gets_nothing_for_them():

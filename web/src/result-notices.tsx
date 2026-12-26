@@ -3,8 +3,10 @@ import { useState } from "react";
 import { AgentResults } from "./agents";
 import type { TurnResult } from "./api/endpoints";
 import { safeDatasetUrl } from "./api/endpoints";
+import type { SubmitEdit } from "./condition-editor";
+import type { PlaceChoice } from "./generated/public-types";
 import { getMessages, useMessages } from "./locale";
-import { isAreaPreference } from "./map-area";
+import { areaLabel, isAreaPreference } from "./map-area";
 import { ResourceLanding } from "./result-cards";
 import {
   conditionChanges,
@@ -28,6 +30,18 @@ function omittedConditionNames(result: TurnResult): string[] {
   return [...names];
 }
 
+function omissionCaption(result: TurnResult, omitted: string[]) {
+  const m = getMessages();
+  const caption = m.filtersOmitted(omitted.join(m.listSeparator));
+  const search = result.search;
+  if (!search?.warnings.includes("condition_filter_unavailable"))
+    return caption;
+  return m.filterNotice(
+    caption,
+    search.applied_conditions ? m.widerResults : m.onlyFilterUnavailable,
+  );
+}
+
 function conditionCaption(
   result: TurnResult,
   unconfirmed: boolean,
@@ -36,8 +50,7 @@ function conditionCaption(
   const { search } = result;
   const applied = search?.applied_conditions;
   const omitted = omittedConditionNames(result);
-  if (omitted.length > 0)
-    return m.filtersOmitted(omitted.join(m.listSeparator));
+  if (omitted.length > 0) return omissionCaption(result, omitted);
   if (applied === undefined) return m.conditionsUnknown;
   if (!unconfirmed) return null;
   return search?.condition_counts?.match === 0
@@ -45,23 +58,86 @@ function conditionCaption(
     : m.unconfirmedConditions;
 }
 
+type PlaceEditor = {
+  onEdit: SubmitEdit;
+  disabled: boolean;
+  canChoosePlace: boolean;
+};
+
+function PlaceButtons({
+  choice,
+  editor,
+}: {
+  choice: PlaceChoice;
+  editor: PlaceEditor;
+}) {
+  const m = useMessages();
+  return (
+    <span className="conditions">
+      {choice.codes?.map((code) => {
+        const label = areaLabel(`county:${code}`, m);
+        if (!label) return null;
+        return (
+          <button
+            key={code}
+            type="button"
+            className="condition-action"
+            aria-label={m.choosePlace(label)}
+            disabled={editor.disabled}
+            onClick={() => {
+              void editor.onEdit(
+                {
+                  op: "add",
+                  value: { group: "place_choice", name: choice.value, code },
+                },
+                (messages) =>
+                  messages.choosePlace(
+                    areaLabel(`county:${code}`, messages) ?? label,
+                  ),
+              );
+            }}
+          >
+            {label}
+          </button>
+        );
+      })}
+    </span>
+  );
+}
+
 function NoticeLines({
   notices = [],
   className = "turn-notice",
   canRestore = false,
+  editor,
 }: {
+  editor?: PlaceEditor;
   notices?: TurnResult["notices"];
   className?: string;
   canRestore?: boolean;
 }) {
   const m = useMessages();
-  return notices.map((notice, index) => (
-    <p className={className} key={index}>
-      {canRestore && hasNoticeCode(notice, "search_unchanged")
-        ? m.unchangedWithHistory
-        : renderNotice(notice, m.notices)}
-    </p>
-  ));
+  return notices.map((notice, index) => {
+    if (
+      editor?.canChoosePlace &&
+      hasNoticeCode(notice, "ambiguous_place") &&
+      notice.params.codes?.length &&
+      notice.params.codes.every((code) => areaLabel(`county:${code}`, m))
+    )
+      return (
+        <p className={className} key={index}>
+          {m.pickPlace(notice.params.value)}
+          <PlaceButtons choice={notice.params} editor={editor} />
+        </p>
+      );
+    return (
+      <p className={className} key={index}>
+        {canRestore && hasNoticeCode(notice, "search_unchanged")
+          ? m.unchangedWithHistory
+          : renderNotice(notice, m.notices)}
+      </p>
+    );
+  });
 }
 
 const CONDITION_NOTICE_CODES = new Set([
@@ -73,12 +149,14 @@ const CONDITION_NOTICE_CODES = new Set([
 ]);
 
 export function ResultNotices({
+  editor,
   result,
   canRestore,
   unconfirmed,
 }: {
   result: TurnResult;
   unconfirmed: boolean;
+  editor?: PlaceEditor;
   canRestore: boolean;
 }) {
   const m = useMessages();
@@ -105,7 +183,11 @@ export function ResultNotices({
 
   return (
     <div className="result-notices">
-      <NoticeLines notices={visibleNotices} canRestore={canRestore} />
+      <NoticeLines
+        notices={visibleNotices}
+        canRestore={canRestore}
+        editor={editor}
+      />
       {label && !dismissed && (
         <div className="conditions place-exclusion-notice">
           <span className="condition-chip condition-control">

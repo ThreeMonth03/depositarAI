@@ -228,6 +228,41 @@ test("drawing applies to the current result and keeps the two result groups", as
   await expect(map(page)).toHaveCount(0);
 });
 
+test("chooses the intended district from the notice with the keyboard", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await expect(input(page)).toBeEnabled();
+  await query(page, "中正區附近的地圖土壤樣本");
+  const notice = latest(page)
+    .locator(".turn-notice")
+    .filter({ hasText: "中正區" });
+  await expect(notice.getByRole("button")).toHaveCount(2);
+  await expect(
+    notice.getByRole("button", { name: "選擇基隆市中正區並重新搜尋" }),
+  ).toBeVisible();
+  const choice = notice.getByRole("button", {
+    name: "選擇臺北市中正區並重新搜尋",
+  });
+  await expect(choice).toHaveText("臺北市中正區");
+  const request = page.waitForRequest("**/api/turn");
+  const response = page.waitForResponse("**/api/turn");
+  await choice.press("Enter");
+  expect((await request).postDataJSON().edit).toEqual({
+    op: "add",
+    value: { group: "place_choice", name: "中正區", code: "63000050" },
+  });
+  expect((await (await response).json()).result.state.place).toBe(
+    "near:63000050",
+  );
+  await expect(
+    page.getByRole("heading", { name: "搜尋結果" }).last(),
+  ).toBeFocused();
+  await expect(
+    page.getByRole("button", { name: "選擇臺北市中正區並重新搜尋" }),
+  ).toHaveCount(0);
+});
+
 test("commits a township and lets the area control replace it with its county", async ({
   page,
 }) => {

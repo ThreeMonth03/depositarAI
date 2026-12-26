@@ -91,6 +91,7 @@ sudo journalctl --since "3 days ago" _SYSTEMD_USER_UNIT=$unit + USER_UNIT=$unit
 
 | `code` | 處理方式 |
 | --- | --- |
+| `refresh_space` | 磁碟空間不足，無法建立新的資料集目錄。結果中的 `next_step` 說明還差多少。請在下一次每晚更新之前[清出空間](nightly-refresh.md#make-room-on-the-disk)。 |
 | `refresh_failed` | 最近一次每晚更新失敗，或正在等待你確認。原因列在前述頁面的表格中。 |
 | `refresh_overdue` | 已有 26 小時沒有任何每晚更新結束。如果你在前一晚停止了排程，屬於正常情形。否則用 `as_refresh systemctl --user list-timers --all` 檢查排程。如果下次執行的時間不是 19:30 UTC，也就是臺灣時間凌晨 3:30，就[重新安裝排程](release.md#finish)。 |
 | `refresh_stale` | 每晚更新已有 50 小時沒有成功。查看每晚紀錄中的 `reason`。 |
@@ -193,7 +194,7 @@ kubectl --namespace "$SITE_NAMESPACE" logs "$pod" --previous
     kubectl --namespace "$SITE_NAMESPACE" delete pod "$pod"
     ```
 
-    如果新的 Pod 在十分鐘後仍未就緒，就保留維護頁。如果是 `conversation-api`，可以改用[前一天的資料集目錄](recovery.zh-TW.md#leave-a-wrong-catalog)。如果是 `opensearch-search`，可能是索引損壞。[重新建立索引](recovery.zh-TW.md#the-index-is-gone-or-damaged)期間，網站有[數小時](install.md#tested)無法搜尋，因此須先與另一人一起查看紀錄。
+    如果新的 Pod 在十分鐘後仍未就緒，就保留維護頁。如果是 `conversation-api`，而且問題從每晚更新之後開始，可以改用[前一天的資料集目錄](recovery.zh-TW.md#leave-a-wrong-catalog)。如果是 `opensearch-search`，可能是索引損壞。[重新建立索引](recovery.zh-TW.md#the-index-is-gone-or-damaged)期間，網站有[數小時](install.md#tested)無法搜尋，因此須先與另一人一起查看紀錄。
 
 ### Half or more of edge turn responses are 5xx
 
@@ -221,11 +222,13 @@ kubectl --namespace "$SITE_NAMESPACE" logs --since 30m --tail=-1 \
 
 | 原因 | 意思和處理方式 |
 | --- | --- |
-| `waiting line full`、`waited too long` | 同時搜尋的人數過多，稍後會自行恢復。 |
-| `unreadable reply`、`refinement without a change` | 模型有回應，但格式不符合搜尋的需要。如果剛更換模型或修改它的設定，請改回原本的設定。 |
-| 其他原因，例如 `BackendTimeout` | 模型沒有回應。 |
+| `BackendTimeout`、`BackendFailure`、`TimeoutError` | 模型沒有回應。 |
+| `waiting line full`、`waited too long`、`BackendBusy` | 同時搜尋的人數過多，稍後會自行恢復。 |
+| `client already admitted`、`network already waiting` | 同一位訪客或同一個網路同時送出多次搜尋，稍後會自行恢復。 |
+| `unreadable reply`、`refinement without a change`、`topic from elsewhere`、`refused beside titles` | 模型有回應，但搜尋無法使用它的計畫。如果剛更換模型或修改它的設定，請改回原本的設定。 |
+| 其他原因 | 請閱讀完整的紀錄，先不要重新啟動任何程式。 |
 
-**如果沒有回應的模型在你的叢集中執行，** 請刪除它的 Pod，叢集會啟動新的 Pod。模型重新載入 GPU 需要幾分鐘，期間所有搜尋都只有簡易搜尋的結果：
+**只有在模型沒有回應，而且在你的叢集中執行時，** 才刪除它的 Pod，叢集會啟動新的 Pod。模型重新載入 GPU 需要幾分鐘，期間所有搜尋都只有簡易搜尋的結果，因此模型正常時不要這麼做：
 
 ```sh
 kubectl --namespace "$SITE_NAMESPACE" delete pod --selector app.kubernetes.io/component=answer-model
@@ -282,6 +285,7 @@ as_refresh systemctl --user enable --now depositarai-k3s-visibility.timer
 
 **如果仍未解決，** 請在紀錄中尋找下列文字：
 
+- `withdrawal_list_full`：移除清單已滿，無法再加入資料集。請[從清單中刪去一個](withdraw-a-dataset.md#if-it-cant-be-taken-out)。
 - `anomaly`：一次有過多資料集消失，因此檢查沒有變更任何資料。如果這些資料集確實已經移除，就[接受這次變更](nightly-refresh.md#accept-a-large-change)。
 - `k3s_visibility_blocked`：檢查無法完成。`cause` 說明原因，處理方式請參考[這張表](withdraw-a-dataset.md#if-it-cant-be-taken-out)。
 
@@ -320,37 +324,27 @@ as_refresh systemctl --user enable --now depositarai-k3s-visibility.timer
 
 ### 關閉或限制入口
 
-入口的開關是某個 ConfigMap 中的 `open`。**只有 `entryPolicy` 包含 `tightened_quotas` 時，這個開關才有作用，** 關閉入口時也是如此。因此請事先依照 [Turn on the entry](open-to-visitors.md#turn-on-the-entry) 的範例（英文），將這組較小的額度寫入設定。下列第一個指令顯示這個 ConfigMap 的名稱，第二個指令顯示六個額度：
+請在主機上設定[指令中的名稱](../operations.zh-TW.md#names-in-the-commands)，並在與網站版本相同的程式碼資料夾中執行下列指令。每個指令都會變更入口的開關，等到入口讀取變更，再顯示新的狀態，例如 `Entry closed.`。任何程式都不會重新啟動。
+
+**關閉入口。** 首頁和所有搜尋都會回應 503：
 
 ```sh
-ENTRY_MODE=$(helm get values "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" --output json |
-  jq -r .inputs.entryMode) && echo "$ENTRY_MODE"
-helm get values "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" --output json |
-  jq .entryPolicy.tightened_quotas
+python3 scripts/depositarai.py entry close
 ```
 
-如果第二個指令顯示 `null`，這個開關就沒有任何作用，此時只能用[維護頁](release.md#show-the-maintenance-page)阻擋訪客。否則，下列變更約在一分鐘後生效，不需要重新啟動。變更之後，請從公開的網址確認網站的狀態。
-
-**限制入口，** 改用較小的額度：
+**重新開放入口，** 並恢復關閉之前的額度：
 
 ```sh
-kubectl --namespace "$SITE_NAMESPACE" patch configmap "$ENTRY_MODE" \
-  --type merge --patch '{"data":{"open":"tightened"}}'
+python3 scripts/depositarai.py entry open
 ```
 
-**關閉入口。** 這個指令會刪除 `open`。沒有這個鍵時，首頁和所有搜尋都回應 503：
+**限制入口，** 改用 `entryPolicy.tightened_quotas` 中較小的額度。如果設定中沒有這組額度，指令不會變更任何項目。若要恢復一般的額度，請將 `limit` 改為 `normal`：
 
 ```sh
-kubectl --namespace "$SITE_NAMESPACE" patch configmap "$ENTRY_MODE" \
-  --type merge --patch '{"data":{"open":null}}'
+python3 scripts/depositarai.py entry limit
 ```
 
-**重新開放入口，** 恢復一般的額度：
-
-```sh
-kubectl --namespace "$SITE_NAMESPACE" patch configmap "$ENTRY_MODE" \
-  --type merge --patch '{"data":{"open":"normal"}}'
-```
+如果指令顯示 `Check the public address and run the command again`，代表它無法確認入口是否已讀取變更。請從公開的網址查看網站，再執行一次。如果顯示 `The site folder is locked`，代表其他程式正在執行，例如每小時的檢查，最多需要 21 分鐘。如果訪客仍能進入而你無法等待，請[顯示維護頁](release.md#show-the-maintenance-page)。
 
 如果是計畫中的維護，應改用維護頁，因為它會告訴訪客網站正在維護。
 
@@ -375,9 +369,10 @@ request_lines web web
 request_lines conversation-api conversation-api
 ```
 
-指令的順序就是請求經過的路徑，從接收前置機器連線的程式，一直到搜尋 API。**最後一個有紀錄的部分，就是請求停止的位置。** 請比較 `event`、`status` 和 `duration_ms`，錯誤代碼的意思，詳見[訊息與代碼](messages.md#the-entry-answers-with-an-error)（英文）。
+指令的順序就是請求經過的路徑，從接收前置機器連線的程式，一直到搜尋 API。請求通常停在最後一個有紀錄的部分。請比較 `event`、`status` 和 `duration_ms`，錯誤代碼的意思，詳見[訊息與代碼](messages.md#the-entry-answers-with-an-error)（英文）。
 
-- 第一次每晚更新之後，最後一個名稱會變為 `conversation-api-<slot>`，可用 `kubectl get deployments` 查詢。
+- 第一次每晚更新之後，最後一個名稱會變為 `conversation-api-<slot>`，而 `conversation-api` 不再有任何 Pod。可用 `kubectl --namespace "$SITE_NAMESPACE" get deployments` 查詢。
+- 沒有紀錄的部分仍可能收到過請求，因為指令只顯示 JSON 格式的紀錄。Nginx 的錯誤訊息是一般文字，因此也請查看未經 `jq` 處理的紀錄。
 - 指令只讀取一個 Pod 最新的紀錄檔。需要查看其他 Pod 時，改寫為 `pod/<name>`。較舊的檔案在主機的 `/var/log/pods`。
 - 在前置機器上，使用 `docker logs --since "$from_utc"` 和容器的 ID，並加上相同的 `jq` 指令。
 
@@ -411,4 +406,4 @@ AI 摘要使用另一個請求 `POST /api/overview`。這個請求的紀錄只�
 
 [完成設定](alarms-by-e-mail.zh-TW.md)之前，告警只會顯示在 Grafana 中。該頁也說明如何傳送測試告警，以及如何更換 ping key。
 
-<!-- English: 0f4206553ad3 -->
+<!-- English: 6eaccd03f7a2 -->

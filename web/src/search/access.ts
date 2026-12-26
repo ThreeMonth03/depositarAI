@@ -54,7 +54,7 @@ export function useAccess({
   boxText: () => string;
   agent?: string;
   hasConversation: boolean;
-  endSearch: (error?: LocalizedText) => void;
+  endSearch: (error?: LocalizedText, returning?: boolean) => void;
   onReady: () => void;
   fillBox: (query: string, agent?: string) => void;
   resend: (pending: PendingQuery) => void;
@@ -77,7 +77,7 @@ export function useAccess({
     setRequests(++latestRequest.current);
   }, []);
   const endCurrentSearch = useEffectEvent(endSearch);
-  const firstAccess = useEffectEvent(onReady);
+  const ready = useEffectEvent(onReady);
   const restoreText = useEffectEvent(fillBox);
   const resendQuery = useEffectEvent(resend);
   const verifyAccess = useEffectEvent(() => {
@@ -110,7 +110,7 @@ export function useAccess({
             before.principal.id !== value.principal.id)
         )
           endCurrentSearch((m) => m.identityChanged);
-        if (!before) firstAccess();
+        else ready();
         previous.current = value;
         setInfo(value);
         setStatus("ready");
@@ -138,7 +138,7 @@ export function useAccess({
     const restored = (event: PageTransitionEvent) => {
       if (!event.persisted) return;
       // Recheck the identity before reusing a restored page.
-      endCurrentSearch();
+      endCurrentSearch(undefined, true);
       recheck();
     };
     window.addEventListener("pageshow", restored);

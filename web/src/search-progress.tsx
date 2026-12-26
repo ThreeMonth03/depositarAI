@@ -82,26 +82,17 @@ export function SearchProgress({
   );
 }
 
-function secondsUntil(time: number): number {
-  return Math.max(0, Math.ceil((time - Date.now()) / 1000));
-}
-
-/** Count down a busy refusal's hint before the user sends the search again. */
-export function RetryCountdown({ until }: { until: number }) {
-  const messages = useMessages();
-  const [left, setLeft] = useState(() => secondsUntil(until));
+/** Use the same clock for the countdown and the retry button. */
+export function useRetryCountdown(until?: number | null) {
+  const [now, setNow] = useState(Date.now);
   useEffect(() => {
+    if (until == null) return undefined;
     const timer = setInterval(() => {
-      const next = secondsUntil(until);
-      setLeft(next);
-      if (next === 0) clearInterval(timer);
+      const time = Date.now();
+      setNow(time);
+      if (time >= until) clearInterval(timer);
     }, 500);
     return () => clearInterval(timer);
   }, [until]);
-  // The alert announces the refusal once; the ticking number stays quiet.
-  return (
-    <p className="retry-countdown" aria-live="off">
-      {left > 0 ? messages.retryLater(left) : messages.retryNow}
-    </p>
-  );
+  return until == null ? 0 : Math.max(0, Math.ceil((until - now) / 1000));
 }

@@ -36,6 +36,88 @@ async function followUp(page: Page, text: string) {
   );
 }
 
+test("an empty suggestion list still offers filter removal", async ({
+  page,
+}) => {
+  await firstSearch(page);
+  await page.route("**/api/turn", async (route) => {
+    const response = await route.fetch();
+    const reply: Reply = await response.json();
+    if (reply.result.search) reply.result.search.filter_suggestions = [];
+    await route.fulfill({ response, json: reply });
+  });
+  await byName(page, "時間").press("Enter");
+  await setYears(page, "2090");
+  await expect(relax(page).getByRole("button").first()).toBeVisible();
+});
+
+test("the suggested removal uses the current chip ID on Enter", async ({
+  page,
+}) => {
+  await firstSearch(page);
+  await page.route("**/api/turn", async (route) => {
+    const response = await route.fetch();
+    const reply: Reply = await response.json();
+    if (reply.result.search?.cards.length === 0) {
+      reply.result.state.topic = "颱風";
+      reply.result.state.place = "county:10002";
+      reply.result.search.parsed_conditions!.place = "county:10002";
+      reply.result.search.warnings.push("condition_filter_unavailable");
+      reply.result.notices = [
+        {
+          code: "conditions_omitted",
+          params: {
+            labels: [{ kind: "category", value: "place county:10002" }],
+          },
+        },
+      ];
+      reply.result.search.filter_suggestions = [
+        { group: "formats_include", count: 6 },
+        { group: "time", count: 2 },
+      ];
+    }
+    await route.fulfill({ response, json: reply });
+  });
+  await byName(page, "格式").click();
+  await toolbar(page)
+    .getByRole("checkbox", { name: "CSV", exact: true })
+    .check();
+  await apply(page);
+  await byName(page, "時間").press("Enter");
+  const empty = await setYears(page, "2090");
+  const buttons = relax(page).getByRole("button");
+  const caption = page.locator(".condition-caption");
+  await expect(caption).toContainText("未套用：宜蘭縣");
+  expect(
+    await caption.evaluate((node) =>
+      Boolean(
+        node.compareDocumentPosition(
+          node.closest(".results")!.querySelector(".relax-conditions")!,
+        ) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ),
+    ),
+  ).toBe(true);
+  await expect(buttons).toHaveText([
+    "移除「CSV」：另有 6 筆「颱風」的資料集可能符合",
+    "移除「2090 年」：另有 2 筆「颱風」的資料集可能符合",
+  ]);
+  const sent = page.waitForRequest(
+    (request) =>
+      request.method() === "POST" && request.url().endsWith("/api/turn"),
+  );
+  await turn(page, () =>
+    relax(page)
+      .getByRole("button", {
+        name: "移除「CSV」：另有 6 筆「颱風」的資料集可能符合",
+      })
+      .press("Enter"),
+  );
+  expect((await sent).postDataJSON().edit).toEqual({
+    op: "remove",
+    id: empty.condition_editor?.ids.formats_include,
+  });
+});
+
 test("a month can be removed however the server writes it", async ({
   page,
 }) => {
@@ -390,7 +472,7 @@ test("a different follow-up keeps the earlier search results available", async (
   await expect(cards.first()).toBeVisible();
 
   await page.getByRole("button", { name: "載入更多結果" }).click();
-  await expect(page.getByText("已載入更多結果")).toBeVisible();
+  await expect(page.getByText("已載入更多結果", { exact: true })).toBeVisible();
   await expect(summary).toHaveText(caption);
   await expect(cards.first()).toBeVisible();
 });

@@ -71,8 +71,9 @@ which is `v2:0:` and 32 random characters from 0–9 and a–f. The 0 is the `ve
 | 429 `busy` | It is still running. Ask again. |
 | 409 `session_changed` | The conversation has gone on with another search. |
 
-On a public site, each search counts toward the quota. So neither the entry nor the page sends it
-again by itself. The page there leaves out `v2:`, and 204 can then also mean that the search failed.
+On a public site, each search counts toward the quota. So if a reply is lost, neither the entry nor
+the page sends the search again by itself. After 429 `busy`, which doesn't count, the page tries up
+to three more times. There it leaves out `v2:`, and 204 can then also mean that the search failed.
 The rules are in [turn.ts] and [session.ts].
 
 [public-schema.json]: https://github.com/ThreeMonth03/depositarAI/blob/main/web/src/generated/public-schema.json

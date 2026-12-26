@@ -143,7 +143,7 @@ test("the newest visible ready overview carries the single source note", async (
   await earlier.first().click();
 
   await ask(page, "颱風路徑 摘要失敗");
-  await expect(overview(page).last()).toContainText("這次沒有 AI 摘要。");
+  await expect(overview(page).last()).toContainText("無法產生 AI 摘要。");
   await earlier.first().click();
   await expect(overview(page).first().locator(".overview-note")).toBeVisible();
   await earlier.nth(1).click();
@@ -170,10 +170,53 @@ test("asks for no overview when nothing is clearly relevant", async ({
   expect(overviews).toEqual([]);
 });
 
+test("an entry limit on a summary leaves the cards usable", async ({
+  page,
+}) => {
+  await page.clock.install();
+  let calls = 0;
+  await page.route("**/api/overview", (route) =>
+    ++calls === 1
+      ? route.fulfill({
+          status: 429,
+          headers: { "Retry-After": "60" },
+          json: { error: { code: "rate_limited" } },
+        })
+      : route.continue(),
+  );
+  await page.goto("/");
+  await ask(page, "颱風路徑");
+  const panel = overview(page);
+  await expect(panel).toContainText("送出搜尋的頻率較高。請約 1 分鐘後再試。");
+  await expect(page.locator(".result-card").first()).toBeVisible();
+  const retry = panel.getByRole("button", { name: "再試一次" });
+  await expect(retry).toBeDisabled();
+  await page.clock.fastForward(60_000);
+  await expect(retry).toBeEnabled();
+  expect(calls).toBe(1);
+  await retry.click();
+  await expect(panel.locator(".overview-cite")).toHaveCount(2);
+});
+
+test("a superseded summary leaves no panel", async ({ page }) => {
+  await page.route("**/api/overview", (route) =>
+    route.fulfill({
+      status: 409,
+      json: { error: { code: "overview_unavailable" } },
+    }),
+  );
+  await page.goto("/");
+  const response = page.waitForResponse("**/api/overview");
+  await ask(page, "颱風路徑");
+  await response;
+  await expect(page.locator(".result-card").first()).toBeVisible();
+  await expect(overview(page)).toHaveCount(0);
+});
+
 test("a failed overview leaves the results usable", async ({ page }) => {
   await page.goto("/");
   await ask(page, "颱風路徑 摘要失敗");
-  await expect(overview(page)).toContainText("這次沒有 AI 摘要。");
+  await expect(overview(page)).toContainText("無法產生 AI 摘要。");
   await expect(
     overview(page).getByRole("button", { name: "再試一次" }),
   ).toHaveCount(0);
@@ -191,6 +234,16 @@ function busyOverview(route: Route) {
   });
 }
 
+// The website refuses a summary while another spec searches, and the page asks
+// again. A test that counts the requests needs an answer of its own.
+const summaryReply = {
+  version: 1,
+  overview: {
+    status: "ok",
+    sentences: [{ text: "颱風路徑", sources: [1] }],
+  },
+};
+
 // Overviews never count toward public quota, so every mode retries them.
 for (const access of [privateAccess, anonymousAccess])
   test(`${access.principal.kind} access: a busy overview is retried automatically`, async ({
@@ -201,13 +254,11 @@ for (const access of [privateAccess, anonymousAccess])
       route.fulfill({ json: access }),
     );
     await page.route("**/api/overview", (route) =>
-      ++calls > 1 ? route.continue() : busyOverview(route),
+      ++calls > 1 ? route.fulfill({ json: summaryReply }) : busyOverview(route),
     );
     await page.goto("/");
     await ask(page, "颱風路徑");
-    await expect(overview(page)).toContainText(
-      "兩筆資料都整理了颱風路徑的觀測紀錄。",
-    );
+    await expect(overview(page).locator(".overview-cite")).toHaveCount(1);
     await expect(
       overview(page).getByRole("button", { name: "再試一次" }),
     ).toHaveCount(0);
@@ -233,7 +284,7 @@ test("a busy overview ends when a newer message is answered", async ({
   await ask(page, "請用目前的主題幫我想一個咖啡店名");
   await expect(page.locator(".turn-notice")).toBeVisible();
   refuse();
-  await expect(overview(page)).toContainText("這次沒有 AI 摘要。");
+  await expect(overview(page)).toHaveCount(0);
   expect(versions).toEqual([1]);
 });
 
@@ -333,12 +384,45 @@ for (const order of ["before", "after"] as const)
       await ask(page, "請用目前的主題幫我想一個咖啡店名");
       await expect(page.locator(".turn-notice")).toBeVisible();
       release();
-      await expect(overview(page)).toContainText("這次沒有 AI 摘要。");
+      await expect(overview(page)).toHaveCount(0);
       await expect(retry).toHaveCount(0);
     } finally {
       release();
     }
   });
+
+test("retry focuses the summary and leaves later focus alone", async ({
+  page,
+}) => {
+  const hold = Promise.withResolvers<void>();
+  let calls = 0;
+  await page.route("**/api/overview", async (route) => {
+    if (++calls === 1)
+      return route.fulfill({
+        status: 503,
+        json: { error: { code: "public_entry_maintenance" } },
+      });
+    await hold.promise;
+    return route.fulfill({ json: summaryReply });
+  });
+  await page.goto("/");
+  await ask(page, "颱風路徑");
+  const panel = overview(page);
+  const live = panel.locator('[aria-live="polite"]');
+  const retry = panel.getByRole("button", { name: "再試一次" });
+  const request = page.waitForRequest("**/api/overview");
+  await retry.press("Enter");
+  await request;
+  await expect(panel.getByRole("heading")).toBeFocused();
+  await expect(live).toHaveText("正在重新產生 AI 摘要。");
+  await expect(retry).toHaveCount(0);
+  const box = page.getByRole("textbox", { name: "搜尋或追問" });
+  await box.focus();
+  hold.resolve();
+  await expect(panel.locator(".overview-cite")).toHaveCount(1);
+  await expect(box).toBeFocused();
+  expect(calls).toBe(2);
+});
 
 test("two clicks in one task start only one overview retry", async ({
   page,
@@ -359,15 +443,7 @@ test("two clicks in one task start only one overview retry", async ({
           status: 503,
           json: { error: { code: "public_entry_maintenance" } },
         })
-      : route.fulfill({
-          json: {
-            version: 1,
-            overview: {
-              status: "ok",
-              sentences: [{ text: "颱風路徑", sources: [1] }],
-            },
-          },
-        }),
+      : route.fulfill({ json: summaryReply }),
   );
   await page.goto("/");
   await ask(page, "颱風路徑");
@@ -420,6 +496,7 @@ test("a public overview that stays busy can be retried by hand", async ({
       });
     }
   }
+  await expect(retry).toBeEnabled();
   await retry.press("Enter");
   await expect(panel).toContainText(
     "Both datasets contain observations of typhoon tracks.",

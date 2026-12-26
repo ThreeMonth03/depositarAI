@@ -28,8 +28,8 @@ Some things don't work yet, so this site is for trying and not for visitors:
 
 | Part | Amount |
 | --- | --- |
-| Machine | Linux on x86-64, with 4 cores and 16 GB of memory. We test the steps on Ubuntu 24.04. Nothing else should run on it. |
-| Disk | 60 GB free. The programs take about 15 GB of it. |
+| Machine | Linux on x86-64, with 4 cores and 16 GB of memory. This is enough only if the language models run on another machine. We test the steps on Ubuntu 24.04. Nothing else should run on it. |
+| Disk | 60 GB free on the disk of the site folder at the first `install`, which refuses less. The programs take about 15 GB of it. If the images of Kubernetes are on another disk, that one must be less than 80% full after 12 GB more. |
 | Rights | An ordinary account that may use `sudo` |
 | Language models | The address, the model name and the key of a service in the format of the OpenAI API. The search sends every question there, word for word. You can also run [models of your own](models.md#use-a-model-on-your-own-ollama). |
 | Catalog | A CKAN site with at most 10,000 public datasets, which this machine can reach over `https` |
@@ -71,7 +71,7 @@ own](../is-it-for-you.md#what-it-needs).
 The site makes no backup. Almost everything can be made again, but not this. Keep a copy on
 another machine:
 
-- `~/my-site.yaml`, with your settings
+- `~/my-site/`, with `site.yaml`, your logo and any agents
 - the key of the model service, or where you get a new one
 - a list of the datasets that you [took out by hand](withdraw-a-dataset.md).
   Without it, they come back into the search.
@@ -111,12 +111,16 @@ sudo apt-get install --yes apache2-utils curl git jq openssl tmux
 
 ### Get the code and the tools
 
-The last command downloads the versions of Python, Helm and the GitHub program that the
-installation uses:
+These commands get the code and choose the newest release, for example `v0.1.0`. Until there is a
+first release, they take `main`. The last command downloads Python, Helm and the GitHub program:
 
 ```sh
 git clone https://github.com/ThreeMonth03/depositarAI.git ~/depositarAI
 cd ~/depositarAI
+version=$(git for-each-ref --sort=-version:refname \
+  --format='%(refname)' refs/tags |
+  sed -nE '/^refs\/tags\/v[0-9]+\.[0-9]+\.[0-9]+$/p' | sed -n '1p')
+git switch --detach "${version:-refs/remotes/origin/main}"
 bash scripts/operations/k3s-release-tools.sh ~/depositarai-tools
 ```
 
@@ -161,7 +165,7 @@ Do this now, and again in every new shell. The pages for operators use all of th
 ```sh
 export PATH=~/depositarai-tools/tools/bin:$PATH KUBECONFIG=~/.kube/config
 export SITE_NAMESPACE=depositarai HELM_RELEASE=depositarai
-REFRESH_ROOT=/srv/depositarai    # the folder of the site, storage.folder in your settings
+export REFRESH_ROOT=/srv/depositarai    # the folder of the site, storage.folder in your settings
 REFRESH_CONFIG=$REFRESH_ROOT/refresh-settings.json
 SITE_LEASE=/var/lib/depositarai-site.lock    # the lock file of the site lease
 [ -e "$SITE_LEASE" ] || sudo install -m 0644 /dev/null "$SITE_LEASE"
@@ -180,15 +184,18 @@ OBS_NAMESPACE= OBS_RELEASE=    # the monitoring, when you have installed it
 One file has all settings of your site:
 
 1. Copy the example, and open the copy in an editor. Each part of it says what it is for. It already
-    fits a machine without a graphics card, so you change only `site` and `answer`.
+    fits a machine without a graphics card, so you change only `site`, `page`, and `answer` under
+    `models`.
 
     ```sh
-    cp ~/depositarAI/deploy/k3s/my-site.yaml ~/my-site.yaml
-    nano ~/my-site.yaml
+    cp -a ~/depositarAI/deploy/k3s/my-site ~/my-site
+    nano ~/my-site/site.yaml
     ```
 
+    If the file names another file, such as your logo, put that one into `~/my-site` too.
+
 2. Under `site`, write the address and the names of your catalog.
-   [Use another CKAN site](another-ckan-site.md) explains the keys.
+   [Use another CKAN site](another-ckan-site.md) explains the keys, also those of `page`.
    **[See which fields your site has](another-ckan-site.md#the-fields-of-your-site), too.** If the
    descriptions of your datasets aren't in `notes`, and you don't say where they are, the search
    knows almost only the titles.
@@ -234,8 +241,17 @@ there, and then start the installation.
 
 ```sh
 cd ~/depositarAI
-python3 scripts/depositarai.py install ~/my-site.yaml
+python3 scripts/depositarai.py install ~/my-site/site.yaml
 ```
+
+**Read the lines after `Copying the metadata of all datasets.`** They say how many datasets have a
+description in `notes`, and a value in each field that you have named. `WARNING: 0 of 3,024
+datasets` means that a path is wrong. The installation goes on nevertheless. So stop it with Ctrl+C,
+correct `site.yaml`, and [make the catalog anew](update-the-site.md#make-the-catalog-anew). To start
+it again isn't enough, because it keeps the first copy.
+
+After that, `Computing` shows how far the vectors have come. If nothing new appears for some
+minutes, the machine is downloading images, or it waits for the index.
 
 The first time, and after each change under `models`, the command says where the questions of
 visitors will go, and whether there will be an AI summary. Then it asks each service one invented
@@ -247,12 +263,6 @@ catalog, computes the vectors and starts the site. If it stops for any reason, s
 goes on where it was. If it was changing a site that ran, it first goes back to the last good state,
 and then makes the change anew. The list of images also names parts that your settings turn off. They
 don't start.
-
-After the copy, it says how many datasets have a description (`notes`), and a value in each field
-that you named under `site`. A `WARNING` means that no dataset has one, and asks whether the path is
-right. The installation goes on without your answer, and the vectors take most of its time. So
-decide at once. If you expected values, stop it with Ctrl+C, correct the path, and start it again.
-If the field is empty on purpose, let it go on.
 
 **It worked if** these are the last lines:
 
@@ -300,8 +310,8 @@ asks them eight invented questions and explains what the answers mean.
 The catalog changes, and the site follows it. The first `install` starts two timers for that:
 
 - Every day at 19:30 UTC, the [nightly refresh](nightly-refresh.md) copies the metadata again and
-  prepares a new catalog. At 20:40, the searches move to it, without a break. The time is the same
-  for every site.
+  prepares a new catalog. If this has worked, the searches move to it at 20:40, without a break. The
+  time is the same for every site.
 - Every hour, a check takes the datasets out of the search that are no longer public.
 
 The next morning, `status` in this file must be `refreshed` or `unchanged`:
@@ -320,15 +330,15 @@ that page, [set the names](#set-the-names).
   next night has no refresh.
 - Nothing deletes the old catalogs in the folder `cache`. For 3,700 datasets, one has about 30 MB.
   [Make room](nightly-refresh.md#make-room-on-the-disk) before the disk is full.
-- With `refresh: {enabled: false}` in your settings, `install` turns the timers off.
-- The timers have fixed names, so only one site of a machine can have a refresh.
+- Only one site on a machine can have the refresh, because the timers and the file with the result
+  are for the whole machine. `install` refuses a second one.
 
 ## If something goes wrong
 
 The command changes nothing before its first checks have passed. Its last lines say why it stopped,
 and [Messages and codes](messages.md#the-installation-stops) says what to do about it.
 
-If the site says that it compared only the words you typed, a model didn't answer. This shows why:
+If the site says that it searched for your message as you typed it, or compared only the words you typed, a model didn't answer. This shows why:
 
 ```sh
 kubectl --namespace "$SITE_NAMESPACE" logs service/conversation-api --tail=50

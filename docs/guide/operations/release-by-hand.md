@@ -6,8 +6,17 @@ in which that isn't possible or takes too long.
 
 ## Restart one part
 
-Do [all steps before a repair](recovery.md#before-you-repair-something), with the lock on the
-refresh root.
+**The search API needs another way.** After the first nightly refresh, it runs as
+`conversation-api-<slot>`, which Helm doesn't know, and the commands below do nothing for it. [Show
+the maintenance page](release.md#show-the-maintenance-page), and delete its Pod. The cluster starts a
+new one, and until it is ready, no search works. Don't do this from 19:25 to 20:48 UTC:
+
+```sh
+kubectl --namespace "$SITE_NAMESPACE" delete pod --selector app.kubernetes.io/component=conversation-api
+```
+
+For every other part, do [all steps before a
+repair](recovery.md#before-you-repair-something), with the lock on the refresh root.
 
 **Stop if** one of these is true, and do a release instead:
 
@@ -83,7 +92,8 @@ way back counts as one too. If [`install`](install.md) had to remove the program
 a certificate had ended, Helm knows only the revisions since then.
 
 1. **Prepare.** Do [all steps before a repair](recovery.md#before-you-repair-something). Keep the
-   lock until the record of the refresh is correct.
+   lock until the record of the refresh is correct. Turn off the timer of the hourly check too, with
+   `as_refresh systemctl --user disable --now depositarai-k3s-visibility.timer`.
 2. **Choose the revision.** `helm history` lists them. Set `GOOD_REVISION` to its number, and look
     at what is in it and at what runs now:
 
@@ -169,9 +179,8 @@ a certificate had ended, Helm knows only the revisions since then.
    exactly one ready API, with this commit and the right catalog.
 8. Take the page off, and search at once. If there are no results, show it again. Then [read the
    check](alarms.md#read-both-checks) of the machine in front. It must say `ok`.
-9. Do [Finish](release.md#finish) with `COMMIT` set to that commit. If its checkout is gone, [See
-   what would change](release.md#see-what-would-change) makes it again. This turns the timer on.
-   Give back the lease.
+9. Give back the lease, and leave both timers off until there is a corrected version, as in the last
+   two steps of [Go back](release.md#go-back).
 
 **If a step fails, show the page again, and leave the timer off.**
 

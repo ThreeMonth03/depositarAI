@@ -5,6 +5,7 @@ import searchSymbol from "./assets/search-symbol.svg?no-inline";
 import searchSymbolDark from "./assets/search-symbol-dark.svg?no-inline";
 import {
   getLocale,
+  getLogo,
   getRequestedLocale,
   getSiteAddress,
   setLocale,
@@ -30,14 +31,17 @@ export function BrandMark({
 }) {
   const m = useMessages();
   const [name, ai] = m.siteTitle.split(/(?<= )(AI)$/);
+  const logo = getLogo();
   const mark = (
     <>
       <picture>
-        <source
-          media="(prefers-color-scheme: dark)"
-          srcSet={searchSymbolDark}
-        />
-        <img src={searchSymbol} alt="" width="64" height="64" />
+        {!logo && (
+          <source
+            media="(prefers-color-scheme: dark)"
+            srcSet={searchSymbolDark}
+          />
+        )}
+        <img src={logo ?? searchSymbol} alt="" width="64" height="64" />
       </picture>
       <span id={nameId}>
         {name}

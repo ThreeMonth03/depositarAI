@@ -175,18 +175,21 @@ sudo install -D -m 0600 -o "$(id -un)" ~/my-key.txt /run/secrets/models_service_
       --from-file=key="$HOME/my-key.txt"
     ```
 
-2. Name the folder in `~/my-site.yaml`:
+2. Name the folder in `~/my-site/site.yaml`:
 
     ```yaml
-    agents: {folder: /home/me/my-agents}
+    agents: {folder: agents}
     ```
+
+    This is the folder `agents` beside `site.yaml`. For a folder in another place, write its whole
+    path.
 
 3. Start `install` again. It first does the same as `agents check`. If that finds a mistake, nothing
    changes:
 
     ```sh
     cd ~/depositarAI
-    python3 scripts/depositarai.py install ~/my-site.yaml
+    python3 scripts/depositarai.py install ~/my-site/site.yaml
     ```
 
 Do this after each change in the folder. To take the agents out, delete the line and start `install`

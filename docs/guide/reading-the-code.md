@@ -48,7 +48,8 @@ An operator can do the same without a change in this repository, with a `flow.ya
 `extensions.yaml`. That file needs only the list that they change, `message` or `summary`. Their class
 imports `Piece` from `depositarai.api.conversation.flow`, and the types from the step before it. Unlike
 `depositarai.extension`, these can change with every version. A site without agents still needs
-`extensions.yaml`, with only `{}` in it.
+`extensions.yaml`, with only `{}` in it. The command `install` turns this file into the
+`extensions.json` that the search API reads.
 
 **A step can't reach every message.** If the queue is full, a first question skips all of them, and
 `PlainSearch` answers it. If `JudgeMessage` refuses a message, or finds that somebody is in distress,
@@ -60,8 +61,8 @@ This command draws the picture from our file:
 PYTHONPATH=src python -m depositarai.api.conversation.show_flow
 ```
 
-For a `flow.yaml` of your own, put `extensions.json` with `{}` beside it, and set
-`SEARCH_API_EXTENSIONS_FILE` to the path of that JSON file.
+For a `flow.yaml` of your own, there is no `install` that makes the JSON file. So put an
+`extensions.json` with `{}` beside it, and set `SEARCH_API_EXTENSIONS_FILE` to its path.
 
 ```mermaid
 flowchart TD
@@ -202,7 +203,7 @@ show the cases that are known already. `make test TESTS=…` runs them.
 | A normal question was refused | `JudgeMessage` in [message.py] | `tests/api/conversation/test_second_opinion.py` |
 | A dataset is missing | `_retrieve_with_embedding` in [pipeline.py], which finds the datasets, then `render_cards` in [cards.py], which cuts the list | `tests/api/retrieval` |
 | A strange order | `as_shown` in [website turn.py], which sorts last, then `_ordered` in [answer.py] and `ordered_rows` in [ranking.py]. The scores come from `rerank_candidates` in [rerank.py]. | `tests/website_backend/test_website.py`, `tests/website_backend/test_load_more.py`, `tests/api/retrieval` |
-| "Only the words you typed were compared", without conditions | `PlainSearch.run` in [engine.py] if the planner failed, and `_run` there if the queue was full. The log has `conversation_degraded` with the cause. | `tests/api/conversation/test_degraded_search.py` |
+| "We searched for your message as you typed it", without conditions | `PlainSearch.run` in [engine.py] if the planner failed, and `_run` there if the queue was full. The log has `conversation_degraded` with the cause. | `tests/api/conversation/test_degraded_search.py` |
 | No summary, or a sentence without an explanation | `checked_sentences` in [sentences.py]. The website logs the reasons in `overview`. | `tests/api/conversation/test_overview.py` |
 | An error message | The [log lines of this request](reference/logs.md#follow-one-request) | |
 

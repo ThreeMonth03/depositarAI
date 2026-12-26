@@ -282,6 +282,23 @@ test("a guest can retry invalid input and unavailable service with the same sess
   );
 });
 
+test("an unknown time zone keeps the question without a retry", async ({
+  page,
+}) => {
+  await page.route("**/api/turn", (route) =>
+    route.fulfill({
+      status: 422,
+      json: { error: { code: "invalid_timezone" } },
+    }),
+  );
+  await page.goto("/");
+  await submit(page);
+  const alert = page.getByRole("alert");
+  await expect(alert).toContainText("網站無法辨識瀏覽器的時區。");
+  await expect(alert.getByRole("button")).toHaveCount(0);
+  await expect(page.getByRole("textbox")).toHaveValue("河川水質");
+});
+
 test("maintenance during a turn allows retry with the existing session and version", async ({
   page,
 }) => {
@@ -345,6 +362,7 @@ test.describe("office edge maintenance", () => {
       test(`${device} ${colorScheme} retains the query and offers one-click retry`, async ({
         page,
       }) => {
+        await page.clock.install({ time: new Date("2099-01-01T04:29:55Z") });
         await page.setViewportSize(viewport);
         await page.emulateMedia({ colorScheme });
         let sessions = 0;
@@ -378,7 +396,10 @@ test.describe("office edge maintenance", () => {
           animations: "disabled",
         });
         expect(turns).toEqual([{ query: "河川水質", version: 0 }]);
-        await page.getByRole("button", { name: "重試這次搜尋" }).click();
+        const retry = page.getByRole("button", { name: "重試這次搜尋" });
+        await expect(retry).toBeDisabled();
+        await page.clock.fastForward(6000);
+        await retry.click();
         await expect(page.locator(".assistant")).toContainText("測試搜尋回覆");
         await expect(draft).toHaveValue("");
         expect(sessions).toBe(1);
@@ -415,7 +436,10 @@ test.describe("office edge maintenance", () => {
       "河川水質",
     );
     expect(turns).toBe(1);
-    await page.getByRole("button", { name: "重試這次搜尋" }).click();
+    const retry = page.getByRole("button", { name: "重試這次搜尋" });
+    await expect(retry).toBeDisabled();
+    await page.clock.fastForward(480_000);
+    await retry.click();
     await expect(page.locator(".assistant")).toContainText("測試搜尋回覆");
     expect(sessions).toBe(2);
   });
@@ -447,7 +471,7 @@ test("an interrupted turn requires a new search before another model request", a
   await page.goto("/");
   await submit(page);
   await expect(page.getByRole("alert")).toContainText(
-    "無法確認這次搜尋是否完成",
+    "搜尋已到期或狀態不同步，請開始新搜尋。",
   );
   await expect(
     page.getByRole("textbox", { name: "搜尋或追問" }),
@@ -545,6 +569,7 @@ for (const [code, message] of [
   test(`${code} preserves results and retries only the failed turn when requested`, async ({
     page,
   }) => {
+    await page.clock.install();
     const turns: {
       query: string;
       version: number;
@@ -599,7 +624,10 @@ for (const [code, message] of [
     const conditions = results.getByRole("group", { name: "這次的搜尋條件" });
     await expect(conditions.getByText("至少列有 CSV")).toBeVisible();
     expect(turns).toHaveLength(2);
-    await alert.getByRole("button", { name: "重試這次搜尋" }).click();
+    const retry = alert.getByRole("button", { name: "重試這次搜尋" });
+    await expect(retry).toBeDisabled();
+    await page.clock.fastForward(120_000);
+    await retry.click();
     await expect(page.getByRole("alert")).toHaveCount(0);
     await expect(page.locator(".assistant")).toHaveCount(2);
     await expect(page.locator(".message.user")).toHaveCount(2);

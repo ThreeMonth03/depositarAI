@@ -97,6 +97,43 @@ test("the page needs no line of its own for a condition of the table", async ({
   }
 });
 
+test("typing announces matches separately from checked options", async ({
+  page,
+}) => {
+  await page.clock.install();
+  await page.route("**/api/turn", async (route) => {
+    const response = await route.fetch();
+    const reply: Reply = await response.json();
+    reply.result.search!.facets = {
+      publisher: Array.from({ length: 12 }, (_, index) => ({
+        value: `測試值 ${index + 1}`,
+        count: 1,
+      })),
+    };
+    await route.fulfill({ response, json: reply });
+  });
+  await firstSearch(page, "樣本觀測");
+  await openList(page, "發布者");
+  const editor = toolbar(page).getByRole("form");
+  const box = editor.getByRole("searchbox");
+  const status = editor.locator(".facet-status");
+  await expect(status).toHaveAttribute("role", "status");
+  await editor.getByRole("checkbox").last().check();
+  await box.fill("測試");
+  await box.fill("值 1");
+  await expect(status).toHaveText("");
+  await page.clock.fastForward(300);
+  await expect(status).toHaveText("4 個選項符合，已選 1 個。");
+  await box.fill("值 3");
+  await box.fill("無");
+  await expect(status).toHaveText("沒有符合的選項，已選 1 個。");
+  await expect(editor.getByRole("checkbox")).toHaveCount(1);
+  await page.clock.fastForward(300);
+  await expect(status).toHaveText("沒有符合的選項，已選 1 個。");
+  await box.clear();
+  await expect(status).toHaveText("");
+});
+
 test("the other conditions are behind one button, also for the keyboard", async ({
   page,
 }) => {

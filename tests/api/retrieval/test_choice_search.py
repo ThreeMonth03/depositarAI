@@ -4,12 +4,23 @@ Only the models and the index server are replaced. The stand-in for the
 server applies the filters of a request, as OpenSearch does, and no more.
 """
 
+import asyncio
 import json
+import unittest
 from dataclasses import replace
+from pathlib import Path
+from types import SimpleNamespace
+from typing import ClassVar
 from unittest.mock import patch
 
+from depositarai.api.conversation.engine import ConversationEngine
+from depositarai.api.conversation.wire.condition_edits import (
+    ConditionEditRequest,
+)
 from depositarai.api.retrieval import index
-from depositarai.api.retrieval.retrieval_backend import run
+from depositarai.api.retrieval.retrieval_backend import RetrievalBackend, run
+from depositarai.api.shared.backend_contract import BackendFailure
+from depositarai.api.shared.config import Settings
 from depositarai.catalog import steps
 from depositarai.catalog.build import identity
 from depositarai.catalog.choices import CKAN_CHOICES
@@ -36,6 +47,8 @@ LICENCES = {
 
 
 class IndexServer(index.IndexClient):
+    requests: ClassVar[list] = []
+
     def __init__(self, bundle, excluded):
         self.bundle, self.excluded = bundle, excluded
         self.binding = {"index": catalog_index(bundle.bundle_id)}
@@ -45,6 +58,7 @@ class IndexServer(index.IndexClient):
         return [[0.1] * 768 for _ in queries]
 
     def _search(self, body):
+        self.requests.append(body)
         outer = body["query"]["bool"]
         filters = [*outer["filter"]]
         if vector := outer["must"][0].get("nested"):
@@ -69,12 +83,19 @@ class IndexServer(index.IndexClient):
 
 
 class RealRetrieval(ConversationFixture):
+    operations = RetrievalBackend.operations & {
+        "retrieve",
+        "condition_states",
+        "filter_suggestions",
+    }
+
     def __init__(self, settings):
         super().__init__()
         self.settings = settings
 
     async def call(self, operation, payload, timeout):
-        if operation in {"retrieve", "condition_states"}:
+        if operation in self.operations:
+            self.record(operation, payload, timeout)
             return run(operation, payload, self.settings)
         return await super().call(operation, payload, timeout)
 
@@ -220,7 +241,7 @@ class ChoiceSearchTests(ConversationHTTPCase):
 
     def test_a_dataset_without_a_file_says_so_and_can_be_left_out(self):
         entry = _record(1, "one")["resources"][0]
-        linked = {**entry, "url": "https://depositarai.test/a.csv"}
+        linked = {**entry, "url": "https://example.org/a.csv"}
         closed = {**entry, "description": "未公開，意者請洽研究室"}
         self.publish(
             {
@@ -270,3 +291,249 @@ class ChoiceSearchTests(ConversationHTTPCase):
                     ({*matches}, set()),
                     self.found("找水質資料", state, kind="refine"),
                 )
+
+
+class FilterSuggestionTests(unittest.TestCase):
+    def publish(self, records):
+        built = SealedCatalogFixture(
+            _record(number, name) | record
+            for number, (name, record) in enumerate(records.items(), 1)
+        )
+        self.addCleanup(built.close)
+        settings = Settings(
+            "a" * 40, built.manifest_sha256, built.path, Path("key"), True, 20
+        )
+        self.backend = RealRetrieval(settings)
+        self.engine = ConversationEngine(settings, self.backend)
+        self.enterContext(patch.object(index, "IndexClient", IndexServer))
+        self.requests = []
+        self.enterContext(patch.object(IndexServer, "requests", self.requests))
+
+    def search(self, state, **kwargs):
+        request = ConditionEditRequest(
+            edit={"op": "repeat"}, state=state, **kwargs
+        )
+        reply = asyncio.run(self.engine.turn(request, "test"))
+        self.assertEqual("ok", reply.status, reply)
+        return reply.model_dump()["search"]
+
+    def test_one_removal_counts_only_the_topic(self):
+        topic = {"title": "水質觀測"}
+        entry = _record(1, "one")["resources"][0]
+        linked = [{**entry, "url": "https://example.org/a.csv"}]
+        self.publish(
+            {
+                "title": {**topic, "resources": []},
+                "tag": {"tags": [{"name": "水質"}], "resources": []},
+                "keyword": {"keywords": ["水質"], "resources": []},
+                "notes": {"notes": "水質", "resources": []},
+                "other": {
+                    **topic,
+                    "organization": {"title": "別處"},
+                    "resources": linked,
+                },
+                "both": {
+                    **topic,
+                    "organization": {"title": "別處"},
+                    "resources": [],
+                },
+                "already": {**topic, "resources": linked},
+            }
+        )
+        state = {
+            "topic": "水質",
+            "file_access": formats(["available"]),
+            "publisher": formats(["研究室"]),
+        }
+        search = self.search(state)
+        self.assertEqual(
+            [
+                {"group": "file_access_include", "count": 3},
+                {"group": "publisher_include", "count": 1},
+            ],
+            search["filter_suggestions"],
+        )
+        self.assertEqual(3, len(self.requests))
+        self.assertEqual(
+            1, sum(op == "rerank" for op, *_ in self.backend.calls)
+        )
+
+    def test_best_two_and_no_guess_for_a_missing_subject(self):
+        linked = _record(1, "one")["resources"][0]
+        linked["url"] = "https://example.org/a.csv"
+        topic = {"title": "Typhoons", "language": ["eng"]}
+        self.publish(
+            {
+                "a": {**topic, "organization": None, "resources": [linked]},
+                "b": {**topic, "organization": None, "resources": [linked]},
+                "c": {**topic, "resources": []},
+                "d": {**topic, "resources": []},
+                "e": {**topic, "resources": []},
+                "f": {**topic, "language": ["zho"], "resources": [linked]},
+            }
+        )
+        state = {
+            "topic": "typhoons",
+            "publisher": formats(["研究室"]),
+            "file_access": formats(["available"]),
+            "language": formats(["eng"]),
+        }
+        self.assertEqual(
+            [
+                {"group": "file_access_include", "count": 3},
+                {"group": "publisher_include", "count": 2},
+            ],
+            self.search(state)["filter_suggestions"],
+        )
+        state["topic"] = "rainfall"
+        self.assertEqual([], self.search(state)["filter_suggestions"])
+
+    def test_an_optional_failure_keeps_the_search(self):
+        self.publish({"one": {"title": "Typhoons"}})
+        state = {"topic": "typhoons", "publisher": formats(["研究室"])}
+        call = self.backend.call
+
+        async def unavailable(operation, payload, timeout):
+            if operation == "filter_suggestions":
+                raise BackendFailure("optional lookup unavailable")
+            return await call(operation, payload, timeout)
+
+        with patch.object(self.backend, "call", unavailable):
+            search = self.search(state)
+        self.assertEqual(1, len(search["cards"]))
+        self.assertNotIn("filter_suggestions", search)
+
+    def test_short_list_only_and_twenty_hit_window(self):
+        records = {
+            f"row-{n}": {"title": "Typhoons", "resources": []}
+            for n in range(21)
+        }
+        self.publish(records)
+        state = {"topic": "typhoons", "file_access": formats(["available"])}
+        search = self.search(state)
+        self.assertEqual([], search["cards"])
+        self.assertEqual(
+            [{"group": "file_access_include", "count": 20}],
+            search["filter_suggestions"],
+        )
+        self.assertEqual(3, len(self.requests))
+        self.assertEqual(20, self.requests[-1]["size"])
+        self.assertFalse(any(op == "rerank" for op, *_ in self.backend.calls))
+        self.requests.clear()
+        search = self.search({"topic": "typhoons"})
+        self.assertNotIn("filter_suggestions", search)
+        self.assertEqual(2, len(self.requests))
+
+    def test_two_cards_but_not_three(self):
+        self.publish(
+            {
+                "one": {"title": "Typhoons"},
+                "two": {"title": "Typhoons"},
+                "three": {"title": "Typhoons", "organization": None},
+            }
+        )
+        state = {"topic": "typhoons", "publisher": formats(["研究室"])}
+        for size in (2, 3):
+            self.requests.clear()
+            search = self.search(state, top_k=size)
+            self.assertEqual(2, len(search["cards"]))
+            self.assertEqual(3, len(self.requests))
+        self.requests.clear()
+        search = self.search(
+            {"topic": "typhoons", "formats": formats(exclude=["PDF"])}
+        )
+        self.assertEqual(3, len(search["cards"]))
+        self.assertNotIn("filter_suggestions", search)
+        self.assertEqual(2, len(self.requests))
+
+    def test_only_one_side_of_a_group_can_be_removed(self):
+        resource = _record(1, "a")["resources"][0]
+        pdf = {
+            **resource,
+            "id": "pdf",
+            "format": "PDF",
+            "mimetype": "application/pdf",
+        }
+        self.publish(
+            {
+                "csv": {"title": "Typhoons"},
+                "pdf": {"title": "Typhoons", "resources": [pdf]},
+                "unrelated": {"title": "Typhoon", "notes": "Typhoons"},
+            }
+        )
+        state = {
+            "topic": "typhoons",
+            "formats": formats(["CSV", "JSON"], "all", ["PDF"]),
+        }
+        self.assertEqual(
+            [{"group": "formats_include", "count": 1}],
+            self.search(state)["filter_suggestions"],
+        )
+        state["formats"] = formats(["JSON"], exclude=["PDF"])
+        state["publisher"] = formats(["別處"])
+        self.assertEqual([], self.search(state)["filter_suggestions"])
+
+    def test_translated_topic_and_excluded_side(self):
+        resource = _record(1, "a")["resources"][0]
+        pdf = {
+            **resource,
+            "id": "pdf",
+            "format": "PDF",
+            "mimetype": "application/pdf",
+        }
+        self.publish(
+            {
+                "both": {"title": "颱風", "resources": [resource, pdf]},
+                "pdf": {"title": "颱風", "resources": [pdf]},
+                "csv": {"title": "Typhoons", "resources": [pdf]},
+            }
+        )
+        state = {
+            "topic": "typhoons",
+            "formats": formats(["CSV"], exclude=["PDF"]),
+        }
+        search = self.search(
+            state, retrieval_text={"query": "typhoons", "query_zh": "颱風"}
+        )
+        self.assertEqual(
+            [{"group": "formats_exclude", "count": 1}],
+            search["filter_suggestions"],
+        )
+        self.assertEqual(5, len(self.requests))
+        clauses = self.requests[-1]["query"]["bool"]["must"][0]["bool"][
+            "should"
+        ]
+        self.assertEqual(
+            ["typhoons", "颱風"],
+            [clause["multi_match"]["query"] for clause in clauses],
+        )
+
+    def test_withdrawals_before_and_during_lookup(self):
+        self.publish(
+            {name: {"title": "水質", "resources": []} for name in "abc"}
+        )
+        state = {"topic": "水質", "file_access": formats(["available"])}
+        first, second = (_record(n, "a")["id"] for n in (1, 2))
+        ids = {first}
+        call = self.backend.call
+
+        async def withdraw(operation, payload, timeout):
+            reply = await call(operation, payload, timeout)
+            if operation == "filter_suggestions":
+                self.assertEqual([first], payload["withdrawn"])
+                self.assertNotIn(first, reply["groups"])
+                ids.add(second)
+            return reply
+
+        with (
+            patch.object(self.backend, "call", withdraw),
+            patch(
+                "depositarai.api.conversation.execute.search.withdrawals",
+                return_value=SimpleNamespace(ids=ids),
+            ),
+        ):
+            search = self.search(state)
+        self.assertEqual(
+            [{"group": "file_access_include", "count": 1}],
+            search["filter_suggestions"],
+        )

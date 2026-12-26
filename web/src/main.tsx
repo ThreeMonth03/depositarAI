@@ -31,8 +31,8 @@ import {
 } from "./search-help";
 import {
   progressPhase,
-  RetryCountdown,
   SearchProgress,
+  useRetryCountdown,
 } from "./search-progress";
 import { BrandMark, SiteFooter, SiteHeader, siteHref } from "./site-chrome";
 import { TraceChoice } from "./trace-choice";
@@ -168,7 +168,8 @@ function useSearchFocus(
     const fallback = wasEditing
       ? document.querySelector<HTMLElement>(".condition-tools")
       : composer.current;
-    (retry.current ?? restart.current ?? fallback)?.focus();
+    const button = retry.current?.disabled ? null : retry.current;
+    (button ?? restart.current ?? fallback)?.focus();
   }
 
   const focusFallback = useEffectEvent(
@@ -291,7 +292,7 @@ function SearchBox({
           />
         )}
       </div>
-      {!hasConversation && (
+      {!hasConversation && m.searchExamples.length > 0 && (
         <section className="examples" aria-label={m.searchExamplesRegion}>
           {m.searchExamples.map((example) => (
             <button
@@ -334,10 +335,16 @@ function SearchNotice({
 }) {
   const m = useMessages();
   const until = notice.retry?.until;
+  const left = useRetryCountdown(until);
+  const waiting = left > 0;
   return (
     <div className={`state-notice ${notice.tone}`} role="alert">
       <p>{localize(notice.message, m)}</p>
-      {until != null && <RetryCountdown key={until} until={until} />}
+      {until != null && (
+        <p className="retry-countdown" aria-hidden={waiting}>
+          {waiting ? m.retryLater(left) : m.retryNow}
+        </p>
+      )}
       <div className="notice-actions">
         {notice.reset && resetButton}
         {notice.reset?.restart && (
@@ -345,8 +352,13 @@ function SearchNotice({
             {m.restartKeepQuestion}
           </button>
         )}
+        {notice.resume && (
+          <button ref={retry} onClick={onRetry} disabled={resetting}>
+            {m.retryReload}
+          </button>
+        )}
         {notice.retry && (
-          <button ref={retry} onClick={onRetry} disabled={disabled}>
+          <button ref={retry} onClick={onRetry} disabled={disabled || waiting}>
             {m.retrySearch}
           </button>
         )}
@@ -401,7 +413,7 @@ function SearchApp() {
   );
   const hasConversation = messages.length > 0;
   const resetDisabled = isRunning || trace.isWithdrawing || isResetting;
-  const resetButton = (
+  const resetButton = () => (
     <button
       className="reset"
       onClick={() => {
@@ -411,7 +423,7 @@ function SearchApp() {
       }}
       disabled={resetDisabled}
     >
-      {m.newSearch}
+      {notice?.resume ? m.startNewSearch : m.newSearch}
     </button>
   );
   function fillQuery(query: string) {
@@ -430,6 +442,7 @@ function SearchApp() {
   const showConditionAccess = conditionAccess();
 
   function renderAccess() {
+    if (notice?.resume && access.status === "unavailable") return null;
     return (
       <SearchAccess
         status={access.status}
@@ -484,7 +497,7 @@ function SearchApp() {
           >
             {m.help}
           </a>
-          {hasConversation && resetButton}
+          {hasConversation && resetButton()}
         </SiteHeader>
         <div className="site-notice-slot">
           {siteNotice && (
@@ -512,13 +525,14 @@ function SearchApp() {
       <>
         {!showHelp && !showConditionAccess && accessNotice}
         {verificationReset() && (
-          <div className="notice-actions">{resetButton}</div>
+          <div className="notice-actions">{resetButton()}</div>
         )}
         {notice && help && !help.reply && <HelpNote />}
         {notice && (
           <SearchNotice
+            key={notice.retry?.until}
             notice={notice}
-            resetButton={!hasConversation && resetButton}
+            resetButton={!hasConversation && resetButton()}
             disabled={composerDisabled}
             resetting={isResetting}
             restart={focus.restart}

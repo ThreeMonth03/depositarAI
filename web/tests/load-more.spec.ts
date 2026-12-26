@@ -27,6 +27,7 @@ async function showResults(
   locale: Locale,
   count: number,
   relevant: number | null,
+  includeUnknown = true,
 ) {
   const cards = sampleCards(count).map((card, index) => ({
     ...card,
@@ -34,11 +35,16 @@ async function showResults(
       locale === "en" ? `Water station ${index + 1}` : `水質測站 ${index + 1}`,
     snippet:
       locale === "en" ? "River water quality records." : "河川水質監測紀錄。",
-    ...(index >= 8 && {
-      condition_status: "unknown" as const,
-      condition_parts: { ...card.condition_parts, time: "unknown" as const },
-      temporal_coverage: { start: null, end: null, status: "absent" as const },
-    }),
+    ...(includeUnknown &&
+      index >= 8 && {
+        condition_status: "unknown" as const,
+        condition_parts: { ...card.condition_parts, time: "unknown" as const },
+        temporal_coverage: {
+          start: null,
+          end: null,
+          status: "absent" as const,
+        },
+      }),
   }));
   await fixture(page, (route) =>
     reply(route, results({ cards, relevant_count: relevant })),
@@ -75,6 +81,28 @@ for (const { name, count, relevant, visible } of [
 }
 
 for (const locale of ["zh-TW", "en"] as const) {
+  test(`load more announces an unchanged count: ${locale}`, async ({
+    page,
+  }) => {
+    const list = await showResults(page, locale, 10, 10, false);
+    const announcement = page.locator(".turn-announcement");
+    const count =
+      locale === "en" ? "Found 10 strong matches." : "找到 10 筆高度相關。";
+    await expect(announcement).toHaveText(count);
+    await page.route("**/api/turn", (route) =>
+      reply(route, results({ cards: sampleCards(20), relevant_count: 10 })),
+    );
+    await list
+      .getByRole("button", { name: labels[locale].load })
+      .press("Enter");
+    await expect(page.locator(".turn-heading").last()).toBeFocused();
+    await expect(announcement).toHaveText(
+      locale === "en"
+        ? `Loaded more results. ${count}`
+        : `已載入更多結果。 ${count}`,
+    );
+  });
+
   for (const [device, viewport] of Object.entries({
     desktop: { width: 1440, height: 900 },
     mobile: { width: 390, height: 844 },

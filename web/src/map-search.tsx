@@ -9,7 +9,7 @@ import {
   useState,
 } from "react";
 
-import { localize, useMessages } from "./locale";
+import { localize, useMessages, usesTaiwan } from "./locale";
 import type { Bounds } from "./map-area";
 import {
   areaLabel,
@@ -226,6 +226,7 @@ export default function MapSearch({
             {m.mapWorld}
           </button>
           <button
+            hidden={!usesTaiwan()}
             type="button"
             className="condition-action"
             disabled={status !== "ready"}
@@ -233,7 +234,7 @@ export default function MapSearch({
           >
             {m.mapTaiwan}
           </button>
-          <label>
+          <label hidden={!usesTaiwan()}>
             {m.chooseCounty}
             <select
               ref={county}
@@ -246,11 +247,11 @@ export default function MapSearch({
             >
               <option value="">{m.chooseOption}</option>
               {township.length === 8 && (
-                <option value={township}>{areaLabel(current)}</option>
+                <option value={township}>{areaLabel(current, m)}</option>
               )}
               {counties.map(([code]) => (
                 <option key={code} value={code}>
-                  {areaLabel(`county:${code}`)}
+                  {areaLabel(`county:${code}`, m)}
                 </option>
               ))}
             </select>
@@ -280,7 +281,7 @@ export default function MapSearch({
         <span className="sr-only">{loadMessage}</span>
         {(area || mode === "draw") && (
           <div className="map-feedback">
-            {area && m.mapSelected(areaLabel(area) ?? "")}
+            {area && m.mapSelected(areaLabel(area, m) ?? "")}
             {area?.startsWith("bbox:") && (
               <span className="sr-only">
                 {area

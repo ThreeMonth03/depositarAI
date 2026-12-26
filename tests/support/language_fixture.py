@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 from depositarai.api.retrieval import index
 from depositarai.api.retrieval.query import condition_filter
+from depositarai.api.shared.config import Settings
 from depositarai.conditions import index_fields
 from tests.support.sealed_catalog_fixture import (
     SealedCatalogFixture,
@@ -82,8 +83,8 @@ def language_report(built, payload):
         )
 
     pipeline = SimpleNamespace(retrieve_with_embedding=recall)
-    settings = SimpleNamespace(
-        bundle_path=built.path, manifest_sha256=built.manifest_sha256
+    settings = Settings(
+        "a" * 40, built.manifest_sha256, built.path, built.path / "unused"
     )
     with (
         patch.object(

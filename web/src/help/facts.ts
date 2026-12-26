@@ -1,18 +1,38 @@
 import type { Features } from "../features";
 import choices from "../generated/choices";
 import type { PageGroup } from "../tabbed-page";
+import type * as zhTW from "./zh-tw";
 
 /** What the texts of Help have to know about this site and this search. */
 export type HelpFacts = {
   site: string;
+  example?: string;
+  usesTaiwan: boolean;
   /** The day that a search takes as today, already written as a date. */
   clock?: string;
   /** How many questions a visitor has. The private entry counts none. */
   allowance?: { turns: number; seconds: number };
 };
 
-/** Help in one language. */
-export type HelpPage = (facts: HelpFacts) => PageGroup[];
+/** The sections of Help in their order. The texts come from one language. */
+export const helpPage = (
+  texts: typeof zhTW,
+  { site, example, usesTaiwan, clock, allowance }: HelpFacts,
+): PageGroup[] => [
+  {
+    label: texts.labels.find,
+    sections: [
+      texts.usage(example),
+      texts.conditions(usesTaiwan, clock),
+      texts.noResults(site),
+      texts.contents,
+      texts.summary,
+      texts.results,
+      texts.searchLimits(allowance),
+    ],
+  },
+  { label: texts.labels.catalog, sections: [texts.catalog(site)] },
+];
 
 /** Leave out what Help says about the parts that this site lacks. */
 export const helpFor = (
@@ -63,6 +83,8 @@ export function wholeUnits(seconds: number) {
   return { amount: seconds, unit: "second" as const };
 }
 
-export const catalogAddress = "/catalog.sqlite.gz";
-export const skillAddress =
-  "https://github.com/ThreeMonth03/depositarAI/blob/main/skills/ckan-catalog/SKILL.md";
+/** Where the files stand that Help offers. */
+export const address = {
+  catalog: "/catalog.sqlite.gz",
+  skill: "/skills/ckan-catalog/SKILL.md",
+};

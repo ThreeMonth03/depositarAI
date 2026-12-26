@@ -19,7 +19,7 @@ below 55%. Prometheus deletes its oldest data at 85% of its disk.
 
 The page "Data and privacy" tells visitors these periods. For this, a chart that collects logs writes
 them and `collectCountry` into the ConfigMap `monitoring-records` in the namespace of the site. If
-you change one of them, update the monitoring before the site.
+you change one of them, update the monitoring. The website reads them again by itself.
 [What visitors can read about it](../../../docs/guide/operations/visitor-data.md#what-visitors-can-read-about-it)
 lists the other sources of this page.
 
@@ -37,7 +37,7 @@ The monitoring is a release of its own, in a namespace of its own.
 1. Bring the images of `images` onto the machine. The chart never downloads one.
 2. Create the volumes, and a Secret for Grafana with the entry `admin-password`.
 3. [Prepare the table of countries](#the-table-of-countries).
-4. Write your values: `storageClassName`, `grafana.credentialsSecret`, `productPodSelector`, and
+4. Write your values: `storageClassName`, `grafana.credentialsSecret`, and
    the address and port of the Kubernetes API in `apiServer`. The last two are in the
    EndpointSlice of the Service `kubernetes`, not in the Service itself.
 5. Set the [names in the commands](../../../docs/guide/operations.md#names-in-the-commands),

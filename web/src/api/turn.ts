@@ -19,7 +19,13 @@ import {
   type ResourceContext,
   type Session,
 } from "./endpoints";
-import { ApiError, isAttemptCapacity, isRecord } from "./errors";
+import {
+  ApiError,
+  isAttemptCapacity,
+  isPublicEntryMaintenance,
+  isRecord,
+  isSessionChanged,
+} from "./errors";
 import { fetchApi, request, REQUEST_TIMEOUT_MS } from "./http";
 
 export type ConditionGroup = keyof PublicConditionIds;
@@ -37,7 +43,11 @@ export type ConditionValue =
 export type ConditionEdit =
   | { op: "remove"; id: string }
   | { op: "update"; id: string; value: ConditionValue }
-  | { op: "add"; value: ConditionValue }
+  | {
+      op: "add";
+      value:
+        ConditionValue | { group: "place_choice"; name: string; code: string };
+    }
   | { op: "repeat" }
   | { op: "restore"; version: number };
 
@@ -109,8 +119,16 @@ function wait(delayMs: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
+/** Manual retries honor the full hint. Only busy turns retry automatically. */
+export function manualRetryUntil(error: unknown): number | null {
+  if (!(error instanceof ApiError)) return null;
+  if (error.status !== 429 && !isPublicEntryMaintenance(error)) return null;
+  const seconds = error.retryAfterSeconds ?? busyRetryAfter(error);
+  return seconds === null ? null : Date.now() + seconds * 1000;
+}
+
 /** Whole seconds a `busy` refusal suggests waiting, or null for others. */
-export function busyRetryAfter(error: unknown): number | null {
+function busyRetryAfter(error: unknown): number | null {
   if (
     !(error instanceof ApiError) ||
     error.status !== 429 ||
@@ -235,11 +253,15 @@ function isEntryLost(error: unknown): boolean {
   );
 }
 
-function isSessionChanged(error: unknown): boolean {
+/**
+ * Most refusals of a lookup say nothing about the turn. After these, the page
+ * can't go on with its search as it stands.
+ */
+function isSearchLost(error: unknown): boolean {
   return (
     error instanceof ApiError &&
-    error.status === 409 &&
-    error.code === "session_changed"
+    ([401, 409, 410].includes(error.status) ||
+      error.code === "session_store_unavailable")
   );
 }
 
@@ -276,6 +298,7 @@ async function reconcileWhileBusy(
       signal,
     );
   } catch (error) {
+    if (isSearchLost(error)) throw error;
     throw new Error("turn_reconciliation_failed", { cause: error });
   }
 }
@@ -367,11 +390,7 @@ async function retryInterruptedTurn(
       signal,
     );
   }
-  if (
-    failure instanceof ApiError &&
-    failure.code === "session_store_unavailable"
-  )
-    throw failure;
+  if (isSearchLost(failure)) throw failure;
   throw new Error("turn_reconciliation_failed", { cause: turnFailure });
 }
 
@@ -415,14 +434,7 @@ async function awaitReply(
       signal,
     );
   } catch (error) {
-    // A refusal of the lookup says nothing about the original POST. Only
-    // pass through errors that already require a new search.
-    if (
-      error instanceof ApiError &&
-      ([401, 409, 410].includes(error.status) ||
-        error.code === "session_store_unavailable")
-    )
-      throw error;
+    if (isSearchLost(error)) throw error;
     throw new Error("turn_reconciliation_failed", { cause: error });
   } finally {
     onWait(null);
@@ -559,6 +571,7 @@ export function inDistress(result?: TurnResult): boolean {
 }
 
 export function overviewSources(search: TurnResult["search"]): number {
+  if (search?.warnings.includes("condition_filter_unavailable")) return 0;
   return search?.relevant_count ?? 0;
 }
 

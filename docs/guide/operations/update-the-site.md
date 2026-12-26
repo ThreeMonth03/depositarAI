@@ -5,57 +5,110 @@ here, [set the names](install.md#set-the-names).
 
 ## Change a setting
 
-Change `~/my-site.yaml`, and [start `install` again](install.md#start-the-installation). It changes
-only what is different and keeps the catalog. The site doesn't answer for a minute. After a change
-under `site`, except of `title`, [make the catalog anew](#make-the-catalog-anew) yourself.
+Change `~/my-site/site.yaml`. If you changed something under `site`, [make the catalog
+anew](#make-the-catalog-anew). For everything else, [start `install`
+again](install.md#start-the-installation). It keeps the catalog, and the site may stop answering for
+a minute.
+
+## See which release runs
+
+This prints the commit that the site runs, and below it the name of the release, such as `v0.1.0`.
+If there is only the commit, the site runs a version between two releases:
+
+```sh
+cd ~/depositarAI
+git fetch --tags origin
+commit=$(helm get values "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" \
+  --output json | jq -er .sourceRevision)
+echo "$commit"
+git tag --points-at "$commit" --list 'v*'
+```
 
 ## Keep what runs now
 
-Do this before each new version, so that you can go back:
+Do this before each new version. It copies your settings and notes the commit, so that you can [go
+back](#go-back-to-the-version-before):
 
 ```sh
-git -C ~/depositarAI rev-parse HEAD > ~/my-site-before.txt
-cp -p ~/my-site.yaml ~/my-site-before.yaml
+backup=$(mktemp -d "$HOME/my-site-before.XXXXXXXX") &&
+  cp -a ~/my-site "$backup/site" &&
+  git -C ~/depositarAI rev-parse HEAD > "$backup/commit" &&
+  printf '%s\n' "$backup"
 ```
+
+Write down the folder that it prints. If your settings are still in `~/my-site.yaml`, first make the
+folder `~/my-site`, and move the file there as `site.yaml`, together with the files that it names.
 
 ## Get a new version
 
-[Keep what runs now](#keep-what-runs-now). If the new version needs another setting, change
-`~/my-site.yaml`. Then:
+Only the newest release gets security fixes. First [keep what runs now](#keep-what-runs-now). Then
+this takes the newest release, or `main` until there is a first one, and installs it:
 
 ```sh
 cd ~/depositarAI
-git switch main
-git pull --ff-only
+git fetch --tags origin
+version=$(git for-each-ref --sort=-version:refname \
+  --format='%(refname)' refs/tags |
+  sed -nE '/^refs\/tags\/v[0-9]+\.[0-9]+\.[0-9]+$/p' | sed -n '1p')
+git switch --detach "${version:-refs/remotes/origin/main}"
 bash scripts/operations/k3s-release-tools.sh ~/depositarai-tools
-python3 scripts/depositarai.py install ~/my-site.yaml
+python3 scripts/depositarai.py install ~/my-site/site.yaml
 ```
 
-A new version can read the metadata in another way. The next refresh then makes the new catalog. If
-you have more than 200 datasets, [you must agree
-first](nightly-refresh.md#after-a-version-that-fills-a-new-field).
+### After the first refresh
+
+The new version still searches the old catalog. The next refresh makes a new one, so [look at its
+result](nightly-refresh.md#see-whether-it-worked) before you rely on something new. Some versions
+change many datasets at once, and then the refresh can stop and keep the old catalog:
+
+- With `refresh_changed_limit`, [compare the number and accept
+  it](nightly-refresh.md#after-a-version-that-fills-a-new-field).
+- With `catalog_datasets_to_embed_limit`, more than 50 datasets and more than 5% of all need new
+  vectors, which is too much for one night. [Make the catalog anew](#make-the-catalog-anew).
 
 ## Go back to the version before
 
-First read [what to save and check before you go back](release.md#before-you-go-back).
+If the new version doesn't work, install the one that ran before, with its settings. First read [what
+to save and check](release.md#before-you-go-back), because some older versions forget something.
 
-If the new version doesn't work, install the one that ran before, with its settings. If your site is
-open to visitors, first [show the maintenance page](release.md#show-the-maintenance-page):
+1. If the site is open to visitors, [show the maintenance
+   page](release.md#show-the-maintenance-page).
+2. Stop both timers, because an older version could bring back a catalog that you have rejected:
 
-```sh
-cd ~/depositarAI
-git switch --detach "$(cat ~/my-site-before.txt)"
-bash scripts/operations/k3s-release-tools.sh ~/depositarai-tools
-python3 scripts/depositarai.py install ~/my-site-before.yaml
-```
+    ```sh
+    systemctl --user disable --now depositarai-k3s-{refresh,visibility}.timer
+    systemctl --user is-active depositarai-k3s-{refresh,visibility}.service
+    ```
 
-**It worked if** its last lines are those of [the first
-installation](install.md#start-the-installation), and a search gives results. Then leave
-`~/depositarAI` as it is until you install another version, because the refresh at night needs the
-code of the version that runs.
+    Repeat the second command until it prints `inactive` or `failed` twice. `activating` means that
+    one of them still works.
 
-**If `~/my-site-before.txt` is missing,** this prints one line for each version that Helm still
-knows, with its commit at the end:
+3. Set `backup` to the folder that you wrote down before the upgrade. This makes a copy of the old
+    settings, and opens it. **Set `refresh: {enabled: false}` there,** or `install` starts the timers
+    again:
+
+    ```sh
+    work=$(mktemp -d "$HOME/my-site-rollback.XXXXXXXX") &&
+      cp -a "${backup:?}/site" "$work/site" && nano "$work/site/site.yaml"
+    ```
+
+4. Install the version from before:
+
+    ```sh
+    cd ~/depositarAI &&
+      git switch --detach "$(cat "${backup:?}/commit")" &&
+      bash scripts/operations/k3s-release-tools.sh ~/depositarai-tools &&
+      python3 scripts/depositarai.py install "${work:?}/site/site.yaml"
+    ```
+
+**It worked if** the last lines say `The site runs`, and a search gives results. Until you have a
+corrected version, leave the timers off. Nothing takes datasets out of the search then that are no
+longer public, so [do it yourself](withdraw-a-dataset.md) if you hear of one. When there is a
+corrected version, [see that the right catalog serves](recovery.md#leave-a-wrong-catalog), and [get
+the new version](#get-a-new-version) with your usual settings. That turns the timers on again.
+
+**If you have no copy of the settings,** Helm still knows the last versions. This prints one line for
+each:
 
 ```sh
 helm history "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" --output json |
@@ -68,13 +121,14 @@ helm history "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" --output json |
 ```
 
 The version that runs is `deployed`. From there, go up to the first line that says `superseded` and
-has another commit. Write this commit into `~/my-site-before.txt`, and begin again. If
-`~/my-site-before.yaml` is missing too, copy `~/my-site.yaml`, and take out what you have added for
-the new version. `helm get values` with `--revision` and the number at the start of the line shows
-the settings of that time.
+has another commit. This is the commit from before, and the number at its start is the revision.
+`helm get values "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" --revision` with this number shows
+the settings of that time. Copy only what you know from your own file into a new `site.yaml`.
+`install` refuses the rest, such as `images` and `sourceRevision`, because it sets this itself. Your
+logo and your agents aren't there, so take the present ones.
 
 In two cases, the old version doesn't start. Then [make the catalog anew](#make-the-catalog-anew)
-with the old version, and write `~/my-site-before.yaml` in its last command:
+with the old version, but give `"$work/site/site.yaml"` to its last command:
 
 - A refresh has already made a catalog that the old version can't read. `install` fails, and the new
   version runs on.
@@ -96,12 +150,12 @@ sudo k3s certificate rotate
 sudo systemctl start k3s
 sudo install -m 0600 -o "$(id -un)" /etc/rancher/k3s/k3s.yaml ~/.kube/config
 cd ~/depositarAI
-python3 scripts/depositarai.py install ~/my-site.yaml
+python3 scripts/depositarai.py install ~/my-site/site.yaml
 ```
 
 ## Make the catalog anew
 
-You need this after a change under `site`, except of `title`, if the index is damaged, and if
+You need this after a change under `site`, if the index is damaged, and if
 [the refresh asks for it](nightly-refresh.md#when-the-index-must-be-built-again). These commands
 stop the refresh, remove the programs and the index, copy the metadata, and compute all vectors
 again. Nobody can search until they have ended. [Set the names](install.md#set-the-names) first:
@@ -112,7 +166,7 @@ helm uninstall "$HELM_RELEASE" --namespace "$SITE_NAMESPACE"
 kubectl --namespace "$SITE_NAMESPACE" delete deployments,pods --all
 sudo rm -rf "${REFRESH_ROOT:?}"/{index/*,cache,catalog.json,refresh.json}
 cd ~/depositarAI
-python3 scripts/depositarai.py install ~/my-site.yaml
+python3 scripts/depositarai.py install ~/my-site/site.yaml
 ```
 
 The list of the datasets that you have [taken out by hand](withdraw-a-dataset.md) is

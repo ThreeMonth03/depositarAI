@@ -1,5 +1,7 @@
 """Render gateway, APISIX and challenge assets shared by deployments."""
 
+from __future__ import annotations
+
 import json
 import re
 from collections.abc import Mapping, Sequence
@@ -7,6 +9,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from depositarai.operations.deployment import tls
+from depositarai.operations.deployment.proxy_tls_config import html_value
 from depositarai.operations.deployment.public_entry import redis_disk
 from depositarai.operations.deployment.public_entry.identity import (
     identity_lua,
@@ -23,6 +26,7 @@ from depositarai.operations.deployment.public_entry.quota import (
     render_refund,
 )
 from depositarai.operations.shared.paths import repository_root
+from depositarai.site import BUILT_IN
 
 from .public_entry.policy import EntryQuotas
 
@@ -54,6 +58,118 @@ def render_cluster_gateway(apisix_serial: str):
     return f"worker_shutdown_timeout {DRAIN_SECONDS}s;\n" + _gateway_config(
         "web:8000", private, public
     )
+
+
+def _logo(filters: dict[str, str], url: str, size: int):
+    filters["<head>"] = (
+        f'<link rel="icon" type="image/png" href="{url}">'
+        f'<link rel="apple-touch-icon" href="{url}">'
+    )
+    filters['rel="icon"'] = "data-default-icon"
+    filters["social-preview.png"] = url.removeprefix("/")
+    filters["summary_large_image"] = "summary"
+    for dimension in (1200, 630):
+        filters[f'content="{dimension}"'] = f'content="{size}"'
+    return "".join(
+        f"        location = {path} {{\n"
+        "            types {}\n"
+        "            default_type image/png;\n"
+        "            disable_symlinks off;\n"
+        "            alias /etc/nginx/k3s/logo.png;\n"
+        "        }\n"
+        for path in (url, "/favicon.ico")
+    )
+
+
+def _settings(page: Mapping[str, Any]):
+    """Give each value its own nginx argument, even within a list."""
+    fields = {
+        key: page[key]
+        for key in ("title", "address", "language", "logo", "map")
+        if key in page
+    }
+    for key in ("name", "description"):
+        for language, text in page.get(key, {}).items():
+            fields[f"{key}.{language}"] = text
+    for key in ("examples", "help_lines"):
+        if key in page and not page[key]:
+            fields[key] = []
+    for index, item in enumerate(page.get("examples", [])):
+        for language, text in item.items():
+            fields[f"examples.{index}.{language}"] = text
+    for index, line in enumerate(page.get("help_lines", [])):
+        fields[f"help_lines.{index}.number"] = line["number"]
+        for language, text in line["name"].items():
+            fields[f"help_lines.{index}.name.{language}"] = text
+    english = page.get("language") == "en"
+    return {
+        f"<!-- site:{key} -->": (
+            f'<meta name="site" data-key="{key}" '
+            f'content="{html_value(json.dumps(value, ensure_ascii=english))}">'
+        )
+        for key, value in fields.items()
+    }
+
+
+def _english(filters: dict[str, str], page: Mapping[str, Any]):
+    filters['<html lang="zh-TW">'] = '<html lang="en">'
+    filters['content="zh_TW"'] = 'content="en_US"'
+    filters['content="en_US"'] = 'content="zh_TW"'
+    filters["標誌"] = "logo"
+    filters['<div lang="en">'] = "<div>"
+    filters["找不到頁面"] = "Page not found"
+    filters[
+        '<p>請確認網址，或<a href="/">返回 depositar AI 首頁</a>。</p>'
+    ] = ""
+    filters["<p>頁面沒有完整載入，可能是同時連線的人太多。</p>"] = ""
+    filters['<a href="">重新載入</a>'] = ""
+    filters["<p>這個網站需要 JavaScript，請在瀏覽器開啟後重新載入。</p>"] = ""
+    site = page["name"]["en"]
+    filters["從一句話開始，透過搜尋與追問探索資料集。"] = html_value(
+        f"Explore {site} datasets by asking a question and following up."
+    )
+
+
+def add_page(gateway: dict[str, str], page: Mapping[str, Any]):
+    """Apply the same substitutions at both website listeners."""
+    if page == {
+        "title": BUILT_IN.title,
+        "name": BUILT_IN.name,
+        "address": BUILT_IN.address,
+    }:
+        return
+    filters = _settings(page)
+    filters[BUILT_IN.title] = html_value(page["title"])
+    language = page.get("language", "zh-TW")
+    if language == "en":
+        _english(filters, page)
+    if "contact" in page:
+        security = repository_root() / "web/public/.well-known/security.txt"
+        contact = security.read_text().splitlines()[0]
+        filters[contact] = (
+            f"Contact: {page['contact']}" if page["contact"] else ""
+        )
+    if description := page.get("description"):
+        old = "從一句話開始，透過搜尋與追問探索資料集。"
+        filters[old] = html_value(
+            description["en" if language == "en" else "zh"]
+        )
+    logo = _logo(filters, page["logo"], page["size"]) if "logo" in page else ""
+    # A location with its own sub_filter stops inheriting the server rules.
+    # Both such locations include this same optional file.
+    gateway["page-settings.conf"] = "".join(
+        f"        sub_filter '{key}' '{value}';\n"
+        for key, value in filters.items()
+    )
+    if language == "en":
+        gateway["page-settings.conf"] += "set $catalog_label 'Catalog';\n"
+    rules = "        include /etc/nginx/k3s/page-*.conf;\n"
+    rules += logo
+    nginx = gateway["active.conf"]
+    for listener in ("website-private", "public-website"):
+        include = f"include /etc/nginx/{listener}.conf;"
+        nginx = nginx.replace(include, include + "\n" + rules)
+    gateway["active.conf"] = nginx
 
 
 def _mtls_gateway_server(listener: str, serial: str):
@@ -325,6 +441,12 @@ def render_policy_routes(
     route("public-robots", "/robots.txt", ["GET", "HEAD"])
     route("public-security", "/.well-known/security.txt", ["GET", "HEAD"])
     route("public-social-preview", "/social-preview.png", ["GET", "HEAD"])
+    route("public-catalog-page", "/catalog", ["GET", "HEAD"])
+    route(
+        "public-catalog-guide",
+        "/skills/ckan-catalog/SKILL.md",
+        ["GET", "HEAD"],
+    )
     route("public-catalog", "/catalog.sqlite.gz", ["GET", "HEAD"])
     route("public-health", "/healthz", ["GET"])
     route("access", "/api/access", ["GET"], api=True, authenticated=True)

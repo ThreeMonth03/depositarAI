@@ -33,7 +33,9 @@ SPEC.loader.exec_module(image_filesystem)
 
 
 def reading(available):
-    return SimpleNamespace(f_blocks=1000, f_bavail=available, f_bfree=900)
+    return SimpleNamespace(
+        f_blocks=1000, f_bavail=available, f_bfree=900, f_frsize=1_000_000_000
+    )
 
 
 class ImageFilesystemGuardTests(unittest.TestCase):
@@ -51,6 +53,21 @@ class ImageFilesystemGuardTests(unittest.TestCase):
                 ):
                     self.assertEqual(image_filesystem.main(), code)
                 self.assertIn(usage, output.getvalue())
+
+    def test_release_needs_twelve_gb_below_the_limit(self):
+        for free, code in ((212, 1), (213, 0)):
+            with (
+                patch.object(
+                    image_filesystem.os, "statvfs", return_value=reading(free)
+                ),
+                patch("sys.argv", ["image-filesystem.py", "reserve", "."]),
+                redirect_stdout(StringIO()),
+                redirect_stderr(StringIO()) as error,
+            ):
+                self.assertEqual(image_filesystem.main(), code)
+                if code:
+                    self.assertIn("1 byte", error.getvalue())
+                    self.assertIn("Make room", error.getvalue())
 
     def test_measurement_failure_blocks_the_release(self):
         with (

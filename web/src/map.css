@@ -180,3 +180,7 @@
 .map-coordinates input[aria-invalid="true"] {
   border-color: var(--error-ink);
 }
+
+.map-search [hidden] {
+  display: none;
+}

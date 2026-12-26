@@ -1,6 +1,7 @@
 """Run two independent BFFs against a disposable, authenticated CPU Redis."""
 
 import asyncio
+import base64
 import json
 import os
 import tempfile
@@ -22,6 +23,7 @@ from redis.exceptions import (
     TimeoutError as RedisTimeoutError,
 )
 
+from depositarai.api.conversation.app import Turn
 from depositarai.api.conversation.wire.condition_edits import (
     ConditionEditRequest,
 )
@@ -30,7 +32,10 @@ from depositarai.api.conversation.wire.public_replies import (
     OverviewRequest,
     OverviewResponse,
 )
-from depositarai.api.conversation.wire.turn_replies import TurnResponse
+from depositarai.api.conversation.wire.turn_replies import (
+    TURN_CONTRACT_HEADER,
+    TurnResponse,
+)
 from depositarai.api.conversation.wire.types import SearchState, TurnRequest
 from depositarai.api.retrieval.results import _card
 from depositarai.api.retrieval.schemas import (
@@ -38,6 +43,7 @@ from depositarai.api.retrieval.schemas import (
     RetrievalResponse,
     RetrievalText,
 )
+from depositarai.api.shared.admission import FairQueue
 from depositarai.api.shared.schemas import Feedback
 from depositarai.catalog.formats import MAX_EXTENSION_CHARS
 from depositarai.conditions.predicates import FORMATS
@@ -45,6 +51,7 @@ from depositarai.secrets import read_secret
 from depositarai.transport.version import CONVERSATION_CONTRACT_VERSION
 from depositarai.website_backend import redis_sessions, sessions
 from depositarai.website_backend.app import create_app
+from depositarai.website_backend.public_models import PublicSearch
 from depositarai.website_backend.public_reply import browser_turn
 from depositarai.website_backend.redis_sessions import (
     KEY_PREFIX,
@@ -64,14 +71,16 @@ from depositarai.website_backend.sessions import (
     SessionError,
 )
 from depositarai.website_backend.sessions import encode_session as _encode
-from depositarai.website_backend.stores import session_store
+from depositarai.website_backend.stores import capture_store, session_store
 from depositarai.website_backend.trace import SearchTrace
+from depositarai.website_backend.turn import admitted_overview
 from depositarai.website_backend.upstream import UpstreamError
 from depositarai.website_backend.visitor_data import Operator
 from tests.support import dataset_fixtures
 from tests.support.session_cache_fixture import GenerationCacheFixture
 from tests.support.web_support import (
     ORIGIN,
+    SEARCH_PLAN,
     SETTINGS,
     FakeUpstream,
     plain_search,
@@ -95,8 +104,8 @@ class SessionSchemaTests(unittest.TestCase):
         self.assertEqual(
             (
                 35,
-                "9b5ebe10d8dfe04b91dafb8ccf881f6"
-                "07ca040c2f2ac3473fd2d188ccf364887",
+                "cc4ea494858ffbd755d80a6a89c543ef"
+                "50607e1d6f716049e860a64c0eeb570c",
             ),
             (CONVERSATION_CONTRACT_VERSION, fingerprint.hexdigest()),
             "Add an entry to CHANGES in transport/version.py. Review the "
@@ -104,6 +113,50 @@ class SessionSchemaTests(unittest.TestCase):
             "that goes or changes its meaning stays for one more release, "
             "because open pages still read it.",
         )
+
+    def test_suggestions_cross_only_the_new_contract(self):
+        group = {"formats": {"include": ["CSV"]}}
+        suggestion = {"group": "formats_include", "count": 6}
+        reply = TurnResponse.model_validate(
+            {
+                "status": "ok",
+                "message": "Example",
+                "state": {"topic": "氣候", **group},
+                "revision": "b" * 40,
+                "plan": SEARCH_PLAN,
+                "search": {
+                    **plain_search().model_dump(),
+                    "parsed_conditions": group,
+                    "applied_conditions": group,
+                    "filter_scope": "index_prefilter",
+                    "filter_suggestions": [suggestion],
+                },
+            }
+        )
+        api = Turn()
+        api.request = SimpleNamespace(headers={TURN_CONTRACT_HEADER: "34"})
+        self.assertNotIn(
+            "filter_suggestions", api.response_data(reply)["search"]
+        )
+        api.request.headers[TURN_CONTRACT_HEADER] = str(
+            CONVERSATION_CONTRACT_VERSION
+        )
+        search = api.response_data(reply)["search"]
+        public = PublicSearch.model_validate(search).model_dump()
+        self.assertEqual([suggestion], public["filter_suggestions"])
+        for invalid in (
+            [{**suggestion, "count": 0}],
+            [{**suggestion, "group": "formats_exclude"}],
+            [suggestion, suggestion],
+            [{**suggestion, "count": 21}],
+        ):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                TurnResponse.model_validate(
+                    {
+                        **reply.model_dump(),
+                        "search": {**search, "filter_suggestions": invalid},
+                    }
+                )
 
     def test_the_size_limit_counts_bytes(self):
         session = Session(1, message="水" * 512)
@@ -247,6 +300,60 @@ class SessionSchemaTests(unittest.TestCase):
 
 
 class RedisCommandTests(unittest.IsolatedAsyncioTestCase):
+    async def test_open_search_and_pending_overview_survive_an_update(self):
+        # cf8e37da, admitted_turn and _record_turn with the fixture Upstream.
+        # Keep the Redis session and the actual compressed _save_snapshot
+        # argument together. Only the Redis transport is replaced here.
+        path = Path(__file__).with_name("fixtures") / "previous_search.json"
+        saved = json.loads(path.read_text())
+        raw = json.dumps(saved["session"], ensure_ascii=False).encode()
+        packed = base64.b64decode(saved["snapshot"], validate=True)
+        store = RedisSessions("fixture", "fixture")
+        self.addAsyncCleanup(store.close)
+        token = "a" * 43
+        request = SimpleNamespace(
+            headers=httpx.Headers(
+                {
+                    "Authorization": "Bearer " + token,
+                    "X-Search-Turn": "0:" + "2" * 32,
+                }
+            ),
+            scope={"state": {"owner": None}},
+        )
+        upstream = Upstream()
+        with (
+            mock.patch.object(
+                store, "_script", return_value=[raw, None, None, 999999]
+            ),
+            mock.patch.object(store, "_call", return_value=packed),
+        ):
+            response = await session_status(
+                request, store, SearchTrace(SETTINGS, None), upstream
+            )
+            session = await store.read(token, None)
+        wire = browser_turn(response.data, SETTINGS.key_file)
+        self.assertEqual([1], wire["search_versions"])
+        self.assertEqual(1, wire["version"])
+        self.assertEqual("河川水質", wire["result"]["state"]["topic"])
+        self.assertEqual(
+            ["CSV"], wire["result"]["state"]["formats"]["include"]
+        )
+        (card,) = wire["result"]["search"]["cards"]
+        self.assertEqual("河川水質", card["title"])
+        self.assertEqual((card["dataset_id"],), session.previous_dataset_ids)
+        self.assertEqual(session.state, session.saved_search(1).state)
+        # A rollback reads the same fields, including the unspent request.
+        self.assertEqual(saved["session"], json.loads(_encode(session)))
+        reply = await admitted_overview(
+            session, 1, upstream, FairQueue(), mock.Mock(), mock.Mock()
+        )
+        self.assertEqual(200, reply.status_code)
+        self.assertEqual("找河川水質 CSV", upstream.overviews[0]["query"])
+        self.assertEqual(
+            [card["dataset_id"]], upstream.overviews[0]["dataset_ids"]
+        )
+        self.assertFalse(session.can_overview(1))
+
     async def test_command_timeout_closes_connection_without_retry(self):
         store = RedisSessions("depositarai.test", "fixture")
         self.addAsyncCleanup(store.close)
@@ -501,6 +608,23 @@ def _full_results():
 
 
 class PublicTraceStoreTests(unittest.IsolatedAsyncioTestCase):
+    def test_a_shared_search_ends_with_the_website_not_the_redis_store(self):
+        with tempfile.TemporaryDirectory() as directory:
+            options = self.settings(Path(directory))
+            ordinary = session_store(options)
+            self.assertIsInstance(ordinary, RedisSessions)
+            shared = capture_store(options, ordinary)
+            token = shared.create(capture=True)
+            shared.get(token).message = "private question"
+            self.assertNotIn(token, ordinary.items)
+            restarted = capture_store(options, ordinary)
+            with self.assertRaises(SessionError):
+                restarted.get(token)
+            self.assertIs(
+                ordinary,
+                capture_store(replace(options, trace_root=None), ordinary),
+            )
+
     def test_partial_redis_settings_cannot_silently_use_local_sessions(self):
         with tempfile.TemporaryDirectory() as directory:
             configured = self.settings(Path(directory))

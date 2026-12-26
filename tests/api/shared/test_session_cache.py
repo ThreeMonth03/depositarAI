@@ -54,10 +54,13 @@ def test_a_value_ends_with_its_session(clock):
     late = ScoreSession("late", 90_000)
     for session in (A, late):
         keep(cache, session, "kept")
+        keep(cache, session, "translated", "translation")
     clock.move(59)
     assert cache.get("score", ("a", 1)) == "kept"
     clock.move(60)
     assert cache.get("score", ("a", 1)) is None
+    assert cache.get("translation", ("a", 1)) is None
+    assert cache.get("translation", ("late", 1)) == "translated"
     assert cache.get("score", ("late", 1)) == "kept"
     for session in (A, None):
         keep(cache, session, "too late")

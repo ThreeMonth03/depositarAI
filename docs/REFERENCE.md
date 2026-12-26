@@ -10,15 +10,16 @@ variables of the two programs, so you rarely set a variable yourself.
 
 ## The settings of a new site
 
-[my-site.yaml](../deploy/k3s/my-site.yaml) has the settings that a new site needs. The command
-`install` reads it. The table explains them. The file can have other values of the chart too,
-except those that the commands fill in. The comments in
-[values.yaml](../deploy/k3s/chart/values.yaml) name them, and `install` stops if it finds one.
+[my-site/site.yaml](../deploy/k3s/my-site/site.yaml) has the settings that a new site needs, and the
+command `install` reads your copy of it. The table explains them. Your copy can also have other
+values from [values.yaml](../deploy/k3s/chart/values.yaml). Some of those are for the commands to
+fill in. If you set one of them, `install` stops, names it, and says that you should delete it.
 
 | Value | What to give it |
 |---|---|
 | `site` | [Your CKAN site](guide/operations/another-ckan-site.md), as a list of keys or as a text in JSON. Without it, the site searches data.depositar.io. |
-| `storage.folder` | An empty folder of this machine for all data and passwords. The chart then makes the volumes in it. |
+| `page`, `operator` | [The title, the logo and the examples](guide/operations/another-ckan-site.md#the-title-the-logo-and-the-examples), and who runs the site |
+| `storage.folder` | A folder of this machine for all data and passwords. At the first start, it is empty or has only the folder `models` with [the files of our models](../deploy/models/README.md). |
 | `models` | [Where the models run](guide/operations/models.md) |
 | `agents.folder` | The folder with [your own agents and tools](guide/operations/your-own-agents.md#give-the-files-to-the-site) |
 | `publicEntry.enabled` | `false` until you [open the site to visitors](guide/operations/open-to-visitors.md) |
@@ -34,8 +35,9 @@ works, except for `default`.
 ## Chart values without a default
 
 The chart refuses to render without the ones that the site needs, and names the
-missing one. All objects are in the namespace of the site. `install` makes everything in
-the first six rows, except for the labels and `catalogDownload`, which its site doesn't need.
+missing one. All objects are in the namespace of the site. **On a site from `install`,** leave out
+the first six rows except `catalogDownload`, and also `placement.nodeName`, `refresh.slot` and
+`refresh.user`. The command sets what its site needs.
 
 | Value | What to give it |
 |---|---|

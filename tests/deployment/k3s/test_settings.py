@@ -1,12 +1,23 @@
 """Render the settings of the site's entry for a release."""
 
 import json
+import re
 import runpy
 import shutil
+import struct
+import subprocess
+import zlib
 from base64 import b64encode
+from hashlib import sha256
+from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
+from depositarai import private_io
+from depositarai.operations import cli
+from depositarai.operations.deployment import office_proxy_config
+from depositarai.operations.deployment.public_entry import mode
 from depositarai.operations.deployment.release import (
     commands as release_commands,
 )
@@ -19,6 +30,7 @@ VALUES = {
     "inputs": {
         "entryTLS": "entry-tls",
         "entrySettings": "entry-old",
+        "entryMode": "mode",
     },
     "entryPolicy": {"quota_per_guest": 30, "quota_per_network": 60},
     "countryCollector": {"namespace": "monitoring", "release": "metrics"},
@@ -70,7 +82,10 @@ def site(monkeypatch, folder):
         r"jsonpath={.data.public-edge\.pem}": "public-edge.pem",
         r"jsonpath={.data.public-entry\.pem}": "public-entry.pem",
     }
-    objects = {"entry-old": {"abuse.js": "old line\n"}}
+    objects = {
+        "entry-old": {"abuse.js": "old line\n"},
+        "mode": {"open": "normal"},
+    }
     reads, stored, empty = [], [], {}
 
     def kubectl(tool, scope, action, arguments, *, timeout, log_stderr=True):
@@ -96,18 +111,484 @@ def site(monkeypatch, folder):
 
     monkeypatch.setattr(settings, "_run", kubectl)
 
-    def render(capsys, *options, missing=None, **changes):
+    def render(capsys, *options, missing=None, files=(), **changes):
         empty["output"] = missing
         stored.clear()
         values = VALUES | changes
         monkeypatch.setattr(settings, "merged_values", lambda *_: values)
-        settings.main(*options, "site", folder)
+        settings.main(*options, "site", folder, *files)
         values = json.loads((folder / "settings.json").read_text())
         rows = [row for objects in stored for row in objects["items"]]
         items = {row["metadata"]["name"]: row for row in rows}
         return items, values, capsys.readouterr().out
 
     return render, reads
+
+
+def mount_switch(folder, data):
+    for name in ("open", "previous"):
+        path = folder / name
+        if name in data:
+            path.write_text(data[name])
+        else:
+            path.unlink(missing_ok=True)
+
+
+def _move_switch(args, data, config, synced):
+    test, move = json.loads(args[-1])
+    assert test["value"] == config["metadata"]["resourceVersion"]
+    if move["op"] == "add":
+        assert move["path"] == "/data"
+        data.update(move["value"])
+        return
+    if move["op"] == "replace":
+        data["open"] = move["value"]
+        return
+    assert move["op"] == "move"
+    data[move["path"].split("/")[-1]] = data.pop(move["from"].split("/")[-1])
+    synced.clear()
+
+
+@pytest.fixture
+def entry_switch(monkeypatch, tmp_path, start):
+    data = {"open": start, "other": "keep"}
+    config = {"metadata": {"resourceVersion": "1"}, "data": data}
+    values = VALUES | {
+        "entryPolicy": {"tightened_quotas": {"quota_global": 1}}
+    }
+    if start == "normal":
+        values = VALUES
+    values = values | {"storage": {"folder": str(tmp_path)}}
+    pods = [
+        {"metadata": {"name": a}, "status": {"phase": "Running"}}
+        for a in ("old", "new")
+    ]
+    synced = set()
+    mounted = tmp_path / "open"
+    nginx = tmp_path / "nginx.conf"
+    nginx.write_text(f"set $entry_open '{mounted}';\n")
+
+    def run(tool, scope, action, args, **options):
+        assert scope == ("--namespace", "site")
+        if tool == "helm":
+            return json.dumps(values).encode()
+        if action == "get":
+            row = config if args[0] == "configmap" else {"items": pods}
+            return json.dumps(row).encode()
+        if action == "patch":
+            _move_switch(args, data, config, synced)
+        if action == "annotate":
+            synced.add(args[1])
+            mount_switch(tmp_path, data)
+        if action == "exec":
+            assert args[0] in synced
+            shell = list(args[4:])
+            shell[2] = shell[2].replace("/etc/nginx/nginx.conf", str(nginx))
+            subprocess.run(shell, check=True, timeout=5)
+        return b""
+
+    monkeypatch.setattr(settings, "_run", run)
+    monkeypatch.setattr(mode, "MODE_OPEN_FILE", str(mounted))
+    monkeypatch.setenv("SITE_NAMESPACE", "site")
+    monkeypatch.setenv("HELM_RELEASE", "library")
+    return data, synced
+
+
+@pytest.mark.parametrize("start", ["normal", "tightened"])
+def test_close_and_open_restore_the_selected_quotas(entry_switch, start):
+    data, synced = entry_switch
+    with patch("sys.argv", ["depositarai.py"]):
+        for _ in range(2):
+            assert cli.main(["entry", "close"]) == 0
+            assert data == {"previous": start, "other": "keep"}
+            assert synced == {"old", "new"}
+        assert cli.main(["entry", "open"]) == 0
+        assert data == {"open": start, "other": "keep"}
+        assert synced == {"old", "new"}
+        if start == "normal":
+            with pytest.raises(SystemExit, match="1"):
+                cli.main(["entry", "limit"])
+            assert data["open"] == "normal"
+
+
+def test_a_release_checks_the_switch_before_visitors_arrive(site, capsys):
+    render, _ = site
+    with pytest.raises(ValueError, match="inputs.entryMode"):
+        render(capsys, inputs=VALUES["inputs"] | {"entryMode": "missing"})
+    _, _, output = render(capsys)
+    assert "entryPolicy.tightened_quotas" in output
+
+
+def test_locations_with_substitutions_include_page_settings():
+    config = Path("deploy/config/web-nginx/website-static.conf").read_text()
+    locations = re.split(r"^location ", config, flags=re.M)[1:]
+    for location in locations:
+        if "sub_filter " in location:
+            assert "include /etc/nginx/k3s/page-*.conf;" in location
+    assert "location = /help { rewrite ^ /index.html last; }" in config
+    assert "location = /privacy { rewrite ^ /index.html last; }" in config
+    assert "$catalog_label</a>" in config
+    assert config.index("set $catalog_label") < config.index(
+        "if (-f /download"
+    )
+
+
+def test_each_setting_has_its_own_nginx_parameter(site, capsys):
+    page = {
+        "language": "en",
+        "examples": [{"zh": "水" * 150, "en": "x" * 300}] * 3,
+        "help_lines": [{"name": "a" * 80, "number": "112"}] * 6,
+    }
+    items, values, _ = site[0](capsys, page=page)
+    key = values["inputs"]["gatewaySettings"]
+    text = items[key]["data"]["page-settings.conf"]
+    assert len(text.encode()) > 4096
+    assert all(len(part.encode()) < 4096 for part in text.splitlines())
+    html = Path("web/index.html").read_text()
+    for marker in re.findall(r"sub_filter '(<!-- site:.*? -->)'", text):
+        assert html.count(marker) == 1
+    assert text.count("<!-- site:examples.") == 6
+    assert text.count("<!-- site:help_lines.") == 18
+
+
+def test_a_single_oversized_value_names_its_limit(site, capsys):
+    with pytest.raises(ValueError, match=r"operator.security.*characters"):
+        site[0](
+            capsys, operator={"security": "https://example.org/" + "a" * 4096}
+        )
+
+
+def test_local_settings_reach_the_first_html_and_security_file(site, capsys):
+    page = {
+        "language": "en",
+        "description": {"zh": "館藏", "en": "Collections"},
+        "examples": ["Books"],
+        "map": [2.2, 48.8, 2.5, 48.9],
+        "help_lines": [{"number": "112", "name": "Emergency"}],
+    }
+    for operator, contact in (
+        (
+            {"security": "https://example.org/report"},
+            "https://example.org/report",
+        ),
+        ({"email": "help@example.org"}, "mailto:help@example.org"),
+    ):
+        items, values, _ = site[0](capsys, page=page, operator=operator)
+        key = values["inputs"]["gatewaySettings"]
+        data = items[key]["data"]
+        assert (
+            data["active.conf"].count("include /etc/nginx/k3s/page-*.conf;")
+            == 2
+        )
+        text = data["page-settings.conf"]
+        assert "set $catalog_label 'Catalog';" in text
+        for word in (
+            "Collections",
+            "Books",
+            "Emergency",
+            "112",
+            "48.9",
+            contact,
+        ):
+            assert word in text
+        assert 'lang="en"' in text and "en_US" in text
+
+
+@pytest.mark.parametrize(
+    "page",
+    [
+        {"language": "fr"},
+        {"map": [2, 1, 0, 4]},
+        {"map": [0, 1, 3, 92]},
+        {"examples": ["x"] * 4},
+        {"examples": ['"' * 512]},
+        {"examples": [{"en": "Book"}]},
+        {"help_lines": [{"number": 112, "name": "Emergency"}]},
+        {"help_lines": [{"number": "1;2", "name": "Emergency"}]},
+    ],
+)
+def test_bad_local_settings_stop_the_release(site, capsys, page):
+    with pytest.raises(ValueError, match="page." + next(iter(page))):
+        site[0](capsys, page=page)
+
+
+def _png(size, pixels):
+    def chunk(kind, body):
+        crc = zlib.crc32(kind + body)
+        return (
+            struct.pack(">I", len(body)) + kind + body + struct.pack(">I", crc)
+        )
+
+    header = struct.pack(">IIBBBBB", size, size, 8, 0, 0, 0, 0)
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", header)
+        + chunk(b"IDAT", zlib.compress(pixels))
+        + chunk(b"IEND", b"")
+    )
+
+
+def test_release_cannot_change_the_catalog_source(folder):
+    installed = folder / "values.json"
+    installed.write_text('{"sourceRevision":"a","site":null}')
+    values = folder / "site.yaml"
+    values.write_text(
+        "site: {address: https://example.org, name: {zh: 館藏, en: Library}, "
+        "filter: '', fields: {}, types: []}"
+    )
+    with pytest.raises(ValueError, match="make-the-catalog-anew"):
+        settings.main("site", folder, "-f", installed, "-f", values)
+    assert not (folder / "settings.json").exists()
+
+
+def test_dictionary_mismatch(folder):
+    data = folder / "dictionary"
+    shutil.copytree(
+        settings.CHART.parents[1] / "config/opensearch/dictionary", data
+    )
+    (data / "en/stopwords.txt").write_text("old")
+    with pytest.raises(ValueError, match="dictionary"):
+        settings.main(
+            "--pull-only", "site", folder, "--set", f"storage.folder={folder}"
+        )
+
+
+def test_dictionary_on_a_separate_volume(folder, monkeypatch):
+    words = folder / "words"
+    shutil.copytree(
+        settings.CHART.parents[1] / "config/opensearch/dictionary", words
+    )
+    objects = {
+        "pvc": {"spec": {"volumeName": "words"}},
+        "pv": {
+            "spec": {
+                "local": {"path": str(words)},
+                "claimRef": {"name": "terms", "namespace": "site"},
+            }
+        },
+    }
+    monkeypatch.setattr(
+        settings,
+        "get",
+        lambda ns, kind, *args, **kw: json.dumps(objects[kind]).encode(),
+    )
+    options = [
+        "--pull-only",
+        "site",
+        folder,
+        "--set",
+        "inputs.catalogDictionary=terms",
+    ]
+    settings.main(*options)
+    (words / "en/stopwords.txt").write_text("old")
+    with pytest.raises(ValueError, match="dictionary"):
+        settings.main(*options)
+
+
+def test_broken_logo(folder):
+    file = folder / "site.yaml"
+    file.write_text("page: {logo: mark.png}")
+    logo = folder / "mark.png"
+    png = _png(192, bytes(193 * 192))
+    for broken in (
+        png[:16] + png[16:24] + png[-12:],
+        png[:29] + bytes(4) + png[33:],
+        _png(192, b""),
+        _png(192, b"\x05" + bytes(193 * 192 - 1)),
+        _png(192, bytes(193 * 192 + 1)),
+    ):
+        logo.write_bytes(broken)
+        with pytest.raises(ValueError, match="PNG"):
+            settings.site_overrides("site", ["-f", file], install=False)
+
+
+def test_repeat_logo(folder):
+    file = folder / "site.yaml"
+    file.write_text("page: {logo: mark.png}")
+    picture = _png(192, bytes(193 * 192))
+    (folder / "mark.png").write_bytes(picture)
+    work = folder / "work"
+    work.mkdir()
+    stored = work / "values.json"
+    settings._release_values("site", work, ["-f", file])
+    shutil.copyfile(work / "normalized.json", stored)
+    again = settings._release_values("site", work, ["-f", stored])
+    assert settings._page(again)[1] == picture
+
+
+@pytest.mark.parametrize("start", ["normal"])
+def test_entry_lock(entry_switch, tmp_path):
+    with (
+        private_io.locked_directory(tmp_path),
+        patch("sys.argv", ["entry", "close"]),
+    ):
+        with pytest.raises(SystemExit, match="1"):
+            mode.main()
+    assert "open" in entry_switch[0]
+
+
+@pytest.mark.parametrize("start", ["normal"])
+def test_older_entry(entry_switch, capsys):
+    data, _ = entry_switch
+    data.clear()
+    with patch("sys.argv", ["entry", "close"]):
+        assert mode.main() == 0
+    assert "closed" in capsys.readouterr().out
+    with patch("sys.argv", ["entry", "open"]):
+        assert mode.main() == 0
+    assert data["open"] == "normal"
+    data["previous"] = "tightened"
+    with patch("sys.argv", ["entry", "open"]):
+        assert mode.main() == 0
+    assert "open" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("start", ["normal"])
+def test_gone_pod(entry_switch, monkeypatch):
+    run = settings._run
+
+    def gone(*args, **options):
+        if args[2] == "annotate" and args[3][1] == "old":
+            raise release_commands.ReleaseError("kubectl annotate failed")
+        if args[2] == "get" and args[3][0] == "pod":
+            return b""
+        return run(*args, **options)
+
+    monkeypatch.setattr(settings, "_run", gone)
+    with patch("sys.argv", ["entry", "close"]):
+        assert mode.main() == 0
+
+
+@pytest.mark.parametrize("start", ["normal"])
+def test_entry_lost_reply(entry_switch, monkeypatch, capsys):
+    run = settings._run
+
+    def lost(*args, **options):
+        if args[2] == "annotate":
+            raise release_commands.ReleaseError("kubectl annotate failed")
+        return run(*args, **options)
+
+    monkeypatch.setattr(settings, "_run", lost)
+    with (
+        patch("sys.argv", ["entry", "close"]),
+        pytest.raises(SystemExit) as error,
+    ):
+        mode.main()
+    assert error.value.code == 1
+    assert mode.UNCONFIRMED in capsys.readouterr().err
+    assert "open" not in entry_switch[0]
+
+
+def test_entry_missing_names(monkeypatch, capsys):
+    for key in ("SITE_NAMESPACE", "HELM_RELEASE"):
+        monkeypatch.setenv("SITE_NAMESPACE", "site")
+        monkeypatch.setenv("HELM_RELEASE", "library")
+        monkeypatch.delenv(key)
+        with patch("sys.argv", ["entry", "close"]), pytest.raises(SystemExit):
+            mode.main()
+        assert key in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("start", ["tightened"])
+def test_entry_retries_and_mistakes(entry_switch, capsys):
+    data, _ = entry_switch
+    with patch("sys.argv", ["entry", "limt"]), pytest.raises(SystemExit):
+        mode.main()
+    for action in ("normal", "limit"):
+        with patch("sys.argv", ["entry", action]):
+            assert mode.main() == 0
+            assert mode.main() == 0
+        assert data["open"] in capsys.readouterr().out.lower()
+
+
+@pytest.mark.parametrize("start", ["tightened"])
+def test_entry_interrupt_and_retry(entry_switch, monkeypatch, capsys):
+    run = settings._run
+
+    def interrupt(*args, **options):
+        result = run(*args, **options)
+        if args[2] == "patch":
+            raise KeyboardInterrupt
+        return result
+
+    for action in ("close", "open", "normal", "limit"):
+        with patch("sys.argv", ["entry", action]):
+            monkeypatch.setattr(settings, "_run", interrupt)
+            with pytest.raises(KeyboardInterrupt):
+                mode.main()
+            monkeypatch.setattr(settings, "_run", run)
+            assert mode.main() == 0
+            assert mode.main() == 0
+            assert capsys.readouterr().out
+
+
+def test_a_logo_is_bound_to_its_bytes_and_the_gateway(site, capsys, folder):
+    file = folder / "site.yaml"
+    file.write_text("page: {logo: mark.png}")
+    logo = folder / "mark.png"
+    names = []
+    for size in (256, 512, 256):
+        page = {"logo": logo.name}
+        picture = _png(size, bytes((size + 1) * size))
+        logo.write_bytes(picture)
+        items, values, _ = site[0](capsys, files=("-f", str(file)), page=page)
+        key = values["inputs"]["gatewaySettings"]
+        names.append(key)
+        gateway = items[key]
+        assert gateway["binaryData"] == {
+            "logo.png": b64encode(picture).decode()
+        }
+        text = "".join(gateway["data"].values())
+        assert "/favicon.ico" in text and "apple-touch-icon" in text
+        assert text.count("disable_symlinks off;") == 4
+        assert f"/assets/site-{sha256(picture).hexdigest()[:8]}.png" in text
+        assert f'content="{size}"' in text
+    assert names[0] == names[2] != names[1]
+    logo.write_bytes(b"<svg/>")
+    with pytest.raises(ValueError, match=r"page.logo .*PNG"):
+        site[0](capsys, files=("-f", str(file)), page={"logo": logo.name})
+
+
+def test_the_first_html_and_outages_name_the_same_search(site, capsys):
+    title = """圖書館 & "' <b> $host \\ @@HOST@@"""
+    description = {"zh": "找 <資料>", "en": "Find & read"}
+    page = {"title": title, "description": description}
+    items, names, _ = site[0](capsys, page=page)
+    vm = office_proxy_config.render_vm(
+        "https://search.example.org",
+        "origin.example.org",
+        "192.0.2.1",
+        443,
+        client_cidrs=["192.0.2.1/32"],
+        title=title,
+    )
+    items["vm"] = {"data": {"nginx": vm.decode()}}
+    for name in items:
+        if name.startswith(("sessions-", "office-")):
+            continue
+        text = "".join(items[name]["data"].values())
+        assert "depositar AI" not in text or name.startswith("gateway-")
+        assert "圖書館 &amp;" in text
+        assert "&#36;host" in text and "&#92;" in text
+        assert "&lt;b&gt;" in text
+        if name.startswith("gateway-"):
+            assert "找 &lt;資料&gt;" in text
+            assert "Find &amp; read" in text
+        else:
+            count = 8 if name.startswith("entry-") else 4
+            assert text.count("圖書館 &amp;") == count
+    assert site[0](capsys, page=page)[1] == names
+
+
+def test_the_old_title_moves_to_page(tmp_path, capsys):
+    given = tmp_path / "site.yaml"
+    given.write_text("site: {title: Library}\n")
+    normalized = settings._release_values("site", tmp_path, ["-f", given])
+    assert normalized["page"] == {"title": "Library"}
+    assert "title" not in normalized["site"]
+    given.write_text("site: {title: Library}\npage: {title: Other}\n")
+    with pytest.raises(ValueError, match="site.title and page.title disagree"):
+        settings.site_overrides("site", ["-f", given], install=True)
 
 
 def test_a_release_names_the_settings_after_their_content(site, capsys):
@@ -148,7 +629,8 @@ def test_country_collector_uses_the_chart_service_name(site, capsys, name):
 def test_the_changes_are_shown_before_a_release(site, capsys):
     items, values, shown = site[0](capsys)
     assert "\n-old line\n" in shown
-    assert "- web: web:old\n+ web: web:new\nSettings that" in shown
+    assert "- web: web:old\n+ web: web:new\n" in shown
+    assert "Settings that" in shown
     assert "- retired: old\n+ retired: none" in shown
     assert "office-origin:" not in shown
     assert {item["kind"] for item in items.values()} == {"ConfigMap"}
@@ -177,6 +659,19 @@ def test_the_check_without_visitors_needs_the_whole_entry(site, capsys):
     office = VALUES["entry"]["proxy"] | {"enabled": False, "precheck": True}
     entry = VALUES["entry"] | {"proxy": office}
     assert site[0](capsys, entry=entry)[:2] == open_to_all[:2]
+
+
+def test_a_private_release_replaces_its_own_old_gateway(site, capsys):
+    inputs = {"entryTLS": "entry-tls"}
+    old = site[0](capsys, inputs=inputs, entry={})[1]["inputs"]
+    items, values, _ = site[0](
+        capsys, inputs=inputs | old, entry={}, page={"title": "Library"}
+    )
+    changed = old | values["inputs"]
+    assert changed["gatewaySettings"] != old["gatewaySettings"]
+    assert changed["sessionsSettings"] == old["sessionsSettings"]
+    gateway = items[changed["gatewaySettings"]]["data"]
+    assert "Library" in gateway["page-settings.conf"]
 
 
 def test_named_settings_of_a_site_without_visitors_stay(site, capsys):
@@ -294,6 +789,20 @@ def test_a_typing_error_in_the_listener_is_named(
 def test_a_wrong_policy_stops_the_release(site, capsys, policy, message):
     with pytest.raises(ValueError, match=message):
         site[0](capsys, entryPolicy=policy)
+
+
+def test_listener_reports_all_bad_fields_before_reading_secrets(
+    site, folder, monkeypatch
+):
+    proxy = VALUES["entry"]["proxy"] | {
+        "vmCIDR": "private",
+        "clientFingerprints": ["private"],
+    }
+    values = VALUES | {"entry": {"origin": "private", "proxy": proxy}}
+    message = failure(folder, monkeypatch, values)
+    assert all(field in message for field in (ORIGIN, VM, FINGERPRINTS))
+    assert "private" not in message
+    assert not site[1]
 
 
 def test_a_missing_value_stops_the_release_and_is_named(site, capsys):

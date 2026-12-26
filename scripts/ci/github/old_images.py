@@ -3,18 +3,20 @@
 Each release is recorded as a GitHub deployment. An image stays if a commit
 since the oldest release that the site may still use has its recipe. So a
 forgotten record keeps more images, and without any record all of them stay.
+The recipes of public releases stay even after the site has moved on.
 """
 
 import json
 import os
 import subprocess
 import sys
+from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from operator import itemgetter
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from depositarai.operations import image_registry, recipe_hash
+from depositarai.operations import image_registry
 from scripts.ci.runner import ci_image
 
 ROOT = Path.cwd()
@@ -33,7 +35,12 @@ PRINT_RECIPES = (
     "import json, os; from importlib import import_module; "
     "package = 'search' if os.path.isdir('search') else 'depositarai'; "
     "module = import_module(package + '.operations.recipe_hash'); "
-    "print(json.dumps(module.published_recipes()))"
+    "recipes = module.published_recipes(); "
+    "print(json.dumps(recipes))"
+)
+PRINT_CI_KEY = (
+    "from pathlib import Path; from scripts.ci.runner import ci_image; "
+    "print(ci_image.image_key(Path.cwd()))"
 )
 
 
@@ -67,20 +74,39 @@ def releases_in_use(records, now):
 
 
 def recipes_since(releases, root=ROOT):
-    """Return the recipes of all commits on main since the oldest release."""
+    """Keep the live history and each public tag, without the gaps."""
     history = run("git", "rev-list", "--first-parent", "HEAD", cwd=root)
     history = history.split()
     oldest = max(history.index(release) for release in releases)
-    recipes = set()
+    tagged = set(
+        run("git", "rev-list", "--no-walk", "--tags=v*", cwd=root).split()
+    )
+    commits = history[: oldest + 1]
+    for commit in sorted(tagged - set(commits)):
+        # Run historical code only from commits that main contains.
+        run("git", "merge-base", "--is-ancestor", commit, "HEAD", cwd=root)
+        commits.append(commit)
+    recipes = defaultdict(set)
     environment = {**os.environ, "PYTHONPATH": "src"}
     with TemporaryDirectory() as tree:
         run("git", "clone", "--quiet", "--shared", str(root), tree)
-        for commit in history[: oldest + 1]:
+        for commit in commits:
             run("git", "checkout", "--quiet", commit, cwd=tree)
             # Each commit computes its own recipes.
             program = (sys.executable, "-B", "-c", PRINT_RECIPES)
             output = run(*program, cwd=tree, env=environment)
-            recipes.update(json.loads(output).values())
+            for name, recipe in json.loads(output).items():
+                recipes[name].add(recipe)
+            if commit in tagged:
+                key = run(
+                    sys.executable,
+                    "-B",
+                    "-c",
+                    PRINT_CI_KEY,
+                    cwd=tree,
+                    env=environment,
+                )
+                recipes["ci"].add(key.strip())
     return recipes
 
 
@@ -110,6 +136,8 @@ def old_versions(versions, needed, now):
         tags = tags_of(version)
         created = datetime.fromisoformat(version["created_at"])
         young = created > now - KEEP_YOUNG
+        if any(tag.startswith("v") for tag in tags):
+            continue
         if tags and needed.isdisjoint(tags) and not young:
             if signature := signatures.get(version["name"].replace(":", "-")):
                 yield signature
@@ -125,10 +153,11 @@ def main():
     now = datetime.now(timezone.utc)
     releases = releases_in_use(records, now)
     print("Releases that the site may use:", *releases)
-    images = recipe_hash.published_recipes().keys() - {PINNED_BY_HAND}
-    needed = dict.fromkeys(sorted(images), recipes_since(releases))
-    needed["ci"] = {ci_image.image_key(ROOT)}
-    for name, tags in needed.items():
+    needed = recipes_since(releases)
+    needed["ci"].add(ci_image.image_key(ROOT))
+    for name, tags in sorted(needed.items()):
+        if name == PINNED_BY_HAND:
+            continue
         owner, package = image_registry.package(name).split("/")
         path = f"users/{owner}/packages/container/{package}/versions"
         versions = rows(f"{path}?per_page=100")

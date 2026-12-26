@@ -6,8 +6,20 @@ import {
   classifySearchError,
   isVerificationRequired,
 } from "../src/api/errors";
-import { sendTurn } from "../src/api/turn";
+import { manualRetryUntil, sendTurn } from "../src/api/turn";
 import { anonymousAccess } from "./access-fixture";
+
+test("maintenance honors the full manual retry deadline", () => {
+  const now = Date.now();
+  const error = new ApiError(503, "public_entry_maintenance", 45);
+  expect(manualRetryUntil(error)).toBeGreaterThanOrEqual(now + 45000);
+  expect(
+    manualRetryUntil(new ApiError(503, "upstream_unavailable", 45)),
+  ).toBeNull();
+  expect(
+    manualRetryUntil(new ApiError(503, "public_entry_maintenance")),
+  ).toBeNull();
+});
 
 const input = (page: Page) => page.getByRole("textbox", { name: "搜尋或追問" });
 
@@ -392,9 +404,12 @@ test("a confirmed upstream failure preserves the current search and manual retry
   await input(page).fill("只要 CSV");
   await page.getByRole("button", { name: "送出搜尋" }).click();
   const retry = page.getByRole("button", { name: "重試這次搜尋" });
-  await expect(page.getByRole("alert")).toContainText("條件未修改", {
-    timeout: 12_000,
-  });
+  await expect(page.getByRole("alert")).toContainText(
+    "畫面上仍是先前的結果。",
+    {
+      timeout: 12_000,
+    },
+  );
   await expect(retry).toBeVisible();
   await expect(input(page)).toBeEnabled();
   await expect(page.locator(".results")).toHaveCount(1);

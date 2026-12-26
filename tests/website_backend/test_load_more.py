@@ -75,6 +75,7 @@ class Catalog(ConversationFixture):
         return SimpleNamespace(
             documents=rows,
             by_id={row["dataset_id"]: row for row in rows},
+            display={},
             condition_metadata={
                 row["dataset_id"]: {
                     **condition_document("2020", "2020", formats=["CSV"]),

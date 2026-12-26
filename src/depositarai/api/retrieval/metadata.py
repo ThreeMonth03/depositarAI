@@ -43,6 +43,11 @@ MAX_MISSING_NAME_CHARS = 80
 MAX_FILENAME_YEARS = 150
 MAX_MISSING_NAMES_CHARS = 1600
 MAX_TURN_PRESENTATION_BYTES = MAX_TOP_K * MAX_CARD_PRESENTATION_BYTES
+MAX_CITATION_TEXT = 512
+MAX_CITATION_DOI = 256
+MAX_TURN_CITATION_BYTES = MAX_TOP_K * (
+    2 * MAX_CITATION_TEXT * 4 + MAX_CITATION_DOI + 64
+)
 MISSING_LINK = "此目錄未提供檔案連結"
 SUMMARY_LABELS = {
     "remarks": ("摘自資料集備註", "From dataset remarks"),
@@ -121,6 +126,12 @@ def card_presentation_bytes(value: Mapping[str, Any] | None):
     if not value:
         return 0
     return len(b',"presentation":') + len(canonical_json(value)) - 1
+
+
+def card_citation_bytes(value: Mapping[str, Any] | None):
+    if not value:
+        return 0
+    return len(b',"citation":') + len(canonical_json(value)) - 1
 
 
 def bounded_text(value: Any, maximum: int) -> bool:
@@ -490,7 +501,7 @@ def card_coverage(document: Mapping[str, Any]) -> dict[str, Any]:
 def card_licence(
     document: Mapping[str, Any], metadata: Mapping[str, Any]
 ) -> dict[str, str] | None:
-    """Return the ID of a licence that has a name here, or the words given.
+    """Return the known ID or the publisher's words, including a CC version.
 
     The values are those of the licence filter, so a card never names a
     licence that the filter doesn't see. Without a value it is None.
@@ -503,9 +514,17 @@ def card_licence(
     )
     if value is None:
         return None
+    title = document["license_title"]
     if value in _LICENCE.value_labels:
+        # CKAN's CC BY IDs name the family, but the title can name an edition.
+        if value.startswith("cc-by"):
+            label = _LICENCE.value_labels[value].en
+            if re.fullmatch(
+                rf"{label} \d+\.\d+(?: International)?", title, re.I
+            ):
+                return {"text": title}
         return {"id": value}
-    return {"text": document["license_title"] or value}
+    return {"text": title or value}
 
 
 def licence_line(

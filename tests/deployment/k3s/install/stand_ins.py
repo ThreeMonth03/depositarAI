@@ -18,7 +18,7 @@ from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
 
 from tests.api.shared.test_model_service import handler_for, refusal
-from tests.operations.test_check_models import Model
+from tests.operations.test_check_models import Model, said
 
 KEY = "invented-key-of-a-stand-in"
 MODEL_PORT = 8081
@@ -33,6 +33,10 @@ SUBJECTS = {
 YEARS = range(2016, 2024)
 CHANGED = "海龜目擊", "潛水員在海灣看到的海龜隻數與大小"
 CONTENT = "測站,日期,數值\n一號,2020-06-01,12\n".encode()
+CSV_TITLE = "2023 年河川水質"
+CSV_ID = str(uuid.uuid5(uuid.NAMESPACE_URL, "parks" + CSV_TITLE))
+COLUMN = "潮間帶鹽度"
+CSV = f"測站,日期,{COLUMN}\n一號,2023-06-01,12\n".encode()
 # With this much text, a dataset needs as many vectors as in a real catalog.
 PARAGRAPH = (
     "欄位包括測站編號、日期、時間、數值與單位；座標採用公開的地理座標系統。"
@@ -61,6 +65,10 @@ def record(subject, notes, year, organization="parks", identifier=""):
         "last_modified": time,
         "position": 0,
     }
+    if identifier == CSV_ID:
+        # Make this file the newest, so the refresh reads it in its three.
+        file["last_modified"] = "2023-06-02T08:00:00.000000"
+        file["size"] = len(CSV)
     tags = [{"name": subject, "display_name": subject, "state": "active"}]
     return {
         "id": identifier,
@@ -131,7 +139,8 @@ class Catalog(BaseHTTPRequestHandler):
         if url.path == "/robots.txt":
             kind, body = "text/plain", b"User-agent: *\nCrawl-delay: 1\n"
         elif url.path.startswith("/files/"):
-            kind, body = "text/csv", CONTENT
+            kind = "text/csv"
+            body = CSV if url.path == f"/files/{CSV_ID}.csv" else CONTENT
         else:
             if url.path.endswith("/package_show"):
                 [result] = [row for row in rows if row["id"] == asked["id"]]
@@ -166,6 +175,18 @@ class Models(Model):
         headers = self.requests[-1][1]
         if headers.get("Authorization") != f"Bearer {KEY}":
             return refusal(401)
+        self.other = {}
+        if COLUMN in body["messages"][-1]["content"]:
+            self.other = {
+                "asks_for": lambda *_: said({"asks_for": "data"}),
+                "decision": lambda *_: said({"decision": "search"}),
+                "kind": lambda text, schema: self.kind(
+                    text, schema, topic=COLUMN
+                ),
+                "topic": lambda *_: said(
+                    {"topic_en": ["intertidal salinity"]}
+                ),
+            }
         return super().reply_to(body)
 
 

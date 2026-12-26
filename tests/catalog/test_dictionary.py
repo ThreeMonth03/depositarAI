@@ -17,3 +17,10 @@ def test_dictionary_files_match_their_recorded_checksums():
         ).hexdigest()
         for path in dictionary.rglob("*.txt")
     }
+
+
+def test_chemical_symbols_survive_lowercasing_and_stop_filter():
+    words = repository_root() / "deploy/config/opensearch/dictionary"
+    stop = set((words / "en/stopwords.txt").read_text().splitlines())
+    assert stop.isdisjoint({"as", "in", "no"})
+    assert {"a", "the", "of", "and"} <= stop

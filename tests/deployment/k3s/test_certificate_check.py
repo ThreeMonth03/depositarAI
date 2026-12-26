@@ -12,7 +12,7 @@ import pytest
 
 from depositarai.operations import cli
 from depositarai.operations.deployment import certificate_check, opensearch_tls
-from depositarai.operations.deployment.refresh import run as refresh
+from depositarai.operations.deployment.refresh import preflight as refresh
 from depositarai.operations.deployment.release import preflight
 from depositarai.operations.shared import openssl
 

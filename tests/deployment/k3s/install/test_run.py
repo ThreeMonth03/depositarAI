@@ -25,7 +25,7 @@ from unittest.mock import patch
 import pytest
 import yaml
 
-from depositarai import private_io
+from depositarai import eligibility, private_io
 from depositarai.operations import cli
 from depositarai.operations.catalog.access import BINDING_NAME, SECRET_NAME
 from depositarai.operations.catalog.build_index import COMPLETION
@@ -37,7 +37,7 @@ from depositarai.operations.deployment.install import (
     nightly,
     run,
 )
-from depositarai.operations.deployment.refresh import cluster
+from depositarai.operations.deployment.refresh import cluster, visibility
 from depositarai.operations.deployment.refresh import run as refresh
 from depositarai.operations.deployment.refresh.record import SLOT, STATE
 from depositarai.operations.deployment.release import run as release
@@ -58,7 +58,7 @@ from tests.deployment.k3s.test_chart import (
 )
 from tests.support.handbook import commands_under
 
-EXAMPLE = DEPLOY / "k3s/my-site.yaml"
+EXAMPLE = DEPLOY / "k3s/my-site/site.yaml"
 [REFRESH] = re.findall("^refresh: .*", EXAMPLE.read_text(), re.M)
 OFF = "refresh: {enabled: false}"
 REVISION = "c" * 40
@@ -389,7 +389,8 @@ def file(tmp_path, folder):
     """The example settings, with a folder of this test and no refresh"""
     text = EXAMPLE.read_text().replace("/srv/depositarai", str(folder))
     text = text.replace(REFRESH, OFF)
-    file = tmp_path / "my-site.yaml"
+    file = tmp_path / "my-site/site.yaml"
+    file.parent.mkdir()
     file.write_text(text)
     return file
 
@@ -402,7 +403,6 @@ def machine(file, tmp_path):
     lingers = tmp_path / pwd.getpwuid(os.getuid()).pw_name
     lingers.touch()
     site = yaml.safe_load(file.read_text())["site"]
-    del site["title"]
     site = compact_json(site).decode()
     # Some systems let the group change every new file.
     before = os.umask(0o002)
@@ -415,6 +415,11 @@ def machine(file, tmp_path):
         ),
         patch.object(subprocess, "run", side_effect=machine.run),
         patch.object(inputs, "import_embedding"),
+        patch.object(
+            shutil,
+            "disk_usage",
+            return_value=unittest.mock.Mock(free=60_000_000_000),
+        ),
         patch.object(models, "UrllibTransport", return_value=machine),
         patch.object(nightly, "LINGER", tmp_path),
         patch.object(nightly.status, "STATUS_FILE", result),
@@ -485,6 +490,118 @@ def pods(text):
         for row in yaml.safe_load_all(text)
         if row["kind"] in {"Deployment", "StatefulSet", "Job"}
     }
+
+
+def test_the_guides_choose_the_latest_release(tmp_path):
+    source = tmp_path / "source"
+    env = {**os.environ, "HOME": str(tmp_path), "GIT_ALLOW_PROTOCOL": "file"}
+
+    def git(*args: str):
+        return subprocess.check_output(
+            ["git", *args], cwd=source, env=env, text=True
+        ).strip()
+
+    source.mkdir()
+    git("init", "-q", "-b", "main")
+    git("config", "user.name", "tests")
+    git("config", "user.email", "tests@example.invalid")
+    git("commit", "-q", "--allow-empty", "-m", "first")
+    first = git("rev-parse", "HEAD")
+    install = commands_under("install.md", "Get the code and the tools")
+    update = commands_under("update-the-site.md", "Get a new version")
+
+    def follow(commands: str, home: Path = tmp_path):
+        env["HOME"] = str(home)
+        lines = commands.split("bash scripts/operations/", 1)[0]
+        lines = re.sub(r"https://[^ ]+\.git", str(source), lines)
+        subprocess.run(["bash", "-eu", "-c", lines], env=env, check=True)
+        return git("-C", str(home / "depositarAI"), "rev-parse", "HEAD")
+
+    assert follow(install) == follow(update) == first
+    git("tag", "v0.9.0")
+    git("commit", "-q", "--allow-empty", "-m", "release")
+    git("tag", "-a", "v0.10.0", "-m", "release")
+    release = git("rev-parse", "HEAD")
+    git("commit", "-q", "--allow-empty", "-m", "later")
+    git("tag", "v0.11.0-rc.1")
+    other = tmp_path / "other"
+    other.mkdir()
+    assert follow(update) == follow(install, other) == release
+
+
+def test_reinstall_after_uninstall(machine, folder, file):
+    installed(file)
+    machine.helm.clear()
+    machine.objects.pop(("service", "conversation-api"))
+    shutil.disk_usage.return_value.free = 45_000_000_000
+    installed(file)
+
+
+def test_changed_source_refused_before_writes(
+    machine, folder, refresh_config, monkeypatch
+):
+    installed(refresh_config)
+    saved = folder / nightly.SETTINGS
+    before = saved.read_bytes()
+    original = json.loads(before)["environment"]["DEPOSITAR_SITE"]
+    changed = json.loads(original)
+    changed["filter"] = "organization:library"
+    monkeypatch.setenv("DEPOSITAR_SITE", compact_json(changed).decode())
+    refresh_config.write_text(
+        refresh_config.read_text().replace(
+            'filter: ""', 'filter: "organization:library"'
+        )
+    )
+    count = len(machine.releases)
+    code, _, error = invoke(refresh_config)
+    assert code == 1 and "make-the-catalog-anew" in error
+    assert saved.read_bytes() == before and len(machine.releases) == count
+
+
+def test_first_install_needs_room_before_claiming_the_folder(
+    machine, folder, file
+):
+    shutil.disk_usage.return_value.free -= 1
+    code, _, error = invoke(file)
+    assert code == 1 and "1 byte" in error and "Make room" in error
+    assert not list(folder.iterdir()) and not machine.releases
+    shutil.disk_usage.return_value.free += 1
+    installed(file)
+    shutil.disk_usage.return_value.free = 0
+    installed(file)
+
+
+@pytest.mark.parametrize(
+    ("picture", "rule"),
+    [
+        (None, "file"),
+        (b"<svg/>", "PNG"),
+        (b"\x89PNG\r\n\x1a\n", "PNG"),
+        (b"\x89PNG\r\n\x1a\n" + bytes(16), "PNG"),
+        (
+            b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR"
+            + (256).to_bytes(4)
+            + (512).to_bytes(4),
+            "square",
+        ),
+        (bytes(300001), "300"),
+    ],
+)
+def test_a_bad_logo_stops_before_install(machine, file, picture, rule):
+    file.write_text(file.read_text().replace("page:", "page:\n  logo: a.png"))
+    if picture is not None:
+        file.with_name("a.png").write_bytes(picture)
+    error = refused(file, machine)
+    assert "page.logo" in error and "a.png" in error and rule in error
+
+
+@pytest.mark.parametrize("name", ["../logo.png", "/logo.png", "link/logo.png"])
+def test_a_logo_cannot_leave_the_site(machine, file, name):
+    file.with_name("link").symlink_to(file.parent.parent)
+    file.write_text(
+        file.read_text().replace("page:", f"page:\n  logo: {name}")
+    )
+    assert "page.logo" in refused(file, machine)
 
 
 def test_it_builds_the_index_before_the_site(machine, folder, file, tmp_path):
@@ -563,7 +680,7 @@ def test_repeated_install_pins_the_same_pod_templates(machine, file, tmp_path):
             "--set-string",
             f"sourceRevision={REVISION}",
             "-f",
-            file.parent / "site/values.json",
+            file.parent.parent / "site/values.json",
             "-f",
             file,
             "-f",
@@ -691,6 +808,27 @@ def test_the_cluster_gets_the_files_of_the_folder(machine, folder, file):
     row = machine.objects["secret", names["queryCredentials"]]
     value = base64.b64decode(row["data"]["index_query_password"])
     assert value.decode() == RECORD["bundle_id"]
+
+
+@pytest.mark.parametrize("key", inputs.SECRETS)
+def test_a_deleted_secret_returns_from_the_private_files(
+    machine, folder, file, key
+):
+    installed(file)
+    name = machine.values["inputs"][key]
+    original = machine.objects.pop(("secret", name))
+    private = {
+        Path(path).name: (folder / "private" / path).read_bytes()
+        for path in inputs.SECRETS[key]
+    }
+
+    installed(file)
+    assert machine.values["inputs"][key] == name
+    restored = machine.objects["secret", name]
+    assert restored == original
+    assert {
+        name: base64.b64decode(data) for name, data in restored["data"].items()
+    } == private
 
 
 def test_an_operator_change_to_index_users_survives_reinstallation(
@@ -1590,10 +1728,80 @@ def test_another_site_starts_the_program_again(machine, file):
         site = json.loads(os.environ["DEPOSITAR_SITE"])
     given = yaml.safe_load(file.read_text())["site"]
     # The catalog stays the same under another title, so nobody needs it here.
-    assert given == {**site, "title": given["title"]}
+    assert given == site
     [(program, words)] = [call.args for call in again.call_args_list]
     assert (program, words) == (sys.executable, [program, *sys.orig_argv[1:]])
     assert not machine.releases
+
+
+def test_withdraw_on_a_site_without_timers(machine, folder, file):
+    installed(file)
+    config = folder / nightly.SETTINGS
+    settings = json.loads(config.read_text())
+    assert settings["environment"]["SITE_NAMESPACE"] == run.NAMESPACE
+    assert settings["root"] == str(folder)
+    assert settings["seed"]["manifest"] == RECORD["manifest"]
+    assert not (folder / STATE).exists()
+    assert not units.user_unit_directory().exists()
+    name = inputs.LISTS["eligibility"]
+    listing = machine.objects["configmap", name]
+    listing["metadata"].update(uid="list", resourceVersion="1")
+    dataset = "00000000-0000-4000-8000-000000000001"
+
+    def publish(*args, body):
+        assert args[:3] == ("patch", "configmap", name)
+        listing["data"][eligibility.FILE_NAME] = body[-1]["value"]
+
+    cluster = unittest.mock.Mock()
+    cluster.deadline = float("inf")
+    pod = {
+        "containers": [
+            {
+                "volumeMounts": [
+                    {
+                        "name": "eligibility",
+                        "readOnly": True,
+                        "mountPath": str(eligibility.CONTAINER_ROOT),
+                    }
+                ]
+            }
+        ],
+        "volumes": [{"name": "eligibility", "configMap": {"name": name}}],
+    }
+    deployment = {"spec": {"template": {"spec": pod}}}
+    cluster.get.side_effect = [
+        machine.objects["service", "conversation-api"],
+        deployment,
+        listing,
+    ]
+    cluster.endpoints.return_value = [cluster.target.return_value]
+    cluster.version.return_value = {
+        "catalog_manifest_sha256": RECORD["manifest"]
+    }
+    cluster.call.side_effect = publish
+    with (
+        patch.object(
+            visibility.refresh_cluster, "Cluster", return_value=cluster
+        ),
+        patch.object(
+            visibility, "catalog_datasets", return_value={dataset: "a"}
+        ),
+        patch.object(visibility.refresh_export, "replace_outdated"),
+        patch.object(sys, "argv", ["depositarai.py"]),
+    ):
+        assert (
+            cli.main(
+                ["withdrawals", str(config), "add", "--dataset-name", "a"]
+            )
+            == 0
+        )
+    installed(file)
+    cluster.target.assert_called_once_with(
+        {**settings["seed"], "slot": "seed"}
+    )
+    saved = machine.objects["configmap", name]["data"][eligibility.FILE_NAME]
+    assert eligibility.parse(saved.encode()).ids == {dataset}
+    assert not machine.timers and not (folder / STATE).exists()
 
 
 def test_the_refresh_starts_with_the_first_installation(
@@ -1727,6 +1935,40 @@ def test_vectors_of_another_image_keep_the_refresh_off(
         assert (folder / units.COMPARED).read_text() == DIGEST
 
 
+def test_a_second_install_cannot_claim_the_timers_during_the_first(
+    machine, folder, refresh_config, tmp_path
+):
+    with nightly.reserve_timers(tmp_path / "other"):
+        assert "another site here has the nightly refresh" in refused(
+            refresh_config, machine
+        )
+    assert not list(folder.iterdir())
+
+
+def test_an_hourly_unit_alone_still_belongs_to_its_site(
+    machine, folder, refresh_config
+):
+    installed(refresh_config)
+    directory = units.user_unit_directory()
+    service = directory / units.SERVICE
+    hourly = directory / units.VISIBILITY
+    rendered = units.render_units(
+        inputs.ROOT,
+        Path(sys.executable),
+        Path("/srv/library") / nightly.SETTINGS,
+    )
+    hourly.write_bytes(rendered[units.VISIBILITY])
+    service.unlink()
+    machine.timers, machine.hourly_only = False, True
+    machine.releases.clear()
+    machine.changes.clear()
+    assert "another site here has the nightly refresh" in refused(
+        refresh_config, machine
+    )
+    assert machine.hourly_only
+    assert hourly.read_bytes() == rendered[units.VISIBILITY]
+
+
 def test_two_sites_never_share_the_timers(machine, folder, refresh_config):
     """The units have fixed names, so the second site would take them away."""
     installed(refresh_config)
@@ -1771,7 +2013,7 @@ def test_only_the_file_count_can_be_zero(machine, refresh_config, name):
         REFRESH, f"refresh: {{enabled: true, files: {{{name}: 0}}}}"
     )
     refresh_config.write_text(text)
-    assert f"files.{name}: expected 1 or more" in refused(
+    assert f"files.{name}: expected an integer of 1 or more" in refused(
         refresh_config, machine
     )
 

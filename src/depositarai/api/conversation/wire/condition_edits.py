@@ -4,27 +4,40 @@ from typing import Annotated, Any, Literal
 
 from pydantic import Field, field_validator, model_validator
 
-from depositarai.api.retrieval.schemas import QueryContext, RetrievalText
+from depositarai.api.retrieval.schemas import (
+    ConditionGroup,
+    Conditions,
+    QueryContext,
+    RetrievalText,
+)
 from depositarai.api.shared.dates import Interval
 from depositarai.api.shared.schemas import StrictModel
 from depositarai.catalog.choices import CatalogGroup
-from depositarai.catalog.query import MAX_TOP_K
+from depositarai.catalog.query import MAX_QUERY_CHARS, MAX_TOP_K
 from depositarai.query_text import checked_query
 
 from .catalog_edits import GROUP_EDITS, CatalogInclude, CatalogValues
 from .file_edits import FormatValues, IncludeEdit
-from .turn_plan import ConditionGroup, PlaceEdit, TurnPlan, executed_plan
-from .types import DatasetId, MapArea, SearchState
+from .turn_plan import PlaceEdit, TurnPlan, executed_plan
+from .types import (
+    MAX_CONDITION_YEAR,
+    MIN_CONDITION_YEAR,
+    DatasetId,
+    MapArea,
+    SearchState,
+)
 
 
 class InvalidCatalogConditionError(ValueError):
     """A submitted value does not exist in the catalog."""
 
 
-def removable_conditions(state: SearchState) -> list[ConditionGroup]:
+def removable_conditions(
+    state: SearchState | Conditions,
+) -> list[ConditionGroup]:
     """List whole applied groups. Clearing an OR group broadens the search."""
     groups = []
-    if not state.has_search:
+    if isinstance(state, SearchState) and not state.has_search:
         return groups
     if state.time and (state.time.start or state.time.end):
         groups.append("time")
@@ -40,10 +53,6 @@ def removable_conditions(state: SearchState) -> list[ConditionGroup]:
     return groups
 
 
-# A message can set the same years. The catalog has old maps from 1623 on. An
-# earlier number is often an age or a count, as in 千年神木 and 1000 大企業.
-MIN_CONDITION_YEAR = 1600
-MAX_CONDITION_YEAR = 2100
 ConditionYear = Annotated[
     int, Field(ge=MIN_CONDITION_YEAR, le=MAX_CONDITION_YEAR)
 ]
@@ -94,12 +103,19 @@ class SetMapArea(StrictModel):
     area: MapArea
 
 
+class ChoosePlace(StrictModel):
+    group: Literal["place_choice"]
+    name: str = Field(min_length=1, max_length=MAX_QUERY_CHARS)
+    code: str = Field(pattern=r"^[0-9]{5}(?:[0-9]{3})?$")
+
+
 ConditionValue = Annotated[
     SetConditionTime
     | SetConditionInclude
     | SetConditionExclude
     | SetCatalogCondition
-    | SetMapArea,
+    | SetMapArea
+    | ChoosePlace,
     Field(discriminator="group"),
 ]
 
@@ -135,6 +151,9 @@ def _set_condition(
     plan: dict[str, Any], state: SearchState, edit: SetCondition
 ):
     value = edit.value
+    if isinstance(value, ChoosePlace):
+        _choose_place(plan, state, value)
+        return
     if isinstance(value, SetMapArea):
         plan["place"] = PlaceEdit(place=value.area, place_source="map")
         return
@@ -150,6 +169,29 @@ def _set_condition(
         mode = group.mode if previous else getattr(value, "mode", "any")
         change = GROUP_EDITS[name][1](mode=mode, values=change)
     _edit_side(plan, value.group, change)
+
+
+def _choose_place(
+    plan: dict[str, Any], state: SearchState, value: ChoosePlace
+):
+    choice = state.place_choices.get(value.name)
+    if not choice:
+        raise ValueError("place choice is absent")
+    for area in choice.areas:
+        if area.partition(":")[2] == value.code:
+            plan["place"] = PlaceEdit(
+                place=area,
+                place_choices={
+                    name: other.model_copy(update={"topic": choice.topic})
+                    for name, other in state.place_choices.items()
+                    if name != value.name
+                },
+                place_source="text" if area.startswith("county:") else None,
+            )
+            plan["topic"] = choice.topic or None
+            plan["browse"] = not choice.topic
+            return
+    raise ValueError("place was not offered")
 
 
 def _edit_side(
@@ -243,6 +285,7 @@ class ConditionEditRequest(StrictModel):
         if isinstance(edit, RestoreCondition):
             return executed_plan(self.state, edit.state, "new_search")
         patch: dict[str, Any] = {
+            "topic": None,
             "time_op": "keep",
             "time": None,
             "formats": "keep",
@@ -251,4 +294,4 @@ class ConditionEditRequest(StrictModel):
             _set_condition(patch, self.state, edit)
         elif isinstance(edit, RemoveCondition):
             _remove_condition(patch, edit.group)
-        return TurnPlan(action="refine", topic=None, **patch)
+        return TurnPlan(action="refine", **patch)

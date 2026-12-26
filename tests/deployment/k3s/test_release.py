@@ -19,6 +19,9 @@ from unittest.mock import MagicMock, call, patch
 
 import yaml
 
+from depositarai.catalog.build.identity import RECIPE_VERSION
+from depositarai.catalog.policy import recipe_source_identity
+from depositarai.operations import cli
 from depositarai.operations.deployment.refresh.record import (
     START,
     candidate_spec,
@@ -27,6 +30,7 @@ from depositarai.operations.deployment.refresh.record import (
 from depositarai.operations.deployment.release import commands, units, verify
 from depositarai.operations.deployment.release import run as release
 from depositarai.operations.deployment.release.slot import stored_slot
+from depositarai.operations.metadata_sync import storage
 from depositarai.operations.shared.paths import repository_root
 from tests.deployment.k3s.test_capacity import scheduled_pod
 from tests.deployment.k3s.test_chart import helm
@@ -236,7 +240,12 @@ class FakeCommands:
         self.calls.append((args, timeout))
         if self.slow_reads and args[:2] in (["status", "fixture"], SERVICE):
             self.clock_offset += timeout
-        data = self.helm(args) if tool == "helm" else self.kube(args)
+        if tool == "helm":
+            data = self.helm(args)
+        elif args[:2] in (["get", "deployment"], ["get", "configmap"]):
+            data = self.visitor_data(args)
+        else:
+            data = self.kube(args)
         if data is False:
             stderr = b"x" * commands.STDERR_LIMIT + f"{tool} detail".encode()
             raise subprocess.CalledProcessError(1, args, stderr=stderr)
@@ -357,6 +366,44 @@ class FakeCommands:
         self.after_helm()
         self.helm_finished.set()
         return not failed
+
+    def visitor_data(self, args):
+        match = (args[0], args[1])
+        if match == ("get", "deployment"):
+            assert args[2] == "web"
+            row = deployment("web", NEW, revision=REVISION)
+            [web] = row["spec"]["template"]["spec"]["containers"]
+            web["name"] = "web"
+            web["env"].extend(
+                {"name": name, "value": value}
+                for name, value in {
+                    "WEB_SHARING": "1",
+                    "WEB_TRACE_TTL_SECONDS": "259200",
+                    "WEB_PUBLIC_ENTRY": "0",
+                    "DEPOSITAR_APP_EVENTS_RAW_TEXT": "1",
+                    "WEB_ENTRY_KEEPS_ADDRESSES": "1",
+                    "WEB_OPERATOR_EMAIL": "private",
+                }.items()
+            )
+            return row
+        assert (
+            match == ("get", "configmap") and args[2] == "monitoring-records"
+        )
+        if self.mode == "no-monitoring-file":
+            return ""
+        return {
+            "data": {
+                "records.json": json.dumps(
+                    {
+                        "questions_days": 365,
+                        "access_days": 180,
+                        "metrics_days": 395,
+                        "countries": False,
+                        "extra": "private",
+                    }
+                )
+            }
+        }
 
     def kube(self, args):
         match = (args[0], args[1])
@@ -730,6 +777,18 @@ class RefreshUnitReleaseTests(unittest.TestCase):
         self.assert_systemctl(ctl)
         self.assert_receipt(out, "installed")
 
+    def test_missing_refresh_settings_stop_both_unit_commands(self):
+        self.write_installed(*list(self.rendered.values())[:2])
+        self.config.unlink()
+        for mode in ("--check-refresh-units", "--refresh-units"):
+            with self.subTest(mode=mode):
+                code, out, err, ctl = self.run_units(mode)
+                self.assertEqual((1, []), (code, out))
+                self.assertIn("refresh settings file is missing", err)
+                self.assertIn("REFRESH_CONFIG", err)
+                self.assertNotIn(str(self.config), err)
+                ctl.assert_not_called()
+
     def test_the_units_need_absolute_paths_in_the_settings(self):
         self.write_installed(*list(self.rendered.values())[:2])
         seed = {**self.settings["seed"], "bundle_path": "~/bundle"}
@@ -1096,6 +1155,111 @@ class ReleaseTests(unittest.TestCase):
                         != journal.stat().st_ino
                     )
         return fake, code, out.getvalue(), err.getvalue()
+
+    def test_release_records_only_the_page_settings(self):
+        _, code, out, err = self.run_release("helm-first")
+        self.assertEqual(0, code, err)
+        [line] = [line for line in out.splitlines() if "visitor_data" in line]
+        self.assertNotIn("private", line)
+        record = json.loads(line)["visitor_data"]
+        self.assertEqual(REVISION, record["commit"])
+        self.assertEqual(3, record["retention_days"])
+        self.assertFalse(record["features"]["public_entry"])
+        self.assertEqual(
+            {
+                "addresses": True,
+                "raw_questions": True,
+                "monitoring": {
+                    "questions_days": 365,
+                    "access_days": 180,
+                    "metrics_days": 395,
+                    "countries": False,
+                },
+            },
+            record["records"],
+        )
+
+    def test_unknown_days_are_not_a_claim_of_no_monitoring(self):
+        _, code, out, err = self.run_release("no-monitoring-file")
+        self.assertEqual(0, code, err)
+        [line] = [line for line in out.splitlines() if "visitor_data" in line]
+        self.assertNotIn(
+            "monitoring", json.loads(line)["visitor_data"]["records"]
+        )
+
+    def test_monitoring_alone_can_record_a_change(self):
+        fake = FakeCommands("helm-first")
+        out = StringIO()
+        with patch.object(subprocess, "run", fake.run), redirect_stdout(out):
+            status = cli.main(["visitor-data", "--record", "fixture"])
+        self.assertEqual(0, status)
+        row = json.loads(out.getvalue())["visitor_data"]
+        self.assertEqual(REVISION, row["commit"])
+        self.assertEqual(365, row["records"]["monitoring"]["questions_days"])
+
+    def test_broken_history_cannot_silently_reuse_the_old_days(self):
+        for line in (
+            "{",
+            '{"visitor_data":{"at":"2027-01-19","unknown":true}}',
+        ):
+            with (
+                patch.object(sys, "stdin", StringIO(line)),
+                redirect_stdout(StringIO()),
+            ):
+                self.assertEqual(1, cli.main(["visitor-data", "2027-01-20"]))
+
+    def test_history_includes_the_start_and_each_change_on_the_day(self):
+        _, code, out, err = self.run_release("helm-first")
+        self.assertEqual(0, code, err)
+        [line] = [line for line in out.splitlines() if "visitor_data" in line]
+        entry = json.loads(line)["visitor_data"]
+        history = StringIO()
+        for day, days in [(18, 200), (19, 365), (20, 7), (20, 1), (21, 30)]:
+            entry["at"] = f"2027-01-{day}T12:00:00+00:00"
+            entry["records"]["monitoring"]["questions_days"] = days
+            print(json.dumps({"visitor_data": entry}), file=history)
+        for day, expected in [(17, []), (20, [365, 7, 1]), (22, [30])]:
+            history.seek(0)
+            result = StringIO()
+            with patch.object(sys, "stdin", history), redirect_stdout(result):
+                status = cli.main(["visitor-data", f"2027-01-{day}"])
+            self.assertEqual(status, int(not expected))
+            self.assertEqual(
+                expected,
+                [
+                    json.loads(row)["records"]["monitoring"]["questions_days"]
+                    for row in result.getvalue().splitlines()
+                ],
+            )
+
+    def test_the_release_warns_before_helm_for_an_old_catalog(self):
+        active = {
+            "slot": SLOT,
+            "manifest": MANIFEST,
+            "revision": BASELINE["revision"],
+            "bundle_path": "/example/bundle",
+        }
+        for version in (RECIPE_VERSION - 1, RECIPE_VERSION):
+            manifest = {
+                "builder": {"source_sha256": recipe_source_identity(version)}
+            }
+            with patch.object(
+                storage,
+                "bundle_manifest",
+                return_value=manifest,
+            ):
+                _, code, out, err = self.run_release(
+                    "helm-first", binding={"active": active}
+                )
+            self.assertEqual(0, code, err)
+            warning = "update-the-site.md#after-the-first-refresh"
+            self.assertEqual(
+                out.count(warning), int(version != RECIPE_VERSION)
+            )
+            if version != RECIPE_VERSION:
+                self.assertLess(
+                    out.index(warning), out.index("release_revision=")
+                )
 
     def test_release_moves_binding_and_retry_keeps_the_same_file(self):
         fake, code, out, err = self.run_release("helm-first")
@@ -1854,6 +2018,27 @@ class ReleaseTests(unittest.TestCase):
         ):
             verify._version_plan(row, MANIFEST, Path("/nonexistent"))
 
+    def test_install_checks_the_key_of_its_own_site_without_a_timer(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            key = root / "key"
+            key.write_text("a" * 64)
+            key.chmod(0o600)
+            (root / "refresh-settings.json").write_text(
+                json.dumps({"api_key": str(key)})
+            )
+            row = deployment(ROUTED, OLD, slot=SLOT)
+            with (
+                patch.dict(
+                    os.environ,
+                    {"K3S_RELEASE_REVISION": REVISION, "SITE_LOCK": "4"},
+                ),
+                patch.object(verify, "installed_refresh") as timer,
+            ):
+                selected, _ = verify._version_plan(row, MANIFEST, root)
+            timer.assert_not_called()
+            self.assertEqual(selected, "a" * 64)
+
     def test_the_api_key_and_its_settings_have_a_fixed_format(self):
         directory = TemporaryDirectory()
         self.addCleanup(directory.cleanup)
@@ -1895,6 +2080,20 @@ class ReleaseTests(unittest.TestCase):
         fake, code, _, err = self.run_release("api-first")
         self.assertEqual(0, code, err)
         self.assertEqual(["api", "helm"], fake.order)
+
+    def test_last_line_reports_the_upgrade_and_rollback_together(self):
+        for mode, failure, outcome in (
+            ("helm-first", "the new API failed verification", "succeeded"),
+            ("guard-fails", "the API rollout failed", "was refused"),
+            ("patch-fails", "the API rollout failed", "failed"),
+        ):
+            with self.subTest(mode=mode):
+                _, code, _, err = self.run_release(mode, answers=(503,))
+                self.assertEqual(1, code)
+                self.assertEqual(
+                    f"Helm finished, but {failure} and rollback {outcome}.",
+                    err.splitlines()[-1],
+                )
 
     def test_helm_failed_rolls_back(self):
         self.assert_full_rollback("failed")

@@ -80,8 +80,7 @@ class PauseTests(unittest.TestCase):
             for delay in ("7200", "5"):
                 headers = (("Retry-After", delay),)
                 refused = HTTPResponse(429, headers, b"", service.address)
-                with self.assertRaises(setup_errors.SetupError):
-                    service.reply({}, refused)
+                service.note_pause(refused)
             clock.monotonic.return_value = 1006
             with self.assertRaises(setup_errors.SetupError):
                 service.check_pause()
@@ -111,8 +110,7 @@ class PauseTests(unittest.TestCase):
         ):
             clock.time.return_value = 90.5
             clock.monotonic.return_value = 1000
-            with self.assertRaises(setup_errors.SetupError):
-                service.reply({}, refusal)
+            service.note_pause(refusal)
             clock.monotonic.return_value = 999.5 + wait
             with self.assertRaises(setup_errors.SetupError):
                 service.request({"messages": [], "format": {}})
@@ -409,7 +407,15 @@ class ServiceCallTests(ServiceCase):
             queued.set()
             return await results
 
-        with patch.object(self.service, "reply_to", refuse):
+        def slowly(*pause):
+            time.sleep(0.1)
+            note(*pause)
+
+        note = model_service._pause
+        with (
+            patch.object(self.service, "reply_to", refuse),
+            patch.object(model_service, "_pause", slowly),
+        ):
             failures = asyncio.run(both())
         self.assertEqual(
             [BackendFailure] * 2, [type(failure) for failure in failures]

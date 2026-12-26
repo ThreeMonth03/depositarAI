@@ -4,7 +4,7 @@ import type { PointerEvent } from "react";
 import { useEffect, useRef } from "react";
 
 import basemapURL from "./assets/basemap.json.gz?url";
-import { useMessages } from "./locale";
+import { initialMap, useMessages, usesTaiwan } from "./locale";
 import type { Bounds } from "./map-area";
 
 import "leaflet/dist/leaflet.css";
@@ -120,7 +120,9 @@ export default function MapCanvas({
       inertia: !motion.matches,
       zoomAnimation: !motion.matches,
     });
-    instance.fitBounds(taiwan, { animate: false });
+    const bounds = initialMap();
+    const first = usesTaiwan() ? taiwan : world;
+    instance.fitBounds(bounds ? mapBounds(bounds) : first, { animate: false });
     const updateMotion = () => {
       instance.stop();
       instance.options.inertia = !motion.matches;

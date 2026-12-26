@@ -1090,7 +1090,10 @@ for (const [device, viewport] of Object.entries(viewports)) {
       const prefix = `${device}-${scheme}`;
       await capture(page, prefix, "description-collapsed");
 
+      // The keyboard follows the card from top to bottom.
       await heading.getByRole("link").focus();
+      await page.keyboard.press("Tab");
+      await expect(card.locator(".cite")).toBeFocused();
       await page.keyboard.press("Tab");
       await expect(button).toBeFocused();
       await expect(button).toHaveCSS("outline-style", "solid");

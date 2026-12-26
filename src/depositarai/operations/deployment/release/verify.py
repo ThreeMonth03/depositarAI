@@ -16,6 +16,7 @@ from depositarai.operations.deployment.opensearch_tls import read_bounded
 from depositarai.operations.deployment.refresh.record import (
     API,
     MAX_BYTES,
+    SETTINGS,
     as_owner,
 )
 from depositarai.operations.deployment.release.commands import (
@@ -152,7 +153,12 @@ def _version_plan(
     )
     # The refresh reads the routed API with the same key.
     with as_owner(refresh_root):
-        _, config = installed_refresh()
+        # install holds the site lock. A disabled refresh may have no unit,
+        # or the shared unit may now belong to a different site.
+        if os.environ.get("SITE_LOCK"):
+            config = refresh_root / SETTINGS
+        else:
+            _, config = installed_refresh()
         settings = strict_json(read_bounded(config, MAX_BYTES))
         key = read_secret(Path(settings["api_key"]))
     return key, {

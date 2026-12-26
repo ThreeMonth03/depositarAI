@@ -7,11 +7,11 @@ from types import MappingProxyType
 from typing import Any
 
 from depositarai.catalog.presentation import (
-    DOI_TEXT,
     DOI_WRAPPER,
     PublicKey,
     public_key,
 )
+from depositarai.ckan_ids import DOI_TEXT
 
 from .catalog_limits import MAX_PUBLIC_KEYS
 

@@ -115,6 +115,7 @@ class ModelTransport:
                 max_bytes=max_bytes,
                 # Another call may have got the pause while this one waited.
                 before=self.service.check_pause,
+                after=self.service.note_pause,
             )
             body = self.service.reply(asked, response)
         headers = (("Content-Type", "application/json"),)

@@ -48,7 +48,7 @@
 2. 釋放每晚更新的鎖，再[檢查每晚更新](nightly-refresh.md#check-it-without-running-it)。只有在搜尋使用正確的資料集目錄，而且只由一個 API 回應時，這項檢查才會通過。
 3. 關閉維護頁，並立即搜尋一次。如果沒有結果，就重新顯示維護頁。
 4. [查看前置機器的檢查結果](alarms.zh-TW.md#read-both-checks)，結果應為 `ok`。
-5. 重新啟用每晚更新的排程，並以 `exec 8<&-` 歸還站台鎖：
+5. 重新啟用每晚更新的排程，並以 `exec 8<&-` 歸還站台鎖。如果排程在修復之前就已停用，則不要啟用：
 
     ```sh
     as_refresh systemctl --user enable --now depositarai-k3s-refresh.timer
@@ -60,14 +60,15 @@
 
 ### 查看網站的執行狀態
 
-下列指令顯示網站的發行紀錄、目前使用的 slot，以及該 slot 的 API 是否就緒：
+下列指令顯示網站的發行紀錄、目前使用的 slot，以及該 slot 的每個 API。`true` 代表這個 API 已經就緒，而且應該只有一個：
 
 ```sh
 helm history "$HELM_RELEASE" --namespace "$SITE_NAMESPACE"
 kubectl --namespace "$SITE_NAMESPACE" get service conversation-api \
   -o 'jsonpath={.spec.selector.depositarai-catalog-slot}{"\n"}'
 kubectl --namespace "$SITE_NAMESPACE" get endpointslices \
-  -l kubernetes.io/service-name=conversation-api
+  -l kubernetes.io/service-name=conversation-api \
+  -o 'jsonpath={range .items[*].endpoints[*]}{.targetRef.name} {.conditions.ready}{"\n"}{end}'
 ```
 
 修復之前，還要記錄目前由哪一個 API 處理搜尋：
@@ -141,19 +142,28 @@ as_refresh python3 -I -B scripts/depositarai.py k3s-refresh "$REFRESH_CONFIG" --
 - 如果是來源的資料有誤，下一次每晚更新會重新讀取。
 - 如果是新版程式造成的錯誤，則須發行修正後的版本，並等待下一次每晚更新。
 
-如果不能繼續使用這份資料集目錄，可以改用前一天的 slot，它會保留到下一次每晚更新為止。目前沒有指令可以自動切換，必須手動處理：
+如果整份資料集目錄都有誤，可以換回前一份。請先完成[修復之前的步驟](#before-you-repair-something)，但不要持有每晚更新的鎖，因為下一個指令會自行取得。`REFRESH_CONFIG` 是[每晚更新的設定檔](nightly-refresh.md#check-it-without-running-it)：
 
-1. 完成[修復之前的步驟](#before-you-repair-something)，再用 `sudo jq .previous "$REFRESH_ROOT/refresh.json"` 查看前一天的 slot。**如果它的資料集目錄檔案、索引、磁碟區、唯讀使用者或 API 已經不存在，就不能繼續。** 此時只能[從零重建](#rebuild-from-empty-storage)。
-2. 如果上次每晚更新之後發行過版本，舊的 slot 的 API 就已經停止，即使那次發行最後退回舊版也是如此。請重新啟動這個 API。將 `OLD_API` 設為 `conversation-api-` 加上 slot 的名稱，如果 slot 是 `seed`，則只設為 `conversation-api`：
+```sh
+as_refresh python3 -I -B scripts/depositarai.py k3s-refresh "$REFRESH_CONFIG" --use-previous
+```
 
-    ```sh
-    kubectl --namespace "$SITE_NAMESPACE" scale --replicas=1 "deployment/$OLD_API"
-    kubectl --namespace "$SITE_NAMESPACE" rollout status "deployment/$OLD_API"
-    ```
+這個指令會檢查前一份資料集目錄和它的索引，必要時啟動它的搜尋 API，再將搜尋切換過去。你或每小時的檢查已經移除的資料集不會重新出現。**顯示 `restored` 或 `already_restored` 即代表成功。** 接著依照[修復完成後](#when-you-are-done)的步驟結束。
 
-3. 將舊的 slot 寫入 Service `conversation-api` 的 selector、每晚更新的狀態檔 `refresh.json`，以及 Helm 設定中的 `refresh.slot`。三者必須相同，否則無法發行下一個版本。
-4. [完成修復](#when-you-are-done)。
-5. 如果剛才重新啟動過 API，它使用的仍是發行之前的映像。請將目前的版本再[發行](release.md#the-steps)一次。
+**發行新版之後，** 必須等到每晚更新再次出現 `refreshed`，才能使用這個方法。在那之前，指令不會變更任何內容，並停在 `verify_previous` 這個 `stage`。
+
+**如果失敗，** 請保留維護頁，並確認[是否有 `pending` 的 slot](#finish-an-interrupted-refresh)。如果有，就先完成那次每晚更新。如果沒有，代表前一份資料集目錄無法使用。請移除有誤的資料集，或在來源或程式修正之後，等待下一次每晚更新。如果訪客在那之前無法使用網站，就[重新建立資料集目錄](#the-index-is-gone-or-damaged)。
+
+**從現在起，每晚更新會等待你確認，** 以免有誤的資料集目錄再次出現。每晚的結果都會是 `paused` 和 `catalog_rejected`。來源的資料恢復正確後，請執行下列指令讓它繼續。除了每晚更新的時段，隨時都可以執行：
+
+```sh
+as_refresh python3 -I -B scripts/depositarai.py k3s-refresh "$REFRESH_CONFIG" --resume
+```
+
+顯示 `resumed` 之後，下一次每晚更新就會建立新的資料集目錄。如果來源仍提供同樣有誤的資料，每晚更新會再次暫停。這兩個指令也可能顯示下列結果：
+
+- `refresh_disabled`：設定中已停用每晚更新，因此這兩個指令無法使用。
+- `no_previous_catalog`：狀態檔中沒有可以換回的資料集目錄。重新建立之前，請先確認 `REFRESH_ROOT` 是正確的資料夾。
 
 <a id="full-storage"></a>
 
@@ -163,22 +173,22 @@ as_refresh python3 -I -B scripts/depositarai.py k3s-refresh "$REFRESH_CONFIG" --
 
 ### 存放映像的磁碟
 
-使用量達到 80% 時，就無法發行。只要再增加一些，k3s 就會開始刪除沒有 Pod 使用的映像，而退回舊版時需要這些映像。因此請先清出空間，再發行或匯入映像。
+發行新版需要空間存放映像：再加入 12 GB 之後，磁碟的使用量仍須低於 80%。只要再增加一些，k3s 就會開始刪除沒有 Pod 使用的映像。退回舊版時需要這些映像，屆時就必須重新下載。因此請先清出空間。在那之前，不要發行、退回舊版、[查看變更的內容](release.md#see-what-would-change)或匯入映像，因為這些工作都會占用這個磁碟。
 
-1. 使用與發行相同的方式測量。使用量達到 80% 時，這個指令會失敗。`K3S_IMAGE_STORE` 是存放映像的資料夾，如果 k3s 的設定指定了其他資料夾，請改為該資料夾：
+1. 這個指令顯示磁碟的使用量，以及還差多少位元組。如果主機上已有該版本的所有映像，請將 `reserve` 改為 `check`，就不會計入這 12 GB。`K3S_IMAGE_STORE` 是存放映像的資料夾，如果 k3s 的設定指定了其他資料夾，請改為該資料夾：
 
     ```sh
     K3S_IMAGE_STORE=/var/lib/rancher/k3s
-    python3 -I -B deploy/charts/observability/files/image-filesystem.py check "$K3S_IMAGE_STORE"
+    python3 -I -B deploy/charts/observability/files/image-filesystem.py reserve "$K3S_IMAGE_STORE"
     ```
 
 2. 用 `findmnt --target "$K3S_IMAGE_STORE"` 查詢它位於哪一個磁碟。接著將 `CHECK_ROOT` 設為該磁碟上的資料夾，逐層查看：
 
     ```sh
-    du -x -h -d 1 -- "$CHECK_ROOT"
+    sudo du -x -h -d 1 -- "$CHECK_ROOT"
     ```
 
-3. 尋找建置和測試留下的快取、不再使用的模型、紀錄檔，以及先前每晚更新留下的資料集目錄。只能刪除可以重新產生的內容，並且必須保留前一個版本的映像。刪除資料集目錄之前，須確認[哪些仍在使用](nightly-refresh.md#make-room-on-the-disk)。
+3. 尋找建置和測試留下的快取、紀錄檔、模型，以及先前每晚更新留下的資料集目錄。只能刪除可以重新產生的內容，並且必須保留目前版本和前一個版本的映像與模型。刪除資料集目錄之前，須確認[哪些仍在使用](nightly-refresh.md#make-room-on-the-disk)。
 
 <a id="the-data-of-the-site"></a>
 
@@ -275,4 +285,4 @@ df -h "$data_path"
 7. 磁碟區已經更換，因此須確認[過期的資料仍會刪除](visitor-data.md#set-up-the-deletion)。
 8. 關閉維護頁，並立即搜尋一次。如果沒有結果，就重新顯示維護頁。
 
-<!-- English: 01fdf379deb9 -->
+<!-- English: ee65eb9e5aee -->

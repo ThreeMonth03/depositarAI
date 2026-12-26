@@ -1,5 +1,7 @@
 """Render private ConfigMap data for k3s ingress and sessions."""
 
+from __future__ import annotations
+
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -30,6 +32,7 @@ class K3sEntryPolicy:
     quotas: EntryQuotas = EntryQuotas()
     abuse_allowlist: tuple[str, ...] = ()
     observability_access: bool = False
+    title: str = "depositar AI"
 
 
 def _replace(text: str, old: str, new: str):
@@ -106,9 +109,11 @@ def _entry_settings(
             (),
             abuse_allowlist=policy.abuse_allowlist,
             observability_access=policy.observability_access,
-            mode_enabled=bool(policy.quotas.tightened_quotas),
+            # The chart always mounts the switch, even with one set of quotas.
+            mode_enabled=True,
             mtls_gateway=LOOPBACK,
             dns_resolver=dns,
+            title=policy.title,
         )
     )
     audit_peers = "".join(f"        {cidr} 1;\n" for cidr in internal_cidrs)

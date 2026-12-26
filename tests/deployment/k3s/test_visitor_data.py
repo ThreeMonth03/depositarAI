@@ -280,5 +280,24 @@ def test_days_that_are_text_reach_the_website_as_numbers(tmp_path):
     assert [*shown.values()][:3] == [200, 30, 90]
 
 
+def test_the_journal_and_the_page_only_read_public_monitoring_fields():
+    data = {
+        "questions_days": 1,
+        "access_days": 2,
+        "metrics_days": 3,
+        "countries": False,
+    }
+    settings = RecordSettings()
+    extra = json.dumps({**data, "later": "private"}).encode()
+    assert settings.public(extra)["monitoring"] == data
+    for wrong in (
+        {"questions_days": True},
+        {"metrics_days": 0},
+        {"countries": 0},
+    ):
+        raw = json.dumps({**data, **wrong}).encode()
+        assert "monitoring" not in settings.public(raw)
+
+
 def test_a_monitoring_without_logs_says_nothing_about_them():
     assert records("--set", "collectLogs=false") == []

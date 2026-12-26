@@ -1,7 +1,9 @@
 import choices from "./generated/choices";
 import limits from "./generated/limits";
 import type { HelpFacts } from "./help/facts";
-import { helpPage } from "./help/zh-tw";
+import { helpPage } from "./help/facts";
+import * as help from "./help/zh-tw";
+import { areaLabel } from "./map-area";
 import { withNames } from "./privacy/names";
 import type { NoticeCatalog } from "./search/notices";
 import { noticeLabels, unsetChoices } from "./search/notices";
@@ -62,11 +64,11 @@ const notices: NoticeCatalog = {
   calendar_converted: ({ value, date, inferred }) =>
     `${value}已換算為西元 ${date}${inferred ? "。" : "；月份與日期按國曆處理。"}`,
   ambiguous_place: ({ value, options }) =>
-    `${value || "地區"}可指${options.join("、")}，可在地區選單指定。`,
+    `${value || "地區"}可指${options.join("、")}。`,
   degraded: () =>
-    "目前搜尋人數較多，這次只比對了你輸入的詞，沒有套用訊息中的條件，也沒有 AI 摘要。如需篩選，請使用條件列。",
+    "目前搜尋人數較多，這次直接以你輸入的文字搜尋，沒有套用訊息中的條件，也沒有 AI 摘要。如需篩選，請使用條件列。",
   plan_unavailable: () =>
-    "這次只比對了你輸入的詞，沒有套用訊息中的條件，也沒有 AI 摘要。如需篩選，請使用條件列。",
+    "這次直接以你輸入的文字搜尋，沒有套用訊息中的條件，也沒有 AI 摘要。如需篩選，請使用條件列。",
   file_contents_unavailable: () =>
     "我無法讀取檔案內容或計算檔案中的數值。可開啟資料集查看原始檔案。",
   preference_unapplied: () => "你的偏好沒有當成篩選條件，請在資料集頁面確認。",
@@ -125,11 +127,15 @@ const zhTW = (site: string, siteTitle: string) => ({
   overviewExpand: "展開完整摘要",
   overviewCollapse: "收合摘要",
   overviewRetry: "再試一次",
+  overviewRetrying: "正在重新產生 AI 摘要。",
   weakerLabel: "可能相關",
   possibleMatches: "可能相關",
   missingFileLinks: "此目錄未提供檔案連結",
   namedFiles: "資料集列出的檔案",
   unnamedFile: "未命名檔案",
+  cite: "引用",
+  citeDataset: (title: string) => `引用「${title}」`,
+  citationFailed: "無法下載引用資料，請再試一次。",
   download: "下載",
   copyLink: "複製連結",
   linkCopied: "已複製，連結裡有這個問題。",
@@ -147,6 +153,7 @@ const zhTW = (site: string, siteTitle: string) => ({
     語言: "語言",
   },
   omittedOperands: {
+    place: (key: string) => areaLabel(key, texts()) ?? key,
     exclude_format: (value: string) => `排除格式 ${value}`,
     exclude_extension: (value: string) => `排除副檔名 ${value}`,
     excluded_period: (value: string) => `排除${noticePeriod(value)}`,
@@ -163,6 +170,11 @@ const zhTW = (site: string, siteTitle: string) => ({
   },
   locationExcluded: (label: string) => `排除${label}`,
   exclusionUnsupported: "目前無法排除地區，結果可能包含這些地區。",
+  onlyFilterUnavailable:
+    "目前無法套用這項條件，因此沒有顯示任何結果。請再試一次。",
+  filterNotice: (label: string, explanation: string) =>
+    `${label}。${explanation}`,
+  widerResults: "清單可能包含其他地區的資料。",
   filtersOmitted: (label: string) => `未套用：${label}`,
   dismissOmission: (label: string) => `清除未套用提示：${label}`,
   keptConditions: (label: string) => `目前保留：${label}`,
@@ -291,6 +303,9 @@ const zhTW = (site: string, siteTitle: string) => ({
   matchFormats: "符合方式",
   anyFormat: "任一格式",
   allFormats: "所有格式",
+  facetMatches: (count: number, chosen: number) =>
+    (count ? `${String(count)} 個選項符合` : "沒有符合的選項") +
+    `，已選 ${String(chosen)} 個。`,
   searchOptions: (name: string) => `搜尋${name}`,
   selectionLimit: "已達選取上限。請先移除一項。",
   moreFilters: "更多篩選",
@@ -299,6 +314,8 @@ const zhTW = (site: string, siteTitle: string) => ({
   formatFilter: "格式",
   applyFilters: "套用",
   relaxHint: "放寬條件再試：",
+  withoutFilter: (label: string, count: number, topic: string) =>
+    `移除「${label}」：另有 ${String(count)} 筆「${topic}」的資料集可能符合`,
   rephraseHint: "換個說法再試：",
   editQuery: "調整搜尋文字",
   ...choices.zh,
@@ -316,6 +333,8 @@ const zhTW = (site: string, siteTitle: string) => ({
   conditionOptions: (name: string, exclude: boolean) =>
     `要${exclude ? "排除" : "包含"}的${name}`,
   facetCount: (count: number) => `${count} 筆`,
+  choosePlace: (place: string) => `選擇${place}並重新搜尋`,
+  pickPlace: (name: string) => `你指的是哪個「${name}」？`,
   modifyCondition: (label: string) => `修改條件：${label}`,
   removeCondition: (label: string) => `移除條件：${label}`,
   appliedCount: (count: number) => `已套用 ${count} 項`,
@@ -345,6 +364,7 @@ const zhTW = (site: string, siteTitle: string) => ({
     "這次搜尋已完成，但結果已無法取回。你可以繼續追問，或再送出一次問題，取得目前的搜尋結果。",
   overviewBusy: "AI 摘要目前忙碌。",
   overviewUnavailable: "這次沒有 AI 摘要。",
+  overviewFailed: "無法產生 AI 摘要。",
   retryTrackingExhausted: "自動重試已結束。你可以自己再試一次。",
   verificationRetryLater: "無法完成瀏覽器驗證，請稍後再試。",
   searchOutOfSync: "搜尋已到期或狀態不同步，請開始新搜尋。",
@@ -361,9 +381,11 @@ const zhTW = (site: string, siteTitle: string) => ({
   searchAnywayExpired: "「仍要搜尋」已失效，請重新輸入問題。",
   conditionExpired: "條件已變更或失效，請開始新搜尋。",
   invalidCondition: "無法套用這項條件。請檢查剛才修改的內容，再試一次。",
+  invalidTimezone: "網站無法辨識瀏覽器的時區。請檢查裝置的時區設定，再試一次。",
   invalidQuery: "無法讀取這個問題，請修改後再試。",
   sessionStoreUnavailable:
     "搜尋對話暫時無法確認。請在服務恢復後開始新搜尋。原有對話暫時保留。",
+  followUpUnavailable: "無法更新這次搜尋，畫面上仍是先前的結果。",
   searchUnavailable: "暫時無法完成搜尋。條件未修改，請稍後再試。",
   searchDisconnected:
     "連線中斷，無法確認這次搜尋是否完成。請開始新搜尋，以免沿用錯誤的條件。",
@@ -446,7 +468,8 @@ const zhTW = (site: string, siteTitle: string) => ({
   homeLink: `${siteTitle} 首頁`,
   backToSearch: "返回搜尋",
   pageTopics: "本頁主題",
-  helpPage: (facts: Omit<HelpFacts, "site">) => helpPage({ site, ...facts }),
+  helpPage: (facts: Omit<HelpFacts, "site">) =>
+    helpPage(help, { site, ...facts }),
   privacyTitle: "資料與隱私",
   queryLength: (max: number) => `每次請輸入 ${max} 個字以內。`,
   turnComplete: (text: string) => `搜尋已完成。${text}`,
@@ -461,6 +484,11 @@ const zhTW = (site: string, siteTitle: string) => ({
   restoredSearch: (description: string) => `回到先前的搜尋：${description}`,
   earlierSearch: "先前的搜尋",
   resumedSearch: "頁面已重新整理。你可以接著提問，或回到先前的搜尋。",
+  reloadUnavailable: "目前無法載入你的搜尋。",
+  retryReload: "再試一次",
+  startNewSearch: "開始新搜尋",
+  searchChanged: "這次搜尋的內容已經變更。請按「再試一次」載入最新的內容。",
+  searchUpdated: "已載入這次搜尋的最新內容。",
   earlierSearchUnavailable: "這次搜尋已不再保留，請重新輸入。",
   unchangedWithHistory:
     "這則訊息沒有改變搜尋。如果要回到先前的結果，請按該次結果旁的「回到這次搜尋」。",
@@ -485,7 +513,9 @@ const zhTW = (site: string, siteTitle: string) => ({
   yourSearch: "你的搜尋",
   stoppedWaiting: "已停止等待",
   describePublicDataset: "請描述你想找的公開資料集。",
-  enterTopic: "輸入資料集主題",
+  editQuestion: "修改你的問題",
+  emergency: "如果你現在有危險，請撥打當地的緊急電話。",
+  support: "聽起來你現在很難受。你不必一個人撐著。",
   distressMessage:
     "聽起來你現在很難受。你不必一個人撐著，這些電話有人願意聽你說。",
   // Checked on the official pages on 2026-12-23. Only 1925 is always free.
@@ -516,6 +546,7 @@ const zhTW = (site: string, siteTitle: string) => ({
   searchInstead: "改為搜尋資料集",
   turnQuotes: (count: number) =>
     `新的回覆引用了檔案裡的 ${String(count)} 段文字。`,
+  headingDetail: (detail: string) => `：${detail}`,
   turnResults: "搜尋結果",
   turnClarification: "補充搜尋條件",
   turnReply: "回覆",

@@ -5,6 +5,7 @@ import { localize, useMessages } from "./locale";
 import { cardAnchor } from "./result-cards";
 import type { OverviewView } from "./search/messages";
 import { AnswerFeedback } from "./search-feedback";
+import { useRetryCountdown } from "./search-progress";
 
 /** Open what hides a card, so that the browser can scroll to it. */
 function unfold(id: string) {
@@ -19,6 +20,7 @@ function unfold(id: string) {
 }
 
 function statusText(overview: OverviewView, m: ReturnType<typeof useMessages>) {
+  if (overview.state === "loading" && overview.retry) return m.overviewRetrying;
   if (overview.state === "ready") return m.overviewReady;
   if (overview.state === "failed") return localize(overview.message, m);
   return "";
@@ -58,6 +60,9 @@ function OverviewFooter({
   showNote: boolean;
 }) {
   const m = useMessages();
+  const left = useRetryCountdown(
+    overview.state === "failed" ? overview.until : null,
+  );
   if (overview.state !== "failed")
     return (
       <div className="overview-footer">
@@ -73,7 +78,12 @@ function OverviewFooter({
       {overview.retry && onRetry && (
         <>
           {" "}
-          <button className="overview-retry" type="button" onClick={onRetry}>
+          <button
+            className="overview-retry"
+            type="button"
+            disabled={left > 0}
+            onClick={onRetry}
+          >
             {m.overviewRetry}
           </button>
         </>
@@ -100,6 +110,7 @@ export function OverviewPanel({
 }) {
   const m = useMessages();
   const bodyId = useId();
+  const heading = useRef<HTMLHeadingElement>(null);
   const ready = overview.state === "ready";
   const absent = overview.state === "failed" && !overview.retry;
 
@@ -109,7 +120,7 @@ export function OverviewPanel({
   return (
     <section className="overview" aria-label={m.overview}>
       <div className="overview-header">
-        <h3 className="overview-title">
+        <h3 className="overview-title" tabIndex={-1} ref={heading}>
           <span aria-hidden="true">✦</span> {m.overview}
         </h3>
         {canExpand && (
@@ -186,8 +197,15 @@ export function OverviewPanel({
           </>
         )}
         <OverviewFooter
+          key={overview.state === "failed" ? overview.until : undefined}
           overview={overview}
-          onRetry={onRetry}
+          onRetry={
+            onRetry &&
+            (() => {
+              heading.current?.focus();
+              onRetry();
+            })
+          }
           showNote={showNote}
         />
       </div>

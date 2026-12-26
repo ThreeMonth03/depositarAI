@@ -2,8 +2,8 @@
 
 python -m tests.deployment.k3s.install.first_search [WORD [before]]
 
-WORD chooses the question, and must be in the title of the first dataset. With
-``before``, the site runs the version before, which can have old faults.
+WORD chooses the question. For ``csv``, the answer must include a column
+found only in a file. With ``before``, the site runs the previous version.
 """
 
 import json
@@ -13,9 +13,14 @@ import time
 from pathlib import Path
 
 from depositarai.operations.capacity import Site
+from tests.deployment.k3s.install.stand_ins import COLUMN, CSV_ID, CSV_TITLE
 
 ADDRESS = "http://127.0.0.1:18083"
-QUESTIONS = {"路燈": "想找路燈的用電資料", "海龜": "想找海龜的目擊資料"}
+QUESTIONS = {
+    "路燈": "想找路燈的用電資料",
+    "海龜": "想找海龜的目擊資料",
+    "csv": f"想找{COLUMN}的資料",
+}
 SLOW = Path.home() / "slow-search"
 
 
@@ -55,13 +60,25 @@ def main(word="路燈", version="now"):
         "degraded",
         "unavailable",
     }
-    titles = [card["title"] for card in result["search"]["cards"]]
-    assert titles and word in titles[0], titles
+    cards = result["search"]["cards"]
+    titles = [card["title"] for card in cards]
+    # A branch runs with the images of `main`, which can have old faults too.
+    ref = os.environ.get("GITHUB_REF", "")
+    own_images = ref == "refs/heads/main" or ref.startswith("refs/tags/v")
+    if word == "csv":
+        assert result["status"] == "ok"
+        [card] = [item for item in cards if item["dataset_id"] == CSV_ID]
+        assert card["title"] == CSV_TITLE
+        [passage] = card["resource_context"]
+        assert passage["format"] == "CSV"
+        assert passage["columns"] == ["測站", "日期", COLUMN]
+        if own_images:
+            assert passage["matching_columns"] == [2]
+    else:
+        assert titles and word in titles[0], titles
     print(f"Found {len(titles)} datasets in {seconds:.1f} s.")
     warnings = result["search"]["warnings"]
     print(f"Warnings: {warnings}")
-    # A branch runs with the images of `main`, which can have old faults too.
-    own_images = os.environ.get("GITHUB_REF") == "refs/heads/main"
     if (
         own_images
         and version != "before"

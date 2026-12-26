@@ -33,7 +33,7 @@
 
 若要更改流程，請修改 `flow.yaml` 中的連線，或撰寫 `Piece` 的子類別，再將它寫入 `flow.yaml`。搜尋 API 啟動時會檢查每個步驟收到的資料型別是否正確。
 
-網站經營者也可以在 `extensions.yaml` 旁放一份自己的 `flow.yaml`，不必修改本專案。檔案裡只需要寫出要更改的清單，也就是 `message` 或 `summary`。自己的類別從 `depositarai.api.conversation.flow` 匯入 `Piece`，資料型別則從前一個步驟所在的檔案匯入。這些內容和 `depositarai.extension` 不同，每次改版都可能改變。網站即使沒有代理，仍然需要 `extensions.yaml`，內容只要寫 `{}`。
+網站經營者也可以在 `extensions.yaml` 旁放一份自己的 `flow.yaml`，不必修改本專案。檔案裡只需要寫出要更改的清單，也就是 `message` 或 `summary`。自己的類別從 `depositarai.api.conversation.flow` 匯入 `Piece`，資料型別則從前一個步驟所在的檔案匯入。這些內容和 `depositarai.extension` 不同，每次改版都可能改變。網站即使沒有代理，仍然需要 `extensions.yaml`，內容只要寫 `{}`。`install` 指令會將它轉換為搜尋 API 讀取的 `extensions.json`。
 
 **並非每則訊息都會經過這些步驟。** 排隊名額已滿時，第一個問題會略過所有步驟，由 `PlainSearch` 回答。如果 `JudgeMessage` 拒絕訊息，或判斷訪客可能想傷害自己，後面的步驟也不會收到這則訊息。適用於所有訊息的規則，應寫在網站伺服器的 `admitted_turn`。
 
@@ -43,7 +43,7 @@
 PYTHONPATH=src python -m depositarai.api.conversation.show_flow
 ```
 
-若要畫出自己的 `flow.yaml`，請在旁邊放一份內容為 `{}` 的 `extensions.json`，再將 `SEARCH_API_EXTENSIONS_FILE` 設為這個 JSON 檔案的路徑。
+若要畫出自己的 `flow.yaml`，由於沒有 `install` 代為產生 JSON 檔案，請在旁邊放一份內容為 `{}` 的 `extensions.json`，再將 `SEARCH_API_EXTENSIONS_FILE` 設為這個 JSON 檔案的路徑。
 
 ```mermaid
 flowchart TD
@@ -168,7 +168,7 @@ flowchart TD
 | 正常的問題被婉拒 | [message.py] 的 `JudgeMessage` | `tests/api/conversation/test_second_opinion.py` |
 | 少了某個資料集 | 先看尋找資料集的 `_retrieve_with_embedding`（[pipeline.py]），再看截取清單的 `render_cards`（[cards.py]） | `tests/api/retrieval` |
 | 順序不合理 | 請由後往前查：先看最後排序的 `as_shown`（[website turn.py]），再看 `_ordered`（[answer.py]），最後看 `ordered_rows`（[ranking.py]）。分數來自 [rerank.py] 的 `rerank_candidates`。 | `tests/website_backend/test_website.py`、`tests/website_backend/test_load_more.py`、`tests/api/retrieval` |
-| 出現「這次只比對了你輸入的詞」，條件沒有套用 | 回答模型無法解讀問題時，看 [engine.py] 的 `PlainSearch.run`。排隊名額已滿時，看同一個檔案的 `_run`。紀錄檔中的 `conversation_degraded` 會寫出原因。 | `tests/api/conversation/test_degraded_search.py` |
+| 出現「這次直接以你輸入的文字搜尋」，條件沒有套用 | 回答模型無法解讀問題時，看 [engine.py] 的 `PlainSearch.run`。排隊名額已滿時，看同一個檔案的 `_run`。紀錄檔中的 `conversation_degraded` 會寫出原因。 | `tests/api/conversation/test_degraded_search.py` |
 | 沒有摘要，或某一句沒有說明內容 | [sentences.py] 的 `checked_sentences`。你可以在網站的 `overview` 紀錄中查看原因。 | `tests/api/conversation/test_overview.py` |
 | 出現錯誤訊息 | [這次請求的紀錄](reference/logs.md#follow-one-request) | |
 
@@ -301,4 +301,4 @@ make test TESTS="tests/website_backend tests/deployment/public_entry"
 [flow.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/flow.py
 [flow.yaml]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/flow.yaml
 
-<!-- English: 43050e905081 -->
+<!-- English: 601fde8c6955 -->

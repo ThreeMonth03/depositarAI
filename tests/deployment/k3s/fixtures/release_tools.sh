@@ -43,6 +43,7 @@ case $command in
     exit "${PENDING:-0}"
     ;;
   *--release-tls*) exit "${EXPIRED:-0}" ;;
+  *'image-filesystem.py reserve '*) exit "${NO_SPACE:-0}" ;;
   *'image-filesystem.py guard '*)
     [[ $5 == /images ]] || exit 2
     # The first guard starts the pull, and the second one starts the release.
@@ -50,6 +51,13 @@ case $command in
     ((count != ${FULL_AT:-0})) || exit 1
     shift 5
     exec "$@"
+    ;;
+  'kubectl get nodes '*)
+    if [[ -n ${CACHED-} ]]; then
+      echo '{"items":[{"status":{"images":[{"names":["web@sha256:new","reranker@sha256:same"]}]}}]}'
+    else
+      echo '{"items":[{"status":{"images":[{"names":["reranker@sha256:same"]}]}}]}'
+    fi
     ;;
   'kubectl create '*) cat "${!#}" > "$COMMAND_LOG.pod" ;;
   'kubectl delete '*)
@@ -60,14 +68,17 @@ case $command in
     printf '%s\n' "${K3S_RELEASE_REVISION-} after ${K3S_INCUMBENT_REVISION-}" \
       "${KUBECONFIG-}"
     ;;
-  'id -u') echo "${CALLER_UID:-1000}" ;;
+  'id -u')
+    echo "${CALLER_UID:-1000}"
+    exit "${ID_FAILS:-0}"
+    ;;
   *release.start\ *) PYTHONPATH=$PWD/src exec "${REAL_PYTHON:?}" "$@" ;;
   'sudo '*) exec "$@" ;;
   'git clone '*)
     checkout=${!#}
     mkdir -p "$checkout/scripts/operations"
     ln -s "${REPOSITORY_ROOT:?}"/{src,deploy} "$checkout"
-    ln -s "$REPOSITORY_ROOT/scripts/operations/k3s-release.sh" \
+    ln -s "$REPOSITORY_ROOT"/scripts/operations/k3s-{pull-images,release}.sh \
       "$checkout/scripts/operations"
     printf 'echo "install tools in %s" >>"%s"\n' "${LAUNCHED_IN:?}" "$COMMAND_LOG" \
       > "$checkout/scripts/operations/k3s-release-tools.sh"

@@ -143,6 +143,13 @@ def _copy_catalog_context(row: Mapping[str, Any]):
         }
         if "language" in row:
             context["language"] = validate_published_languages(row["language"])
+        if "citation" in row:
+            # The fixture reader also runs without third-party packages.
+            from .schemas import Citation
+
+            context["citation"] = Citation.model_validate(
+                row["citation"]
+            ).model_dump()
         if "presentation" in row:
             context["presentation"] = validate_card_presentation(
                 row["presentation"]
@@ -165,7 +172,8 @@ def _inferred_language(row: Mapping[str, Any]):
 def validate_result(row: Any) -> dict[str, Any]:
     if (
         type(row) is not dict
-        or set(row) - {"language", "inferred_language", "presentation"}
+        or set(row)
+        - {"language", "inferred_language", "presentation", "citation"}
         != _RESULT_FIELDS
     ):
         raise ResultError("invalid retrieval result")
@@ -304,6 +312,8 @@ def _card(row: Mapping[str, Any], rank: int) -> dict[str, Any]:
     }
     if languages := row.get("language"):
         card["language"] = list(languages)
+    if citation := row.get("citation"):
+        card["citation"] = dict(citation)
     if presentation := row.get("presentation"):
         card["presentation"] = validate_card_presentation(presentation)
     return card

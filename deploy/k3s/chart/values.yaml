@@ -11,8 +11,8 @@ rawQuestionEvents: false
 restartNonce: {}
 # The release fills this in, so that a changed file restarts what reads it.
 inputChecksums: {}
-# To count visits by country, name the service that does it. The release sets
-# entrySettings.
+# To count visits by country, name the namespace and the Helm release of the
+# monitoring. The release of the site sets entrySettings.
 countryCollector:
   namespace: ""
   release: ""
@@ -28,8 +28,11 @@ aiConcurrency:
 placement:
   # The name of the machine in Kubernetes. The install command fills it in.
   nodeName: ""
+  # Only if your machine has the node labels depositarai-data and depositarai-gpu:
+  # their values. Otherwise leave both empty.
   dataNodeLabel: ""
   gpuNodeLabel: ""
+  # The RuntimeClass for cards that you name under device.
   gpuRuntimeClass: nvidia
 # Where each model runs: docs/guide/operations/models.md. As it stands, the chart starts
 # our own four, the embedding on the CPU and the others on cards that the NVIDIA
@@ -51,7 +54,8 @@ models:
   scope: {use: "", api: ollama, address: "", model: "", effort: "", keySecret: "", provider: "", device: ""}
   # summary: a service that writes the AI summary instead of the answer model, for
   # example a larger model. It takes the same settings, but only api: openai.
-  # Without the reranker, the results keep the order of the index.
+  # Without the reranker, the results keep the order of the index, and there is no AI
+  # summary, even with models.summary. Then leave address and device empty.
   reranker: {enabled: true, address: "", device: ""}
   embedding: {device: ""}
 # The most CPU and memory that a model may use, instead of those in
@@ -73,17 +77,23 @@ identity:
 # image names only the commit that built it.
 sourceRevision: development
 # Who runs the site, and the e-mail address for questions about visitor data. The
-# page "Data and privacy" shows both. The public entry doesn't start without them.
+# page "Data and privacy" shows both. Give both or none. The public entry doesn't
+# start without them. "security" can be a web address for reports of security
+# problems. Without it, they go to the e-mail address.
 operator:
   name: ""
   email: ""
-# Whether a monitoring release keeps the logs of this site. If so, it tells the
-# website for how many days. Set this to false only if there is none, because the
-# page then says that nothing keeps these logs.
+# What the page "Data and privacy" says about the monitoring. This switch doesn't
+# start or stop it. With true, the monitoring tells the website for how many days it
+# keeps the logs. Set this to false only if there is no monitoring, because the page
+# then says that nothing keeps these logs.
 monitoringKeepsLogs: true
 # Another CKAN site, with the names of docs/guide/operations/another-ckan-site.md,
 # or its file: --set-file site=site.json. If it is empty, the images use depositar.
 site:
+# The title, the logo, the examples and the other things that visitors see, also in
+# docs/guide/operations/another-ckan-site.md.
+page: {}
 # make release sets the published digest of each image that we build.
 # Pin images.office-origin separately so edge releases leave its listener up.
 images: {}
@@ -123,8 +133,9 @@ publicEntry:
   enabled: true
 # With an office entry, the release renders entrySettings, gatewaySettings,
 # sessionsSettings and entry.proxy.settings from its commit, and sets the
-# names above. The policy takes the fields of a public-entry profile: the
-# quotas, abuse_allowlist and observability_access.
+# names above. docs/guide/reference/limits.md#quotas explains the quotas.
+# abuse_allowlist has the address ranges of your own tests, and
+# observability_access writes the network addresses of visitors into the logs.
 entryPolicy: {}
 # Which monitoring may read when the site last looked for withdrawn datasets.
 eligibility:
@@ -135,7 +146,8 @@ refresh:
   # The release names the copy of the catalog that answers searches.
   slot: ""
   # The Kubernetes user in the kubeconfig of the nightly refresh. The chart gives
-  # this user its rights.
+  # this user its rights. Leave it empty with the install command, because the
+  # refresh then uses your own account.
   user: ""
   # Whether the install command turns the refresh on, and how much a night may read.
   # docs/guide/operations/nightly-refresh.md has the names and the defaults.
@@ -153,8 +165,11 @@ storage:
   # A folder on the disk of this machine for all data of the site. The chart then
   # makes the volumes in it. Without it, all claims must exist.
   folder: ""
-  # Where the catalog is in its volume. Empty for a volume that holds only one.
+  # Where the catalog is in its volume. Empty for a volume that holds only one. The
+  # install command fills it in.
   bundle: ""
+  # The size of each volume: the index, the open conversations, and the counts of the
+  # searches for the quotas.
   index: 32Gi
   sessions: 512Mi
   quota: 512Mi

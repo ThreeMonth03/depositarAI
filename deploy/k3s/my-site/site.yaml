@@ -1,17 +1,39 @@
-# The settings of a site. Copy this file to a folder of your own and change it.
-# docs/guide/operations/install.md explains the steps, and chart/values.yaml in this
-# folder has all other settings with their comments.
+# Copy this folder and edit site.yaml in your copy. Files that it names lie beside it.
+# In the code, docs/guide/operations/install.md explains the steps, and
+# deploy/k3s/chart/values.yaml has all other settings with their comments.
 
 # The CKAN site whose datasets people search. The keys are explained in
 # docs/guide/operations/another-ckan-site.md. Left out: data.depositar.io.
 site:
   address: https://ckan.example.org
   name: {zh: 開放資料, en: Open Data}
-  # The words at the top of the page. Left out: depositar AI.
-  title: Open Data Search
   filter: ""
   types: []
   fields: {}
+
+# What visitors see. The same page explains the keys.
+page:
+  # The name of the search, up to 40 characters. Left out: the English name above.
+  title: Open Data Search
+  # The sentence below the title in a shared link. One text also counts for both
+  # languages.
+  description: {zh: 搜尋開放資料, en: Find open data}
+  # A square PNG beside this file, 192 to 1024 pixels wide and at most 300 kB.
+  # logo: logo.png
+  # zh-TW or en, for shared links and until the page has loaded. Then the browser of the
+  # visitor decides. Left out: zh-TW.
+  language: en
+  # Up to three searches on the home page. One text also counts for both languages.
+  examples:
+    - {zh: 近五年的借閱統計, en: Loans in the last five years}
+  # What the map shows first: west, south, east and north. Left out: the whole world.
+  # map: [2.2, 48.8, 2.5, 48.9]
+  # Telephone numbers for people in distress. The quotation marks must stay.
+  # help_lines:
+  #   - {number: "112", name: {zh: 緊急電話, en: Emergency}}
+
+# Who runs the site, and where people write to about their data. Give both or none.
+# operator: {name: Example Library, email: search@example.org}
 
 # A folder on a disk of this machine, for all data and passwords of the site.
 # The command install doesn't start without it.
@@ -52,7 +74,7 @@ models:
   # summary: a service of its own for the AI summary. Left out: the model of answer.
   # embedding: finds texts with the same meaning. Left out: our own model, on the CPU.
 
-# agents: {folder: /home/me/my-agents} adds your own agents and tools, as in
+# agents: {folder: agents} adds your own agents and tools, as in
 # docs/guide/operations/your-own-agents.md. Left out: the site only searches.
 
 # CPU and memory that stay free for each part. A part may use more, up to its limit.

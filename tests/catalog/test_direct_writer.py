@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -460,6 +461,15 @@ class ContractTests(unittest.TestCase):
         properties = observed["mappings"]["properties"]
         # Model the county keyword added by this recipe in the 3.8 response.
         properties[spatial.INFERRED_COUNTY] = {"type": "keyword"}
+        # Model recipe 5's two scored chains in the captured response.
+        analysis = observed["settings"]["index"]["analysis"]
+        analysis["char_filter"]["twd_number"] = {
+            "type": "pattern_replace",
+            "pattern": r"(?<![A-Za-z0-9_])TWD[ -]97(?![A-Za-z0-9_])",
+            "replacement": "TWD97",
+        }
+        for name in ("standard_analyzer", "standard_search_analyzer"):
+            analysis["analyzer"][name]["char_filter"].append("twd_number")
         client = Mock()
         client.request.side_effect = [
             (404, None),
@@ -701,3 +711,29 @@ class ContractTests(unittest.TestCase):
             ):
                 client.embed(["fixture"])
             request.assert_called_once()
+
+
+def test_both_title_analyzers_close_only_the_twd_gap():
+    analysis = schema.index_definition()["settings"]["analysis"]
+    title = schema.TEXT
+    for name in (title["analyzer"], title["search_analyzer"]):
+        chain = analysis["analyzer"][name]["char_filter"]
+        assert chain == ["mapping_filter", "twd_number"]
+    rule = analysis["char_filter"]["twd_number"]
+    assert rule["type"] == "pattern_replace"
+    for text, expected in (
+        ("TWD-97", "TWD97"),
+        ("TWD 97", "TWD97"),
+        ("坐標TWD-97測站", "坐標TWD97測站"),
+        ("TWD97", "TWD97"),
+        ("TWD-67", "TWD-67"),
+        ("ATWD-97", "ATWD-97"),
+        ("TWD-970", "TWD-970"),
+        ("TWD-97a", "TWD-97a"),
+        ("TWD 2024", "TWD 2024"),
+        ("PM2 5", "PM2 5"),
+        ("NO 2", "NO 2"),
+        ("GIS 2024", "GIS 2024"),
+    ):
+        actual = re.sub(rule["pattern"], rule["replacement"], text)
+        assert actual == expected

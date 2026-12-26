@@ -327,10 +327,14 @@ class WorkflowSyntaxTests(unittest.TestCase):
                     )
 
     def test_full_and_light_workflows_trigger_on_main_push(self) -> None:
+        install = yaml.load(
+            (WORKFLOWS / "install.yml").read_text(), yaml.BaseLoader
+        )
+        self.assertEqual({"tags": ["v*"]}, install["on"].get("push"))
         push = set()
         for path in WORKFLOWS.glob("*.yml"):
             workflow = yaml.load(path.read_text(), yaml.BaseLoader)
-            if "push" in workflow["on"]:
+            if "push" in workflow["on"] and path.stem != "install":
                 push.add(path.stem)
                 self.assertEqual(["main"], workflow["on"]["push"]["branches"])
         self.assertEqual(

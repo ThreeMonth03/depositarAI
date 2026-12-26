@@ -132,6 +132,16 @@ class PublicEntryTests(unittest.TestCase):
         self.rejects("fields", session_limit=10, session_per_guest=9)
         self.rejects("fields", tightened_quotas=old | {"session_per_guest": 4})
 
+    def test_the_entry_can_close_without_smaller_quotas(self):
+        assets = entry()
+        nginx = assets["antibot-nginx.conf"]
+        # Both the local listener and the office hop use the same switch.
+        self.assertEqual(
+            nginx.count(f"set $entry_open '{MODE_OPEN_FILE}';"), 2
+        )
+        for route in ("turn", "session-create"):
+            self.assertNotIn(MODE_OPEN_FILE, json.dumps(routes()[route]))
+
     def test_tightened_ceilings_share_normal_counter_keys_and_windows(self):
         original = routes()
         ceilings = {name: QUOTA_DEFAULTS[name] // 2 for name in CEILINGS}
@@ -328,6 +338,12 @@ class PublicEntryTests(unittest.TestCase):
             ("public-robots", "/robots.txt", ["GET", "HEAD"]),
             ("public-security", "/.well-known/security.txt", ["GET", "HEAD"]),
             ("public-social-preview", "/social-preview.png", ["GET", "HEAD"]),
+            ("public-catalog-page", "/catalog", ["GET", "HEAD"]),
+            (
+                "public-catalog-guide",
+                "/skills/ckan-catalog/SKILL.md",
+                ["GET", "HEAD"],
+            ),
             ("public-catalog", "/catalog.sqlite.gz", ["GET", "HEAD"]),
             ("public-health", "/healthz", ["GET"]),
             ("access", "/api/access", ["GET"]),

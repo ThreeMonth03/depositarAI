@@ -612,8 +612,14 @@ const activeSearch = ({ features }: Facts) => ({
         <p>
           The server also holds the IDs of the search
           {features.sharing && ", and whether you agreed to share a record"}.
-          All of this is in a private Redis database, and only your own browser
-          can use your search.
+          Only your own browser can use your search.
+        </p>
+        <p>
+          {features.sharing
+            ? "If you share a search, the website keeps it in memory until it expires or the website restarts. Other searches are in a private database, called Redis."
+            : "Your search is in a private database, called Redis."}{" "}
+          The program that searches also keeps translations and scores in memory
+          until your search expires.
         </p>
         <p>
           Redis has a second copy in a file on disk. When it works normally, it
@@ -701,7 +707,7 @@ const cookies = {
           [
             "The key to your current search and when it ends, dismissed notices, and the time of the last check and automatic reload",
             "So that you can go on after a reload, a notice doesn’t come back and the page doesn’t leave again and again",
-            "Until you close the tab",
+            "Until you close the tab. The key and its time are deleted earlier: when the search has loaded again, when you start a new one, or when it ends.",
           ],
           [
             "Questions from before the check, and text that you haven’t sent",

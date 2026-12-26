@@ -162,7 +162,7 @@ test("the line moves with more results, and is read out once before them", async
   await ask(page, "氣候觀測樣本，自殺");
   await expect(spoken).toHaveText(/^如果你或身邊的人需要聊聊，.*119。.*筆/);
   await page.getByRole("button", { name: "載入更多結果" }).click();
-  await expect(page.getByText("已載入更多結果")).toBeVisible();
+  await expect(page.getByText("已載入更多結果", { exact: true })).toBeVisible();
   await expect(page.locator(".help-note")).toHaveCount(1);
   await expect(lastReply(page).locator(".help-note + .results")).toHaveCount(1);
   await expect(spoken).toHaveText(/筆/);

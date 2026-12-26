@@ -1,9 +1,11 @@
 import { inUnit } from "./duration";
 import choices from "./generated/choices";
 import limits from "./generated/limits";
-import { helpPage } from "./help/en";
+import * as help from "./help/en";
 import type { HelpFacts } from "./help/facts";
+import { helpPage } from "./help/facts";
 import type { Messages } from "./locale-zh-tw";
+import { areaLabel } from "./map-area";
 import type { NoticeCatalog } from "./search/notices";
 import { noticeLabels, unsetChoices } from "./search/notices";
 
@@ -57,12 +59,17 @@ const notices: NoticeCatalog = {
     `Changed the date range to ${start === end ? start : `${start}–${end}`}.`,
   calendar_converted: ({ value, date }) =>
     `Converted “${value}” to the Gregorian date ${date}.`,
-  ambiguous_place: ({ value, options }) =>
-    `“${value || "This area"}” can mean ${options.join(", ")}. Choose one from the Area menu.`,
+  ambiguous_place: ({ value, options, codes }) => {
+    const names = codes?.map(
+      (code, index) => areaLabel(`county:${code}`, texts()) ?? options[index],
+    );
+    const places = (names ?? options).join(", ");
+    return `“${value || "This area"}” can mean ${places}.`;
+  },
   degraded: () =>
-    "Search is busy. This time, only the words you typed were compared. No filters from your message were applied, and there is no AI summary. To filter, use the filter bar.",
+    "Search is busy. This time, we searched for your message as you typed it. No filters from it were applied, and there is no AI summary. To filter, use the filter bar.",
   plan_unavailable: () =>
-    "This time, only the words you typed were compared. No filters from your message were applied, and there is no AI summary. To filter, use the filter bar.",
+    "This time, we searched for your message as you typed it. No filters from it were applied, and there is no AI summary. To filter, use the filter bar.",
   file_contents_unavailable: () =>
     "I can’t read or calculate values from the files. Open the dataset to view the original files.",
   preference_unapplied: () =>
@@ -126,11 +133,15 @@ const en = (site: string, siteTitle: string): Messages => ({
   overviewExpand: "Show full summary",
   overviewCollapse: "Show less",
   overviewRetry: "Try again",
+  overviewRetrying: "Writing the AI summary again.",
   weakerLabel: "Possible match",
   possibleMatches: "Possible matches",
   missingFileLinks: "The catalog has no links for these files",
   namedFiles: "Files that the dataset names",
   unnamedFile: "Unnamed file",
+  cite: "Cite",
+  citeDataset: (title: string) => `Cite ${title}`,
+  citationFailed: "Couldn’t download the citation. Try again.",
   download: "Download",
   copyLink: "Copy link",
   linkCopied: "Copied. The link contains this question.",
@@ -149,6 +160,7 @@ const en = (site: string, siteTitle: string): Messages => ({
     語言: "language",
   },
   omittedOperands: {
+    place: (key: string) => areaLabel(key, texts()) ?? key,
     exclude_format: (value: string) => `exclude file format ${value}`,
     exclude_extension: (value: string) => `exclude file extension ${value}`,
     excluded_period: (value: string) => `exclude ${noticePeriod(value)}`,
@@ -167,6 +179,11 @@ const en = (site: string, siteTitle: string): Messages => ({
   locationExcluded: (label: string) => `exclude ${label}`,
   exclusionUnsupported:
     "Areas can’t be excluded yet. Results may include them.",
+  onlyFilterUnavailable:
+    "We can’t apply this filter right now, so there are no results. Please try again.",
+  filterNotice: (label: string, explanation: string) =>
+    `${label}. ${explanation}`,
+  widerResults: "The list may include other places.",
   filtersOmitted: (label: string) => `Not applied: ${label}`,
   dismissOmission: (label: string) => `Dismiss notice: ${label}`,
   keptConditions: (label: string) => `Still applied: ${label}`,
@@ -313,6 +330,9 @@ const en = (site: string, siteTitle: string): Messages => ({
   matchFormats: "Match",
   anyFormat: "Any format",
   allFormats: "All formats",
+  facetMatches: (count: number, chosen: number) =>
+    `${count ? String(count) : "No"} matching ` +
+    `${count === 1 ? "option" : "options"}. ${String(chosen)} selected.`,
   searchOptions: (name: string) => `Search ${name.toLowerCase()} options`,
   selectionLimit: "You’ve reached the limit. Remove one first.",
   moreFilters: "More filters",
@@ -321,6 +341,9 @@ const en = (site: string, siteTitle: string): Messages => ({
   formatFilter: "Format",
   applyFilters: "Apply",
   relaxHint: "Try fewer filters:",
+  withoutFilter: (label: string, count: number, topic: string) =>
+    `Remove ‘${label}’: ${String(count)} more ` +
+    `${count === 1 ? "dataset" : "datasets"} for ‘${topic}’ may fit`,
   rephraseHint: "Try other words:",
   editQuery: "Edit search",
   ...choices.en,
@@ -376,6 +399,7 @@ const en = (site: string, siteTitle: string): Messages => ({
     "The search finished, but its original results are unavailable. You can ask a follow-up, or send your question again for current results.",
   overviewBusy: "AI summaries are busy.",
   overviewUnavailable: "No AI summary for this search.",
+  overviewFailed: "We couldn’t write the AI summary.",
   retryTrackingExhausted:
     "Automatic retries have ended. You can try this search again.",
   verificationRetryLater:
@@ -399,9 +423,13 @@ const en = (site: string, siteTitle: string): Messages => ({
   conditionExpired: "Your filters changed or expired. Start a new search.",
   invalidCondition:
     "This filter couldn’t be applied. Check what you changed, and try again.",
+  invalidTimezone:
+    "The site doesn’t know the time zone of your browser. Check the time zone of your device, and try again.",
   invalidQuery: "We couldn’t read that query. Edit it and try again.",
   sessionStoreUnavailable:
     "We couldn’t verify your search conversation. Start a new search when service returns. You can still see this conversation for now.",
+  followUpUnavailable:
+    "We couldn’t update your search. You still see your earlier results.",
   searchUnavailable:
     "We couldn’t complete your search. Your filters are still in place. Try again later.",
   searchDisconnected:
@@ -481,6 +509,8 @@ const en = (site: string, siteTitle: string): Messages => ({
     north: "North latitude",
   },
   applyCoordinates: "Preview coordinates",
+  choosePlace: (place) => `Choose ${place} and search again`,
+  pickPlace: (name) => `Which place do you mean by “${name}”?`,
   chooseCounty: "Choose a city or county",
   chooseOption: "Select one",
   mapSelected: (area: string) => `Area selected: ${area}.`,
@@ -494,7 +524,8 @@ const en = (site: string, siteTitle: string): Messages => ({
   homeLink: `${siteTitle} home`,
   backToSearch: "Back to search",
   pageTopics: "Topics on this page",
-  helpPage: (facts: Omit<HelpFacts, "site">) => helpPage({ site, ...facts }),
+  helpPage: (facts: Omit<HelpFacts, "site">) =>
+    helpPage(help, { site, ...facts }),
   privacyTitle: "Data and privacy",
   queryLength: (max: number) => `Use ${max} characters or fewer.`,
   turnComplete: (text: string) => `Search complete. ${text}`,
@@ -512,6 +543,12 @@ const en = (site: string, siteTitle: string): Messages => ({
   earlierSearch: "Earlier search",
   resumedSearch:
     "The page was reloaded. You can go on asking, or go back to an earlier search.",
+  reloadUnavailable: "We couldn’t load your search just now.",
+  retryReload: "Try again",
+  startNewSearch: "Start a new search",
+  searchChanged:
+    "This search has changed since you opened it here. Try again to load the latest version.",
+  searchUpdated: "This is the latest version of your search.",
   earlierSearchUnavailable:
     "This search is no longer kept. Please enter it again.",
   unchangedWithHistory:
@@ -538,7 +575,10 @@ const en = (site: string, siteTitle: string): Messages => ({
   yourSearch: "Your search",
   stoppedWaiting: "Stopped waiting",
   describePublicDataset: "Tell us what public dataset you’re looking for.",
-  enterTopic: "Enter a dataset topic",
+  editQuestion: "Edit your question",
+  emergency: "If you’re in danger, please call your local emergency number.",
+  support:
+    "It sounds like things are very hard right now. You don’t have to face this alone.",
   distressMessage:
     "It sounds like things are very hard right now. You don’t have to face this alone. People at these numbers are there to listen.",
   helpLines: [
@@ -572,6 +612,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   searchInstead: "Search for datasets instead",
   turnQuotes: (count: number) =>
     `A new reply quotes ${String(count)} ${count === 1 ? "passage" : "passages"} from the files.`,
+  headingDetail: (detail: string) => `: ${detail}`,
   turnResults: "Search results",
   turnClarification: "Refine your search",
   turnReply: "Reply",

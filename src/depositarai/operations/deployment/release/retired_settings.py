@@ -9,6 +9,7 @@ from typing import Any
 from .commands import ReleaseError
 
 RENAMES = {
+    "site.title": "page.title",
     "monitoring": "monitoringKeepsLogs",
     "sourceLogExpiryReady": "logCleanupConfirmed",
     "cutover.publicOrigin": "entry.origin",
@@ -37,6 +38,8 @@ RENAMES = {
 
 def _parent(values: dict[str, Any], path: str, *, create: bool = False):
     *parts, key = path.split(".")
+    if path == "site.title" and not isinstance(values.get("site"), dict):
+        return {}, key
     for part in parts:
         values = (
             values.setdefault(part, {}) if create else values.get(part, {})
@@ -95,7 +98,7 @@ def migrate(
         value = source.pop(key)
         if new is None:
             if value is not True:
-                raise ReleaseError(f"{old} must be true")
+                raise ReleaseError(f"{old} is retired. Please delete it.")
             continue
         if not _rename(values, installed or {}, new, value):
             raise ReleaseError(f"{old} and {new} disagree")

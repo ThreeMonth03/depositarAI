@@ -1,11 +1,23 @@
+import { execFileSync } from "node:child_process";
+
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import type { PublicSite } from "../src/generated/public-types";
 import english from "../src/locale-en";
 import chinese from "../src/locale-zh-tw";
+import {
+  createResultExport,
+  serializeResultExport,
+} from "../src/search/export";
 import { privateAccess } from "./access-fixture";
-import { fixture, reply, results, sampleCards } from "./english-fixture";
+import {
+  conditions,
+  fixture,
+  reply,
+  results,
+  sampleCards,
+} from "./english-fixture";
 import { observeLateReply } from "./late-reply";
 
 const site: PublicSite = {
@@ -13,7 +25,9 @@ const site: PublicSite = {
   name: { zh: "開放資料", en: "Open Data" },
   title: "City Search",
 };
-const catalogLink = (page: Page) => page.locator(".site-footer .explore");
+// Help covers the search page, which keeps its own header and footer.
+const catalogLink = (page: Page) =>
+  page.locator(".site-footer .explore:visible");
 
 test("no text names our site where another one belongs", () => {
   for (const [texts, name] of [
@@ -47,6 +61,167 @@ test("the page names our site before the website answers", async ({ page }) => {
     step();
     await expect(page.getByRole("textbox")).toBeEnabled();
   }
+});
+
+test("the first HTML names the catalog before access", async ({ page }) => {
+  await page.route("**/api/access", () => {});
+  await page.route("**/?lang=en", async (route) => {
+    const response = await route.fetch();
+    const fields = {
+      title: site.title,
+      address: site.address,
+      "name.zh": site.name.zh,
+      "name.en": site.name.en,
+      "description.zh": "搜尋資料",
+      "description.en": "Find data",
+      logo: "/assets/site-12345678.png",
+    };
+    let body = await response.text();
+    for (const [key, value] of Object.entries(fields)) {
+      const data = JSON.stringify(value).replaceAll('"', "&quot;");
+      body = body.replace(
+        `<!-- site:${key} -->`,
+        `<meta name="site" data-key="${key}" content="${data}">`,
+      );
+    }
+    await route.fulfill({ response, body });
+  });
+  await page.goto("/?lang=en");
+  await expect(page.locator(".home-title")).toHaveText(site.title!);
+  await expect(page.locator(".brand-mark img").first()).toHaveAttribute(
+    "src",
+    "/assets/site-12345678.png",
+  );
+  await expect(catalogLink(page)).toHaveAttribute("href", site.address);
+  await expect(page.locator('meta[name="description"]')).toHaveAttribute(
+    "content",
+    "Find data",
+  );
+});
+
+test("Zebra Library names every page before access", async ({
+  browser,
+  baseURL,
+}) => {
+  const pages = JSON.parse(
+    execFileSync("python3", ["-B", "-m", "tests.support.zebra"], {
+      cwd: "..",
+      env: { ...process.env, PYTHONPATH: "src" },
+      encoding: "utf8",
+    }),
+  );
+  const ours = /depositar/i;
+  for (const html of [pages["index.html"], pages["404.html"]]) {
+    expect(html).not.toMatch(/\p{Script=Han}/u);
+  }
+  const home = pages["index.html"];
+  expect(home).toContain('property="og:locale" content="en_US"');
+  expect(pages["index.html"]).toContain(
+    'property="og:locale:alternate" content="zh_TW"',
+  );
+  expect(pages["index.html"]).toContain('content="Zebra Library logo"');
+  for (const html of [...pages.entry, ...pages.office, pages["404.html"]]) {
+    expect(html).toContain("Zebra Library");
+    expect(html).not.toMatch(ours);
+  }
+  expect(pages[".well-known/security.txt"]).not.toMatch(ours);
+  const time = "2026-12-01T00:00:00Z";
+  const exportData = createResultExport(
+    {
+      version: 1,
+      context_used: {
+        reference_date: "2026-12-01",
+        reference_time: time,
+        timezone: "UTC",
+      },
+      result: results({
+        cards: sampleCards(2).map((card, index) => ({
+          ...card,
+          rank: index + 1,
+          metadata_modified: time,
+        })),
+        parsed_conditions: conditions,
+      }),
+    },
+    10,
+    time,
+  );
+  expect(exportData).not.toBeNull();
+  for (const format of ["csv", "json"] as const) {
+    expect(serializeResultExport(exportData!, format).filename).not.toMatch(
+      ours,
+    );
+  }
+  for (const javaScriptEnabled of [false, true]) {
+    const context = await browser.newContext({
+      baseURL,
+      javaScriptEnabled,
+      locale: "fr",
+    });
+    await context.route("**/*", async (route) => {
+      const { pathname } = new URL(route.request().url());
+      const body = ["/", "/help", "/privacy"].includes(pathname)
+        ? pages["index.html"]
+        : pathname === "/missing"
+          ? pages["404.html"]
+          : undefined;
+      if (!body) return route.fallback();
+      return route.fulfill({
+        status: pathname === "/missing" ? 404 : 200,
+        contentType: "text/html; charset=utf-8",
+        body,
+      });
+    });
+    await context.route("**/api/access", () => {});
+    const page = await context.newPage();
+    for (const path of ["/", "/help", "/privacy", "/missing"]) {
+      await page.goto(path);
+      await expect(page).toHaveTitle(/Zebra Library/);
+      if (path !== "/missing") {
+        await expect(page.locator('meta[property="og:title"]')).toHaveAttribute(
+          "content",
+          "Zebra Library",
+        );
+        if (javaScriptEnabled) {
+          await expect(
+            page.locator(".site-header .brand-mark:visible"),
+          ).toHaveText("Zebra Library");
+          await expect(catalogLink(page)).toHaveAttribute(
+            "href",
+            "https://catalog.example.org",
+          );
+          await expect(page.locator(".examples")).toHaveCount(0);
+        }
+      }
+      expect(await page.title()).not.toMatch(ours);
+      expect(await page.locator("head").innerHTML()).not.toMatch(ours);
+      expect(await page.locator("body").innerText()).not.toMatch(ours);
+    }
+    await context.close();
+  }
+});
+
+test("a site without examples lets you edit an off-topic question", async ({
+  page,
+}) => {
+  await fixture(page, (route) =>
+    reply(route, {
+      ...results(),
+      status: "rejected",
+      search: null,
+      message: { code: "off_topic", params: {} },
+    }),
+  );
+  await page.route("**/api/access", (route) =>
+    route.fulfill({ json: { ...privateAccess, site } }),
+  );
+  await page.goto("/?lang=en");
+  await expect(page.locator(".home-title")).toHaveText(site.title!);
+  const input = page.getByRole("textbox");
+  await input.fill("Name a café");
+  await input.press("Enter");
+  await page.getByRole("button", { name: "Edit your question" }).click();
+  await expect(input).toHaveValue("Name a café");
 });
 
 test("the page takes over another site that the website names", async ({

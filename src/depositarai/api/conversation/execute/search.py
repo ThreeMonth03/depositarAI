@@ -2,13 +2,18 @@
 
 import asyncio
 import logging
-from dataclasses import replace
+import time
+from collections import Counter
 from typing import ClassVar
 
 from depositarai.api.conversation import cues
 from depositarai.api.conversation import notices as condition_notices
 from depositarai.api.conversation.agents.catalog_search import SEARCH_MODELS
-from depositarai.api.conversation.commit import PlannedSearch, record_commit
+from depositarai.api.conversation.commit import (
+    PlannedSearch,
+    pack_notices,
+    record_commit,
+)
 from depositarai.api.conversation.context import TurnContext
 from depositarai.api.conversation.flow import Piece
 from depositarai.api.conversation.translation import (
@@ -17,19 +22,30 @@ from depositarai.api.conversation.translation import (
     checked_forms,
     needs_translation,
 )
-from depositarai.api.conversation.turn.apply import without_area
+from depositarai.api.conversation.turn.apply import (
+    without_area,
+    without_place_name,
+)
 from depositarai.api.conversation.wire.condition_edits import (
+    ChoosePlace,
     ConditionEditRequest,
     RestoreCondition,
+    SetCondition,
 )
 from depositarai.api.conversation.wire.public_replies import UNAVAILABLE
-from depositarai.api.conversation.wire.turn_plan import executed_plan
 from depositarai.api.conversation.wire.turn_replies import TurnResponse
-from depositarai.api.conversation.wire.types import SearchState, TurnRequest
+from depositarai.api.conversation.wire.types import SearchState
 from depositarai.api.retrieval.candidates import SearchHints
-from depositarai.api.retrieval.conditions import public_conditions
+from depositarai.api.retrieval.conditions import (
+    executable_conditions,
+    public_conditions,
+)
+from depositarai.api.retrieval.languages import alternate_queries
 from depositarai.api.retrieval.schemas import (
+    BlockedDatasets,
+    ConditionGroup,
     Conditions,
+    FilterSuggestion,
     RetrievalRequest,
     RetrievalResponse,
     RetrievalText,
@@ -38,9 +54,10 @@ from depositarai.api.retrieval.search_run import RetrievalFailure
 from depositarai.api.shared.backend import BackendFailure
 from depositarai.api.shared.catalog import withdrawals
 from depositarai.api.shared.session_cache import has_time_left
+from depositarai.catalog.query import normalize_query
 from depositarai.conditions.clock import normalize_context
 
-from .periods import BrowseAreaUnavailableError, browse_search
+from .periods import browse_search
 from .ranking_text import subject_text, with_preferred_area
 from .resources import link_resources
 
@@ -70,7 +87,10 @@ class Search(Piece):
                 value.plan.action,
                 turn.request.state,
                 reply.state,
-                value.omitted,
+                [*value.omitted, "place"]
+                if reply.search
+                and "condition_filter_unavailable" in reply.search.warnings
+                else value.omitted,
             )
         return "reply", reply
 
@@ -78,34 +98,8 @@ class Search(Piece):
 async def _search(turn: TurnContext, planned: PlannedSearch) -> TurnResponse:
     """List the newest matches without a subject, or rank by the subject."""
     if planned.state.browse:
-        try:
-            return await _browse(turn, planned)
-        except BrowseAreaUnavailableError:
-            state = planned.state
-            if state.has_map_area or not isinstance(turn.request, TurnRequest):
-                return turn.response("unavailable", UNAVAILABLE)
-        planned = _without_area(turn, planned)
-        turn.plan = planned.plan
-        if planned.state.browse:
-            return await _browse(turn, planned)
+        return await _browse(turn, planned)
     return await _rank(turn, planned)
-
-
-def _without_area(turn: TurnContext, planned: PlannedSearch):
-    """Drop an area that cannot be checked, and say so."""
-    state = planned.state.with_place(None)
-    if state == SearchState(browse=True):
-        # The name of the area is then the only subject.
-        state = SearchState(topic=turn.request.query)
-    return replace(
-        planned,
-        plan=executed_plan(planned.previous, state, planned.plan.action),
-        notices=[
-            condition_notices.omitted_notice(["地區"]),
-            *planned.notices,
-        ],
-        omitted=[*planned.omitted, "place"],
-    )
 
 
 async def _browse(turn: TurnContext, planned: PlannedSearch):
@@ -192,21 +186,67 @@ async def _found(
     search = await link_resources(
         turn.settings, turn.request, search, planned.state
     )
+    if text is not None and not planned.exact_ids:
+        await suggest_removals(turn, search, text)
     if ranking_query == planned.state.topic:
         ranking_query = None
     if not withdrawals(turn.settings).ids.isdisjoint(
         card.dataset_id for card in search.cards
     ):
         return _refusal(turn, RetrievalFailure.ELIGIBILITY)
+    notices = list(planned.notices)
+    if "condition_filter_unavailable" in search.warnings:
+        notices.insert(0, condition_notices.unchecked_area(search))
     return turn.response(
         "ok",
         f"找到 {len(search.cards)} 筆資料集。",
         state=planned.state,
         search=search,
-        notices=list(planned.notices),
+        notices=pack_notices(notices),
         retrieval_text=text,
         ranking_query=ranking_query,
     )
+
+
+async def suggest_removals(
+    turn: TurnContext, search: RetrievalResponse, text: RetrievalText
+):
+    if (
+        len(search.cards) >= 3
+        or search.applied_conditions is None
+        or "filter_suggestions" not in getattr(turn.backend, "operations", ())
+    ):
+        return
+    remaining = turn.deadline - time.monotonic() - 1
+    if remaining <= 0:
+        return
+    conditions = executable_conditions(search.applied_conditions.model_dump())
+    try:
+        result = await turn.call(
+            "filter_suggestions",
+            {
+                "query": normalize_query(text.query),
+                "alternates": alternate_queries(text),
+                "conditions": conditions,
+                "withdrawn": sorted(withdrawals(turn.settings).ids),
+            },
+            min(0.5, remaining),
+        )
+        blocked = BlockedDatasets.model_validate(result)
+        if blocked.manifest_sha256 != search.catalog_manifest_sha256:
+            return
+        excluded = withdrawals(turn.settings).ids.union(
+            card.dataset_id for card in search.cards
+        )
+    except (RuntimeError, ValueError, TypeError, KeyError, TimeoutError):
+        return
+    counts: Counter[ConditionGroup] = Counter(
+        group for key, group in blocked.groups.items() if key not in excluded
+    )
+    search.filter_suggestions = [
+        FilterSuggestion(group=group, count=count)
+        for group, count in counts.most_common(2)
+    ]
 
 
 async def _subject_text(
@@ -220,7 +260,14 @@ async def _subject_text(
             # These forms already belong to the restored area and lunar date.
             return saved
         forms = [saved.query_zh or "", *saved.query_en]
-        if (area := request.state.place) != state.place:
+        if isinstance(request.edit, SetCondition) and isinstance(
+            request.edit.value, ChoosePlace
+        ):
+            forms = [
+                without_place_name(form, request.edit.value.name)
+                for form in forms
+            ]
+        elif (area := request.state.place) != state.place:
             forms = [without_area(form, area) for form in forms]
         chinese, *english = forms
         return subject_text(

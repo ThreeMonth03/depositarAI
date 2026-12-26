@@ -10,11 +10,11 @@ from __future__ import annotations
 import os
 import re
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
-from depositarai.serialization import strict_json
+from depositarai.serialization import compact_json, strict_json
 
 _LISTS = {"keywords", "language", "data_type"}
 _DATES = {"start_time", "end_time", "created_time"}
@@ -153,7 +153,21 @@ def _match(values: Iterable[Any], pattern: str) -> bool:
     )
 
 
-def read_site(raw: bytes) -> Site:
+def page_title(value: Any) -> str:
+    if not _match([value], r"\S(?:.{0,38}\S)?"):
+        raise SiteError(f"page.title: expected {_EXPECTED['title']}")
+    return value
+
+
+def catalog_source(value: Any):
+    """Compare the catalog settings independently of the page title."""
+    if not value:
+        return ""
+    raw = value.encode() if isinstance(value, str) else compact_json(value)
+    return compact_json(read_site(raw).source()).decode()
+
+
+def read_site(raw: bytes, *, built_in: bool = False) -> Site:
     """Read a site file, and name each key and value that isn't right.
 
     An address can contain a password, so no message repeats a value. It shows
@@ -165,6 +179,7 @@ def read_site(raw: bytes) -> Site:
             raise ValueError("expected a JSON object")
         if unknown := given.keys() - _EXPECTED.keys():
             raise ValueError(f"unknown key {min(unknown)!r:.42}")
+        # Remove after 2027-03-31: earlier site files carry the title.
         site = Site(**given)
         table = site.fields if isinstance(site.fields, dict) else {}
         good = {
@@ -193,13 +208,22 @@ def read_site(raw: bytes) -> Site:
             raise ValueError("; ".join(wrong))
     except (ValueError, TypeError) as error:
         raise SiteError(f"site file: {error}") from None
+    if (
+        not built_in
+        and "title" not in given
+        and site.address != BUILT_IN.address
+    ):
+        return replace(site, title=site.name["en"])
     return site
 
 
 # The page is built with this address and these names.
-BUILT_IN = read_site(Path(__file__).with_name("site.json").read_bytes())
+_default = Path(__file__).with_name("site.json").read_bytes()
+BUILT_IN = read_site(_default, built_in=True)
 _given = os.environ.get("DEPOSITAR_SITE")
 SITE = read_site(_given.encode()) if _given else BUILT_IN
+if _title := os.environ.get("DEPOSITAR_PAGE_TITLE"):
+    SITE = replace(SITE, title=page_title(_title))
 # What the page has to know, if the website runs with another site.
 PUBLIC = (
     {}

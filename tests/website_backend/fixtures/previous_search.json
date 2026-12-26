@@ -1,0 +1,66 @@
+{
+  "session": {
+    "owner": null,
+    "network": null,
+    "schema_version": 5,
+    "state": {
+      "topic": "河川水質",
+      "time": {
+        "start": "2020",
+        "end": "2025"
+      },
+      "formats": {
+        "mode": "any",
+        "include": [
+          "CSV"
+        ],
+        "exclude": []
+      },
+      "extensions": null,
+      "unapplied_time": null
+    },
+    "retrieval_text": null,
+    "version": 1,
+    "history": [
+      {
+        "version": 1,
+        "state": {
+          "topic": "河川水質",
+          "time": {
+            "start": "2020",
+            "end": "2025"
+          },
+          "formats": {
+            "mode": "any",
+            "include": [
+              "CSV"
+            ],
+            "exclude": []
+          },
+          "extensions": null,
+          "unapplied_time": null
+        },
+        "retrieval_text": null
+      }
+    ],
+    "has_previous_results": true,
+    "previous_dataset_ids": [
+      "00000000-0000-4000-8000-000000000001"
+    ],
+    "focused_dataset_id": null,
+    "record_question": null,
+    "message": "找河川水質 CSV",
+    "overview": {
+      "query": "找河川水質 CSV",
+      "catalog_manifest_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "dataset_ids": [
+        "00000000-0000-4000-8000-000000000001"
+      ]
+    },
+    "overview_version": 1,
+    "client": "33333333333333333333333333333333",
+    "last_attempt": "22222222222222222222222222222222",
+    "snapshot_id": "11111111111111111111111111111111"
+  },
+  "snapshot": "eAGdVE1vEzEQ/SvIV7J0s6JVyQ2BOCNRcamqlet1Eitee7G9/YoilStcuSI4UYqQQBQBB/5O0/wM3ng/lFaqVLGKsmt75s3MmzeeMycPlFfWsBHjd3zYAF6+1oGN5swHHmoPbzvDfim95xOJ5fLP19X5p9XnN8vX33BAZties2ArJej8x8Xl7/fL7z9XF19wHlQZj2HngMuyNEuxLU3RLDbZYsDG1pU8INiclbagKNwcw0oZoWta77InL16yPfgddTt78JNHQRoqEq6m1nrAasOrSitZ5E1g2oWhl9yJKeHzSuUH0rXMDBHEyVe19CFXlFGluTJJa05nPYn7d3yAKHjg2k7ykhs1Jmg/5dnmFuDviHGrGcA7ghS+r/eokKLreF+A4K4AObtz5riZsdFwwApk52Vbb9o+Cb2Th/S3TX+0bB/iKKigqS03mls7jc2NFrF7J+ThjaoqSR1f91mdnUI/l6d/YWHdBPyc8ID+oVtNgKuP767Ofy3PPyzP3t4jHK2ENCJKKDZIiGT/OGpGaZkLWxvEyKJwbe2EzHstNZoZsOdPn5FyShk4JZqDQDWGQpAaxLiVpI+SYbqTpqP4o2JlWVnHNdChlKj6OA636HetDcKWlZaYB+zFbBCji0s5Y7qaJIU1AeJFY5AZFoWKLPT9NDbkYirFDGmuG1QYIhqTxQJ+1FFlJohhK4xBlHgy5cdAEbPEuTFcHQows/wasKsNgXJEBSE9iemAHXJngEiCAT4mCIu8pIAYb2ga+nmQoo42/bz2RGMzeUgNK3DWFtN4xelvDTSnPjaLvkvN8uYgI0Y3x+uAra/SQbrcC5SN4o01RHhv14gihselQlOPymozM/YQlyG+bR28olsF3+tEj6g0J7U84Ab0N9Iaxj3u40XahlonJh7/zyWByJB2pBoY1xnFtMqxdCT89h5rpTpM0mxnmDVSvd8LFiyfEAsj9tgrvrHDVSXpftBWQMbU5OY2XEfJWsHfT7cBF6XShSQHYDXTQSHZYvEPOXo19Q=="
+}

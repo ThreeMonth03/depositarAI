@@ -64,7 +64,8 @@ CHANGES = (
     "Retrieval replies use api_version 1. The version endpoint reports "
     "free_text_search_answers separately from dataset_overview.",
     "Cards can carry file access, the relation to the requested period, "
-    "matching CSV column indices and the processing steps.",
+    "matching CSV column indices, processing steps and citation details. "
+    "A short result list can suggest up to two filters to remove.",
 )
 CONVERSATION_CONTRACT_VERSION = 4 + len(CHANGES)
 

@@ -30,6 +30,7 @@ class Record:
     files: tuple[str, ...] = ()
     # Alternate links are only in the source, outside the cleaned record.
     has_alternate_link: bool = False
+    recipe_version: int | None = None
     # Why a step left out what it had found. The manifest counts them.
     refused: set[str] = field(default_factory=set)
 
@@ -180,7 +181,10 @@ class FileAccess(Step):
 
     def find(self, record: Record):
         files = record.catalog["resources"]
-        if record.has_alternate_link or any(map(file_urls, files)):
+        if record.has_alternate_link or any(
+            file_urls(file, recipe_version=record.recipe_version)
+            for file in files
+        ):
             return "available"
         if files and all(
             file["description"].startswith(_NOT_PUBLIC) for file in files

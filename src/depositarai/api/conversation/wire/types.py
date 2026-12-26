@@ -12,10 +12,10 @@ from depositarai.api.retrieval.schemas import (
     QueryContext,
     RetrievalText,
 )
+from depositarai.api.retrieval.schemas import DatasetId as DatasetId
 from depositarai.api.shared.dates import Interval
 from depositarai.api.shared.schemas import OMITTED, StrictModel
 from depositarai.catalog.query import MAX_QUERY_CHARS, MAX_TOP_K
-from depositarai.ckan_ids import UUID_PATTERN
 from depositarai.conditions.query import (
     MAP_AREA,
     PLACE_KEY,
@@ -25,6 +25,11 @@ from depositarai.conditions.query import (
 from depositarai.query_text import checked_query
 
 from .agent_settings import Name
+
+# A message can set the same years. The catalog has old maps from 1623 on. An
+# earlier number is often an age or a count, as in 千年神木 and 1000 大企業.
+MIN_CONDITION_YEAR = 1600
+MAX_CONDITION_YEAR = 2100
 
 
 class LunarTime(StrictModel):
@@ -57,10 +62,20 @@ class PlaceAnchor(StrictModel):
     confidence: Literal["verified"] = "verified"
 
 
-PLACE_FIELDS = ("place", "place_anchor", "place_source")
+class PlaceOptions(StrictModel):
+    """The subject and area keys that a choice in this search can set."""
+
+    topic: str = Field(max_length=MAX_QUERY_CHARS)
+    areas: list[Annotated[str, Field(pattern=PLACE_KEY)]] = Field(min_length=2)
+
+
+PLACE_FIELDS = ("place", "place_anchor", "place_source", "place_choices")
 
 
 class SearchState(CatalogConditions):
+    place_choices: dict[str, PlaceOptions] = Field(
+        default_factory=dict, exclude_if=lambda value: not value
+    )
     place: Annotated[str, Field(pattern=PLACE_KEY)] | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
@@ -99,6 +114,7 @@ class SearchState(CatalogConditions):
         return self.updated(
             {
                 "place": area,
+                "place_choices": {},
                 "place_anchor": None,
                 "place_source": source if is_map_area(area) else None,
             }
@@ -135,9 +151,6 @@ class ConditionChanges(StrictModel):
     added: SearchState
     removed: SearchState
     kept: SearchState
-
-
-DatasetId = Annotated[str, Field(pattern=rf"^{UUID_PATTERN}$")]
 
 
 class EligibilityCheck(StrictModel):

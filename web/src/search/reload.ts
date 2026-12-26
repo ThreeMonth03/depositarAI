@@ -1,41 +1,59 @@
 import type { Session } from "../api/endpoints";
+import { ApiError } from "../api/errors";
 import { request } from "../api/http";
+import limits from "../generated/limits";
 import { isPublicSessionStatus } from "../generated/public-validators.mjs";
 
 // The tab holds only the handle. The server checks ownership, expiry and
 // the available versions again before returning any topic or condition.
 const key = "depositar.search";
 
-export function rememberForReload(session: Session | null, expires: number) {
+type Handle = { token: string; expiresAt: number };
+
+function isReload() {
+  const navigation = performance.getEntriesByType("navigation")[0];
+  return (
+    navigation instanceof PerformanceNavigationTiming &&
+    navigation.type === "reload"
+  );
+}
+
+export function rememberForReload(saved?: Handle) {
   try {
-    if (session && expires > Date.now())
-      sessionStorage.setItem(key, `${String(expires)}:${session.token}`);
+    if (saved)
+      sessionStorage.setItem(key, `${String(saved.expiresAt)}:${saved.token}`);
     else sessionStorage.removeItem(key);
   } catch {
     // The search still works in memory when the browser blocks storage.
   }
 }
 
-export function takeReloadToken() {
+export function readReload(returning = false): Handle | undefined {
   try {
     const stored = sessionStorage.getItem(key);
-    sessionStorage.removeItem(key);
     if (!stored || location.pathname !== "/") return undefined;
-    const navigation = performance.getEntriesByType("navigation")[0];
-    if (
-      !(navigation instanceof PerformanceNavigationTiming) ||
-      navigation.type !== "reload"
-    )
-      return undefined;
+    if (!returning && !isReload()) return undefined;
     const [expires, token] = stored.split(":");
-    if (Number(expires) > Date.now()) return token;
+    const expiresAt = Number(expires);
+    // The page says that an expired search is no longer kept.
+    if (token && expiresAt <= Date.now() + limits.searchMinutes * 60_000)
+      return { token, expiresAt };
   } catch {
     // No session can be resumed without the tab's handle.
   }
   return undefined;
 }
 
-export async function resumeSearch(token: string, signal: AbortSignal) {
+export function searchEnded(error: unknown) {
+  return (
+    error instanceof ApiError &&
+    ((error.status === 410 && error.code === "session_expired") ||
+      (error.status === 401 && error.code === "session_required"))
+  );
+}
+
+export async function resumeSearch(saved: Handle, signal: AbortSignal) {
+  const { token, expiresAt } = saved;
   const started = Date.now();
   const value = await request<unknown>(
     "/api/session",
@@ -45,9 +63,20 @@ export async function resumeSearch(token: string, signal: AbortSignal) {
     10_000,
     signal,
   );
-  if (!isPublicSessionStatus(value) || !value.resume || !value.trace)
+  if (!isPublicSessionStatus(value) || !value.trace || value.status)
     throw new Error("invalid_session_response");
+  if (!value.resume) return null;
   const { searches, ...settings } = value.resume;
+  if (
+    settings.version > settings.max_turns ||
+    searches.some(
+      (search, index) =>
+        search.version > settings.version ||
+        search.version <= (searches[index - 1]?.version ?? 0),
+    )
+  )
+    throw new Error("invalid_session_response");
   const session: Session = { ...settings, token, trace: value.trace };
-  return { session, searches, started };
+  const deadline = Math.min(expiresAt, started + session.expires_in * 1000);
+  return { session, searches, expiresAt: deadline };
 }

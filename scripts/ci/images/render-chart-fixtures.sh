@@ -26,7 +26,7 @@ observability() {
 }
 
 k3s k3s-full -f tests/deployment/k3s/values-listener.yaml
-k3s k3s-my-site -f deploy/k3s/my-site.yaml
+k3s k3s-my-site -f deploy/k3s/my-site/site.yaml
 k3s k3s-eligibility --set \
   eligibility.metricsNamespace=fixture-observability,eligibility.metricsRelease=fixture,refresh.user=fixture-refresh
 

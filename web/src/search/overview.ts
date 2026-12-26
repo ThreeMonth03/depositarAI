@@ -3,6 +3,7 @@ import { useRef } from "react";
 import type { Session } from "../api/endpoints";
 import {
   ApiError,
+  classifySearchError,
   isPublicEntryMaintenance,
   maintenanceMessage,
 } from "../api/errors";
@@ -10,6 +11,7 @@ import { request } from "../api/http";
 import {
   BUSY_RETRY_ATTEMPTS,
   decodeOverview,
+  manualRetryUntil,
   retryWhileBusy,
 } from "../api/turn";
 import type { LocalizedText } from "../locale";
@@ -17,28 +19,53 @@ import { getLocale } from "../locale";
 import type { OverviewView } from "./messages";
 
 type OverviewTarget = { session: Session; version: number; cited: number };
-const unavailable = {
+const empty = {
   state: "failed",
   message: (m) => m.overviewUnavailable,
   retry: false,
 } satisfies OverviewView;
 
+function superseded(error: unknown) {
+  return (
+    error instanceof ApiError &&
+    error.status === 409 &&
+    error.code === "overview_unavailable"
+  );
+}
+
 /** Only a request the website did not accept can be sent again. */
 function failureOf(err: unknown) {
+  if (
+    err instanceof ApiError &&
+    err.status === 429 &&
+    err.code === "rate_limited"
+  ) {
+    return {
+      state: "failed" as const,
+      message: classifySearchError(err).message,
+      retry: true,
+      until: manualRetryUntil(err),
+    };
+  }
   const maintenance = isPublicEntryMaintenance(err);
   const isBusy = err instanceof ApiError && err.status === 429;
   const message: LocalizedText = maintenance
     ? maintenanceMessage(err)
     : isBusy
       ? (m) => m.overviewBusy
-      : (m) => m.overviewUnavailable;
-  return { state: "failed" as const, message, retry: maintenance || isBusy };
+      : (m) => m.overviewFailed;
+  return {
+    state: "failed" as const,
+    message,
+    retry: maintenance || isBusy,
+    until: manualRetryUntil(err),
+  };
 }
 
 /** Ask for the AI summary of a reply, and offer to ask again if it fails. */
 export function useOverviews(
   isOpen: (session: Session) => boolean,
-  show: (id: string, overview: OverviewView) => void,
+  show: (id: string, overview?: OverviewView) => void,
 ) {
   // Only the current version can offer a retry. Earlier requests can still
   // finish and attach a summary to their own cards.
@@ -46,10 +73,10 @@ export function useOverviews(
 
   // The website allows one overview per turn. It runs beside the next turn,
   // so it never sets the turn's busy flag; a reset or expiry discards it.
-  async function load(id: string, target: OverviewTarget) {
+  async function load(id: string, target: OverviewTarget, retry = false) {
     const locale = getLocale();
     const isCurrent = () => isOpen(target.session);
-    show(id, { state: "loading" });
+    show(id, { state: "loading", retry });
     try {
       const sent = await retryWhileBusy(
         () => {
@@ -73,14 +100,15 @@ export function useOverviews(
         id,
         overview.status === "ok"
           ? { state: "ready", sentences: overview.sentences }
-          : unavailable,
+          : empty,
       );
     } catch (err) {
       if (!isCurrent()) return;
-      const failure =
-        target.session.version === target.version
-          ? failureOf(err)
-          : unavailable;
+      if (target.session.version !== target.version || superseded(err)) {
+        show(id);
+        return;
+      }
+      const failure = failureOf(err);
       if (failure.retry) offer.current = { id, target };
       show(id, failure);
     }
@@ -94,13 +122,13 @@ export function useOverviews(
       const pending = offer.current;
       if (pending?.id !== id) return;
       offer.current = null;
-      void load(id, pending.target);
+      void load(id, pending.target, true);
     },
     advance(version: number) {
       const pending = offer.current;
       if (!pending || pending.target.version === version) return;
       offer.current = null;
-      show(pending.id, unavailable);
+      show(pending.id);
     },
     forget: () => {
       offer.current = null;

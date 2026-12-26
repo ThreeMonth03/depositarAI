@@ -4,56 +4,84 @@ The refresh works in the folder of the site. It runs from this checkout and
 with the kubeconfig of this user.
 """
 
+import fcntl
 import os
 import pwd
 import subprocess
 import sys
 from collections.abc import Mapping
-from contextlib import suppress
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import Any
 
 from depositarai.operations.catalog import build_index, build_records
 from depositarai.operations.deployment.install import catalog, inputs
 from depositarai.operations.deployment.refresh import status
-from depositarai.operations.deployment.refresh.record import API, START, STATE
+from depositarai.operations.deployment.refresh.record import (
+    API,
+    SETTINGS,
+    START,
+    STATE,
+)
 from depositarai.operations.deployment.release import units
 from depositarai.operations.deployment.release.commands import _require
 from depositarai.operations.deployment.release.settings import get
 
-SETTINGS = "refresh-settings.json"
 RELEASE = "depositarai.operations.deployment.release.run"
 # systemd has a file here for each user whose timers go on after a logout.
 LINGER = Path("/var/lib/systemd/linger")
 
 
-def require_prepared(folder: Path):
-    """Refuse a machine on which the timers can't always run for this site."""
+@contextmanager
+def reserve_timers(folder: Path):
+    """Keep the check and the installation of the shared timers together."""
     lingers = (LINGER / pwd.getpwuid(os.getuid()).pw_name).exists()
     able = lingers and os.access(status.STATUS_FILE.parent, os.W_OK)
     _require(able, "the machine isn't prepared for the nightly refresh")
-    others = holder() not in (None, folder)
-    _require(not others, "another site here has the nightly refresh")
+    # The site lock alone can't exclude an install in another folder.
+    fd = os.open(status.STATUS_FILE.parent, os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise ValueError(
+                "another site here has the nightly refresh"
+            ) from None
+        _require(
+            holder() in (None, folder),
+            "another site here has the nightly refresh",
+        )
+        yield
+    finally:
+        os.close(fd)
 
 
 def holder():
     """Return the folder of the site whose refresh is on, or None."""
-    if not (units.user_unit_directory() / units.SERVICE).exists():
+    directory = units.user_unit_directory()
+    services = [
+        name
+        for name in (units.SERVICE, units.VISIBILITY)
+        if (directory / name).exists()
+    ]
+    if not services or not units.is_on():
         return None
-    return units.installed_refresh()[1].parent if units.is_on() else None
+    roots = {units.installed_refresh(name)[1].parent for name in services}
+    _require(len(roots) == 1, "another site here has the nightly refresh")
+    return roots.pop()
 
 
-def turn_on(
+def configure(
     folder: Path,
     namespace: str,
     record: Mapping[str, Any],
-    embedding: Mapping[str, Any],
+    embedding: Mapping[str, Any] | None,
     files: Mapping[str, Any],
 ):
-    """Write what the refresh reads, and start its timers.
+    """Write the settings for withdrawals, and start timers if requested.
 
     :param record: the first catalog of the site, and the version that runs
-    :param embedding: the image and the settings that compute the vectors
+    :param embedding: the model for a refresh, or None for manual use only
     :param files: the limits for reading files of new datasets
     """
     site = os.environ.get("DEPOSITAR_SITE", "")
@@ -68,18 +96,37 @@ def turn_on(
     value = {
         "environment": site,
         "root": str(folder),
-        "cache_claim": "cache",
         "kubeconfig": str(Path(os.environ["KUBECONFIG"]).absolute()),
         "api_key": str(private / "api_key"),
-        "admin_password": str(private / "index-admin"),
-        "ca": str(private / inputs.INDEX_CA),
-        "embedding": embedding,
         "seed": seed,
-        "files": files,
     }
+    if embedding is not None:
+        value.update(
+            {
+                "cache_claim": "cache",
+                "admin_password": str(private / "index-admin"),
+                "ca": str(private / inputs.INDEX_CA),
+                "embedding": embedding,
+                "files": files,
+            }
+        )
     build_records.write_record(folder, SETTINGS, value, replace=True)
+    if embedding is None:
+        if holder() == folder:
+            units.switch_timers("disable")
+        return
+    _start(folder, namespace, seed, site)
+
+
+def _start(
+    folder: Path,
+    namespace: str,
+    seed: Mapping[str, Any],
+    site: Mapping[str, str],
+):
     if not (folder / STATE).exists():
         # The image that made the vectors, which can be older than this one
+        work = folder / "build" / seed["bundle_id"]
         made = catalog.read(work, catalog.SERVICE)["embedding"]["services"]
         image = made["ollama-embedding"]["image"]
         inputs.write(folder / units.COMPARED, image.rpartition("@")[2])

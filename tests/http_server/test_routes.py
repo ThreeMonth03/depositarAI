@@ -70,6 +70,7 @@ def gateway_methods():
         "/.well-known/security.txt",
         "/social-preview.png",
         "/catalog.sqlite.gz",
+        "/skills/ckan-catalog/SKILL.md",
         "/*",
     }
     gateway = {}

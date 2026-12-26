@@ -5,7 +5,11 @@ import os
 import sys
 from pathlib import Path
 
-from depositarai.operations.deployment import edge_tls_ssh, office_proxy_config
+from depositarai.operations.deployment import (
+    edge_tls_ssh,
+    office_proxy_config,
+    page,
+)
 from depositarai.operations.deployment import proxy_tls_config as tls
 from depositarai.serialization import canonical_json
 
@@ -27,6 +31,7 @@ def main():
     vm.add_argument(
         "--vm-bind-address", help="office IPv4 in ssh-reverse mode"
     )
+    vm.add_argument("--site", type=Path)
     vm.add_argument("--public-origin", required=True)
     vm.add_argument(
         "--allow-client-cidr",
@@ -77,12 +82,18 @@ def _operate(options: argparse.Namespace):
     if options.action == "run-reverse":
         command = edge_tls_ssh.reverse_command(options.settings)
         return os.execv(command[0], command)
+    values = {}
+    if options.site:
+        import yaml
+
+        values = yaml.safe_load(options.site.read_text())
     sys.stdout.buffer.write(
         office_proxy_config.render_vm(
             options.public_origin,
             options.origin_name,
             options.origin_address,
             options.origin_port,
+            title=page.read_page(values)["title"],
             transport=options.transport,
             vm_bind_address=options.vm_bind_address,
             client_cidrs=options.allow_client_cidr,

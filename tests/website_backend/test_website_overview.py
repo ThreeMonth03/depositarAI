@@ -30,7 +30,7 @@ from depositarai.website_backend.app import create_app
 from depositarai.website_backend.boundary import problem
 from depositarai.website_backend.redis_sessions import RedisSessions
 from depositarai.website_backend.sessions import Session, Sessions
-from depositarai.website_backend.turn import admitted_overview
+from depositarai.website_backend.turn import _commit_results, admitted_overview
 from depositarai.website_backend.upstream import (
     Upstream,
     UpstreamError,
@@ -282,6 +282,26 @@ class OverviewUpstream(FakeUpstream):
         if self.overview_error:
             raise self.overview_error
         return self.sentences
+
+
+def test_no_overview_of_a_list_missing_a_requested_filter():
+    from depositarai.api.conversation.engine import ConversationEngine
+    from depositarai.api.conversation.wire.types import TurnRequest
+
+    settings = Settings(
+        "b" * 40, "b" * 64, Path("catalog"), Path("key"), True, 20
+    )
+    engine = ConversationEngine(settings, ScoredFixture())
+    query = "只限宜蘭縣的氣候資料"
+    result = asyncio.run(engine.turn(TurnRequest(query="找氣候資料"), "test"))
+    search = result.search
+    assert search is not None and search.relevant_count
+    search.warnings.append("condition_filter_unavailable")
+    result.state = result.state.with_place("county:10002")
+    search.parsed_conditions.place = "county:10002"
+    session = Session(expires=0)
+    _commit_results(session, result, query)
+    assert session.overview is None
 
 
 class WebOverviewTests(unittest.TestCase):

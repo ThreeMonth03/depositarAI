@@ -7,14 +7,14 @@ import { useMessages } from "./locale";
 import { conditionChips } from "./result-conditions";
 import type { SearchMessage } from "./search/messages";
 
-function describe(state: SearchState) {
+export function describeSearch(state: SearchState, separator = " · ") {
   return [
     state.topic,
     ...conditionChips(state).map(({ label }) => label()),
     state.unapplied_time?.text,
   ]
     .filter(Boolean)
-    .join(" · ");
+    .join(separator);
 }
 
 export function RestoreSearch({
@@ -42,7 +42,7 @@ export function RestoreSearch({
   const state = source.savedSearch?.state ?? source.result?.state;
   const version = source.searchVersion;
   if (!state || !version) return null;
-  const description = describe(state);
+  const description = describeSearch(state);
   return (
     <button
       ref={trigger}
@@ -54,7 +54,7 @@ export function RestoreSearch({
         if (disabled) return;
         event.currentTarget.focus({ preventScroll: true });
         void onEdit({ op: "restore", version }, (messages) =>
-          messages.restoredSearch(describe(state)),
+          messages.restoredSearch(describeSearch(state)),
         );
       }}
     >
@@ -89,7 +89,7 @@ export function EarlierResults({
   if (!children)
     return (
       <div className="previous-results">
-        <p>{describe(state)}</p>
+        <p>{describeSearch(state)}</p>
         {action}
       </div>
     );

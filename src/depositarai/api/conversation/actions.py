@@ -21,13 +21,20 @@ from .commit import (
 )
 from .context import TurnContext
 from .flow import Piece
+from .notices import place_notices
 from .planning import Planned
-from .turn.apply import Applied, apply_roles, without_area
+from .turn.apply import (
+    Applied,
+    apply_roles,
+    without_area,
+    without_open_names,
+)
 from .turn.roles import (
     SEARCH_KINDS,
     narrowed,
 )
 from .wire.condition_edits import (
+    ChoosePlace,
     ConditionEdit,
     ConditionEditRequest,
     InvalidCatalogConditionError,
@@ -102,7 +109,10 @@ class EditConditions(Piece):
         with observe_stage("Check"):
             await self._check_catalog_values(turn, value.edit)
         if isinstance(value.edit, RestoreCondition):
-            return "edited", PlannedSearch(value.plan(), value.state)
+            plan = value.plan()
+            return "edited", PlannedSearch(
+                plan, value.state, notices=place_notices(value.edit.state)
+            )
         exact_ids: Sequence[str] = ()
         if isinstance(value.edit, RepeatCondition):
             turn.shown_ids = value.previous_dataset_ids
@@ -112,12 +122,18 @@ class EditConditions(Piece):
             )
         previous = value.state
         state = value.plan().apply(previous)
-        if state.place != previous.place:
+        choosing = isinstance(value.edit, SetCondition) and isinstance(
+            value.edit.value, ChoosePlace
+        )
+        if choosing:
+            state = without_open_names(state)
+        elif state.place != previous.place:
             topic = without_area(previous.topic, previous.place)
             state = state.updated({"topic": topic or previous.topic})
         return "edited", PlannedSearch(
             executed_plan(previous, state, "refine"),
             previous,
+            notices=place_notices(state),
             exact_ids=exact_ids,
         )
 

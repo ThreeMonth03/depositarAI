@@ -58,6 +58,7 @@ from depositarai.api.conversation.wire.types import (
 from depositarai.api.retrieval import index as retrieval_index
 from depositarai.api.retrieval.facets import FacetLabels
 from depositarai.api.retrieval.metadata import (
+    MAX_TURN_CITATION_BYTES,
     MAX_TURN_LANGUAGE_BYTES,
     MAX_TURN_PRESENTATION_BYTES,
     card_presentation_bytes,
@@ -85,13 +86,18 @@ from depositarai.website_backend.public_reply import (
     data_version,
     filter_headers,
 )
-from depositarai.website_backend.sessions import SessionError, Sessions
+from depositarai.website_backend.sessions import (
+    Session,
+    SessionError,
+    Sessions,
+)
 from depositarai.website_backend.settings import WebSettings
 from depositarai.website_backend.turn import _commit_catalog_turn
 from depositarai.website_backend.upstream import (
     Upstream,
     UpstreamError,
 )
+from depositarai.website_backend.user_turn import upstream_turn, user_turn
 from tests.support.asgi_client import ASGITestClient
 from tests.support.dataset_fixtures import (
     IDS,
@@ -458,6 +464,49 @@ class PublicReplyTests(unittest.TestCase):
 
 
 class SessionTests(unittest.TestCase):
+    def test_place_edit_only_accepts_the_offered_name_and_code(self):
+        store = Sessions()
+        session = Session(
+            expires=100,
+            state=SearchState.model_validate(
+                {
+                    "topic": "中正區 道路",
+                    "place_choices": {
+                        "中正區": {
+                            "topic": "道路",
+                            "areas": ["near:10017010", "near:63000050"],
+                        }
+                    },
+                }
+            ),
+        )
+        value = {"group": "place_choice", "name": "中正區", "code": "63000050"}
+
+        def submit(fields: dict[str, str]):
+            payload = user_turn(
+                {"version": 0, "edit": {"op": "add", "value": fields}}
+            )
+            context = {
+                "reference_time": "2026-09-18T00:00:00Z",
+                "timezone": "Asia/Taipei",
+            }
+            return upstream_turn(payload, session, store, context)
+
+        for wrong in (
+            {"code": "63000030"},
+            {"name": "東區"},
+            {"area": "county:63000050"},
+            {"intent": "only"},
+        ):
+            with self.subTest(wrong=wrong), self.assertRaises(SessionError):
+                submit(value | wrong)
+        request = submit(value)
+        self.assertIsInstance(request, ConditionEditRequest)
+        session.state = request.plan().apply(session.state)
+        self.assertEqual("near:63000050", session.state.place)
+        with self.assertRaises(SessionError):
+            submit(value)
+
     def test_catalog_reference_with_search_plan_starts_a_new_question(self):
         store = Sessions()
         session = store.get(store.create())
@@ -1906,6 +1955,52 @@ class WebHTTPTests(unittest.TestCase):
 
         self.upstream.turn = turn
         return backend
+
+    @patch.object(FacetLabels, "supports_place", True)
+    @patch.object(FacetLabels, "supports_place", True)
+    def test_place_choice_belongs_to_the_current_search(self):
+        backend = self.use_conversation_engine(rerank_enabled=True)
+        backend.plan = {**PLAN, "topic": "道路"}
+        first = self.turn(query="找中正區附近 2022 年的道路，只要 CSV")
+        self.assertEqual(200, first.status_code, first.text)
+        result = first.json()["result"]
+        self.assertNotIn("place_choices", result["state"])
+        notice = next(
+            n for n in result["notices"] if n["code"] == "ambiguous_place"
+        )
+        self.assertEqual(["10017010", "63000050"], notice["params"]["codes"])
+        value = {"group": "place_choice", "name": "中正區", "code": "63000050"}
+        for wrong in (
+            {"code": "63000030"},
+            {"name": "東區"},
+            {"area": "county:63000050"},
+        ):
+            self.assert_edit_error(
+                {"op": "add", "value": value | wrong},
+                "invalid_condition_edit",
+            )
+        self.assertEqual(1, len(self.upstream.calls))
+        backend.calls.clear()
+        edit = {"op": "add", "value": value}
+        reply = self.edit(edit)
+        self.assertEqual(200, reply.status_code, reply.text)
+        changed = reply.json()["result"]
+        state = changed["state"]
+        self.assertEqual("道路", state["topic"])
+        self.assertEqual("near:63000050", state["place"])
+        self.assertEqual(result["state"]["time"], state["time"])
+        self.assertEqual(["CSV"], state["formats"]["include"])
+        self.assertEqual(
+            state["place"], changed["search"]["applied_conditions"]["place"]
+        )
+        self.assertEqual(
+            ["retrieve", "rerank"],
+            [op for op, *_ in backend.calls if op != "condition_states"],
+        )
+        self.assertFalse(
+            any(op.startswith("conversation_") for op, *_ in backend.calls)
+        )
+        self.assert_edit_error(edit, "invalid_condition_edit", version=2)
 
     def test_preference_chip_round_trips_and_removes_without_filtering(self):
         with patch.object(FacetLabels, "supports_place", True):
@@ -4238,7 +4333,8 @@ class TransportTests(unittest.TestCase):
         branches = dict.fromkeys(("lexical", "vector"), documents)
         display = {
             key: {
-                "resources": [{"name": "無連結來源", "description": ""}] * 256
+                "resources": [{"name": "無連結來源", "description": ""}] * 256,
+                "citation": {"author": "𠀀" * 512, "version": "版" * 512},
             }
             for key in documents
         }
@@ -4300,6 +4396,7 @@ class TransportTests(unittest.TestCase):
             len(response.content),
             MAX_TURN_RESPONSE_BYTES
             + MAX_TURN_LANGUAGE_BYTES
+            + MAX_TURN_CITATION_BYTES
             + sum(
                 card_presentation_bytes(row["presentation"])
                 for row in envelope["results"]
@@ -4307,6 +4404,10 @@ class TransportTests(unittest.TestCase):
         )
         result = self.browser_budget_response(fixture, response)
         self.assertEqual("ok", result["status"])
+        self.assertEqual(
+            [display[key]["citation"] for key in documents],
+            [card["citation"] for card in result["search"]["cards"]],
+        )
         self.assertEqual(
             list(documents),
             [c["dataset_id"] for c in result["search"]["cards"]],
@@ -4356,7 +4457,8 @@ class TransportTests(unittest.TestCase):
             len(reply.content),
             MAX_TURN_RESPONSE_BYTES
             + MAX_TURN_LANGUAGE_BYTES
-            + MAX_TURN_PRESENTATION_BYTES,
+            + MAX_TURN_PRESENTATION_BYTES
+            + MAX_TURN_CITATION_BYTES,
         )
         return reply.json()["result"]
 

@@ -2,13 +2,13 @@
 
 This page is for you if your site should search your own CKAN catalog. Without a setting, it
 searches data.depositar.io. For another catalog, write its address and the names of its fields into
-the part `site` of your [settings](install.md#write-the-settings). Only `title` can be left out:
+the part `site` of your [settings](install.md#write-the-settings). What the page itself shows, such as
+its title, has [a part of its own](#the-title-the-logo-and-the-examples).
 
 ```yaml
 site:
   address: https://ckan.example.org/data
   name: {zh: 開放資料, en: Open Data}
-  title: Open Data Search
   filter: "organization:parks"
   types: [info]
   fields: {keywords: keywords.en, start_time: coverage_start}
@@ -18,16 +18,50 @@ site:
 | --- | --- |
 | `address` | Everything before `/dataset/` in the site's links. Only `https` with a host name, and a path if the site has one |
 | `name` | The name of the catalog on the Chinese and the English page, for example in **Explore Open Data**. Texts for the models use the English one. If your catalog has only one name, write it twice |
-| `title` | The name of the search itself, with at most 40 characters. Visitors read it at the top of each page and in the tab of the browser. Left out: `depositar AI` |
 | `filter` | A CKAN filter with one field and one value, for a part of the site. `""` takes everything. A larger site than 10,000 datasets [needs one](#the-size-of-your-site) |
 | `types` | Other values of the site's `type` field that count as a dataset, besides `dataset` itself. `[]` for none |
 | `fields` | Our field, and the path to the site's field with the same meaning, or a list of such paths. A path can go through objects, lists and `extras` |
 
 If a key is wrong, `install` stops before it changes anything. The message names the
 key and what it should be. After a change of these keys, [make the catalog
-anew](update-the-site.md#make-the-catalog-anew). Only another `title` doesn't need that.
+anew](update-the-site.md#make-the-catalog-anew). The nightly refresh and the hourly check for
+withdrawn datasets use the same keys.
 
-The nightly refresh and the hourly check for withdrawn datasets use the same keys.
+## The title, the logo and the examples
+
+The part `page` says what visitors see, and `operator` who runs the site:
+
+```yaml
+page:
+  title: Library Search
+  logo: logo.png
+  language: en
+  examples: [{zh: 借閱統計, en: Library loans}]
+  map: [2.2, 48.8, 2.5, 48.9]
+  help_lines:
+    - {number: "112", name: {zh: 緊急電話, en: Emergency}}
+  description: {zh: 搜尋圖書館的研究資料, en: Find library research data}
+operator:
+  name: Example Library
+  email: search@example.org
+```
+
+| Key | Meaning | If you leave it out |
+| --- | --- | --- |
+| `page.title` | The name of the search, up to 40 characters | The English name of the catalog |
+| `page.description` | The sentence below the title in a shared link, up to 300 characters. One text also counts for both languages. | A sentence of ours |
+| `page.logo` | A square PNG beside the settings file, with 192 to 1024 pixels on each side and at most 300 kB. It stands at the top, in the tab and in shared links. | Our pictures |
+| `page.language` | `zh-TW` or `en`, for the preview of a shared link and for the page before it has loaded. After that, a browser in Chinese gets Chinese and every other one English, until the visitor chooses. | `zh-TW` |
+| `page.examples` | Up to three searches on the home page | No examples |
+| `page.map` | What the map shows first, in degrees: west, south, east and north | The whole world |
+| `page.help_lines` | Up to six telephone numbers for people in distress. Put each number in quotation marks. | The page asks people in danger to call their local emergency number. |
+| `operator.name`, `operator.email` | Who runs the site, and where people write to about their data. Give both or none. | The page names nobody. A site that is [open to visitors](open-to-visitors.md) needs both. |
+| `operator.security` | A web address where people report security problems | They write to `operator.email`. |
+
+After a change here, start `install` again. A [machine in front of the
+site](machine-in-front.md#change-the-settings-of-the-machine-in-front) shows the title and the logo
+too, so make its settings anew with the option `--site ~/my-site/site.yaml`. The title used to be
+`site.title`, and this name still works until March 31, 2027.
 
 ## The size of your site
 
@@ -142,13 +176,9 @@ export DEPOSITAR_SITE='{"address": "https://ckan.example.org/data",
 
 ## Known limits
 
-- Places are known only for Taiwan, and the example searches on the home page
-  are written for depositar.
-- The page is built for depositar, so visitors of another site see this name and
-  `depositar AI` for a moment while the page loads. **Help** also shows the AI
-  summary and the catalog file for this moment, if the site has none.
-- Three things keep the name `depositar AI`, also with a `title`: the preview of a
-  link in a chat, the page for a wrong address, and the page during maintenance.
+- The site recognizes place names only for Taiwan.
+- Until the page has loaded completely, **Help** may mention the AI summary and the catalog file on a
+  site that doesn't have them.
 - Dataset IDs must be in lower case, as CKAN itself creates them. The product
   asks for a dataset by its ID in lower case, so other IDs aren't supported.
 - A named field takes the place of a field that the site itself calls the same, also in the file at

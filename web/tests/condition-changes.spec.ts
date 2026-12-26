@@ -114,7 +114,7 @@ for (const [locale, words] of Object.entries({
     more: "載入更多結果",
     remove: /^移除.*CSV/,
     kept: /^移除.*PDF/,
-    failed: "暫時無法完成搜尋。條件未修改，請稍後再試。",
+    failed: "無法更新這次搜尋，畫面上仍是先前的結果。",
     retry: "重試這次搜尋",
   },
   en: {
@@ -125,7 +125,7 @@ for (const [locale, words] of Object.entries({
     remove: /^Remove.*CSV/,
     kept: /^Remove.*PDF/,
     failed:
-      "We couldn’t complete your search. Your filters are still in place. Try again later.",
+      "We couldn’t update your search. You still see your earlier results.",
     retry: "Try this search again",
   },
 })) {
@@ -177,7 +177,12 @@ for (const [locale, words] of Object.entries({
         .last()
         .getByRole("button", { name: words.kept }),
     ).toBeVisible();
+    const sent = page.waitForRequest("**/api/turn");
     await alert.getByRole("button", { name: words.retry }).click();
+    expect((await sent).postDataJSON()).toMatchObject({
+      query: words.change,
+      version: 1,
+    });
     await expect(line(page)).toHaveText(words.line);
     await expect(alert).toHaveCount(0);
   });

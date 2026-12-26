@@ -1,6 +1,7 @@
 import type {
   Card,
   CatalogField,
+  ConditionEditor,
   ConditionField,
   ConditionSet,
   ExtensionCondition,
@@ -115,7 +116,7 @@ export type AppliedConditions = SearchConditions | null | undefined;
 
 type SearchConditionChip = ConditionChip & { value: string };
 
-export function markInferredLanguages(
+function markInferredLanguages(
   chips: ConditionChip[],
   cards: Card[],
   language: SearchConditions["language"],
@@ -220,7 +221,7 @@ function extensionChip({ mode, include, exclude }: ExtensionCondition): string {
 function placeConditionLabel(place?: string | null): string | undefined {
   if (!place) return undefined;
   const m = getMessages();
-  const label = areaLabel(place);
+  const label = areaLabel(place, m);
   return isAreaPreference(place) && label ? m.preferredPlace(label) : label;
 }
 
@@ -294,6 +295,46 @@ export function conditionChips(
 // Chip values and comparisons need the same order in every locale.
 export function byCodeUnit(values: readonly string[]): string[] {
   return [...values].sort((a, b) => Number(a > b) - Number(a < b));
+}
+
+/** The requested values stay editable, but only the applied ones count. */
+export function resultChips(
+  result: TurnResult,
+  ids?: ConditionEditor["ids"],
+  state = result.state,
+) {
+  const search = result.search;
+  const applied = search?.applied_conditions;
+  const cards = search?.cards ?? [];
+  const appliedChips = applied ? conditionChips(applied) : [];
+  const committed = conditionChips(state).filter(({ group }) => ids?.[group]);
+  const missing = unappliedChips(result);
+  const visible = applied || missing.length ? appliedChips : committed;
+  const chips = [...visible, ...missing].map((chip) => ({
+    ...chip,
+    id: committed.some(
+      ({ group, value }) => group === chip.group && value === chip.value,
+    )
+      ? ids?.[chip.group]
+      : undefined,
+  }));
+  return {
+    chips: markInferredLanguages(chips, cards, applied?.language),
+    appliedCount: appliedChips.length,
+  };
+}
+
+function unappliedChips(result: TurnResult) {
+  const search = result.search;
+  if (!search?.warnings.includes("condition_filter_unavailable")) return [];
+  const applied = search.applied_conditions;
+  const checked = applied ? conditionChips(applied) : [];
+  return conditionChips(search.parsed_conditions ?? result.state)
+    .filter((chip) => !checked.some(({ group }) => group === chip.group))
+    .map((chip) => {
+      const label = () => getMessages().filtersOmitted(chip.label());
+      return { ...chip, label, descriptions: [label()] };
+    });
 }
 
 function catalogChips(
@@ -420,24 +461,30 @@ export function stateParts(
 
 const MAX_NAMED_CONDITIONS = 4;
 
-function conditionNames(conditions: ConditionSet): string[] {
+function conditionNames(
+  conditions: ConditionSet,
+  missing: SearchConditionChip[] = [],
+): string[] {
   const m = getMessages();
   const lunar = conditions.unapplied_time;
   return [
-    ...conditionChips(conditions).map(({ label }) => label()),
+    ...conditionChips(conditions).map((chip) => {
+      const omitted = missing.find(({ group }) => group === chip.group);
+      return (omitted ?? chip).label();
+    }),
     ...(lunar ? [m.searchedAsText(lunar.text)] : []),
   ];
 }
 
 /** Say what a follow-up did to the conditions, also when it did nothing. */
-export function conditionChanges({ changes }: TurnResult): string {
+export function conditionChanges(result: TurnResult): string {
+  const { changes } = result;
   if (!changes) return "";
   const m = getMessages();
-  const [added, removed, kept] = [
-    changes.added,
-    changes.removed,
-    changes.kept,
-  ].map(conditionNames);
+  const missing = unappliedChips(result);
+  const added = conditionNames(changes.added, missing);
+  const removed = conditionNames(changes.removed);
+  const kept = conditionNames(changes.kept, missing);
   // The condition row has every condition, except for the removed ones.
   const short = (names: string[]) => {
     const label = names.slice(0, MAX_NAMED_CONDITIONS).join(m.listSeparator);

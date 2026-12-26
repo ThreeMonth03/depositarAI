@@ -15,15 +15,15 @@ import { useMessages } from "./locale";
 import { isAreaPreference } from "./map-area";
 import { cardAnchor, ResultCard } from "./result-cards";
 import type { AppliedConditions } from "./result-conditions";
-import {
-  conditionChips,
-  gaps,
-  markInferredLanguages,
-} from "./result-conditions";
+import { gaps, resultChips } from "./result-conditions";
 import { ConditionChanges, ResultNotices } from "./result-notices";
 import { OverviewPanel } from "./result-overview";
 import type { ResultExportSnapshot } from "./search/export";
-import { ResultExportError, serializeResultExport } from "./search/export";
+import {
+  downloadFile,
+  ResultExportError,
+  serializeResultExport,
+} from "./search/export";
 import type { OverviewView } from "./search/messages";
 import type { ResultSections } from "./search/summary";
 import { AnswerFeedback } from "./search-feedback";
@@ -104,20 +104,13 @@ function ExportControls({
       setError("exportUnavailable");
       return;
     }
-    let url: string | undefined;
-    let link: HTMLAnchorElement | undefined;
     try {
       const file = serializeResultExport(snapshot, format);
       if (!canExport(snapshot)) {
         setError("exportUnavailable");
         return;
       }
-      url = URL.createObjectURL(new Blob([file.content], { type: file.mime }));
-      link = document.createElement("a");
-      link.href = url;
-      link.download = file.filename;
-      document.body.append(link);
-      link.click();
+      downloadFile(file);
       closeMenu();
     } catch (failure) {
       setError(
@@ -125,14 +118,6 @@ function ExportControls({
           ? "exportTooLarge"
           : "exportFailed",
       );
-    } finally {
-      link?.remove();
-      if (url) {
-        const used = url;
-        window.setTimeout(() => {
-          URL.revokeObjectURL(used);
-        }, 0);
-      }
     }
   }
 
@@ -188,6 +173,7 @@ type ConditionEditor = {
   disabled: boolean;
   notice?: ReactNode;
   onEdit: SubmitEdit;
+  canChoosePlace: boolean;
 };
 
 function ListEnd({
@@ -232,7 +218,6 @@ function ResultList({
   report,
   anchor,
   canCompare,
-  relax,
   feedback,
   children,
 }: {
@@ -243,7 +228,6 @@ function ResultList({
   report?: ReportInteraction;
   anchor?: string;
   canCompare?: boolean;
-  relax: ReactNode;
   feedback: ReactNode;
   children: ReactNode;
 }) {
@@ -309,11 +293,9 @@ function ResultList({
     });
   const { primary, weaker, pending, noLocation } = sections;
   const moreCount = pending.length + noLocation.length + weaker.length;
-  const zeroStrong = primary.length === 0;
   return (
     <>
       {renderSection(primary, "h3")}
-      {zeroStrong && relax}
       {moreCount > 0 && (
         <MoreResults count={moreCount}>
           {pending.length > 0 && (
@@ -426,16 +408,24 @@ function ResultHeader({
 }
 
 function FilterSummary({
+  appliedCount,
   chips,
   topic,
 }: {
+  appliedCount: number;
   chips: ConditionChip[];
   topic: string | null;
 }) {
   const m = useMessages();
   if (chips.length === 0) return null;
   return (
-    <div className="conditions" role="group" aria-label={m.appliedFilters}>
+    <div
+      className="conditions"
+      role="group"
+      aria-label={
+        chips.length === appliedCount ? m.appliedFilters : m.adjustFilters
+      }
+    >
       {topic && (
         <span className="condition-chip search-topic">
           <span className="sr-only">{m.topicLabel}</span>
@@ -462,53 +452,47 @@ function FilterSummary({
 
 type Search = NonNullable<TurnResult["search"]>;
 
-function visibleChips(search: Search, conditionEditor?: ConditionEditor) {
-  const { cards, applied_conditions: applied } = search;
-  const appliedChips = applied ? conditionChips(applied) : [];
-  const committed = conditionEditor
-    ? conditionChips(conditionEditor.state).filter(
-        ({ group }) => conditionEditor.tools.ids[group],
-      )
-    : [];
-  // A session edit ID belongs to the committed value, which may differ from
-  // the condition applied to the results still on screen.
-  const chips = markInferredLanguages(
-    (applied ? appliedChips : committed).map((chip) => ({
-      ...chip,
-      id: committed.some(
-        ({ group, value }) => group === chip.group && value === chip.value,
-      )
-        ? conditionEditor?.tools.ids[chip.group]
-        : undefined,
-    })),
-    cards,
-    applied?.language,
+function suggestedChoices(
+  chips: ConditionChip[],
+  search: Search,
+  editor?: ConditionEditor,
+) {
+  const preference = isAreaPreference(editor?.state.place);
+  const available = chips.flatMap(({ group, label, id }) =>
+    id && (group !== "place" || !preference) ? [{ group, label, id }] : [],
   );
-  return { chips, appliedCount: appliedChips.length };
+  if (!search.filter_suggestions?.length) return available;
+  return search.filter_suggestions.flatMap(({ group, count }) => {
+    const chip = available.find((item) => item.group === group);
+    return chip ? [{ ...chip, count }] : [];
+  });
 }
 
 function resultFilters(
+  result: TurnResult,
   search: Search,
   sections: ResultSections,
   conditionEditor?: ConditionEditor,
 ) {
-  const { cards, applied_conditions: applied } = search;
-  const hasConfirmed = cards.some((item) => item.condition_status === "match");
-  const zeroConfirmed = sections.conditioned && !hasConfirmed;
-  const { chips, appliedCount } = visibleChips(search, conditionEditor);
-  const areaPreference = isAreaPreference(
-    applied?.place ?? conditionEditor?.state.place,
+  const hasConfirmed = search.cards.some(
+    (item) => item.condition_status === "match",
   );
-  const relaxChoices = chips.flatMap(({ group, label, id }) =>
-    id && (group !== "place" || !areaPreference) ? [{ group, label, id }] : [],
+  const zeroConfirmed = sections.conditioned && !hasConfirmed;
+  const { chips, appliedCount } = resultChips(
+    result,
+    conditionEditor?.tools.ids,
+    conditionEditor?.state,
   );
   return {
     chips,
     appliedCount,
-    relaxChoices,
+    relaxChoices: suggestedChoices(chips, search, conditionEditor),
     showTopic: !conditionEditor && chips.length === 0,
-    canRelax: zeroConfirmed || sections.primary.length === 0,
-    unconfirmed: zeroConfirmed && cards.length > 0,
+    canRelax:
+      Boolean(search.filter_suggestions?.length) ||
+      zeroConfirmed ||
+      sections.primary.length === 0,
+    unconfirmed: zeroConfirmed && search.cards.length > 0,
   };
 }
 
@@ -533,7 +517,13 @@ function ResultFilters({
   const applied = search.applied_conditions;
   return (
     <>
-      {!conditionEditor && <FilterSummary chips={chips} topic={topic} />}
+      {!conditionEditor && (
+        <FilterSummary
+          appliedCount={appliedCount}
+          chips={chips}
+          topic={topic}
+        />
+      )}
       {conditionEditor && (
         <ConditionToolbar
           {...conditionEditor}
@@ -606,12 +596,17 @@ export function Results({
   const keywordOnly = result.search.warnings.includes(
     "vector_recall_unavailable",
   );
-  const zeroStrong = primary.length === 0;
-  const filters = resultFilters(result.search, sections, conditionEditor);
+  const filters = resultFilters(
+    result,
+    result.search,
+    sections,
+    conditionEditor,
+  );
   const topic = result.status === "ok" ? result.state.topic : null;
   const relax = filters.canRelax && (
     <RelaxConditions
       choices={filters.relaxChoices}
+      topic={topic}
       disabled={conditionEditor?.disabled ?? disabled}
       onEdit={conditionEditor?.onEdit}
       onRelax={onRelax}
@@ -619,7 +614,6 @@ export function Results({
   );
   return (
     <div className="results">
-      {!zeroStrong && relax}
       <ResultHeader
         cards={cards}
         anchor={anchor}
@@ -635,6 +629,7 @@ export function Results({
         canExportSnapshot={canExportSnapshot}
       />
       <ResultNotices
+        editor={conditionEditor}
         result={result}
         unconfirmed={filters.unconfirmed}
         canRestore={Boolean(canRestore)}
@@ -648,6 +643,7 @@ export function Results({
         conditionEditor={conditionEditor}
         keywordOnly={keywordOnly}
       />
+      {relax}
       <ResultList
         key={anchor}
         cards={cards}
@@ -657,7 +653,6 @@ export function Results({
         report={report}
         anchor={anchor}
         canCompare={canCompare}
-        relax={relax}
         feedback={<ResultFeedback overview={overview} />}
       >
         <ListEnd

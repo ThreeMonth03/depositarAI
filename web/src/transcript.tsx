@@ -5,7 +5,11 @@ import { inDistress } from "./api/turn";
 import type { SubmitEdit } from "./condition-editor";
 import { CopyLink } from "./copy-link";
 import { bringsHelp, HelpLines, HelpNote, helpText } from "./crisis-lines";
-import { EarlierResults, RestoreSearch } from "./earlier-results";
+import {
+  describeSearch,
+  EarlierResults,
+  RestoreSearch,
+} from "./earlier-results";
 import { localize, useMessages } from "./locale";
 import type { Messages } from "./locale-zh-tw";
 import { loadLaterParts } from "./preload";
@@ -45,7 +49,16 @@ function turnText(
   return localize(source.localizedText ?? source.text, m);
 }
 
-function TurnHeading({ label, current }: { label: string; current: boolean }) {
+function TurnHeading({
+  source,
+  current,
+}: {
+  source: SearchMessage;
+  current: boolean;
+}) {
+  const m = useMessages();
+  const state = (source.savedSearch ?? source.result)?.state;
+  const detail = state ? describeSearch(state, m.listSeparator) : "";
   const heading = useRef<HTMLHeadingElement>(null);
   // Scroll to the answer before the browser paints it, so that nothing jumps.
   useLayoutEffect(() => {
@@ -54,7 +67,8 @@ function TurnHeading({ label, current }: { label: string; current: boolean }) {
   }, [current]);
   return (
     <h2 className="message-label turn-heading" tabIndex={-1} ref={heading}>
-      {label}
+      {headingLabel(source, m)}
+      {detail && <span className="sr-only">{m.headingDetail(detail)}</span>}
     </h2>
   );
 }
@@ -78,8 +92,10 @@ function announcementFor(
 function announce({ latest, sections }: TranscriptProps["turns"], m: Messages) {
   if (latest?.role !== "assistant") return "";
   const text = announcementFor(latest, m, sections.get(latest.id));
-  // "Load more" keeps the line read out with the first results.
-  if (!latest.result || latest.expandedResults) return text;
+  // The new list can have the same number of strong matches.
+  if (latest.expandedResults)
+    return `${m.sentenceEnd(m.moreResultsLoaded)} ${text}`;
+  if (!latest.result) return text;
   return `${text} ${conditionChanges(latest.result)}`.trim();
 }
 
@@ -146,10 +162,10 @@ function ReplyActions({
               className="primary-action"
               disabled={disabled}
               onClick={() => {
-                fillQuery(m.searchExamples[0].query);
+                fillQuery(previous.text);
               }}
             >
-              {m.enterTopic}
+              {m.editQuestion}
             </button>
           )}
           {override && (
@@ -179,7 +195,7 @@ function TurnLabel({
 }) {
   const m = useMessages();
   if (source.role === "assistant")
-    return <TurnHeading current={current} label={headingLabel(source, m)} />;
+    return <TurnHeading current={current} source={source} />;
   return source.text ? (
     <div className="message-label">{m.yourSearch}</div>
   ) : null;
@@ -328,6 +344,7 @@ export function Transcript({
                 disabled,
                 notice: conditionNotice,
                 onEdit: editCurrent,
+                canChoosePlace: source === conditionTurn,
               }
             : undefined
         }

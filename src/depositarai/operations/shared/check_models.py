@@ -182,6 +182,8 @@ class Models(ConversationBackend):
     def dispatch(self, operation: str, payload: dict[str, Any]):
         if operation == "retrieve":
             return _nothing_found(payload)
+        if operation == "filter_suggestions":
+            return {"manifest_sha256": NO_CATALOG, "groups": {}}
         if operation == "scope":
             # The API also gives it the public names in the catalog.
             return OllamaScopeClassifier(

@@ -5,14 +5,15 @@ true. The pages ask for them, because their own default would be wrong on
 another site.
 """
 
+from __future__ import annotations
+
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
-from depositarai.api.conversation.wire.agent_settings import ONE_LINE, OWN
+from depositarai.environment import ONE_LINE, OWN
 from depositarai.serialization import strict_json
-from depositarai.website_backend.public_models import PublicMonitoring
 
 # The monitoring release writes this file, and Kubernetes keeps it current.
 MONITORING_FILE = Path("/run/monitoring/records.json")
@@ -106,11 +107,28 @@ def read_features(environment: Mapping[str, str]):
     return {} if all(features.values()) else {"features": features}
 
 
-def _monitoring(path: Path):
+def _monitoring_values(values: object):
+    """Read only the public fields, with the same strict types as the page."""
+    if not isinstance(values, dict):
+        return None
+    days = {
+        name: values.get(name)
+        for name in ("questions_days", "access_days", "metrics_days")
+    }
+    if any(type(day) is not int or day < 1 for day in days.values()):
+        return None
+    countries = values.get("countries")
+    if type(countries) is not bool:
+        return None
+    return {**days, "countries": countries}
+
+
+def _monitoring(path: Path, data: bytes | None):
     try:
-        with path.open("rb") as handle:
-            raw = strict_json(handle.read(MAX_BYTES + 1))
-        return PublicMonitoring.model_validate(raw).model_dump()
+        if data is None:
+            with path.open("rb") as handle:
+                data = handle.read(MAX_BYTES + 1)
+        return _monitoring_values(strict_json(data))
     except (OSError, ValueError, RecursionError):
         return None
 
@@ -135,7 +153,7 @@ class RecordSettings:
             monitoring=switch(environment, "WEB_MONITORING_KEEPS_LOGS", "1"),
         )
 
-    def public(self):
+    def public(self, data: bytes | None = None):
         """Leave ``monitoring`` out if it is on but hasn't said its days.
 
         Logs exist then, so the page must not say that there are none.
@@ -146,5 +164,5 @@ class RecordSettings:
         }
         if not self.monitoring:
             return {**value, "monitoring": None}
-        found = _monitoring(self.monitoring_file)
+        found = _monitoring(self.monitoring_file, data)
         return value if found is None else {**value, "monitoring": found}

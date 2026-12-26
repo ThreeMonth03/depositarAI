@@ -23,7 +23,6 @@ from depositarai.operations.deployment import (
 from depositarai.operations.deployment.refresh import (
     cluster as refresh_cluster,
 )
-from depositarai.operations.deployment.refresh import run as refresh
 from depositarai.operations.shared.paths import repository_root
 from depositarai.website_backend.app import OVERVIEW_WAIT_SECONDS
 from depositarai.website_backend.public_models import ErrorCode
@@ -145,7 +144,7 @@ class TimeoutTests(unittest.TestCase):
         ):
             send = transport.return_value.send
             send.side_effect = TimeoutError
-            refresh.Cluster.api_get(cluster, "192.0.2.7", "/readyz")
+            refresh_cluster.Cluster.api_get(cluster, "192.0.2.7", "/readyz")
         self.assertLess(
             readiness.WAIT_SECONDS + readiness.BACKEND_SECONDS,
             send.call_args.kwargs["timeout"],

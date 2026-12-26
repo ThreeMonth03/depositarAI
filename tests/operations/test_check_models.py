@@ -358,6 +358,27 @@ class CheckTests(ServiceCase):
                 self.assertEqual(fields.keys(), question.dataset.keys())
 
 
+def test_the_check_uses_its_empty_catalog_for_suggestions(monkeypatch):
+    def unexpected():
+        pytest.fail("the check tried to read the site's catalog settings")
+
+    monkeypatch.setattr(
+        "depositarai.api.shared.config.Settings.from_environment", unexpected
+    )
+    models = check_models.Models()
+    reply = models.dispatch(
+        "filter_suggestions",
+        {
+            "query": "路燈",
+            "alternates": [],
+            "conditions": {"formats": {"include": ["CSV"]}},
+            "withdrawn": [],
+        },
+    )
+    assert reply == {"manifest_sha256": check_models.NO_CATALOG, "groups": {}}
+    assert not models.asked
+
+
 def test_the_checker_counts_the_site_judge(tmp_path, monkeypatch, capsys):
     import sys
 

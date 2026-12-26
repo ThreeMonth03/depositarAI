@@ -33,6 +33,10 @@ MODULES = {
         "depositarai.operations.deployment.edge_tls_cli",
         "set up the HTTPS entry of the site on another machine",
     ),
+    "entry": (
+        "depositarai.operations.deployment.public_entry.mode",
+        "close, open or limit the public entry",
+    ),
     "install": (
         "depositarai.operations.deployment.install.run",
         "install the site on this machine, or give it new settings",
@@ -43,11 +47,15 @@ MODULES = {
     ),
     "k3s-refresh": (
         "depositarai.operations.deployment.refresh.run",
-        "refresh the catalog of the k3s site or roll it back",
+        "refresh the catalog or restore the previous one",
+    ),
+    "visitor-data": (
+        "depositarai.operations.deployment.release.visitor_data",
+        "show settings for a UTC day from the release journal on stdin",
     ),
     "withdrawals": (
         "depositarai.operations.deployment.refresh.visibility",
-        "withdraw datasets that are no longer public",
+        "check, withdraw or restore datasets in search",
     ),
     "measure-search-capacity": (
         "depositarai.operations.capacity",
@@ -534,7 +542,7 @@ def _name_site(arguments: Sequence[str]):
 
 def _run_module(command: str, arguments: Sequence[str]):
     if command.startswith("k3s-") or command == "withdrawals":
-        _name_site(arguments)
+        _name_site(arguments[:1] if command == "withdrawals" else arguments)
     sys.argv = [f"{sys.argv[0]} {command}", *arguments]
     return import_module(MODULES[command][0]).main()
 

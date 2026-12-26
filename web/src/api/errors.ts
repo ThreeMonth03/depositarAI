@@ -103,6 +103,7 @@ function anonymousQuotaMessage(
 export function classifySearchError(
   error: unknown,
   access: Access | null = null,
+  hasResults = false,
 ): SearchErrorPolicy {
   if (error instanceof ApiError) {
     if (isAttemptCapacity(error))
@@ -130,9 +131,14 @@ export function classifySearchError(
             : m.retryHint(error.retryAfterSeconds)),
       };
     switch (error.status) {
+      case 410:
+        if (error.code === "session_expired")
+          return { recovery: "reset", message: (m) => m.sessionExpired };
+        if (error.code === "turn_limit")
+          return { recovery: "reset", message: (m) => m.turnLimit };
+        return { recovery: "reset", message: (m) => m.searchOutOfSync };
       case 401:
       case 409:
-      case 410:
         return {
           recovery: "reset",
           message: (m) => m.searchOutOfSync,
@@ -163,6 +169,8 @@ export function classifySearchError(
           message: (m) => m.searchBusy,
         };
       case 422:
+        if (error.code === "invalid_timezone")
+          return { recovery: "retry", message: (m) => m.invalidTimezone };
         if (error.code === "invalid_search_anyway")
           return {
             recovery: "retry",
@@ -202,7 +210,8 @@ export function classifySearchError(
           };
         return {
           recovery: "retry",
-          message: (m) => m.searchUnavailable,
+          message: (m) =>
+            hasResults ? m.followUpUnavailable : m.searchUnavailable,
         };
     }
   }
@@ -220,5 +229,13 @@ export function isAttemptCapacity(error: unknown): boolean {
     error instanceof ApiError &&
     error.status === 409 &&
     error.code === "attempt_capacity"
+  );
+}
+
+export function isSessionChanged(error: unknown): boolean {
+  return (
+    error instanceof ApiError &&
+    error.status === 409 &&
+    error.code === "session_changed"
   );
 }

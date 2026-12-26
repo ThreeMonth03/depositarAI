@@ -14,7 +14,7 @@ from depositarai.catalog.policy import (
     CATALOG_SEARCH_ROLE,
     CATALOG_VIRTUAL_HOST,
 )
-from depositarai.catalog.query import MAX_TOP_K, normalize_query
+from depositarai.catalog.query import HAN, MAX_TOP_K, normalize_query
 from depositarai.conditions.index_fields import (
     FIELD,
     FIELDS,
@@ -177,9 +177,17 @@ def _ranked_query(
     vector: list[float] | None,
     filt: Mapping[str, Any],
     exact_urls: Sequence[str],
+    topic_forms: Sequence[str],
 ):
     if branch == "exact":
         ranked = {"terms": {"url": list(exact_urls)}}
+    elif branch == "topic":
+        match = {"fields": ["title^2", "important_content"], "type": "phrase"}
+        phrases = [
+            {"multi_match": {**match, "query": form}}
+            for form in (literal, *topic_forms)
+        ]
+        ranked = {"bool": {"should": phrases, "minimum_should_match": 1}}
     elif branch == "lexical":
         ranked = {
             "multi_match": {
@@ -236,6 +244,7 @@ def retrieval_query(
     in_area_only: bool = False,
     unknown_area_only: bool = False,
     exact_urls: Sequence[str] = (),
+    topic_forms: Sequence[str] = (),
 ):
     """Both lexical and nested ANN paths choose among the SAME datasets.
 
@@ -277,13 +286,26 @@ def retrieval_query(
     chosen = filt
     if dataset_filter is not None:
         chosen = {"bool": {"filter": [filt, dataset_filter]}}
-    ranked = _ranked_query(branch, literal, vector, chosen, exact_urls)
+    ranked = _ranked_query(
+        branch, literal, vector, chosen, exact_urls, topic_forms
+    )
     # The kNN filter has the list, and a second copy costs time.
     outer = filt if branch == "vector" else chosen
+    selection: dict[str, Any] = {"filter": [outer], "must": [ranked]}
+    # Keep the original hits and reward the order of their title bigrams.
+    if (
+        branch == "lexical"
+        and 3 <= len(literal) <= 6
+        and all(HAN.fullmatch(char) for char in literal)
+    ):
+        selection["should"] = [
+            {"match_phrase": {"title": {"query": literal, "boost": 0.2}}}
+        ]
+        selection["minimum_should_match"] = 0
     return {
         "size": top_k,
         "timeout": "10s",
         "track_total_hits": True,
         "_source": ["dataset_id", "url", "title"],
-        "query": {"bool": {"filter": [outer], "must": [ranked]}},
+        "query": {"bool": selection},
     }

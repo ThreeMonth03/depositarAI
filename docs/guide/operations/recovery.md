@@ -56,7 +56,8 @@ the refresh works](../operations.md#what-runs-when):
    passes only if the searches go to the right catalog, and exactly one API answers them.
 3. Take the maintenance page off, and search at once. If there are no results, show the page again.
 4. [Read the check](alarms.md#read-both-checks) of the machine in front. It must say `ok`.
-5. Turn on the timer of the refresh, and give back the lease with `exec 8<&-`:
+5. Turn on the timer of the refresh, unless it was off before the repair, and give back the lease
+    with `exec 8<&-`:
 
     ```sh
     as_refresh systemctl --user enable --now depositarai-k3s-refresh.timer
@@ -67,14 +68,16 @@ until the next good night, because it shows how the last one ended.
 
 ### See what is running
 
-This shows the releases of the site, the slot of the catalog, and whether an API behind it is ready:
+This shows the releases of the site, the slot of the catalog, and each API behind it. `true` means
+that this API is ready, and there must be exactly one:
 
 ```sh
 helm history "$HELM_RELEASE" --namespace "$SITE_NAMESPACE"
 kubectl --namespace "$SITE_NAMESPACE" get service conversation-api \
   -o 'jsonpath={.spec.selector.depositarai-catalog-slot}{"\n"}'
 kubectl --namespace "$SITE_NAMESPACE" get endpointslices \
-  -l kubernetes.io/service-name=conversation-api
+  -l kubernetes.io/service-name=conversation-api \
+  -o 'jsonpath={range .items[*].endpoints[*]}{.targetRef.name} {.conditions.ready}{"\n"}{end}'
 ```
 
 Before a repair, also save which API gets the searches:
@@ -163,54 +166,71 @@ Often you don't need to go back:
 - A new version of the code made the mistake: release a corrected one, and wait for the next
   refresh.
 
-If the site can't stay like this, the slot of the day before still exists until the next refresh. No
-command goes back to it, so this is work by hand:
+If the whole catalog is wrong, you can go back to the one before. Do [the steps before a
+repair](#before-you-repair-something), but don't hold the lock, because the next command takes it.
+`REFRESH_CONFIG` is the [settings file of the
+refresh](nightly-refresh.md#check-it-without-running-it):
 
-1. Do [the steps before a repair](#before-you-repair-something). Look at the old slot with
-   `sudo jq .previous "$REFRESH_ROOT/refresh.json"`. **Stop if** its bundle, its index, its claim,
-   its read-only user or its API is gone. Then only [Start from
-   nothing](#rebuild-from-empty-storage) is left.
-2. A release since the last refresh has stopped the API of the old slot, even if the release went
-    back. Start this API again. Set `OLD_API` to `conversation-api-` and the name of the slot, or
-    only to `conversation-api` if the slot is `seed`:
+```sh
+as_refresh python3 -I -B scripts/depositarai.py k3s-refresh "$REFRESH_CONFIG" --use-previous
+```
 
-    ```sh
-    kubectl --namespace "$SITE_NAMESPACE" scale --replicas=1 "deployment/$OLD_API"
-    kubectl --namespace "$SITE_NAMESPACE" rollout status "deployment/$OLD_API"
-    ```
+It checks the old catalog and its index, starts its search API if that is off, and moves the searches
+to it. Datasets that you or the hourly check have taken out stay out. **It worked if** it prints
+`restored` or `already_restored`. Then [finish the repair](#when-you-are-done).
 
-3. Write the old slot into the selector of the Service `conversation-api`, the record of the
-   refresh, and `refresh.slot` in the Helm values. All three must name the same one, or the
-   next release refuses.
-4. [Finish the repair](#when-you-are-done).
-5. If you had to start the API again, it still has the images from before the release.
-   [Release](release.md#the-steps) the version that runs once more.
+**After a new release, this way is closed** until a refresh has ended with `refreshed` again. The
+command then changes nothing, and fails with the `stage` `verify_previous`.
+
+**If it fails,** keep the maintenance page on, and [look whether a slot is
+`pending`](#finish-an-interrupted-refresh). If so, finish that refresh. If not, the old catalog can't
+be used. Take out the wrong datasets, or wait for the next refresh with a corrected source or version.
+If visitors can't use the site until then, [build a new catalog](#the-index-is-gone-or-damaged).
+
+**From now on, the refresh waits for you,** so that the wrong catalog doesn't come back. Each night
+ends with `paused` and `catalog_rejected`. When the source is right again, let it run. You can do this
+at any time outside of the refresh:
+
+```sh
+as_refresh python3 -I -B scripts/depositarai.py k3s-refresh "$REFRESH_CONFIG" --resume
+```
+
+With `resumed`, the next night makes a new catalog. If the source still gives the same wrong one, the
+refresh pauses again. Both commands can also print one of these:
+
+- `refresh_disabled`: your settings turn the refresh off. These commands can't work then.
+- `no_previous_catalog`: the record names no catalog to go back to. Look whether `REFRESH_ROOT` is the
+  right folder before you build a new one.
 
 ## Full storage
 
 ### The disk with the images
 
-From 80 percent on, a release refuses to start. A little above that, k3s deletes images that no Pod
-uses, and you need those to go back. So don't release and don't import images until there is room.
+A release needs room for its images: with 12 GB more, the disk must still be less than 80% full. If
+it gets a little fuller than that, k3s deletes images that no Pod uses. You need those to go back,
+and would have to download them again. So first make room. Until then, don't release, don't go back,
+don't look at [what would change](release.md#see-what-would-change), and don't import images,
+because all of these fill the disk.
 
-1. Measure as a release does. This fails at 80 percent or more. If the settings of your k3s name
-   another folder for the images, write that one:
+1. This prints how full the disk is, and how many bytes are missing. If the node has all images of
+    the version already, write `check` in place of `reserve`, which leaves out the 12 GB. If the
+    settings of your k3s name another folder for the images, write that one:
 
     ```sh
     K3S_IMAGE_STORE=/var/lib/rancher/k3s
-    python3 -I -B deploy/charts/observability/files/image-filesystem.py check "$K3S_IMAGE_STORE"
+    python3 -I -B deploy/charts/observability/files/image-filesystem.py reserve "$K3S_IMAGE_STORE"
     ```
 
 2. `findmnt --target "$K3S_IMAGE_STORE"` shows which disk it is. Set `CHECK_ROOT` to a folder on it,
    and go down one level at a time:
 
     ```sh
-    du -x -h -d 1 -- "$CHECK_ROOT"
+    sudo du -x -h -d 1 -- "$CHECK_ROOT"
     ```
 
-3. Look for old caches of builds and tests, models that nobody uses, logs, and the catalogs of
-   earlier nights. Delete only what can be made again, and keep the images of the version before.
-   [Some of the catalogs are still in use](nightly-refresh.md#make-room-on-the-disk).
+3. Look for old caches of builds and tests, logs, models, and the catalogs of earlier nights. Delete
+   only what can be made again. Keep the images and the models of the version that runs and of the one
+   before. [Some of the catalogs are still in use](nightly-refresh.md#make-room-on-the-disk).
 
 ### The data of the site
 

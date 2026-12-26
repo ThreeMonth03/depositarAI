@@ -17,6 +17,7 @@ NAMESPACE = os.environ.get("SITE_NAMESPACE", "depositarai-shadow")
 API = "conversation-api"
 SLOT = "depositarai-catalog-slot"
 STATE = "refresh.json"
+SETTINGS = "refresh-settings.json"
 MAX_BYTES = 32768
 # The timer in deploy/systemd starts the refresh at this time, in UTC. The
 # code counts all other times of the refresh from it, and the tests compare it
@@ -55,7 +56,11 @@ def as_owner(root: Path | str):
         os.setgroups(groups)
 
 
-class SlotPendingError(ValueError):
+class RefreshStateError(ValueError):
+    """A fixed error code for a problem with the active catalog or journal."""
+
+
+class SlotPendingError(RefreshStateError):
     """The previous refresh must be resolved before another starts."""
 
 
@@ -69,6 +74,22 @@ def read_record(fd: int):
     return strict_json(
         private_io.read_file(fd, STATE, mode=0o600, max_bytes=MAX_BYTES)
     )
+
+
+def rejected(state: Mapping[str, Any], digest: str):
+    """Keep a rejection across later switches and older journal writers."""
+    return digest == state.get("rejected") or digest in state.get(
+        "rejected_catalogs", ()
+    )
+
+
+def resume(state: dict[str, Any]):
+    """End the scheduling pause without making a rejected bundle eligible."""
+    if digest := state.pop("rejected", None):
+        history = state.setdefault("rejected_catalogs", [])
+        if digest not in history:
+            history.append(digest)
+    state.pop("restored_slot", None)
 
 
 def name(slot: str):

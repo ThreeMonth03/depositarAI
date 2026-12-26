@@ -327,6 +327,7 @@ The workflow keeps:
 
 - what is younger than 14 days or has no tag
 - the newest five versions of each package
+- the images and CI image of every Git tag that starts with `v`, however old
 - the images of all commits on `main` since the oldest release that the site may still need: those
   of the last 30 days, and always the running one and the one before
 - all versions of `public-edge`, because `images.office-origin` can stay on an old one for months

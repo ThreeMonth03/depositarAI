@@ -9,9 +9,14 @@ import type { LocalizedText } from "../locale";
 import type { ResultExportSnapshot } from "./export";
 
 export type OverviewView =
-  | { state: "loading" }
+  | { state: "loading"; retry?: boolean }
   | { state: "ready"; sentences: OverviewSentence[] }
-  | { state: "failed"; message: LocalizedText; retry: boolean };
+  | {
+      state: "failed";
+      message: LocalizedText;
+      retry: boolean;
+      until?: number | null;
+    };
 
 export type SearchMessage = {
   id: string;

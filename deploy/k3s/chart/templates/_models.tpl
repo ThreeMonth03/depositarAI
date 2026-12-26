@@ -28,7 +28,8 @@
 {{- end -}}
 {{- else if get $model "use" -}}
 {{- range $name, $value := omit $model "use" -}}
-{{- if and $value (or (ne $name "api") (ne $value "ollama")) -}}
+{{- /* A card number of zero is set too. */ -}}
+{{- if and (toString $value) (or (ne $name "api") (ne $value "ollama")) -}}
 {{- fail (printf "models.%s uses the answer model, so leave out %s" $role $name) -}}
 {{- end -}}
 {{- end -}}
@@ -59,11 +60,22 @@
 {{- end -}}
 {{- end -}}
 
+{{- define "shadow.ipv4" -}}
+{{- $octet := "([1-9][0-9]?|1[0-9]{2}|2[0-4][0-9]|25[0-5]|0)" -}}
+{{- printf "%s(\\.%s){3}" $octet $octet -}}
+{{- end -}}
+
 {{/* "IPv4" for a private IPv4 address, the namespace for a Service, else nothing */}}
 {{- define "shadow.nearAddress" -}}
 {{- $host := regexReplaceAll ":[0-9]+$" (get (urlParse .) "host") "" -}}
-{{- if regexMatch "^(10(\\.[0-9]{1,3}){3}|172\\.(1[6-9]|2[0-9]|3[01])(\\.[0-9]{1,3}){2}|192\\.168(\\.[0-9]{1,3}){2})$" $host -}}
+{{- if regexMatch "^[0-9.]+$" $host -}}
+{{- $ipv4 := include "shadow.ipv4" . -}}
+{{- if not (regexMatch (printf "^%s$" $ipv4) $host) -}}
+{{- fail "a numeric model or agent address must be a valid IPv4 address" -}}
+{{- end -}}
+{{- if regexMatch "^(10|172\\.(1[6-9]|2[0-9]|3[01])|192\\.168)\\." $host -}}
 IPv4
+{{- end -}}
 {{- else if regexMatch "^[a-z0-9-]+\\.[a-z0-9-]+\\.svc(\\.cluster\\.local)?$" $host -}}
 {{- index (splitList "." $host) 1 -}}
 {{- end -}}

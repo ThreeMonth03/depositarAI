@@ -12,7 +12,8 @@ from depositarai.api.conversation.turn.mentions import read_mentions
 from depositarai.catalog.choices import CHOICES
 from tests.support.handbook import commands_under
 
-HELP = Path(__file__).parents[4] / "web/src/help"
+WEB = Path(__file__).parents[4] / "web/src"
+HELP = WEB / "help"
 CLOCK = {
     "reference_time": "2025-06-18T09:00:00+08:00",
     "timezone": "Asia/Taipei",
@@ -77,9 +78,14 @@ def test_near_works_with_the_chinese_name_of_a_district(question, area):
 
 @pytest.mark.parametrize("file", ROWS)
 def test_the_first_example_has_all_three_conditions(file):
-    page = (HELP / file).read_text(encoding="utf-8")
-    example = re.search(r'const example =\s+"([^"]+)"', page)
-    found = read_mentions(example.group(1), CLOCK)
+    # The help page prefers the second example of the active site.
+    # Only the built-in examples promise these three conditions.
+    catalog = (WEB / f"locale-{Path(file).stem}.ts").read_text(
+        encoding="utf-8"
+    )
+    examples = catalog.split("searchExamples: [", 1)[1].split("]", 1)[0]
+    queries = re.findall(r'query:\s*"([^"]+)"', examples)
+    found = read_mentions(queries[1], CLOCK)
     assert {item.field for item in found} == {"time", "place", "formats"}
 
 

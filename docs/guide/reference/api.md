@@ -177,6 +177,14 @@ request has an `edit` in place of the `query`, always with a `state`:
 The answer model doesn't read anything then. The kinds of edits are in
 [condition_edits.py].
 
+If a place name in the message means several places, the reply has the notice
+`ambiguous_place`. Its `params.value` is the name, and `params.codes` has the codes of the
+places. To choose one, send the `state` of the reply back with this edit:
+
+```json
+{"op": "add", "value": {"group": "place_choice", "name": "中正區", "code": "63000050"}}
+```
+
 ## What comes back
 
 Look at `status` first:
@@ -208,8 +216,16 @@ the others are weaker:
 | `0` | That nothing really fits, and then the weaker cards |
 | `null` | All cards in their order. There were no scores, as in the example. |
 
+If there are fewer than three cards, `filter_suggestions` can name up to two conditions that
+leave out many datasets. `[{"group": "formats_include", "count": 6}]` means that six more of
+the first 20 datasets for the topic fit without the condition on the formats. To remove
+it, send the usual edit of this group. The list is empty if no condition helps.
+
 ### Fields of a card
 
+- To cite a dataset, use `title`, the publisher in `organization_title` and the page of the
+  dataset at `url`. `citation` can also have `author`, `version` and `doi`, if the catalog
+  names them. No field says in which year the dataset was published.
 - `condition_parts` says for each condition whether the dataset fits (`match`) or
   whether that can't be known (`unknown`). `condition_status` is the result of all.
 - `temporal_coverage` is the period of the data, not the date of the last change. Its

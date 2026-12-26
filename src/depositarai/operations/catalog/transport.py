@@ -155,7 +155,9 @@ def _operation(
     allowed = (
         method == "GET"
         and (
-            re.fullmatch("/" + DIRECT_INDEX + "(?:/_mapping)?", path)
+            re.fullmatch(
+                "/" + DIRECT_INDEX + "(?:/_mapping|/_stats/store)?", path
+            )
             or _query_security_resource(path)
             or path == SECURITY + "internalusers"
         )

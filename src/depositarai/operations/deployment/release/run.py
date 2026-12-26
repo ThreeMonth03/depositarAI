@@ -14,6 +14,8 @@ from pathlib import Path
 from typing import Any
 
 from depositarai import private_io
+from depositarai.catalog.build.identity import RECIPE_VERSION
+from depositarai.catalog.policy import bundle_recipe_version
 from depositarai.operations.deployment.opensearch_tls import read_bounded
 from depositarai.operations.deployment.refresh import export as refresh_export
 from depositarai.operations.deployment.refresh.record import (
@@ -63,8 +65,11 @@ from depositarai.operations.deployment.release.verify import (
     RoutedVerification,
     _check_version,
 )
+from depositarai.operations.metadata_sync import storage
 from depositarai.operations.shared import source_identity
 from depositarai.serialization import strict_json
+
+from .visitor_data import record
 
 Deployments = Mapping[str, Mapping[str, Any]]
 
@@ -175,6 +180,18 @@ def _version(row: Mapping[str, Any]):
         item["name"]: item.get("value") for item in _api_container(row)["env"]
     }
     return _api_image(row), env.get("SOURCE_REVISION")
+
+
+class UpgradeError(ReleaseError):
+    """Keep the original diagnostic and the outcome of recovery together."""
+
+    def __init__(self, error: Exception, summary: str):
+        super().__init__(
+            str(error)
+            if isinstance(error, ReleaseError)
+            else "invalid release read-back"
+        )
+        self.summary = summary
 
 
 class Release(SlotSync, RoutedVerification):
@@ -368,6 +385,7 @@ class Release(SlotSync, RoutedVerification):
                     self.rollout(self.routed, deadline)
             except Exception:
                 if (error := job.exception()) is not None:
+                    self.failure = "Helm and the API rollout failed"
                     detail = (
                         str(error)
                         if isinstance(error, ReleaseError)
@@ -375,9 +393,11 @@ class Release(SlotSync, RoutedVerification):
                     )
                     print(f"release_helm=failed ({detail})", file=sys.stderr)
                 else:
+                    self.failure = "Helm finished, but the API rollout failed"
                     print("release_helm=completed", file=sys.stderr)
                 raise
             job.result()
+        self.failure = "Helm finished, but release verification failed"
         current = self.status()
         _require(current["version"] == revision, "target Helm revision")
         _require(_status(current) == "deployed", "target Helm status")
@@ -524,7 +544,7 @@ class Release(SlotSync, RoutedVerification):
                 else "rollback read-back"
             )
             print(f"release_rollback=refused ({detail})", file=sys.stderr)
-            return
+            return "was refused"
         deadline = time.monotonic() + ROLLBACK_SECONDS
         restore_deadline = (
             deadline - ROLLBACK_READBACK_SECONDS if self.routed else deadline
@@ -564,6 +584,7 @@ class Release(SlotSync, RoutedVerification):
         self.wait_annotation_rollouts(changed, deadline, failures)
         result = "failed (" + ", ".join(failures) + ")" if failures else "ok"
         print(f"release_rollback={result}", file=sys.stderr)
+        return "failed" if failures else "succeeded"
 
     def preview(
         self, command: Sequence[str], workloads: Sequence[Mapping[str, Any]]
@@ -643,6 +664,7 @@ class Release(SlotSync, RoutedVerification):
         revision = previous["version"] + 1 if previous else 1
         self.budget(self.tail, "Helm upgrade")
         self.stop_standbys(live)
+        self.failure = "Helm failed"
         try:
             self.forward(
                 (*command, *WAIT, *(() if previous else ("--atomic",))),
@@ -652,11 +674,20 @@ class Release(SlotSync, RoutedVerification):
                 timeout=HELM_COMMAND_SECONDS if previous else 660,
             )
             if candidate:
+                self.failure = (
+                    "Helm finished, but the new API failed verification"
+                )
                 self.verify_routed(baseline, candidate, self.version_plan)
-        except (ValueError, KeyError, TypeError):
-            if previous:
+        except (ValueError, KeyError, TypeError) as error:
+            outcome = (
                 self.rollback(previous, live, candidate)
-            raise
+                if previous
+                else "was not verified"
+            )
+            raise UpgradeError(
+                error, f"{self.failure} and rollback {outcome}."
+            ) from error
+        record(self.namespace)
         return revision
 
 
@@ -754,6 +785,25 @@ def _refresh_active(
     return _active_record(record)
 
 
+def _warn_before_refresh(active: Mapping[str, Any]):
+    """Read only the serving manifest, even when the seed is older."""
+    if "bundle_path" not in active:
+        return
+    manifest = storage.bundle_manifest(
+        active["bundle_path"],
+        active["manifest"],
+        ReleaseError("active catalog manifest changed"),
+    )
+    recipe = bundle_recipe_version(manifest["builder"]["source_sha256"])
+    if recipe != RECIPE_VERSION:
+        print(
+            "The catalog recipe changed. The first refresh reads all "
+            "metadata and may need new vectors. See "
+            "docs/guide/operations/update-the-site.md#after-the-first-refresh",
+            flush=True,
+        )
+
+
 def _binding_target(active: Mapping[str, Any]):
     incumbent = os.environ.get("K3S_INCUMBENT_REVISION", "")
     target = source_identity.require_clean_revision(Path.cwd())
@@ -823,6 +873,7 @@ def _apply_release(
         try:
             with as_owner(root):
                 active = _active_record(read_record(fd))
+                _warn_before_refresh(active)
                 # The website can't start without the folder that it mounts.
                 download = refresh_export.offered(root).parent
                 download.mkdir(mode=0o700, exist_ok=True)
@@ -850,12 +901,25 @@ def _print_receipt(**fields: str | int | bool):
     print(json.dumps({"release_receipt": fields}))
 
 
+def _refresh_settings(config: Path, *, bounded: bool):
+    try:
+        raw = (
+            read_bounded(config, MAX_BYTES) if bounded else config.read_bytes()
+        )
+    except FileNotFoundError:
+        raise ReleaseError(
+            "the refresh settings file is missing. Check REFRESH_CONFIG "
+            "and the path in the installed refresh service"
+        ) from None
+    return strict_json(raw)
+
+
 def _check_refresh_units(refresh_root: str):
     """Refuse a running refresh, and name the units that will change."""
     with as_owner(refresh_root):
         python, config = release_units.installed_refresh()
         release_units.require_absolute_paths(
-            strict_json(read_bounded(config, MAX_BYTES))
+            _refresh_settings(config, bounded=True)
         )
         release_units.require_stopped_refresh()
         drift = release_units.unit_drift(
@@ -872,7 +936,7 @@ def _release_refresh_units(*paths: str | Path):
     python, config, *comparison = map(Path, paths)
     rendered = release_units.render_units(checkout, python, config)
     _require(python.is_file() and os.access(python, os.X_OK), "refresh Python")
-    binding = strict_json(config.read_bytes())
+    binding = _refresh_settings(config, bounded=False)
     release_units.require_absolute_paths(binding)
     directory = release_units.user_unit_directory()
     revision = source_identity.require_clean_revision(checkout)
@@ -906,6 +970,8 @@ def main():
             else "invalid release read-back"
         )
         print(f"k3s_release_failed ({detail})", file=sys.stderr)
+        if isinstance(error, UpgradeError):
+            print(error.summary, file=sys.stderr)
         return 1
     return 0
 

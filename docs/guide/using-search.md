@@ -35,6 +35,9 @@ datasets come first, and others follow. To see nothing else, write "only":
 | "soil data in Taipei" | Datasets from Taipei first, then those from other places |
 | "soil data, only in Taipei" | Only datasets from Taipei. Those that name no place are behind a button at the end of the list. |
 
+Some names belong to several places. If you search for "roads near 中正區", the site asks above the
+results whether you mean the one in Taipei or the one in Keelung. Your other filters stay.
+
 ## What you can filter by
 
 | Filter | What you can write | Good to know |
@@ -97,7 +100,9 @@ up, calculate or compare values, open the file yourself.
 
 ## If you find too little
 
-1. Remove a filter, first the format and then the years.
+1. Remove a filter, first the format and then the years. With fewer than three results, a button may
+   offer this, such as "Remove ‘CSV’: 6 more datasets for ‘typhoons’ may fit". The number is an
+   estimate from the first 20 datasets about your topic.
 2. Use a wider word. If there is nothing about "chlorophyll a", try "water quality".
 3. Look at the end of the list. If there is more, buttons there show weaker matches and load up
    to ten more results.
@@ -113,6 +118,7 @@ questions in it, and each changed filter counts as one. In this time,
 as a question too, and searches the catalog as it is now. Save what you want to keep:
 
 - **Download** saves the list as a CSV or JSON file, with a link to each dataset.
+- **Cite** beside a dataset saves a file for programs that manage references, such as Zotero.
 - **Copy link** makes a link with your first question. Whoever opens it finds the question in
   the search box and has to send it. Follow-ups and filters aren't in the link.
 

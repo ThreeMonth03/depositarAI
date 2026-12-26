@@ -1,44 +1,30 @@
 import { inUnit } from "../duration";
 import { Limit, Table, Value } from "../page-parts";
 import { linkToSearch } from "../search/link";
-import type { HelpFacts, HelpPage } from "./facts";
-import { catalogAddress, choiceTexts, skillAddress, wholeUnits } from "./facts";
+import type { HelpFacts } from "./facts";
+import { address, choiceTexts, wholeUnits } from "./facts";
 
-const example =
-  "Find Taipei City river water quality monitoring data for 2024, CSV only.";
-
-export const helpPage: HelpPage = ({ site, clock, allowance }) => [
-  {
-    label: "Find data",
-    sections: [
-      usage(),
-      conditions(clock),
-      noResults(site),
-      contents,
-      summary,
-      results,
-      searchLimits(allowance),
-    ],
-  },
-  { label: "Full catalog", sections: [catalog(site)] },
-];
+export const labels = { find: "Find data", catalog: "Full catalog" };
 
 // Only a browser knows the address that the link needs.
-const usage = () => ({
+export const usage = (example?: string) => ({
   id: "usage",
   heading: "Find data",
   content: (
     <>
       <p>
         Type what you are looking for. The topic, the period, the place and the
-        file format can all go into one sentence, for example:
+        file format can all go into one sentence
+        {example ? ", for example:" : "."}
       </p>
-      <p className="page-example">
-        <strong>{example}</strong>
-        <a href={linkToSearch(example)} target="_blank" rel="noopener">
-          Use this example
-        </a>
-      </p>
+      {example && (
+        <p className="page-example">
+          <strong>{example}</strong>
+          <a href={linkToSearch(example)} target="_blank" rel="noopener">
+            Use this example
+          </a>
+        </p>
+      )}
       <p>
         The site recognizes the conditions in your sentence. It also translates
         the topic, so an English question finds datasets that are described in
@@ -54,7 +40,7 @@ const usage = () => ({
   ),
 });
 
-const conditions = (clock?: string) => ({
+export const conditions = (usesTaiwan: boolean, clock?: string) => ({
   id: "conditions",
   heading: "Write conditions",
   content: (
@@ -63,7 +49,9 @@ const conditions = (clock?: string) => ({
         head={["Condition", "Examples"]}
         rows={[
           ["Period", "2010 to 2015, since 2020, last year"],
-          ["Place", "Yilan County, near Hualien, northern Taiwan"],
+          ...(usesTaiwan
+            ? [["Place", "Yilan County, near Hualien, northern Taiwan"]]
+            : []),
           ["Format", "CSV only, CSV or JSON, no PDF"],
           ...choiceTexts.en.examples,
         ]}
@@ -73,14 +61,16 @@ const conditions = (clock?: string) => ({
         uploaded. “Last year” is counted from{" "}
         {clock ? <Value name="clock">{clock}</Value> : "today"}.
       </p>
-      <p>
-        If you name a county or city, its datasets come first, but others stay
-        in the list. To see only local data, write “only Yilan County”. “Near”
-        works with the counties and cities of Taiwan. For a district or
-        township, write its full Chinese name, as in “near{" "}
-        <span lang="zh-Hant">淡水區</span>”. For a place outside Taiwan, the
-        site looks for its name in the descriptions.
-      </p>
+      {usesTaiwan && (
+        <p>
+          If you name a county or city, its datasets come first, but others stay
+          in the list. To see only local data, write “only Yilan County”. “Near”
+          works with the counties and cities of Taiwan. For a district or
+          township, write its full Chinese name, as in “near{" "}
+          <span lang="zh-Hant">淡水區</span>”. For a place outside Taiwan, the
+          site looks for its name in the descriptions.
+        </p>
+      )}
       <p>
         “For commercial use” finds datasets with an open licence. Many datasets
         name no licence, so read the terms on the source page before you use the
@@ -90,13 +80,14 @@ const conditions = (clock?: string) => ({
         In the filter bar, you can also filter by {choiceTexts.en.names}, or
         draw an area on the map. If the catalog has no data for a filter, its
         button is missing. The site can’t leave out a place, and it can’t
-        measure a distance from one, as in “within 5 km of Hualien”.
+        measure a distance from one
+        {usesTaiwan && ", as in “within 5 km of Hualien”"}.
       </p>
     </>
   ),
 });
 
-const noResults = (site: string) => ({
+export const noResults = (site: string) => ({
   id: "no-results",
   heading: "If nothing fits",
   content: (
@@ -120,7 +111,7 @@ const noResults = (site: string) => ({
   ),
 });
 
-const contents = {
+export const contents = {
   id: "contents",
   heading: "Ask what is in a dataset",
   content: (
@@ -140,7 +131,7 @@ const contents = {
   ),
 };
 
-const summary = {
+export const summary = {
   id: "summary",
   heading: "How far to trust the AI summary",
   content: (
@@ -159,14 +150,15 @@ const summary = {
   ),
 };
 
-const results = {
+export const results = {
   id: "results",
   heading: "Download and share",
   content: (
     <>
       <p>
         Select “Download” to save the list as CSV or JSON. It includes the
-        collapsed results.
+        collapsed results. “Cite” beside a dataset saves a file for programs
+        that manage references, such as Zotero.
       </p>
       <p>
         To send a search to somebody, select “Copy link” below your first
@@ -178,7 +170,7 @@ const results = {
   ),
 };
 
-const searchLimits = (allowance: HelpFacts["allowance"]) => ({
+export const searchLimits = (allowance: HelpFacts["allowance"]) => ({
   id: "limits",
   heading: "Limits",
   content: (
@@ -209,7 +201,7 @@ function period(seconds: number) {
   return amount === 1 ? unit : inUnit("en", amount, unit);
 }
 
-const catalog = (site: string) => ({
+export const catalog = (site: string) => ({
   id: "catalog",
   heading: "Full catalog",
   content: (
@@ -227,10 +219,10 @@ const catalog = (site: string) => ({
       </p>
       <ul>
         <li>
-          <a href={catalogAddress}>Download the catalog (SQLite)</a>
+          <a href={address.catalog}>Download the catalog (SQLite)</a>
         </li>
         <li>
-          <a href={skillAddress} target="_blank" rel="noopener">
+          <a href={address.skill} target="_blank" rel="noopener">
             Instructions for AI tools
           </a>
         </li>

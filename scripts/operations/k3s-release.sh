@@ -1,12 +1,10 @@
 #!/usr/bin/env bash
-# Release the images that main published for the commit of this checkout, from its root.
-#   k3s-release.sh [--pull-only] [--only-given] RELEASE NAMESPACE REFRESH_ROOT [OPTION...]
-# The Helm options change the installed values, or replace them with --only-given.
-# docs/guide/operations/release.md explains the steps and what the release checks.
+# Release the published images for this checkout, from its root.
+# See docs/guide/operations/release.md for the options and checks.
 set -euo pipefail
 export PYTHONPATH="$PWD/src"
 stop() {
-  printf '%s\n' "$1" >&2
+  printf '%s\n' "$*" >&2
   exit 1
 }
 
@@ -15,22 +13,10 @@ guard() { # Refuse to fill a disk from which the kubelet would delete images.
     guard "$K3S_IMAGE_STORE" "$@"
 }
 
-pull_images() {
-  jq --rawfile release "$work/release.yaml" -f deploy/k3s/image-pull.jq \
-    "$work/images.json" > "$work/pull.json"
-  pod=(pod/image-pull "${scope[@]}")
-  kubectl delete "${pod[@]}" --ignore-not-found --request-timeout=60s
-  guard kubectl create "${scope[@]}" -f "$work/pull.json"
-  if ! kubectl wait "${pod[@]}" --timeout=30m \
-    --for=jsonpath='{.status.phase}'=Succeeded; then
-    kubectl describe "${pod[@]}" >&2
-    return 1
-  fi
-}
-
 cleanup() { # A Pod that stays behind doesn't fail the release.
   rm -rf -- "$work"
-  [[ ! -v pod ]] || kubectl delete "${pod[@]}" --ignore-not-found --request-timeout=60s || true
+  [[ ! -v pulling ]] || kubectl delete pod/image-pull "${scope[@]}" \
+    --ignore-not-found --request-timeout=60s || true
 }
 
 preflight=(python3 -B -m depositarai.operations.deployment.release.preflight)
@@ -44,18 +30,18 @@ refresh_root=${3?refresh root, or an empty string without a refresh}
 shift 3
 # The unit of the release has this folder.
 if [[ -n $refresh_root && -z $only_given && -z ${STATE_DIRECTORY-} ]]; then
-  user=$(id -u)
-  [[ $user != 0 ]] || stop 'Start the release as yourself, not as root.'
+  caller=$(id -u)
+  [[ $caller != 0 ]] || stop 'Start the release as yourself, not as root.'
   exec python3 -B -m depositarai.operations.deployment.release.start "${arguments[@]}"
 fi
 export KUBECONFIG=${KUBECONFIG:?} K3S_IMAGE_STORE=${K3S_IMAGE_STORE:?} K3S_RELEASE_REVISION
 scope=(--namespace "$namespace")
-work=$(mktemp -d)
-trap cleanup EXIT
-
 timer=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/depositarai-k3s-refresh.timer
 [[ -n $refresh_root || -n $only_given || ! -e $timer ]] ||
   stop 'This host has a refresh timer. Pass its refresh root.'
+work=$(mktemp -d)
+trap cleanup EXIT
+
 changes=$(git status --porcelain --untracked-files=normal)
 [[ -z $changes ]] || stop 'This checkout has local changes. Use a clean one.'
 git merge-base --is-ancestor HEAD refs/remotes/origin/main ||
@@ -73,9 +59,17 @@ set -- --set-string "sourceRevision=$K3S_RELEASE_REVISION" \
   -f "$work/values.json" "$@" -f "$work/images.json"
 
 slot_check=()
+if [[ -z $pull_only && -z $refresh_root && -z $only_given ]]; then
+  folder=$(jq -r '.storage.folder // empty' "$work/installed.json")
+  if [[ -n $folder ]]; then
+    exec {lock}< "$folder/."
+    flock --nonblock "$lock" || stop 'The site folder is locked. Try again later.'
+  fi
+fi
 if [[ -z $pull_only && -n $refresh_root ]]; then
-  # With the lock of install, no refresh can start, and its timers may stay on.
-  [[ -z $only_given ]] || flock --nonblock "${SITE_LOCK-}" || stop 'Start install instead.'
+  [[ -z $only_given ]] || flock --nonblock "${SITE_LOCK-}" ||
+    stop 'Cannot take the refresh folder lock through SITE_LOCK.' \
+      'Check for a running install or refresh, then start install again.'
   [[ -n $only_given ]] || "${transaction[@]}" --check-refresh-units "$refresh_root"
   K3S_INCUMBENT_REVISION=$(jq -r '.sourceRevision //
     error("Helm names no running commit")' "$work/installed.json")
@@ -86,12 +80,11 @@ if [[ -z $pull_only && -n $refresh_root ]]; then
   set -- "$@" --set-string "refresh.slot=$slot"
   slot_check=(--refresh-root "$refresh_root")
 fi
-
 "${settings[@]}" ${pull_only:+--pull-only} "$namespace" "$work" "$@"
 set -- -f "$work/normalized.json" -f "$work/settings.json"
-# This stops, also with --pull-only, if the chart refuses a stored value.
 helm template "$release" deploy/k3s/chart "${scope[@]}" "$@" > "$work/release.yaml"
-pull_images
+pulling=1
+bash scripts/operations/k3s-pull-images.sh "$work" "$namespace"
 [[ -z $pull_only ]] || exit 0
 
 "${preflight[@]}" --release-tls "$work/release.yaml" --kubeconfig "$KUBECONFIG" \

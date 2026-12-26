@@ -207,6 +207,7 @@ class ModelSlots:
         max_bytes: int,
         deadline: CallDeadline,
         before: Callable[[], None] | None = None,
+        after: Callable[[HTTPResponse], None] | None = None,
     ):
         if held_model.get() is not None:
             raise RuntimeError("nested model slot")
@@ -230,7 +231,7 @@ class ModelSlots:
                 try:
                     if before:
                         before()
-                    return _exchange(
+                    response = _exchange(
                         role,
                         lease,
                         request,
@@ -239,6 +240,9 @@ class ModelSlots:
                         expires,
                         0 if _elsewhere(request) else self.drain_seconds,
                     )
+                    if after:
+                        after(response)
+                    return response
                 finally:
                     held_model.reset(token)
         finally:
@@ -375,15 +379,22 @@ def send_model(
     timeout: float,
     max_bytes: int,
     before: Callable[[], None] | None = None,
+    after: Callable[[HTTPResponse], None] | None = None,
 ):
     """Send a request when a slot is free.
 
     :param before: called after the wait. It can still stop the request.
+    :param after: called with the reply before the next call gets the slot.
     """
     slots = current_model_slots.get()
     deadline = current_deadline.get()
     if slots is None or deadline is None:
-        return transport.send(request, timeout=timeout, max_bytes=max_bytes)
+        response = transport.send(
+            request, timeout=timeout, max_bytes=max_bytes
+        )
+        if after:
+            after(response)
+        return response
     return slots.exchange(
         role,
         request,
@@ -391,4 +402,5 @@ def send_model(
         max_bytes=max_bytes,
         deadline=deadline,
         before=before,
+        after=after,
     )

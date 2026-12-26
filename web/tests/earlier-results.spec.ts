@@ -1,7 +1,14 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
-import { fixture, results, sampleCards, search } from "./english-fixture";
+import { anonymousAccess } from "./access-fixture";
+import {
+  advance,
+  fixture,
+  results,
+  sampleCards,
+  search,
+} from "./english-fixture";
 import { observeLateReply } from "./late-reply";
 
 const action = (page: Page, version: number) =>
@@ -9,7 +16,20 @@ const action = (page: Page, version: number) =>
     name: `Go back to this search (number ${version})`,
   });
 
-async function earlier(page: Page, beforeResume?: () => Promise<void>) {
+const trace = {
+  enabled: false,
+  shared_search_id: null,
+  consent_version: "search-trace-v4",
+  retention_days: 3,
+  capture_status: "disabled",
+  deletion_status: "none",
+};
+
+async function earlier(
+  page: Page,
+  beforeResume?: () => Promise<number | void>,
+  beforeOverview?: Promise<void>,
+) {
   const first = results();
   const fresh = results({ cards: sampleCards(5).slice(1) });
   const second = results({ applied_conditions: null });
@@ -46,23 +66,21 @@ async function earlier(page: Page, beforeResume?: () => Promise<void>) {
       },
     });
   });
+  if (beforeOverview)
+    await page.route("**/api/overview", async (route) => {
+      await beforeOverview;
+      await route.fallback();
+    });
   await page.route("**/api/session", async (route) => {
     if (route.request().method() !== "GET") return route.fallback();
-    await beforeResume?.();
+    const version = (await beforeResume?.()) ?? 2;
     expect(route.request().headers().authorization).toBe(
       "Bearer english-fixture",
     );
     return route.fulfill({
       json: {
-        trace: {
-          enabled: false,
-          shared_search_id: null,
-          consent_version: "search-trace-v4",
-          retention_days: 3,
-          capture_status: "disabled",
-          deletion_status: "none",
-        },
-        resume: { version: 2, expires_in: 1700, max_turns: 20, searches },
+        trace,
+        resume: { version, expires_in: 1700, max_turns: 20, searches },
       },
     });
   });
@@ -75,6 +93,24 @@ async function earlier(page: Page, beforeResume?: () => Promise<void>) {
   await search(page, "Birds");
   await expect(page.locator(".previous-results")).toHaveCount(1);
 }
+
+test("headings keep their own topic and filters after a late summary", async ({
+  page,
+}) => {
+  const hold = Promise.withResolvers<void>();
+  await earlier(page, undefined, hold.promise);
+  const headings = page.locator(".turn-heading");
+  // The browser puts a space before the part that only screen readers get.
+  const first = "Search results : River water quality, 2020–2025, CSV";
+  const last = "Search results : Birds";
+  await expect(headings.first()).toHaveAccessibleName(first);
+  await expect(headings.last()).toHaveAccessibleName(last);
+  await expect(headings.first().locator(".sr-only")).toHaveCount(1);
+  hold.resolve();
+  await expect(page.locator(".overview-text:visible")).toHaveCount(1);
+  await expect(headings.first()).toHaveAccessibleName(first);
+  await expect(headings.last()).toHaveAccessibleName(last);
+});
 
 test("the earlier list runs once by keyboard and moves focus to the new results", async ({
   page,
@@ -232,6 +268,25 @@ test("a dropped list keeps its notice without the restore button", async ({
   await expect(action(page, 1)).toHaveCount(0);
 });
 
+test("a failed question after reload does not announce missing cards", async ({
+  page,
+}) => {
+  await earlier(page);
+  await page.reload();
+  await expect(action(page, 2)).toBeVisible();
+  await page.route("**/api/turn", (route) =>
+    route.fulfill({
+      status: 503,
+      json: { error: { code: "upstream_unavailable" } },
+    }),
+  );
+  await search(page, "Only CSV");
+  await expect(page.locator(".state-notice")).toContainText(
+    "We couldn’t complete your search.",
+  );
+  await expect(page.locator(".result-card")).toHaveCount(0);
+});
+
 test("reload uses the server’s searches and a reset clears them", async ({
   page,
 }) => {
@@ -255,6 +310,240 @@ test("reload uses the server’s searches and a reset clears them", async ({
   await page.reload();
   await expect(page.getByRole("textbox")).toBeEnabled();
   await expect(page.locator(".message")).toHaveCount(0);
+});
+
+const handle = (page: Page) =>
+  page.evaluate(() => sessionStorage.getItem("depositar.search"));
+const retry = (page: Page) =>
+  page.getByRole("button", { name: "Try again", exact: true });
+
+for (const cause of ["offline", "503", "invalid", "timeout"])
+  test(`reload (${cause}) retries only the read`, async ({ page }) => {
+    let reads = 0;
+    await earlier(page);
+    await page.route("**/api/session", (route) => {
+      if (route.request().method() !== "GET" || ++reads > 1)
+        return route.fallback();
+      if (cause === "offline") return route.abort("internetdisconnected");
+      if (cause === "timeout") return route.abort("timedout");
+      if (cause === "invalid") return route.fulfill({ json: {} });
+      return route.fulfill({
+        status: 503,
+        json: { error: { code: "session_store_unavailable" } },
+      });
+    });
+    const posts: unknown[] = [];
+    await page.route("**/api/turn", (route) => {
+      posts.push(route.request().postDataJSON());
+      expect(route.request().headers().authorization).toBe(
+        "Bearer english-fixture",
+      );
+      return route.fallback();
+    });
+    await page.reload();
+    await expect(page.getByRole("alert")).toContainText("couldn’t load");
+    await expect(advance(page)).toBeDisabled();
+    expect(await handle(page)).toMatch(/^\d+:english-fixture$/);
+    expect(reads).toBe(1);
+    await retry(page).click();
+    await expect(action(page, 1)).toHaveAccessibleName(/CSV/);
+    await expect(action(page, 2)).toHaveAccessibleName(/Birds/);
+    await expect(page.locator(".previous-results")).toHaveCount(2);
+    expect(await handle(page)).toBeNull();
+    expect(posts).toEqual([]);
+    await search(page, "What was the second river dataset about?");
+    await expect(page.locator(".message.assistant").last()).toContainText(
+      "River water quality",
+    );
+    expect(reads).toBe(2);
+    expect(posts).toEqual([
+      expect.objectContaining({
+        version: 2,
+        query: "What was the second river dataset about?",
+      }),
+    ]);
+  });
+
+test("a failed access check keeps the search for retry", async ({ page }) => {
+  await earlier(page);
+  await page.route("**/api/access", (route) => route.abort(), { times: 1 });
+  await page.reload();
+  await expect(retry(page)).toBeVisible();
+  expect(await handle(page)).toMatch(/english-fixture$/);
+  await retry(page).click();
+  await expect(action(page, 1)).toHaveAccessibleName(/CSV/);
+  expect(await handle(page)).toBeNull();
+});
+
+/** The fake clock hides how the page was opened, and so every reload. */
+async function installClock(page: Page, time: Date) {
+  await page.addInitScript(() => {
+    const opened = performance.getEntriesByType("navigation");
+    let clock = performance;
+    Object.defineProperty(window, "performance", {
+      get: () => clock,
+      set: (fake: Performance) => {
+        clock = Object.assign(fake, { getEntriesByType: () => opened });
+      },
+    });
+  });
+  await page.clock.install({ time });
+}
+
+const endings = ["expired", "empty", "abandon", "deadline", "identity"];
+for (const outcome of endings) {
+  test(`a reload clears the handle on ${outcome}`, async ({ page }) => {
+    await installClock(page, new Date("2026-12-24T12:00:00Z"));
+    await earlier(page);
+    let reads = 0;
+    await page.route("**/api/session", (route) => {
+      if (route.request().method() !== "GET") return route.fallback();
+      reads++;
+      if (outcome === "empty") return route.fulfill({ json: { trace } });
+      return route.fulfill({
+        status: outcome === "expired" ? 410 : 503,
+        json: {
+          error: {
+            code: outcome === "expired" ? "session_expired" : "unavailable",
+          },
+        },
+      });
+    });
+    await page.reload();
+    if (outcome === "empty" || outcome === "expired") {
+      await expect(page.getByRole("alert")).toContainText("no longer kept");
+    } else await expect(retry(page)).toBeVisible();
+    if (outcome === "abandon")
+      await page.getByRole("button", { name: "Start a new search" }).click();
+    if (outcome === "deadline") await page.clock.fastForward(1_800_000);
+    if (outcome === "identity") {
+      await page.route("**/api/access", (route) =>
+        route.fulfill({ json: anonymousAccess }),
+      );
+      await retry(page).click();
+      const alert = page.getByRole("alert");
+      await expect(alert).toContainText("access was renewed");
+    }
+    if (outcome === "deadline")
+      await expect(page.getByRole("alert")).toContainText("no longer kept");
+    await expect(advance(page)).toBeEnabled();
+    expect(await handle(page)).toBeNull();
+    expect(reads).toBe(1);
+    await page.reload();
+    await expect(advance(page)).toBeEnabled();
+    expect(reads).toBe(1);
+  });
+}
+
+test("a reload during a question keeps the earlier searches", async ({
+  page,
+}) => {
+  await earlier(page);
+  await page.route("**/api/turn", () => {});
+  const sent = page.waitForRequest("**/api/turn");
+  await search(page, "Only CSV");
+  await sent;
+  await page.reload();
+  await expect(page.locator(".state-notice")).toContainText("was reloaded");
+  await expect(action(page, 1)).toBeVisible();
+  await expect(action(page, 2)).toBeVisible();
+});
+
+test("a reload after sleep says that the search has ended", async ({
+  page,
+}) => {
+  await installClock(page, new Date("2026-12-24T12:00:00Z"));
+  await earlier(page);
+  // The clock of the computer goes on while it sleeps. A timer doesn't.
+  await page.clock.setSystemTime(new Date("2026-12-24T13:00:00Z"));
+  await page.reload();
+  await expect(page.getByRole("alert")).toContainText("no longer kept");
+  await expect(advance(page)).toBeEnabled();
+  expect(await handle(page)).toBeNull();
+});
+
+for (const navigation of ["reload", "back"]) {
+  test(`${navigation} during retry keeps one copy of the search`, async ({
+    page,
+  }) => {
+    const hold = Promise.withResolvers<void>();
+    let reads = 0;
+    await earlier(page, async () => {
+      if (++reads === 2) await hold.promise;
+    });
+    await page.route("**/api/session", (route) => {
+      if (route.request().method() !== "GET" || reads) return route.fallback();
+      reads++;
+      return route.abort();
+    });
+    await page.reload();
+    await retry(page).click();
+    await expect.poll(() => reads).toBe(2);
+    try {
+      if (navigation === "reload") await page.reload();
+      else
+        await page.evaluate(() => {
+          for (const event of ["pagehide", "pageshow"])
+            window.dispatchEvent(
+              new PageTransitionEvent(event, { persisted: true }),
+            );
+        });
+      await expect(action(page, 1)).toBeVisible();
+      expect(reads).toBe(3);
+    } finally {
+      hold.resolve();
+    }
+    await expect(page.locator(".previous-results")).toHaveCount(2);
+    expect(await handle(page)).toBeNull();
+  });
+}
+
+test("two tabs recover the current version without resending a turn", async ({
+  page,
+  context,
+}) => {
+  const other = await context.newPage();
+  await earlier(page);
+  let current = 2;
+  await earlier(other, async () => current);
+  await page.reload();
+  await other.reload();
+  await expect(action(page, 2)).toBeVisible();
+  await expect(action(other, 2)).toBeVisible();
+  await search(page, "What was the second river dataset about?");
+  await expect(page.locator(".message.assistant").last()).toContainText(
+    "River water quality",
+  );
+
+  current = 3;
+  const turns: number[] = [];
+  const conflict = {
+    status: 409,
+    json: { error: { code: "session_changed" } },
+  };
+  await other.route("**/api/turn", (route) => {
+    const { version } = route.request().postDataJSON();
+    turns.push(version);
+    return version === 2 ? route.fulfill(conflict) : route.fallback();
+  });
+  await other.route("**/api/session", (route) => {
+    if (route.request().headers()["x-search-turn"])
+      return route.fulfill(conflict);
+    return route.fallback();
+  });
+  await search(other, "Only CSV");
+  await expect(retry(other)).toBeVisible();
+  await retry(other).click();
+  await expect(advance(other)).toBeEnabled();
+  await expect(action(other, 2)).toBeVisible();
+  await expect(advance(other)).toHaveValue("Only CSV");
+  await expect(other.locator(".state-notice")).toHaveText(
+    "This is the latest version of your search.",
+  );
+  expect(turns).toEqual([2]);
+  await advance(other).press("Enter");
+  await expect(other.locator(".result-card").first()).toBeVisible();
+  expect(turns).toEqual([2, 3]);
 });
 
 test("a dropped search loses its button without offering a retry", async ({

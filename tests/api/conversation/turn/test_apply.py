@@ -10,7 +10,11 @@ from hypothesis import strategies as st
 
 from depositarai.api.conversation import changes
 from depositarai.api.conversation.commit import turn_notices
-from depositarai.api.conversation.turn.apply import apply_roles, without_area
+from depositarai.api.conversation.turn.apply import (
+    apply_roles,
+    without_area,
+    without_open_names,
+)
 from depositarai.api.conversation.turn.ask import Reading, read_reply
 from depositarai.api.conversation.turn.mentions import (
     MAX_MENTIONS,
@@ -25,6 +29,9 @@ from depositarai.api.conversation.turn.roles import (
     SEARCH_KINDS,
     allowed_roles,
     keeps,
+)
+from depositarai.api.conversation.wire.condition_edits import (
+    ConditionEditRequest,
 )
 from depositarai.api.conversation.wire.notice_codes import NoticeText
 from depositarai.api.conversation.wire.types import SearchState
@@ -331,9 +338,8 @@ def test_excluded_places_share_a_notice_that_explains_the_limit():
     assert applied.state == SearchState.model_validate(ended)
     omitted, excluded = applied.notices
     assert omitted == "未套用的條件：SPSS。"
-    assert excluded.startswith(
-        "未套用的條件：排除 花蓮、排除 宜蘭。目前無法排除地區"
-    )
+    assert excluded.startswith("未套用的條件：排除 花蓮、排除 宜蘭。")
+    assert "無法排除地區" in excluded
     assert excluded.items[0]["code"] == "place_exclusion_unapplied"
 
 
@@ -365,11 +371,88 @@ def test_a_place_that_no_filter_holds_is_looked_up_in_the_text(
     assert applied.notices == (searched_as_text(*notice.split("、")),)
 
 
+@pytest.mark.parametrize(
+    ("name", "query", "topic", "area", "count"),
+    [
+        ("中正區", "中正區附近的道路", "道路", "near:10017010", 2),
+        ("中正區", "中正區附近學校", "學校", "prefer:63000050", 2),
+        ("東區", "只要東區的道路", "道路", "county:67000320", 4),
+        ("新竹", "新竹的道路", "道路", "prefer:10004", 2),
+        ("東沙島", "東沙島附近的道路", "道路", "near:64000100", 2),
+        ("東沙島", "roads near 東沙島", "roads", "near:09007040", 2),
+        ("新社區", "新社區的道路", "道路", "prefer:66000190", 5),
+    ],
+)
+def test_place_choices_keep_the_original_intent(
+    name, query, topic, area, count
+):
+    first = run(query, ["include"], topic, state=IBIS)
+    assert name in first.state.topic
+    (notice,) = first.notices
+    assert isinstance(notice, NoticeText)
+    (item,) = notice.items
+    assert item["code"] == "ambiguous_place"
+    codes = item["params"]["codes"]
+    assert isinstance(codes, list)
+    assert len(codes) == count
+    code = area.split(":")[1]
+    assert code in codes
+    value = {"group": "place_choice", "name": name, "code": code}
+    edit = {"op": "add", "value": value}
+    request = ConditionEditRequest.model_validate(
+        {"state": first.state, "edit": edit}
+    )
+    state = request.plan().apply(first.state)
+    assert state.place == area
+    assert state.topic == topic
+    assert state.time == first.state.time
+    assert state.formats == first.state.formats
+    assert not state.has_map_area
+    assert "place_choices" not in state.model_dump()
+    with pytest.raises(ValueError):
+        ConditionEditRequest.model_validate({"state": state, "edit": edit})
+
+
+def _add(state, **value):
+    edit = {"op": "add", "value": value}
+    return ConditionEditRequest(state=state, edit=edit).plan().apply(state)
+
+
+def test_another_filter_keeps_the_open_place_choice():
+    first = run("中正區附近的道路", ["include"], "道路", "new_search").state
+    button = _add(first, group="formats_include", values=["CSV"], mode="any")
+    message = run("只要 CSV", ["include"], state=first)
+    assert button.place_choices == first.place_choices
+    assert message.state == button
+    assert "中正區" in message.notices[0]
+    for changed in (button, message.state):
+        chosen = _add(
+            changed, group="place_choice", name="中正區", code="63000050"
+        )
+        assert chosen.place == "near:63000050"
+        assert chosen.formats == button.formats
+    assert not run("換成河川", [], "河川", state=first).state.place_choices
+
+
+def test_choosing_one_place_keeps_the_other_question():
+    first = run(
+        "中正區和大安區的道路", ["include", "include"], "道路", "new_search"
+    ).state
+    second = without_open_names(
+        _add(first, group="place_choice", name="中正區", code="63000050")
+    )
+    assert list(second.place_choices) == ["大安區"]
+    third = _add(second, group="place_choice", name="大安區", code="63000030")
+    assert third.topic == "道路"
+    assert third.place == "prefer:63000030"
+    assert not third.place_choices
+
+
 def test_the_next_place_replaces_the_one_in_the_text():
     first = run("換成日本的", ["include"], state=IBIS).state
     second = run("嘉義的呢", ["include"], state=first)
     assert second.state.topic == "嘉義 朱鷺"
-    assert second.notices == ("嘉義可指嘉義縣、嘉義市，可在地區選單指定。",)
+    assert second.notices == ("嘉義可指嘉義縣、嘉義市。請選擇你指的地點。",)
     county = run("那花蓮呢", ["include"], state=second.state)
     assert (county.state.topic, county.state.place) == (
         "朱鷺",

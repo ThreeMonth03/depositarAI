@@ -74,11 +74,13 @@ export function useConversation() {
     setConversation((prev) => emptyConversation(prev.epoch + 1));
   }
 
-  function restore(saved: Awaited<ReturnType<typeof resumeSearch>>) {
-    const { session, searches, started } = saved;
-    const expiresAt = started + session.expires_in * 1000;
+  function restore(
+    saved: NonNullable<Awaited<ReturnType<typeof resumeSearch>>>,
+  ) {
+    const { session, searches, expiresAt } = saved;
     const opened = { session, expiresAt };
-    if (expired(opened)) throw new Error("expired_session");
+    activeExport.current = null;
+    overviews.forget();
     open.current = opened;
     recording.restore(session.trace);
     const messages = searches.map((savedSearch) => ({
@@ -91,6 +93,7 @@ export function useConversation() {
     setConversation((prev) => ({
       ...prev,
       opened,
+      clock: "",
       versions: searches.map(({ version }) => version),
       messages,
     }));

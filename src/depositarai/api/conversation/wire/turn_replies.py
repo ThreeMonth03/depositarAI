@@ -12,8 +12,10 @@ from pydantic import (
 )
 
 from depositarai.api.retrieval.metadata import (
+    MAX_TURN_CITATION_BYTES,
     MAX_TURN_LANGUAGE_BYTES,
     MAX_TURN_PRESENTATION_BYTES,
+    card_citation_bytes,
     card_presentation_bytes,
     published_language_bytes,
 )
@@ -32,9 +34,11 @@ from depositarai.catalog.resources import (
     MAX_RESOURCE_NAME_CHARS,
     MAX_URL_CHARS,
 )
+from depositarai.conditions.query import is_area_preference
 from depositarai.extension import List, Table, Text
 
 from .agent_settings import AgentTitle, Name
+from .condition_edits import removable_conditions
 from .notice_codes import NoticeDetails, NoticeString
 from .turn_plan import CatalogTurnPlan, CommittedPlan
 from .types import ConditionChanges, DatasetId, SearchState
@@ -100,6 +104,7 @@ MAX_TURN_RESPONSE_BYTES = 1024 * 1024
 # Before decoding, only the largest possible metadata allowance is known.
 MAX_TURN_DOWNLOAD_BYTES = (
     MAX_TURN_RESPONSE_BYTES
+    + MAX_TURN_CITATION_BYTES
     + MAX_TURN_LANGUAGE_BYTES
     + MAX_TURN_PRESENTATION_BYTES
 )
@@ -111,11 +116,14 @@ def turn_response_limit(cards: Iterable[Card | Mapping[str, Any]]) -> int:
     for card in cards:
         if isinstance(card, Card):
             language, presentation = card.language, card.presentation
+            citation = card.citation.model_dump() if card.citation else None
         else:
             language = card.get("language", [])
             presentation = card.get("presentation")
+            citation = card.get("citation")
         limit += published_language_bytes(language)
         limit += card_presentation_bytes(presentation)
+        limit += card_citation_bytes(citation)
     return limit
 
 
@@ -214,6 +222,25 @@ class TurnResponse(StrictModel):
             or self.plan.action not in {"new_search", "refine"}
         ):
             raise ValueError("search result needs its executed plan")
+        return self.suggestions_name_removable_groups()
+
+    def suggestions_name_removable_groups(self):
+        if not (search := self.search) or search.filter_suggestions is None:
+            return self
+        groups = {item.group for item in search.filter_suggestions}
+        counts = [item.count for item in search.filter_suggestions]
+        if (
+            len(search.cards) >= 3
+            or search.filter_scope != "index_prefilter"
+            or (applied := search.applied_conditions) is None
+            or len(counts) != len(groups)
+            or not groups.issubset(removable_conditions(self.state))
+            or not groups.issubset(removable_conditions(applied))
+            or ("place" in groups and is_area_preference(applied.place))
+            or sum(counts) > MAX_TOP_K
+            or counts != sorted(counts, reverse=True)
+        ):
+            raise ValueError("invalid filter suggestions")
         return self
 
     @model_validator(mode="after")

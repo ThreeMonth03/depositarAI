@@ -215,6 +215,8 @@ kubectl() { echo "kubectl $*"; }
                 "conversation-api -o "
                 'jsonpath={.spec.selector.depositarai-catalog-slot}{"\\n"}',
                 "kubectl --namespace fixture-namespace get endpointslices "
-                "-l kubernetes.io/service-name=conversation-api",
+                "-l kubernetes.io/service-name=conversation-api -o "
+                "jsonpath={range .items[*].endpoints[*]}{.targetRef.name} "
+                '{.conditions.ready}{"\\n"}{end}',
             ],
         )

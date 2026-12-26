@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from html import escape
 from ipaddress import IPv4Address
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -85,6 +86,16 @@ def _stream(
     return re.sub(r"@([A-Z_]+)@", lambda m: fields[m[1]], source).rstrip()
 
 
+def html_value(value: str):
+    """Escape text for HTML inside an nginx string and its placeholders."""
+    return (
+        escape(value)
+        .replace("$", "&#36;")
+        .replace("\\", "&#92;")
+        .replace("@", "&#64;")
+    )
+
+
 def status_page(
     *,
     zh_title: str,
@@ -92,10 +103,12 @@ def status_page(
     zh_message: str,
     en_message: str,
     marker: str = "",
+    title: str = "depositar AI",
 ):
     """Return the page of an outage as text for a quoted string in nginx."""
     source = (ASSETS / "maintenance.html").read_text(encoding="utf-8")
     fields = {
+        "SITE_TITLE": html_value(title),
         "ZH_TITLE": zh_title,
         "EN_TITLE": en_title,
         "ZH_MESSAGE": zh_message,

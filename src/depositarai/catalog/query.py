@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import unicodedata
 
 from depositarai.limits import LIMITS
@@ -32,6 +33,21 @@ MAX_ALTERNATES = 3
 
 _QUERY_OPERATOR_WORDS = frozenset(("AND", "OR", "NOT", "TO"))
 
+HAN = re.compile(
+    "[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff"
+    "\U00020000-\U0002ee5f\U0002f800-\U0002fa1f"
+    "\U00030000-\U0003347f]"
+)
+_SPACED_HAN = re.compile(rf"(?<!\w){HAN.pattern}(?:\s+{HAN.pattern})+(?!\w)")
+
+
+def _join_han(run: re.Match[str]) -> str:
+    # A pair in a sentence can be two words, as in「找 自 2022 年」.
+    chars = run[0].split()
+    if len(chars) == 2 and run[0] != run.string.strip():
+        return run[0]
+    return "".join(chars)
+
 
 def normalize_query(value: str) -> str:
     """Return the first 64 words of a text, without any search operator.
@@ -54,6 +70,9 @@ def normalize_query(value: str) -> str:
         or len(normalized.encode("utf-8")) > MAX_QUERY_BYTES
     ):
         raise UnsafeQueryError("query exceeds its size cap")
+    # Join only runs of single characters. A space between two words
+    # can mark a boundary, and punctuation still separates terms.
+    normalized = _SPACED_HAN.sub(_join_han, normalized)
     # Keep user text literal across lexical and embedding inputs. Compile to
     # Unicode letters, marks, numbers and underscore only. Punctuation becomes
     # a separator, so ordinary questions remain usable without exposing field,

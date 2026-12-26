@@ -432,6 +432,45 @@
       "title": "FileVersion",
       "type": "object"
     },
+    "FilterSuggestion": {
+      "additionalProperties": false,
+      "properties": {
+        "group": {
+          "enum": [
+            "time",
+            "place",
+            "formats_include",
+            "formats_exclude",
+            "extensions_include",
+            "extensions_exclude",
+            "publisher_include",
+            "publisher_exclude",
+            "data_type_include",
+            "data_type_exclude",
+            "language_include",
+            "language_exclude",
+            "licence_include",
+            "licence_exclude",
+            "file_access_include",
+            "file_access_exclude"
+          ],
+          "title": "Group",
+          "type": "string"
+        },
+        "count": {
+          "maximum": 20,
+          "minimum": 1,
+          "title": "Count",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "group",
+        "count"
+      ],
+      "title": "FilterSuggestion",
+      "type": "object"
+    },
     "Item": {
       "additionalProperties": false,
       "description": "One entry of a :class:`List`.",
@@ -631,6 +670,13 @@
         "count": {
           "title": "Count",
           "type": "integer"
+        },
+        "codes": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Codes",
+          "type": "array"
         }
       },
       "required": [
@@ -900,6 +946,9 @@
           ],
           "title": "Time Relation",
           "type": "string"
+        },
+        "citation": {
+          "$ref": "#/$defs/PublicCitation"
         }
       },
       "required": [
@@ -1015,6 +1064,31 @@
         "text"
       ],
       "title": "PublicCardSummary",
+      "type": "object"
+    },
+    "PublicCitation": {
+      "additionalProperties": false,
+      "properties": {
+        "author": {
+          "maxLength": 512,
+          "minLength": 1,
+          "title": "Author",
+          "type": "string"
+        },
+        "version": {
+          "maxLength": 512,
+          "minLength": 1,
+          "title": "Version",
+          "type": "string"
+        },
+        "doi": {
+          "maxLength": 256,
+          "pattern": "^10\\.[0-9]{4,9}/[A-Za-z0-9._/%~+;()-]+$",
+          "title": "Doi",
+          "type": "string"
+        }
+      },
+      "title": "PublicCitation",
       "type": "object"
     },
     "PublicCommittedTurn": {
@@ -2181,6 +2255,14 @@
         },
         "facets": {
           "$ref": "#/$defs/PublicFacets"
+        },
+        "filter_suggestions": {
+          "items": {
+            "$ref": "#/$defs/FilterSuggestion"
+          },
+          "maxItems": 2,
+          "title": "Filter Suggestions",
+          "type": "array"
         },
         "warnings": {
           "items": {

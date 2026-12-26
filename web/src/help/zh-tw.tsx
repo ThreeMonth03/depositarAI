@@ -1,42 +1,29 @@
 import { inUnit } from "../duration";
 import { Limit, Table, Value } from "../page-parts";
 import { linkToSearch } from "../search/link";
-import type { HelpFacts, HelpPage } from "./facts";
-import { catalogAddress, choiceTexts, skillAddress, wholeUnits } from "./facts";
+import type { HelpFacts } from "./facts";
+import { address, choiceTexts, wholeUnits } from "./facts";
 
-const example = "找 2024 年臺北市的河川水質監測資料，只要 CSV";
-
-export const helpPage: HelpPage = ({ site, clock, allowance }) => [
-  {
-    label: "搜尋資料",
-    sections: [
-      usage(),
-      conditions(clock),
-      noResults(site),
-      contents,
-      summary,
-      results,
-      searchLimits(allowance),
-    ],
-  },
-  { label: "下載完整目錄", sections: [catalog(site)] },
-];
+export const labels = { find: "搜尋資料", catalog: "下載完整目錄" };
 
 // Only a browser knows the address that the link needs.
-const usage = () => ({
+export const usage = (example?: string) => ({
   id: "usage",
   heading: "搜尋資料",
   content: (
     <>
       <p>
-        請直接輸入想找的資料。主題、時間、地區和檔案格式可以寫在同一句話裡，例如：
+        請直接輸入想找的資料。主題、時間、地區和檔案格式可以寫在同一句話裡
+        {example ? "，例如：" : "。"}
       </p>
-      <p className="page-example">
-        <strong>{example}</strong>
-        <a href={linkToSearch(example)} target="_blank" rel="noopener">
-          使用這個例子
-        </a>
-      </p>
+      {example && (
+        <p className="page-example">
+          <strong>{example}</strong>
+          <a href={linkToSearch(example)} target="_blank" rel="noopener">
+            使用這個例子
+          </a>
+        </p>
+      )}
       <p>
         網站會辨識句子中的條件，並同時搜尋以中文和英文撰寫的資料集。看到結果後，可以繼續輸入條件，例如「只看
         2022 年」，也可以使用結果上方的條件列。需要更換主題時，請按「新搜尋」。
@@ -46,7 +33,7 @@ const usage = () => ({
   ),
 });
 
-const conditions = (clock?: string) => ({
+export const conditions = (usesTaiwan: boolean, clock?: string) => ({
   id: "conditions",
   heading: "條件的寫法",
   content: (
@@ -55,7 +42,7 @@ const conditions = (clock?: string) => ({
         head={["條件", "寫法舉例"]}
         rows={[
           ["時間", "2010 到 2015 年、民國 111 年、去年"],
-          ["地區", "宜蘭縣、花蓮縣附近、北部"],
+          ...(usesTaiwan ? [["地區", "宜蘭縣、花蓮縣附近、北部"]] : []),
           ["格式", "只要 CSV、CSV 或 JSON、不要 PDF"],
           ...choiceTexts.zh.examples,
         ]}
@@ -72,21 +59,24 @@ const conditions = (clock?: string) => ({
         )}
         為準計算，農曆日期請先換算成國曆。
       </p>
-      <p>
-        只寫縣市名稱時，當地的資料集會排在前面，其他地方的資料集仍會列出。如果只需要當地的資料，請寫成「只看宜蘭縣」。鄉鎮市區請寫出全名，例如「淡水區附近」。
-      </p>
+      {usesTaiwan && (
+        <p>
+          只寫縣市名稱時，當地的資料集會排在前面，其他地方的資料集仍會列出。如果只需要當地的資料，請寫成「只看宜蘭縣」。鄉鎮市區請寫出全名，例如「淡水區附近」。
+        </p>
+      )}
       <p>
         寫成「可以商用」時，網站會尋找採用開放授權的資料集。許多資料集沒有標示授權，使用前請在原始資料頁確認授權條款。
       </p>
       <p>
         條件列也可以依{choiceTexts.zh.names}
-        篩選，或在地圖上框選地區。資料目錄沒有的項目，不會顯示對應的按鈕。目前無法排除某個地區，也無法指定與某地的距離，例如「淡水區五公里內」。
+        篩選，或在地圖上框選地區。資料目錄沒有的項目，不會顯示對應的按鈕。目前無法排除某個地區，也無法指定與某地的距離
+        {usesTaiwan && "，例如「淡水區五公里內」"}。
       </p>
     </>
   ),
 });
 
-const noResults = (site: string) => ({
+export const noResults = (site: string) => ({
   id: "no-results",
   heading: "找不到合適的結果",
   content: (
@@ -106,7 +96,7 @@ const noResults = (site: string) => ({
   ),
 });
 
-const contents = {
+export const contents = {
   id: "contents",
   heading: "詢問資料集的內容",
   content: (
@@ -122,7 +112,7 @@ const contents = {
   ),
 };
 
-const summary = {
+export const summary = {
   id: "summary",
   heading: "AI 摘要的可信度",
   content: (
@@ -138,12 +128,16 @@ const summary = {
   ),
 };
 
-const results = {
+export const results = {
   id: "results",
   heading: "下載與分享",
   content: (
     <>
-      <p>按「下載」，可以將清單存成 CSV 或 JSON，收合的結果也包含在內。</p>
+      <p>
+        按「下載」，可以將清單存成 CSV 或
+        JSON，收合的結果也包含在內。按資料集旁的「引用」，可以下載引用資料，再匯入
+        Zotero 等書目管理軟體。
+      </p>
       <p>
         按第一個問題下方的「複製連結」，可以將搜尋傳送給他人。對方開啟連結後，搜尋框會帶入你的第一個問題，送出後才會開始搜尋。連結不包含後續的提問和條件，對方看到的結果也可能不同。
       </p>
@@ -151,7 +145,7 @@ const results = {
   ),
 };
 
-const searchLimits = (allowance: HelpFacts["allowance"]) => ({
+export const searchLimits = (allowance: HelpFacts["allowance"]) => ({
   id: "limits",
   heading: "使用限制",
   content: (
@@ -181,7 +175,7 @@ function period(seconds: number) {
   return amount === 1 ? text.replace(/^1\s*/, "") : ` ${text}`;
 }
 
-const catalog = (site: string) => ({
+export const catalog = (site: string) => ({
   id: "catalog",
   heading: "下載完整目錄",
   content: (
@@ -197,10 +191,10 @@ const catalog = (site: string) => ({
       </p>
       <ul>
         <li>
-          <a href={catalogAddress}>下載目錄（SQLite）</a>
+          <a href={address.catalog}>下載目錄（SQLite）</a>
         </li>
         <li>
-          <a href={skillAddress} target="_blank" rel="noopener">
+          <a href={address.skill} target="_blank" rel="noopener">
             給 AI 工具的說明
           </a>
         </li>

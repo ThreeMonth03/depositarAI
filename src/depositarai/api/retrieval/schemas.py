@@ -13,7 +13,11 @@ from pydantic import (
 
 from depositarai.api.shared.catalog_limits import MAX_CARD_LANGUAGES
 from depositarai.api.shared.schemas import OMITTED, StrictModel, with_choices
-from depositarai.catalog.choices import CATALOG_FIELDS, CatalogField
+from depositarai.catalog.choices import (
+    CATALOG_FIELDS,
+    CatalogField,
+    CatalogGroup,
+)
 from depositarai.catalog.errors import UnsafeQueryError
 from depositarai.catalog.formats import MAX_EXTENSION_CHARS
 from depositarai.catalog.policy import (
@@ -38,6 +42,7 @@ from depositarai.catalog.resources import (
     resource_url,
     validate_resource_context,
 )
+from depositarai.ckan_ids import DOI_TEXT, UUID_PATTERN
 from depositarai.conditions.clock import normalize_context
 from depositarai.conditions.predicates import (
     MAX_CATALOG_VALUES,
@@ -52,6 +57,8 @@ from depositarai.conditions.query import (
 )
 
 from .metadata import (
+    MAX_CITATION_DOI,
+    MAX_CITATION_TEXT,
     validate_card_licence,
     validate_card_presentation,
     validate_published_languages,
@@ -418,6 +425,20 @@ class CardNote(StrictModel):
         return value
 
 
+CitationText = Annotated[
+    str, Field(min_length=1, max_length=MAX_CITATION_TEXT)
+]
+CitationDOI = Annotated[
+    str, Field(max_length=MAX_CITATION_DOI, pattern="^" + DOI_TEXT + "$")
+]
+
+
+class Citation(StrictModel):
+    author: CitationText | None = OMITTED
+    version: CitationText | None = OMITTED
+    doi: CitationDOI | None = OMITTED
+
+
 class Card(StrictModel):
     rank: int
     dataset_id: str
@@ -425,6 +446,7 @@ class Card(StrictModel):
     url: str
     snippet: str
     organization_title: str
+    citation: Citation | None = OMITTED
     # Private BFF source selection. Older retrieval replies have no ID here.
     organization_id: str | None = Field(
         default=None, max_length=512, exclude_if=lambda value: not value
@@ -530,6 +552,30 @@ class Card(StrictModel):
         return self
 
 
+ConditionGroup = Literal[
+    "time",
+    "place",
+    "formats_include",
+    "formats_exclude",
+    "extensions_include",
+    "extensions_exclude",
+    CatalogGroup,
+]
+
+
+DatasetId = Annotated[str, Field(pattern=rf"^{UUID_PATTERN}$")]
+
+
+class BlockedDatasets(StrictModel):
+    manifest_sha256: str
+    groups: dict[DatasetId, ConditionGroup] = Field(max_length=MAX_TOP_K)
+
+
+class FilterSuggestion(StrictModel):
+    group: ConditionGroup
+    count: int = Field(ge=1, le=MAX_TOP_K)
+
+
 class RetrievalResponse(StrictModel):
     api_version: Literal["1"] = "1"
     request_id: str
@@ -553,6 +599,9 @@ class RetrievalResponse(StrictModel):
         CatalogField,
         Annotated[list[FacetOption], Field(max_length=MAX_FACET_OPTIONS)],
     ] = Field(default_factory=dict, exclude_if=lambda value: not value)
+    filter_suggestions: list[FilterSuggestion] | None = Field(
+        default=None, max_length=2, exclude_if=lambda value: value is None
+    )
     filter_scope: Literal["none", "index_prefilter", "catalog_selection"]
     condition_counts: ConditionCounts
     # Relevant cards form a prefix. The first may qualify by catalog evidence.

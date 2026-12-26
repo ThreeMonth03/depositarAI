@@ -34,6 +34,10 @@ def shared_town_names():
     )
 
 
+def test_a_short_island_name_with_one_town_needs_no_choice():
+    assert resolve_area("找蘭嶼附近的道路") == ("near:10014160", None, ())
+
+
 @settings(max_examples=40)
 @given(town=st.sampled_from(shared_town_names()), data=st.data())
 def test_county_qualifier_resolves_one_candidate_of_a_shared_town_name(

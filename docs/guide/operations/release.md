@@ -38,7 +38,9 @@ From now on, `as_refresh` works in the checkout of this new version. The next st
 
 ### See what would change
 
-This gets the images and lists what is different. It changes nothing on the site:
+This downloads the images and lists what is different. It changes nothing on the site, but the
+images need room on the disk. If you have an alarm about this disk, [make
+room](recovery.md#the-disk-with-the-images) first:
 
 ```sh
 make release ARGS="--pull-only $SITE"
@@ -67,8 +69,10 @@ folder of the running proxy:
 echo unknown >"$EDGE_TLS_VM_DIR/maintenance"
 ```
 
-Open the public address. You must see the page now. If you can't reach that machine, [close the
-entry](alarms.md#close-or-limit-the-entry) instead, and open it again when you take the page off.
+Open the public address. You must see the page now. If you know when you will be done, write this
+time in UTC in place of `unknown`, for example `2027-01-15T16:00:00Z`, and the page shows it. If you
+can't reach that machine, [close the entry](alarms.md#close-or-limit-the-entry) instead, and open it
+again when you take the page off.
 
 #### If somebody else has the lease
 
@@ -237,12 +241,16 @@ once.
    This needs no lease.
 2. On the host, open `tmux`, go to your own checkout, and set the [names in the
     commands](../operations.md#names-in-the-commands). [Take the site
-    lease](#show-the-maintenance-page). Then turn the timer of the refresh off. If you are still
-    working at 19:30 UTC, this night has no refresh:
+    lease](#show-the-maintenance-page). Stop both timers, because an older version could bring back a
+    catalog that you have rejected:
 
     ```sh
-    as_refresh systemctl --user disable --now depositarai-k3s-refresh.timer
+    as_refresh systemctl --user disable --now depositarai-k3s-{refresh,visibility}.timer
+    as_refresh systemctl --user is-active depositarai-k3s-{refresh,visibility}.service
     ```
+
+    Repeat the second command until it prints `inactive` or `failed` twice. `activating` means that
+    one of them still works.
 
 3. Find the version before. This prints one line for each version, with its commit at the end:
 
@@ -269,11 +277,35 @@ once.
     **Go on only if** the last line is `Going back to` and this commit. Otherwise, you would release
     what is checked out now, perhaps the bad version.
 
-5. Do all steps from [See what would change](#see-what-would-change) to [Finish](#finish). The first
-   one makes the checkout of the older version, so don't leave it out. If the release stops at the
-   lock, the hourly check has it, from five past every hour for up to 21 minutes. Try again then.
+5. Do the steps from [See what would change](#see-what-would-change) through [Take the page
+   off](#take-the-page-off), and give back the lease. Leave out [Finish](#finish), because both timers
+   stay off until there is a corrected version. Meanwhile, nothing takes datasets out of the search
+   that are no longer public, so [do it yourself](withdraw-a-dataset.md) if you hear of one.
+6. When there is a corrected version, release it with all steps. [Finish](#finish) turns the timer of
+   the refresh on. The one of the hourly check needs a command of its own:
+
+    ```sh
+    as_refresh systemctl --user enable --now depositarai-k3s-visibility.timer
+    ```
 
 If the release command itself doesn't work, [go back by hand](release-by-hand.md#go-back-by-hand).
+
+## The index dictionary
+
+The index reads lists of words from a folder, and a release starts only if the files there are those
+of its commit. **Did `install` make your site?** Then start it again, because it copies them.
+Otherwise, copy them yourself, on the host and in a checkout of the version that you release.
+`DICTIONARY` is the folder `dictionary` in `storage.folder`. Without `storage.folder`, it is the
+folder of the volume that belongs to the claim in `inputs.catalogDictionary`:
+
+```sh
+words=deploy/config/opensearch/dictionary
+cp -a "$words/." "${DICTIONARY:?}/" &&
+  (cd "$DICTIONARY" && sha256sum -c SHA256SUMS)
+```
+
+**It worked if** each line ends with `OK`. If the release says that it can't read the folder, the
+volume isn't a folder of this machine, or your account may not read it.
 
 ## Change a setting
 
@@ -283,12 +315,11 @@ release with `make release`.
 
 The site keeps its settings from release to release. Some have [new
 names](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/REFERENCE.md#the-settings-of-a-new-site)
-now. Until March 31, 2027, the release and `install` also accept the old ones, and the release
-stores the new ones. If your settings have both names, their values must agree. Helm itself knows
-only the new names.
+now. The old names still work until March 31, 2027, and the release stores the new ones. If your
+settings have both names, their values must be the same.
 
-To change one, add a Helm option to `ARGS` in
-both commands with `make release`: `--set` for one value, or a file:
+To change one, add a Helm option to `ARGS` in both commands with `make release`: `--set` for one
+value, or a file:
 
 ```sh
 make release ARGS="$SITE -f $NEW_VALUES"
@@ -435,8 +466,9 @@ doesn't need them.
 
 - The kubeconfig is `/etc/rancher/k3s/k3s.yaml`.
 - The images are on the disk of `/var/lib/rancher/k3s`. If yours are somewhere else, set
-  `K3S_IMAGE_STORE` to a folder on [that disk](recovery.md#the-disk-with-the-images). All images
-  together have about 12 GB, but the node gets only the parts that it doesn't have.
+  `K3S_IMAGE_STORE` to a folder on [that disk](recovery.md#the-disk-with-the-images). It must be less
+  than 80% full. All images together have about 12 GB, and if one of them is missing on the node,
+  there must be room for all of them below these 80%.
 - If the registry answers 403, the package isn't public or doesn't exist yet.
 - The release checks no signature for `images.office-origin`, because it comes from your values.
   Check this digest yourself when you set it.

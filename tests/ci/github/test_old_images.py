@@ -81,6 +81,9 @@ def test_recipes_cover_each_commit_since_the_oldest_release(tmp_path):
     # Without these files, the installed package would win.
     (tmp_path / "search/__init__.py").touch()
     (module.parent / "__init__.py").touch()
+    ci = tmp_path / "scripts/ci/runner/ci_image.py"
+    ci.parent.mkdir(parents=True)
+    ci.write_text("def image_key(root): return 'ci-key'\n")
     commits = []
     for recipe in ("old", "released", "between", "newest"):
         if recipe == "between":
@@ -95,7 +98,18 @@ def test_recipes_cover_each_commit_since_the_oldest_release(tmp_path):
         git("commit", "--quiet", "-m", recipe)
         commits.append(git("rev-parse", "HEAD"))
     recipes = old_images.recipes_since([commits[3], commits[1]], tmp_path)
-    assert recipes == {"released", "between", "newest"}
+    assert recipes == {"web": {"released", "between", "newest"}}
+    # Only a public tag keeps the oldest recipe, even with an annotated tag.
+    git("tag", "-a", "v0.1.0", "-m", "release", commits[0])
+    git("tag", "v0.2.0", commits[1])
+    recipes = old_images.recipes_since([commits[3]], tmp_path)
+    assert recipes["web"] == {"old", "released", "newest"}
+    assert recipes["ci"] == {"ci-key"}
+    versions = [version(n, 90 - n, f"tag{n}") for n in range(8)]
+    versions[0] = version(0, 90, "old")
+    versions[1] = version(1, 89, "v0.1.0")
+    old = old_images.old_versions(versions, recipes["web"], NOW)
+    assert [v["id"] for v in old] == [2]
     # A record of a commit outside main stops the run.
     with pytest.raises(ValueError, match="is not in list"):
         old_images.recipes_since(["f" * 40], tmp_path)
@@ -122,7 +136,8 @@ def github(monkeypatch):
     monkeypatch.setenv("GITHUB_REPOSITORY", "owner/name")
     monkeypatch.delenv("DELETE_OLD_IMAGES", raising=False)
     monkeypatch.setattr(old_images, "run", run)
-    monkeypatch.setattr(old_images, "recipes_since", lambda _: {"tag1"})
+    needed = {"web": {"tag1"}, "public-edge": {"tag1"}, "ci": set()}
+    monkeypatch.setattr(old_images, "recipes_since", lambda _: needed)
     return calls, answers
 
 

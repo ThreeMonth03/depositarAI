@@ -5,19 +5,22 @@ import unicodedata
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
-from depositarai.catalog.query import normalize_query
+from depositarai.catalog.query import HAN, normalize_query
 
 if TYPE_CHECKING:
     from .schemas import RetrievalText
 
 # Han ideographs; Latin words, kana and Hangul mark other languages.
-_HAN = re.compile("[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]")
 _OTHER = re.compile("[A-Za-z]+|[\u3040-\u30ff\uac00-\ud7af]")
 
 
 def is_chinese(text: str):
-    """Whether Han characters outnumber Latin words, kana and Hangul."""
-    return len(_HAN.findall(text)) > len(_OTHER.findall(text))
+    """One Han character and an uppercase acronym also count as Chinese."""
+    han = len(HAN.findall(text))
+    other = _OTHER.findall(text)
+    if han == len(other) == 1:
+        return len(other[0]) > 1 and other[0].isupper()
+    return han > len(other)
 
 
 def ranking_queries(

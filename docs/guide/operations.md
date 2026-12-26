@@ -61,10 +61,10 @@ time that it worked:
 | `unchanged` | Nothing changed at the source that matters for the search. | The same |
 | `deferred` | There wasn't enough time or room, so the site keeps the old catalog tonight. | Nothing, if `last_success_at` is less than 50 hours old. If it is older or empty, find out why. |
 | `skipped` | A first run of that night was cut off early. The refresh starts only once a day. | The same as with `deferred` |
-| `paused` | Very much changed at once, or the model for the vectors is another one. The refresh waits for you. | Find out whether the source really changed that much, or whether the download went wrong. If the change is real, [accept it](operations/nightly-refresh.md#accept-a-large-change). |
-| `failed` | Something broke, or the refresh didn't start on time. The site keeps the old catalog. | Read the log to see where it stopped. |
+| `paused` | The refresh waits for you. | Follow [the reason for the pause](operations/nightly-refresh.md#it-has-paused). |
+| `failed` | Something broke, or the refresh didn't start on time. The site normally keeps the old catalog. | Read the log to see where it stopped. |
 
-The file doesn't say why something failed, but the log does:
+If the file has a `next_step`, do what it says. The log says more about a failure:
 [`stage`](operations/nightly-refresh.md#see-whether-it-worked) is the step where it stopped, and
 `reason` or `exception` is the cause. This shows the log, whichever account runs the refresh:
 
@@ -119,9 +119,9 @@ record](operations/recovery.md#the-site-record), so that you only have to paste 
 
 ```sh
 export KUBECONFIG=~/.kube/depositarai    # lets kubectl and helm into the cluster
-SITE_NAMESPACE=  # where the site runs in k3s, as in: helm list --all-namespaces
-HELM_RELEASE=    # its name in the same list
-REFRESH_ROOT=    # the folder with the record of the nightly refresh
+export SITE_NAMESPACE=  # where the site runs in k3s, as in: helm list --all-namespaces
+export HELM_RELEASE=    # its name in the same list
+export REFRESH_ROOT=    # the folder with the record of the nightly refresh
 SITE_LEASE=      # the lock file of the site lease, one absolute path for all of you
 OBS_NAMESPACE=   # where the monitoring runs, in the same list
 OBS_RELEASE=     # its name there
@@ -129,7 +129,12 @@ OBS_RELEASE=     # its name there
 
 If [`install`](operations/install.md) made your site, take [its own
 block](operations/install.md#set-the-names) instead of these two, and read [what is different
-there](#on-a-site-from-install).
+there](#on-a-site-from-install). If you don't know whether it did, look at
+the last column of this. It has the folder of the site only if `install` made it:
+
+```sh
+kubectl get namespace "$SITE_NAMESPACE" -L depositarai-folder
+```
 
 `SITE_LEASE` can be any empty file that all of you can read. A path with `~` would be another file
 for each account, and then two people could each have a lease. Type `REFRESH_ROOT` yourself. Don't
@@ -259,19 +264,18 @@ You put that one on the site again. Don't begin with the steps above, because th
 
 ## A dataset must disappear now
 
-[Take it out of the search](operations/withdraw-a-dataset.md) with two commands.
-It is gone about a minute later. If the hourly check is running, you have to wait for up to 21
-minutes, and during the nightly refresh until 20:48 UTC, which is 4:48 in Taiwan.
+[Take it out of the search](operations/withdraw-a-dataset.md) with one command and its name. It is
+gone about a minute later. If the hourly check is running, you have to wait for up to 21 minutes,
+and during the nightly refresh until 20:48 UTC, which is 4:48 in Taiwan.
 
 If the publisher deletes a dataset or makes it private, the hourly check takes it out by itself. But
 the check skips an hour when another program has its lock, and it can fail. So if it matters, search
-for the dataset yourself, and use the two commands if it is still there.
+for the dataset yourself, and use the command if it is still there. The command also works on a site
+without the nightly refresh. Such a site has no hourly check, so there you take out every dataset
+yourself.
 
-**Without the nightly refresh, there is no hourly check, and the two commands don't work.** If your
-settings say `refresh: {enabled: false}`, [turn it
-on](operations/nightly-refresh.md#turn-it-on-or-off). `install` then makes what the commands need.
-If this machine can't have the refresh, show the maintenance page, wait until the dataset is gone at
-the source, and [make the catalog anew](operations/update-the-site.md#make-the-catalog-anew).
+If a dataset is public again, it comes back after the next nightly refresh, so that visitors never
+see its old text. One that you took out yourself stays out until you bring it back.
 
 ## An alarm came
 
@@ -297,7 +301,7 @@ error code or a message that you don't know, look it up in
 | **Depends** | [k3s certificate ends…](operations/k3s-update.md#the-alarm) | A certificate of k3s itself ends soon. With 90 days left, find an hour in the next weeks. With 14 days left, act in the next days. After the end, releases and the refresh stop. An update or a restart of k3s renews it. |
 | **Depends** | [k3s image filesystem…](operations/alarms.md#k3s-image-filesystem-at-75-percent) | The disk with the images gets full. At 75%, act in the next days. At 80%, act today, and don't import images or release. |
 | **Depends** | [Sustained public entry…](operations/alarms.md#sustained-public-entry-admission-rejections) | Requests came too fast or were too many, and the entry refused some. These people must try again. See whether they are real visitors. |
-| **Rarely** | [Public entry abuse signal](operations/alarms.md#public-entry-abuse-signal) | Somebody searches in an unusual way. The entry doesn't always block that. `rule` in the e-mail says what it was. |
+| **Rarely** | [Public entry abuse signal](operations/alarms.md#public-entry-abuse-signal) | Somebody used the site in an unusual way, and the entry has blocked this visitor for 10 minutes. `rule` in the e-mail says what it was. |
 
 An alarm of Grafana has one more line at the end of the e-mail, under **Last Ping Body**:
 

@@ -136,6 +136,11 @@ export function selectTurns(messages: SearchMessage[]) {
 function emptyMessage(search: Search, conditioned: boolean): string {
   if (search.cards.length === 0) {
     const m = getMessages();
+    if (
+      !conditioned &&
+      search.warnings.includes("condition_filter_unavailable")
+    )
+      return m.onlyFilterUnavailable;
     if (search.warnings.includes("file_browse_verification_unavailable"))
       return m.fileBrowseVerificationUnavailable;
     return conditioned ? m.noFilteredResults : m.noResults;

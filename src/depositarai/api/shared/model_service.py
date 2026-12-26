@@ -121,6 +121,13 @@ class ModelService:
         if time.monotonic() < until:
             raise SetupError(reason)
 
+    def note_pause(self, response: HTTPResponse):
+        """Remember for the next calls that the service says to wait."""
+        if response.status != 200:
+            reason, wait = _refusal(response)
+            if wait:
+                _pause(self.address, self.model, wait, reason)
+
     def request(self, asked: Mapping[str, Any]):
         """Turn a request for Ollama into one for this service.
 
@@ -175,9 +182,7 @@ class ModelService:
             may repeat the key.
         """
         if response.status != 200:
-            reason, wait = _refusal(response)
-            if wait:
-                _pause(self.address, self.model, wait, reason)
+            reason, _ = _refusal(response)
             raise SetupError(reason)
         fault = "the service doesn't reply in the OpenAI format"
         try:

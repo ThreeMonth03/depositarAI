@@ -1,7 +1,9 @@
-"""Render both steps of an installation with deploy/k3s/my-site.yaml."""
+"""Render both steps of an installation with deploy/k3s/my-site/site.yaml."""
 
 import json
+import tempfile
 import unittest
+from pathlib import Path
 
 import yaml
 
@@ -15,7 +17,7 @@ from tests.deployment.k3s.test_chart import (
 # The fixture has an address and inputs that this site doesn't have.
 START = (
     "-f",
-    str(DEPLOY / "k3s/my-site.yaml"),
+    str(DEPLOY / "k3s/my-site/site.yaml"),
     "--set-string",
     "inputs.entrySettings=,inputs.entryCredentials=,inputs.entryTLS=,"
     "inputs.entryMode=,entry.origin=",
@@ -67,6 +69,16 @@ class MySiteTests(unittest.TestCase):
         cls.site = render()
         cls.start = render(*START)
         cls.steps = {"build": render(*BUILD), "start": cls.start}
+
+    def test_handbook_page(self):
+        guide = Path("docs/guide/operations/another-ckan-site.md").read_text()
+        example = guide.split("```yaml\npage:", 1)[1].split("```", 1)[0]
+        values = yaml.safe_load("page:" + example)
+        self.assertIn("description", values["page"])
+        with tempfile.NamedTemporaryFile("w") as file:
+            yaml.safe_dump(values, file)
+            file.flush()
+            render(*START, "-f", file.name)
 
     def test_the_chart_brings_no_password(self):
         for text in self.steps.values():
@@ -171,6 +183,15 @@ class MySiteTests(unittest.TestCase):
                 self.assert_refused("site/fields/title", "--set-json", option)
         self.assert_refused("private", "--set-json", 'site.fields.private="a"')
 
+    def test_a_page_title_reaches_only_the_website(self):
+        first = containers(render("--set-string", "page.title=First"))
+        second = containers(render("--set-string", "page.title=Second"))
+        self.assertEqual(
+            {"web"}, {name for name in first if first[name] != second[name]}
+        )
+        web = environment(second["web"])
+        self.assertEqual(web["DEPOSITAR_PAGE_TITLE"], "Second")
+
     def test_only_the_website_needs_a_changed_title(self):
         site = {"address": "https://example.org", "title": "First"}
         for option in ("--set-literal", "--set-json"):
@@ -257,6 +278,32 @@ class MySiteTests(unittest.TestCase):
                     "--set-string",
                     f"requests.{setting}",
                 )
+
+    def test_the_index_checks_the_reservations_of_the_finished_site(self):
+        for profile, setting, limit in (
+            (START, "web.memory=1Gi", "512Mi"),
+            (START, "web-nginx.cpu=501m", "500m"),
+            ((), "antibot.cpu=1", "500m"),
+            ((), "answer-model.memory=17Gi", "16Gi"),
+        ):
+            name, _, quantity = setting.partition("=")
+            with self.subTest(setting=setting):
+                self.assert_refused(
+                    f"requests.{name} is {quantity}, but the limit is {limit}",
+                    *profile,
+                    "--set",
+                    "onlyIndex=true",
+                    "--set-string",
+                    f"requests.{setting}",
+                )
+
+    def test_only_containers_of_the_site_need_room(self):
+        for step in (START, BUILD):
+            render(
+                *step,
+                "--set-string",
+                "requests.reranker.memory=21Gi,requests.antibot.cpu=1",
+            )
 
 
 if __name__ == "__main__":

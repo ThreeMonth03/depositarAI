@@ -61,7 +61,6 @@ your catalog and the names of its fields. For now, you then have to do without:
   files, but only of those that are on the CKAN site itself.
 - **Places outside Taiwan.** Visitors can draw a box on the map, but the site doesn't know the
   names of your cities.
-- **Example searches.** Those on the first page are written for depositar.
 
 The work on this is in [Issue #1239](https://github.com/ThreeMonth03/depositarAI/issues/1239).
 

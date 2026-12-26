@@ -97,6 +97,8 @@ def test_a_release_pulls_the_images_before_it_changes_the_site(run, tmp_path):
         f"--active-refresh-slot {tmp_path}/refresh",
         "release.settings site ",
         "helm template",
+        "kubectl get nodes",
+        "image-filesystem.py reserve /images",
         "kubectl delete pod/image-pull --namespace site",
         "image-filesystem.py guard /images kubectl create",
         "kubectl create --namespace site",
@@ -193,7 +195,9 @@ def test_the_command_install_releases_as_its_user(launch, tmp_path):
                 "--only-given", SITE_LOCK=wrong, locks=(other,)
             )
             assert result.returncode == 1
-            assert "Start install instead." in result.stderr
+            assert "SITE_LOCK" in result.stderr
+            assert "refresh folder" in result.stderr
+            assert "install" in result.stderr
             assert not any("--active-refresh-slot" in row for row in commands)
         result, commands = launch(
             "--only-given", SITE_LOCK=str(lock), locks=(lock,)
@@ -218,6 +222,12 @@ def test_the_lock_of_the_refresh_is_a_folder(launch, tmp_path):
     assert not any(line.startswith("git clone") for line in commands)
 
 
+def test_a_failed_identity_check_stops_before_launch(launch):
+    result, commands = launch(ID_FAILS="1")
+    assert result.returncode == 1
+    assert commands == ["id -u"]
+
+
 def test_root_does_not_start_a_release(launch):
     result, commands = launch(CALLER_UID="0")
     assert "not as root" in result.stderr
@@ -229,6 +239,12 @@ def test_a_failed_read_of_the_values_is_not_a_first_installation(run):
     assert "can't read the installed values. Error: cluster" in result.stderr
     assert result.returncode == 1
     assert "helm get values" in commands[-1]
+
+
+def test_cached_images_need_no_reserve(run):
+    result, commands = run(NO_SPACE="1", CACHED="1")
+    assert result.returncode == 0, result.stderr
+    assert not any("reserve" in line for line in commands)
 
 
 def test_the_pod_only_downloads_the_published_images(run, tmp_path):
@@ -259,7 +275,10 @@ def test_the_preview_stops_at_a_value_that_the_chart_refuses(run):
 def test_a_site_without_refresh_needs_no_slot(run):
     result, commands = run(root="", NO_VALUES="release: not found")
     assert result.returncode == 0, result.stderr
-    assert not any("-refresh" in line for line in commands)
+    for line in commands:
+        assert "--check-refresh-units" not in line
+        assert "--active-refresh-slot" not in line
+        assert "refresh.slot=" not in line
 
 
 def test_a_site_pulls_only_the_images_of_its_parts(run, tmp_path):
@@ -306,6 +325,7 @@ def test_a_host_with_a_refresh_timer_needs_the_refresh_root(run, tmp_path):
         ({"PENDING": "1"}, "--active-refresh-slot"),
         ({"NO_POLICY": "1"}, "release.settings site"),
         ({"VALUE_REFUSED": "1"}, "helm template"),
+        ({"NO_SPACE": "1"}, "kubectl delete pod/image-pull"),
         ({"FULL_AT": "1"}, "kubectl delete pod/image-pull"),
         ({"PULL_FAILS": "1"}, "kubectl delete pod/image-pull"),
         ({"EXPIRED": "1"}, "kubectl delete pod/image-pull"),

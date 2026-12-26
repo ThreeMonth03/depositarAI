@@ -3,6 +3,7 @@
 import re
 from collections.abc import Iterable, Sequence
 
+from depositarai.api.retrieval.schemas import RetrievalResponse
 from depositarai.catalog import spatial
 from depositarai.catalog.choices import Choice
 from depositarai.catalog.query import MAX_QUERY_CHARS
@@ -16,6 +17,7 @@ from .format_wording import (
 from .places import english_regions
 from .wire.notice_codes import NoticeText, coded
 from .wire.public_replies import MESSAGES
+from .wire.types import SearchState
 
 
 def area_label(key: str):
@@ -147,6 +149,22 @@ def omitted_notice(values: Iterable[str], explanation: str | None = None):
     )
 
 
+def unchecked_area(search: RetrievalResponse):
+    """Explain a failed membership lookup without losing the chosen area."""
+    place = search.parsed_conditions.place
+    assert place is not None
+    explanation = (
+        "清單可能包含其他地區的資料。"
+        if search.applied_conditions
+        else "你唯一的篩選條件暫時無法套用，請再試一次。"
+    )
+    return coded(
+        "conditions_omitted",
+        f"未套用：{area_label(place)}。{explanation}",
+        labels=[{"kind": "category", "value": f"place {place}"}],
+    )
+
+
 def unset_choice_notice(choice: Choice, phrases: Iterable[str]):
     """Name phrases that set no condition, and the button that can set it.
 
@@ -187,16 +205,31 @@ def searched_as_text_notice(words: Sequence[str]):
     )
 
 
-def ambiguous_place_notice(name: str, codes: Iterable[str]):
+def ambiguous_place_notice(
+    name: str, codes: list[str], *, offered: bool = False
+):
     """List the areas that share a name, because the user can pick one."""
     options = list(dict.fromkeys(map(spatial.area_name, codes)))
     return coded(
         "ambiguous_place",
-        f"{name}可指{'、'.join(options)}，可在地區選單指定。",
+        f"{name}可指{'、'.join(options)}。"
+        + ("請選擇你指的地點。" if offered else ""),
         value=name,
         options=options,
         count=len(options),
+        **({"codes": codes} if offered else {}),
     )
+
+
+def place_notices(state: SearchState):
+    return [
+        ambiguous_place_notice(
+            name,
+            [area.partition(":")[2] for area in choice.areas],
+            offered=True,
+        )
+        for name, choice in state.place_choices.items()
+    ]
 
 
 def other_clause_notice(clauses: Iterable[str]):

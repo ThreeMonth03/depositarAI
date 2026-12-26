@@ -1210,6 +1210,7 @@ h1[tabindex="-1"]:focus,
   cursor: not-allowed;
 }
 
+.cite,
 .compare-choice button,
 .comparison-heading button {
   min-height: var(--target);
@@ -1223,6 +1224,7 @@ h1[tabindex="-1"]:focus,
   font-weight: 650;
 }
 
+.cite:hover,
 .compare-choice button:hover,
 .comparison-heading button:hover {
   background: var(--tint);

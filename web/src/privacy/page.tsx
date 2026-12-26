@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useState } from "react";
 
 import type { TracePolicy } from "../api/endpoints";
 import { requestTracePolicy } from "../api/endpoints";
-import { useLocale, useMessages } from "../locale";
+import { setSite, useLocale, useMessages } from "../locale";
 import { TabbedPage } from "../tabbed-page";
 import { english } from "./en";
 import { readFacts } from "./facts";
@@ -10,6 +10,7 @@ import { privacyPage } from "./outline";
 import { chinese } from "./zh-tw";
 
 const LONGEST_WAIT_MS = 2000;
+const RECHECK_MS = 60_000;
 
 export default function PrivacyPage() {
   const locale = useLocale();
@@ -17,24 +18,52 @@ export default function PrivacyPage() {
   const [policy, setPolicy] = useState<TracePolicy | null>();
 
   useEffect(() => {
-    let active = true;
-    const show = (answer: TracePolicy | null) => {
-      if (active) setPolicy(answer);
-    };
-    // A late answer still replaces the page that says what is missing.
-    const timer = setTimeout(() => {
-      setPolicy((answer) => answer ?? null);
-    }, LONGEST_WAIT_MS);
-    void requestTracePolicy()
-      .then(show, () => {
-        show(null);
-      })
-      .finally(() => {
-        clearTimeout(timer);
-      });
-    return () => {
-      active = false;
+    let current: AbortController | undefined;
+    let timer: ReturnType<typeof setTimeout>;
+
+    function stop() {
+      current?.abort();
       clearTimeout(timer);
+    }
+
+    function refresh() {
+      stop();
+      if (document.hidden) return;
+      const request = new AbortController();
+      current = request;
+      // A late answer still replaces the page that says what is missing.
+      timer = setTimeout(() => {
+        setPolicy(null);
+      }, LONGEST_WAIT_MS);
+      void requestTracePolicy(request.signal)
+        .then(
+          (answer) => {
+            if (request.signal.aborted) return;
+            setSite(answer.site);
+            setPolicy(answer);
+          },
+          () => {
+            if (!request.signal.aborted) setPolicy(null);
+          },
+        )
+        .finally(() => {
+          if (request.signal.aborted) return;
+          clearTimeout(timer);
+          timer = setTimeout(refresh, RECHECK_MS);
+        });
+    }
+
+    function restored(event: PageTransitionEvent) {
+      if (event.persisted) refresh();
+    }
+
+    document.addEventListener("visibilitychange", refresh);
+    window.addEventListener("pageshow", restored);
+    refresh();
+    return () => {
+      stop();
+      window.removeEventListener("pageshow", restored);
+      document.removeEventListener("visibilitychange", refresh);
     };
   }, []);
 

@@ -12,11 +12,14 @@ An object is named after a hash of its content. So settings that stay the same
 keep their name, and each Helm revision names the settings that it ran with.
 """
 
+from __future__ import annotations
+
 import hmac
 import json
+import re
 import shutil
 import sys
-from base64 import b64decode
+from base64 import b64decode, b64encode
 from collections.abc import Mapping, Sequence
 from difflib import unified_diff
 from hashlib import sha256
@@ -27,6 +30,7 @@ from typing import Any
 from depositarai.operations.deployment import (
     entry_settings,
     gateway_config,
+    page,
     proxy_tls_config,
     session_redis_config,
     tls,
@@ -43,6 +47,7 @@ from depositarai.operations.deployment.release.commands import (
 from depositarai.operations.deployment.release.retired_settings import migrate
 from depositarai.operations.shared.paths import repository_root
 from depositarai.serialization import canonical_json, strict_json
+from depositarai.site import SiteError, catalog_source
 
 CHART = repository_root() / "deploy/k3s/chart"
 
@@ -187,7 +192,49 @@ def site_overrides(
             for path in paths
         ]
         raise ReleaseError("\n".join(lines))
+    _folders(given, options)
+    _logo_path(given, options)
+    _page(given)
     return given
+
+
+def _folders(values: dict[str, Any], options: Sequence[str | Path]):
+    for section in ("agents", "storage"):
+        table = values.get(section)
+        if not isinstance(table, dict):
+            continue
+        name = table.get("folder")
+        if isinstance(name, str) and name and not Path(name).is_absolute():
+            try:
+                table["folder"] = str(
+                    page.site_path(options, section, "folder", name)
+                )
+            except SiteError as error:
+                raise ReleaseError(str(error)) from None
+
+
+def _logo_path(values: Mapping[str, Any], options: Sequence[str | Path]):
+    table = values.get("page")
+    if not isinstance(table, dict) or not isinstance(
+        name := table.get("logo"), str
+    ):
+        return
+    _require(
+        re.fullmatch(r"[\w./-]+", name),
+        "page.logo: expected a file name beside the YAML",
+    )
+    try:
+        table["logo"] = str(page.site_path(options, "page", "logo", name))
+    except SiteError as error:
+        raise ReleaseError(str(error)) from None
+
+
+def _page(values: Mapping[str, Any]):
+    try:
+        public = page.read_page(values)
+        return public, page.read_logo(values, public)
+    except SiteError as error:
+        raise ReleaseError(str(error)) from None
 
 
 def require_refresh_user(folder: str | Path, values: Mapping[str, Any]):
@@ -232,7 +279,7 @@ def show_images(folder: str | Path):
 
 
 def require_listener(values: Mapping[str, Any]):
-    """Stop at a setting of the listener that is missing or wrong."""
+    """Report independent listener errors before reading any certificates."""
     entry, office = values["entry"], values["entry"]["proxy"]
     given = {
         "inputs.entryTLS": (values.get("inputs") or {}).get("entryTLS"),
@@ -243,17 +290,47 @@ def require_listener(values: Mapping[str, Any]):
     }
     missing = [name for name, value in given.items() if not value]
     _require(not missing, f"set {', '.join(missing)}")
+    errors = []
     for name, (read, form) in FORMS.items():
         try:
             read(given[name])
         except ValueError:
-            raise ReleaseError(f"{name}: expected {form}") from None
+            errors.append(f"{name}: expected {form}")
+    if errors:
+        raise ReleaseError("\n".join(errors))
 
 
-def render(namespace: str, values: Mapping[str, Any]):
+def entry_mode(namespace: str, name: str):
+    """Read the mutable switch without changing a closure during release."""
+    error = (
+        "inputs.entryMode needs a mutable ConfigMap with the entry switch. "
+        "Check the name and the open and previous keys."
+    )
+    _require(name, error)
+    raw = get(namespace, "configmap", name, output="json")
+    _require(raw, error)
+    switch = strict_json(raw)
+    _require(not switch.get("immutable"), error)
+    data = switch.get("data") or {}
+    _require(isinstance(data, dict), error)
+    modes = [data[key] for key in ("open", "previous") if key in data]
+    _require(all(value in ("normal", "tightened") for value in modes), error)
+    switch["data"] = data
+    return switch
+
+
+def render(namespace: str, values: Mapping[str, Any], title: str):
     """Return the files of each object for the site with these values."""
     require_listener(values)
     inputs, office = values["inputs"], values["entry"]["proxy"]
+    switch = entry_mode(namespace, inputs.get("entryMode", ""))
+    if not values["entryPolicy"].get("tightened_quotas"):
+        _require(
+            switch["data"].get("open", switch["data"].get("previous"))
+            != "tightened",
+            "Set entryPolicy.tightened_quotas first.",
+        )
+        print("WARNING: To limit the entry, set entryPolicy.tightened_quotas.")
     country = values.get("countryCollector", {})
     collector = None
     if country.get("release"):
@@ -271,6 +348,7 @@ def render(namespace: str, values: Mapping[str, Any]):
             entry_settings.K3sEntryPolicy(
                 values["entry"]["origin"],
                 Path(folder),
+                title=title,
                 **validate_entry_policy(values["entryPolicy"]),
             ),
             dns_service_ip=dns,
@@ -326,9 +404,15 @@ def show_changes(
             print(line)
 
 
-def stored(name: str, data: Mapping[str, str], *, salt: bytes | None = None):
+def stored(
+    name: str,
+    data: Mapping[str, str],
+    *,
+    salt: bytes | None = None,
+    logo: bytes = b"",
+):
     """Return an object that never changes, named after its content."""
-    content = canonical_json(data)
+    content = canonical_json(data) + logo
     if salt is None:
         digest = sha256(content).hexdigest()[:16]
     else:
@@ -337,6 +421,11 @@ def stored(name: str, data: Mapping[str, str], *, salt: bytes | None = None):
     return {
         "apiVersion": "v1",
         "kind": "ConfigMap",
+        **(
+            {"binaryData": {"logo.png": b64encode(logo).decode()}}
+            if logo
+            else {}
+        ),
         "metadata": {"name": f"{name}-{digest}"},
         "immutable": True,
         "data": data,
@@ -353,8 +442,114 @@ def _release_values(
         installed = migrate(strict_json(stored.read_bytes()))
         stored.write_bytes(canonical_json(installed))
     values = migrate(merged_values(namespace, options), installed)
+    if installed and installed.get("sourceRevision"):
+        _require(
+            catalog_source(installed.get("site"))
+            == catalog_source(values.get("site")),
+            "site changed. See update-the-site.md#make-the-catalog-anew.",
+        )
+    _folders(values, options)
+    logo = (values.get("page") or {}).get("logo")
+    if isinstance(logo, str):
+        if not Path(logo).is_absolute():
+            _logo_path(values, options)
+        elif installed is not None:
+            _require(
+                (installed.get("page") or {}).get("logo") == logo,
+                "page.logo: expected a file name beside the YAML",
+            )
     Path(folder, "normalized.json").write_bytes(canonical_json(values))
     return values
+
+
+def _entry_files(namespace: str, values: Mapping[str, Any], title: str):
+    """Choose the listener, the inner gateway or the site's own settings."""
+    office = _proxy(values)
+    inputs = values.get("inputs", {})
+    if _uses_listener(office):
+        files = render(namespace, values, title)
+    elif inputs.get("entryTLS") and (
+        not inputs.get("gatewaySettings")
+        or inputs["gatewaySettings"].startswith("gateway-settings-")
+    ):
+        files = render_inner(namespace, inputs["entryTLS"])
+        if inputs.get("sessionsSettings"):
+            del files["sessions-settings"]
+    else:
+        if inputs.get("entrySettings") and not values.get("onlyIndex"):
+            print("WARNING: Check the entry switch in your own entrySettings.")
+        return {}
+    return files
+
+
+def _settings_objects(
+    namespace: str,
+    folder: str,
+    values: Mapping[str, Any],
+    files: dict[str, dict[str, str]],
+    public: Mapping[str, Any],
+    logo: bytes,
+):
+    """Show the changes and bind the new names into the Helm values."""
+    gateway = files["gateway-settings"]
+    gateway_config.add_page(gateway, public)
+    installed = installed_inputs(folder) | values.get("inputs", {})
+    installed = {name: installed.get(key) for name, key in INPUTS.items()}
+    installed[OFFICE] = _proxy(values).get("settings")
+    country = values.get("countryCollector", {}).get("release")
+    objects, names = [], {}
+    print("Settings that change (- installed, + new):")
+    for name, data in files.items():
+        show_changes(namespace, name, installed[name], data)
+        picture = logo if name == "gateway-settings" else b""
+        objects.append(stored(name, data, logo=picture))
+        names[name] = objects[-1]["metadata"]["name"]
+    inputs = {INPUTS[name]: names[name] for name in INPUTS if name in names}
+    bindings = {"inputs": inputs}
+    if OFFICE in names:
+        bindings["entry"] = {"proxy": {"settings": names[OFFICE]}}
+    if country and "entry-settings" in names:
+        bindings["countryCollector"] = {
+            "entrySettings": names["entry-settings"]
+        }
+    return objects, bindings
+
+
+def _dictionary_folder(namespace: str, values: Mapping[str, Any]):
+    if folder := values.get("storage", {}).get("folder"):
+        return Path(folder, "dictionary")
+    # A site made by hand can mount a separate local volume.
+    claim = values["inputs"]["catalogDictionary"]
+    pvc = strict_json(get(namespace, "pvc", claim, output="json"))
+    pv = strict_json(
+        get(namespace, "pv", pvc["spec"]["volumeName"], output="json")
+    )
+    spec = pv["spec"]
+    ref = spec["claimRef"]
+    if (ref["namespace"], ref["name"]) != (namespace, claim):
+        raise ValueError
+    local = spec.get("local") or spec["hostPath"]
+    path = Path(local["path"])
+    if not path.is_absolute():
+        raise ValueError
+    return path
+
+
+def _dictionary(namespace: str, values: Mapping[str, Any]):
+    """Compare the mounted dictionary with this release before writing."""
+    source = CHART.parents[1] / "config/opensearch/dictionary"
+    error = (
+        "Check the index dictionary. See docs/guide/operations/"
+        "release.md#the-index-dictionary."
+    )
+    try:
+        folder = _dictionary_folder(namespace, values)
+        for line in (source / "SHA256SUMS").read_text().splitlines():
+            digest, name = line.split()
+            file = folder / name
+            _require(sha256(file.read_bytes()).hexdigest() == digest, error)
+    except (OSError, KeyError, ValueError, TypeError):
+        raise ReleaseError(error) from None
 
 
 def main(*arguments: str):
@@ -366,34 +561,21 @@ def main(*arguments: str):
     namespace, folder, *options = arguments[pull_only:]
     show_images(folder)
     values = _release_values(namespace, folder, options)
+    if values.get("storage", {}).get("folder") or values.get("inputs", {}).get(
+        "catalogDictionary"
+    ):
+        _dictionary(namespace, values)
+    public, logo = _page(values)
     require_refresh_user(folder, values)
     chosen = Path(folder, "settings.json")
-    office = _proxy(values)
-    inputs = values.get("inputs", {})
-    if _uses_listener(office):
-        files = render(namespace, values)
-    elif inputs.get("entryTLS") and not inputs.get("gatewaySettings"):
-        files = render_inner(namespace, inputs["entryTLS"])
-    else:
+    files = _entry_files(namespace, values, public["title"])
+    if not files:
         chosen.write_text("{}")
         return
-    installed = installed_inputs(folder) | inputs
-    installed = {name: installed.get(key) for name, key in INPUTS.items()}
-    installed[OFFICE] = office.get("settings")
-    country = values.get("countryCollector", {}).get("release")
-    objects, names = [], {}
-    print("Settings that change (- installed, + new):")
-    for name, data in files.items():
-        show_changes(namespace, name, installed[name], data)
-        objects.append(stored(name, data))
-        names[name] = objects[-1]["metadata"]["name"]
-    inputs = {INPUTS[name]: names[name] for name in INPUTS if name in names}
-    values = {"inputs": inputs}
-    if OFFICE in names:
-        values["entry"] = {"proxy": {"settings": names[OFFICE]}}
-    if country and "entry-settings" in names:
-        values["countryCollector"] = {"entrySettings": names["entry-settings"]}
-    chosen.write_text(json.dumps(values))
+    objects, bindings = _settings_objects(
+        namespace, folder, values, files, public, logo
+    )
+    chosen.write_text(json.dumps(bindings))
     if pull_only:
         return
     store = Path(folder, "objects.json")
@@ -409,7 +591,7 @@ if __name__ == "__main__":
         main(*sys.argv[1:])
     except (OSError, ValueError, KeyError, TypeError) as error:
         # Other messages can repeat what they read.
-        known = isinstance(error, ReleaseError | PublicEntryError)
+        known = isinstance(error, (ReleaseError, PublicEntryError))
         detail = getattr(error, "detail", "") if known else ""
         shown = f"{error}: {detail}" if detail else error
         sys.exit(f"k3s_settings_failed ({shown if known else 'values'})")

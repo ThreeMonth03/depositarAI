@@ -307,11 +307,9 @@ for (const [device, viewport] of Object.entries(viewports)) {
           page.getByRole("button", { name: /Search for .+ anyway/ }),
         ).toBeVisible();
         await page
-          .getByRole("button", { name: "Enter a dataset topic" })
+          .getByRole("button", { name: "Edit your question" })
           .press("Enter");
-        await expect(advance(page)).toHaveValue(
-          "Find soil temperature in northern Taiwan, 2022, CSV only.",
-        );
+        await expect(advance(page)).toHaveValue("Suggest a café name");
         await capture("search-anyway-off-topic");
         await expect(
           page.getByText("No new filters were applied.", { exact: true }),

@@ -6,6 +6,7 @@ from datetime import date, datetime, timedelta
 import pytest
 
 from depositarai.operations.catalog.errors import CatalogBuildError
+from depositarai.operations.deployment.refresh import export as refresh_export
 from depositarai.operations.deployment.refresh import run as refresh
 from depositarai.operations.deployment.refresh import status as refresh_status
 from depositarai.operations.deployment.refresh.record import start_on
@@ -51,9 +52,7 @@ class Site:
         self.set_time(START + night * DAY + length)
         self.monkeypatch.setattr(refresh, "run", run)
         # These results name no catalog that could be written.
-        self.monkeypatch.setattr(
-            refresh.refresh_export, "write", lambda *_: None
-        )
+        self.monkeypatch.setattr(refresh_export, "write", lambda *_: None)
         return refresh.main([str(self.config), *options])
 
     def check(self, *, night=0, minutes=150):
@@ -104,6 +103,14 @@ def test_the_alert_says_when_the_index_needs_rebuilding(site, code):
     assert record["reason"] == code
     assert "build a new index" in record["next_step"]
     assert site.check() == "refresh_failed"
+
+
+@pytest.mark.parametrize("reason", ["prepare_deadline", "scheduler_capacity"])
+def test_scheduled_reason_survives_without_advice(site, reason):
+    site.refresh({"status": "deferred", "reason": reason})
+    public = json.loads(site.status_file.read_bytes())
+    assert public["reason"] == reason
+    assert "next_step" not in public
 
 
 def test_previous_timer_still_records_a_result(site):
@@ -172,7 +179,9 @@ def test_unknown_status_counts_as_a_failure(site):
 
 
 def test_record_is_readable_by_other_accounts_and_holds_no_details(site):
-    site.refresh({"status": "refreshed", "bundle_id": "private"})
+    site.refresh(
+        {"status": "refreshed", "bundle_id": "private", "reason": None}
+    )
     assert site.status_file.stat().st_mode & 0o777 == 0o644
     assert json.loads(site.status_file.read_bytes()) == {
         "status": "refreshed",
