@@ -47,6 +47,7 @@ import {
   traceOf,
 } from "./attempt";
 import { useConversation } from "./conversation";
+import { questionTexts } from "./question-texts";
 import {
   readReload,
   rememberForReload,
@@ -144,6 +145,14 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
   const { access, check } = useAccess({
     showHelp,
     boxText,
+    draftForCheck: (query) => {
+      const { alternate: previous, box } = questionTexts(
+        { text: boxText(), agent },
+        alternate,
+        { text: query },
+      );
+      return previous ? box.text : undefined;
+    },
     agent,
     hasConversation: messages.length > 0,
     onReady: () => {
@@ -159,10 +168,7 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
       if (error) setError(error);
     },
     fillBox(query, toAgent, followUp) {
-      if (followUp && !boxText()) {
-        setAlternate({ text: query, agent: toAgent, isDraft: false });
-        setDraft({ text: followUp });
-      } else keepText({ text: query, agent: toAgent });
+      keepText({ text: query, agent: toAgent }, followUp);
     },
     resend(replay) {
       void submit(replay.query, { replay });
@@ -361,7 +367,7 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     const retained = attempt.edit
       ? { text: boxText(), agent }
       : { text: attempt.text, agent: attempt.agent };
-    keepText(retained);
+    keepText(attempt.edit ? undefined : retained);
     if (attempt.id)
       changeMessages((prev) =>
         prev.map((message) =>
@@ -473,19 +479,17 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
   }
 
   function prepareBox(message: NewAttempt) {
-    setDraft(null);
-    // A retry sends the stored question even when the draft is in the box.
-    if (message.retry && alternate?.text === message.text) setAlternate(null);
-    if (boxText()) return;
-    if (alternate && alternate.text !== message.text) {
-      setDraft({ text: alternate.text });
-      setAgent(agentOf(alternate.agent));
-      setAlternate(null);
-      return;
-    }
-    const followUp = message.replay?.followUp;
-    if (followUp) setDraft({ text: followUp });
-    setAgent(agentOf(message.agent));
+    if (message.edit) return;
+    const typed = boxText() || message.replay?.followUp || "";
+    const next = questionTexts(
+      { text: typed, agent },
+      alternate,
+      message,
+      true,
+    );
+    setAlternate(next.alternate);
+    setDraft(next.box ? { text: next.box.text } : null);
+    setAgent(agentOf(next.box ? next.box.agent : message.agent));
   }
 
   /** A background tab or a sleeping computer can hold the timer back. */
@@ -496,17 +500,18 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
   }
 
   /** A session change remounts the box. Keep both texts if they differ. */
-  function keepText(sent?: Draft) {
-    const typed = boxText();
-    if (typed) {
-      setDraft({ text: typed });
-      if (sent && sent.text !== typed && !alternate?.isDraft)
-        setAlternate({ text: sent.text, agent: sent.agent, isDraft: false });
-    } else if (sent) {
-      setDraft({ text: sent.text });
-      setAgent(agentOf(sent.agent));
+  function keepText(sent?: Draft, followUp?: string) {
+    const typed = boxText() || followUp || "";
+    if (!sent) {
+      setDraft(typed ? { text: typed } : null);
+      return typed;
     }
-    return typed || sent?.text;
+    const next = questionTexts({ text: typed, agent }, alternate, sent);
+    const box = next.box ?? sent;
+    setDraft({ text: box.text });
+    setAlternate(next.alternate);
+    setAgent(agentOf(box.agent));
+    return box.text;
   }
 
   function swap() {

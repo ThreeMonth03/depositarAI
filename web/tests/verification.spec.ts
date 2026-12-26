@@ -123,6 +123,39 @@ test("first access verifies in the same tab and accepts the first search", async
   expect(context.pages()).toEqual([page]);
 });
 
+test("verification keeps the draft behind the switched question", async ({
+  page,
+}) => {
+  const gate = Promise.withResolvers<void>();
+  await page.addInitScript(() => {
+    sessionStorage.setItem(
+      "depositar.verification.redirectedAt",
+      String(Date.now()),
+    );
+  });
+  await page.route("**/api/access", (route) =>
+    route.fulfill({ json: anonymousAccess }),
+  );
+  await page.route("**/api/session", async (route) => {
+    await gate.promise;
+    return requireVerification(route);
+  });
+  await stubVerification(page, (route) => route.fulfill({ status: 503 }));
+  await page.goto("/");
+  await search(page, "A");
+  await input(page).fill("B");
+  gate.resolve();
+  await page.locator(".switch-question").click();
+  await expect(input(page)).toHaveValue("A");
+  await retryButton(page).click();
+  await expect(page).toHaveURL(/\/verify$/);
+  const saved = await page.evaluate(
+    (key) => sessionStorage.getItem(key),
+    queryKey,
+  );
+  expect(JSON.parse(saved!)).toMatchObject({ query: "A", followUp: "B" });
+});
+
 test("verification replays only the question and restores the draft", async ({
   page,
 }) => {

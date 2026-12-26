@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import type { Page, Route } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
+import { questionTexts } from "../src/search/question-texts";
 import {
   advance,
   conditions,
@@ -347,6 +348,93 @@ test("new search clears both texts and the previous result actions", async ({
   ).toHaveCount(0);
   await expect(page.locator(".message")).toHaveCount(0);
 });
+
+test("a submission replaces the question and keeps the newest draft", () => {
+  const a = { text: "A", agent: "maps" };
+  const b = { text: "B" };
+  const c = { text: "C" };
+  const previous = { ...a, isDraft: false };
+  const unsent = { ...b, isDraft: true };
+  for (const [box, alternate, sent, submitting, expected] of [
+    [b, previous, b, true, { box: undefined, alternate: null }],
+    [a, unsent, a, true, { box: unsent, alternate: null }],
+    [a, unsent, a, false, { box: unsent, alternate: previous }],
+    [c, unsent, a, false, { box: c, alternate: previous }],
+    [c, unsent, b, false, { box: c, alternate: { ...b, isDraft: false } }],
+    [b, previous, a, true, { box: b, alternate: null }],
+    [{ text: "" }, null, a, false, { box: a, alternate: null }],
+  ] as const) {
+    expect(questionTexts(box, alternate, sent, submitting)).toEqual(expected);
+  }
+});
+
+for (const flow of [
+  "new search",
+  "new search with 429",
+  "resend",
+  "edit and stop",
+]) {
+  test(`the newest question owns the switch after ${flow}`, async ({
+    page,
+  }) => {
+    let gate = hold();
+    let request = 0;
+    const restart = flow.startsWith("new search");
+    const limited = flow === "new search with 429";
+    await fixture(page, async (route) => {
+      request++;
+      if (restart && request > 1) {
+        if (request !== 2 || !limited) return reply(route);
+      } else await gate.wait;
+      return route.fulfill({
+        status: 429,
+        json: { error: { code: "rate_limited" } },
+      });
+    });
+    await page.goto("/?lang=en");
+    const box = advance(page);
+    const previous = page.getByRole("button", {
+      name: /Edit previous question/,
+    });
+    const attempt = async (question: string, draft: string, stop: boolean) => {
+      const sent = page.waitForRequest("**/api/turn");
+      await search(page, question);
+      await sent;
+      await box.fill(draft);
+      if (stop) {
+        await page.getByRole("button", { name: "Stop waiting" }).click();
+        await page
+          .getByRole("button", { name: /Start a new search and/ })
+          .click();
+      }
+      gate.release();
+      await expect(box).toBeEnabled();
+      await expect(box).toHaveValue(draft);
+      await expect(previous).toContainText(question);
+      gate = hold();
+    };
+    await attempt("A", "B", restart);
+    if (restart) {
+      await box.press("Enter");
+      if (limited)
+        await page
+          .getByRole("button", { name: "Try this search again" })
+          .click();
+      await expect(page.locator(".results")).toBeVisible();
+      await page.getByRole("button", { name: "Remove filter: CSV" }).click();
+      await expect(page.locator(".message.assistant")).toHaveCount(2);
+      await expect(box).toHaveValue("");
+      await expect(page.locator(".switch-question")).toHaveCount(0);
+      return;
+    }
+    await previous.click();
+    await expect(box).toHaveValue("A");
+    const edited = flow === "edit and stop";
+    await attempt(edited ? "Q2" : "A", "C", edited);
+    await previous.click();
+    await expect(box).toHaveValue(edited ? "Q2" : "A");
+  });
+}
 
 for (const outcome of ["stop", "failure", "missing reply"]) {
   test(`editing either question after ${outcome} keeps both`, async ({

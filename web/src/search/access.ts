@@ -43,6 +43,7 @@ type Verification = {
 export function useAccess({
   showHelp,
   boxText,
+  draftForCheck,
   agent,
   hasConversation,
   endSearch,
@@ -52,6 +53,7 @@ export function useAccess({
 }: {
   showHelp: boolean;
   boxText: () => string;
+  draftForCheck: (query: string) => string | undefined;
   agent?: string;
   hasConversation: boolean;
   endSearch: (error?: LocalizedText, returning?: boolean) => void;
@@ -209,7 +211,7 @@ export function useAccess({
       ? {
           query: attempt.query,
           agent: attempt.agent,
-          followUp: typed !== attempt.query ? typed : undefined,
+          followUp: draftForCheck(attempt.query),
         }
       : typed
         ? { draft: typed, agent }
