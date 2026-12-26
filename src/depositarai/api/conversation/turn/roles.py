@@ -88,7 +88,12 @@ def allowed_roles(mention: Mention, state: SearchState) -> tuple[str, ...]:
     }:
         ruled_out.add("exclude")
     if ROLES[mention.field] is _FILES:
-        held = set(getattr(getattr(state, mention.field), "include", ()))
+        group = getattr(state, mention.field)
+        held = set(getattr(group, "include", ()))
+        if mention.cue in {"undecided", "unclear_refusal"} and not set(
+            getattr(group, "exclude", ())
+        ).isdisjoint(mention.values):
+            ruled_out.add("remove")
         # Beside a format in force, include would leave its fate open.
         ruled_out.add("include" if held else "also")
         if held.issuperset(mention.values):
