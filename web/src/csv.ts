@@ -17,10 +17,11 @@ export function rowMeaning(
   return m.oneRow(sentence);
 }
 
-export function firstNames(columns: string[], m: Messages) {
+export function firstNames(file: CsvResourceContext, m: Messages) {
+  const { columns, csv_layout } = file;
   const first = columns.slice(0, 3);
   const preview = m.columnNames + first.join(m.listSeparator);
-  const rest = columns.length - first.length;
+  const rest = (csv_layout?.column_count ?? columns.length) - first.length;
   return rest ? m.moreColumns(preview, String(rest)) : preview;
 }
 

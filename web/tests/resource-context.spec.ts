@@ -4,7 +4,7 @@ import { expect, test } from "@playwright/test";
 import type { Card, ResourceContext, ResourceLink } from "../src/api/endpoints";
 import { decodeReply } from "../src/api/turn";
 import { comparisonRows } from "../src/comparison-rows";
-import { importExamples, rowMeaning } from "../src/csv";
+import { firstNames, importExamples, rowMeaning } from "../src/csv";
 import type {
   PublicFileQuote,
   PublicSession,
@@ -30,6 +30,26 @@ const pdf: ResourceContext = {
   columns: [],
   excerpt: "河川水質採樣摘要。<script>alert(1)</script>",
 };
+
+test("the preview counts all columns beyond the first three", () => {
+  if (csv.format !== "CSV") throw new Error("Expected a CSV");
+  const m = en("Example", "Example");
+  const columns = Array.from({ length: 32 }, (_, i) => String(i));
+  const file = {
+    ...csv,
+    columns,
+    csv_layout: {
+      encoding: "utf-8" as const,
+      header_line: 1,
+      separator: "," as const,
+      column_count: 60,
+      certain: true,
+      positions: columns.map((_, i) => i + 1),
+    },
+  };
+  expect(firstNames(file, m)).toBe("Column names: 0, 1, 2 +57 more");
+  expect(firstNames({ ...csv, columns }, m)).toContain("+29 more");
+});
 
 test("card facts survive public validation with or without the new fields", () => {
   const session = {

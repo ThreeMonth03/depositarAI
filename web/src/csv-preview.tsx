@@ -69,7 +69,7 @@ export function CsvPreview({
               {matches.join(m.listSeparator)}
             </span>
           ) : (
-            <span>{firstNames(file.columns, m)}</span>
+            <span>{firstNames(file, m)}</span>
           )}{" "}
           <span>{count}</span>
         </summary>
