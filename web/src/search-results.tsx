@@ -555,7 +555,7 @@ function suggestedChoices(
   );
   const offers = search.filter_suggestions;
   const topicOnlyCount = offers?.find(({ group }) => group === "all")?.count;
-  if (!offers) return { choices: search.cards.length ? available : [] };
+  if (!offers) return { choices: available };
   const choices = offers.flatMap(({ group, count, example }) => {
     const chip = available.find((item) => item.group === group);
     return chip ? [{ ...chip, count, example }] : [];

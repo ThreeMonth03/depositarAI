@@ -37,6 +37,21 @@ async function followUp(page: Page, text: string) {
   );
 }
 
+test("an uncounted empty search still offers the filters", async ({ page }) => {
+  await firstSearch(page);
+  await page.route("**/api/turn", async (route) => {
+    const response = await route.fetch();
+    const reply: Reply = await response.json();
+    if (reply.result.search) delete reply.result.search.filter_suggestions;
+    await route.fulfill({ response, json: reply });
+  });
+  await pressEnter(byName(page, "時間"));
+  await setYears(page, "2090");
+  await expect(
+    relax(page).getByRole("button", { name: "不限年份" }),
+  ).toBeVisible();
+});
+
 test("an empty suggestion list offers only rephrasing", async ({ page }) => {
   await firstSearch(page);
   await page.route("**/api/turn", async (route) => {
