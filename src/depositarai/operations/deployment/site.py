@@ -11,8 +11,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-import yaml
-
 from depositarai.operations import refresh_policy
 from depositarai.serialization import strict_json
 
@@ -45,9 +43,9 @@ def _name(value: str):
 
 
 def _sites():
-    chart = yaml.safe_load((settings.CHART / "Chart.yaml").read_bytes())[
-        "name"
-    ]
+    # The host's own Python, which has no YAML package, can run this command.
+    text = (settings.CHART / "Chart.yaml").read_text()
+    chart = re.findall(r"^name: (\S+)$", text, re.MULTILINE)[0]
     spaces = _read("kubectl", (), "get", "namespaces", "-l", LABEL)
     installed = {_name(row["metadata"]["name"]) for row in spaces["items"]}
     releases = _read("helm", (), "list", "--all-namespaces", "--max", "0")
