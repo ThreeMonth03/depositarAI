@@ -40,8 +40,8 @@ from depositarai.operations.deployment.install import (
 from depositarai.operations.deployment.refresh import cluster, visibility
 from depositarai.operations.deployment.refresh import run as refresh
 from depositarai.operations.deployment.refresh.record import SLOT, STATE
+from depositarai.operations.deployment.release import commands, settings, units
 from depositarai.operations.deployment.release import run as release
-from depositarai.operations.deployment.release import settings, units
 from depositarai.operations.metadata_sync import cache
 from depositarai.operations.shared import openssl
 from depositarai.secrets import read_secret
@@ -414,6 +414,7 @@ def machine(file, tmp_path):
             XDG_CONFIG_HOME=str(tmp_path / "config"),
         ),
         patch.object(subprocess, "run", side_effect=machine.run),
+        patch.object(commands, "_probe", return_value=""),
         patch.object(inputs, "import_embedding"),
         patch.object(
             shutil,
@@ -870,7 +871,9 @@ def test_a_second_run_makes_nothing_again(machine, folder, file):
 def test_it_goes_on_after_a_failed_build(machine, folder, file):
     machine.fill.side_effect = KeyboardInterrupt
     status, _, err = invoke(file)
-    assert (status, err) == (130, "\nThe same command goes on from here.\n")
+    assert status == 130
+    assert err.startswith("\nThe same command goes on from here.\n")
+    assert "step=install.catalog outcome=interrupted" in err.splitlines()[-1]
     machine.fill.side_effect = machine.build
     installed(file)
     only_index = [made.get("onlyIndex") for _, made, _ in machine.releases]
@@ -1457,6 +1460,45 @@ def test_a_missing_key_stops_before_anything_is_made(machine, folder, file):
     assert not (folder / "private/api_key").exists()
 
 
+def test_install_ends_with_only_public_fields(machine, file):
+    private = "private input with spaces"
+    versions = {
+        "git": REVISION,
+        "k3s": "k3s version v1.36.7+k3s1 (01234567)\ngo version go1.26",
+        "helm": "v3.21.4+gabc1234",
+        "nvidia-smi": "24576\n8192",
+    }
+    with (
+        patch.object(
+            commands,
+            "_probe",
+            side_effect=lambda *a: versions[a[0]],
+        ),
+        patch.object(
+            run.settings, "site_overrides", side_effect=ValueError(private)
+        ),
+    ):
+        status, _, err = invoke(file)
+    assert status == 1
+    assert err.splitlines()[-1] == (
+        f"depositarAI step=install.settings outcome=failed commit={REVISION} "
+        "k3s=v1.36.7+k3s1 helm=v3.21.4 cards=2 MiB=24576,8192"
+    )
+
+    with (
+        patch.object(commands, "_probe", return_value=private),
+        patch.object(
+            run.settings, "site_overrides", side_effect=ValueError(private)
+        ),
+    ):
+        status, _, err = invoke(file)
+    assert status == 1
+    assert err.splitlines()[-1] == (
+        "depositarAI step=install.settings outcome=failed commit=? "
+        "k3s=? helm=? cards=? MiB=?"
+    )
+
+
 def test_wrong_settings_stop_first(machine, folder, file):
     file.write_text(
         file.read_text().replace("monitoringKeepsLogs:", "monitorring:")
@@ -1913,7 +1955,9 @@ def test_a_run_that_broke_off_leaves_no_timer_that_nobody_turns_off(
             raise KeyboardInterrupt
 
     machine.before = end
-    assert invoke(refresh_config)[0] == 130 and machine.timers
+    status, _, err = invoke(refresh_config)
+    assert status == 130 and machine.timers
+    assert "step=install.refresh outcome=interrupted" in err.splitlines()[-1]
     machine.before = lambda: None
     refresh_config.write_text(refresh_config.read_text().replace(REFRESH, OFF))
     installed(refresh_config)

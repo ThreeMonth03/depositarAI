@@ -13,11 +13,23 @@ guard() { # Refuse to fill a disk from which the kubelet would delete images.
     guard "$K3S_IMAGE_STORE" "$@"
 }
 
-cleanup() { # A Pod that stays behind doesn't fail the release.
-  rm -rf -- "$work"
+cleanup() {
+  local status=$?
+  set +e
+  [[ -z $work ]] || rm -rf -- "$work"
   [[ ! -v pulling ]] || kubectl delete pod/image-pull "${scope[@]}" \
-    --ignore-not-found --request-timeout=60s || true
+    --ignore-not-found --request-timeout=60s
+  if ((status != 0)); then
+    python3 -B -m depositarai.operations.deployment.release.commands \
+      "$step" "$status" "$revision"
+  fi
+  exit "$status"
 }
+
+step=release.start
+work='' revision=''
+unset pulling
+trap cleanup EXIT
 
 preflight=(python3 -B -m depositarai.operations.deployment.release.preflight)
 transaction=(python3 -B -m depositarai.operations.deployment.release.run)
@@ -40,16 +52,20 @@ timer=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/depositarai-k3s-refresh.tim
 [[ -n $refresh_root || -n $only_given || ! -e $timer ]] ||
   stop 'This host has a refresh timer. Pass its refresh root.'
 work=$(mktemp -d)
-trap cleanup EXIT
+step=release.checkout
 
 changes=$(git status --porcelain --untracked-files=normal)
 [[ -z $changes ]] || stop 'This checkout has local changes. Use a clean one.'
 git merge-base --is-ancestor HEAD refs/remotes/origin/main ||
   stop 'Check out a commit of origin/main first.'
 K3S_RELEASE_REVISION=$(git rev-parse HEAD)
+revision=$K3S_RELEASE_REVISION
+step=release.settings
 # install holds the lock, has checked its file and passes its own values too.
 [[ -n $only_given && -n ${SITE_LOCK-} ]] || "${settings[@]}" --check-site "$namespace" "$@"
+step=release.images
 python3 -B -m depositarai.operations.image_registry > "$work/images.json"
+step=release.settings
 helm get values "$release" "${scope[@]}" -o json > "$work/installed.json" \
   2> "$work/error" || grep -q 'release: not found' "$work/error" ||
   stop "Helm can't read the installed values. $(< "$work/error")"
@@ -58,6 +74,7 @@ jq ${only_given:+-n} -f deploy/k3s/installed-values.jq "$work/installed.json" > 
 set -- --set-string "sourceRevision=$K3S_RELEASE_REVISION" \
   -f "$work/values.json" "$@" -f "$work/images.json"
 
+step=release.refresh
 slot_check=()
 if [[ -z $pull_only && -z $refresh_root && -z $only_given ]]; then
   folder=$(jq -r '.storage.folder // empty' "$work/installed.json")
@@ -80,14 +97,18 @@ if [[ -z $pull_only && -n $refresh_root ]]; then
   set -- "$@" --set-string "refresh.slot=$slot"
   slot_check=(--refresh-root "$refresh_root")
 fi
+step=release.settings
 "${settings[@]}" ${pull_only:+--pull-only} "$namespace" "$work" "$@"
 set -- -f "$work/normalized.json" -f "$work/settings.json"
 helm template "$release" deploy/k3s/chart "${scope[@]}" "$@" > "$work/release.yaml"
+step=release.pull
 pulling=1
 bash scripts/operations/k3s-pull-images.sh "$work" "$namespace"
 [[ -z $pull_only ]] || exit 0
 
+step=release.certificates
 "${preflight[@]}" --release-tls "$work/release.yaml" --kubeconfig "$KUBECONFIG" \
   "${scope[@]}" "${slot_check[@]}"
+step=release.upgrade
 guard "${transaction[@]}" "$release" "$namespace" "$refresh_root" \
   "$work/release.yaml" "$@"

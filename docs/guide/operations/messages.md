@@ -8,6 +8,14 @@ that has ended, [The nightly refresh](nightly-refresh.md#see-whether-it-worked) 
 `reason`, and [The catalog](../reference/catalog.md#if-the-download-fails) for the `error_code` of
 `stage-catalog`.
 
+## Ask for help
+
+If an installation or release stops, copy only the last line starting with
+`depositarAI step=` into the [public form](https://github.com/ThreeMonth03/depositarAI/issues/new?template=bug.yml).
+It gives the step, outcome, commit, local k3s and Helm versions, and the number
+and size of the graphics cards in MiB. A `?` means the value was unavailable.
+Keep the other lines private.
+
 ## The installation stops
 
 The last lines of [`install`](install.md) say why it stopped. You can always start it again, because

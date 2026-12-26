@@ -1,6 +1,20 @@
 #!/usr/bin/env bash
 # Stand in for the programs that k3s-release.sh runs, and log each command.
 command="${0##*/} $*"
+case $command in
+  *release.commands\ *)
+    PYTHONPATH=$PWD/src exec "${REAL_PYTHON:?}" "$@"
+    ;;
+  'k3s --version')
+    printf '%s\n' "${K3S_VERSION-}"; exit
+    ;;
+  'helm version --short')
+    printf '%s\n' "${HELM_VERSION-}"; exit
+    ;;
+  'nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits')
+    printf '%s\n' "${CARDS-}"; exit
+    ;;
+esac
 printf '%s\n' "$command" >> "${COMMAND_LOG:?}"
 case $command in
   'git status --porcelain --untracked-files=normal')

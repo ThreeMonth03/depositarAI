@@ -26,4 +26,4 @@ body:
     id: more
     attributes:
       label: Anything else?
-      description: Browser, system, error messages.
+      description: If an installation or release stopped, paste only the line starting with `depositarAI step=`.

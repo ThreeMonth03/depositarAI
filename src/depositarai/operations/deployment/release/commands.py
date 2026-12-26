@@ -4,15 +4,18 @@ from __future__ import annotations
 
 import math
 import os
+import re
 import subprocess
 import sys
 import time
 from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
 from depositarai.operations.deployment.refresh.record import API, SLOT
+from depositarai.operations.shared.source_identity import run_captured_command
 from depositarai.serialization import canonical_json, strict_json
 
 HELM_WAIT_SECONDS = 300
@@ -23,6 +26,90 @@ WAIT = ("--wait", "--timeout", f"{HELM_WAIT_SECONDS}s", *HELM_HISTORY)
 COMMAND_TIMEOUT_GRACE = 10
 RUN_SECONDS = 35 * 60
 STDERR_LIMIT = 2048
+
+
+def _probe(*argv: str):
+    """Read a local tool's answer without showing its errors or arguments."""
+    try:
+        result = run_captured_command(argv, timeout=4)
+    except (OSError, subprocess.SubprocessError, UnicodeError):
+        return ""
+    return result.stdout.strip() if not result.returncode else ""
+
+
+def _versions():
+    number = r"(v[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,4})"
+    k3s = re.fullmatch(
+        rf"k3s version {number}(\+k3s[0-9]{{1,3}})?"
+        r"(?: \([0-9a-f]{7,40}\))?",
+        _probe("k3s", "--version").partition("\n")[0],
+    )
+    helm = re.fullmatch(
+        rf"{number}(?:\+g[0-9a-f]{{7,40}})?",
+        _probe("helm", "version", "--short"),
+    )
+    return (
+        k3s[1] + (k3s[2] or "") if k3s else "?",
+        helm[1] if helm else "?",
+    )
+
+
+def _cards():
+    memory = _probe(
+        "nvidia-smi",
+        "--query-gpu=memory.total",
+        "--format=csv,noheader,nounits",
+    )
+    if memory == "No devices were found":
+        return "0", "-"
+    sizes = memory.split("\n")
+    if len(sizes) > 64 or not all(
+        re.fullmatch(r"[1-9][0-9]{0,5}", size) for size in sizes
+    ):
+        return "?", "?"
+    return str(len(sizes)), ",".join(sizes)
+
+
+@dataclass
+class Support:
+    """Only fixed steps, a digest and bounded tool fields may go public."""
+
+    step: str
+    revision: str = ""
+
+    def report(self, status: int):
+        step = (
+            self.step
+            if self.step
+            in {
+                "install.settings",
+                "install.prepare",
+                "install.catalog",
+                "install.release",
+                "install.refresh",
+                "release.start",
+                "release.checkout",
+                "release.settings",
+                "release.images",
+                "release.refresh",
+                "release.pull",
+                "release.certificates",
+                "release.upgrade",
+                "release.launch",
+            }
+            else "?"
+        )
+        revision = self.revision or _probe("git", "rev-parse", "HEAD")
+        if not re.fullmatch(r"[a-f0-9]{40}", revision):
+            revision = "?"
+        outcome = "interrupted" if status == 130 else "failed"
+        k3s, helm = _versions()
+        count, memory = _cards()
+        print(
+            f"depositarAI step={step} outcome={outcome} commit={revision} "
+            f"k3s={k3s} helm={helm} cards={count} MiB={memory}",
+            file=sys.stderr,
+        )
 
 
 class ReleaseError(ValueError):
@@ -274,3 +361,7 @@ class ReleaseCommands:
             ),
             "routed Deployment selector",
         )
+
+
+if __name__ == "__main__":
+    Support(sys.argv[1], sys.argv[3]).report(int(sys.argv[2]))

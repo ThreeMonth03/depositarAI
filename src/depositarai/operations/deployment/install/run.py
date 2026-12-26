@@ -38,6 +38,7 @@ from depositarai.operations.deployment.refresh.record import (
 from depositarai.operations.deployment.release import settings
 from depositarai.operations.deployment.release.commands import (
     ReleaseError,
+    Support,
     _require,
     _run,
 )
@@ -71,7 +72,7 @@ WAY_IN = " ".join(
 )
 
 
-def install(file: Path):
+def install(file: Path, support: Support):
     own = "the site needs a namespace of its own, and not default"
     _require(NAMESPACE != "default", own)
     overrides = settings.site_overrides(NAMESPACE, ["-f", file], install=True)
@@ -86,6 +87,7 @@ def install(file: Path):
             CHART / "templates/_models.tpl",
             check="shadow.checkModels",
         )
+    support.step = "install.prepare"
     _use_site(values["site"] or "")
     folder, refresh = values["storage"]["folder"], values["refresh"]
     _require(folder, "storage.folder must name a folder of this machine")
@@ -97,14 +99,17 @@ def install(file: Path):
     timers = nightly.reserve_timers(folder) if enabled else nullcontext()
     with timers, private_io.locked_directory(folder) as lock:
         revision = require_clean_revision(inputs.ROOT)
+        support.revision = revision
         # The site then has its catalog from the nightly refresh.
         has_refresh_journal = (folder / STATE).exists()
         _check_source(folder, has_refresh_journal)
         made, restart = _prepare(folder, values, *own, has_refresh_journal)
         manifest = made["identity"]["embeddingManifest"]
+        support.step = "install.catalog"
         if has_refresh_journal:
             record = catalog.read(folder, nightly.SETTINGS)["seed"]
         else:
+            support.step = "install.release"
             if restart:
                 # The site runs on if the next one can't start. The names of
                 # the catalog don't matter for this.
@@ -122,6 +127,7 @@ def install(file: Path):
                 )
             if not _get("service", API):
                 _release(folder, {**made, "onlyIndex": True}, file, lock)
+            support.step = "install.catalog"
             record = catalog.download(folder, revision, manifest)
             catalog.build(folder, record, *_builders(manifest))
         path = os.path.relpath(record["bundle_path"], folder / "catalog")
@@ -129,6 +135,7 @@ def install(file: Path):
         whole = _whole(
             made, record["bundle_id"], record["manifest"], path, names
         )
+        support.step = "install.release"
         _release(
             folder,
             whole,
@@ -136,6 +143,7 @@ def install(file: Path):
             lock,
             str(folder) if has_refresh_journal else "",
         )
+        support.step = "install.refresh"
         first = {**record, "revision": revision}
         embedding = _builders(manifest)[1] if enabled else None
         nightly.configure(
@@ -513,13 +521,23 @@ def _builders(manifest: str):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("settings", type=Path, help="the settings of the site")
-    file = parser.parse_args().settings.resolve()
+    support = Support("install.settings")
+    try:
+        _run_install(parser, support)
+    except SystemExit as stopped:
+        if stopped.code:
+            support.report(int(stopped.code))
+        raise
+
+
+def _run_install(parser: argparse.ArgumentParser, support: Support):
     # The Pods run as this user, and nobody else needs the files.
     os.umask(0o077)
     try:
+        file = parser.parse_args().settings.resolve()
         _require(os.getuid(), "start this as yourself, not as root")
         os.environ.setdefault("KUBECONFIG", str(Path.home() / ".kube/config"))
-        install(file)
+        install(file, support)
     except BlockingIOError:
         parser.exit(
             1,

@@ -13,6 +13,8 @@ from collections.abc import Sequence
 
 from depositarai.operations.shared.paths import repository_root
 
+from .commands import Support
+
 UNIT = "depositarai-k3s-release"
 REPOSITORY = "https://github.com/ThreeMonth03/depositarAI.git"
 KUBECONFIG = "/etc/rancher/k3s/k3s.yaml"
@@ -46,6 +48,19 @@ def unit_command(arguments: Sequence[str]):
 
 
 def main(*arguments: str):
+    try:
+        status = _launch(arguments)
+    except (OSError, subprocess.SubprocessError) as error:
+        print(error, file=sys.stderr)
+        status = 1
+    except KeyboardInterrupt:
+        status = 130
+    if status:
+        Support("release.launch").report(status)
+    return status
+
+
+def _launch(arguments: Sequence[str]):
     unit = unit_command(arguments)
     # A unit of its own, because sudo doesn't let us stop its command.
     follow = ("sudo", "systemd-run", "--quiet", "--collect", "--pipe")
