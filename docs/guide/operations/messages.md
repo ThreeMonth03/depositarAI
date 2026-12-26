@@ -56,16 +56,16 @@ Search: words, meaning
 Summary: off (models.reranker.enabled=false)
 ```
 
-- **Site** checks whether both website Pods, `web` and `web-nginx`, are ready. Open the address
-  yourself to check the way in for visitors. If the installation stopped, this line names the
-  last step.
+- **Site** says whether the two Pods of the website, `web` and `web-nginx`, are ready. It doesn't
+  test the way in for visitors, so also open the address yourself. If the installation stopped,
+  this line names the last step.
 - **Search** lists the ways of searching that are ready: by words, by meaning, and with the
-  reranker, which puts the results in order. It names any local language model that isn't ready.
+  reranker, which puts the results in order. If something is missing, the line names the Pod to
+  look at.
   `literal search` means that the site works [without a language
   model](models.md#search-without-a-language-model).
 - **Summary** says whether visitors get an AI summary, and which setting decides that. It needs
-  [the reranker](models.md#use-your-own-card-for-the-reranker). If the local answer model writes
-  the summary and isn't ready, this line names it.
+  [the reranker](models.md#use-your-own-card-for-the-reranker) and the model that writes it.
 
 `Unknown` means that the command can't tell, for example while Pods start or when a model runs
 outside the cluster. The command itself asks no model, so [look at the

@@ -2738,4 +2738,4 @@ def test_model_image_has_the_release_pull_window(machine, file, monkeypatch):
         return real(action, words, options)
 
     monkeypatch.setattr(machine, "network", pulling)
-    assert "Waiting for the conversation-api image" in installed(file)
+    assert "Waiting for the Pod that tests the model" in installed(file)

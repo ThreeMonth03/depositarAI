@@ -10,7 +10,7 @@
 # The first chart had a fixed Pod label. Keep it across upgrades.
 | if .sourceRevision and (has("nameOverride") | not)
   then .nameOverride = "depositarai-shadow" else . end
-| del(.catalogStaging, .inputs.antibotStore, .refresh.capacityReader)
+| del(.catalogStaging, .inputs.antibotStore, .refresh.capacityReader, .refresh.root)
 | del(.eligibility.writer, .notice)
 # The old chart called its first copy seed even after a promotion.
 | if .sourceRevision and (.refresh.firstSlot == null)

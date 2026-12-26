@@ -2,6 +2,11 @@
   "conversation-api" 8000 "session-redis" 6379 "quota-redis" 6379
   "scope-model" 11434 "answer-model" 11434 "reranker" 8001
   "filtered-embedding" 11434 "opensearch-search" 9200 }}
+{{- /* Why two Redis stores? The entry needs counters, the website needs
+       conversations. Keep their access and memory limits separate. Under
+       pressure quota Redis may forget a counter. Session Redis refuses new
+       writes rather than evicting a search. See the two policies in
+       public_entry/redis_disk.py and session_redis_config.py. */}}
 {{- $peers := dict "public-edge" (list "web-nginx" "quota-redis")
   "web-nginx" (list "web") "web" (list "conversation-api" "session-redis")
   "conversation-api" (list "scope-model" "answer-model" "reranker"

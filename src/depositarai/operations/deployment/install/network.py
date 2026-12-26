@@ -227,8 +227,8 @@ def probe(
             cleanup.enter_context(_remove_on_exit(delete))
             _pipe(create, data, 60)
         print(
-            "Waiting for the conversation-api image and the model test Pod "
-            f"({PULL_MINUTES} minutes).",
+            "Waiting for the Pod that tests the model. Its image can take up "
+            f"to {PULL_MINUTES} minutes.",
             flush=True,
         )
         _run(

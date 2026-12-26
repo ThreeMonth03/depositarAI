@@ -259,6 +259,10 @@ class CheckSentences(SummaryPiece[SummaryDrafts]):
     async def run(self, turn: Summary, value: SummaryDrafts):
         tick = time.perf_counter()
         request = value.records.request
+        # Why no streaming of summary drafts? A place named only in the
+        # question can make us drop the explanation. Even a checked sentence
+        # can lose its source before the final eligibility check below.
+        # Show the cards first. Keep drafts private until both checks pass.
         sentences, counts = checked_sentences(
             turn.drafts(value.result),
             value.records.datasets,

@@ -271,9 +271,6 @@ it again isn't enough, because it keeps the first copy.
 After that, `Computing` shows how far the vectors have come. If nothing new appears for some
 minutes, the machine is downloading images, or it waits for the index.
 
-The command claims the namespace for your folder before it tests a model. On a retry it removes
-the Pods and network policies left by earlier tests.
-
 The first time, and after you change a service or its key, the command says where the questions of
 visitors will go, and asks that service one invented question. It asks from a Pod that it starts
 for this and removes again. The Pod has the same network rules as the search, so a service that
