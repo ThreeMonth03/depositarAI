@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { useId, useState } from "react";
+import { Fragment, useId, useState } from "react";
 
 import type {
   Card,
@@ -55,6 +55,16 @@ function UnknownNote({
   );
 }
 
+// A break after an underscore keeps the file name intact when copied.
+function fileName(name: string) {
+  return name.split(/(?<=_)(?=[\p{L}\p{N}])/u).map((part, index) => (
+    <Fragment key={index}>
+      {index > 0 && <wbr />}
+      {part}
+    </Fragment>
+  ));
+}
+
 export function ResourceLanding({
   resource,
   onOpen,
@@ -63,7 +73,7 @@ export function ResourceLanding({
   onOpen?: () => void;
 }) {
   const href = safeDatasetUrl(resource.url);
-  if (!href) return <span>{resource.name}</span>;
+  if (!href) return <span>{fileName(resource.name)}</span>;
   return (
     <a
       href={href}
@@ -74,7 +84,7 @@ export function ResourceLanding({
         if (event.button === 1) onOpen?.();
       }}
     >
-      {resource.name} <span aria-hidden="true">↗</span>
+      {fileName(resource.name)} <span aria-hidden="true">↗</span>
     </a>
   );
 }
@@ -112,11 +122,11 @@ function ResourcePreview({
               if (event.button === 1) onOpen();
             }}
           >
-            {resource.name.trim() || m.openFileSource}{" "}
+            {fileName(resource.name.trim() || m.openFileSource)}{" "}
             <span aria-hidden="true">↗</span>
           </a>
         ) : (
-          resource.name
+          fileName(resource.name)
         )}
       </div>
       {resource.format === "CSV" ? (

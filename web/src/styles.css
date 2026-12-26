@@ -492,6 +492,12 @@ h1[tabindex="-1"]:focus,
   margin: 0;
 }
 
+/* Give mixed prose a gap without changing the text someone copies. */
+.page-card p:lang(zh),
+.card-title span[lang]:lang(zh) {
+  text-autospace: normal;
+}
+
 .page-card p + :is(p, ul) {
   margin-block-start: var(--space-2);
 }
@@ -1112,6 +1118,8 @@ h1[tabindex="-1"]:focus,
   font-size: var(--text-xl);
   line-height: 1.4;
   overflow-wrap: anywhere;
+  /* A short title can bring a word or a few characters down with the arrow. */
+  text-wrap: balance;
 }
 
 .result-card mark {
@@ -2485,9 +2493,12 @@ figure.resource-context,
   }
 
   .resource-contexts .resource-name a {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-1);
+    /* Let the name use the whole line. Only the last line needs the arrow. */
+    align-content: center;
+  }
+
+  .resource-name a [aria-hidden="true"] {
+    margin-inline-start: var(--space-1);
   }
 
   .condition-control .condition-remove {
