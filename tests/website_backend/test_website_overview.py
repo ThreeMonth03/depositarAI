@@ -30,7 +30,7 @@ from depositarai.website_backend.app import create_app
 from depositarai.website_backend.boundary import problem
 from depositarai.website_backend.redis_sessions import RedisSessions
 from depositarai.website_backend.sessions import Session, Sessions
-from depositarai.website_backend.turn import _commit_results, admitted_overview
+from depositarai.website_backend.turn import _commit_results, queue_overview
 from depositarai.website_backend.upstream import (
     Upstream,
     UpstreamError,
@@ -763,7 +763,7 @@ class BusyOverviewTests(unittest.IsolatedAsyncioTestCase):
         async with store.overview(token, None, 1) as held:
             async with line.claim("other"):
                 pending = asyncio.create_task(
-                    admitted_overview(
+                    queue_overview(
                         held,
                         1,
                         upstream,
@@ -805,7 +805,7 @@ class BusyOverviewTests(unittest.IsolatedAsyncioTestCase):
         upstream, trace = OverviewUpstream(None), Mock()
         async with line.claim("other"):
             pending = asyncio.create_task(
-                admitted_overview(
+                queue_overview(
                     session,
                     1,
                     upstream,
@@ -831,7 +831,7 @@ class BusyOverviewTests(unittest.IsolatedAsyncioTestCase):
         upstream.overview_error = asyncio.CancelledError()
         event = OverviewEvent("r", "s", 1)
         with self.assertRaises(asyncio.CancelledError):
-            await admitted_overview(
+            await queue_overview(
                 self.pending(request),
                 1,
                 upstream,
@@ -893,7 +893,7 @@ class BusyOverviewTests(unittest.IsolatedAsyncioTestCase):
                 status=status, sentences=[], revision="b" * 40
             )
             event = OverviewEvent("r", "s", 1)
-            await admitted_overview(
+            await queue_overview(
                 self.pending(request),
                 1,
                 upstream,
@@ -925,7 +925,7 @@ class BusyOverviewTests(unittest.IsolatedAsyncioTestCase):
                 )
                 session = self.pending(request, ids)
                 upstream = OverviewUpstream(None)
-                reply = await admitted_overview(
+                reply = await queue_overview(
                     session,
                     1,
                     upstream,
@@ -944,7 +944,7 @@ class BusyOverviewTests(unittest.IsolatedAsyncioTestCase):
         )
         session = self.pending(request, tuple(reversed(IDS[:2])))
         upstream = OverviewUpstream(None)
-        reply = await admitted_overview(
+        reply = await queue_overview(
             session,
             1,
             upstream,
@@ -966,14 +966,14 @@ class BusyOverviewTests(unittest.IsolatedAsyncioTestCase):
         line = FairQueue(1, waiting=0)
         async with line.claim("other"):
             event = OverviewEvent("r", "s", 1)
-            busy = await admitted_overview(
+            busy = await queue_overview(
                 session, 1, upstream, line, problem, event
             )
             self.assertEqual("busy", event.outcome)
         self.assertEqual(429, busy.status_code)
         self.assertIs(request, session.overview)
         self.assertEqual([], upstream.overviews)
-        done = await admitted_overview(
+        done = await queue_overview(
             session, 1, upstream, line, problem, OverviewEvent("r", "s", 1)
         )
         self.assertEqual(200, done.status_code)
@@ -998,7 +998,7 @@ class BusyOverviewTests(unittest.IsolatedAsyncioTestCase):
         sessions = {name: pending() for name in ("a", "b", "c")}
 
         def ask(name, network):
-            return admitted_overview(
+            return queue_overview(
                 sessions[name],
                 1,
                 upstream,
@@ -1034,7 +1034,7 @@ class BusyOverviewTests(unittest.IsolatedAsyncioTestCase):
         upstream = OverviewUpstream(None)
         upstream.overview_error = UpstreamError(429, 5)
         first = OverviewEvent("r", "s", 1)
-        busy = await admitted_overview(
+        busy = await queue_overview(
             session,
             1,
             upstream,
@@ -1049,7 +1049,7 @@ class BusyOverviewTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(request, session.overview)
         upstream.overview_error = None
         second = OverviewEvent("r2", "s", 1)
-        done = await admitted_overview(
+        done = await queue_overview(
             session,
             1,
             upstream,
@@ -1074,7 +1074,7 @@ class BusyOverviewTests(unittest.IsolatedAsyncioTestCase):
         upstream.gate = asyncio.Event()
         upstream.overview_error = UpstreamError(429)
         pending = asyncio.create_task(
-            admitted_overview(
+            queue_overview(
                 session,
                 1,
                 upstream,

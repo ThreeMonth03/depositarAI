@@ -73,7 +73,7 @@ from depositarai.website_backend.sessions import (
 from depositarai.website_backend.sessions import encode_session as _encode
 from depositarai.website_backend.stores import capture_store, session_store
 from depositarai.website_backend.trace import SearchTrace
-from depositarai.website_backend.turn import admitted_overview
+from depositarai.website_backend.turn import queue_overview
 from depositarai.website_backend.upstream import UpstreamError
 from depositarai.website_backend.visitor_data import Operator
 from tests.support import dataset_fixtures
@@ -301,7 +301,7 @@ class SessionSchemaTests(unittest.TestCase):
 
 class RedisCommandTests(unittest.IsolatedAsyncioTestCase):
     async def test_open_search_and_pending_overview_survive_an_update(self):
-        # cf8e37da, admitted_turn and _record_turn with the fixture Upstream.
+        # Exercise the turn and _record_turn with the fixture Upstream.
         # Keep the Redis session and the actual compressed _save_snapshot
         # argument together. Only the Redis transport is replaced here.
         path = Path(__file__).with_name("fixtures") / "previous_search.json"
@@ -344,7 +344,7 @@ class RedisCommandTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(session.state, session.saved_search(1).state)
         # A rollback reads the same fields, including the unspent request.
         self.assertEqual(saved["session"], json.loads(_encode(session)))
-        reply = await admitted_overview(
+        reply = await queue_overview(
             session, 1, upstream, FairQueue(), mock.Mock(), mock.Mock()
         )
         self.assertEqual(200, reply.status_code)
