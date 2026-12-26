@@ -106,7 +106,7 @@ test("the alert identifies the failed turn, not the open session", async ({
   await page.goto("/");
   await submitRivers(page);
   const alert = page.locator(".state-notice");
-  await expect(alert).toContainText("你的請求太大");
+  await expect(alert).toContainText("你的問題太長");
   await expect(alert).toContainText("參考編號 0123456789ab");
   await expect(alert).not.toContainText(id);
   await expect(alert).not.toContainText("aaaaaaaaaaaa");

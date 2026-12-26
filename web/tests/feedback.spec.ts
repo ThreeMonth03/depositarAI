@@ -234,7 +234,7 @@ test("a missing dataset draft includes the version alone", async ({ page }) => {
   await page.goto("/?lang=en");
   await search(page, "private words & body=secret");
   const link = page.locator(".results").getByRole("link", {
-    name: "Expected a particular dataset?",
+    name: "Is a dataset missing here?",
   });
   await expect(link).toBeVisible();
   const draft = new URL((await link.getAttribute("href"))!);

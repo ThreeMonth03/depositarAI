@@ -25,7 +25,7 @@ test("a missing dataset report carries only the catalog version", () => {
     expect(url.protocol).toBe("mailto:");
     expect(decodeURIComponent(url.pathname)).toBe(email);
     expect([...url.searchParams]).toEqual([
-      ["subject", getMessages().missingDataset],
+      ["subject", getMessages().missingDatasetSubject],
       ["body", getMessages().catalogVersion(data_version)],
     ]);
   }

@@ -15,7 +15,7 @@ export function missingDatasetLink(search: Search, email?: string) {
   const version = search.data_version;
   if (!version || !/^data-[0-9a-f]{24}$/.test(version)) return undefined;
   const m = getMessages();
-  const subject = encodeURIComponent(m.missingDataset);
+  const subject = encodeURIComponent(m.missingDatasetSubject);
   const body = encodeURIComponent(m.catalogVersion(version));
   return `mailto:${email}?subject=${subject}&body=${body}`;
 }

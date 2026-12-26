@@ -274,7 +274,8 @@ const en = (site: string, siteTitle: string): Messages => ({
   resultDuration: (seconds: number) => `${seconds.toFixed(1)} sec`,
   mapResultCounts: (box: boolean, visible: number, unknown: number) =>
     `${visible} in the ${box ? "drawn area" : "selected city or county"} · ${unknown} not clear`,
-  missingDataset: "Expected a particular dataset?",
+  missingDataset: "Is a dataset missing here?",
+  missingDatasetSubject: "A dataset that the search doesn’t find",
   catalogVersion: (version: string) => `Catalog version: ${version}`,
   loadMoreResults: "Load more results",
   endOfList: "That’s the end of the list.",
@@ -467,10 +468,10 @@ const en = (site: string, siteTitle: string): Messages => ({
     (retryHint(seconds) || " Try again later.") +
     ` You can still explore public data on ${site}.`,
   searchCapacity:
-    "The limit for open searches has been reached. Try again later.",
-  requestRefused: "The site refused your request. Check it and try again.",
-  requestTooLarge:
-    "Your request is too large. Shorten your question and try again.",
+    "Too many searches are open at the moment. Please try again later.",
+  requestRefused:
+    "The site couldn’t accept this search. Change it and try again.",
+  requestTooLarge: "Your question is too long. Shorten it and try again.",
   requestReference: (code: string) => ` Reference ${code}`,
   searchesRunning:
     "Your earlier searches are still running. Try again when one of them has finished.",

@@ -258,7 +258,8 @@ const zhTW = (site: string, siteTitle: string) => ({
   resultDuration: (seconds: number) => `${seconds.toFixed(1)} 秒`,
   mapResultCounts: (box: boolean, visible: number, unknown: number) =>
     `這次的結果 · ${box ? "框選範圍內" : "縣市範圍內"} ${visible} 筆 · 無法確認 ${unknown} 筆`,
-  missingDataset: "你在找特定的資料集嗎？",
+  missingDataset: "這裡少了你要的資料集嗎？",
+  missingDatasetSubject: "搜尋找不到的資料集",
   catalogVersion: (version: string) => `資料集目錄版本：${version}`,
   loadMoreResults: "載入更多結果",
   endOfList: "清單到這裡結束。",
@@ -426,9 +427,9 @@ const zhTW = (site: string, siteTitle: string) => ({
     "新搜尋的次數已達上限，" +
     (retryHint(seconds) || "請稍後再試。") +
     `你仍可探索 ${site} 的公開資料。`,
-  searchCapacity: "目前開啟的搜尋對話已達上限，請稍後再試。",
-  requestRefused: "網站拒絕了你的請求。請檢查內容後再試。",
-  requestTooLarge: "你的請求太大。請縮短問題後再試。",
+  searchCapacity: "目前開啟的搜尋太多，請稍後再試。",
+  requestRefused: "網站無法接受這次搜尋，請修改後再試一次。",
+  requestTooLarge: "你的問題太長，請縮短後再試一次。",
   requestReference: (code: string) => ` 參考編號 ${code}`,
   searchesRunning: "先前的搜尋還在進行。等其中一個完成後再試一次。",
   rateLimit: (seconds?: number) =>
