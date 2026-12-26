@@ -85,6 +85,13 @@ _KEPT_NAMES = {"time": ("time", "unapplied_time"), "place": PLACE_FIELDS}
 
 @dataclass(frozen=True)
 class Applied:
+    """Account for each mention in the resulting search and its notices.
+
+    If the search is limited to Yilan, "exclude Yilan" lifts that limit.
+    The mention is placed as "ended" and named in a notice because the
+    search cannot exclude the county.
+    """
+
     state: SearchState
     notices: tuple[str, ...]
     # The one place that accounts for each numbered mention.
@@ -106,29 +113,36 @@ def apply_roles(
 
     Every other mention is left out of the search and named in a notice.
     """
-    roles = _with_shared_roles(mentions, roles, state)
+    requested_roles = _with_shared_roles(mentions, roles, state)
     slots = numbered([_located(item, state, kind) for item in mentions])
     if kind not in SEARCH_KINDS:
-        return _applied(state, slots, roles, {}, needs_topic=True)
+        return _applied(state, slots, requested_roles, {}, needs_topic=True)
     topic = unicodedata.normalize("NFKC", topic or "")
-    topic = _without_waivers(topic, slots, roles, state.topic)
-    settled = _settled_roles(slots, roles, state, topic)
-    base, applied = _base(state, kind, slots, settled)
-    draft, edited = _with_conditions(base, slots, settled)
-    loose = {} if draft.has_map_area else _loose_places(slots, settled, edited)
-    subject = _subject(topic, slots, settled, loose, state.topic)
+    topic = _without_waivers(topic, slots, requested_roles, state.topic)
+    usable_roles = _settled_roles(slots, requested_roles, state, topic)
+    base, applied = _base(state, kind, slots, usable_roles)
+    draft, edited = _with_conditions(base, slots, usable_roles)
+    loose = (
+        {}
+        if draft.has_map_area
+        else _loose_places(slots, usable_roles, edited)
+    )
+    subject = _subject(topic, slots, usable_roles, loose, state.topic)
     if loose or any(slots[key].field == "place" for key in edited):
         given = [item.text for item in slots.values() if item.field == "place"]
         subject = without_area(subject, state.place, given)
         draft, subject = _with_new_place(draft, subject, state.place, loose)
     draft = _with_subject(draft, subject)
     if draft is None:
-        return _applied(state, slots, roles, {}, needs_topic=True)
+        return _applied(state, slots, requested_roles, {}, needs_topic=True)
     if draft.place_choices and draft.topic != state.topic:
         draft = draft.updated({"place_choices": {}})
-    in_force = _edited_placements(draft, slots, applied + edited, roles)
-    kept = _placements(draft, slots, settled, in_force, loose)
-    return _applied(draft, slots, roles, kept)
+    # An exclusion can lift a limit and still need a notice.
+    in_force = _edited_placements(
+        draft, slots, applied + edited, requested_roles
+    )
+    kept = _placements(draft, slots, usable_roles, in_force, loose)
+    return _applied(draft, slots, requested_roles, kept)
 
 
 def _with_shared_roles(
@@ -156,15 +170,143 @@ def _with_shared_roles(
     }
 
 
+def _located(mention: Mention, state: SearchState, kind: str):
+    """Give 那附近 the area in force; 3月 has no year in a new search."""
+    if kind == "new_search" and state.time and YEARLESS.match(mention.text):
+        return replace(mention, values=())
+    if mention.cue == "nearby" and not mention.values:
+        area = state.place or resolve_area(state.topic)[0] or ""
+        kind, _, code = area.partition(":")
+        if kind in {"county", "prefer", "near"}:
+            return replace(mention, values=(f"county:{code}",))
+    return mention
+
+
+def _without_waivers(
+    topic: str,
+    slots: Mapping[str, Mention],
+    roles: Mapping[str, str],
+    subject: str,
+):
+    """Drop 不限時間 first: PDF 不限時間 is no longer name than PDF."""
+    waived = [
+        mention
+        for key, mention in slots.items()
+        if mention.cue in {"any", "keep"} and roles.get(key) != "topic"
+    ]
+    return _without_conditions(topic, waived, (), subject)
+
+
+def _settled_roles(
+    slots: Mapping[str, Mention],
+    roles: Mapping[str, str],
+    state: SearchState,
+    topic: str,
+):
+    """Settle each role and keep a format in the topic when it is in a name.
+
+    PDF readers are a subject. A role that also asks for PDF files then
+    contradicts the topic, so it is not applied.
+    """
+    usable_roles, texts = {}, []
+    for key, mention in slots.items():
+        if role := _settled_role(mention, roles.get(key), state):
+            usable_roles[key] = role
+            if role == "topic":
+                texts.append(mention.text)
+    for key, mention in slots.items():
+        if mention.field in {"formats", "extensions"} and (
+            "topic" in allowed_roles(mention, state)
+            and any(_copied(mention, topic, texts, state.topic, inside=True))
+        ):
+            agrees = usable_roles.get(key, "topic") == "topic"
+            usable_roles[key] = "topic" if agrees else "unsure"
+            texts.append(mention.text)
+    return usable_roles
+
+
+def _base(
+    state: SearchState,
+    kind: str,
+    slots: Mapping[str, Mention],
+    usable_roles: Mapping[str, str],
+):
+    """End the conditions in force, apart from those that the user keeps."""
+    keeps = [key for key, role in usable_roles.items() if role == "keep"]
+    lifts = [
+        key
+        for key, role in usable_roles.items()
+        if slots[key].field == "all" and role == "remove"
+    ]
+    fields = [slots[key].field for key in keeps]
+    if "all" in fields or kind == "refine" and not lifts:
+        return state, keeps
+    names = [
+        name for field in fields for name in _KEPT_NAMES.get(field, (field,))
+    ]
+    if state.has_map_area and not lifts:
+        # The user sees the drawn area on the map, also in a new search.
+        names += PLACE_FIELDS
+    topic = state.topic if kind == "refine" else ""
+    kept = {name: getattr(state, name) for name in names}
+    return SearchState(topic=topic).updated(kept), keeps + lifts
+
+
+def _with_conditions(
+    state: SearchState,
+    slots: Mapping[str, Mention],
+    usable_roles: Mapping[str, str],
+):
+    """Edit each field at once, or leave it alone when its edits conflict."""
+    applied = []
+    for field, edit in _EDITS.items():
+        chosen = {
+            key: (slots[key], role)
+            for key, role in usable_roles.items()
+            if slots[key].field == field and role not in _NAMED_ROLES
+        }
+        chosen = _beside_kept(_without_superseded(chosen))
+        edits = [edit for edit in chosen.values() if edit[1] != "keep"]
+        if not edits:
+            continue
+        try:
+            _check_limits(list(chosen.values()))
+            edited = state.updated(edit(state, edits))
+        except ValueError:
+            continue
+        if not any(_still_holds(edited, *item) for item in edits):
+            state = edited
+            applied.extend(chosen)
+    return state, applied
+
+
+def _loose_places(
+    slots: Mapping[str, Mention],
+    usable_roles: Mapping[str, str],
+    edited: Collection[str],
+):
+    """Find the wanted places that no filter can hold, such as 日本."""
+    places = {
+        key: item for key, item in slots.items() if item.field == "place"
+    }
+    if {usable_roles.get(key) for key in places} & {"remove", "keep"}:
+        return {}
+    return {
+        key: mention.text
+        for key, mention in places.items()
+        if key in usable_roles and key not in edited and names_place(mention)
+    }
+
+
 def _subject(
     topic: str,
     slots: Mapping[str, Mention],
-    settled: Mapping[str, str],
+    usable_roles: Mapping[str, str],
     loose: Mapping[str, str],
     current: str,
 ):
     """Leave the conditions out of the topic, apart from the named ones."""
-    named = [key for key, role in settled.items() if role in _NAMED_ROLES]
+    named = [key for key, role in usable_roles.items() if role in _NAMED_ROLES]
     named += loose
     return _without_conditions(
         topic,
@@ -172,6 +314,48 @@ def _subject(
         [slots[key].text for key in named],
         current,
     )
+
+
+def without_area(
+    topic: str, area: str | None, given: Collection[str] = ()
+) -> str:
+    """Drop the names of the area that ends, apart from the given ones.
+
+    A search without an area can have a place that no filter holds in its
+    topic. 台中公廁 becomes 公廁, but 台北港 stays, because 港 is no subject.
+    """
+    for mention in read_mentions(topic) if topic else ():
+        if mention.text not in given and _ends_with(mention, area):
+            topic = _without_name(topic, mention.text)
+    return cues._EDGE_FILLER.sub("", " ".join(topic.split()))
+
+
+def _with_new_place(
+    draft: SearchState,
+    subject: str,
+    area: str | None,
+    loose: Mapping[str, str],
+):
+    """Drop the area that ends from the topic and add the loose places."""
+    draft = draft.updated({"topic": without_area(draft.topic, area)})
+    if not loose:
+        return draft, subject
+    subject = _with_place_names(subject or draft.topic, loose.values())
+    return draft.with_place(None), subject
+
+
+def _with_subject(draft: SearchState, subject: str):
+    """Search for the subject, or browse by the conditions alone."""
+    if subject:
+        return draft.updated({"topic": subject, "browse": False})
+    if draft.topic:
+        return draft
+    if draft == SearchState():
+        return None
+    draft = draft.updated({"browse": True})
+    kind, _, code = (draft.place or "").partition(":")
+    # A list without a subject has no order of relevance to prefer a place.
+    return draft.with_place(f"county:{code}") if kind == "prefer" else draft
 
 
 def _edited_placements(
@@ -194,45 +378,16 @@ def _edited_placements(
     }
 
 
-def _with_new_place(
-    draft: SearchState,
-    subject: str,
-    area: str | None,
-    loose: Mapping[str, str],
-):
-    """Drop the area that ends from the topic and add the loose places."""
-    draft = draft.updated({"topic": without_area(draft.topic, area)})
-    if not loose:
-        return draft, subject
-    subject = _with_place_names(subject or draft.topic, loose.values())
-    return draft.with_place(None), subject
-
-
-def _without_waivers(
-    topic: str,
-    slots: Mapping[str, Mention],
-    roles: Mapping[str, str],
-    subject: str,
-):
-    """Drop 不限時間 first: PDF 不限時間 is no longer name than PDF."""
-    waived = [
-        mention
-        for key, mention in slots.items()
-        if mention.cue in {"any", "keep"} and roles.get(key) != "topic"
-    ]
-    return _without_conditions(topic, waived, (), subject)
-
-
 def _placements(
     draft: SearchState,
     slots: Mapping[str, Mention],
-    settled: Mapping[str, str],
+    usable_roles: Mapping[str, str],
     in_force: Mapping[str, Placement],
     loose: Mapping[str, str],
 ):
     """Say where the search holds each mention that it uses."""
     kept: dict[str, Placement] = {**in_force, **dict.fromkeys(loose, "text")}
-    for key, role in settled.items():
+    for key, role in usable_roles.items():
         if role == "topic" and _named_in(slots[key].text, draft.topic):
             kept[key] = "topic"
     # A period answers how new the data must be, so it replaces the order.
@@ -240,45 +395,6 @@ def _placements(
         latest = (key for key, item in slots.items() if item.cue == "latest")
         kept = {**dict.fromkeys(latest, "order"), **kept}
     return kept
-
-
-def _base(
-    state: SearchState,
-    kind: str,
-    slots: Mapping[str, Mention],
-    settled: Mapping[str, str],
-):
-    """End the conditions in force, apart from those that the user keeps."""
-    keeps = [key for key, role in settled.items() if role == "keep"]
-    lifts = [
-        key
-        for key, role in settled.items()
-        if slots[key].field == "all" and role == "remove"
-    ]
-    fields = [slots[key].field for key in keeps]
-    if "all" in fields or kind == "refine" and not lifts:
-        return state, keeps
-    names = [
-        name for field in fields for name in _KEPT_NAMES.get(field, (field,))
-    ]
-    if state.has_map_area and not lifts:
-        # The user sees the drawn area on the map, also in a new search.
-        names += PLACE_FIELDS
-    topic = state.topic if kind == "refine" else ""
-    kept = {name: getattr(state, name) for name in names}
-    return SearchState(topic=topic).updated(kept), keeps + lifts
-
-
-def _located(mention: Mention, state: SearchState, kind: str):
-    """Give 那附近 the area in force; 3月 has no year in a new search."""
-    if kind == "new_search" and state.time and YEARLESS.match(mention.text):
-        return replace(mention, values=())
-    if mention.cue == "nearby" and not mention.values:
-        area = state.place or resolve_area(state.topic)[0] or ""
-        kind, _, code = area.partition(":")
-        if kind in {"county", "prefer", "near"}:
-            return replace(mention, values=(f"county:{code}",))
-    return mention
 
 
 def _applied(
@@ -388,38 +504,6 @@ def _shown(state: SearchState, mention: Mention, place: Placement):
     return place in {"state", "order"}
 
 
-def _loose_places(
-    slots: Mapping[str, Mention],
-    settled: Mapping[str, str],
-    edited: Collection[str],
-):
-    """Find the wanted places that no filter can hold, such as 日本."""
-    places = {
-        key: item for key, item in slots.items() if item.field == "place"
-    }
-    if {settled.get(key) for key in places} & {"remove", "keep"}:
-        return {}
-    return {
-        key: mention.text
-        for key, mention in places.items()
-        if key in settled and key not in edited and names_place(mention)
-    }
-
-
-def without_area(
-    topic: str, area: str | None, given: Collection[str] = ()
-) -> str:
-    """Drop the names of the area that ends, apart from the given ones.
-
-    A search without an area can have a place that no filter holds in its
-    topic. 台中公廁 becomes 公廁, but 台北港 stays, because 港 is no subject.
-    """
-    for mention in read_mentions(topic) if topic else ():
-        if mention.text not in given and _ends_with(mention, area):
-            topic = _without_name(topic, mention.text)
-    return cues._EDGE_FILLER.sub("", " ".join(topic.split()))
-
-
 def without_open_names(state: SearchState):
     """Remove from each open choice of a place its own name.
 
@@ -466,48 +550,6 @@ def _with_place_names(subject: str, names: Iterable[str]):
     return " ".join([*missing, subject]).strip()[:MAX_QUERY_CHARS]
 
 
-def _with_subject(draft: SearchState, subject: str):
-    """Search for the subject, or browse by the conditions alone."""
-    if subject:
-        return draft.updated({"topic": subject, "browse": False})
-    if draft.topic:
-        return draft
-    if draft == SearchState():
-        return None
-    draft = draft.updated({"browse": True})
-    kind, _, code = (draft.place or "").partition(":")
-    # A list without a subject has no order of relevance to prefer a place.
-    return draft.with_place(f"county:{code}") if kind == "prefer" else draft
-
-
-def _with_conditions(
-    state: SearchState,
-    slots: Mapping[str, Mention],
-    settled: Mapping[str, str],
-):
-    """Edit each field at once, or leave it alone when its edits conflict."""
-    applied = []
-    for field, edit in _EDITS.items():
-        chosen = {
-            key: (slots[key], role)
-            for key, role in settled.items()
-            if slots[key].field == field and role not in _NAMED_ROLES
-        }
-        chosen = _beside_kept(_without_superseded(chosen))
-        edits = [edit for edit in chosen.values() if edit[1] != "keep"]
-        if not edits:
-            continue
-        try:
-            _check_limits(list(chosen.values()))
-            edited = state.updated(edit(state, edits))
-        except ValueError:
-            continue
-        if not any(_still_holds(edited, *item) for item in edits):
-            state = edited
-            applied.extend(chosen)
-    return state, applied
-
-
 def _without_superseded(chosen: Mapping[str, Edit]):
     """Leave out what a later "only" takes back: 也要 CSV，不，只要 XLSX.
 
@@ -542,34 +584,6 @@ def _beside_kept(chosen: Mapping[str, Edit]):
 
 def _still_holds(state: SearchState, mention: Mention, role: str):
     return role == "remove" and mention.cue != "any" and holds(state, mention)
-
-
-def _settled_roles(
-    slots: Mapping[str, Mention],
-    roles: Mapping[str, str],
-    state: SearchState,
-    topic: str,
-):
-    """Settle each role and keep a format in the topic when it is in a name.
-
-    PDF readers are a subject. A role that also asks for PDF files then
-    contradicts the topic, so it is not applied.
-    """
-    settled, texts = {}, []
-    for key, mention in slots.items():
-        if role := _settled_role(mention, roles.get(key), state):
-            settled[key] = role
-            if role == "topic":
-                texts.append(mention.text)
-    for key, mention in slots.items():
-        if mention.field in {"formats", "extensions"} and (
-            "topic" in allowed_roles(mention, state)
-            and any(_copied(mention, topic, texts, state.topic, inside=True))
-        ):
-            agrees = settled.get(key, "topic") == "topic"
-            settled[key] = "topic" if agrees else "unsure"
-            texts.append(mention.text)
-    return settled
 
 
 # What the planner's "include" means beside such wording.
