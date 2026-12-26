@@ -104,6 +104,25 @@ def test_place_refusal_cannot_silently_lift_a_limit():
     assert applied.notices
 
 
+@pytest.mark.parametrize(
+    ("query", "roles", "lost"),
+    [
+        ("2012, winter, CSV", ["include", "unsure"], "winter"),
+        ("2012, waterbirdsong", ["include"], "waterbirdsong"),
+        ("2012, WaterBirdSong", ["include"], "WaterBirdSong"),
+    ],
+)
+def test_lost_words_survive_other_notices_and_partial_matches(
+    query, roles, lost
+):
+    state = SearchState(topic="waterbirds")
+    applied = run(query, roles, state=state.model_dump())
+    notices = turn_notices(query, state, read_mentions(query, CLOCK), applied)
+    assert lost in "".join(notices)
+    if "CSV" in query:
+        assert "CSV" in "".join(notices)
+
+
 def test_a_future_quarter_does_not_use_this_year():
     applied = run("明年第一季", ["include"] * 2, state={"topic": "水質"})
     assert applied.state.time is None

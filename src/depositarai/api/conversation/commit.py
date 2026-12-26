@@ -80,12 +80,11 @@ def turn_notices(
         notices.append(MESSAGES["value_not_answered"])
     if not notices and _is_without_effect(query, previous, mentions, applied):
         notices.append(MESSAGES["search_unchanged"])
-    elif (
+    if (
         kind == "refine"
         and previous.topic
         and applied.state.topic == previous.topic
         and any(item.field == "time" for item in kept)
-        and not notices
         and (words := lost_qualifier(query, previous.topic, mentions))
     ):
         notices.append(condition_notices.omitted_notice([f"「{words}」"]))

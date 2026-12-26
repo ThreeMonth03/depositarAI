@@ -49,7 +49,7 @@ from depositarai.api.conversation.wire.types import (
 )
 from depositarai.api.shared.dates import Interval
 from depositarai.catalog.choices import CATALOG_FIELDS
-from depositarai.catalog.query import MAX_QUERY_CHARS
+from depositarai.catalog.query import HAN, MAX_QUERY_CHARS
 from depositarai.query_text import checked_query
 
 from .file_polarity import (
@@ -135,17 +135,21 @@ def says_more(query: str, subject: str, mentions: Sequence[Mention]) -> bool:
 
 def words_left(query: str, subject: str, mentions: Sequence[Mention]):
     """Keep the original wording for display, including its modifiers."""
-    words = own_words(query, mentions).replace(subject, "").strip()
+    words = own_words(query, mentions)
+    if subject:
+        # Han words can touch their neighbours, as in 2012 年的水鳥.
+        start = "" if HAN.fullmatch(subject[0]) else r"(?<!\w)"
+        end = "" if HAN.fullmatch(subject[-1]) else r"(?!\w)"
+        pattern = start + re.escape(subject) + end
+        words = re.sub(pattern, "", words, flags=re.IGNORECASE).strip()
     return "" if is_connecting(words) else words
 
 
 def lost_qualifier(query: str, subject: str, mentions: Sequence[Mention]):
     """Require more than a stray character or a repeated interjection."""
     words = words_left(query, subject, mentions)
-    # A capitalized subject at the start of a sentence is the same subject.
-    rest = re.sub(re.escape(subject), "", words, flags=re.IGNORECASE)
-    letters = {c for c in without_connectors(rest) if c.isalnum()}
-    return rest.strip() if len(letters) > 1 else ""
+    letters = {c for c in without_connectors(words) if c.isalnum()}
+    return words if len(letters) > 1 else ""
 
 
 def words_beside(
