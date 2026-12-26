@@ -765,14 +765,6 @@ h1[tabindex="-1"]:focus,
   inset-block-end: calc(var(--conversation-inset) + var(--keyboard-inset, 0px));
 }
 
-/* The progress panel reserves room for an empty input. A multiline draft
-   can grow past that space and cover Stop waiting. */
-.has-conversation
-  .viewport:has(.search-progress)
-  .composer-area:has(textarea:not(:placeholder-shown)) {
-  position: static;
-}
-
 /* A sticky input can cover what the keyboard reaches, even when the browser
    considers it in view. A click or the page itself, which focuses the heading
    of a new answer, must not take the input away. A short viewport also needs
@@ -834,6 +826,11 @@ h1[tabindex="-1"]:focus,
 .composer textarea::placeholder {
   opacity: 1;
   color: var(--muted);
+}
+
+/* Reserve the same space for an empty box and a multiline draft. */
+.viewport:has(.search-progress) .composer textarea {
+  max-height: var(--target);
 }
 
 .composer button {
@@ -2633,7 +2630,9 @@ figure.resource-context,
 @media print {
   .app-shell:has(.results)
     :is(
-      button,
+      button:not(.condition-control > :first-child),
+      .condition-remove,
+      .condition-editor,
       .header-actions,
       .composer-area,
       .copy-link,

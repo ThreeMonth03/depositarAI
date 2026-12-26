@@ -82,9 +82,12 @@ type Notice = {
     }
 );
 
-function reloadFailed(): Notice {
+function reloadFailed(sendWhenReady = false): Notice {
   return {
-    message: (m) => m.reloadUnavailable,
+    message: (m) =>
+      sendWhenReady
+        ? m.reloadUnavailable + " " + m.accessNotSent
+        : m.reloadUnavailable,
     tone: "error",
     reset: {},
     resume: true,
@@ -118,7 +121,12 @@ async function deleteSession(current: Session, signal: AbortSignal) {
   return cleared;
 }
 
-export function useSearchSession(showHelp: boolean, boxText: () => string) {
+export function useSearchSession(
+  showHelp: boolean,
+  readBox: () => string | undefined,
+  sendWhenReady: boolean,
+) {
+  const boxText = () => readBox() ?? "";
   const history = useConversation();
   const { messages, versions, clock, opened, epoch } = history.conversation;
   const { trace, recording, changeMessages } = history;
@@ -145,7 +153,8 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
   // the search, and the end of a search ends the check that would send it.
   const { access, check } = useAccess({
     showHelp,
-    boxText,
+    boxText: readBox,
+    sendWhenReady,
     draftForCheck: (query) => {
       const { alternate: previous, box } = questionTexts(
         { text: boxText(), agent },
@@ -176,7 +185,9 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     },
   });
   const notice =
-    reload && access.status === "unavailable" ? reloadFailed() : feedback;
+    reload && access.status === "unavailable"
+      ? reloadFailed(sendWhenReady)
+      : feedback;
   const requiredReset = notice?.reset;
   const mustReset = !!requiredReset;
   const restart = requiredReset?.restart;
@@ -407,7 +418,11 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
 
   function draftMode() {
     if (work.drafting) return "turn";
-    if (access.status === "checking" || access.status === "unavailable")
+    if (
+      runningRequest?.operation.kind === "resume" ||
+      access.status === "checking" ||
+      access.status === "unavailable"
+    )
       return "access";
     return undefined;
   }
@@ -484,8 +499,7 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
   /** Show the message, and note what makes this attempt the newest one. */
   function beginAttempt(query: LocalizedText, message: NewAttempt): Turn {
     setNotice(null);
-    prepareBox(message);
-    check.dismiss();
+    prepareBox(message, check.dismiss());
     const attempt: Attempt = {
       ...message,
       id: history.ask(query, message),
@@ -506,15 +520,14 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     return work.owns(turn) && !endIfDue();
   }
 
-  function prepareBox(message: NewAttempt) {
+  function prepareBox(message: NewAttempt, waiting?: Draft) {
     if (message.edit) return;
     const typed = boxText() || message.replay?.followUp || "";
-    const next = questionTexts(
-      { text: typed, agent },
-      alternate,
-      message,
-      true,
-    );
+    const previous =
+      waiting && waiting.text !== message.text
+        ? { ...waiting, isDraft: true }
+        : alternate;
+    const next = questionTexts({ text: typed, agent }, previous, message, true);
     setAlternate(next.alternate);
     setDraft(next.box ? { text: next.box.text } : null);
     setAgent(agentOf(next.box ? next.box.agent : message.agent));

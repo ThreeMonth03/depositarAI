@@ -5,6 +5,7 @@ import { useLocale, useMessages } from "./locale";
 
 export function SearchAccess({
   status,
+  sendWhenReady,
   maintenance,
   phase,
   interrupted,
@@ -15,6 +16,7 @@ export function SearchAccess({
   recheck,
 }: {
   status: "checking" | "ready" | "verify" | "unavailable" | "maintenance";
+  sendWhenReady: boolean;
   maintenance: string;
   phase?: "automatic" | "required" | "storage-unavailable" | "leaving";
   interrupted: boolean;
@@ -28,7 +30,7 @@ export function SearchAccess({
   if (status === "checking")
     return (
       <p className="access-status" role="status">
-        {messages.accessChecking}
+        {sendWhenReady ? messages.accessWillSend : messages.accessChecking}
       </p>
     );
   if (status === "unavailable" || status === "maintenance")
@@ -39,6 +41,7 @@ export function SearchAccess({
       >
         <span>
           {status === "maintenance" ? maintenance : messages.accessUnavailable}
+          {sendWhenReady && " " + messages.accessNotSent}
         </span>
         <button onClick={recheck}>{messages.accessRecheck}</button>
       </div>

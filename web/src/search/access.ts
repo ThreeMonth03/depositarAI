@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useEffectEvent,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -44,6 +45,7 @@ type Verification = {
 export function useAccess({
   showHelp,
   boxText,
+  sendWhenReady,
   draftForCheck,
   agent,
   hasConversation,
@@ -53,7 +55,8 @@ export function useAccess({
   resend,
 }: {
   showHelp: boolean;
-  boxText: () => string;
+  boxText: () => string | undefined;
+  sendWhenReady: boolean;
   draftForCheck: (query: string) => string | undefined;
   agent?: string;
   hasConversation: boolean;
@@ -71,11 +74,11 @@ export function useAccess({
   const latestRequest = useRef(0);
   const previous = useRef<Access | null>(null);
   const timer = useRef<number | null>(null);
-  // Goes up with each newer search, so that no older question is sent after it.
-  const newerSearches = useRef(0);
+  // Only the question still waiting for its permit may be replayed.
+  const returning = useRef<PendingQuery | null>(null);
 
   const recheck = useCallback(() => {
-    newerSearches.current++;
+    returning.current = null;
     setStatus("checking");
     setRequests(++latestRequest.current);
   }, []);
@@ -84,7 +87,11 @@ export function useAccess({
   const restoreText = useEffectEvent(fillBox);
   const resendQuery = useEffectEvent(resend);
   const verifyAccess = useEffectEvent(() => {
-    requireCheck({ interrupted: hasConversation });
+    requireCheck({
+      interrupted: hasConversation,
+      query: sendWhenReady ? boxText()?.trim() : undefined,
+      agent,
+    });
   });
   const verifyAutomatically = useEffectEvent((attempt: Verification) => {
     timer.current = null;
@@ -93,7 +100,7 @@ export function useAccess({
 
   useEffect(
     () => () => {
-      newerSearches.current++;
+      returning.current = null;
     },
     [],
   );
@@ -162,8 +169,7 @@ export function useAccess({
   }, [showHelp, verification]);
 
   const canRestore = !showHelp && status !== "checking";
-  useEffect(() => {
-    if (!canRestore || requests !== latestRequest.current) return;
+  const restore = useEffectEvent(() => {
     const pending = takeVerificationText();
     if (!pending || mode === "private") return;
     const redirected = returnedFromVerification();
@@ -181,7 +187,7 @@ export function useAccess({
         });
     };
     if ("draft" in pending) {
-      restoreDraft(pending.draft, pending.agent);
+      if (boxText() === undefined) restoreDraft(pending.draft, pending.agent);
       return;
     }
     if (
@@ -193,14 +199,18 @@ export function useAccess({
       restoreDraft(pending.query, pending.agent, pending.followUp);
       return;
     }
-    const searches = newerSearches.current;
+    returning.current = pending;
+    if (sendWhenReady) return;
     void claimReplay(pending).then((claimed) => {
-      // A search sent by hand in the meantime replaces this one.
-      if (newerSearches.current !== searches) return;
+      if (returning.current !== pending) return;
+      returning.current = null;
       if (claimed && location.pathname === "/" && canReplay(pending)) {
         resendQuery(pending);
       } else restoreDraft(pending.query, pending.agent, pending.followUp);
     });
+  });
+  useLayoutEffect(() => {
+    if (canRestore && requests === latestRequest.current) restore();
   }, [status, mode, canRestore, requests]);
 
   function leaveForCheck(
@@ -264,15 +274,18 @@ export function useAccess({
     });
   }
 
-  /** A newer search takes the place of the one that waits for the check. */
+  /** A newer search takes the place of the replay and keeps its question. */
   function dismiss() {
-    newerSearches.current++;
     setVerification(null);
+    const pending = returning.current;
+    returning.current = null;
+    if (pending) return { text: pending.query, agent: pending.agent };
+    return undefined;
   }
 
   /** The check stays due, but no longer sends the question. */
   function forgetQuestion() {
-    newerSearches.current++;
+    returning.current = null;
     cancelTimer();
     clearVerificationText();
     if (verification)

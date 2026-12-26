@@ -46,11 +46,17 @@ const PrivacyPage = lazy(() => import("./privacy/page"));
 type Composer = {
   focus: () => void;
   setText: (text: string) => void;
-  getText: () => string;
+  getText: () => string | undefined;
+};
+
+type Queue = {
+  sendWhenReady: boolean;
+  setSendWhenReady: (pending: boolean) => void;
 };
 
 function SearchComposer({
   control,
+  queue,
   label,
   disabled,
   drafting,
@@ -58,6 +64,7 @@ function SearchComposer({
   onSubmit,
 }: {
   control: RefObject<Composer | null>;
+  queue: Queue;
   label?: string;
   disabled: boolean;
   drafting: Search["drafting"];
@@ -66,16 +73,21 @@ function SearchComposer({
 }) {
   const m = useMessages();
   const input = useRef<HTMLTextAreaElement>(null);
-  const [text, setText] = useState("");
+  const [text, setText] = useState<string>();
   const [composing, setComposing] = useState(false);
-  const [sendWhenReady, setSendWhenReady] = useState(false);
+  const { sendWhenReady, setSendWhenReady } = queue;
   useImperativeHandle(control, () => ({
     focus: () => input.current?.focus(),
-    setText,
-    getText: () => input.current?.value ?? "",
+    setText(value) {
+      setSendWhenReady(false);
+      setText(value);
+    },
+    getText: () => (text === undefined ? undefined : input.current?.value),
   }));
-  const tooLong = queryTooLong(text);
-  const canSubmit = !disabled && !tooLong && !!text.trim();
+  const value = text ?? "";
+  const tooLong = queryTooLong(value);
+  const valid = !tooLong && !!value.trim();
+  const canSubmit = !disabled && valid;
   // Enter during the access check sends the question once the check is over.
   useEffect(() => {
     if (sendWhenReady && canSubmit) input.current?.form?.requestSubmit();
@@ -103,7 +115,7 @@ function SearchComposer({
         }}
         onSubmit={(event) => {
           event.preventDefault();
-          const visible = input.current?.value ?? text;
+          const visible = input.current?.value ?? value;
           if (disabled || !visible.trim() || queryTooLong(visible)) return;
           // Let the answer take focus unless the visitor returns to type.
           input.current?.blur();
@@ -116,8 +128,9 @@ function SearchComposer({
           ref={input}
           name="input"
           enterKeyHint="search"
-          value={text}
+          value={value}
           onCompositionStart={() => {
+            setSendWhenReady(false);
             setComposing(true);
           }}
           onCompositionEnd={() => {
@@ -132,15 +145,13 @@ function SearchComposer({
               event.preventDefault();
               if (composing) return;
               if (canSubmit) event.currentTarget.form?.requestSubmit();
-              else if (drafting === "access") setSendWhenReady(true);
+              else if (drafting === "access" && valid) setSendWhenReady(true);
             }
           }}
           aria-label={label ?? m.composerInput}
           aria-invalid={tooLong || undefined}
           aria-describedby={tooLong ? "query-length-error" : undefined}
-          placeholder={
-            label ?? (drafting === "turn" ? m.draftWhileWaiting : placeholder)
-          }
+          placeholder={placeholder}
           disabled={disabled && !drafting}
         />
         <button
@@ -255,6 +266,7 @@ function searchWords(m: ReturnType<typeof useMessages>, access: Access | null) {
 
 function SearchBox({
   composer,
+  queue,
   words,
   drafting,
   alternate,
@@ -268,6 +280,7 @@ function SearchBox({
   fillQuery,
 }: {
   composer: Control;
+  queue: Queue;
   words: ReturnType<typeof searchWords>;
   drafting: Search["drafting"];
   alternate: Search["alternate"];
@@ -284,6 +297,12 @@ function SearchBox({
   const titleOf = useAgentTitle();
   const asked = agents?.find(({ name }) => name === agent);
   const { examples, label } = words;
+  function prompt() {
+    if (drafting === "turn") return "";
+    if (label) return label;
+    if (asked) return m.agentPlaceholder(titleOf(asked.title));
+    return hasConversation ? m.followUpPlaceholder : m.searchPlaceholder;
+  }
   const area = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (hasConversation && area.current)
@@ -306,16 +325,11 @@ function SearchBox({
         )}
         <SearchComposer
           control={composer}
+          queue={queue}
           label={label}
           disabled={disabled}
           drafting={drafting}
-          placeholder={
-            asked
-              ? m.agentPlaceholder(titleOf(asked.title))
-              : hasConversation
-                ? m.followUpPlaceholder
-                : m.searchPlaceholder
-          }
+          placeholder={prompt()}
           onSubmit={(text) => void submit(text)}
         />
         {agents && (
@@ -336,7 +350,7 @@ function SearchBox({
             <button
               key={example}
               type="button"
-              disabled={disabled}
+              disabled={disabled && drafting !== "access"}
               aria-label={m.fillExample(example)}
               onClick={() => {
                 setAgent(undefined);
@@ -445,6 +459,7 @@ function SearchApp() {
   const { showHelp, helpPath, helpLink, openHelp, returnToSearch } =
     useHelpNavigation();
   const composer = useRef<Composer>(null);
+  const [sendWhenReady, setSendWhenReady] = useState(false);
   const {
     messages,
     versions,
@@ -480,7 +495,11 @@ function SearchApp() {
     editConditions,
     retryOverview,
     expiring,
-  } = useSearchSession(showHelp, () => composer.current?.getText() ?? "");
+  } = useSearchSession(
+    showHelp,
+    () => composer.current?.getText(),
+    sendWhenReady,
+  );
 
   const { info: accessInfo, verification } = access;
   const words = searchWords(m, accessInfo);
@@ -529,6 +548,7 @@ function SearchApp() {
     return (
       <SearchAccess
         status={access.status}
+        sendWhenReady={sendWhenReady}
         maintenance={localize(access.maintenance, m)}
         phase={verification?.phase}
         interrupted={verification?.interrupted ?? false}
@@ -700,6 +720,7 @@ function SearchApp() {
               <SearchBox
                 words={words}
                 composer={composer}
+                queue={{ sendWhenReady, setSendWhenReady }}
                 drafting={drafting}
                 alternate={alternate}
                 switchText={() => {

@@ -180,12 +180,30 @@ test("print follows each linked title with its dataset address", async ({
       (node) => getComputedStyle(node, "::after").content,
     ),
   ).toBe("none");
-  await expect(page.locator("button:visible")).toHaveCount(0);
+  await expect(
+    page.locator("button:visible:not(.condition-control > button)"),
+  ).toHaveCount(0);
   await expect(controls.and(page.locator(":visible"))).toHaveCount(0);
   await expect(results(page).locator(".card-title").last()).toHaveText(
     cards[1].title,
   );
 });
+
+for (const [lang, years] of [
+  ["en", "2020–2025"],
+  ["zh-TW", "2020～2025 年"],
+]) {
+  test(`print keeps the applied filters in ${lang}`, async ({ page }) => {
+    await fixture(page, (route) => replyWithCards(route));
+    await page.goto(`/?lang=${lang}`);
+    await ask(page, "River water quality");
+    const filters = results(page).locator(".condition-control");
+    await expect(filters.locator("button:first-child")).toHaveCount(2);
+    await page.emulateMedia({ media: "print" });
+    await expect(filters.locator("button:visible")).toHaveText([years, "CSV"]);
+    await expect(filters.locator(".condition-remove:visible")).toHaveCount(0);
+  });
+}
 
 test("a printed page keeps the collapsed state and its count", async ({
   page,

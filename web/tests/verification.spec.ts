@@ -916,6 +916,7 @@ test("a search by hand replaces a query that is still on its way back", async ({
   await expect(page.locator(".assistant")).toHaveCount(1);
   await decideReplay();
   await expect(input(page)).toBeEnabled();
+  await expect(input(page)).toHaveValue("驗證前的查詢");
   await search(page, "接著追問");
   await expect(page.locator(".assistant").last()).toContainText(replyMessage);
   await expect.poll(() => turns).toEqual(["手動送出的查詢", "接著追問"]);
