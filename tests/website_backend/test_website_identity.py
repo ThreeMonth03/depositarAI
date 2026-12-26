@@ -211,10 +211,10 @@ class OwnerSessionTests(unittest.TestCase):
     def test_a_reply_disappears_at_expiry_while_the_session_lives(self):
         store = Sessions(clock=lambda: 10)
         session = store.get(store.create(ALICE), ALICE)
-        session.last_turn = unittest.mock.Mock()
+        session.saved_reply = unittest.mock.Mock()
         session.reply_expires = 10
         store.reap()
-        self.assertIsNone(session.last_turn)
+        self.assertIsNone(session.saved_reply)
 
     def test_consent_belongs_only_to_the_recorded_search(self):
         store = Sessions()
