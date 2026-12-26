@@ -111,12 +111,17 @@ sudo apt-get install --yes apache2-utils curl git jq openssl tmux
 
 ### Get the code and the tools
 
-The last command downloads the versions of Python, Helm and the GitHub program that the
-installation uses:
+The commands choose the newest release by version number, for example `v0.1.0`.
+Until the first release, they use `main`. The last command downloads Python,
+Helm and the GitHub program:
 
 ```sh
 git clone https://github.com/ThreeMonth03/depositarAI.git ~/depositarAI
 cd ~/depositarAI
+version=$(git for-each-ref --sort=-version:refname \
+  --format='%(refname)' refs/tags |
+  sed -nE '/^refs\/tags\/v[0-9]+\.[0-9]+\.[0-9]+$/p' | sed -n '1p')
+git switch --detach "${version:-refs/remotes/origin/main}"
 bash scripts/operations/k3s-release-tools.sh ~/depositarai-tools
 ```
 
@@ -240,6 +245,12 @@ cd ~/depositarAI
 python3 scripts/depositarai.py install ~/my-site/site.yaml
 ```
 
+A long silence can mean that the machine is downloading images or waiting for
+the index. During the build, `Computing` shows how far the vectors have come.
+
+Check the counts after the copy. If `notes` or a field you expect has a value
+in **0 datasets**, check its path before the vectors are computed.
+
 The first time, and after each change under `models`, the command says where the questions of
 visitors will go, and whether there will be an AI summary. Then it asks each service one invented
 question. If a reply doesn't follow a JSON schema, it stops, and your site gets none of the new
@@ -251,11 +262,8 @@ goes on where it was. If it was changing a site that ran, it first goes back to 
 and then makes the change anew. The list of images also names parts that your settings turn off. They
 don't start.
 
-After the copy, it says how many datasets have a description (`notes`), and a value in each field
-that you named under `site`. A `WARNING` means that no dataset has one, and asks whether the path is
-right. The installation goes on without your answer, and the vectors take most of its time. So
-decide at once. If you expected values, stop it with Ctrl+C, correct the path, and start it again.
-If the field is empty on purpose, let it go on.
+The installation goes on without your answer. If you expected values, stop it
+with Ctrl+C, correct the path, and start it again.
 
 **It worked if** these are the last lines:
 

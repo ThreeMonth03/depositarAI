@@ -14,6 +14,8 @@ from pathlib import Path
 from typing import Any
 
 from depositarai import private_io
+from depositarai.catalog.build.identity import RECIPE_VERSION
+from depositarai.catalog.policy import bundle_recipe_version
 from depositarai.operations.deployment.opensearch_tls import read_bounded
 from depositarai.operations.deployment.refresh import export as refresh_export
 from depositarai.operations.deployment.refresh.record import (
@@ -63,6 +65,7 @@ from depositarai.operations.deployment.release.verify import (
     RoutedVerification,
     _check_version,
 )
+from depositarai.operations.metadata_sync import storage
 from depositarai.operations.shared import source_identity
 from depositarai.serialization import strict_json
 
@@ -782,6 +785,25 @@ def _refresh_active(
     return _active_record(record)
 
 
+def _warn_before_refresh(active: Mapping[str, Any]):
+    """Read only the serving manifest, even when the seed is older."""
+    if "bundle_path" not in active:
+        return
+    manifest = storage.bundle_manifest(
+        active["bundle_path"],
+        active["manifest"],
+        ReleaseError("active catalog manifest changed"),
+    )
+    recipe = bundle_recipe_version(manifest["builder"]["source_sha256"])
+    if recipe != RECIPE_VERSION:
+        print(
+            "The catalog recipe changed. The first refresh reads all "
+            "metadata and may need new vectors. See "
+            "docs/guide/operations/update-the-site.md#after-the-first-refresh",
+            flush=True,
+        )
+
+
 def _binding_target(active: Mapping[str, Any]):
     incumbent = os.environ.get("K3S_INCUMBENT_REVISION", "")
     target = source_identity.require_clean_revision(Path.cwd())
@@ -851,6 +873,7 @@ def _apply_release(
         try:
             with as_owner(root):
                 active = _active_record(read_record(fd))
+                _warn_before_refresh(active)
                 # The website can't start without the folder that it mounts.
                 download = refresh_export.offered(root).parent
                 download.mkdir(mode=0o700, exist_ok=True)

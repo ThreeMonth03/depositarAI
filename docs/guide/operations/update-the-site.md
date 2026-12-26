@@ -9,6 +9,20 @@ Change `~/my-site/site.yaml`, and [start `install` again](install.md#start-the-i
 only what is different and keeps the catalog. The site doesn't answer for a minute. After a change
 under `site`, [make the catalog anew](#make-the-catalog-anew) yourself.
 
+## See which release runs
+
+Read the commit from Helm and look for its tag. If only the commit appears,
+the site runs a version without a release tag.
+
+```sh
+cd ~/depositarAI
+git fetch --tags origin
+commit=$(helm get values "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" \
+  --output json | jq -er .sourceRevision)
+echo "$commit"
+git tag --points-at "$commit" --list 'v*'
+```
+
 ## Keep what runs now
 
 Do this before each new version, so that you can go back:
@@ -20,20 +34,34 @@ cp -a ~/my-site ~/my-site-before
 
 ## Get a new version
 
-[Keep what runs now](#keep-what-runs-now). If the new version needs another setting, change
-`~/my-site/site.yaml`. Then:
+Only the newest release gets security fixes.
+[Keep what runs now](#keep-what-runs-now) and change `~/my-site/site.yaml`
+if needed. Take the newest release by version number, or `main` until the
+first release:
 
 ```sh
 cd ~/depositarAI
-git switch main
-git pull --ff-only
+git fetch --tags origin
+version=$(git for-each-ref --sort=-version:refname \
+  --format='%(refname)' refs/tags |
+  sed -nE '/^refs\/tags\/v[0-9]+\.[0-9]+\.[0-9]+$/p' | sed -n '1p')
+git switch --detach "${version:-refs/remotes/origin/main}"
 bash scripts/operations/k3s-release-tools.sh ~/depositarai-tools
 python3 scripts/depositarai.py install ~/my-site/site.yaml
 ```
 
-A new version can read the metadata in another way. The next refresh then makes the new catalog. If
-you have more than 200 datasets, [you must agree
-first](nightly-refresh.md#after-a-version-that-fills-a-new-field).
+### After the first refresh
+
+If the catalog recipe changed, the refresh reads all metadata again. It can
+reuse vectors for unchanged titles and text, but may need hours to compute
+new ones. Check the [result](nightly-refresh.md#see-whether-it-worked) before
+you rely on new fields.
+
+If the refresh stops at the
+[limit for changed datasets](nightly-refresh.md#after-a-version-that-fills-a-new-field),
+review the changes before you accept them. If more than 50 datasets and more
+than 5% need new vectors, [make the catalog anew](#make-the-catalog-anew).
+Until a new catalog is ready, searches use the old one.
 
 ## Go back to the version before
 

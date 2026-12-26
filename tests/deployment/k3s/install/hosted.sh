@@ -56,7 +56,9 @@ machine() { # As the page says, on a machine that has nothing of the site yet
   cd "$checkout"
   old=$(git merge-base HEAD~1 origin/main)
   git config user.name tests && git config user.email tests@example.invalid
-  if [[ ${GITHUB_REF:?} != refs/heads/main ]]; then
+  if [[ ${GITHUB_REF:?} == refs/tags/v* ]]; then
+    git merge-base --is-ancestor HEAD origin/main
+  elif [[ $GITHUB_REF != refs/heads/main ]]; then
     # Only main publishes images, so a branch uses those of its base.
     base=$(git merge-base HEAD origin/main)
     git worktree add --quiet "$HOME/base" "$base"
@@ -67,9 +69,9 @@ machine() { # As the page says, on a machine that has nothing of the site yet
     git commit --quiet --all --message 'Use the images of main'
   fi
   new=$(git rev-parse HEAD)
-  # The clone of the page gets the version before, and pulls this commit after
-  # it, as if both were on main.
-  git clone --quiet --bare . "$origin"
+  # Start with the previous commit and expose only the test release tag.
+  git init --quiet --bare "$origin"
+  git -C "$origin" fetch --quiet --no-tags "$checkout" "$new"
   git -C "$origin" symbolic-ref HEAD refs/heads/main
   git -C "$origin" update-ref refs/heads/main "$old"
   git config --global url."file://$origin".insteadOf \
@@ -82,8 +84,12 @@ machine() { # As the page says, on a machine that has nothing of the site yet
   follow 'Install the programs'
   follow 'Get the code and the tools'
   git -C "$origin" update-ref refs/heads/main "$new"
+  if [[ $GITHUB_REF == refs/tags/v* ]]; then
+    git -C "$origin" tag "${GITHUB_REF#refs/tags/}" "$new"
+  fi
   cd "$HOME/depositarAI"
-  git pull --quiet --ff-only
+  git fetch --quiet --tags origin
+  git switch --quiet --detach origin/main
   bash scripts/operations/k3s-release-tools.sh "$HOME/depositarai-tools"
   follow 'Close the ports'
   sudo ufw status verbose
@@ -112,7 +118,7 @@ stand_ins() {
   (ours stand_ins "$folder" "$address" > "$folder/log" 2>&1) &
   until grep -q 'stand-ins listen' "$folder/log"; do sleep 1; done
   listeners > "$HOME/listeners"
-  settings main
+  settings origin/main
   install -m 0600 "$folder/model-key.txt" "$HOME/model-key.txt"
   names
   follow 'Store the key'
@@ -347,17 +353,17 @@ renew() { # The certificates of Kubernetes too, long before they end
 go_back() { # The version before runs on the same data, and then the new one again.
   local before
   names
-  before=$(git -C "$HOME/depositarAI" rev-parse 'main@{1}')
+  before=$(git -C "$HOME/depositarAI" rev-parse main)
   # What the page asks for before each new version, as it was then
   settings "$before"
   git -C "$HOME/depositarAI" switch --quiet --detach "$before"
   follow 'Keep what runs now' update-the-site.md
-  settings main
+  settings origin/main
   follow 'Go back to the version before' update-the-site.md
   runs "$before"
   search 路燈 before
   follow 'Get a new version' update-the-site.md
-  runs main
+  runs origin/main
   search
 }
 

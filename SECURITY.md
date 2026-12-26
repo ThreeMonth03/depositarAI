@@ -3,6 +3,11 @@
 This page is for you if you have found a security problem, or if you publish something here, such as
 a log or a screenshot.
 
+## Supported versions
+
+Only the newest release gets security fixes. Until the first release, use
+`main`. [Check and update your site](docs/guide/operations/update-the-site.md).
+
 ## Report a problem
 
 Use the [private form](https://github.com/ThreeMonth03/depositarAI/security/advisories/new). Only you

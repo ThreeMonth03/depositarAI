@@ -3,6 +3,8 @@ name: Install
 # Install a site as the handbook says, on an empty machine. Stand-ins play the CKAN
 # site and the language models.
 on:
+  push:
+    tags: ['v*']
   schedule:
     - cron: '23 5 * * 3'
   workflow_dispatch:
@@ -11,7 +13,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: install-${{ github.ref }}
+  group: install-${{ github.ref }}-${{ github.sha }}
 
 jobs:
   install:

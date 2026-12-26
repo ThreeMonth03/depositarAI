@@ -19,6 +19,8 @@ from unittest.mock import MagicMock, call, patch
 
 import yaml
 
+from depositarai.catalog.build.identity import RECIPE_VERSION
+from depositarai.catalog.policy import recipe_source_identity
 from depositarai.operations import cli
 from depositarai.operations.deployment.refresh.record import (
     START,
@@ -28,6 +30,7 @@ from depositarai.operations.deployment.refresh.record import (
 from depositarai.operations.deployment.release import commands, units, verify
 from depositarai.operations.deployment.release import run as release
 from depositarai.operations.deployment.release.slot import stored_slot
+from depositarai.operations.metadata_sync import storage
 from depositarai.operations.shared.paths import repository_root
 from tests.deployment.k3s.test_capacity import scheduled_pod
 from tests.deployment.k3s.test_chart import helm
@@ -1228,6 +1231,35 @@ class ReleaseTests(unittest.TestCase):
                     for row in result.getvalue().splitlines()
                 ],
             )
+
+    def test_the_release_warns_before_helm_for_an_old_catalog(self):
+        active = {
+            "slot": SLOT,
+            "manifest": MANIFEST,
+            "revision": BASELINE["revision"],
+            "bundle_path": "/example/bundle",
+        }
+        for version in (RECIPE_VERSION - 1, RECIPE_VERSION):
+            manifest = {
+                "builder": {"source_sha256": recipe_source_identity(version)}
+            }
+            with patch.object(
+                storage,
+                "bundle_manifest",
+                return_value=manifest,
+            ):
+                _, code, out, err = self.run_release(
+                    "helm-first", binding={"active": active}
+                )
+            self.assertEqual(0, code, err)
+            warning = "update-the-site.md#after-the-first-refresh"
+            self.assertEqual(
+                out.count(warning), int(version != RECIPE_VERSION)
+            )
+            if version != RECIPE_VERSION:
+                self.assertLess(
+                    out.index(warning), out.index("release_revision=")
+                )
 
     def test_release_moves_binding_and_retry_keeps_the_same_file(self):
         fake, code, out, err = self.run_release("helm-first")

@@ -63,7 +63,8 @@ def main(word="路燈", version="now"):
     cards = result["search"]["cards"]
     titles = [card["title"] for card in cards]
     # A branch runs with the images of `main`, which can have old faults too.
-    own_images = os.environ.get("GITHUB_REF") == "refs/heads/main"
+    ref = os.environ.get("GITHUB_REF", "")
+    own_images = ref == "refs/heads/main" or ref.startswith("refs/tags/v")
     if word == "csv":
         assert result["status"] == "ok"
         [card] = [item for item in cards if item["dataset_id"] == CSV_ID]

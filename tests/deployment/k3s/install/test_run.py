@@ -492,6 +492,43 @@ def pods(text):
     }
 
 
+def test_the_guides_choose_the_latest_release(tmp_path):
+    source = tmp_path / "source"
+    env = {**os.environ, "HOME": str(tmp_path), "GIT_ALLOW_PROTOCOL": "file"}
+
+    def git(*args: str):
+        return subprocess.check_output(
+            ["git", *args], cwd=source, env=env, text=True
+        ).strip()
+
+    source.mkdir()
+    git("init", "-q", "-b", "main")
+    git("config", "user.name", "tests")
+    git("config", "user.email", "tests@example.invalid")
+    git("commit", "-q", "--allow-empty", "-m", "first")
+    first = git("rev-parse", "HEAD")
+    install = commands_under("install.md", "Get the code and the tools")
+    update = commands_under("update-the-site.md", "Get a new version")
+
+    def follow(commands: str, home: Path = tmp_path):
+        env["HOME"] = str(home)
+        lines = commands.split("bash scripts/operations/", 1)[0]
+        lines = re.sub(r"https://[^ ]+\.git", str(source), lines)
+        subprocess.run(["bash", "-eu", "-c", lines], env=env, check=True)
+        return git("-C", str(home / "depositarAI"), "rev-parse", "HEAD")
+
+    assert follow(install) == follow(update) == first
+    git("tag", "v0.9.0")
+    git("commit", "-q", "--allow-empty", "-m", "release")
+    git("tag", "-a", "v0.10.0", "-m", "release")
+    release = git("rev-parse", "HEAD")
+    git("commit", "-q", "--allow-empty", "-m", "later")
+    git("tag", "v0.11.0-rc.1")
+    other = tmp_path / "other"
+    other.mkdir()
+    assert follow(update) == follow(install, other) == release
+
+
 def test_first_install_needs_room_before_claiming_the_folder(
     machine, folder, file
 ):
