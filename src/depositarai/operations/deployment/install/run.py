@@ -9,6 +9,7 @@ finished index.
 import argparse
 import json
 import os
+import shutil
 import subprocess
 import sys
 from collections.abc import Mapping, Sequence
@@ -190,6 +191,12 @@ def _prepare(
     keys = {name: _read_key(name) for name in filter(None, keys)}
     owner = _owner(folder, {f"secret/{name}" for name in keys})
     last = _helm("list", "--all", "--filter", f"^{RELEASE}$")
+    if not last:
+        missing = 60_000_000_000 - shutil.disk_usage(folder).free
+        _require(
+            missing <= 0,
+            f"Need {missing} bytes more for install. Make room.",
+        )
     deployed, versions = _preflight(
         folder, values["models"], keys, last, has_refresh_journal
     )

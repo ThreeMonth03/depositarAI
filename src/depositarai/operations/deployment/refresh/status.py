@@ -182,6 +182,8 @@ def check():
         if not success <= ended <= now:
             return "refresh_unavailable"
         if status["status"] not in SUCCEEDED | QUIET:
+            if status.get("reason") == "refresh_space":
+                return "refresh_space"
             return "refresh_failed"
         if now - ended > RUN_LIMIT:
             return "refresh_overdue"

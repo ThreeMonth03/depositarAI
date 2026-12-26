@@ -43,6 +43,7 @@ case $command in
     exit "${PENDING:-0}"
     ;;
   *--release-tls*) exit "${EXPIRED:-0}" ;;
+  *'image-filesystem.py reserve '*) exit "${NO_SPACE:-0}" ;;
   *'image-filesystem.py guard '*)
     [[ $5 == /images ]] || exit 2
     # The first guard starts the pull, and the second one starts the release.

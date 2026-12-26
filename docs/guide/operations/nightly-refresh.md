@@ -48,6 +48,7 @@ sudo journalctl --since "3 days ago" _SYSTEMD_USER_UNIT=$unit + USER_UNIT=$unit
 
 | If it has failed with | What to do |
 | --- | --- |
+| `refresh_space` | Read `next_step` and [make room](#make-room-on-the-disk) before the next night. The refresh stopped before changing the journal or copying the catalog. |
 | `outside_start_window` | The timer started at the wrong time. [Install it again](release.md#finish). |
 | `product_operation_busy` | Another program had the lock. Find out who worked on the site at that time. The next night does it again. |
 | `catalog_datasets_to_embed_limit` | More than 50 datasets need new vectors, and these are more than 5 % of all. One night may be too short for that. [Build the index again](#when-the-index-must-be-built-again). |
@@ -59,6 +60,7 @@ in the order of the night:
 | --- | --- | --- |
 | `config`, `initialize`, `certificates` | It read its settings and checked its certificates. | The settings file, and [the certificates](certificates.md#see-what-expires) |
 | `verify_active` | It compared the site with its own record. | [What is running](recovery.md#see-what-is-running) |
+| `disk_space` | It measured the serving catalog and index. | [Make room](#make-room-on-the-disk) or check the index. |
 | `sync_source` | It read the source, and some files of new datasets. | Whether the source answers. The next night does it again. |
 | `scheduler_capacity` | It looked for room for the new slot. | `reason` |
 | `prepare_candidate`, `retire_previous`, `stage_candidate` | It wrote the new catalog, deleted the slot before last, and built the new index. | The Pods `opensearch-search` and `filtered-embedding`, and the room on the disk |
@@ -241,6 +243,9 @@ as_refresh systemctl --user cat depositarai-k3s-refresh.service
 ```
 
 ## Make room on the disk
+
+Keep twice the combined size of the serving catalog and index free in the refresh root. Check the disk with `df -h "$REFRESH_ROOT"`. A larger source or another program can use
+more space. If the sizes are missing, [check the index](recovery.md#the-index-is-gone-or-damaged).
 
 Once a month, look at the size of `cache` in the refresh root. Nothing deletes the old catalogs in
 `cache/bundles` and `cache/snapshots`. One for 3,700 datasets has about 30 MB. When the disk gets

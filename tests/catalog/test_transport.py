@@ -157,6 +157,7 @@ class OperatorTransportTests(unittest.TestCase):
     def test_query_credentials_reject_operator_operations_before_connect(self):
         for method, path, payload, ndjson in (
             ("POST", "/" + INDEX + "/_bulk", "{}\n", True),
+            ("GET", "/" + INDEX + "/_stats/store", None, False),
             ("POST", "/" + INDEX + "/_refresh", None, False),
             (
                 "GET",
@@ -239,6 +240,8 @@ class OperatorTransportTests(unittest.TestCase):
 
     def test_invalid_operations_never_open_connection(self):
         for method, path in (
+            ("GET", "/_stats/store"),
+            ("POST", "/" + INDEX + "/_stats/store"),
             ("GET", "https://evil.example/_mapping"),
             ("DELETE", "/" + INDEX),
             ("POST", "/" + INDEX + "/_search?pretty"),

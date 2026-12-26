@@ -415,6 +415,11 @@ def machine(file, tmp_path):
         ),
         patch.object(subprocess, "run", side_effect=machine.run),
         patch.object(inputs, "import_embedding"),
+        patch.object(
+            shutil,
+            "disk_usage",
+            return_value=unittest.mock.Mock(free=60_000_000_000),
+        ),
         patch.object(models, "UrllibTransport", return_value=machine),
         patch.object(nightly, "LINGER", tmp_path),
         patch.object(nightly.status, "STATUS_FILE", result),
@@ -485,6 +490,19 @@ def pods(text):
         for row in yaml.safe_load_all(text)
         if row["kind"] in {"Deployment", "StatefulSet", "Job"}
     }
+
+
+def test_first_install_needs_room_before_claiming_the_folder(
+    machine, folder, file
+):
+    shutil.disk_usage.return_value.free -= 1
+    code, _, error = invoke(file)
+    assert code == 1 and "1 byte" in error and "Make room" in error
+    assert not list(folder.iterdir()) and not machine.releases
+    shutil.disk_usage.return_value.free += 1
+    installed(file)
+    shutil.disk_usage.return_value.free = 0
+    installed(file)
 
 
 def test_it_builds_the_index_before_the_site(machine, folder, file, tmp_path):

@@ -652,7 +652,7 @@ class RefreshFixture(unittest.TestCase):
         self.extent(EXTENT_B)
         self.use_patch(refresh, "Cluster", self.cluster_at_deadline)
         self.preflight_client = Mock()
-        self.preflight_client.request.return_value = (200, {})
+        self.preflight_client.request.side_effect = self.index_read
         self.tls_check = self.use_patch(
             refresh,
             "check_refresh_tls",
@@ -698,6 +698,19 @@ class RefreshFixture(unittest.TestCase):
         self.use_patch(
             refresh_cluster, "read_routed_version", self.routed_version
         )
+
+    def index_read(self, method, path):
+        if path.endswith("/_mapping"):
+            return 200, {}
+        index = refresh.catalog_index_name(self.cfg["seed"])
+        if (self.root / refresh.STATE).exists():
+            index = refresh.catalog_index_name(self.state()["active"])
+        self.assertEqual((method, path), ("GET", f"/{index}/_stats/store"))
+        store = {"size_in_bytes": 100_000_000}
+        return 200, {
+            "_shards": {"failed": 0},
+            "indices": {index: {"primaries": {"store": store}}},
+        }
 
     def cluster_at_deadline(self, _cfg, deadline):
         self.cluster.deadline = deadline
@@ -1388,6 +1401,7 @@ class PreviousCatalogTests(RefreshFixture):
         self.assertIn((SERVICE_IP, "seed", "/readyz"), self.probes)
 
     def test_missing_index_or_deployment_refuses_before_switching(self):
+        self.preflight_client.request.side_effect = None
         self.preflight_client.request.return_value = (404, {})
         self.assertEqual(1, self.leave()[0])
         self.assert_unchanged()
@@ -1443,6 +1457,33 @@ class PreviousCatalogTests(RefreshFixture):
 
 
 class RefreshTests(RefreshFixture):
+    def test_disk_shortage_stops_before_the_journal_and_sync(self):
+        self.set_window()
+        bundle = Path(self.cfg["seed"]["bundle_path"])
+        size = sum(file.stat().st_size for file in bundle.iterdir())
+        free = 2 * (size + 100_000_000) - 1
+        with patch(
+            "shutil.disk_usage", return_value=SimpleNamespace(free=free)
+        ):
+            code, result = self.run_cli("--record-scheduled-result")
+        self.assertEqual((1, "refresh_space"), (code, result["reason"]))
+        self.assertIn("1 byte", result["next_step"])
+        self.assertIn("Make room", result["next_step"])
+        self.assertFalse((self.root / refresh.STATE).exists())
+        self.assertFalse(self.patches)
+        with patch.object(
+            refresh.refresh_status, "STATUS_FILE", self.root / "last-run.json"
+        ):
+            self.assertEqual(refresh.refresh_status.check(), "refresh_space")
+
+    def test_missing_index_size_stops_before_sync(self):
+        self.set_window()
+        self.preflight_client.request.side_effect = None
+        self.preflight_client.request.return_value = (200, {})
+        code, report = self.run_cli()
+        self.assertEqual((1, "refresh_space"), (code, report["reason"]))
+        self.assertFalse((self.root / refresh.STATE).exists())
+
     def overcount(self):
         page_for = keyset_page
 

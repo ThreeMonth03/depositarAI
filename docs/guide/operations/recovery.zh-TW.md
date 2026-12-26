@@ -167,13 +167,13 @@ as_refresh python3 -I -B scripts/depositarai.py k3s-refresh "$REFRESH_CONFIG"
 
 ### 存放映像的磁碟
 
-使用量達到 80% 時，就無法發行。只要再增加一些，k3s 就會開始刪除沒有 Pod 使用的映像，而退回舊版時需要這些映像。因此請先清出空間，再發行或匯入映像。
+發行前須預留 12 GB 給新映像，加入這些映像後的使用量須低於 80%。只要再增加一些，k3s 就會開始刪除沒有 Pod 使用的映像，而退回舊版時需要這些映像。因此請先清出空間，再發行或匯入映像。
 
-1. 使用與發行相同的方式測量。使用量達到 80% 時，這個指令會失敗。`K3S_IMAGE_STORE` 是存放映像的資料夾，如果 k3s 的設定指定了其他資料夾，請改為該資料夾：
+1. 使用與發行相同的方式測量。這個指令會把預留的 12 GB 算進去。`K3S_IMAGE_STORE` 是存放映像的資料夾，如果 k3s 的設定指定了其他資料夾，請改為該資料夾：
 
     ```sh
     K3S_IMAGE_STORE=/var/lib/rancher/k3s
-    python3 -I -B deploy/charts/observability/files/image-filesystem.py check "$K3S_IMAGE_STORE"
+    python3 -I -B deploy/charts/observability/files/image-filesystem.py reserve "$K3S_IMAGE_STORE"
     ```
 
 2. 用 `findmnt --target "$K3S_IMAGE_STORE"` 查詢它位於哪一個磁碟。接著將 `CHECK_ROOT` 設為該磁碟上的資料夾，逐層查看：

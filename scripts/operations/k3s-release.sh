@@ -50,12 +50,14 @@ if [[ -n $refresh_root && -z $only_given && -z ${STATE_DIRECTORY-} ]]; then
 fi
 export KUBECONFIG=${KUBECONFIG:?} K3S_IMAGE_STORE=${K3S_IMAGE_STORE:?} K3S_RELEASE_REVISION
 scope=(--namespace "$namespace")
-work=$(mktemp -d)
-trap cleanup EXIT
-
 timer=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/depositarai-k3s-refresh.timer
 [[ -n $refresh_root || -n $only_given || ! -e $timer ]] ||
   stop 'This host has a refresh timer. Pass its refresh root.'
+python3 -I -B deploy/charts/observability/files/image-filesystem.py \
+  reserve "$K3S_IMAGE_STORE"
+work=$(mktemp -d)
+trap cleanup EXIT
+
 changes=$(git status --porcelain --untracked-files=normal)
 [[ -z $changes ]] || stop 'This checkout has local changes. Use a clean one.'
 git merge-base --is-ancestor HEAD refs/remotes/origin/main ||

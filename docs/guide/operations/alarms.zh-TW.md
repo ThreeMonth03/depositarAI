@@ -93,6 +93,7 @@ sudo journalctl --since "3 days ago" _SYSTEMD_USER_UNIT=$unit + USER_UNIT=$unit
 | --- | --- |
 | `refresh_certificate_expiring` | 請查看 `kubeconfig.days_left`，並在到期前[更新執行每晚更新的帳號所用的憑證](k3s-update.md#4-see-that-it-worked)。 |
 | `refresh_certificate_unavailable` | 請確認[更新設定](nightly-refresh.md#the-settings)中的 kubeconfig，再[重新檢查](nightly-refresh.md#check-it-without-running-it)。 |
+| `refresh_space` | 請查看 `next_step`，確認還差多少位元組，並在下次更新前[清出空間](nightly-refresh.md#make-room-on-the-disk)。 |
 | `refresh_failed` | 最近一次每晚更新失敗，或正在等待你確認。原因列在前述頁面的表格中。 |
 | `refresh_overdue` | 已有 26 小時沒有任何每晚更新結束。如果你在前一晚停止了排程，屬於正常情形。否則用 `as_refresh systemctl --user list-timers --all` 檢查排程。如果下次執行的時間不是 19:30 UTC，也就是臺灣時間凌晨 3:30，就[重新安裝排程](release.md#finish)。 |
 | `refresh_stale` | 每晚更新已有 50 小時沒有成功。查看每晚紀錄中的 `reason`。 |

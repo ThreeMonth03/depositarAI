@@ -86,6 +86,7 @@ def test_a_release_pulls_the_images_before_it_changes_the_site(run, tmp_path):
     )
     assert result.returncode == 0, result.stderr
     order = [
+        "image-filesystem.py reserve /images",
         "git status",
         "git merge-base",
         "git rev-parse",
@@ -111,7 +112,7 @@ def test_a_release_pulls_the_images_before_it_changes_the_site(run, tmp_path):
     for command, text in zip(commands, order, strict=True):
         assert text in command
     # Only the merger reads the options. Preview and upgrade use its files.
-    merged, preview = commands[9:11]
+    merged, preview = commands[10:12]
     assert f"--set-string sourceRevision={REVISION} -f " in merged
     assert "values.json -f private.yaml --set-file cutover.nodeName=" in merged
     assert merged.endswith(f"images.json --set-string {SLOT}")
@@ -306,6 +307,7 @@ def test_a_host_with_a_refresh_timer_needs_the_refresh_root(run, tmp_path):
         ({"PENDING": "1"}, "--active-refresh-slot"),
         ({"NO_POLICY": "1"}, "release.settings site"),
         ({"VALUE_REFUSED": "1"}, "helm template"),
+        ({"NO_SPACE": "1"}, "image-filesystem.py reserve"),
         ({"FULL_AT": "1"}, "kubectl delete pod/image-pull"),
         ({"PULL_FAILS": "1"}, "kubectl delete pod/image-pull"),
         ({"EXPIRED": "1"}, "kubectl delete pod/image-pull"),

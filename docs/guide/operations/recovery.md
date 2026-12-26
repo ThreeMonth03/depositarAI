@@ -192,15 +192,15 @@ The same catalog stops the refresh again. With `refreshed` or `unchanged`, turn 
 
 ### The disk with the images
 
-From 80 percent on, a release refuses to start. A little above that, k3s deletes images that no Pod
+A release needs room for another 12 GB of images below 80 percent usage. A little above that, k3s deletes images that no Pod
 uses, and you need those to go back. So don't release and don't import images until there is room.
 
-1. Measure as a release does. This fails at 80 percent or more. If the settings of your k3s name
+1. Measure as a release does. This includes the 12 GB reserve. If the settings of your k3s name
    another folder for the images, write that one:
 
     ```sh
     K3S_IMAGE_STORE=/var/lib/rancher/k3s
-    python3 -I -B deploy/charts/observability/files/image-filesystem.py check "$K3S_IMAGE_STORE"
+    python3 -I -B deploy/charts/observability/files/image-filesystem.py reserve "$K3S_IMAGE_STORE"
     ```
 
 2. `findmnt --target "$K3S_IMAGE_STORE"` shows which disk it is. Set `CHECK_ROOT` to a folder on it,

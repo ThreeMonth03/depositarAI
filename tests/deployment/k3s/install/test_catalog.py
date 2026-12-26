@@ -106,6 +106,13 @@ class Server:
             return self.users.request(method, path, payload, **user)
         if path.startswith(access.SECURITY_PATH):
             return self.users.request(method, path, payload)
+        if path.endswith("/_stats/store"):
+            assert path == f"/{self.index.index}/_stats/store"
+            store = {"size_in_bytes": 100_000}
+            return 200, {
+                "_shards": {"failed": 0},
+                "indices": {self.index.index: {"primaries": {"store": store}}},
+            }
         if method == "DELETE":
             self.deleted += 1
             self.index.definition, self.index.documents = None, {}
@@ -803,7 +810,18 @@ def refresh_once(cfg, seed):
         ),
         patch.object(refresh.Cluster, "target", return_value=target),
         patch.object(refresh.Cluster, "endpoints", return_value=[target]),
-        patch.object(refresh, "check_refresh_tls", return_value=(None, tls)),
+        patch.object(
+            refresh,
+            "check_refresh_tls",
+            return_value=(
+                refresh.admin(
+                    refresh.Cluster(cfg, refresh.time.monotonic() + 120),
+                    cfg,
+                    PEERS[0],
+                ),
+                tls,
+            ),
+        ),
         patch.object(cluster, "read_routed_version", return_value=version),
         patch.object(UrllibTransport, "send", side_effect=ready),
         patch.object(

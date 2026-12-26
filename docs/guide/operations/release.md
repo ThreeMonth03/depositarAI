@@ -436,7 +436,8 @@ doesn't need them.
 - The kubeconfig is `/etc/rancher/k3s/k3s.yaml`.
 - The images are on the disk of `/var/lib/rancher/k3s`. If yours are somewhere else, set
   `K3S_IMAGE_STORE` to a folder on [that disk](recovery.md#the-disk-with-the-images). All images
-  together have about 12 GB, but the node gets only the parts that it doesn't have.
+  together have about 12 GB. Before the pull, the release reserves that much below 80% usage,
+  even if the node already has some images. [Make room](recovery.md#the-disk-with-the-images).
 - If the registry answers 403, the package isn't public or doesn't exist yet.
 - The release checks no signature for `images.office-origin`, because it comes from your values.
   Check this digest yourself when you set it.

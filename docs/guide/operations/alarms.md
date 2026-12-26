@@ -120,6 +120,7 @@ also says what to do.
 | --- | --- |
 | `refresh_certificate_expiring` | Read `kubeconfig.days_left` and [renew the refresh account's certificate](k3s-update.md#4-see-that-it-worked) before it ends. |
 | `refresh_certificate_unavailable` | Check the kubeconfig in [the refresh settings](nightly-refresh.md#the-settings), then [run the check again](nightly-refresh.md#check-it-without-running-it). |
+| `refresh_space` | Read `next_step` for the missing bytes. [Make room](nightly-refresh.md#make-room-on-the-disk) before the next night. |
 | `refresh_failed` | The last run failed, or it waits for you. The table that you have just read has the reasons. |
 | `refresh_overdue` | No run has ended for 26 hours. This is normal if you turned the timer off last night. Otherwise, look at the timer with `as_refresh systemctl --user list-timers --all`. If its next run isn't at 19:30 UTC, [install it again](release.md#finish). |
 | `refresh_stale` | No run has worked for 50 hours. Read `reason` of each night. |

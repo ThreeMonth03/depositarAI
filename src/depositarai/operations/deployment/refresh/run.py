@@ -485,10 +485,9 @@ def prepare(
 ):
     try:
         progress.stage = "certificates"
-        _, tls_report = check_refresh_tls(cluster, cfg)
-        revision = source_identity.require_clean_revision(Path.cwd())
+        client, tls_report = check_refresh_tls(cluster, cfg)
         result = prepare_catalog(
-            cluster, cfg, state, save, revision, schedule, progress
+            cluster, cfg, state, save, schedule, progress, client
         )
     except capacity.SchedulerCapacityError:
         raise
@@ -506,17 +505,41 @@ def prepare(
     return result
 
 
+def disk_space(
+    root: Path, active: Mapping[str, Any], client: OpenSearchClient
+):
+    page = "docs/guide/operations/nightly-refresh.md#make-room-on-the-disk"
+    index = catalog_index_name(active)
+    try:
+        status, data = client.request("GET", f"/{index}/_stats/store")
+        if status != 200 or data is None:
+            raise ValueError
+        check(data["_shards"]["failed"] == 0)
+        store = data["indices"][index]["primaries"]["store"]["size_in_bytes"]
+        check(type(store) is int and store > 0)
+        bundle = Path(active["bundle_path"])
+        size = sum(file.stat().st_size for file in bundle.iterdir())
+        check(size > 0)
+        missing = 2 * (size + store) - shutil.disk_usage(root).free
+    except (OSError, ValueError, KeyError, TypeError):
+        return f"Check the catalog and index sizes. See Make room ({page})."
+    if missing > 0:
+        return f"Need {missing} bytes more. Make room ({page})."
+    return None
+
+
 def prepare_catalog(
     cluster: Cluster,
     cfg: Mapping[str, Any],
     state: dict[str, Any],
     save: Callable[[], None],
-    revision: str,
     schedule: RefreshWindow,
     progress: refresh_status.Progress,
+    client: OpenSearchClient,
 ):
     progress.stage = "verify_active"
     active = state["active"]
+    revision = source_identity.require_clean_revision(Path.cwd())
     check(active["revision"] == revision)
     cluster.verify_route(active, state["service_uid"])
     baseline = Baseline(Path(active["bundle_path"]), active["manifest"])
@@ -526,6 +549,13 @@ def prepare_catalog(
         return {
             "status": "paused",
             "reason": "catalog_embedding_identity_changed",
+        }
+    progress.stage = "disk_space"
+    if problem := disk_space(Path(cfg["root"]), active, client):
+        return {
+            "status": "failed",
+            "reason": "refresh_space",
+            "next_step": problem,
         }
     progress.stage = "scheduler_capacity"
     generation = uuid4().hex[:16]

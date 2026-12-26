@@ -34,7 +34,8 @@ it goes on where it was. If it stops with the same message, look here:
 | `returned non-zero exit status` | A download or another program failed. The lines above it say why. |
 | `No such file or directory` | The message names a file or a program. If it is a program such as `helm`, [set the names](install.md#set-the-names) in this shell. If it is the folder of the site, [create it](install.md#install-kubernetes). |
 | `Permission denied`, `private_io_…` | Your account must own the folder of the site and everything in it. Nobody else may read it, so folders have the mode 0700, and files 0600. |
-| `No space left on device` | Make room on the disk. |
+| `Need … bytes more for install` | [Make room](recovery.md#the-data-of-the-site) for 60 GB of free space in `storage.folder`, then start again. |
+| `No space left on device` | [Make room](recovery.md#full-storage). |
 | `start this as yourself, not as root` | Start it without `sudo`, because your account must own the files. |
 | `Another install or the nightly refresh works in this folder` | The command runs in another shell, or the release of a run that was killed hasn't ended. Or [the refresh or its hourly check](install.md#the-refresh-at-night) runs. The check needs up to 21 minutes, and the refresh ends by 20:48 UTC. Wait for it. |
 | `the namespace … has things of others` | This folder didn't make what is in the namespace, so the command doesn't touch it. Use the folder of that site, or another namespace. |
@@ -82,7 +83,7 @@ Nothing has changed, and the site runs on.
 | `has not published …`, `didn't sign …` | `main` hasn't built all images of this commit, or not yet. | After a `git pull`, try again in an hour. Otherwise, take a commit whose run of `Container image security` is green, or run it again for this one. It builds and signs what is missing. |
 | `Can't find the published images` with another reason | The machine doesn't reach `ghcr.io`. | Look at its network, and try again. |
 | `This checkout has local changes`, `Check out a commit of origin/main first` | The site runs only the published code of `main`. | `git status` shows what is different. |
-| `Image filesystem usage` | The disk with the images is too full. Kubernetes would soon delete images from it. | [Make room](recovery.md#the-disk-with-the-images). |
+| `Image filesystem usage` | The disk would reach 80% with another 12 GB of images, or has already reached it. | [Make room](recovery.md#the-disk-with-the-images). |
 | `timed out waiting`, `context deadline exceeded` | A Pod wasn't ready in time. | `kubectl --namespace "$SITE_NAMESPACE" get pods` shows which one. If it is `Pending`, the machine has too little CPU or memory for `requests` in your settings. Otherwise, look at its log. |
 | `This host has a refresh timer` | The nightly refresh runs on this machine, so the release must know its folder. | Give the [refresh root](release.md#the-steps) to the release. |
 | `Helm can't read the installed values` | Helm doesn't reach the cluster. | The rest of the line says why. |
