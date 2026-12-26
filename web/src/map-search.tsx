@@ -221,12 +221,14 @@ function CoordinateForm({
 export default function MapSearch({
   current,
   removedBox,
+  pending,
   disabled,
   onSelect,
   onInvalidate,
 }: {
   current?: string;
   removedBox?: string;
+  pending: boolean;
   disabled: boolean;
   onSelect: (area: string | undefined) => void;
   onInvalidate: () => void;
@@ -262,6 +264,11 @@ export default function MapSearch({
     setMode("pan");
     setArea(key);
     onSelect(key);
+  }
+
+  function focusCoordinates(button: HTMLButtonElement) {
+    const west = button.form?.querySelector<HTMLInputElement>('[name="west"]');
+    west?.focus();
   }
 
   function draw(bounds: Bounds) {
@@ -341,8 +348,9 @@ export default function MapSearch({
             <button
               type="button"
               className="condition-action"
-              disabled={disabled || area === removedBox}
-              onClick={() => {
+              disabled={disabled || (pending && area === removedBox)}
+              onClick={(event) => {
+                focusCoordinates(event.currentTarget);
                 select(removedBox);
               }}
             >
@@ -354,11 +362,13 @@ export default function MapSearch({
             className="condition-action"
             onClick={(event) => {
               // Clearing the selection disables this button.
-              if (document.activeElement === event.currentTarget)
-                county.current?.focus();
+              if (document.activeElement === event.currentTarget) {
+                if (usesTaiwan()) county.current?.focus();
+                else focusCoordinates(event.currentTarget);
+              }
               select();
             }}
-            disabled={disabled || !area}
+            disabled={disabled || (!area && (!removingBox || pending))}
           >
             {current?.startsWith("bbox:")
               ? m.withoutArea
@@ -379,16 +389,7 @@ export default function MapSearch({
             {removingBox && m.withoutArea}
             {area && m.mapSelected(areaLabel(area, m) ?? "")}
             {area?.startsWith("bbox:") && (
-              <span className="sr-only">
-                {area
-                  .slice(5)
-                  .split(",")
-                  .map((value, index) => {
-                    const label = m.mapCoordinates[coordinates[index]];
-                    return `${label} ${String(Number(value))}`;
-                  })
-                  .join(" · ")}
-              </span>
+              <span className="sr-only">{boxCoordinates(area, m)}</span>
             )}
             {mode === "draw" && <> {m.mapDrawHint}</>}
           </div>

@@ -142,6 +142,7 @@ function AreaEditor({ state, initial, removedBox, props }: PickerProps) {
     <EditorForm {...props} value={value} area>
       <MapSearch
         current={state.place ?? undefined}
+        pending={value !== null}
         removedBox={removedBox}
         disabled={props.disabled}
         onInvalidate={() => {

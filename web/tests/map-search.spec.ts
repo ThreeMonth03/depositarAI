@@ -2,6 +2,8 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import { boxKey } from "../src/map-area";
+import { privateAccess } from "./access-fixture";
+import { conditions, fixture, reply, results } from "./english-fixture";
 
 test("a box must still have an area after rounding for the search", () => {
   expect(boxKey([120, 22, 120.00000001, 23])).toBeUndefined();
@@ -224,9 +226,15 @@ test("preview removing and restoring the same box before each search", async ({
       requests.push(request.postDataJSON());
   });
   await area(page).click();
-  await panel(page)
-    .getByRole("button", { name: "搜尋時不限制這個範圍" })
-    .click();
+  const clear = panel(page).getByRole("button", {
+    name: "搜尋時不限制這個範圍",
+  });
+  const west = panel(page).getByRole("spinbutton", { name: "西界經度" });
+  await clear.press("Enter");
+  await west.fill("139");
+  await expect(apply(page)).toBeDisabled();
+  await clear.press("Enter");
+  await expect(apply(page)).toBeEnabled();
   await expect(panel(page).getByRole("status")).toContainText(
     "搜尋時不限制這個範圍",
   );
@@ -240,7 +248,14 @@ test("preview removing and restoring the same box before each search", async ({
     edit: { op: "remove", id: expect.any(String) },
   });
   await area(page).click();
-  await panel(page).getByRole("button", { name: "恢復範圍" }).press("Enter");
+  const restore = panel(page).getByRole("button", { name: "恢復範圍" });
+  await restore.press("Enter");
+  await expect(west).toBeFocused();
+  await west.fill("139");
+  await expect(apply(page)).toBeDisabled();
+  await restore.press("Enter");
+  await expect(west).toBeFocused();
+  await expect(apply(page)).toBeEnabled();
   await expect(panel(page).getByRole("status")).toContainText("西界經度 139.5");
   await expect(map(page).locator(".map-selection")).toBeVisible();
   expect(requests).toHaveLength(1);
@@ -252,6 +267,41 @@ test("preview removing and restoring the same box before each search", async ({
       value: { group: "place", area: boxKey([139.5, 35.5, 140, 36]) },
     },
   });
+});
+
+test("clear focuses coordinates without a county list", async ({ page }) => {
+  const place = boxKey([120, 23, 121, 24])!;
+  await fixture(page, (route) =>
+    reply(
+      route,
+      results({
+        applied_conditions: { ...conditions, place },
+      }),
+    ),
+  );
+  await page.route("**/api/access", (route) =>
+    route.fulfill({
+      json: {
+        ...privateAccess,
+        site: {
+          address: "https://example.test",
+          name: { zh: "資料", en: "Data" },
+          title: "Search",
+        },
+      },
+    }),
+  );
+  await page.goto("/?lang=zh-TW");
+  await query(page, "雨量");
+  await showFilters(page);
+  await area(page).click();
+  await expect(panel(page).getByRole("combobox")).toHaveCount(0);
+  await panel(page)
+    .getByRole("button", { name: "搜尋時不限制這個範圍" })
+    .press("Enter");
+  await expect(
+    panel(page).getByRole("spinbutton", { name: "西界經度" }),
+  ).toBeFocused();
 });
 
 test("one card shades its counties beneath the search outline locally", async ({
