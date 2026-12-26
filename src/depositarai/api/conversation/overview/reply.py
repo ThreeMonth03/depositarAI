@@ -3,6 +3,8 @@
 import logging
 import time
 
+from pydantic import Field
+
 from depositarai.api.conversation.translation import needs_translation
 from depositarai.api.conversation.wire.public_replies import (
     OverviewContent,
@@ -123,6 +125,6 @@ class SummaryReply(OverviewContent):
     Only sentences reach the page. Unknown fields raise a validation error.
     """
 
-    timing_ms: dict[str, float]
-    model_ms: float | None
+    timing_ms: dict[str, float] = Field(default_factory=dict)
+    model_ms: float | None = None
     sentence_counts: dict[str, int] | None = OMITTED

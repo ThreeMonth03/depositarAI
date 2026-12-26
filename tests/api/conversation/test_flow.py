@@ -1068,18 +1068,11 @@ def test_overview_rejects_a_source_outside_the_request(monkeypatch):
 )
 def test_worker_rejects_missing_or_inconsistent_sentences(fields):
     with pytest.raises(ValueError, match="sentences"):
-        SummaryReply.model_validate(
-            {"timing_ms": {}, "model_ms": 1.0, **fields}
-        )
+        SummaryReply.model_validate(fields)
 
 
 def test_summary_step_cannot_add_an_invisible_field():
-    fields = {
-        "status": "none",
-        "sentences": [],
-        "timing_ms": {},
-        "model_ms": None,
-    }
+    fields = {"status": "none", "sentences": []}
     reply = SummaryReply.model_validate(fields)
     with pytest.raises(ValueError, match="notice"):
         SummaryReply.model_validate({**fields, "notice": "private words"})

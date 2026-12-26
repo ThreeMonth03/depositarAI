@@ -70,7 +70,7 @@ test("a full queue refuses a distress message before retrieval", async ({
   await page.goto("/");
   await withHeldSlot(request, baseURL!, async () => {
     await submit(page, "求助測試");
-    await expect(page.locator(".help-note")).toHaveCount(1);
+    await expect(page.locator(".message .crisis-lines")).toHaveCount(1);
     await expect(page.locator(".results, .overview")).toHaveCount(0);
   });
 });

@@ -16,6 +16,4 @@ class Skip(SummaryPiece[OverviewRequest]):
 
     async def run(self, turn: Summary, value: OverviewRequest):
         seen.append(value.query)
-        return "reply", SummaryReply(
-            status="none", sentences=[], timing_ms={}, model_ms=None
-        )
+        return "reply", SummaryReply(status="none", sentences=[])
