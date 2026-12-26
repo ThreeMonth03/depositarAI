@@ -54,6 +54,13 @@ import { useStoppedReply } from "./stopped";
 import { canReplay } from "./verification";
 
 type Draft = { text: string; agent?: string };
+
+/** A question that waited for the check stays, unless it is the one sent. */
+function unsentText(waiting: Draft | undefined, sent: Draft) {
+  if (!waiting || waiting.text === sent.text) return undefined;
+  return { ...waiting, isDraft: true };
+}
+
 type Retry = {
   query: RetryQuery;
   until: number | null;
@@ -487,10 +494,7 @@ export function useSearchSession(
     if (message.edit) return;
     // The composer already read the field after blur.
     const typed = fromBox ? "" : boxText() || message.replay?.followUp || "";
-    const previous =
-      waiting && waiting.text !== message.text
-        ? { ...waiting, isDraft: true }
-        : alternate;
+    const previous = unsentText(waiting, message) ?? alternate;
     const next = questionTexts({ text: typed, agent }, previous, message, true);
     setAlternate(next.alternate);
     setDraft(next.box ? { text: next.box.text } : null);

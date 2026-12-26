@@ -94,6 +94,10 @@ function SearchComposer({
   const tooLong = status === "tooLong";
   const canSubmit = !disabled && status === "ready";
   // Enter during the access check sends the question once the check is over.
+  function sendOrQueue(field: HTMLTextAreaElement) {
+    if (drafting !== "access") field.form?.requestSubmit();
+    else if (questionStatus(field.value) === "ready") setSendWhenReady(true);
+  }
   useEffect(() => {
     if (sendWhenReady && canSubmit) input.current?.form?.requestSubmit();
   }, [sendWhenReady, canSubmit]);
@@ -160,9 +164,7 @@ function SearchComposer({
             if (event.ctrlKey || event.altKey || event.metaKey) return;
             event.preventDefault();
             if (wasComposing) return;
-            if (drafting !== "access") event.currentTarget.form?.requestSubmit();
-            else if (questionStatus(event.currentTarget.value) === "ready")
-              setSendWhenReady(true);
+            sendOrQueue(event.currentTarget);
           }}
           aria-label={label ?? m.composerInput}
           aria-invalid={tooLong || undefined}
