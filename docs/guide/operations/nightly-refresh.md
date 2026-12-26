@@ -154,6 +154,7 @@ tries at most. `files` in the log says what came out:
 | `reread` | Old files sent to the reader |
 | `kept` | Rereads that kept the old text, including unchanged results |
 | `empty` | Files without usable text, such as scans |
+| `unknown_columns` | CSV files with data but no known column names |
 | `unreadable` | Files the reader could not open |
 | `failed` | Files that couldn't be downloaded or read. They get a second try the next night and a third one a week later. |
 | `waiting` | Files for later nights |

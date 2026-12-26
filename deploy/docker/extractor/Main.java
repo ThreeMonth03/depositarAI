@@ -199,40 +199,59 @@ public final class Main {
         return records;
     }
 
-    private static boolean hasNames(CSVRecord record) {
-        boolean named = false;
-        for (String value : record) {
-            if (value.isBlank()) continue;
-            // A number or date in an otherwise plausible row may be data.
-            if (value.codePoints().noneMatch(Character::isLetter)) {
+    private static int width(CSVRecord row) {
+        int size = row.size();
+        while (size > 0 && row.get(size - 1).isBlank()) size--;
+        return size;
+    }
+
+    private static int filled(CSVRecord row) {
+        int count = 0;
+        for (String cell : row) {
+            if (!cell.isBlank()) count++;
+        }
+        return count;
+    }
+
+    private static boolean numberOrDate(String value) {
+        String cell = value.strip();
+        try {
+            new java.math.BigDecimal(cell);
+            return true;
+        } catch (NumberFormatException ignored) {
+            try {
+                java.time.LocalDate.parse(cell.replace('/', '-'));
+                return true;
+            } catch (java.time.format.DateTimeParseException invalid) {
                 return false;
             }
-            named = true;
         }
-        return named;
     }
 
     private static CSVRecord candidate(List<CSVRecord> records) {
+        if (records.isEmpty()) return null;
         int index = 0;
-        while (index < records.size() && records.get(index).size() == 1) {
+        while (index < records.size() && filled(records.get(index)) == 1) {
             index++;
         }
-        if (index == records.size()) index = 0;
-        if (index > 3 || records.size() < index + (index == 0 ? 2 : 3)) {
-            return null;
-        }
+        if (index == records.size() || index == 0) return records.get(0);
+        if (index > 3 || records.size() < index + 3) return null;
         CSVRecord header = records.get(index);
-        if (!hasNames(header)) return null;
-        // A short first record could itself be a damaged header. Only
-        // skip it when the wider table also shows a change to data.
-        boolean confirmed = index == 0;
-        int end = Math.min(index + 3, records.size());
-        for (int i = index + 1; i < end; i++) {
-            CSVRecord row = records.get(i);
-            if (row.size() != header.size()) return null;
-            if (!hasNames(row)) confirmed = true;
+        int columns = width(header);
+        if (filled(header) < 2) return null;
+        List<CSVRecord> data = records.subList(index + 1, records.size());
+        for (CSVRecord row : data) {
+            if (width(row) != columns || filled(row) < 2) return null;
         }
-        return confirmed ? header : null;
+        for (int column = 0; column < columns; column++) {
+            if (header.get(column).isBlank()
+                    || numberOrDate(header.get(column))) continue;
+            int at = column;
+            if (data.stream().allMatch(row -> numberOrDate(row.get(at)))) {
+                return header;
+            }
+        }
+        return null;
     }
 
     private static CSVRecord header(String body, String delimiters)
@@ -242,21 +261,23 @@ public final class Main {
         for (int i = 0; i < delimiters.length(); i++) {
             List<CSVRecord> records = sample(body, delimiters.charAt(i));
             CSVRecord candidate = candidate(records);
-            if (candidate != null && candidate.size() > 1) {
+            if (candidate != null && width(candidate) > 1) {
                 return candidate;
             }
             // A ragged table must not become a one-column file under
             // another delimiter.
-            multiple |= records.stream().anyMatch(row -> row.size() > 1);
+            multiple |= records.stream().anyMatch(row -> width(row) > 1);
             if (candidate != null) single = candidate;
         }
-        return multiple || delimiters.length() == 1 ? null : single;
+        return multiple ? null : single;
     }
 
     private static void addColumns(CSVRecord header, List<String> columns) {
-        if (header.size() > MAX_COLUMNS) throw new IllegalArgumentException();
+        int size = width(header);
+        if (size > MAX_COLUMNS) throw new IllegalArgumentException();
         int total = 0;
-        for (String value : header) {
+        for (int i = 0; i < size; i++) {
+            String value = header.get(i);
             total += value.length();
             if (value.length() > MAX_COLUMN_CHARS
                     || total > MAX_COLUMN_TOTAL_CHARS) {

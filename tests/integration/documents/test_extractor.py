@@ -299,8 +299,26 @@ class ExtractorRuntimeTests(unittest.TestCase):
                     titles.splitlines()[0].strip('"'), absent["text"]
                 )
 
+    def test_csv_first_row_can_have_numbers_or_no_data(self):
+        for raw, expected in (
+            (b"site,2020,2021\nA,1,2\nB,3,4", ["site", "2020", "2021"]),
+            (b"No.,name,%", ["No.", "name", "%"]),
+            (b"name,0-4,5-9\nA,1,2\nB,3", ["name", "0-4", "5-9"]),
+            (b"Survey,\nsite,depth,\nA,1\nB,2,", ["site", "depth"]),
+            (
+                b"Survey\nsite,date\nA,2024-01-01\nB,2024-02-29",
+                ["site", "date"],
+            ),
+        ):
+            with self.subTest(raw=raw):
+                report = self.extract_report(raw, "CSV")
+                self.assertEqual("ok", report["status"])
+                self.assertEqual(expected, report["columns"])
+
     def test_csv_unsafe_names_leave_the_records_as_data(self):
         for raw in (
+            b"Survey\nAlice,Home\nCarol,Work\nBob,23",
+            b"Survey\nsite,depth\nA,1\nB,2\nC,missing",
             b"Survey\nsite,depth\nA,1\n",
             b"Survey\nsite,depth\nA,1\nB\n",
             b"Survey\nEast,Oak\nWest,Pine\nNorth,Fir\n",

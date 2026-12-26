@@ -244,6 +244,7 @@ class GoodNightTests(PendingExtractionFixture):
                 "kept": 0,
                 "partial": 0,
                 "empty": 0,
+                "unknown_columns": 0,
                 "unreadable": 0,
                 "failed": 0,
                 "waiting": 0,
@@ -375,6 +376,18 @@ class RereadTests(PendingExtractionFixture):
         result, _ = self.night(17)
         self.assertEqual(1, result["files"]["read"])
         self.assertEqual(2, len(self.texts()))
+
+    def test_csv_without_known_columns_is_not_empty(self):
+        table = file_entry(1, format="CSV")
+        self.add_files(table)
+        self.answer = lambda raw: report_of(
+            raw, "Survey Alice Home", detected_mime="text/csv", rows_observed=3
+        )
+        result, _ = self.night()
+        self.assertEqual(0, result["files"]["empty"])
+        self.assertEqual(1, result["files"]["unknown_columns"])
+        self.night(16)
+        self.assertEqual([], self.requests)
 
     def test_a_bad_reread_keeps_the_old_text(self):
         pdf = file_entry(1)

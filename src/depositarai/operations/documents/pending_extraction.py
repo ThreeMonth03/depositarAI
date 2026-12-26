@@ -317,6 +317,8 @@ def _entry(
         counters={},
     )
     if not text["index_text"]:
+        if file_format == "CSV" and report["status"] == "ok":
+            return "unknown_columns", None
         return "empty", None
     return "read", {
         "context": {
@@ -408,6 +410,7 @@ class PendingExtraction:
                 "read",
                 "partial",
                 "empty",
+                "unknown_columns",
                 "unreadable",
                 "failed",
                 "waiting",
