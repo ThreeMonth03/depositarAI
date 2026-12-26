@@ -34,11 +34,22 @@ case $command in
       "${INSTALLED:?}" '"web": "web@sha256:old"' '"antibot": "old@sha256:pin"' \
       '"reranker": "reranker@sha256:same"' '"office-origin": "own@sha256:pin"'
     ;;
-  'helm template '*)
+  'helm --namespace '*' template '* | 'helm template '*)
+    if [[ -n ${REAL_CHECK-} ]]; then
+      exec "$REAL_HELM" "$@"
+    fi
+    if [[ -n ${VALUE_REFUSED-} ]]; then
+      echo 'Invented_MARKER_79' >&2
+    fi
     printf '%s\n' web@sha256:new "${RERANKER_OFF-reranker@sha256:same}"
     exit "${VALUE_REFUSED:-0}"
     ;;
-  *release.settings\ --check-site\ *) exit "${SITE_REFUSED:-0}" ;;
+  *release.settings\ --check-site\ *)
+    if [[ -n ${REAL_CHECK-} ]]; then
+      exec "$REAL_PYTHON" "$@"
+    fi
+    exit "${SITE_REFUSED:-0}"
+    ;;
   *release.settings\ *)
     [[ $4 != --pull-only ]] || shift
     cp -- "$5/values.json" "$COMMAND_LOG.values"

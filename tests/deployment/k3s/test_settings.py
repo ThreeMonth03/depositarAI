@@ -982,7 +982,7 @@ def test_release_refuses_unknown_names_before_merging(tmp_path, capsys):
     with pytest.raises(ValueError):
         settings.main("--check-site", "site", "-f", str(given))
     err = capsys.readouterr().err
-    assert "moddels" in err and "tittle" in err
+    assert "Unknown setting" in err and "page: Unknown setting" in err
 
 
 def test_release_cannot_override_the_selector(tmp_path):

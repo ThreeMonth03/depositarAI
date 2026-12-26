@@ -100,11 +100,12 @@ def get(namespace: str, *what: str, output: str):
     )
 
 
-def secret_key(namespace: str, name: str, key: str):
+def secret_key(namespace: str, name: str, key: str, *, service: bool = False):
     """Read only this key, because others can be private keys."""
     path = "jsonpath={.data." + key.replace(".", r"\.") + "}"
     value = get(namespace, "secret", name, output=path)
-    _require(value, f"the Secret {name} has no {key}")
+    label = "named by keySecret" if service else name
+    _require(value, f"the Secret {label} has no {key}")
     return b64decode(value)
 
 

@@ -167,7 +167,8 @@ Nothing has changed, and the site runs on.
 | `Image filesystem usage` | The disk with the images is too full. With 12 GB more, it must still be below 80%. | [Make room](recovery.md#the-disk-with-the-images). |
 | `timed out waiting`, `context deadline exceeded` | A Pod wasn't ready in time. | `kubectl --namespace "$SITE_NAMESPACE" get pods` shows which one. If it is `Pending`, the machine has too little CPU or memory for `requests` in your settings. Otherwise, look at its log. |
 | `This host has a refresh timer` | The nightly refresh runs on this machine, so the release must know its folder. | Give the [refresh root](release.md#the-steps) to the release. |
-| `Helm can't read the installed values` | Helm doesn't reach the cluster. | The rest of the line says why. |
+| `Helm can't read the installed values` | Helm couldn't read the release. | Check the cluster and your access to the namespace. |
+| `Helm rejected the settings` | The chart couldn't render the combined settings. | Run `install --check` on your file and compare the release options with the chart. |
 | The timer, the service or the lock of the refresh | The refresh is on or still runs. Or the hourly check for withdrawn datasets has the lock: it starts at five past and can take 21 minutes. | Turn the timer off, wait until both have ended, and start again. |
 | `Cannot take the refresh folder lock through SITE_LOCK` | Another program has the lock that `install` needs. | When no other `install` and no refresh works, start `install` again. |
 | `k3s_release_refresh_slot_mismatch` | The record of the refresh, the settings and the Service `conversation-api` name different [copies of the catalog](nightly-refresh.md) (slots). | If the record has a `pending` slot, [finish the refresh](recovery.md#finish-an-interrupted-refresh). Otherwise, find out which of the three is wrong. |

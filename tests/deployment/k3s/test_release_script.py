@@ -64,9 +64,16 @@ def run(tmp_path):
         if name.startswith("COVERAGE_"):
             environment[name] = value
 
-    def release(*arguments, root=refresh, last=(), locks=(), **changes):
+    def release(
+        *arguments,
+        root=refresh,
+        last=(),
+        locks=(),
+        file="private.yaml",
+        **changes,
+    ):
         log.write_text("")
-        options = ("shadow", "site", root, "-f", "private.yaml", *last)
+        options = ("shadow", "site", root, "-f", file, *last)
         result = subprocess.run(
             ["bash", str(SCRIPT), *arguments, *options],
             env=environment | changes,
@@ -288,7 +295,10 @@ def test_release_reports_the_failed_step_after_cleanup(run):
 
 def test_a_failed_read_of_the_values_is_not_a_first_installation(run):
     result, commands = run(root="", NO_VALUES="cluster unreachable")
-    assert "can't read the installed values. Error: cluster" in result.stderr
+    assert (
+        "can't read the installed values. Check the cluster" in result.stderr
+    )
+    assert "Error: cluster" not in result.stderr
     assert result.returncode == 1
     assert "helm get values" in commands[-1]
 
@@ -386,6 +396,7 @@ def test_a_host_with_a_refresh_timer_needs_the_refresh_root(run, tmp_path):
 )
 def test_a_failed_check_stops_before_the_release(run, failure, last):
     result, commands = run(**failure)
+    assert "MARKER_MARKER" not in result.stdout + result.stderr
     assert result.returncode != 0
     assert result.stderr.splitlines()[-1].startswith(
         "depositarAI step=release."
@@ -394,3 +405,24 @@ def test_a_failed_check_stops_before_the_release(run, failure, last):
         commands.pop()  # The last read supplies the support line.
     assert last in commands[-1]
     assert not any(line.startswith(RELEASE) for line in commands)
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("keySecret", "MARKER_MARKER"),
+        ("address", "https://example.org/?token=MARKER_MARKER"),
+    ],
+)
+def test_release_keeps_secrets_out_of_both_streams(
+    run, tmp_path, field, value
+):
+    file = tmp_path / "site.yaml"
+    file.write_text(f"models: {{answer: {{api: openai, {field}: '{value}'}}}}")
+    result, commands = run(
+        file=file, REAL_CHECK="1", REAL_HELM=shutil.which("helm")
+    )
+    assert result.returncode == 1
+    assert "MARKER_MARKER" not in result.stdout + result.stderr
+    assert f"models.answer.{field}" in result.stderr
+    assert "template options" in commands[-1]

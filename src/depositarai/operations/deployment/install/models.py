@@ -76,6 +76,6 @@ def check(
             print(f"Each question of a visitor will go to {host}.")
         print(f"Asking the model of {role} a question.", flush=True)
         if fault := pod.ask(role, service):
-            if name := roles[role].get("keySecret"):
-                fault += f" (Secret {name})"
+            if roles[role].get("keySecret"):
+                fault += f" (models.{role}.keySecret)"
             raise ValueError(f"the test of models.{role} failed: {fault}")

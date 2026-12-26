@@ -22,6 +22,8 @@ from depositarai.operations.deployment.refresh.record import (
 from depositarai.operations.shared.source_identity import run_captured_command
 from depositarai.serialization import canonical_json, strict_json
 
+from . import helm_errors
+
 HELM_WAIT_SECONDS = 300
 HELM_COMMAND_SECONDS = HELM_WAIT_SECONDS + 60
 # Ten revisions keep the incumbent, slot-sync, upgrade and rollback records.
@@ -161,7 +163,13 @@ def _run(
             group=os.getegid(),
         ).stdout
     except (OSError, subprocess.SubprocessError) as error:
-        if log_stderr and (stderr := getattr(error, "stderr", None)):
+        if tool == "helm":
+            if action == "template" and log_stderr:
+                detail = helm_errors.explain(
+                    getattr(error, "stderr", b"") or b""
+                )
+                print(detail, file=sys.stderr)
+        elif log_stderr and (stderr := getattr(error, "stderr", None)):
             detail = stderr[-STDERR_LIMIT:].decode(errors="replace").rstrip()
             print(f"{tool} {action} stderr: {detail}", file=sys.stderr)
         elif log_stderr and isinstance(error, OSError):

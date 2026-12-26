@@ -482,11 +482,11 @@ def _store_inputs(
 
 def _read_key(name: str):
     """Return the key, or refuse one that the search API can't read later."""
-    key = settings.secret_key(NAMESPACE, name, "key")
+    key = settings.secret_key(NAMESPACE, name, "key", service=True)
     try:
         return one_line(key, SERVICE_KEY)
     except ValueError:
-        words = f"the key in the Secret {name} isn't one word"
+        words = "the key in the Secret named by keySecret isn't one word"
         raise ValueError(words) from None
 
 

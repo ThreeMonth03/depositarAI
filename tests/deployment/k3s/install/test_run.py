@@ -1716,7 +1716,7 @@ def test_the_cluster_must_be_this_machine(machine, file):
 def test_a_missing_key_stops_before_anything_is_made(machine, folder, file):
     machine.objects["secret", "model-key"]["data"].clear()
     status, _, err = invoke(file)
-    assert status == 1 and "the Secret model-key has no key" in err
+    assert status == 1 and "the Secret named by keySecret has no key" in err
     assert not (folder / "private/api_key").exists()
 
 
@@ -1862,7 +1862,7 @@ def test_wrong_settings_stop_first(machine, folder, file):
     file.write_text(
         file.read_text().replace("monitoringKeepsLogs:", "monitorring:")
     )
-    assert "monitorring" in refused(file, machine)
+    assert "Unknown setting" in refused(file, machine)
     assert not list(folder.iterdir())
 
 
@@ -2164,7 +2164,7 @@ def test_a_refused_replacement_stops_even_before_rollback(
     result, out, err = invoke(file)
     assert result == 1 and not machine.changes and not machine.releases
     assert tree(folder) == before
-    assert "refused the key" in err and "model-key" in err
+    assert "refused the key" in err and "models.answer.keySecret" in err
     assert key not in out + err
 
 
@@ -2173,7 +2173,7 @@ def test_a_missing_secret_leaves_the_site_running(machine, file, folder):
     as_new(machine)
     del machine.objects["secret", "model-key"]
     before = tree(folder)
-    assert "the Secret model-key has no key" in refused(file, machine)
+    assert "the Secret named by keySecret has no key" in refused(file, machine)
     assert tree(folder) == before
 
 
@@ -2534,7 +2534,9 @@ def test_a_wrong_limit_for_the_files_stops_first(machine, refresh_config):
         REFRESH, "refresh: {files: {night: 0}}"
     )
     refresh_config.write_text(text)
-    assert "night" in refused(refresh_config, machine)
+    error = refused(refresh_config, machine)
+    assert "refresh.files" in error and "per_night" in error
+    assert "'night'" not in error
 
 
 @pytest.mark.parametrize("name", ["minutes", "mebibytes", "pause_seconds"])
@@ -2895,3 +2897,38 @@ def test_site_keeps_aliases_and_merge_overrides(machine, file):
     code, out, err = invoke(file, "--check")
     assert (code, err) == (0, "")
     assert "updated every night" in out and "every hour" in out
+
+
+@pytest.mark.parametrize("flags", [(), ("--check",)])
+@pytest.mark.parametrize(
+    ("old", "new", "field"),
+    [
+        ("model-key", "MARKER_MARKER", "models.answer.keySecret"),
+        (
+            "models.example/v1",
+            "models.example/?token=MARKER_MARKER",
+            "models.answer.address",
+        ),
+        ("model-key", "[MARKER_MARKER", "YAML"),
+        ("monitoringKeepsLogs", "MARKER_MARKER", "setting"),
+        ("model-key", "MARKER_MARKER\n    other: value", "keySecret"),
+        ("model-key", "MARKER_MARKER\n    api: openai", "api"),
+    ],
+)
+def test_settings_do_not_print_secrets(machine, file, flags, old, new, field):
+    file.write_text(file.read_text().replace(old, new))
+    status, out, err = invoke(file, *flags)
+    assert status == 1 and not machine.changes
+    assert "MARKER_MARKER" not in out + err
+    assert field in err
+    if field == "models.answer.keySecret":
+        assert "Kubernetes Secret" in err and "key entry" in err
+
+
+def test_a_pasted_key_that_looks_like_a_name_stays_private(machine, file):
+    marker = "invented-marker-79"
+    file.write_text(file.read_text().replace("model-key", marker))
+    status, out, err = invoke(file)
+    assert status == 1 and not machine.changes
+    assert marker not in out + err
+    assert "keySecret" in err

@@ -259,7 +259,7 @@ def test_preview_with_agents_does_not_need_their_keys(machine, file, agents):
 
 def test_the_key_of_a_service_must_be_there(machine, file, agents):
     del machine.objects["secret", "maps-key"]
-    assert "the Secret maps-key has no key" in refused(file, machine)
+    assert "the Secret named by keySecret has no key" in refused(file, machine)
 
 
 def test_a_tool_key_restarts_only_the_api(machine, file, agents, tmp_path):
@@ -291,7 +291,7 @@ def test_a_key_that_the_site_cannot_read_stops_here(
     data = {"key": base64.b64encode(key.encode()).decode()}
     machine.objects["secret", name] = {"data": data}
     error = refused(file, machine)
-    assert f"the key in the Secret {name} isn't one word" in error
+    assert "the key in the Secret named by keySecret isn't one word" in error
     assert not key.strip() or key.strip() not in error
 
 
