@@ -36,7 +36,11 @@ from depositarai.api.conversation.overview.reply import (
     OverviewEngine,
     SummaryReply,
 )
-from depositarai.api.conversation.planning import PlannerDecision
+from depositarai.api.conversation.planning import (
+    NoPlan,
+    PlannerDecision,
+    PlanSearch,
+)
 from depositarai.api.conversation.show_flow import picture
 from depositarai.api.conversation.turn.ask import Reply
 from depositarai.api.conversation.turn.roles import KINDS
@@ -133,6 +137,34 @@ def test_without_count_the_original_planner_browses_by_format(monkeypatch):
     payload = backend.calls[1][1]
     assert "count" not in str(payload["reply_schema"])
     assert not payload.get("counts")
+
+
+@pytest.mark.parametrize("extra", [False, True])
+def test_a_judged_flow_requires_one_plain_step(extra):
+    plan = rows()
+    planner = next(row for row in plan if row["id"] == "plan")
+    if extra:
+        plan.append({**plan[-1], "id": "second"})
+        planner["class"] = f"{__name__}.TwoFallbacks"
+        planner["next"]["other"] = "second"
+    else:
+        plan = plan[:4] + plan[-3:-1]
+        plan[3]["class"] = f"{__name__}.NoFallback"
+        plan[3]["next"] = {"answered": "end"}
+    with pytest.raises(SettingsError, match="NoPlan"):
+        prepare(plan, MessagePiece)
+
+
+class NoFallback(MessagePiece):
+    Input = Judged
+    Output: ClassVar = {"answered": TurnResponse}
+
+    async def run(self, turn, value):
+        return "answered", turn.response("unavailable", UNAVAILABLE)
+
+
+class TwoFallbacks(PlanSearch):
+    Output: ClassVar = {**PlanSearch.Output, "other": NoPlan}
 
 
 def test_every_step_must_be_reachable():

@@ -157,7 +157,26 @@ def prepare(
         expected = start.__name__ if isinstance(start, type) else "Request"
         raise SettingsError(f"row 1: class: start with Input = {expected}")
     _check(steps, first, finish)
+    if base is MessagePiece:
+        _check_fallback(steps)
     return steps
+
+
+def _check_fallback(steps: dict[str, PlacedPiece]):
+    # Steps import this module to declare their inputs and outputs.
+    from .message import Judged
+    from .planning import NoPlan
+
+    if not any(
+        Judged in step.piece.Output.values() for step in steps.values()
+    ):
+        return
+    entries = sum(step.piece.Input is NoPlan for step in steps.values())
+    if entries != 1:
+        raise SettingsError(
+            "For a full queue, a flow returning Judged needs exactly "
+            "one step with Input = NoPlan."
+        )
 
 
 def _check(steps: dict[str, PlacedPiece[_Turn]], first: str, finish: type):
