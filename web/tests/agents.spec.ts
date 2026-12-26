@@ -5,6 +5,7 @@ import { expect, test } from "@playwright/test";
 import type { Access } from "../src/api/endpoints";
 import type { AgentAnswer, PublicSession } from "../src/generated/public-types";
 import { anonymousAccess, privateAccess } from "./access-fixture";
+import { activeAlert, anonymousAccess, privateAccess } from "./access-fixture";
 import { ask, searchEnded } from "./ask";
 
 const attack = "<img src=x onerror=alert(1)>";
@@ -224,7 +225,7 @@ test("an invalid question comes back for editing without a retry", async ({
   const button = page.getByRole("button", { name: title.zh, exact: true });
   await button.click();
   await ask(page, question);
-  await expect(page.getByRole("alert")).toContainText("請修改後再試");
+  await expect(activeAlert(page)).toContainText("請修改後再試");
   await expect(page.getByRole("textbox")).toHaveValue(question);
   await expect(page.getByRole("button", { name: "重試這次搜尋" })).toHaveCount(
     0,

@@ -6,7 +6,7 @@ import { expect, test } from "@playwright/test";
 
 import type { Reply } from "../src/api/endpoints";
 import type { ConditionEdit } from "../src/api/turn";
-import { anonymousAccess } from "./access-fixture";
+import { activeAlert, anonymousAccess } from "./access-fixture";
 import { searchEnded } from "./ask";
 import {
   apply,
@@ -550,7 +550,7 @@ test("a challenged condition edit keeps the result and selected years until re-v
   await start.selectOption("2024");
   await end.selectOption("2024");
   await byName(page, "套用").click();
-  const alert = page.getByRole("alert");
+  const alert = page.locator(".access-unavailable");
   await expect(alert).toContainText("條件未套用");
   await expect(alert).toContainText(
     "需要重新完成瀏覽器驗證，驗證後會重新開始搜尋",
@@ -715,7 +715,7 @@ for (const operation of ["remove", "update"] as const) {
       expectTime(reply, "2023");
       await expect(byName(page, "修改條件：2023 年")).toBeVisible();
     }
-    await expect(page.getByRole("alert")).toHaveCount(0);
+    await expect(activeAlert(page)).toHaveCount(0);
     await searchEnded(page);
     expect(attempts[0]).toMatch(/^v2:2:[a-f0-9]{32}$/);
     expect(attempts).toEqual([attempts[0], attempts[0]]);

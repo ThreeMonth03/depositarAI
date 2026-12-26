@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
-import { privateAccess } from "./access-fixture";
+import { activeAlert, privateAccess } from "./access-fixture";
 import {
   fixture,
   reply,
@@ -91,9 +91,9 @@ test("a citation that can't be saved says so", async ({ page }) => {
   await useSite(page);
   await page.goto("/?lang=en");
   await search(page);
-  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(activeAlert(page)).toHaveCount(0);
   await page.locator(".cite").first().press("Enter");
-  await expect(page.getByRole("alert")).toHaveText(
+  await expect(activeAlert(page)).toHaveText(
     "Couldn’t download the citation. Try again.",
   );
 });

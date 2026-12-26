@@ -7,6 +7,7 @@ import type {
   PublicTurnReply,
 } from "../src/generated/public-types";
 import { privateAccess } from "./access-fixture";
+import { activeAlert, privateAccess } from "./access-fixture";
 import { searchEnded } from "./ask";
 
 function reply(version: number, referenceDate: string): Reply {
@@ -263,7 +264,7 @@ for (const outcome of ["success", "unavailable", "identity_refused"] as const)
       await pendingTurn;
       await page.clock.runFor(5000);
       const expiryMessage = "先前的搜尋已到期，可以重新送出保留的問題。";
-      const expired = page.getByRole("alert");
+      const expired = page.locator(".state-notice");
       await expect(expired.locator("p").first()).toHaveText(expiryMessage);
       await expect(page.locator(".transcript")).not.toContainText(
         /河川水質|只要 CSV/,
@@ -295,7 +296,7 @@ for (const outcome of ["success", "unavailable", "identity_refused"] as const)
       ]);
 
       await submit(page, "氣候");
-      await expect(page.getByRole("alert")).toHaveCount(0);
+      await expect(activeAlert(page)).toHaveCount(0);
       await expect(page.locator(".message")).toHaveCount(2);
       await expect(page.locator(".result-card")).toHaveCount(1);
       await helpLink.click();
@@ -639,7 +640,7 @@ test("a stale reply is a protocol error and never restores the old session", asy
   await expect(question).toContainText("「最近」指多久？");
 
   await submit(page, "最近一年");
-  await expect(page.getByRole("alert")).toContainText("連線中斷");
+  await expect(activeAlert(page)).toContainText("連線中斷");
   // The failed turn adds its question only; no assistant reply is committed.
   await expect(page.locator(".message")).toHaveCount(5);
   await expect(page.locator(".message.assistant")).toHaveCount(2);
@@ -655,7 +656,7 @@ test("a stale reply is a protocol error and never restores the old session", asy
   await page.getByRole("button", { name: "＋ 新搜尋" }).click();
   await expect(page.locator(".message")).toHaveCount(0);
   await expect(page.locator(".result-card")).toHaveCount(0);
-  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(activeAlert(page)).toHaveCount(0);
 
   await submit(page, RIVER);
   await expect(page.locator(".message")).toHaveCount(2);
@@ -953,7 +954,7 @@ for (const failure of [
     await submit(page, "只要 CSV");
     const retry = page.getByRole("button", { name: "重試這次搜尋" });
     if (failure === "during lookup") {
-      await expect(page.getByRole("alert")).toContainText(
+      await expect(activeAlert(page)).toContainText(
         "搜尋已到期或狀態不同步，請開始新搜尋。",
       );
       await expect(input).toBeDisabled();

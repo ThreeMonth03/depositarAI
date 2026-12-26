@@ -2,6 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import { namesSubject } from "../src/crisis-lines";
+import { activeAlert } from "./access-fixture";
 import { ask } from "./ask";
 
 const languages = {
@@ -203,7 +204,7 @@ test("shows the line above an error", async ({ page }) => {
     }),
   );
   await ask(page, "自殺防治", 15_000);
-  await expect(page.getByRole("alert")).toBeVisible();
+  await expect(activeAlert(page)).toBeVisible();
   await expect(numbers(page)).toHaveText(NUMBERS);
   await expect(page.locator(".turn-announcement")).toContainText("1925");
 });

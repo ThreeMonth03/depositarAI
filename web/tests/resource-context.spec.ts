@@ -11,7 +11,7 @@ import type {
   PublicVersionResource,
 } from "../src/generated/public-types";
 import en from "../src/locale-en";
-import { privateAccess } from "./access-fixture";
+import { activeAlert, privateAccess } from "./access-fixture";
 import { results, sampleCards } from "./english-fixture";
 
 const csv: ResourceContext = {
@@ -517,7 +517,7 @@ for (const { name, context } of invalidContexts)
   }) => {
     await mockSearch(page, context);
     await ask(page);
-    await expect(page.getByRole("alert")).toContainText("請開始新搜尋");
+    await expect(activeAlert(page)).toContainText("請開始新搜尋");
     await expect(page.locator(".result-card")).toHaveCount(0);
     await expect(
       page.getByRole("textbox", { name: "搜尋或追問" }),

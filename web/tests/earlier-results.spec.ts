@@ -3,6 +3,7 @@ import { expect, test } from "@playwright/test";
 
 import { readReload } from "../src/search/reload";
 import { anonymousAccess } from "./access-fixture";
+import { activeAlert, anonymousAccess } from "./access-fixture";
 import { searchEnded } from "./ask";
 import {
   advance,
@@ -453,7 +454,7 @@ for (const cause of ["offline", "503", "invalid", "timeout"])
       return route.fallback();
     });
     await page.reload();
-    await expect(page.getByRole("alert")).toContainText("couldn’t load");
+    await expect(activeAlert(page)).toContainText("couldn’t load");
     await expect(advance(page)).toBeDisabled();
     expect(await handle(page)).toMatch(/^\d+:english-fixture$/);
     expect(reads).toBe(1);
@@ -523,7 +524,7 @@ for (const outcome of endings) {
     });
     await page.reload();
     if (outcome === "empty" || outcome === "expired") {
-      await expect(page.getByRole("alert")).toContainText("no longer kept");
+      await expect(activeAlert(page)).toContainText("no longer kept");
     } else await expect(retry(page)).toBeVisible();
     if (outcome === "abandon")
       await page.getByRole("button", { name: "Start a new search" }).click();
@@ -533,11 +534,11 @@ for (const outcome of endings) {
         route.fulfill({ json: anonymousAccess }),
       );
       await retry(page).click();
-      const alert = page.getByRole("alert");
+      const alert = activeAlert(page);
       await expect(alert).toContainText("access was renewed");
     }
     if (outcome === "deadline")
-      await expect(page.getByRole("alert")).toContainText("no longer kept");
+      await expect(activeAlert(page)).toContainText("no longer kept");
     await expect(advance(page)).toBeEnabled();
     expect(await handle(page)).toBeNull();
     expect(reads).toBe(1);
@@ -569,7 +570,7 @@ test("a reload after sleep says that the search has ended", async ({
   // The clock of the computer goes on while it sleeps. A timer doesn't.
   await page.clock.setSystemTime(new Date("2026-12-24T13:00:00Z"));
   await page.reload();
-  await expect(page.getByRole("alert")).toContainText("no longer kept");
+  await expect(activeAlert(page)).toContainText("no longer kept");
   await expect(advance(page)).toBeEnabled();
   expect(await handle(page)).toBeNull();
 });
@@ -669,7 +670,7 @@ test("a dropped search loses its button without offering a retry", async ({
     }),
   );
   await action(page, 1).press("Enter");
-  await expect(page.getByRole("alert")).toContainText("no longer kept");
+  await expect(activeAlert(page)).toContainText("no longer kept");
   await expect(action(page, 1)).toHaveCount(0);
   await expect(page.getByRole("button", { name: /retry/i })).toHaveCount(0);
   await searchEnded(page);

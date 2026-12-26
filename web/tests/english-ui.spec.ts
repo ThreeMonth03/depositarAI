@@ -407,7 +407,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
         );
         await page.goto("/");
         await search(page);
-        const alert = page.getByRole("alert");
+        const alert = page.locator(".state-notice");
         await expect(alert).toContainText("We couldn’t complete your search.");
         await alert
           .getByRole("button", { name: "Try this search again" })

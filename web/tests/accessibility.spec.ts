@@ -448,14 +448,14 @@ test("new results, condition omissions and errors update live semantics once per
       characterData: true,
       childList: true,
     });
-    new MutationObserver((entries) => {
-      for (const entry of entries)
-        for (const node of entry.addedNodes)
-          if (node instanceof Element && node.getAttribute("role") === "alert")
-            updates.alerts.push(node.querySelector("p")?.textContent ?? "");
-    }).observe(document.body, { subtree: true, childList: true });
+    const alert = document.querySelector('[role="alert"]')!;
+    new MutationObserver(() => {
+      if (alert.textContent) updates.alerts.push(alert.textContent);
+    }).observe(alert, { subtree: true, characterData: true, childList: true });
     return updates;
   });
+  const alert = page.getByRole("alert");
+  await expect(alert).toBeEmpty();
   await expect(page.locator(".turn-announcement")).toHaveAttribute(
     "aria-live",
     "polite",
@@ -482,6 +482,8 @@ test("new results, condition omissions and errors update live semantics once per
   await ask(page, errorQuery);
   await expectFocusMark(page.getByRole("button", { name: "重試這次搜尋" }));
 
+  await expect(alert).toHaveText("搜尋服務維護中，請稍後再試。");
+  await expect(alert.getByRole("button")).toHaveCount(0);
   expect(await readChanges.jsonValue()).toEqual({
     turns: [
       "找到 2 筆高度相關。",

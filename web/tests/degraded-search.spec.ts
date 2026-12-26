@@ -1,6 +1,8 @@
 import type { APIRequestContext, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
+import { activeAlert } from "./access-fixture";
+
 async function submit(page: Page, query: string) {
   const composer = page.getByRole("textbox", { name: "搜尋或追問" });
   await composer.fill(query);
@@ -106,7 +108,7 @@ test("a full queue retries a follow-up with its filters", async ({
     "保留：2024 年",
   );
   await expect(page.locator(".message.user")).toHaveCount(2);
-  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(activeAlert(page)).toHaveCount(0);
 });
 
 test("after three busy retries the visitor can keep the search", async ({
@@ -129,7 +131,7 @@ test("after three busy retries the visitor can keep the search", async ({
     });
   });
   await submit(page, "只要 2024 年");
-  const alert = page.getByRole("alert");
+  const alert = page.locator(".state-notice");
   await expect(alert).toContainText("這次沒有修改條件", { timeout: 15_000 });
   await expect(alert.locator(".retry-countdown")).toHaveText(
     "現在可以按「重試這次搜尋」。",
@@ -162,7 +164,9 @@ test("a follow-up that never got a place still shows the help numbers", async ({
     }),
   );
   await submit(page, "自殺率");
-  await expect(page.getByRole("alert")).toBeVisible({ timeout: 15_000 });
+  await expect(activeAlert(page)).toBeVisible({
+    timeout: 15_000,
+  });
   await expect(page.locator(".help-note")).toBeVisible();
   await expect(page.locator(".help-note")).toHaveCount(1);
 });

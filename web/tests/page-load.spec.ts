@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { expect as baseExpect, test } from "@playwright/test";
 
-import { privateAccess } from "./access-fixture";
+import { activeAlert, privateAccess } from "./access-fixture";
 
 // A page that loads again by itself takes a few seconds longer.
 const expect = baseExpect.configure({ timeout: 10_000 });
@@ -72,7 +72,7 @@ for (const locale of locales)
     const other = notices[locale === "en" ? "zh-TW" : "en"];
     const seen = await refuse(page, program, 2);
     await page.goto(`/?lang=${locale}`);
-    const notice = page.getByRole("alert");
+    const notice = activeAlert(page);
     await expect(notice).toContainText(notices[locale].text, {
       useInnerText: true,
     });
@@ -92,7 +92,7 @@ test("the page does not reload itself without storage", async ({ page }) => {
   });
   const seen = await refuse(page, program, Infinity);
   await page.goto("/");
-  await expect(page.getByRole("alert")).toBeVisible();
+  await expect(activeAlert(page)).toBeVisible();
   await page.waitForTimeout(latestReloadMs);
   expect(seen).toEqual({ loads: 1, refused: 1 });
 });
@@ -100,7 +100,7 @@ test("the page does not reload itself without storage", async ({ page }) => {
 test("the notice appears below a page without its style", async ({ page }) => {
   await refuse(page, styles, Infinity);
   await page.goto("/");
-  await expect(page.getByRole("alert")).toBeVisible();
+  await expect(activeAlert(page)).toBeVisible();
   await expect(page.getByRole("main")).toBeVisible();
 });
 

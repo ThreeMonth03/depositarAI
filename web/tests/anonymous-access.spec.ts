@@ -6,12 +6,7 @@ import { fetchApi } from "../src/api/http";
 import { localize } from "../src/locale";
 import en from "../src/locale-en";
 import zhTW from "../src/locale-zh-tw";
-import {
-  anonymousAccess,
-  newSession,
-  rejectedReply,
-  submitRivers,
-} from "./access-fixture";
+import { activeAlert, anonymousAccess, newSession, rejectedReply, submitRivers } from "./access-fixture";
 
 async function expectNoLogin(page: Page) {
   await expect(page.getByRole("link", { name: /登入|登出/ })).toHaveCount(0);
@@ -81,7 +76,7 @@ for (const [code, retryAfter, message] of [
     });
     await page.goto("/");
     await submitRivers(page);
-    const alert = page.getByRole("alert");
+    const alert = page.locator(".state-notice");
     await expect(alert).toHaveText(new RegExp(`^${message}`));
     await expect(alert).not.toContainText("登入");
     await expectNoLogin(page);
@@ -110,7 +105,7 @@ test("the alert identifies the failed turn, not the open session", async ({
   });
   await page.goto("/");
   await submitRivers(page);
-  const alert = page.getByRole("alert");
+  const alert = page.locator(".state-notice");
   await expect(alert).toContainText("你的請求太大");
   await expect(alert).toContainText("參考編號 0123456789ab");
   await expect(alert).not.toContainText(id);
@@ -207,7 +202,7 @@ test("an anonymous identity refusal starts over instead of asking for login", as
   });
   await page.goto("/");
   await submitRivers(page);
-  await expect(page.getByRole("alert")).toContainText("請開始新搜尋");
+  await expect(activeAlert(page)).toContainText("請開始新搜尋");
   await expect(
     page.getByRole("heading", { name: "免費登入後開始搜尋" }),
   ).toHaveCount(0);
@@ -218,7 +213,7 @@ test("an anonymous identity refusal starts over instead of asking for login", as
       new PageTransitionEvent("pageshow", { persisted: true }),
     ),
   );
-  await expect(page.getByRole("alert")).toContainText("暫時無法確認使用狀態");
+  await expect(activeAlert(page)).toContainText("暫時無法確認使用狀態");
   await expectNoLogin(page);
 });
 
@@ -228,7 +223,7 @@ test("a user principal never enables search", async ({ page }) => {
     route.fulfill({ json: { ...anonymousAccess, principal: user } }),
   );
   await page.goto("/");
-  await expect(page.getByRole("alert")).toContainText("暫時無法確認使用狀態");
+  await expect(activeAlert(page)).toContainText("暫時無法確認使用狀態");
   await expect(
     page.getByRole("textbox", { name: "搜尋或追問" }),
   ).toBeDisabled();
@@ -255,7 +250,7 @@ for (const address of ["/auth/login", "https://attacker.example/login"])
     await page.goto("/");
     await submitRivers(page);
     await expect(page.locator(".assistant")).toContainText("測試搜尋回覆");
-    await expect(page.getByRole("alert")).toHaveCount(0);
+    await expect(activeAlert(page)).toHaveCount(0);
     await expectNoLogin(page);
     expect(await page.content()).not.toContain(address);
     expect(calls).toEqual(["/api/access", "/api/session", "/api/turn"]);

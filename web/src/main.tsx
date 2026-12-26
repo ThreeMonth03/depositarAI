@@ -329,7 +329,31 @@ function SearchBox({
   );
 }
 
-function SearchNotice({
+type NoticeProps = {
+  notice: Search["notice"];
+  resetButton?: ReactNode;
+  disabled: boolean;
+  resetting: boolean;
+  restart: RefObject<HTMLButtonElement | null>;
+  retry: RefObject<HTMLButtonElement | null>;
+  onRestart: () => void;
+  onRetry: () => void;
+};
+
+function SearchNotice(props: NoticeProps) {
+  const m = useMessages();
+  const { notice } = props;
+  return (
+    <div className={notice ? `state-notice ${notice.tone}` : "sr-only"}>
+      <p role="alert">{notice && localize(notice.message, m)}</p>
+      {notice && (
+        <NoticeActions {...props} notice={notice} key={notice.retry?.until} />
+      )}
+    </div>
+  );
+}
+
+function NoticeActions({
   notice,
   resetButton,
   disabled,
@@ -338,23 +362,13 @@ function SearchNotice({
   retry,
   onRestart,
   onRetry,
-}: {
-  notice: NonNullable<Search["notice"]>;
-  resetButton?: ReactNode;
-  disabled: boolean;
-  resetting: boolean;
-  restart: RefObject<HTMLButtonElement | null>;
-  retry: RefObject<HTMLButtonElement | null>;
-  onRestart: () => void;
-  onRetry: () => void;
-}) {
+}: NoticeProps & { notice: NonNullable<Search["notice"]> }) {
   const m = useMessages();
   const until = notice.retry?.until;
   const left = useRetryCountdown(until);
   const waiting = left > 0;
   return (
-    <div className={`state-notice ${notice.tone}`} role="alert">
-      <p>{localize(notice.message, m)}</p>
+    <>
       {until != null && (
         <p className="retry-countdown" aria-hidden={waiting}>
           {waiting ? m.retryLater(left) : m.retryNow}
@@ -378,7 +392,7 @@ function SearchNotice({
           </button>
         )}
       </div>
-    </div>
+    </>
   );
 }
 
@@ -547,31 +561,28 @@ function SearchApp() {
           <div className="notice-actions">{resetButton()}</div>
         )}
         {notice && help && !help.reply && <HelpNote />}
-        {notice && (
-          <SearchNotice
-            key={notice.retry?.until}
-            notice={notice}
-            resetButton={!hasConversation && resetButton()}
-            disabled={composerDisabled}
-            resetting={isResetting}
-            restart={focus.restart}
-            retry={focus.retry}
-            onRestart={() => {
-              focus.expectReset();
-              void reset();
-            }}
-            onRetry={() => {
-              const query = notice.retry?.query;
-              if (
-                query &&
-                !query.edit &&
-                composer.current?.getText() === query.text
-              )
-                composer.current.setText("");
-              retry();
-            }}
-          />
-        )}
+        <SearchNotice
+          notice={notice}
+          resetButton={!hasConversation && resetButton()}
+          disabled={composerDisabled}
+          resetting={isResetting}
+          restart={focus.restart}
+          retry={focus.retry}
+          onRestart={() => {
+            focus.expectReset();
+            void reset();
+          }}
+          onRetry={() => {
+            const query = notice?.retry?.query;
+            if (
+              query &&
+              !query.edit &&
+              composer.current?.getText() === query.text
+            )
+              composer.current.setText("");
+            retry();
+          }}
+        />
       </>
     );
   }

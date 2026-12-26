@@ -4,7 +4,7 @@ import { expect, test } from "@playwright/test";
 import type { Access } from "../src/api/endpoints";
 import { ApiError } from "../src/api/errors";
 import { retryWhileBusy } from "../src/api/turn";
-import { anonymousAccess, privateAccess } from "./access-fixture";
+import { activeAlert, anonymousAccess, privateAccess } from "./access-fixture";
 
 test("a busy search respects the full retry hint", async () => {
   const controller = new AbortController();
@@ -116,7 +116,7 @@ test("private mode: a busy search waits and retries with a fresh attempt", async
   release();
   await expect(page.locator(".results")).toHaveCount(1);
   await expect(box).toHaveValue("只要 CSV");
-  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(activeAlert(page)).toHaveCount(0);
   await expect(page.locator(".message.user")).toHaveCount(1);
   expect(bodies).toHaveLength(2);
   expect(bodies[1]).toEqual(bodies[0]);
@@ -149,7 +149,7 @@ for (const [name, access] of [["guest", anonymousAccess]] as const) {
       fullPage: true,
     });
     await expect(page.locator(".results")).toHaveCount(1);
-    await expect(page.getByRole("alert")).toHaveCount(0);
+    await expect(activeAlert(page)).toHaveCount(0);
     await expect(page.locator(".message.user")).toHaveCount(1);
     expect(bodies).toHaveLength(2);
     expect(bodies[1]).toEqual(bodies[0]);
@@ -166,7 +166,7 @@ for (const [name, access] of [["guest", anonymousAccess]] as const) {
     });
     await page.goto("/");
     await submit(page, "氣候");
-    const alert = page.getByRole("alert");
+    const alert = page.locator(".state-notice");
     await expect(alert).toContainText("服務正在處理其他搜尋", {
       timeout: 15_000,
     });
@@ -182,7 +182,7 @@ for (const [name, access] of [["guest", anonymousAccess]] as const) {
     expect(bodies).toHaveLength(4);
     await alert.getByRole("button", { name: "重試這次搜尋" }).click();
     await expect(page.locator(".results")).toHaveCount(1);
-    await expect(page.getByRole("alert")).toHaveCount(0);
+    await expect(activeAlert(page)).toHaveCount(0);
     await expect(page.locator(".message.user")).toHaveCount(1);
     expect(bodies).toHaveLength(5);
     for (const body of bodies) expect(body).toEqual(bodies[0]);
@@ -199,7 +199,7 @@ for (const code of ["session_busy", "rate_limited", "quota_exceeded"])
     });
     await page.goto("/");
     await submit(page, "氣候");
-    await expect(page.getByRole("alert")).toBeVisible();
+    await expect(activeAlert(page)).toBeVisible();
     await page.waitForTimeout(1500);
     expect(calls).toBe(1);
   });
@@ -216,12 +216,21 @@ test("the entry holds manual retry without announcing each tick", async ({
     ++calls === 1 ? busy(route, "rate_limited", 5) : route.continue(),
   );
   await page.goto("/");
+  const region = page.getByRole("alert");
+  await expect(region).toBeEmpty();
+  const original = await region.elementHandle();
   await submit(page, "氣候");
-  const alert = page.getByRole("alert");
+  const alert = page.locator(".state-notice");
   const button = alert.getByRole("button", { name: "重試這次搜尋" });
   await expect(button).toBeDisabled();
   const countdown = alert.locator(".retry-countdown");
   await expect(countdown).toHaveAttribute("aria-hidden", "true");
+  await expect(region).not.toBeEmpty();
+  await expect(region.getByRole("button")).toHaveCount(0);
+  await expect(region.locator(".retry-countdown")).toHaveCount(0);
+  expect(await region.evaluate((node, old) => node === old, original)).toBe(
+    true,
+  );
   await page.clock.runFor(4_500);
   await expect(button).toBeDisabled();
   expect(calls).toBe(1);
@@ -271,7 +280,7 @@ for (const locale of ["zh-TW", "en-US"])
       const box = page.getByRole("textbox");
       await box.fill("氣候");
       await box.press("Enter");
-      const alert = page.getByRole("alert");
+      const alert = page.locator(".state-notice");
       const button = alert.getByRole("button");
       await expect(button).toBeVisible({ timeout: 15_000 });
       const label = await button.innerText();
