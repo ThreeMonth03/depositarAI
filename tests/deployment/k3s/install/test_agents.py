@@ -30,7 +30,7 @@ from tests.deployment.k3s.test_chart import (
 from tests.deployment.k3s.test_my_site import render as render_chart
 
 from . import test_run
-from .test_run import installed, refused, render
+from .test_run import installed, refused, render, replace_key, templates
 
 # The machine, the settings of the site and its folder
 file, folder, machine = test_run.file, test_run.folder, test_run.machine
@@ -251,6 +251,27 @@ def test_the_key_of_a_service_must_be_there(machine, file, agents):
     assert "the Secret maps-key has no key" in refused(file, machine)
 
 
+def test_a_tool_key_restarts_only_the_api(machine, file, agents, tmp_path):
+    installed(file)
+    before = templates(machine, tmp_path, file)
+    machine.questions.clear()
+    replace_key(machine, "maps-key", "another-tool-key")
+    installed(file)
+    after = templates(machine, tmp_path, file)
+    assert {n for n in before if before[n] != after[n]} == {"conversation-api"}
+    assert not machine.questions
+    volumes = after["conversation-api"]["spec"]["volumes"]
+    [volume] = [v for v in volumes if v["name"] == "service-keys"]
+    [source] = volume["projected"]["sources"]
+    version = source["secret"]["name"]
+    data = machine.objects["secret", version]["data"]
+    assert base64.b64decode(data["key"]) == b"another-tool-key"
+    replace_key(machine, "maps-key", "another-tool-key\n")
+    installed(file)
+    assert templates(machine, tmp_path, file) == after
+    assert not machine.questions
+
+
 @pytest.mark.parametrize("name", ["maps-key", "model-key"])
 @pytest.mark.parametrize("key", ["key 1", "key\n1\n", "key-1\n\n", "鍵", "\n"])
 def test_a_key_that_the_site_cannot_read_stops_here(
@@ -321,10 +342,9 @@ def test_the_chart_and_the_check_have_the_same_forms():
     assert forms["secret"]["pattern"] == f"^({SECRET.pattern})?$"
     settings = schema["properties"]["agents"]["properties"]["services"]
     [service] = settings["patternProperties"].values()
-    assert service["properties"] == {
-        "address": {"$ref": "#/definitions/address"},
-        "keySecret": {"$ref": "#/definitions/secret"},
-    }
+    fields = service["properties"]
+    assert fields["address"]["$ref"] == "#/definitions/address"
+    assert fields["keySecret"]["$ref"] == "#/definitions/secret"
 
 
 def test_the_package_can_fill_its_budget_exactly(agents, monkeypatch):

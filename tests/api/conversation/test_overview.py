@@ -1061,6 +1061,24 @@ class ExplanationCheckTests(unittest.TestCase):
             [row["decision"] for row in stage["candidates"][:6]],
         )
 
+    def test_empty_confirmation_rejects_an_otherwise_kept_draft(self):
+        for confirmed in ([], None):
+            with self.subTest(confirmed=confirmed):
+                items, counts = overview.checked_sentences(
+                    [draft(1, "收錄溪流的水溫")],
+                    [dataset()],
+                    "找水質資料",
+                    english=False,
+                    confirmed_sources=confirmed,
+                )
+                if confirmed is None:
+                    self.assertEqual([1], items[0]["sources"])
+                    self.assertEqual(1, len(items))
+                    self.assertEqual({"kept": 1}, counts)
+                else:
+                    self.assertEqual([], items)
+                    self.assertEqual({"no_confirmed_source": 1}, counts)
+
     def test_the_counts_have_no_text(self):
         _, counts = overview.checked_sentences(
             [

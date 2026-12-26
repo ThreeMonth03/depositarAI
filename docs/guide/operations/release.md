@@ -289,6 +289,7 @@ have changed:
 | `sessions-settings`: the Redis of the open conversations | `session-redis` | |
 | `office-origin-settings`: the listener for the VM | `office-origin` | The site doesn't answer for a moment. |
 
+For a [model key](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/REFERENCE.md#replace-the-key-of-a-model-service), use `install`.
 If you change a ConfigMap or Secret that you made yourself, the next release restarts `public-edge`
 and `office-origin` if they read it. The switch in `inputs.entryMode` works without a restart.
 

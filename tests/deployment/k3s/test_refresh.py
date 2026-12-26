@@ -976,6 +976,33 @@ class RefreshTests(RefreshFixture):
         file["size"] = "120.0"
         self.assertEqual(self.run_window(day=17)["status"], "unchanged")
 
+    def test_refresh_validates_the_active_catalog_once_before_sync(self):
+        active = self.cfg["seed"]["manifest"]
+        self.extent(EXTENT_A)
+        self.rows[0]["internal_note"] = "new"
+
+        def active_reads():
+            return [
+                call
+                for call in load.call_args_list
+                if call.kwargs["expected_manifest_sha256"] == active
+            ]
+
+        def check_baseline(*args, **kwargs):
+            self.assertEqual(len(active_reads()), 1)
+            return self.sync_bundle(*args, **kwargs)
+
+        with (
+            patch.object(
+                CatalogBundle, "load", wraps=CatalogBundle.load
+            ) as load,
+            patch.object(sync, "sync", side_effect=check_baseline) as run,
+        ):
+            result = self.run_window()
+        run.assert_called_once()
+        self.assertEqual(len(active_reads()), 1)
+        self.assertEqual(result["status"], "unchanged")
+
     def test_stale_checkout_or_late_lock_cannot_start_a_refresh(self):
         self.set_window()
         self.cfg["seed"]["revision"] = "2" * 40

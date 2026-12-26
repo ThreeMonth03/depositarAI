@@ -4,7 +4,10 @@ import time
 from typing import TYPE_CHECKING, Any
 
 from depositarai.api.shared.backend import LocalBackend
-from depositarai.api.shared.backend_contract import BackendTimeout
+from depositarai.api.shared.backend_contract import (
+    BackendFailure,
+    BackendTimeout,
+)
 from depositarai.api.shared.config import Settings
 
 from .replay import publish_replay, start_capture
@@ -68,9 +71,7 @@ class SearchRun:
                 raise BackendTimeout("request deadline exhausted")
             # The offline agent tool runner has no backend.
             if self.backend is None:
-                raise AttributeError(
-                    "'NoneType' object has no attribute 'call'"
-                )
+                raise BackendFailure("No retrieval backend is available.")
             return await self.backend.call(
                 stage, payload, min(timeout, remaining)
             )

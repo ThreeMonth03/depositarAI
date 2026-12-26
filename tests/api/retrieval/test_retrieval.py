@@ -179,6 +179,12 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
         RetrievalResponse.model_validate(result)
         return result
 
+    async def test_search_without_a_backend_reports_unavailable(self):
+        self.engine = RetrievalEngine(None, self.settings)
+        result = await self.search()
+        self.assertEqual("unavailable", result["status"])
+        self.assertEqual(["retrieval_unavailable"], result["warnings"])
+
     async def test_filter_before_rerank_top_k_and_no_model_selection(self):
         self.backend.retrieval = report("氣候", count=3, conditions=CONDITIONS)
         self.backend.states = {

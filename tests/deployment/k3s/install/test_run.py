@@ -17,6 +17,7 @@ import sys
 import unittest
 from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from datetime import datetime, timedelta, timezone
+from hashlib import sha256
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from unittest.mock import patch
@@ -112,6 +113,7 @@ class Machine:
         self.values = {}
         self.settings = "{}"  # the file of the installed release
         self.asked = []  # the address of each model service that was asked
+        self.questions = []
         self.reply = completion('{"colour": "green"}')
         self.releases = []
         self.checks = []
@@ -154,6 +156,7 @@ class Machine:
     def send(self, request, **_limits):
         """Answer the question to a model service."""
         self.asked.append(request.url)
+        self.questions.append(request)
         return HTTPResponse(
             self.reply.status, (), self.reply.body, request.url
         )
@@ -215,7 +218,7 @@ class Machine:
                 every = settings.merged_values(
                     "site", ("-f", file.name), CHART / "values.yaml"
                 )
-            return json.dumps(every).encode()
+            return json.dumps(every | self.values).encode()
         rows = [
             {"name": "depositarai", "revision": number, "status": status}
             for number, status in enumerate(self.helm, 1)
@@ -1164,6 +1167,71 @@ def test_wrong_settings_stop_first(machine, folder, file):
     assert not list(folder.iterdir())
 
 
+def test_copied_defaults_stop_before_install_changes_anything(machine, file):
+    file.write_bytes((CHART / "values.yaml").read_bytes())
+    error = refused(file, machine)
+    for path in (
+        "onlyIndex",
+        "prepared",
+        "identity.uid",
+        "identity.manifest",
+        "inputs.entryTLS",
+        "inputs.queryCredentials",
+        "placement.nodeName",
+        "refresh.slot",
+        "storage.bundle",
+        "agents.services",
+        "inputChecksums",
+        "sourceRevision",
+    ):
+        assert f"{path}: " in error
+    assert "Delete it from your settings" in error
+    assert "inputs.catalogDownload" not in error
+    assert not machine.asked
+    assert all(words[0] == "helm" for words in machine.programs)
+
+
+def test_old_names_and_empty_values_stop_together(machine, file):
+    with file.open("a") as settings_file:
+        settings_file.write(
+            "cutover: {refreshSlot: null, office: {settings: private}}\n"
+            "inputs: {catalogTLS: '', catalogDownload: cache}\n"
+            "images: {web: private, office-origin: pin}\n"
+            "onlyIndex: false\n"
+        )
+    error = refused(file, machine)
+    for path in (
+        "refresh.slot",
+        "entry.proxy.settings",
+        "inputs.catalogTLS",
+        "images.web",
+        "onlyIndex",
+    ):
+        assert f"{path}: " in error
+    assert "private" not in error
+    assert "office-origin" not in error
+    assert "catalogDownload" not in error
+
+
+def test_blank_tables_cannot_remove_generated_values(machine, file):
+    text = file.read_text().replace(OFF, "refresh: ''")
+    file.write_text(text + "inputs:\nidentity: null\n")
+    error = refused(file, machine)
+    for path in ("inputs", "identity", "refresh"):
+        assert f"{path}: " in error
+
+
+def test_a_site_can_name_its_embedding_and_download(machine, file):
+    digest = "a" * 64
+    with file.open("a") as settings_file:
+        settings_file.write(
+            f"identity: {{embeddingManifest: {digest}}}\n"
+            "inputs: {catalogDownload: cache}\n"
+        )
+    installed(file)
+    assert machine.releases[-1][1]["identity"]["embeddingManifest"] == digest
+
+
 def test_install_reads_old_settings_without_editing_the_file(machine, file):
     original = file.read_text().replace("monitoringKeepsLogs:", "monitoring:")
     file.write_text(original + "cutover: {enabled: true}\n")
@@ -1205,6 +1273,137 @@ def test_only_other_models_are_asked_again(machine, file):
     file.write_text(text)
     assert "the service failed (HTTP 500)" in invoke(file)[2]
     assert len(machine.asked) == 2
+
+
+def templates(machine, tmp_path, file):
+    """Compare the whole Pod template, including its annotations."""
+    text = render(tmp_path, machine.releases[-1][1], file)
+    return {
+        row["metadata"]["name"]: row["spec"]["template"]
+        for row in yaml.safe_load_all(text)
+        if row["kind"] in {"Deployment", "StatefulSet", "Job"}
+    }
+
+
+def replace_key(machine, name, key):
+    data = {"key": base64.b64encode(key.encode()).decode()}
+    machine.objects["secret", name] = {"data": data}
+
+
+@pytest.mark.parametrize("role", ["answer", "scope", "summary"])
+def test_only_the_api_restarts_with_the_tested_key(
+    machine, tmp_path, file, role
+):
+    settings = yaml.safe_load(file.read_text())
+    roles = settings["models"]
+    for other in ("scope", "summary"):
+        roles[other] = roles["answer"] | {"keySecret": f"{other}-key"}
+        replace_key(machine, f"{other}-key", other)
+    file.write_text(yaml.safe_dump(settings))
+    installed(file)
+    before = templates(machine, tmp_path, file)
+    name = roles[role]["keySecret"]
+    key = "new-example-value"
+    replace_key(machine, name, key + "\n")
+    machine.questions.clear()
+    out = installed(file)
+    [question] = machine.questions
+    assert dict(question.headers)["Authorization"] == f"Bearer {key}"
+    assert json.loads(question.body)["messages"] == models.QUESTION["messages"]
+    after = templates(machine, tmp_path, file)
+    assert {n for n in before if before[n] != after[n]} == {"conversation-api"}
+    volumes = after["conversation-api"]["spec"]["volumes"]
+    [mounted] = [v for v in volumes if v["name"] == f"{role}-model-key"]
+    version = mounted["secret"]["secretName"]
+    stored = machine.objects["secret", version]
+    assert stored["immutable"]
+    assert base64.b64decode(stored["data"]["key"]) == key.encode()
+    shown = out + str(machine.programs) + str(machine.values) + str(after)
+    assert key not in shown and stored["data"]["key"] not in shown
+    assert sha256(key.encode()).hexdigest()[:16] not in shown
+    machine.reply = refusal(500)
+    for same in (key, key + "\n"):
+        replace_key(machine, name, same)
+        installed(file)
+        assert templates(machine, tmp_path, file) == after
+    assert machine.questions == [question]
+
+
+@pytest.mark.parametrize("status", [401, 403])
+@pytest.mark.parametrize("interrupted", [False, True])
+def test_a_refused_replacement_stops_even_before_rollback(
+    machine, file, folder, status, interrupted
+):
+    installed(file)
+    if interrupted:
+        machine.helm.append("pending-upgrade")
+    as_new(machine)
+    key = "refused-example-value"
+    replace_key(machine, "model-key", key)
+    machine.reply = HTTPResponse(status, (), key.encode(), "")
+    before = tree(folder)
+    result, out, err = invoke(file)
+    assert result == 1 and not machine.changes and not machine.releases
+    assert tree(folder) == before
+    assert "refused the key" in err and "model-key" in err
+    assert key not in out + err
+
+
+def test_a_missing_secret_leaves_the_site_running(machine, file, folder):
+    installed(file)
+    as_new(machine)
+    del machine.objects["secret", "model-key"]
+    before = tree(folder)
+    assert "the Secret model-key has no key" in refused(file, machine)
+    assert tree(folder) == before
+
+
+def test_the_api_gets_the_key_that_passed_even_if_the_source_changes(
+    machine, file, tmp_path
+):
+    installed(file)
+    replace_key(machine, "model-key", "tested-key")
+    send = machine.send
+
+    def change(request, **limits):
+        replace_key(machine, "model-key", "untested-key")
+        return send(request, **limits)
+
+    machine.send = change
+    installed(file)
+    after = templates(machine, tmp_path, file)
+    volumes = after["conversation-api"]["spec"]["volumes"]
+    [volume] = [v for v in volumes if v["name"] == "answer-model-key"]
+    name = volume["secret"]["secretName"]
+    data = machine.objects["secret", name]["data"]
+    assert base64.b64decode(data["key"]) == b"tested-key"
+    machine.reply = refusal(401)
+    as_new(machine)
+    assert "refused the key" in refused(file, machine)
+
+
+def test_the_same_key_has_a_private_name_on_each_site(machine, folder, file):
+    installed(file)
+    version = machine.values["inputs"]["serviceKeys"]["model-key"]
+    other = folder.parent / "other"
+    (other / "private").mkdir(parents=True, mode=0o700)
+    inputs.write(other / "private" / inputs.KEY_SALT, "0" * 64)
+    row = inputs.service_keys(other, {"model-key": "key"})["model-key"]
+    assert row["metadata"]["name"] != version
+    assert (
+        sha256(compact_json(row["data"]) + b"\n").hexdigest()[:16]
+        not in version
+    )
+
+
+def test_install_refuses_a_manual_override_of_the_tested_key(machine, file):
+    name = "servicekey-" + "f" * 64
+    with file.open("a") as settings:
+        settings.write(f"inputs: {{serviceKeys: {{model-key: {name}}}}}\n")
+    assert "inputs.serviceKeys: the commands set this" in refused(
+        file, machine
+    )
+    assert not machine.questions
 
 
 def test_two_runs_never_work_in_one_folder(machine, folder, file):

@@ -41,6 +41,14 @@ class SharedHTTPTransportTests(unittest.TestCase):
         )
         return transport
 
+    def test_bound_https_uses_the_default_tls_context(self):
+        transport = UrllibTransport(on_connect=mock.Mock())
+        with mock.patch.object(
+            http._BoundHTTPS, "do_open", return_value=mock.Mock(code=200)
+        ) as opened:
+            transport._opener.open("https://example.org/")
+        self.assertEqual({}, opened.call_args.kwargs)
+
     def test_invalid_bounds_fail_before_opening_a_connection(self):
         transport = self.transport(self.response())
         for timeout, cap in (

@@ -2560,6 +2560,16 @@ class CatalogBundleTests(unittest.TestCase):
             )
             parser.assert_not_called()
 
+        for title, expected in (
+            ("＜script＞alert(1)＜/script＞ Rain", "Rain"),
+            ("&amp;lt;b&amp;gt; Rain", "<b> Rain"),
+        ):
+            with self.subTest(title=title):
+                self.assertEqual(
+                    catalog_metadata._clean_text(title, "title", {}, "title"),
+                    expected,
+                )
+
         parser_failure = RuntimeError("synthetic parser close failure")
         counters = {}
         with (

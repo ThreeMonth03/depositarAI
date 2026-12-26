@@ -11,7 +11,7 @@ yourself.
 | A conversation: the questions, the conditions and the results | Session Redis | 30 minutes from its start, and about one hour longer in the file on the disk |
 | How often a visitor or a network has searched | Quota Redis | Until the counter ends, and about one hour longer in the file on the disk |
 | The browser check, with the network address and the start of the browser's name | Memory of Anubis, never on the disk | At most 35 minutes |
-| Each search, click and rating as an event. The question is masked, or also kept in full if you turn that on. | Logs of the Pods | Three files of 10 MiB for each container. A full file is deleted after a day or two. The one that is still being written stays until it is full, or until the Pod is replaced. |
+| One event per search, AI summary request, click and rating. The question is masked, or also kept in full if you turn that on. | Logs of the Pods | Three files of 10 MiB for each container. A full file is deleted after a day or two. The one that is still being written stays until it is full, or until the Pod is replaced. |
 | | Monitoring (Loki) | 1 year (365 days) |
 | Signs of abuse, and requests with network address and browser if you turn that on | Logs of the Pods, and of the office VM | As above |
 | | Monitoring (Loki) | 6 months (180 days) |
@@ -105,8 +105,8 @@ for both, because only the one who searched is likely to know them. Don't ask fo
 there is nothing in the record that you could compare it with.
 
 The monitoring keeps two kinds of logs, and Grafana shows them under two names. **Questions and
-feedback** has the searches, clicks and ratings. **Access and abuse** has the requests that the
-entry refused or found unusual.
+feedback** has the searches, requests for AI summaries, clicks and ratings.
+**Access and abuse** has the requests that the entry refused or found unusual.
 
 1. **Find the question.** In [Grafana](alarms.md#send-a-test-alarm), open **Explore** and choose
     **Questions and feedback**. Set the time to an hour before and after the search, and look for a
@@ -125,8 +125,8 @@ entry refused or found unusual.
     time. A telephone number or an e-mail address shows as `[PHONE]` or `[EMAIL]`, and you can look
     for that.
 
-2. **Look at everything that belongs to it.** This shows the searches, clicks and ratings of the
-   whole conversation:
+2. **Look at everything that belongs to it.** This shows the searches, requests
+   for AI summaries, clicks and ratings of the whole conversation:
 
     ```text
     {job=~".+"} |= "<session_id>"

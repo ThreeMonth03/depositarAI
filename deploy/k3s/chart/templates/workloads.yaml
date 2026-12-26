@@ -242,9 +242,10 @@ spec:
             secretName: {{ required "office origin TLS Secret required" $proxy.tls | quote }}
             defaultMode: 288
         {{- else if hasSuffix "ModelKey" $key }}
+        {{- $source := get (get $.Values.models (trimSuffix "ModelKey" $key)) "keySecret" }}
         - name: {{ $key | kebabcase }}
           secret:
-            secretName: {{ get (get $.Values.models (trimSuffix "ModelKey" $key)) "keySecret" | quote }}
+            secretName: {{ get $.Values.inputs.serviceKeys $source | default $source | quote }}
             defaultMode: 288
         {{- else if eq $key "serviceKeys" }}
         - name: service-keys
@@ -254,7 +255,7 @@ spec:
               {{- range $name, $service := $.Values.agents.services }}
               {{- with $service.keySecret }}
               - secret:
-                  name: {{ . | quote }}
+                  name: {{ get $.Values.inputs.serviceKeys . | default . | quote }}
                   items: [{key: key, path: {{ $name }}}]
               {{- end }}
               {{- end }}

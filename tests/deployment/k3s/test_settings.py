@@ -73,13 +73,15 @@ def site(monkeypatch, folder):
     objects = {"entry-old": {"abuse.js": "old line\n"}}
     reads, stored, empty = [], [], {}
 
-    def kubectl(tool, scope, action, arguments, *, timeout):
+    def kubectl(tool, scope, action, arguments, *, timeout, log_stderr=True):
         if action == "apply":
             assert (tool, arguments[0]) == ("kubectl", "--server-side")
             stored.append(json.loads(arguments[-1].read_text()))
             return b"applied\n"
         assert (tool, action) == ("kubectl", "get")
         kind, *name, _, _, output = arguments
+        if kind == "secret":
+            assert not log_stderr
         reads.append((kind, *name, output))
         if output == empty.get("output"):
             return b""
@@ -352,6 +354,38 @@ def test_helm_merges_the_options(tmp_path):
     settings.main("site", tmp_path, *options)
     assert (tmp_path / "settings.json").read_text() == "{}"
     assert not (tmp_path / "objects.json").exists()
+
+
+def test_release_checks_only_the_site_before_merging(tmp_path):
+    given = tmp_path / "site.yaml"
+    options = ("--check-site", "site", "-f", str(given))
+    # A site without a listener can supply its own names.
+    given.write_text(
+        "prepared: true\n"
+        "cutover: {nodeName: fixture, office: {tls: own}}\n"
+        "inputs: {entryTLS: own, gatewaySettings: own, catalogDownload: c}\n"
+        "images: {office-origin: pin}\n"
+    )
+    settings.main(*options)
+    with given.open("a") as file:
+        file.write(
+            "entry: {proxy: {precheck: true}}\n"
+            "sourceRevision: null\n"
+            "refresh: {slot: ''}\n"
+            "inputChecksums: {public-edge: hash}\n"
+        )
+    with pytest.raises(ValueError) as error:
+        settings.main(*options, "--set", "images.web=pin")
+    for path in (
+        "images.web",
+        "inputs.gatewaySettings",
+        "sourceRevision",
+        "refresh.slot",
+        "inputChecksums.public-edge",
+    ):
+        assert f"{path}: " in str(error.value)
+    assert "pin" not in str(error.value)
+    assert "entryTLS" not in str(error.value)
 
 
 def test_old_options_are_written_with_new_names(tmp_path):

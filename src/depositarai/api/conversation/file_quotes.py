@@ -163,6 +163,7 @@ async def best_passages(
     offered = await asyncio.to_thread(
         passages, turn.settings, records, question
     )
+    chosen = None
     if turn.settings.rerank_enabled and len(offered) > MAX_PASSAGES:
         try:
             order, _ = await turn.retrieval.reranker.rank_passages(
@@ -171,11 +172,12 @@ async def best_passages(
                 turn.call,
                 turn.deadline - REPLY_RESERVE_S - CHOICE_RESERVE_S,
             )
-            offered = [offered[index] for index in order]
+            chosen = [offered[index] for index in order[:MAX_PASSAGES]]
         except (BackendFailure, Busy, TypeError, ValueError) as error:
             _log_failure(turn, error, "rerank")
-    chosen = sorted(_select(offered, MAX_PASSAGES), key=itemgetter(0))
-    return [quote for _, quote in chosen]
+    if chosen is None:
+        chosen = _select(offered, MAX_PASSAGES)
+    return [quote for _, quote in sorted(chosen, key=itemgetter(0))]
 
 
 def _name(quote: FileQuote):

@@ -595,6 +595,32 @@ def test_dev_dispatch_preserves_container_and_slot_settings(
         assert argv[-4:-1] == ["bash", "scripts/ci/ci.sh", "--local"]
 
 
+def test_local_failure_tails_follow_all_results(tmp_path, monkeypatch, capsys):
+    names = ("lint", "public-diff", "secret-scan")
+    checks = {name: {"selected": True, "container": False} for name in names}
+    selection = {"checks": checks, "accounts": {}, "cpu_affinity": CPUS}
+    monkeypatch.setattr(ci_image_dev, "select", lambda *_: selection)
+    monkeypatch.setattr(ci_image_dev, "container_command", lambda *a, **kw: a)
+
+    def run(args, stdout, **_options):
+        name = args[4]
+        print(f"\033[32mreason {name}\033[0m\nCI_TEST_PROOF", file=stdout)
+        return subprocess.CompletedProcess(args, int(name in names))
+
+    monkeypatch.setattr(ci_image_dev.subprocess, "run", run)
+    report = dict.fromkeys(("base", "commit", "tree", "event"), "fixture")
+    paths = (ROOT, tmp_path, tmp_path, "image", report, tmp_path)
+    assert ci_image_dev.run_lanes(*paths) == 1
+    output = capsys.readouterr().out
+    assert output.count("reason lint") == 1
+    assert "CI_TEST_" not in output and "\033" not in output
+    for name in names:
+        assert output.index(f"{name}.log") < output.index("reason lint")
+        assert f'make ci-dev LANES="{name}"' in output
+    assert "reason public-diff" not in output
+    assert "reason secret-scan" not in output
+
+
 def test_ready_lanes_start_by_duration_and_manifest_order(
     tmp_path, monkeypatch
 ):

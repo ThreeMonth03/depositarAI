@@ -331,10 +331,9 @@ class Ready(PrivateView):
         readiness, retrieval = self.readiness, self.retrieval
         assert readiness is not None and retrieval is not None
         try:
-            with model_caller(request.scope["state"]["request_id"]):
-                report, _ = await asyncio.gather(
-                    readiness.check(), retrieval.facets.wait_for_preload()
-                )
+            report, _ = await asyncio.gather(
+                readiness.check(), retrieval.facets.wait_for_preload()
+            )
             return Response(report)
         except (BackendFailure, Busy):
             return error_response(503, request.scope["state"]["request_id"])

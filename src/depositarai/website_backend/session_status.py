@@ -141,7 +141,8 @@ async def session_status(
     if reply is not None:
         replayable = await _can_replay(reply, upstream)
         # During the check the session can end, advance, or lose its reply.
-        # Reconcile again against the store, including across Redis workers.
+        # Recheck across Redis workers. A lost or ineligible reply leaves
+        # only committed and the version.
         session, _, current = await sessions.reconcile(
             token, owner, version, attempts
         )

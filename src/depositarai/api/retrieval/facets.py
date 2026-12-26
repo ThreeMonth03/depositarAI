@@ -52,6 +52,14 @@ def _facet_size(value: Mapping[str, Any]):
     )
 
 
+def _in_turn(available: Mapping[str, Sequence[dict[str, Any]]]):
+    """Yield the best option of each field, then the second ones."""
+    for batch in zip_longest(*available.values()):
+        for name, option in zip(available, batch, strict=True):
+            if option is not None:
+                yield name, option
+
+
 def bounded_facets(
     options: Mapping[str, Sequence[dict[str, Any]]],
     conditions: Mapping[str, Any] | None,
@@ -69,16 +77,11 @@ def bounded_facets(
             key=_facet_order,
         )[: MAX_FACET_OPTIONS - len(facets[name])]
     remaining = budget - _facet_size(facets)
-    # Reserve applied choices first, then consider the highest count in each
-    # field before moving to lower-ranked options.
-    for batch in zip_longest(*available.values()):
-        for name, option in zip(available, batch, strict=True):
-            if option is None:
-                continue
-            size = _facet_size(option) + 1
-            if size <= remaining:
-                facets[name].append(option)
-                remaining -= size
+    for name, option in _in_turn(available):
+        size = _facet_size(option) + 1
+        if size <= remaining:
+            facets[name].append(option)
+            remaining -= size
     for items in facets.values():
         items.sort(key=_facet_order)
     return facets

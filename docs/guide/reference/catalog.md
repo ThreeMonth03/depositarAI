@@ -10,7 +10,7 @@ Every night, the [refresh](../operations/nightly-refresh.md) takes these steps:
 
 | Step | What happens | Code in `src/depositarai/` |
 | --- | --- | --- |
-| Download | The records of all public datasets are read twice and compared. Ten seconds pass between two requests, because the `robots.txt` of our source asks for it. | `operations/metadata_sync/download.py` |
+| Download | The records of all public datasets are read twice and compared. Ten seconds pass between two requests, because the `robots.txt` of our source asks for it. | `operations/metadata_sync/scan_pair.py` |
 | Build | A program leaves out contact details, works out period, formats and places, and writes a *bundle*: compressed JSON files with a manifest. | `catalog/build/builder.py` |
 | Vectors | The text of each dataset is cut into pieces, and the embedding model turns each piece into a vector. Unchanged datasets keep theirs. | `operations/catalog/writer.py` |
 | Index | OpenSearch gets a new index, which is checked and then locked. | `operations/catalog/build_index.py` |

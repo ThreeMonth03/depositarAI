@@ -89,6 +89,7 @@ def test_a_release_pulls_the_images_before_it_changes_the_site(run, tmp_path):
         "git status",
         "git merge-base",
         "git rev-parse",
+        "release.settings --check-site site -f private.yaml",
         "image_registry",
         "helm get values",
         f"release.run --check-refresh-units {tmp_path}/refresh",
@@ -110,7 +111,7 @@ def test_a_release_pulls_the_images_before_it_changes_the_site(run, tmp_path):
     for command, text in zip(commands, order, strict=True):
         assert text in command
     # Only the merger reads the options. Preview and upgrade use its files.
-    merged, preview = commands[8:10]
+    merged, preview = commands[9:11]
     assert f"--set-string sourceRevision={REVISION} -f " in merged
     assert "values.json -f private.yaml --set-file cutover.nodeName=" in merged
     assert merged.endswith(f"images.json --set-string {SLOT}")
@@ -275,6 +276,13 @@ def test_only_the_given_values_can_replace_the_installed_ones(run, tmp_path):
     assert values == {"images": {}}
 
 
+def test_a_file_on_its_own_is_still_checked(run):
+    result, commands = run("--only-given", root="", SITE_REFUSED="1")
+    assert result.returncode == 1
+    assert "release.settings --check-site" in commands[-1]
+    assert not any("image_registry" in line for line in commands)
+
+
 def test_a_host_with_a_refresh_timer_needs_the_refresh_root(run, tmp_path):
     units = tmp_path / ".config/systemd/user"
     units.mkdir(parents=True)
@@ -293,6 +301,7 @@ def test_a_host_with_a_refresh_timer_needs_the_refresh_root(run, tmp_path):
         ({"LOCAL_CHANGES": "?? deploy/k3s/new.yaml"}, "git status"),
         ({"NOT_ON_MAIN": "1"}, "git merge-base"),
         ({"NOT_PUBLISHED": "1"}, "image_registry"),
+        ({"SITE_REFUSED": "1"}, "release.settings --check-site"),
         ({"REFRESH_RUNS": "1"}, "--check-refresh-units"),
         ({"PENDING": "1"}, "--active-refresh-slot"),
         ({"NO_POLICY": "1"}, "release.settings site"),

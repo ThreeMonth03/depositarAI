@@ -492,6 +492,9 @@ is a tool like one of your own.
 `install` first does the same as `agents check`. If that finds a mistake, nothing changes. After each
 change in the folder, start it again. To take the agents out, delete the line and start it again.
 
+To [replace a tool key](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/REFERENCE.md#replace-the-key-of-a-model-service),
+use the name in `extensions.yaml`. Try the tool yourself, because `install` asks only models.
+
 - **The site gets the files that lie directly in the folder,** together at most 500 KB. Only you may
   see them, so Kubernetes keeps them in a Secret. The folder can't have another folder in it. Files
   whose name starts with a dot stay on your machine.

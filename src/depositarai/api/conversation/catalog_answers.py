@@ -1,4 +1,8 @@
-"""Resolve catalog questions from bounded, snapshot-bound resource evidence."""
+"""Find named datasets, answer card questions and identify file versions.
+
+Keep page ranks for shown cards and catalog order for groups of records.
+For one record, rank its files by the question before offering evidence.
+"""
 
 import asyncio
 import contextlib
@@ -348,10 +352,10 @@ def asks_licence(question: str):
 
 
 def evidence(settings: Settings, identifier: str, question: str):
-    """Return the entry of a dataset, and its files, the best ones first.
+    """Return evidence for one eligible dataset, or None if unavailable.
 
-    The third part is what the card says of the licence, if the question is
-    about it.
+    The tuple holds the document, summary, requested licence if any,
+    the best files for the question and all files in catalog order.
     """
     for document, metadata, _ in _catalog_rows(settings, (identifier,)):
         rows = _project(document, metadata["resources"])

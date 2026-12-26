@@ -16,6 +16,7 @@ from .mention_parts import Cue, Found, Mention, kept_or, same_clause
 from .wording import (
     NEAR_OTHER,
     is_connecting,
+    is_language_name,
     lifts_value,
     refusal,
 )
@@ -53,6 +54,9 @@ def read_places(text: str):
     occurrences = _place_occurrences(text, words, tokens, named)
     spans = {name: matches[0] for name, matches in occurrences.items()}
     for name, keys in named.items():
+        # "In English" can look like an unknown place.
+        if not keys and is_language_name(name):
+            continue
         nearby = kind == "near" and f"county:{around}" in keys
         end = _list_end(text, spans[name], sorted(spans.values()))
         cue = _place_cue(text, occurrences[name], end, nearby)

@@ -44,7 +44,7 @@
     }
   },
   "properties": {
-    "prepared": {},
+    "prepared": {"x-owner": "install"},
     "logCleanupConfirmed": {},
     "rawQuestionEvents": {},
     "restartNonce": {
@@ -52,24 +52,31 @@
       "additionalProperties": {"type": "string"}
     },
     "inputChecksums": {
+      "x-owner": "release",
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "office-origin": {"type": "string"}, "public-edge": {"type": "string"}
+        "office-origin": {"x-owner": "release", "type": "string"},
+        "public-edge": {"x-owner": "release", "type": "string"}
       }
     },
     "countryCollector": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "namespace": {}, "release": {}, "entrySettings": {}
+        "namespace": {},
+        "release": {},
+        "entrySettings": {"x-owner": "office"}
       }
     },
     "placement": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "nodeName": {}, "dataNodeLabel": {}, "gpuNodeLabel": {}, "gpuRuntimeClass": {}
+        "nodeName": {"x-owner": "install"},
+        "dataNodeLabel": {},
+        "gpuNodeLabel": {},
+        "gpuRuntimeClass": {}
       }
     },
     "models": {
@@ -121,7 +128,10 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "uid": {}, "gid": {}, "bundle": {}, "manifest": {},
+        "uid": {"x-owner": "install"},
+        "gid": {"x-owner": "install"},
+        "bundle": {"x-owner": "install"},
+        "manifest": {"x-owner": "install"},
         "embeddingManifest": {}
       }
     },
@@ -129,13 +139,30 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "modelCache": {}, "catalogBundle": {}, "catalogSettings": {},
-        "catalogDictionary": {}, "catalogDownload": {}, "catalogTLS": {},
-        "queryBinding": {}, "queryCredentials": {}, "eligibility": {},
-        "notice": {}, "sessionsSettings": {}, "sessionsCredentials": {},
-        "gatewaySettings": {}, "gatewayTLS": {}, "entrySettings": {},
-        "entryCredentials": {}, "entryTLS": {}, "entryMode": {},
-        "agents": {}
+        "modelCache": {"x-owner": "install"},
+        "catalogBundle": {"x-owner": "install"},
+        "catalogSettings": {"x-owner": "install"},
+        "catalogDictionary": {"x-owner": "install"},
+        "catalogDownload": {},
+        "catalogTLS": {"x-owner": "install"},
+        "queryBinding": {"x-owner": "install"},
+        "queryCredentials": {"x-owner": "install"},
+        "eligibility": {"x-owner": "install"},
+        "notice": {"x-owner": "install"},
+        "sessionsSettings": {"x-owner": "office"},
+        "sessionsCredentials": {"x-owner": "install"},
+        "gatewaySettings": {"x-owner": "office"},
+        "gatewayTLS": {"x-owner": "install"},
+        "entrySettings": {"x-owner": "office"},
+        "entryCredentials": {"x-owner": "install"},
+        "entryTLS": {"x-owner": "install"},
+        "entryMode": {"x-owner": "install"},
+        "agents": {"x-owner": "install"},
+        "serviceKeys": {
+          "x-owner": "install",
+          "type": "object",
+          "additionalProperties": {"type": "string", "pattern": "^servicekey-[0-9a-f]{64}$"}
+        }
       }
     },
     "agents": {
@@ -144,6 +171,7 @@
       "properties": {
         "folder": {"$ref": "#/definitions/folder"},
         "services": {
+          "x-owner": "install",
           "type": "object",
           "additionalProperties": false,
           "patternProperties": {
@@ -152,8 +180,14 @@
               "additionalProperties": false,
               "required": ["address"],
               "properties": {
-                "address": {"$ref": "#/definitions/address"},
-                "keySecret": {"$ref": "#/definitions/secret"}
+                "address": {
+                  "x-owner": "install",
+                  "$ref": "#/definitions/address"
+                },
+                "keySecret": {
+                  "x-owner": "install",
+                  "$ref": "#/definitions/secret"
+                }
               }
             }
           }
@@ -171,18 +205,28 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "quota_per_guest": {}, "quota_per_network": {}, "quota_global": {},
-        "quota_window_seconds": {}, "quota_guest_window_seconds": {},
-        "quota_network_window_seconds": {}, "quota_global_window_seconds": {},
-        "session_per_guest": {}, "session_per_network": {},
-        "session_global": {}, "session_window_seconds": {},
-        "abuse_allowlist": {}, "observability_access": {},
+        "quota_per_guest": {},
+        "quota_per_network": {},
+        "quota_global": {},
+        "quota_window_seconds": {},
+        "quota_guest_window_seconds": {},
+        "quota_network_window_seconds": {},
+        "quota_global_window_seconds": {},
+        "session_per_guest": {},
+        "session_per_network": {},
+        "session_global": {},
+        "session_window_seconds": {},
+        "abuse_allowlist": {},
+        "observability_access": {},
         "tightened_quotas": {
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "quota_per_guest": {}, "quota_per_network": {}, "quota_global": {},
-            "session_per_guest": {}, "session_per_network": {},
+            "quota_per_guest": {},
+            "quota_per_network": {},
+            "quota_global": {},
+            "session_per_guest": {},
+            "session_per_network": {},
             "session_global": {}
           }
         }
@@ -192,14 +236,18 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "metricsNamespace": {}, "metricsRelease": {}
+        "metricsNamespace": {},
+        "metricsRelease": {}
       }
     },
     "trace": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "enabled": {}, "expiryReady": {}, "hostPath": {}, "nodeHostname": {},
+        "enabled": {},
+        "expiryReady": {},
+        "hostPath": {},
+        "nodeHostname": {},
         "directory": {}
       }
     },
@@ -208,8 +256,15 @@
       "additionalProperties": false,
       "properties": {
         "folder": {"$ref": "#/definitions/folder"},
-        "bundle": {"type": "string", "pattern": "^[a-z0-9_/-]*$"},
-        "className": {"const": ""}, "index": {}, "sessions": {}, "quota": {}
+        "bundle": {
+          "x-owner": "install",
+          "type": "string",
+          "pattern": "^[a-z0-9_/-]*$"
+        },
+        "className": {"x-owner": "retired", "const": ""},
+        "index": {},
+        "sessions": {},
+        "quota": {}
       }
     },
     "entry": {
@@ -221,9 +276,14 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "precheck": {"type": "boolean"}, "enabled": {"type": "boolean"},
-            "bindAddress": {}, "bindPort": {}, "vmCIDR": {},
-            "clientFingerprints": {}, "settings": {}, "tls": {}
+            "precheck": {"type": "boolean"},
+            "enabled": {"type": "boolean"},
+            "bindAddress": {},
+            "bindPort": {},
+            "vmCIDR": {},
+            "clientFingerprints": {},
+            "settings": {"x-owner": "release"},
+            "tls": {}
           }
         }
       }
@@ -232,16 +292,19 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "enabled": {"const": false}, "tlsSecret": {}, "traefikNamespace": {},
-        "traefikPodLabel": {}
+        "enabled": {"x-owner": "retired", "const": false},
+        "tlsSecret": {"x-owner": "retired"},
+        "traefikNamespace": {"x-owner": "retired"},
+        "traefikPodLabel": {"x-owner": "retired"}
       }
     },
     "sourceRevision": {
+      "x-owner": "release",
       "type": "string",
       "pattern": "^(development|[0-9a-f]{40})$"
     },
     "site": {"type": ["string", "object", "null"]},
-    "onlyIndex": {"type": "boolean"},
+    "onlyIndex": {"x-owner": "command", "type": "boolean"},
     "operator": {
       "type": "object",
       "additionalProperties": false,
@@ -256,27 +319,28 @@
     "monitoringKeepsLogs": {"type": "boolean"},
     "images": {
       "type": "object",
-      "propertyNames": {
-        "enum": [
-          "conversation-api",
-          "filtered-embedding",
-          "office-origin",
-          "opensearch-search",
-          "public-edge",
-          "reranker",
-          "resource-extractor",
-          "scope-model",
-          "session-redis",
-          "web",
-          "web-nginx"
-        ]
-      }
+      "properties": {
+        "conversation-api": {"x-owner": "release"},
+        "filtered-embedding": {"x-owner": "release"},
+        "office-origin": {},
+        "opensearch-search": {"x-owner": "release"},
+        "public-edge": {"x-owner": "release"},
+        "reranker": {"x-owner": "release"},
+        "resource-extractor": {"x-owner": "release"},
+        "scope-model": {"x-owner": "release"},
+        "session-redis": {"x-owner": "release"},
+        "web": {"x-owner": "release"},
+        "web-nginx": {"x-owner": "release"}
+      },
+      "additionalProperties": false
     },
     "refresh": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "slot": {}, "user": {"type": "string"}, "enabled": {"type": "boolean"},
+        "slot": {"x-owner": "release"},
+        "user": {"type": "string"},
+        "enabled": {"type": "boolean"},
         "files": {
           "type": "object",
           "propertyNames": {"enum": ["per_night", "minutes", "mebibytes", "pause_seconds"]},

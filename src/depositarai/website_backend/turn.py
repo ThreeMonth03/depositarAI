@@ -320,21 +320,30 @@ def _finish_overview(
         trace.finish_overview(session, link, request, result)
 
 
-def _overview_ranks(request: OverviewRequest, card_ids: Sequence[str]):
-    ranks = {dataset_id: rank for rank, dataset_id in enumerate(card_ids, 1)}
-    if len(ranks) != len(card_ids) or not ranks.keys() >= set(
+def _page_ranks_for_sources(request: OverviewRequest, card_ids: Sequence[str]):
+    """Map sources in request order to page ranks, or reject a stale list."""
+    rank_by_id = {
+        dataset_id: rank for rank, dataset_id in enumerate(card_ids, 1)
+    }
+    if len(rank_by_id) != len(card_ids) or not rank_by_id.keys() >= set(
         request.dataset_ids
     ):
         return []
-    selected = [ranks[dataset_id] for dataset_id in request.dataset_ids]
-    return selected if selected == sorted(selected) else []
+    page_rank_by_source = [rank_by_id[key] for key in request.dataset_ids]
+    if page_rank_by_source != sorted(page_rank_by_source):
+        return []
+    return page_rank_by_source
 
 
-def _overview_sentences(result: OverviewResponse, ranks: Sequence[int]):
+def _overview_sentences(
+    result: OverviewResponse, page_rank_by_source: Sequence[int]
+):
     return [
         {
             "text": sentence.text,
-            "sources": [ranks[source - 1] for source in sentence.sources],
+            "sources": [
+                page_rank_by_source[source - 1] for source in sentence.sources
+            ],
         }
         for sentence in result.sentences
     ]
@@ -410,7 +419,10 @@ async def admitted_overview(
         return problem(409, "overview_unavailable")
     saved, session.overview = session.overview, None
     request = saved.model_copy(update={"locale": locale})
-    if not (ranks := _overview_ranks(request, session.previous_dataset_ids)):
+    page_rank_by_source = _page_ranks_for_sources(
+        request, session.previous_dataset_ids
+    )
+    if not page_rank_by_source:
         return problem(409, "overview_unavailable")
     link = _overview_link(trace, session)
     try:
@@ -434,19 +446,22 @@ async def admitted_overview(
         _finish_overview(trace, session, link, request, None)
         raise
     _finish_overview(trace, session, link, request, result)
-    return _overview_reply(result, ranks, version, problem, event)
+    return _overview_reply(
+        result, page_rank_by_source, version, problem, event
+    )
 
 
 def _overview_reply(
     result: OverviewResponse,
-    ranks: Sequence[int],
+    page_rank_by_source: Sequence[int],
     version: int,
     problem: Callable[..., WebsiteResponse],
     event: OverviewEvent,
 ):
     event.sentence_counts = result.counts
     if result.status == "unavailable" or any(
-        sentence.sources[-1] > len(ranks) for sentence in result.sentences
+        sentence.sources[-1] > len(page_rank_by_source)
+        for sentence in result.sentences
     ):
         return problem(503, "upstream_unavailable")
     event.outcome = "shown" if result.sentences else "none"
@@ -455,7 +470,7 @@ def _overview_reply(
             "version": version,
             "overview": {
                 "status": result.status,
-                "sentences": _overview_sentences(result, ranks),
+                "sentences": _overview_sentences(result, page_rank_by_source),
             },
         }
     )

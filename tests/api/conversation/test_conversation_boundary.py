@@ -919,22 +919,31 @@ class WorkflowAdmissionHTTPTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(200, (await self.overview()).status_code)
         self.assertEqual(1, self.started.count("conversation_overview"))
 
-    async def test_separate_summary_runs_during_a_search(self):
-        with patch.dict(
-            "os.environ", {"SEARCH_API_SUMMARY_ADDRESS": "https://other.test"}
+    async def test_summary_runs_during_a_search_when_capacity_allows(self):
+        for address, turns, answers in (
+            ("https://other.test", 1, 1),
+            ("", 2, 1),
+            ("", 1, 2),
         ):
-            app = create_app(self.settings, self.backend, queue=self.line)
-        async with (
-            httpx.AsyncClient(
-                transport=httpx.ASGITransport(app=app),
-                base_url="http://testserver",
-                headers=self.client.headers,
-            ) as client,
-            self.line.claim("search"),
-        ):
-            response = await self.overview(client)
-        self.assertEqual(200, response.status_code)
-        self.assertEqual(1, self.started.count("conversation_overview"))
+            with self.subTest(address, turns=turns, answers=answers):
+                settings = replace(
+                    self.settings, turn_slots=turns, answer_slots=answers
+                )
+                with patch.dict(
+                    "os.environ", {"SEARCH_API_SUMMARY_ADDRESS": address}
+                ):
+                    app = create_app(settings, self.backend, queue=self.line)
+                async with (
+                    httpx.AsyncClient(
+                        transport=httpx.ASGITransport(app=app),
+                        base_url="http://testserver",
+                        headers=self.client.headers,
+                    ) as client,
+                    self.line.claim("search"),
+                ):
+                    response = await self.overview(client)
+                self.assertEqual(200, response.status_code)
+        self.assertEqual(3, self.started.count("conversation_overview"))
 
     def assert_plain(self, response):
         """A turn the line cannot take is answered by a plain search."""

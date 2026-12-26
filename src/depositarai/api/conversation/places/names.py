@@ -36,7 +36,7 @@ _ENGLISH_NAME = re.compile(
     re.I,
 )
 _ENGLISH_INSTITUTION = re.compile(
-    r"\s+(?:University|Association|Foundation|Airlines|Government)\b"
+    r"\s+(?:University|Association|Foundation|Airlines|(?i:government))\b"
     r"|\s+(?:[A-Z][a-z-]+\s+){1,2}(?:Survey\b|\d+\b)"
 )
 _GENERIC_MODIFIER = re.compile(

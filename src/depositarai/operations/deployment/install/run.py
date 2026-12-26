@@ -39,7 +39,6 @@ from depositarai.operations.deployment.release.commands import (
     _require,
     _run,
 )
-from depositarai.operations.deployment.release.retired_settings import migrate
 from depositarai.operations.deployment.release.slot import stored_slot
 from depositarai.operations.shared.source_identity import (
     require_clean_revision,
@@ -48,7 +47,7 @@ from depositarai.secrets import SERVICE_KEY, one_line
 from depositarai.serialization import compact_json, strict_json
 from depositarai.site import read_site
 
-CHART = inputs.ROOT / "deploy/k3s/chart"
+CHART = settings.CHART
 NAMESPACE = os.environ.get("SITE_NAMESPACE", "depositarai")
 RELEASE = os.environ.get("HELM_RELEASE", "depositarai")
 SCOPE = ("--namespace", NAMESPACE)
@@ -66,8 +65,7 @@ WAY_IN = (
 def install(file: Path):
     own = "the site needs a namespace of its own, and not default"
     _require(NAMESPACE != "default", own)
-    # Remove after 2027-03-31: move only the overrides, before chart defaults.
-    overrides = migrate(settings.merged_values(NAMESPACE, ["-f", file]))
+    overrides = settings.site_overrides(NAMESPACE, ["-f", file], install=True)
     with NamedTemporaryFile() as normalized:
         normalized.write(compact_json(overrides))
         normalized.flush()
@@ -191,14 +189,15 @@ def _prepare(
     keys = {name: _read_key(name) for name in filter(None, keys)}
     owner = _owner(folder, {f"secret/{name}" for name in keys})
     last = _helm("list", "--all", "--filter", f"^{RELEASE}$")
-    deployed = _take_back(last, has_refresh_journal)
-    # The certificates can be renewed while a service has a bad day.
-    installed = _helm("get", "values", RELEASE, "--all") if deployed else {}
-    if values["models"] != installed.get("models"):
-        models.check(values["models"], keys)
+    deployed, versions = _preflight(
+        folder, values["models"], keys, last, has_refresh_journal
+    )
     _claim(folder, *owner)
     inputs.make_files(folder)
     objects = inputs.objects(folder) | inputs.lists(NAMESPACE) | own
+    names = _store_inputs(
+        folder, objects, versions or inputs.service_keys(folder, keys)
+    )
     volumes = {"modelCache": "models", "catalogBundle": "catalog"}
     volumes["catalogDictionary"] = "dictionary"
     manifest = values["identity"]["embeddingManifest"] or MODEL_DIGEST
@@ -212,12 +211,72 @@ def _prepare(
         "placement": {"nodeName": nodes[0]["metadata"]["name"]},
         "refresh": {"slot": "seed"},
         "agents": {"services": services},
-        "inputs": inputs.LISTS | volumes | _store(folder, objects),
+        "inputs": names | volumes,
     }
     restart = bool(last) and (
         not deployed or _replace_programs(folder, has_refresh_journal)
     )
     return made, restart
+
+
+def _preflight(
+    folder: Path,
+    roles: Mapping[str, Mapping[str, Any]],
+    keys: Mapping[str, str],
+    last: Sequence[Mapping[str, Any]],
+    has_refresh_journal: bool,
+):
+    """Test the keys before changing the site, even during recovery."""
+    deployed, rollback = _recovery(last, has_refresh_journal)
+    installed = {}
+    if deployed:
+        target = ("--revision", rollback) if rollback else ()
+        installed = _helm("get", "values", RELEASE, *target, "--all")
+    versions = inputs.service_keys(folder, keys)
+    _check_models(roles, keys, versions, installed)
+    if rollback:
+        _run("helm", SCOPE, "rollback", (RELEASE, rollback), timeout=300)
+    return deployed, versions
+
+
+def _check_models(
+    roles: Mapping[str, Mapping[str, Any]],
+    keys: Mapping[str, str],
+    versions: Mapping[str, Any],
+    installed: Mapping[str, Any],
+):
+    """Ask only the changed services, so a renewal can run during an outage."""
+    previous = installed.get("inputs", {}).get("serviceKeys", {})
+    changed = {
+        name
+        for name in keys
+        if name not in versions
+        or versions[name]["metadata"]["name"] != previous.get(name)
+    }
+    old = installed.get("models", {})
+    models.check(
+        {
+            role: model
+            for role, model in roles.items()
+            if model != old.get(role) or model.get("keySecret") in changed
+        },
+        keys,
+    )
+
+
+def _store_inputs(
+    folder: Path, objects: dict[str, Any], versions: Mapping[str, Any]
+):
+    """Store the checked keys once, even if multiple services share one."""
+    references = {
+        name: row["metadata"]["name"] for name, row in versions.items()
+    }
+    copies = {references[name]: row for name, row in versions.items()}
+    stored = _store(folder, objects | copies)
+    names: dict[str, Any] = inputs.LISTS | {k: stored[k] for k in objects}
+    if references:
+        names["serviceKeys"] = references
+    return names
 
 
 def _read_key(name: str):
@@ -313,8 +372,8 @@ def _helm(action: str, *words: str) -> Any:
     return strict_json(_run("helm", SCOPE, action, words, timeout=60))
 
 
-def _take_back(last: Sequence[Mapping[str, Any]], has_refresh_journal: bool):
-    """Undo a release that broke off and say whether we have a good one."""
+def _recovery(last: Sequence[Mapping[str, Any]], has_refresh_journal: bool):
+    """Find a good release and any rollback to do after the model tests."""
     api = _get("service", API)
     slot = api and api["spec"].get("selector", {}).get(SLOT)
     if not has_refresh_journal and api:
@@ -322,7 +381,7 @@ def _take_back(last: Sequence[Mapping[str, Any]], has_refresh_journal: bool):
             slot == "seed", "the nightly refresh has lost its refresh.json"
         )
     if last and last[0]["status"] == "deployed":
-        return True
+        return True, ""
     history = _helm("history", RELEASE) if last else []
     good = [
         int(row["revision"])
@@ -334,7 +393,7 @@ def _take_back(last: Sequence[Mapping[str, Any]], has_refresh_journal: bool):
             not has_refresh_journal,
             "no good Helm revision for the refreshed site",
         )
-        return False
+        return False, ""
 
     revision = str(max(good))
     if has_refresh_journal:
@@ -342,9 +401,8 @@ def _take_back(last: Sequence[Mapping[str, Any]], has_refresh_journal: bool):
         if slot != stored_slot(target):
             # A release first tells Helm the slot of the last refresh. If that
             # broke off, the next release goes on with it.
-            return True
-    _run("helm", SCOPE, "rollback", (RELEASE, revision), timeout=300)
-    return True
+            return True, ""
+    return True, revision
 
 
 def _replace_programs(folder: Path, has_refresh_journal: bool):

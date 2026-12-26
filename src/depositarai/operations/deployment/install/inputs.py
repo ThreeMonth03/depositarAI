@@ -72,7 +72,13 @@ SECRETS = {
         "hop/public-edge-hop.key",
     ],
 }
-PASSWORDS = ("api_key", "index-admin", *SECRETS["sessionsCredentials"])
+KEY_SALT = "service-key-salt"
+PASSWORDS = (
+    "api_key",
+    "index-admin",
+    KEY_SALT,
+    *SECRETS["sessionsCredentials"],
+)
 PASSWORDS += (*SECRETS["entryCredentials"],)
 
 
@@ -192,10 +198,25 @@ def _download_embedding(file: Path, folder: Path):
     import_embedding(file, folder)
 
 
-def secret(key: str, files: Mapping[str, bytes]):
+def secret(key: str, files: Mapping[str, bytes], *, salt: bytes | None = None):
     """Return a Secret for an input of the chart, with these files."""
     data = {name: b64encode(text).decode() for name, text in files.items()}
-    return {**stored(key.lower(), data), "kind": "Secret"}
+    return {**stored(key.lower(), data, salt=salt), "kind": "Secret"}
+
+
+def service_keys(folder: Path, keys: Mapping[str, str]):
+    """Name the immutable copies of the keys that passed the checks.
+
+    A first installation has no salt yet, so no key can count as installed.
+    """
+    path = folder / "private" / KEY_SALT
+    if not keys or not path.exists():
+        return {}
+    salt = bytes.fromhex(read_secret(path))
+    return {
+        name: secret("servicekey", {"key": key.encode()}, salt=salt)
+        for name, key in keys.items()
+    }
 
 
 def objects(folder: Path):

@@ -119,14 +119,12 @@ class _BoundHTTP(urllib.request.HTTPHandler):
 
 
 class _BoundHTTPS(urllib.request.HTTPSHandler):
-    _context: ssl.SSLContext
-
-    def __init__(self, on_connect: _OnConnect, context: ssl.SSLContext | None):
-        super().__init__(context=context)
+    def __init__(self, on_connect: _OnConnect):
+        super().__init__()
         self._connection = partial(_BoundTLSConnection, on_connect=on_connect)
 
     def https_open(self, req: urllib.request.Request):
-        return self.do_open(self._connection, req, context=self._context)
+        return self.do_open(self._connection, req)
 
 
 def _set_read_timeout(reader: ClientResponse | IO[bytes], remaining: float):
@@ -156,8 +154,10 @@ class UrllibTransport:
         on_connect: _OnConnect | None = None,
         context: ssl.SSLContext | None = None,
     ) -> None:
+        if on_connect is not None and context is not None:
+            raise ValueError("Use either on_connect or context.")
         handlers = (
-            [_BoundHTTP(on_connect), _BoundHTTPS(on_connect, context)]
+            [_BoundHTTP(on_connect), _BoundHTTPS(on_connect)]
             if on_connect is not None
             else [urllib.request.HTTPSHandler(context=context)]
         )

@@ -29,6 +29,7 @@ case $command in
     printf '%s\n' web@sha256:new "${RERANKER_OFF-reranker@sha256:same}"
     exit "${VALUE_REFUSED:-0}"
     ;;
+  *release.settings\ --check-site\ *) exit "${SITE_REFUSED:-0}" ;;
   *release.settings\ *)
     [[ $4 != --pull-only ]] || shift
     cp -- "$5/values.json" "$COMMAND_LOG.values"

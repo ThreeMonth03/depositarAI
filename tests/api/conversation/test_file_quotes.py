@@ -631,7 +631,7 @@ def test_three_pdfs_leave_room_for_the_passage_at_rank_82(
 
 
 @pytest.mark.parametrize("rerank", [False, True])
-def test_one_place_per_dataset_in_the_final_twelve(
+def test_only_unranked_passages_reserve_a_place_per_dataset(
     ask: Callable[..., TurnResponse],
     ask_with: Callable[..., tuple[TurnResponse, list[str]]],
     rerank: bool,
@@ -658,7 +658,7 @@ def test_one_place_per_dataset_in_the_final_twelve(
     assert offered[:11] == [q.text for q in wells[:11]]
     assert len(offered) == 12
     if rerank:
-        assert "溫度計" in offered[-1]
+        assert offered[-1] == wells[11].text
     else:
         assert offered[-1] == "測站、水深"
 

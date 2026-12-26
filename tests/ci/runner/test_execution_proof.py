@@ -30,7 +30,7 @@ def test_dispatch_checks_the_suites_of_the_local_command(monkeypatch):
     monkeypatch.setattr(ci_job, "run_job", run)
     assert ci_job.run(Namespace(id="fixture", local=True)) == 0
     argv = ["bash", "-eo", "pipefail", "-c", "make other-test"]
-    run.assert_called_once_with(argv, ["pytest/fixture"])
+    run.assert_called_once_with(argv, ["pytest/fixture"], "fixture")
 
 
 @pytest.fixture(params=RUNNERS)
@@ -69,16 +69,22 @@ def test_complete_runner_records(count_fixture):
     assert not errors
 
 
-def test_proof_failure_keeps_counts_and_prints_a_fix(capsys):
+def test_proof_failure_keeps_counts_and_prints_a_fix(
+    capsys, tmp_path, monkeypatch
+):
+    summary = tmp_path / "summary"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
     status = run_job(
         ["bash", "-c", 'echo "CI_TEST_PROOF pytest probe 2 1 0"'],
         ["pytest/probe"],
+        "probe",
     )
     output = capsys.readouterr()
     counts = {"pytest": {"executed": 1, "selected": 2, "skipped": 0}}
     assert f"CI_TEST_COUNTS {json.dumps(counts)}\n" in output.out
     assert status == 1
     assert "Fix: run every selected test" in output.err
+    assert "differs from selected" in summary.read_text()
 
 
 def test_original_exit_status_is_preserved():

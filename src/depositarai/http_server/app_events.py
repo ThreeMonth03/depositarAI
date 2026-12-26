@@ -30,8 +30,10 @@ _EMAIL = re.compile(
     r"(?:\.[a-z0-9-]+)+",
     re.IGNORECASE | re.ASCII,
 )
-_NATIONAL_ID = re.compile(
-    r"(?<![a-z0-9])[a-z][12][0-9]{8}(?![a-z0-9])",
+# National IDs and both residence permit formats, including mistyped
+# check digits. Keep the same boundaries for all three.
+_TAIWAN_ID = re.compile(
+    r"(?<![a-z0-9])[a-z][1289a-z][0-9]{8}(?![a-z0-9])",
     re.IGNORECASE | re.ASCII,
 )
 _PHONE = re.compile(
@@ -48,10 +50,10 @@ _PHONE = re.compile(
 
 
 def redact(text: str) -> str:
-    """Mask contact and national-ID patterns in the analysis copy."""
+    """Mask contact and Taiwanese ID patterns in the analysis copy."""
     text = unicodedata.normalize("NFKC", text)
     text = _EMAIL.sub("[EMAIL]", text)
-    text = _NATIONAL_ID.sub("[TAIWAN_ID]", text)
+    text = _TAIWAN_ID.sub("[TAIWAN_ID]", text)
     return _PHONE.sub("[PHONE]", text)
 
 

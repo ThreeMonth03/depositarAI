@@ -110,6 +110,21 @@ class ConditionMessageTests(ConversationHTTPCase):
                     ["eng"], value["state"]["language"]["include"]
                 )
 
+    def test_a_timeout_cannot_reverse_a_language_request(self):
+        state = {"topic": "水質", "language": formats(["zho"])}
+        self.backend.plan = BackendTimeout("synthetic")
+        for query, phrase in (
+            ("English only", "English"),
+            ("只要英文的", "英文"),
+            ("只要英文資料", "英文資料"),
+        ):
+            with self.subTest(query):
+                status, _, reply = self.outcome(query, state)
+                self.assertEqual("ok", status)
+                self.assertEqual(state["language"], reply["state"]["language"])
+                (notice,) = reply["notices"]
+                self.assertIn(phrase, notice)
+
     def test_language_and_format_keep_the_subject_and_year(self):
         for query, topic in (
             ("English only, CSV", "English"),
@@ -127,22 +142,38 @@ class ConditionMessageTests(ConversationHTTPCase):
                 self.assertEqual(STOPS["topic"], reply["state"]["topic"])
 
     def test_a_switch_ends_old_filters_with_or_without_a_new_one(self):
-        for query, roles, expected in (
-            ("search for otters instead", {}, {}),
-            (
-                "search for otters instead, PDF only",
-                {"1": "only"},
-                {"formats": formats(["PDF"])},
-            ),
+        state = {
+            "topic": "水質",
+            "place": "prefer:10009",
+            "time": {"start": "2023", "end": "2023"},
+            "formats": formats(["CSV"]),
+        }
+        for query, topic, fmt in (
+            ("改找石虎，要 CSV", "石虎", "CSV"),
+            ("改找石虎的 CSV 資料", "石虎", "CSV"),
+            ("重新找石虎", "石虎", None),
+            ("換個題目，找石虎", "石虎", None),
+            ("New topic, glaciers", "glaciers", None),
+            ("search for otters instead", "otters", None),
+            ("search for otters instead, PDF only", "otters", "PDF"),
+            ("我說的是石虎", "石虎", None),
         ):
             with self.subTest(query):
                 self.backend.plan = {
                     "kind": "replace",
-                    "topic": "otters",
-                    "roles": roles,
+                    "topic": topic,
+                    "roles": {"1": "only"} if fmt else {},
                 }
-                reply = self.assert_condition_search(query, STOPS, **expected)
-                self.assertEqual("otters", reply["state"]["topic"])
+                status, _, reply = self.outcome(query, state)
+                self.assertEqual("ok", status, reply)
+                expected = state.copy() if query == "我說的是石虎" else {}
+                if fmt:
+                    expected["formats"] = formats([fmt])
+                expected["topic"] = topic
+                self.assertEqual(
+                    SearchState.model_validate(expected).model_dump(),
+                    reply["state"],
+                )
 
     def offered_roles(self):
         """Return the choices for the first condition in each question."""

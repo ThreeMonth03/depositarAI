@@ -90,7 +90,7 @@ function maskedInShort(keepsOriginals: Facts["keepsOriginals"]) {
   if (keepsOriginals === false)
     return (
       <p data-promise="masked-before-saving">
-        符合常見格式的電子郵件、電話號碼和臺灣身分證字號，會在儲存前遮蔽。姓名、地址等其他內容不會遮蔽，請避免輸入。
+        符合常見格式的電子郵件、電話號碼、臺灣身分證字號和居留證號，會在儲存前遮蔽。姓名、地址等其他內容不會遮蔽，請避免輸入。
       </p>
     );
   return (
@@ -506,7 +506,7 @@ const summaryRecord: ReactNode[] = [
 
 function masked(keepsOriginals: Facts["keepsOriginals"]) {
   const formats =
-    "提問和條件中，符合電子郵件、電話號碼或臺灣身分證字號格式的內容會先遮蔽";
+    "提問和條件中，符合電子郵件、電話號碼、臺灣身分證字號或居留證號格式的內容會先遮蔽";
   if (keepsOriginals === false)
     return (
       <p data-promise="only-masked-kept">
