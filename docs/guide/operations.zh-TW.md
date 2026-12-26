@@ -65,7 +65,7 @@ kubectl --namespace "$SITE_NAMESPACE" get pods
 | `unchanged` | 來源沒有影響搜尋的變更。 | 與上一列相同。 |
 | `deferred` | 時間或主機資源不足，因此當晚沒有切換，網站繼續使用舊資料。 | `last_success_at` 在 50 小時以內時，無須處理。超過 50 小時，或這個欄位是空的，就須查明原因。 |
 | `skipped` | 當晚的第一次執行在初期中斷。每晚更新每天只會開始一次。 | 與 `deferred` 相同。 |
-| `paused` | 每晚更新已暫停，等待你確認。 | 請依照[暫停原因](operations/nightly-refresh.md#it-has-paused)處理。若顯示 `refresh_unconfirmed_missing`，表示網站無法確認所有缺少的資料集，例如來源仍將其中一筆列為公開。你確認來源無誤後，請用 `k3s-difference --accept` [接受這次差異](operations/nightly-refresh.md#accept-a-large-change)，讓更新繼續。 |
+| `paused` | 每晚更新已暫停，等待你確認。 | 請依照[暫停原因](operations/nightly-refresh.md#it-has-paused)處理。 |
 | `failed` | 每晚更新發生錯誤，或沒有在預定的時間開始。網站通常會繼續使用舊資料。 | 查看紀錄，找出停在哪個步驟。 |
 
 如果檔案中有 `next_step`，請依照其中的指示處理。失敗的詳細原因在每晚更新的紀錄中：[`stage`](operations/nightly-refresh.md#see-whether-it-worked) 是停止的步驟，`reason` 或 `exception` 是失敗的原因。無論每晚更新以哪個帳號執行，都可以用下列指令查看紀錄：
@@ -225,7 +225,7 @@ sudo install -m 600 -o "$(id -un)" /etc/rancher/k3s/k3s.yaml ~/.kube/depositarai
 
 如果發布者已將資料集刪除或改為不公開，每小時的檢查會自動將它移出搜尋。不過，如果其他程式正在使用同一個鎖，檢查就會略過這一次，檢查也可能失敗。因此遇到重要的資料集時，請自行搜尋確認。如果仍找得到，就使用上述指令。未啟用每晚更新的網站也能使用這個指令。這類網站沒有每小時的檢查，因此所有不應出現的資料集都須由你自行移除。
 
-資料集重新公開後，網站要先重新讀取它，才會自動恢復顯示。若上一份資料集目錄仍保留不同的舊內容，網站可能一直隱藏這筆資料集。你確認兩份內容後，可以用 `withdrawals … remove` 解除隱藏。你手動移除的資料集須由你恢復。
+資料集重新公開後會自動恢復，但不會馬上出現，要先由每晚更新重新讀取。如果上一份資料集目錄還留有它的不同內容，這筆資料集會繼續隱藏，直到那份目錄被換掉。資料變動不多時，可能要等好幾週。如果舊內容可以公開，請用 `withdrawals … remove` 提早恢復。你手動移除的資料集不會自動恢復，須由你恢復。
 
 ## 處理告警
 
@@ -264,4 +264,4 @@ Grafana 的告警信在結尾的 **Last Ping Body** 下方，另有一行文字�
 
 在[設定電子郵件通知](operations/alarms-by-e-mail.zh-TW.md)之前，Grafana 的告警只會顯示在 Grafana 中。設定完成後，可以[傳送測試告警](operations/alarms-by-e-mail.zh-TW.md#send-a-test-alarm)，確認能收到通知。
 
-<!-- English: 50ea26b40515 -->
+<!-- English: e7293c68ffeb -->

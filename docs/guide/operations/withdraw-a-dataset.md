@@ -24,9 +24,8 @@ you take out by hand, because the list is gone if the disk is gone.
 
 A dataset that the hourly check has taken out comes back by itself once it is public again, but not at
 once. A catalog can still hold its old text. So it stays hidden until the catalog in use has read it
-again. If the previous catalog holds different text from before the withdrawal, it stays hidden until
-that copy is replaced. If you have checked both copies, you can use `withdrawals … remove` to end
-the wait.
+again. If the previous catalog holds another text of it, it stays hidden until that catalog is
+replaced. If its old text may be shown again, `withdrawals … remove` ends the wait.
 
 ## If it can't be taken out
 
@@ -58,7 +57,7 @@ page](release.md#show-the-maintenance-page) until it is repaired.**
 
 The hourly check has the same causes. In `waiting_for_refresh`, its line counts the datasets that are
 public again but still hidden. `site` shows this number too, and `withdrawals "$REFRESH_CONFIG" list`
-names them. Without another change the previous catalog can stay in use indefinitely.
+names them. A night without changes keeps the previous catalog, so they wait longer.
 
 If `k3s_refresh_catalog_file_failed` comes after the line of the command or of the check, visitors
 can't download the catalog as a file until the next check that works. With `older_file_not_deleted`,

@@ -49,7 +49,6 @@ def report(waiting: Set[str]):
         result["message"] = (
             "Public again, but still hidden: a catalog can hold the old "
             "text. A dataset comes back when the catalog in use has read it "
-            "again and no older copy holds different text from before "
-            "the withdrawal."
+            "again and the previous catalog holds no other text of it."
         )
     return result
