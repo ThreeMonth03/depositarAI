@@ -31,8 +31,9 @@ export const usage = (example?: string, literal?: boolean) => ({
       )}
       {literal ? (
         <p>
-          Choose a period the data covers or draw an area on the map. This site
-          doesn’t translate your words and doesn’t answer questions.
+          Above the results, you can choose a period or draw an area on the map.
+          A new search clears them. This site doesn’t translate your words and
+          doesn’t answer questions.
         </p>
       ) : (
         <p>
@@ -177,7 +178,10 @@ export const results = (literal?: boolean) => ({
         that manage references, such as Zotero.
       </p>
       {literal ? (
-        <p>“Copy link” shares your search words only.</p>
+        <p>
+          “Copy link” shares the words that you searched for, without your
+          filters.
+        </p>
       ) : (
         <p>
           “Copy link” shares your first question. “Copy current search” turns

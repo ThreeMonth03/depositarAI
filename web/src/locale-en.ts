@@ -109,9 +109,11 @@ const en = (site: string, siteTitle: string): Messages => ({
   csvInstructions:
     "Save the file as data.csv to preview its first five rows as text.",
   csvRows: (count: string) => `First ${count} rows`,
-  csvReadError: "Check the file, encoding and CSV format.",
-  csvWidthError: "Unexpected column count.",
-  csvShortError: "Expected at least two data rows.",
+  csvReadError:
+    "The file can’t be read this way. Check that it is the file from the catalog.",
+  csvWidthError:
+    "The file has another number of columns than the catalog says.",
+  csvShortError: "The file has fewer than two rows of data.",
   copyCode: (language: string) => `Copy ${language}`,
   codeCopied: "Copied",
   copyCodeByHand: "Copying failed. Select the code and copy it yourself.",
@@ -144,7 +146,7 @@ const en = (site: string, siteTitle: string): Messages => ({
     shared: "Column names shared with other datasets",
     noShared: "No shared column names in the preview",
     repeated:
-      "Some columns in this file have the same name, or differ only in upper and lower case.",
+      "Some columns have the same name, or names that differ only in capital letters.",
     version: "Version",
     identifier: "Dataset ID",
     save: "Download comparison (.txt)",
@@ -630,9 +632,9 @@ const en = (site: string, siteTitle: string): Messages => ({
   literal: {
     label: "Search dataset titles and descriptions",
     resumedSearch: "You can return to an earlier search.",
-    turnResultMissing: "Results unavailable. Search again.",
+    turnResultMissing: "The results are no longer here. Please search again.",
     siteDescription: `Search ${site} datasets.`,
-    linkCopied: "Copied your search words.",
+    linkCopied: "Link copied. It contains the words you searched for.",
     examples: [{ label: "Water quality", query: "water quality" }],
   },
   searchExamples: [

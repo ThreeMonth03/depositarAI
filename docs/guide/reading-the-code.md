@@ -45,8 +45,8 @@ To change the flow, change an arrow in `flow.yaml`, or name a subclass there.
 When the API starts, it checks that each step gets the type that it takes.
 
 An operator can do the same without a change in this repository, with a `flow.yaml` beside their
-`extensions.yaml`. That file needs only the list they change.
-Use `literal` without a language model, or `message` and `summary` otherwise. Their class
+`extensions.yaml`. That file needs only the list that they change: `message` or `summary`, or
+`literal` for a site without a language model. Their class
 imports `MessagePiece` or `SummaryPiece` from `depositarai.api.conversation.flow`, and its input type
 from the file of the step before it. Unlike `depositarai.extension`, these can change with every
 version. A site without agents still needs `extensions.yaml`, with only `{}` in it. The command

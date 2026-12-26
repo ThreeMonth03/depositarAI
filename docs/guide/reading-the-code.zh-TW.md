@@ -33,7 +33,7 @@
 
 若要更改流程，請修改 `flow.yaml` 中的連線，或撰寫 `MessagePiece` 或 `SummaryPiece` 的子類別，再將它寫入 `flow.yaml`。搜尋 API 啟動時會檢查每個步驟收到的資料型別是否正確。
 
-網站經營者也可以在 `extensions.yaml` 旁放一份自己的 `flow.yaml`，不必修改本專案。檔案裡只需要寫出要更改的清單。沒有語言模型時用 `literal`，其餘網站用 `message` 和 `summary`。自己的類別從 `depositarai.api.conversation.flow` 匯入 `MessagePiece` 或 `SummaryPiece`，資料型別則從前一個步驟所在的檔案匯入。這些內容和 `depositarai.extension` 不同，每次改版都可能改變。網站即使沒有代理，仍然需要 `extensions.yaml`，內容只要寫 `{}`。`install` 指令會將它轉換為搜尋 API 讀取的 `extensions.json`。
+網站經營者也可以在 `extensions.yaml` 旁放一份自己的 `flow.yaml`，不必修改本專案。檔案裡只需要寫出要更改的清單，也就是 `message` 或 `summary`。沒有語言模型的網站則使用 `literal`。自己的類別從 `depositarai.api.conversation.flow` 匯入 `MessagePiece` 或 `SummaryPiece`，資料型別則從前一個步驟所在的檔案匯入。這些內容和 `depositarai.extension` 不同，每次改版都可能改變。網站即使沒有代理，仍然需要 `extensions.yaml`，內容只要寫 `{}`。`install` 指令會將它轉換為搜尋 API 讀取的 `extensions.json`。
 
 例如，可以用 `MessagePiece[PlannedSearch]` 加入搜尋詞 `search_words`，搜尋的主題不會改變。頁面語言由 `turn.locale` 取得。
 
@@ -311,4 +311,4 @@ make test TESTS="tests/website_backend tests/deployment/public_entry"
 [flow.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/flow.py
 [flow.yaml]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/flow.yaml
 
-<!-- English: 883547b051b5 -->
+<!-- English: b258dbbed42a -->

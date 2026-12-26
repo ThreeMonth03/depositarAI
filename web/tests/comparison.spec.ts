@@ -120,8 +120,8 @@ test("shared names use datasets, not duplicate files or preview gaps", () => {
     const csv = widths.find(({ label }) => label === m.csvExcerpt);
     expect(csv?.values[1]).toContain(
       language === en
-        ? "Some columns in this file have the same name, or differ only in upper and lower case."
-        : "這個檔案有欄位名稱相同，或只差在大小寫。",
+        ? "Some columns have the same name, or names that differ only in capital letters."
+        : "有些欄位名稱相同，或只有大小寫不同。",
     );
     cards[1].resource_context = [{ ...file, columns: ["date"] }];
   }

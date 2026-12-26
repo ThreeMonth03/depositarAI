@@ -141,8 +141,9 @@ const deletion = (facts: Facts) => ({
         request={(address) =>
           facts.features.literal_search ? (
             <>
-              To request deletion, write to {address} with the approximate time
-              and filters.
+              If you want us to delete one, you can write to {address}. Please
+              give the approximate time and the filters that you set. We will
+              tell you within 30 days whether we delete it.
             </>
           ) : (
             <>
@@ -568,9 +569,7 @@ const searchEvents = ({ keepsOriginals, days, features }: Facts) => ({
             ]),
             [
               "You open a result or give feedback",
-              features.literal_search
-                ? "Time, clicks, helpfulness, relevance, IDs, rank and previous feedback."
-                : "The time; whether you opened a result, rated the answer as helpful or not, or marked a result as irrelevant; the IDs of the request, the search and the turn; the dataset and its rank; your earlier choice, if you changed your feedback",
+              `The time; whether you opened a result, rated ${features.literal_search ? "the results" : "the answer"} as helpful or not, or marked a result as irrelevant; the IDs of the request, the search and the turn; the dataset and its rank; your earlier choice, if you changed your feedback`,
             ],
           ]}
         />
@@ -618,7 +617,11 @@ const activeSearch = ({ features }: Facts) => ({
   content: (
     <>
       {features.literal_search ? (
-        <p>The server keeps your topic, filters, results and latest reply.</p>
+        <p>
+          The server holds the topic of your search, your filters, the results
+          and its latest reply, so that you get your results back after a lost
+          connection.
+        </p>
       ) : (
         <p>
           The server holds your current filters, the results, its latest reply
