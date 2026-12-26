@@ -411,6 +411,48 @@ class RereadTests(PendingExtractionFixture):
         self.night(17)
         self.assertEqual([], self.requests)
 
+    def test_replaced_files_lose_the_old_text_even_if_reading_fails(self):
+        shorter, empty, protected, broken = files = [
+            file_entry(n) for n in range(4)
+        ]
+        self.add_files(shorter, empty, protected)
+        self.add_files(broken)
+        self.cfg["files"] = {"reread_per_night": 4}
+        with patch.object(pending_extraction, "READER_VERSION", 1):
+            self.night()
+        self.assertEqual(4, len(self.texts()))
+        for file in files:
+            self.contents[file["url"]] += b" corrected"
+
+        def answer(raw):
+            if raw == self.contents[shorter["url"]]:
+                return report_of(raw, "水溫")
+            if raw == self.contents[empty["url"]]:
+                return report_of(
+                    raw, status="empty_text", may_require_ocr=True
+                )
+            if raw == self.contents[protected["url"]]:
+                return report_of(
+                    raw, status="parse_error", password_required=True
+                )
+            raise TimeoutError
+
+        self.answer = answer
+        result, _ = self.night(16)
+        self.assertEqual(0, result["files"]["kept"])
+        self.assertEqual({shorter["id"]: "水溫"}, self.texts())
+        tried = self.tried()
+        self.assertEqual("empty", tried[empty["id"]]["status"])
+        self.assertEqual("protected", tried[protected["id"]]["reason"])
+        self.assertEqual("reader-timeout", tried[broken["id"]]["reason"])
+        for file in files[1:]:
+            self.assertNotIn("profile_sha256", tried[file["id"]])
+        self.night(17)
+        self.assertEqual({shorter["id"]: "水溫"}, self.texts())
+        self.assertEqual(
+            [ROBOTS, broken["url"]], [u for u, _ in self.requests]
+        )
+
     def test_unchanged_reread_leaves_room_for_a_new_file(self):
         self.add_files(file_entry(1))
         with patch.object(pending_extraction, "READER_VERSION", 1):
