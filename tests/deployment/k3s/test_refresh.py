@@ -1729,6 +1729,42 @@ class RefreshTests(RefreshFixture):
         self.assertFalse(file.exists())
         self.assertIn("k3s_refresh_catalog_file_failed", stderr.getvalue())
 
+    def test_busy_export_leaves_the_download_and_alarm_alone(self):
+        self.set_window()
+        self.run_cli()
+        path = refresh_export.offered(self.root)
+        before = path.read_bytes()
+        with (
+            private_io.locked_directory(self.root),
+            patch.object(refresh_status, "record_download") as alarm,
+            redirect_stderr(StringIO()) as stderr,
+        ):
+            refresh_export.replace_outdated(self.root / "config.json")
+        self.assertEqual(before, path.read_bytes())
+        alarm.assert_not_called()
+        self.assertEqual("", stderr.getvalue())
+
+    def test_export_failure_removes_the_file_before_releasing_the_lock(self):
+        self.set_window()
+        self.run_cli()
+        path = refresh_export.offered(self.root)
+        original = Path.unlink
+
+        def remove(file, **kwargs):
+            if file == path:
+                with self.assertRaises(BlockingIOError):
+                    with private_io.locked_directory(self.root):
+                        pass
+            original(file, **kwargs)
+
+        with (
+            patch.object(Path, "unlink", remove),
+            patch.object(watchdog, "routed_inputs", side_effect=OSError),
+            redirect_stderr(StringIO()),
+        ):
+            refresh_export.replace_outdated(self.root / "config.json")
+        self.assertFalse(path.exists())
+
     def test_an_outdated_download_is_gone_before_export_begins(self):
         self.set_window()
         self.run_cli()
@@ -1742,7 +1778,8 @@ class RefreshTests(RefreshFixture):
             return original(*args, **kwargs)
 
         with patch.object(module.export, "export", side_effect=export):
-            module._write(self.cfg, keep_current=True)
+            with private_io.locked_directory(self.root) as fd:
+                module._write(self.cfg, fd, keep_current=True)
         self.assertTrue(file.exists())
 
     def test_the_download_includes_the_text_of_public_files(self):
@@ -1761,7 +1798,8 @@ class RefreshTests(RefreshFixture):
                 ],
             ),
         ):
-            module._write(self.cfg, keep_current=False)
+            with private_io.locked_directory(self.root) as fd:
+                module._write(self.cfg, fd, keep_current=False)
         with (
             gzip.open(module.offered(self.root)) as stream,
             closing(sqlite3.connect(":memory:")) as db,
@@ -1790,7 +1828,8 @@ class RefreshTests(RefreshFixture):
             patch.object(Path, "write_bytes", interrupt),
             self.assertRaises(OSError),
         ):
-            module._write(self.cfg, keep_current=False)
+            with private_io.locked_directory(self.root) as fd:
+                module._write(self.cfg, fd, keep_current=False)
         self.assertFalse(file.exists())
 
     def test_a_late_refresh_leaves_no_time_for_the_file(self):

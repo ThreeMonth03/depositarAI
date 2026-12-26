@@ -8,6 +8,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Mapping
+from contextlib import ExitStack
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -64,65 +65,74 @@ def _attempt(
     keep_current: bool = False,
 ):
     settings = strict_json(config.read_bytes())
-    try:
-        now = datetime.now(timezone.utc)
-        if latest_start and now >= start_on(now) + latest_start:
-            raise TimeoutError
-        _write(settings, keep_current=keep_current)
-    except Exception as error:  # noqa: BLE001
-        # An older file can have datasets that the source has deleted since.
-        # The hourly visibility check writes a new one.
-        detail = type(error).__name__
+    root = Path(settings["root"])
+    with ExitStack() as lock:
         try:
-            offered(settings["root"]).unlink(missing_ok=True)
-        except OSError as refused:
-            detail += f" older_file_not_deleted {type(refused).__name__}"
-        print(f"k3s_refresh_catalog_file_failed {detail}", file=sys.stderr)
-        status.record_download(failed=True)
-    else:
-        status.record_download(failed=False)
+            fd = lock.enter_context(private_io.locked_directory(root))
+        except BlockingIOError:
+            return
+        except OSError as error:
+            _failed(type(error).__name__)
+            return
+
+        try:
+            now = datetime.now(timezone.utc)
+            if latest_start and now >= start_on(now) + latest_start:
+                raise TimeoutError
+            _write(settings, fd, keep_current=keep_current)
+        except Exception as error:  # noqa: BLE001
+            # An older file can include a dataset that is now withdrawn.
+            detail = type(error).__name__
+            try:
+                offered(root).unlink(missing_ok=True)
+            except OSError as refused:
+                detail += f" older_file_not_deleted {type(refused).__name__}"
+            _failed(detail)
+        else:
+            status.record_download(failed=False)
 
 
-def _write(config: Mapping[str, Any], *, keep_current: bool):
+def _failed(detail: str):
+    print(f"k3s_refresh_catalog_file_failed {detail}", file=sys.stderr)
+    status.record_download(failed=True)
+
+
+def _write(config: Mapping[str, Any], fd: int, *, keep_current: bool):
     # The hourly check also imports this module.
     from depositarai.operations.deployment.refresh import visibility
 
     root = Path(config["root"])
     target, plain = offered(root), root / "catalog.sqlite"
     record = target.with_name("made-from")
-    # A withdrawal waits for the lock, so this can't bring back its dataset.
-    with private_io.locked_directory(root) as fd:
-        cluster = refresh_cluster.Cluster(config, time.monotonic() + 60)
-        active, name = visibility.routed_inputs(cluster, config, fd)
-        listed = cluster.get("configmap", name)["data"][eligibility.FILE_NAME]
-        withdrawn = eligibility.parse(listed.encode("ascii")).ids
-        digest = hashlib.sha256(listed.encode("ascii")).hexdigest()
-        # A new release can change what the exporter publishes.
-        revision = active["revision"]
-        made_from = f"{active['bundle_id']} {digest} {revision}\n".encode(
-            "ascii"
-        )
-        if keep_current:
-            files = target.exists() and record.exists()
-            if files and record.read_bytes() == made_from:
-                return
-            target.unlink(missing_ok=True)
-        bundle = Path(active["bundle_path"])
-        records = export.read_records(bundle / "source.jsonl.gz")
-        try:
-            count = export.export(
-                (r for r in records if r["id"].lower() not in withdrawn),
-                plain,
-                contents=export.read_contents(bundle / RESOURCE_CONTEXT_NAME),
-            )
-            _check_reader(plain, count)
-            part = _compress(plain, target)
-        finally:
-            plain.unlink(missing_ok=True)
-        # In this order, a crash never leaves a file with a wrong record.
+    cluster = refresh_cluster.Cluster(config, time.monotonic() + 60)
+    active, name = visibility.routed_inputs(cluster, config, fd)
+    listed = cluster.get("configmap", name)["data"][eligibility.FILE_NAME]
+    withdrawn = eligibility.parse(listed.encode("ascii")).ids
+    digest = hashlib.sha256(listed.encode("ascii")).hexdigest()
+    # A new release can change what the exporter publishes.
+    revision = active["revision"]
+    made_from = f"{active['bundle_id']} {digest} {revision}\n".encode("ascii")
+    if keep_current:
+        files = target.exists() and record.exists()
+        if files and record.read_bytes() == made_from:
+            return
         target.unlink(missing_ok=True)
-        record.write_bytes(made_from)
-        part.replace(target)
+    bundle = Path(active["bundle_path"])
+    records = export.read_records(bundle / "source.jsonl.gz")
+    try:
+        count = export.export(
+            (r for r in records if r["id"].lower() not in withdrawn),
+            plain,
+            contents=export.read_contents(bundle / RESOURCE_CONTEXT_NAME),
+        )
+        _check_reader(plain, count)
+        part = _compress(plain, target)
+    finally:
+        plain.unlink(missing_ok=True)
+    # In this order, a crash never leaves a file with a wrong record.
+    target.unlink(missing_ok=True)
+    record.write_bytes(made_from)
+    part.replace(target)
 
 
 def _check_reader(plain: Path, count: int):
