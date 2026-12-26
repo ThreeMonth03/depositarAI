@@ -191,6 +191,17 @@ class PlainSearchTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(engine.slots.used, 0)
         self.assertEqual(engine.search.plain_slots.used, 0)
 
+    async def test_crowded_subject_uses_the_same_corrections(self):
+        self.backend.subject = {"asks_for": "nothing"}
+        engine = self.engine(waiting=0)
+        async with engine.slots.claim("owner"):
+            for query in ("台南 CSV", "請找名為《水》的資料集"):
+                with self.subTest(query=query):
+                    self.backend.calls.clear()
+                    request = self.request(query)
+                    reply = await engine.turn(request, "test", "guest")
+                    self.assert_plain(reply, request)
+
     async def test_crowded_refusal_never_retrieves_or_logs_the_question(self):
         for judgment, reason in (
             ("nothing", "off_topic"),

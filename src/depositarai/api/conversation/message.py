@@ -193,7 +193,8 @@ class JudgeMessage(MessagePiece[MessageReading, TurnRequest]):
             raise Busy() from None
         if opinion == "distress":
             return rejected(turn, opinion)
-        decision = scope.DECISIONS[opinion]
+        verdict = scope.Verdict(decision=scope.DECISIONS[opinion])
+        decision = scope.corrected(turn.request, verdict).decision
         turn.verdicts["scope_verdict"] = decision
         if decision != "search":
             return rejected(turn, decision)
