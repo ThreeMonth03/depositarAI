@@ -77,6 +77,7 @@ class FileProblems(SyncFixture):
         row = report["publishers"][0]["files"][0]
         self.assertEqual(3, row["attempts"])
         self.assertIn("File reading is off", self.report())
+        self.assertIn("--cause failed", self.report())
 
     def test_disabled_reading_reports_only_saved_evidence(self):
         file = file_entry(1)
@@ -86,6 +87,7 @@ class FileProblems(SyncFixture):
         self.assertFalse(self.report("--json")["reading_enabled"])
         self.assertIn("File reading is off", self.report())
         self.assertNotIn("No file problems found", self.report())
+        self.assertNotIn("--cause", self.report())
         save(self.memory, {"tried": {file["id"]: attempt(file, "empty")}})
         report = self.report("--cause", "empty", "--json")
         self.assertFalse(report["reading_enabled"])
@@ -144,7 +146,9 @@ class FileProblems(SyncFixture):
         self.assertEqual(4, counts["not-found"])
         self.assertEqual(2, counts["refused"])
         self.assertEqual(set(counts), {cause for cause, _ in cases})
-        self.assertEqual(len(counts), len(self.report().splitlines()))
+        lines = self.report().splitlines()
+        self.assertEqual(len(counts) + 1, len(lines))
+        self.assertIn("file-problems CONFIG --cause not-found", lines[-1])
         groups = self.report("--cause", "not-found", "--json")["publishers"]
         self.assertEqual(["Parks", "Water"], [g["publisher"] for g in groups])
         self.assertEqual(3, len(groups[1]["files"]))
@@ -156,6 +160,7 @@ class FileProblems(SyncFixture):
         self.assertEqual(1, first["attempts"])
         self.assertEqual(404, first["http_status"])
         text = self.report("--cause", "refused")
+        self.assertNotIn("--cause", text)
         self.assertIn("403", text)
         self.assertIn("429", text)
         self.assertNotIn("broken", text.lower())

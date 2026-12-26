@@ -207,6 +207,11 @@ def _print(report: Mapping[str, Any]):
         print("No file problems found.")
     for cause in report["causes"]:
         print(f"{cause['files']}  {cause['cause']}  {cause['description']}")
+    if report["causes"] and "publishers" not in report:
+        largest = max(report["causes"], key=lambda row: row["files"])
+        print(
+            f"Try depositarai file-problems CONFIG --cause {largest['cause']}"
+        )
     for group in report.get("publishers", []):
         print(f"\n{group['publisher']}")
         for row in group["files"]:
