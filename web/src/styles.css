@@ -1844,7 +1844,7 @@ figure.resource-context,
   padding-block-start: var(--space-2);
 }
 
-.overview-footer > * {
+.overview-footer > :is(.answer-feedback, .overview-note) {
   margin: 0;
   padding: 0;
   border: 0;

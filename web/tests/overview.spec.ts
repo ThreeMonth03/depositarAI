@@ -49,6 +49,22 @@ test("a manual summary waits for a click and expires with the turn", async ({
   ]);
 });
 
+test("the offer keeps a button border in forced colours", async ({ page }) => {
+  await page.emulateMedia({ forcedColors: "active" });
+  await fixture(page, (route) =>
+    reply(route, results(), {}, { "X-Search-Summary": "manual" }),
+  );
+  await page.goto("/?lang=zh-TW");
+  await ask(page, "颱風路徑");
+  const button = overview(page).getByRole("button", { name: "產生 AI 摘要" });
+  await expect(button).toHaveCSS("border-top-width", "1px");
+  expect(
+    await button.evaluate((node) =>
+      parseFloat(getComputedStyle(node).paddingLeft),
+    ),
+  ).toBeGreaterThan(0);
+});
+
 test("the first requested summary announces its start", async ({ page }) => {
   await fixture(page, (route) =>
     reply(route, results(), {}, { "X-Search-Summary": "manual" }),
