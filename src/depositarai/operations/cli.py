@@ -29,6 +29,10 @@ MODULES = {
         "depositarai.operations.deployment.refresh.explain",
         "explain one dataset's place in a new search",
     ),
+    "file-problems": (
+        "depositarai.operations.deployment.refresh.file_problems",
+        "show file problems from the saved catalog",
+    ),
     "edge-tls": (
         "depositarai.operations.deployment.edge_tls_cli",
         "set up the HTTPS entry of the site on another machine",
@@ -539,6 +543,10 @@ def _name_site(arguments: Sequence[str]):
             break
     else:
         return
+    _set_site(named)
+
+
+def _set_site(named: object):
     for name, form in SITE_NAMES.items():
         value = named.get(name) if isinstance(named, dict) else None
         if not isinstance(value, str) or not re.fullmatch(form, value):
@@ -554,7 +562,11 @@ def _run_module(command: str, arguments: Sequence[str]):
     elif command.startswith("k3s-"):
         _name_site(arguments)
     sys.argv = [f"{sys.argv[0]} {command}", *arguments]
-    return import_module(MODULES[command][0]).main()
+    module = import_module(MODULES[command][0])
+    if command == "file-problems":
+        # Use the same private settings read for the site and the report.
+        return module.main(_set_site)
+    return module.main()
 
 
 def main(argv: Sequence[str] | None = None):

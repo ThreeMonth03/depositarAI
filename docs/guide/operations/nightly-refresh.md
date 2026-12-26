@@ -173,7 +173,7 @@ tries at most. `files` in the log says what came out:
 | `kept` | Those of them that keep their old text, also because nothing has changed |
 | `empty` | Files without any text, such as scans |
 | `unknown_columns` | CSV files with data in which the column names can't be told |
-| `unreadable` | Files that aren't what their format says |
+| `unreadable` | Files with a different format or a reading error |
 | `failed` | Files that couldn't be downloaded or read. They get a second try the next night and a third one a week later. |
 | `waiting` | Files for later nights |
 
@@ -195,6 +195,21 @@ version of the program may read more. The list of these files is `files.json` in
 ask for all of them again, for example after three nights that failed for another reason, delete it.
 If the refresh can't read it, the log says `k3s_refresh_files_list_damaged`. The refresh then renames it to
 `files.json.damaged` and starts a new list.
+
+To see which files to ask a publisher about, run this as the refresh account
+after the night:
+
+```sh
+as_refresh python3 -I -B scripts/depositarai.py file-problems "$REFRESH_CONFIG" --cause not-found
+```
+
+Each group gives the dataset pages, files, last attempts and counts for one
+publisher. A 404 or 410 tells you what the server said that night. Leave out
+`--cause not-found` for counts by cause, including suspect addresses, and add
+`--json` for JSON. The command reads only the saved catalog and attempts.
+With `files.per_night: 0`, it says that file reading is off and shows saved
+attempts and suspect addresses. In JSON, `reading_enabled` is false. A count
+can be unknown for an old entry that only says the refresh stopped retrying.
 
 `k3s_refresh_reader_failed` in the log means that the refresh couldn't start or stop the Pod
 `resource-extractor`. If it still runs in the morning, the next night stops it, unless you turn the

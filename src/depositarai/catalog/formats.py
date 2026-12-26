@@ -205,7 +205,7 @@ def literal_extension(value: Any):
     return ".".join(parts)
 
 
-def _web_url(url: Any):
+def web_url(url: Any):
     """Split a well-formed http(s) URL without credentials, or return None."""
     # Publishers do write a space in a path, and a browser opens such a link.
     if not isinstance(url, str) or re.search(r"[^\S ]|[\x00-\x1f\x7f\\]", url):
@@ -268,7 +268,7 @@ def file_extensions(url: Any):
     suffix is in EXTENSION_FORMATS, outside identifier resolvers and web
     archives. Return None when no file name is trusted.
     """
-    parts = _web_url(url)
+    parts = web_url(url)
     if parts is None:
         return None
     upload = (
@@ -295,7 +295,7 @@ def link_kind(url: Any):
     Rules match an exact host and path shape. Unrecognized pages, file
     previews and shared folders return None: unknown, never a guess.
     """
-    parts = _web_url(url)
+    parts = web_url(url)
     if parts is None:
         return None
     return _page_kind(parts)
@@ -328,7 +328,7 @@ def file_url(url: Any, *, recipe_version: int | None = None):
     if not isinstance(url, str) or len(url) > MAX_URL_CHARS:
         return None
     value = url.strip()
-    parts = _web_url(value)
+    parts = web_url(value)
     if parts and _page_kind(parts) is None:
         # Recipe 4 counted HTML and sign-in pages as possible files.
         if recipe_version != 4 and _is_web_page(parts):
