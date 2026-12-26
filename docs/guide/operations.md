@@ -209,7 +209,7 @@ to do about each result. In short:
    the newest `main` as in [Prepare](operations/release.md#prepare).
 2. **See what would change.** This changes nothing on the site. It only lists the images and
     settings that would be different. If you didn't expect one of them, stop and find out why. If
-    the image of a model is among them, [ask the old model
+    the image of a model is among them, [note some results
     first](operations/release.md#when-the-image-of-a-model-changes):
 
     ```sh

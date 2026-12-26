@@ -168,7 +168,7 @@ sudo install -m 600 -o "$(id -un)" /etc/rancher/k3s/k3s.yaml ~/.kube/depositarai
 發行約需十分鐘，期間訪客會看到維護頁。原因、完整步驟和各種結果的處理方式，詳見[發行與退回](operations/release.md#the-steps)（英文）。步驟摘要如下，其中的英文名稱都是該頁的小節：
 
 1. **準備。** 開啟 `tmux`，設定[指令中的名稱](#names-in-the-commands)，再依照 [Prepare](operations/release.md#prepare) 取得最新的 `main`。
-2. **確認變更的內容。** 這個步驟不會變更網站，只會列出將更換的映像和設定。如果出現預期之外的項目，就先停止並查明原因。如果包含模型的映像，須[先詢問舊的模型](operations/release.md#when-the-image-of-a-model-changes)：
+2. **確認變更的內容。** 這個步驟不會變更網站，只會列出將更換的映像和設定。如果出現預期之外的項目，就先停止並查明原因。如果包含模型的映像，請[先記下幾次搜尋的結果](operations/release.md#when-the-image-of-a-model-changes)：
 
     ```sh
     make release ARGS="--pull-only $SITE"
@@ -267,4 +267,4 @@ Grafana 的告警信在結尾的 **Last Ping Body** 下方，另有一行文字�
 
 在[設定電子郵件通知](operations/alarms-by-e-mail.zh-TW.md)之前，Grafana 的告警只會顯示在 Grafana 中。設定完成後，可以[傳送測試告警](operations/alarms-by-e-mail.zh-TW.md#send-a-test-alarm)，確認能收到通知。
 
-<!-- English: 9a2081d381ab -->
+<!-- English: 8c2f0d565bcb -->
