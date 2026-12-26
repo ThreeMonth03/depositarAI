@@ -311,7 +311,10 @@ def test_second_disk_and_bind_mounts_reach_healthchecks_once(
 
     monkeypatch.setattr(heartbeat, "fetch", fetch)
     result = run("disk")
-    code = "disk_index_blocks,disk_quota_inodes"
+    code = (
+        "disk_images_blocks_warning,disk_images_inodes_warning,"
+        "disk_index_blocks,disk_quota_inodes"
+    )
     assert (result.status, result.code, result.delivery) == (
         1,
         code,
@@ -416,6 +419,60 @@ def test_read_only_bind_and_stacked_mounts_are_not_hidden(disk, monkeypatch):
     assert storage.check(str(root)) == (
         "disk_cache_unavailable,disk_index_readonly"
     )
+
+
+@pytest.mark.parametrize(
+    ("free", "slots", "expected"),
+    [
+        (26, 26, "ok"),
+        (25, 26, "disk_images_blocks_warning"),
+        (26, 25, "disk_images_inodes_warning"),
+        (21, 20, "disk_images_blocks_warning,disk_images_inodes"),
+        (20, 20, "disk_images_blocks,disk_images_inodes"),
+    ],
+)
+def test_image_disk_thresholds(disk, monkeypatch, free, slots, expected):
+    root, mounts = disk
+    images = root / "k3s/agent/containerd"
+    mounts.write_text(mount(1, "/", "8:1") + mount(2, images, "8:2"))
+    monkeypatch.setattr(
+        storage, "bounded_io", lambda action, timeout: action()
+    )
+    monkeypatch.setattr(
+        storage,
+        "read_capacity",
+        lambda point: (
+            (100, free, 100, slots, False)
+            if point.path == images
+            else (100, 90, 100, 90, False)
+        ),
+    )
+    assert heartbeat.check_disk() == expected
+
+
+def test_shared_image_disk_warns_once_and_keeps_the_first_critical_code(
+    disk, monkeypatch
+):
+    _, mounts = disk
+    mounts.write_text(mount(1, "/", "8:1"))
+    monkeypatch.setattr(
+        storage, "bounded_io", lambda action, timeout: action()
+    )
+    monkeypatch.setattr(
+        storage, "read_capacity", lambda point: (100, 25, 100, 20, False)
+    )
+    assert heartbeat.check_disk() == (
+        "disk_site_inodes,disk_images_blocks_warning"
+    )
+
+
+def test_unmeasurable_image_store_is_not_healthy(disk, monkeypatch):
+    root, mounts = disk
+    images = root / "other"
+    monkeypatch.setenv("K3S_IMAGE_STORE", str(images))
+    monkeypatch.setattr(storage, "measure", lambda point: [])
+    mounts.write_text(mount(1, "/", "8:1") + mount(2, images, "8:2", "nfs"))
+    assert heartbeat.check_disk() == "disk_images_unavailable"
 
 
 def test_image_store_and_status_have_their_own_disks(disk, monkeypatch):
