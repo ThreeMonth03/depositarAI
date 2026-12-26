@@ -12,16 +12,18 @@ from types import SimpleNamespace
 from unittest.mock import Mock, call, patch
 
 from depositarai.api import backend_operations
-from depositarai.api.conversation.app import create_app
+from depositarai.api.conversation.app import create_app, eligibility_metrics
 from depositarai.api.shared import catalog, setup_errors
 from depositarai.api.shared.admission import Busy
 from depositarai.api.shared.backend import BackendFailure
 from depositarai.api.shared.config import Settings
+from depositarai.api.shared.model_slots import ModelSlots
 from depositarai.api.shared.readiness import CACHE_SECONDS, BackendReadiness
 from depositarai.api.shared.setup_errors import SetupError
 from depositarai.catalog.errors import BundleError
 from depositarai.model_policy import PLANNER_MODEL, PLANNER_MODEL_DIGEST
 from depositarai.reranker.contract import MODEL_REVISION
+from depositarai.transport.http import HTTPResponse
 from tests.support.asgi_client import ASGITestClient
 from tests.support.dataset_fixtures import KEY, formats, report
 from tests.support.language_fixture import language_bundle
@@ -213,10 +215,12 @@ class WorkerReadinessTests(unittest.TestCase):
         self.bundle.return_value = SimpleNamespace(
             documents=[{"dataset_id": str(i), "title": ""} for i in range(5)]
         )
-        from depositarai.api.retrieval.index import retrieve
+        from depositarai.api.retrieval.index import retrieve_from_index
 
-        self.retrieve = retrieve
-        self.query = self.patch("depositarai.api.retrieval.index.retrieve")
+        self.retrieve = retrieve_from_index
+        self.query = self.patch(
+            "depositarai.api.retrieval.index.retrieve_from_index"
+        )
         self.query.side_effect = lambda payload, _settings, **kwargs: report(
             payload["query"], count=1, conditions=payload["conditions"]
         )
@@ -265,6 +269,77 @@ class WorkerReadinessTests(unittest.TestCase):
         value = patcher.start()
         self.addCleanup(patcher.stop)
         return value
+
+    def test_metrics_only_read_local_gpu_models(self):
+        slots = ModelSlots()
+
+        async def read(fn):
+            return fn()
+
+        def scrape():
+            request = Mock(method="GET")
+            response = asyncio.run(
+                eligibility_metrics(request, self.settings, slots)
+            )
+            return response.content.decode()
+
+        row = {
+            "name": PLANNER_MODEL,
+            "digest": PLANNER_MODEL_DIGEST,
+            "size": 10,
+            "size_vram": 9,
+            "context_length": 16384,
+        }
+        with (
+            patch.dict("os.environ", SEARCH_API_SCOPE_USE="answer"),
+            patch.object(asyncio, "to_thread", read),
+        ):
+            address = self.peer
+            send = self.health.return_value.send
+            address.return_value = "http://example.test"
+            url = "http://example.test/api/ps"
+            send.return_value = HTTPResponse(200, (), b'{"models":[]}', url)
+            self.assertNotIn("off_gpu", scrape())
+            send.reset_mock()
+            address.reset_mock()
+            with patch.object(asyncio, "to_thread", side_effect=TimeoutError):
+                failed = scrape()
+                self.assertIn('off_gpu{role="answer"} 1', failed)
+                self.assertIn("depositar_model_age_seconds", failed)
+                self.assertNotIn('off_gpu{role="scope"}', failed)
+            with (
+                patch.dict("os.environ", SEARCH_API_SCOPE_USE=""),
+                patch.object(asyncio, "to_thread", side_effect=TimeoutError),
+            ):
+                failed = scrape()
+                for role in ("scope", "answer"):
+                    self.assertIn(f'off_gpu{{role="{role}"}} 1', failed)
+            for changes, off in [
+                ({}, 1),
+                ({"size_vram": 10}, 0),
+                ({"context_length": 4096}, 1),
+            ]:
+                row.update(changes)
+                body = json.dumps({"models": [row]}).encode()
+                send.return_value = HTTPResponse(200, (), body, url)
+                samples = scrape()
+                self.assertIn(
+                    f'depositar_model_off_gpu{{role="answer"}} {off}', samples
+                )
+                self.assertIn('unconfirmed_total{role="embedding"} 0', samples)
+                address.assert_called_once_with("answer-model", 11434)
+                send.assert_called_once()
+                request = send.call_args.args[0]
+                self.assertEqual((request.method, request.url), ("GET", url))
+                address.reset_mock()
+                send.reset_mock()
+            for setting in ("ADDRESS", "CPU"):
+                with patch.dict(
+                    "os.environ", {f"SEARCH_API_ANSWER_{setting}": "1"}
+                ):
+                    self.assertNotIn("off_gpu", scrape())
+                send.assert_not_called()
+                address.assert_not_called()
 
     def test_retrieve_uses_one_adapter_for_all_condition_shapes(
         self,

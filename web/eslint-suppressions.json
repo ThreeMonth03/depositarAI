@@ -35,9 +35,6 @@
     "@typescript-eslint/no-invalid-void-type": {
       "count": 1
     },
-    "@typescript-eslint/no-misused-promises": {
-      "count": 1
-    },
     "complexity": {
       "count": 1
     },

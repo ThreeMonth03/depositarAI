@@ -216,6 +216,23 @@ def test_record_is_readable_by_other_accounts_and_holds_no_details(site):
     assert list(site.status_file.parent.iterdir()) == [site.status_file]
 
 
+def test_refusal_and_result_belong_to_different_attempts(site):
+    site.set_time(START)
+    journal = {
+        "day": START.date().isoformat(),
+        "scheduled_attempt": "a" * 32,
+    }
+    refresh_status.record({"status": "failed"}, attempt="b" * 32)
+    assert refresh_status.last_refresh(journal)["status"] == "interrupted"
+    refresh_status.record({"status": "unchanged"}, attempt="a" * 32)
+    before = site.status_file.read_bytes()
+    site.refresh(BlockingIOError())
+    assert site.status_file.read_bytes() == before
+    assert site.status_file.with_name("last-refusal.json").exists()
+    assert refresh_status.last_refresh(journal)["status"] == "unchanged"
+    assert site.check() == "ok"
+
+
 def test_duplicate_start_keeps_a_failure_from_the_same_night(site):
     site.refresh({"status": "refreshed"})
     site.refresh(ValueError("blocked"), night=1)

@@ -31,7 +31,10 @@ test("shows a zero relevance count and folds all weaker candidates", async ({
   await page.goto("/");
   await ask(page, "火星探測影像");
   await expect(results(page).locator(".result-total")).toContainText(
-    "0 筆高度相關",
+    "0 筆較相關。展開清單可以查看 5 筆可能相關的資料",
+  );
+  await expect(page.locator(".turn-announcement")).toHaveText(
+    "找到 0 筆較相關。展開清單可以查看 5 筆可能相關的資料。",
   );
   await expect(results(page).locator(".result-card")).toHaveCount(5);
   const visible = results(page).locator(".result-card:visible");
@@ -69,7 +72,7 @@ test("collapses weaker results after the relevant ones and labels them when show
   await ask(page, "颱風路徑");
   await expect(lastAnswer(page).locator(".message-text")).toHaveCount(0);
   await expect(results(page).locator(".result-total")).toContainText(
-    "2 筆高度相關",
+    "2 筆較相關，另有 3 筆可能相關",
   );
   const visible = results(page).locator(".result-card:visible");
   await expect(visible).toHaveCount(2);
@@ -104,6 +107,51 @@ test("collapses weaker results after the relevant ones and labels them when show
   await page.keyboard.press("Space");
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
   await expect(visible).toHaveCount(2);
+});
+
+test("equal counts are announced once for each search", async ({ page }) => {
+  await fixture(page, (route) => replyWithCards(route));
+  await page.goto("/?lang=en");
+  const live = page.locator(".turn-announcement");
+  const messages = await live.evaluateHandle((region) => {
+    const heard: string[] = [];
+    new MutationObserver(() => {
+      if (region.textContent?.startsWith("Found "))
+        heard.push(region.textContent);
+    }).observe(region, {
+      subtree: true,
+      childList: true,
+      characterData: true,
+    });
+    return heard;
+  });
+  const count = "2 close matches and 3 possible matches";
+  for (const query of ["Rivers", "Lakes"]) {
+    await search(page, query);
+    await expect(lastAnswer(page).locator(".result-total")).toContainText(
+      count,
+    );
+    await expect(live).toHaveText(`Found ${count}.`);
+  }
+  expect(await messages.jsonValue()).toEqual([
+    `Found ${count}.`,
+    `Found ${count}.`,
+  ]);
+});
+
+test("an empty search announces its own explanation", async ({ page }) => {
+  const empty = sample({
+    cards: [],
+    relevant_count: 0,
+    applied_conditions: null,
+  });
+  await fixture(page, (route) => replyWithCards(route, empty));
+  await page.goto("/?lang=en");
+  await search(page);
+  await expect(page.locator(".turn-announcement")).toHaveText(
+    "Search complete. No results found. Try a different search.",
+  );
+  await expect(page.locator(".more-results-toggle")).toHaveCount(0);
 });
 
 test("shows a comparison match below the band with its weaker label", async ({

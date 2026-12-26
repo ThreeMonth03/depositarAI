@@ -308,6 +308,7 @@ class LoadMoreTests(unittest.TestCase):
         )
         # Equal scores, so the area alone could move a card to the top.
         self.catalog.scores = dict.fromkeys(self.catalog.scores, 5)
+        self.catalog.plan["roles"] = {"宜蘭縣": "include"}
         first = self.send(query="找宜蘭縣的潮間帶調查")
         self.assertEqual(list(range(1, 11)), first)
         self.assertEqual([*first, 13, 11, 12, 14], self.load_more())
@@ -324,7 +325,11 @@ class LoadMoreTests(unittest.TestCase):
             json={"capture": True, "consent_version": NOTICE_VERSION},
         ).json()
         self.headers["Authorization"] = "Bearer " + opened["token"]
-        self.catalog.plan = {"kind": "new_search", "topic": None}
+        self.catalog.plan = {
+            "kind": "new_search",
+            "topic": None,
+            "roles": {"CSV": "include", "2020 年": "include"},
+        }
         self.send(query="CSV、2020 年")
         self.load_more()
         self.client.close()
@@ -336,7 +341,11 @@ class LoadMoreTests(unittest.TestCase):
         self.assertEqual("", more["input"]["query"])
 
     def test_browse_more_keeps_unknowns_after_confirmed_cards(self):
-        self.catalog.plan = {"kind": "new_search", "topic": None}
+        self.catalog.plan = {
+            "kind": "new_search",
+            "topic": None,
+            "roles": {"CSV": "include", "2020 年": "include"},
+        }
         bundle = self.catalog.bundle
         for number in (1, 2, 3, 4, 5, 14):
             bundle.condition_metadata[dataset_id(number)] = condition_document(
@@ -361,7 +370,11 @@ class LoadMoreTests(unittest.TestCase):
         )
 
     def test_a_list_without_a_subject_keeps_its_cards(self):
-        self.catalog.plan = {"kind": "new_search", "topic": None}
+        self.catalog.plan = {
+            "kind": "new_search",
+            "topic": None,
+            "roles": {"CSV": "include", "2020 年": "include"},
+        }
         newest = self.catalog.scores.pop(14)
         first = self.send(query="CSV、2020 年")
         self.assertEqual(list(range(13, 3, -1)), first)

@@ -5,6 +5,7 @@ import json
 import sys
 import time
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import nullcontext
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -26,11 +27,12 @@ from depositarai.operations.metadata_sync import (
 from depositarai.serialization import strict_json
 
 from . import export as refresh_export
-from . import reader, recovery
+from . import reader, recovery, retirement
 from . import status as refresh_status
 from .cluster import (
     APIStatusError,
     Cluster,
+    check_withdrawals,
     inspect_kubeconfig,
 )
 from .preflight import (
@@ -39,7 +41,7 @@ from .preflight import (
     run_preflight,
 )
 from .prepare import prepare
-from .previous import check_withdrawals, use_previous
+from .previous import use_previous
 from .promotion import promote
 from .record import (
     MAX_BYTES,
@@ -91,7 +93,8 @@ def refresh_once(
         candidate = state["pending"]
         cluster.probe(cluster.target(candidate)[1], candidate, retry=False)
         row = cluster.get("deployment", name(candidate["slot"]))
-        check_withdrawals(cluster, state["active"], row["spec"])
+        active = cluster.get("deployment", name(state["active"]["slot"]))
+        check_withdrawals(active["spec"], row["spec"])
         service = cluster.service(state["service_uid"])
         deadline = promotion_deadline(schedule, deadline)
     except BaseException as error:
@@ -174,9 +177,46 @@ def run(
             raise ValueError("k3s_refresh_verification_failed")
         deadline = started + (schedule.promote_end - now).total_seconds()
         require_clear_journal(state)
+        _admit(cluster, cfg, state, save, progress, schedule)
         if _paused(state, scheduled):
             return {"status": "paused", "reason": "catalog_rejected"}
-        return _night(cluster, cfg, state, save, progress, schedule, deadline)
+        if state.get("day") == schedule.prepare_end.date().isoformat():
+            return {"status": "skipped", "reason": "already_started"}
+        with _attempt(fd, state, schedule, progress, scheduled):
+            return _night(
+                cluster, cfg, state, save, progress, schedule, deadline
+            )
+
+
+def _attempt(
+    fd: int,
+    state: dict[str, Any],
+    schedule: RefreshWindow,
+    progress: refresh_status.Progress,
+    scheduled: bool,
+):
+    if not scheduled:
+        state.setdefault("scheduled_day", None)
+        return nullcontext()
+    state["scheduled_day"] = schedule.prepare_end.date().isoformat()
+    state["scheduled_attempt"] = progress.start(fd)
+    return refresh_status.running(fd)
+
+
+def _admit(
+    cluster: Cluster,
+    cfg: Mapping[str, Any],
+    state: dict[str, Any],
+    save: Callable[[], None],
+    progress: refresh_status.Progress,
+    schedule: RefreshWindow,
+):
+    if window(datetime.now(timezone.utc)) != schedule:
+        raise StartWindowMissedError("start_window_missed_after_lock")
+    # Cleanup spends the preparation budget, not the admission window.
+    if "retiring" in state:
+        progress.stage = "retire_previous"
+        retirement.retire(cluster, cfg, state, save, progress)
 
 
 def _night(
@@ -188,10 +228,6 @@ def _night(
     schedule: RefreshWindow,
     deadline: float,
 ):
-    if state.get("day") == schedule.prepare_end.date().isoformat():
-        return {"status": "skipped", "reason": "already_started"}
-    if window(datetime.now(timezone.utc)) != schedule:
-        raise StartWindowMissedError("start_window_missed_after_lock")
     result = refresh_once(
         cluster, cfg, state, save, schedule, deadline, progress
     )
@@ -388,5 +424,5 @@ def _report(
         result = {**result, "kubeconfig": inspect_kubeconfig(config)}
     result = {**result, **refresh_policy.next_step(result)}
     if args.record_scheduled_result:
-        result = refresh_status.record(result)
+        result = refresh_status.record(result, attempt=progress.attempt)
     return result

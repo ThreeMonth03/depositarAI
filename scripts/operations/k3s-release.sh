@@ -7,8 +7,13 @@ export PYTHONPATH="$PWD/src"
 source "$(dirname -- "${BASH_SOURCE[0]}")/k3s-release-exit.sh"
 
 guard() { # Refuse to fill a disk from which the kubelet would delete images.
-  python3 -I -B deploy/charts/observability/files/image-filesystem.py \
+  python3 -I -B scripts/operations/image-filesystem.py \
     guard "$K3S_IMAGE_STORE" "$@"
+}
+
+explain() { # Stop with advice from what Helm says, without printing a setting.
+  python3 -B -m depositarai.operations.deployment.release.helm_errors "$@" < "$work/error"
+  exit 1
 }
 
 preflight=(python3 -B -m depositarai.operations.deployment.release.preflight)
@@ -48,7 +53,7 @@ python3 -B -m depositarai.operations.image_registry > "$work/images.json"
 step=release.settings
 helm get values "$release" "${scope[@]}" -o json > "$work/installed.json" \
   2> "$work/error" || grep -q 'release: not found' "$work/error" ||
-  stop "Helm can't read the installed values. $(< "$work/error")"
+  explain --read-values
 [[ -s $work/installed.json ]] || echo '{}' > "$work/installed.json"
 jq ${only_given:+-n} -f deploy/k3s/installed-values.jq "$work/installed.json" > "$work/values.json"
 set -- --set-string "sourceRevision=$K3S_RELEASE_REVISION" \
@@ -80,7 +85,8 @@ fi
 step=release.settings
 "${settings[@]}" ${pull_only:+--pull-only} "$namespace" "$work" "$@"
 set -- -f "$work/normalized.json" -f "$work/settings.json"
-helm template "$release" deploy/k3s/chart "${scope[@]}" "$@" > "$work/release.yaml"
+helm template "$release" deploy/k3s/chart "${scope[@]}" "$@" \
+  > "$work/release.yaml" 2> "$work/error" || explain
 step=release.pull
 pulling=1
 bash scripts/operations/k3s-pull-images.sh "$work" "$namespace"

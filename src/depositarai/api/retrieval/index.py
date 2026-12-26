@@ -84,6 +84,7 @@ from .query import (
     catalog_filter,
     drawn_area,
     one_of,
+    removal_examples_query,
     retrieval_query,
     with_inferred_towns,
 )
@@ -385,9 +386,17 @@ class IndexClient:
         hits = self._checked_hits(body, {})
         return len(hits) == 1 and hits[0][0] == key
 
-    def _checked_hits(
-        self, body: dict[str, Any], conditions: Mapping[str, Any]
-    ):
+    def removal_examples(self, forms: Sequence[str], topic_ids: Sequence[str]):
+        """Use only verified hits from the selected topic as examples."""
+        body = removal_examples_query(self.bundle.bundle_id, forms, topic_ids)
+        hits = self._checked_hits(body, {})
+        if len(hits) > body["size"] or any(
+            key not in topic_ids for key, _ in hits
+        ):
+            raise ValueError("invalid filter removal examples")
+        return hits
+
+    def _search_hits(self, body: dict[str, Any]):
         body["_source"] = [
             "dataset_id",
             "url",
@@ -398,9 +407,13 @@ class IndexClient:
             "resource_context",
             filters.FIELD,
         ]
-        response = self._search(body)
+        return self._search(body)
+
+    def _checked_hits(
+        self, body: dict[str, Any], conditions: Mapping[str, Any]
+    ):
         return validate_hits(
-            response,
+            self._search_hits(body),
             self.bundle,
             self.binding["index"],
             conditions,
@@ -752,14 +765,14 @@ def _result_rows(
         yield row
 
 
-def retrieve(
+def retrieve_from_index(
     payload: Mapping[str, Any], settings: Settings, *, probe: bool = False
 ):
     """Retrieve fused candidates for one bounded request.
 
     ``alternates`` is optional: other forms of the query, such as its
     translation, that both branches also search with (see
-    candidates.retrieve).
+    candidates.request_candidates).
     """
     if type(payload) is not dict or set(payload) - {
         "alternates",

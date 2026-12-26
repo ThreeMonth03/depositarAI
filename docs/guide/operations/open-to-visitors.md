@@ -276,8 +276,10 @@ ordinary account, every five minutes.
     HEARTBEAT_STORAGE=/absolute/path/to/site-folder
     ```
 
-    The check uses the folders that `install` makes and the default k3s folders. If you already
-    run the other checks, add this one on the host with the same checkout.
+    The check looks in `agent/containerd` under the k3s data folder. For a different image
+    store, set `K3S_IMAGE_STORE` in this file and for `depositarai site` to the same absolute
+    path on the disk with the images. Use a folder that the account of the timer can open.
+    If you already run the other checks, use their checkout for this one too.
 
 8. [Read the four checks](alarms.md#read-both-checks), and confirm in Healthchecks that all signals
    arrived. Until the first night is over, the refresh check fails with `refresh_unavailable`. That

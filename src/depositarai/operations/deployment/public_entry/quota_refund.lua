@@ -1,10 +1,5 @@
--- Release a request's native quota reservation when the website proves it had
--- no effect: a turn the API never admitted, or a session it had no room for.
---
--- limit-count counts every rule in Redis before forwarding, so concurrent
--- requests cannot overshoot. This plugin only undoes those same counts, once,
--- for a 429 whose proof is the edge-key HMAC of a nonce made for this request.
--- Any other outcome, a missing proof or a Redis failure keeps the count.
+-- A shared refusal releases the rules it passed. Once admitted, only the
+-- website's proof of this request's nonce can release the whole reservation.
 local core = require("apisix.core")
 local hmac = require("resty.hmac")
 local random = require("resty.random")
@@ -14,9 +9,9 @@ local to_hex = require("resty.string").to_hex
 local NONCE = "X-Depositar-Quota-Nonce"
 local PROOF = "X-Depositar-Quota-Refund"
 local PROOF_LABEL = "depositar-quota-refund:"
--- APISIX 3.19 limit-count keeps fixed-window counters under this namespace;
--- the gateway's Redis ACL in profile.py allows only the same prefix.
+-- The gateway's Redis ACL allows only this namespace on the counted routes.
 local NAMESPACE = "plugin-limit-count:v1:"
+local BEFORE_REFUSAL = {network = 1, global = 2}
 -- Atomic: release one count per key while its window lasts. A key that has
 -- expired is never recreated, and no counter goes below zero.
 local RELEASE = [[
@@ -35,7 +30,7 @@ return released
 
 local _M = {
     version = 0.1,
-    -- Below limit-count (1002) and limit-req (1001): only counted requests arm.
+    -- Only a request that passed both limiters receives a nonce.
     priority = -1000,
     name = "depositar-quota-refund",
     schema = {
@@ -73,27 +68,40 @@ local function counter_names(conf, ctx)
     return names
 end
 
--- Rebuild the keys limit-count just counted. It records only its last rule's
--- key, which must end with the last counter here; the route and configuration
--- prefix in front of it is shared by every rule of the same plugin instance.
--- Every counter ends with this request's number of its own epoch window, so
--- a release that runs after a window rolled over names only that window's
--- old key: an expired one is skipped, and the next window's is never named.
-local function reserved_keys(conf, ctx)
+local function record(event)
+    ngx.shared.depositar_defense_counts:incr(event, 1, 0)
+end
+
+-- All rules share the route and configuration prefix. A late release still
+-- names the request's original window for each rule.
+local function key_prefix(last, suffix)
+    if last:sub(-#suffix) ~= suffix then return nil end
+    return last:sub(1, -#suffix - 1):match("^/routes/[%w_-]+:%d+:$")
+end
+
+local function reserved_keys(conf, ctx, passed)
     local info = core.json.decode(ctx.var.rate_limiting_info or "")
     local last = type(info) == "table" and info.rate_limiting_key
     if type(last) ~= "string" then return nil end
     local keys = counter_names(conf, ctx)
     if not keys then return nil end
-    local suffix = keys[#keys]
-    local prefix = string.sub(last, 1, #last - #suffix)
-    if #last <= #suffix or string.sub(last, -#suffix) ~= suffix
-        or not string.find(prefix, "^/routes/[%w_-]+:%d+:$") then
-        return nil
+    passed = passed or #keys
+    -- On refusal the record can stop at the last successful rule.
+    local prefix = key_prefix(last, keys[passed])
+    if not prefix and keys[passed + 1] then
+        prefix = key_prefix(last, keys[passed + 1])
     end
-    for index, key in ipairs(keys) do
-        keys[index] = NAMESPACE .. prefix .. key
+    if not prefix then return nil end
+    local release = {}
+    for index = 1, passed do
+        release[index] = NAMESPACE .. prefix .. keys[index]
     end
+    return release
+end
+
+local function reservation(conf, ctx, passed)
+    local keys = reserved_keys(conf, ctx, passed)
+    if not keys then record("refund_key_mismatch") end
     return keys
 end
 
@@ -107,7 +115,7 @@ end
 function _M.access(conf, ctx)
     -- Only this plugin names the nonce; a browser's copy never goes upstream.
     core.request.set_header(ctx, NONCE, nil)
-    local keys = reserved_keys(conf, ctx)
+    local keys = reservation(conf, ctx)
     local bytes = keys and random.bytes(16, true)
     if not bytes then return end
     local nonce = to_hex(bytes)
@@ -115,35 +123,44 @@ function _M.access(conf, ctx)
     ctx.depositar_quota_refund = {nonce = nonce, keys = keys}
 end
 
-function _M.header_filter(_, ctx)
+function _M.header_filter(conf, ctx)
     local value = ngx.header[PROOF]
     -- The proof answers this gateway only; the browser never sees it.
     ngx.header[PROOF] = nil
+    if ngx.status ~= 429 then return end
     local state = ctx.depositar_quota_refund
-    if state and ngx.status == 429 and type(value) == "string"
+    if state and type(value) == "string"
         and value == proof(state.nonce) then
-        state.proven = true
+        ctx.depositar_quota_release = state.keys
+    elseif not state and ctx.depositar_admission_rejection == "quota" then
+        -- The admission wrapper observed the native refusal before access
+        -- stopped. A website reply cannot supply this request-local scope.
+        local passed = BEFORE_REFUSAL[ctx.depositar_quota_scope]
+        if passed then
+            ctx.depositar_quota_release = reservation(conf, ctx, passed)
+        end
     end
 end
 
 local function release(premature, conf, keys)
-    if premature then return end
+    if premature then return record("refund_unconfirmed") end
     local client = redis:new()
     client:set_timeouts(conf.redis_timeout, conf.redis_timeout,
         conf.redis_timeout)
-    local ok, err = client:connect(conf.redis_host, conf.redis_port,
+    local ok = client:connect(conf.redis_host, conf.redis_port,
         {pool = "depositar-quota-refund"})
     if not ok then
-        core.log.error("quota refund skipped: ", err)
+        record("refund_unconfirmed")
         return
     end
     if (client:get_reused_times() or 0) == 0 then
-        ok, err = client:auth(conf.redis_username,
+        ok = client:auth(conf.redis_username,
             os.getenv("DEPOSITAR_REDIS_PASSWORD") or "")
     end
-    if ok then ok, err = client:eval(RELEASE, #keys, unpack(keys)) end
+    if ok then ok = client:eval(RELEASE, #keys, unpack(keys)) end
     if not ok then
-        core.log.error("quota refund skipped: ", err)
+        -- A lost reply can follow a committed release. Never replay it.
+        record("refund_unconfirmed")
         client:close()
         return
     end
@@ -151,11 +168,12 @@ local function release(premature, conf, keys)
 end
 
 function _M.log(conf, ctx)
-    local state = ctx.depositar_quota_refund
+    local keys = ctx.depositar_quota_release
     -- Cosockets are unavailable while logging; a timer runs right after.
-    if state and state.proven then
-        local ok, err = ngx.timer.at(0, release, conf, state.keys)
-        if not ok then core.log.error("quota refund skipped: ", err) end
+    if keys then
+        ctx.depositar_quota_release = nil
+        local ok = ngx.timer.at(0, release, conf, keys)
+        if not ok then record("refund_unconfirmed") end
     end
 end
 

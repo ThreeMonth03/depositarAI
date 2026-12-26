@@ -103,7 +103,7 @@ ended](#how-it-ended).
 
 ### Compare the models
 
-Only if the image of a model has changed: [ask it the same
+Only if the image of a model has changed: [search for the same
 again](#when-the-image-of-a-model-changes).
 
 ### Take the page off
@@ -412,12 +412,14 @@ all of them end, and the page offers a new search.
 
 ## When the image of a model changes
 
-Release it without other changes, and keep some of its answers from before. Ask the model itself
-through `kubectl port-forward`, because the site doesn't show its answers. For a language model, use
-temperature 0 and a fixed seed. After the release, ask the same again.
+Release the image on its own, so that you know the cause if something changes. Before the release,
+search for three things that you know, and note the first five datasets of each. After the release,
+search for the same again.
 
-**Look:** are the texts identical, and does the reranker give the same order? Its scores may differ
-by 0.001, and the numbers of a vector by 0.00001. If not, [go back](#go-back).
+**Look:** the same datasets should come first, in the same order. If they don't, [go
+back](#go-back). We compare each new image with the old one more closely before we recommend it.
+[Compare a new model image](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/OUR_SITE.md#compare-a-new-model-image)
+shows how.
 
 ### After a change of the embedding image
 
@@ -425,8 +427,8 @@ The search compares the vectors of a question with those of the index. Both must
 program. So the file `compared-embedding-digest` in the refresh root names the image that made the
 vectors of the index. If another image runs, [Finish](#finish) refuses to turn on the timer.
 
-Compute the vectors of the same texts before and after the release, and compare them. Write the
-result and the full digests of both images into this new file:
+Compute the vectors of the same texts before and after the release. Each number may differ by at
+most 0.00001. Write the result and the full digests of both images into this new file:
 
 ```sh
 COMPARISON_RESULT=$(mktemp /var/tmp/embedding-comparison.XXXXXX) && echo "$COMPARISON_RESULT"

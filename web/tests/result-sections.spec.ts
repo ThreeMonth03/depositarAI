@@ -7,6 +7,26 @@ import { missingDatasetLink } from "../src/search/missing-dataset-link";
 import { resultSections } from "../src/search/result-sections";
 import { results, sampleCards } from "./english-fixture";
 
+test("the count describes the folded groups in both languages", async () => {
+  const previous = getLocale();
+  const count = (relevant_count: number) =>
+    resultSections(results({ relevant_count }).search!).countLabel;
+  try {
+    await setLocale("en");
+    expect(count(0)).toBe(
+      "0 close matches. Expand the list to see 5 possible matches",
+    );
+    expect(count(2)).toBe("2 close matches and 3 possible matches");
+    expect(count(4)).toBe("4 close matches and 1 possible match");
+    expect(count(5)).toBe("5 close matches");
+    await setLocale("zh-TW");
+    expect(count(0)).toBe("0 筆較相關。展開清單可以查看 5 筆可能相關的資料");
+    expect(count(2)).toBe("2 筆較相關，另有 3 筆可能相關");
+  } finally {
+    await setLocale(previous);
+  }
+});
+
 test("an empty unscored list makes no claim about relevance", () => {
   const search = results({
     cards: [],
@@ -122,6 +142,7 @@ test("the disclosure counts groups across hidden sections", () => {
   expect(sections.pending).toEqual([1]);
   expect(sections.weaker).toEqual([2, 4]);
   expect(sections.moreCount).toBe(3);
+  expect(sections.countLabel).toContain("3");
 });
 
 test("a missing filter blocks overview and explains the browse", async () => {

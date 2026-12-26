@@ -108,8 +108,18 @@ def read_capacity(point: Mount) -> tuple[int, int, int, int, bool]:
     )
 
 
+def _pressure(name: str, free: int, total: int) -> list[str]:
+    if not total:
+        return []
+    if free * 5 <= total:
+        return [name]
+    if free * 4 <= total:
+        return [f"{name}_warning"]
+    return []
+
+
 def measure(point: Mount) -> list[str]:
-    """Count reserved blocks as used, as in the image filesystem alarm."""
+    """Count reserved blocks as used, as the release guard does."""
     blocks, free, files, slots, readonly = bounded_io(
         lambda: read_capacity(point), timeout=TIMEOUT
     )
@@ -117,12 +127,9 @@ def measure(point: Mount) -> list[str]:
         raise ValueError
     if readonly or point.readonly:
         return ["readonly"]
-    short = []
-    if free * 5 <= blocks:
-        short.append("blocks")
-    if files and slots * 5 <= files:
-        short.append("inodes")
-    return short
+    return _pressure("blocks", free, blocks) + _pressure(
+        "inodes", slots, files
+    )
 
 
 def _paths(root: Path | None, volumes: dict[str, Path]) -> dict[str, Path]:
@@ -144,23 +151,32 @@ def _paths(root: Path | None, volumes: dict[str, Path]) -> dict[str, Path]:
     return paths
 
 
-def _inspect(path: Path, mounts: dict[Path, Mount], seen: set[str]):
+def _inspect(
+    name: str,
+    path: Path,
+    mounts: dict[Path, Mount],
+    seen: set[tuple[str, str]],
+) -> list[str]:
     point = _local(path, mounts)
     if point is None:
-        return []
-    reasons = measure(point)
-    # Every folder needs a pinned read. Only space is shared.
-    if point.device in seen:
-        return [reason for reason in reasons if reason == "readonly"]
-    seen.add(point.device)
+        return ["unavailable"] if name == "images" else []
+    reasons = []
+    for reason in measure(point):
+        # A shared disk still needs the early warning for images.
+        if reason.endswith("_warning") and name != "images":
+            continue
+        key = (point.device, reason)
+        if reason == "readonly" or key not in seen:
+            reasons.append(reason)
+            seen.add(key)
     return reasons
 
 
 def _problems(paths: dict[str, Path], mounts: dict[Path, Mount]):
-    seen: set[str] = set()
+    seen: set[tuple[str, str]] = set()
     for name, path in paths.items():
         try:
-            reasons = _inspect(path, mounts, seen)
+            reasons = _inspect(name, path, mounts, seen)
         except TimeoutError:
             reasons = ["timeout"]
         except (KeyError, OSError, ValueError):

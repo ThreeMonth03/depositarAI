@@ -82,9 +82,9 @@
     "the service") $role) true -}}
 {{- end -}}
 {{- else if and (eq $role "reranker") (or (eq $device "cpu") (contains "," $device)) -}}
-{{- $_ := set $.faults (printf (cat
-    "models.reranker.device can't be %s, because the present image"
-    "of the reranker needs exactly one card") $device) true -}}
+{{- $_ := set $.faults (cat
+    "models.reranker.device must name exactly one card."
+    "Leave it empty for Kubernetes to choose.") true -}}
 {{- else if and $device (ne $device "cpu") -}}
 {{- $named = $role -}}
 {{- else if and (not $device) (ne $role "embedding") -}}
@@ -169,6 +169,8 @@ Without a setting, both stay as they are.
 {{- if ne $device "cpu" -}}
 {{- $_ := set $contract "cards" $device -}}
 {{- $_ := unset $contract.env "CUDA_VISIBLE_DEVICES" -}}
+{{- else if has $role (list "answer" "scope") -}}
+{{- $_ := set $api.env (printf "SEARCH_API_%s_CPU" (upper $role)) "1" -}}
 {{- end -}}
 {{- end -}}
 {{- /* models.scope.use: answer → SEARCH_API_SCOPE_USE → checked_by_answer_model → _ask_answer_model */ -}}

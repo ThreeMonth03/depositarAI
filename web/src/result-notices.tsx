@@ -15,7 +15,12 @@ import {
   stateParts,
   wantedLabel,
 } from "./result-conditions";
-import { hasNoticeCode, noticeLabels, renderNotice } from "./search/notices";
+import {
+  hasNoticeCode,
+  isValueSearch,
+  noticeLabels,
+  renderNotice,
+} from "./search/notices";
 
 export function omittedConditionNames(result: TurnResult): string[] {
   return [...new Set([...otherOmissions(result), ...placeExclusions(result)])];
@@ -183,9 +188,10 @@ export function ResultNotices({
       </div>
     );
   const notices = result.notices ?? [];
-  const emptyValue =
-    result.search?.cards.length === 0 &&
-    notices.some((notice) => hasNoticeCode(notice, "value_not_answered"));
+  const emptyValue = result.search?.cards.length === 0 && isValueSearch(result);
+  const fileNotice =
+    result.followup_notice &&
+    hasNoticeCode(result.followup_notice, "file_contents_unavailable");
   const label = [...placeExclusions(result)].join(m.listSeparator);
   const standaloneNotice = (notice: TurnResult["message"]) =>
     ("code" in notice && CONDITION_NOTICE_CODES.has(notice.code)) ||
@@ -232,7 +238,10 @@ export function ResultNotices({
           notices: notices.filter(
             (notice) =>
               !standaloneNotice(notice) &&
-              !(emptyValue && hasNoticeCode(notice, "value_not_answered")) &&
+              !(
+                (emptyValue || fileNotice) &&
+                hasNoticeCode(notice, "value_not_answered")
+              ) &&
               !(
                 dismissed && hasNoticeCode(notice, "place_exclusion_unapplied")
               ),

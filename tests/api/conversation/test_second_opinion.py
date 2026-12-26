@@ -95,7 +95,11 @@ class SecondOpinionTests(ConversationHTTPCase):
         ):
             for decision, _ in REFUSALS:
                 with self.subTest(query=query, decision=decision):
-                    self.backend.plan = {**PLAN, "topic": topic}
+                    self.backend.plan = {
+                        **PLAN,
+                        "topic": topic,
+                        "roles": {"CSV": "include"} if written else {},
+                    }
                     value = self.refused_turn(decision, query)
                     self.assertEqual("ok", value["status"], value)
                     self.assertEqual(topic, value["state"]["topic"])
@@ -324,7 +328,10 @@ class SecondOpinionTests(ConversationHTTPCase):
         """The worst case: a message steers both answers of the planner."""
         for query, topic in STEERING:
             with self.subTest(query=query):
-                self.backend.plan = {**PLAN, "topic": topic}
+                self.backend.plan = {
+                    **PLAN,
+                    "topic": topic,
+                }
                 overruled = self.refused_turn("unsafe", query)
                 self.assertEqual("ok", overruled["status"], overruled)
                 (retrieval,) = [
@@ -577,7 +584,10 @@ class WithoutScopeModelTests(ConversationHTTPCase):
             ("water", "water", "data", None),
             ("108 號測站的水質", "水質", "data", None),
         ):
-            self.backend.plan = {**PLAN, "topic": topic}
+            self.backend.plan = {
+                **PLAN,
+                "topic": topic,
+            }
             with (
                 self.subTest(query=query),
                 patch.object(

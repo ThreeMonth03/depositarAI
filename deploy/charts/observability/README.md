@@ -69,7 +69,7 @@ of the entry has refused in the last hour, day or week. One request can count in
 | Requests with address and browser | `observability_access` in the [`entryPolicy`](../../../docs/guide/reference/limits.md#quotas) of the site |
 | Questions in full | `rawQuestionEvents` in the chart of the site |
 | An alarm before a certificate ends | `productHealth.secretNames` with the Secrets of the site. For the machine in front of the site also `productHealth.edgeTargets`, each with `name`, `address`, `port` and `serverName`. |
-| An alarm when the disk with the images gets full | [`imageFilesystem.claimName`](#the-disk-with-the-images) |
+| Disk space, including the disk with the images | [Set up the disk check on the host](../../../docs/guide/operations/open-to-visitors.md#set-up-the-checks-from-outside). |
 
 Before you collect addresses or full questions,
 [set up the deletion](../../../docs/guide/operations/visitor-data.md#set-up-the-deletion).
@@ -86,16 +86,6 @@ min(k3s_certificate_expiration_seconds) / 86400
 ```
 
 [Update k3s](../../../docs/guide/operations/k3s-update.md) says what to do after an alarm.
-
-### The disk with the images
-
-1. Find the folder in which containerd keeps the images. Create an empty folder on the same disk.
-   `findmnt --target` and `stat -c %d` show whether it is the same.
-2. Nothing may be mounted below it, and other accounts must be able to read it.
-3. Make a local volume for it with the policy `Retain`, and a claim in the namespace of the
-   monitoring. Its name goes into `imageFilesystem.claimName`.
-
-The alarms come at 75% and 80%. If Grafana shows "No Data", look at the claim first.
 
 ### The table of countries
 

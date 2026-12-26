@@ -42,7 +42,7 @@ on the host: entry → website server → search API → index and models
 | Release | Putting a new version of the programs on the site. Helm does it, and keeps the last ten versions, which it calls revisions. |
 | Site lease | A lock file on the host. Only the person who holds it may change the site. |
 | Healthchecks | A service outside that writes to you when something is wrong. The machine in front, the host and Grafana report to it. |
-| Grafana | The program that watches the search, the certificates and the disk from inside |
+| Grafana | The program that watches the search, models and certificates from inside |
 
 [How it works](architecture.md) explains the parts.
 
@@ -91,8 +91,10 @@ unit=depositarai-k3s-refresh.service
 sudo journalctl --since "3 days ago" _SYSTEMD_USER_UNIT=$unit + USER_UNIT=$unit
 ```
 
+If `site` shows `interrupted`, the refresh started but left no result. Check the log for that day.
 If `site` shows a pending slot after the service ends, [finish the interrupted
-refresh](operations/recovery.md#finish-an-interrupted-refresh) today. Until then, releases and both checks stop.
+refresh](operations/recovery.md#finish-an-interrupted-refresh) today. Until then, releases and
+nightly refreshes stop. The hourly check can still take datasets out if both slots use the same list.
 
 ## What runs when
 
@@ -207,7 +209,7 @@ to do about each result. In short:
    the newest `main` as in [Prepare](operations/release.md#prepare).
 2. **See what would change.** This changes nothing on the site. It only lists the images and
     settings that would be different. If you didn't expect one of them, stop and find out why. If
-    the image of a model is among them, [ask the old model
+    the image of a model is among them, [note some results
     first](operations/release.md#when-the-image-of-a-model-changes):
 
     ```sh
@@ -306,15 +308,16 @@ error code or a message that you don't know, look it up in
 | **Now** | [Search workload has unready…](operations/alarms.md#search-workload-has-unready-or-missing-pods) | A program of the search isn't ready. After a restart, this ends by itself within minutes. |
 | **Now** | [Half or more of edge turn responses…](operations/alarms.md#half-or-more-of-edge-turn-responses-are-5xx) | At least half of the answers to searches are errors of the server (5xx). Searches that fail in another way don't count. |
 | **Now** | [Many searches show only plain results](operations/alarms.md#many-searches-show-only-plain-results) | In half an hour, at least three searches, and at least half of those that needed the answer model, had to do without it. The model may hang, or too many people search at once. |
+| **Now** | [Model call overdue or completion uncertain](operations/alarms.md#model-call-overdue-or-completion-uncertain) | A model call is overdue or two calls may still be running. |
+| **Today** | [Model missing from GPU](operations/alarms.md#model-missing-from-gpu) | Check how much of the model is on the card and its context length. |
 | **Today** | [Log collection interrupted](operations/alarms.md#log-collection-interrupted) | For five minutes, the collector or one of the two log stores has been missing or down. |
 | **Today** | [Grafana](operations/alarms.md#grafana) | Nothing was heard from Grafana for 15 minutes. Until it is repaired, none of its alarms reaches you, so look at the site yourself. |
 | **Today** | [Dataset visibility check stale](operations/alarms.md#dataset-visibility-check-stale) | For three hours, nobody has checked which datasets are no longer public. |
 | **Today** | [`depositar-k3s-refresh`](operations/alarms.md#depositar-k3s-refresh) | The last refresh failed, waits for you, came late or didn't run, or none has worked for 50 hours. Look at it before the next one starts at 19:30 UTC, which is 3:30 in Taiwan. |
-| **Today** | [`depositar-disk`](operations/alarms.md#depositar-disk) | A disk of the site is nearly full, or the host couldn't check it. |
+| **Depends** | [`depositar-disk`](operations/alarms.md#depositar-disk) | Act today if a disk is nearly full or the host couldn't check it. If all codes end in `_warning`, act in the next few days. |
 | **Today** | [Product certificate source unreadable](operations/alarms.md#product-certificate-source-unreadable) | Check the Secret or entry named in the message. |
 | **Depends** | [Product certificate expires…](operations/alarms.md#product-certificate-expires-within-30-days) | A certificate of the site ends soon. With 30 days left, act within two weeks. With 7 days left, act today. From 14 days on, releases and the refresh stop. |
 | **Depends** | [k3s certificate ends…](operations/k3s-update.md#the-alarm) | A certificate of k3s itself ends soon. With 90 days left, find an hour in the next weeks. With 14 days left, act in the next days. After the end, releases and the refresh stop. An update or a restart of k3s renews it. |
-| **Depends** | [k3s image filesystem…](operations/alarms.md#k3s-image-filesystem-at-75-percent) | The disk with the images gets full. At 75%, act in the next days. At 80%, act today, and don't import images or release. |
 | **Depends** | [Sustained public entry…](operations/alarms.md#sustained-public-entry-admission-rejections) | Requests came too fast or were too many, and the entry refused some. These people must try again. See whether they are real visitors. |
 | **Rarely** | [Public entry abuse signal](operations/alarms.md#public-entry-abuse-signal) | Somebody used the site in an unusual way, and the entry has blocked this visitor for 10 minutes. `rule` in the e-mail says what it was. |
 

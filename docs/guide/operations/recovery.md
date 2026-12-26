@@ -133,18 +133,28 @@ when the searches have moved. After a failure, it first checks that the old slot
 removes the note too.
 
 If this check also fails, or if the refresh is cut off, the note stays. Until you clear it, no
-refresh and no release starts, and the hourly check stops too. You can still take out a dataset by
-hand, as long as the command can tell which slot serves the searches. This shows whether there is a
-note:
+refresh and no release starts. If both slots use the same list, the hourly check still takes out
+private or deleted datasets. Restorations wait. You can still take out a dataset by hand if the
+command can tell which slot serves the searches. Check the record:
 
 ```sh
-sudo jq '{active: .active.slot, previous: .previous.slot, pending: .pending.slot}' \
+sudo jq '{active: .active.slot, previous: .previous.slot, retiring: .retiring.slot, pending: .pending.slot}' \
   "$REFRESH_ROOT/refresh.json"
 ```
 
+If `retiring` names a slot, the next refresh finishes removing it. You can no longer go back to it.
+
 If `pending` isn't `null`, do [the steps before a repair](#before-you-repair-something). Don't hold
 the lock, because the next command takes it. `REFRESH_CONFIG` is the [settings file of the
-refresh](nightly-refresh.md#check-it-without-running-it):
+refresh](nightly-refresh.md#check-it-without-running-it). First check the withdrawals:
+
+```sh
+as_refresh python3 -I -B scripts/depositarai.py withdrawals "$REFRESH_CONFIG" check
+```
+
+If the two APIs mount different lists, the check and the rollback both refuse. Keep the maintenance
+page up and correct both mounts to use the same `inputs.withdrawals` ConfigMap. Check again before
+you go back:
 
 ```sh
 as_refresh python3 -I -B scripts/depositarai.py k3s-refresh "$REFRESH_CONFIG" --rollback
@@ -226,7 +236,7 @@ because all of these fill the disk.
 
     ```sh
     K3S_IMAGE_STORE=/var/lib/rancher/k3s
-    python3 -I -B deploy/charts/observability/files/image-filesystem.py reserve "$K3S_IMAGE_STORE"
+    python3 -I -B scripts/operations/image-filesystem.py reserve "$K3S_IMAGE_STORE"
     ```
 
 2. `findmnt --target "$K3S_IMAGE_STORE"` shows which disk it is. Set `CHECK_ROOT` to a folder on it,

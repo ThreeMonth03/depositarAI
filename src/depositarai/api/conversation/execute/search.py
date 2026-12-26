@@ -4,6 +4,7 @@ import asyncio
 import logging
 import time
 from collections import Counter
+from collections.abc import Set
 from typing import ClassVar
 
 from depositarai.api.conversation import cues
@@ -46,6 +47,7 @@ from depositarai.api.retrieval.schemas import (
     ConditionGroup,
     Conditions,
     FilterSuggestion,
+    RemovalCounts,
     RetrievalRequest,
     RetrievalResponse,
     RetrievalText,
@@ -98,7 +100,7 @@ class Search(MessagePiece[PlannedSearch]):
     async def _search(self, turn: TurnContext, planned: PlannedSearch):
         if planned.state.browse:
             return await _browse(turn, planned)
-        if turn.settings.literal_search:
+        if turn.settings.literal_search or planned.reference:
             text = RetrievalText(query=planned.state.topic)
             return await _rank(turn, planned, text, None)
         text = await _subject_text(turn, planned.state)
@@ -195,12 +197,11 @@ async def _found(
         turn.settings, turn.request, search, planned.state
     )
     if text is not None and not planned.exact_ids:
-        await suggest_removals(turn, search, text.expanded())
+        await _suggest_removals(turn, search, planned.state.topic, text)
     if ranking_query == planned.state.topic:
         ranking_query = None
-    if not withdrawals(turn.settings).ids.isdisjoint(
-        card.dataset_id for card in search.cards
-    ):
+    withdrawn = withdrawals(turn.settings).ids
+    if not withdrawn.isdisjoint(card.dataset_id for card in search.cards):
         return _refusal(turn, RetrievalFailure.ELIGIBILITY)
     notices = list(planned.notices)
     if "condition_filter_unavailable" in search.warnings:
@@ -216,8 +217,11 @@ async def _found(
     )
 
 
-async def suggest_removals(
-    turn: TurnContext, search: RetrievalResponse, text: RetrievalText
+async def _suggest_removals(
+    turn: TurnContext,
+    search: RetrievalResponse,
+    topic: str,
+    text: RetrievalText,
 ):
     if (
         len(search.cards) >= 3
@@ -229,28 +233,52 @@ async def suggest_removals(
     if remaining <= 0:
         return
     conditions = executable_conditions(search.applied_conditions.model_dump())
+    if not conditions or not topic:
+        return
+    withdrawn = frozenset(withdrawals(turn.settings).ids)
+    if search.cards:
+        expanded = text.expanded()
+        subject = {
+            "query": normalize_query(expanded.query),
+            "alternates": alternate_queries(expanded),
+        }
+    else:
+        subject = {
+            "topic": topic,
+            "translation": text.query_zh or next(iter(text.query_en), None),
+        }
     try:
         result = await turn.call(
             "filter_suggestions",
             {
-                "query": normalize_query(text.query),
-                "alternates": alternate_queries(text),
+                **subject,
                 "conditions": conditions,
-                "withdrawn": sorted(withdrawals(turn.settings).ids),
+                "withdrawn": sorted(withdrawn),
             },
             min(0.5, remaining),
         )
-        blocked = BlockedDatasets.model_validate(result)
-        if blocked.manifest_sha256 != search.catalog_manifest_sha256:
+        if result["manifest_sha256"] != search.catalog_manifest_sha256:
             return
-        excluded = withdrawals(turn.settings).ids.union(
-            card.dataset_id for card in search.cards
-        )
+        if search.cards:
+            blocked = BlockedDatasets.model_validate(result)
+            _short_list(search, blocked, withdrawals(turn.settings).ids)
+        elif withdrawn == withdrawals(turn.settings).ids:
+            search.filter_suggestions = RemovalCounts.model_validate(
+                result
+            ).suggestions
     except (RuntimeError, ValueError, TypeError, KeyError, TimeoutError):
         return
-    counts: Counter[ConditionGroup] = Counter(
-        group for key, group in blocked.groups.items() if key not in excluded
-    )
+
+
+def _short_list(
+    search: RetrievalResponse, blocked: BlockedDatasets, withdrawn: Set[str]
+):
+    excluded = withdrawn | {card.dataset_id for card in search.cards}
+    counts: Counter[ConditionGroup] = Counter()
+    for key, group in blocked.groups.items():
+        if key in excluded:
+            continue
+        counts[group] += 1
     search.filter_suggestions = [
         FilterSuggestion(group=group, count=count)
         for group, count in counts.most_common(2)

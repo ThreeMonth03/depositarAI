@@ -99,4 +99,4 @@ def language_report(built, payload):
             sys.modules, {"depositarai.api.retrieval.pipeline": pipeline}
         ),
     ):
-        return index.retrieve(payload, settings)
+        return index.retrieve_from_index(payload, settings)

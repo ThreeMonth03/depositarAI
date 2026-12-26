@@ -10,6 +10,7 @@ import calendar
 import json
 import re
 import unicodedata
+from bisect import bisect_right
 from collections import Counter
 from collections.abc import Iterator, Mapping, Sequence
 from typing import Any
@@ -28,13 +29,14 @@ from depositarai.api.conversation.dates.calendar_masking import (
 )
 from depositarai.api.conversation.wire.public_replies import (
     MAX_OVERVIEW_SENTENCE_CHARS,
+    SourceField,
 )
 from depositarai.api.retrieval.metadata import coverage_status
 from depositarai.api.shared.stage_contract import OverviewDecision
 from depositarai.api.shared.stages import current_trace
 from depositarai.catalog.formats import canonical_format
 
-from .evidence import checked_places
+from .evidence import Evidence, FieldHit, checked_places
 from .publisher_text import clean_publisher_label, has_contact
 
 MAX_SENTENCES = 3
@@ -175,7 +177,8 @@ def checked_sentences(
     :param confirmed_sources: the datasets that meet all applied conditions,
         or None when there were no conditions. They are chosen first, and one
         of them must be shown.
-    :return: up to three ``{"text", "sources"}`` sentences, full matches
+    :return: up to three sentences with text, sources and an optional
+        checked field, full matches
         first, and the verdict counts. When the model found no match,
         one sentence describes the closest dataset. A match without an
         explanation is named with its catalog facts.
@@ -187,9 +190,11 @@ def checked_sentences(
         reason: OverviewDecision | None = "invalid_sources"
         if source in range(1, len(datasets) + 1) and source not in used:
             used.add(source)
-            draft["contains"], reason = _checked(
+            draft["contains"], reason, field = _checked(
                 draft["contains"], source, datasets, request, english
             )
+            if field is not None:
+                draft["field"] = field
         checked.append((draft, reason))
     shown, closest = _select(checked, confirmed_sources)
     shown.sort(key=lambda item: item[0]["match"] != "yes")
@@ -207,6 +212,7 @@ def checked_sentences(
                 fits=draft["match"] != "no",
             ),
             "sources": [draft["source"]],
+            **({"field": draft["field"]} if "field" in draft else {}),
         }
         for (draft, reason), lead in zip(shown, leads)
     ]
@@ -270,14 +276,15 @@ def _checked(
     datasets: Sequence[Mapping[str, Any]],
     request: str,
     english: bool,
-) -> tuple[str, OverviewDecision | None]:
-    """Return the part of an explanation to show, and why there is none."""
+) -> tuple[str, OverviewDecision | None, SourceField | None]:
+    """Keep evidence only for the part of the explanation that survives."""
     record = datasets[source - 1]
-    fields = _fields(record)
+    fields = list(_fields(record))
+    words = " ".join(field.text for field in fields)
     if english and not (
-        EXPLAINS_CHINESE_RECORDS_IN_ENGLISH or _is_english(" ".join(fields))
+        EXPLAINS_CHINESE_RECORDS_IN_ENGLISH or _is_english(words)
     ):
-        return "", "wrong_language"
+        return "", "wrong_language", None
     text = _first_sentence(text)
     # The length comes first: the other checks are slow on a long text.
     if (
@@ -288,17 +295,37 @@ def _checked(
         or _names_another(text, record, datasets)
         or _has_lead(text, english)
     ):
-        return "", "invalid_text"
+        return "", "invalid_text", None
     places = checked_places(text, record)
     if places is None:
-        return "", "invalid_text"
+        return "", "invalid_text", None
+    names: list[FieldHit] = []
     if english:
-        text = _before_own_names(text, [*fields, _normal(request)], places)
-    text = _supported_part(text, record, fields, english)
-    if not text or _is_dictated(text, " ".join(fields)):
-        return "", "invalid_text"
-    in_language = _is_english(text) if english else _HAN.search(text)
-    return text, None if in_language else "wrong_language"
+        text = _before_own_names(text, fields, request, places, names)
+    text, supporting = _supported_part(text, record, fields, english)
+    if not text or _is_dictated(text, words):
+        return "", "invalid_text", None
+    if not (_is_english(text) if english else _HAN.search(text)):
+        return text, "wrong_language", None
+    field = _shown_field(text, record, supporting, [*places, *names], english)
+    return text, None, field
+
+
+def _shown_field(
+    text: str,
+    record: Mapping[str, Any],
+    supporting: set[SourceField | None],
+    hits: Sequence[FieldHit],
+    english: bool,
+):
+    for hit in hits:
+        if hit.end <= len(text):
+            supporting.update(hit.fields)
+    # The composer can remove a repeated title or an unfinished bracket.
+    shown = _explanation(text, _short_title(record["title"]), english)
+    if len(supporting) != 1 or shown != text.rstrip(" ,，"):
+        return None
+    return supporting.pop()
 
 
 def _first_sentence(text: str):
@@ -349,42 +376,83 @@ def _is_english(text: str):
     return len(latin) > len(_HAN.findall(text)) / 4
 
 
-def _fields(value: object):
+_FIELD_NAMES: dict[str, SourceField] = {
+    "title": "title",
+    "organization": "publisher",
+    "description": "description",
+    "coverage": "period",
+    "formats": "format",
+    "format": "format",
+    "name": "filename",
+    "columns": "column",
+    "excerpt": "excerpt",
+}
+
+
+def _fields(
+    value: object, field: SourceField | None = None
+) -> Iterator[Evidence]:
+    """Keep the model input order, including text that has no card field."""
     if isinstance(value, str):
-        return [_normal(value)]
-    if isinstance(value, dict):
-        value = list(value.values())
-    items = value if isinstance(value, list) else []
-    return [field for item in items for field in _fields(item)]
+        yield Evidence(field, _normal(value))
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            name = _FIELD_NAMES.get(key) or field
+            if key == "coverage" and item.get("source") == "title":
+                name = "title"
+            yield from _fields(item, name)
+    elif isinstance(value, list):
+        for item in value:
+            yield from _fields(item, field)
 
 
 def _supported_part(
     text: str,
     dataset: Mapping[str, Any],
-    fields: Sequence[str],
+    fields: Sequence[Evidence],
     english: bool,
 ):
-    """End a text before the first clause with a detail the record lacks."""
-    record = "\n".join(fields)
-    numbers = _numbers(record)
-    # The model also sees integer years from file names. Its source rank
-    # is an integer too, but it is not a fact about the dataset.
+    """End before the first unsupported clause, keeping only earlier hits."""
+    record = "\n".join(field.text for field in fields)
+    numbers = _numbers(record, fields)
+    # The rank is an integer too, but it is not a fact about the dataset.
     for year in dataset["file_years"]:
-        numbers.setdefault(str(year), set())
+        sources = numbers.setdefault(str(year), {})
+        # A year parsed from an unlisted file still counts, but the card
+        # cannot point to a file name unless its preview has that year.
+        if "filename" not in sources:
+            sources.setdefault(None, set())
     formats = set(map(canonical_format, dataset["formats"]))
     description = " ".join(_normal(dataset["description"]).casefold().split())
+    supporting: set[SourceField | None] = set()
     start = 0
     for end in _CLAUSE_END.finditer(text):
         part = text[: end.start()]
         clause = text[start : end.start()].strip(" ,，")
+        hits: set[SourceField | None] = set()
         if not (
-            _supports_numbers(part, numbers)
-            and _supports_formats(clause, formats, description)
-            and all(name in record for name in _other_names(part, english))
+            _supports_numbers(part, numbers, hits)
+            and _supports_formats(clause, formats, description, hits)
+            and _supports_names(part, record, fields, english, hits)
         ):
-            return text[:start]
+            return text[:start], supporting
+        supporting.update(hits)
         start = end.start()
-    return text
+    return text, supporting
+
+
+def _supports_names(
+    text: str,
+    record: str,
+    fields: Sequence[Evidence],
+    english: bool,
+    hits: set[SourceField | None],
+):
+    for name in _other_names(text, english):
+        if name not in record:
+            return False
+        hits.update(field for field, value in fields if name in value)
+    return True
 
 
 def _decimal(digits: str):
@@ -422,27 +490,54 @@ def _values(match: re.Match[str]):
     return [sign + _decimal(first), *map(_decimal, rest)]
 
 
-def _numbers(text: str):
-    """Keep a measurement unit with its number, not with the whole record."""
-    found: dict[str, set[str]] = {}
+def _numbers(text: str, fields: Sequence[Evidence] = ()):
+    """Keep each number's units and the field where it was read."""
+    starts: list[int] = []
+    offset = 0
+    for _, value in fields:
+        starts.append(offset)
+        offset += len(value.casefold()) + 1
+    found: dict[str, dict[SourceField | None, set[str]]] = {}
     for match in _NUMBER.finditer(_normal(text).casefold()):
+        unit = _UNIT.match(match.string, match.end())
+        end = unit.end() if unit else match.end()
+        field = None
+        if starts:
+            index = bisect_right(starts, match.start()) - 1
+            if end <= starts[index] + len(fields[index].text.casefold()):
+                field = fields[index].field
         *others, last = _values(match)
         for value in others:
-            found.setdefault(value, set())
-        units = found.setdefault(last, set())
-        if unit := _UNIT.match(match.string, match.end()):
+            found.setdefault(value, {}).setdefault(field, set())
+        units = found.setdefault(last, {}).setdefault(field, set())
+        if unit:
             units.add(unit[1])
     return found
 
 
-def _supports_numbers(text: str, record: Mapping[str, set[str]]):
-    for value, units in _numbers(text).items():
-        if value not in record or not units <= record[value]:
+def _supports_numbers(
+    text: str,
+    record: Mapping[str, dict[SourceField | None, set[str]]],
+    hits: set[SourceField | None],
+):
+    for value, claim in _numbers(text).items():
+        sources = record.get(value)
+        if not sources or not claim[None] <= set().union(*sources.values()):
             return False
+        hits.update(
+            field
+            for field, units in sources.items()
+            if not claim[None] or units & claim[None]
+        )
     return True
 
 
-def _supports_formats(clause: str, formats: set[str | None], description: str):
+def _supports_formats(
+    clause: str,
+    formats: set[str | None],
+    description: str,
+    hits: set[SourceField | None],
+):
     """An unlisted format needs its wording in the description itself."""
     for word in re.findall(r"[A-Za-z0-9]+", clause):
         fmt = canonical_format(word) or canonical_format(
@@ -452,7 +547,10 @@ def _supports_formats(clause: str, formats: set[str | None], description: str):
             # The format alone gives no context for the claim.
             if clause.strip(".").casefold() == word.casefold():
                 return False
+            hits.add("description")
             return clause.casefold() in description
+        if fmt:
+            hits.add("format")
     return True
 
 
@@ -464,18 +562,38 @@ def _other_names(text: str, english: bool):
     ).split()
 
 
+def _latin_words(fields: Sequence[Evidence]):
+    known: dict[str, set[SourceField | None]] = {}
+    for field, value in fields:
+        for word in _LATIN.findall(value):
+            known.setdefault(word.casefold(), set()).add(field)
+    return known
+
+
+def _in_place(name: re.Match[str], places: Sequence[FieldHit]):
+    return any(
+        place.start <= name.start() and name.end() <= place.end
+        for place in places
+    )
+
+
 def _before_own_names(
-    text: str, sources: Sequence[str], places: Sequence[tuple[int, int]]
+    text: str,
+    fields: Sequence[Evidence],
+    request: str,
+    places: Sequence[FieldHit],
+    names: list[FieldHit],
 ):
     """End a text before a phrase with a name of the model's own spelling."""
-    known = {word.casefold() for word in _LATIN.findall(" ".join(sources))}
+    known = _latin_words(fields)
+    requested = {word.casefold() for word in _LATIN.findall(_normal(request))}
     for name in _LATIN.finditer(text):
-        if any(
-            start <= name.start() and name.end() <= end
-            for start, end in places
-        ):
+        if not name[0][0].isupper() or _in_place(name, places):
             continue
-        if name[0][0].isupper() and name[0].casefold() not in known:
+        word = name[0].casefold()
+        if word in known:
+            names.append(FieldHit(name.start(), name.end(), known[word]))
+        elif word not in requested:
             starts = [m.start() for m in _PHRASE.finditer(text[: name.end()])]
             text = text[: starts[-1]] if starts else ""
             # "Covers data" says nothing.

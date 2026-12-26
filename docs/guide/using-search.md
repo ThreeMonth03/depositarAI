@@ -80,9 +80,10 @@ name any terms either, ask the publisher before you use the data.
 ## How far you can trust the summary
 
 For a list with relevant results, the **AI summary** says in one to three sentences which
-datasets fit best. If you see **Generate AI summary**, press it to ask for one.
-The number at the end of a sentence leads to the dataset. The title, the years and the formats
-come from the catalog. An AI model writes the rest from the description of the dataset.
+datasets fit best. If you see **Generate AI summary**, press it to ask for one. The number at the
+end of a sentence leads to the dataset. If the sentence speaks about one part of it, such as a
+column name, that part is marked. **Back to AI summary** takes you back. The title, the years and
+the formats come from the catalog. An AI model writes the rest from the description of the dataset.
 
 **The summary can be wrong, and it can miss a better dataset.** So look through the list too,
 and read the page of a dataset before you cite it.
@@ -91,7 +92,8 @@ and read the page of a dataset before you cite it.
 
 You can ask about a dataset in the list, for example: "Does number 2 record water temperature,
 and how was it measured?" The page then shows what the catalog says about it, and quotes up to
-three passages from its files, word for word, with links to the files.
+three passages from its files, word for word, with links to the files. If your question isn't quite
+right, select **Edit this question** next to it.
 
 The page can only describe the datasets of the current list. If you ask about one of an earlier
 search, it says so and shows **Go back to this search**. Select it, then ask again.
@@ -102,9 +104,11 @@ up, calculate or compare values, open the file yourself.
 
 ## If you find too little
 
-1. Remove a filter, first the format and then the years. With fewer than three results, a button may
-   offer this, such as "Remove ‘CSV’: 6 more datasets for ‘typhoons’ may fit". The number is an
-   estimate from the first 20 datasets about your topic.
+1. Remove a filter, first the format and then the years. If nothing fits all your filters, the page
+   offers what helps, such as "Remove “CSV”: then 21 datasets mention “rain”", or a search without
+   any filter. The new list can be shorter than that number, because it shows only the datasets that
+   fit best. With one or two results, the number is an estimate from the first 20 datasets about
+   your topic, and the button says "may fit".
 2. Use a wider word. If there is nothing about "chlorophyll a", try "water quality".
 3. Look at the end of the list. If there is more, buttons there show weaker matches and load up
    to ten more results.
@@ -113,7 +117,8 @@ If you see **Is a dataset missing here?** after an empty or weak list, the link
 opens a draft email with just the catalog version. Add your own example before sending.
 
 The site searches descriptions, not values. It can find out who measures the temperature of a
-river, but not how warm it was yesterday.
+river, but not how warm it was yesterday. After such a question, **Where to look** can name up to
+three files with a column that fits.
 
 ## Keep and share your results
 
@@ -122,7 +127,7 @@ questions in it, and each changed filter counts as one. In this time,
 **Go back to this search** brings earlier results back, also after you load the page again. It counts
 as a question too, and searches the catalog as it is now. Save what you want to keep:
 
-- **Download** saves the list as a CSV or JSON file, with a link to each dataset.
+- **Download results list** saves the list as a CSV or JSON file, with a link to each dataset.
 - **Download comparison** saves the table of the two or three datasets that you compare, with
   their links and room for your notes. **Common years** are the years that all of them cover, by
   the dates in the catalog. If two CSV files have a column with the same name, check the units and

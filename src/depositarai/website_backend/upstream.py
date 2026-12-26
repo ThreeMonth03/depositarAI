@@ -354,6 +354,7 @@ class Upstream:
         network: str | None = None,
     ):
         keys = {
+            TURN_CONTRACT_HEADER: str(CONVERSATION_CONTRACT_VERSION),
             CLIENT_HEADER: client,
             NETWORK_HEADER: network,
             STAGE_TRACE_HEADER: "1" if capture_stages else None,

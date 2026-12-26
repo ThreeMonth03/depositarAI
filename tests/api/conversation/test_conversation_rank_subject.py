@@ -31,7 +31,11 @@ class RankReplayTests(ConversationHTTPCase):
             ("台北市公廁", "改成高雄市", "公廁", None, ["public toilets"]),
         ):
             with self.subTest(followup=followup):
-                self.backend.plan = {"kind": "refine", "topic": None}
+                self.backend.plan = {
+                    "kind": "refine",
+                    "topic": None,
+                    "roles": {"1": "include"},
+                }
                 self.backend.translation = {"topic_zh": chinese}
                 self.backend.english = {"topic_en": english}
                 reply = self.send(
@@ -57,7 +61,11 @@ class RankReplayTests(ConversationHTTPCase):
             ("改成 CSV", {}, None),
         ):
             with self.subTest(query=query, state=state):
-                self.backend.plan = {"kind": "refine", "topic": None}
+                self.backend.plan = {
+                    "kind": "refine",
+                    "topic": None,
+                    "roles": {"1": "include"},
+                }
                 self.backend.calls.clear()
                 state = {"topic": "舊航圖", **state}
                 reply = self.send(query=query, state=state).json()

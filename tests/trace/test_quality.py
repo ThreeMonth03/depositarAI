@@ -44,6 +44,12 @@ class QualityTests(unittest.TestCase):
             ),
         )
 
+    def test_capture_preserves_the_days_of_the_turns_across_midnight(self):
+        exported = self.store.export(IDENTIFIER)
+        exported["events"][1]["timestamp"] = "2026-11-13T00:00:00+00:00"
+        value = self.convert(exported=exported)
+        self.assertEqual(value["capture_dates"], ["2026-11-12", "2026-11-13"])
+
     def test_capture_keeps_recall_and_fusion_without_recall_scores(self):
         recorded = event(manifest=self.manifest)
         stages = recorded["stages"]

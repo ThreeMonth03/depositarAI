@@ -151,7 +151,7 @@ export const results = (literal?: boolean) => ({
   content: (
     <>
       <p>
-        按「下載」，可以將清單存成 CSV 或
+        按「下載清單」，可以將清單存成 CSV 或
         JSON，收合的結果也包含在內。按資料集旁的「引用」，可以下載引用資料，再匯入
         Zotero 等書目管理軟體。
       </p>

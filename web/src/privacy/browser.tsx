@@ -13,23 +13,31 @@ const about = (heading: string, text: string, ...cells: string[]) => ({
 
 export const searchStorage = {
   zh:
+    "你送出問題時，分頁會存放這次搜尋的憑證和到期時間，" +
+    "以及請求編號、搜尋版本和結果筆數上限。" +
+    "如果你重新整理頁面，網站會停止還在進行的搜尋。" +
+    "如果網站已經存下結果，分頁就能取回。" +
     "你離開、重新整理搜尋頁，或切換到其他畫面時，" +
-    "分頁可能會存放最近一次完成的搜尋的憑證和到期時間，" +
-    "讓你重新整理後能接著提問。",
+    "分頁也會存放憑證和到期時間。",
   en:
-    "When you leave or reload the search page, or switch away from it, the " +
-    "tab may save the key to your last completed search and the time when " +
-    "that ends, so that you can go on after a reload.",
+    "When you send a question, the tab saves the key to your search and " +
+    "the time when it ends, together with the request IDs, the version of " +
+    "the search and the result limit. If you reload the page, the site " +
+    "stops a search that is still running. If it has already saved the " +
+    "results, the tab can get them. When you leave or reload the search " +
+    "page, or switch away from it, the tab also saves the key and the time.",
 };
 
 export const clearSearchStorage = {
   zh:
-    "你回到搜尋頁、搜尋載入完成、你放棄載入，" +
-    "或搜尋頁發現搜尋已到期時，就會刪除這兩項資料。",
+    "顯示結果、你開始新搜尋、你放棄載入，或搜尋到期時，" +
+    "分頁會刪除請求的資料。你回到搜尋頁並載入搜尋後，" +
+    "也會刪除憑證和到期時間。",
   en:
-    "The search page deletes both when you come back to it, when the search " +
-    "has loaded, when you give up loading it, or when it finds that the " +
-    "search has ended.",
+    "The tab deletes the details of the request when it shows the results, " +
+    "when you start a new search, when you give up loading, or when the " +
+    "search has ended. It deletes the key and the time once you are back " +
+    "and the search has loaded.",
 };
 
 export const chinese = about(
@@ -38,7 +46,7 @@ export const chinese = about(
     "已關閉的公告和自動重新載入的時間會存放到你關閉分頁為止，" +
     "用來避免重複顯示公告或重複載入頁面。" +
     searchStorage.zh +
-    "如果一時無法載入搜尋，分頁會保留這兩項資料，讓你再試一次。" +
+    "如果一時無法載入搜尋，分頁會保留這些資料，讓你再試一次。" +
     clearSearchStorage.zh +
     "關閉分頁時也會刪除。",
   "到你清除或關閉分頁為止",
@@ -52,8 +60,8 @@ export const english = about(
     "dismissed and the time of the last automatic reload. This keeps a " +
     "notice from coming back, and the page from reloading again and again. " +
     searchStorage.en +
-    " If the search can’t be loaded, the tab keeps both, so that you can " +
-    "try again. " +
+    " If the search can’t be loaded, the tab keeps all of this, so that " +
+    "you can try again. " +
     clearSearchStorage.en +
     " Closing the tab deletes them too.",
   "Until you clear it or close the tab",

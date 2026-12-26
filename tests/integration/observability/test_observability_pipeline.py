@@ -76,6 +76,7 @@ ENTRY_TOTALS = {
     "entry_rate_network": 6,
     "entry_rate_address": 3,
 }
+REFUND_TOTALS = {"refund_key_mismatch": 1, "refund_unconfirmed": 2}
 APP_TOTALS = {
     "busy": 1,
     "unavailable": 1,
@@ -276,7 +277,7 @@ def defense_records(case, request_id):
         ],
         "public-entry": [
             *gateway_records(request_id),
-            *snapshot_records(ENTRY_TOTALS),
+            *snapshot_records(ENTRY_TOTALS | REFUND_TOTALS),
         ],
         "web": [
             *app_records("bff", turns),
@@ -684,7 +685,8 @@ class ProducerCollectorTests(unittest.TestCase):
     def defense_metric_samples(self, fixture):
         amounts = {
             "depositar_defense_requests_count": sum(EDGE_TOTALS.values())
-            + sum(ENTRY_TOTALS.values()),
+            + sum(ENTRY_TOTALS.values())
+            + sum(REFUND_TOTALS.values()),
             "depositar_app_defense_requests_total": sum(APP_TOTALS.values()),
             "depositar_access_events_total": 8,
             "depositar_turns_total": 3,

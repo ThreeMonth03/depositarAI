@@ -581,8 +581,19 @@ def compare(
     next_judgment = None
     if verdict == "inconclusive":
         _, next_judgment = max(questions, key=lambda item: item[0])
+    days = [baseline.get("capture_dates"), candidate.get("capture_dates")]
     return {
         "schema_version": 1,
+        **(
+            {
+                "capture_dates": days,
+                "different_dates": None
+                if None in days
+                else days[0] != days[1],
+            }
+            if any(days)
+            else {}
+        ),
         "status": "inconclusive" if verdict == "inconclusive" else "compared",
         "plan_sha256": plan_digest(plan),
         "catalog_manifest_sha256": manifests.pop(),

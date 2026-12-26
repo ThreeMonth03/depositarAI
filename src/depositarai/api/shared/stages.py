@@ -1,5 +1,6 @@
 """Bound the diagnostic evidence exchanged on a consented private request."""
 
+import logging
 import time
 from collections.abc import Callable, Collection, Mapping, Sequence
 from contextlib import contextmanager
@@ -11,6 +12,12 @@ from threading import Lock
 from typing import Any, Literal, Protocol, get_args
 
 from depositarai.catalog.query import MAX_BRANCH_HITS
+from depositarai.http_server.request_audit import log_diagnostic
+from depositarai.serialization import strict_json
+
+from .json_schema import matches_schema
+
+LOGGER = logging.getLogger(__name__)
 
 STAGE_TRACE_HEADER = "X-Search-Stages-V1"
 STAGE_METRICS_HEADER = "X-Search-Stage-Metrics-V1"
@@ -33,6 +40,9 @@ ModelMetric = Literal[
     "eval_duration",
     "thinking_characters",
     "visible_characters",
+    "empty_stop",
+    "length_stop",
+    "invalid_output",
 ]
 MAX_MODEL_CALLS = 32
 MAX_STAGE_BYTES = 64 * 1024
@@ -117,41 +127,64 @@ def record_planning(
 def measure_model_call(
     stage: ModelStage,
     generate: Callable[..., dict[str, Any]],
-    *args: object,
+    prompt: str,
+    query: str,
+    schema: Mapping[str, Any],
     **kwargs: object,
 ):
-    trace = current_trace.get()
-    if trace is None or not trace.metrics:
-        return generate(*args, **kwargs)
     result: Mapping[str, Any] = {}
     tick = time.perf_counter()
     try:
-        result = generate(*args, **kwargs)
+        result = generate(prompt, query, schema, **kwargs)
         return result
     finally:
-        _record_model_call(
-            trace, stage, result, (time.perf_counter() - tick) * 1000
+        record_model_call(
+            stage, result, schema, (time.perf_counter() - tick) * 1000
         )
 
 
-def record_model_call(stage: ModelStage, result: Mapping[str, Any]):
-    trace = current_trace.get()
-    if trace is not None and trace.metrics:
-        _record_model_call(trace, stage, result, None)
+def _reply_failure(result: Mapping[str, Any], schema: Mapping[str, Any]):
+    if result.get("status") == "incomplete":
+        if result.get("done_reason") == "length":
+            return "length_stop"
+        if (
+            result.get("done_reason") == "stop"
+            and not result["visible_output"].strip()
+        ):
+            return "empty_stop"
+    if result.get("status") == "ok":
+        try:
+            value = strict_json(result["visible_output"].encode())
+            if matches_schema(value, schema):
+                return None
+        except (ValueError, RecursionError, LookupError, TypeError):
+            pass
+        return "invalid_output"
+    return None
 
 
-def _record_model_call(
-    trace: "StageTrace",
+def record_model_call(
     stage: ModelStage,
     result: Mapping[str, Any],
-    elapsed: float | None,
+    schema: Mapping[str, Any],
+    elapsed: float | None = None,
 ):
     result = result if isinstance(result, dict) else {}
+    reason = _reply_failure(result, schema)
+    if reason:
+        log_diagnostic(
+            LOGGER, "model_reply_failed", stage=stage, reason=reason
+        )
+    trace = current_trace.get()
+    if trace is None or not trace.metrics:
+        return
     counts = {
         key: result[key]
         for key in get_args(ModelMetric)
         if type(result.get(key)) is int and 0 <= result[key] < 2**63
     }
+    if reason:
+        counts[reason] = 1
     reported = result.get("model_http_ms")
     if (type(reported) is int or type(reported) is float) and (
         0 <= reported < 2**63

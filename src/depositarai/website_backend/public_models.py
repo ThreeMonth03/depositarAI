@@ -11,15 +11,18 @@ from depositarai.api.conversation.wire.agent_settings import AgentTitle, Name
 from depositarai.api.conversation.wire.notice_codes import PublicNotice
 from depositarai.api.conversation.wire.public_replies import (
     MAX_OVERVIEW_SENTENCE_CHARS,
+    OverviewLanguage,
+    SourceField,
 )
 from depositarai.api.conversation.wire.turn_replies import AgentAnswer
 from depositarai.api.conversation.wire.types import MAX_SAVED_SEARCHES
 from depositarai.api.retrieval.schemas import (
+    MAX_SUGGESTIONS,
     CatalogLabel,
     CitationDOI,
     CitationText,
     CsvLayout,
-    FilterSuggestion,
+    PublicFilterSuggestion,
 )
 from depositarai.api.shared.schemas import with_choices
 from depositarai.catalog.choices import CatalogField
@@ -330,8 +333,8 @@ class PublicConditionCounts(PublicModel):
 class PublicSearch(PublicModel):
     cards: list[PublicCard] = Field(max_length=MAX_TOP_K)
     facets: PublicFacets | MISSING = MISSING
-    filter_suggestions: list[FilterSuggestion] | MISSING = Field(
-        default=MISSING, max_length=2
+    filter_suggestions: list[PublicFilterSuggestion] | MISSING = Field(
+        default=MISSING, max_length=MAX_SUGGESTIONS
     )
     warnings: list[PublicWarning]
     parsed_conditions: PublicConditions | MISSING = MISSING
@@ -527,6 +530,7 @@ class PublicTurnReply(PublicModel):
 
 
 class PublicOverviewSentence(PublicModel):
+    field: SourceField | MISSING = MISSING
     text: str = Field(
         min_length=1, max_length=MAX_OVERVIEW_SENTENCE_CHARS, pattern=r"\S"
     )
@@ -536,6 +540,7 @@ class PublicOverviewSentence(PublicModel):
 
 
 class PublicOverview(PublicModel):
+    output_language: OverviewLanguage | MISSING = MISSING
     status: Literal["ok", "none"]
     sentences: list[PublicOverviewSentence] = Field(max_length=3)
 

@@ -22,6 +22,7 @@ from depositarai.api.retrieval.metadata import (
 )
 from depositarai.api.retrieval.schemas import (
     Card,
+    Conditions,
     ResourceLink,
     RetrievalResponse,
     RetrievalText,
@@ -244,17 +245,34 @@ class TurnResponse(StrictModel):
         counts = [item.count for item in search.filter_suggestions]
         if (
             len(search.cards) >= 3
+            or any(
+                item.example
+                and (
+                    search.cards
+                    or item.group == "all"
+                    or item.group.endswith("_exclude")
+                )
+                for item in search.filter_suggestions
+            )
             or search.filter_scope != "index_prefilter"
             or (applied := search.applied_conditions) is None
             or len(counts) != len(groups)
-            or not groups.issubset(removable_conditions(self.state))
-            or not groups.issubset(removable_conditions(applied))
+            or not self._valid_removals(applied, groups)
+            or ("all" in groups and search.cards)
             or ("place" in groups and is_area_preference(applied.place))
-            or sum(counts) > MAX_TOP_K
+            or (search.cards and (len(counts) > 2 or sum(counts) > MAX_TOP_K))
             or counts != sorted(counts, reverse=True)
         ):
             raise ValueError("invalid filter suggestions")
         return self
+
+    def _valid_removals(self, applied: Conditions, groups: set[str]):
+        available = set(removable_conditions(applied)).intersection(
+            removable_conditions(self.state)
+        )
+        if "all" in groups:
+            return groups == {"all"} and bool(self.state.topic and available)
+        return groups <= available
 
     @model_validator(mode="after")
     def degraded_is_a_plain_search(self):
@@ -276,6 +294,10 @@ def as_shown(result: TurnResponse):
     First come the relevant cards that meet every condition, then the other
     relevant ones, then the copies that the page folds. Weaker cards follow,
     and their copies come last.
+
+    If only the first of five relevant cards has an unconfirmed format,
+    the page shows cards 2, 3, 4, 5, 1. The next question uses that saved
+    order, so "the second one" means card 3 of the original reply.
     """
     if (search := result.search) is None:
         return result

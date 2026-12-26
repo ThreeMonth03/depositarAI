@@ -99,10 +99,39 @@ const zhTW = (site: string, siteTitle: string) => ({
   oneRow: (text: string) => `每列代表什麼 · ${text}`,
   openCsv: "開啟這個檔案",
   csvSeparators: { ",": "逗號", ";": "分號", "\t": "定位字元" },
-  csvSettings: (encoding: string, separator: string, line: number) =>
-    `讀取時使用 ${encoding} 編碼，以${separator}分隔，欄名在第 ${String(line)} 行。`,
-  csvInstructions: "將檔案存成 data.csv 後，可以用文字預覽前五列。",
-  csvRows: (count: string) => `前 ${count} 列`,
+  csvSettings: ({
+    separator,
+    line,
+    heading,
+    position,
+    big5,
+    tentative,
+  }: {
+    separator: string | null;
+    line: number;
+    heading: string;
+    position?: number;
+    big5: boolean;
+    tentative: boolean;
+  }) => {
+    const settings = [
+      big5 && "使用 Big5 編碼",
+      separator && `以${separator}分隔`,
+    ].filter(Boolean);
+    const maybe = tentative ? "可能" : "";
+    const use = settings.length
+      ? `匯入時${tentative ? "可以試著" : "請"}${settings.join("，並")}。`
+      : "";
+    return (
+      `欄位名稱${maybe}在檔案的第 ${String(line)} 行，` +
+      (position
+        ? `「${heading}」${maybe}是第 ${String(position)} 欄。`
+        : `其中一欄是「${heading}」。`) +
+      `${use}開頭是零的代碼請匯入為文字。` +
+      (tentative ? "" : "下方程式讀取的檔名是 data.csv。")
+    );
+  },
+  csvRows: (count: string) => `前 ${count} 列，欄數正確：`,
   csvReadError: "無法這樣讀取檔案，請確認是目錄中的那個檔案。",
   csvWidthError: "檔案的欄位數量和目錄記錄的不同。",
   csvShortError: "檔案的資料少於兩列。",
@@ -160,9 +189,23 @@ const zhTW = (site: string, siteTitle: string) => ({
   backToOverview: "回到 AI 摘要",
   overviewLoading: "正在整理相關資料的重點…",
   overviewNote: "由 AI 撰寫，可能有誤，請核對原始資料。",
+  sourceField: {
+    title: "來源：標題",
+    description: "來源：描述",
+    publisher: "來源：發布者",
+    period: "來源：涵蓋期間",
+    place: "來源：涵蓋地區",
+    format: "來源：格式",
+    filename: "來源：檔名",
+    column: "來源：欄位名稱",
+    excerpt: "來源：檔案摘錄",
+  },
   overviewExpand: "展開完整摘要",
   overviewCollapse: "收合摘要",
   overviewRequest: "產生 AI 摘要",
+  whereToLook: "從這些檔案找起",
+  columnPosition: (name: string, position: number) =>
+    `${name}（第 ${String(position)} 欄）`,
   overviewRetry: "再試一次",
   overviewRetrying: "正在重新產生 AI 摘要。",
   weakerLabel: "可能相關",
@@ -173,7 +216,7 @@ const zhTW = (site: string, siteTitle: string) => ({
   cite: "引用",
   citeDataset: (title: string) => `引用「${title}」`,
   citationFailed: "無法下載引用資料，請再試一次。",
-  download: "下載",
+  download: "下載清單",
   resultsExpiring: "這次搜尋將在兩分鐘內到期，結果和條件也會一併消失。",
   copyLink: "複製連結",
   copyCurrent: "複製目前搜尋",
@@ -379,8 +422,13 @@ const zhTW = (site: string, siteTitle: string) => ({
   goToResults: "前往搜尋結果",
   applyFilters: "套用",
   relaxHint: "放寬條件再試：",
+  removalExample: (label: string) => `除了「${label}」都符合：`,
+  topicOnly: (topic: string) => `移除所有條件，只搜尋「${topic}」`,
+  matchingDatasets: (count: number) => `${String(count)} 筆資料集`,
+  matchingWithout: (label: string, count: number, topic: string) =>
+    `移除「${label}」後，有 ${String(count)} 筆資料集提到「${topic}」`,
   withoutFilter: (label: string, count: number, topic: string) =>
-    `移除「${label}」：另有 ${String(count)} 筆「${topic}」的資料集可能符合`,
+    `移除「${label}」：另有 ${String(count)} 筆「${topic}」資料集可能符合`,
   rephraseHint: "換個說法再試：",
   editQuery: "調整搜尋文字",
   ...choices.zh,
@@ -410,8 +458,12 @@ const zhTW = (site: string, siteTitle: string) => ({
   filterBudget: "選取的條件太多，請移除幾項。",
   anyYear: "不限年份",
   resultCountGeneral: (() => "筆搜尋結果") as ResultSuffix,
-  resultCountRelevant: (() => "筆高度相關") as ResultSuffix,
+  resultCountRelevant: (() => "筆較相關") as ResultSuffix,
   resultCountConfirmed: (() => "筆確認符合") as ResultSuffix,
+  resultWithMore: (label: string, count: number, hasPrimary: boolean) =>
+    hasPrimary
+      ? `${label}，另有 ${String(count)} 筆可能相關`
+      : `${label}。展開清單可以查看 ${String(count)} 筆可能相關的資料`,
   noFilteredResults: "這組條件沒有找到資料。可以放寬條件再試。",
   fileBrowseVerificationUnavailable: "暫時無法完成目錄查核，請稍後再試。",
   noResults: "沒有找到資料。可以換個關鍵字再試。",
@@ -564,6 +616,8 @@ const zhTW = (site: string, siteTitle: string) => ({
   startNewSearch: "開始新搜尋",
   searchChanged: "這次搜尋的內容已經變更。請按「再試一次」載入最新的內容。",
   searchUpdated: "已載入這次搜尋的最新內容。",
+  replyRecovered: "這是重新整理前的搜尋結果。提問的文字沒有保留。",
+  replyLost: "最後一個問題的結果已無法取回，請再問一次。",
   earlierSearchUnavailable: "這次搜尋已不再保留，請重新輸入。",
   unchangedWithHistory:
     "這則訊息沒有改變搜尋。如果要回到先前的結果，請按該次結果旁的「回到這次搜尋」。",
@@ -592,6 +646,7 @@ const zhTW = (site: string, siteTitle: string) => ({
   stoppedWaiting: "已停止等待",
   describePublicDataset: "請描述你想找的公開資料集。",
   editQuestion: "修改你的問題",
+  editThisQuestion: "修改這個問題",
   emergency: "如果你現在有危險，請撥打當地的緊急電話。",
   support: "聽起來你現在很難受。你不必一個人撐著。",
   distressMessage:
@@ -631,11 +686,13 @@ const zhTW = (site: string, siteTitle: string) => ({
   turnClarification: "補充搜尋條件",
   turnReply: "回覆",
   followUpPlaceholder: "繼續追問…",
+  firstColumnsQuestion: "第一筆資料有哪些欄位？",
   editPreviousQuestion: "編輯上一個問題",
   editDraft: "編輯草稿",
   searchPlaceholder: "想研究什麼？",
   composerRegion: "資料集搜尋",
   composerInput: "搜尋或追問",
+  skipSearch: "跳到搜尋框",
   composerSubmit: "送出搜尋",
   exploreNewTab: `探索 ${site}（另開新視窗）`,
   conversationRegion: "本次搜尋對話",

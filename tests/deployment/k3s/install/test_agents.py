@@ -216,7 +216,7 @@ def test_only_the_named_services_can_be_reached(
         (
             lambda f: (f / "my_words.py").write_text("import httpx"),
             "agents check found",
-            "wrong: tools.place: the site has no module httpx",
+            "wrong: tools.place: imports a missing dependency httpx",
         ),
         (lambda f: f.chmod(0o777), "may change /", ""),
         (
@@ -259,7 +259,7 @@ def test_preview_with_agents_does_not_need_their_keys(machine, file, agents):
 
 def test_the_key_of_a_service_must_be_there(machine, file, agents):
     del machine.objects["secret", "maps-key"]
-    assert "the Secret maps-key has no key" in refused(file, machine)
+    assert "the Secret named by keySecret has no key" in refused(file, machine)
 
 
 def test_a_tool_key_restarts_only_the_api(machine, file, agents, tmp_path):
@@ -291,7 +291,7 @@ def test_a_key_that_the_site_cannot_read_stops_here(
     data = {"key": base64.b64encode(key.encode()).decode()}
     machine.objects["secret", name] = {"data": data}
     error = refused(file, machine)
-    assert f"the key in the Secret {name} isn't one word" in error
+    assert "the key in the Secret named by keySecret isn't one word" in error
     assert not key.strip() or key.strip() not in error
 
 
@@ -396,3 +396,38 @@ def test_relative_agents_stay_inside_the_site(machine, file, name):
 
 def test_a_site_without_agents_gets_nothing_for_them():
     assert "extensions" not in render_chart().lower()
+
+
+@pytest.mark.parametrize("folder_name", ["site", "agents"])
+def test_preview_warns_about_unused_yaml(machine, file, agents, folder_name):
+    folder = file.parent if folder_name == "site" else agents
+    (folder / "flows.yaml").write_text("[broken")
+    (folder / "extensons.yaml").write_text("{}")
+    (folder / "messages.yaml").write_text("{}")
+    status, out, err = test_run.invoke(file, "--check")
+    assert status == 0
+    assert "flows.yaml" in err and "flow.yaml" in err
+    assert "extensons.yaml" in err and "extensions.yaml" in err
+    assert "messages.yaml" not in err + out
+    for name in ("message", "literal", "summary"):
+        assert f"{name} (built-in)" in out
+    assert not machine.changes and not machine.asked
+
+
+def test_preview_names_the_source_of_each_list(machine, file, agents):
+    default = yaml.safe_load(load.DEFAULT.read_bytes())
+    flow = {name: default[name] for name in ("literal", "summary")}
+    (agents / "flow.yaml").write_text(yaml.safe_dump(flow))
+    status, out, err = test_run.invoke(file, "--check")
+    assert (status, err) == (0, "")
+    assert "message (built-in)" in out
+    assert "literal (flow.yaml)" in out and "summary (flow.yaml)" in out
+    assert "my_places" not in out and "maps-key" not in out
+
+
+def test_preview_of_a_site_without_agents(machine, file):
+    (file.parent / "flows.yaml").write_text("[broken")
+    status, out, err = test_run.invoke(file, "--check")
+    assert status == 0 and "flows.yaml" in err
+    for name in ("message", "literal", "summary"):
+        assert f"{name} (built-in)" in out

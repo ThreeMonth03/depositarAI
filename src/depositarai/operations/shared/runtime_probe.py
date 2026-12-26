@@ -30,6 +30,7 @@ from depositarai.model_policy import (
     SCOPE_NUM_PREDICT,
 )
 from depositarai.ollama import OPTIONS as PLANNER_OPTIONS
+from depositarai.ollama import model_rows, resident_model
 from depositarai.scope_classifier import scope_messages, scope_schema
 from depositarai.serialization import strict_json
 from depositarai.transport.http import (
@@ -126,45 +127,14 @@ def _payload(role: str):
     }
 
 
-def _rows(value: Any):
-    if (
-        type(value) is not dict
-        or type(value.get("models")) is not list
-        or len(value["models"]) > 128
-    ):
-        raise ValueError("probe_inventory_invalid")
-    if any(type(row) is not dict for row in value["models"]):
-        raise ValueError("probe_inventory_invalid")
-    return value["models"]
-
-
 def _identity(value: Any, model: str, digest: str):
     matches = [
         row.get("digest")
-        for row in _rows(value)
+        for row in model_rows(value)
         if model in (row.get("name"), row.get("model"))
     ]
     if matches != [digest]:
         raise ValueError("probe_model_identity")
-
-
-def _resident(value: Any, model: str, digest: str):
-    rows = [
-        row
-        for row in _rows(value)
-        if model in (row.get("name"), row.get("model"))
-    ]
-    if not rows:
-        return None
-    if len(rows) != 1 or rows[0].get("digest") != digest:
-        raise ValueError("probe_resident_identity")
-    row = rows[0]
-    for field in ("size", "size_vram", "context_length"):
-        if type(row.get(field)) is not int or not 0 <= row[field] <= 1024**4:
-            raise ValueError("probe_resident_metrics")
-    if row["size"] <= 0 or row["context_length"] <= 0:
-        raise ValueError("probe_resident_metrics")
-    return row
 
 
 def _validate_completion(
@@ -273,13 +243,13 @@ def _warm_role(
         return strict_json(response.body)
 
     _identity(request("GET", "/api/tags"), model, digest)
-    before = _resident(request("GET", "/api/ps"), model, digest)
+    before = resident_model(request("GET", "/api/ps"), model, digest)
     row["resident_before"] = before is not None
     payload = _payload(role)
     row["num_ctx"] = payload["options"]["num_ctx"]
     raw = request("POST", "/api/chat", payload=payload, timeout=role_budget)
     _validate_completion(raw, role, model, payload, row)
-    after = _resident(request("GET", "/api/ps"), model, digest)
+    after = resident_model(request("GET", "/api/ps"), model, digest)
     if after is None or after["context_length"] != row["num_ctx"]:
         raise ValueError("probe_context_not_resident")
     row["size_bytes"] = after["size"]

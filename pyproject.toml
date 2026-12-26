@@ -71,7 +71,7 @@ layers = [
     "api",
     "conditions | extension | ollama | query_text | reranker | scope_classifier",
     "catalog | eligibility | http_server",
-    "ckan_ids | environment | limits | model_policy | pinned_directories | private_io | secrets | site | transport",
+    "ckan_ids | environment | limits | model_policy | pinned_directories | private_io | secrets | site | transport | yaml_keys",
     "private_files | serialization",
 ]
 

@@ -10,7 +10,7 @@ from datetime import date, datetime, timedelta, timezone
 from heapq import nlargest
 from typing import Any
 
-from depositarai.api.conversation import catalog_answers, cues
+from depositarai.api.conversation import catalog_answers
 from depositarai.api.conversation.catalog_answers import Resource
 from depositarai.api.conversation.dates.calendar_eras import (
     series_title_period,
@@ -49,7 +49,7 @@ from depositarai.api.shared.dates import Interval
 from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.choices import CHOICES
 from depositarai.catalog.errors import BundleError, ProtocolError
-from depositarai.catalog.query import HAN
+from depositarai.catalog.search_terms import mentions_topic, topic_patterns
 from depositarai.conditions.predicates import (
     combine,
     date_bounds,
@@ -428,42 +428,27 @@ def _browse_filters(settings: Settings, state: SearchState):
     return _BrowseFilters(parsed, applied, conditions, area_ids)
 
 
-def _browse_candidates(settings: Settings, state: SearchState):
+def _browse_candidates(
+    settings: Settings, state: SearchState, within: SearchState | None = None
+):
     """Prepare one selection before pagination, including unknowns."""
     bundle = sealed_bundle(settings)
     filters = _browse_filters(settings, state)
-    if filters is None:
+    if filters is None or within is not None and filters.missing:
         return None
+    previous = None
+    if within is not None:
+        previous = _browse_filters(settings, as_browse(within))
+        if previous is None or previous.missing:
+            return None
     excluded = withdrawals(settings).ids
     inspect_target(bundle, filters.conditions, filters.area_ids, excluded)
-    return bundle, filters, excluded, _candidates(bundle, filters, excluded)
+    candidates = _candidates(bundle, filters, excluded, previous)
+    return bundle, filters, excluded, candidates
 
 
 _PUBLISHER = next(choice for choice in CHOICES if choice.name == "publisher")
 _LIMIT = 10
-
-
-def _topic_pattern(text: str):
-    """Keep Han substrings but match whole Latin words at either edge."""
-    topic = cues.literal_text(text)
-    pattern = re.escape(topic)
-    # A Han character can sit directly beside a Latin word.
-    word = rf"[^\W{HAN.pattern[1:-1]}]"
-    if re.match(word, topic):
-        pattern = f"(?<!{word})" + pattern
-    if re.search(f"{word}$", topic):
-        pattern += f"(?!{word})"
-    return re.compile(pattern)
-
-
-def _mentions_topic(
-    doc: Mapping[str, Any], patterns: tuple[re.Pattern[str], ...]
-):
-    for key in ("title", "notes"):
-        text = cues.literal_text(doc[key])
-        if any(pattern.search(text) for pattern in patterns):
-            return True
-    return False
 
 
 def _publishers(rows: list[Mapping[str, Any]], lang: int):
@@ -561,24 +546,43 @@ def _total(count: int, unknown: int, basis: str, lang: int):
     return text
 
 
+@dataclass(frozen=True)
+class CountTopic:
+    """A verified reference or alternative spellings of a subject."""
+
+    forms: tuple[str, ...] = ()
+    reference_ids: tuple[str, ...] = ()
+
+    def matches(
+        self,
+        doc: Mapping[str, Any],
+        patterns: tuple[tuple[re.Pattern[str], ...], ...],
+    ):
+        if self.reference_ids:
+            return doc["dataset_id"] in self.reference_ids
+        return not self.forms or mentions_topic(doc, patterns)
+
+
 def count_catalog(
     settings: Settings,
     state: SearchState,
-    forms: tuple[str, ...],
+    topic: CountTopic,
     kind: str,
     lang: int,
     basis: str,
+    *,
+    within: SearchState | None = None,
 ):
     """Count the whole catalog. `basis` names what was counted."""
-    selection = _browse_candidates(settings, as_browse(state))
+    selection = _browse_candidates(settings, as_browse(state), within)
     if selection is None or selection[1].missing:
         raise EligibilityError("count conditions unavailable")
     bundle, _, excluded, candidates = selection
-    patterns = tuple(_topic_pattern(form) for form in forms)
+    patterns = topic_patterns(topic.forms)
     rows = []
     unknown = 0
     for match, doc in candidates:
-        if patterns and not _mentions_topic(doc, patterns):
+        if not topic.matches(doc, patterns):
             continue
         if match:
             rows.append(bundle.condition_metadata[doc["dataset_id"]])
@@ -629,22 +633,32 @@ def browse_search(
 
 
 def _candidates(
-    bundle: CatalogBundle, filters: _BrowseFilters, excluded: frozenset[str]
+    bundle: CatalogBundle,
+    filters: _BrowseFilters,
+    excluded: frozenset[str],
+    previous: _BrowseFilters | None,
 ):
-    conditions, area_ids = filters.conditions, filters.area_ids
     metadata = bundle.condition_metadata
     # Never turn a failed only filter into a list of the entire catalog.
-    if filters.missing and not conditions:
+    if filters.missing and not filters.conditions:
         return
+    groups = [
+        group for group in (filters, previous) if group and group.conditions
+    ]
     for row in bundle.documents:
         key = row["dataset_id"]
         if key in excluded:
             continue
-        if not conditions:
+        if not groups:
             yield True, row
             continue
-        parts = condition_parts(key, metadata[key], conditions, area_ids)
-        status = combine(parts.values())
+        status = combine(
+            part
+            for group in groups
+            for part in condition_parts(
+                key, metadata[key], group.conditions, group.area_ids
+            ).values()
+        )
         if status != "outside":
             yield status == "match", row
 

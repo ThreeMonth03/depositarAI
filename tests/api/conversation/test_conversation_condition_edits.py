@@ -185,8 +185,8 @@ class ConversationHTTPTests(ConversationHTTPCase):
                 ["CSV", "JSON"], exclude=["ZIP"], mode="all"
             ),
         }
-        self.backend.plan = {**PLAN, "topic": "潮位觀測"}
-        self.assert_retrieved_conditions(
+        self.backend.plan = {**PLAN, "topic": "潮位觀測", "roles": {}}
+        self.assert_first_retrieval_fields(
             "查潮位觀測，日期和格式跟前次一致",
             previous,
             "潮位觀測",
@@ -203,37 +203,37 @@ class ConversationHTTPTests(ConversationHTTPCase):
         for query, roles, field, expected in (
             (
                 "清除包含格式，改成 PDF",
-                {"PDF": "only"},
+                {"1": "include", "PDF": "only"},
                 "formats",
                 format_state(["PDF"], exclude=["ZIP"]),
             ),
             (
                 "清除包含格式，改成 PDF 或 JSON",
-                {"PDF": "only", "JSON": "only"},
+                {"1": "include", "PDF": "only", "JSON": "only"},
                 "formats",
                 format_state(["PDF", "JSON"], exclude=["ZIP"]),
             ),
             (
                 "取消排除格式，CSV 和 PDF 其中一個就好",
-                {"CSV": "only", "PDF": "only"},
+                {"1": "include", "CSV": "only", "PDF": "only"},
                 "formats",
                 format_state(["CSV", "PDF"], exclude=["ZIP"]),
             ),
             (
                 "副檔名不限，副檔名：tsv",
-                {"tsv": "only"},
+                {"1": "remove", "tsv": "only"},
                 "extensions",
                 format_state(["tsv"]),
             ),
             (
                 "取消副檔名限制，排除副檔名：tsv",
-                {"tsv": "exclude"},
+                {"1": "remove", "tsv": "exclude"},
                 "extensions",
                 format_state(exclude=["tsv"]),
             ),
             (
                 "取消排除副檔名；不含 suffix＝bak",
-                {"bak": "exclude"},
+                {"1": "include", "bak": "exclude"},
                 "extensions",
                 format_state(["csv"], exclude=["tmp", "bak"]),
             ),
@@ -244,7 +244,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
                     "topic": None,
                     "roles": roles,
                 }
-                self.assert_retrieved_conditions(
+                self.assert_first_retrieval_fields(
                     query, previous, previous["topic"], **{field: expected}
                 )
 
@@ -259,8 +259,8 @@ class ConversationHTTPTests(ConversationHTTPCase):
         for query, roles, expected in (
             ("格式請改為「PDF」", {"PDF": "only"}, pdf),
             ("格式请换成『PDF』", {"PDF": "only"}, pdf),
-            ("找珊瑚覆蓋，各種檔案格式都可以", {}, None),
-            ("找珊瑚覆蓋，各种格式都可", {}, None),
+            ("找珊瑚覆蓋，各種檔案格式都可以", {"1": "remove"}, None),
+            ("找珊瑚覆蓋，各种格式都可", {"1": "remove"}, None),
         ):
             with self.subTest(query=query):
                 value = self.refine(query, previous, **roles)
@@ -305,7 +305,12 @@ class ConversationHTTPTests(ConversationHTTPCase):
                 self.assertIn(phrase, "".join(value["notices"]))
 
     def test_structured_refinement_filters_and_labels(self):
-        self.backend.plan = {**PLAN, "kind": "refine", "topic": None}
+        self.backend.plan = {
+            **PLAN,
+            "kind": "refine",
+            "topic": None,
+            "roles": {"CSV": "include"},
+        }
         response = self.send(
             query="只要 CSV",
             state={"topic": "氣候", "time": {"start": "2025", "end": "2025"}},
@@ -334,7 +339,11 @@ class ConversationHTTPTests(ConversationHTTPCase):
         self.assertEqual(value["state"], plan.apply(before).model_dump())
 
     def test_extension_turns_filter_keep_and_clear(self):
-        self.backend.plan = {**PLAN, "topic": "水質"}
+        self.backend.plan = {
+            **PLAN,
+            "topic": "水質",
+            "roles": {".ABC123": "include", ".zip": "exclude"},
+        }
         value = self.send(query="找水質資料，副檔名 .ABC123，不要 .zip").json()
         self.assertEqual(value["status"], "ok", value)
         group = format_state(["abc123"], exclude=["zip"])
@@ -349,7 +358,12 @@ class ConversationHTTPTests(ConversationHTTPCase):
         state = value["state"]
 
         # A later turn about time keeps the extension group unchanged.
-        self.backend.plan = {**PLAN, "kind": "refine", "topic": None}
+        self.backend.plan = {
+            **PLAN,
+            "kind": "refine",
+            "topic": None,
+            "roles": {"2024年": "include"},
+        }
         value = self.send(query="改成2024年", state=state).json()
         self.assertEqual(value["state"]["extensions"], group)
         self.assertEqual(
@@ -357,7 +371,12 @@ class ConversationHTTPTests(ConversationHTTPCase):
             {"time", "extensions"},
         )
 
-        self.backend.plan = {**PLAN, "kind": "refine", "topic": None}
+        self.backend.plan = {
+            **PLAN,
+            "kind": "refine",
+            "topic": None,
+            "roles": {"1": "remove"},
+        }
         value = self.send(query="取消副檔名限制", state=value["state"]).json()
         self.assertIsNone(value["state"]["extensions"])
         self.assertIsNone(value["search"]["applied_conditions"]["extensions"])
@@ -377,7 +396,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
             ),
             (
                 "改找 2023 年版本",
-                {},
+                {"2023 年": "include"},
                 {"time": {"start": "2023", "end": "2023"}},
             ),
         ):
@@ -388,18 +407,22 @@ class ConversationHTTPTests(ConversationHTTPCase):
                     "roles": roles,
                 }
                 expected = {**previous, **changed}
-                self.assert_retrieved_conditions(
+                self.assert_first_retrieval_fields(
                     query, previous, expected.pop("topic"), **expected
                 )
 
     def test_relative_time_switch_refines_the_committed_search(self):
-        self.backend.plan = {"kind": "refine", "topic": None}
+        self.backend.plan = {
+            "kind": "refine",
+            "topic": None,
+            "roles": {"去年": "include"},
+        }
         previous = {
             "topic": "河川水質",
             "time": {"start": "2022", "end": "2022"},
             "formats": format_state(["JSON"]),
         }
-        self.assert_retrieved_conditions(
+        self.assert_first_retrieval_fields(
             "改找去年",
             previous,
             previous["topic"],
@@ -426,7 +449,9 @@ class ConversationHTTPTests(ConversationHTTPCase):
         ):
             with self.subTest(query=query):
                 planned = None if topic == state.topic else topic
-                value = self.refine(query, state.model_dump(), planned)
+                value = self.refine(
+                    query, state.model_dump(), planned, **{"1": "remove"}
+                )
                 self.assertEqual(
                     SearchState(topic=topic).model_dump(), value["state"]
                 )
@@ -464,33 +489,40 @@ class ConversationHTTPTests(ConversationHTTPCase):
             formats=format_state(["JSON"], exclude=["ZIP"]),
             extensions=format_state(["csv"]),
         ).model_dump()
-        for query, role, expected in (
-            ("改成 PDF", "only", format_state(["PDF"], exclude=["ZIP"])),
+        for query, roles, expected in (
+            (
+                "改成 PDF",
+                {"PDF": "only"},
+                format_state(["PDF"], exclude=["ZIP"]),
+            ),
             (
                 "改成 CSV 和 PDF",
-                "only",
+                {"CSV": "only", "PDF": "only"},
                 format_state(["CSV", "PDF"], exclude=["ZIP"]),
             ),
             (
                 "不要 JSON 改成 PDF",
-                "only",
+                {"JSON": "exclude", "PDF": "only"},
                 format_state(["PDF"], exclude=["ZIP", "JSON"]),
             ),
-            ("change to PDF", "only", format_state(["PDF"], exclude=["ZIP"])),
+            (
+                "change to PDF",
+                {"PDF": "only"},
+                format_state(["PDF"], exclude=["ZIP"]),
+            ),
             (
                 "加上 PDF",
-                "also",
+                {"PDF": "also"},
                 format_state(["JSON", "PDF"], exclude=["ZIP"]),
             ),
             (
                 "也要 PDF",
-                "also",
+                {"PDF": "also"},
                 format_state(["JSON", "PDF"], exclude=["ZIP"]),
             ),
         ):
             with self.subTest(query=query):
-                named = [name for name in ("CSV", "PDF") if name in query]
-                value = self.refine(query, state, **dict.fromkeys(named, role))
+                value = self.refine(query, state, **roles)
                 self.assertEqual(
                     {**state, "formats": expected}, value["state"]
                 )
@@ -512,13 +544,19 @@ class ConversationHTTPTests(ConversationHTTPCase):
         state = SearchState(
             topic="水質", formats=format_state(["CSV"], exclude=["ZIP", "SHP"])
         )
-        for query, expected in (
-            ("排除 PDF，取消 ZIP 排除", ["SHP", "PDF"]),
-            ("排除 PDF，取消排除 ZIP", ["SHP", "PDF"]),
-            ("也排除 PDF，再排除 JSON", ["ZIP", "SHP", "PDF", "JSON"]),
+        for query, roles, expected in (
+            ("排除 PDF，取消 ZIP 排除", {"ZIP": "remove"}, ["SHP", "PDF"]),
+            ("排除 PDF，取消排除 ZIP", {"ZIP": "remove"}, ["SHP", "PDF"]),
+            (
+                "也排除 PDF，再排除 JSON",
+                {"JSON": "exclude"},
+                ["ZIP", "SHP", "PDF", "JSON"],
+            ),
         ):
             with self.subTest(query=query):
-                value = self.refine(query, state.model_dump())
+                value = self.refine(
+                    query, state.model_dump(), PDF="exclude", **roles
+                )
                 payload = next(
                     p for op, p, _ in self.backend.calls if op == "retrieve"
                 )
@@ -540,7 +578,11 @@ class ConversationHTTPTests(ConversationHTTPCase):
             ),
         ):
             with self.subTest(query=query):
-                value = self.refine(query, state)
+                value = self.refine(
+                    query,
+                    state,
+                    **dict.fromkeys(expected["exclude"], "exclude"),
+                )
                 self.assertEqual(expected, value["state"]["formats"])
                 self.assertEqual([], value["notices"])
                 self.assertIn(

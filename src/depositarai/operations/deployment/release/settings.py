@@ -20,8 +20,9 @@ import re
 import shutil
 import sys
 from base64 import b64decode, b64encode
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from difflib import unified_diff
+from functools import partial
 from hashlib import sha256
 from pathlib import Path
 from tempfile import NamedTemporaryFile, TemporaryDirectory
@@ -33,12 +34,14 @@ from depositarai.operations.deployment import (
     page,
     proxy_tls_config,
     session_redis_config,
+    site_yaml,
     tls,
 )
 from depositarai.operations.deployment.public_entry.profile import (
     PublicEntryError,
     validate_entry_policy,
 )
+from depositarai.operations.deployment.release import helm_errors
 from depositarai.operations.deployment.release.commands import (
     ReleaseError,
     _require,
@@ -99,23 +102,52 @@ def get(namespace: str, *what: str, output: str):
     )
 
 
-def secret_key(namespace: str, name: str, key: str):
+def secret_key(namespace: str, name: str, key: str, *, service: bool = False):
     """Read only this key, because others can be private keys."""
     path = "jsonpath={.data." + key.replace(".", r"\.") + "}"
     value = get(namespace, "secret", name, output=path)
-    _require(value, f"the Secret {name} has no {key}")
+    label = "named by keySecret" if service else name
+    _require(value, f"the Secret {label} has no {key}")
     return b64decode(value)
+
+
+def _values_files(options: Sequence[str | Path]) -> Iterator[str]:
+    words = iter(map(str, options))
+    for word in words:
+        if word in ("-f", "--values"):
+            files = next(words, "")
+        elif word.startswith(("--values=", "-f=")):
+            files = word.partition("=")[2]
+        elif word.startswith("-f"):
+            files = word[2:]
+        else:
+            continue
+        yield from files.split(",")
+
+
+def _check_files(
+    options: Sequence[str | Path], locations: dict[str, str] | None
+):
+    """Check each local values file separately, before Helm combines them."""
+    for file in _values_files(options):
+        if file and file != "-" and "://" not in file:
+            try:
+                site_yaml.checked_yaml(Path(file), locations=locations)
+            except site_yaml.SiteYamlError as error:
+                raise ReleaseError(str(error)) from None
 
 
 def merged_values(
     namespace: str,
     options: Sequence[str | Path],
     *files: Path,
+    locations: dict[str, str] | None = None,
 ):
     """Let Helm merge the options, with a chart that prints its values.
 
     :param files: the values and schema of a chart, to use them
     """
+    _check_files(options, locations if not files else None)
     with TemporaryDirectory() as folder:
         template = Path(folder, "templates/values.yaml")
         template.parent.mkdir()
@@ -126,7 +158,12 @@ def merged_values(
         template.write_text("{{ toJson .Values }}")
         scope, arguments = ("--namespace", namespace), ("options", folder)
         text = _run(
-            "helm", scope, "template", (*arguments, *options), timeout=60
+            "helm",
+            scope,
+            "template",
+            (*arguments, *options),
+            timeout=60,
+            log_stderr=partial(helm_errors.explain, locations=locations),
         )
     return strict_json(text.splitlines()[-1])
 
@@ -168,11 +205,45 @@ def _uses_listener(proxy: Mapping[str, Any]):
     return proxy.get("enabled") or proxy.get("precheck")
 
 
+def _check_switches(
+    given: Mapping[str, Any], defaults: Mapping[str, Any], prefix: str = ""
+):
+    # Helm removes nulls when it supplies defaults. Check explicit choices
+    # against the chart's own switches before that happens.
+    for key, default in defaults.items():
+        if key not in given:
+            continue
+        path = prefix + key
+        value = given[key]
+        if isinstance(default, bool) and value is None:
+            raise ReleaseError(f"{path} is blank. Use true or false.")
+        if isinstance(default, dict) and isinstance(value, dict):
+            _check_switches(value, default, path + ".")
+
+
+def _check_choices(given: Mapping[str, Any]):
+    import yaml
+
+    if "refresh" in given:
+        refresh = given["refresh"]
+        if refresh is None or (
+            isinstance(refresh, dict) and "enabled" not in refresh
+        ):
+            raise ReleaseError(
+                "Set refresh.enabled to true or false, or remove refresh."
+            )
+    defaults = yaml.safe_load((CHART / "values.yaml").read_bytes())
+    _check_switches(given, defaults)
+
+
 def site_overrides(
     namespace: str, options: Sequence[str | Path], *, install: bool
 ):
     """Check only the operator's settings, before any other values win."""
-    given = migrate(merged_values(namespace, options), announce=True)
+    locations: dict[str, str] = {}
+    overrides = merged_values(namespace, options, locations=locations)
+    _check_choices(overrides)
+    given = migrate(overrides, announce=True)
     schema = strict_json((CHART / "values.schema.json").read_bytes())
     owners = {"release", "command"}
     if install:
@@ -199,6 +270,7 @@ def site_overrides(
             ["-f", normalized.name],
             CHART / "values.yaml",
             CHART / "values.schema.json",
+            locations=locations,
         )
     _page(values)
     return values

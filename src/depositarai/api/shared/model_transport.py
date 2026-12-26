@@ -8,6 +8,8 @@ adapters.
 import dataclasses
 import json
 import urllib.parse
+from collections.abc import Callable
+from functools import partial
 
 from depositarai.model_policy import MAX_REQUEST_BYTES, OLLAMA_BASE_URL
 from depositarai.serialization import strict_json
@@ -39,6 +41,7 @@ class ModelTransport:
         keep_alive: int | None = None,
         service: ModelService | None = None,
         transport: HTTPTransport | None = None,
+        on_send: Callable[[bytes], None] | None = None,
     ):
         if role not in {"scope", "answer", "summary"}:
             raise ValueError("invalid model role")
@@ -59,6 +62,7 @@ class ModelTransport:
             role + "-model", 11434
         )
         self.transport = transport or UrllibTransport()
+        self.on_send = on_send
 
     @property
     def pinned(self):
@@ -84,12 +88,17 @@ class ModelTransport:
             request, url=self.origin + parsed.path, body=body
         )
         if request.method == "POST":
+            # Count the final body only after admission to the model slot.
+            before = None
+            if self.on_send is not None and body is not None:
+                before = partial(self.on_send, body)
             result = send_model(
                 self.role,
                 self.transport,
                 upstream,
                 timeout=timeout,
                 max_bytes=max_bytes,
+                before=before,
             )
         else:
             deadline = current_deadline.get()

@@ -592,7 +592,11 @@ for (const locale of locales) {
             "1 minute at most",
             "24 hours at most",
             "Until you clear it",
-            "Until you close the tab. The search page deletes both when you come back to it, when the search has loaded, when you give up loading it, or when it finds that the search has ended.",
+            "Until you close the tab. The tab deletes the details of the " +
+              "request when it shows the results, when you start a new " +
+              "search, when you give up loading, or when the search has " +
+              "ended. It deletes the key and the time once you are back " +
+              "and the search has loaded.",
             "Until you return to the search page or close the tab",
             "Valid for 2 minutes. Removed when it is used, or when the next one is made.",
           ]
@@ -602,7 +606,8 @@ for (const locale of locales) {
             "最長 1 分鐘",
             "最長 24 小時",
             "到你清除為止",
-            "到你關閉分頁為止。你回到搜尋頁、搜尋載入完成、你放棄載入，或搜尋頁發現搜尋已到期時，就會刪除這兩項資料。",
+            "到你關閉分頁為止。顯示結果、你開始新搜尋、你放棄載入，或搜尋到期時，" +
+              "分頁會刪除請求的資料。你回到搜尋頁並載入搜尋後，也會刪除憑證和到期時間。",
             "返回搜尋頁時清除，或到你關閉分頁為止",
             "有效 2 分鐘，在使用後或下次建立標記時移除",
           ];
@@ -610,15 +615,20 @@ for (const locale of locales) {
     expect(browser[5].join(" ")).toContain(
       locale === "en" ? "or switch away from it" : "切換到其他畫面",
     );
-    const expired =
-      locale === "en"
-        ? "when it finds that the search has ended"
-        : "搜尋頁發現搜尋已到期時";
+    const expired = locale === "en" ? "the search has ended" : "搜尋到期時";
+    const request = locale === "en" ? "request IDs" : "請求編號";
+    expect(browser[5].join(" ")).toContain(request);
+    expect(browser[5].join(" ")).toContain(
+      locale === "en" ? "result limit" : "結果筆數上限",
+    );
     expect(browser[5].join(" ")).toContain(expired);
     await openPage(page, withoutEntry, locale);
     await expect(
       page.locator('[data-promise="kept-in-the-browser"]'),
     ).toContainText(expired);
+    await expect(
+      page.locator('[data-promise="kept-in-the-browser"]'),
+    ).toContainText(request);
     await expect(
       page.locator('[data-promise="kept-in-the-browser"]'),
     ).toContainText(

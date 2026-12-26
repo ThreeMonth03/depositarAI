@@ -43,7 +43,8 @@ _RESTRICTION_ZH = r"限制|限定|[篩筛][選选]|[條条]件|要求|[規规]�
 _WITHDRAW = (
     r"\b(?:(?:do not|don[’']t)\s+exclude|stop\s+excluding|drop|discard|"
     rf"{_WITHDRAW_VERBS}|"
-    r"forget(?:\s+about)?|no longer need|no need to exclude|instead\s+of|"
+    r"forget(?:\s+about)?|no longer(?: need|(?= only\b))|"
+    r"no need to exclude|instead\s+of|"
     rf"in\s+place\s+of)\b|(?:取代|代替|替[代換换])(?![成為为])"
     rf"|(?:{_WITHDRAW_CHINESE})"
     r"(?:\s*(?:排除|只(?:收|要|限)|[僅仅]限))?|"
@@ -59,10 +60,16 @@ _LEAD = re.compile(
 )
 # A format that is not necessary loses its limit, but no file is unwanted.
 UNNEEDED = r"(?:(?:isn|aren)[’']t|not)\s+(?:required|necessary)|unnecessary"
-_TAIL = re.compile(
+_FILE_NOUN = (
     r"^\s*(?:(?:files?|formats?|suffix|extension|filters?)\s+|"
     r"[檔档]案?|文[件檔档]|格式|副[檔档]名)*\s*"
-    r"(?:[（(]\s*|[;；]\s*這個請)?"
+)
+_ENDED = re.compile(
+    rf"{_FILE_NOUN}了\s*(?:[嗎吗呢吧]\s*)?(?:$|{DATE_CLAUSE.pattern})",
+    re.I,
+)
+_TAIL = re.compile(
+    _FILE_NOUN + r"(?:[（(]\s*|[;；]\s*這個請)?"
     r"(?:(?P<withdraw>\bfilters?\s+anymore\b|(?:先|就)?不(?:用|要|必)\s*排除|"
     rf"(?:(?:-only\s+)?(?:{_RESTRICTION_EN})\s+)?"
     r"(?:(?:can|should|must)\s+be\s+|(?:is|are)\s+)?"
@@ -212,7 +219,15 @@ def file_polarity(before: str, after: str):
     if cue is None:
         return None
     if cue.lastgroup == "negative":
-        return "exclude"
+        # 不用 alone refuses a file. With a restriction or a change of
+        # state (了), the visitor is ending a requirement instead.
+        if not cue[0].startswith("不用"):
+            return "exclude"
+        if _RESTRICTION.search(cue[0]):
+            return "remove"
+        return "unneeded" if _ENDED.match(after) else "exclude"
+    if cue[0].endswith("不用了"):
+        return "unneeded"
     if (
         cue.lastgroup == "ambiguous" or cue["chinese_clear"]
     ) and not _scoped_withdrawal(cue, after):

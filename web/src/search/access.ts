@@ -56,7 +56,7 @@ export function useAccess({
 }: {
   showHelp: boolean;
   boxText: () => string | undefined;
-  sendWhenReady: boolean;
+  sendWhenReady: string | undefined;
   draftForCheck: (query: string) => string | undefined;
   agent?: string;
   hasConversation: boolean;
@@ -89,7 +89,7 @@ export function useAccess({
   const verifyAccess = useEffectEvent(() => {
     requireCheck({
       interrupted: hasConversation,
-      query: sendWhenReady ? boxText()?.trim() : undefined,
+      query: sendWhenReady === boxText() ? sendWhenReady?.trim() : undefined,
       agent,
     });
   });

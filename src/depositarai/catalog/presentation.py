@@ -29,6 +29,8 @@ class PublicKey:
     value: str
     kind: str
     dataset_id: str
+    # Several verified readings can belong to one DOI in the message.
+    source: str | None = None
 
 
 def public_key(value: str):

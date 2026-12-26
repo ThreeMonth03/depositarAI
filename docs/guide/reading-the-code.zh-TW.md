@@ -42,7 +42,7 @@
 下圖的粗線就是沿著這些最常見的結果，也就是一般的搜尋。每個色框代表一個檔案，按一下步驟就能開啟該檔案。
 
 - **網站有代理：** `JudgeMessage` 會先將訊息交給 `AskAgents`。
-- **訪客詢問有幾筆資料集：** `CountCatalog` 會直接回答，或交回一般搜尋。若要停用這項功能，請刪除 `count` 這一列，以及 `plan` 的 `count` 結果。
+- **訪客詢問有幾筆資料集：** `CountCatalog` 會回答數量，或說明為何無法統計。若要停用這項功能，請刪除 `count` 這一列，以及 `plan` 的 `count` 結果。
 
 **並非每則訊息都會經過這些步驟。** 如果 `JudgeMessage` 拒絕訊息，或判斷訪客可能想傷害自己，後面的步驟就不會收到這則訊息。排隊名額已滿時，第一個問題只會執行到 `Judged`，而且只詢問獨立的主題模型。模型允許時，就和規劃失敗時一樣，由接收 `NoPlan` 的步驟做簡易搜尋。適用於所有訊息的規則，應寫在網站伺服器的 [website turn.py] 中的 `send_turn_and_update_session`。
 
@@ -80,7 +80,7 @@ flowchart TB
         subgraph file1["<b>判斷訪客要什麼</b><br>planning.py"]
             step_plan["<b>PlanSearch</b><br>決定搜尋主題和每個條件的用途<br>可能在此結束：拒絕回答<br>模型：回答"]:::color1
             step_answer["<b>AnswerAboutDataset</b><br>回答關於頁面上資料集的問題<br>模型：回答"]:::color1
-            step_count["<b>CountCatalog</b><br>回答有幾筆資料集符合<br>可能在此結束：已回答<br>模型：回答"]:::color1
+            step_count["<b>CountCatalog</b><br>回答有幾筆資料集符合<br>模型：回答"]:::color1
         end
         subgraph file2["<b>設定主題與條件</b><br>actions.py"]
             step_apply["<b>ApplyPlan</b><br>依照規劃更新搜尋<br>可能在此結束：缺少主題"]:::color2
@@ -102,7 +102,7 @@ flowchart TB
     step_plan -->|詢問數量| step_count
     step_plan -->|無法規劃| step_plain
     step_answer --> reply
-    step_count --> step_apply
+    step_count --> reply
     step_apply ==> step_search
     step_edit --> step_search
     step_search ==> reply
@@ -180,6 +180,7 @@ flowchart TB
 | --- | --- | --- |
 | 翻譯主題，因為有些資料集只有英文說明 | `topic_forms` | [search.py] |
 | 開始搜尋 | `Search.run`、`RetrievalEngine.search` | [search.py]、[retrieval engine.py] |
+| 以 `retrieve` 向背景執行緒要求候選資料集 | `request_candidates` | [candidates.py] |
 | 在 OpenSearch 同時進行兩種搜尋，並用條件篩選 | `retrieve_with_embedding` | [pipeline.py] |
 | 合併兩份結果 | `_reciprocal_rank_fusion` | [pipeline.py] |
 | 重排模型為每個資料集評分 | `rerank_candidates` | [rerank.py] |
@@ -208,14 +209,27 @@ flowchart TB
 
 ### 呼叫模型
 
-所有對模型和 OpenSearch 的呼叫都經過 `backend.call(名稱, …)`。搜尋這個名稱，就能找到另一端：
+所有對模型和 OpenSearch 的呼叫都經過 `backend.call(名稱, …)`。搜尋這個名稱，就能找到另一端。以 `retrieve` 為例，[search_run.py] 的 `SearchRun.call` 會呼叫 [backend.py] 的 `LocalBackend.call`，由它在另一個執行緒中執行。接著依序經過 [conversation_backend.py] 的 `ConversationBackend.dispatch` 和 [retrieval_backend.py] 的 `RetrievalBackend.dispatch`，最後到達 [backend_operations.py] 的 `run`。
 
 | 名稱 | 呼叫對象 | 函式 |
 | --- | --- | --- |
 | `scope` | 判斷提問是否在找資料的模型，僅限另外設定了這個模型的網站 | [backend_operations.py] 的 `run` |
 | `conversation_…` | 回答模型。`MODEL_TASKS` 列出所有名稱。如果另外設定了撰寫摘要的模型，`conversation_overview` 會呼叫該模型。 | [conversation_backend.py] 的 `ConversationBackend.dispatch` |
-| `retrieve` | OpenSearch 和向量模型 | [index.py] 的 `retrieve` |
+| `retrieve` | OpenSearch 和向量模型 | [index.py] 的 `retrieve_from_index` |
 | `rerank` | 重排模型 | [backend_operations.py] 的 `run` |
+
+<a id="a-new-dataset-overnight"></a>
+
+### 新的資料集如何在夜間加入
+
+[timer] 會啟動 [service]，由它執行 `k3s-refresh`。下表說明在目錄通過檢查的夜晚，一筆新的資料集會經過哪些步驟。
+
+| 做什麼 | 函式 | 檔案 |
+| --- | --- | --- |
+| 指令開始一次更新 | `main`、`run`、`_night`、`refresh_once` | [refresh run.py] |
+| 網站取得資料集的說明，並檢查有哪些變動 | `prepare`、`prepare_catalog`、`sync` | [prepare.py]、[sync.py] |
+| 新的資料集寫入另一份索引 | `build_candidate`、`stage`、`build`、`write_documents` | [candidate.py]、[build_index.py]、[writer.py] |
+| 新的 API 通過檢查後，搜尋改用新的索引 | `promote`、`Cluster.switch` | [promotion.py]、[cluster.py] |
 
 ## 搜尋為什麼出錯
 
@@ -363,5 +377,19 @@ make test TESTS="tests/website_backend tests/deployment/public_entry"
 [apply.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/turn/apply.py
 [flow.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/flow.py
 [flow.yaml]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/flow.yaml
+[candidates.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/retrieval/candidates.py
+[search_run.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/retrieval/search_run.py
+[backend.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/shared/backend.py
+[retrieval_backend.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/retrieval/retrieval_backend.py
+[timer]: https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/systemd/depositarai-k3s-refresh.timer
+[service]: https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/systemd/depositarai-k3s-refresh.service.example
+[refresh run.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/operations/deployment/refresh/run.py
+[prepare.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/operations/deployment/refresh/prepare.py
+[sync.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/operations/metadata_sync/sync.py
+[candidate.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/operations/deployment/refresh/candidate.py
+[build_index.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/operations/catalog/build_index.py
+[writer.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/operations/catalog/writer.py
+[promotion.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/operations/deployment/refresh/promotion.py
+[cluster.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/operations/deployment/refresh/cluster.py
 
-<!-- English: 41d329d6a53d -->
+<!-- English: 25b5f020ac13 -->

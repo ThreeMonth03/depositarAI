@@ -40,8 +40,8 @@ export function useRunningRequest() {
     setRunningRequest(next);
   }
 
-  function begin(operation: Operation) {
-    publish({ operation, waiting: null, expired: false });
+  function begin(operation: Operation, waiting: TurnWait | null = null) {
+    publish({ operation, waiting, expired: false });
   }
 
   function owns(operation: Operation) {
@@ -74,10 +74,14 @@ export function useRunningRequest() {
     if (owns(operation)) publish({ operation, waiting, expired: false });
   }
 
+  const isResetting = runningRequest?.operation.kind === "reset";
+  const active = !!runningRequest && !runningRequest.expired;
+  const isRunning = active && !isResetting;
   return {
     runningRequest,
-    drafting:
-      runningRequest?.operation.kind === "turn" && !runningRequest.expired,
+    isResetting,
+    isRunning,
+    drafting: isRunning && runningRequest.operation.kind === "turn",
     current: () => owner.current?.operation,
     begin,
     owns,

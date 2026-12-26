@@ -7,6 +7,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Mapping, Set
+from dataclasses import dataclass
 from http.client import HTTPException
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -71,49 +72,89 @@ KUBECTL_CAUSES = (
 )
 
 
+@dataclass(frozen=True)
+class RoutedInputs:
+    active: Mapping[str, Any]
+    name: str
+    other: Mapping[str, Any] | None = None
+    pending: bool = False
+
+
 def routed_inputs(
     cluster: refresh_cluster.Cluster,
     config: Mapping[str, Any],
     fd: int,
     *,
-    withdrawing: bool = False,
+    command: str | None = None,
 ):
     try:
         journal = record.read_record(fd)
     except FileNotFoundError:
-        journal = {}
-        active = record.initial_catalog(config["seed"])
+        journal = {"active": record.initial_catalog(config["seed"])}
         service = cluster.get("service", record.API)
     else:
         if (
-            not withdrawing
+            command not in (CHECK, WITHDRAW)
             or not journal.get("pending")
             or not (journal.get("active") and journal.get("service_uid"))
         ):
             require_clear_journal(journal)
-        active = journal["active"]
         service = cluster.service(journal["service_uid"])
-        # A failed final write leaves both slots. Only withdrawal may
-        # use the pending one, subject to the same checks as active.
-        candidate = journal.get("pending")
-        if (
-            candidate
-            and candidate["slot"] == service["spec"]["selector"][record.SLOT]
-        ):
-            active = candidate
-    refresh_cluster.check(
-        service["spec"]["selector"][record.SLOT] == active["slot"]
-    )
+
+    active = journal["active"]
+    pending = journal.get("pending")
+    slot = service["spec"]["selector"][record.SLOT]
+    if pending:
+        other = pending
+        if pending["slot"] == slot:
+            active, other = pending, active
+    else:
+        other = record.rollback_catalog(journal)
+    refresh_cluster.check(active["slot"] == slot)
     refresh_cluster.check(
         cluster.endpoints(record.API) == [cluster.target(active)]
     )
-    spec = cluster.get("deployment", record.name(active["slot"]))["spec"]
-    listed = withdrawal_list(spec)
+    spec = cluster.get("deployment", record.name(slot))["spec"]
+    name = withdrawal_list(spec)
+    if command == CHECK and pending and other is not None:
+        refresh_cluster.check(
+            spec["selector"]["matchLabels"][record.SLOT] == slot
+        )
+        _check_other_slot(
+            cluster, other, spec, pending_routed=active is pending
+        )
     manifest = cluster.version(service["spec"]["clusterIP"])[
         "catalog_manifest_sha256"
     ]
     refresh_cluster.check(manifest == active["manifest"])
-    return active, listed, record.rollback_catalog(journal)
+    return RoutedInputs(active, name, other, pending is not None)
+
+
+def _check_other_slot(
+    cluster: refresh_cluster.Cluster,
+    other: Mapping[str, Any],
+    spec: Mapping[str, Any],
+    *,
+    pending_routed: bool,
+):
+    # The pending record precedes creation of the candidate Deployment.
+    slot = other["slot"]
+    refresh_cluster.check(slot != spec["selector"]["matchLabels"][record.SLOT])
+    row = cluster.call(
+        "get",
+        "deployment",
+        record.name(slot),
+        "--ignore-not-found",
+        "-o",
+        "json",
+    )
+    if row is None:
+        refresh_cluster.check(not pending_routed)
+        return
+    refresh_cluster.check(
+        row["spec"]["selector"]["matchLabels"][record.SLOT] == slot
+    )
+    refresh_cluster.check_withdrawals(spec, row["spec"])
 
 
 class Dataset(NamedTuple):
@@ -140,17 +181,17 @@ def catalog_datasets(active: Mapping[str, Any]):
     }
 
 
-def _standby(
-    previous: Mapping[str, Any] | None,
+def _other_comparison(
+    other: Mapping[str, Any] | None,
     listed: eligibility.Withdrawals,
     active: Mapping[str, Dataset],
 ):
-    if previous is None or not listed.ids:
+    if other is None or not listed.ids:
         return frozenset(), None
     try:
-        catalog = catalog_datasets(previous)
+        catalog = catalog_datasets(other)
     except (CatalogError, OSError, ValueError, LookupError, TypeError):
-        # An unreadable standby must block restorations, not new withdrawals.
+        # An unreadable rollback catalog blocks restorations only.
         return listed.ids, None
     # A rollback can expose old text only where the verified document
     # or its presentation differs. A matching copy shares the newer read.
@@ -159,7 +200,7 @@ def _standby(
         for key in listed.ids & catalog.keys()
         if catalog[key] != active.get(key)
     }
-    return different, previous.get("fetched_at")
+    return different, other.get("fetched_at")
 
 
 def _last_observations(
@@ -289,23 +330,32 @@ def _check(
     *,
     root: Path | str,
     data: Mapping[str, str],
-    active: Mapping[str, Any],
-    standby: Mapping[str, Any] | None,
+    routed: RoutedInputs,
 ):
+    # A pending switch has no safe comparison time, even for IDs in
+    # only one catalog. Both bundles were already read for the union.
+    fetched_at = None
+    other: tuple[Set[str], float | None] = (frozenset(), None)
+    if not routed.pending:
+        fetched_at = routed.active.get("fetched_at")
+        other = _other_comparison(routed.other, previous, catalog)
+
     accepted = difference.accepted(root)
     deadline = min(deadline, time.monotonic() + withdrawals.CHECK_SECONDS)
     plan = withdrawals.plan_visibility(
         {key: row.name for key, row in catalog.items()},
         _last_observations(previous, data),
-        fetched_at=active.get("fetched_at"),
-        standby=_standby(standby, previous, catalog),
+        fetched_at=fetched_at,
+        other=other,
         deadline=deadline,
         resume=data.get(RESUME),
         accepted=frozenset(key for key, state in accepted if state is None),
     )
     if time.monotonic() >= deadline:
         raise withdrawals.WithdrawalError("withdrawal_source_unavailable")
-    checked_at = int(time.time()) if not plan["unknown"] else None
+    checked_at = (
+        None if routed.pending or plan["unknown"] else int(time.time())
+    )
     waiting = withdrawal_status.waiting_ids(previous, data)
     waiting.difference_update(plan["withdraw"], plan["restore"])
     waiting.update(plan["waiting"])
@@ -400,18 +450,18 @@ def run(
             config, time.monotonic() + withdrawals.CHECK_SECONDS + 45
         )
         progress.stage = "verify_active"
-        active, name, standby = routed_inputs(
-            cluster, config, fd, withdrawing=command == WITHDRAW
-        )
+        routed = routed_inputs(cluster, config, fd, command=command)
         progress.stage = "change_list"
-        configmap = cluster.get("configmap", name)
+        configmap = cluster.get("configmap", routed.name)
         previous = eligibility.parse(
             configmap["data"][eligibility.FILE_NAME].encode("ascii")
         )
         if command == LIST:
             return _list(previous, configmap["data"])
         progress.stage = "read_catalog"
-        catalog = {} if command == RESTORE else catalog_datasets(active)
+        catalog = {} if command == RESTORE else catalog_datasets(routed.active)
+        if command == CHECK and routed.pending and routed.other is not None:
+            catalog = catalog_datasets(routed.other) | catalog
         if dataset_name is not None:
             refresh_cluster.check(command == WITHDRAW and dataset_id is None)
             manual = command, _named_id(catalog, dataset_name)
@@ -423,8 +473,7 @@ def run(
                     previous,
                     cluster.deadline - 10,
                     root=config["root"],
-                    active=active,
-                    standby=standby,
+                    routed=routed,
                     data=configmap["data"],
                 )
             else:

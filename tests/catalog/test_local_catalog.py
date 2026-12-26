@@ -2,7 +2,9 @@
 
 import gzip
 import json
+import re
 import runpy
+import shlex
 import sqlite3
 import subprocess
 import sys
@@ -18,15 +20,11 @@ import pytest
 from depositarai.catalog import export, provenance
 from depositarai.catalog.build import normalize
 from tests.catalog.test_export import SKILL, package, saved_contents, write
+from tests.support.handbook import commands_under
 
 PROGRAM = SKILL.with_name("catalog.py")
 SITE = "https://example.test"
-QUERY = {
-    "terms": ["河川", "river"],
-    "year": 2024,
-    "format": "CSV",
-    "columns_any": ["水溫"],
-}
+QUERY = json.loads(commands_under(SKILL, "CKAN catalog", "json"))
 
 
 class Response(BytesIO):
@@ -192,6 +190,114 @@ def test_search_names(catalog, tmp_path):
     assert search(columns_any=["absent"])["uncertain"] == 0
 
 
+def test_all_columns_in_one_file(catalog, tmp_path):
+    write(
+        tmp_path,
+        package(1, resources=[file("daily"), file("other")]),
+        package(2, resources=[file("stations"), file("dates")]),
+        package(3, resources=[file("partial")]),
+        package(4, resources=[file("unread")]),
+        contents=[
+            (
+                "CSV",
+                '["Station_ID","Station_ID","Date"]',
+                True,
+                None,
+                "id-0001",
+                "daily",
+            ),
+            ("CSV", '["date"]', True, None, "id-0001", "other"),
+            (
+                "CSV",
+                '["station_id","station_id"]',
+                True,
+                None,
+                "id-0002",
+                "stations",
+            ),
+            ("CSV", '["date"]', True, None, "id-0002", "dates"),
+            ("CSV", '["station_id"]', False, None, "id-0003", "partial"),
+        ],
+    )
+    search = catalog["search_datasets"]
+    names = [" ＳＴＡＴＩＯＮ＿ＩＤ ", "date", "DATE"]
+    result = search(format="CSV", columns_all=names, include_uncertain=True)
+    assert (result["matched"], result["uncertain"]) == (1, 2)
+    first, partial, unread = result["items"]
+    assert first["id"] == "id-0001"
+    [daily] = first["files"]
+    assert daily["link"] == SITE + "/daily"
+    assert daily["columns_matched"] == ["Station_ID", "Station_ID", "Date"]
+    assert daily["column_collisions"] == [[1, 2]]
+    assert partial["unknown"] == ["header_incomplete"]
+    assert unread["unknown"] == ["header_missing"]
+    assert search(columns_any=names)["matched"] == 3
+    assert search(columns_all=["station_id"])["matched"] == 3
+    assert search(terms=["other"], columns_all=names)["matched"] == 0
+
+
+def test_all_columns_on_cli_and_mcp(catalog):
+    names = ["日期", "水溫"]
+    args = ["search", "--format", "CSV", "--columns-all", *names]
+    output = subprocess.check_output(
+        [sys.executable, PROGRAM, *args, "--json"], timeout=30
+    )
+    params = {
+        "name": "search_datasets",
+        "arguments": {"format": "CSV", "columns_all": names},
+    }
+    reply = catalog["respond"]("tools/call", params)
+    result = json.loads(output)
+    assert result == reply["structuredContent"]
+    [item] = result["items"]
+    [daily] = item["files"]
+    assert daily["columns_matched"] == names
+    assert daily["link"] == SITE + "/daily"
+
+
+def test_column_modes_are_exclusive(catalog):
+    params = {
+        "name": "search_datasets",
+        "arguments": {"columns_any": ["x"], "columns_all": ["y"]},
+    }
+    reply = catalog["respond"]("tools/call", params)
+    assert reply["isError"]
+    message = reply["content"][0]["text"]
+    assert "columns_any" in message and "columns_all" in message
+    error = subprocess.run(
+        [
+            sys.executable,
+            PROGRAM,
+            "search",
+            "--columns-any",
+            "x",
+            "--columns-all",
+            "y",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=30,
+    )
+    assert error.returncode == 1
+    assert "--columns-any" in error.stderr and "--columns-all" in error.stderr
+
+
+def test_column_examples_in_tools_list(catalog):
+    search, _ = catalog["respond"]("tools/list", {})["tools"]
+    fields = search["inputSchema"]["properties"]
+    for mode in ("any", "all"):
+        key = "columns_" + mode
+        field = fields[key]
+        assert field["type"] == "array"
+        description = field["description"].lower()
+        assert mode in description and "same file" in description
+        assert "uncertain" in description and "header" in description
+        [names] = field["examples"]
+        assert len(names) == 2
+        catalog["search_datasets"](**{key: names})
+
+
 def test_collisions_use_saved_positions(catalog, tmp_path, capsys):
     names = [f"field{i}" for i in range(40)]
     names[-2:] = ["Straße", "STRASSE"]
@@ -295,6 +401,82 @@ def test_same_file_and_unknowns(catalog):
     )
 
 
+def test_the_skill_commands(catalog, tmp_path, monkeypatch, capsys):
+    page = SKILL.read_text()
+    download, search, show = commands_under(SKILL, "CKAN catalog").splitlines()
+    data = gzip.compress((tmp_path / "catalog.sqlite").read_bytes())
+    (tmp_path / "catalog.sqlite").unlink()
+
+    def receive(request, timeout):
+        assert request.full_url == SITE + "/catalog.sqlite.gz"
+        response = Response(data)
+        response.headers = Message()
+        return response
+
+    monkeypatch.setattr(catalog["urllib"].request, "urlopen", receive)
+
+    def run(command, *options):
+        python, *args = shlex.split(command)
+        assert python == "python3" and args[0] == PROGRAM.name
+        monkeypatch.setattr(sys, "argv", [*args, *options])
+        catalog["main"]()
+        return capsys.readouterr().out
+
+    assert run(download.replace("SITE", SITE)) == "Catalog downloaded.\n"
+    output = run(search)
+    assert "Matches 1 Uncertain 3" in output
+    assert "Best evidence title 1" in output
+    flag = re.search(r"`(--json)`", page)[1]
+    found = json.loads(run(search, flag))
+    search_tool = re.search(r"Call\s+`(\w+)`", page)[1]
+    assert found == catalog["call"]({"name": search_tool, "arguments": QUERY})
+    (item,) = found["items"]
+    assert item["id"] == "id-0001"
+    assert item["years"] == [2022, 2024]
+    assert found["by_evidence"] == {"title": 1}
+    assert found["uncertain"] == 3
+    assert item["files"][0]["columns_matched"] == ["水溫"]
+    option = re.search(r"`(--include-uncertain)`", page)[1]
+    full = json.loads(run(search, option, flag))
+    assert full["items"][0] == item
+    assert len(full["items"]) == 4
+    for key in ("id", "ref"):
+        command = show.replace("ID_OR_REF", item[key])
+        assert item["title"] in run(command)
+        detail = json.loads(run(command, flag))
+        assert detail["id"] == item["id"]
+        assert detail["files"][0]["columns_seen"] == ["日期", "水溫"]
+
+
+def test_the_skill_range(catalog, monkeypatch, capsys):
+    page = SKILL.read_text()
+    _, search, _ = commands_under(SKILL, "CKAN catalog").splitlines()
+    option, years = re.search(r"`(--year [^`]+)` or `([^`]+)`", page).groups()
+    args = shlex.split(search)
+    index = args.index("--year")
+    args[index : index + 2] = shlex.split(option)
+    flag = re.search(r"`(--json)`", page)[1]
+    monkeypatch.setattr(sys, "argv", [*args[1:], flag])
+    catalog["main"]()
+    result = json.loads(capsys.readouterr().out)
+    filters = json.loads("{" + years + "}")
+    assert result == catalog["search_datasets"](**{**QUERY, **filters})
+    assert result["matched"] == 1
+
+
+def test_the_skill_page_sizes(catalog):
+    search = catalog["search_datasets"]
+    first = search()
+    assert len(first["items"]) == 5
+    assert first["next"]
+    second = search(cursor=first["next"])
+    assert len(second["items"]) == 4
+    assert second["next"] is None
+    assert len(search(limit=10)["items"]) == 9
+    with pytest.raises(ValueError, match="limit"):
+        search(limit=11)
+
+
 def test_locations_and_empty_search(catalog):
     search = catalog["search_datasets"]
     result = search(terms=["river", "河川"], limit=10)
@@ -316,6 +498,92 @@ def test_locations_and_empty_search(catalog):
         )["matched"]
         == 1
     )
+
+
+def test_individual_counts_when_no_removal_helps(catalog, tmp_path, capsys):
+    write(
+        tmp_path,
+        package(1, title="River", organization={"title": "A"}),
+        package(2, organization={"title": "B"}, resources=[file("table")]),
+        package(3, title="River", organization={"title": "A"}),
+        package(4, resources=[file("unread")]),
+        contents=[("CSV", '["level"]', True, None, "id-0002", "table")],
+    )
+    search = catalog["search_datasets"]
+    filters = {"terms": ["river"], "publisher": "C", "columns_any": ["level"]}
+    result = search(**filters)
+    assert result["matched"] == 0
+    assert result["without"] == {}
+    assert result["alone"] == {
+        "terms": {"matched": 2, "uncertain": 0},
+        "publisher": {"matched": 0, "uncertain": 1},
+        "columns_any": {"matched": 1, "uncertain": 1},
+    }
+    catalog["human"](result)
+    assert "Alone terms Matches 2 Uncertain 0" in capsys.readouterr().out
+    assert search(**filters, year=2024)["alone"]["year"] == {
+        "matched": 0,
+        "uncertain": 4,
+    }
+    assert search(**filters, year=2024, format="CSV")["alone"] == {}
+
+
+def test_individual_counts_reuse_removals(catalog, monkeypatch):
+    search = catalog["search_datasets"]
+    original = search.__globals__["match"]
+    calls = []
+
+    def record(row, query):
+        calls.append(tuple(query))
+        return original(row, query)
+
+    monkeypatch.setitem(search.__globals__, "match", record)
+    rows = len(catalog["read_catalog"]()[2])
+    result = search(terms=["river"])
+    assert result["alone"] == {}
+    assert len(calls) == rows
+    calls.clear()
+    result = search(terms=["absent"])
+    assert result["without"] == {"terms": rows}
+    assert result["alone"] == {}
+    assert len(calls) == 2 * rows
+    calls.clear()
+    result = search(terms=["absent"], columns_all=["x", "y"])
+    assert result["without"] == {}
+    assert result["alone"] == {
+        "terms": {"matched": 0, "uncertain": 0},
+        "columns_all": {"matched": 0, "uncertain": 2},
+    }
+    assert len(calls) == 3 * rows
+
+
+def test_exact_title_in_each_group_before_paging(catalog, tmp_path):
+    write(
+        tmp_path,
+        package(1, title="River flow map", start_time="2024", end_time="2024"),
+        package(
+            2, title="ＲＩＶＥＲ Flow", start_time="2024", end_time="2024"
+        ),
+        package(3, title="River flow daily"),
+        package(4, title="river flow"),
+    )
+    search = catalog["search_datasets"]
+    query = {"terms": ["river flow"], "year": 2024, "include_uncertain": True}
+    ids, cursor = [], None
+    for _ in range(4):
+        result = search(**query, limit=1, cursor=cursor)
+        assert (result["matched"], result["uncertain"]) == (2, 2)
+        assert result["by_evidence"] == {"title": 2}
+        ids.append(result["items"][0]["id"])
+        cursor = result["next"]
+    assert ids == ["id-0002", "id-0001", "id-0004", "id-0003"]
+    assert cursor is None
+    # The previous order broke both title ties by dataset ID.
+    _, snapshot, rows = catalog["read_catalog"]()
+    scope = [{"terms": ["river flow"], "year": [2024, 2024]}, True]
+    _, old = catalog["page"](rows, snapshot, None, 1, scope)
+    with pytest.raises(ValueError, match="Repeat the search"):
+        search(**query, limit=1, cursor=old)
 
 
 def test_evidence_order_and_counts_across_pages(catalog, tmp_path):
@@ -389,7 +657,7 @@ def test_reordered_results_require_a_new_search(catalog, tmp_path):
     search = catalog["search_datasets"]
     query = {"terms": ["river"], "limit": 2}
     with pytest.MonkeyPatch.context() as patch:
-        patch.setitem(search.__globals__, "rank", lambda _: (0, 0))
+        patch.setitem(search.__globals__, "rank", lambda *_: (0, 0, True))
         first = search(**query)
     with pytest.raises(ValueError, match="Repeat the search"):
         search(**query, cursor=first["next"])
@@ -580,20 +848,26 @@ def test_mcp_pipes(catalog, legacy):
     else:
         messages.append(request("server/discover"))
     messages.append(request("tools/list"))
+    page = SKILL.read_text()
+    search, inspect = re.search(
+        r"Call\s+`(\w+)` .*?then `(\w+)`", page
+    ).groups()
+    ref = catalog["search_datasets"](**QUERY)["items"][0]["ref"]
+    arguments = json.loads(re.search(r"with `(\{.*?\})`", page)[1])
     for name, args in [
-        ("search_datasets", QUERY),
+        (search, QUERY),
         ("search_datasets", {"year": "民國113年"}),
         ("search_datasets", {"sql": "DELETE FROM datasets"}),
         ("search_datasets", {"terms": ["no such phrase"]}),
-        (
-            "inspect_dataset",
-            {"ref": catalog["search_datasets"]()["items"][0]["ref"]},
-        ),
+        (inspect, dict.fromkeys(arguments, ref)),
     ]:
         messages.append(request("tools/call", name=name, arguments=args))
 
+    command = re.search(r"`(python3 [^`]+ mcp)`", page)[1]
+    python, *args = shlex.split(command)
+    assert python == "python3" and args[0] == PROGRAM.name
     proc = subprocess.run(
-        [sys.executable, PROGRAM, "mcp"],
+        [sys.executable, PROGRAM, *args[1:]],
         capture_output=True,
         check=True,
         input=b"".join(json.dumps(m).encode() + b"\n" for m in messages),

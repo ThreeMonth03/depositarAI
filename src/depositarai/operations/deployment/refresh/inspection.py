@@ -2,6 +2,7 @@
 
 import os
 import pwd
+import re
 import shlex
 from collections.abc import Mapping
 from contextlib import suppress
@@ -10,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from depositarai import private_io
+from depositarai.catalog.index_name import GENERATION
 from depositarai.operations.deployment.opensearch_tls import read_bounded
 from depositarai.operations.deployment.release import units
 from depositarai.serialization import strict_json
@@ -82,10 +84,34 @@ def _serving_catalog_day(
     return date.fromisoformat(matches[0]["catalog_day"]).isoformat()
 
 
-def _outcome():
-    last = status.last_refresh()
+def _outcome(root: Path, state: Mapping[str, Any]):
+    last = status.last_refresh(state)
+    if last and last["status"] == "interrupted":
+        # Recheck both files under a shared lock. A writer could have
+        # finished or started another attempt since the first read.
+        started = last["started_on"]
+        fd = private_io.open_directory(root)
+        try:
+            with status.running(fd, shared=True):
+                last = status.last_refresh(record.read_record(fd))
+        except FileNotFoundError:
+            last = status.last_refresh(record.read_record(fd))
+        except BlockingIOError:
+            attempt = private_io.read_file(
+                fd, status.ATTEMPT, mode=0o600, max_bytes=32
+            )
+            if attempt.decode("ascii") == state.get("scheduled_attempt"):
+                return {
+                    "status": "in_progress",
+                    "started_on": started,
+                }
+            last = status.last_refresh(record.read_record(fd))
+        finally:
+            os.close(fd)
     if not last:
         return None
+    if last["status"] == "interrupted":
+        return {"status": "interrupted", "started_on": last["started_on"]}
     ended = datetime.fromisoformat(last["ended_at"])
     result = {
         "status": last["status"],
@@ -180,6 +206,10 @@ def _local(
     except FileNotFoundError:
         state = {"active": record.initial_catalog(data["seed"])}
     report["pending"] = "pending" in state
+    if "retiring" in state and state.get("service_uid") == uid:
+        slot = state["retiring"]["slot"]
+        if re.fullmatch(GENERATION, slot):
+            report["retiring"] = slot
     report["catalog_day"] = _serving_catalog_day(
         state, uid, report["slot"], manifest
     )
@@ -199,4 +229,4 @@ def _local(
     if "embedding" in data:
         with suppress(FileNotFoundError):
             if _account(status.STATUS_FILE.parent).pw_uid == owner.pw_uid:
-                report["last_refresh"] = _outcome()
+                report["last_refresh"] = _outcome(root, state)

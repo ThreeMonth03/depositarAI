@@ -2,11 +2,87 @@
 
 import re
 import unicodedata
+from collections.abc import Mapping, Sequence
+from typing import Any
+
+from .query import HAN
 
 _WORD = re.compile(r"[a-z0-9]+|[\u3400-\u9fff]+")
 _HAN = re.compile(r"[\u3400-\u9fff]+")
 _DECIMAL = re.compile(r"\.\d")
+_QUOTES = str.maketrans("", "", "\"'“”‘’「」『』")
 _CAMEL = re.compile(r"(?<=[a-z])(?=[A-Z])")
+
+
+def literal_text(text: str):
+    """Compare the same written words across case, width and 台/臺."""
+    return unicodedata.normalize("NFKC", text).casefold().replace("臺", "台")
+
+
+def count_subject(topic: str):
+    """Drop a trailing dataset noun unless it stands alone."""
+    subject = re.sub(r"(?:資料集?|\s+data(?:sets?)?)$", "", topic, flags=re.I)
+    return subject.rstrip() or topic
+
+
+def phrase_core(topic: str):
+    """Allow a copied grammatical frame at the edge of a whole phrase."""
+    core = re.sub(r"^about\s+|\s+about$", "", topic, flags=re.I)
+    core = re.sub(r"^(?:有關|關於)", "", core).lstrip()
+    core = re.sub(r"(?:相關)?的$|相關$", "", core).rstrip()
+    return core if len(core) >= 2 else topic
+
+
+def _number(word: str):
+    """Match both numbers of a regular noun without changing its display."""
+    if word.endswith(("ss", "us", "is")):
+        return word
+    if word.endswith("ies"):
+        return word[:-3] + "(?:y|ies)"
+    if word.endswith("y") and len(word) > 2 and word[-2] not in "aeiou":
+        return word[:-1] + "(?:y|ies)"
+    stem = word.removesuffix("s")
+    if word.endswith(("ches", "shes", "xes", "zes", "oes")):
+        return word[:-2] + "(?:es)?"
+    if word.endswith(("ch", "sh", "x", "z")):
+        return word + "(?:es)?"
+    if len(stem) >= 4:
+        return stem + "s?"
+    return word
+
+
+def _topic_pattern(topic: str):
+    """Keep Han substrings but match whole Latin words at either edge."""
+    pattern = re.escape(topic)
+    if re.fullmatch("[a-z]+", topic):
+        pattern = _number(topic)
+    # A Han character can sit directly beside a Latin word.
+    word = rf"[^\W{HAN.pattern[1:-1]}]"
+    if re.match(word, topic):
+        pattern = f"(?<!{word})" + pattern
+    if re.search(f"{word}$", topic):
+        pattern += f"(?!{word})"
+    return re.compile(pattern)
+
+
+def topic_patterns(forms: Sequence[str]):
+    """Each form is an alternative. Every part of one form must occur."""
+    patterns = []
+    for form in forms:
+        text = literal_text(form).translate(_QUOTES)
+        subject = phrase_core(count_subject(text.strip()))
+        parts = tuple(_topic_pattern(part) for part in subject.split())
+        if parts:
+            patterns.append(parts)
+    return tuple(patterns)
+
+
+def mentions_topic(
+    doc: Mapping[str, Any], patterns: tuple[tuple[re.Pattern[str], ...], ...]
+):
+    """Count a dataset once across both fields and all supplied forms."""
+    text = literal_text(f"{doc['title']} {doc['notes']}").translate(_QUOTES)
+    return any(all(part.search(text) for part in form) for form in patterns)
 
 
 def catalog_comparison_key(value: str) -> str:

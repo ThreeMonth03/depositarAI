@@ -9,15 +9,23 @@ e-mails. Until you set this up, the alarms show only in Grafana.
 
 Each alarm gets its own check, because Healthchecks writes only when a check changes. With one check
 for all, a certificate that ends in 30 days would hide everything after it. A free account has 20
-checks. This takes 16, and the checks from outside take 4.
+checks. The 14 alarms, Grafana's sign of life and the test take 16. The checks from outside take 4.
 
 ## Set it up
 
 Set the [names in the commands](../operations.md#names-in-the-commands), and `OBS_SITE_VALUES` to
 the file with your settings of the monitoring.
 
+**Already getting e-mails?** Keep the Secret and its name in your settings. Use the existing
+ping key. After step 2, go straight to step 5.
+
+Before you create the model checks, check that `depositar-disk` reports from the host. If needed,
+[set up the disk timer](open-to-visitors.md#set-up-the-checks-from-outside). Delete the two old
+checks `depositar-image-filesystem-warning` and `depositar-image-filesystem-critical` in Healthchecks
+if they exist. Remove `imageFilesystem` from your settings if present.
+
 1. In Healthchecks, open the project with the four checks, and then **Settings**. Under **API
-   Access**, create the **API key** and the **ping key**. The API key can change every check, and
+   Access**, create the **API key** and, for a new site, the **ping key**. The API key can change every check, and
    you need it only for the next step. With the ping key, Grafana can only report.
 2. Create the checks. First type this line alone, paste the API key, which doesn't show, and press
     Enter:
@@ -100,8 +108,8 @@ its check, but a day after its end you get one more `DOWN` for no reason.
 A report has the name of the alarm, whether it is active or over, the link to its section in
 [Alarms](alarms.md), and those of its labels that are called `edge`, `key`, `rule`, `secret` or
 `workload`. For an unreadable certificate, it also names the Secret or entry.
-The alarm about plain results also has the reason, `queue` or `planner`. Questions and
-addresses of visitors are never in it.
+The model alarms name the `role`. The alarm about plain results gives the reason,
+`queue` or `planner`. Questions and addresses of visitors are never in it.
 
 A NetworkPolicy can't name a host. So the chart opens port 443 of the four addresses of
 `hc-ping.com`, and only for the Pod of Grafana. Another website at one of these addresses would be

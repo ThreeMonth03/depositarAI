@@ -16,11 +16,16 @@ from depositarai.api.conversation.dates.calendar import calendar_text
 from depositarai.api.conversation.dates.calendar_cache import parser_cache
 from depositarai.api.conversation.dates.calendar_masking import (
     DATE_CLAUSE,
+    TOKEN_END,
+    TOKEN_START,
     catalog_date_clause,
     without_titles,
 )
 from depositarai.api.conversation.dates.calendar_ranges import (
+    bound_label,
+    excludes_period,
     open_bound_parts,
+    upper_bound,
 )
 from depositarai.api.conversation.dates.civil_dates import (
     _RELATIVE_PREFIX,
@@ -39,6 +44,7 @@ from depositarai.api.conversation.dates.time import (
     resolve_relative,
 )
 from depositarai.api.conversation.format_wording import (
+    FORMAT_LABEL,
     paired_fields,
     required_together,
     split_clauses,
@@ -52,6 +58,7 @@ from depositarai.api.shared.dates import Interval
 from depositarai.catalog.choices import CATALOG_FIELDS
 from depositarai.catalog.policy import catalog_label
 from depositarai.catalog.query import HAN, MAX_QUERY_CHARS
+from depositarai.ckan_ids import CKAN_UUID, citation_id
 from depositarai.query_text import checked_query
 
 from .file_polarity import (
@@ -146,6 +153,8 @@ def words_beside(
     query: str, conditions: Sequence[Mention], *, keep: Collection[str] = ()
 ) -> list[str]:
     """Keep numbered phrases in place, even when a later one repeats them."""
+    if conditions and conditions[0].source and query != conditions[0].source:
+        query = checked_query(query)
     parts, start, cursor = [], 0, 0
     for key, mention in numbered(conditions).items():
         at = (
@@ -157,7 +166,10 @@ def words_beside(
             continue
         cursor = at + len(mention.text)
         if key not in keep:
-            parts.append(query[start:at])
+            before = query[start:at]
+            if mention.field == "formats":
+                before = FORMAT_LABEL.sub("", before)
+            parts.append(before)
             start = cursor
     return [*parts, query[start:]]
 
@@ -201,6 +213,9 @@ def read_mentions(
     The year is the one in force, which 第二季 or 3月 refers to.
     Only a publisher phrase can use the current catalog labels.
     """
+    # A citation's access date and the groups of a UUID are metadata.
+    if citation_id(query) or CKAN_UUID.fullmatch(query.lower()):
+        return ()
     query = checked_query(query)
     text = places.with_traditional_names(query)
     text, origin = _with_civil_dates(text, context, year)
@@ -210,7 +225,12 @@ def read_mentions(
             item._replace(values=()) if item.field in paired else item
             for item in found
         ]
-    found = [*_with_directions(text, sorted(found))]
+    unquoted = cues._without_quoted_text(text)
+    found = list(_with_directions(text, sorted(found)))
+    found = [
+        _signed(unquoted, item, following)
+        for item, following in zip(found, [*found[1:], None], strict=False)
+    ]
     joined = [
         first.field == last.field
         and separates_values(text[first.span[1] : last.span[0]])
@@ -225,6 +245,7 @@ def read_mentions(
             source=query,
             span=(origin[item.span[0]], origin[item.span[1] - 1] + 1),
             run=joined[:index].count(False),
+            signed=item.signed,
             alone=len(found) == 1 and _is_whole_wish(text, item),
             reversed_range=item.field == "time"
             and bool(item.values)
@@ -233,6 +254,54 @@ def read_mentions(
         )
         for index, item in enumerate(found)
     )
+
+
+_MINUS = re.compile(rf"{TOKEN_START}-$")
+_TOKEN_END = re.compile(TOKEN_END)
+
+
+def _signed(text: str, item: Found, following: Found | None):
+    """Attach a sign only to the value it touches, outside quoted titles."""
+    start, end = item.span
+    if not item.values or not _TOKEN_END.match(text, end):
+        return item
+    before = text[:start]
+    if item.field in {"formats", "extensions", "place"} and _MINUS.search(
+        before
+    ):
+        return _negative(item, start - 1)
+    if item.field == "formats" and (label := FORMAT_LABEL.search(before)):
+        if "-" in label[0]:
+            return _negative(item, label.start())
+        # A single heading for a list, as in 格式:PDF 或 XLSX, belongs
+        # to the list. Its members keep their separate planner phrases.
+        if (
+            following
+            and following.field == item.field
+            and separates_values(text[end : following.span[0]])
+        ):
+            return item
+        return item._replace(span=(label.start(), end), signed=True)
+    if item.field == "time" and (bound := bound_label(before)):
+        return _signed_bound(item, before, bound)
+    return item
+
+
+def _signed_bound(item: Found, before: str, bound: re.Match[str]):
+    cue = item.cue
+    if cue in {"", "unclear_bound", "added", "whole", "from", "until"}:
+        cue = "until" if upper_bound(bound) else "from"
+    if excludes_period(before[: bound.start()], ""):
+        cue = "exclude"
+    return item._replace(
+        span=(bound.start(), item.span[1]), cue=cue, signed=True
+    )
+
+
+def _negative(item: Found, start: int):
+    """A second refusal cannot make the first one a requirement."""
+    cue: Cue = "refused_twice" if item.cue else "exclude"
+    return item._replace(span=(start, item.span[1]), cue=cue, signed=True)
 
 
 def _is_whole_wish(text: str, item: Found):
@@ -737,6 +806,13 @@ def _may_be_bound(
 
 
 def _files(text: str, operands: Sequence[Operand], others: Sequence[Found]):
+    # A label belongs to its value, even for the readers of "both" and "not".
+    for item in operands:
+        start = item.span[0]
+        if item.field == "formats" and (
+            label := FORMAT_LABEL.search(text[:start])
+        ):
+            text = text[: label.start()] + " " * len(label[0]) + text[start:]
     together = {
         "formats": required_together(text),
         "extensions": frozenset(_suffixes_together(text)),

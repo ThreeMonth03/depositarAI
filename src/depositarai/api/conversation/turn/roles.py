@@ -50,6 +50,7 @@ _CUE_ROLES = {
     "exclude": {"exclude"},
     "undecided": {"exclude", "remove", "topic"},
     "remove": {"remove"},
+    "unneeded": {"remove"},
     "topic": {"topic"},
     "optional": {"topic"},
     "any": {"topic", "remove"},
@@ -70,17 +71,45 @@ UNREAD_CUES = {
 }
 
 
+def _written_choices(mention: Mention, state: SearchState):
+    if not mention.signed:
+        return _CUE_ROLES.get(mention.cue, set(ROLES[mention.field]))
+    if mention.cue in UNREAD_CUES:
+        return set()
+    if mention.cue in _CUE_ROLES:
+        return _CUE_ROLES[mention.cue] & {mention.cue, "remove"}
+    # A format label asks for the value. With a selection in force, the
+    # label alone cannot say whether the new format joins or replaces it.
+    if getattr(state.formats, "include", ()):
+        return {"also", "only"}
+    return {"include"}
+
+
 def allowed_roles(mention: Mention, state: SearchState) -> tuple[str, ...]:
     """Return the roles that neither the wording nor the search rules out.
 
     The planner is offered these roles, and any other answer is refused.
     """
-    allowed = _CUE_ROLES.get(mention.cue, set(ROLES[mention.field]))
+    allowed = _written_choices(mention, state)
     ruled_out = set() if holds(state, mention) else {"remove"}
     if mention.cue not in {"unclear_bound", "from", "until", "start", "end"}:
         ruled_out |= {"from", "until"}
     if mention.alone:
         ruled_out.add("exclude")
+    if ROLES[mention.field] is _FILES:
+        ruled_out |= _file_limits(mention, state)
+    return tuple(
+        role
+        for role in ROLES[mention.field]
+        if role in allowed - ruled_out or role == "unsure"
+    )
+
+
+def _file_limits(mention: Mention, state: SearchState):
+    group = getattr(state, mention.field)
+    held = set(getattr(group, "include", ()))
+    # Beside a format in force, include would leave its fate open.
+    ruled_out = {"include" if held else "also"}
     if mention.field in {"formats", "extensions"} and mention.cue not in {
         "exclude",
         "refused_twice",
@@ -88,22 +117,15 @@ def allowed_roles(mention: Mention, state: SearchState) -> tuple[str, ...]:
         "undecided",
     }:
         ruled_out.add("exclude")
-    if ROLES[mention.field] is _FILES:
-        group = getattr(state, mention.field)
-        held = set(getattr(group, "include", ()))
-        if mention.cue in {"undecided", "unclear_refusal"} and not set(
-            getattr(group, "exclude", ())
-        ).isdisjoint(mention.values):
-            ruled_out.add("remove")
-        # Beside a format in force, include would leave its fate open.
-        ruled_out.add("include" if held else "also")
-        if held.issuperset(mention.values):
-            ruled_out.add("also")
-    return tuple(
-        role
-        for role in ROLES[mention.field]
-        if role in allowed - ruled_out or role == "unsure"
-    )
+    if mention.cue == "unneeded" and held.isdisjoint(mention.values):
+        ruled_out.add("remove")
+    if mention.cue in {"undecided", "unclear_refusal"} and not set(
+        getattr(group, "exclude", ())
+    ).isdisjoint(mention.values):
+        ruled_out.add("remove")
+    if held.issuperset(mention.values):
+        ruled_out.add("also")
+    return ruled_out
 
 
 def plain_roles(

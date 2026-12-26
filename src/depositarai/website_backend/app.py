@@ -62,7 +62,12 @@ from .interactions import (
     interaction_proofs,
     record_interaction,
 )
-from .public_reply import browser_turn, filter_headers, public_reply
+from .public_reply import (
+    browser_turn,
+    current_page,
+    filter_headers,
+    public_reply,
+)
 from .session_limits import MAX_QUESTIONS
 from .session_status import (
     add_turn_metadata,
@@ -129,7 +134,11 @@ class WebsiteView(APIView):
         if isinstance(response, Response) and response.data is not None:
             shape = self._response_shape(request, response)
             if shape == "turn":
-                response.data = browser_turn(response.data, state["key_file"])
+                response.data = browser_turn(
+                    response.data,
+                    state["key_file"],
+                    current=current_page(request),
+                )
                 if state["summary_on_request"]:
                     response["X-Search-Summary"] = "manual"
             else:
@@ -646,6 +655,7 @@ async def _request_overview(
             ),
             trace=trace,
             locale=payload.locale,
+            include_fields=current_page(request),
             **_admission_keys(request, session, admission),
         )
     finally:

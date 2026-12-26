@@ -99,6 +99,7 @@ def prompt(*, english: bool):
 
 
 def schema(count: int):
+    # Ollama writes properties in order, so the description comes first.
     fields = {
         "source": {"type": "integer", "minimum": 1, "maximum": count},
         "contains": {

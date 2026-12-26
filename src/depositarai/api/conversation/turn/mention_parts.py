@@ -42,6 +42,8 @@ Cue = Literal[
     "whole",
     "exclude",
     "remove",
+    # Only a requirement can end in 不用 CSV 了.
+    "unneeded",
     # Inside a quoted title.
     "topic",
     # Results must lie in the place.
@@ -79,6 +81,8 @@ class Mention:
     run: int = dataclasses.field(default=0, compare=False)
     # Whether the message asks for this period and says nothing else.
     alone: bool = dataclasses.field(default=False, compare=False)
+    # An operator fixes the role, unlike a word that can name a subject.
+    signed: bool = dataclasses.field(default=False, compare=False)
     # Relative dates can reveal a reversed range only after conversion.
     reversed_range: bool = dataclasses.field(default=False, compare=False)
 
@@ -88,6 +92,7 @@ class Found(NamedTuple):
     field: Field
     values: tuple[str, ...] = ()
     cue: Cue = ""
+    signed: bool = False
 
 
 def same_clause(text: str, span: tuple[int, int]):

@@ -75,7 +75,9 @@ class VisibilityTests(unittest.TestCase):
             patch.object(
                 watchdog,
                 "routed_inputs",
-                return_value=(self.active, "eligibility-fixture", None),
+                return_value=watchdog.RoutedInputs(
+                    self.active, "eligibility-fixture"
+                ),
             )
         )
         self.enterContext(
@@ -537,12 +539,14 @@ class VisibilityTests(unittest.TestCase):
         self.check(["third"], [visibility.PRIVATE, visibility.PRIVATE])
         self.active["fetched_at"] = 200
         clock.return_value = 300
-        standby = {"fetched_at": 100}
+        other = {"fetched_at": 100}
         with (
             patch.object(
                 watchdog,
                 "routed_inputs",
-                return_value=(self.active, "eligibility-fixture", standby),
+                return_value=watchdog.RoutedInputs(
+                    self.active, "eligibility-fixture", other
+                ),
             ),
             patch.object(
                 watchdog,
@@ -554,7 +558,7 @@ class VisibilityTests(unittest.TestCase):
         ):
             self.check(CATALOG.values(), [visibility.PUBLIC] * 2)
             self.assertEqual({IDS[0]: visibility.PRIVATE}, self.listed())
-            standby["fetched_at"] = 101
+            other["fetched_at"] = 101
             self.check(CATALOG.values(), [visibility.PUBLIC])
             self.assertEqual({}, self.listed())
 
@@ -564,12 +568,14 @@ class VisibilityTests(unittest.TestCase):
         self.check(["second", "third"], [visibility.PRIVATE])
         self.active["fetched_at"] = 200
         clock.return_value = 300
-        standby = {"fetched_at": 50}
+        other = {"fetched_at": 50}
         with (
             patch.object(
                 watchdog,
                 "routed_inputs",
-                return_value=(self.active, "eligibility-fixture", standby),
+                return_value=watchdog.RoutedInputs(
+                    self.active, "eligibility-fixture", other
+                ),
             ),
             patch.object(
                 watchdog,
@@ -905,7 +911,9 @@ def test_a_damaged_catalog_is_a_cause_too(withdraw, tmp_path, monkeypatch):
     Path(active["bundle_path"]).mkdir()
     listed = {eligibility.FILE_NAME: eligibility.encode(0, {}).decode()}
     monkeypatch.setattr(
-        watchdog, "routed_inputs", lambda *_, **kw: (active, "list", None)
+        watchdog,
+        "routed_inputs",
+        lambda *_, **kw: watchdog.RoutedInputs(active, "list"),
     )
     monkeypatch.setattr(
         refresh_cluster.Cluster, "get", lambda *_: {"data": listed}

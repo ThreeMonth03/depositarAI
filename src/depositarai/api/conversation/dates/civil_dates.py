@@ -494,7 +494,7 @@ _DATE_EDIT = (
     r"(?:改查|改看|改成|改[為为]|[換换]成|[縮缩]到|只查|只要|"
     r"(?:把\s*)?(?:日期|時間|时间)\s*(?:改[為为成]|[縮缩]到))"
 )
-_DATE_EDIT_PREFIX = re.compile(rf"^{_DATE_EDIT}\s*")
+_DATE_EDIT_PREFIX = re.compile(rf"^(?:[請请]\s*)?{_DATE_EDIT}\s*")
 _BEFORE_DATE_EDIT = re.compile(rf"{_DATE_EDIT}\s*$")
 
 

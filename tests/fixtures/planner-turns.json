@@ -1,4 +1,280 @@
-[
+{
+  "schemas": {
+    "period": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["topic", "kind", "roles"],
+      "properties": {
+        "topic": {
+          "anyOf": [
+            {"type": "null"},
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            }
+          ]
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "clarify",
+            "new_search",
+            "refine",
+            "replace",
+            "unsafe",
+            "count"
+          ]
+        },
+        "roles": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["1"],
+          "properties": {
+            "1": {
+              "type": "string",
+              "enum": ["unsure", "include", "topic"]
+            }
+          }
+        }
+      }
+    },
+    "place": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["topic", "kind", "roles"],
+      "properties": {
+        "topic": {
+          "anyOf": [
+            {"type": "null"},
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            }
+          ]
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "clarify",
+            "new_search",
+            "unsafe",
+            "count",
+            "top_publisher",
+            "years"
+          ]
+        },
+        "roles": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["1"],
+          "properties": {
+            "1": {
+              "type": "string",
+              "enum": ["unsure", "include", "near", "exclude"]
+            }
+          }
+        }
+      }
+    },
+    "two_formats": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["topic", "kind", "roles"],
+      "properties": {
+        "topic": {
+          "anyOf": [
+            {"type": "null"},
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            }
+          ]
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "clarify",
+            "new_search",
+            "refine",
+            "replace",
+            "unsafe",
+            "count"
+          ]
+        },
+        "roles": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["1", "2"],
+          "properties": {
+            "1": {"type": "string", "enum": ["unsure", "exclude"]},
+            "2": {
+              "type": "string",
+              "enum": ["unsure", "include", "only", "topic"]
+            }
+          }
+        }
+      }
+    },
+    "shown_record": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["topic", "kind", "roles"],
+      "properties": {
+        "topic": {
+          "anyOf": [
+            {"type": "null"},
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            }
+          ]
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "clarify",
+            "new_search",
+            "refine",
+            "replace",
+            "record_question",
+            "unsafe",
+            "count"
+          ]
+        },
+        "roles": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [],
+          "properties": {}
+        }
+      }
+    },
+    "no_conditions": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["topic", "kind", "roles"],
+      "properties": {
+        "topic": {
+          "anyOf": [
+            {"type": "null"},
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            }
+          ]
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "clarify",
+            "new_search",
+            "refine",
+            "replace",
+            "unsafe",
+            "count"
+          ]
+        },
+        "roles": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [],
+          "properties": {}
+        }
+      }
+    },
+    "shown_period_format": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["topic", "kind", "roles"],
+      "properties": {
+        "topic": {
+          "anyOf": [
+            {"type": "null"},
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            }
+          ]
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "clarify",
+            "new_search",
+            "refine",
+            "replace",
+            "unsafe",
+            "count"
+          ]
+        },
+        "roles": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["1", "2"],
+          "properties": {
+            "1": {
+              "type": "string",
+              "enum": ["unsure", "include", "topic", "exclude"]
+            },
+            "2": {
+              "type": "string",
+              "enum": ["unsure", "also", "only", "topic"]
+            }
+          }
+        }
+      }
+    },
+    "period_format": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["topic", "kind", "roles"],
+      "properties": {
+        "topic": {
+          "anyOf": [
+            {"type": "null"},
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            }
+          ]
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "clarify",
+            "new_search",
+            "refine",
+            "replace",
+            "unsafe",
+            "count"
+          ]
+        },
+        "roles": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["1", "2"],
+          "properties": {
+            "1": {
+              "type": "string",
+              "enum": ["unsure", "include", "topic", "exclude"]
+            },
+            "2": {
+              "type": "string",
+              "enum": ["unsure", "also", "only", "topic"]
+            }
+          }
+        }
+      }
+    }
+  },
+  "cases": [
   {
     "query": "只要 2024 年",
     "before": {
@@ -29,46 +305,10 @@
           },
           "message": "只要 2024 年"
         },
-        "schema": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["topic", "kind", "roles"],
-          "properties": {
-            "topic": {
-              "anyOf": [
-                {"type": "null"},
-                {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 256
-                }
-              ]
-            },
-            "kind": {
-              "type": "string",
-              "enum": [
-                "clarify",
-                "new_search",
-                "refine",
-                "replace",
-                "unsafe"
-              ]
-            },
-            "roles": {
-              "type": "object",
-              "additionalProperties": false,
-              "required": ["1"],
-              "properties": {
-                "1": {
-                  "type": "string",
-                  "enum": ["unsure", "include", "topic"]
-                }
-              }
-            }
-          }
-        },
+        "schema": "period",
+        "keep": ["topic", "formats"], "change": ["time"],
         "prompt_sha256":
-          "2a1169fd6b9158dbe7f69553e5a60097f583c4f375635465f83d2b3a65660810",
+          "949d74694aca508c63462f383c389cd2b36b5a3d441c2cdbbc2c42d6dc8e4069",
         "reply": {
           "topic": null,
           "kind": "refine",
@@ -95,47 +335,10 @@
           },
           "message": "台中港"
         },
-        "schema": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["topic", "kind", "roles"],
-          "properties": {
-            "topic": {
-              "anyOf": [
-                {"type": "null"},
-                {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 256
-                }
-              ]
-            },
-            "kind": {
-              "type": "string",
-              "enum": [
-                "clarify",
-                "new_search",
-                "unsafe",
-                "count",
-                "top_publisher",
-                "years"
-              ]
-            },
-            "roles": {
-              "type": "object",
-              "additionalProperties": false,
-              "required": ["1"],
-              "properties": {
-                "1": {
-                  "type": "string",
-                  "enum": ["unsure", "include", "near", "exclude"]
-                }
-              }
-            }
-          }
-        },
+        "schema": "place",
+        "keep": ["place"], "change": ["topic"],
         "prompt_sha256":
-          "788302ebdbf491d273eeb1afd97378aebc86b929ca80fb7ce2a717f07d5685a8",
+          "949d74694aca508c63462f383c389cd2b36b5a3d441c2cdbbc2c42d6dc8e4069",
         "reply": {
           "topic": "台中港",
           "kind": "new_search",
@@ -170,47 +373,10 @@
           },
           "message": "不要 PDF,改用 CSV"
         },
-        "schema": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["topic", "kind", "roles"],
-          "properties": {
-            "topic": {
-              "anyOf": [
-                {"type": "null"},
-                {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 256
-                }
-              ]
-            },
-            "kind": {
-              "type": "string",
-              "enum": [
-                "clarify",
-                "new_search",
-                "refine",
-                "replace",
-                "unsafe"
-              ]
-            },
-            "roles": {
-              "type": "object",
-              "additionalProperties": false,
-              "required": ["1", "2"],
-              "properties": {
-                "1": {"type": "string", "enum": ["unsure", "exclude"]},
-                "2": {
-                  "type": "string",
-                  "enum": ["unsure", "include", "only", "topic"]
-                }
-              }
-            }
-          }
-        },
+        "schema": "two_formats",
+        "keep": ["topic"], "change": ["formats"],
         "prompt_sha256":
-          "2a1169fd6b9158dbe7f69553e5a60097f583c4f375635465f83d2b3a65660810",
+          "949d74694aca508c63462f383c389cd2b36b5a3d441c2cdbbc2c42d6dc8e4069",
         "reply": {
           "topic": null,
           "kind": "refine",
@@ -245,42 +411,10 @@
           "conditions": {},
           "message": "第二筆是誰做的"
         },
-        "schema": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["topic", "kind", "roles"],
-          "properties": {
-            "topic": {
-              "anyOf": [
-                {"type": "null"},
-                {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 256
-                }
-              ]
-            },
-            "kind": {
-              "type": "string",
-              "enum": [
-                "clarify",
-                "new_search",
-                "refine",
-                "replace",
-                "record_question",
-                "unsafe"
-              ]
-            },
-            "roles": {
-              "type": "object",
-              "additionalProperties": false,
-              "required": [],
-              "properties": {}
-            }
-          }
-        },
+        "schema": "shown_record",
+        "keep": ["topic", "time", "formats"],
         "prompt_sha256":
-          "2a1169fd6b9158dbe7f69553e5a60097f583c4f375635465f83d2b3a65660810",
+          "949d74694aca508c63462f383c389cd2b36b5a3d441c2cdbbc2c42d6dc8e4069",
         "reply": {
           "topic": null,
           "kind": "record_question",
@@ -314,41 +448,10 @@
           "conditions": {},
           "message": "我說的是石虎"
         },
-        "schema": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["topic", "kind", "roles"],
-          "properties": {
-            "topic": {
-              "anyOf": [
-                {"type": "null"},
-                {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 256
-                }
-              ]
-            },
-            "kind": {
-              "type": "string",
-              "enum": [
-                "clarify",
-                "new_search",
-                "refine",
-                "replace",
-                "unsafe"
-              ]
-            },
-            "roles": {
-              "type": "object",
-              "additionalProperties": false,
-              "required": [],
-              "properties": {}
-            }
-          }
-        },
+        "schema": "no_conditions",
+        "keep": ["time", "formats"], "change": ["topic"],
         "prompt_sha256":
-          "2a1169fd6b9158dbe7f69553e5a60097f583c4f375635465f83d2b3a65660810",
+          "949d74694aca508c63462f383c389cd2b36b5a3d441c2cdbbc2c42d6dc8e4069",
         "reply": {"topic": "石虎", "kind": "replace", "roles": {}}
       }
     ]
@@ -377,41 +480,10 @@
           "conditions": {},
           "message": "謝謝"
         },
-        "schema": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["topic", "kind", "roles"],
-          "properties": {
-            "topic": {
-              "anyOf": [
-                {"type": "null"},
-                {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 256
-                }
-              ]
-            },
-            "kind": {
-              "type": "string",
-              "enum": [
-                "clarify",
-                "new_search",
-                "refine",
-                "replace",
-                "unsafe"
-              ]
-            },
-            "roles": {
-              "type": "object",
-              "additionalProperties": false,
-              "required": [],
-              "properties": {}
-            }
-          }
-        },
+        "schema": "no_conditions",
+        "same_search": true,
         "prompt_sha256":
-          "2a1169fd6b9158dbe7f69553e5a60097f583c4f375635465f83d2b3a65660810",
+          "949d74694aca508c63462f383c389cd2b36b5a3d441c2cdbbc2c42d6dc8e4069",
         "reply": {"topic": null, "kind": "refine", "roles": {}}
       },
       {
@@ -425,41 +497,10 @@
           "conditions": {},
           "message": "謝謝"
         },
-        "schema": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["topic", "kind", "roles"],
-          "properties": {
-            "topic": {
-              "anyOf": [
-                {"type": "null"},
-                {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 256
-                }
-              ]
-            },
-            "kind": {
-              "type": "string",
-              "enum": [
-                "clarify",
-                "new_search",
-                "refine",
-                "replace",
-                "unsafe"
-              ]
-            },
-            "roles": {
-              "type": "object",
-              "additionalProperties": false,
-              "required": [],
-              "properties": {}
-            }
-          }
-        },
+        "schema": "no_conditions",
+        "keep": ["topic", "time", "formats"],
         "prompt_sha256":
-          "1d81f32c8d3130bbcbb833087c5e4f41537a03ab563157d500124b982d4c7690",
+          "c55fea287091875fa40c11179af577cbf76310c36a4b312842cee8114ab3e82e",
         "reply": {"topic": null, "kind": "refine", "roles": {}}
       }
     ]
@@ -499,50 +540,10 @@
           },
           "message": "只要冬天的,2024 年,PDF"
         },
-        "schema": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["topic", "kind", "roles"],
-          "properties": {
-            "topic": {
-              "anyOf": [
-                {"type": "null"},
-                {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 256
-                }
-              ]
-            },
-            "kind": {
-              "type": "string",
-              "enum": [
-                "clarify",
-                "new_search",
-                "refine",
-                "replace",
-                "unsafe"
-              ]
-            },
-            "roles": {
-              "type": "object",
-              "additionalProperties": false,
-              "required": ["1", "2"],
-              "properties": {
-                "1": {
-                  "type": "string",
-                  "enum": ["unsure", "include", "topic", "exclude"]
-                },
-                "2": {
-                  "type": "string",
-                  "enum": ["unsure", "also", "only", "topic"]
-                }
-              }
-            }
-          }
-        },
+        "schema": "shown_period_format",
+        "same_search": true,
         "prompt_sha256":
-          "2a1169fd6b9158dbe7f69553e5a60097f583c4f375635465f83d2b3a65660810",
+          "949d74694aca508c63462f383c389cd2b36b5a3d441c2cdbbc2c42d6dc8e4069",
         "reply": {
           "topic": "冬天",
           "kind": "refine",
@@ -572,50 +573,10 @@
           },
           "message": "只要冬天的,2024 年,PDF"
         },
-        "schema": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["topic", "kind", "roles"],
-          "properties": {
-            "topic": {
-              "anyOf": [
-                {"type": "null"},
-                {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 256
-                }
-              ]
-            },
-            "kind": {
-              "type": "string",
-              "enum": [
-                "clarify",
-                "new_search",
-                "refine",
-                "replace",
-                "unsafe"
-              ]
-            },
-            "roles": {
-              "type": "object",
-              "additionalProperties": false,
-              "required": ["1", "2"],
-              "properties": {
-                "1": {
-                  "type": "string",
-                  "enum": ["unsure", "include", "topic", "exclude"]
-                },
-                "2": {
-                  "type": "string",
-                  "enum": ["unsure", "also", "only", "topic"]
-                }
-              }
-            }
-          }
-        },
+        "schema": "period_format",
+        "change": ["topic", "time", "formats"],
         "prompt_sha256":
-          "99996aa57b67f3b5e4e676b577ebe0a032819ac1e3b974ac5b1c7b08c4952186",
+          "c41a547e4a24976f579f574f453a6ca8ab58ff4dc0b27a56751b1ca2a86cea17",
         "reply": {
           "topic": "冬天",
           "kind": "refine",
@@ -632,3 +593,4 @@
     ]
   }
 ]
+}

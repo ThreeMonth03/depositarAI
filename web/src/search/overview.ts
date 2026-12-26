@@ -7,7 +7,7 @@ import {
   isPublicEntryMaintenance,
   maintenanceMessage,
 } from "../api/errors";
-import { request } from "../api/http";
+import { currentPage, fetchApi } from "../api/http";
 import {
   BUSY_RETRY_ATTEMPTS,
   decodeOverview,
@@ -92,7 +92,7 @@ export function useOverviews(
         () => {
           // A newer version ends the offer of a summary for this one.
           if (!currentVersion()) throw new Error("overview_superseded");
-          return request<unknown>(
+          return fetchApi(
             "/api/overview",
             {
               version: target.version,
@@ -102,17 +102,27 @@ export function useOverviews(
             target.session.token,
             "POST",
             55_000,
-          );
+            currentPage,
+          ).then((response): Promise<unknown> => response.json());
         },
         isCurrent,
         BUSY_RETRY_ATTEMPTS,
       );
       if (sent === null || !isCurrent()) return;
-      const overview = decodeOverview(sent, target.version, target.cited);
+      const overview = decodeOverview(
+        sent,
+        target.version,
+        target.cited,
+        locale,
+      );
       show(
         id,
         overview.status === "ok"
-          ? { state: "ready", sentences: overview.sentences }
+          ? {
+              state: "ready",
+              sentences: overview.sentences,
+              locale: overview.locale,
+            }
           : empty,
       );
     } catch (err) {

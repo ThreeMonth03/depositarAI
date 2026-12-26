@@ -20,6 +20,37 @@ MAX_VISIBLE_CHARS = 8192
 OPTIONS = {"num_ctx": 16384, "num_predict": 2048, "temperature": 0, "seed": 11}
 
 
+def model_rows(value: Any):
+    if (
+        type(value) is not dict
+        or type(value.get("models")) is not list
+        or len(value["models"]) > 128
+    ):
+        raise ValueError("probe_inventory_invalid")
+    if any(type(row) is not dict for row in value["models"]):
+        raise ValueError("probe_inventory_invalid")
+    return value["models"]
+
+
+def resident_model(value: Any, model: str, digest: str):
+    rows = [
+        row
+        for row in model_rows(value)
+        if model in (row.get("name"), row.get("model"))
+    ]
+    if not rows:
+        return None
+    if len(rows) != 1 or rows[0].get("digest") != digest:
+        raise ValueError("probe_resident_identity")
+    row = rows[0]
+    for field in ("size", "size_vram", "context_length"):
+        if type(row.get(field)) is not int or not 0 <= row[field] <= 1024**4:
+            raise ValueError("probe_resident_metrics")
+    if row["size"] <= 0 or row["context_length"] <= 0:
+        raise ValueError("probe_resident_metrics")
+    return row
+
+
 class AnswerModelClient:
     """Generate with a pinned local model
     and the caller's prompt and schema.
@@ -68,9 +99,8 @@ class AnswerModelClient:
             "keep_alive": "10m",
         }
         if constrain_final:
-            # A whitespace-only assistant prefill opens GPT-OSS's final
-            # channel without consuming any of the JSON grammar. The model
-            # then answers at once: faster, but without any reasoning.
+            # One space opens GPT-OSS's final channel and starts the JSON
+            # grammar at the first token. An empty string allows reasoning.
             body["messages"].append({"role": "assistant", "content": " "})
         tick = time.perf_counter()
         response = self.transport.send(

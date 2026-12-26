@@ -19,6 +19,7 @@ from rest_framework.exceptions import APIException
 from rest_framework.request import Request
 from rest_framework.response import Response
 
+from depositarai.api.backend_operations import model_residency
 from depositarai.api.retrieval.engine import RetrievalEngine
 from depositarai.api.retrieval.facets import bounded_facets
 from depositarai.api.shared.admission import (
@@ -49,7 +50,7 @@ from depositarai.api.shared.middleware import (
     internal_error,
 )
 from depositarai.api.shared.model_calls import ModelCalls
-from depositarai.api.shared.model_slots import model_caller
+from depositarai.api.shared.model_slots import ModelSlots, model_caller
 from depositarai.api.shared.readiness import BackendReadiness
 from depositarai.api.shared.stage_contract import OverviewStage, TurnStages
 from depositarai.api.shared.stages import (
@@ -81,7 +82,9 @@ from depositarai.serialization import canonical_json
 from depositarai.transport.version import (
     CITATION_VERSION,
     OLDEST_VERSION,
+    OVERVIEW_FIELDS_VERSION,
     PLACE_CHOICES_VERSION,
+    REMOVAL_OFFERS_VERSION,
     TURN_LOCALE_VERSION,
 )
 
@@ -128,6 +131,10 @@ def error_response(status: int, request_id: str, retry_after: int = 2):
 
 
 def _downgrade_turn(data: dict[str, Any], version: int):
+    search = data.get("search") or {}
+    # Older readers only know the two short-list suggestions.
+    if version < REMOVAL_OFFERS_VERSION and not search.get("cards"):
+        search.pop("filter_suggestions", None)
     if version >= TURN_LOCALE_VERSION:
         return
     if data["reason"] == "catalog_count":
@@ -136,7 +143,6 @@ def _downgrade_turn(data: dict[str, Any], version: int):
         )
     if text := data.get("retrieval_text"):
         text.pop("search_words", None)
-    search = data.get("search") or {}
     search.pop("more_relevant", None)
     for card in search.get("cards", ()):
         card.pop("snippet_truncated", None)
@@ -333,7 +339,9 @@ def checked_timestamp(root: Path | None):
     return 0
 
 
-async def eligibility_metrics(request: HttpRequest, settings: Settings):
+async def eligibility_metrics(
+    request: HttpRequest, settings: Settings, slots: ModelSlots | None
+):
     if request.method != "GET":
         return HttpResponse(status=405, headers={"Allow": "GET"})
     try:
@@ -347,6 +355,16 @@ async def eligibility_metrics(request: HttpRequest, settings: Settings):
         "# TYPE depositar_eligibility_entries gauge\n"
         f"depositar_eligibility_entries {count}\n"
     )
+    if slots is not None:
+        if not settings.literal_search:
+            # A stuck status read must not hide a stuck exchange.
+            try:
+                metrics += await asyncio.wait_for(
+                    asyncio.to_thread(model_residency), timeout=5
+                )
+            except TimeoutError:
+                metrics += model_residency(failed=True)
+        metrics += slots.metrics()
     return HttpResponse(
         metrics.encode("ascii"),
         content_type="text/plain; version=0.0.4; charset=utf-8",
@@ -520,6 +538,12 @@ def _respond(
         if details := notice_details(value):
             data["notice_details"] = details
         data = _turn_response_data(value, data, headers)
+    else:
+        version = _reader_version(headers)
+        if version < OVERVIEW_FIELDS_VERSION:
+            data.pop("output_language", None)
+            for sentence in data["sentences"]:
+                sentence.pop("field", None)
     response = Response(
         data, status=503 if value.status == "unavailable" else 200
     )
@@ -721,7 +745,14 @@ def create_app(
 
     routes = {
         path("healthz", Health.as_view()): "health",
-        path("metrics", eligibility_metrics, {"settings": settings}): "health",
+        path(
+            "metrics",
+            eligibility_metrics,
+            {
+                "settings": settings,
+                "slots": getattr(backend, "model_slots", None),
+            },
+        ): "health",
         path(
             "v1/version", Version.as_view(service_settings=settings)
         ): "health",

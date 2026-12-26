@@ -23,7 +23,7 @@ from .candidates import (
     confirm_eligible,
     eligibility_unavailable,
     filter_eligible,
-    retrieve,
+    request_candidates,
 )
 from .cards import render_cards
 from .conditions import executable_conditions, verify_conditions
@@ -145,7 +145,7 @@ class RetrievalEngine:
                     conditions = executable_conditions(
                         result["parsed_conditions"]
                     )
-                    found = await retrieve(
+                    found = await request_candidates(
                         run, conditions, recall_limit, hints
                     )
         except Busy:

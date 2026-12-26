@@ -1,8 +1,11 @@
 import { expect, test } from "@playwright/test";
 
 import { shortQuery } from "../src/graphemes";
+import { questionStatus } from "../src/search/question-texts";
 import { activeAlert, privateAccess } from "./access-fixture";
-import { ask, searchEnded } from "./ask";
+import { ask, searchEnded, submitWithEnter } from "./ask";
+import { advance, fixture, reply, search } from "./english-fixture";
+import cases from "./question-texts.json" with { type: "json" };
 
 const latest = (page: import("@playwright/test").Page) =>
   page.locator(".results").last();
@@ -59,6 +62,7 @@ for (const { method, accepted, extra } of [
     await expect(warning).toBeVisible();
     await expect(send).toBeDisabled();
     await input.press("Enter");
+    await expect(input).toBeFocused();
     await expect(input).toHaveValue(accepted + extra);
     expect(turns).toEqual([]);
 
@@ -75,6 +79,77 @@ for (const { method, accepted, extra } of [
     expect(turns).toEqual([accepted]);
   });
 }
+
+test("the page counts the same pasted questions as the server", () => {
+  for (const [part, count, suffix, status] of cases) {
+    expect(questionStatus(String(part).repeat(Number(count)) + suffix)).toBe(
+      status,
+    );
+  }
+});
+
+test("empty questions keep keyboard focus", async ({ page }) => {
+  await page.goto("/");
+  const box = page.locator("#search-input");
+  await expect(page.locator(".access-status")).toHaveCount(0);
+  for (const value of ["", "   "]) {
+    await box.fill(value);
+    await box.press("Enter");
+    await expect(box).toBeFocused();
+    await expect(box).toHaveValue(value);
+  }
+});
+
+test("only plain, uncancelled Enter submits after a missing end", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const box = page.getByRole("textbox", { name: "搜尋或追問" });
+  await box.fill("\u200b\u00ad\u200d");
+  await expect(page.locator(".composer button")).toBeDisabled();
+  await box.fill("水質");
+  for (const flags of [
+    { ctrlKey: true },
+    { altKey: true },
+    { metaKey: true },
+    { repeat: true },
+  ]) {
+    await box.dispatchEvent("keydown", { key: "Enter", ...flags });
+  }
+  await box.evaluate((input) => {
+    input.addEventListener("keydown", (event) => event.preventDefault(), {
+      once: true,
+    });
+  });
+  await box.press("Enter");
+  await expect(box).toHaveValue("水質");
+  await expect(page.locator(".message.user")).toHaveCount(0);
+  await box.dispatchEvent("compositionstart");
+  await box.press("Enter");
+  await expect(box).toHaveValue("水質");
+  const turn = page.waitForRequest("**/api/turn");
+  await box.press("Enter");
+  expect((await turn).postDataJSON().query).toBe("水質");
+});
+
+test("blur clears a missing end and Enter reads past stale React text", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const box = page.getByRole("textbox", { name: "搜尋或追問" });
+  await box.focus();
+  await box.dispatchEvent("compositionstart");
+  await box.blur();
+  await box.focus();
+  const turn = page.waitForRequest("**/api/turn");
+  await box.evaluate((input: HTMLTextAreaElement) => {
+    input.value = "水";
+    input.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+    );
+  });
+  expect((await turn).postDataJSON().query).toBe("水");
+});
 
 test("composer keeps multiline and composing input until plain Enter", async ({
   page,
@@ -140,6 +215,47 @@ test("search anyway shows up to 24 whole characters", () => {
     expect(shortQuery(question)).toBe(question);
     expect(shortQuery(question + "質")).toBe(question + "…");
   }
+});
+
+test("correcting the newest question keeps the unfinished draft", async ({
+  page,
+}) => {
+  await fixture(page, (route) => reply(route));
+  await page.goto("/?lang=en");
+  const box = advance(page);
+  await search(page, "Find lakes");
+  await searchEnded(page);
+  await expect(box).toHaveValue("");
+  const edit = page.getByRole("button", { name: "Edit this question" });
+  await expect(edit).toBeEnabled();
+  await edit.press("Enter");
+  await expect(box).toBeFocused();
+  await expect(box).toHaveValue("Find lakes");
+  await search(page, "Find rivrs");
+  await searchEnded(page);
+  await expect(edit).toHaveCount(1);
+  await expect(
+    page.locator(".message.user").last().getByRole("button", {
+      name: "Edit this question",
+    }),
+  ).toBeEnabled();
+  await box.fill("Only in 2024");
+  await edit.click();
+  await expect(box).toHaveValue("Find rivrs");
+  await box.fill("Find rivers");
+  await edit.click();
+  await expect(box).toHaveValue("Find rivers");
+  await expect(page.locator(".switch-question")).toContainText("Only in 2024");
+  await page.locator(".switch-question").click();
+  await expect(box).toHaveValue("Only in 2024");
+  await edit.click();
+  await expect(box).toHaveValue("Find rivers");
+  const sent = page.waitForRequest("**/api/turn");
+  await submitWithEnter(page);
+  expect((await sent).postDataJSON().query).toBe("Find rivers");
+  await searchEnded(page);
+  await expect(box).toHaveValue("Only in 2024");
+  await expect(edit).toHaveCount(1);
 });
 
 test("offers a keyboard-accessible search after a first off-topic refusal", async ({

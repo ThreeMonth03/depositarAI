@@ -206,7 +206,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
     await previewFixture(page);
     await page.goto("/");
     await search(page, descriptionQuery);
-    await expect(page.locator(".result-total")).toContainText("2 筆高度相關");
+    await expect(page.locator(".result-total")).toContainText("2 筆較相關");
     await page
       .getByRole("button", { name: "查看其他 3 筆可能相關的結果" })
       .click();
@@ -920,7 +920,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
       ).toHaveCount(0);
       const download = results
         .locator(".result-note")
-        .getByText("下載", { exact: false });
+        .getByText("下載清單", { exact: false });
       await expect(download).toHaveCount(1);
       const countBox = (await results.locator(".result-count").boundingBox())!;
       const downloadBox = (await download.boundingBox())!;
@@ -1075,13 +1075,13 @@ for (const [device, viewport] of Object.entries(viewports)) {
 
       await more.click();
       await expect(page.locator(".result-total").last()).toContainText(
-        "10 筆高度相關",
+        "10 筆較相關",
       );
       await expect(
         page.getByText("已載入更多結果", { exact: true }),
       ).toBeVisible();
       await expect(page.locator(".message.user")).toHaveText([
-        "你的搜尋氣候觀測樣本複製連結",
+        "你的搜尋氣候觀測樣本複製連結修改這個問題",
       ]);
       await expect(page.locator(".previous-results")).toHaveCount(0);
       await expect(page.locator(".result-card")).toHaveCount(20);
@@ -1180,7 +1180,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
       const results = page.locator(".results").last();
       await expect(overview(page).getByRole("link")).toHaveText(["1", "2"]);
       await expect(results.locator(".result-total")).toContainText(
-        "2 筆高度相關",
+        "2 筆較相關",
       );
       await expect(results.locator(".result-card:visible")).toHaveCount(2);
       await expect(

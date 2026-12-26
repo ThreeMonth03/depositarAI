@@ -232,7 +232,8 @@ test.describe("resultSections", () => {
       noLocation,
       weaker,
       duplicates,
-      label,
+      shortCount,
+      countLabel,
       unknownLocationCount,
     } = resultSections(search);
     expect({
@@ -250,9 +251,13 @@ test.describe("resultSections", () => {
     });
     expect(duplicates.get(3)).toEqual([6]);
     expect(pending.length + noLocation.length + weaker.length).toBe(5);
-    expect(label).toBe(
-      resultSections({ ...search, cards: search.cards.slice(0, 3) }).label,
-    );
+    const fewer = resultSections({
+      ...search,
+      cards: search.cards.slice(0, 3),
+    });
+    expect(shortCount).toBe(fewer.shortCount);
+    expect(countLabel).toContain("5");
+    expect(fewer.countLabel).toContain("2");
   });
 
   test("folds a weaker copy under the unconfirmed card that comes first", () => {
@@ -277,7 +282,10 @@ test.describe("resultSections", () => {
   test("honors the comparison range and unscored searches", () => {
     const search = mixedMapSearch();
     const compared = resultSections(search, 5);
-    expect(compared.label).toBe(getMessages().resultCountGeneral(2));
+    expect(compared.shortCount).toBe(
+      "2 " + getMessages().resultCountGeneral(2),
+    );
+    expect(compared.countLabel).toContain("4");
     expect(compared).toMatchObject({
       primary: [0, 3],
       pending: [1, 4],
@@ -346,7 +354,7 @@ for (const locale of ["zh-TW", "en"] as const)
         const ranks = results.locator(".card-rank:visible");
         await expect(ranks).toHaveText(["01"]);
         await expect(results.locator(".result-total")).toContainText(
-          en ? "1 strong match" : "1 筆高度相關",
+          en ? "1 close match" : "1 筆較相關",
         );
         await expect(results.locator(".result-context")).toContainText(
           en
@@ -691,7 +699,7 @@ test("says plainly when nothing can be confirmed, and why", async ({
     "比對的 20 筆資料都缺少足夠資訊。待確認：涵蓋 2035 年。原因：資料沒有標示涵蓋時間。",
   );
   await expect(latest(page).locator(".result-total")).toContainText(
-    "0 筆高度相關",
+    "0 筆較相關",
   );
   await expect(
     latest(page).getByText("查看其他 2 筆可能相關的結果"),
@@ -768,7 +776,7 @@ test("unconfirmed cards below the relevance band stay in the counted disclosure"
   await page.goto("/");
   await ask(page, "none");
   await expect(latest(page).locator(".result-total")).toContainText(
-    "0 筆高度相關",
+    "0 筆較相關",
   );
   await expect(notice(page)).toHaveCount(1);
   const ranks = latest(page).locator(".result-card:visible .card-rank");

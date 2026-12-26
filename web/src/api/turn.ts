@@ -13,7 +13,7 @@ import {
   isPublicSessionStatus,
   isPublicTurnReply,
 } from "../generated/public-validators.mjs";
-import { getLocale } from "../locale";
+import { getLocale, type Locale } from "../locale";
 import {
   catalogFields,
   consentVersion,
@@ -27,7 +27,7 @@ import {
   isRecord,
   isSessionChanged,
 } from "./errors";
-import { fetchApi, request, REQUEST_TIMEOUT_MS } from "./http";
+import { currentPage, fetchApi, request, REQUEST_TIMEOUT_MS } from "./http";
 
 export type ConditionGroup = keyof PublicConditionIds;
 type CatalogGroup = Exclude<
@@ -49,6 +49,7 @@ export type ConditionEdit =
       value:
         ConditionValue | { group: "place_choice"; name: string; code: string };
     }
+  | { op: "topic_only" }
   | { op: "repeat" }
   | { op: "restore"; version: number };
 
@@ -93,7 +94,7 @@ type BusyWait = {
   retry: number;
   attempts: number;
 };
-export type TurnWait = BusyWait | { kind: "reconnect" };
+export type TurnWait = BusyWait | { kind: "reconnect" | "recover" };
 
 function withJitter(delayMs: number, maxExtraMs = Infinity): number {
   return (
@@ -483,6 +484,7 @@ async function lookupTurn(
       "GET",
       timeoutMs,
       {
+        ...currentPage,
         "X-Search-Turn": ids.map((id) => `${version}:${id}`).join(","),
       },
       signal,
@@ -493,16 +495,29 @@ async function lookupTurn(
   );
 }
 
-/** A stopped turn can be read, even if its POST used a protected attempt. */
-export function readStoppedTurn(
-  token: string,
+export type TurnLookup = {
+  version: number;
+  ids: string[];
+  topK: number;
+};
+
+export function turnLookup(
   submission: TurnSubmission,
   prior: readonly string[],
+): TurnLookup {
+  const { version, attempt, top_k: topK } = submission;
+  const earlier = prior.slice(1 - MAX_LOOKUP_ATTEMPTS);
+  const ids = [...new Set([attempt, ...earlier])];
+  return { version, ids, topK };
+}
+
+/** A stopped or reloaded turn can only read its reply. */
+export function readTurnReply(
+  token: string,
+  { version, ids }: TurnLookup,
   isCurrent: () => boolean,
   signal: AbortSignal,
 ) {
-  const { version, attempt } = submission;
-  const ids = [...new Set([attempt, ...prior.slice(1 - MAX_LOOKUP_ATTEMPTS)])];
   return awaitReply(
     (timeout) => lookupTurn(token, version, ids, timeout, false, signal),
     isCurrent,
@@ -525,14 +540,16 @@ export async function sendTurn(
   busyRetries = BUSY_RETRY_ATTEMPTS,
   signal?: AbortSignal,
   mayResend = true,
+  beforePost?: (lookup: TurnLookup) => void,
 ): Promise<TurnReconciliation | null> {
   const { attempt: firstAttempt, ...fields } = submission;
   const body = { ...fields, locale: getLocale() };
   let attempt = firstAttempt;
   // The website can prove for a protected attempt that it never arrived.
   let protectedAttempt = mayResend;
-  const send = async (protect: boolean) =>
-    readTurn(
+  const send = async (protect: boolean) => {
+    beforePost?.(turnLookup(submission, recoveryAttempts));
+    return readTurn(
       await fetchApi(
         "/api/turn",
         body,
@@ -540,11 +557,13 @@ export async function sendTurn(
         "POST",
         REQUEST_TIMEOUT_MS,
         {
+          ...currentPage,
           "X-Search-Turn": `${protect ? "v2:" : ""}${body.version}:${attempt}`,
         },
         signal,
       ),
     );
+  };
   const sendLegacy = () => {
     protectedAttempt = false;
     return send(false);
@@ -816,18 +835,24 @@ export function decodeOverview(
   value: unknown,
   version: number,
   cited: number,
-): Overview {
+  locale: Locale,
+): Overview & { locale: Locale } {
   if (
     !isPublicOverviewReply(value) ||
     value.version !== version ||
     (value.overview.status === "ok") !== value.overview.sentences.length > 0 ||
-    !value.overview.sentences.every(({ sources }) =>
-      sources.every(
-        (source, index) =>
-          source <= cited && (index === 0 || source > sources[index - 1]),
-      ),
+    !value.overview.sentences.every(
+      ({ sources, field }) =>
+        (field === undefined || sources.length === 1) &&
+        sources.every(
+          (source, index) =>
+            source <= cited && (index === 0 || source > sources[index - 1]),
+        ),
     )
   )
     throw new Error("invalid_overview_response");
-  return value.overview;
+  return {
+    ...value.overview,
+    locale: value.overview.output_language ?? locale,
+  };
 }

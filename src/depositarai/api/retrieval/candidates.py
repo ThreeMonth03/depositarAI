@@ -37,7 +37,7 @@ def _without_withdrawn(found: ValidatedSearch, withdrawn: Collection[str]):
     )
 
 
-async def retrieve(
+async def request_candidates(
     run: SearchRun,
     conditions: dict[str, Any],
     recall_limit: int,

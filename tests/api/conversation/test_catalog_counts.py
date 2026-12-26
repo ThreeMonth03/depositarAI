@@ -13,8 +13,13 @@ from depositarai.api.conversation.context import TurnContext
 from depositarai.api.conversation.engine import ConversationEngine
 from depositarai.api.conversation.execute.search import TRANSLATION_DEADLINE_S
 from depositarai.api.conversation.message import Judged, MessageReading
-from depositarai.api.conversation.planning import CountCatalog, PlannerDecision
+from depositarai.api.conversation.planning import (
+    CountCatalog,
+    PlannerDecision,
+    count_scope,
+)
 from depositarai.api.conversation.turn.ask import Reply
+from depositarai.api.conversation.turn.mentions import MAX_MENTIONS, Mention
 from depositarai.api.conversation.wire.types import SearchState, TurnRequest
 from depositarai.api.retrieval.index import code_area_members
 from depositarai.api.shared.admission import Busy, FairQueue, ScoreSession
@@ -56,15 +61,23 @@ class CatalogQuestions(unittest.TestCase):
             self.engine.turn(TurnRequest(**fields), "test", session=session)
         )
 
-    def ask(self, query, kind="count", topic=None, **fields):
-        self.backend.plan = {"kind": kind, "topic": topic}
+    def ask(self, query, kind="count", topic=None, roles=None, **fields):
+        self.backend.plan = {
+            "kind": kind,
+            "topic": topic,
+            "roles": roles or {},
+        }
         self.backend.calls.clear()
         reply = self.run_turn(query=query, top_k=1, **fields)
         self.assertEqual(reply.reason, "catalog_count")
         self.assertIsNone(reply.plan)
         self.assertIsNone(reply.search)
         operations = ["scope", "conversation_plan"]
-        if topic and topic != "發布者" and reply.status == "ok":
+        if (
+            (topic or getattr(fields.get("state"), "topic", ""))
+            and topic != "發布者"
+            and reply.status == "ok"
+        ):
             operations.append("conversation_translate")
         self.assertEqual(operations, [op for op, *_ in self.backend.calls])
         return reply
@@ -79,7 +92,7 @@ class CatalogQuestions(unittest.TestCase):
                 "air quality2",
                 "Smog",
             ),
-            ("", "每日AIR QUALITY指標", "空氣品質", "badAir quality", ""),
+            ("", "每日AIR QUALITY指標", "空氣品質", "badAir quality2", ""),
             strict=True,
         ):
             doc.update(title=title, notes=notes)
@@ -122,6 +135,7 @@ class CatalogQuestions(unittest.TestCase):
         reply = self.ask(
             "How many air quality datasets have CSV files?",
             topic="air quality",
+            roles={"CSV": "include"},
         )
         self.assertIn("1 dataset matches:", reply.message)
         self.assertIn(
@@ -376,7 +390,7 @@ class CatalogQuestions(unittest.TestCase):
 
     def test_failed_area_lookup_never_counts_the_whole_catalog(self):
         with patch(f"{BROWSE}.area_members", side_effect=ValueError):
-            self.backend.plan = {"kind": "count"}
+            self.backend.plan = {"kind": "count", "roles": {"台南": "include"}}
             reply = self.run_turn(query="台南有幾筆資料集？")
         self.assertEqual("unavailable", reply.status)
         self.assertIsNone(reply.search)
@@ -384,9 +398,14 @@ class CatalogQuestions(unittest.TestCase):
     def test_topic_does_not_drop_the_county_filter(self):
         for doc in self.bundle.documents:
             doc["title"] = "水質"
-        reply = self.ask("台南有幾筆水質資料集？", topic="水質")
+        reply = self.ask(
+            "台南有幾筆水質資料集？", topic="水質", roles={"台南": "include"}
+        )
         self.assertIn("有 4 筆資料集符合：標題或描述", reply.message)
-        self.backend.plan = {"kind": "new_search"}
+        self.backend.plan = {
+            "kind": "new_search",
+            "roles": {"台南": "include"},
+        }
         browse = self.run_turn(query="找台南的資料")
         self.assertEqual(4, browse.search.condition_counts.match)
 
@@ -395,15 +414,21 @@ class CatalogQuestions(unittest.TestCase):
             doc.update(title="rainfall", notes="")
         self.backend.translation = {"topic_zh": "火山"}
         with_topic = self.ask(
-            "How many volcano datasets have a CSV file?", topic="volcano"
+            "How many volcano datasets have a CSV file?",
+            topic="volcano",
+            roles={"CSV": "include"},
         )
         self.assertIn("No dataset matches:", with_topic.message)
-        without_topic = self.ask("How many datasets have a CSV file?")
+        without_topic = self.ask(
+            "How many datasets have a CSV file?", roles={"CSV": "include"}
+        )
         self.assertIn("1 dataset matches: format CSV.", without_topic.message)
 
     def test_counts_before_page_limit_and_separates_unknowns(self):
         self.rows[1]["resource_declared_formats"] = [""]
-        reply = self.ask("How many datasets have a CSV file?")
+        reply = self.ask(
+            "How many datasets have a CSV file?", roles={"CSV": "include"}
+        )
         self.assertIn("CSV", reply.message)
         self.assertIn("1 dataset matches: format CSV.", reply.message)
         self.assertIn("1 more can’t be checked", reply.message)
@@ -416,8 +441,8 @@ class CatalogQuestions(unittest.TestCase):
             f"{BROWSE}.withdrawals",
             return_value=SimpleNamespace(ids={removed}),
         ):
-            reply = self.ask("台南有幾筆資料集？")
-        self.assertIn("台南", reply.message)
+            reply = self.ask("台南有幾筆資料集？", roles={"台南": "include"})
+        self.assertIn("臺南市", reply.message)
         self.assertIn("有 2 筆資料集符合", reply.message)
         self.assertIn("另有 1 筆的資訊不足", reply.message)
 
@@ -509,7 +534,7 @@ class CatalogQuestions(unittest.TestCase):
         )
         self.assertIn("None of them names a publisher.", reply.message)
 
-    def test_count_menu_is_only_for_an_independent_question(self):
+    def test_count_menu_includes_searches_in_force(self):
         key = self.bundle.documents[0]["dataset_id"]
         self.backend.plan = {"kind": "new_search", "topic": "water"}
         for fields in (
@@ -524,11 +549,357 @@ class CatalogQuestions(unittest.TestCase):
                 self.backend.calls.clear()
                 self.run_turn(query="Find water", **fields)
                 payload = self.backend.calls[1][1]
-                self.assertEqual(payload["counts"], not fields)
+                offered = not fields or (
+                    "state" in fields and fields["state"].has_search
+                )
+                self.assertEqual(payload["counts"], offered)
                 schema = payload["reply_schema"]
                 first = schema.get("anyOf", [schema])[0]
                 kinds = first["properties"]["kind"]["enum"]
-                self.assertEqual("count" in kinds, not fields)
+                self.assertEqual("count" in kinds, offered)
+                self.assertEqual("years" in kinds, not fields)
+
+    def test_water_quality_with_format_and_open_period(self):
+        for doc in self.bundle.documents:
+            doc.update(title="water quality 水質", notes="")
+        self.rows[2]["temporal"] = {"start": "2018", "end": "2019"}
+        for query, topic in (
+            (
+                "How many CSV datasets about water quality since 2020?",
+                "water quality",
+            ),
+            ("2020 年以後有幾筆水質的資料集提供 CSV？", "水質的"),
+        ):
+            with self.subTest(query=query):
+                reply = self.ask(
+                    query,
+                    topic=topic,
+                    roles={
+                        "CSV": "include",
+                        "2020" if topic.isascii() else "2020 年": "from",
+                    },
+                )
+                self.assertIn("CSV", reply.message)
+                self.assertIn(
+                    "period from 2020"
+                    if topic.isascii()
+                    else "時間從 2020 起",
+                    reply.message,
+                )
+                self.assertIn(
+                    "No dataset" if topic.isascii() else "沒有資料集",
+                    reply.message,
+                )
+
+    def test_period_and_format_on_a_topic(self):
+        for doc in self.bundle.documents:
+            doc.update(title="雨量 rainfall", notes="")
+        self.rows[2]["temporal"] = {"start": "2015", "end": "2018"}
+        for query, topic, period in (
+            (
+                "How many rainfall datasets since 2019?",
+                "rainfall",
+                "period from 2019",
+            ),
+            ("2019 年後有幾筆雨量資料集？", "雨量", "時間從 2019 起"),
+        ):
+            with self.subTest(query=query):
+                reply = self.ask(query, topic=topic, roles={"1": "from"})
+                self.assertIn(period, reply.message)
+                self.assertIn(
+                    ("4 datasets" if topic.isascii() else "4 筆"),
+                    reply.message,
+                )
+        for query, topic in (
+            ("How many rainfall datasets are CSV?", "rainfall"),
+            ("雨量資料集有幾筆是 CSV？", "雨量"),
+        ):
+            with self.subTest(query=query):
+                reply = self.ask(query, topic=topic, roles={"CSV": "include"})
+                self.assertIn("CSV", reply.message)
+                self.assertIn(
+                    "1 dataset" if topic.isascii() else "1 筆", reply.message
+                )
+
+    def test_count_in_force_keeps_the_page_and_intersects_filters(self):
+        from depositarai.website_backend.sessions import Session
+        from depositarai.website_backend.turn import _settle
+
+        for doc in self.bundle.documents:
+            doc.update(title="雨量 rainfall", notes="")
+        for row in self.rows:
+            row["resource_declared_formats"].append("ODS")
+        self.rows[3]["temporal"] = {"start": "2011", "end": "2011"}
+        self.rows[4]["resource_declared_formats"] = ["PDF"]
+        shown = [self.bundle.documents[1]["dataset_id"]]
+        self.rows[1]["title"] = "Rainfall"
+        for query, topic, basis in (
+            (
+                "How many of those are ODS?",
+                "rainfall",
+                "“rainfall”, period 2020, format PDF, format ODS",
+            ),
+            (
+                "其中有幾筆是 ODS？",
+                "雨量",
+                "「雨量」，時間 2020，格式 PDF，格式 ODS",
+            ),
+        ):
+            with self.subTest(query=query):
+                state = SearchState.model_validate(
+                    {
+                        "topic": topic,
+                        "time": {"start": "2020", "end": "2020"},
+                        "formats": {"include": ["PDF"]},
+                    }
+                )
+                request = TurnRequest(
+                    query=query, state=state, previous_dataset_ids=shown
+                )
+                self.backend.plan = {"kind": "count", "roles": {"ODS": "also"}}
+                reply = self.run_turn(**request.model_dump())
+                self.assertEqual("catalog_count", reply.reason)
+                self.assertEqual(state, reply.state)
+                self.assertIsNone(reply.search)
+                self.assertIsNone(reply.plan)
+                self.assertIn(
+                    "2 datasets" if topic.isascii() else "2 筆", reply.message
+                )
+                self.assertIn(basis, reply.message)
+                session = Session(
+                    expires=1, state=state, previous_dataset_ids=tuple(shown)
+                )
+                _settle(session, reply, request)
+                self.assertEqual(state, session.state)
+                self.assertEqual(tuple(shown), session.previous_dataset_ids)
+
+    def test_unavailable_place_never_becomes_a_topic_or_total(self):
+        for query, topic in (
+            ("How many moss datasets are in Japan?", "moss"),
+            ("日本有幾筆苔蘚資料集？", "苔蘚"),
+        ):
+            with self.subTest(query=query):
+                reply = self.ask(query, topic=topic, roles={"1": "include"})
+                self.assertEqual("clarification_required", reply.status)
+                self.assertIn(
+                    "can’t count" if topic.isascii() else "無法", reply.message
+                )
+
+    def test_browse_count_keeps_area_and_names_uncertain_matches(self):
+        state = SearchState.model_validate(
+            {"browse": True, "place": "county:67000"}
+        )
+        self.rows[0]["resource_declared_formats"] = [""]
+        for query, area, unknown in (
+            ("How many of these are CSV?", "Tainan", "1 more"),
+            ("其中有幾筆提供 CSV？", "臺南市", "另有 1 筆"),
+        ):
+            with self.subTest(query=query):
+                reply = self.ask(query, state=state, roles={"CSV": "include"})
+                self.assertEqual(state, reply.state)
+                self.assertIn(area, reply.message)
+                self.assertIn("CSV", reply.message)
+                self.assertIn(unknown, reply.message)
+
+    def test_followup_does_not_turn_a_preference_into_a_filter(self):
+        for doc in self.bundle.documents:
+            doc.update(title="Rainfall", notes="")
+        state = SearchState(topic="rainfall", place="prefer:67000")
+        reply = self.ask(
+            "How many of them are PDF?", state=state, roles={"PDF": "include"}
+        )
+        self.assertEqual("ok", reply.status)
+        self.assertIn("4 datasets", reply.message)
+        self.assertNotIn("Tainan", reply.message)
+        self.assertEqual(state, reply.state)
+
+    def test_count_with_copied_particle_and_format(self):
+        for doc in self.bundle.documents:
+            doc.update(title="地震", notes="")
+        reply = self.ask(
+            "有幾筆地震的資料集有 CSV？",
+            topic="地震的",
+            roles={"CSV": "include"},
+        )
+        self.assertIn("1 筆", reply.message)
+        self.assertIn("「地震的」或「地震」，格式 CSV", reply.message)
+
+    def test_count_phrase_variants_keep_the_subject_and_word_edges(self):
+        for doc, title in zip(
+            self.bundle.documents,
+            ("地震", "earthquake", "earthquakes", "earthquakes2", "quakes"),
+            strict=True,
+        ):
+            doc.update(title=title, notes="")
+        for topic in ("地震的", "地震相關", "有關地震的"):
+            with self.subTest(topic=topic):
+                reply = self.ask(f"{topic}資料總共幾筆？", topic=topic)
+                self.assertIn("1 筆", reply.message)
+                self.assertIn("「地震」", reply.message)
+        for topic in ("earthquakes", "about earthquakes", "Earthquakes"):
+            with self.subTest(topic=topic):
+                reply = self.ask(f"How many datasets on {topic}?", topic=topic)
+                self.assertIn("2 datasets", reply.message)
+                self.assertIn("“earthquakes”", reply.message.lower())
+                self.assertNotIn("“earthquake”", reply.message.lower())
+
+    def test_each_part_of_one_form_can_appear_in_either_field(self):
+        for doc, title, notes in zip(
+            self.bundle.documents,
+            (
+                "都市花園",
+                "養蜂",
+                "River monitoring",
+                "quality",
+                "water quality",
+            ),
+            ("養蜂", "", "water quality", "rivers", "riverbed"),
+            strict=True,
+        ):
+            doc.update(title=title, notes=notes)
+        for topic, count in (
+            ("「養蜂」 都市", 1),
+            ('"water quality" rivers', 1),
+            ("養蜂資料", 2),
+        ):
+            with self.subTest(topic=topic):
+                reply = self.ask(
+                    f"How many {topic} datasets?", topic=topic, locale="en"
+                )
+                self.assertTrue(
+                    reply.message.startswith(str(count)), reply.message
+                )
+        reply = self.ask(
+            "How many of these?", state=SearchState(topic="養蜂 都市")
+        )
+        self.assertIn("1 dataset matches:", reply.message)
+
+    def test_count_displays_the_words_as_written(self):
+        for word in ("beaches", "Texas", "mosquitoes"):
+            reply = self.ask(f"How many {word} datasets?", topic=word)
+            self.assertIn(f"“{word}”", reply.message)
+            self.assertNotIn(f"“{word[:-1]}”", reply.message)
+
+    def test_count_keeps_names_and_inside_words(self):
+        for doc in self.bundle.documents:
+            doc.update(title="地震", notes="housing price")
+        for topic in (
+            "地震風險",
+            "地震的歷史",
+            "housing prices index",
+            "aboutness",
+            "business",
+        ):
+            with self.subTest(topic=topic):
+                reply = self.ask(
+                    f"How many {topic} datasets?", topic=topic, locale="en"
+                )
+                self.assertIn("No dataset matches", reply.message)
+
+    def test_independent_count_leaves_current_search_in_place(self):
+        state = SearchState(topic="rain", formats={"include": ["CSV"]})
+        for row in self.bundle.documents:
+            row.update(title="Earthquake", notes="")
+        reply = self.ask(
+            "How many earthquake datasets in Tainan in 2020?",
+            topic="earthquake",
+            state=state,
+            roles={"1": "include", "2": "include"},
+        )
+        self.assertIn("4 datasets", reply.message)
+        self.assertIn("Tainan", reply.message)
+        self.assertIn("2020", reply.message)
+        self.assertNotIn("CSV", reply.message)
+        self.assertEqual(state, reply.state)
+        self.backend.plan = {"kind": "count"}
+        reply = self.run_turn(
+            query="How many datasets are in the whole catalog?", state=state
+        )
+        self.assertEqual("The catalog has 5 datasets.", reply.message)
+        self.assertEqual(state, reply.state)
+
+    def test_refused_subject_is_never_counted(self):
+        for query, topic, hint in (
+            ("How many of these are not rain?", "rain", "new search"),
+            ("這些有幾筆不是雨量？", "雨量", "開始新的搜尋"),
+        ):
+            state = SearchState(topic=topic, formats={"include": ["PDF"]})
+            for copied in (None, topic):
+                with self.subTest(query=query, copied=copied):
+                    reply = self.ask(query, topic=copied, state=state)
+                    self.assertEqual("clarification_required", reply.status)
+                    self.assertIn(topic, reply.message)
+                    self.assertIn(hint, reply.message)
+
+    def test_signed_format_is_an_additional_test(self):
+        state = SearchState(topic="rain", formats={"include": ["PDF"]})
+        for doc in self.bundle.documents:
+            doc.update(title="Rain", notes="")
+        self.rows[0]["resource_declared_formats"].append("CSV")
+        plain = self.ask(
+            "How many of these have CSV?", state=state, roles={"CSV": "also"}
+        )
+        for role in ("only", "also"):
+            with self.subTest(role=role):
+                reply = self.ask(
+                    "How many of these have format:CSV?",
+                    state=state,
+                    roles={"1": role},
+                )
+                self.assertIn("1 dataset matches:", reply.message)
+                self.assertIn("format PDF, format CSV", reply.message)
+                self.assertEqual(plain.message, reply.message)
+
+    def test_scope_refuses_unbounded_or_record_specific_inputs(self):
+        request = TurnRequest(query="How many datasets?")
+        read = MessageReading(request.state, (), False)
+        plan = Reply("count")
+        self.assertIsNotNone(count_scope(request, read, plan))
+        with self.subTest("record question"):
+            self.assertIsNone(
+                count_scope(
+                    request.model_copy(
+                        update={"record_question": "Which file?"}
+                    ),
+                    read,
+                    plan,
+                )
+            )
+        with self.subTest("shown without a search"):
+            self.assertIsNone(
+                count_scope(
+                    request.model_copy(
+                        update={
+                            "previous_dataset_ids": [
+                                self.bundle.documents[0]["dataset_id"]
+                            ]
+                        }
+                    ),
+                    read,
+                    plan,
+                )
+            )
+        mentions = (Mention("formats", "PDF", ("PDF",)),) * (MAX_MENTIONS + 1)
+        roles = {str(n): "include" for n in range(1, MAX_MENTIONS + 1)}
+        with self.subTest("extra condition"):
+            self.assertIsNone(
+                count_scope(
+                    request,
+                    read._replace(condition_mentions=mentions),
+                    Reply("count", roles=roles),
+                )
+            )
+
+    def test_a_count_cannot_replace_the_current_subject_or_a_record(self):
+        state = SearchState(topic="water")
+        for query, topic in (
+            ("How many datasets about foxes?", "foxes"),
+            ("How many files does the first dataset have?", None),
+        ):
+            with self.subTest(query=query):
+                reply = self.ask(query, topic=topic, state=state)
+                self.assertEqual("clarification_required", reply.status)
+                self.assertEqual(state, reply.state)
 
     def test_invented_topic_does_not_count(self):
         reply = self.ask(
@@ -537,42 +908,69 @@ class CatalogQuestions(unittest.TestCase):
         self.assertEqual("clarification_required", reply.status)
         self.assertEqual(SearchState(), reply.state)
 
-    def test_search_handles_conditions_outside_a_count(self):
-        for query, expected in (
-            (
-                "How many datasets have CSV or PDF?",
-                {"include": ["CSV", "PDF"]},
-            ),
-            ("有幾筆不是 PDF 的資料集？", {"exclude": ["PDF"]}),
-            ("台南和台北有幾筆資料集？", {"topic": "台南 台北"}),
+    def test_count_refuses_alternative_bounds_and_negated_bound(self):
+        for query, roles in (
+            ("How many before:2014 OR after:2010?", ["until", "from"]),
+            ("How many after:2010 OR before:2014?", ["from", "until"]),
+            ("有幾筆 before:2014 或 after:2010？", ["until", "from"]),
+            ("有幾筆不是 before:2014？", ["exclude"]),
         ):
             with self.subTest(query=query):
-                self.backend.plan = {"kind": "count"}
-                reply = self.run_turn(query=query)
+                numbered = {str(n): role for n, role in enumerate(roles, 1)}
+                reply = self.ask(query, roles=numbered)
+                self.assertEqual("clarification_required", reply.status)
+                self.assertTrue(reply.message)
+
+    def test_count_requires_both_formats_with_or_without_labels(self):
+        for query in (
+            "How many have both PDF and CSV?",
+            "How many have both format:PDF and format:CSV?",
+            "有幾筆同時有格式:PDF 和格式:CSV？",
+        ):
+            with self.subTest(query=query):
+                reply = self.ask(
+                    query, roles={"1": "include", "2": "include"}, locale="en"
+                )
                 self.assertEqual("ok", reply.status)
-                self.assertIsNotNone(reply.search)
-                self.assertEqual("new_search", reply.plan.action)
-                if "topic" in expected:
-                    self.assertEqual(reply.state.topic, expected["topic"])
-                else:
-                    for key, values in expected.items():
-                        self.assertEqual(
-                            getattr(reply.state.formats, key), values
-                        )
+                self.assertIn("No dataset matches", reply.message)
+                self.assertIn("PDF and CSV", reply.message)
+
+    def test_count_handles_formats_but_refuses_two_places(self):
+        reply = self.ask(
+            "How many datasets have CSV or PDF?",
+            roles={"CSV": "include", "PDF": "include"},
+        )
+        self.assertIn("5 datasets match: format CSV / PDF.", reply.message)
+        reply = self.ask("有幾筆不是 PDF 的資料集？", roles={"PDF": "exclude"})
+        self.assertIn("1 筆", reply.message)
+        self.assertIn("格式不含 PDF", reply.message)
+        for query in (
+            "台南和台北有幾筆資料集？",
+            "How many datasets in Tainan and Taipei?",
+        ):
+            with self.subTest(query=query):
+                reply = self.ask(query, roles={"1": "include", "2": "include"})
+                self.assertEqual("clarification_required", reply.status)
 
     def test_publisher_beside_a_format_is_never_dropped(self):
         self.rows[2]["publisher"] = ["Bay Lab"]
         for name, tail in (("Bay Lab", "CSV only"), ("East Lab", "and CSV")):
             with self.subTest(name=name):
                 query = f"How many datasets published by {name} {tail}?"
-                self.backend.plan = {"kind": "count"}
+                self.backend.plan = {
+                    "kind": "count",
+                    "roles": {
+                        f"published by {name}": "include",
+                        "CSV": "include",
+                    },
+                }
                 reply = self.run_turn(query=query)
                 if name == "Bay Lab":
                     self.assertIn("Bay Lab", reply.message)
                     self.assertIn("1 dataset matches: ", reply.message)
                 else:
                     self.assertEqual("clarification_required", reply.status)
-                    self.backend.plan = {"kind": "new_search"}
+                    self.backend.plan["kind"] = "new_search"
                     reply = self.run_turn(query=query)
                     self.assertTrue(any(name in n for n in reply.notices))
 

@@ -1,10 +1,12 @@
 """Remove the previous standby before staging a new candidate."""
 
+import re
 import shutil
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
+from depositarai.catalog.index_name import GENERATION
 from depositarai.catalog.policy import bundle_recipe_version
 from depositarai.operations.catalog import access
 from depositarai.operations.metadata_sync.storage import bundle_manifest
@@ -16,7 +18,7 @@ from .cluster import (
     check,
 )
 from .preflight import admin, catalog_index_name
-from .record import RefreshStateError, name
+from .record import FIRST_SLOTS, RefreshStateError, name
 from .recovery import ROLLOUT_TIMEOUT_MARGIN, idle_api, retired_slot
 
 
@@ -49,15 +51,47 @@ def retire(
     cluster: Cluster,
     cfg: Mapping[str, Any],
     state: dict[str, Any],
-    root: Path,
+    save: Callable[[], None],
     progress: refresh_status.Progress,
 ):
-    if (slot := retired_slot(cfg, state)) is None:
-        return
-    previous, active = state["previous"], state["active"]
+    if "retiring" in state:
+        check("pending" not in state)
+        previous = state["retiring"]
+    else:
+        if retired_slot(cfg, state) is None:
+            return
+        previous = state["previous"]
+    active = state["active"]
+    slot = previous["slot"]
+    check(re.fullmatch(GENERATION, slot) and previous["generation"] == slot)
     index = catalog_index_name(previous)
-    check(slot != active["slot"] and index != catalog_index_name(active))
+    check(slot not in FIRST_SLOTS)
+    check(index != catalog_index_name(cfg["seed"]))
+    protected = [active]
+    if "retiring" in state and state.get("previous"):
+        protected.append(state["previous"])
+    for kept in protected:
+        check(slot != kept["slot"] and index != catalog_index_name(kept))
     cluster.verify_route(active, state["service_uid"])
+    if "retiring" not in state:
+        # Older readers only offer the slot under "previous".
+        state["retiring"] = state.pop("previous")
+        state.pop("previous_unserved", None)
+        save()
+    _delete(cluster, cfg, state, progress, slot, index)
+    del state["retiring"]
+    save()
+
+
+def _delete(
+    cluster: Cluster,
+    cfg: Mapping[str, Any],
+    state: dict[str, Any],
+    progress: refresh_status.Progress,
+    slot: str,
+    index: str,
+):
+    previous = state["retiring"]
     prior = progress.idle_api
     if previous.get("idle_retry"):
         # Keep cleanup marked failed until foreground deletion verifies drain.
@@ -87,6 +121,8 @@ def retire(
     access.remove_user(client, index)
     status, _ = client.request("DELETE", "/" + index)
     check(status in {200, 404})
-    work = root / slot
+    status, _ = client.request("GET", "/" + index)
+    check(status == 404)
+    work = Path(cfg["root"]) / slot
     if work.exists():
         shutil.rmtree(work)

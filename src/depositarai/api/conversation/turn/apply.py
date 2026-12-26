@@ -7,6 +7,7 @@ from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date
 from functools import partial
+from itertools import pairwise
 from typing import Literal
 
 from depositarai.api.conversation import cues
@@ -15,6 +16,8 @@ from depositarai.api.conversation.dates.calendar_ranges import open_bound_parts
 from depositarai.api.conversation.format_wording import (
     _FORMAT_DESCRIPTION,
     _FORMAT_SCOPE,
+    _OR,
+    FORMAT_LABEL,
 )
 from depositarai.api.conversation.notices import (
     ambiguous_place_notice,
@@ -119,6 +122,7 @@ def apply_roles(
         return _applied(state, slots, requested_roles, {}, needs_topic=True)
     topic = unicodedata.normalize("NFKC", topic or "")
     topic = _without_waivers(topic, slots, requested_roles, state.topic)
+    topic = _without_signed_lists(topic, slots, requested_roles)
     usable_roles = _settled_roles(slots, requested_roles, state, topic)
     base, applied = _base(state, kind, slots, usable_roles)
     draft, edited = _with_conditions(base, slots, usable_roles)
@@ -454,14 +458,15 @@ def _other_notices(
     unset = defaultdict(list)
     for key, mention in left.items():
         excluded = _is_exclusion(mention, roles.get(key))
+        value = mention.text.removeprefix("-") if excluded else mention.text
         if placed[key] in {"text", "topic"}:
             searched.append(mention.text)
         elif not _can_set(mention, roles.get(key)):
             unset[mention.field].append(mention.text)
         elif mention.field == "place" and excluded:
-            places.append(mention.text)
+            places.append(value)
         else:
-            omitted.append(("排除 " if excluded else "") + mention.text)
+            omitted.append(("排除 " if excluded else "") + value)
     others = (
         searched_as_text_notice(searched),
         omitted_notice(omitted),
@@ -666,6 +671,11 @@ def _with_ends(interval: Interval | None, edits: Sequence[Edit]):
     """Set the ends that the turn names and keep the other one."""
     if not edits:
         return interval
+    for (first, left), (last, right) in pairwise(edits):
+        if {left, right} == {"from", "until"} and _OR.search(
+            first.source[first.span[1] : last.span[0]]
+        ):
+            raise ValueError("alternative bounds cannot form one period")
     starts: set[str | None] = {
         mention.values[0] for mention, role in edits if role == "from"
     }
@@ -911,6 +921,29 @@ def _without_conditions(
     return cues._EDGE_FILLER.sub("", " ".join(topic.split()))
 
 
+def _without_signed_lists(
+    topic: str, slots: Mapping[str, Mention], roles: Mapping[str, str]
+):
+    """A connector between two filters belongs to neither subject."""
+    original = topic
+    conditions = [
+        item
+        for key, item in slots.items()
+        if roles.get(key, "unsure") not in _NAMED_ROLES
+    ]
+    for first, last in reversed(list(pairwise(conditions))):
+        if first.run != last.run or first.source != original:
+            continue
+        start, end = first.span[1], last.span[0]
+        if (
+            first.signed
+            or last.signed
+            or FORMAT_LABEL.search(original[: first.span[0]])
+        ):
+            topic = topic[:start] + " " * (end - start) + topic[end:]
+    return topic
+
+
 def _copied(
     mention: Mention,
     topic: str,
@@ -932,6 +965,7 @@ def _copied(
         after = topic[match.end() :]
         name = (
             mention.field != "time"
+            and not mention.signed
             and mention.cue not in {"any", "keep", "latest", "exclude"}
             and after.strip() != subject
             and re.match(joined, after)
@@ -955,6 +989,8 @@ def _around(topic: str, match: re.Match[str], field: str):
         before = _EXCEPT.sub("", located.removesuffix(match[0]))
         after = _OUTSIDE.sub("", cues.without_distance(after))
     else:
+        if field == "formats":
+            before = FORMAT_LABEL.sub("", before)
         noun = rf"\s*{_FORMAT_SCOPE}|{_FORMAT_DESCRIPTION}"
         after = re.sub(noun, "", after, count=1, flags=re.I)
     return _PREPOSITION.sub("", before), after

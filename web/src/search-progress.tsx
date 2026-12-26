@@ -5,6 +5,7 @@ import { useMessages } from "./locale";
 import type { Messages } from "./locale-zh-tw";
 
 export function progressPhase(waiting: TurnWait | null, m: Messages): string {
+  if (waiting?.kind === "recover") return m.reconnectHint;
   if (waiting?.kind === "reconnect") return m.progressReconnect;
   if (waiting?.kind === "busy") {
     const { seconds, retry, attempts } = waiting;
@@ -59,9 +60,9 @@ export function SearchProgress({
           {messages.progressElapsed(seconds)}
         </span>
       </div>
-      {waiting && (
+      {waiting && waiting.kind !== "recover" && (
         <p className="progress-hint">
-          {waiting.kind === "reconnect"
+          {waiting.kind !== "busy"
             ? messages.reconnectHint
             : messages.busyHint(
                 waiting.seconds,
@@ -71,7 +72,9 @@ export function SearchProgress({
         </p>
       )}
       <p className="progress-reminder" aria-live="polite" aria-atomic="true">
-        {seconds >= 20 && messages.progressKeepQuestion}
+        {seconds >= 20 &&
+          waiting?.kind !== "recover" &&
+          messages.progressKeepQuestion}
       </p>
       <button
         ref={stop}

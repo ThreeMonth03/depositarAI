@@ -2,16 +2,65 @@ import limits from "../generated/limits";
 
 export const MAX_QUERY_LENGTH = limits.questionCharacters;
 
-export function queryTooLong(text: string): boolean {
-  // Match the BFF's code point limits before and after NFKC and space folding.
-  if (Array.from(text).length > MAX_QUERY_LENGTH) return true;
-  const normalized = text
+function citationId(value: unknown): string | null {
+  const item = value as Record<string, unknown> | null;
+  if (item?.type !== "dataset" || typeof item.title !== "string") return null;
+  if (!item.title.trim() || typeof item.URL !== "string") return null;
+  if (!item.URL.includes("/dataset/") || typeof item.id !== "string")
+    return null;
+  return /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(item.id)
+    ? item.id
+    : null;
+}
+
+/** A downloaded citation can be larger than the request body limit. */
+export function questionForSearch(text: string): string {
+  if (text.length > 16_384 || !text.trimStart().startsWith("[")) return text;
+  try {
+    const items: unknown = JSON.parse(text);
+    if (!Array.isArray(items) || items.length !== 1) return text;
+    return citationId(items[0]) ?? text;
+  } catch {
+    // Incomplete JSON is still a question while the visitor types.
+  }
+  return text;
+}
+
+// Match catalog.query.meaningful_join for the joiner that read_message drops.
+function meaningfulJoin(left?: string, right?: string) {
+  if (!left || !right) return false;
+  if (/\p{So}/u.test(right)) return /[\p{So}\p{Sk}\p{Mn}]/u.test(left);
+  const excluded = /[\p{ASCII}\p{Script=Han}]/u;
+  return (
+    /[\p{L}\p{M}]/u.test(left) &&
+    /\p{L}/u.test(right) &&
+    !excluded.test(left) &&
+    !excluded.test(right)
+  );
+}
+
+export function questionStatus(text: string) {
+  const query = questionForSearch(text);
+  // The server caps the original message before cleaning pasted formatting.
+  if (Array.from(query).length > MAX_QUERY_LENGTH) return "tooLong";
+  const points = Array.from(query.replace(/[\u200b\ufeff\u00ad]/gu, ""));
+  const kept = points.filter(
+    (point, i) =>
+      point !== "\u200d" || meaningfulJoin(points[i - 1], points[i + 1]),
+  );
+  const normalized = kept
+    .join("")
     .normalize("NFKC")
     // Python str.split() treats these four separators as whitespace.
     // eslint-disable-next-line no-control-regex
     .replace(/[\p{White_Space}\u001c-\u001f]+/gu, " ")
     .replace(/^ | $/g, "");
-  return Array.from(normalized).length > MAX_QUERY_LENGTH;
+  if (!normalized) return "empty";
+  return Array.from(normalized).length > MAX_QUERY_LENGTH ? "tooLong" : "ready";
+}
+
+export function queryTooLong(text: string): boolean {
+  return questionStatus(text) === "tooLong";
 }
 
 type Text = { text: string; agent?: string };
@@ -26,7 +75,8 @@ export function questionTexts(
   sent: Text,
   submitting = false,
 ) {
-  const typed = box.text && box.text.trim() !== sent.text ? box : undefined;
+  const typed =
+    box.text && box.text.trim() !== sent.text.trim() ? box : undefined;
   const draft = typed ?? (alternate?.isDraft ? alternate : undefined);
   if (submitting) return { box: draft, alternate: null };
   if (!draft) return { box: sent, alternate: null };

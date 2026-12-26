@@ -227,7 +227,7 @@ error stops the run, because it can come from your disk or the network.
 | `status` | Meaning |
 | --- | --- |
 | `checked` | All was checked. |
-| `incomplete` | There were too many to ask. The clear answers count, and the next check goes on. |
+| `incomplete` | There were too many to ask, or a slot is `pending`. Confirmed withdrawals count. During recovery, the time of the last full check stays the same. |
 | `anomaly` | More datasets are missing than 20 or 2% of the catalog, whichever is more. This looks like a fault at the source, so nothing was changed. The nightly refresh has [a limit of its own](../operations/nightly-refresh.md#see-whether-it-worked). |
 | `failed` | The source didn't answer (`withdrawal_source_unavailable`), or something on the site stopped the check (`k3s_visibility_blocked`). [`cause` says what](../operations/withdraw-a-dataset.md#if-it-cant-be-taken-out). |
 | `skipped` | The refresh or another check is running. |

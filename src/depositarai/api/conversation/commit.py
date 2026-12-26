@@ -1,8 +1,10 @@
 """Prepare a search and record the conditions it applied."""
 
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from dataclasses import field as data_field
+from itertools import pairwise
 
 from depositarai.api.shared.stages import (
     Action,
@@ -14,6 +16,11 @@ from depositarai.conditions.query import is_area_preference
 from . import cues
 from . import notices as condition_notices
 from .dates.calendar import corrected_range_notice, reading_notices
+from .dates.calendar_masking import (
+    TOKEN_END,
+    TOKEN_START,
+    without_quoted_titles,
+)
 from .dates.civil_dates import compares_quantities
 from .format_wording import split_clauses
 from .turn.apply import Applied
@@ -49,6 +56,7 @@ class PlannedSearch:
     latest_first: bool = False
     exact_ids: Sequence[str] = ()
     search_words: str = ""
+    reference: bool = False
 
     state: SearchState = data_field(init=False)
 
@@ -69,6 +77,8 @@ def turn_notices(
         if place == "state"
     ]
     notices = [*applied.notices, *_unread_clauses(query, mentions)]
+    if signs := _dropped_signs(query, mentions):
+        notices.append(condition_notices.omitted_notice(signs))
     lunar = applied.state.unapplied_time
     if lunar and lunar != previous.unapplied_time:
         notices.append(MESSAGES["lunar_time_unapplied"])
@@ -82,6 +92,32 @@ def turn_notices(
     if not notices and _is_without_effect(query, previous, mentions, applied):
         notices.append(MESSAGES["search_unchanged"])
     return pack_notices(notices)
+
+
+_TOPIC_SIGN = re.compile(
+    rf"{TOKEN_START}(?:-[^\W\d_]\w*|\w+\*){TOKEN_END}"
+    rf"|(?<=\w ){TOKEN_START}OR(?= \w)"
+)
+
+
+def _dropped_signs(query: str, mentions: Sequence[Mention]):
+    """Only subject signs lose their meaning in literal retrieval.
+
+    A connector between two file values still means a choice of formats.
+    """
+    text = without_quoted_titles(query)
+    signs = []
+    for match in _TOPIC_SIGN.finditer(text):
+        start, end = match.span()
+        if any(item.span[0] <= start < item.span[1] for item in mentions):
+            continue
+        if match[0] == "OR" and any(
+            first.run == last.run and first.span[1] <= start < last.span[0]
+            for first, last in pairwise(mentions)
+        ):
+            continue
+        signs.append(text[start:end])
+    return signs
 
 
 def _is_without_effect(

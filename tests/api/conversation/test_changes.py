@@ -246,6 +246,7 @@ class ChangesInRepliesTests(ConversationHTTPCase):
             "ok",
             kind="new_search",
             topic="鳥類",
+            roles={"PDF": "include"},
         )
         self.assertEqual("PDF", value["state"]["formats"]["include"][0])
         self.assertNotIn("changes", value)

@@ -14,11 +14,11 @@ from dataclasses import replace
 
 from depositarai.api.conversation.turn.ask import (
     generate,
-    matches_schema,
     planner_request,
     read_reply,
 )
 from depositarai.api.conversation.wire.types import SearchState
+from depositarai.api.shared.json_schema import matches_schema
 from depositarai.api.shared.model_service import ModelService
 from depositarai.api.shared.model_transport import ModelTransport
 from depositarai.api.shared.setup_errors import SetupError

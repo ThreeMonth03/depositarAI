@@ -16,7 +16,11 @@ from depositarai.model_policy import (
     OLLAMA_BASE_URL,
     PLANNER_MODEL,
     PLANNER_MODEL_DIGEST,
+    SCOPE_MODEL,
+    SCOPE_MODEL_DIGEST,
+    SCOPE_NUM_CTX,
 )
+from depositarai.ollama import OPTIONS, model_rows, resident_model
 from depositarai.reranker.contract import (
     DEADLINE_HEADER,
     MAX_BATCH_METRICS,
@@ -104,9 +108,9 @@ def run(operation: str, payload: Mapping[str, Any], settings: Settings):
     if operation == "scope":
         return _scope(payload, settings)
     if operation == "retrieve":
-        from .retrieval.index import retrieve
+        from .retrieval.index import retrieve_from_index
 
-        return retrieve(payload, settings)
+        return retrieve_from_index(payload, settings)
     if operation == "ready":
         with setup_errors.noted("not ready"):
             return _ready(settings)
@@ -187,6 +191,51 @@ def _valid_batch_metrics(row: object):
     )
 
 
+def _on_gpu(role: str, name: str, digest: str, context: int):
+    url = service_address(role + "-model", 11434) + "/api/ps"
+    reply = UrllibTransport().send(
+        HTTPRequest("GET", url, ()), timeout=2, max_bytes=128 * 1024
+    )
+    if reply.status != 200 or reply.url != url or not reply.length_matches():
+        return False
+    inventory = strict_json(reply.body)
+    if not model_rows(inventory):
+        return None
+    row = resident_model(inventory, name, digest)
+    return (
+        row is not None
+        and row["context_length"] == context
+        and row["size_vram"] == row["size"]
+    )
+
+
+def model_residency(*, failed: bool = False):
+    """Read only the Ollama servers that the chart puts on a card."""
+    models = {
+        "answer": (PLANNER_MODEL, PLANNER_MODEL_DIGEST, OPTIONS["num_ctx"])
+    }
+    if not checked_by_answer_model():
+        models["scope"] = (SCOPE_MODEL, SCOPE_MODEL_DIGEST, SCOPE_NUM_CTX)
+    samples = []
+    for role, expected in models.items():
+        prefix = f"SEARCH_API_{role.upper()}_"
+        if os.getenv(prefix + "ADDRESS") or os.getenv(prefix + "CPU"):
+            continue
+        try:
+            loaded = False if failed else _on_gpu(role, *expected)
+        except (OSError, ValueError, RecursionError):
+            loaded = False
+        label = f'{{role="{role}"}}'
+        samples.append(
+            f"depositar_model_gpu_expected{label} {int(loaded is not None)}\n"
+        )
+        if loaded is not None:
+            samples.append(
+                f"depositar_model_off_gpu{label} {int(not loaded)}\n"
+            )
+    return "".join(samples)
+
+
 def _check_model(role: str, name: str, digest: str):
     """Ask Ollama whether it has the model that this version expects.
 
@@ -264,12 +313,12 @@ def _check_titles(bundle: CatalogBundle, settings: Settings):
 
 def _ready(settings: Settings):
     """Check required catalog and models before optional reranker health."""
-    from .retrieval.index import retrieve
+    from .retrieval.index import retrieve_from_index
 
     bundle = sealed_bundle(settings)
     # Both requests use the same query-only index and catalog authority.
     for conditions in ({}, {"time": {"start": "2025", "end": "2025"}}):
-        report = retrieve(
+        report = retrieve_from_index(
             {
                 "query": "氣候",
                 "top_k": 1,

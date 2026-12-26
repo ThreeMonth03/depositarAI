@@ -5,6 +5,7 @@ their unchanged query/expectation data.
 import hashlib
 import re
 from collections.abc import Mapping
+from datetime import date
 from typing import Any
 
 from depositarai.api.conversation.wire.turn_replies import Reason
@@ -154,6 +155,25 @@ def review_judgments(
     return review["judgments"]
 
 
+def _case_keys(value: Any, captured: bool):
+    keys = {"schema_version", "cases"}
+    if not captured or type(value) is not dict or "capture_dates" not in value:
+        return keys
+    days = value["capture_dates"]
+    if (
+        type(days) is not list
+        or not 1 <= len(days) <= 256
+        or any(
+            type(day) is not str
+            or len(day) != 10
+            or date.fromisoformat(day).isoformat() != day
+            for day in days
+        )
+    ):
+        raise ValueError("invalid capture dates")
+    return keys | {"capture_dates"}
+
+
 def validate_cases(
     value: Any, *, captured: bool = False, allow_empty: bool = False
 ) -> dict[str, Any]:
@@ -162,7 +182,7 @@ def validate_cases(
     """
     if (
         type(value) is not dict
-        or set(value) != {"schema_version", "cases"}
+        or set(value) != _case_keys(value, captured)
         or type(value["schema_version"]) is not int
         or value["schema_version"] != 1
         or type(value["cases"]) is not list

@@ -123,6 +123,7 @@ def apply_plan(
         omitted,
         latest_first="order" in applied.placed.values(),
         exact_ids=value.judged.exact_ids,
+        reference=bool(value.judged.read.reference_ids),
     )
 
 

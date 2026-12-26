@@ -78,26 +78,33 @@ class ConversationHTTPCase(unittest.TestCase):
         )
 
     def send(self, **kwargs):
+        self.backend.planner_choices.clear()
         return self.client.post(
             "/v1/turn",
             headers={"Authorization": "Bearer " + KEY},
             json={"query": "找氣候資料", "context": CLOCK, **kwargs},
         )
 
-    def assert_retrieved_conditions(self, query, previous, topic, **expected):
+    def assert_first_retrieval_fields(
+        self, query, previous, topic, **expected
+    ):
         self.backend.calls.clear()
         reply = self.send(query=query, state=previous).json()
-        self.assertEqual("ok", reply["status"], reply)
-        self.assertEqual(topic, reply["state"]["topic"])
+        trace = self.backend.role_trace()
+        self.assertEqual("ok", reply["status"], f"{trace}\n{reply}")
+        self.assertEqual(topic, reply["state"]["topic"], trace)
         payload = next(
-            p for op, p, _ in self.backend.calls if op == "retrieve"
+            (p for op, p, _ in self.backend.calls if op == "retrieve"), None
         )
-        self.assertEqual(topic, payload["query"])
+        self.assertIsNotNone(payload, f"no retrieval\n{trace}")
+        self.assertEqual(topic, payload["query"], trace)
         for field, value in expected.items():
-            self.assertEqual(value, reply["state"][field])
+            self.assertEqual(value, reply["state"][field], f"{field} {trace}")
+            self.assertIn(field, payload["conditions"], trace)
             self.assertEqual(
                 validate_conditions({field: value}),
                 validate_conditions({field: payload["conditions"][field]}),
+                trace,
             )
 
     def facet_test_client(self):
@@ -119,12 +126,16 @@ class ConversationHTTPCase(unittest.TestCase):
         self.assertEqual(200, response.status_code, response.text)
         return response.json()["search"]
 
-    def assert_condition_search(self, query, state=None, **conditions):
+    def assert_only_retrieval_conditions(
+        self, query, state=None, **conditions
+    ):
         self.backend.calls.clear()
         reply = self.send(query=query, state=state or {}).json()
-        self.assertEqual("ok", reply["status"], reply["message"])
+        trace = self.backend.role_trace()
+        self.assertEqual("ok", reply["status"], f"{trace}\n{reply['message']}")
         requests = [p for op, p, _ in self.backend.calls if op == "retrieve"]
-        self.assertEqual([conditions], [p["conditions"] for p in requests])
+        self.assertEqual(1, len(requests), trace)
+        self.assertEqual(conditions, requests[0]["conditions"], trace)
         return reply
 
     def run_turn(self, backend, **request):

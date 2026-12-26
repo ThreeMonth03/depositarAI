@@ -8,7 +8,7 @@ import re
 import subprocess
 import sys
 import time
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
@@ -21,6 +21,8 @@ from depositarai.operations.deployment.refresh.record import (
 )
 from depositarai.operations.shared.source_identity import run_captured_command
 from depositarai.serialization import canonical_json, strict_json
+
+from . import helm_errors
 
 HELM_WAIT_SECONDS = 300
 HELM_COMMAND_SECONDS = HELM_WAIT_SECONDS + 60
@@ -135,6 +137,25 @@ def kubectl_wait(seconds: float, margin: int):
     return f"--timeout={wait}s", timeout
 
 
+def _diagnostic(
+    tool: str,
+    action: str,
+    error: Exception,
+    log_stderr: bool | Callable[[bytes], str],
+):
+    stderr = getattr(error, "stderr", None)
+    if tool == "helm":
+        if isinstance(error, subprocess.TimeoutExpired):
+            stderr = b"timed out waiting"
+        explain = log_stderr if callable(log_stderr) else helm_errors.explain
+        print(explain(stderr or b""), file=sys.stderr)
+    elif stderr:
+        detail = stderr[-STDERR_LIMIT:].decode(errors="replace").rstrip()
+        print(f"{tool} {action} stderr: {detail}", file=sys.stderr)
+    elif isinstance(error, OSError):
+        print(f"{tool} {action}: {error}", file=sys.stderr)
+
+
 def _run(
     tool: str,
     scope: Sequence[str],
@@ -142,7 +163,7 @@ def _run(
     args: Sequence[str | Path],
     *,
     timeout: float,
-    log_stderr: bool = True,
+    log_stderr: bool | Callable[[bytes], str] = True,
     env_extra: Mapping[str, str] | None = None,
 ):
     # The pinned history limit must not come from the caller's environment.
@@ -161,11 +182,8 @@ def _run(
             group=os.getegid(),
         ).stdout
     except (OSError, subprocess.SubprocessError) as error:
-        if log_stderr and (stderr := getattr(error, "stderr", None)):
-            detail = stderr[-STDERR_LIMIT:].decode(errors="replace").rstrip()
-            print(f"{tool} {action} stderr: {detail}", file=sys.stderr)
-        elif log_stderr and isinstance(error, OSError):
-            print(f"{tool} {action}: {error}", file=sys.stderr)
+        if log_stderr:
+            _diagnostic(tool, action, error, log_stderr)
         raise ReleaseError(f"{tool} {action} failed") from None
 
 

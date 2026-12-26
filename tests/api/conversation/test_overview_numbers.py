@@ -4,6 +4,7 @@ import pytest
 from hypothesis import example, given
 from hypothesis import strategies as st
 
+from depositarai.api.conversation.overview.sentences import checked_sentences
 from tests.api.conversation.test_overview import text
 
 
@@ -91,14 +92,22 @@ def test_separated_numbers_cannot_support_their_concatenation(
 
 
 def test_each_number_must_come_from_the_cited_record():
-    assert (
-        text(
-            "收錄測站 15 的資料",
-            request="找測站 15",
-            description="測站 1，5",
-        )
-        == "〈綠島溪流水質〉。"
+    record = {
+        "number": 1,
+        "title": "綠島溪流水質",
+        "description": "測站 1，5",
+        "coverage": {"start": None, "end": None},
+        "file_years": [],
+        "formats": [],
+    }
+    sentences, _ = checked_sentences(
+        [{"source": 1, "contains": "收錄測站 15 的資料", "match": "yes"}],
+        [record],
+        "找測站 15",
+        english=False,
     )
+    [sentence] = sentences
+    assert sentence["text"] == "〈綠島溪流水質〉。"
 
 
 def test_file_years_are_evidence_but_the_source_rank_is_not():

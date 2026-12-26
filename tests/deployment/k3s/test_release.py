@@ -2257,11 +2257,11 @@ class ReleaseTests(unittest.TestCase):
                 fake = self.assert_full_rollback(mode, result="failed")
                 self.assertIn("api-restored", fake.order)
 
-    def test_main_and_helm_failures_retain_bounded_stderr(self):
+    def test_only_kubectl_failures_retain_bounded_stderr(self):
         _, code, _, err = self.run_release("both-fail")
         self.assertEqual(1, code)
         self.assertIn("kubectl detail", err)
-        self.assertIn("helm detail", err)
+        self.assertNotIn("helm detail", err)
         self.assertIn("release_helm=failed", err)
         self.assertNotIn("x" * commands.STDERR_LIMIT, err)
 

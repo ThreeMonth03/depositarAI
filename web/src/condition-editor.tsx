@@ -43,7 +43,7 @@ function catalogConditionBytes(
   }, 0);
 }
 
-function catalogField(group: ConditionGroup) {
+export function catalogField(group: ConditionGroup) {
   return catalogFields.find((field) => group.startsWith(field + "_"));
 }
 
@@ -930,65 +930,6 @@ export function ConditionToolbar({
       </div>
       {picker()}
       {jumpButton()}
-    </div>
-  );
-}
-
-export function RelaxConditions({
-  choices,
-  showHint,
-  topic,
-  disabled,
-  onEdit,
-  onRelax,
-}: {
-  choices: (Pick<ConditionChip, "label" | "group"> & {
-    id: string;
-    count?: number;
-  })[];
-  showHint: boolean;
-  topic: string | null;
-  disabled?: boolean;
-  onEdit?: SubmitEdit;
-  onRelax?: () => void;
-}) {
-  const m = useMessages();
-  if (!choices.length && !onRelax) return null;
-  const [name, hint] = choices.length
-    ? [m.relaxFilters, m.relaxHint]
-    : [m.editQuery, m.rephraseHint];
-  return (
-    <div className="relax-conditions" role="group" aria-label={name}>
-      {showHint && <p>{hint}</p>}
-      {choices.map(({ id, label, group, count }) => (
-        <button
-          className="condition-action"
-          type="button"
-          key={id}
-          disabled={disabled}
-          onClick={() =>
-            onEdit?.({ op: "remove", id }, (messages) =>
-              messages.removeCondition(label()),
-            )
-          }
-        >
-          {count && topic
-            ? m.withoutFilter(label(), count, topic)
-            : group === "time"
-              ? m.anyYear
-              : m.removeRelaxedCondition(label())}
-        </button>
-      ))}
-      {!choices.length && onRelax && (
-        <button
-          className="condition-action"
-          type="button"
-          disabled={disabled}
-          onClick={onRelax}
-        >
-          {m.editQuery}
-        </button>
-      )}
     </div>
   );
 }

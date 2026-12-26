@@ -231,6 +231,30 @@ def _ranked_query(
     return ranked
 
 
+def removal_examples_query(
+    bundle_id: str, forms: Sequence[str], topic_ids: Sequence[str]
+):
+    """Rank up to three examples among the catalog's topic matches."""
+    return {
+        "size": 3,
+        "timeout": "10s",
+        "track_total_hits": False,
+        "query": {
+            "bool": {
+                "filter": [
+                    catalog_filter(bundle_id),
+                    condition_filter({}),
+                    one_of(topic_ids),
+                ],
+                "should": [
+                    _ranked_query("topic", forms[0], None, {}, (), forms[1:])
+                ],
+                "minimum_should_match": 0,
+            }
+        },
+    }
+
+
 def retrieval_query(
     query: str,
     conditions: Mapping[str, Any],

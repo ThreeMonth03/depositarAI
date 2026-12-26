@@ -1,8 +1,9 @@
 import type { ReactNode } from "react";
-import { Fragment, useId, useState } from "react";
+import { createContext, Fragment, useContext, useId, useState } from "react";
 
 import type {
   Card,
+  OverviewSentence,
   ReportInteraction,
   ResourceContext,
   ResourceLink,
@@ -18,6 +19,7 @@ import {
   processingSteps,
 } from "./card-facts";
 import { CsvPreview } from "./csv-preview";
+import type { PublicFilterExample } from "./generated/public-types";
 import type { TopicHighlighter } from "./highlight-topic";
 import { useMessages } from "./locale";
 import { CoverageMap } from "./map-search";
@@ -25,6 +27,20 @@ import type { AppliedConditions } from "./result-conditions";
 import { gap, goal, unknownFields, unknownLabel } from "./result-conditions";
 import { downloadCitation } from "./search/export";
 import { CardFeedback } from "./search-feedback";
+
+type SourceField = OverviewSentence["field"];
+const Source = createContext<SourceField>(undefined);
+
+function useSourceField(field: NonNullable<SourceField>) {
+  const selected = useContext(Source);
+  const m = useMessages();
+  return selected === field
+    ? {
+        "data-source-field": field,
+        "aria-description": m.sourceField[field],
+      }
+    : undefined;
+}
 
 function UnknownNote({
   card,
@@ -107,10 +123,14 @@ function ResourcePreview({
 }) {
   const m = useMessages();
   const url = safeDatasetUrl(resource.url);
+  const filename = useSourceField("filename");
+  const column = useSourceField("column");
+  const excerpt = useSourceField("excerpt");
+  const format = useSourceField("format");
   return (
     <div className="resource-context">
       <div className="resource-name">
-        <span>{resource.format}</span>
+        <span {...format}>{resource.format}</span>
         {url ? (
           <a
             href={url}
@@ -122,22 +142,27 @@ function ResourcePreview({
               if (event.button === 1) onOpen();
             }}
           >
-            {fileName(resource.name.trim() || m.openFileSource)}{" "}
+            <span {...(resource.name.trim() && filename)}>
+              {fileName(resource.name.trim() || m.openFileSource)}
+            </span>{" "}
             <span aria-hidden="true">↗</span>
           </a>
         ) : (
-          fileName(resource.name)
+          <span {...(resource.name.trim() && filename)}>
+            {fileName(resource.name)}
+          </span>
         )}
       </div>
       {resource.format === "CSV" ? (
         <CsvPreview
           file={resource}
           descriptions={descriptions?.file_descriptions}
+          source={column}
         />
       ) : (
         <details>
           <summary>{m.fileExcerpt}</summary>
-          <p>{fileExcerpt(resource.excerpt)}</p>
+          <p {...excerpt}>{fileExcerpt(resource.excerpt)}</p>
         </details>
       )}
     </div>
@@ -152,7 +177,8 @@ export function cardAnchor(anchor: string, rank: number): string {
 function CardSource({ card }: { card: Card }) {
   const m = useMessages();
   const { licence, file_count: files } = card;
-  const facts = [card.organization_title || m.siteName];
+  const publisher = useSourceField("publisher");
+  const facts: string[] = [];
   // Only null means that no licence is given. A reply that an older site
   // stored has neither fact.
   if (licence !== undefined)
@@ -161,7 +187,10 @@ function CardSource({ card }: { card: Card }) {
   const showCount = files !== undefined && !lacksFiles(card);
   return (
     <span className="card-source">
-      {facts.join("\u00a0· ")}
+      <span {...(card.organization_title && publisher)}>
+        {card.organization_title || m.siteName}
+      </span>
+      {facts.map((fact) => "\u00a0· " + fact)}
       {showCount && (
         <>
           {"\u00a0· "}
@@ -206,15 +235,24 @@ function DatasetChip({
   label,
   name,
   explanation,
+  field,
 }: {
+  field?: "place" | "period" | "format";
   label: string;
   name: string;
   explanation?: string;
 }) {
+  const selected = useContext(Source);
+  const m = useMessages();
+  const description = field && m.sourceField[field];
+  const mark =
+    field && selected === field
+      ? { "data-source-field": field, "aria-description": description }
+      : undefined;
   if (explanation) {
     return (
       <details className="chip-details">
-        <summary className="dataset-chip" aria-label={name}>
+        <summary className="dataset-chip" aria-label={name} {...mark}>
           {label}
         </summary>
         <p>{explanation}</p>
@@ -222,7 +260,7 @@ function DatasetChip({
     );
   }
   return (
-    <span className="dataset-chip" role="group" aria-label={name}>
+    <span className="dataset-chip" role="group" aria-label={name} {...mark}>
       <span aria-hidden="true">{label}</span>
     </span>
   );
@@ -250,6 +288,7 @@ function AreaCoverage({
       : full;
   return (
     <DatasetChip
+      field="place"
       label={short}
       name={m.coverageArea(full)}
       explanation={source && m.areaSource[source]}
@@ -257,11 +296,19 @@ function AreaCoverage({
   );
 }
 
+type DatasetTitle = Pick<
+  Card | PublicFilterExample,
+  "url" | "title" | "language" | "inferred_language"
+>;
+
 /**
  * A title and its description can be in different languages. Check the
  * letters of each passage against the languages of the data.
  */
-function textLanguage({ language, inferred_language }: Card, text: string) {
+function textLanguage(
+  { language, inferred_language }: DatasetTitle,
+  text: string,
+) {
   const languages = language?.length ? language : [inferred_language];
   const letters = text.replace(/\P{L}/gu, "");
   if (/^\p{Script=Latin}+$/u.test(letters))
@@ -300,13 +347,14 @@ function CardTitle({
   fallback,
   matchTopic,
 }: {
-  card: Card;
+  card: DatasetTitle;
   fallback: string;
   matchTopic?: TopicHighlighter;
 }) {
   const title = card.title.trim();
+  const source = useSourceField("title");
   return title ? (
-    <span lang={textLanguage(card, title)}>
+    <span lang={textLanguage(card, title)} {...source}>
       <MarkedText {...{ matchTopic }} text={title} />
     </span>
   ) : (
@@ -319,9 +367,9 @@ export function DatasetLink({
   matchTopic,
   onOpen,
 }: {
-  card: Card;
+  card: DatasetTitle;
   matchTopic?: TopicHighlighter;
-  onOpen: () => void;
+  onOpen?: () => void;
 }) {
   const m = useMessages();
   const url = safeDatasetUrl(card.url);
@@ -334,7 +382,7 @@ export function DatasetLink({
       rel="noopener noreferrer"
       onClick={onOpen}
       onAuxClick={(event) => {
-        if (event.button === 1) onOpen();
+        if (event.button === 1) onOpen?.();
       }}
     >
       <CardTitle {...{ card, matchTopic }} fallback={m.viewDataset} />
@@ -404,7 +452,11 @@ function CardCoverage({
   return (
     <div className="format-tags" aria-label={m.datasetInfo}>
       {timeCoverage && (
-        <DatasetChip label={timeCoverage} name={m.coverageTime(timeCoverage)} />
+        <DatasetChip
+          field="period"
+          label={timeCoverage}
+          name={m.coverageTime(timeCoverage)}
+        />
       )}
       {applied?.time && card.time_relation && (
         <span className="time-relation">
@@ -413,7 +465,12 @@ function CardCoverage({
       )}
       <AreaCoverage {...card} />
       {card.resource_formats.map((format) => (
-        <DatasetChip key={format} label={format} name={m.cardFormat(format)} />
+        <DatasetChip
+          field="format"
+          key={format}
+          label={format}
+          name={m.cardFormat(format)}
+        />
       ))}
       {filename && <span>{filename}</span>}
       {language && <span>{language}</span>}
@@ -434,10 +491,11 @@ function CardDescription({
   const m = useMessages();
   const [expanded, setExpanded] = useState(false);
   const description = useId();
+  const source = useSourceField("description");
   const lang = textLanguage(card, card.snippet);
   if (card.snippet.length <= 120)
     return card.snippet ? (
-      <p className="excerpt" lang={lang}>
+      <p className="excerpt" lang={lang} {...source}>
         <MarkedText {...{ matchTopic }} text={card.snippet} />
       </p>
     ) : null;
@@ -445,6 +503,7 @@ function CardDescription({
   return (
     <>
       <p
+        {...source}
         id={description}
         className={expanded ? "excerpt" : "excerpt clamped"}
         lang={lang}
@@ -579,6 +638,7 @@ export function ResultCard({
   selection,
   heading: Heading,
   summaryHref,
+  field,
 }: {
   card: Card;
   matchTopic: TopicHighlighter;
@@ -591,44 +651,53 @@ export function ResultCard({
   selection?: ReactNode;
   heading: "h3" | "h4";
   summaryHref?: string;
+  field?: SourceField;
 }) {
   const m = useMessages();
   const target = { dataset_id: card.dataset_id, rank };
+  const title = useId();
   const counties = card.coverage_counties;
   const names = countyNames(counties);
   const reportClick = () => {
     reportDatasetOpen(report, card, rank);
   };
   return (
-    <article className="result-card" id={id} tabIndex={id ? -1 : undefined}>
-      <Heading className="card-title">
-        <DatasetLink {...{ card, matchTopic }} onOpen={reportClick} />
-      </Heading>
-      <div className="card-byline">
-        <CardSource card={card} />
-        <span className="card-marks">
-          {summaryHref && <a href={summaryHref}>{m.backToOverview}</a>}
-          <Cite card={card} />
-          {weak && <span className="weak-label">{m.weakerLabel}</span>}
-          <span className="card-rank">{String(rank).padStart(2, "0")}</span>
-        </span>
-      </div>
-      <CardNotes card={card} />
-      <CardDetails
-        {...{ card, matchTopic }}
-        applied={applied}
-        reportClick={reportClick}
-      />
-      {counties && names?.length ? (
-        <CoverageMap
-          area={applied?.place ?? undefined}
-          coverage={counties}
-          label={names.join(m.listSeparator)}
+    <Source value={field}>
+      <article
+        className="result-card"
+        id={id}
+        tabIndex={id ? -1 : undefined}
+        aria-labelledby={title}
+      >
+        <Heading className="card-title" id={title}>
+          <DatasetLink {...{ card, matchTopic }} onOpen={reportClick} />
+        </Heading>
+        <div className="card-byline">
+          <CardSource card={card} />
+          <span className="card-marks">
+            {summaryHref && <a href={summaryHref}>{m.backToOverview}</a>}
+            <Cite card={card} />
+            {weak && <span className="weak-label">{m.weakerLabel}</span>}
+            <span className="card-rank">{String(rank).padStart(2, "0")}</span>
+          </span>
+        </div>
+        <CardNotes card={card} />
+        <CardDetails
+          {...{ card, matchTopic }}
+          applied={applied}
+          reportClick={reportClick}
         />
-      ) : null}
-      {selection}
-      <CardFeedback {...target} />
-      {duplicates}
-    </article>
+        {counties && names?.length ? (
+          <CoverageMap
+            area={applied?.place ?? undefined}
+            coverage={counties}
+            label={names.join(m.listSeparator)}
+          />
+        ) : null}
+        {selection}
+        <CardFeedback {...target} />
+        {duplicates}
+      </article>
+    </Source>
   );
 }

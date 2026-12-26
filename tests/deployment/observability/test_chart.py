@@ -678,70 +678,86 @@ class ChartTests(unittest.TestCase):
             "eligibility-alert.yaml",
             {item.get("subPath") for item in grafana["volumeMounts"]},
         )
-
-    def test_image_filesystem_mount_and_scrape_stay_inside_metrics_pod(self):
-        baseline = render()
-        enabled = render("--set", "imageFilesystem.claimName=fixture-imagefs")
-        self.assertEqual(baseline.returncode, 0, baseline.stderr)
-        self.assertEqual(enabled.returncode, 0, enabled.stderr)
-        items = list(kubernetes_yaml.objects(enabled.stdout))
-        schema = CHART / "schemas/{{.ResourceKind}}{{.KindSuffix}}.json"
-        schema_check = command(
-            KUBECONFORM,
-            "-strict",
-            "-schema-location",
-            str(schema),
-            input=enabled.stdout,
+        name = "model-alerts.yaml"
+        self.assertIn(
+            name, [m.get("subPath") for m in grafana["volumeMounts"]]
         )
-        self.assertEqual(schema_check.returncode, 0, schema_check.stderr)
-        network_kinds = {"NetworkPolicy", "Role", "RoleBinding", "Service"}
+        group = yaml.safe_load(data[name])["groups"][0]
+        rules = {r["uid"]: r for r in group["rules"]}
+        self.assertEqual(rules["depositar-model-off-gpu"]["noDataState"], "OK")
+        self.assertEqual(rules["depositar-model-stalled"]["noDataState"], "OK")
+        expr = rules["depositar-model-off-gpu"]["data"][0]["model"]["expr"]
+        self.assertIn("unless depositar_model_off_gpu", expr)
+
+    @unittest.skipUnless(shutil.which("promtool"), "local promtool required")
+    def test_model_alarms(self):
+        result = render("--set", "scrapeWithdrawals=true")
+        data = chart_files(list(kubernetes_yaml.objects(result.stdout)))
+        group = yaml.safe_load(data["model-alerts.yaml"])["groups"][0]
+        series = {
+            "age_seconds": "0 20 21 0x23",
+            "limit_seconds": "0 5 5 0x23",
+            "unconfirmed_total": "0 0 0 1 2 2x20",
+            "off_gpu": "0 1 0 1 1 0x20",
+        }
+        checks = []
+        labels = '{role="answer"}'
+        for rule in group["rules"]:
+            firing = {
+                "depositar-model-stalled": [2, *range(4, 22)],
+                "depositar-model-off-gpu": [4],
+            }[rule["uid"]]
+            checks.extend(
+                {
+                    "expr": rule["data"][0]["model"]["expr"],
+                    "eval_time": f"{15 * i}s",
+                    "exp_samples": [
+                        {"labels": labels, "value": int(i in firing)}
+                    ],
+                }
+                for i in range(25)
+            )
+        folder = self.enterContext(tempfile.TemporaryDirectory())
+        path = Path(folder) / "rules.yaml"
+        fixture = {
+            "interval": "15s",
+            "input_series": [
+                {"series": f"depositar_model_{key}{labels}", "values": values}
+                for key, values in series.items()
+            ],
+            "promql_expr_test": checks,
+        }
+        path.write_text(yaml.safe_dump({"tests": [fixture]}))
+        test = command("promtool", "test", "rules", str(path))
+        self.assertEqual(test.returncode, 0, test.stdout + test.stderr)
+
+    def test_old_image_claim_is_refused(self):
+        for claim in ("fixture-imagefs", ""):
+            result = render("--set", f"imageFilesystem.claimName={claim}")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("imageFilesystem", result.stderr)
+
+    def test_grafana_deletes_the_old_rules_from_its_database(self):
+        result = render()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        items = list(kubernetes_yaml.objects(result.stdout))
+        _, grafana = workload(items, "grafana")
+        folder = "/etc/grafana/provisioning/alerting/"
+        (mount,) = (
+            m
+            for m in grafana["volumeMounts"]
+            if m["mountPath"] == folder + "retired-rules.yaml"
+        )
+        retired = yaml.safe_load(chart_files(items)[mount["subPath"]])
         self.assertEqual(
-            [obj for obj in items if obj["kind"] in network_kinds],
+            retired["deleteRules"],
             [
-                obj
-                for obj in kubernetes_yaml.objects(baseline.stdout)
-                if obj["kind"] in network_kinds
+                {"orgId": 1, "uid": "depositar-image-filesystem-warning"},
+                {"orgId": 1, "uid": "depositar-image-filesystem-critical"},
             ],
         )
-        pod, prometheus = workload(items, "metrics")
-        self.assertFalse(pod["automountServiceAccountToken"])
-        (probe,) = [
-            container
-            for container in pod["containers"]
-            if container["name"] == "image-filesystem"
-        ]
-        (mount,) = [
-            mount
-            for mount in probe["volumeMounts"]
-            if mount["name"] == "image-filesystem"
-        ]
-        self.assertTrue(mount["readOnly"])
-        self.assertEqual(mount["recursiveReadOnly"], "Enabled")
-        self.assertEqual(
-            probe["securityContext"]["capabilities"], {"drop": ["ALL"]}
-        )
-        (volume,) = [v for v in pod["volumes"] if v["name"] == mount["name"]]
-        self.assertEqual(
-            volume["persistentVolumeClaim"],
-            {"claimName": "fixture-imagefs", "readOnly": True},
-        )
-        config = runtime_config(
-            self,
-            items,
-            pod,
-            prometheus,
-            "--config.file",
-            "--storage.tsdb.path=/data",
-        )
-        (job,) = [
-            job
-            for job in config["scrape_configs"]
-            if job["job_name"] == "k3s-image-filesystem"
-        ]
-        self.assertEqual(
-            job["static_configs"], [{"targets": ["127.0.0.1:9808"]}]
-        )
-        self.assertNotIn("k3s-image-filesystem", baseline.stdout)
+        self.assertNotIn("k3s-image-filesystem", result.stdout)
+        self.assertNotIn("image-filesystem.py", result.stdout)
 
     def test_country_collection_restarts_only_the_collector(self):
         def items(*options):
@@ -1290,7 +1306,13 @@ class MetricsOnlyTests(unittest.TestCase):
             if obj["kind"] == "ConfigMap"
         )
         self.assertEqual(
-            set(files), {"disk.py", "prometheus.yaml", "datasources.yaml"}
+            set(files),
+            {
+                "disk.py",
+                "prometheus.yaml",
+                "datasources.yaml",
+                "retired-rules.yaml",
+            },
         )
         self.assertEqual(
             {

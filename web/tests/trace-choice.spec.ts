@@ -412,9 +412,13 @@ test("withdrawing during a turn keeps its result but drops restore actions", asy
     const second = page.waitForRequest("**/api/turn");
     await submit(page, "只要 CSV");
     await second;
+    const handle = () =>
+      page.evaluate(() => sessionStorage.getItem("depositar.search"));
+    expect(await handle()).toContain(":1:10:");
     await openTrace(page);
     await page.getByRole("button", { name: "撤回並刪除紀錄" }).click();
     await expect(page.locator(".trace-state")).toContainText("紀錄已刪除");
+    expect(await handle()).toBeNull();
     release();
     await expect(page.locator(".message.assistant")).toHaveCount(2);
     await expect(page.locator(".previous-results")).toHaveCount(1);

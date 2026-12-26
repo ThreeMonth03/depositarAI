@@ -96,6 +96,7 @@ def _page(
     states: Sequence[str] = (),
     place: str | None = None,
     copies: int = 0,
+    rerank: bool = True,
 ):
     request = RetrievalRequest(
         query="shoreline", top_k=size, conditions=Conditions(place=place)
@@ -108,13 +109,16 @@ def _page(
     keys = [row["dataset_id"] for row in rows]
     for row in rows[:copies]:
         row["presentation"] = {"duplicate_key": "a" * 64}
-    floor = relevance_cutoff(max(scores))
-    run.result.update(
-        rerank_status="applied",
-        _scores=dict(zip(keys, scores, strict=True)),
-        _relevant={k for k, s in zip(keys, scores, strict=True) if s >= floor},
-        rerank_relevance_cutoff=floor,
-    )
+    if rerank:
+        floor = relevance_cutoff(max(scores))
+        run.result.update(
+            rerank_status="applied",
+            _scores=dict(zip(keys, scores, strict=True)),
+            _relevant={
+                k for k, s in zip(keys, scores, strict=True) if s >= floor
+            },
+            rerank_relevance_cutoff=floor,
+        )
     if states:
         run.result["_condition_states"] = dict(zip(keys, states, strict=True))
         run.result["_condition_parts"] = {
@@ -132,6 +136,15 @@ def _page(
 
 
 class ConditionTieTests(unittest.TestCase):
+    def test_verified_ids_lead_or_reserve_places_without_reranking(self):
+        ids = [result(i, 1.0)["dataset_id"] for i in (3, 4)]
+        for count in (1, 2):
+            with self.subTest(count=count):
+                _, shown = _page(
+                    [1.0] * 4, size=2, exact=ids[:count], rerank=False
+                )
+                self.assertEqual(shown[:count], ids[:count])
+
     def test_two_verified_ids_keep_their_weak_scores(self):
         exact = [result(i, 1.0)["dataset_id"] for i in (21, 22)]
         page, ids = _page([2.0] * 20 + [-15, -16], size=20, exact=exact)

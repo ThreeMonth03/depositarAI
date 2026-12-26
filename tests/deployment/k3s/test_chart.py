@@ -894,7 +894,10 @@ class HelmTests(unittest.TestCase):
             with self.subTest(name=name):
                 result = helm("--set-string", f"restartNonce.{name}=fixture")
                 self.assertNotEqual(0, result.returncode)
-                self.assertIn(f"restartNonce target {name}", result.stderr)
+                self.assertIn(
+                    "restartNonce target must be a rendered Deployment",
+                    result.stderr,
+                )
 
     def test_the_logs_have_no_anubis_request_metadata(self):
         _, antibot = self.containers["antibot"]

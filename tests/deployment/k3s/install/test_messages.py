@@ -37,6 +37,8 @@ NOT_ALONE = {
 }
 # What Helm, Kubernetes, Python and the functions for many programs say
 OTHERS = {
+    "Unknown setting",
+    "invalid setting",
     "nameOverride: the commands set this. Delete it from your settings.",
     "values don't meet the specifications of the schema",
     "site file: …",
@@ -187,7 +189,7 @@ def test_each_message_of_the_release_script_is_explained():
             "k3s_settings_failed",
         ),
         (
-            "deploy/charts/observability/files/image-filesystem.py",
+            "scripts/operations/image-filesystem.py",
             "Image filesystem usage",
         ),
     ],

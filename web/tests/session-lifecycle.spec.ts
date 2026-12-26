@@ -271,6 +271,10 @@ for (const outcome of ["success", "unavailable", "identity_refused"] as const)
       await expect(page.locator(".result-card")).toHaveCount(0);
       const input = page.getByRole("textbox", { name: "搜尋或追問" });
       await expect(input).toBeDisabled();
+      await expect(page.locator(".search-progress")).toHaveCount(0);
+      expect(
+        await page.evaluate(() => sessionStorage.getItem("depositar.search")),
+      ).toBeNull();
 
       release();
       await expect(input).toBeEnabled();

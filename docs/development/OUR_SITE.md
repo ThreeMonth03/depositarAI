@@ -268,6 +268,50 @@ PY
 **Go on only if** the last line is `private API and reranker ready`. If not, look at the Pods of the
 models, or [go back](../guide/operations/release.md#go-back).
 
+## Compare a new model image
+
+This is for a new image of the answer model or the reranker, before others use it. Record the same
+invented cases twice on the old image and twice on the new one. Use a fresh model process and a new
+private file for each start. Keep the weights, requests, case order and settings fixed. Avoid
+cached replies.
+
+The two programs below need Python 3.13 and the packages of the search API. Install the packages
+once, into a new folder:
+
+```sh
+tools=/absolute/private/comparison
+bash scripts/ci/install/packages.sh "$tools" release
+```
+
+For the pinned answer model, forward the port to the model and set `SEARCH_API_ANSWER_ADDRESS`
+to it. Run this once per start, with the full image digest (64 hex digits), a unique start ID
+and one of `old1.jsonl`, `old2.jsonl`, `new1.jsonl` and `new2.jsonl`:
+
+```sh
+PYTHONPATH=src "$tools/release/bin/python" -m depositarai.operations.evaluation.planner_trials \
+  --image-digest "$digest" --start-id "$start" "$file"
+```
+
+For the reranker, record the exact request bodies and replies from the same ranking trials on
+each start. Use the [record format](../../src/depositarai/operations/evaluation/model_swap.py).
+Write one JSON object per line. Start with `image_digest`, `model_digest`, `start_id` and
+`request_count` (all requests in the file). For each case give `case_id`, `case_digest` (SHA-256
+of the same case input), `requests` (the bodies as strings, each with a list of `passages`) and
+the actual `decision`. In `ranking`, map each dataset ID to its score in `scores`, give all IDs
+in descending score order in `order`, and the IDs shown to the visitor in order in `shown`.
+
+```sh
+PYTHONPATH=src "$tools/release/bin/python" -m depositarai.operations.evaluation.model_swap \
+  old1.jsonl old2.jsonl new1.jsonl new2.jsonl
+```
+
+**0** means that the image can stay. Both old runs must agree exactly. On each new run, the text
+and decisions must agree, and the reranker must keep the shown order and the same datasets above
+the relevance cutoff. Scores may differ by at most 0.001. **1** means [go
+back](../guide/operations/release.md#go-back), because a result changed or was incomplete. **2**
+means that the recordings can't be compared. Fix the inputs and record again before continuing.
+Keep the files private.
+
 ## Keep a copy of the subject check
 
 We haven't published [our model for the subject

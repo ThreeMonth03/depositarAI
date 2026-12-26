@@ -142,9 +142,12 @@ says what the message did:
 }
 ```
 
-In the real reply, each of the three has all fields of `state`, and those without a
-value are `null`. Send `state` back as it is. If you want to change a condition
+In the real reply, each of the three has all fields of `state`. An unused `topic` is
+`""` and other unused fields are `null`. Send `state` back as it is. If you want to change a condition
 yourself, do it in the next message or with an [edit](#conditions).
+
+Send the new `state` with `"query": "改成 2022 年"` to change only the year.
+The topic stays 氣候 and `changes.kept.formats` still includes CSV.
 
 ## Conditions
 
@@ -178,9 +181,11 @@ request has an `edit` in place of the `query`, always with a `state`:
 The answer model doesn't read anything then. The kinds of edits are in
 [condition_edits.py].
 
-If a place name in the message means several places, the reply has the notice
-`ambiguous_place`. Its `params.value` is the name, and `params.codes` has the codes of the
-places. To choose one, send the `state` of the reply back with this edit:
+For place choices, send the `conversation_contract_version` from `/v1/version` in the
+`X-Depositar-Turn-Contract` header on both requests. If a place name means several
+places, `notice_details.notices` has an `ambiguous_place` notice. Its `params.value`
+is the name, and `params.codes` has the codes of the places. To choose one, send the
+`state` of the reply back with this edit:
 
 ```json
 {"op": "add", "value": {"group": "place_choice", "name": "中正區", "code": "63000050"}}
@@ -198,11 +203,16 @@ Look at `status` first:
 | `degraded` | Only a [plain search](limits.md#when-many-people-search) ran. | Show the cards, and say that the conditions weren't used. |
 | `unavailable` | The search couldn't finish. The HTTP status is 503. | Keep the old `state`, and offer to try again. |
 
-For `catalog_count`, show `message` alone and keep the state. There is no search
-or summary. The count covers the whole selection before pagination. A dataset
-counts once if its title or description contains the topic or its main
-translation. The message names the forms used. A full queue can give a plain
-search instead.
+For `catalog_count`, show `message` and keep the state and current list. The
+count covers the whole catalog before pagination. “How many of these have
+CSV?” adds CSV to the current filters. A preferred place affects only the order.
+A question with its own topic, place and year starts from the whole catalog,
+as does “How many datasets are in the whole catalog?”
+
+For “water quality rivers”, all three words must occur across the title and
+description. The main translation can match on its own. Quotes make no
+difference, and regular singular and plural forms count alike. Each dataset
+counts once. A full queue can give a plain search instead.
 
 If `reason` is `earlier_search`, the question was about a dataset of an earlier search, and
 nothing was searched. Show `message`, and keep the current list. `plan.earlier_search` says
@@ -223,10 +233,17 @@ the others are weaker:
 | `0` | That nothing really fits, and then the weaker cards |
 | `null` | All cards in their order. There were no scores, as in the example. |
 
-If there are fewer than three cards, `filter_suggestions` can name up to two conditions that
-leave out many datasets. `[{"group": "formats_include", "count": 6}]` means that six more of
-the first 20 datasets for the topic fit without the condition on the formats. To remove
-it, send the usual edit of this group. The list is empty if no condition helps.
+With no cards, `filter_suggestions` can name up to four filters to remove.
+`[{"group": "formats_include", "count": 6}]` means that six datasets match
+the topic and all the other filters. The count uses titles, descriptions
+and the main translation, just like a catalog count. Send the usual edit to
+remove that filter. An `example` can show a dataset from the first three
+topic hits that missed just that filter.
+
+If no single removal helps, `all` counts the topic alone. To remove all
+filters, send a `restore` edit with just the topic in the restored state.
+An empty list means no removal helps. With one or two cards, up to two
+suggestions still count extra matches among the first 20 topic hits.
 
 ### Fields of a card
 
@@ -323,6 +340,12 @@ The reply has a `status`: `ok` with `sentences`, `none` if no sentence passed th
 [checks](results.md#what-is-checked), or `unavailable` with the HTTP status 503. Each
 sentence has `text` and `sources`, the places of its datasets in your list. The website server
 turns them into the numbers of the cards. In the example with A, B and C, source 3 is card 4.
+
+Send `X-Depositar-Turn-Contract: 38` to receive the optional `field` of a sentence
+with one source. For example, `"sources": [3], "field": "column"` points to a
+column name on card 4. The field can be `title`, `description`, `publisher`,
+`period`, `place`, `format`, `filename`, `column` or `excerpt`. The API leaves it
+out when the checks cannot name one field.
 
 ## Other addresses
 

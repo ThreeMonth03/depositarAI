@@ -111,8 +111,17 @@ def data_version(manifest: object, key: str):
     )
 
 
-def _browser_search(search: dict[str, Any], key_file: Path):
+def current_page(request: Request):
+    return (
+        request.headers.get("Accept") == "application/json; depositar-fields=1"
+    )
+
+
+def _browser_search(search: dict[str, Any], key_file: Path, current: bool):
     search = search.copy()
+    # Remove after 2027-03-31: open pages only know short-list offers.
+    if not current and not search.get("cards"):
+        search.pop("filter_suggestions", None)
     # Older committed replies can contain the full private result.
     catalog = search.get("catalog_manifest_sha256")
     search.pop("data_version", None)
@@ -153,11 +162,13 @@ def _browser_notices(result: dict[str, Any]):
         )
 
 
-def browser_turn(value: Mapping[str, Any], key_file: Path):
+def browser_turn(
+    value: Mapping[str, Any], key_file: Path, *, current: bool = False
+):
     """Project a live or recovered reply without mutating its stored result."""
     result = value["result"].copy()
     _browser_notices(result)
     search = result.get("search")
     if isinstance(search, dict):
-        result["search"] = _browser_search(search, key_file)
+        result["search"] = _browser_search(search, key_file, current)
     return public_reply("turn", {**value, "result": result})

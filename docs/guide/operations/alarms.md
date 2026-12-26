@@ -100,8 +100,8 @@ the catalog of the last good night.
 **Is it urgent?** Today, also if the searches work. The next refresh starts at 19:30 UTC, which is
 3:30 in Taiwan. Before that, [see whether a slot is still
 `pending`](recovery.md#finish-an-interrupted-refresh). With one, no refresh and no release starts,
-and the hourly check stops too. You can still take out a dataset by hand, as long as the command
-can tell which slot serves the searches.
+and the hourly check can only take datasets out if both slots use the same list. You can still take
+out a dataset by hand, as long as the command can tell which slot serves the searches.
 
 **First,** read **Last refresh** in `site`. If it paused, follow **Reason**.
 [Did the nightly refresh work?](../operations.md#did-the-nightly-refresh-work)
@@ -140,19 +140,25 @@ The alarm ends after the next night, because only a scheduled refresh writes dow
 
 ### depositar-disk
 
-**What it means.** A disk of the site has 20% or less left. `disk_index_blocks` says that the
-disk with the index runs out of space. `disk_index_inodes` says that it can't take many more
-files, even if there is space. If several folders are on one disk, the code names only the first.
+**What it means.** A disk is nearly full or the host couldn't check it. At 80% used,
+`disk_index_blocks` means the index is short of space and `disk_index_inodes` means it can
+take few more files. For each shortage on a shared disk, the code names the first folder.
 
-**Is it urgent?** Today. A full disk can stop searches or the next refresh.
+**Is it urgent?** Act today. A full disk can stop searches or the next refresh. If all codes
+end in `_warning`, act in the next few days. On the image disk, the check warns at 75% used
+with `disk_images_blocks_warning` or `disk_images_inodes_warning`. If a fault follows a warning,
+you get a recovery message and then a new alarm for the fault.
 
 **First,** run `depositarai site` on the host. The line `Disk` gives the same codes as the
 [check above](#depositar-office-vm) with `check=disk`. The code names the folder:
 
 - `site` is the folder in `HEARTBEAT_STORAGE`. `index`, `sessions`, `quota` and `cache` are in it.
 - `k3s` is the folder with the database of k3s.
-- `images` is the folder with the images. [Make room for images](recovery.md#the-disk-with-the-images).
+- `images` is the folder with the images.
 - `status` is the folder with the result of the nightly refresh.
+
+**If the disk holds images,** pause imports and releases until you [make room](recovery.md#the-disk-with-the-images).
+For `inodes`, use `df -i` on the folder and look for many small files.
 
 **If the code ends in `readonly`,** find out why the disk became read-only. Often it is damaged.
 
@@ -162,9 +168,9 @@ account of the check may open the folder.
 **If it is `disk_config`,** the path in `HEARTBEAT_STORAGE` is wrong. It must be the full path of the
 real folder, without a symbolic link.
 
-The check can't see two things. It skips network folders, so watch those yourself. And if a disk
-wasn't mounted after a restart, its empty folder looks healthy. Without its index the site doesn't
-start, and `check=website` tells you.
+Watch network folders yourself. The check skips them and reports `disk_images_unavailable`
+if the image store is on one. If a disk wasn't mounted after a restart, its empty folder
+looks healthy. Without its index the site doesn't start, and `check=website` tells you.
 
 <a id="read-both-checks"></a>
 
@@ -328,6 +334,33 @@ kubectl --namespace "$SITE_NAMESPACE" delete pod --selector app.kubernetes.io/co
 page of the service whether it works, whether your key is still valid, and whether your quota there
 is used up.
 
+### Model call overdue or completion uncertain
+
+**What it means.** A call is over 15 seconds past its limit, or the API
+couldn't confirm that two calls for the same role ended in five minutes.
+A visitor who leaves counts only if the call still holds a slot.
+Both model alarms use the [visibility check's metrics](withdraw-a-dataset.md#prepare-the-list).
+
+**First,** look at `role` in Grafana. Compare `depositar_model_age_seconds`
+with `depositar_model_limit_seconds` and check whether
+`depositar_model_unconfirmed_total` rose. Read the server's log for that role.
+
+**If it persists,** check an outside service's status and quota. For a local
+model, [check its Pod](#search-workload-has-unready-or-missing-pods) and
+restart it only if it has stopped answering.
+
+### Model missing from GPU
+
+**What it means.** Two checks in a row failed to confirm that the local answer or scope model
+was entirely on the card with the expected context. A timeout counts as a failed check. A missing
+sample when the API expects one also raises the alarm. An empty inventory is normal before use.
+
+**First,** compare `size_vram` with `size` in `/api/ps` for that role.
+Check `context_length` too. It should be 16384 for answer and 4096 for scope.
+
+**If it persists,** [check the card and its memory](models.md#choose-the-card-or-the-cpu).
+Free space on the card or correct the placement, then check again.
+
 ## Alarms that leave you time
 
 The alarm for the certificates of k3s itself is in [Update k3s](k3s-update.md#the-alarm).
@@ -357,23 +390,6 @@ it](certificates.md#renew-a-certificate).
 
 **If that doesn't help,** and the alarm stays after you have renewed it, the monitoring still looks
 at the old Secret. Write the new name into `productHealth.secretNames`.
-
-### k3s image filesystem at 75 percent
-
-This is also for the alarm at 80 percent.
-
-**What it means.** The disk with the images gets full. The alarm says `blocks` if the space runs
-out, and `inodes` if there are too many files. If nobody does anything, k3s deletes images that no
-Pod uses, and you need those to go back.
-
-**Is it urgent?** At 75 percent, do it in the next days. At 80 percent, do it today. Until then,
-don't release and don't import images.
-
-**First,** find out what is on the disk. [The disk with the
-images](recovery.md#the-disk-with-the-images) has the commands. For `inodes`, look for folders with
-very many small files, and see with `df -i` how many files still fit.
-
-**If that doesn't help,** the disk is too small. Move something else away from it.
 
 ### Dataset visibility check stale
 

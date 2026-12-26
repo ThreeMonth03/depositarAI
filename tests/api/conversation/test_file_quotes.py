@@ -184,12 +184,29 @@ def test_an_answer_quotes_the_file_word_for_word(
     assert reply.catalog_sources == []
     assert reply.catalog_record_id == PONDS
 
-    reply = ask("Which columns does the first dataset have?", pick("測站"))
+
+@pytest.mark.parametrize(
+    ("question", "message"),
+    [
+        (
+            "Which columns does the first dataset have?",
+            "《埤塘調查》\nThese passages from its files may answer your "
+            "question. We have read only the beginning of each file.",
+        ),
+        (
+            "第一筆有哪些欄位？",
+            "《埤塘調查》的檔案裡有這些相關段落。我們只讀過每個檔案的開頭。",
+        ),
+    ],
+)
+def test_column_questions_quote_the_first_dataset(
+    ask: Callable[..., TurnResponse], question: str, message: str
+):
+    reply = ask(question, pick("測站"))
+    assert (reply.status, reply.reason) == ("ok", "catalog_metadata")
+    assert reply.catalog_record_id == PONDS
     assert [quote.text for quote in reply.quotes] == ["測站、水深"]
-    assert reply.message == (
-        "《埤塘調查》\nThese passages from its files may answer your "
-        "question. We have read only the beginning of each file."
-    )
+    assert reply.message == message
 
 
 @pytest.mark.parametrize(

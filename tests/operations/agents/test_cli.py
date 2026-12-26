@@ -89,6 +89,33 @@ def test_check_compares_only_the_replaced_list_by_id(folder, run):
     ]
 
 
+@pytest.mark.parametrize(
+    ("module", "expected"),
+    [
+        ("absent_site.steps", "missing module absent_site"),
+        ("site_package.absent", "missing module site_package.absent"),
+        ("site_steps", "imports a missing dependency site_steps_extra"),
+    ],
+)
+def test_check_distinguishes_missing_modules_and_imports(
+    folder, run, monkeypatch, module, expected
+):
+    monkeypatch.delitem(sys.modules, "site_steps", raising=False)
+    monkeypatch.delitem(sys.modules, "site_package", raising=False)
+    (folder / "site_package").mkdir()
+    (folder / "site_package/__init__.py").touch()
+    (folder / "site_steps.py").write_text("import site_steps_extra\n")
+    (folder / "flow.yaml").write_text(
+        HOURS_FLOW.replace("hours.Hours", f"{module}.Hours")
+    )
+    settings = SETTINGS.replace("my_code.Counter", f"{module}.Counter")
+    (folder / "extensions.yaml").write_text(settings)
+    status, shown = run("check")
+    assert status == 1
+    assert f"flow.yaml: message: row 2: class: {expected}" in shown
+    assert f"agents.counter: {expected}" in shown
+
+
 def test_check_names_the_file_class_and_missing_argument(folder, run):
     broken = Path(__file__).parent / "broken/arguments.py"
     shutil.copy(broken, folder / "my_code.py")
@@ -190,7 +217,7 @@ def test_the_code_finds_no_package_that_the_image_lacks(folder, run, package):
     module = importlib.import_module(package)
     status, shown = run("check")
     assert status == 1
-    assert f"tools.today: the site has no module {package}\n" in shown
+    assert f"tools.today: imports a missing dependency {package}\n" in shown
     assert sys.modules.get(package) is module
 
 

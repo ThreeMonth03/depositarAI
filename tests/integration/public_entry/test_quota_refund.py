@@ -1,4 +1,4 @@
-"""Opt-in busy-refund checks with the pinned OpenResty and Redis images.
+"""Opt-in quota refund checks with the pinned OpenResty and Redis images.
 
 Each check runs one disposable container without a network, GPU or service
 state. The full gateway path is covered by the public-entry runtime tests.
@@ -73,7 +73,26 @@ def run(arguments):
 
 
 class QuotaRefundRuntimeTests(unittest.TestCase):
-    def test_real_lua_releases_only_proven_busy_reservations(self):
+    def test_pinned_limiter_priorities(self):
+        for plugin, priority in (
+            ("limit-count", 1002),
+            ("limit-req", 1001),
+        ):
+            with self.subTest(plugin=plugin):
+                result = run(
+                    [
+                        "--entrypoint",
+                        "/bin/cat",
+                        APISIX_IMAGE,
+                        f"/usr/local/apisix/apisix/plugins/{plugin}.lua",
+                    ]
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertRegex(
+                    result.stdout, rf"(?m)^\s*priority\s*=\s*{priority}\b"
+                )
+
+    def test_real_lua_releases_shared_refusals_and_proven_busy_turns(self):
         config = SimpleNamespace(
             quota_per_network=60,
             quota_global=300,

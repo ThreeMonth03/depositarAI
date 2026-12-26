@@ -164,9 +164,7 @@ def probe(
 ) -> Iterator[ModelCheck]:
     """Create only fresh objects and remove each one even on a failed call."""
     name = f"model-check-{uuid4().hex}"
-    guard = (
-        inputs.ROOT / "deploy/charts/observability/files/image-filesystem.py"
-    )
+    guard = inputs.ROOT / "scripts/operations/image-filesystem.py"
     with ExitStack() as cleanup:
         for obj in _resources(rows, name, _image()):
             data = compact_json(obj)

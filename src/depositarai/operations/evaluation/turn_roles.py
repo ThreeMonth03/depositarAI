@@ -15,6 +15,7 @@ import sys
 import time
 from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import asdict
+from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -32,6 +33,7 @@ from depositarai.api.conversation.planning import (
     PlanSearch,
     Question,
     catalog_kinds,
+    count_scope,
 )
 from depositarai.api.conversation.turn.apply import apply_roles
 from depositarai.api.conversation.turn.ask import (
@@ -70,6 +72,11 @@ from depositarai.catalog.query import MAX_QUERY_CHARS
 from depositarai.ollama import AnswerModelClient
 from depositarai.query_text import checked_message
 from depositarai.serialization import strict_json
+
+
+def capture_date():
+    """Record the UTC day on the capture host before the model call."""
+    return datetime.now(UTC).date().isoformat()
 
 
 class RecordedTurn(StrictModel):
@@ -145,11 +152,16 @@ class _Replay:
     """Supply the planner backend, recording each attempt in order."""
 
     def __init__(
-        self, planner: AnswerModelClient, read: MessageReading, hints: bool
+        self,
+        planner: AnswerModelClient,
+        read: MessageReading,
+        hints: bool,
+        think: str,
     ):
         self.planner = planner
         self.read = read
         self.hints = hints
+        self.think = think
         self.slots = ModelSlots()
         self.calls: list[dict[str, Any]] = []
 
@@ -167,7 +179,9 @@ class _Replay:
         token = current_model_slots.set(self.slots)
         start = time.monotonic()
         try:
-            result = CallDeadline(timeout).run(generate, self.planner, request)
+            result = CallDeadline(timeout).run(
+                partial(generate, think=self.think), self.planner, request
+            )
             raw = result["visible_output"]
             call.update(
                 raw=raw,
@@ -231,7 +245,14 @@ class _Replay:
         if not isinstance(decision, PlannerDecision):
             return {**row, "kind": "unsafe"}
         if decision.plan.kind in COUNT_KINDS:
-            return {**row, "kind": decision.plan.kind}
+            scope = count_scope(request, self.read, decision.plan)
+            return {
+                **row,
+                "kind": decision.plan.kind,
+                "count_scope": scope.model_dump()
+                if scope is not None
+                else None,
+            }
         applied = apply_plan(request, decision, {})
         if not isinstance(applied, PlannedSearch):
             return {**row, "kind": "clarify", "notices": list(applied.notices)}
@@ -251,6 +272,7 @@ def replay(
     *,
     production: bool = False,
     hints: bool = False,
+    think: str = "low",
 ) -> dict[str, Any]:
     """Replay the first answer or the decision with retries and overrides."""
     query = checked_message(turn.query)
@@ -266,13 +288,13 @@ def replay(
         read = MessageReading(
             turn.state, mentions, only_conditions(query, mentions)
         )
-        return asyncio.run(_Replay(planner, read, hints).decide(turn))
+        return asyncio.run(_Replay(planner, read, hints, think).decide(turn))
     shown = {record.rank: record.title for record in turn.shown}
     allowed = catalog_kinds(turn.state, turn.shown)
     request = planner_request(
         query, turn.state, mentions, shown, order, allowed=allowed
     )
-    result = generate(planner, request)
+    result = generate(planner, request, think=think)
     raw = result["visible_output"]
     error, reply = None, Reply()
     if result["status"] != "ok":
@@ -340,7 +362,9 @@ def main(
     clockless = [turn.context for turn in turns].count(None)
     with args.output.open("x", encoding="utf-8") as output:
         for turn in turns:
+            day = capture_date()
             row = replay(planner, turn, order)
+            row["capture_date"] = day
             failed += row["error"] is not None
             fields += row.get("field_mismatch", False)
             roles += row.get("role_mismatch", False)

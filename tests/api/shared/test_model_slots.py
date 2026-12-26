@@ -4,6 +4,7 @@ import asyncio
 import json
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import Context
 from threading import Event
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
@@ -78,6 +79,42 @@ def test_only_a_confirmed_rejection_frees_a_model(
     check_release(monkeypatch, caplog, role, reply, hold)
 
 
+@pytest.mark.parametrize(
+    "url,turns,expected",
+    [
+        ("https://example.test/chat/completions", 1, 0),
+        ("https://example.test/chat/completions", 2, 0),
+        ("https://example.test/api/chat", 1, 0),
+        ("https://example.test/api/chat", 2, 1),
+    ],
+)
+def test_cancellation_counts_only_when_the_slot_stays_held(
+    monkeypatch, url, turns, expected
+):
+    slots = ModelSlots(turns=turns)
+    deadline = CallDeadline(5)
+
+    def transport(*, on_connect):
+        on_connect(Mock())
+        deadline.cancel()
+        raise BackendTimeout("cancelled")
+
+    monkeypatch.setattr(
+        "depositarai.api.shared.model_slots.UrllibTransport", transport
+    )
+    with pytest.raises(BackendTimeout):
+        slots.exchange(
+            "answer",
+            HTTPRequest("POST", url, ()),
+            timeout=5,
+            max_bytes=32,
+            deadline=deadline,
+        )
+    assert (
+        f'unconfirmed_total{{role="answer"}} {expected}\n' in slots.metrics()
+    )
+
+
 def test_a_reply_from_another_address_cannot_free_the_slot(
     monkeypatch, caplog
 ):
@@ -97,10 +134,13 @@ def check_release(monkeypatch, caplog, role, reply, hold):
     monkeypatch.setattr(
         "depositarai.api.shared.model_slots.UrllibTransport", transport
     )
-    result = ModelSlots(turns=2).exchange(
+    slots = ModelSlots(turns=2)
+    result = slots.exchange(
         role, request, timeout=5, max_bytes=32000, deadline=CallDeadline(5)
     )
     assert result == reply
+    count = int(bool(hold))
+    assert f'unconfirmed_total{{role="{role}"}} {count}\n' in slots.metrics()
     assert [json.loads(line) for line in caplog.messages] == (
         [
             {
@@ -163,6 +203,67 @@ def test_each_server_has_one_slot(monkeypatch, addresses, shared):
     # The settings of the answer model decide how many calls share it.
     assert slots["scope"].capacity == (2 if "scope" in shared else 1)
     assert slots["summary"].capacity == slots["answer"].capacity == 2
+
+
+def test_scrape_pairs_the_most_overdue_call_with_its_own_limit(monkeypatch):
+    slots = ModelSlots(answer=2)
+    request = HTTPRequest("POST", "https://example.test/api/chat", ())
+    reply = HTTPResponse(200, (), b'{"done":true}', request.url)
+    clock = Mock(return_value=100)
+    monkeypatch.setattr(
+        "depositarai.api.shared.model_slots.time",
+        SimpleNamespace(monotonic=clock),
+    )
+
+    def call(limit):
+        return slots.exchange(
+            "answer",
+            request,
+            timeout=limit,
+            max_bytes=32,
+            deadline=CallDeadline(1000),
+        )
+
+    def send(*args, **kwargs):
+        if clock.return_value == 100:
+            clock.return_value = 110
+            with pytest.raises(BackendTimeout):
+                Context().run(call, 5)
+            assert 'age_seconds{role="answer"} 30\n' in slots.metrics()
+        else:
+            waiting = CallDeadline(1000)
+            changed = slots._slots["answer"]._changed
+            with (
+                patch.object(
+                    changed, "wait", side_effect=lambda _: waiting.cancel()
+                ),
+                pytest.raises(BackendTimeout),
+            ):
+                Context().run(
+                    slots.exchange,
+                    "answer",
+                    request,
+                    timeout=3,
+                    max_bytes=32,
+                    deadline=waiting,
+                )
+            assert waiting.stopped.is_set()
+            clock.return_value = 130
+            samples = slots.metrics()
+            assert 'age_seconds{role="answer"} 20\n' in samples
+            assert 'limit_seconds{role="answer"} 5\n' in samples
+        return reply
+
+    def transport(*, on_connect):
+        on_connect(Mock())
+        return Mock(send=send)
+
+    monkeypatch.setattr(
+        "depositarai.api.shared.model_slots.UrllibTransport", transport
+    )
+    assert call(60) == reply
+    assert 'age_seconds{role="answer"} 0\n' in slots.metrics()
+    assert 'unconfirmed_total{role="answer"} 0\n' in slots.metrics()
 
 
 class FakeRunnerBackend(LocalBackend):

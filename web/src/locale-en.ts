@@ -103,12 +103,27 @@ const en = (site: string, siteTitle: string): Messages => ({
   oneRow: (text: string) => `One row · ${text}`,
   openCsv: "Open this file",
   csvSeparators: { ",": "comma", ";": "semicolon", "\t": "tab" },
-  csvSettings: (encoding: string, separator: string, line: number) =>
-    `The reader used ${encoding} with a ${separator} separator ` +
-    `and found the header on line ${String(line)}.`,
-  csvInstructions:
-    "Save the file as data.csv to preview its first five rows as text.",
-  csvRows: (count: string) => `First ${count} rows`,
+  csvSettings: ({ separator, line, heading, position, big5, tentative }) => {
+    const settings = [
+      big5 && "Big5 encoding",
+      separator && `a ${separator} as separator`,
+    ].filter(Boolean);
+    const maybe = tentative ? "probably " : "";
+    const use = settings.length
+      ? `${tentative ? "Try to import" : "Import"} it with ` +
+        `${settings.join(" and ")}. `
+      : "";
+    return (
+      `The column names are ${maybe}on line ${String(line)} of the file. ` +
+      (position
+        ? `“${heading}” is ${maybe}column ${String(position)}. `
+        : `One of them is “${heading}”. `) +
+      `${use}Codes that start with zero should be imported as text.` +
+      (tentative ? "" : " The code below reads the file as data.csv.")
+    );
+  },
+  csvRows: (count: string) =>
+    `First ${count} rows, with the expected number of columns:`,
   csvReadError:
     "The file can’t be read this way. Check that it is the file from the catalog.",
   csvWidthError:
@@ -170,10 +185,24 @@ const en = (site: string, siteTitle: string): Messages => ({
   goToOverview: "Go to AI summary",
   backToOverview: "Back to AI summary",
   overviewLoading: "Summarizing relevant datasets…",
-  overviewNote: "Written by AI. Check the sources.",
+  overviewNote: "AI can be wrong. Check the sources.",
+  sourceField: {
+    title: "Source: Title",
+    description: "Source: Description",
+    publisher: "Source: Publisher",
+    period: "Source: Period",
+    place: "Source: Place",
+    format: "Source: Format",
+    filename: "Source: File name",
+    column: "Source: Column names",
+    excerpt: "Source: File excerpt",
+  },
   overviewExpand: "Show full summary",
   overviewCollapse: "Show less",
   overviewRequest: "Generate AI summary",
+  whereToLook: "Where to look",
+  columnPosition: (name: string, position: number) =>
+    `${name} (Column ${String(position)})`,
   overviewRetry: "Try again",
   overviewRetrying: "Writing the AI summary again.",
   weakerLabel: "Possible match",
@@ -184,7 +213,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   cite: "Cite",
   citeDataset: (title: string) => `Cite ${title}`,
   citationFailed: "Couldn’t download the citation. Try again.",
-  download: "Download",
+  download: "Download results list",
   resultsExpiring:
     "This search expires within two minutes. Its results and filters will then disappear.",
   copyLink: "Copy link",
@@ -281,7 +310,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   exportTooLarge:
     "This list is too large to download. Add a filter to make it shorter.",
   exportFailed: "The download failed. Try again in a moment.",
-  downloadFormat: (format: string) => `Download results as ${format}`,
+  downloadFormat: (format: string) => `Download results list as ${format}`,
   duplicates: (count: number) =>
     `${count} duplicate ${count === 1 ? "dataset" : "datasets"}`,
   keywordSearchNotice:
@@ -413,9 +442,16 @@ const en = (site: string, siteTitle: string): Messages => ({
   goToResults: "Go to results",
   applyFilters: "Apply",
   relaxHint: "Try fewer filters:",
+  removalExample: (label: string) => `Matches everything except “${label}”: `,
+  topicOnly: (topic: string) => `Remove all filters and search for “${topic}”`,
+  matchingDatasets: (count: number) =>
+    `${String(count)} ${count === 1 ? "dataset" : "datasets"}`,
+  matchingWithout: (label: string, count: number, topic: string) =>
+    `Remove “${label}”: then ${String(count)} ` +
+    `${count === 1 ? "dataset mentions" : "datasets mention"} “${topic}”`,
   withoutFilter: (label: string, count: number, topic: string) =>
-    `Remove ‘${label}’: ${String(count)} more ` +
-    `${count === 1 ? "dataset" : "datasets"} for ‘${topic}’ may fit`,
+    `Remove “${label}”: ${String(count)} more ` +
+    `${count === 1 ? "dataset" : "datasets"} for “${topic}” may fit`,
   rephraseHint: "Try other words:",
   editQuery: "Edit search",
   ...choices.en,
@@ -445,9 +481,16 @@ const en = (site: string, siteTitle: string): Messages => ({
   anyYear: "Any year",
   resultCountGeneral: (count: number) => (count === 1 ? "result" : "results"),
   resultCountRelevant: (count: number) =>
-    count === 1 ? "strong match" : "strong matches",
+    count === 1 ? "close match" : "close matches",
   resultCountConfirmed: (count: number) =>
     count === 1 ? "confirmed match" : "confirmed matches",
+  resultWithMore: (label: string, count: number, hasPrimary: boolean) => {
+    const noun = count === 1 ? "match" : "matches";
+    const possible = `${String(count)} possible ${noun}`;
+    return hasPrimary
+      ? `${label} and ${possible}`
+      : `${label}. Expand the list to see ${possible}`;
+  },
   noFilteredResults: "No results match these filters. Try removing a filter.",
   fileBrowseVerificationUnavailable:
     "The catalog check couldn’t finish. Try again in a moment.",
@@ -634,6 +677,10 @@ const en = (site: string, siteTitle: string): Messages => ({
   searchChanged:
     "This search has changed since you opened it here. Try again to load the latest version.",
   searchUpdated: "This is the latest version of your search.",
+  replyRecovered:
+    "These are the results from before the reload. The text of your question isn’t kept.",
+  replyLost:
+    "We couldn’t get back the answer to your last question. Please ask it again.",
   earlierSearchUnavailable:
     "This search is no longer kept. Please enter it again.",
   unchangedWithHistory:
@@ -663,6 +710,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   stoppedWaiting: "Stopped waiting",
   describePublicDataset: "Tell us what public dataset you’re looking for.",
   editQuestion: "Edit your question",
+  editThisQuestion: "Edit this question",
   emergency: "If you’re in danger, please call your local emergency number.",
   support:
     "It sounds like things are very hard right now. You don’t have to face this alone.",
@@ -706,11 +754,13 @@ const en = (site: string, siteTitle: string): Messages => ({
   turnClarification: "Refine your search",
   turnReply: "Reply",
   followUpPlaceholder: "Ask a follow-up…",
+  firstColumnsQuestion: "Which columns does the first dataset have?",
   editPreviousQuestion: "Edit previous question",
   editDraft: "Edit draft",
   searchPlaceholder: "What are you looking for?",
   composerRegion: "Dataset search",
   composerInput: "Search or ask a follow-up",
+  skipSearch: "Skip to the search box",
   composerSubmit: "Search",
   exploreNewTab: `Explore ${site} (opens in a new tab)`,
   conversationRegion: "Search conversation",

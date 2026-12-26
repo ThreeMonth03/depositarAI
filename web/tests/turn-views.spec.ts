@@ -9,6 +9,31 @@ import {
 } from "../src/search/turn-views";
 import { results, sampleCards } from "./english-fixture";
 
+test("only the newest typed question can be edited", () => {
+  const first = { id: "1", role: "user" as const, text: "River" };
+  const next = { ...first, id: "2", text: "Lake" };
+  const filter = {
+    ...first,
+    id: "3",
+    text: "Remove CSV",
+    localizedText: () => "Remove CSV",
+  };
+  const answer = {
+    id: "4",
+    role: "assistant" as const,
+    text: "",
+    result: results(),
+  };
+  const messages = [first, next, filter, answer];
+  expect(selectTurns(messages).latestQuestion).toBe(next);
+  expect(selectTurns([filter, answer]).latestQuestion).toBeUndefined();
+  const refused = {
+    ...answer,
+    result: { ...answer.result, status: "rejected" as const },
+  };
+  expect(selectTurns([first, refused]).latestQuestion).toBeUndefined();
+});
+
 test("the question follows its search through edits and restores", () => {
   const first = "Could you find measurements of river pollution?";
   const second = "How warm was the river yesterday?";
@@ -79,6 +104,7 @@ test("only loading more keeps the changes from the last search", () => {
 });
 
 test("views share one grouping and keep distinct newest turns", () => {
+  const locale = "en" as const;
   const cards = sampleCards(3);
   let visits = 0;
   const presentation = cards[0].presentation;
@@ -95,7 +121,7 @@ test("views share one grouping and keep distinct newest turns", () => {
     text: "",
     role: "assistant" as const,
     result,
-    overview: { state: "ready" as const, sentences: [] },
+    overview: { state: "ready" as const, locale, sentences: [] },
   };
   const second = {
     ...first,
@@ -123,7 +149,7 @@ test("views share one grouping and keep distinct newest turns", () => {
   });
   const sections = view.results.get("1")!.sections;
   expect(sections.primary).toEqual([0, 1]);
-  expect(sections.countLabel).toBe("2 " + getMessages().resultCountGeneral(2));
+  expect(sections.shortCount).toBe("2 " + getMessages().resultCountGeneral(2));
   expect(view.results.get("2")!.sections.primary).toEqual([0]);
   const expanded = { ...second, expandedResults: "added" as const };
   expect(
@@ -180,6 +206,7 @@ test("summary links belong to visible turns and only their cited ranks", () => {
     result: results(),
     overview: {
       state: "ready" as const,
+      locale: "en" as const,
       sentences: [
         { text: "Rivers.", sources: [1, 3] },
         { text: "Stations.", sources: [1] },

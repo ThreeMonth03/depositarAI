@@ -95,7 +95,11 @@ export function resultSections(search: Search, comparisonVisibleCount = 0) {
   const unknownLocationCount = mapArea
     ? countUnknownPlaces(cards, duplicates)
     : 0;
-  const label = resultLabel(shown, relevant, conditioned);
+  const suffix = resultLabel(shown, relevant, conditioned);
+  const moreCount = duplicates.size - shown.length;
+  const label = moreCount
+    ? getMessages().resultWithMore(suffix, moreCount, shown.length > 0)
+    : suffix;
   return {
     conditioned,
     keywordOnly: keywordOnly(search),
@@ -105,9 +109,10 @@ export function resultSections(search: Search, comparisonVisibleCount = 0) {
     weaker: representatives(parts.weaker),
     pending: representatives(parts.pending),
     noLocation: representatives(parts.noLocation),
-    moreCount: duplicates.size - shown.length,
+    moreCount,
     duplicates,
     label,
+    shortCount: `${String(shown.length)} ${suffix}`,
     countLabel: `${String(shown.length)} ${label}`,
     mapArea,
     locationCount: mapArea ? duplicates.size - unknownLocationCount : 0,

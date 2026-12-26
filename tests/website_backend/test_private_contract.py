@@ -3,6 +3,8 @@
 import asyncio
 import json
 from functools import cache
+from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import httpx
@@ -24,7 +26,7 @@ from depositarai.api.conversation.wire.turn_replies import (
     TURN_CONTRACT_HEADER,
     TurnResponse,
 )
-from depositarai.api.conversation.wire.types import SearchState
+from depositarai.api.conversation.wire.types import SearchState, TurnRequest
 from depositarai.api.retrieval.schemas import RetrievalText
 from depositarai.http_server.views import JSONRenderer
 from depositarai.transport.version import (
@@ -35,12 +37,44 @@ from depositarai.transport.version import (
     TURN_LOCALE_VERSION,
 )
 from depositarai.website_backend import upstream as api
-from depositarai.website_backend.sessions import Session, Sessions
+from depositarai.website_backend.public_reply import browser_turn
+from depositarai.website_backend.session_status import session_status
+from depositarai.website_backend.sessions import (
+    SavedReply,
+    Session,
+    SessionError,
+    Sessions,
+)
+from depositarai.website_backend.trace import SearchTrace
 from depositarai.website_backend.upstream import Upstream, UpstreamError
-from depositarai.website_backend.user_turn import upstream_turn, user_turn
+from depositarai.website_backend.user_turn import (
+    UserTurn,
+    upstream_turn,
+    user_turn,
+)
 from scripts.ci.source.freeze_contract import SCHEMAS, reader_schema
 from tests.support.web_support import SETTINGS, plain_search
 from tests.website_backend.test_shared_sessions import full_search_reply
+
+QUESTIONS = Path(__file__).parents[2] / "web/tests/question-texts.json"
+
+
+@pytest.mark.parametrize(
+    ("part", "count", "suffix", "status"),
+    json.loads(QUESTIONS.read_text("utf-8")),
+)
+def test_question_limits(part: str, count: int, suffix: str, status: str):
+    raw = part * count + suffix
+    if status == "ready":
+        turn = user_turn({"version": 0, "query": raw})
+        assert isinstance(turn, UserTurn)
+        assert turn.query == TurnRequest(query=raw).query
+        assert TurnRequest(query=turn.query).query == turn.query
+    else:
+        with pytest.raises(ValidationError):
+            user_turn({"version": 0, "query": raw})
+        with pytest.raises(ValidationError):
+            TurnRequest(query=raw)
 
 
 def _read(version):
@@ -207,6 +241,34 @@ def _validate(version, name, data):
 def _replies():
     search = full_search_reply()
     yield search
+    example = {
+        "dataset_id": search.search.cards[0].dataset_id,
+        "title": "Rain",
+        "url": search.search.cards[0].url,
+        "resource_formats": ["PDF"],
+        "temporal_coverage": search.search.cards[0].temporal_coverage,
+        "licence": {"id": "cc-by"},
+    }
+    yield TurnResponse.model_validate(
+        {
+            **search.model_dump(),
+            "comparison_visible_count": None,
+            "search": {
+                **search.search.model_dump(),
+                "cards": [],
+                "candidate_count": 0,
+                "facets": {},
+                "more_relevant": None,
+                "filter_suggestions": [
+                    {
+                        "group": "formats_include",
+                        "count": 1,
+                        "example": example,
+                    }
+                ],
+            },
+        }
+    )
     access = {"file_access": {"include": ["available"]}}
     yield TurnResponse.model_validate(
         {
@@ -311,8 +373,9 @@ def _replies():
     )
     yield OverviewResponse(
         status="ok",
+        output_language="en",
         revision=search.revision,
-        sentences=[{"text": "Water levels", "sources": [1]}],
+        sentences=[{"text": "Water levels", "sources": [1], "field": "title"}],
     )
 
 
@@ -326,7 +389,121 @@ def _sent(reply, version=None):
 @pytest.mark.parametrize("version", SUPPORTED_CONTRACTS)
 def test_replies_reach_the_frozen_reader(version):
     for reply in _replies():
-        _validate(version, type(reply).__name__, _sent(reply, version))
+        sent = _sent(reply, version)
+        _validate(version, type(reply).__name__, sent)
+        if isinstance(reply, OverviewResponse):
+            assert sent.get("output_language") == (
+                "en" if version == 38 else None
+            )
+
+
+@pytest.mark.parametrize("group,count", [("formats_include", 21), ("all", 7)])
+def test_empty_search_offers_only_reach_contract_38(group, count, monkeypatch):
+    monkeypatch.setattr(
+        "depositarai.api.conversation.app.CONVERSATION_CONTRACT_VERSION", 39
+    )
+    reply = next(
+        item
+        for item in _replies()
+        if isinstance(item, TurnResponse)
+        and item.search
+        and not item.search.cards
+    )
+    offer = {"group": group, "count": count}
+    data = reply.model_dump()
+    data["search"]["filter_suggestions"] = [offer]
+    reply = TurnResponse.model_validate(data)
+    for version in SUPPORTED_CONTRACTS:
+        sent = _sent(reply, version)
+        _validate(version, "TurnResponse", sent)
+        assert sent["search"].get("filter_suggestions") == (
+            [offer] if version == 38 else None
+        )
+
+
+def test_four_offers_reach_only_the_new_page():
+    result = next(
+        item.model_dump()
+        for item in _replies()
+        if isinstance(item, TurnResponse)
+        and item.search
+        and not item.search.cards
+    )
+    search = result["search"]
+    search["filter_suggestions"] = [
+        {"group": group, "count": count}
+        for group, count in zip(
+            ("formats_include", "time", "place", "language_include"),
+            (21, 4, 3, 2),
+            strict=True,
+        )
+    ]
+    for conditions in (
+        result["state"],
+        search["parsed_conditions"],
+        search["applied_conditions"],
+    ):
+        conditions.update(place="county:10002", language={"include": ["eng"]})
+    reply = TurnResponse.model_validate(result)
+    value = {
+        "version": 1,
+        "result": reply.model_dump(),
+        "context_used": {"reference_date": "2026-01-01", "timezone": "UTC"},
+    }
+    for current in (False, True):
+        public = browser_turn(value, SETTINGS.key_file, current=current)
+        shown = public["result"]["search"]
+        assert shown.get("filter_suggestions") == (
+            search["filter_suggestions"] if current else None
+        )
+
+
+@pytest.mark.parametrize("eligible", [True, False, None])
+def test_recovery_checks_only_offers_with_examples(eligible):
+    result = next(
+        item
+        for item in _replies()
+        if isinstance(item, TurnResponse)
+        and item.search
+        and not item.search.cards
+    )
+    saved = SavedReply(
+        revision=result.revision,
+        result=result.model_dump(),
+        context_used={"reference_date": "2026-01-01", "timezone": "UTC"},
+    )
+    offers = saved.result["search"]["filter_suggestions"]
+    offers.append({"group": "time", "count": 1})
+    example = offers[0]["example"]
+    if eligible is None:
+        example.pop("dataset_id")
+    request = SimpleNamespace(
+        headers={
+            "authorization": "Bearer " + "a" * 43,
+            "X-Search-Turn": "0:" + "b" * 32,
+        },
+        scope={"state": {"owner": None}},
+    )
+    session = Session(1, version=1)
+    store = SimpleNamespace(
+        reconcile=AsyncMock(return_value=(session, "committed", saved))
+    )
+    trace = SearchTrace(SETTINGS, AsyncMock())
+    upstream = SimpleNamespace(eligible=AsyncMock(return_value=eligible))
+    response = asyncio.run(session_status(request, store, trace, upstream))
+    if eligible is None:
+        upstream.eligible.assert_not_called()
+    else:
+        upstream.eligible.assert_awaited_once_with([example["dataset_id"]])
+    public = browser_turn(response.data, SETTINGS.key_file, current=True)
+    shown = public["result"]["search"]["filter_suggestions"]
+    if eligible:
+        assert len(shown) == 2
+        assert "dataset_id" not in shown[0]["example"]
+        assert shown[0]["example"]["title"] == "Rain"
+    else:
+        assert shown == [offers[1]]
+    assert len(offers) == 2
 
 
 def test_a_website_without_the_header_gets_the_oldest_form():
@@ -358,6 +535,32 @@ def test_an_older_website_shows_a_count_as_a_message(version):
         assert data["message"] == reply.message
         known = "catalog_metadata" if reply.status == "ok" else "missing_topic"
         assert data["reason"] == (known if old else reply.reason)
+
+
+def test_topic_only_edit_keeps_the_saved_subject_and_translation():
+    session = Session(2)
+    session.state = SearchState(
+        topic="Rain",
+        formats={"include": ["CSV"]},
+        time={"start": "2020", "end": "2021"},
+        place="county:10002",
+    )
+    session.retrieval_text = RetrievalText(
+        query="Rain", query_zh="雨", search_words="water"
+    )
+    edit = {"op": "topic_only"}
+    request = upstream_turn(
+        user_turn({"version": 2, "edit": edit}),
+        session,
+        Sessions(),
+        {"reference_time": "2026-01-01T00:00:00Z", "timezone": "Asia/Taipei"},
+    )
+    assert request.plan().apply(session.state) == SearchState(topic="Rain")
+    assert request.retrieval_text == RetrievalText(query="Rain", query_zh="雨")
+    assert session.state.formats
+    _validate(38, "ConditionEditRequest", request.model_dump())
+    with pytest.raises(SessionError):
+        user_turn({"version": 2, "edit": {**edit, "topic": "Changed"}})
 
 
 def _requests():
@@ -500,6 +703,18 @@ def test_oldest_card_status_uses_only_the_remaining_conditions():
     old = _sent(reply, OLDEST_VERSION)["search"]["cards"][0]
     assert old["condition_status"] == "match"
     assert old["condition_parts"] == {"formats": "match"}
+
+
+def test_overview_advertises_the_reader_and_accepts_the_previous_reply():
+    upstream = Upstream(SETTINGS)
+    reply = next(r for r in _replies() if isinstance(r, OverviewResponse))
+    older = _sent(reply, TURN_LOCALE_VERSION)
+    assert "field" not in older["sentences"][0]
+    assert OverviewResponse.model_validate(older).sentences[0].field is None
+    with patch.object(upstream, "_post", AsyncMock()) as post:
+        asyncio.run(upstream.overview({}))
+    headers = post.await_args.kwargs["admission"]
+    assert headers[TURN_CONTRACT_HEADER] == str(CONVERSATION_CONTRACT_VERSION)
 
 
 def test_an_old_api_cannot_silently_drop_a_file_access_filter():

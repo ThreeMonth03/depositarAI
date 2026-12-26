@@ -187,6 +187,9 @@ class PlaceTests(ModelsCase):
                 "placement.dataNodeLabel=fixture",
             )
             deployments = objects(text, "Deployment")
+            api = environment(containers(text)["conversation-api"])
+            self.assertEqual(api["SEARCH_API_ANSWER_CPU"], "1")
+            self.assertEqual(api["SEARCH_API_SCOPE_CPU"], "1")
             for name in ("answer-model", "scope-model"):
                 spec = deployments[name]["spec"]
                 pod = spec["template"]["spec"]
@@ -217,16 +220,15 @@ class PlaceTests(ModelsCase):
                 on_cards(roles=("embedding",)),
             ),
             (
-                "models.reranker.device can't be cpu, because the present "
-                "image of the reranker needs exactly one card",
+                "models.reranker.device must name exactly one card",
                 setting("reranker", device="cpu"),
             ),
             (
-                "models.reranker.device can't be 0,1, because",
+                "models.reranker.device must name exactly one card",
                 setting("reranker", device="0\\,1"),
             ),
             (
-                "requests.answer-model.cpu is 500m, but the limit is 250m",
+                "requests.answer-model.cpu is too high",
                 ("--set-string", "limits.answer-model.cpu=250m"),
             ),
             (

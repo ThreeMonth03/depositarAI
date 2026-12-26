@@ -1,6 +1,8 @@
 import type { Page, Route } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
+import { decodeOverview } from "../src/api/turn";
+import { getLocale, setLocale } from "../src/locale";
 import { anonymousAccess, privateAccess } from "./access-fixture";
 import { ask } from "./ask";
 import { fixture, reply, results, search } from "./english-fixture";
@@ -151,6 +153,49 @@ test("summarizes relevant results with citations to their cards", async ({
   await expect(cards.nth(1)).toBeInViewport();
 });
 
+test("a late summary retains the language of its request", async () => {
+  const previous = getLocale();
+  try {
+    await setLocale("zh-TW");
+    const locale = getLocale();
+    await setLocale("en");
+    const sentences = [{ text: "河川。", sources: [1] }];
+    const response = { version: 1, overview: { status: "ok", sentences } };
+    expect(decodeOverview(response, 1, 2, locale)).toMatchObject({
+      locale: "zh-TW",
+      sentences,
+    });
+  } finally {
+    await setLocale(previous);
+  }
+});
+
+test("switching during and after a request keeps its language", async ({
+  page,
+}) => {
+  await fixture(page, (route) => reply(route));
+  const held = Promise.withResolvers<void>();
+  await page.route("**/api/overview", async (route) => {
+    await held.promise;
+    await route.fallback();
+  });
+  await page.goto("/?lang=en");
+  const request = page.waitForRequest("**/api/overview");
+  await search(page);
+  expect((await request).postDataJSON().locale).toBe("en");
+  await page.locator(".locale-toggle").click();
+  await expect(page.locator("html")).toHaveAttribute("lang", "zh-TW");
+  held.resolve();
+  const text = page.locator(".overview-text > span");
+  await expect(text).toHaveAttribute("lang", "en");
+  const citation = overview(page).getByRole("link", { name: /^來源/ });
+  await expect(citation.locator("..")).toHaveAttribute("lang", "zh-TW");
+  await page.locator(".locale-toggle").click();
+  await expect(page.locator("html")).toHaveAttribute("lang", "en");
+  await expect(text).toHaveAttribute("lang", "en");
+  await expect(page.locator(".overview-cite")).toHaveAccessibleName(/^Source/);
+});
+
 test("sends the interface locale and renders the English overview", async ({
   page,
 }) => {
@@ -168,6 +213,10 @@ test("sends the interface locale and renders the English overview", async ({
     "Both datasets contain observations of typhoon tracks.",
   );
   await expect(panel.locator("a.overview-cite")).toHaveText(["1", "2"]);
+  await expect(panel.locator(".overview-text > span")).toHaveAttribute(
+    "lang",
+    "en",
+  );
 });
 
 for (const [device, viewport] of Object.entries({
@@ -219,6 +268,129 @@ for (const [device, viewport] of Object.entries({
   }
 }
 
+test("only one cited card can have a named source field", () => {
+  const read = (sentence: unknown) =>
+    decodeOverview(
+      { version: 1, overview: { status: "ok", sentences: [sentence] } },
+      1,
+      2,
+      "en",
+    );
+  const sentence = { text: "Water levels.", sources: [1] };
+  expect(read(sentence).sentences).toEqual([sentence]);
+  const marked = { ...sentence, field: "description" };
+  expect(read(marked).sentences).toEqual([marked]);
+  expect(() => read({ ...marked, sources: [1, 2] })).toThrow();
+  expect(() => read({ ...marked, field: "a quote" })).toThrow();
+});
+
+test("the summary language and citation language can differ", async ({
+  page,
+}) => {
+  await fixture(page, (route) => reply(route));
+  await page.route("**/api/overview", (route) =>
+    route.fulfill({
+      json: {
+        version: 1,
+        overview: {
+          status: "ok",
+          output_language: "en",
+          sentences: [{ text: "River water.", sources: [1], field: "title" }],
+        },
+      },
+    }),
+  );
+  await page.goto("/?lang=zh-TW");
+  await ask(page, "river water");
+  await expect(page.locator(".overview-text > span")).toHaveAttribute(
+    "lang",
+    "en",
+  );
+  await expect(page.locator(".overview-citations")).toHaveAttribute(
+    "lang",
+    "zh-TW",
+  );
+  await page.locator(".overview-cite").click();
+  await expect(page.locator("[data-source-field=title]")).toHaveAttribute(
+    "aria-description",
+    "來源：標題",
+  );
+  const card = page.locator(".result-card").first();
+  for (const item of [card, card.locator(".card-title")])
+    await expect(item).toHaveAccessibleName(/河川水質監測紀錄/);
+});
+
+test("a source opens its field and focuses only its card at 320px", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 720 });
+  await page.emulateMedia({ forcedColors: "active" });
+  await fixture(page, (route) => reply(route, results()));
+  await page.route("**/api/overview", (route) => {
+    expect(route.request().headers().accept).toBe(
+      "application/json; depositar-fields=1",
+    );
+    return route.fulfill({
+      json: {
+        version: 1,
+        overview: {
+          status: "ok",
+          sentences: [
+            {
+              text: "The records include dates.",
+              sources: [1],
+              field: "description",
+            },
+            {
+              text: "The station reports measurements.",
+              sources: [2],
+              field: "publisher",
+            },
+            { text: "Both cover water quality.", sources: [1, 2] },
+          ],
+        },
+      },
+    });
+  });
+  await page.goto("/?lang=en");
+  await ask(page, "Water quality");
+  const cards = page.locator(".result-card");
+  const links = page.locator(".overview-cite");
+  await expect(page.locator(".overview-note")).toHaveText(
+    "AI can be wrong. Check the sources.",
+  );
+  const marks = page.locator("[data-source-field]");
+  await expect(cards.first().locator(".description-toggle")).toHaveAttribute(
+    "aria-expanded",
+    "false",
+  );
+  await links.first().press("Enter");
+  await expect(cards.first()).toBeFocused();
+  await expect(cards.first().locator(".description-toggle")).toHaveAttribute(
+    "aria-expanded",
+    "true",
+  );
+  await expect(marks).toHaveCount(1);
+  await expect(marks).toHaveAccessibleDescription("Source: Description");
+  await expect(marks).toHaveCSS("outline-style", "solid");
+  await expect(marks).toContainText("as a CSV file.");
+  await expect(cards.first().locator(".clamped")).toHaveCount(0);
+  await links.nth(1).press("Enter");
+  await expect(cards.nth(1)).toBeFocused();
+  await expect(marks).toHaveCount(1);
+  await expect(marks).toHaveAccessibleDescription("Source: Publisher");
+  await expect(marks).toHaveText("River Monitoring Center");
+  await links.nth(3).press("Enter");
+  await expect(cards.nth(1)).toBeFocused();
+  await expect(marks).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    320,
+  );
+  await links.first().press("Enter");
+  await page.goBack();
+  await expect(marks).toHaveCount(0);
+});
+
 test("browser Back restores the native scroll position after an overview citation", async ({
   page,
 }) => {
@@ -243,7 +415,9 @@ test("the newest visible ready overview carries the single source note", async (
 }) => {
   await page.goto("/");
   await ask(page, "颱風路徑");
-  await expect(overview(page).locator(".overview-note")).toBeVisible();
+  await expect(overview(page).locator(".overview-note")).toHaveText(
+    "由 AI 撰寫，可能有誤，請核對原始資料。",
+  );
   await ask(page, "颱風路徑");
   await expect(overview(page).locator(".overview-note")).toBeVisible();
   const earlier = page.locator(".previous-results > summary");
@@ -526,39 +700,46 @@ for (const order of ["before", "after"] as const)
     }
   });
 
-test("retry focuses the summary and leaves later focus alone", async ({
-  page,
-}) => {
-  const hold = Promise.withResolvers<void>();
-  let calls = 0;
-  await page.route("**/api/overview", async (route) => {
-    if (++calls === 1)
-      return route.fulfill({
-        status: 503,
-        json: { error: { code: "public_entry_maintenance" } },
-      });
-    await hold.promise;
-    return route.fulfill({ json: summaryReply });
+for (const method of ["keyboard", "mouse"]) {
+  test(`summary retry by ${method} respects focus`, async ({ page }) => {
+    await page.setViewportSize({ width: 720, height: 450 });
+    const hold = Promise.withResolvers<void>();
+    let calls = 0;
+    await page.route("**/api/overview", async (route) => {
+      if (++calls === 1)
+        return route.fulfill({
+          status: 503,
+          json: { error: { code: "public_entry_maintenance" } },
+        });
+      await hold.promise;
+      return route.fulfill({ json: summaryReply });
+    });
+    await page.goto("/");
+    await ask(page, "颱風路徑");
+    const panel = overview(page);
+    const live = panel.locator('[aria-live="polite"]');
+    const retry = panel.getByRole("button", { name: "再試一次" });
+    await expect(retry).toBeEnabled();
+    const request = page.waitForRequest("**/api/overview");
+    if (method === "keyboard") await retry.press("Enter");
+    else await retry.click();
+    await request;
+    const heading = panel.getByRole("heading");
+    await expect(heading).toBeFocused();
+    await expect(heading).toHaveCSS(
+      "outline-style",
+      method === "keyboard" ? "solid" : "none",
+    );
+    await expect(live).toHaveText("正在重新產生 AI 摘要。");
+    await expect(retry).toHaveCount(0);
+    const box = page.getByRole("textbox", { name: "搜尋或追問" });
+    await box.focus();
+    hold.resolve();
+    await expect(panel.locator(".overview-cite")).toHaveCount(1);
+    await expect(box).toBeFocused();
+    expect(calls).toBe(2);
   });
-  await page.goto("/");
-  await ask(page, "颱風路徑");
-  const panel = overview(page);
-  const live = panel.locator('[aria-live="polite"]');
-  const retry = panel.getByRole("button", { name: "再試一次" });
-  await expect(retry).toBeEnabled();
-  const request = page.waitForRequest("**/api/overview");
-  await retry.press("Enter");
-  await request;
-  await expect(panel.getByRole("heading")).toBeFocused();
-  await expect(live).toHaveText("正在重新產生 AI 摘要。");
-  await expect(retry).toHaveCount(0);
-  const box = page.getByRole("textbox", { name: "搜尋或追問" });
-  await box.focus();
-  hold.resolve();
-  await expect(panel.locator(".overview-cite")).toHaveCount(1);
-  await expect(box).toBeFocused();
-  expect(calls).toBe(2);
-});
+}
 
 test("two clicks in one task start only one overview retry", async ({
   page,

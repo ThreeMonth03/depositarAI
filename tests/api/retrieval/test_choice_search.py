@@ -61,7 +61,7 @@ class IndexServer(index.IndexClient):
         self.requests.append(body)
         outer = body["query"]["bool"]
         filters = [*outer["filter"]]
-        if vector := outer["must"][0].get("nested"):
+        if vector := outer.get("must", [{}])[0].get("nested"):
             knn = vector["query"]["knn"][index_fields.VECTOR_FIELD]
             filters.append(knn["filter"])
         hits = []
@@ -212,24 +212,53 @@ class ChoiceSearchTests(ConversationHTTPCase):
             }
         )
         for query, roles, *matches in (
-            ("CC BY 的水質資料", {}, "by"),
-            ("CC BY 或 CC0 的水質資料", {}, "by", "zero"),
-            ("可以商用的水質資料", {}, "by", "taiwan", "zero"),
+            ("CC BY 的水質資料", {"CC BY": "include"}, "by"),
+            (
+                "CC BY 或 CC0 的水質資料",
+                {"CC BY": "include", "CC0": "include"},
+                "by",
+                "zero",
+            ),
+            (
+                "可以商用的水質資料",
+                {"可以商用": "include"},
+                "by",
+                "taiwan",
+                "zero",
+            ),
             # The narrower of the two decides.
-            ("可以商用的 CC BY 水質資料", {}, "by"),
-            ("只要可以商用的 CC BY 水質資料", {}, "by"),
-            ("non-commercial CC BY-NC-SA water data", {}, "by-nc-sa"),
+            (
+                "可以商用的 CC BY 水質資料",
+                {"可以商用": "include", "CC BY": "include"},
+                "by",
+            ),
+            (
+                "只要可以商用的 CC BY 水質資料",
+                {"可以商用": "include", "CC BY": "include"},
+                "by",
+            ),
+            (
+                "non-commercial CC BY-NC-SA water data",
+                {"non-commercial": "include", "CC BY-NC-SA": "include"},
+                "by-nc-sa",
+            ),
             # Nobody publishes under GFDL here, so it decides nothing.
-            ("可以商用的 GFDL 水質資料", {}, "by", "taiwan", "zero"),
+            (
+                "可以商用的 GFDL 水質資料",
+                {"可以商用": "include", "GFDL": "include"},
+                "by",
+                "taiwan",
+                "zero",
+            ),
             (
                 "water data for non-commercial use",
-                {},
+                {"non-commercial use": "include"},
                 *("by", "by-nc-sa", "taiwan", "zero"),
             ),
             (
                 # A question can't leave out a licence. A notice says so.
                 "可以商用的水質資料，但不要 CC BY",
-                {"CC BY": "exclude"},
+                {"可以商用": "include", "CC BY": "exclude"},
                 *("by", "taiwan", "zero"),
             ),
         ):
@@ -278,7 +307,10 @@ class ChoiceSearchTests(ConversationHTTPCase):
         )
         for query in ("可以下載的水質資料", "water data I can download"):
             with self.subTest(query):
-                self.assertEqual(({"linked"}, set()), self.found(query))
+                self.assertEqual(
+                    ({"linked"}, set()),
+                    self.found(query, roles={"1": "include"}),
+                )
         self.assertIn("file_access", self.search("找水質資料")["facets"])
         for include, exclude, *matches in (
             (["on_request"], [], "closed", "no-publisher"),
@@ -306,6 +338,11 @@ class FilterSuggestionTests(unittest.TestCase):
         self.backend = RealRetrieval(settings)
         self.engine = ConversationEngine(settings, self.backend)
         self.enterContext(patch.object(index, "IndexClient", IndexServer))
+
+        async def in_memory(function, *args, **kwargs):
+            return function(*args, **kwargs)
+
+        self.enterContext(patch("asyncio.to_thread", in_memory))
         self.requests = []
         self.enterContext(patch.object(IndexServer, "requests", self.requests))
 
@@ -316,6 +353,32 @@ class FilterSuggestionTests(unittest.TestCase):
         reply = asyncio.run(self.engine.turn(request, "test"))
         self.assertEqual("ok", reply.status, reply)
         return reply.model_dump()["search"]
+
+    def test_empty_search_uses_each_part_and_both_numbers(self):
+        self.publish(
+            {
+                name: {"title": title, "notes": notes, "resources": []}
+                for name, title, notes in (
+                    ("bees", "都市花園", "養蜂"),
+                    ("hives", "養蜂", ""),
+                    ("gauges", "River monitoring", "water quality"),
+                    ("quakes", "Earthquake", ""),
+                    ("shocks", "Earthquakes", ""),
+                    ("data", "Earthquake data", ""),
+                )
+            }
+        )
+        for topic, expected in (
+            ("養蜂 都市", 1),
+            ("養蜂資料", 2),
+            ('"water quality" rivers', 1),
+            ("earthquakes", 3),
+            ("earthquake", 3),
+        ):
+            with self.subTest(topic=topic):
+                state = {"topic": topic, "file_access": formats(["available"])}
+                (offer,) = self.search(state)["filter_suggestions"]
+                self.assertEqual(expected, offer["count"])
 
     def test_one_removal_counts_only_the_topic(self):
         topic = {"title": "水質觀測"}
@@ -358,7 +421,7 @@ class FilterSuggestionTests(unittest.TestCase):
             1, sum(op == "rerank" for op, *_ in self.backend.calls)
         )
 
-    def test_best_two_and_no_guess_for_a_missing_subject(self):
+    def test_all_helpful_removals_and_no_guess_for_a_missing_subject(self):
         linked = _record(1, "one")["resources"][0]
         linked["url"] = "https://example.org/a.csv"
         topic = {"title": "Typhoons", "language": ["eng"]}
@@ -378,15 +441,90 @@ class FilterSuggestionTests(unittest.TestCase):
             "file_access": formats(["available"]),
             "language": formats(["eng"]),
         }
-        self.assertEqual(
-            [
-                {"group": "file_access_include", "count": 3},
-                {"group": "publisher_include", "count": 2},
-            ],
-            self.search(state)["filter_suggestions"],
-        )
+        access, publisher, language = self.search(state)["filter_suggestions"]
+        self.assertEqual("file_access_include", access["group"])
+        self.assertEqual(3, access["count"])
+        self.assertEqual(["none"], access["example"]["values"])
+        self.assertEqual({"group": "publisher_include", "count": 2}, publisher)
+        self.assertEqual({"group": "language_include", "count": 1}, language)
         state["topic"] = "rainfall"
         self.assertEqual([], self.search(state)["filter_suggestions"])
+
+    def test_four_largest_counts_in_one_request(self):
+        topic = {
+            "title": "Rain",
+            "language": ["eng"],
+            "start_time": "2022",
+            "end_time": "2022",
+        }
+        changes = [
+            {"organization": None},
+            {"language": ["zho"]},
+            {"start_time": "2020", "end_time": "2020"},
+            {"license_id": "other"},
+            {
+                "resources": [
+                    {
+                        **_record(1, "a")["resources"][0],
+                        "format": "PDF",
+                        "mimetype": "application/pdf",
+                    }
+                ]
+            },
+        ]
+        self.publish(
+            {
+                f"row-{n}-{i}": {**topic, **change}
+                for n, change in enumerate(changes, 1)
+                for i in range(n)
+            }
+        )
+        state = {
+            "topic": "rain",
+            "publisher": formats(["研究室"]),
+            "language": formats(["eng"]),
+            "time": {"start": "2022", "end": "2022"},
+            "licence": formats(["cc-by"]),
+            "formats": formats(["CSV"]),
+        }
+        offers = self.search(state)["filter_suggestions"]
+        self.assertEqual(
+            [
+                ("formats_include", 5),
+                ("licence_include", 4),
+                ("time", 3),
+                ("language_include", 2),
+            ],
+            [(item["group"], item["count"]) for item in offers],
+        )
+        self.assertEqual(3, len(self.requests))
+        self.assertNotIn("aggs", self.requests[-1])
+
+    def test_partial_or_wrong_examples_do_not_discard_counts(self):
+        self.publish({"one": {"title": "Water"}})
+        state = {"topic": "water", "formats": formats(["PDF"])}
+        original = IndexServer._search
+
+        def broken(client, body):
+            response = original(client, body)
+            if body["size"] == 3:
+                if defect == "partial":
+                    response["timed_out"] = True
+                else:
+                    response["hits"]["hits"][0]["_source"]["url"] = "bad"
+            return response
+
+        for defect in ("partial", "wrong"):
+            with (
+                self.subTest(defect=defect),
+                patch.object(IndexServer, "_search", broken),
+            ):
+                search = self.search(state)
+                self.assertEqual([], search["cards"])
+                self.assertEqual(
+                    [{"group": "formats_include", "count": 1}],
+                    search["filter_suggestions"],
+                )
 
     def test_an_optional_failure_keeps_the_search(self):
         self.publish({"one": {"title": "Typhoons"}})
@@ -403,7 +541,7 @@ class FilterSuggestionTests(unittest.TestCase):
         self.assertEqual(1, len(search["cards"]))
         self.assertNotIn("filter_suggestions", search)
 
-    def test_short_list_only_and_twenty_hit_window(self):
+    def test_count_exceeds_the_twenty_hit_window(self):
         records = {
             f"row-{n}": {"title": "Typhoons", "resources": []}
             for n in range(21)
@@ -412,17 +550,163 @@ class FilterSuggestionTests(unittest.TestCase):
         state = {"topic": "typhoons", "file_access": formats(["available"])}
         search = self.search(state)
         self.assertEqual([], search["cards"])
-        self.assertEqual(
-            [{"group": "file_access_include", "count": 20}],
-            search["filter_suggestions"],
-        )
+        (suggestion,) = search["filter_suggestions"]
+        self.assertEqual("file_access_include", suggestion["group"])
+        self.assertEqual(21, suggestion["count"])
+        self.assertEqual(["none"], suggestion["example"]["values"])
         self.assertEqual(3, len(self.requests))
-        self.assertEqual(20, self.requests[-1]["size"])
+        self.assertNotIn("aggs", self.requests[-1])
         self.assertFalse(any(op == "rerank" for op, *_ in self.backend.calls))
         self.requests.clear()
         search = self.search({"topic": "typhoons"})
         self.assertNotIn("filter_suggestions", search)
         self.assertEqual(2, len(self.requests))
+
+    def test_description_only_and_no_tag_only(self):
+        self.publish(
+            {
+                "notes": {"notes": "Water quality", "resources": []},
+                "tag": {"tags": [{"name": "water"}], "resources": []},
+                "other": {"title": "Waterloo", "resources": []},
+            }
+        )
+        state = {"topic": "water", "file_access": formats(["available"])}
+        (choice,) = self.search(state)["filter_suggestions"]
+        self.assertEqual(
+            ("file_access_include", 1), (choice["group"], choice["count"])
+        )
+        state["topic"] = "water quality"
+        (choice,) = self.search(state)["filter_suggestions"]
+        self.assertEqual(1, choice["count"])
+
+    def test_only_main_translation_and_subject_count_once(self):
+        self.publish(
+            {
+                "both": {"title": "水質", "notes": "Water quality"},
+                "english": {"notes": "Water quality"},
+                "extra": {"title": "streams"},
+                "expanded": {"title": "rivers"},
+            }
+        )
+        state = {"topic": "水質", "formats": formats(["PDF"])}
+        search = self.search(
+            state,
+            retrieval_text={
+                "query": "水質",
+                "query_en": ["water quality", "streams"],
+                "search_words": "rivers",
+            },
+        )
+        (offer,) = search["filter_suggestions"]
+        self.assertEqual(2, offer["count"])
+        self.assertEqual("formats_include", offer["group"])
+
+    def test_topic_only_when_both_filters_block(self):
+        self.publish(
+            {
+                "one": {"title": "Water", "resources": []},
+                "two": {"title": "Rain", "resources": []},
+            }
+        )
+        state = {
+            "topic": "water",
+            "formats": formats(["CSV"]),
+            "publisher": formats(["別處"]),
+        }
+        self.assertEqual(
+            [{"group": "all", "count": 1}],
+            self.search(state)["filter_suggestions"],
+        )
+        state["topic"] = "snow"
+        self.assertEqual([], self.search(state)["filter_suggestions"])
+
+    def test_examples_follow_topic_rank_and_require_one_proven_miss(self):
+        pdf = {
+            **_record(1, "one")["resources"][0],
+            "format": "PDF",
+            "name": "Report",
+            "mimetype": "application/pdf",
+        }
+        years = {"start_time": "2019", "end_time": "2021"}
+        self.publish(
+            {
+                "both": {
+                    "title": "Water both",
+                    "resources": [pdf],
+                    **years,
+                },
+                "first": {
+                    "title": "Water first",
+                    "resources": [pdf],
+                    "start_time": "2022",
+                    "end_time": "2023",
+                },
+                "late": {"title": "Water late", **years},
+                "second": {
+                    "title": "Water second",
+                    "resources": [pdf],
+                    "start_time": "2022",
+                    "end_time": "2023",
+                },
+            }
+        )
+        search = self.search(
+            {
+                "topic": "water",
+                "formats": formats(["CSV"]),
+                "time": {"start": "2022", "end": "2022"},
+            }
+        )
+        self.assertEqual([], search["cards"])
+        first, late = search["filter_suggestions"]
+        self.assertEqual(
+            ("formats_include", 2), (first["group"], first["count"])
+        )
+        self.assertEqual(("time", 1), (late["group"], late["count"]))
+        example = first["example"]
+        self.assertEqual("Water first", example["title"])
+        self.assertEqual(_record(2, "first")["id"], example["dataset_id"])
+        self.assertTrue(example["url"].endswith("/dataset/first"))
+        self.assertEqual(["PDF"], example["resource_formats"])
+        self.assertEqual({"id": "cc-by"}, example["licence"])
+        self.assertEqual("2019", late["example"]["temporal_coverage"]["start"])
+        self.assertEqual("2021", late["example"]["temporal_coverage"]["end"])
+        self.assertEqual(3, len(self.requests))
+        self.assertFalse(any(op == "rerank" for op, *_ in self.backend.calls))
+
+    def test_unconfirmed_year_cannot_supply_a_format_example(self):
+        self.publish(
+            {
+                "unknown": {"title": "Water"},
+                "confirmed": {
+                    "title": "Water",
+                    "start_time": "2022",
+                    "end_time": "2022",
+                },
+            }
+        )
+        state = {
+            "topic": "water",
+            "formats": formats(["PDF"]),
+            "time": {"start": "2022", "end": "2022"},
+        }
+        (offer,) = self.search(state)["filter_suggestions"]
+        self.assertEqual(1, offer["count"])
+        self.assertTrue(offer["example"]["url"].endswith("/confirmed"))
+
+    def test_unknown_year_cannot_explain_a_format_miss(self):
+        self.publish({"one": {"title": "Water"}})
+        state = {
+            "topic": "water",
+            "formats": formats(["PDF"]),
+            "time": {"start": "2022", "end": "2022"},
+        }
+        self.assertEqual(
+            [{"group": "all", "count": 1}],
+            self.search(state)["filter_suggestions"],
+        )
+        del state["formats"]
+        self.assertEqual([], self.search(state)["filter_suggestions"])
 
     def test_two_cards_but_not_three(self):
         self.publish(
@@ -438,6 +722,7 @@ class FilterSuggestionTests(unittest.TestCase):
             search = self.search(state, top_k=size)
             self.assertEqual(2, len(search["cards"]))
             self.assertEqual(3, len(self.requests))
+            self.assertNotIn("example", search["filter_suggestions"][0])
         self.requests.clear()
         search = self.search(
             {"topic": "typhoons", "formats": formats(exclude=["PDF"])}
@@ -465,13 +750,21 @@ class FilterSuggestionTests(unittest.TestCase):
             "topic": "typhoons",
             "formats": formats(["CSV", "JSON"], "all", ["PDF"]),
         }
+        (suggestion,) = self.search(state)["filter_suggestions"]
+        self.assertEqual("formats_include", suggestion["group"])
+        self.assertEqual(2, suggestion["count"])
+        self.assertEqual(["CSV"], suggestion["example"]["resource_formats"])
+        state["formats"] = formats(exclude=["CSV"])
         self.assertEqual(
-            [{"group": "formats_include", "count": 1}],
+            [{"group": "formats_exclude", "count": 1}],
             self.search(state)["filter_suggestions"],
         )
         state["formats"] = formats(["JSON"], exclude=["PDF"])
         state["publisher"] = formats(["別處"])
-        self.assertEqual([], self.search(state)["filter_suggestions"])
+        self.assertEqual(
+            [{"group": "all", "count": 3}],
+            self.search(state)["filter_suggestions"],
+        )
 
     def test_translated_topic_and_excluded_side(self):
         resource = _record(1, "a")["resources"][0]
@@ -500,7 +793,7 @@ class FilterSuggestionTests(unittest.TestCase):
             search["filter_suggestions"],
         )
         self.assertEqual(5, len(self.requests))
-        clauses = self.requests[-1]["query"]["bool"]["must"][0]["bool"][
+        clauses = self.requests[-1]["query"]["bool"]["should"][0]["bool"][
             "should"
         ]
         self.assertEqual(
@@ -510,18 +803,24 @@ class FilterSuggestionTests(unittest.TestCase):
 
     def test_withdrawals_before_and_during_lookup(self):
         self.publish(
-            {name: {"title": "水質", "resources": []} for name in "abc"}
+            {
+                name: {"title": f"水質 {name}", "resources": []}
+                for name in "abc"
+            }
         )
         state = {"topic": "水質", "file_access": formats(["available"])}
         first, second = (_record(n, "a")["id"] for n in (1, 2))
         ids = {first}
         call = self.backend.call
 
+        observed = []
+
         async def withdraw(operation, payload, timeout):
             reply = await call(operation, payload, timeout)
             if operation == "filter_suggestions":
-                self.assertEqual([first], payload["withdrawn"])
-                self.assertNotIn(first, reply["groups"])
+                observed.append(
+                    (payload["withdrawn"], reply["suggestions"][0]["count"])
+                )
                 ids.add(second)
             return reply
 
@@ -533,7 +832,6 @@ class FilterSuggestionTests(unittest.TestCase):
             ),
         ):
             search = self.search(state)
-        self.assertEqual(
-            [{"group": "file_access_include", "count": 1}],
-            search["filter_suggestions"],
-        )
+        self.assertNotIn("filter_suggestions", search)
+        self.assertEqual({first, second}, ids)
+        self.assertEqual([([first], 2)], observed)

@@ -49,6 +49,7 @@ class MessageReading(NamedTuple):
     state: SearchState
     condition_mentions: tuple[Mention, ...]
     edits_only: bool
+    reference_ids: tuple[str, ...] = ()
 
 
 class Judged(NamedTuple):
@@ -78,6 +79,11 @@ class ReadMessage(MessagePiece[TurnRequest, TurnRequest]):
         if value.map_area:
             state = state.with_place(value.map_area, source="map")
         with observe_stage("Read"):
+            if ids := await catalog_answers.reference(
+                turn.settings, value.query
+            ):
+                record_planning("Read", ["text"])
+                return "read", MessageReading(state, (), False, ids)
             mentions = self._read(turn, value, state)
         return "read", MessageReading(
             state, mentions, only_conditions(value.query, mentions)

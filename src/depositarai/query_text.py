@@ -10,6 +10,7 @@ from depositarai.catalog.query import (
     meaningful_join,
     normalize_query,
 )
+from depositarai.ckan_ids import citation_id, join_wrapped_dois
 
 
 def read_query(query: object) -> tuple[str, None] | tuple[None, str]:
@@ -38,7 +39,11 @@ def read_query(query: object) -> tuple[str, None] | tuple[None, str]:
 
 def read_message(query: object):
     """Clean pasted text once, keeping the original size limit."""
-    if not isinstance(query, str) or len(query) > MAX_QUERY_CHARS:
+    if not isinstance(query, str):
+        return None, "query length"
+    if identifier := citation_id(query):
+        return identifier, None
+    if len(query) > MAX_QUERY_CHARS:
         return None, "query length"
     text = query.translate(str.maketrans("", "", "\u200b\ufeff\u00ad"))
     text = "".join(
@@ -46,7 +51,12 @@ def read_message(query: object):
         for index, c in enumerate(text)
         if c not in "\u200d" or meaningful_join(text, index)
     )
-    return read_query(text)
+    normalized, error = read_query(text)
+    if normalized is None or not ("\n" in text or "\r" in text):
+        return normalized, error
+    # Count the paste before joining a DOI, but keep physical line breaks
+    # until the join so a space between words cannot become part of the ID.
+    return read_query(join_wrapped_dois(text))
 
 
 def message_refusal(data: object) -> str:

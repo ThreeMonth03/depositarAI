@@ -64,8 +64,8 @@ In the picture below, the thick line follows these usual results: this is an ord
 frame stands for a file, and a click on a step opens it.
 
 - **Your site has agents:** `JudgeMessage` first hands the message to `AskAgents`.
-- **Somebody asks how many datasets there are:** `CountCatalog` answers, or passes the search on. To
-  turn this off, remove the row `count`, and the result `count` of `plan`.
+- **Somebody asks how many datasets there are:** `CountCatalog` gives a number or explains why it
+  can't count. To turn this off, remove the row `count` and the result `count` of `plan`.
 
 **A step can't reach every message.** If `JudgeMessage` refuses a message, or finds that somebody is
 in distress, the steps after it never see it. If the queue is full, a first question goes only as far
@@ -109,7 +109,7 @@ flowchart TB
         subgraph file1["<b>Decide what the visitor wants</b><br>planning.py"]
             step_plan["<b>PlanSearch</b><br>Choose the subject of the search and the role of each filter<br>Can end here: refused<br>Models: answer"]:::color1
             step_answer["<b>AnswerAboutDataset</b><br>Answer a question about a dataset on the page<br>Models: answer"]:::color1
-            step_count["<b>CountCatalog</b><br>Say how many datasets match<br>Can end here: answered<br>Models: answer"]:::color1
+            step_count["<b>CountCatalog</b><br>Say how many datasets match<br>Models: answer"]:::color1
         end
         subgraph file2["<b>Set the subject and the filters</b><br>actions.py"]
             step_apply["<b>ApplyPlan</b><br>Turn the plan into the next search<br>Can end here: needs topic"]:::color2
@@ -131,7 +131,7 @@ flowchart TB
     step_plan -->|count| step_count
     step_plan -->|no plan| step_plain
     step_answer --> reply
-    step_count --> step_apply
+    step_count --> reply
     step_apply ==> step_search
     step_edit --> step_search
     step_search ==> reply
@@ -214,6 +214,7 @@ say "only Tainan". Datasets that name it come first, and others can follow.
 | --- | --- | --- |
 | The topic is translated, because some datasets are described only in English | `topic_forms` | [search.py] |
 | The search starts | `Search.run`, `RetrievalEngine.search` | [search.py], [retrieval engine.py] |
+| The search asks the worker for candidates with `retrieve` | `request_candidates` | [candidates.py] |
 | Both searches run in OpenSearch, with the conditions as filters | `retrieve_with_embedding` | [pipeline.py] |
 | The two lists become one | `_reciprocal_rank_fusion` | [pipeline.py] |
 | The reranker scores each dataset | `rerank_candidates` | [rerank.py] |
@@ -254,14 +255,30 @@ is out of date (409). If the site is busy (429), the page asks again.
 ### Calls to the models
 
 All calls to a model or to OpenSearch go through `backend.call(name, …)`. Look for
-the name to find the other side:
+the name to find the other side. For `retrieve`, `SearchRun.call` in [search_run.py]
+calls `LocalBackend.call` in [backend.py], which runs the work in a thread.
+`ConversationBackend.dispatch` in [conversation_backend.py] passes it to
+`RetrievalBackend.dispatch` in [retrieval_backend.py], then to `run` in
+[backend_operations.py].
 
 | Name | Goes to | Function |
 | --- | --- | --- |
 | `scope` | The [subject check](reference/questions.md#when-a-message-is-refused). When the line is full, the same model reads the four choices of the second opinion once. | `run` in [backend_operations.py], `subject` in [second_opinion.py] |
 | `conversation_…` | Answer model. `MODEL_TASKS` lists the names. `conversation_overview` goes to the model for the summary, if there is one. | `ConversationBackend.dispatch` in [conversation_backend.py] |
-| `retrieve` | OpenSearch and the embedding model | `retrieve` in [index.py] |
+| `retrieve` | OpenSearch and the embedding model | `retrieve_from_index` in [index.py] |
 | `rerank` | Reranker | `run` in [backend_operations.py] |
+
+### A new dataset overnight
+
+The [timer] starts the [service], which runs `k3s-refresh`. Follow one new dataset
+on a night when the catalog passes the checks.
+
+| What happens | Function | File |
+| --- | --- | --- |
+| The command starts one refresh | `main`, `run`, `_night`, `refresh_once` | [refresh run.py] |
+| The site fetches the descriptions and checks the changes | `prepare`, `prepare_catalog`, `sync` | [prepare.py], [sync.py] |
+| The new dataset goes into a separate index | `build_candidate`, `stage`, `build`, `write_documents` | [candidate.py], [build_index.py], [writer.py] |
+| After the new API passes its checks, searches move to it | `promote`, `Cluster.switch` | [promotion.py], [cluster.py] |
 
 ## Why did a search go wrong?
 
@@ -415,7 +432,21 @@ replies. There is no database, no `manage.py` and no admin page. Start with
 [pipeline.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/retrieval/pipeline.py
 [cards.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/retrieval/cards.py
 [ranking.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/retrieval/ranking.py
+[candidates.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/retrieval/candidates.py
+[search_run.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/retrieval/search_run.py
+[backend.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/shared/backend.py
+[retrieval_backend.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/retrieval/retrieval_backend.py
 [index.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/retrieval/index.py
+[timer]: https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/systemd/depositarai-k3s-refresh.timer
+[service]: https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/systemd/depositarai-k3s-refresh.service.example
+[refresh run.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/operations/deployment/refresh/run.py
+[prepare.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/operations/deployment/refresh/prepare.py
+[sync.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/operations/metadata_sync/sync.py
+[candidate.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/operations/deployment/refresh/candidate.py
+[build_index.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/operations/catalog/build_index.py
+[writer.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/operations/catalog/writer.py
+[promotion.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/operations/deployment/refresh/promotion.py
+[cluster.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/operations/deployment/refresh/cluster.py
 [predicates.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/conditions/predicates.py
 [gateway_config.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/operations/deployment/gateway_config.py
 [http.conf]: https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/config/web-nginx/http.conf

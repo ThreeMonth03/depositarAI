@@ -601,7 +601,11 @@ class CatalogueFollowupTests(unittest.IsolatedAsyncioTestCase):
     async def test_search_targets_verified_resources_without_an_answer_call(
         self,
     ):
-        self.backend.plan = {**PLAN, "topic": "河口監測"}
+        self.backend.plan = {
+            **PLAN,
+            "topic": "河口監測",
+            "roles": {"CSV": "include"},
+        }
         request = TurnRequest(query="找河口監測的測站點位 CSV")
         reply = await self.engine.turn(request, "test")
         self.assertEqual("ok", reply.status)
@@ -625,11 +629,15 @@ class CatalogueFollowupTests(unittest.IsolatedAsyncioTestCase):
         )
 
     async def test_csv_links_survive_a_year_change_and_load_more(self):
-        self.backend.plan = {**PLAN, "topic": "河口監測"}
+        self.backend.plan = {
+            **PLAN,
+            "topic": "河口監測",
+            "roles": {"CSV": "include"},
+        }
         first = await self.engine.turn(
             TurnRequest(query="河口監測 CSV"), "test"
         )
-        self.backend.plan = {"kind": "refine"}
+        self.backend.plan = {"kind": "refine", "roles": {"1": "include"}}
         for query in ("2024 only", "只要 2024 年"):
             with self.subTest(query):
                 reply = await self.engine.turn(
@@ -954,9 +962,7 @@ class SearchSubjectTests(unittest.IsolatedAsyncioTestCase):
         self.backend = ConversationFixture()
         self.engine = ConversationEngine(SETTINGS, self.backend)
 
-    async def turn(
-        self, query: str, current: str = "", **plan: dict[str, Any] | None
-    ):
+    async def turn(self, query: str, current: str = "", **plan: Any):
         self.backend.plan = {**PLAN, **plan}
         request = TurnRequest(query=query, state={"topic": current})
         return await self.engine.turn(request, "test")
@@ -967,6 +973,7 @@ class SearchSubjectTests(unittest.IsolatedAsyncioTestCase):
             "雙溪站 流速",
             kind="replace",
             topic="雙溪站下游2021年流速",
+            roles={"2021年": "include", "CSV": "include"},
         )
         self.assertEqual("ok", reply.status)
         self.assertEqual("雙溪站下游 流速", reply.state.topic)
@@ -979,6 +986,7 @@ class SearchSubjectTests(unittest.IsolatedAsyncioTestCase):
             "Orchid Island reef survey",
             kind="replace",
             topic="Orchid Island juvenile fish",
+            roles={"2021": "include"},
         )
         self.assertEqual("Orchid Island juvenile fish", reply.state.topic)
         self.assertEqual("2021", reply.state.time.start)
@@ -1013,7 +1021,11 @@ class SearchSubjectTests(unittest.IsolatedAsyncioTestCase):
         ):
             with self.subTest(query=query):
                 reply = await self.turn(
-                    query, old, kind=kind, topic=f"{place}的{subject}"
+                    query,
+                    old,
+                    kind=kind,
+                    topic=f"{place}的{subject}",
+                    roles={place: "include"},
                 )
                 self.assertEqual("ok", reply.status)
                 self.assertEqual(subject, reply.state.topic)

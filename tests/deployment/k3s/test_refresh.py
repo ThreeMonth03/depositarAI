@@ -1,8 +1,11 @@
 """Offline cutover regressions for the daily k3s refresh."""
 
+import copy
 import gzip
 import hashlib
 import json
+import os
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -341,6 +344,8 @@ class RefreshFixture(unittest.TestCase):
             self.assertNotEqual(self.seed.index, index)
             return (200 if self.indexes.pop(index, None) else 404), {}
         if index not in self.indexes:
+            if method == "GET" and path == "/" + index:
+                return 404, {}
             self.assertEqual(client._build_index, index)
             candidate = RecordingIndex(self.bundle)
             candidate.index = index
@@ -683,11 +688,7 @@ class RefreshFixture(unittest.TestCase):
         self.assertEqual(
             "Bearer " + KEY, dict(request.headers)["Authorization"]
         )
-        slot = {
-            SERVICE_IP: self.routed,
-            SEED_POD_IP: "seed",
-            POD_IP: next(reversed(self.manifests)),
-        }[peer]
+        slot = self.serving_slot(peer)
         self.probes.append((peer, slot, path))
         if path == "/readyz":
             if peer == POD_IP:
@@ -710,6 +711,13 @@ class RefreshFixture(unittest.TestCase):
             self.assertEqual("/v1/version", path)
             data = self.version_fixture(slot)
         return HTTPResponse(200, (), json.dumps(data).encode(), request.url)
+
+    def serving_slot(self, peer):
+        return {
+            SERVICE_IP: self.routed,
+            SEED_POD_IP: "seed",
+            POD_IP: next(reversed(self.manifests)),
+        }[peer]
 
     def version_fixture(self, slot):
         return {
@@ -771,20 +779,32 @@ class RefreshFixture(unittest.TestCase):
     def state(self):
         return json.loads((self.root / record.STATE).read_bytes())
 
-    def downloaded(self):
+    def downloaded(self, *, during_write=False):
         """Return the datasets of the file that visitors can download."""
         path = refresh_export.offered(self.root)
         self.assertEqual(
             {path.name, "made-from"},
             {row.name for row in path.parent.iterdir()},
         )
-        self.assertFalse((self.root / "catalog.sqlite").exists())
+        if not during_write:
+            self.assertFalse((self.root / "catalog.sqlite").exists())
         with (
             closing(sqlite3.connect(":memory:")) as file,
             gzip.open(path) as packed,
         ):
             file.deserialize(packed.read())
             return {row for (row,) in file.execute("SELECT id FROM datasets")}
+
+    def check_public(self):
+        names = {row["name"] for row in self.rows}
+
+        with (
+            patch.object(watchdog, "time", self.time),
+            patch.object(watchdog.withdrawals, "time", self.time),
+            patch.object(visibility, "public_names", return_value=names),
+            patch.object(visibility, "dataset_state", return_value="public"),
+        ):
+            return watchdog.run(self.cfg, watchdog.CHECK)
 
     def assert_rolled_back(self):
         state = self.state()
@@ -1139,6 +1159,321 @@ class PreviousCatalogTests(RefreshFixture):
         self.assertEqual(1, self.replicas["seed"])
 
 
+class NightlyCuts(RefreshFixture):
+    """Reopen the files and the two remote stores after each write."""
+
+    def setUp(self):
+        super().setUp()
+        self.objects = {}
+        self.tracing = False
+
+    def target(self, slot):
+        self.assertEqual(1, self.replicas[slot])
+        return slot, f"192.0.2.{list(self.manifests).index(slot) + 20}"
+
+    def serving_slot(self, peer):
+        if peer == SERVICE_IP:
+            return self.routed
+        return list(self.manifests)[int(peer.split(".")[-1]) - 20]
+
+    def save_cut(self, step):
+        folder = self.copies / str(len(self.cuts))
+        shutil.copytree(self.root, folder)
+        remote = copy.deepcopy(
+            (
+                self.routed,
+                self.manifests,
+                self.standbys,
+                self.withdrawn,
+                self.withdrawal_data,
+                self.withdrawal_version,
+                self.objects,
+                self.indexes,
+                self.users,
+                self.patches,
+            )
+        )
+        self.cuts.append((step, folder, remote))
+
+    def reopen(self, folder, remote):
+        self.root.rename(folder.with_suffix(".used"))
+        shutil.copytree(folder, self.root)
+        (
+            self.routed,
+            self.manifests,
+            self.standbys,
+            self.withdrawn,
+            self.withdrawal_data,
+            self.withdrawal_version,
+            self.objects,
+            self.indexes,
+            self.users,
+            self.patches,
+        ) = remote
+        self.cluster = refresh_cluster.Cluster(self.cfg, self.tick + 60)
+        self.cluster.call = self.kube_call
+        self.cluster.target = lambda row: self.target(row["slot"])
+        self.cluster.endpoints = self.endpoints
+        self.probes = []
+        self.embedding_inputs = []
+        self.bundle = CatalogBundle.load(
+            Path(self.state()["active"]["bundle_path"]),
+            expected_manifest_sha256=self.manifests[
+                self.state()["active"]["slot"]
+            ],
+        )
+
+    def create(self, kind, name, **fields):
+        if kind == "Deployment":
+            slot = fields["spec"]["selector"]["matchLabels"][record.SLOT]
+            self.manifests[slot] = self.bundle.manifest_sha256
+            self.standbys[name] = self.deployment(slot)
+            self.standbys[name]["spec"] = fields["spec"]
+        else:
+            self.objects[kind.lower(), name] = fields
+        self.save_cut(kind)
+
+    def change_standby(self, verb, kind, deployment, *args):
+        super().change_standby(verb, kind, deployment, *args)
+        self.objects.pop((kind, deployment), None)
+        if self.tracing:
+            self.save_cut(f"{verb} {kind}")
+
+    def trace_night(self):
+        patch_route = self.patch_route
+
+        def write(*args, **options):
+            save(*args, **options)
+            self.save_cut(args[1])
+
+        def request(*args, **options):
+            status, result = self.opensearch(*args, **options)
+            if args[1] in {"PUT", "DELETE"} or args[2].endswith("/_bulk"):
+                self.save_cut(f"{args[1]} {args[2]}")
+            return status, result
+
+        def switch(args):
+            patch_route(args)
+            self.save_cut("selector")
+
+        def remove(path, *args, **options):
+            unlink(path, *args, **options)
+            if "dir_fd" in options and not str(path).startswith(".record-"):
+                self.save_cut("unlink")
+
+        def file_step(operation):
+            def write(path, *args, **options):
+                result = operation(path, *args, **options)
+                if "dir_fd" in options or self.root in Path(path).parents:
+                    self.save_cut(operation.__name__)
+                return result
+
+            return write
+
+        save, unlink = private_io.write_file, os.unlink
+        self.tracing = True
+        with (
+            patch.object(self, "patch_route", switch),
+            patch.object(self.cluster, "create", self.create),
+            patch.object(refresh_candidate, "deploy", self.deploy_candidate),
+            patch.object(private_io, "write_file", write),
+            patch.object(os, "unlink", remove),
+            patch.object(os, "rmdir", file_step(os.rmdir)),
+            patch.object(Path, "mkdir", file_step(Path.mkdir)),
+            patch.object(Path, "rename", file_step(Path.rename)),
+            patch.object(Path, "replace", file_step(Path.replace)),
+            patch.object(transport.OpenSearchClient, "request", request),
+        ):
+            self.assertEqual(
+                "refreshed", self.run_cli("--scheduled")[1]["status"]
+            )
+        self.tracing = False
+
+    def check_page(self, release):
+        slot = release["slot"]
+        self.assertEqual(slot, self.routed)
+        self.cluster.verify_route(release, self.state()["service_uid"])
+        index = self.indexes[refresh_preflight.catalog_index_name(release)]
+        spec = self.standbys[record.name(slot)]["spec"]
+        name = refresh_cluster.withdrawal_list(spec)
+        data = self.cluster.get("configmap", name)["data"]
+        hidden = eligibility.parse(data[eligibility.FILE_NAME].encode()).ids
+        self.assertIn(self.hidden, index.documents)
+        self.assertNotIn(self.hidden, index.documents.keys() - hidden)
+        self.assertIn(self.automatic, index.documents)
+        self.assertIn(self.automatic, hidden)
+        if refresh_export.offered(self.root).exists():
+            downloaded = self.downloaded(during_write=True)
+            self.assertNotIn(self.hidden, downloaded)
+            self.assertNotIn(self.automatic, downloaded)
+
+    def check_cut(self, old, incumbent, newest):
+        state = self.state()
+        self.check_page(newest if self.routed == newest["slot"] else incumbent)
+        report = self.check_public()
+        self.assertEqual(1, report["waiting_for_refresh"])
+        self.assertEqual(
+            "incomplete" if "pending" in state else "checked", report["status"]
+        )
+        self.assertIn(self.automatic, self.withdrawn)
+        if "pending" in state:
+            self.assertEqual(
+                "rolled_back", refresh.run(self.cfg, rollback=True)["status"]
+            )
+            self.check_page(incumbent)
+        state = self.state()
+        previous = state.get("previous")
+        if previous and not state.get("previous_unserved"):
+            slot = previous["slot"]
+            self.assertIn(record.name(slot), self.standbys)
+            self.assertEqual(
+                "restored", refresh.run(self.cfg, restore=True)["status"]
+            )
+            self.check_page(previous)
+            return
+        self.assertEqual(
+            "no_previous_catalog",
+            refresh.run(self.cfg, restore=True)["reason"],
+        )
+        self.assertEqual("refreshed", self.run_window(day=18)["status"])
+        self.check_page(self.state()["active"])
+        index = refresh_preflight.catalog_index_name(old)
+        self.assertNotIn(index, self.indexes)
+        self.assertFalse(self.users[scoped_query_user(index)].values)
+        self.assertNotIn(old["slot"], self.replicas)
+        self.assertFalse((self.root / old["slot"]).exists())
+        self.assertFalse(self.objects)
+        self.assertNotIn("retiring", self.state())
+
+    def test_restart_after_each_write_of_a_changed_night(self):
+        self.copies = Path(self.enterContext(TemporaryDirectory()))
+        self.cuts = []
+        self.hidden = self.rows[0]["id"]
+        self.automatic = self.rows[1]["id"]
+        self.time.time.side_effect = lambda: self.wall.timestamp()
+        self.use_patch(scan_pair, "operator_time", self.time.time)
+        self.withdrawn[self.automatic] = {
+            "evidence": "private",
+            "observed_at": "2026-12-15T18:00:00Z",
+        }
+        self.withdrawn[self.hidden] = {
+            "evidence": "manual",
+            "observed_at": "2026-12-15T18:00:00Z",
+        }
+        self.run_window()
+        self.extent(EXTENT_A)
+        self.set_window(day=16)
+        self.run_cli("--scheduled")
+        old, incumbent = self.state()["previous"], self.state()["active"]
+        for kind in ("configmap", "secret"):
+            self.objects[kind, record.name(old["slot"])] = {}
+        # A second withdrawal falls between the two comparisons. The
+        # newest catalog will have fresh text but the way back won't.
+        self.withdrawn[self.automatic]["observed_at"] = "2026-12-16T21:00:00Z"
+        self.rows[1]["notes"] = "New public description"
+        self.extent(EXTENT_B)
+        self.set_window(day=17)
+        self.trace_night()
+        newest = self.state()["active"]
+        steps = {step for step, *_ in self.cuts}
+        self.assertLessEqual(
+            {
+                "delete deployment",
+                "selector",
+                "Deployment",
+                "Secret",
+                "ConfigMap",
+                record.STATE,
+            },
+            steps,
+        )
+        for number, (step, folder, remote) in enumerate(self.cuts):
+            with self.subTest(number=number, step=step):
+                self.reopen(folder, remote)
+                self.check_cut(old, incumbent, newest)
+
+    def test_deletion_resumes_even_on_a_duplicate_start(self):
+        self.run_window()
+        self.extent(EXTENT_A)
+        self.run_window(day=16)
+        old = self.state()["previous"]
+        self.extent(EXTENT_B)
+        real = self.cluster.call
+
+        def lose_reply(verb, kind, *args, **options):
+            result = real(verb, kind, *args, **options)
+            if (verb, kind) == ("delete", "deployment"):
+                raise TimeoutError
+            return result
+
+        with (
+            patch.object(self.cluster, "call", lose_reply),
+            self.assertRaises(TimeoutError),
+        ):
+            self.run_window(day=17)
+        self.assertEqual(old, self.state()["retiring"])
+        self.assertFalse(self.state().get("previous"))
+        self.assertEqual("already_started", self.run_window(day=17)["reason"])
+        self.assertNotIn("retiring", self.state())
+        self.assertNotIn(
+            refresh_preflight.catalog_index_name(old), self.indexes
+        )
+
+    def test_resume_retirement_with_a_new_standby(self):
+        self.run_window()
+        self.extent(EXTENT_A)
+        self.run_window(day=16)
+        state = self.state()
+        old = state.pop("previous")
+        state["retiring"] = old
+        state["previous"] = {**self.cfg["seed"], "slot": "seed"}
+        (self.root / record.STATE).write_bytes(canonical_json(state))
+        self.set_window(day=17)
+        delete = retirement._delete
+
+        def slow(*args):
+            self.advance(125)
+            return delete(*args)
+
+        with patch.object(retirement, "_delete", slow):
+            result = refresh.run(self.cfg)
+        self.assertEqual("unchanged", result["status"])
+        self.assertNotIn("retiring", self.state())
+        self.assertEqual(state["previous"], self.state()["previous"])
+        self.assertNotIn(
+            refresh_preflight.catalog_index_name(old), self.indexes
+        )
+
+    def test_retirement_cannot_take_the_new_standby(self):
+        self.run_window()
+        self.extent(EXTENT_A)
+        self.run_window(day=16)
+        state = self.state()
+        old = state["previous"]
+        for collision in (old, {**old, "slot": "e" * 16}):
+            state["retiring"] = collision
+            (self.root / record.STATE).write_bytes(canonical_json(state))
+            with self.assertRaisesRegex(ValueError, "verification_failed"):
+                self.run_window(day=17)
+            self.assertEqual(state, self.state())
+            self.assertIn(
+                refresh_preflight.catalog_index_name(old), self.indexes
+            )
+
+    def test_retirement_cannot_delete_the_serving_or_first_slot(self):
+        self.run_window()
+        state = self.state()
+        first = state.pop("previous")
+        for target in (first, state["active"]):
+            state["retiring"] = target
+            (self.root / record.STATE).write_bytes(canonical_json(state))
+            with self.assertRaises(ValueError):
+                self.run_window(day=16)
+            self.assertEqual(state, self.state())
+            self.assertIn(self.routed, self.replicas)
+            self.assertIn(self.seed.index, self.indexes)
+
+
 class RefreshTests(RefreshFixture):
     def test_an_unreachable_index_is_not_a_mismatch(self):
         self.extent(EXTENT_A)
@@ -1294,21 +1629,10 @@ class RefreshTests(RefreshFixture):
         self.assertEqual("refreshed", self.run_window()["status"])
         lookup.assert_not_called()
 
-    def check_public(self):
-        names = {row["name"] for row in self.rows}
-
-        with (
-            patch.object(watchdog, "time", self.time),
-            patch.object(watchdog.withdrawals, "time", self.time),
-            patch.object(visibility, "public_names", return_value=names),
-            patch.object(visibility, "dataset_state", return_value="public"),
-        ):
-            return watchdog.run(self.cfg, watchdog.CHECK)
-
-    def check_return(self, expected, *, waiting=0):
+    def check_return(self, expected, *, waiting=0, status="checked"):
         key = self.rows[0]["id"]
         result = self.check_public()
-        self.assertEqual("checked", result["status"])
+        self.assertEqual(status, result["status"])
         self.assertEqual(expected, key in self.withdrawn)
         self.assertEqual(waiting, result["waiting_for_refresh"])
 
@@ -1609,6 +1933,47 @@ class RefreshTests(RefreshFixture):
             "GET", f"/{self.seed.index}/_mapping"
         )
 
+    def test_interrupted_night_supersedes_the_last_success_in_preflight(self):
+        self.set_window()
+        self.run_cli("--scheduled")
+        success = refresh_status.last_refresh()["last_success_at"]
+        self.set_window(day=16)
+        with private_io.locked_directory(self.root):
+            self.assertEqual(
+                "product_operation_busy",
+                self.run_cli("--scheduled")[1]["reason"],
+            )
+        with (
+            patch.object(sync, "sync", side_effect=SystemExit),
+            self.assertRaises(SystemExit),
+        ):
+            self.run_cli("--scheduled")
+        self.set_window(day=16, minute=4)
+        self.run_cli("--scheduled")
+        self.set_window(day=16)
+        for _ in range(2):
+            last = self.run_cli("--preflight")[1]["last_refresh"]
+            self.assertEqual("interrupted", last["status"])
+            self.assertEqual("2026-12-16", last["started_on"])
+            self.assertEqual(success, last["last_success_at"])
+            self.assertEqual(
+                "already_started", self.run_cli("--scheduled")[1]["reason"]
+            )
+        self.set_window(day=17)
+        self.run_cli("--scheduled")
+        self.assertEqual(
+            "unchanged",
+            self.run_cli("--preflight")[1]["last_refresh"]["status"],
+        )
+
+    def test_manual_night_does_not_replace_the_last_scheduled_result(self):
+        self.set_window()
+        self.run_cli("--scheduled")
+        last = refresh_status.last_refresh()
+        self.set_window(day=16)
+        self.run_cli()
+        self.assertEqual(last, self.run_cli("--preflight")[1]["last_refresh"])
+
     def test_preflight_reports_the_catalog_after_an_unchanged_night(self):
         with patch(
             "depositarai.operations.metadata_sync.scan_pair.operator_time",
@@ -1624,6 +1989,9 @@ class RefreshTests(RefreshFixture):
         last = json.loads((self.root / "last-run.json").read_bytes())
         code, report = self.run_cli("--preflight")
         self.assertEqual(0, code)
+        self.assertEqual(
+            last.pop("attempt"), self.state()["scheduled_attempt"]
+        )
         self.assertEqual(report["last_refresh"], last)
         self.assertEqual(
             report["live"],
@@ -1815,8 +2183,10 @@ class RefreshTests(RefreshFixture):
         routed = watchdog.routed_inputs
 
         def upgraded(*args, **kwargs):
-            active, name, standby = routed(*args, **kwargs)
-            return {**active, "revision": "2" * 40}, name, standby
+            inputs = routed(*args, **kwargs)
+            return replace(
+                inputs, active={**inputs.active, "revision": "2" * 40}
+            )
 
         with patch.object(watchdog, "routed_inputs", upgraded):
             refresh_export.replace_outdated(self.root / "config.json")
@@ -1858,7 +2228,7 @@ class RefreshTests(RefreshFixture):
         (self.root / record.STATE).write_text(json.dumps(journal))
         key = self.rows[0]["id"]
         with self.assertRaises(record.SlotPendingError):
-            watchdog.run(self.cfg, watchdog.CHECK)
+            watchdog.run(self.cfg, watchdog.RESTORE, key)
         with (
             patch.object(watchdog, "time", self.time),
             patch.object(watchdog, "publish") as publish,
@@ -1867,6 +2237,202 @@ class RefreshTests(RefreshFixture):
         self.assertEqual("withdrawn", result["status"])
         self.assertEqual("manual", publish.call_args.args[3][key]["evidence"])
         self.assertEqual(journal, self.state())
+
+    def pending_switch(self):
+        self.withdraw_first()
+        self.run_cli()
+        journal = self.state()
+        journal["pending"] = journal["active"]
+        journal["active"] = journal.pop("previous")
+        journal["active"]["fetched_at"] = self.wall.timestamp()
+        (self.root / record.STATE).write_bytes(canonical_json(journal))
+        return journal
+
+    def test_hourly_additions_on_either_side_of_a_pending_switch(self):
+        journal = self.pending_switch()
+        first, second = self.rows[:2]
+        names = {row["name"] for row in self.rows} - {second["name"]}
+        for side in ("active", "pending"):
+            with self.subTest(side=side):
+                self.routed = journal[side]["slot"]
+                with (
+                    patch.object(watchdog, "time", self.time),
+                    patch.object(watchdog.withdrawals, "time", self.time),
+                    patch.object(
+                        visibility, "public_names", return_value=names
+                    ),
+                    patch.object(
+                        visibility,
+                        "dataset_state",
+                        side_effect=["private", "public"],
+                    ),
+                    patch.object(watchdog, "publish") as publish,
+                ):
+                    result = watchdog.run(self.cfg, watchdog.CHECK)
+                self.assertEqual("incomplete", result["status"])
+                self.assertIsNone(publish.call_args.kwargs["checked_at"])
+                self.assertEqual(1, result["waiting_for_refresh"])
+                listed = publish.call_args.args[3]
+                self.assertEqual({first["id"], second["id"]}, listed.keys())
+                self.assertEqual("private", listed[second["id"]]["evidence"])
+                self.assertEqual(journal, self.state())
+                with self.assertRaises(record.SlotPendingError):
+                    watchdog.run(self.cfg, watchdog.RESTORE, first["id"])
+
+    def test_hourly_check_refuses_different_lists_on_either_route(self):
+        journal = self.pending_switch()
+        pod = self.standbys[record.API]["spec"]["template"]["spec"]
+        for item in pod["volumes"]:
+            if item["name"] == "eligibility":
+                item["configMap"]["name"] = "old-list"
+        with patch.object(watchdog, "publish") as publish:
+            for side in ("active", "pending"):
+                self.routed = journal[side]["slot"]
+                with self.assertRaisesRegex(ValueError, "verification_failed"):
+                    watchdog.run(self.cfg, watchdog.CHECK)
+            publish.assert_not_called()
+
+    def test_hourly_check_before_the_pending_deployment_exists(self):
+        journal = self.pending_switch()
+        self.routed = journal["active"]["slot"]
+        del self.standbys[record.name(journal["pending"]["slot"])]
+        self.check_return(True, waiting=1, status="incomplete")
+
+    def test_rollback_refuses_a_different_withdrawal_list(self):
+        journal = self.pending_switch()
+        self.routed = journal["pending"]["slot"]
+        pod = self.standbys[record.API]["spec"]["template"]["spec"]
+        [volume] = [
+            item for item in pod["volumes"] if item["name"] == "eligibility"
+        ]
+        volume["configMap"]["name"] = "old-list"
+        with self.assertRaisesRegex(ValueError, "verification_failed"):
+            self.run_window(rollback=True)
+        self.assertEqual(journal["pending"]["slot"], self.routed)
+        self.assertEqual(journal, self.state())
+
+    def test_hourly_check_covers_a_dataset_only_in_the_rollback_slot(self):
+        removed = self.rows.pop()
+        with patch.object(visibility, "dataset_state", return_value="private"):
+            journal = self.pending_switch()
+        # A dataset that only left the site's filter that night isn't listed.
+        del self.withdrawn[removed["id"]]
+        self.routed = journal["pending"]["slot"]
+        names = {row["name"] for row in self.rows}
+        data = {
+            eligibility.CHECKED_AT: "123",
+            eligibility.FILE_NAME: eligibility.encode(
+                1, self.withdrawn
+            ).decode(),
+        }
+        configmap = {
+            "metadata": {
+                "name": "eligibility-fixture",
+                "uid": "uid",
+                "resourceVersion": "1",
+            },
+            "data": data,
+        }
+        call = self.cluster.call
+
+        def patch_list(verb, kind, *args, **options):
+            if kind != "configmap":
+                return call(verb, kind, *args, **options)
+            if verb == "get":
+                return configmap
+            with self.assertRaises(BlockingIOError):
+                with private_io.locked_directory(self.root):
+                    self.fail("The hourly check lost its lock")
+            for item in options["body"]:
+                if item["op"] != "test":
+                    data[item["path"].split("/")[-1]] = item["value"]
+            self.withdrawn = eligibility.parse(
+                data[eligibility.FILE_NAME].encode()
+            ).datasets
+            return None
+
+        with (
+            patch.object(self.cluster, "call", patch_list),
+            patch.object(watchdog, "time", self.time),
+            patch.object(watchdog.withdrawals, "time", self.time),
+            patch.object(visibility, "public_names", return_value=names),
+            patch.object(
+                visibility, "dataset_state", side_effect=["private", "public"]
+            ),
+        ):
+            result = watchdog.run(self.cfg, watchdog.CHECK)
+        self.assertEqual("incomplete", result["status"])
+        self.assertEqual("123", data[eligibility.CHECKED_AT])
+        listed = eligibility.parse(data[eligibility.FILE_NAME].encode())
+        self.assertEqual({self.rows[0]["id"], removed["id"]}, listed.ids)
+        self.assertFalse(refresh_export.offered(self.root).exists())
+        self.assertEqual(journal, self.state())
+        self.assertEqual(
+            "rolled_back", refresh.run(self.cfg, rollback=True)["status"]
+        )
+        self.assertEqual(journal["active"]["slot"], self.routed)
+        self.assertIn(removed["id"], self.seed.documents)
+        self.assertIn(removed["id"], self.withdrawn)
+        refresh_export.replace_outdated(self.root / "config.json")
+        self.assertNotIn(removed["id"], self.downloaded())
+
+    def test_pending_return_keeps_the_old_description_hidden(self):
+        self.withdraw_first()
+        key = self.rows[0]["id"]
+        self.rows[0]["notes"] = "New public description"
+        self.assertEqual("refreshed", self.run_cli()[1]["status"])
+        journal = self.state()
+        journal.update(pending=journal["previous"], returning=1)
+        (self.root / record.STATE).write_bytes(canonical_json(journal))
+        old = journal["pending"]
+        catalog = CatalogBundle.load(
+            Path(old["bundle_path"]),
+            expected_manifest_sha256=old["manifest"],
+        )
+        self.assertEqual(
+            "Public dataset metadata", catalog.by_id[key]["notes"]
+        )
+        for side in ("active", "pending"):
+            with self.subTest(side=side):
+                self.routed = journal[side]["slot"]
+                self.check_return(True, waiting=1, status="incomplete")
+                self.assertEqual(journal, self.state())
+        self.assertEqual(
+            "rolled_back", refresh.run(self.cfg, rollback=True)["status"]
+        )
+        self.check_return(True, waiting=1)
+        self.assertEqual(
+            "restored", self.run_cli("--use-previous")[1]["status"]
+        )
+        self.assertEqual(old["slot"], self.routed)
+        self.assertNotIn(key, self.downloaded())
+
+    def test_retirement_waits_for_the_index_to_disappear(self):
+        self.run_window()
+        self.extent(EXTENT_A)
+        self.run_window(day=16)
+        old = self.state()["previous"]
+        self.extent(EXTENT_B)
+        index = refresh_preflight.catalog_index_name(old)
+        real = self.opensearch
+
+        def acknowledge_only(client, method, path, *args, **options):
+            if method == "DELETE" and path == "/" + index:
+                return 200, {"acknowledged": False}
+            return real(client, method, path, *args, **options)
+
+        with (
+            patch.object(
+                transport.OpenSearchClient, "request", acknowledge_only
+            ),
+            self.assertRaises(ValueError),
+        ):
+            self.run_window(day=17)
+        self.assertEqual(old, self.state()["retiring"])
+        self.assertIn(index, self.indexes)
+        self.assertEqual("already_started", self.run_window(day=17)["reason"])
+        self.assertNotIn(index, self.indexes)
+        self.assertNotIn("retiring", self.state())
 
     def test_visibility_requires_the_routed_catalog(self):
         self.cluster.deadline = self.tick + 60
@@ -1879,7 +2445,7 @@ class RefreshTests(RefreshFixture):
                 with patch.object(self.cluster, field, return_value=answer):
                     with self.assertRaises(ValueError):
                         watchdog.routed_inputs(self.cluster, self.cfg, fd)
-            active, _, _ = watchdog.routed_inputs(self.cluster, self.cfg, fd)
+            active = watchdog.routed_inputs(self.cluster, self.cfg, fd).active
         with self.assertRaises(ValueError):
             watchdog.catalog_datasets({**active, "bundle_id": "other"})
 
@@ -3053,7 +3619,8 @@ class RefreshTests(RefreshFixture):
             (1, "retire_previous", "failed"),
             (code, result["stage"], result["idle_api"]),
         )
-        self.assertEqual(standby, self.state()["previous"]["slot"])
+        self.assertEqual(standby, self.state()["retiring"]["slot"])
+        self.assertNotIn("previous", self.state())
 
     def test_recipe_bump_builds_slot_and_reuses_vectors(self):
         incumbent = self.cfg["seed"]
@@ -3130,7 +3697,9 @@ class RefreshTests(RefreshFixture):
         alias = dict(self.cfg["seed"], slot="old-candidate")
         state.update(previous=alias, pending=alias)
         progress = refresh_status.Progress()
-        retirement.retire(self.cluster, self.cfg, state, self.root, progress)
+        retirement.retire(
+            self.cluster, self.cfg, state, lambda: None, progress
+        )
         state["previous"] = None
         recovery.recover(
             self.cluster, state, lambda: None, self.seed.index, progress

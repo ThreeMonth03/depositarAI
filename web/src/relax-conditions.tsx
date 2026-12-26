@@ -1,0 +1,160 @@
+import type { ConditionGroup } from "./api/turn";
+import { countyNames, licenceText } from "./card-facts";
+import type { ConditionChip, SubmitEdit } from "./condition-editor";
+import { catalogField } from "./condition-editor";
+import type { PublicFilterExample } from "./generated/public-types";
+import { useMessages } from "./locale";
+import { DatasetLink } from "./result-cards";
+import { coverageLabel, valueLabel } from "./result-conditions";
+
+function RemovalExample({
+  example,
+  group,
+  label,
+}: {
+  example: PublicFilterExample;
+  group: ConditionGroup;
+  label: string;
+}) {
+  const m = useMessages();
+  const field = catalogField(group);
+  const values = example.values?.map((value) =>
+    field ? valueLabel(field, value) : value,
+  );
+  const facts = [
+    ...example.resource_formats,
+    coverageLabel(example.temporal_coverage),
+    group === "licence_include" && example.licence
+      ? licenceText(example.licence, m)
+      : undefined,
+    ...(countyNames(example.coverage_counties ?? undefined) ?? []),
+    ...(values ?? []),
+  ].filter(Boolean);
+  return (
+    <p className="removal-example">
+      {m.removalExample(label)}
+      <DatasetLink card={example} /> ({facts.join(m.listSeparator)})
+    </p>
+  );
+}
+
+type Choice = Pick<ConditionChip, "label" | "group"> & {
+  id: string;
+  count?: number;
+  example?: PublicFilterExample | null;
+};
+
+function RemovalChoice({
+  choice,
+  topic,
+  empty,
+  disabled,
+  onEdit,
+}: {
+  choice: Choice;
+  topic: string | null;
+  empty: boolean;
+  disabled?: boolean;
+  onEdit?: SubmitEdit;
+}) {
+  const m = useMessages();
+  const { id, label, group, count, example } = choice;
+  const countedLabel = empty ? m.matchingWithout : m.withoutFilter;
+  return (
+    <div className="removal-choice">
+      <button
+        className="condition-action"
+        type="button"
+        disabled={disabled}
+        onClick={() => {
+          void onEdit?.({ op: "remove", id }, (messages) =>
+            messages.removeCondition(label()),
+          );
+        }}
+      >
+        {count && topic
+          ? countedLabel(label(), count, topic)
+          : group === "time"
+            ? m.anyYear
+            : m.removeRelaxedCondition(label())}
+      </button>
+      {example && <RemovalExample {...{ example, group }} label={label()} />}
+    </div>
+  );
+}
+
+function Rephrase({
+  onRelax,
+  disabled,
+  showHint,
+}: {
+  onRelax?: () => void;
+  disabled?: boolean;
+  showHint: boolean;
+}) {
+  const m = useMessages();
+  if (!onRelax) return null;
+  return (
+    <div className="relax-conditions" role="group" aria-label={m.editQuery}>
+      {showHint && <p>{m.rephraseHint}</p>}
+      <button
+        className="condition-action"
+        type="button"
+        disabled={disabled}
+        onClick={onRelax}
+      >
+        {m.editQuery}
+      </button>
+    </div>
+  );
+}
+
+export function RelaxConditions({
+  choices,
+  topicOnlyCount,
+  empty,
+  showHint,
+  topic,
+  disabled,
+  onEdit,
+  onRelax,
+}: {
+  choices: Choice[];
+  topicOnlyCount?: number;
+  empty: boolean;
+  showHint: boolean;
+  topic: string | null;
+  disabled?: boolean;
+  onEdit?: SubmitEdit;
+  onRelax?: () => void;
+}) {
+  const m = useMessages();
+  const topicOnly = topic && topicOnlyCount && onEdit;
+  if (!choices.length && !topicOnly)
+    return <Rephrase {...{ onRelax, disabled, showHint }} />;
+  return (
+    <div className="relax-conditions" role="group" aria-label={m.relaxFilters}>
+      {showHint && <p>{m.relaxHint}</p>}
+      {topicOnly && (
+        <button
+          className="condition-action"
+          type="button"
+          disabled={disabled}
+          onClick={() => {
+            void onEdit({ op: "topic_only" }, (messages) =>
+              messages.topicOnly(topic),
+            );
+          }}
+        >
+          {m.topicOnly(topic)} · {m.matchingDatasets(topicOnlyCount)}
+        </button>
+      )}
+      {choices.map((choice) => (
+        <RemovalChoice
+          key={choice.id}
+          {...{ choice, topic, empty, disabled, onEdit }}
+        />
+      ))}
+    </div>
+  );
+}

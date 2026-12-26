@@ -5,6 +5,11 @@ kind: ConfigMap
 metadata:
   name: {{ $name }}-config
 data:
+  retired-rules.yaml: |
+    apiVersion: 1
+    deleteRules:
+      - {orgId: 1, uid: depositar-image-filesystem-warning}
+      - {orgId: 1, uid: depositar-image-filesystem-critical}
   disk.py: |
     {{- .Files.Get "files/disk.py" | nindent 4 }}
   {{- if .Values.collectLogs }}
@@ -25,12 +30,8 @@ data:
   {{- if include "observability.scrapeWithdrawals" . }}
   eligibility-alert.yaml: |
     {{- .Files.Get "files/eligibility-alert.yaml" | nindent 4 }}
-  {{- end }}
-  {{- if .Values.imageFilesystem.claimName }}
-  image-filesystem.py: |
-    {{- .Files.Get "files/image-filesystem.py" | nindent 4 }}
-  image-filesystem-alerts.yaml: |
-    {{- .Files.Get "files/image-filesystem-alerts.yaml" | nindent 4 }}
+  model-alerts.yaml: |
+    {{- .Files.Get "files/model-alerts.yaml" | nindent 4 }}
   {{- end }}
   {{- if .Values.scrapeK3sCertificates }}
   k3s-certificate-alerts.yaml: |
@@ -77,12 +78,6 @@ data:
       - job_name: product-health
         static_configs:
           - targets: [{{ $name }}-product-health:9809]
-      {{- end }}
-      {{- if .Values.imageFilesystem.claimName }}
-      - job_name: k3s-image-filesystem
-        scrape_timeout: 5s
-        static_configs:
-          - targets: ["127.0.0.1:9808"]
       {{- end }}
       {{- if .Values.scrapeK3sCertificates }}
       - job_name: k3s-certificates

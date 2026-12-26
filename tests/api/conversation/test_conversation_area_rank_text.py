@@ -148,7 +148,11 @@ class AreaPreferenceRankingTests(ConversationHTTPCase):
 
     def ranked(self, language: str, query: str, topic: str, **scoring: Any):
         index = FixtureCatalog(language, **scoring)
-        self.backend.plan = {"kind": "new_search", "topic": topic}
+        self.backend.plan = {
+            "kind": "new_search",
+            "topic": topic,
+            "roles": {"1": "include"},
+        }
         backend_call = self.backend.call
 
         async def call(

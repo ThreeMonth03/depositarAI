@@ -117,14 +117,22 @@ k3s 會自行啟動所有程式，幾分鐘後訪客就能搜尋。**因此請�
 
 每晚更新會先建立新的 slot，也就是一份新的資料集目錄，再將搜尋切換過去。在建立索引之前，它會先在狀態檔中將新的 slot 標示為 `pending`，並在搜尋切換完成後移除這個標示。如果失敗，則會先確認舊的 slot 能正常回應，再移除標示。
 
-如果這項確認也失敗，或每晚更新在途中被中斷，標示就會留下。處理完成之前，無法開始每晚更新或發行新版，每小時的檢查也會停止。只要指令能確認目前由哪個 slot 提供搜尋，你仍可手動移除資料集。請用下列指令確認是否有這種情形：
+如果這項確認也失敗，或每晚更新在途中被中斷，標示就會留下。處理完成之前，無法開始每晚更新或發行新版。如果兩個 slot 使用同一份清單，每小時的檢查仍會移除已設為私人或已刪除的資料集，恢復顯示則要等到處理完成。只要指令能確認目前由哪個 slot 提供搜尋，你仍可手動移除資料集。請用下列指令查看狀態檔：
 
 ```sh
-sudo jq '{active: .active.slot, previous: .previous.slot, pending: .pending.slot}' \
+sudo jq '{active: .active.slot, previous: .previous.slot, retiring: .retiring.slot, pending: .pending.slot}' \
   "$REFRESH_ROOT/refresh.json"
 ```
 
-如果 `pending` 不是 `null`，請完成[修復之前的步驟](#before-you-repair-something)，但不要持有每晚更新的鎖，因為下一個指令會自行取得。`REFRESH_CONFIG` 是[每晚更新的設定檔](nightly-refresh.md#check-it-without-running-it)：
+如果 `retiring` 列出一個 slot，下次更新會完成移除作業。你已經無法換回這份資料集目錄。
+
+如果 `pending` 不是 `null`，請完成[修復之前的步驟](#before-you-repair-something)，但不要持有每晚更新的鎖，因為下一個指令會自行取得。`REFRESH_CONFIG` 是[每晚更新的設定檔](nightly-refresh.md#check-it-without-running-it)。請先檢查移除清單：
+
+```sh
+as_refresh python3 -I -B scripts/depositarai.py withdrawals "$REFRESH_CONFIG" check
+```
+
+如果兩個 API 掛載的清單不同，檢查和切回原本的資料集目錄都會失敗。請保留維護頁，修正掛載設定，讓兩個 API 使用同一個 `inputs.withdrawals` ConfigMap。再次檢查後再切回去：
 
 ```sh
 as_refresh python3 -I -B scripts/depositarai.py k3s-refresh "$REFRESH_CONFIG" --rollback
@@ -185,7 +193,7 @@ as_refresh python3 -I -B scripts/depositarai.py k3s-refresh "$REFRESH_CONFIG" --
 
     ```sh
     K3S_IMAGE_STORE=/var/lib/rancher/k3s
-    python3 -I -B deploy/charts/observability/files/image-filesystem.py reserve "$K3S_IMAGE_STORE"
+    python3 -I -B scripts/operations/image-filesystem.py reserve "$K3S_IMAGE_STORE"
     ```
 
 2. 用 `findmnt --target "$K3S_IMAGE_STORE"` 查詢它位於哪一個磁碟。接著將 `CHECK_ROOT` 設為該磁碟上的資料夾，逐層查看：
@@ -282,4 +290,4 @@ df -h "$data_path"
 7. 磁碟區已經更換，因此須確認[過期的資料仍會刪除](visitor-data.md#set-up-the-deletion)。
 8. 關閉維護頁，並立即搜尋一次。如果沒有結果，就重新顯示維護頁。
 
-<!-- English: 87c290eb7ee9 -->
+<!-- English: eeb4cb547a36 -->

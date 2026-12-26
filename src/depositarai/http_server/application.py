@@ -25,6 +25,8 @@ from depositarai.http_server.request_audit import log_unhandled
 from depositarai.http_server.responses import FailureResponse, Send
 from depositarai.http_server.settings import configure
 
+# Both servers share one Django handler. Each create_app builds its own
+# URL table, and ApplicationMiddleware selects it for each request.
 urlpatterns = ()
 _handler_lock = Lock()
 _handler = None

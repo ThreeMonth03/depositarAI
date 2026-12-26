@@ -900,7 +900,8 @@ test("a stopped conflict without history offers reset alone", async ({
   await expect(input(page)).toBeDisabled();
 });
 
-for (const outcome of ["ready", "failed", "reset"] as const) {
+const outcomes = ["ready", "failed", "reset", "reset refused"] as const;
+for (const outcome of outcomes) {
   test(`checking a stopped search only reads the reply: ${outcome}`, async ({
     page,
   }) => {
@@ -908,6 +909,7 @@ for (const outcome of ["ready", "failed", "reset"] as const) {
     const lookup = Promise.withResolvers<void>();
     const started = Promise.withResolvers<void>();
     const late = await observeLateReply(page, "GET", "/api/session");
+    const resetting = outcome === "reset" || outcome === "reset refused";
     const exchanges = await searchAsGuest(page, {
       reply: async (route) => {
         expect((await route.fetch()).status()).toBe(200);
@@ -916,7 +918,7 @@ for (const outcome of ["ready", "failed", "reset"] as const) {
         await route.abort().catch(() => {});
       },
       lookup: async (route) => {
-        if (outcome === "reset") {
+        if (resetting) {
           const response = await route.fetch();
           started.resolve();
           await lookup.promise;
@@ -936,8 +938,33 @@ for (const outcome of ["ready", "failed", "reset"] as const) {
     expect(exchanges).toHaveLength(1);
     await check.click();
     await started.promise;
-    if (outcome === "reset") {
+    if (resetting) {
+      const deleting = Promise.withResolvers<void>();
+      const finishDelete = Promise.withResolvers<void>();
+      await page.route("**/api/session", async (route) => {
+        if (route.request().method() !== "DELETE") return route.fallback();
+        deleting.resolve();
+        await finishDelete.promise;
+        if (outcome === "reset refused") return route.abort();
+        return route.continue();
+      });
       await page.getByRole("button", { name: "開始新搜尋並保留問題" }).click();
+      await deleting.promise;
+      await expect(check).toBeDisabled();
+      await expect(activeAlert(page)).not.toContainText("正在確認這次搜尋");
+      expect(
+        await page.evaluate(() => sessionStorage.getItem("depositar.search")),
+      ).toBeNull();
+      finishDelete.resolve();
+      if (outcome === "reset refused") {
+        await expect(activeAlert(page)).toContainText("無法確認新搜尋");
+        await expect(check).toBeEnabled();
+        lookup.resolve();
+        await late();
+        await expect(page.locator(".results")).toHaveCount(0);
+        expect(exchanges).toHaveLength(2);
+        return;
+      }
       await expect(input(page)).toBeEnabled();
       await input(page).fill("新的問題");
       lookup.resolve();

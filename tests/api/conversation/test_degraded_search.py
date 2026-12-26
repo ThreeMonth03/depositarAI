@@ -731,7 +731,11 @@ class DegradedHTTPTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.public.has_searches)
 
     async def test_a_full_line_preserves_the_search_for_retry(self):
-        self.backend.plan = {"kind": "new_search", "topic": "water quality"}
+        self.backend.plan = {
+            "kind": "new_search",
+            "topic": "water quality",
+            "roles": {"2024": "include"},
+        }
         first = await self.turn("water quality in 2024")
         self.assertEqual(first.status_code, 200, first.text)
         state = first.json()["state"]
@@ -753,7 +757,7 @@ class DegradedHTTPTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(reply.headers["retry-after"], "2")
         self.assertEqual(self.backend.calls, [])
         self.assertEqual(self.backend.opinion_calls, [])
-        self.backend.plan = {"kind": "refine"}
+        self.backend.plan = {"kind": "refine", "roles": {"CSV": "include"}}
         retry = await self.turn("CSV only", state)
         self.assertEqual(retry.status_code, 200, retry.text)
         updated = retry.json()["state"]

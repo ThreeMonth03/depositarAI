@@ -104,11 +104,95 @@ class ContrastTests(unittest.TestCase):
             self.assertIn(title, examples[0]["evidence"])
 
 
+PLANNER_ROLES = {
+    "climate-year-format-refinement": {
+        0: {"2020到2025年": "include"},
+        1: {"2024年": "include"},
+        2: {"CSV": "include"},
+        3: {"PDF": "also"},
+    },
+    "clear-conditions-independently": {
+        0: {"2024年": "include", "CSV": "include"},
+        1: {"取消年份限制": "remove"},
+        2: {"取消格式限制": "remove"},
+    },
+    "explicit-new-topic-clears-conditions": {
+        0: {"2024年": "include", "CSV": "include"}
+    },
+    "open-ended-time": {
+        0: {"2024年": "include"},
+        1: {"2023年": "include"},
+        2: {"取消年份限制": "remove"},
+    },
+    "roc-year-and-leap-day": {
+        0: {"民國113年": "include"},
+        1: {"2024年2月29日": "include"},
+    },
+    "missing-topic-then-complete-query": {
+        1: {"2024年": "include", "CSV": "include"}
+    },
+    "invalid-date-then-repair": {
+        1: {"2024年2月30日": "include"},
+        2: {"2024年2月29日": "include"},
+    },
+    "unsupported-distance-keeps-year": {
+        0: {"2024年": "include"},
+        1: {"半徑5公里內": "include"},
+    },
+    "rejections-preserve-search": {
+        0: {"2024年": "include"},
+        3: {"CSV": "include"},
+    },
+    "unapplied-recency-then-rejection": {
+        1: {"最近": "include"},
+        3: {"2024年": "include"},
+    },
+    "format-alternatives-then-narrow": {
+        0: {"CSV": "include", "PDF": "include"},
+        1: {"CSV": "only"},
+    },
+    "air-quality-english-pm25": {0: {"2021 年": "include"}},
+    "water-quality-photo-evidence": {0: {"2020 到 2025 年": "include"}},
+    "tainan-historical-map-coverage": {0: {"台南": "include"}},
+    "land-use-shp-zoning": {0: {"SHP": "include"}},
+    "river-quality-csv-confirmed": {
+        0: {"2022 年": "include", "CSV": "include"}
+    },
+    "forest-survey-pdf-top-five": {0: {"PDF": "include"}},
+    "contrast-pond-oxygen": {
+        2: {"Lotus Pond": "include"},
+        3: {"Lotus Pond": "include"},
+    },
+    "contrast-river-flow": {
+        2: {"Dajia River": "include"},
+        3: {"Daan River": "include"},
+    },
+    "contrast-rainfall-year": {
+        0: {"2021 年": "include"},
+        1: {"2022 年": "include"},
+        2: {"2021": "include"},
+        3: {"2022": "include"},
+    },
+    "contrast-tide-station": {
+        0: {"基隆": "include"},
+        1: {"高雄": "include"},
+        2: {"Keelung": "include"},
+        3: {"Kaohsiung": "include"},
+    },
+    "contrast-wind-year": {
+        0: {"2020 年": "include"},
+        1: {"2023 年": "include"},
+        2: {"2020": "include"},
+        3: {"2023": "include"},
+    },
+}
+
+
 class QualityPlanTests(ConversationHTTPCase):
     def test_a_good_planner_gets_every_expected_answer(self):
         for case in json.loads(PLAN.read_text(encoding="utf-8"))["cases"]:
             state = {}
-            for turn in case["turns"]:
+            for index, turn in enumerate(case["turns"]):
                 query, expected = turn["query"], turn["expected"]
                 reason = expected.get("reason", "none")
                 subject = SUBJECTS.search(query)
@@ -121,6 +205,7 @@ class QualityPlanTests(ConversationHTTPCase):
                     if reason == "missing_topic"
                     else ("new_search" if topic else "refine"),
                     "topic": topic,
+                    "roles": PLANNER_ROLES.get(case["id"], {}).get(index, {}),
                 }
                 reply = self.send(query=query, state=state).json()
                 with self.subTest(case=case["id"], query=query):

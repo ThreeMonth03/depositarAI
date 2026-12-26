@@ -263,7 +263,7 @@ class MySiteTests(unittest.TestCase):
 
     def test_a_reservation_names_a_container(self):
         self.assert_refused(
-            "the unknown container rerankre",
+            "requests names an unknown container",
             "--set-string",
             "requests.rerankre.cpu=1",
         )
@@ -279,32 +279,32 @@ class MySiteTests(unittest.TestCase):
                 )
 
     def test_a_reservation_stays_within_the_limit(self):
-        for setting, limit in (
+        for setting, _ in (
             ("web.cpu=1001m", "1"),
             ("web.cpu=2", "1"),
             ("web.memory=513Mi", "512Mi"),
             ("web.memory=1Gi", "512Mi"),
             ("reranker.memory=21Gi", "20Gi"),
         ):
-            name, _, quantity = setting.partition("=")
+            name = setting.partition("=")[0]
             with self.subTest(setting=setting):
                 self.assert_refused(
-                    f"requests.{name} is {quantity}, but the limit is {limit}",
+                    f"requests.{name} is too high",
                     "--set-string",
                     f"requests.{setting}",
                 )
 
     def test_the_index_checks_the_reservations_of_the_finished_site(self):
-        for profile, setting, limit in (
+        for profile, setting, _ in (
             (START, "web.memory=1Gi", "512Mi"),
             (START, "web-nginx.cpu=501m", "500m"),
             ((), "antibot.cpu=1", "500m"),
             ((), "answer-model.memory=17Gi", "16Gi"),
         ):
-            name, _, quantity = setting.partition("=")
+            name = setting.partition("=")[0]
             with self.subTest(setting=setting):
                 self.assert_refused(
-                    f"requests.{name} is {quantity}, but the limit is {limit}",
+                    f"requests.{name} is too high",
                     *profile,
                     "--set",
                     "onlyIndex=true",

@@ -263,8 +263,7 @@ def test_ordinary_search_visits_only_the_five_working_steps(monkeypatch):
 def test_main_wiring_cannot_send_ordinary_plans_to_count(tmp_path):
     plan = rows()
     plan[2]["next"] = {"judged": "agents", "refused": "end"}
-    plan[4]["next"]["planned"] = "count"
-    del plan[4]["next"]["count"]
+    plan[4]["next"] |= {"planned": "count", "count": "apply"}
     (tmp_path / "flow.yaml").write_text(yaml.safe_dump({"message": plan}))
     with pytest.raises(
         SettingsError, match=r"row 5: next\.planned.*CountCatalog"
@@ -310,7 +309,7 @@ def test_without_count_the_original_planner_browses_by_format(monkeypatch):
         "depositarai.api.conversation.execute.periods.sealed_bundle",
         lambda _: browse_bundle(),
     )
-    backend.plan = {"kind": "new_search"}
+    backend.plan = {"kind": "new_search", "roles": {"CSV": "include"}}
     request = TurnRequest(query="How many datasets have a CSV file?")
     reply = asyncio.run(engine.turn(request, "test"))
     assert reply.state.browse and reply.search
@@ -719,7 +718,7 @@ def test_each_piece_can_be_replaced(name, monkeypatch):
     reply = asyncio.run(engine.turn(request, "test"))
     assert len(seen) == 1
     assert reply.status == "ok"
-    if name in {"answer", "plain", "search"}:
+    if name in {"answer", "count", "plain", "search"}:
         assert reply.message == "Open"
     else:
         assert reply.state.topic == "氣候"
@@ -737,7 +736,7 @@ async def _substitute(name, turn, value):
     if name == "plan":
         return "planned", PlannerDecision(value, Reply("new_search", "氣候"))
     if name == "count":
-        return "search", value._replace(plan=Reply("new_search", "氣候"))
+        return "answered", turn.response("ok", "Open", reason="catalog_count")
     if name in {"apply", "edit"}:
         plan = executed_plan(
             request.state, SearchState(topic="氣候"), "new_search"
@@ -1374,7 +1373,7 @@ def test_the_picture_leads_from_a_message_to_the_summary():
         "summary_collect summary_write summary_check overview"
     )
     assert "step_plan -->|no plan| step_plain" in shown
-    assert "step_count --> step_apply" in shown
+    assert "step_count --> step_apply" not in shown
     assert "<br>Can end here: refused<br>Models: scope, answer" in shown
 
 

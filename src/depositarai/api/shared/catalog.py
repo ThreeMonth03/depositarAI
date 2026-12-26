@@ -97,7 +97,9 @@ def _file_texts(path: Path, manifest_sha256: str):
 @lru_cache(maxsize=1)
 def _public_keys(settings: Settings):
     bundle = sealed_bundle(settings)
-    return public_key_index(bundle.documents, bundle.identifiers)
+    return public_key_index(
+        bundle.documents, bundle.identifiers, bundle.display
+    )
 
 
 def public_keys(settings: Settings):

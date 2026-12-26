@@ -1,4 +1,4 @@
-"""Render native APISIX counters and the busy-turn refund that undoes them;
+"""Render native APISIX counters and the refund that undoes them;
 the adapter supplies validated request variables.
 """
 
@@ -123,10 +123,10 @@ def render_counter(config: EntryQuotas, *, session: bool = False):
 
 
 def render_refund(config: EntryQuotas, *, session: bool = False):
-    """Name every counter of the route, in rule order, for a proven refund.
+    """Name every counter of the route, in rule order.
 
-    The website proves a turn the API never admitted, or a session it had
-    no room to create.
+    A shared refusal releases only earlier rules. The website can prove
+    that a turn never started or that it had no room for a session.
     """
     rules = render_counter(config, session=session)["rules"]
     return {"counters": [rule["key"] for rule in rules], **REDIS}

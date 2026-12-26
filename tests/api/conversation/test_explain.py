@@ -226,6 +226,7 @@ def test_withdrawn_stops_before_search(site):
 
 
 def test_excluded_before_recall(site):
+    site.plan["roles"] = {"PDF": "include"}
     assert run(site, query="找雨量資料，只要 PDF") == {
         "reason": "condition",
         "condition": "formats",
@@ -363,6 +364,7 @@ def test_order_without_scores(site):
 
 def test_browse_limit(site):
     site.plan["topic"] = None
+    site.plan["roles"] = {"CSV": "include"}
     assert run(site, query="只要 CSV") == {"reason": "newest", "limit": 1}
     assert not site.traces
 

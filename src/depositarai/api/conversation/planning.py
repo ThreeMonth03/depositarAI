@@ -10,20 +10,29 @@ from enum import StrEnum
 from functools import partial
 from typing import ClassVar, NamedTuple
 
+from depositarai.api.retrieval.schemas import (
+    CatalogCondition,
+    ExtensionCondition,
+    FormatCondition,
+)
 from depositarai.api.shared.admission import Busy
 from depositarai.api.shared.backend import (
     BackendFailure,
     observe_stage,
 )
+from depositarai.api.shared.dates import Interval
 from depositarai.api.shared.model_calls import planner_attempt
 from depositarai.api.shared.stages import Action, record_planning, stage_status
-from depositarai.catalog.choices import CHOICES
+from depositarai.catalog.choices import CHOICES, Choice
 from depositarai.catalog.policy import catalog_label
+from depositarai.catalog.search_terms import count_subject, phrase_core
+from depositarai.conditions.query import is_area_preference
 from depositarai.http_server.request_audit import log_diagnostic
 
 from . import catalog_answers, cues
 from .context import TurnContext
-from .execute.periods import count_catalog
+from .execute.periods import CountTopic, count_catalog
+from .execute.ranking_text import area_names
 from .execute.search import topic_forms
 from .execute.shown_record import (
     ANSWER_TIMEOUT_S,
@@ -32,6 +41,7 @@ from .execute.shown_record import (
 )
 from .flow import MessagePiece
 from .message import Judged, MessageReading, rejected
+from .notices import area_label
 from .translation import needs_translation
 from .turn.apply import apply_roles
 from .turn.ask import (
@@ -40,6 +50,7 @@ from .turn.ask import (
     Reply,
     list_request,
     planner_request,
+    planner_slots,
     read_list,
     read_reply,
 )
@@ -47,6 +58,7 @@ from .turn.mentions import (
     MAX_MENTIONS,
     Mention,
     says_more,
+    words_beside,
 )
 from .turn.roles import (
     COUNT_KINDS,
@@ -54,6 +66,7 @@ from .turn.roles import (
     SEARCH_KINDS,
     plain_roles,
 )
+from .turn.wording import refusal
 from .wire.public_replies import MESSAGES
 from .wire.turn_replies import TurnResponse
 from .wire.types import SearchState, ShownRecord, TurnRequest
@@ -80,6 +93,7 @@ class PlanUnavailableError(Exception):
 
 
 class PlannerRetry(StrEnum):
+    POSSIBLE_SEARCH = "place and period without a subject"
     UNREADABLE = "unreadable reply"
     NO_CHANGE = "refinement without a change"
     FOREIGN_TOPIC = "topic from elsewhere"
@@ -96,6 +110,8 @@ class _Try:
 
 
 def _second_try(doubt: str, titles: dict[int, str], state: SearchState):
+    if doubt == PlannerRetry.POSSIBLE_SEARCH:
+        return _Try(titles)
     if doubt == PlannerRetry.NO_CHANGE:
         return _Try(titles, note="unchanged")
     if doubt == PlannerRetry.UNREADABLE:
@@ -116,6 +132,8 @@ def _doubt(
     """Return why a reply isn't used at once, or nothing."""
     if reply.foreign_topic:
         return PlannerRetry.FOREIGN_TOPIC
+    if reply.reread:
+        return PlannerRetry.POSSIBLE_SEARCH
     # Only the message can get itself refused, not a title.
     if reply.kind == "unsafe" and any(asked.shown.values()):
         return PlannerRetry.REFUSED_WITH_TITLES
@@ -133,7 +151,10 @@ def _spare(reply: Reply | None, doubt: str, asked: _Try):
 
     A title may have steered its kind and its roles as well as its topic.
     """
-    harmless = doubt == PlannerRetry.NO_CHANGE or not any(asked.shown.values())
+    harmless = doubt in {
+        PlannerRetry.NO_CHANGE,
+        PlannerRetry.POSSIBLE_SEARCH,
+    } or not any(asked.shown.values())
     return reply if harmless else None
 
 
@@ -178,6 +199,17 @@ class PlanSearch(MessagePiece[Judged, TurnRequest]):
         if not value.allowed_kinds:
             return "refused", rejected(turn, "off_topic")
         request, state = turn.request, value.read.state
+        # Once the subject check accepts a dataset ID, its identity is
+        # settled by the catalog. No planner needs to interpret its digits.
+        if (
+            "new_search" in value.allowed_kinds
+            and not value.refusal_if_no_plan
+            and (ids := value.read.reference_ids)
+        ):
+            return "planned", PlannerDecision(
+                value._replace(exact_ids=ids),
+                Reply(kind="new_search", topic=request.query),
+            )
         if (
             state.topic
             and cues.requests_file_rows(request.query)
@@ -281,7 +313,7 @@ class PlanSearch(MessagePiece[Judged, TurnRequest]):
                 if not spare:
                     raise
                 return spare
-            if reply and not doubt:
+            if reply and (not doubt or doubt == PlannerRetry.POSSIBLE_SEARCH):
                 return reply
             spare = spare or _spare(reply, doubt, second)
         if spare:
@@ -330,8 +362,9 @@ class PlanSearch(MessagePiece[Judged, TurnRequest]):
 
 
 _REFUSAL = (
-    "請你另開新搜尋，寫出要統計的資料集主題或條件。",
-    "Start a new search and specify the dataset topic or filters to count.",
+    "我無法依「{}」計算有幾筆資料集。請開始新的搜尋，重新說明主題和條件。",
+    "I can’t count datasets by “{}”. Please start a new search and give "
+    "the topic and the filters again.",
 )
 
 
@@ -343,64 +376,160 @@ def _count_topic(topic: str, kind: str):
         )
         if cues.literal_text(topic) in map(cues.literal_text, label):
             return ""
-    subject = re.sub(r"(?:資料集?|\s+data(?:sets?)?)$", "", topic, flags=re.I)
-    return subject.rstrip() or topic
+    return count_subject(topic)
 
 
 def catalog_kinds(state: SearchState, previous: Sequence[object]):
     """Offer counts when the catalog step can answer them."""
+    if state.has_search:
+        return (*KINDS, "count")
     return (
         (*KINDS, *COUNT_KINDS)
-        if independent_search(state, previous)
+        if state == SearchState() and not previous
         else KINDS
     )
 
 
-def independent_search(state: SearchState, previous: Sequence[object]):
-    """A catalog question can only start a search of its own."""
-    return state == SearchState() and not previous
+def _independent_count(
+    request: TurnRequest, read: MessageReading, reply: Reply
+):
+    """A complete question can set its own scope without changing the page."""
+    if not read.state.has_search:
+        return False
+    query = cues.literal_text(request.query)
+    if re.search(r"\bwhole catalog\b|整個資料集目錄", query):
+        return True
+    fields = {
+        item.field
+        for key, item in planner_slots(
+            read.condition_mentions, read.state
+        ).items()
+        if item.values and reply.roles.get(key) in {"include", "from", "until"}
+    }
+    return bool(reply.topic and {"place", "time"} <= fields)
 
 
-def _scope(request: TurnRequest, read: MessageReading, reply: Reply):
-    """Require an independent question with every filter accounted for."""
-    if reply.record or not independent_search(
-        read.state, request.previous_dataset_ids
+def _refuses_topic(query: str, read: MessageReading, topic: str):
+    """Check the subject outside numbered conditions, even when copied back."""
+    if not topic:
+        return False
+    subject = cues.literal_text(phrase_core(topic))
+    for part in words_beside(query, read.condition_mentions):
+        text = cues.literal_text(part)
+        for match in re.finditer(re.escape(subject), text):
+            if (
+                refusal(text[: match.start()], text[match.end() :])
+                == "exclude"
+            ):
+                return True
+    return False
+
+
+def count_scope(request: TurnRequest, read: MessageReading, reply: Reply):
+    """Build the count topic and filters, or refuse an unsafe scope."""
+    current = read.state
+    if (
+        reply.record
+        or request.record_question
+        or cues.stated_rank(request.query)
     ):
         return None
+    if not current.has_search and request.previous_dataset_ids:
+        return None
+    topic = _scope_topic(request, read, reply)
+    if topic is None:
+        return None
+    if _refuses_topic(request.query, read, topic):
+        return None
+    return _count_filters(read, reply, _count_topic(topic, reply.kind))
+
+
+def _scope_topic(request: TurnRequest, read: MessageReading, reply: Reply):
+    current = read.state
     topic = reply.topic or ""
-    if topic and (
-        not catalog_label(topic)
-        or cues.literal_text(topic) not in cues.literal_text(request.query)
+    if not current.has_search or _independent_count(request, read, reply):
+        if topic and (
+            not catalog_label(topic)
+            or cues.literal_text(topic) not in cues.literal_text(request.query)
+        ):
+            return None
+        return topic
+    if current.unapplied_time or current.place_choices:
+        return None
+    if topic and cues.literal_text(phrase_core(topic)) != cues.literal_text(
+        phrase_core(current.topic)
     ):
         return None
-    topic = _count_topic(topic, reply.kind)
-    mentions = read.condition_mentions
+    return current.topic
+
+
+def _count_problem(request: TurnRequest, read: MessageReading, reply: Reply):
+    """Name the unresolved condition in the visitor's own words."""
+    topic = reply.topic or read.state.topic
+    if _refuses_topic(request.query, read, topic):
+        return topic
+    if read.state.unapplied_time:
+        return read.state.unapplied_time.text
+    if read.state.place_choices:
+        return "、".join(read.state.place_choices)
+    for key, item in planner_slots(
+        read.condition_mentions, read.state
+    ).items():
+        if (
+            reply.roles.get(key) in {None, "unsure", "remove"}
+            or not item.values
+        ):
+            return item.text
+    if read.condition_mentions:
+        return " / ".join(item.text for item in read.condition_mentions)
+    return topic or request.query
+
+
+def _count_filters(read: MessageReading, reply: Reply, topic: str):
+    # A count adds a test, even when an edit would replace an old filter
+    # or join two formats with OR. Keep both tests for the catalog scan.
+    if len(read.condition_mentions) > MAX_MENTIONS:
+        return None
+    mentions = planner_slots(read.condition_mentions, read.state)
+    if mentions.keys() != reply.roles.keys():
+        return None
     if not mentions:
         return SearchState(topic=topic)
-    applied = apply_roles(
-        read.state, mentions, reply.roles, topic, "new_search"
-    )
-    if applied.needs_topic or "notice" in applied.placed.values():
+    if {"remove", "unsure"}.intersection(reply.roles.values()):
         return None
-    if (
-        set(reply.roles.values()) <= {"include", "only"}
-        and len({m.field for m in mentions}) == len(mentions)
-        and applied.state.topic == topic
-        and not applied.state.unapplied_time
-        and set(applied.placed.values()) == {"state"}
-    ):
-        return applied.state
-    return replace(reply, kind="new_search", topic=topic or None)
+    roles = {
+        str(n): "include"
+        if reply.roles[key] in {"also", "only"}
+        else reply.roles[key]
+        for n, key in enumerate(mentions, 1)
+    }
+    core = phrase_core(topic)
+    applied = apply_roles(
+        SearchState(),
+        tuple(mentions.values()),
+        roles,
+        core,
+        "new_search",
+    )
+    if applied.needs_topic or applied.state.unapplied_time:
+        return None
+    if set(applied.placed.values()) - {"state", "topic"}:
+        return None
+    if applied.state.topic != core:
+        return None
+    return applied.state.updated({"topic": topic})
 
 
 async def _count_forms(turn: TurnContext[TurnRequest], topic: str):
-    """Count only the subject and its main translation, in that order."""
+    """Keep the visitor’s spelling and the main translation for display."""
     if not topic:
         return ()
-    if turn.settings.literal_search:
-        return (topic,)
-    forms = await topic_forms(turn, topic)
-    return (topic, *forms[:1])
+    core = phrase_core(topic)
+    translated = (
+        () if turn.settings.literal_search else await topic_forms(turn, core)
+    )
+    forms = (core, *translated[:1])
+    return tuple(dict.fromkeys((topic, *forms)))
 
 
 def _topic_basis(forms: tuple[str, ...], lang: int):
@@ -411,29 +540,72 @@ def _topic_basis(forms: tuple[str, ...], lang: int):
     return f"標題或描述包含{words}"
 
 
+def _group_basis(
+    group: CatalogCondition | FormatCondition | ExtensionCondition,
+    label: str,
+    lang: int,
+    choice: Choice | None = None,
+):
+    def display(value: str):
+        if choice and value in choice.value_labels:
+            return choice.value_labels[value][lang]
+        return value
+
+    joiner = (" 和 ", " and ")[lang] if group.mode == "all" else " / "
+    included = joiner.join(map(display, group.include))
+    without = label + ("不含 ", " not ")[lang]
+    excluded = [without + display(value) for value in group.exclude]
+    return [*([f"{label} {included}"] if included else []), *excluded]
+
+
+def _period_basis(period: Interval, lang: int):
+    start, end = period.start, period.end
+    if start and end:
+        value = start if start == end else f"{start}–{end}"
+        return (f"時間 {value}", f"period {value}")[lang]
+    if start:
+        return (f"時間從 {start} 起", f"period from {start}")[lang]
+    return (f"時間到 {end} 為止", f"period until {end}")[lang]
+
+
+def _filters_basis(state: SearchState, lang: int):
+    if state.time:
+        yield _period_basis(state.time, lang)
+    if state.place:
+        area = state.place.replace("prefer:", "county:")
+        name = area_label(area)
+        if lang and area.startswith("county:"):
+            _, english = area_names(area.partition(":")[2])
+            name = english or name
+        yield name
+    if state.formats:
+        yield from _group_basis(state.formats, ("格式", "format")[lang], lang)
+    if state.extensions:
+        yield from _group_basis(
+            state.extensions, ("副檔名", "file suffix")[lang], lang
+        )
+    for choice in CHOICES:
+        if group := getattr(state, choice.name):
+            yield from _group_basis(group, choice.label[lang], lang, choice)
+
+
 def _basis(
-    state: SearchState,
-    forms: tuple[str, ...],
-    mentions: tuple[Mention, ...],
+    states: tuple[SearchState, ...],
+    subject: CountTopic,
     lang: int,
 ):
-    """Name the topic and the filters of a count in one line."""
-    parts = []
-    if forms:
-        parts.append(_topic_basis(forms, lang))
-    for item in mentions:
-        if item.field == "formats" and state.formats:
-            label = ("格式", "format")[lang]
-            parts.append(f"{label} {' / '.join(state.formats.include)}")
-        elif item.field == "time" and state.time:
-            label = ("時間", "period")[lang]
-            start, end = state.time.start or "…", state.time.end or "…"
-            parts.append(
-                f"{label} {start}" + (f"–{end}" if end != start else "")
-            )
-        else:
-            parts.append(item.text)
-    return ("，", ", ")[lang].join(parts)
+    """Name the topic and every condition used in the catalog scan."""
+    parts = [_topic_basis(subject.forms, lang)] if subject.forms else []
+    if subject.reference_ids:
+        topic = states[-1].topic
+        parts = [
+            f"資料集識別碼「{topic}」"
+            if not lang
+            else f"dataset reference “{topic}”"
+        ]
+    for state in states:
+        parts.extend(_filters_basis(state, lang))
+    return ("，", ", ")[lang].join(dict.fromkeys(parts))
 
 
 class CountCatalog(MessagePiece[PlannerDecision, TurnRequest]):
@@ -441,6 +613,8 @@ class CountCatalog(MessagePiece[PlannerDecision, TurnRequest]):
 
     Input = PlannerDecision
     possible_models = ("answer",)
+    # Older site flows still connect this former fallback.
+    optional = ("search",)
     Output: ClassVar[dict[str, type]] = {
         "answered": TurnResponse,
         "search": PlannerDecision,
@@ -457,27 +631,40 @@ class CountCatalog(MessagePiece[PlannerDecision, TurnRequest]):
             if turn.locale
             else needs_translation(turn.request.query)
         )
-        scope = _scope(turn.request, read, reply)
-        if isinstance(scope, Reply):
-            return "search", value._replace(plan=scope)
+        scope = count_scope(turn.request, read, reply)
         if scope is None:
             record_planning("Check", {"action": Action.CLARIFY, "fields": []})
             return "answered", turn.response(
                 "clarification_required",
-                _REFUSAL[lang],
+                _REFUSAL[lang].format(
+                    _count_problem(turn.request, read, reply)
+                ),
                 reason="catalog_count",
             )
         fields = [item.field for item in read.condition_mentions]
         record_planning("Check", {"action": Action.COUNT, "fields": fields})
-        forms = await _count_forms(turn, scope.topic)
+        reference_ids = await catalog_answers.reference(
+            turn.settings, scope.topic
+        )
+        forms = () if reference_ids else await _count_forms(turn, scope.topic)
+        subject = CountTopic(forms, reference_ids)
+        within = None
+        if read.state != SearchState() and not _independent_count(
+            turn.request, read, reply
+        ):
+            within = read.state
+            if is_area_preference(within.place):
+                within = within.with_place(None)
+        states = (within, scope) if within else (scope,)
         answer = await asyncio.to_thread(
             count_catalog,
             turn.settings,
             scope,
-            forms,
+            subject,
             reply.kind,
             lang,
-            _basis(scope, forms, read.condition_mentions, lang),
+            _basis(states, subject, lang),
+            within=within,
         )
         return "answered", turn.response(
             "ok",

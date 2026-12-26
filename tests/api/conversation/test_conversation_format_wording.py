@@ -108,8 +108,12 @@ class ConversationHTTPTests(ConversationHTTPCase):
             ("副檔名 .bak 的請剔除", "extensions", "bak"),
         ):
             with self.subTest(clause=clause):
-                self.backend.plan = {**PLAN, "topic": "木材密度"}
-                self.assert_retrieved_conditions(
+                self.backend.plan = {
+                    **PLAN,
+                    "topic": "木材密度",
+                    "roles": {"1": "exclude"},
+                }
+                self.assert_first_retrieval_fields(
                     f"找木材密度，{clause}",
                     {},
                     "木材密度",
@@ -170,21 +174,38 @@ class ConversationHTTPTests(ConversationHTTPCase):
 
     def test_a_format_and_a_suffix_stay_apart(self):
         state = {"topic": "水質"}
-        for query, formats, suffixes in (
-            ("只要 CSV，副檔名限 .tsv", ["CSV"], format_state(["tsv"])),
-            ("找 .abc123", None, format_state(["abc123"])),
+        for query, roles, formats, suffixes in (
+            (
+                "只要 CSV，副檔名限 .tsv",
+                {"CSV": "include", ".tsv": "include"},
+                ["CSV"],
+                format_state(["tsv"]),
+            ),
+            (
+                "找 .abc123",
+                {".abc123": "include"},
+                None,
+                format_state(["abc123"]),
+            ),
             (
                 "我要 CSV 格式的資料，副檔名不要 .zip",
+                {"CSV": "include", ".zip": "exclude"},
                 ["CSV"],
                 format_state(exclude=["zip"]),
             ),
             (
                 "要 GeoJSON 的資料，但副檔名不要 zip",
+                {"GeoJSON": "include", "zip": "exclude"},
                 ["GEOJSON"],
                 format_state(exclude=["zip"]),
             ),
         ):
-            self.backend.plan = {**PLAN, "kind": "refine", "topic": None}
+            self.backend.plan = {
+                **PLAN,
+                "kind": "refine",
+                "topic": None,
+                "roles": roles,
+            }
             with self.subTest(query=query):
                 value = self.send(query=query, state=state).json()
                 self.assertEqual("ok", value["status"])
@@ -196,7 +217,12 @@ class ConversationHTTPTests(ConversationHTTPCase):
                 self.assertEqual(suffixes, value["state"]["extensions"])
 
     def test_named_format_does_not_supply_extension_evidence(self):
-        self.backend.plan = {**PLAN, "kind": "refine", "topic": None}
+        self.backend.plan = {
+            **PLAN,
+            "kind": "refine",
+            "topic": None,
+            "roles": {"CSV": "include"},
+        }
         value = self.send(
             query="只留 CSV 格式", state={"topic": "水質"}
         ).json()
@@ -226,7 +252,6 @@ class ConversationHTTPTests(ConversationHTTPCase):
         self.assertEqual(self.backend.calls, [])
 
     def test_a_requirement_and_an_exclusion_hold_together(self):
-        self.backend.plan = {**PLAN, "topic": "河川水質"}
         for query, excluded in (
             ("找 2021 年的河川水質資料，格式限 CSV，排除 ZIP", ["ZIP"]),
             ("找 2021 年的河川水質資料，格式限 CSV排除 ZIP", ["ZIP"]),
@@ -239,6 +264,15 @@ class ConversationHTTPTests(ConversationHTTPCase):
         ):
             with self.subTest(query=query):
                 self.backend.calls.clear()
+                self.backend.plan = {
+                    **PLAN,
+                    "topic": "河川水質",
+                    "roles": {
+                        "2021 年": "include",
+                        "CSV": "include",
+                        **dict.fromkeys(excluded or [".zip"], "exclude"),
+                    },
+                }
                 value = self.send(query=query).json()
                 self.assertEqual("ok", value["status"], value)
                 expected = format_state(["CSV"], exclude=excluded)
@@ -263,6 +297,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
                 self.backend.plan = {
                     **PLAN,
                     "topic": "river water" if query.isascii() else "河川水質",
+                    "roles": {"1": "include"},
                 }
                 value = self.send(query=query).json()
                 self.assertEqual("ok", value["status"], value["message"])
@@ -290,9 +325,9 @@ class ConversationHTTPTests(ConversationHTTPCase):
                 self.backend.plan = {
                     "kind": "refine",
                     "topic": None,
-                    "roles": {word: "only"},
+                    "roles": {word: "only", "2": "include"},
                 }
-                self.assert_condition_search(
+                self.assert_only_retrieval_conditions(
                     query,
                     state,
                     formats=format_state([name]),
@@ -306,15 +341,23 @@ class ConversationHTTPTests(ConversationHTTPCase):
             ("找林地樣區影像的壓縮檔", "林地樣區影像", "壓縮檔"),
         ):
             with self.subTest(query=query):
-                self.backend.plan = {**PLAN, "topic": topic}
-                reply = self.assert_condition_search(query)
+                self.backend.plan = {
+                    **PLAN,
+                    "topic": topic,
+                    "roles": {"1": "include"},
+                }
+                reply = self.assert_only_retrieval_conditions(query)
                 self.assertIn(
                     f"未套用的條件：{name}。", "".join(reply["notices"])
                 )
 
     def test_supported_file_filter_survives_an_unavailable_format(self):
-        self.backend.plan = {**PLAN, "topic": "河岸植生調查"}
-        result = self.assert_condition_search(
+        self.backend.plan = {
+            **PLAN,
+            "topic": "河岸植生調查",
+            "roles": {"CSV": "include", "WEBP": "include"},
+        }
+        result = self.assert_only_retrieval_conditions(
             "找河岸植生調查，要有 CSV 及 WEBP",
             formats=format_state(["CSV"]),
         )
@@ -327,7 +370,11 @@ class ConversationHTTPTests(ConversationHTTPCase):
         ):
             with self.subTest(state=state):
                 kind = "refine" if state else "new_search"
-                self.backend.plan = {"kind": kind, "topic": None}
+                self.backend.plan = {
+                    "kind": kind,
+                    "topic": None,
+                    "roles": {"WEBP": "include"},
+                }
                 result = self.send(query="改成 WEBP", state=state).json()
                 self.assertEqual(status, result["status"])
                 self.assertEqual(
@@ -337,7 +384,11 @@ class ConversationHTTPTests(ConversationHTTPCase):
                 self.assertIsNone(result["state"]["formats"])
 
     def test_supported_format_only_browses_by_format(self):
-        self.backend.plan = {"kind": "new_search", "topic": None}
+        self.backend.plan = {
+            "kind": "new_search",
+            "topic": None,
+            "roles": {"1": "include"},
+        }
         for query in ("只要 HEIC", "改成 WAV", "Switch to KML."):
             with self.subTest(query=query):
                 result = self.send(query=query, state={}).json()
@@ -347,7 +398,11 @@ class ConversationHTTPTests(ConversationHTTPCase):
                 self.assertEqual([], result["notices"])
 
     def test_plural_format_in_a_dataset_request_is_grounded(self):
-        self.backend.plan = {**PLAN, "topic": "moth surveys"}
-        self.assert_condition_search(
+        self.backend.plan = {
+            **PLAN,
+            "topic": "moth surveys",
+            "roles": {"PDFs": "include"},
+        }
+        self.assert_only_retrieval_conditions(
             "Which PDFs cover moth surveys?", formats=format_state(["PDF"])
         )

@@ -36,7 +36,10 @@ from depositarai.api.shared.catalog import (
     withdrawals,
 )
 from depositarai.api.shared.config import Settings
-from depositarai.api.shared.identifiers import verified_public_keys
+from depositarai.api.shared.identifiers import (
+    reference_kind,
+    verified_public_keys,
+)
 from depositarai.api.shared.schemas import StrictModel
 from depositarai.catalog.choices import Text
 from depositarai.catalog.coverage import dated_versions
@@ -190,6 +193,14 @@ async def _public_keys(settings: Settings, message: str):
     except (BundleError, EligibilityError, OSError):
         return ()
     return verified_public_keys(index, message, withdrawn)
+
+
+async def reference(settings: Settings, message: str):
+    """Resolve a complete reference before interpreting its metadata."""
+    if not (kind := reference_kind(message)):
+        return ()
+    keys = await _public_keys(settings, message)
+    return tuple(dict.fromkeys(k.dataset_id for k in keys if k.kind == kind))
 
 
 async def named(settings: Settings, message: str):

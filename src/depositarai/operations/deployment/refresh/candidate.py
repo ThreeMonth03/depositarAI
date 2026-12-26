@@ -157,7 +157,7 @@ def build_candidate(
     spec = candidate_spec(spec, claim, candidate)
     root = Path(cfg["root"])
     progress.stage = "retire_previous"
-    retirement.retire(cluster, cfg, state, root, progress)
+    retirement.retire(cluster, cfg, state, save, progress)
     remaining(cluster.deadline, 1)
     progress.stage = "stage_candidate"
     state.update(previous=None, pending=candidate)

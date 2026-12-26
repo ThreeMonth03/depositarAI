@@ -52,6 +52,20 @@ def paired(before, after, judgments):
 
 
 class ComparisonTests(unittest.TestCase):
+    def test_comparison_reports_different_capture_dates(self):
+        before = capture(survey(["reed"], {"reed": "relevant"}))
+        after = capture(survey(["reed"], None))
+        before["capture_dates"] = ["2026-12-01"]
+        after["capture_dates"] = ["2026-12-02"]
+        result = compare(before, after, plan_for(before))
+        self.assertTrue(result["different_dates"])
+        self.assertEqual(
+            result["capture_dates"], [["2026-12-01"], ["2026-12-02"]]
+        )
+        after["capture_dates"] = ["2026-02-30"]
+        with self.assertRaises(ValueError):
+            compare(before, after, plan_for(before))
+
     def test_first_card_all_gains_or_all_losses(self):
         pool = {"reed": "relevant", "moss": "irrelevant"}
         before = capture(*(survey(["moss"], pool, n) for n in range(1, 5)))

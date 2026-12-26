@@ -1,0 +1,198 @@
+[
+  {
+    "card": {
+      "rank": 1,
+      "dataset_id": "00000000-0000-4000-8000-000000000005",
+      "title": "河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質",
+      "url": "https://data.depositar.io/dataset/long-title",
+      "snippet": "雨量、溫度與觀測站 metadata",
+      "organization_title": "研究室",
+      "licence": {
+        "id": "cc-by"
+      },
+      "file_count": 1,
+      "resource_formats": ["CSV"],
+      "metadata_modified": "2026-01-02T00:00:00",
+      "temporal_coverage": {
+        "start": null,
+        "end": null,
+        "status": "absent",
+        "source": "metadata"
+      },
+      "notes": [
+        {
+          "condition": "file_access",
+          "value": "none"
+        }
+      ],
+      "presentation": {
+        "missing_links": ["測站 CSV"]
+      },
+      "inferred_language": "zho",
+      "resource_context": [],
+      "condition_status": "not_checked",
+      "condition_parts": {},
+      "file_access": "none",
+      "citation": {
+        "author": "林小明"
+      }
+    },
+    "text": "[\n  {\n    \"id\": \"00000000-0000-4000-8000-000000000005\",\n    \"type\": \"dataset\",\n    \"title\": \"河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質河川水質\",\n    \"URL\": \"https://data.depositar.io/dataset/long-title\",\n    \"author\": [\n      {\n        \"literal\": \"林小明\"\n      }\n    ],\n    \"publisher\": \"研究室\",\n    \"accessed\": {\n      \"date-parts\": [\n        [\n          2026,\n          12,\n          24\n        ]\n      ]\n    }\n  }\n]"
+  },
+  {
+    "card": {
+      "rank": 2,
+      "dataset_id": "00000000-0000-4000-8000-000000000004",
+      "title": "湖泊水質 00000000-0000-4000-8000-000000000001",
+      "url": "https://data.depositar.io/dataset/rain",
+      "snippet": "雨量、溫度與觀測站 metadata",
+      "organization_title": "研究室",
+      "licence": {
+        "id": "cc-by"
+      },
+      "file_count": 1,
+      "resource_formats": ["CSV"],
+      "metadata_modified": "2026-01-02T00:00:00",
+      "temporal_coverage": {
+        "start": null,
+        "end": null,
+        "status": "absent",
+        "source": "metadata"
+      },
+      "notes": [
+        {
+          "condition": "file_access",
+          "value": "none"
+        }
+      ],
+      "presentation": {
+        "missing_links": ["測站 CSV"]
+      },
+      "resource_context": [],
+      "condition_status": "not_checked",
+      "condition_parts": {},
+      "file_access": "none",
+      "citation": {
+        "author": "林小明"
+      }
+    },
+    "text": "[\n  {\n    \"id\": \"00000000-0000-4000-8000-000000000004\",\n    \"type\": \"dataset\",\n    \"title\": \"湖泊水質 00000000-0000-4000-8000-000000000001\",\n    \"URL\": \"https://data.depositar.io/dataset/rain\",\n    \"author\": [\n      {\n        \"literal\": \"林小明\"\n      }\n    ],\n    \"publisher\": \"研究室\",\n    \"accessed\": {\n      \"date-parts\": [\n        [\n          2026,\n          12,\n          24\n        ]\n      ]\n    }\n  }\n]"
+  },
+  {
+    "card": {
+      "rank": 3,
+      "dataset_id": "00000000-0000-4000-8000-000000000003",
+      "title": "湖泊水質",
+      "url": "https://data.depositar.io/dataset/lake",
+      "snippet": "雨量、溫度與觀測站 metadata",
+      "organization_title": "研究室",
+      "licence": {
+        "id": "cc-by"
+      },
+      "file_count": 1,
+      "resource_formats": ["CSV"],
+      "metadata_modified": "2026-01-02T00:00:00",
+      "temporal_coverage": {
+        "start": null,
+        "end": null,
+        "status": "absent",
+        "source": "metadata"
+      },
+      "notes": [
+        {
+          "condition": "file_access",
+          "value": "none"
+        }
+      ],
+      "presentation": {
+        "missing_links": ["測站 CSV"]
+      },
+      "resource_context": [],
+      "condition_status": "not_checked",
+      "condition_parts": {},
+      "file_access": "none",
+      "citation": {
+        "author": "林小明",
+        "doi": "10.5555/lake(2)"
+      }
+    },
+    "text": "[\n  {\n    \"id\": \"00000000-0000-4000-8000-000000000003\",\n    \"type\": \"dataset\",\n    \"title\": \"湖泊水質\",\n    \"URL\": \"https://data.depositar.io/dataset/lake\",\n    \"author\": [\n      {\n        \"literal\": \"林小明\"\n      }\n    ],\n    \"publisher\": \"研究室\",\n    \"DOI\": \"10.5555/lake(2)\",\n    \"accessed\": {\n      \"date-parts\": [\n        [\n          2026,\n          12,\n          24\n        ]\n      ]\n    }\n  }\n]"
+  },
+  {
+    "card": {
+      "rank": 4,
+      "dataset_id": "00000000-0000-4000-8000-000000000002",
+      "title": "River gauges",
+      "url": "https://data.depositar.io/dataset/stream",
+      "snippet": "雨量、溫度與觀測站 metadata",
+      "organization_title": "研究室",
+      "licence": {
+        "id": "cc-by"
+      },
+      "file_count": 1,
+      "resource_formats": ["CSV"],
+      "metadata_modified": "2026-01-02T00:00:00",
+      "temporal_coverage": {
+        "start": null,
+        "end": null,
+        "status": "absent",
+        "source": "metadata"
+      },
+      "notes": [
+        {
+          "condition": "file_access",
+          "value": "none"
+        }
+      ],
+      "presentation": {
+        "missing_links": ["測站 CSV"]
+      },
+      "resource_context": [],
+      "condition_status": "not_checked",
+      "condition_parts": {},
+      "file_access": "none",
+      "citation": {
+        "author": "Lee, A.",
+        "version": "2.1",
+        "doi": "10.5555/gauges.2"
+      }
+    },
+    "text": "[\n  {\n    \"id\": \"00000000-0000-4000-8000-000000000002\",\n    \"type\": \"dataset\",\n    \"title\": \"River gauges\",\n    \"URL\": \"https://data.depositar.io/dataset/stream\",\n    \"author\": [\n      {\n        \"literal\": \"Lee, A.\"\n      }\n    ],\n    \"publisher\": \"研究室\",\n    \"DOI\": \"10.5555/gauges.2\",\n    \"version\": \"2.1\",\n    \"accessed\": {\n      \"date-parts\": [\n        [\n          2026,\n          12,\n          24\n        ]\n      ]\n    }\n  }\n]"
+  },
+  {
+    "card": {
+      "rank": 5,
+      "dataset_id": "00000000-0000-4000-8000-000000000001",
+      "title": "第 1 筆環境資料",
+      "url": "https://data.depositar.io/dataset/river",
+      "snippet": "雨量、溫度與觀測站 metadata",
+      "organization_title": "研究室",
+      "licence": {
+        "id": "cc-by"
+      },
+      "file_count": 1,
+      "resource_formats": ["CSV"],
+      "metadata_modified": "2026-01-02T00:00:00",
+      "temporal_coverage": {
+        "start": null,
+        "end": null,
+        "status": "absent",
+        "source": "metadata"
+      },
+      "notes": [
+        {
+          "condition": "file_access",
+          "value": "none"
+        }
+      ],
+      "presentation": {
+        "missing_links": ["測站 CSV"]
+      },
+      "resource_context": [],
+      "condition_status": "not_checked",
+      "condition_parts": {},
+      "file_access": "none"
+    },
+    "text": "[\n  {\n    \"id\": \"00000000-0000-4000-8000-000000000001\",\n    \"type\": \"dataset\",\n    \"title\": \"第 1 筆環境資料\",\n    \"URL\": \"https://data.depositar.io/dataset/river\",\n    \"publisher\": \"研究室\",\n    \"accessed\": {\n      \"date-parts\": [\n        [\n          2026,\n          12,\n          24\n        ]\n      ]\n    }\n  }\n]"
+  }
+]

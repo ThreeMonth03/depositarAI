@@ -8,11 +8,11 @@ import json
 from collections.abc import Mapping
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, ClassVar
+from typing import Any, ClassVar, NamedTuple
 from unittest.mock import create_autospec
 
 from depositarai.api.conversation.translation import needs_translation
-from depositarai.api.retrieval.index import retrieve
+from depositarai.api.retrieval.index import retrieve_from_index
 from depositarai.api.retrieval.results import RANKING, TOP_K
 from depositarai.api.shared.backend import BackendFailure
 from depositarai.api.shared.config import Settings
@@ -38,11 +38,20 @@ SHOWN_RECORDS = "depositarai.api.conversation.catalog_answers.shown_records"
 _USES = ("include", "also", "only", "exclude", "remove")
 
 
-def planner_reply(payload, plan):
+class RoleChoice(NamedTuple):
+    phrase: str
+    role: str
+    supplied: bool
+
+
+def planner_reply(
+    payload, plan, *, choices: list[list[RoleChoice]] | None = None
+):
     """Write the planner's reply to one request.
 
     A test names the roles that matter to it, by the phrase in the message.
-    Every other phrase gets the first role that uses it.
+    Every other phrase gets the first role that uses it. When requested,
+    record the decisions in order, including repeated phrases and retries.
     """
     if "error" in plan:
         return plan
@@ -53,22 +62,27 @@ def planner_reply(payload, plan):
     schema = payload["reply_schema"]
     # Both forms of a reply without conditions have the same other fields.
     fields = schema.get("anyOf", [schema])[0]["properties"]
-    offered = {
-        key: [role for role in slot["enum"] if role != "unsure"]
-        for key, slot in fields["roles"]["properties"].items()
+    conditions = json.loads(payload["message"])["conditions"]
+    numbers = {item["phrase"]: key for key, item in conditions.items()}
+    named = {
+        numbers.get(phrase, phrase): role
+        for phrase, role in plan.get("roles", {}).items()
     }
-    roles = {
-        key: next((role for role in (*_USES, *slot) if role in slot), "unsure")
-        for key, slot in offered.items()
-    }
-    numbers = {
-        condition["phrase"]: key
-        for key, condition in json.loads(payload["message"])[
-            "conditions"
-        ].items()
-    }
-    named = plan.get("roles", {})
-    roles |= {numbers.get(phrase, phrase): named[phrase] for phrase in named}
+    roles = dict(named)
+    for key, slot in fields["roles"]["properties"].items():
+        if key not in named:
+            offered = [role for role in slot["enum"] if role != "unsure"]
+            roles[key] = next(
+                (role for role in (*_USES, *offered) if role in offered),
+                "unsure",
+            )
+    if choices is not None:
+        choices.append(
+            [
+                RoleChoice(item["phrase"], roles[key], key in named)
+                for key, item in conditions.items()
+            ]
+        )
     reply = {"topic": None, **plan, "roles": roles}
     if "record" in fields:
         reply.setdefault("record", None)
@@ -297,11 +311,14 @@ class ConversationFixture:
         self.retrieval_settings = Settings(
             "a" * 40, "b" * 64, Path("/catalog"), Path("/unused")
         )
-        # The worker dispatches "retrieve" to index.retrieve. Keep its call
+        # The worker dispatches "retrieve" to retrieve_from_index. Keep its
         # signature even when a test supplies a different catalog.
-        self.retrieve = create_autospec(retrieve, side_effect=self._retrieve)
+        self.retrieve = create_autospec(
+            retrieve_from_index, side_effect=self._retrieve
+        )
         self.calls = []
         self.plan = copy.deepcopy(PLAN)
+        self.planner_choices: list[list[RoleChoice]] = []
         self.scope = {"decision": "search"}
         self.subject = {"asks_for": "data"}
         # Agrees with every refusal of the scope model. Every typed message
@@ -339,6 +356,17 @@ class ConversationFixture:
         "conversation_file_quotes": "file_quotes",
     }
 
+    def role_trace(self):
+        """Show who chose each role, keeping retries separate."""
+        attempts = []
+        for choices in self.planner_choices:
+            roles = [
+                f"{c.phrase!r}={c.role} ({'test' if c.supplied else 'fake'})"
+                for c in choices
+            ]
+            attempts.append(", ".join(roles) or "no phrases")
+        return "Planner roles: " + (" -> ".join(attempts) or "no reply")
+
     def record(self, operation, *details):
         early = operation == "conversation_second_opinion"
         calls = self.opinion_calls if early else self.calls
@@ -355,7 +383,9 @@ class ConversationFixture:
         if operation == "conversation_plan":
             if isinstance(self.plan, Exception):
                 raise self.plan
-            return planner_reply(payload, self.plan)
+            return planner_reply(
+                payload, self.plan, choices=self.planner_choices
+            )
         if operation in self.MODEL_REPLIES:
             return self.model_reply(operation, payload)
         if operation == "ready":

@@ -4,6 +4,7 @@ from collections.abc import Sequence
 from typing import Annotated, Literal, get_args
 
 from pydantic import (
+    ConfigDict,
     Field,
     PrivateAttr,
     ValidationInfo,
@@ -22,6 +23,7 @@ from depositarai.catalog.errors import UnsafeQueryError
 from depositarai.catalog.formats import MAX_EXTENSION_CHARS
 from depositarai.catalog.policy import (
     MAX_CATALOG_LABEL,
+    MAX_DOCUMENTS,
     MAX_FACET_OPTIONS,
     InferredLanguage,
     catalog_label,
@@ -615,14 +617,55 @@ ConditionGroup = Literal[
 DatasetId = Annotated[str, Field(pattern=rf"^{UUID_PATTERN}$")]
 
 
+class PublicFilterExample(StrictModel):
+    """A dataset outside one filter, with the same facts as a card."""
+
+    model_config = ConfigDict(
+        extra="ignore", json_schema_extra={"additionalProperties": False}
+    )
+
+    title: str = Field(min_length=1, max_length=512)
+    url: str = Field(max_length=4096)
+    resource_formats: list[Annotated[str, Field(max_length=1024)]] = Field(
+        max_length=256
+    )
+    temporal_coverage: TemporalCoverage
+    licence: NamedLicence | OwnLicence | None
+    values: list[CatalogLabel] | None = OMITTED
+    coverage_counties: list[str] | None = OMITTED
+    language: list[CatalogLabel] | None = OMITTED
+    inferred_language: InferredLanguage | None = OMITTED
+
+
 class BlockedDatasets(StrictModel):
     manifest_sha256: str
     groups: dict[DatasetId, ConditionGroup] = Field(max_length=MAX_TOP_K)
 
 
-class FilterSuggestion(StrictModel):
-    group: ConditionGroup
-    count: int = Field(ge=1, le=MAX_TOP_K)
+MAX_SUGGESTIONS = 4
+
+
+class FilterExample(PublicFilterExample):
+    model_config = ConfigDict(extra="forbid")
+    dataset_id: DatasetId
+
+
+class _Suggestion(StrictModel):
+    group: ConditionGroup | Literal["all"]
+    count: int = Field(ge=1, le=MAX_DOCUMENTS)
+
+
+class PublicFilterSuggestion(_Suggestion):
+    example: PublicFilterExample | None = OMITTED
+
+
+class FilterSuggestion(_Suggestion):
+    example: FilterExample | None = OMITTED
+
+
+class RemovalCounts(StrictModel):
+    manifest_sha256: str
+    suggestions: list[FilterSuggestion] = Field(max_length=MAX_SUGGESTIONS)
 
 
 class RetrievalResponse(StrictModel):
@@ -649,7 +692,9 @@ class RetrievalResponse(StrictModel):
         Annotated[list[FacetOption], Field(max_length=MAX_FACET_OPTIONS)],
     ] = Field(default_factory=dict, exclude_if=lambda value: not value)
     filter_suggestions: list[FilterSuggestion] | None = Field(
-        default=None, max_length=2, exclude_if=lambda value: value is None
+        default=None,
+        max_length=MAX_SUGGESTIONS,
+        exclude_if=lambda value: value is None,
     )
     filter_scope: Literal["none", "index_prefilter", "catalog_selection"]
     condition_counts: ConditionCounts

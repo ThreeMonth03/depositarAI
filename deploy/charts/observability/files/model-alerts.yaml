@@ -1,0 +1,54 @@
+apiVersion: 1
+groups:
+  - orgId: 1
+    name: depositar-models
+    folder: DepositarAI
+    interval: 15s
+    rules:
+      - uid: depositar-model-stalled
+        title: Model call overdue or completion uncertain
+        condition: A
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        data:
+          - &prometheus
+            refId: A
+            datasourceUid: observability-metrics
+            relativeTimeRange: {from: 300, to: 0}
+            model: &instant
+              refId: A
+              instant: true
+              range: false
+              # Count whole events. Extrapolation can turn one into two.
+              expr: >-
+                ((depositar_model_age_seconds - depositar_model_limit_seconds
+                > bool 15) +
+                (depositar_model_unconfirmed_total -
+                min_over_time(depositar_model_unconfirmed_total[5m])
+                >= bool 2)) > bool 0
+        labels:
+          severity: critical
+        annotations:
+          summary: Check the model server for the role in the alarm.
+          runbook_url: https://github.com/ThreeMonth03/depositarAI/blob/main/docs/guide/operations/alarms.md#model-call-overdue-or-completion-uncertain
+      - uid: depositar-model-off-gpu
+        title: Model missing from GPU
+        condition: A
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        data:
+          - <<: *prometheus
+            model:
+              <<: *instant
+              expr: >-
+                min_over_time(depositar_model_off_gpu[30s]) *
+                count_over_time(depositar_model_off_gpu[30s]) >= bool 2
+                or (depositar_model_gpu_expected == 1
+                unless depositar_model_off_gpu)
+        labels:
+          severity: warning
+        annotations:
+          summary: Check the model, its context and the memory on the card.
+          runbook_url: https://github.com/ThreeMonth03/depositarAI/blob/main/docs/guide/operations/alarms.md#model-missing-from-gpu

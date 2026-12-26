@@ -19,9 +19,9 @@ import { HelpNote, helpPlace } from "./crisis-lines";
 import { isEnter } from "./enter-key";
 import { examplesFor, localize, useMessages } from "./locale";
 import { takeLinkedQuestion } from "./search/question-link";
-import { MAX_QUERY_LENGTH, queryTooLong } from "./search/question-texts";
+import { MAX_QUERY_LENGTH, questionStatus } from "./search/question-texts";
 import { useSearchSession } from "./search/session";
-import { selectTurns } from "./search/turn-views";
+import { followUpPlaceholder, selectTurns } from "./search/turn-views";
 import { SearchAccess, SiteNoticeBanner } from "./search-access";
 import {
   followMovedChapter,
@@ -50,8 +50,8 @@ type Composer = {
 };
 
 type Queue = {
-  sendWhenReady: boolean;
-  setSendWhenReady: (pending: boolean) => void;
+  sendWhenReady: string | undefined;
+  setSendWhenReady: (pending: string | undefined) => void;
 };
 
 function SearchComposer({
@@ -73,25 +73,33 @@ function SearchComposer({
 }) {
   const m = useMessages();
   const input = useRef<HTMLTextAreaElement>(null);
+  const composing = useRef(false);
   const [text, setText] = useState<string>();
-  const [composing, setComposing] = useState(false);
   const { sendWhenReady, setSendWhenReady } = queue;
+  function endComposition() {
+    composing.current = false;
+  }
   useImperativeHandle(control, () => ({
     focus: () => input.current?.focus(),
     setText(value) {
-      setSendWhenReady(false);
+      setSendWhenReady(undefined);
       setText(value);
     },
     getText: () => (text === undefined ? undefined : input.current?.value),
   }));
   const value = text ?? "";
-  const tooLong = queryTooLong(value);
-  const valid = !tooLong && !!value.trim();
-  const canSubmit = !disabled && valid;
+  const status = questionStatus(value);
+  const tooLong = status === "tooLong";
+  const canSubmit = !disabled && status === "ready";
   // Enter during the access check sends the question once the check is over.
+  function sendOrQueue(field: HTMLTextAreaElement) {
+    if (drafting !== "access") field.form?.requestSubmit();
+    else if (questionStatus(field.value) === "ready")
+      setSendWhenReady(field.value);
+  }
   useEffect(() => {
-    if (sendWhenReady && canSubmit) input.current?.form?.requestSubmit();
-  }, [sendWhenReady, canSubmit]);
+    if (sendWhenReady && !disabled) input.current?.form?.requestSubmit();
+  }, [sendWhenReady, disabled]);
   return (
     <>
       {tooLong && (
@@ -115,38 +123,51 @@ function SearchComposer({
         }}
         onSubmit={(event) => {
           event.preventDefault();
-          const visible = input.current?.value ?? value;
-          if (disabled || !visible.trim() || queryTooLong(visible)) return;
+          const field = input.current;
+          if (disabled || !field) return;
           // Let the answer take focus unless the visitor returns to type.
-          input.current?.blur();
+          field.blur();
+          const visible = field.value;
+          if (
+            questionStatus(visible) !== "ready" ||
+            (sendWhenReady && visible !== sendWhenReady)
+          ) {
+            setSendWhenReady(undefined);
+            setText(visible);
+            field.focus();
+            return;
+          }
           setText("");
-          setSendWhenReady(false);
-          onSubmit(visible.trim());
+          setSendWhenReady(undefined);
+          onSubmit(visible);
         }}
       >
         <TextareaAutosize
           ref={input}
+          id="search-input"
           name="input"
           enterKeyHint="search"
           value={value}
           onCompositionStart={() => {
-            setSendWhenReady(false);
-            setComposing(true);
+            composing.current = true;
+            setSendWhenReady(undefined);
           }}
-          onCompositionEnd={() => {
-            setComposing(false);
-          }}
+          onCompositionEnd={endComposition}
+          onBlur={endComposition}
           onChange={(event) => {
             setText(event.currentTarget.value);
-            setSendWhenReady(false);
+            setSendWhenReady(undefined);
           }}
           onKeyDown={(event) => {
-            if (isEnter(event) && !event.shiftKey) {
-              event.preventDefault();
-              if (composing) return;
-              if (canSubmit) event.currentTarget.form?.requestSubmit();
-              else if (drafting === "access" && valid) setSendWhenReady(true);
-            }
+            // Safari can omit compositionend after a dead key. The first
+            // plain key clears the flag but could still finish a candidate.
+            const wasComposing = composing.current;
+            if (!event.nativeEvent.isComposing) endComposition();
+            if (!isEnter(event) || event.shiftKey) return;
+            if (event.ctrlKey || event.altKey || event.metaKey) return;
+            event.preventDefault();
+            if (event.repeat || wasComposing) return;
+            sendOrQueue(event.currentTarget);
           }}
           aria-label={label ?? m.composerInput}
           aria-invalid={tooLong || undefined}
@@ -254,10 +275,17 @@ function useSearchFocus(
   };
 }
 
-function searchWords(m: ReturnType<typeof useMessages>, access: Access | null) {
+function searchWords(
+  m: ReturnType<typeof useMessages>,
+  access: Access | null,
+  turns: ReturnType<typeof selectTurns>,
+) {
   const literal = siteFeaturesOf(access?.trace_policy).literal_search;
   return {
     literal,
+    placeholder: turns.latest
+      ? followUpPlaceholder(turns, m)
+      : m.searchPlaceholder,
     subtitle: literal ? m.literal.label : m.homeSubtitle,
     label: literal ? m.literal.label : undefined,
     examples: examplesFor(m, literal),
@@ -301,7 +329,7 @@ function SearchBox({
     if (drafting === "turn") return "";
     if (label) return label;
     if (asked) return m.agentPlaceholder(titleOf(asked.title));
-    return hasConversation ? m.followUpPlaceholder : m.searchPlaceholder;
+    return words.placeholder;
   }
   const area = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -459,7 +487,7 @@ function SearchApp() {
   const { showHelp, helpPath, helpLink, openHelp, returnToSearch } =
     useHelpNavigation();
   const composer = useRef<Composer>(null);
-  const [sendWhenReady, setSendWhenReady] = useState(false);
+  const [sendWhenReady, setSendWhenReady] = useState<string>();
   const {
     messages,
     versions,
@@ -502,9 +530,9 @@ function SearchApp() {
   );
 
   const { info: accessInfo, verification } = access;
-  const words = searchWords(m, accessInfo);
   const [openResults, setOpenResults] = useState<Set<string>>(() => new Set());
   const turns = selectTurns(messages, openResults);
+  const words = searchWords(m, accessInfo, turns);
   const focus = useSearchFocus(
     composer,
     draft,
@@ -548,7 +576,7 @@ function SearchApp() {
     return (
       <SearchAccess
         status={access.status}
-        sendWhenReady={sendWhenReady}
+        sendWhenReady={!!sendWhenReady}
         maintenance={localize(access.maintenance, m)}
         phase={verification?.phase}
         interrupted={verification?.interrupted ?? false}
@@ -577,6 +605,17 @@ function SearchApp() {
     const siteNotice = accessInfo?.site_notice;
     return (
       <>
+        <a
+          className="skip-search"
+          href="#search-input"
+          hidden={composerDisabled && !drafting}
+          onClick={(event) => {
+            event.preventDefault();
+            composer.current?.focus();
+          }}
+        >
+          {m.skipSearch}
+        </a>
         <SiteHeader>
           {access.status === "ready" && (
             <TraceChoice

@@ -133,8 +133,6 @@ summary {
 
 .pointer-navigation-focus:focus,
 h1[tabindex="-1"]:focus,
-.turn-heading:focus,
-.overview-title:focus,
 .page-card h2:focus {
   outline: none;
 }
@@ -150,6 +148,22 @@ h1[tabindex="-1"]:focus,
 
 .app-shell[hidden] {
   display: none;
+}
+
+.skip-search {
+  position: fixed;
+  z-index: 4;
+  inset-block-start: var(--space-3);
+  inset-inline-start: var(--gutter);
+  align-content: center;
+  min-height: var(--target);
+  padding-inline: var(--space-4);
+  background: var(--surface);
+  color: var(--accent);
+}
+
+.skip-search:not(:focus) {
+  clip-path: inset(50%);
 }
 
 .site-header,
@@ -624,6 +638,10 @@ h1[tabindex="-1"]:focus,
 }
 
 @media print {
+  .skip-search {
+    display: none;
+  }
+
   .app-shell:has(> .tabbed-page)
     :is(.header-actions, .page-tabs, .site-footer) {
     display: none;
@@ -1082,7 +1100,7 @@ h1[tabindex="-1"]:focus,
 
 .result-note {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) fit-content(50%);
   align-items: start;
   gap: var(--space-2);
   margin: var(--space-5) 0 var(--space-3);
@@ -1153,6 +1171,14 @@ h1[tabindex="-1"]:focus,
 .result-card:target {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
+}
+
+/* A source keeps its outline in forced colours and takes no layout space. */
+.result-card [data-source-field] {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+  background: var(--tint);
 }
 
 .card-title {
@@ -1461,6 +1487,7 @@ h1[tabindex="-1"]:focus,
   margin-block-start: var(--space-2);
 }
 
+.question-actions,
 .copy-link {
   display: flex;
   flex-wrap: wrap;
@@ -1483,6 +1510,11 @@ h1[tabindex="-1"]:focus,
   margin-block: var(--space-1);
 }
 
+.question-actions .copy-link {
+  margin-block: 0;
+}
+
+.edit-question,
 .copy-link button {
   min-height: var(--target);
   padding-inline: 0;
@@ -1491,6 +1523,7 @@ h1[tabindex="-1"]:focus,
   color: var(--accent);
 }
 
+.edit-question:hover:not(:disabled),
 .copy-link button:hover {
   text-decoration: underline;
   text-underline-offset: 0.18em;
@@ -2514,6 +2547,25 @@ figure.resource-context,
   margin: 0;
   color: var(--ink);
   font-size: var(--text-sm);
+}
+
+.removal-choice {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.relax-conditions .removal-example {
+  margin-block-start: var(--space-1);
+  color: var(--muted);
+}
+
+.removal-example a {
+  display: inline-block;
+  min-width: var(--space-6);
+  min-height: var(--space-6);
+  max-width: 100%;
+  line-height: var(--space-6);
 }
 
 /* The look of every button that cannot be used now. It comes last to replace the

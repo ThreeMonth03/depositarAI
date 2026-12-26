@@ -1,10 +1,4 @@
-import {
-  useEffect,
-  useEffectEvent,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 
 import type { Session, TraceStatus } from "../api/endpoints";
 import {
@@ -52,18 +46,21 @@ import {
   queryTooLong,
   questionTexts,
 } from "./question-texts";
-import {
-  readReload,
-  rememberForReload,
-  resumeSearch,
-  searchEnded,
-} from "./resume-after-reload";
+import { useReloadStorage } from "./reload-storage";
+import { readReload, resumeSearch, searchEnded } from "./resume-after-reload";
 import type { Turn } from "./running-request";
 import { useRunningRequest } from "./running-request";
 import { useStoppedReply } from "./stopped";
 import { canReplay } from "./verification";
 
 type Draft = { text: string; agent?: string };
+
+/** A question that waited for the check stays, unless it is the one sent. */
+function unsentText(waiting: Draft | undefined, sent: Draft) {
+  if (!waiting || waiting.text === sent.text) return undefined;
+  return { ...waiting, isDraft: true };
+}
+
 type Retry = {
   query: RetryQuery;
   until: number | null;
@@ -91,6 +88,24 @@ function reloadFailed(sendWhenReady = false): Notice {
     tone: "error",
     reset: {},
     resume: true,
+  };
+}
+
+function restoredNotice(
+  lookup: boolean,
+  hasReply: boolean,
+  refreshing: boolean,
+  cancelled: boolean,
+): Notice {
+  if (cancelled) return { tone: "info", message: (m) => m.stoppedUnsent };
+  if (lookup)
+    return {
+      message: (m) => (hasReply ? m.replyRecovered : m.replyLost),
+      tone: "info",
+    };
+  return {
+    message: (m) => (refreshing ? m.searchUpdated : m.resumedSearch),
+    tone: "info",
   };
 }
 
@@ -124,7 +139,7 @@ async function deleteSession(current: Session, signal: AbortSignal) {
 export function useSearchSession(
   showHelp: boolean,
   readBox: () => string | undefined,
-  sendWhenReady: boolean,
+  sendWhenReady: string | undefined,
 ) {
   const boxText = () => readBox() ?? "";
   const history = useConversation();
@@ -134,7 +149,6 @@ export function useSearchSession(
   const [filterUntil, setFilterUntil] = useState<number | null>(null);
   const filterWaiting = useRetryCountdown(filterUntil) > 0;
   const [reload, setReload] = useState(() => readReload());
-  const hidden = useRef(false);
   const [draft, setDraft] = useState<{ text: string; clear?: string } | null>(
     null,
   );
@@ -143,7 +157,7 @@ export function useSearchSession(
   >(null);
   const [agent, setAgent] = useState<string>();
   const work = useRunningRequest();
-  const { runningRequest } = work;
+  const { runningRequest, isRunning, isResetting } = work;
 
   function setError(message: LocalizedText) {
     setNotice({ message, tone: "error" });
@@ -166,11 +180,14 @@ export function useSearchSession(
     agent,
     hasConversation: messages.length > 0,
     onReady: () => {
+      // A controlled textarea can revert a live change on the next render.
+      const live = readBox();
+      if (sendWhenReady && live !== sendWhenReady)
+        setDraft({ text: live ?? "", clear: sendWhenReady });
       if (reload) void resume(reload);
     },
     endSearch(error, returning) {
-      const saved = returning && hidden.current ? readReload(true) : undefined;
-      hidden.current = false;
+      const saved = returning ? storage.returning() : undefined;
       const sent = pendingQuestion() ?? restart;
       work.cancel();
       clearSession(null, saved);
@@ -186,7 +203,7 @@ export function useSearchSession(
   });
   const notice =
     reload && access.status === "unavailable"
-      ? reloadFailed(sendWhenReady)
+      ? reloadFailed(!!sendWhenReady)
       : feedback;
   const requiredReset = notice?.reset;
   const mustReset = !!requiredReset;
@@ -200,6 +217,14 @@ export function useSearchSession(
     stoppedFailure,
   );
 
+  const storage = useReloadStorage(
+    reload,
+    history,
+    mustReset,
+    work,
+    !!requiredReset?.lookup,
+  );
+
   function clearSession(
     traceStatus: TraceStatus | null = null,
     saved?: typeof reload,
@@ -208,116 +233,71 @@ export function useSearchSession(
     history.clear(traceStatus);
     check.end();
     setDraft(null);
-    rememberForReload(saved);
+    storage.clear(saved);
     setReload(saved);
     setNotice(null);
   }
 
-  function endReload() {
+  function endReload(cancelled = false) {
     work.cancel();
     clearSession();
     keepText();
-    setError((m) => m.earlierSearchUnavailable);
+    if (cancelled) setNotice({ tone: "info", message: (m) => m.stoppedUnsent });
+    else
+      setError((m) =>
+        reload?.lookup ? m.replyLost : m.earlierSearchUnavailable,
+      );
   }
 
-  async function resume(handle: NonNullable<typeof reload>) {
+  async function resume(handle: NonNullable<typeof reload>, cancelled = false) {
     if (isBusy()) return;
     if (handle.expiresAt <= Date.now()) {
-      endReload();
+      endReload(cancelled);
       return;
     }
     const operation = {
       kind: "resume" as const,
       controller: new AbortController(),
     };
-    work.begin(operation);
+    work.begin(operation, handle.lookup ? { kind: "recover" } : null);
     setNotice(null);
     try {
       const saved = await resumeSearch(handle, operation.controller.signal);
       if (!work.owns(operation)) return;
       if (!saved || saved.expiresAt <= Date.now()) {
-        endReload();
+        endReload(cancelled);
         return;
       }
       history.restore(saved);
-      rememberForReload();
       setReload(undefined);
-      setNotice({
-        message: (m) => (opened ? m.searchUpdated : m.resumedSearch),
-        tone: "info",
-      });
-      checkTurnLimit(saved.session);
+      const outcome = restoredNotice(
+        !!handle.lookup,
+        !!saved.reply,
+        !!opened,
+        cancelled,
+      );
+      setNotice(turnLimit(saved.session, outcome));
     } catch (err) {
       if (!work.owns(operation)) return;
-      if (searchEnded(err) || handle.expiresAt <= Date.now()) endReload();
-      else setNotice(reloadFailed());
+      resumeFailed(err, handle.expiresAt);
     } finally {
       work.finish(operation);
     }
   }
 
+  function resumeFailed(err: unknown, expiresAt: number) {
+    if (searchEnded(err) || expiresAt <= Date.now()) endReload();
+    else setNotice(reloadFailed());
+  }
+
   const expireReload = useEffectEvent(endReload);
   useEffect(() => {
-    if (!reload) {
-      // A resume can finish after the page goes hidden. Its layout effect
-      // already saved the fresh handle for a possible discard.
-      if (!document.hidden) rememberForReload();
-      return undefined;
-    }
+    if (!reload) return undefined;
     const timer = setTimeout(() => {
       expireReload();
     }, reload.expiresAt - Date.now());
     return () => {
       clearTimeout(timer);
-    };
-  }, [reload]);
-
-  function canSave() {
-    // A turn can advance the version, but the same token reads its history.
-    const operation = work.current();
-    return (
-      versions.length > 0 &&
-      !mustReset &&
-      !trace.isBlocked &&
-      (!operation || operation.kind === "turn")
-    );
-  }
-
-  const save = useEffectEvent((leaving: boolean) => {
-    if (reload) {
-      // A hidden page must not consume the handle while another page reads it.
-      if (leaving && work.current()?.kind === "resume") work.cancel();
-      rememberForReload(reload);
-      return;
-    }
-    rememberForReload(
-      canSave() && opened
-        ? { token: opened.session.token, expiresAt: opened.expiresAt }
-        : undefined,
-    );
-  });
-  // A reply can arrive after the screen locks, before the browser discards
-  // the tab. Recheck eligibility when the turn settles or the search ends.
-  useLayoutEffect(() => {
-    if (document.hidden && !hidden.current) save(false);
-  }, [runningRequest, opened, versions, mustReset, trace.isBlocked, reload]);
-
-  useEffect(() => {
-    const onVisibility = () => {
-      // A page in the back-forward cache still needs its handle on pageshow.
-      if (hidden.current) return;
-      if (document.hidden) save(false);
-      else if (!reload) rememberForReload();
-    };
-    const onHide = (event: PageTransitionEvent) => {
-      hidden.current = event.persisted;
-      save(true);
-    };
-    document.addEventListener("visibilitychange", onVisibility);
-    window.addEventListener("pagehide", onHide);
-    return () => {
-      document.removeEventListener("visibilitychange", onVisibility);
-      window.removeEventListener("pagehide", onHide);
     };
   }, [reload]);
 
@@ -338,6 +318,8 @@ export function useSearchSession(
       kind: "reset" as const,
       controller: new AbortController(),
     };
+    stopped.cancel();
+    storage.clear();
     work.begin(operation);
     check.forgetQuestion();
     recording.begin();
@@ -371,10 +353,37 @@ export function useSearchSession(
       recording.blockAfterReset();
   }
 
-  function checkTurnLimit(current: Session) {
-    if (current.version >= current.max_turns) {
-      setNotice({ message: (m) => m.turnLimit, tone: "error", reset: {} });
+  function turnLimit(
+    current: Session,
+    outcome: Notice | null = null,
+  ): Notice | null {
+    if (current.version < current.max_turns) return outcome;
+    return {
+      message: (m) =>
+        outcome
+          ? `${localize(outcome.message, m)} ${m.turnLimit}`
+          : m.turnLimit,
+      tone: "error",
+      reset: {},
+    };
+  }
+
+  function stopRecovery() {
+    if (!reload) return;
+    // Give up the answer, but keep the handle for the earlier searches.
+    if (!reload.lookup) {
+      setNotice({
+        tone: "info",
+        message: (m) => m.stoppedUnsent,
+        reset: {},
+        resume: true,
+      });
+      return;
     }
+    const handle = { token: reload.token, expiresAt: reload.expiresAt };
+    storage.clear(handle);
+    setReload(handle);
+    void resume(handle, true);
   }
 
   function stopWaiting() {
@@ -384,9 +393,7 @@ export function useSearchSession(
     work.cancel();
     if (!active) return;
     if (pending.kind === "resume") {
-      clearSession();
-      keepText();
-      setNotice({ tone: "info", message: (m) => m.stoppedUnsent });
+      stopRecovery();
       return;
     }
     const { attempt } = pending;
@@ -412,8 +419,6 @@ export function useSearchSession(
     );
   }
 
-  const isResetting = runningRequest?.operation.kind === "reset";
-  const isRunning = !!runningRequest && !isResetting;
   const disabled = !canSearch();
 
   function draftMode() {
@@ -455,7 +460,7 @@ export function useSearchSession(
 
   async function submit(
     query: LocalizedText,
-    options: AttemptOptions = { agent },
+    options: AttemptOptions & { fromBox?: boolean } = { agent, fromBox: true },
     onReject?: (message: LocalizedText, until?: number | null) => boolean,
   ): Promise<false | undefined> {
     const text = localize(query);
@@ -463,6 +468,7 @@ export function useSearchSession(
     if (options.edit && filterWaiting) return false;
     const message = newAttempt(text, messages, options);
     if (!canSend(message)) return undefined;
+    prepareBox(message, options.fromBox, check.dismiss());
     const turn = beginAttempt(query, message);
     try {
       await deliver(turn);
@@ -499,7 +505,6 @@ export function useSearchSession(
   /** Show the message, and note what makes this attempt the newest one. */
   function beginAttempt(query: LocalizedText, message: NewAttempt): Turn {
     setNotice(null);
-    prepareBox(message, check.dismiss());
     const attempt: Attempt = {
       ...message,
       id: history.ask(query, message),
@@ -520,13 +525,11 @@ export function useSearchSession(
     return work.owns(turn) && !endIfDue();
   }
 
-  function prepareBox(message: NewAttempt, waiting?: Draft) {
+  function prepareBox(message: NewAttempt, fromBox = false, waiting?: Draft) {
     if (message.edit) return;
-    const typed = boxText() || message.replay?.followUp || "";
-    const previous =
-      waiting && waiting.text !== message.text
-        ? { ...waiting, isDraft: true }
-        : alternate;
+    // The composer already read the field after blur.
+    const typed = fromBox ? "" : boxText() || message.replay?.followUp || "";
+    const previous = unsentText(waiting, message) ?? alternate;
     const next = questionTexts({ text: typed, agent }, previous, message, true);
     setAlternate(next.alternate);
     setDraft(next.box ? { text: next.box.text } : null);
@@ -558,8 +561,10 @@ export function useSearchSession(
   function swap(next = alternate) {
     const text = boxText();
     if (!next || next.text === text) return text;
+    // A second Edit press must not replace the draft behind the question.
+    if (alternate?.isDraft && next !== alternate) return text || next.text;
     if (text) setAlternate({ text, agent, isDraft: !next.isDraft });
-    else if (next === alternate || !alternate?.isDraft) setAlternate(null);
+    else setAlternate(null);
     setAgent(agentOf(next.agent));
     return next.text;
   }
@@ -604,6 +609,8 @@ export function useSearchSession(
     const timezone =
       Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Taipei";
     attempt.submission = newSubmission(attempt, current.version, timezone);
+    const openedSession = history.current();
+    if (!openedSession) return null;
     return sendTurn(
       attempt.submission,
       current.token,
@@ -616,6 +623,12 @@ export function useSearchSession(
       controller.signal,
       // The public entry counts what a guest sends, unless the site is busy.
       access.info?.mode === "private",
+      (lookup) => {
+        storage.beforePost(
+          { token: current.token, expiresAt: openedSession.expiresAt },
+          lookup,
+        );
+      },
     );
   }
 
@@ -678,7 +691,7 @@ export function useSearchSession(
         decodeReply(sent.reply, current),
         sent.summaryOnRequest,
       );
-    checkTurnLimit(current);
+    if (current.version >= current.max_turns) setNotice(turnLimit(current));
   }
 
   /** Return false to keep the editor open for verification or correction. */
@@ -746,7 +759,7 @@ export function useSearchSession(
       token: opened.session.token,
       expiresAt: opened.expiresAt,
     };
-    rememberForReload(handle);
+    storage.clear(handle);
     setReload(handle);
     setNotice({
       message: (m) => m.searchChanged,
@@ -821,7 +834,12 @@ export function useSearchSession(
     drafting: draftMode(),
     alternate,
     swap,
-    editQuestion: (text: string) => swap({ text, agent, isDraft: false }),
+    editQuestion: (text: string) =>
+      swap(
+        alternate && !alternate.isDraft
+          ? alternate
+          : { text, agent, isDraft: false },
+      ),
     stopWaiting,
     waiting: runningRequest?.waiting ?? null,
     isResetting,
@@ -830,13 +848,15 @@ export function useSearchSession(
     withdrawTrace: () => {
       const current = history.current();
       if (current && work.current()?.kind !== "reset") {
-        rememberForReload();
+        storage.clear();
         history.withdraw(current.session);
       }
     },
     notice,
     checkingReply: stopped.checking,
-    checkReply: stopped.check,
+    checkReply: async () => {
+      if (!isBusy()) await stopped.check();
+    },
     mustReset,
     clock,
     epoch,
