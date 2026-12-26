@@ -98,7 +98,8 @@ def test_bad_planner_loses_winter_and_guesses_a_record(tmp_path, capsys):
     replies[30] = replies[29]
     planner_trials.main([str(tmp_path / "run")], Planner(replies))
     rows = report(capsys)
-    assert rows[0]["request"]["failures"] == ["topic", "notices"]
+    # A missing subject word fails the topic check. No condition was lost.
+    assert rows[0]["request"]["failures"] == ["topic"]
     assert "timeout" in rows[0]["paraphrase"]["failures"]
     assert rows[0]["change"]["failures"] == []
     assert rows[4]["request"]["failures"] == ["filters", "notices"]

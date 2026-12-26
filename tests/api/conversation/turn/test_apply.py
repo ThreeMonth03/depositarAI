@@ -105,22 +105,19 @@ def test_place_refusal_cannot_silently_lift_a_limit():
 
 
 @pytest.mark.parametrize(
-    ("query", "roles", "lost"),
+    ("query", "extra"),
     [
-        ("2012, winter, CSV", ["include", "unsure"], "winter"),
-        ("2012, waterbirdsong", ["include"], "waterbirdsong"),
-        ("2012, WaterBirdSong", ["include"], "WaterBirdSong"),
+        ("2012, winter, CSV", "winter"),
+        ("2012, waterbirdsong, CSV", "waterbirdsong"),
+        ("2012, WaterBirdSong, CSV", "WaterBirdSong"),
     ],
 )
-def test_lost_words_survive_other_notices_and_partial_matches(
-    query, roles, lost
-):
+def test_only_the_unapplied_condition_is_named(query, extra):
     state = SearchState(topic="waterbirds")
-    applied = run(query, roles, state=state.model_dump())
+    applied = run(query, ["include", "unsure"], state=state.model_dump())
     notices = turn_notices(query, state, read_mentions(query, CLOCK), applied)
-    assert lost in "".join(notices)
-    if "CSV" in query:
-        assert "CSV" in "".join(notices)
+    assert "CSV" in "".join(notices)
+    assert extra not in "".join(notices)
 
 
 def test_a_future_quarter_does_not_use_this_year():

@@ -106,7 +106,6 @@ from .wording import (
     replaces_others,
     tool_operands,
     unknown_limits,
-    without_connectors,
 )
 
 MAX_MENTIONS = 12
@@ -130,11 +129,6 @@ def says_more(query: str, subject: str, mentions: Sequence[Mention]) -> bool:
 
     The planner can overlook 沙丘 in 改找沙丘，年份照舊.
     """
-    return bool(words_left(query, subject, mentions))
-
-
-def words_left(query: str, subject: str, mentions: Sequence[Mention]):
-    """Keep the original wording for display, including its modifiers."""
     words = own_words(query, mentions)
     if subject:
         # Han words can touch their neighbours, as in 2012 年的水鳥.
@@ -142,14 +136,7 @@ def words_left(query: str, subject: str, mentions: Sequence[Mention]):
         end = "" if HAN.fullmatch(subject[-1]) else r"(?!\w)"
         pattern = start + re.escape(subject) + end
         words = re.sub(pattern, "", words, flags=re.IGNORECASE).strip()
-    return "" if is_connecting(words) else words
-
-
-def lost_qualifier(query: str, subject: str, mentions: Sequence[Mention]):
-    """Require more than a stray character or a repeated interjection."""
-    words = words_left(query, subject, mentions)
-    letters = {c for c in without_connectors(words) if c.isalnum()}
-    return words if len(letters) > 1 else ""
+    return not is_connecting(words)
 
 
 def words_beside(

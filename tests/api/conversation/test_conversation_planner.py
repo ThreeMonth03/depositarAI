@@ -699,16 +699,27 @@ class PlanningBoundaryTests(unittest.TestCase):
         self.assertEqual(result.state.topic, retrieval["query"])
         return result
 
-    def test_a_year_change_names_the_lost_qualifier(self):
-        for query, subject, lost in (
-            ("冬天的，2012 年", "水鳥", "冬天的"),
+    def test_a_year_change_keeps_a_qualifier_the_planner_names(self):
+        for query, subject, qualifier in (
+            ("冬天的，2012 年", "水鳥", "冬天"),
             ("winter, 2012", "waterbirds", "winter"),
+        ):
+            with self.subTest(query=query):
+                result = self.year_change(query, subject, qualifier)
+                self.assertIn(qualifier, result.state.topic)
+                self.assertEqual([], result.notices)
+
+    def test_a_year_change_does_not_invent_a_dropped_condition(self):
+        for query, subject in (
+            ("sorry, 2012", "birds"),
+            ("go back to 2012", "birds"),
+            ("不好意思，是 2012 年", "水鳥"),
+            ("bird 2012", "birds"),
         ):
             with self.subTest(query=query):
                 result = self.year_change(query, subject)
                 self.assertEqual(subject, result.state.topic)
-                (notice,) = result.notices
-                self.assertIn(lost, notice)
+                self.assertEqual([], result.notices)
 
     def test_a_year_change_without_lost_words_is_quiet(self):
         for query, subject, topic, kind in (

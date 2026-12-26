@@ -99,9 +99,7 @@ def apply_plan(
     return PlannedSearch(
         plan,
         previous,
-        turn_notices(
-            request.query, previous, mentions, applied, kind=reply.kind
-        ),
+        turn_notices(request.query, previous, mentions, applied),
         omitted,
         latest_first="order" in applied.placed.values(),
         exact_ids=value.judged.exact_ids,
