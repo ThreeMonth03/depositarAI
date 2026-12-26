@@ -488,8 +488,12 @@ def test_ask_uses_the_flow_that_check_loaded(folder, run, monkeypatch):
     ("filename", "contents", "error"),
     [
         ("flow.yml", "[]", "use flow.yaml"),
-        ("flow.yaml", "[]", "use the lists message and summary"),
-        ("flow.yaml", "messages: []", "use the lists message and summary"),
+        ("flow.yaml", "[]", "use the lists message, literal or summary"),
+        (
+            "flow.yaml",
+            "messages: []",
+            "use the lists message, literal or summary",
+        ),
         ("flow.yaml", "message:\n- id: x\n  class: x\n class: y", "line 4"),
         (
             "flow.yaml",

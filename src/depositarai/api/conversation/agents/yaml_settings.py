@@ -18,9 +18,11 @@ class Loader(yaml.SafeLoader):
         self.rows = []
         if self.flow and isinstance(node, yaml.MappingNode):
             for key, value in node.value:
-                if key.value in ("message", "summary") and isinstance(
-                    value, yaml.SequenceNode
-                ):
+                if key.value in (
+                    "message",
+                    "literal",
+                    "summary",
+                ) and isinstance(value, yaml.SequenceNode):
                     self.rows.extend(
                         (f"{key.value}: ", n, row)
                         for n, row in enumerate(value.value, 1)
@@ -67,6 +69,7 @@ class Loader(yaml.SafeLoader):
                 name = key.value
                 if self.flow and name not in (
                     "message",
+                    "literal",
                     "summary",
                     "id",
                     "class",

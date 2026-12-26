@@ -1,5 +1,7 @@
 """Print the conversation graph in Mermaid."""
 
+from depositarai.api.shared.config import literal_search_enabled
+
 from .agents.load import extensions_from_environment
 from .flow import Piece, PlacedPiece
 from .message import Judged, JudgeMessage
@@ -13,10 +15,13 @@ def picture(
     lines = [
         "flowchart TD",
         f"    queue[Queue and deadline] -->|admitted| step_{first}",
-        f"    queue -->|full, first search with room| step_{first}",
         "    queue -->|otherwise full| busy[Busy]",
         "    end_reply[Reply]",
     ]
+    if summary:
+        lines.insert(
+            2, f"    queue -->|full, first search with room| step_{first}"
+        )
     lines.extend(_edges(steps, "step", "end_reply"))
     plain = [k for k, s in steps.items() if s.piece.Input is NoPlan]
     for key, step in steps.items():
@@ -29,6 +34,8 @@ def picture(
         lines.append(f"    {node} -->|full, no check| busy")
         if len(plain) == 1:
             lines.append(f"    {node} -->|full, allowed| step_{plain[0]}")
+    if not summary:
+        return "\n".join(lines)
     first = next(iter(summary))
     lines.extend(
         [
@@ -63,7 +70,7 @@ def _edges(steps: dict[str, PlacedPiece], prefix: str, end: str):
 
 
 if __name__ == "__main__":
-    site = extensions_from_environment()
+    site = extensions_from_environment(literal=literal_search_enabled())
     print(picture(site.steps, site.summary))
     for line in site.missing_rows():
         print(f"%% {line}")

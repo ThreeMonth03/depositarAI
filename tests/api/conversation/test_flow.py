@@ -381,6 +381,28 @@ def test_the_handbook_shows_the_running_flow(monkeypatch):
         )
 
 
+def test_full_flow_copy_and_literal_diagram(tmp_path, monkeypatch):
+    monkeypatch.setattr(sys, "path", sys.path.copy())
+    file = tmp_path / "extensions.json"
+    file.write_text("{}")
+    monkeypatch.setenv(VARIABLE, str(file))
+    monkeypatch.setenv("PYTHONPATH", str(repository_root() / "src"))
+    monkeypatch.setenv("SEARCH_API_LITERAL_SEARCH", "1")
+    source = DEFAULT.read_text().replace(": topic", ": subject")
+    (tmp_path / "flow.yaml").write_text(source)
+    assert "judge" in extensions_from_environment().steps
+    site = extensions_from_environment(literal=True)
+    assert "subject" in site.steps and not site.summary
+    shown = subprocess.check_output(
+        [sys.executable, "-m", "depositarai.api.conversation.show_flow"],
+        text=True,
+    )
+    assert "step_subject[LiteralTopic]" in shown
+    assert "JudgeMessage" not in shown
+    assert "overview" not in shown
+    assert "full, first search" not in shown
+
+
 def test_the_diagram_names_missing_summary_rows(tmp_path, monkeypatch):
     file = tmp_path / "extensions.json"
     file.write_text("{}")

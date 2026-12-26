@@ -21,6 +21,13 @@ NUMBERS = {
 }
 
 
+def literal_search_enabled():
+    literal = os.environ.get("SEARCH_API_LITERAL_SEARCH", "0")
+    if literal not in {"0", "1"}:
+        raise ValueError("SEARCH_API_LITERAL_SEARCH: expected 0 or 1")
+    return literal == "1"
+
+
 @dataclass(frozen=True)
 class Settings:
     revision: str
@@ -72,16 +79,13 @@ class Settings:
         enabled = os.environ.get("SEARCH_API_RERANK_ENABLED", "0")
         if enabled not in {"0", "1"}:
             raise ValueError("SEARCH_API_RERANK_ENABLED: expected 0 or 1")
-        literal = os.environ.get("SEARCH_API_LITERAL_SEARCH", "0")
-        if literal not in {"0", "1"}:
-            raise ValueError("SEARCH_API_LITERAL_SEARCH: expected 0 or 1")
         return cls(
             revision,
             digest,
             bundle,
             Path("/run/secrets/api_key"),
             enabled == "1",
-            literal_search=literal == "1",
+            literal_search=literal_search_enabled(),
             eligibility_root=CONTAINER_ROOT,
             **{
                 name: number(os.environ[variable])
