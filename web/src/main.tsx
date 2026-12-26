@@ -17,7 +17,7 @@ import type { Access } from "./api/endpoints";
 import { followVisualViewport } from "./composer-viewport";
 import { HelpNote, helpPlace } from "./crisis-lines";
 import { featuresOf } from "./features";
-import { localize, useMessages } from "./locale";
+import { examplesFor, localize, useMessages } from "./locale";
 import { takeLinkedQuestion } from "./search/link";
 import {
   MAX_QUERY_LENGTH,
@@ -243,7 +243,7 @@ function searchWords(m: ReturnType<typeof useMessages>, access: Access | null) {
     literal,
     subtitle: literal ? m.literal.label : m.homeSubtitle,
     label: literal ? m.literal.label : undefined,
-    examples: literal ? m.literal.examples : m.searchExamples,
+    examples: examplesFor(m, literal),
   };
 }
 

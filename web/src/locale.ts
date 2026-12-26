@@ -151,6 +151,12 @@ export function usesTaiwan() {
   return site.address === startSite.address;
 }
 
+export function examplesFor(m: Messages, literal?: boolean) {
+  return literal && !page.examples && usesTaiwan()
+    ? m.literal.examples
+    : m.searchExamples;
+}
+
 export function initialMap() {
   return page.map;
 }

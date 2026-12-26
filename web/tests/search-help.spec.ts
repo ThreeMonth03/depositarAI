@@ -5,7 +5,21 @@ import type {
   PublicSession,
   PublicTurnReply,
 } from "../src/generated/public-types";
+import startSite from "../src/generated/site";
+import { examplesFor, getMessages, setSite } from "../src/locale";
 import { anonymousAccess, privateAccess } from "./access-fixture";
+
+test("literal examples follow the catalog and its page settings", () => {
+  try {
+    setSite({ ...startSite, address: "https://example.org" });
+    const m = getMessages();
+    expect(examplesFor(m, true)).toEqual([]);
+    m.searchExamples = [{ label: "Tides", query: "Tides" }];
+    expect(examplesFor(m, true)).toEqual(m.searchExamples);
+  } finally {
+    setSite(startSite);
+  }
+});
 
 const allowance = "每位訪客每 2 小時最多可以提問 173 次";
 const accessWithAllowance = {
