@@ -135,7 +135,8 @@ def _conversation_plan(payload):
 
 def _fixture_topic(query):
     words = {"土壤樣本": MAP_TOPIC} | {topic: topic for topic in _GEO_TOPICS}
-    if topic := next((words[word] for word in words if word in query), None):
+    text = query.casefold()
+    if topic := next((words[word] for word in words if word in text), None):
         return topic
     name = query.removeprefix("找")
     if name in CATALOG_QUERY_IDS.keys() | {LANGUAGE_TOPIC}:
@@ -347,15 +348,12 @@ def _catalog_fixture(operation, payload, built, metadata):
 
 
 MAP_TOPIC = "地圖土壤樣本"
-WATER_TOPIC = "河川水質監測"
-SOIL_TEMPERATURE_TOPIC = "土壤溫度"
+WATER_TOPIC = "河川水質"
 _GEO_TOPICS = {
     MAP_TOPIC: MAP_TOPIC,
     WATER_TOPIC: WATER_TOPIC,
-    SOIL_TEMPERATURE_TOPIC: SOIL_TEMPERATURE_TOPIC,
     "soil samples": MAP_TOPIC,
-    "river water quality monitoring": WATER_TOPIC,
-    "soil temperature": SOIL_TEMPERATURE_TOPIC,
+    "river water quality": WATER_TOPIC,
 }
 _MAP_ROWS = {
     result(i, 1 / i)["dataset_id"]: {
@@ -368,7 +366,6 @@ _MAP_ROWS = {
             "東京土壤樣本",
             "未標示位置的土壤樣本",
             "臺北市河川水質監測紀錄",
-            "北部土壤溫度觀測紀錄",
         ),
         401,
     )
@@ -376,8 +373,7 @@ _MAP_ROWS = {
 _MAP_IDS = tuple(_MAP_ROWS)
 _GEO_TOPIC_IDS = {
     MAP_TOPIC: _MAP_IDS[:3],
-    WATER_TOPIC: _MAP_IDS[3:4],
-    SOIL_TEMPERATURE_TOPIC: _MAP_IDS[4:],
+    WATER_TOPIC: _MAP_IDS[3:],
 }
 _MAP_POINTS = dict(
     zip(
@@ -386,7 +382,6 @@ _MAP_POINTS = dict(
             (121.55, 25.04),
             (139.75, 35.68),
             None,
-            (121.55, 25.04),
             (121.55, 25.04),
         ),
     )

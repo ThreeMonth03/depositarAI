@@ -659,14 +659,7 @@ for (const [device, viewport] of Object.entries({
 const examples = [
   {
     lang: "zh-TW",
-    button: /^北部土壤溫度/,
-    title: "北部土壤溫度觀測紀錄",
-    place: "region:北部",
-    year: "2022",
-  },
-  {
-    lang: "zh-TW",
-    button: /^臺北市河川水質/,
+    button: /^2024 年臺北市的河川水質/,
     title: "臺北市河川水質監測紀錄",
     place: "prefer:63000",
     year: "2024",
@@ -674,14 +667,7 @@ const examples = [
   { lang: "zh-TW", button: /^颱風路徑/, title: /資料集/ },
   {
     lang: "en",
-    button: /^Northern Taiwan soil temperature/,
-    title: "北部土壤溫度觀測紀錄",
-    place: "region:北部",
-    year: "2022",
-  },
-  {
-    lang: "en",
-    button: /^Taipei river water quality/,
+    button: /^River water quality in Taipei City/,
     title: "臺北市河川水質監測紀錄",
     place: "prefer:63000",
     year: "2024",

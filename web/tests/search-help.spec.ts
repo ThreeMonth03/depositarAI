@@ -15,7 +15,7 @@ test("literal examples follow the catalog and its page settings", () => {
     setSite({ ...startSite, address: "https://example.org" });
     const m = getMessages();
     expect(examplesFor(m, true)).toEqual([]);
-    m.searchExamples = [{ label: "Tides", query: "Tides" }];
+    m.searchExamples = ["Tides"];
     expect(examplesFor(m, true)).toEqual(m.searchExamples);
   } finally {
     setSite(startSite);
@@ -293,7 +293,7 @@ test("help leaves out the summary and the file of a site without them", async ({
     }),
   ).toBeVisible();
   await expect(
-    page.getByRole("button", { name: /Water quality/ }),
+    page.getByRole("button", { name: /^water quality/ }),
   ).toBeVisible();
 });
 

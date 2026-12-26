@@ -157,8 +157,8 @@ export function SearchHelp({
           clock: clock && m.calendarDate(clock),
           allowance: allowance(access),
           example: features.literal_search
-            ? examples[0]?.query
-            : (examples[1]?.query ?? examples[0]?.query),
+            ? examples[0]
+            : (examples[1] ?? examples[0]),
           usesTaiwan: usesTaiwan(),
         }),
       )}

@@ -283,16 +283,14 @@ for (const [device, viewport] of Object.entries(viewports)) {
       const path = new URL(request.url()).pathname;
       if (path === "/api/session" || path === "/api/turn") requests.push(path);
     });
-    await page.getByRole("button", { name: /^北部土壤溫度（CSV）/ }).click();
+    await page.getByRole("button", { name: /^颱風路徑/ }).click();
     await expect(textbox(page)).toBeFocused();
-    await expect(textbox(page)).toHaveValue(
-      "找北部的土壤溫度，2022 年，只要 CSV",
-    );
+    await expect(textbox(page)).toHaveValue("颱風路徑");
     await page
-      .getByRole("button", { name: /^臺北市河川水質（CSV）/ })
+      .getByRole("button", { name: /^2024 年臺北市的河川水質/ })
       .press("Enter");
     await expect(textbox(page)).toHaveValue(
-      "找 2024 年臺北市的河川水質監測資料，只要 CSV",
+      "2024 年臺北市的河川水質，只要 CSV",
     );
     expect(requests).toEqual([]);
     await capture(page, `ux735-${device}`, "example-draft");
@@ -476,7 +474,7 @@ async function verifyHomeBrand(page: Page, height: number) {
   });
   expect(fontSize).toBeGreaterThanOrEqual(16);
   expect(lines).toBe(1);
-  const topics = page.getByRole("region", { name: "搜尋主題" });
+  const topics = page.getByRole("region", { name: "搜尋範例" });
   const top = (await heading.boundingBox())!.y;
   const bottom = (await topics.boundingBox())!;
   const center = (top + bottom.y + bottom.height) / 2 / height;

@@ -84,7 +84,7 @@ def test_the_first_example_has_all_three_conditions(file):
         encoding="utf-8"
     )
     examples = catalog.split("searchExamples: [", 1)[1].split("]", 1)[0]
-    queries = re.findall(r'query:\s*"([^"]+)"', examples)
+    queries = re.findall(r'"([^"]+)"', examples)
     found = read_mentions(queries[1], CLOCK)
     assert {item.field for item in found} == {"time", "place", "formats"}
 

@@ -96,10 +96,9 @@ function show(next: Locale, texts: typeof zhTW) {
   messages = siteMessages(language);
   if (page.description) messages.siteDescription = page.description[language];
   if (page.examples || !usesTaiwan()) {
-    messages.searchExamples = (page.examples ?? []).map((item) => ({
-      label: item[language],
-      query: item[language],
-    }));
+    messages.searchExamples = (page.examples ?? []).map(
+      (item) => item[language],
+    );
   }
   if (page.help_lines || !usesTaiwan()) {
     messages.helpLines = (page.help_lines ?? []).map(({ number, name }) => ({

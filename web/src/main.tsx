@@ -324,16 +324,16 @@ function SearchBox({
         <section className="examples" aria-label={m.searchExamplesRegion}>
           {examples.map((example) => (
             <button
-              key={example.query}
+              key={example}
               type="button"
               disabled={disabled}
-              aria-label={m.fillExample(example.label)}
+              aria-label={m.fillExample(example)}
               onClick={() => {
                 setAgent(undefined);
-                fillQuery(example.query);
+                fillQuery(example);
               }}
             >
-              {example.label}
+              {example}
             </button>
           ))}
         </section>

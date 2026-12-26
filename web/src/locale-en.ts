@@ -643,19 +643,12 @@ const en = (site: string, siteTitle: string): Messages => ({
     turnResultMissing: "The results are no longer here. Please search again.",
     siteDescription: `Search ${site} datasets.`,
     linkCopied: "Link copied. It contains the words you searched for.",
-    examples: [{ label: "Water quality", query: "water quality" }],
+    examples: ["water quality"],
   },
   searchExamples: [
-    {
-      label: "Northern Taiwan soil temperature (CSV)",
-      query: "Find soil temperature in northern Taiwan, 2022, CSV only.",
-    },
-    {
-      label: "Taipei river water quality (CSV)",
-      query:
-        "Find Taipei City river water quality monitoring data for 2024, CSV only.",
-    },
-    { label: "Typhoon tracks", query: "Find typhoon track data" },
+    "Typhoon tracks",
+    "River water quality in Taipei City, 2024, CSV only",
+    "How many datasets are about water quality?",
   ],
   newSearch: "+ New search",
   explorePrefix: "Explore ",
