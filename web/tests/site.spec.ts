@@ -1,11 +1,23 @@
+import { execFileSync } from "node:child_process";
+
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import type { PublicSite } from "../src/generated/public-types";
 import english from "../src/locale-en";
 import chinese from "../src/locale-zh-tw";
+import {
+  createResultExport,
+  serializeResultExport,
+} from "../src/search/export";
 import { privateAccess } from "./access-fixture";
-import { fixture, reply, results, sampleCards } from "./english-fixture";
+import {
+  conditions,
+  fixture,
+  reply,
+  results,
+  sampleCards,
+} from "./english-fixture";
 import { observeLateReply } from "./late-reply";
 
 const site: PublicSite = {
@@ -75,6 +87,97 @@ test("the first HTML names the catalog before access", async ({ page }) => {
     "content",
     "Find data",
   );
+});
+
+test("Zebra Library names every page before access", async ({
+  browser,
+  baseURL,
+}) => {
+  const pages = JSON.parse(
+    execFileSync("python3", ["-B", "-m", "tests.support.zebra"], {
+      cwd: "..",
+      env: { ...process.env, PYTHONPATH: "src" },
+      encoding: "utf8",
+    }),
+  );
+  const ours = /depositar/i;
+  for (const html of [...pages.entry, ...pages.office, pages["404.html"]]) {
+    expect(html).toContain("Zebra Library");
+    expect(html).not.toMatch(ours);
+  }
+  expect(pages[".well-known/security.txt"]).not.toMatch(ours);
+  const time = "2026-12-01T00:00:00Z";
+  const exportData = createResultExport(
+    {
+      version: 1,
+      context_used: {
+        reference_date: "2026-12-01",
+        reference_time: time,
+        timezone: "UTC",
+      },
+      result: results({
+        cards: sampleCards(2).map((card, index) => ({
+          ...card,
+          rank: index + 1,
+          metadata_modified: time,
+        })),
+        parsed_conditions: conditions,
+      }),
+    },
+    10,
+    time,
+  );
+  expect(exportData).not.toBeNull();
+  for (const format of ["csv", "json"] as const) {
+    expect(serializeResultExport(exportData!, format).filename).not.toMatch(
+      ours,
+    );
+  }
+  for (const javaScriptEnabled of [false, true]) {
+    const context = await browser.newContext({
+      baseURL,
+      javaScriptEnabled,
+      locale: "fr",
+    });
+    await context.route("**/*", async (route) => {
+      const { pathname } = new URL(route.request().url());
+      const body = ["/", "/help", "/privacy"].includes(pathname)
+        ? pages["index.html"]
+        : pathname === "/missing"
+          ? pages["404.html"]
+          : undefined;
+      if (!body) return route.fallback();
+      return route.fulfill({
+        status: pathname === "/missing" ? 404 : 200,
+        contentType: "text/html; charset=utf-8",
+        body,
+      });
+    });
+    await context.route("**/api/access", () => {});
+    const page = await context.newPage();
+    for (const path of ["/", "/help", "/privacy", "/missing"]) {
+      await page.goto(path);
+      await expect(page).toHaveTitle(/Zebra Library/);
+      if (path !== "/missing") {
+        await expect(page.locator('meta[property="og:title"]')).toHaveAttribute(
+          "content",
+          "Zebra Library",
+        );
+        if (javaScriptEnabled) {
+          await expect(page.locator(".brand-mark").first()).toBeVisible();
+          await expect(catalogLink(page)).toHaveAttribute(
+            "href",
+            "https://catalog.example.org",
+          );
+          await expect(page.locator(".examples")).toHaveCount(0);
+        }
+      }
+      expect(await page.title()).not.toMatch(ours);
+      expect(await page.locator("head").innerHTML()).not.toMatch(ours);
+      expect(await page.locator("body").innerText()).not.toMatch(ours);
+    }
+    await context.close();
+  }
 });
 
 test("the page takes over another site that the website names", async ({
