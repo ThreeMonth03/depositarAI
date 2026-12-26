@@ -1557,6 +1557,27 @@ class RefreshTests(RefreshFixture):
         count = self.state()["active"]["documents"]
         self.assertEqual(count, len(self.downloaded()))
 
+    def test_quiet_night_keeps_the_download_until_the_revision_changes(self):
+        self.set_window()
+        self.run_cli()
+        path = refresh_export.offered(self.root)
+        before = path.read_bytes()
+        stamp = path.stat().st_mtime_ns
+        self.set_window(day=16)
+        self.assertEqual("unchanged", self.run_cli()[1]["status"])
+        self.assertEqual(stamp, path.stat().st_mtime_ns)
+        self.assertEqual(before, path.read_bytes())
+
+        routed = watchdog.routed_inputs
+
+        def upgraded(*args, **kwargs):
+            active, name = routed(*args, **kwargs)
+            return {**active, "revision": "2" * 40}, name
+
+        with patch.object(watchdog, "routed_inputs", upgraded):
+            refresh_export.replace_outdated(self.root / "config.json")
+        self.assertNotEqual(before, path.read_bytes())
+
     def test_a_dataset_withdrawn_by_hand_stays_out_of_the_file(self):
         withdrawn = self.rows[0]["id"]
         self.set_window()

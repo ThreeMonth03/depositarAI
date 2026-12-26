@@ -398,7 +398,8 @@ start `install` again. On another site, do it in a [release](release.md). `CACHE
 make release ARGS="$SITE --set-string inputs.catalogDownload=$CACHE_CLAIM"
 ```
 
-The refresh writes the file at its end, and withdrawn datasets are not in it. If that fails, the
+The refresh checks the file at its end. It keeps the same copy when the catalog, withdrawal list
+and serving revision are unchanged. A new copy leaves out withdrawn datasets. If writing fails, the
 refresh still counts as done, the log says `k3s_refresh_catalog_file_failed`, and the address
 answers 404. The hourly check writes the file again when it is missing or no longer right.
 

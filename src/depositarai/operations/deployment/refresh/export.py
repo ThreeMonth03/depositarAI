@@ -34,20 +34,22 @@ def offered(root: Path | str):
 
 
 def write(config: Path, result: Mapping[str, Any]):
-    """Replace the file after a refresh, also if the catalog is unchanged.
+    """Check the download after a refresh, even on an unchanged night.
 
     The withdrawal list can have changed nevertheless. The result is recorded
     and printed before this.
     """
     if result["status"] in {"refreshed", "unchanged"}:
-        _attempt(config, LATEST_START)
+        _attempt(
+            config, LATEST_START, keep_current=result["status"] == "unchanged"
+        )
 
 
 def replace_outdated(config: Path):
     """Write the file if it is missing or doesn't fit the present state.
 
-    That is the routed catalog and its withdrawal list. They can change
-    without a new file, for example by a crash or an older release.
+    The routed catalog, withdrawal list or revision can change without a
+    new file, for example after a crash or an older release.
     """
     _attempt(config, keep_current=True)
 
@@ -92,7 +94,11 @@ def _write(config: Mapping[str, Any], *, keep_current: bool):
         listed = cluster.get("configmap", name)["data"][eligibility.FILE_NAME]
         withdrawn = eligibility.parse(listed.encode("ascii")).ids
         digest = hashlib.sha256(listed.encode("ascii")).hexdigest()
-        made_from = f"{active['bundle_id']} {digest}\n".encode("ascii")
+        # A new release can change what the exporter publishes.
+        revision = active["revision"]
+        made_from = f"{active['bundle_id']} {digest} {revision}\n".encode(
+            "ascii"
+        )
         if keep_current:
             files = target.exists() and record.exists()
             if files and record.read_bytes() == made_from:
