@@ -62,7 +62,7 @@ def test_medium_changes_only_effort_and_counts_the_cut_before_a_retry(
     for reply in good[2:]:
         replies.extend([reply, reply])
     rows, sent = run(monkeypatch, capsys, "planner", replies)
-    assert len(rows) == 60
+    assert len(rows) == 108
     first, second = rows[:2]
     assert first["gains"] == ["topic"]
     assert second["losses"] == ["topic"]

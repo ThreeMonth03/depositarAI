@@ -1,4 +1,4 @@
-"""Score 20 bilingual groups of follow-ups, one turn at a time.
+"""Score planner decisions in both languages, one turn at a time.
 
 Set SEARCH_API_ANSWER_ADDRESS to the model service. For an OpenAI service
 also set SEARCH_API_ANSWER_API and SEARCH_API_ANSWER_MODEL as on the site.
@@ -83,10 +83,15 @@ def score(row: dict[str, Any], expected: Expected):
     wanted, actual = _filters(expected.state), _filters(state)
     wrong = sum(value != wanted.get(key) for key, value in actual.items())
     missed = sum(value != actual.get(key) for key, value in wanted.items())
+    scope = row.get("count_scope")
     calls = row["calls"]
     checks = {
         "timeout": all(call["status"] != "timeout" for call in calls),
         "action": row["kind"] == expected.kind,
+        "count_scope": (
+            SearchState.model_validate(scope) if scope is not None else None
+        )
+        == expected.count_scope,
         "topic": _topic_matches(state.topic, expected),
         "filters": not (wrong or missed),
         "ranking": state.place == expected.state.place
@@ -183,6 +188,11 @@ def _trial_input(trial: Trial):
         {
             **asdict(trial.expected),
             "state": trial.expected.state.model_dump(),
+            "count_scope": (
+                trial.expected.count_scope.model_dump()
+                if trial.expected.count_scope is not None
+                else None
+            ),
         },
     ]
 
