@@ -24,7 +24,7 @@ from depositarai.operations.deployment.public_entry import mode
 from depositarai.operations.deployment.release import (
     commands as release_commands,
 )
-from depositarai.operations.deployment.release import settings
+from depositarai.operations.deployment.release import helm_errors, settings
 from depositarai.operations.deployment.release.slot import stored_slot
 from depositarai.operations.shared import openssl
 from tests.deployment.k3s.test_my_site import render
@@ -983,6 +983,91 @@ def test_release_refuses_unknown_names_before_merging(tmp_path, capsys):
         settings.main("--check-site", "site", "-f", str(given))
     err = capsys.readouterr().err
     assert "Unknown setting" in err and "page: Unknown setting" in err
+    assert "moddels (site.yaml: line 1)" in err
+    assert "tittle (site.yaml: line 2)" in err
+    assert "Wrong" not in err
+
+
+def test_chart_faults_reach_the_operator_without_values():
+    from tests.deployment.k3s.test_chart import helm
+
+    result = helm(
+        "--set",
+        "publicEntry.enabled=true,entry.origin=bad,operator.name=,"
+        "logCleanupConfirmed=false,models.reranker.device=cpu",
+    )
+    advice = helm_errors.explain(result.stderr.encode())
+    guide = Path("docs/guide/operations/messages.md").read_text()
+    messages = [
+        line.split("`")[1]
+        for line in guide.splitlines()
+        if line.startswith(("| `set operator.", "| `set logCleanup"))
+    ]
+    assert len(messages) == 2
+    assert all(message in advice for message in messages)
+    assert "entry.origin must be" in advice
+    assert "models.reranker.device" in advice
+    assert "bad" not in advice and "cpu" not in advice
+
+
+@pytest.mark.parametrize(
+    ("cause", "message"),
+    [
+        ("context deadline exceeded", "context deadline exceeded"),
+        ("x509: certificate has expired", "certificate has expired"),
+        ("connect: connection refused", "connection refused"),
+        ("timed out waiting for the condition", "timed out waiting"),
+    ],
+)
+def test_upgrade_reports_only_the_fixed_cause(
+    monkeypatch, capsys, cause, message
+):
+    def failed(*args, **options):
+        raise subprocess.CalledProcessError(
+            1, args, stderr=f"Error: {cause} MARKER_MARKER".encode()
+        )
+
+    monkeypatch.setattr(subprocess, "run", failed)
+    with pytest.raises(ValueError, match="helm upgrade failed"):
+        release_commands._run("helm", (), "upgrade", (), timeout=30)
+    assert capsys.readouterr().err.strip() == message
+    assert (
+        f"`{message}`" in Path("docs/guide/operations/messages.md").read_text()
+    )
+
+
+@pytest.mark.parametrize(
+    ("options", "message"),
+    [
+        (
+            "models.answer.model=MARKER_MARKER",
+            "models.answer.model works",
+        ),
+        (
+            "models.answer.api=openai,models.answer.model=MARKER_MARKER",
+            "provider is empty",
+        ),
+        (
+            "models.answer.address=http://example.org/MARKER_MARKER",
+            "models.answer.address needs https://",
+        ),
+        (
+            "models.answer.api=openai,models.answer.provider=Example,"
+            "models.answer.model=MARKER_MARKER,"
+            "models.answer.address=https://example.org:99999",
+            "models.answer.address needs a port",
+        ),
+        ("requests.web.cpu=999000m", "requests.web.cpu is too high"),
+        ("requests.rerankre.cpu=1", "requests names an unknown container"),
+    ],
+)
+def test_chart_advice_keeps_values_private(options, message):
+    from tests.deployment.k3s.test_chart import helm
+
+    result = helm("--set-string", options)
+    advice = helm_errors.explain(result.stderr.encode())
+    assert message in advice
+    assert "MARKER_MARKER" not in advice and "999000m" not in advice
 
 
 def test_release_cannot_override_the_selector(tmp_path):
@@ -1009,7 +1094,7 @@ def test_release_checks_only_the_site_before_merging(tmp_path):
         file.write(
             "entry: {proxy: {precheck: true}}\n"
             "sourceRevision: null\n"
-            "refresh: {slot: ''}\n"
+            "refresh: {enabled: false, slot: ''}\n"
             "inputChecksums: {public-edge: hash}\n"
         )
     with pytest.raises(ValueError) as error:
@@ -1204,3 +1289,27 @@ def test_aliases_do_not_hide_duplicates_or_recurse(tmp_path):
 def test_release_does_not_erase_the_refresh_switch():
     with pytest.raises(ValueError, match="refresh.enabled.*true or false"):
         settings.main("--check-site", "site", "--set", "refresh.enabled=null")
+
+
+@pytest.mark.parametrize(
+    "setting, field",
+    [
+        ("models: {reranker: {<<: {enabled: }}}", "models.reranker.enabled"),
+        ("publicEntry: {enabled: }", "publicEntry.enabled"),
+        ("monitoringKeepsLogs:", "monitoringKeepsLogs"),
+    ],
+)
+def test_a_blank_switch_cannot_silently_change_the_default(
+    tmp_path, setting, field
+):
+    given = tmp_path / "site.yaml"
+    given.write_text(setting)
+    with pytest.raises(ValueError, match=f"{field}.*true or false"):
+        settings.site_overrides("site", ["-f", given], install=True)
+
+
+def test_a_merge_can_replace_a_blank_answer(tmp_path):
+    given = tmp_path / "site.yaml"
+    given.write_text("models: {<<: {answer: }, answer: null}")
+    values = settings.site_overrides("site", ["-f", given], install=True)
+    assert "answer" not in values["models"]

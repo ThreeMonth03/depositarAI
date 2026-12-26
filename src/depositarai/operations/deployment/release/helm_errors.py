@@ -1,7 +1,8 @@
 """Turn Helm errors into instructions without quoting their input."""
 
 import re
-from collections.abc import Iterator
+import sys
+from collections.abc import Iterator, Mapping
 from typing import Any
 
 from depositarai.operations.shared.paths import repository_root
@@ -20,12 +21,21 @@ def _names(schema: Any) -> Iterator[str]:
             yield from _names(child)
 
 
-def _setting(path: str, reason: str) -> str:
+def _setting(path: str, reason: str, locations: Mapping[str, str]) -> str:
     if (
         reason.startswith("invalid propertyName")
         or "additional properties" in reason
     ):
-        return f"{path}Unknown setting. Check the name."
+        # Only a simple key, never a pointer, URL or a pasted token.
+        key = re.fullmatch(
+            r"additional properties '([a-z][a-zA-Z0-9_-]{0,63})' not allowed",
+            reason,
+        )
+        name = f" {key[1]}" if key else ""
+        place = (
+            f" ({locations[key[1]]})" if key and key[1] in locations else ""
+        )
+        return f"{path}Unknown setting{name}{place}. Check the name."
     if reason.startswith("value must be one of 'per_night'"):
         return "Unknown file limit. Check refresh.files, e.g. per_night."
     if path.endswith("keySecret: "):
@@ -40,17 +50,42 @@ def _setting(path: str, reason: str) -> str:
     return f"{path}invalid setting. Check its value."
 
 
-def _schema_error(pointer: str, reason: str, names: set[str]) -> str:
+def _schema_error(
+    pointer: str, reason: str, names: set[str], locations: Mapping[str, str]
+) -> str:
     parts = pointer.split("/")[1:]
     path = ".".join(parts) + ": " if parts else ""
-    return _setting(path if set(parts) <= names else "", reason)
+    return _setting(path if set(parts) <= names else "", reason, locations)
 
 
-def _diagnostics(detail: str) -> Iterator[str]:
+def _chart_fault(detail: str) -> str | None:
+    # Helm also reports execution errors for its own functions. Trust only
+    # explicit fail/required calls in our chart, never the rest of stderr.
+    match = re.search(
+        r"^Error: (?:(?:UPGRADE|INSTALLATION|ROLLBACK) FAILED: )?"
+        r"execution error at \(depositarai/templates/"
+        r"([\w.-]+):(\d+):\d+\): (.+?)(?:\n\n|\Z)",
+        detail.strip(),
+        re.DOTALL | re.MULTILINE,
+    )
+    if not match:
+        return None
+    file, line, fault = match.groups()
+    source = (CHART / "templates" / file).read_text().splitlines()
+    number = int(line)
+    if 0 < number <= len(source) and re.search(
+        r"\b(fail|required)\b", source[number - 1]
+    ):
+        return fault
+    return None
+
+
+def _diagnostics(detail: str, locations: Mapping[str, str]) -> Iterator[str]:
     import yaml
 
-    # Even a JSON pointer can contain an operator's key. Only names from
-    # the chart may reach the terminal. Never copy Helm's reason or pattern.
+    if fault := _chart_fault(detail):
+        yield fault
+        return
     schema = strict_json((CHART / "values.schema.json").read_bytes())
     names = set(_names(schema))
     names.update(yaml.safe_load((CHART / "workloads.yaml").read_bytes()))
@@ -58,23 +93,42 @@ def _diagnostics(detail: str) -> Iterator[str]:
         match = re.search(r"\bat '(/[^']*)?': (.*)", line)
         if match:
             pointer, reason = match.groups()
-            if reason == "'allOf' failed":
-                continue
-            yield _schema_error(pointer or "", reason, names)
-        elif "set operator.name and operator.email" in line:
-            yield "Missing contact. Set operator.name and operator.email."
-        elif request := re.search(
-            r"\brequests\.(\w[\w-]*)\.(cpu|memory) is ", line
-        ):
-            name, resource = request.groups()
-            if name in names:
-                yield f"requests.{name}.{resource} is too high. Lower it."
+            if reason != "'allOf' failed":
+                yield _schema_error(pointer or "", reason, names, locations)
 
 
-def explain(stderr: bytes) -> str:
+def explain(stderr: bytes, locations: Mapping[str, str] | None = None) -> str:
     """Use fixed advice for known settings and a safe fallback otherwise."""
+    detail = stderr.decode(errors="replace")
     try:
-        lines = dict.fromkeys(_diagnostics(stderr.decode(errors="replace")))
+        lines = dict.fromkeys(_diagnostics(detail, locations or {}))
     except (OSError, ValueError):
         lines = {}
-    return "\n".join(lines) or "Helm rejected the settings. Check site.yaml."
+    if lines:
+        return "\n".join(lines)
+    return helm_cause(detail) or "Helm rejected the settings. Check site.yaml."
+
+
+def helm_cause(detail: str) -> str | None:
+    """Name only the known cause of a Helm command failure."""
+    for cause, advice in (
+        ("certificate has expired", "certificate has expired"),
+        ("x509:", "Check the Kubernetes certificate."),
+        ("connection refused", "connection refused"),
+        ("context deadline exceeded", "context deadline exceeded"),
+        ("timed out", "timed out waiting"),
+        ("you must be logged in", "You must be logged in to the server"),
+    ):
+        if cause in detail.lower():
+            return advice
+    return None
+
+
+if __name__ == "__main__":
+    raw = sys.stdin.buffer.read()
+    if sys.argv[1:] == ["--read-values"]:
+        message = helm_cause(raw.decode(errors="replace"))
+        if message:
+            print(message, file=sys.stderr)
+    else:
+        print(explain(raw), file=sys.stderr)

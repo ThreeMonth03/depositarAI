@@ -126,7 +126,11 @@ spec:
 {{- with regexFind ":[0-9]+$" $url.host }}
 {{- $port = regexReplaceAll "^:0*" . "" | int }}
 {{- if or (lt $port 1) (gt $port 65535) }}
-{{- fail (printf "%s address needs a port from 1 to 65535" $name) }}
+{{- $field := "agents.services.*.address" }}
+{{- if hasSuffix "-address" $name }}
+{{- $field = printf "models.%s.address" (trimSuffix "-address" $name) }}
+{{- end }}
+{{- fail (printf "%s needs a port from 1 to 65535" $field) }}
 {{- end }}
 {{- end }}
 ---

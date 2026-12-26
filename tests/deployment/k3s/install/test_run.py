@@ -2531,7 +2531,7 @@ def test_without_two_commands_of_the_page_it_stops_first(
 
 def test_a_wrong_limit_for_the_files_stops_first(machine, refresh_config):
     text = refresh_config.read_text().replace(
-        REFRESH, "refresh: {files: {night: 0}}"
+        REFRESH, "refresh: {enabled: true, files: {night: 0}}"
     )
     refresh_config.write_text(text)
     error = refused(refresh_config, machine)
@@ -2870,6 +2870,8 @@ def test_model_image_has_the_release_pull_window(machine, file, monkeypatch):
 @pytest.mark.parametrize(
     ("extra", "key"),
     [
+        ("yes: one\ntrue: two\n", "true"),
+        ("0x10: one\n'16': two\n", "16"),
         ("'refresh': {enabled: true}\n", "refresh"),
         ("---\nrefresh: {enabled: true}\n", "refresh"),
         ("---\n", "document"),
@@ -2942,6 +2944,13 @@ def test_a_pasted_key_that_looks_like_a_name_stays_private(machine, file):
         ("refresh:\n  enabled:", "refresh.enabled", "true or false"),
         ("refresh: {enabled: null}", "refresh.enabled", "true or false"),
         ("models:\n  answer: # unfinished", "models.answer", "null"),
+        ("models: {<<: {answer: }}", "models.answer", "null"),
+        ("models: {<<: {answer: &a }, answer: *a}", "models.answer", "null"),
+        (
+            "refresh: {files: {per_night: 1}}",
+            "refresh.enabled",
+            "true or false",
+        ),
         ("models: {answer: }", "models.answer", "null"),
     ],
 )

@@ -47,7 +47,7 @@
 {{- end }}
 {{- range $name, $_ := .Values.requests }}
 {{- if not (or (hasKey $contracts $name) (eq $name "frontMachineListener")) }}
-{{- $reason := printf "requests names the unknown container %s" $name }}
+{{- $reason := "requests names an unknown container. Check the names in workloads.yaml." }}
 {{- $_ := set $faults $reason true }}
 {{- end }}
 {{- end }}
@@ -64,8 +64,7 @@
 {{- end }}
 {{- range $target, $_ := .Values.restartNonce }}
 {{- if or (not (hasKey $groups $target)) (hasKey $storage $target) }}
-{{- $reason := printf
-    "restartNonce target %s must be a rendered Deployment" $target }}
+{{- $reason := "restartNonce target must be a rendered Deployment. Check its name." }}
 {{- $_ := set $faults $reason true }}
 {{- end }}
 {{- end }}

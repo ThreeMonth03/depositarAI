@@ -82,9 +82,9 @@
     "the service") $role) true -}}
 {{- end -}}
 {{- else if and (eq $role "reranker") (or (eq $device "cpu") (contains "," $device)) -}}
-{{- $_ := set $.faults (printf (cat
-    "models.reranker.device can't be %s, because the present image"
-    "of the reranker needs exactly one card") $device) true -}}
+{{- $_ := set $.faults (cat
+    "models.reranker.device must name exactly one card."
+    "Leave it empty for Kubernetes to choose.") true -}}
 {{- else if and $device (ne $device "cpu") -}}
 {{- $named = $role -}}
 {{- else if and (not $device) (ne $role "embedding") -}}

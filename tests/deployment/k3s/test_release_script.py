@@ -303,6 +303,12 @@ def test_a_failed_read_of_the_values_is_not_a_first_installation(run):
     assert "helm get values" in commands[-1]
 
 
+def test_reading_values_reports_the_cause_without_the_address(run):
+    result, _ = run(root="", NO_VALUES="connection refused MARKER_MARKER")
+    assert "connection refused" in result.stderr
+    assert "MARKER_MARKER" not in result.stderr
+
+
 def test_cached_images_need_no_reserve(run):
     result, commands = run(NO_SPACE="1", CACHED="1")
     assert result.returncode == 0, result.stderr
@@ -401,6 +407,8 @@ def test_a_failed_check_stops_before_the_release(run, failure, last):
     assert result.stderr.splitlines()[-1].startswith(
         "depositarAI step=release."
     )
+    if "VALUE_REFUSED" in failure:
+        assert "entry.origin must be" in result.stderr
     if commands[-1] == "git rev-parse HEAD":
         commands.pop()  # The last read supplies the support line.
     assert last in commands[-1]

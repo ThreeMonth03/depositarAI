@@ -48,7 +48,11 @@ python3 -B -m depositarai.operations.image_registry > "$work/images.json"
 step=release.settings
 helm get values "$release" "${scope[@]}" -o json > "$work/installed.json" \
   2> "$work/error" || grep -q 'release: not found' "$work/error" ||
-  stop "Helm can't read the installed values. Check the cluster."
+  {
+    python3 -B -m depositarai.operations.deployment.release.helm_errors \
+      --read-values < "$work/error"
+    stop "Helm can't read the installed values. Check the cluster."
+  }
 [[ -s $work/installed.json ]] || echo '{}' > "$work/installed.json"
 jq ${only_given:+-n} -f deploy/k3s/installed-values.jq "$work/installed.json" > "$work/values.json"
 set -- --set-string "sourceRevision=$K3S_RELEASE_REVISION" \
@@ -82,7 +86,11 @@ step=release.settings
 set -- -f "$work/normalized.json" -f "$work/settings.json"
 helm template "$release" deploy/k3s/chart "${scope[@]}" "$@" \
   > "$work/release.yaml" 2> "$work/error" ||
-  stop 'Helm rejected the settings. Check site.yaml.'
+  {
+    python3 -B -m depositarai.operations.deployment.release.helm_errors \
+      < "$work/error"
+    exit 1
+  }
 step=release.pull
 pulling=1
 bash scripts/operations/k3s-pull-images.sh "$work" "$namespace"

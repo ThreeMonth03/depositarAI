@@ -2,6 +2,7 @@
 # Stand in for the programs that k3s-release.sh runs, and log each command.
 command="${0##*/} $*"
 case $command in
+  *release.helm_errors*) exec "${REAL_PYTHON:?}" "$@" ;;
   *release.commands\ *) PYTHONPATH=$PWD/src exec "${REAL_PYTHON:?}" "$@" ;;
   'k3s --version') version=${K3S_VERSION-} ;;
   'helm version --short') version=${HELM_VERSION-} ;;
@@ -36,17 +37,17 @@ case $command in
     ;;
   'helm --namespace '*' template '* | 'helm template '*)
     if [[ -n ${REAL_CHECK-} ]]; then
-      exec "$REAL_HELM" "$@"
+      exec "${REAL_HELM:?}" "$@"
     fi
     if [[ -n ${VALUE_REFUSED-} ]]; then
-      echo 'Invented_MARKER_79' >&2
+      echo 'Error: execution error at (depositarai/templates/workloads.yaml:72:4): entry.origin must be the https:// address of the site' >&2
     fi
     printf '%s\n' web@sha256:new "${RERANKER_OFF-reranker@sha256:same}"
     exit "${VALUE_REFUSED:-0}"
     ;;
   *release.settings\ --check-site\ *)
     if [[ -n ${REAL_CHECK-} ]]; then
-      exec "$REAL_PYTHON" "$@"
+      exec "${REAL_PYTHON:?}" "$@"
     fi
     exit "${SITE_REFUSED:-0}"
     ;;

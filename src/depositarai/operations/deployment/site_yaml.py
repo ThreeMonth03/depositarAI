@@ -24,29 +24,36 @@ def _name(node: Node) -> str:
     return "key"
 
 
-def _check_answer(file: str, root: Node):
+def _check_choices(file: str, data: bytes):
     import yaml
 
-    if not isinstance(root, yaml.MappingNode):
+    blank = object()
+
+    class Loader(yaml.SafeLoader):
+        def construct_object(self, node: Node, deep: bool = False):
+            # Preserve the distinction through aliases and merge overrides.
+            if node.tag == "tag:yaml.org,2002:null" and not node.value:
+                return blank
+            return super().construct_object(node, deep)
+
+    values = yaml.load(data, Loader=Loader)
+    if not isinstance(values, dict):
         return
-    models = next((v for k, v in root.value if k.value == "models"), None)
-    if not isinstance(models, yaml.MappingNode):
-        return
-    # Only the nodes distinguish a blank from a deliberate YAML null.
-    for key, value in models.value:
-        if (
-            key.value == "answer"
-            and value.tag == "tag:yaml.org,2002:null"
-            and value.start_mark.index == value.end_mark.index
-        ):
-            line = key.start_mark.line + 1
-            raise SiteYamlError(
-                f"{file}: line {line}: models.answer is blank. "
-                "Write null to disable it or remove it for the default."
-            )
+    models = values.get("models")
+    if isinstance(models, dict) and models.get("answer") is blank:
+        raise SiteYamlError(
+            f"{file}: models.answer is blank. "
+            "Write null to disable it or remove it for the default."
+        )
 
 
-def _check(file: str, root: Node):
+def _location(file: str, key: Node, locations: dict[str, str] | None):
+    if locations is not None and isinstance(key.value, str):
+        line = key.start_mark.line + 1
+        locations[key.value] = f"{file}: line {line}"
+
+
+def _check(file: str, root: Node, locations: dict[str, str] | None):
     import yaml
 
     # Aliases can point back to an ancestor. Check each mapping once, before
@@ -67,12 +74,15 @@ def _check(file: str, root: Node):
                     "Keep it once."
                 )
             for key, value in reversed(node.value):
+                _location(file, key, locations)
                 pending.extend((value, key))
         elif isinstance(node, yaml.SequenceNode):
             pending.extend(reversed(node.value))
 
 
-def checked_yaml(path: Path) -> bytes:
+def checked_yaml(
+    path: Path, *, locations: dict[str, str] | None = None
+) -> bytes:
     """Return the checked bytes without interpreting the values."""
     import yaml
 
@@ -82,12 +92,22 @@ def checked_yaml(path: Path) -> bytes:
         documents = yaml.compose_all(data, Loader=yaml.SafeLoader)
         first = next(documents, None)
         if first is not None:
-            _check(file, first)
-            _check_answer(file, first)
+            _check(file, first, locations)
         second = next(documents, None)
+        if second is None:
+            _check_choices(file, data)
     except OSError:
         raise SiteYamlError(f"{file}: use a readable file.") from None
-    except (yaml.YAMLError, RecursionError, UnicodeError) as error:
+    except SiteYamlError:
+        raise
+    except (
+        yaml.YAMLError,
+        RecursionError,
+        ValueError,
+        TypeError,
+        OverflowError,
+        KeyError,
+    ) as error:
         mark = getattr(error, "problem_mark", None)
         line = f"line {mark.line + 1}: " if mark else ""
         raise SiteYamlError(

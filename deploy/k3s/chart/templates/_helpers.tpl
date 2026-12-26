@@ -229,8 +229,8 @@ timeoutSeconds: 5
 {{- $limit := toString (get $c $resource) }}
 {{- if gt (include "depositarai.amount" $quantity | int) (include "depositarai.amount" $limit | int) }}
 {{- $_ := set $.faults (printf
-    "requests.%s.%s is %s, but the limit is %s"
-    $name $resource $quantity $limit) true -}}
+    "requests.%s.%s is too high. Lower it to the limit or below."
+    $name $resource) true -}}
 {{- end }}
 {{- end }}
 {{- $_ := set $c "requests" $request -}}
