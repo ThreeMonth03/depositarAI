@@ -10,7 +10,7 @@ body:
     id: what
     attributes:
       label: What did you do, and what happened?
-      description: For a search, give the exact words. A screenshot helps. For an idea, say what you miss, and for whom.
+      description: For a search, share the words of your own search or invent an example that shows the same problem. For an idea, say what you miss, and for whom.
     validations:
       required: true
   - type: textarea
