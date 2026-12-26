@@ -1,6 +1,7 @@
 """Run two independent BFFs against a disposable, authenticated CPU Redis."""
 
 import asyncio
+import base64
 import json
 import os
 import tempfile
@@ -42,6 +43,7 @@ from depositarai.api.retrieval.schemas import (
     RetrievalResponse,
     RetrievalText,
 )
+from depositarai.api.shared.admission import FairQueue
 from depositarai.api.shared.schemas import Feedback
 from depositarai.catalog.formats import MAX_EXTENSION_CHARS
 from depositarai.conditions.predicates import FORMATS
@@ -71,6 +73,7 @@ from depositarai.website_backend.sessions import (
 from depositarai.website_backend.sessions import encode_session as _encode
 from depositarai.website_backend.stores import capture_store, session_store
 from depositarai.website_backend.trace import SearchTrace
+from depositarai.website_backend.turn import admitted_overview
 from depositarai.website_backend.upstream import UpstreamError
 from depositarai.website_backend.visitor_data import Operator
 from tests.support import dataset_fixtures
@@ -297,6 +300,60 @@ class SessionSchemaTests(unittest.TestCase):
 
 
 class RedisCommandTests(unittest.IsolatedAsyncioTestCase):
+    async def test_open_search_and_pending_overview_survive_an_update(self):
+        # cf8e37da, admitted_turn and _record_turn with the fixture Upstream.
+        # Keep the Redis session and the actual compressed _save_snapshot
+        # argument together. Only the Redis transport is replaced here.
+        path = Path(__file__).with_name("fixtures") / "previous_search.json"
+        saved = json.loads(path.read_text())
+        raw = json.dumps(saved["session"], ensure_ascii=False).encode()
+        packed = base64.b64decode(saved["snapshot"], validate=True)
+        store = RedisSessions("fixture", "fixture")
+        self.addAsyncCleanup(store.close)
+        token = "a" * 43
+        request = SimpleNamespace(
+            headers=httpx.Headers(
+                {
+                    "Authorization": "Bearer " + token,
+                    "X-Search-Turn": "0:" + "2" * 32,
+                }
+            ),
+            scope={"state": {"owner": None}},
+        )
+        upstream = Upstream()
+        with (
+            mock.patch.object(
+                store, "_script", return_value=[raw, None, None, 999999]
+            ),
+            mock.patch.object(store, "_call", return_value=packed),
+        ):
+            response = await session_status(
+                request, store, SearchTrace(SETTINGS, None), upstream
+            )
+            session = await store.read(token, None)
+        wire = browser_turn(response.data, SETTINGS.key_file)
+        self.assertEqual([1], wire["search_versions"])
+        self.assertEqual(1, wire["version"])
+        self.assertEqual("河川水質", wire["result"]["state"]["topic"])
+        self.assertEqual(
+            ["CSV"], wire["result"]["state"]["formats"]["include"]
+        )
+        (card,) = wire["result"]["search"]["cards"]
+        self.assertEqual("河川水質", card["title"])
+        self.assertEqual((card["dataset_id"],), session.previous_dataset_ids)
+        self.assertEqual(session.state, session.saved_search(1).state)
+        # A rollback reads the same fields, including the unspent request.
+        self.assertEqual(saved["session"], json.loads(_encode(session)))
+        reply = await admitted_overview(
+            session, 1, upstream, FairQueue(), mock.Mock(), mock.Mock()
+        )
+        self.assertEqual(200, reply.status_code)
+        self.assertEqual("找河川水質 CSV", upstream.overviews[0]["query"])
+        self.assertEqual(
+            [card["dataset_id"]], upstream.overviews[0]["dataset_ids"]
+        )
+        self.assertFalse(session.can_overview(1))
+
     async def test_command_timeout_closes_connection_without_retry(self):
         store = RedisSessions("depositarai.test", "fixture")
         self.addAsyncCleanup(store.close)
