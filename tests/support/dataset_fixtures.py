@@ -5,12 +5,17 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+from collections.abc import Mapping
+from pathlib import Path
 from types import SimpleNamespace
-from typing import ClassVar
+from typing import Any, ClassVar
+from unittest.mock import create_autospec
 
 from depositarai.api.conversation.translation import needs_translation
+from depositarai.api.retrieval.index import search
 from depositarai.api.retrieval.results import RANKING, TOP_K
 from depositarai.api.shared.backend import BackendFailure
+from depositarai.api.shared.config import Settings
 from depositarai.catalog.formats import format_evidence
 from depositarai.catalog.query import normalize_query
 from depositarai.conditions.predicates import combine
@@ -120,6 +125,14 @@ def report(query: str, count: int = TOP_K, *, conditions=None) -> dict:
         "ranking": RANKING,
         "results": rows,
     }
+
+
+def without_first_dataset(payload: Mapping[str, Any], settings: Settings):
+    """A saved search runs again after the first result has disappeared."""
+    found = report(payload["query"], count=2, conditions=payload["conditions"])
+    found["manifest_sha256"] = settings.manifest_sha256
+    found["results"].pop(0)
+    return found
 
 
 def browse_bundle():
@@ -281,6 +294,12 @@ class RetrievalFixture:
 
 class ConversationFixture:
     def __init__(self):
+        self.retrieval_settings = Settings(
+            "a" * 40, "b" * 64, Path("/catalog"), Path("/unused")
+        )
+        # The worker dispatches "retrieve" to index.search. Keep its call
+        # signature even when a test supplies a different catalog.
+        self.retrieve = create_autospec(search, side_effect=self._retrieve)
         self.calls = []
         self.plan = copy.deepcopy(PLAN)
         self.scope = {"decision": "search"}
@@ -341,7 +360,7 @@ class ConversationFixture:
         if operation == "ready":
             return {"ready": True, "documents": 5, "reranker_ready": True}
         if operation == "retrieve":
-            return self.retrieve(payload)
+            return self.retrieve(payload, self.retrieval_settings)
         if operation == "condition_states":
             states = {
                 k: "unknown" if i == 0 else "match"
@@ -359,12 +378,14 @@ class ConversationFixture:
             }
         raise AssertionError(operation)
 
-    def retrieve(self, payload):
+    def _retrieve(self, payload: Mapping[str, Any], settings: Settings):
         if isinstance(self.retrieval, Exception):
             raise self.retrieval
         if self.retrieval is not None:
             return copy.deepcopy(self.retrieval)
-        return report(payload["query"], conditions=payload["conditions"])
+        found = report(payload["query"], conditions=payload["conditions"])
+        found["manifest_sha256"] = settings.manifest_sha256
+        return found
 
 
 class ConversationHTTPFixture:
@@ -374,10 +395,8 @@ class ConversationHTTPFixture:
         self, parent, backend=None, *, query="找氣候資料", **settings
     ):
         import tempfile
-        from pathlib import Path
 
         from depositarai.api.conversation.app import create_app
-        from depositarai.api.shared.config import Settings
         from tests.support.asgi_client import ASGITestClient
 
         temporary = tempfile.TemporaryDirectory()

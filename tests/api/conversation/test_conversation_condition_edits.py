@@ -14,7 +14,7 @@ from tests.support.dataset_fixtures import (
     PLAN,
     REFUSAL_CALLS,
     ConversationHTTPFixture,
-    report,
+    without_first_dataset,
 )
 from tests.support.dataset_fixtures import formats as format_state
 
@@ -635,14 +635,7 @@ class ConditionEditHTTPTests(unittest.TestCase):
         edit = {"op": "restore", "state": target}
         backend = self.api.backend
 
-        def current_catalog(payload: dict[str, Any]):
-            found = report(
-                payload["query"], count=2, conditions=payload["conditions"]
-            )
-            found["results"].pop(0)
-            return found
-
-        backend.retrieve = current_catalog
+        backend.retrieve.side_effect = without_first_dataset
         withdrawn = Withdrawals(1, {IDS[0]: {}}, "a" * 64)
         with patch(
             "depositarai.api.retrieval.candidates.withdrawals",

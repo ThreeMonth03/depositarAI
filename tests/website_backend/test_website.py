@@ -112,6 +112,7 @@ from tests.support.dataset_fixtures import (
     ranked_with_digests,
     report,
     result,
+    without_first_dataset,
 )
 from tests.support.session_cache_fixture import (
     GenerationCacheFixture,
@@ -1025,14 +1026,8 @@ class WebHTTPTests(unittest.TestCase):
         self.assertNotIn("retrieval_text", str(resume))
         self.assertNotIn("cards", str(resume))
 
-        def current_catalog(payload: dict[str, Any]):
-            found = report(
-                payload["query"], count=2, conditions=payload["conditions"]
-            )
-            found["results"].pop(0)
-            return found
-
-        backend.retrieve = current_catalog
+        original = backend.retrieve.side_effect
+        backend.retrieve.side_effect = without_first_dataset
         edit = {"op": "restore", "version": 1}
         restored = self.edit(edit, version=2).json()
         self.assertEqual(3, restored["version"])
@@ -1046,7 +1041,7 @@ class WebHTTPTests(unittest.TestCase):
         self.assertEqual(saved, session.state)
         self.assertNotIn("previous_message", self.upstream.calls[-1])
         self.assertNotIn("previous_dataset_ids", self.upstream.calls[-1])
-        del backend.retrieve
+        backend.retrieve.side_effect = original
         backend.plan = {"kind": "refine", "topic": None}
         later = self.turn(query="只要 2021 年", version=3).json()
         self.assertEqual(saved.topic, later["result"]["state"]["topic"])
