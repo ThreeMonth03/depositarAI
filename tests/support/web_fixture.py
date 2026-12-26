@@ -80,6 +80,7 @@ _TOPICS = {
     LANGUAGE_TOPIC: LANGUAGE_TOPIC,
     "海岸侵蝕": "海岸侵蝕",
     "coastal erosion": "coastal erosion",
+    "typhoon tracks": "typhoon tracks",
     "kite launch counts": "kite launch counts",
     "纸鸢放飞次数": "纸鸢放飞次数",
     "noise measurements": "noise measurements",
@@ -122,10 +123,11 @@ def _conversation_plan(payload):
         if item["field"].startswith("dataset ")
         and re.search(rf"(?:不要|\bno) ?{re.escape(item['phrase'])}", query)
     }
-    # A message with a subject of its own starts a new search.
-    if given["search"] and FAILED_OVERVIEW not in query:
-        return {"kind": "refine", "roles": roles}
+    # A message with a known subject of its own starts a new search.
     topic = _fixture_topic(query)
+    own = topic or FAILED_OVERVIEW in query
+    if given["search"] and not own:
+        return {"kind": "refine", "roles": roles}
     if topic is None:
         for condition in given["conditions"].values():
             query = query.replace(condition["phrase"], " ")

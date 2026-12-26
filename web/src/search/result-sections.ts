@@ -46,15 +46,13 @@ function resultLabel(
   return m.resultCountGeneral(shown.length);
 }
 
-export function resultSections(search: Search, comparisonVisibleCount = 0) {
-  const { cards, relevant_count: relevant } = search;
-  const mapArea = isMapArea(search.applied_conditions?.place);
-  const areaFilter = filtersByArea(search);
-  const conditioned = conditionsApplied(search, areaFilter);
-  const visibleCount = Math.max(
-    relevant ?? cards.length,
-    comparisonVisibleCount,
-  );
+/** Which part of the list shows each card, by its index. */
+function placeCards(
+  { cards }: Search,
+  visibleCount: number,
+  areaFilter: boolean,
+  conditioned: boolean,
+) {
   const primary: number[] = [];
   const weaker: number[] = [];
   const pending: number[] = [];
@@ -67,25 +65,36 @@ export function resultSections(search: Search, comparisonVisibleCount = 0) {
       pending.push(index);
     else primary.push(index);
   }
-  const duplicates = groupDuplicates(cards, [
-    ...primary,
-    ...pending,
-    ...noLocation,
-    ...weaker,
-  ]);
+  return { primary, pending, noLocation, weaker };
+}
+
+/** The map counts groups whose members all have an unknown place, including
+ * those below the relevance cut. */
+function countUnknownPlaces(cards: Card[], groups: Map<number, number[]>) {
+  return [...groups].filter(([index, members]) =>
+    [index, ...members].every(
+      (member) => cards[member].condition_parts.place === "unknown",
+    ),
+  ).length;
+}
+
+export function resultSections(search: Search, comparisonVisibleCount = 0) {
+  const { cards, relevant_count: relevant } = search;
+  const mapArea = isMapArea(search.applied_conditions?.place);
+  const areaFilter = filtersByArea(search);
+  const conditioned = conditionsApplied(search, areaFilter);
+  const visibleCount = Math.max(
+    relevant ?? cards.length,
+    comparisonVisibleCount,
+  );
+  const parts = placeCards(search, visibleCount, areaFilter, conditioned);
+  const duplicates = groupDuplicates(cards, Object.values(parts).flat());
   const representatives = (indexes: number[]) =>
     indexes.filter((index) => duplicates.has(index));
-  const shown = representatives(primary);
-  // The map counts groups whose members all have an unknown place, including
-  // those below the relevance cut.
+  const shown = representatives(parts.primary);
   const unknownLocationCount = mapArea
-    ? [...duplicates].filter(([index, members]) =>
-        [index, ...members].every(
-          (member) => cards[member].condition_parts.place === "unknown",
-        ),
-      ).length
+    ? countUnknownPlaces(cards, duplicates)
     : 0;
-  const locationCount = mapArea ? duplicates.size - unknownLocationCount : 0;
   const label = resultLabel(shown, relevant, conditioned);
   return {
     conditioned,
@@ -93,15 +102,15 @@ export function resultSections(search: Search, comparisonVisibleCount = 0) {
     checkFailed: cards.length === 0 && checkFailed(search),
     emptyMessage: emptyMessage(search, conditioned),
     primary: shown,
-    weaker: representatives(weaker),
-    pending: representatives(pending),
-    noLocation: representatives(noLocation),
+    weaker: representatives(parts.weaker),
+    pending: representatives(parts.pending),
+    noLocation: representatives(parts.noLocation),
     moreCount: duplicates.size - shown.length,
     duplicates,
     label,
     countLabel: `${String(shown.length)} ${label}`,
     mapArea,
-    locationCount,
+    locationCount: mapArea ? duplicates.size - unknownLocationCount : 0,
     unknownLocationCount,
     relevant,
   };

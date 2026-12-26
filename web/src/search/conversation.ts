@@ -195,9 +195,6 @@ export function useConversation() {
       id,
       role: "assistant",
       text: result.search ? "" : (result.message.text ?? ""),
-      afterDistress: result.search
-        ? searchNeedsHelp(conversation.messages, attempt)
-        : undefined,
       question: result.search
         ? questionForSearch(conversation.messages, attempt)
         : undefined,
@@ -239,7 +236,15 @@ export function useConversation() {
         : [];
     setConversation((prev) => ({
       ...prev,
-      messages: [...prev.messages, message],
+      messages: [
+        ...prev.messages,
+        {
+          ...message,
+          // The typed question is in the newest messages only.
+          afterDistress:
+            !!message.result?.search && searchNeedsHelp(prev.messages, attempt),
+        },
+      ],
       clock: reply.context_used.reference_date,
       versions,
     }));

@@ -138,11 +138,6 @@
       "count": 1
     }
   },
-  "src/search/result-sections.ts": {
-    "complexity": {
-      "count": 1
-    }
-  },
   "src/search/verification.ts": {
     "@typescript-eslint/no-unnecessary-condition": {
       "count": 2
