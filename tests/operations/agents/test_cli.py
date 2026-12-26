@@ -87,16 +87,8 @@ def test_check_compares_only_the_replaced_list_by_id(folder, run):
 
 
 def test_check_names_the_file_class_and_missing_argument(folder, run):
-    (folder / "my_code.py").write_text(
-        "from depositarai.extension import Agent, Tool\n"
-        "class Measure(Tool):\n"
-        "    purpose = 'Count.'\n"
-        "    def run(self, request, locale): pass\n"
-        "class Today(Tool):\n"
-        "    def __init__(self, clock): pass\n"
-        "class Counter(Agent):\n"
-        "    def answer(self, turn, *, region): pass\n"
-    )
+    broken = Path(__file__).parent / "broken/arguments.py"
+    shutil.copy(broken, folder / "my_code.py")
     status, shown = run("check")
     assert status == 1
     tool, constructor, agent = shown.splitlines()
