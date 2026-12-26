@@ -32,7 +32,9 @@ export default function PrivacyPage() {
       const request = new AbortController();
       current = request;
       // A late answer still replaces the page that says what is missing.
-      timer = setTimeout(() => setPolicy(null), LONGEST_WAIT_MS);
+      timer = setTimeout(() => {
+        setPolicy(null);
+      }, LONGEST_WAIT_MS);
       void requestTracePolicy(request.signal)
         .then(
           (answer) => {
