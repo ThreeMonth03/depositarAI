@@ -330,7 +330,9 @@ def test_excluded_places_share_a_notice_that_explains_the_limit():
     assert applied.state == SearchState.model_validate(ended)
     omitted, excluded = applied.notices
     assert omitted == "未套用的條件：SPSS。"
-    assert excluded.startswith("未套用的條件：排除 花蓮、排除 宜蘭。目前不")
+    assert excluded.startswith(
+        "未套用的條件：排除 花蓮、排除 宜蘭。目前無法排除地區"
+    )
     assert excluded.items[0]["code"] == "place_exclusion_unapplied"
 
 

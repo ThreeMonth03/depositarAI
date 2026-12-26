@@ -266,7 +266,7 @@ class AbsentModelTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual("not_run", result.search.rerank_status)
                     self.assertEqual([], result.notices)
                     self.assertIsNone(result.followup_notice)
-                    self.assertIn("這則訊息中的條件未套用", result.message)
+                    self.assertIn("沒有套用訊息中的條件", result.message)
                     self.assertIn("請使用條件列", result.message)
                     self.assertIsNone(result.changes)
 
