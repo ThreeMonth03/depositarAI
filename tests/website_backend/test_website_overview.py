@@ -989,6 +989,40 @@ class BusyOverviewTests(unittest.IsolatedAsyncioTestCase):
             else card_ids,
         )
 
+    async def test_field_is_opt_in_and_follows_the_remapped_rank(self):
+        request = OverviewRequest(
+            query="Water",
+            catalog_manifest_sha256="b" * 64,
+            dataset_ids=[IDS[0], IDS[2]],
+        )
+        upstream = OverviewUpstream(None)
+        upstream.sentences = OverviewResponse(
+            status="ok",
+            revision="b" * 40,
+            sentences=[
+                {
+                    "text": "River levels",
+                    "sources": [2],
+                    "field": "description",
+                }
+            ],
+        )
+        for opted_in in (False, True):
+            options = {"include_fields": True} if opted_in else {}
+            reply = await queue_overview(
+                self.pending(request, tuple(IDS[:3])),
+                1,
+                upstream,
+                FairQueue(1),
+                problem,
+                OverviewEvent("r", "s", 1),
+                **options,
+            )
+            expected = {"text": "River levels", "sources": [3]}
+            if opted_in:
+                expected["field"] = "description"
+            self.assertEqual([expected], reply.data["overview"]["sentences"])
+
     async def test_missing_or_unrelated_card_ranks_fail_closed(self):
         for query, ids in (("Coastal surveys", ()), ("沿岸調查", (IDS[1],))):
             with self.subTest(query=query):

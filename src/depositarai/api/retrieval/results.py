@@ -280,7 +280,7 @@ def _validated_rows(
     return copied
 
 
-def _card_snippet(notes: str) -> dict[str, str | bool]:
+def card_snippet(notes: str) -> dict[str, str | bool]:
     text = _MARKDOWN_HEADING.sub("", notes[:_MAX_SNIPPET_SOURCE_CHARS])
     text = _MARKDOWN_LINK.sub(r"\1", text)
     text = _MARKDOWN_EMPHASIS.sub(r"\2", text).strip()
@@ -302,7 +302,7 @@ def _card(row: Mapping[str, Any], rank: int) -> dict[str, Any]:
         "dataset_id": row["dataset_id"],
         "title": row["title"],
         "url": row["url"],
-        **_card_snippet(row["notes"]),
+        **card_snippet(row["notes"]),
         "organization_title": row["organization_title"],
         "licence": validate_card_licence(row["licence"]),
         "file_count": row["resource_count"],

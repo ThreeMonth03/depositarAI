@@ -82,7 +82,99 @@ def text(explanation, english=False, request="找水質資料", **values):
     return item["text"]
 
 
+def test_source_fields_follow_only_the_kept_checks():
+    files = [{"name": "river 81", "format": "CSV", "columns": ["Kappa"]}]
+    county = dataset_input(
+        1,
+        document(IDS[0]),
+        {**conditions(None, None), "inferred_county": "10015"},
+    )
+    cases = [
+        ("title", "收錄 12 筆", {"title": "12 筆"}),
+        (
+            "description",
+            "收錄 5 km 的紀錄",
+            {"title": "5 筆", "description": "範圍 5 km"},
+        ),
+        ("publisher", "covers surveys by Lumen", {"organization": "Lumen"}),
+        (
+            "period",
+            "收錄 2022 年的資料",
+            {"coverage": {"start": "2022", "end": None}},
+        ),
+        ("place", "收錄花蓮的資料", county),
+        ("excerpt", "收錄 34 筆", {"resources": [{"excerpt": "34 筆"}]}),
+        ("description", "收錄 PDF 檔案", {"description": "收錄 PDF 檔案"}),
+        (
+            "title",
+            "收錄 2022 年資料",
+            {"coverage": {"start": "2022", "end": None, "source": "title"}},
+        ),
+        (None, "收錄 4 筆", {"title": "4", "description": "4 筆"}),
+        (None, "收錄 5 km", {"title": "5", "description": "距離 8 km"}),
+        ("description", "收錄臺南的雨量", {"description": "臺南市"}),
+        ("format", "收錄 CSV 檔案", {"formats": ["CSV"]}),
+        ("filename", "收錄 81 筆", {"resources": files}),
+        ("column", "收錄 Kappa 指數", {"resources": files}),
+        ("description", "收錄 7 筆，另含 88 筆", {"description": "7 筆"}),
+        (None, "收錄 7 筆", {"title": "7 筆", "description": "7 筆"}),
+        (None, "收錄 7 筆", {"tags": ["7 筆"]}),
+        (
+            None,
+            "收錄 7 筆，另含 8 筆",
+            {"title": "7 筆", "description": "8 筆"},
+        ),
+        (None, "收錄 7 筆，另含嘉義市", {"description": "7 筆"}),
+        (None, "收錄水溫", {}),
+        (None, "covers studies by Orion", {}),
+        (None, "收錄 7 筆", {"description": "7 筆", "title": "收錄 7 筆"}),
+    ]
+    for field, words, facts in cases:
+        record = county if facts is county else dataset(**facts)
+        [item] = shown(
+            {**draft(1, words), "field": "publisher"},
+            datasets=[record],
+            request="Orion",
+            english=words.isascii(),
+        )
+        assert item.get("field") == field, (words, item)
+        if field is None:
+            assert "field" not in item
+
+
+def test_place_outside_the_card_still_passes_without_a_field():
+    for length, expected in ((700, "description"), (2100, None)):
+        record = dataset_input(
+            1,
+            document(IDS[0], notes="魚" * length + "。嘉義市"),
+            conditions(None, None),
+        )
+        [item] = shown(draft(1, "收錄嘉義市雨量"), datasets=[record])
+        assert "嘉義市" in item["text"]
+        assert item.get("field") == expected
+
+
+def test_file_year_needs_a_name_on_the_card():
+    for name, expected in (("river 2024", "filename"), ("river", None)):
+        file = {"name": name, "format": "CSV", "columns": [], "excerpt": ""}
+        record = dataset_input(
+            1,
+            document(IDS[0], resource_context=[file]),
+            conditions(None, None, [2024]),
+        )
+        [item] = shown(draft(1, "收錄 2024 年資料"), datasets=[record])
+        assert "收錄" in item["text"]
+        assert item.get("field") == expected
+
+
 class ComposedSentenceTests(unittest.TestCase):
+    def test_only_one_source_and_a_field_name_can_be_marked(self):
+        for sources, field in (([1, 2], "title"), ([1], "Pond count: 8")):
+            with self.assertRaises(ValueError):
+                OverviewSentence.model_validate(
+                    {"text": "Ponds", "sources": sources, "field": field}
+                )
+
     def test_a_question_cannot_supply_a_place(self):
         for title, query, words in (
             ("Upper reach fish survey", "嘉義", "收錄嘉義上游河段魚類調查"),

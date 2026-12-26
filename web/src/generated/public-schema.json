@@ -2160,6 +2160,21 @@
     "PublicOverviewSentence": {
       "additionalProperties": false,
       "properties": {
+        "field": {
+          "enum": [
+            "title",
+            "description",
+            "publisher",
+            "period",
+            "place",
+            "format",
+            "filename",
+            "column",
+            "excerpt"
+          ],
+          "title": "Field",
+          "type": "string"
+        },
         "text": {
           "maxLength": 400,
           "minLength": 1,

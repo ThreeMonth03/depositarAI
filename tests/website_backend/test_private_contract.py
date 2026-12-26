@@ -312,7 +312,7 @@ def _replies():
     yield OverviewResponse(
         status="ok",
         revision=search.revision,
-        sentences=[{"text": "Water levels", "sources": [1]}],
+        sentences=[{"text": "Water levels", "sources": [1], "field": "title"}],
     )
 
 
@@ -500,6 +500,18 @@ def test_oldest_card_status_uses_only_the_remaining_conditions():
     old = _sent(reply, OLDEST_VERSION)["search"]["cards"][0]
     assert old["condition_status"] == "match"
     assert old["condition_parts"] == {"formats": "match"}
+
+
+def test_overview_advertises_the_reader_and_accepts_the_previous_reply():
+    upstream = Upstream(SETTINGS)
+    reply = next(r for r in _replies() if isinstance(r, OverviewResponse))
+    older = _sent(reply, TURN_LOCALE_VERSION)
+    assert "field" not in older["sentences"][0]
+    assert OverviewResponse.model_validate(older).sentences[0].field is None
+    with patch.object(upstream, "_post", AsyncMock()) as post:
+        asyncio.run(upstream.overview({}))
+    headers = post.await_args.kwargs["admission"]
+    assert headers[TURN_CONTRACT_HEADER] == str(CONVERSATION_CONTRACT_VERSION)
 
 
 def test_an_old_api_cannot_silently_drop_a_file_access_filter():

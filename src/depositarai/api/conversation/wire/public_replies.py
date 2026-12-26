@@ -73,10 +73,33 @@ class OverviewRequest(StrictModel):
         return self
 
 
+SourceField = Literal[
+    "title",
+    "description",
+    "publisher",
+    "period",
+    "place",
+    "format",
+    "filename",
+    "column",
+    "excerpt",
+]
+
+
 class OverviewSentence(StrictModel):
     text: str = Field(min_length=1, max_length=MAX_OVERVIEW_SENTENCE_CHARS)
     # 1-based positions in OverviewRequest.dataset_ids.
     sources: list[int] = Field(min_length=1, max_length=3)
+
+    field: SourceField | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+
+    @model_validator(mode="after")
+    def field_needs_one_source(self):
+        if self.field is not None and len(self.sources) != 1:
+            raise ValueError("a field needs one source")
+        return self
 
     @field_validator("sources")
     @classmethod

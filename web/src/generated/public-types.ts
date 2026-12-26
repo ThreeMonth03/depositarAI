@@ -459,6 +459,16 @@ export type MaxYear = number;
 export type SearchVersions = number[];
 export type Version6 = number;
 export type Status5 = "ok" | "none";
+export type Field1 =
+  | "title"
+  | "description"
+  | "publisher"
+  | "period"
+  | "place"
+  | "format"
+  | "filename"
+  | "column"
+  | "excerpt";
 export type Text16 = string;
 /**
  * @minItems 1
@@ -1006,6 +1016,7 @@ export interface PublicOverview {
   sentences: Sentences;
 }
 export interface PublicOverviewSentence {
+  field?: Field1;
   text: Text16;
   sources: Sources;
 }

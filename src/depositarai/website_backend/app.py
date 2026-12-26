@@ -646,6 +646,8 @@ async def _request_overview(
             ),
             trace=trace,
             locale=payload.locale,
+            include_fields=request.headers.get("Accept")
+            == "application/json; depositar-fields=1",
             **_admission_keys(request, session, admission),
         )
     finally:

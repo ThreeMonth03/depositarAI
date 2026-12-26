@@ -327,11 +327,18 @@ def _page_ranks_for_sources(request: OverviewRequest, card_ids: Sequence[str]):
 
 
 def _overview_sentences(
-    result: OverviewResponse, page_rank_by_source: Sequence[int]
+    result: OverviewResponse,
+    page_rank_by_source: Sequence[int],
+    include_fields: bool,
 ):
     return [
         {
             "text": sentence.text,
+            **(
+                {"field": sentence.field}
+                if include_fields and sentence.field is not None
+                else {}
+            ),
             "sources": [
                 page_rank_by_source[source - 1] for source in sentence.sources
             ],
@@ -396,6 +403,7 @@ async def queue_overview(
     latest: Callable[[], Awaitable[Session]] | None = None,
     trace: SearchTrace | None = None,
     locale: OverviewLanguage | None = None,
+    include_fields: bool = False,
     client: str | None = None,
     network: str | None = None,
 ):
@@ -438,7 +446,7 @@ async def queue_overview(
         raise
     _finish_overview(trace, session, link, request, result)
     return _overview_reply(
-        result, page_rank_by_source, version, problem, event
+        result, page_rank_by_source, version, problem, event, include_fields
     )
 
 
@@ -448,6 +456,7 @@ def _overview_reply(
     version: int,
     problem: Callable[..., WebsiteResponse],
     event: OverviewEvent,
+    include_fields: bool,
 ):
     event.sentence_counts = result.counts
     if result.status == "unavailable" or any(
@@ -461,7 +470,9 @@ def _overview_reply(
             "version": version,
             "overview": {
                 "status": result.status,
-                "sentences": _overview_sentences(result, page_rank_by_source),
+                "sentences": _overview_sentences(
+                    result, page_rank_by_source, include_fields
+                ),
             },
         }
     )

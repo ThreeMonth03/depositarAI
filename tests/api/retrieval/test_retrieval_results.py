@@ -66,7 +66,7 @@ class RetrievalResultTests(unittest.TestCase):
     def test_an_emphasized_heading_and_an_empty_image_become_plain_text(self):
         self.assertEqual(
             {"snippet": "Overview Water"},
-            results._card_snippet(
+            results.card_snippet(
                 "## **Overview** ![](https://example.test/a.png) Water"
             ),
         )
@@ -146,9 +146,9 @@ class RetrievalResultTests(unittest.TestCase):
 
     def test_a_description_that_fits_needs_no_ellipsis(self):
         text = "水" * MAX_SNIPPET_CHARS
-        self.assertEqual({"snippet": text}, results._card_snippet(text))
+        self.assertEqual({"snippet": text}, results.card_snippet(text))
         self.assertEqual(
-            {"snippet": text}, results._card_snippet(" " * 6000 + text)
+            {"snippet": text}, results.card_snippet(" " * 6000 + text)
         )
 
     def test_shared_fixture_import_needs_no_test_suites_or_http_dependencies(

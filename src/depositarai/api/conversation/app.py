@@ -83,6 +83,7 @@ from depositarai.serialization import canonical_json
 from depositarai.transport.version import (
     CITATION_VERSION,
     OLDEST_VERSION,
+    OVERVIEW_FIELDS_VERSION,
     PLACE_CHOICES_VERSION,
     TURN_LOCALE_VERSION,
 )
@@ -532,6 +533,9 @@ def _respond(
         if details := notice_details(value):
             data["notice_details"] = details
         data = _turn_response_data(value, data, headers)
+    elif _reader_version(headers) < OVERVIEW_FIELDS_VERSION:
+        for sentence in data["sentences"]:
+            sentence.pop("field", None)
     response = Response(
         data, status=503 if value.status == "unavailable" else 200
     )

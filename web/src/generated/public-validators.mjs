@@ -17006,6 +17006,46 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 		"title": "PublicOverview",
 		"type": "object"
 	};
+	var schema112 = {
+		"properties": {
+			"field": {
+				"enum": [
+					"title",
+					"description",
+					"publisher",
+					"period",
+					"place",
+					"format",
+					"filename",
+					"column",
+					"excerpt"
+				],
+				"title": "Field",
+				"type": "string"
+			},
+			"text": {
+				"maxLength": 400,
+				"minLength": 1,
+				"pattern": "\\S",
+				"title": "Text",
+				"type": "string"
+			},
+			"sources": {
+				"items": {
+					"maximum": 20,
+					"minimum": 1,
+					"type": "integer"
+				},
+				"maxItems": 3,
+				"minItems": 1,
+				"title": "Sources",
+				"type": "array"
+			}
+		},
+		"required": ["text", "sources"],
+		"title": "PublicOverviewSentence",
+		"type": "object"
+	};
 	function validate283(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
 		const evaluated0 = validate283.evaluated;
@@ -17023,126 +17063,152 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 				}];
 				return false;
 			} else {
-				if (data.text !== void 0) {
-					let data0 = data.text;
-					if (typeof data0 === "string") {
-						if (func1(data0) > 400) {
-							validate283.errors = [{
-								instancePath: instancePath + "/text",
-								schemaPath: "#/properties/text/maxLength",
-								keyword: "maxLength",
-								params: { limit: 400 },
-								message: "must NOT have more than 400 characters"
-							}];
-							return false;
-						} else if (func1(data0) < 1) {
-							validate283.errors = [{
-								instancePath: instancePath + "/text",
-								schemaPath: "#/properties/text/minLength",
-								keyword: "minLength",
-								params: { limit: 1 },
-								message: "must NOT have fewer than 1 characters"
-							}];
-							return false;
-						} else if (!pattern5.test(data0)) {
-							validate283.errors = [{
-								instancePath: instancePath + "/text",
-								schemaPath: "#/properties/text/pattern",
-								keyword: "pattern",
-								params: { pattern: "\\S" },
-								message: "must match pattern \"\\S\""
-							}];
-							return false;
-						}
-					} else {
+				if (data.field !== void 0) {
+					let data0 = data.field;
+					if (typeof data0 !== "string") {
 						validate283.errors = [{
-							instancePath: instancePath + "/text",
-							schemaPath: "#/properties/text/type",
+							instancePath: instancePath + "/field",
+							schemaPath: "#/properties/field/type",
 							keyword: "type",
 							params: { type: "string" },
 							message: "must be string"
 						}];
 						return false;
 					}
+					if (!(data0 === "title" || data0 === "description" || data0 === "publisher" || data0 === "period" || data0 === "place" || data0 === "format" || data0 === "filename" || data0 === "column" || data0 === "excerpt")) {
+						validate283.errors = [{
+							instancePath: instancePath + "/field",
+							schemaPath: "#/properties/field/enum",
+							keyword: "enum",
+							params: { allowedValues: schema112.properties.field.enum },
+							message: "must be equal to one of the allowed values"
+						}];
+						return false;
+					}
 					var valid0 = true;
 				} else var valid0 = true;
 				if (valid0) {
-					if (data.sources !== void 0) {
-						let data1 = data.sources;
-						if (Array.isArray(data1)) {
-							if (data1.length > 3) {
+					if (data.text !== void 0) {
+						let data1 = data.text;
+						if (typeof data1 === "string") {
+							if (func1(data1) > 400) {
 								validate283.errors = [{
-									instancePath: instancePath + "/sources",
-									schemaPath: "#/properties/sources/maxItems",
-									keyword: "maxItems",
-									params: { limit: 3 },
-									message: "must NOT have more than 3 items"
+									instancePath: instancePath + "/text",
+									schemaPath: "#/properties/text/maxLength",
+									keyword: "maxLength",
+									params: { limit: 400 },
+									message: "must NOT have more than 400 characters"
 								}];
 								return false;
-							} else if (data1.length < 1) {
+							} else if (func1(data1) < 1) {
 								validate283.errors = [{
-									instancePath: instancePath + "/sources",
-									schemaPath: "#/properties/sources/minItems",
-									keyword: "minItems",
+									instancePath: instancePath + "/text",
+									schemaPath: "#/properties/text/minLength",
+									keyword: "minLength",
 									params: { limit: 1 },
-									message: "must NOT have fewer than 1 items"
+									message: "must NOT have fewer than 1 characters"
 								}];
 								return false;
-							} else {
-								const len0 = data1.length;
-								for (let i0 = 0; i0 < len0; i0++) {
-									let data2 = data1[i0];
-									if (!(typeof data2 == "number" && !(data2 % 1) && !isNaN(data2) && isFinite(data2))) {
-										validate283.errors = [{
-											instancePath: instancePath + "/sources/" + i0,
-											schemaPath: "#/properties/sources/items/type",
-											keyword: "type",
-											params: { type: "integer" },
-											message: "must be integer"
-										}];
-										return false;
-									}
-									if (typeof data2 == "number" && isFinite(data2)) {
-										if (data2 > 20 || isNaN(data2)) {
-											validate283.errors = [{
-												instancePath: instancePath + "/sources/" + i0,
-												schemaPath: "#/properties/sources/items/maximum",
-												keyword: "maximum",
-												params: {
-													comparison: "<=",
-													limit: 20
-												},
-												message: "must be <= 20"
-											}];
-											return false;
-										} else if (data2 < 1 || isNaN(data2)) {
-											validate283.errors = [{
-												instancePath: instancePath + "/sources/" + i0,
-												schemaPath: "#/properties/sources/items/minimum",
-												keyword: "minimum",
-												params: {
-													comparison: ">=",
-													limit: 1
-												},
-												message: "must be >= 1"
-											}];
-											return false;
-										}
-									}
-								}
+							} else if (!pattern5.test(data1)) {
+								validate283.errors = [{
+									instancePath: instancePath + "/text",
+									schemaPath: "#/properties/text/pattern",
+									keyword: "pattern",
+									params: { pattern: "\\S" },
+									message: "must match pattern \"\\S\""
+								}];
+								return false;
 							}
 						} else {
 							validate283.errors = [{
-								instancePath: instancePath + "/sources",
-								schemaPath: "#/properties/sources/type",
+								instancePath: instancePath + "/text",
+								schemaPath: "#/properties/text/type",
 								keyword: "type",
-								params: { type: "array" },
-								message: "must be array"
+								params: { type: "string" },
+								message: "must be string"
 							}];
 							return false;
 						}
 						var valid0 = true;
 					} else var valid0 = true;
+					if (valid0) {
+						if (data.sources !== void 0) {
+							let data2 = data.sources;
+							if (Array.isArray(data2)) {
+								if (data2.length > 3) {
+									validate283.errors = [{
+										instancePath: instancePath + "/sources",
+										schemaPath: "#/properties/sources/maxItems",
+										keyword: "maxItems",
+										params: { limit: 3 },
+										message: "must NOT have more than 3 items"
+									}];
+									return false;
+								} else if (data2.length < 1) {
+									validate283.errors = [{
+										instancePath: instancePath + "/sources",
+										schemaPath: "#/properties/sources/minItems",
+										keyword: "minItems",
+										params: { limit: 1 },
+										message: "must NOT have fewer than 1 items"
+									}];
+									return false;
+								} else {
+									const len0 = data2.length;
+									for (let i0 = 0; i0 < len0; i0++) {
+										let data3 = data2[i0];
+										if (!(typeof data3 == "number" && !(data3 % 1) && !isNaN(data3) && isFinite(data3))) {
+											validate283.errors = [{
+												instancePath: instancePath + "/sources/" + i0,
+												schemaPath: "#/properties/sources/items/type",
+												keyword: "type",
+												params: { type: "integer" },
+												message: "must be integer"
+											}];
+											return false;
+										}
+										if (typeof data3 == "number" && isFinite(data3)) {
+											if (data3 > 20 || isNaN(data3)) {
+												validate283.errors = [{
+													instancePath: instancePath + "/sources/" + i0,
+													schemaPath: "#/properties/sources/items/maximum",
+													keyword: "maximum",
+													params: {
+														comparison: "<=",
+														limit: 20
+													},
+													message: "must be <= 20"
+												}];
+												return false;
+											} else if (data3 < 1 || isNaN(data3)) {
+												validate283.errors = [{
+													instancePath: instancePath + "/sources/" + i0,
+													schemaPath: "#/properties/sources/items/minimum",
+													keyword: "minimum",
+													params: {
+														comparison: ">=",
+														limit: 1
+													},
+													message: "must be >= 1"
+												}];
+												return false;
+											}
+										}
+									}
+								}
+							} else {
+								validate283.errors = [{
+									instancePath: instancePath + "/sources",
+									schemaPath: "#/properties/sources/type",
+									keyword: "type",
+									params: { type: "array" },
+									message: "must be array"
+								}];
+								return false;
+							}
+							var valid0 = true;
+						} else var valid0 = true;
+					}
 				}
 			}
 		} else {
@@ -17160,6 +17226,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 	}
 	validate283.evaluated = {
 		"props": {
+			"field": true,
 			"text": true,
 			"sources": true
 		},

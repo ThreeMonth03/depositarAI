@@ -11,6 +11,7 @@ from depositarai.api.conversation.wire.agent_settings import AgentTitle, Name
 from depositarai.api.conversation.wire.notice_codes import PublicNotice
 from depositarai.api.conversation.wire.public_replies import (
     MAX_OVERVIEW_SENTENCE_CHARS,
+    SourceField,
 )
 from depositarai.api.conversation.wire.turn_replies import AgentAnswer
 from depositarai.api.conversation.wire.types import MAX_SAVED_SEARCHES
@@ -527,6 +528,7 @@ class PublicTurnReply(PublicModel):
 
 
 class PublicOverviewSentence(PublicModel):
+    field: SourceField | MISSING = MISSING
     text: str = Field(
         min_length=1, max_length=MAX_OVERVIEW_SENTENCE_CHARS, pattern=r"\S"
     )

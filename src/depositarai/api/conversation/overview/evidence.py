@@ -7,8 +7,9 @@ from typing import Any, NamedTuple
 
 from depositarai import site
 from depositarai.api.conversation.places import matching, names
+from depositarai.api.conversation.wire.public_replies import SourceField
 from depositarai.api.retrieval.metadata import card_coverage
-from depositarai.api.retrieval.results import coverage_counties
+from depositarai.api.retrieval.results import card_snippet, coverage_counties
 from depositarai.api.shared.catalog import withdrawals
 from depositarai.api.shared.config import Settings
 from depositarai.catalog import regions, spatial
@@ -25,6 +26,11 @@ from .publisher_text import (
 MAX_TITLE_CHARS = 500
 
 
+class Evidence(NamedTuple):
+    field: SourceField | None
+    text: str
+
+
 class SummaryRecord(dict[str, Any]):
     """The model sees the dictionary. The check can read the full record."""
 
@@ -33,13 +39,20 @@ class SummaryRecord(dict[str, Any]):
     ):
         super().__init__()
         self.counties = coverage_counties(conditions) or []
-        self.place_fields: tuple[str, ...] = (
-            document["title"],
-            document["notes"],
-            document["organization_title"],
-            *document["tags"],
-            *(item["name"] for item in document["resource_context"]),
-            *(name for name, _ in conditions.get("resource_names", ())),
+        self.snippet = str(card_snippet(document["notes"])["snippet"])
+        self.place_fields = (
+            Evidence("title", document["title"]),
+            Evidence("description", document["notes"]),
+            Evidence("publisher", document["organization_title"]),
+            *(Evidence(None, tag) for tag in document["tags"]),
+            *(
+                Evidence("filename", item["name"])
+                for item in document["resource_context"]
+            ),
+            *(
+                Evidence(None, name)
+                for name, _ in conditions.get("resource_names", ())
+            ),
         )
 
 
@@ -166,18 +179,21 @@ def _is_location(text: str, place: _Place, *, record: bool) -> bool:
     )
 
 
-def _place_fields(record: Mapping[str, Any]) -> Iterable[str]:
+def _place_fields(record: Mapping[str, Any]) -> Iterable[Evidence]:
     if isinstance(record, SummaryRecord):
         yield from record.place_fields
     else:
-        for key in ("title", "description", "organization"):
-            yield record.get(key, "")
-        yield from record.get("tags", ())
+        yield Evidence("title", record.get("title", ""))
+        yield Evidence("description", record.get("description", ""))
+        yield Evidence("publisher", record.get("organization", ""))
+        for tag in record.get("tags", ()):
+            yield Evidence(None, tag)
     for resource in record.get("resources", ()):
         if not isinstance(record, SummaryRecord):
-            yield resource.get("name", "")
-        yield from resource.get("columns", ())
-        yield resource.get("excerpt", "")
+            yield Evidence("filename", resource.get("name", ""))
+        for column in resource.get("columns", ()):
+            yield Evidence("column", column)
+        yield Evidence("excerpt", resource.get("excerpt", ""))
 
 
 def _covers(claim: _Place, source: _Place) -> bool:
@@ -199,6 +215,24 @@ def _covers(claim: _Place, source: _Place) -> bool:
     )
 
 
+class FieldHit(NamedTuple):
+    start: int
+    end: int
+    fields: set[SourceField | None]
+
+
+def _record_places(record: Mapping[str, Any]):
+    for field, text in _place_fields(record):
+        normalized = unicodedata.normalize("NFKC", text)
+        visible = normalized
+        if field == "description" and isinstance(record, SummaryRecord):
+            visible = unicodedata.normalize("NFKC", record.snippet)
+        for place in _places(normalized, record=True):
+            # The full notes can support a place beyond the card's excerpt.
+            shown = normalized[place.start : place.end] in visible
+            yield place, field if shown else None
+
+
 def checked_places(text: str, record: Mapping[str, Any]):
     """Return the supported name spans, or None for an unsupported place."""
     if site.SITE.address != site.BUILT_IN.address:
@@ -210,15 +244,17 @@ def checked_places(text: str, record: Mapping[str, Any]):
     ]
     if not claims:
         return []
-    evidence = [
-        place
-        for field in _place_fields(record)
-        for place in _places(unicodedata.normalize("NFKC", field), record=True)
-    ]
+    evidence = list(_record_places(record))
+    supported: list[FieldHit] = []
     counties = record.counties if isinstance(record, SummaryRecord) else ()
     for claim in claims:
         if claim.kind == "county" and set(claim.codes).intersection(counties):
-            continue
-        if not any(_covers(claim, source) for source in evidence):
+            fields: set[SourceField | None] = {"place"}
+        else:
+            fields = {
+                field for source, field in evidence if _covers(claim, source)
+            }
+        if not fields:
             return None
-    return [(claim.start, claim.end) for claim in claims]
+        supported.append(FieldHit(claim.start, claim.end, fields))
+    return supported
