@@ -29,19 +29,23 @@ export function rememberForReload(saved?: Handle) {
   }
 }
 
+/** The tab's handle. One that has expired, or isn't ours, leaves the tab. */
+function takeStored(): Handle | undefined {
+  const stored = sessionStorage.getItem(key);
+  if (!stored) return undefined;
+  const [expires, token] = stored.split(":");
+  const expiresAt = Number(expires);
+  const remaining = expiresAt - Date.now();
+  const isOurs = token && remaining <= limits.searchMinutes * 60_000;
+  if (!isOurs || remaining <= 0) sessionStorage.removeItem(key);
+  return isOurs ? { token, expiresAt } : undefined;
+}
+
 export function readReload(returning = false): Handle | undefined {
   try {
-    const stored = sessionStorage.getItem(key);
-    if (!stored) return undefined;
-    const [expires, token] = stored.split(":");
-    const expiresAt = Number(expires);
-    const remaining = expiresAt - Date.now();
-    const isOurs = token && remaining <= limits.searchMinutes * 60_000;
-    if (!isOurs || remaining <= 0) sessionStorage.removeItem(key);
-    if (!isOurs || location.pathname !== "/" || (!returning && !isReload()))
-      return undefined;
+    const saved = takeStored();
     // The page says that an expired search is no longer kept.
-    return { token, expiresAt };
+    if (location.pathname === "/" && (returning || isReload())) return saved;
   } catch {
     // No session can be resumed without the tab's handle.
   }
