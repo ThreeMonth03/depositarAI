@@ -1,8 +1,6 @@
 import asyncio
 import dataclasses
 import json
-import shutil
-import subprocess
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from types import SimpleNamespace
@@ -38,57 +36,11 @@ from tests.support.language_fixture import language_report
 from tests.support.sealed_catalog_fixture import SealedCatalogFixture, _record
 from tests.support.web_support import plain_search
 
-
-def _downloads(cards: list[dict[str, Any]], locale: str):
-    web = Path("web")
-    node = shutil.which("node")
-    if not node or not (web / "node_modules").is_dir():
-        pytest.skip("requires the website build dependencies")
-    # Use the actual downloadable bytes, with only the browser's save
-    # operation replaced. Both locales share the same CSL JSON exporter.
-    script = """
-        import { rolldown } from "rolldown";
-        import { readFileSync } from "node:fs";
-        async function load(input) {
-          const bundle = await rolldown({input});
-          const { output } = await bundle.generate({
-            format: "esm", codeSplitting: false,
-          });
-          const code = Buffer.from(output[0].code).toString("base64");
-          return import("data:text/javascript;base64," + code);
-        }
-        const {downloadCitation} = await load("src/search/export.ts");
-        const {queryTooLong} = await load("src/search/question-texts.ts");
-        const {newSubmission} = await load("src/search/attempt.ts");
-        globalThis.document = {
-          createElement: () => ({click() {}, remove() {}}),
-          body: {append() {}},
-        };
-        globalThis.window = {setTimeout() {}};
-        const files = [];
-        URL.createObjectURL = blob => {
-          files.push(blob.text());
-          return "";
-        };
-        const cards = JSON.parse(readFileSync(0, "utf8"));
-        for (const card of cards) downloadCitation(card, card.url);
-        const results = [];
-        for (const text of await Promise.all(files)) {
-          const body = newSubmission({text,topK: 5}, 0, "UTC");
-          results.push([text, queryTooLong(text), body.query]);
-        }
-        console.log(JSON.stringify(results));
-    """
-    process = subprocess.run(
-        [node, "--input-type=module", "-e", script],
-        cwd=web,
-        env={"LANG": locale, "TZ": "UTC"},
-        input=json.dumps(cards),
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    return json.loads(process.stdout)
+CITATIONS = Path(__file__).parents[3] / "web/tests/citations.json"
+RENEW = (
+    "Update web/tests/citations.json with the public cards from this browse "
+    "and their exact downloads on 2026-12-24, then rerun both tests."
+)
 
 
 def _recall(
@@ -154,8 +106,9 @@ def test_downloaded_citations_find_their_dataset_first(monkeypatch, locale):
             PublicCard.model_validate(card).model_dump(exclude_unset=True)
             for card in browse.model_dump()["cards"]
         ]
-        files = _downloads(cards, locale)
-        assert len(files) == len(records)
+        examples = json.loads(CITATIONS.read_text("utf-8"))
+        assert len(cards) == len(records)
+        assert cards == [example["card"] for example in examples], RENEW
         backend = ConversationFixture()
         backend.retrieval_settings = settings
         backend.retrieve.side_effect = index.retrieve_from_index
@@ -174,14 +127,14 @@ def test_downloaded_citations_find_their_dataset_first(monkeypatch, locale):
         monkeypatch.setattr(index, "IndexClient", client)
         monkeypatch.setattr(pipeline, "retrieve_with_embedding", _recall)
         engine = ConversationEngine(settings, backend)
-        for card, (text, too_long, sent) in zip(cards, files, strict=True):
-            assert not too_long
-            assert len(sent) <= 512
-            assert json.loads(text)[0]["accessed"]["date-parts"]
+        for example in examples:
+            card = example["card"]
+            text = example["text"]
+            assert json.loads(text)[0]["accessed"]["date-parts"], RENEW
             keys = verified_public_keys(public_keys(settings), text, ())
             assert {key.dataset_id for key in keys} == {card["dataset_id"]}
             request = TurnRequest(query=text, locale=locale)
-            assert TurnRequest(query=sent, locale=locale) == request
+            assert request.query == card["dataset_id"], RENEW
             reply = asyncio.run(engine.turn(request, "test"))
             assert reply.search is not None
             assert reply.search.cards[0].dataset_id == card["dataset_id"]
@@ -207,7 +160,9 @@ def test_downloaded_citations_find_their_dataset_first(monkeypatch, locale):
             dataclasses.replace(settings, literal_search=False), backend
         )
         backend.calls.clear()
-        for card, (text, _, _) in zip(cards, files, strict=True):
+        for example in examples:
+            card = example["card"]
+            text = example["text"]
             backend.scope = {"decision": "search"}
             reply = asyncio.run(
                 engine.turn(TurnRequest(query=text, locale=locale), "test")

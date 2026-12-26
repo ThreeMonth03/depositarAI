@@ -1,8 +1,16 @@
+import { mock } from "node:test";
+
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
+import type { Card } from "../src/api/endpoints";
+import { getLocale, setLocale } from "../src/locale";
+import { newAttempt, newSubmission } from "../src/search/attempt";
+import { downloadCitation } from "../src/search/export";
+import { queryTooLong } from "../src/search/question-texts";
 import { activeAlert, privateAccess } from "./access-fixture";
 import { submitWithEnter } from "./ask";
+import citations from "./citations.json" with { type: "json" };
 import {
   fixture,
   reply,
@@ -10,6 +18,64 @@ import {
   sampleCards,
   search,
 } from "./english-fixture";
+
+// Capture the Blob at the browser's save boundary with a fixed local date.
+async function downloadText(card: Card) {
+  const files: Blob[] = [];
+  const save = mock.method(URL, "createObjectURL", (blob: Blob) => {
+    files.push(blob);
+    return "";
+  });
+  mock.timers.enable({ apis: ["Date"], now: new Date(2026, 11, 24, 12) });
+  Object.defineProperty(globalThis, "document", {
+    configurable: true,
+    value: {
+      createElement: () => ({ click() {}, remove() {} }),
+      body: { append() {} },
+    },
+  });
+  Object.defineProperty(globalThis, "window", {
+    configurable: true,
+    value: { setTimeout() {} },
+  });
+  try {
+    downloadCitation(card, card.url);
+    expect(files).toHaveLength(1);
+    return await files[0].text();
+  } finally {
+    Reflect.deleteProperty(globalThis, "window");
+    Reflect.deleteProperty(globalThis, "document");
+    save.mock.restore();
+    mock.timers.reset();
+  }
+}
+
+test("downloaded citations match in both languages", async () => {
+  const previous = getLocale();
+  try {
+    for (const locale of ["zh-TW", "en"] as const) {
+      await setLocale(locale);
+      for (const { card, text } of citations) {
+        const downloaded = await downloadText(card as Card);
+        expect(
+          downloaded,
+          "Update each text in web/tests/citations.json with the exact " +
+            "download for its card on 2026-12-24 and rerun both tests.",
+        ).toBe(text);
+        expect(queryTooLong(downloaded)).toBe(false);
+        const attempt = newAttempt(downloaded, [], {});
+        const sent = newSubmission(
+          { ...attempt, id: null, traceGeneration: 0, session: null },
+          0,
+          "UTC",
+        );
+        expect(sent).toMatchObject({ query: card.dataset_id });
+      }
+    }
+  } finally {
+    await setLocale(previous);
+  }
+});
 
 // Only a dataset of the site's own catalog can be cited.
 const useSite = (page: Page) =>
