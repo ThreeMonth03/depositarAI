@@ -399,9 +399,13 @@ make release ARGS="$SITE --set-string inputs.catalogDownload=$CACHE_CLAIM"
 ```
 
 The refresh checks the file at its end. It keeps the same copy when the catalog, withdrawal list
-and serving revision are unchanged. A new copy leaves out withdrawn datasets. If writing fails, the
-refresh still counts as done, the log says `k3s_refresh_catalog_file_failed`, and the address
-answers 404. The hourly check writes the file again when it is missing or no longer right.
+and serving revision are unchanged. A new copy leaves out withdrawn datasets. Before offering it,
+the refresh runs the previous search program on it. It checks the count and opens the first result
+if there is one.
+
+If writing or checking fails, the refresh still counts as done, the log says
+`k3s_refresh_catalog_file_failed`, and the address answers 404. The hourly check writes the file
+again when it is missing or no longer right.
 
 In version 2, `site` gives the `schema_version` and a fresh `snapshot_id` for each copy.
 The program uses that ID to detect old references. In `files`, `canonical_format` gives

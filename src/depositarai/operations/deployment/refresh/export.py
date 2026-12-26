@@ -2,7 +2,9 @@
 
 import gzip
 import hashlib
+import json
 import shutil
+import subprocess
 import sys
 import time
 from collections.abc import Mapping
@@ -13,6 +15,7 @@ from typing import Any
 from depositarai import eligibility, private_io
 from depositarai.catalog import export
 from depositarai.catalog.layout import RESOURCE_CONTEXT_NAME
+from depositarai.operations.shared.paths import repository_root
 from depositarai.serialization import strict_json
 
 from . import cluster as refresh_cluster
@@ -107,11 +110,12 @@ def _write(config: Mapping[str, Any], *, keep_current: bool):
         bundle = Path(active["bundle_path"])
         records = export.read_records(bundle / "source.jsonl.gz")
         try:
-            export.export(
+            count = export.export(
                 (r for r in records if r["id"].lower() not in withdrawn),
                 plain,
                 contents=export.read_contents(bundle / RESOURCE_CONTEXT_NAME),
             )
+            _check_reader(plain, count)
             part = _compress(plain, target)
         finally:
             plain.unlink(missing_ok=True)
@@ -119,6 +123,29 @@ def _write(config: Mapping[str, Any], *, keep_current: bool):
         target.unlink(missing_ok=True)
         record.write_bytes(made_from)
         part.replace(target)
+
+
+def _check_reader(plain: Path, count: int):
+    """Run the saved reader on the exact file about to be compressed."""
+    program = repository_root() / "skills/ckan-catalog/previous/catalog.py"
+
+    def read(*args: str):
+        result = subprocess.check_output(
+            [sys.executable, "-I", "-B", program, *args, "--json"],
+            cwd=plain.parent,
+            stdin=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=30,
+        )
+        return json.loads(result)
+
+    result = read("search", "--limit", "1")
+    if result["matched"] != count:
+        raise ValueError
+    if count:
+        [item] = result["items"]
+        if read("show", item["ref"])["ref"] != item["ref"]:
+            raise ValueError
 
 
 def _compress(plain: Path, target: Path):

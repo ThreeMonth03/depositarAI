@@ -1552,10 +1552,38 @@ class RefreshTests(RefreshFixture):
 
     def test_success_writes_the_routed_catalog_for_download(self):
         self.set_window()
-        code, result = self.run_cli()
+        with patch.object(
+            subprocess, "check_output", wraps=subprocess.check_output
+        ) as run:
+            code, result = self.run_cli()
         self.assertEqual((0, "refreshed"), (code, result["status"]))
         count = self.state()["active"]["documents"]
         self.assertEqual(count, len(self.downloaded()))
+        commands = [
+            call.args[0][4]
+            for call in run.call_args_list
+            if str(call.args[0][3]).endswith("/previous/catalog.py")
+        ]
+        self.assertEqual(["search", "show"], commands)
+
+    def test_incompatible_files_are_never_offered(self):
+        self.set_window()
+        original = refresh_export.export.export
+
+        def incompatible(*args, **kwargs):
+            count = original(*args, **kwargs)
+            with closing(sqlite3.connect(args[1])) as db, db:
+                db.execute("ALTER TABLE files DROP COLUMN canonical_format")
+            return count
+
+        with (
+            patch.object(refresh_export.export, "export", incompatible),
+            redirect_stderr(StringIO()) as stderr,
+        ):
+            _, result = self.run_cli()
+        self.assertEqual("refreshed", result["status"])
+        self.assertFalse(refresh_export.offered(self.root).exists())
+        self.assertIn("k3s_refresh_catalog_file_failed", stderr.getvalue())
 
     def test_quiet_night_keeps_the_download_until_the_revision_changes(self):
         self.set_window()
