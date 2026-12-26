@@ -23,7 +23,12 @@ from .context import TurnContext
 from .flow import Piece
 from .notices import place_notices
 from .planning import Planned
-from .turn.apply import Applied, apply_roles, without_area
+from .turn.apply import (
+    Applied,
+    apply_roles,
+    without_area,
+    without_open_names,
+)
 from .turn.roles import (
     SEARCH_KINDS,
     narrowed,
@@ -120,7 +125,9 @@ class EditConditions(Piece):
         choosing = isinstance(value.edit, SetCondition) and isinstance(
             value.edit.value, ChoosePlace
         )
-        if state.place != previous.place and not choosing:
+        if choosing:
+            state = without_open_names(state)
+        elif state.place != previous.place:
             topic = without_area(previous.topic, previous.place)
             state = state.updated({"topic": topic or previous.topic})
         return "edited", PlannedSearch(

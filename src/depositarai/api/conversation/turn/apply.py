@@ -420,6 +420,24 @@ def without_area(
     return cues._EDGE_FILLER.sub("", " ".join(topic.split()))
 
 
+def without_open_names(state: SearchState):
+    """Remove from each open choice of a place its own name.
+
+    The first choice kept the subject with all names. The next one starts
+    from what is left of it.
+    """
+    return state.updated(
+        {
+            "place_choices": {
+                name: choice.model_copy(
+                    update={"topic": without_place_name(choice.topic, name)}
+                )
+                for name, choice in state.place_choices.items()
+            }
+        }
+    )
+
+
 def without_place_name(topic: str, name: str):
     """Remove just the chosen phrase, leaving other names in the subject."""
     return cues._EDGE_FILLER.sub(

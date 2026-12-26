@@ -45,8 +45,9 @@ def _check_mount(root: Path, config: str, *, packaged: bool = False):
         path = Path(name)
         if packaged and path.is_absolute():
             path = path.relative_to("/etc/nginx")
-        # The pinned nginx base image supplies this one file.
-        if packaged and path == Path("mime.types"):
+        # The pinned nginx base image supplies the first. The chart mounts
+        # the others, and nginx accepts a pattern that matches no file.
+        if packaged and path in (Path("mime.types"), Path("k3s/page-*.conf")):
             continue
         target = (root / path).resolve()
         assert target.is_relative_to(root), name

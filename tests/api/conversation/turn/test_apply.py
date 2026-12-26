@@ -10,7 +10,11 @@ from hypothesis import strategies as st
 
 from depositarai.api.conversation import changes
 from depositarai.api.conversation.commit import turn_notices
-from depositarai.api.conversation.turn.apply import apply_roles, without_area
+from depositarai.api.conversation.turn.apply import (
+    apply_roles,
+    without_area,
+    without_open_names,
+)
 from depositarai.api.conversation.turn.ask import Reading, read_reply
 from depositarai.api.conversation.turn.mentions import (
     MAX_MENTIONS,
@@ -434,7 +438,9 @@ def test_choosing_one_place_keeps_the_other_question():
     first = run(
         "中正區和大安區的道路", ["include", "include"], "道路", "new_search"
     ).state
-    second = _add(first, group="place_choice", name="中正區", code="63000050")
+    second = without_open_names(
+        _add(first, group="place_choice", name="中正區", code="63000050")
+    )
     assert list(second.place_choices) == ["大安區"]
     third = _add(second, group="place_choice", name="大安區", code="63000030")
     assert third.topic == "道路"

@@ -4,7 +4,6 @@ from typing import Annotated, Any, Literal
 
 from pydantic import Field, field_validator, model_validator
 
-from depositarai.api.conversation.turn.apply import without_place_name
 from depositarai.api.retrieval.schemas import (
     ConditionGroup,
     Conditions,
@@ -183,11 +182,7 @@ def _choose_place(
             plan["place"] = PlaceEdit(
                 place=area,
                 place_choices={
-                    name: other.model_copy(
-                        update={
-                            "topic": without_place_name(choice.topic, name)
-                        }
-                    )
+                    name: other.model_copy(update={"topic": choice.topic})
                     for name, other in state.place_choices.items()
                     if name != value.name
                 },
