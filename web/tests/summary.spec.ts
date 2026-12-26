@@ -7,11 +7,70 @@ import { conditionChanges, resultChips } from "../src/result-conditions";
 import { noticeLabels } from "../src/search/notices";
 import {
   missingDatasetLink,
+  questionForSearch,
   resultSections,
   selectTurns,
   withShownChanges,
 } from "../src/search/summary";
 import { results, sampleCards } from "./english-fixture";
+
+test("the question follows its search through edits and restores", () => {
+  const first = "Could you find measurements of river pollution?";
+  const second = "How warm was the river yesterday?";
+  const searches = [
+    {
+      id: "1",
+      text: "",
+      role: "assistant" as const,
+      searchVersion: 1,
+      question: first,
+      result: results(),
+    },
+    {
+      id: "2",
+      text: "",
+      role: "assistant" as const,
+      searchVersion: 2,
+      question: second,
+      result: results(),
+    },
+  ];
+  expect(questionForSearch(searches, { text: "Only in May" })).toBe(
+    "Only in May",
+  );
+  expect(
+    questionForSearch(searches, {
+      text: "Remove CSV",
+      edit: { op: "remove", id: "id" },
+    }),
+  ).toBe(second);
+  expect(
+    questionForSearch(searches, {
+      text: "Load more",
+      edit: { op: "repeat" },
+    }),
+  ).toBe(second);
+  const restore = {
+    text: "Go back",
+    edit: { op: "restore" as const, version: 1 },
+  };
+  expect(questionForSearch(searches, restore)).toBe(first);
+  expect(questionForSearch([searches[1]], restore)).toBeUndefined();
+});
+
+test("an empty unscored list makes no claim about relevance", () => {
+  const search = results({
+    cards: [],
+    relevant_count: null,
+    applied_conditions: null,
+  }).search!;
+  expect(resultSections(search).label).toBe(
+    getMessages().resultCountGeneral(0),
+  );
+  expect(resultSections({ ...search, relevant_count: 0 }).label).toBe(
+    getMessages().resultCountRelevant(0),
+  );
+});
 
 test("a missing dataset report carries only the catalog version", () => {
   const data_version = "data-" + "a".repeat(24);
@@ -30,6 +89,14 @@ test("a missing dataset report carries only the catalog version", () => {
     ]);
   }
   expect(missingDatasetLink(weak, undefined)).toBeUndefined();
+  for (const warning of [
+    "file_browse_verification_unavailable",
+    "condition_filter_unavailable",
+  ] as const) {
+    expect(
+      missingDatasetLink({ ...empty, warnings: [warning] }, email),
+    ).toBeUndefined();
+  }
   expect(
     missingDatasetLink(weak, ["a", "example.test?bcc=x"].join("@")),
   ).toBeUndefined();
@@ -111,6 +178,13 @@ test("empty filtered searches distinguish unavailable catalog verification", asy
     expect(resultSummary(unverified)).toBe(
       "The catalog check couldn’t finish. Try again in a moment.",
     );
+    expect(
+      resultSummary({
+        ...unverified,
+        applied_conditions: null,
+        warnings: [...unverified.warnings, "condition_filter_unavailable"],
+      }),
+    ).toBe(resultSummary(unverified));
     expect(
       resultSummary({
         ...unverified,

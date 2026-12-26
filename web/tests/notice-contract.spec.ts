@@ -47,6 +47,32 @@ function replyHasCode(result: PublicTurnResult, code: string) {
   ].some((value) => value && "code" in value && value.code === code);
 }
 
+for (const direct of [false, true]) {
+  test(`no file to open for an empty value search (direct: ${String(direct)})`, async ({
+    page,
+  }) => {
+    await fixture(page, async (route) => {
+      const result = results({
+        cards: [],
+        applied_conditions: null,
+        relevant_count: null,
+      });
+      result.notices = [{ code: "value_not_answered", params: {} }];
+      if (direct)
+        result.followup_notice = {
+          code: "direct_value_unavailable",
+          params: {},
+        };
+      await answer(route, result);
+    });
+    await page.goto("/?lang=en");
+    await submit(page, "How warm was the river yesterday?");
+    await expect(page.getByText(copy.direct_value_unavailable)).toBeVisible();
+    await expect(page.getByText(copy.direct_value_unavailable)).toHaveCount(1);
+    await expect(page.getByText("Open a dataset to check")).toHaveCount(0);
+  });
+}
+
 test("the place buttons name the options once in the page language", async ({
   page,
 }) => {

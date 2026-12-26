@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 
 import type { Card } from "../src/api/endpoints";
 import { expandedResults, selectTurns } from "../src/search/summary";
-import { pressEnter, searchEnded } from "./ask";
+import { ask, pressEnter, searchEnded } from "./ask";
 import { fixture, reply, results, sampleCards } from "./english-fixture";
 
 test("stopping a repeat leaves the earlier summary quiet", () => {
@@ -342,6 +342,66 @@ for (const action of ["stop", "fail"]) {
     await expect(page.locator(".turn-announcement")).toBeEmpty();
   });
 }
+
+test("a failed only filter explains the empty list once", async ({ page }) => {
+  const place = "county:10002";
+  const result = results({
+    cards: [],
+    relevant_count: null,
+    applied_conditions: null,
+    parsed_conditions: { time: null, formats: null, place },
+    warnings: ["condition_filter_unavailable"],
+  });
+  result.state.place = place;
+  result.notices = [
+    {
+      code: "conditions_omitted",
+      params: { labels: [{ kind: "category", value: "place county:10002" }] },
+    },
+  ];
+  await fixture(page, (route) =>
+    reply(route, result, { ids: { place: "d".repeat(64) } }),
+  );
+  await page.goto("/?lang=en");
+  await ask(page, "Only in Yilan County");
+  await expect(
+    page.locator(".message.assistant").getByText("We can’t apply this filter"),
+  ).toHaveCount(1);
+  await expect(
+    page.locator(".results").last().locator(".condition-caption"),
+  ).toHaveText("Not applied: Yilan County");
+});
+
+test("a failed catalog check retries the same search with its filters", async ({
+  page,
+}) => {
+  const failed = results({
+    cards: [],
+    relevant_count: null,
+    warnings: ["file_browse_verification_unavailable"],
+  });
+  await fixture(page, (route) =>
+    reply(route, route.request().postDataJSON().edit ? results() : failed),
+  );
+  await page.goto("/?lang=en");
+  await ask(page, "River temperatures");
+  await expect(
+    page.locator(".message.assistant").locator(".message-text"),
+  ).toHaveText("The catalog check couldn’t finish. Try again in a moment.");
+  await expect(
+    page.locator(".results").last().locator(".relax-conditions"),
+  ).toHaveCount(0);
+  const sent = page.waitForRequest("**/api/turn");
+  await page
+    .locator(".results")
+    .last()
+    .getByRole("button", { name: "Try this search again" })
+    .click();
+  expect((await sent).postDataJSON().edit).toEqual({ op: "repeat" });
+  await expect(
+    page.locator(".results").last().locator(".result-card").first(),
+  ).toBeVisible();
+});
 
 test("a search without results has no list that could end", async ({
   page,

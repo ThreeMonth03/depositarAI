@@ -49,12 +49,12 @@ function omissionCaption(result: TurnResult, omitted: string[]) {
   const m = getMessages();
   const caption = m.filtersOmitted(omitted.join(m.listSeparator));
   const search = result.search;
-  if (!search?.warnings.includes("condition_filter_unavailable"))
+  if (
+    !search?.cards.length ||
+    !search.warnings.includes("condition_filter_unavailable")
+  )
     return caption;
-  return m.filterNotice(
-    caption,
-    search.applied_conditions ? m.widerResults : m.onlyFilterUnavailable,
-  );
+  return m.filterNotice(caption, m.widerResults);
 }
 
 function conditionCaption(
@@ -183,6 +183,9 @@ export function ResultNotices({
       </div>
     );
   const notices = result.notices ?? [];
+  const emptyValue =
+    result.search?.cards.length === 0 &&
+    notices.some((notice) => hasNoticeCode(notice, "value_not_answered"));
   const label = [...placeExclusions(result)].join(m.listSeparator);
   const standaloneNotice = (notice: TurnResult["message"]) =>
     ("code" in notice && CONDITION_NOTICE_CODES.has(notice.code)) ||
@@ -191,6 +194,9 @@ export function ResultNotices({
 
   return (
     <div className="result-notices">
+      {emptyValue && !result.followup_notice && (
+        <p className="turn-notice">{m.notices.direct_value_unavailable({})}</p>
+      )}
       <NoticeLines
         notices={visibleNotices}
         canRestore={canRestore}
@@ -226,6 +232,7 @@ export function ResultNotices({
           notices: notices.filter(
             (notice) =>
               !standaloneNotice(notice) &&
+              !(emptyValue && hasNoticeCode(notice, "value_not_answered")) &&
               !(
                 dismissed && hasNoticeCode(notice, "place_exclusion_unapplied")
               ),

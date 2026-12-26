@@ -520,12 +520,13 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     return box.text;
   }
 
-  function swap() {
-    if (!alternate) return boxText();
+  function swap(next = alternate) {
     const text = boxText();
-    setAlternate(text ? { text, agent, isDraft: !alternate.isDraft } : null);
-    setAgent(agentOf(alternate.agent));
-    return alternate.text;
+    if (!next || next.text === text) return text;
+    if (text) setAlternate({ text, agent, isDraft: !next.isDraft });
+    else if (next === alternate || !alternate?.isDraft) setAlternate(null);
+    setAgent(agentOf(next.agent));
+    return next.text;
   }
 
   function pendingQuestion() {
@@ -730,6 +731,7 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     drafting: work.drafting,
     alternate,
     swap,
+    editQuestion: (text: string) => swap({ text, agent, isDraft: false }),
     stopWaiting,
     waiting: activity?.waiting ?? null,
     isResetting,

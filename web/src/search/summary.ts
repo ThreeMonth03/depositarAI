@@ -3,13 +3,20 @@ import { catalogFields } from "../api/endpoints";
 import type { ConditionEdit } from "../api/turn";
 import { getMessages } from "../locale";
 import { isAreaPreference, isMapArea } from "../map-area";
-import { DEFAULT_RESULT_LIMIT } from "./attempt";
+import { DEFAULT_RESULT_LIMIT, type NewAttempt } from "./attempt";
 import type { SearchMessage } from "./messages";
 
 type Search = NonNullable<TurnResult["search"]>;
 
+function checkFailed(search: Search) {
+  return search.warnings.includes("file_browse_verification_unavailable");
+}
+
 /** Only public catalog identity goes into the draft, never search text. */
 export function missingDatasetLink(search: Search, email?: string) {
+  if (checkFailed(search)) return undefined;
+  if (search.warnings.includes("condition_filter_unavailable"))
+    return undefined;
   if (search.cards.length && search.relevant_count !== 0) return undefined;
   if (!email || !/^[\w.+-]+@[\w.-]+$/.test(email)) return undefined;
   const version = search.data_version;
@@ -93,6 +100,7 @@ export function resultSections(search: Search, comparisonVisibleCount = 0) {
   const label = resultLabel(shown, relevant, conditioned);
   return {
     conditioned,
+    checkFailed: cards.length === 0 && checkFailed(search),
     emptyMessage: emptyMessage(search, conditioned),
     primary: shown,
     weaker: representatives(weaker),
@@ -238,16 +246,29 @@ export function selectTurns(
 function emptyMessage(search: Search, conditioned: boolean): string {
   if (search.cards.length === 0) {
     const m = getMessages();
+    if (checkFailed(search)) return m.fileBrowseVerificationUnavailable;
     if (
       !conditioned &&
       search.warnings.includes("condition_filter_unavailable")
     )
       return m.onlyFilterUnavailable;
-    if (search.warnings.includes("file_browse_verification_unavailable"))
-      return m.fileBrowseVerificationUnavailable;
     return conditioned ? m.noFilteredResults : m.noResults;
   }
   return "";
+}
+
+/** A filter button supplies a label, not a question. A reloaded search
+ * has only its saved state, so the caller can fall back to its topic.
+ */
+export function questionForSearch(
+  messages: SearchMessage[],
+  { text, edit }: Pick<NewAttempt, "text" | "edit">,
+) {
+  if (!edit) return text;
+  if (edit.op === "restore")
+    return messages.find((item) => item.searchVersion === edit.version)
+      ?.question;
+  return previousSearch(messages)?.question;
 }
 
 /** Preserve the source indexes used by citations and result feedback. */
@@ -272,8 +293,8 @@ function groupDuplicates(
   return groups;
 }
 
-function previousSearch(messages: { result?: TurnResult }[]) {
-  return messages.filter((message) => message.result?.search).at(-1)?.result;
+function previousSearch<T extends { result?: TurnResult }>(messages: T[]) {
+  return messages.filter((message) => message.result?.search).at(-1);
 }
 
 export function expandedResults(
@@ -281,7 +302,7 @@ export function expandedResults(
   result: TurnResult,
 ) {
   const last = previousSearch(messages);
-  const prior = new Set(last?.search?.cards.map((c) => c.dataset_id));
+  const prior = new Set(last?.result?.search?.cards.map((c) => c.dataset_id));
   return result.search?.cards.some((c) => !prior.has(c.dataset_id))
     ? "added"
     : "updated";
@@ -294,5 +315,5 @@ export function withShownChanges(
   edit?: ConditionEdit,
 ): TurnResult {
   if (edit?.op !== "repeat") return result;
-  return { changes: previousSearch(messages)?.changes, ...result };
+  return { changes: previousSearch(messages)?.result?.changes, ...result };
 }

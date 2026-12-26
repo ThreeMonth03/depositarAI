@@ -866,7 +866,10 @@ for (const [device, viewport] of Object.entries({
       await expect(
         page.locator(".results").last().locator(".result-total"),
       ).toContainText("0 筆確認符合");
-      await expect(relax(page)).toContainText("放寬條件再試");
+      await expect(page.locator(".message.assistant").last()).toContainText(
+        "這組條件沒有找到資料。可以放寬條件再試。",
+      );
+      await expect(relax(page)).not.toContainText("放寬條件再試");
       await expect(relax(page).getByRole("button")).toHaveText([
         "不限年份",
         "移除 CSV 條件",

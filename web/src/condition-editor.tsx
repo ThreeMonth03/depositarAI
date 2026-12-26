@@ -851,6 +851,7 @@ export function ConditionToolbar({
 
 export function RelaxConditions({
   choices,
+  showHint,
   topic,
   disabled,
   onEdit,
@@ -860,6 +861,7 @@ export function RelaxConditions({
     id: string;
     count?: number;
   })[];
+  showHint: boolean;
   topic: string | null;
   disabled?: boolean;
   onEdit?: SubmitEdit;
@@ -872,7 +874,7 @@ export function RelaxConditions({
     : [m.editQuery, m.rephraseHint];
   return (
     <div className="relax-conditions" role="group" aria-label={name}>
-      <p>{hint}</p>
+      {showHint && <p>{hint}</p>}
       {choices.map(({ id, label, group, count }) => (
         <button
           className="condition-action"

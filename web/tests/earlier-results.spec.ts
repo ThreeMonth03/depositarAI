@@ -274,6 +274,30 @@ test("a dropped list keeps its notice without the restore button", async ({
   await expect(action(page, 1)).toHaveCount(0);
 });
 
+for (const reload of [false, true]) {
+  test(`edit a restored empty search after reload: ${String(reload)}`, async ({
+    page,
+  }) => {
+    await earlier(page);
+    if (reload) {
+      await page.reload();
+      await expect(action(page, 2)).toBeVisible();
+    }
+    await page.route("**/api/turn", (route) =>
+      reply(
+        route,
+        results({ cards: [], applied_conditions: null, relevant_count: null }),
+      ),
+    );
+    await action(page, 1).click();
+    const edit = page.getByRole("button", { name: "Edit search", exact: true });
+    await edit.click();
+    await expect(advance(page)).toHaveValue(
+      reload ? "River water quality" : "Find river monitoring data",
+    );
+  });
+}
+
 test("a failed question after reload does not announce missing cards", async ({
   page,
 }) => {

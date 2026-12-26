@@ -23,6 +23,7 @@ export type SearchMessage = {
   id: string;
   role: "user" | "assistant";
   text: string;
+  question?: string;
   localizedText?: LocalizedText;
   result?: TurnResult;
   searchVersion?: number;

@@ -653,9 +653,12 @@ for (const [device, viewport] of Object.entries(viewports)) {
         await expect(latest(page).locator(".result-total")).toContainText(
           "0 confirmed matches",
         );
-        await expect(
-          latest(page).getByText("Try fewer filters:"),
-        ).toBeVisible();
+        await expect(page.locator(".message.assistant").last()).toContainText(
+          "No results match these filters. Try removing a filter.",
+        );
+        await expect(latest(page).getByText("Try fewer filters:")).toHaveCount(
+          0,
+        );
         await capture("conditions-wrapped", toolbar(page));
         const year = toolbar(page).getByRole("button", {
           name: "Edit filter: 2090",

@@ -24,6 +24,109 @@ function hold() {
 const help = (page: Page) =>
   page.getByRole("banner").getByRole("link", { name: "Help" });
 
+test("editing an empty linked search keeps the draft typed while waiting", async ({
+  page,
+}) => {
+  const gate = hold();
+  const question = "Where can I find river temperatures?";
+  const draft = "What about lakes?";
+  await fixture(page, async (route) => {
+    await gate.wait;
+    await reply(
+      route,
+      results({ cards: [], relevant_count: null, applied_conditions: null }),
+    );
+  });
+  await page.goto("/?lang=en#q=" + encodeURIComponent(question));
+  const box = advance(page);
+  await expect(box).toHaveValue(question);
+  const sent = page.waitForRequest("**/api/turn");
+  await box.press("Enter");
+  await sent;
+  await box.fill(draft);
+  gate.release();
+  const edit = page.getByRole("button", { name: "Edit search", exact: true });
+  await expect(edit).toBeEnabled();
+  await expect(page.getByText("Try other words:")).toHaveCount(0);
+  await expect(box).toHaveValue(draft);
+  await edit.click();
+  await expect(box).toBeFocused();
+  await expect(box).toHaveValue(question);
+  await edit.click();
+  const switcher = page.getByRole("button", { name: /Edit draft/ });
+  await expect(switcher).toContainText(draft);
+  await switcher.click();
+  await expect(box).toHaveValue(draft);
+  await expect(
+    page.getByRole("button", { name: /Edit previous question/ }),
+  ).toContainText(question);
+});
+
+test("a manual removal keeps the second question, not its button label", async ({
+  page,
+}) => {
+  const question = "Do you have any measurements of river temperature?";
+  await fixture(page, (route) => {
+    const { version, edit } = route.request().postDataJSON();
+    if (!version) return reply(route);
+    return reply(
+      route,
+      results({
+        cards: [],
+        relevant_count: null,
+        applied_conditions: edit ? null : { ...conditions, time: null },
+      }),
+    );
+  });
+  await page.goto("/?lang=en");
+  await search(page, "Find river stations");
+  await expect(page.locator(".results")).toBeVisible();
+  await search(page, question);
+  const current = page.locator(".results").last();
+  await current.getByRole("button", { name: "Remove filter: CSV" }).click();
+  await current
+    .getByRole("button", { name: "Edit search", exact: true })
+    .click();
+  await expect(advance(page)).toHaveValue(question);
+});
+
+test("a busy plain search with no cards offers the submitted words", async ({
+  page,
+}) => {
+  const question = "Find water samples from 2024";
+  const plain = results({
+    cards: [],
+    relevant_count: null,
+    applied_conditions: null,
+  });
+  plain.status = "degraded";
+  plain.state.topic = question;
+  plain.message = { code: "degraded", params: {} };
+  await fixture(page, (route) => reply(route, plain));
+  await page.goto("/?lang=en");
+  await search(page, question);
+  await expect(page.locator(".turn-notice")).toContainText("Search is busy.");
+  await page.getByRole("button", { name: "Edit search", exact: true }).click();
+  await expect(advance(page)).toHaveValue(question);
+});
+
+test("a title with no matches can be edited as written", async ({ page }) => {
+  const question = "Where is the dataset “River survey on Mars”?";
+  await fixture(page, (route) =>
+    reply(
+      route,
+      results({ cards: [], relevant_count: 0, applied_conditions: null }),
+    ),
+  );
+  await page.goto("/?lang=en");
+  await search(page, question);
+  await expect(page.locator(".message.assistant .message-text")).toHaveText(
+    "No results found. Try a different search.",
+  );
+  await page.getByRole("button", { name: "Edit search", exact: true }).click();
+  await expect(advance(page)).toHaveValue(question);
+});
+
 async function openHelpAt(page: Page, rank: number) {
   const card = page.locator(".result-card").nth(rank - 1);
   await card.evaluate((element) => element.scrollIntoView({ block: "start" }));

@@ -448,6 +448,7 @@ function SearchApp() {
     drafting,
     alternate,
     swap,
+    editQuestion,
     disabled: composerDisabled,
     retry,
     reset,
@@ -629,7 +630,9 @@ function SearchApp() {
         announceHelp={!!(!isRunning && help?.isNew && (help.reply || notice))}
         conditionNotice={showConditionAccess ? accessNotice : undefined}
         disabled={composerDisabled}
-        fillQuery={fillQuery}
+        fillQuery={(text) => {
+          fillQuery(editQuestion(text));
+        }}
         editConditions={editConditions}
         editCurrent={(edit, label) => {
           focus.expectEdit();

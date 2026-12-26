@@ -11,7 +11,11 @@ import { createResultExport } from "./export";
 import type { SearchMessage } from "./messages";
 import { useOverviews } from "./overview";
 import type { resumeSearch } from "./reload";
-import { expandedResults, withShownChanges } from "./summary";
+import {
+  expandedResults,
+  questionForSearch,
+  withShownChanges,
+} from "./summary";
 import { useTrace } from "./trace";
 
 // Keep a removed box only through edits to the same search. Restoring an
@@ -188,6 +192,9 @@ export function useConversation() {
       id,
       role: "assistant",
       text: result.search ? "" : (result.message.text ?? ""),
+      question: result.search
+        ? questionForSearch(conversation.messages, attempt)
+        : undefined,
       result: withShownChanges(result, conversation.messages, attempt.edit),
       reportInteraction: interactionReport(current, reply),
       searchVersion: result.search ? reply.version : undefined,

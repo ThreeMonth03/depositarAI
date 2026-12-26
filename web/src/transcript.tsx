@@ -366,6 +366,7 @@ export function Transcript({
   function currentResults(source: SearchMessage, view: ResultView) {
     const tools = conditionTurn?.conditionEditor;
     const state = conditionTurn?.result?.state;
+    const question = source.question ?? view.result.state.topic;
     return (
       <Results
         operatorEmail={operatorEmail}
@@ -377,9 +378,13 @@ export function Transcript({
         overview={source.overview}
         disabled={disabled}
         canRestore={messages.some(goesBack)}
-        onRelax={() => {
-          fillQuery(view.result.state.topic);
-        }}
+        onRelax={
+          question
+            ? () => {
+                fillQuery(question);
+              }
+            : undefined
+        }
         onRetryOverview={() => {
           retryOverview(source.id);
         }}

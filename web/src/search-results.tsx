@@ -190,31 +190,32 @@ type ConditionEditor = {
 function ListEnd({
   hasCards,
   showMore,
+  retryCheck,
   isSettled,
   keywordOnly,
   conditionEditor,
 }: {
   hasCards: boolean;
   showMore: boolean;
+  retryCheck: boolean;
   isSettled: boolean;
   keywordOnly: boolean;
   conditionEditor?: ConditionEditor;
 }) {
   const m = useMessages();
-  if (showMore && conditionEditor)
+  if ((showMore || retryCheck) && conditionEditor)
     return (
       <button
         type="button"
         className="show-more-results"
         disabled={conditionEditor.disabled}
         onClick={() =>
-          void conditionEditor.onEdit(
-            { op: "repeat" },
-            (messages) => messages.loadMoreResults,
+          void conditionEditor.onEdit({ op: "repeat" }, (messages) =>
+            retryCheck ? messages.retrySearch : messages.loadMoreResults,
           )
         }
       >
-        {m.loadMoreResults}
+        {retryCheck ? m.retrySearch : m.loadMoreResults}
       </button>
     );
   if (!isSettled || keywordOnly || !hasCards) return null;
@@ -532,9 +533,10 @@ function resultFilters(
     relaxChoices: suggestedChoices(chips, search, conditionEditor),
     showTopic: !conditionEditor && chips.length === 0,
     canRelax:
-      Boolean(search.filter_suggestions?.length) ||
-      zeroConfirmed ||
-      sections.primary.length === 0,
+      !sections.checkFailed &&
+      (Boolean(search.filter_suggestions?.length) ||
+        zeroConfirmed ||
+        sections.primary.length === 0),
     unconfirmed: zeroConfirmed && search.cards.length > 0,
   };
 }
@@ -654,6 +656,7 @@ export function Results({
   const relax = filters.canRelax && (
     <RelaxConditions
       choices={filters.relaxChoices}
+      showHint={!sections.emptyMessage}
       topic={topic}
       disabled={conditionEditor?.disabled ?? disabled}
       onEdit={conditionEditor?.onEdit}
@@ -711,6 +714,7 @@ export function Results({
         <ListEnd
           hasCards={cards.length > 0}
           showMore={view.showMore}
+          retryCheck={sections.checkFailed && view.canChoosePlace}
           isSettled={view.isSettled}
           keywordOnly={keywordOnly}
           conditionEditor={conditionEditor}
