@@ -138,7 +138,11 @@ def words_beside(
     """Keep numbered phrases in place, even when a later one repeats them."""
     parts, start, cursor = [], 0, 0
     for key, mention in numbered(conditions).items():
-        at = query.find(mention.text, cursor)
+        at = (
+            mention.span[0]
+            if mention.source == query
+            else query.find(mention.text, cursor)
+        )
         if at < 0:
             continue
         cursor = at + len(mention.text)
@@ -205,6 +209,8 @@ def read_mentions(
             query[origin[item.span[0]] : origin[item.span[1] - 1] + 1],
             item.values,
             item.cue,
+            source=query,
+            span=(origin[item.span[0]], origin[item.span[1] - 1] + 1),
             run=joined[:index].count(False),
             alone=len(found) == 1 and _is_whole_wish(text, item),
             reversed_range=item.field == "time"

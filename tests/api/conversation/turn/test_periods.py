@@ -116,7 +116,15 @@ def test_nearest_owns_only_its_own_recency_word():
         "nearby",
     )
     for mixed in (query + "，最近的潮位", "最近的潮位，" + query):
-        assert sorted((m.field, m.text) for m in read_mentions(mixed)) == [
+        mentions = read_mentions(mixed)
+        assert sorted((m.field, m.text) for m in mentions) == [
             ("place", "淡水區"),
             ("time", "最近"),
         ]
+        state = SearchState()
+        roles = plain_roles(mixed, mentions, state)
+        applied = apply_roles(state, mentions, roles, mixed, "new_search")
+        expected = (
+            "氣象測站, 潮位" if mixed.startswith("淡水") else "潮位, 氣象測站"
+        )
+        assert applied.state.topic == expected

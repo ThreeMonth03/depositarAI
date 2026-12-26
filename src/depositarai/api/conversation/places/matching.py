@@ -321,8 +321,9 @@ def _nearest(text: str):
 def _nearest_as_nearby(text: str):
     """Use the same area for a grounded nearest request as for nearby."""
     for cue, start, replacement in _nearest(text):
-        return text[:start] + replacement + text[cue.end() :]
-    return text
+        changed = text[:start] + replacement + text[cue.end() :]
+        return changed, cue.end()
+    return text, len(text)
 
 
 def _foreign_qualifies_place(tail: str):

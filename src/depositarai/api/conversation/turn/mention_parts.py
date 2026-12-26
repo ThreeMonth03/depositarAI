@@ -70,6 +70,11 @@ class Mention:
     # Two endpoints, file values, or the area keys that the name may mean.
     values: tuple[str, ...] = ()
     cue: Cue = ""
+    # Offsets refer to the normalized question, never to a planner rewrite.
+    source: str = dataclasses.field(default="", compare=False, repr=False)
+    span: tuple[int, int] = dataclasses.field(
+        default=(0, 0), compare=False, repr=False
+    )
     # The values of one list, as in "CSV or PDF", have the same number.
     run: int = dataclasses.field(default=0, compare=False)
     # Whether the message asks for this period and says nothing else.
