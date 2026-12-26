@@ -477,7 +477,7 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
       setNotice({
         message: notice.message,
         tone: notice.tone,
-        retry: { query: held, until: null },
+        retry: { query: held, until: notice.retry?.until ?? null },
       });
       return;
     }

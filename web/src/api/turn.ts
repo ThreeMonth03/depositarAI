@@ -22,6 +22,7 @@ import {
 import {
   ApiError,
   isAttemptCapacity,
+  isPublicEntryMaintenance,
   isRecord,
   isSessionChanged,
 } from "./errors";
@@ -120,7 +121,8 @@ function wait(delayMs: number, signal?: AbortSignal): Promise<void> {
 
 /** Manual retries honor the full hint. Only busy turns retry automatically. */
 export function manualRetryUntil(error: unknown): number | null {
-  if (!(error instanceof ApiError) || error.status !== 429) return null;
+  if (!(error instanceof ApiError)) return null;
+  if (error.status !== 429 && !isPublicEntryMaintenance(error)) return null;
   const seconds = error.retryAfterSeconds ?? busyRetryAfter(error);
   return seconds === null ? null : Date.now() + seconds * 1000;
 }
