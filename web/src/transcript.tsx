@@ -137,13 +137,8 @@ function announce(
   const view = results.get(latest.id);
   const text = announcementFor(latest, m, view);
   // The new list can have the same number of strong matches.
-  if (latest.expandedResults) {
-    const more = view?.sections.moreCount;
-    const disclosure = more ? m.sentenceEnd(m.showPossibleMatches(more)) : "";
-    return [m.sentenceEnd(expansionLabel(latest, m)), text, disclosure]
-      .filter(Boolean)
-      .join(" ");
-  }
+  if (latest.expandedResults)
+    return `${m.sentenceEnd(expansionLabel(latest, m))} ${text}`;
   if (!latest.result) return text;
   return `${text} ${conditionChanges(latest.result)}`.trim();
 }
@@ -422,7 +417,7 @@ export function Transcript({
     return (
       <EarlierResults
         source={source}
-        count={view?.sections.countLabel}
+        count={view?.sections.shortCount}
         available={available}
         disabled={disabled}
         onEdit={editConditions}

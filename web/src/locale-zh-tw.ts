@@ -450,6 +450,10 @@ const zhTW = (site: string, siteTitle: string) => ({
   resultCountGeneral: (() => "筆搜尋結果") as ResultSuffix,
   resultCountRelevant: (() => "筆高度相關") as ResultSuffix,
   resultCountConfirmed: (() => "筆確認符合") as ResultSuffix,
+  resultWithMore: (label: string, count: number, hasPrimary: boolean) =>
+    hasPrimary
+      ? `${label}，另有 ${String(count)} 筆可能相關的結果`
+      : `${label}。你可以展開清單查看 ${String(count)} 筆可能相關的結果`,
   noFilteredResults: "這組條件沒有找到資料。可以放寬條件再試。",
   fileBrowseVerificationUnavailable: "暫時無法完成目錄查核，請稍後再試。",
   noResults: "沒有找到資料。可以換個關鍵字再試。",

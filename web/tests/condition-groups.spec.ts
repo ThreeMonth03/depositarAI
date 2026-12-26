@@ -232,7 +232,8 @@ test.describe("resultSections", () => {
       noLocation,
       weaker,
       duplicates,
-      label,
+      shortCount,
+      countLabel,
       unknownLocationCount,
     } = resultSections(search);
     expect({
@@ -250,9 +251,13 @@ test.describe("resultSections", () => {
     });
     expect(duplicates.get(3)).toEqual([6]);
     expect(pending.length + noLocation.length + weaker.length).toBe(5);
-    expect(label).toBe(
-      resultSections({ ...search, cards: search.cards.slice(0, 3) }).label,
-    );
+    const fewer = resultSections({
+      ...search,
+      cards: search.cards.slice(0, 3),
+    });
+    expect(shortCount).toBe(fewer.shortCount);
+    expect(countLabel).toContain("5");
+    expect(fewer.countLabel).toContain("2");
   });
 
   test("folds a weaker copy under the unconfirmed card that comes first", () => {
@@ -277,7 +282,10 @@ test.describe("resultSections", () => {
   test("honors the comparison range and unscored searches", () => {
     const search = mixedMapSearch();
     const compared = resultSections(search, 5);
-    expect(compared.label).toBe(getMessages().resultCountGeneral(2));
+    expect(compared.shortCount).toBe(
+      "2 " + getMessages().resultCountGeneral(2),
+    );
+    expect(compared.countLabel).toContain("4");
     expect(compared).toMatchObject({
       primary: [0, 3],
       pending: [1, 4],

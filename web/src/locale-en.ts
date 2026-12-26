@@ -470,6 +470,13 @@ const en = (site: string, siteTitle: string): Messages => ({
     count === 1 ? "strong match" : "strong matches",
   resultCountConfirmed: (count: number) =>
     count === 1 ? "confirmed match" : "confirmed matches",
+  resultWithMore: (label: string, count: number, hasPrimary: boolean) => {
+    const noun = count === 1 ? "match" : "matches";
+    const possible = `${String(count)} possible ${noun}`;
+    return hasPrimary
+      ? `${label} and ${possible}`
+      : `${label}. Expand the list to see ${possible}`;
+  },
   noFilteredResults: "No results match these filters. Try removing a filter.",
   fileBrowseVerificationUnavailable:
     "The catalog check couldn’t finish. Try again in a moment.",
