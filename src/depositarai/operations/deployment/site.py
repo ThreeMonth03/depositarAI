@@ -212,12 +212,22 @@ def _summary(health: Mapping[str, Any]):
     setting = "models.reranker.enabled"
     if health.get("enabled") is False:
         return f"off ({setting}=false)"
+    if any(health.get(k) is False for k in ("website", "api", "words")):
+        if health.get("enabled") is True:
+            return f"unavailable ({setting}=true)"
+        return "unavailable"
     if health.get("reranker") is False:
         return f"off ({setting}=true). Check the reranker."
-    if health.get("reranker") is True:
+    if (
+        health.get("reranker") is True
+        and health.get("api") is True
+        and health.get("words") is True
+    ):
         return f"on ({setting}=true)"
     if health.get("enabled") is True:
-        return f"Unknown ({setting}=true). Check the reranker."
+        if health.get("reranker") is None:
+            return f"Unknown ({setting}=true). Check the reranker."
+        return f"Unknown ({setting}=true)"
     return "Unknown"
 
 
@@ -376,7 +386,10 @@ def _show(report: Mapping[str, Any]):
     else:
         print(f"Timer {field('timer')}  Next {field('next_refresh')}")
     print(f"Public entry {field('entry')}")
-    show_health(report["health"])
+    health = report["health"]
+    if health["api"] is False and report["summaries"] is not None:
+        health = {**health, "enabled": report["summaries"]}
+    show_health(health)
     if report["hint"]:
         print(report["hint"])
 

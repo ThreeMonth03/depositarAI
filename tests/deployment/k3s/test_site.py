@@ -521,6 +521,19 @@ def test_words_only_and_the_live_reranker_setting(site, capsys):
     assert "Summary: off (models.reranker.enabled=false)" in out
 
 
+def test_unavailable_search_blocks_summary_even_with_reranker(site, capsys):
+    site.install = False
+    site.health = {
+        "web-nginx": True,
+        "opensearch-search": False,
+        "reranker": True,
+    }
+    assert cli.main(["site"]) == 0
+    out = capsys.readouterr().out
+    assert "Search: unavailable" in out
+    assert "Summary: unavailable (models.reranker.enabled=true)" in out
+
+
 def test_ready_reranker_and_unknown_embedding(site, capsys):
     site.install = False
     site.health = {"reranker": True, "opensearch-search": True}
