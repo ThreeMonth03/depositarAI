@@ -35,7 +35,7 @@ MODULES = {
     ),
     "entry": (
         "depositarai.operations.deployment.public_entry.mode",
-        "close, open or limit the public entry",
+        "change entry quotas or automatic summaries",
     ),
     "install": (
         "depositarai.operations.deployment.install.run",

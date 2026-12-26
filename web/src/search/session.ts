@@ -609,7 +609,13 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     }
     if ("committedVersion" in sent)
       history.missing(current, sent.committedVersion);
-    else history.applyReply(attempt, current, decodeReply(sent.reply, current));
+    else
+      history.applyReply(
+        attempt,
+        current,
+        decodeReply(sent.reply, current),
+        sent.summaryOnRequest,
+      );
     checkTurnLimit(current);
   }
 

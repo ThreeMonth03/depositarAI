@@ -143,7 +143,10 @@ function resultView(
     replaced,
     showNote: mayShowNote && overview?.state === "ready",
     announce: message === latest,
-    canRetry: current && overview?.state === "failed" && overview.retry,
+    canRetry:
+      current &&
+      (overview?.state === "offered" ||
+        (overview?.state === "failed" && overview.retry)),
     showMore: canChoosePlace && status === "ok" && canLoadMore(message, search),
     isSettled: message === latest && status === "ok",
     canChoosePlace,

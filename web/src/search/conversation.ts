@@ -193,7 +193,12 @@ export function useConversation() {
     };
   }
 
-  function applyReply(attempt: Attempt, current: Session, reply: Reply) {
+  function applyReply(
+    attempt: Attempt,
+    current: Session,
+    reply: Reply,
+    summaryOnRequest = false,
+  ) {
     advance(current, reply.version);
     recording.update(current, reply.trace, attempt.traceGeneration);
     const id = String(++nextMessageId.current);
@@ -212,11 +217,15 @@ export function useConversation() {
       versions,
     }));
     if (cited) {
-      overviews.request(id, {
-        session: current,
-        version: reply.version,
-        cited,
-      });
+      overviews.request(
+        id,
+        {
+          session: current,
+          version: reply.version,
+          cited,
+        },
+        summaryOnRequest,
+      );
     }
   }
 

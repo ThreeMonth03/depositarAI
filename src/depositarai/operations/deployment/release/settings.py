@@ -315,6 +315,9 @@ def entry_mode(namespace: str, name: str):
     _require(isinstance(data, dict), error)
     modes = [data[key] for key in ("open", "previous") if key in data]
     _require(all(value in ("normal", "tightened") for value in modes), error)
+    _require(
+        data.get("summary", "automatic") in ("manual", "automatic"), error
+    )
     switch["data"] = data
     return switch
 

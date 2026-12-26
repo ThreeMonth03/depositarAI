@@ -61,7 +61,7 @@ export type TurnSubmission = (
   attempt: string;
 };
 
-type TurnResponse = { reply: unknown };
+type TurnResponse = { reply: unknown; summaryOnRequest?: boolean };
 type UncommittedTurn = {
   uncommitted: true;
   neverAdmitted?: boolean;
@@ -184,7 +184,10 @@ export async function retryWhileBusy<T>(
 
 async function readTurn(response: Response): Promise<TurnResponse> {
   const reply: unknown = await response.json();
-  return { reply };
+  return {
+    reply,
+    summaryOnRequest: response.headers.get("X-Search-Summary") === "manual",
+  };
 }
 
 async function readReconciliation(

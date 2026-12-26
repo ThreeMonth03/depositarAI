@@ -11,6 +11,41 @@ function overview(page: Page) {
   return page.getByRole("region", { name: "AI 摘要" });
 }
 
+test("a manual summary waits for a click and expires with the turn", async ({
+  page,
+}) => {
+  const requests: unknown[] = [];
+  await page.route("**/api/turn", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({
+      response,
+      headers: { ...response.headers(), "X-Search-Summary": "manual" },
+    });
+  });
+  await page.route("**/api/overview", async (route) => {
+    requests.push(route.request().postDataJSON());
+    await route.continue();
+  });
+  await page.goto("/");
+  await ask(page, "颱風路徑");
+  const button = overview(page).getByRole("button", { name: "產生 AI 摘要" });
+  await expect(button).toBeVisible();
+  expect(requests).toEqual([]);
+  await ask(page, "颱風路徑");
+  await expect(button).toHaveCount(1);
+  expect(requests).toEqual([]);
+  await button.press("Enter");
+  await expect(overview(page).locator(".overview-title")).toBeFocused();
+  await expect(overview(page).locator("[aria-live]")).toHaveText(
+    "AI 摘要已就緒。",
+  );
+  await expect(overview(page).locator(".overview-title")).toBeFocused();
+  await expect(overview(page).locator(".overview-cite")).toHaveCount(2);
+  expect(requests).toEqual([
+    expect.objectContaining({ version: 2, manual: true }),
+  ]);
+});
+
 test("summarizes relevant results with citations to their cards", async ({
   page,
 }) => {

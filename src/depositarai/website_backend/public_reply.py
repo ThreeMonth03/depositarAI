@@ -44,6 +44,7 @@ _HEADERS = {
     "www-authenticate",
     "x-depositar-quota-refund",
     "x-search-turn-status",
+    "x-search-summary",
 }
 _WARNINGS = dict.fromkeys(
     (

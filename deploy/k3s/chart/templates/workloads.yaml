@@ -30,6 +30,11 @@
 {{- $_ := unset $web.env "WEB_EDGE_SECRET_FILE" }}
 {{- $_ := unset $web.env "WEB_NATIVE_PUBLIC_ORIGIN" }}
 {{- end }}
+{{- if .Values.inputs.entryMode }}
+{{- $web := get $contracts "web" }}
+{{- $_ := set $web.mounts "entryMode" "/etc/depositar-public-entry-mode/current" }}
+{{- $_ := set $web.env "WEB_SUMMARY_MODE_FILE" "/etc/depositar-public-entry-mode/current/summary" }}
+{{- end }}
 {{- range $name, $_ := .Values.requests }}
 {{- if not (hasKey $contracts $name) }}
 {{- fail (printf "requests names the unknown container %s" $name) }}

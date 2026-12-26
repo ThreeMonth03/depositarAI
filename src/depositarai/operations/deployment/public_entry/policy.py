@@ -7,6 +7,7 @@ from dataclasses import dataclass
 # The mode selector is mounted read-only in both deployment runtimes.
 MODE_MOUNT = "/etc/depositar-public-entry-mode"
 MODE_OPEN_FILE = MODE_MOUNT + "/current/open"
+SUMMARY_MODE_FILE = MODE_MOUNT + "/current/summary"
 MAINTENANCE_CODE = "public_entry_maintenance"
 MAINTENANCE_MARKER = b'data-public-entry-mode="maintenance"'
 

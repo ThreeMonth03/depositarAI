@@ -144,6 +144,7 @@ const zhTW = (site: string, siteTitle: string) => ({
   overviewNote: "由 AI 撰寫，可能有誤，請核對原始資料。",
   overviewExpand: "展開完整摘要",
   overviewCollapse: "收合摘要",
+  overviewRequest: "產生 AI 摘要",
   overviewRetry: "再試一次",
   overviewRetrying: "正在重新產生 AI 摘要。",
   weakerLabel: "可能相關",

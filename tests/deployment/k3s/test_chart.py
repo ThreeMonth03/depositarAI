@@ -549,6 +549,9 @@ CONTAINER_MOUNTS = {
         ),
         "claim test-catalog-cache": {"/download": "download"},
         "config test-notice": {"/run/site-notice": None},
+        "config test-entry-mode": {
+            "/etc/depositar-public-entry-mode/current": None
+        },
         "config monitoring-records": {"/run/monitoring": None},
     },
     "conversation-api": {

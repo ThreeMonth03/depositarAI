@@ -151,6 +151,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   overviewNote: "Written by AI. Check the sources.",
   overviewExpand: "Show full summary",
   overviewCollapse: "Show less",
+  overviewRequest: "Generate AI summary",
   overviewRetry: "Try again",
   overviewRetrying: "Writing the AI summary again.",
   weakerLabel: "Possible match",

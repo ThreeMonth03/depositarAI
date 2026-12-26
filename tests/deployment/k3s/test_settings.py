@@ -126,7 +126,7 @@ def site(monkeypatch, folder):
 
 
 def mount_switch(folder, data):
-    for name in ("open", "previous"):
+    for name in ("open", "previous", "summary"):
         path = folder / name
         if name in data:
             path.write_text(data[name])
@@ -138,6 +138,10 @@ def _move_switch(args, data, config, synced):
     test, move = json.loads(args[-1])
     assert test["value"] == config["metadata"]["resourceVersion"]
     if move["op"] == "add":
+        if move["path"] == "/data/summary":
+            data["summary"] = move["value"]
+            synced.clear()
+            return
         assert move["path"] == "/data"
         data.update(move["value"])
         return
@@ -189,6 +193,8 @@ def entry_switch(monkeypatch, tmp_path, start):
 
     monkeypatch.setattr(settings, "_run", run)
     monkeypatch.setattr(mode, "MODE_OPEN_FILE", str(mounted))
+    monkeypatch.setattr(mode, "SUMMARY_MODE_FILE", str(tmp_path / "summary"))
+    monkeypatch.setenv("WEB_SUMMARY_MODE_FILE", str(tmp_path / "summary"))
     monkeypatch.setenv("SITE_NAMESPACE", "site")
     monkeypatch.setenv("HELM_RELEASE", "library")
     return data, synced
@@ -209,6 +215,18 @@ def test_close_and_open_restore_the_selected_quotas(entry_switch, start):
             with pytest.raises(SystemExit, match="1"):
                 cli.main(["entry", "limit"])
             assert data["open"] == "normal"
+
+
+@pytest.mark.parametrize("start", ["normal", "tightened"])
+def test_summary_switch_keeps_quotas_and_syncs_the_website(
+    entry_switch, start
+):
+    data, synced = entry_switch
+    with patch("sys.argv", ["depositarai.py"]):
+        for action in ("manual", "automatic"):
+            assert cli.main(["entry", action]) == 0
+            assert data == {"open": start, "other": "keep", "summary": action}
+            assert synced == {"old", "new"}
 
 
 def test_a_release_checks_the_switch_before_visitors_arrive(site, capsys):

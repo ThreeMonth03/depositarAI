@@ -63,6 +63,17 @@ function OverviewFooter({
   const left = useRetryCountdown(
     overview.state === "failed" ? overview.until : null,
   );
+  if (overview.state === "offered")
+    return (
+      <div className="overview-footer">
+        {onRetry && (
+          <button className="overview-retry" type="button" onClick={onRetry}>
+            {m.overviewRequest}
+          </button>
+        )}
+        <AnswerFeedback />
+      </div>
+    );
   if (overview.state !== "failed")
     return (
       <div className="overview-footer">

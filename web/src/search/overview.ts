@@ -85,7 +85,7 @@ export function useOverviews(
             throw new Error("overview_superseded");
           return request<unknown>(
             "/api/overview",
-            { version: target.version, locale },
+            { version: target.version, locale, manual: retry || undefined },
             target.session.token,
             "POST",
             55_000,
@@ -115,7 +115,12 @@ export function useOverviews(
   }
 
   return {
-    request(id: string, target: OverviewTarget) {
+    request(id: string, target: OverviewTarget, onRequest: boolean) {
+      if (onRequest) {
+        offer.current = { id, target };
+        show(id, { state: "offered" });
+        return;
+      }
       void load(id, target);
     },
     retry: (id: string) => {

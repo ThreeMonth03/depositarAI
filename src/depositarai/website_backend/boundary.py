@@ -128,6 +128,7 @@ class WebBoundary:
         )
         self.operator_available = not self.private_identity.required
         self.key_file = settings.key_file
+        self.settings = settings
         self.pseudonyms = SourcePseudonyms()
         self.routes = routes
         classes = {**routes, NATIVE_PUBLIC_PREFIX + "/auth": "static"}
@@ -191,6 +192,7 @@ class WebBoundary:
         identify_source(self.pseudonyms, access.network)
         state = scope.setdefault("state", {})
         state["access"] = access
+        state["summary_on_request"] = self.settings.summary_on_request()
         state["public_entry"] = identity.required
         state["owner"] = access.principal.owner
         state["edge_identity"] = identity

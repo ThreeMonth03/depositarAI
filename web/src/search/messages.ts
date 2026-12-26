@@ -9,6 +9,7 @@ import type { LocalizedText } from "../locale";
 import type { ResultExportSnapshot } from "./export";
 
 export type OverviewView =
+  | { state: "offered" }
   | { state: "loading"; retry?: boolean }
   | { state: "ready"; sentences: OverviewSentence[] }
   | {

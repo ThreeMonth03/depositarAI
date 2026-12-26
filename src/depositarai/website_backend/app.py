@@ -86,6 +86,10 @@ from .user_turn import UserConditionTurn, UserTurn, upstream_turn, user_turn
 class UserOverview(StrictModel):
     version: int = Field(ge=1, le=MAX_QUESTIONS)
     locale: OverviewLanguage | None = None
+    manual: bool = False
+
+    def suppressed(self, request: Request):
+        return not self.manual and request.scope["state"]["summary_on_request"]
 
 
 # The API's waiting line is the only queue. This cap only keeps open turn
@@ -123,6 +127,8 @@ class WebsiteView(APIView):
             shape = self._response_shape(request, response)
             if shape == "turn":
                 response.data = browser_turn(response.data, state["key_file"])
+                if state["summary_on_request"]:
+                    response["X-Search-Summary"] = "manual"
             else:
                 response.data = public_reply(
                     shape, response.data, request=request
@@ -491,6 +497,15 @@ def _session_view(
     return SessionView
 
 
+def _refund_busy_turn(request: Request, response: WebsiteResponse):
+    """Only a busy turn that started no model work earns a refund."""
+    if response.charged or response.data.get("error") != {"code": "busy"}:
+        return
+    proof = _refund_proof(request)
+    if proof is not None:
+        response[QUOTA_REFUND] = proof
+
+
 def _refund_proof(request: Request):
     scope = request.scope
     return scope["state"]["edge_identity"].refund_proof(scope["headers"])
@@ -656,6 +671,9 @@ def create_app(
 
         async def post(self, request: Request):
             payload = UserOverview.model_validate(request.data)
+            if payload.suppressed(request):
+                # Old pages already hide this answer. Keep the one-use offer.
+                return problem(409, "overview_unavailable")
             store = backend(request)
             async with store.overview(
                 session_token(request),
@@ -689,11 +707,7 @@ def create_app(
                 settings.revision,
                 events,
             )
-            # Only a refusal before admission can refund the visitor's quota.
-            if response.data.get("error") == {"code": "busy"}:
-                proof = _refund_proof(request)
-                if proof is not None:
-                    response[QUOTA_REFUND] = proof
+            _refund_busy_turn(request, response)
             return response
 
     class InteractionView(WebsiteView):

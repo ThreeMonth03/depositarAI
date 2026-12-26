@@ -172,6 +172,19 @@ test("only the current version can retry a failed summary", () => {
   expect(selectTurns([first, second]).results.get("2")?.announce).toBe(true);
 });
 
+test("only the current list offers a manual summary", () => {
+  const first = {
+    id: "1",
+    role: "assistant" as const,
+    text: "",
+    result: results(),
+    overview: { state: "offered" as const },
+  };
+  const view = selectTurns([first, { ...first, id: "2" }]);
+  expect(view.results.get("1")?.canRetry).toBe(false);
+  expect(view.results.get("2")?.canRetry).toBe(true);
+});
+
 test("a missing filter blocks overview and explains the browse", async () => {
   const search: NonNullable<TurnResult["search"]> = {
     cards: [],
