@@ -51,6 +51,11 @@ def read_message(query: object):
         for index, c in enumerate(text)
         if c not in "\u200d" or meaningful_join(text, index)
     )
+    normalized, error = read_query(text)
+    if normalized is None or not ("\n" in text or "\r" in text):
+        return normalized, error
+    # Count the paste before joining a DOI, but keep physical line breaks
+    # until the join so a space between words cannot become part of the ID.
     return read_query(join_wrapped_dois(text))
 
 
