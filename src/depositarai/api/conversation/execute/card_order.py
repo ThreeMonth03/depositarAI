@@ -12,7 +12,7 @@ from depositarai.api.retrieval.schemas import (
     RetrievalResponse,
     RetrievalText,
 )
-from depositarai.api.shared.search_terms import search_terms, subject_terms
+from depositarai.catalog.search_terms import search_terms, subject_terms
 from depositarai.conditions.predicates import date_bounds
 
 

@@ -1005,6 +1005,15 @@
         "summary": {
           "$ref": "#/$defs/PublicCardSummary"
         },
+        "file_descriptions": {
+          "items": {
+            "$ref": "#/$defs/PublicFileDescription"
+          },
+          "maxItems": 2,
+          "minItems": 1,
+          "title": "File Descriptions",
+          "type": "array"
+        },
         "filename_years": {
           "items": {
             "maximum": 2099,
@@ -1847,6 +1856,29 @@
         "sharing"
       ],
       "title": "PublicFeatures",
+      "type": "object"
+    },
+    "PublicFileDescription": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "maxLength": 160,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "text": {
+          "maxLength": 320,
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "text"
+      ],
+      "title": "PublicFileDescription",
       "type": "object"
     },
     "PublicFileQuote": {

@@ -140,6 +140,14 @@ class CatalogueFollowupTests(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(mock.stop)
         return mock.start()
 
+    async def test_answer_keeps_file_name_with_short_description(self):
+        self.docs[0]["notes"] = ""
+        self.choose("測站點位", "format")
+        reply = await self.turn("測站點位是什麼格式？")
+        self.assertIn(
+            "摘自資源說明 — 測站點位 — 供繪製樣站位置。", reply.message
+        )
+
     async def test_answer_labels_fallback_and_keeps_unlinked_resource_text(
         self,
     ):

@@ -8,9 +8,9 @@ from depositarai.api.shared.backend import LocalBackend
 from depositarai.api.shared.catalog import sealed_bundle
 from depositarai.api.shared.catalog_limits import MAX_RETRIEVED
 from depositarai.api.shared.config import Settings
-from depositarai.api.shared.search_terms import search_terms, subject_terms
 from depositarai.api.shared.stages import current_trace
 from depositarai.catalog.query import normalize_query
+from depositarai.catalog.search_terms import search_terms, subject_terms
 from depositarai.conditions.predicates import combine
 from depositarai.conditions.query import validate_conditions
 

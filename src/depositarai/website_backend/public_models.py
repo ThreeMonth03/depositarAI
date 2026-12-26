@@ -200,8 +200,19 @@ class PublicCardSummary(PublicModel):
     text: str = Field(min_length=1, max_length=320)
 
 
+class PublicFileDescription(PublicModel):
+    name: str = Field(min_length=1, max_length=160)
+    text: str = Field(min_length=1, max_length=320)
+
+
 class PublicCardPresentation(PublicModel):
     summary: PublicCardSummary | MISSING = MISSING
+    file_descriptions: (
+        Annotated[
+            list[PublicFileDescription], Field(min_length=1, max_length=2)
+        ]
+        | MISSING
+    ) = MISSING
     filename_years: (
         Annotated[
             list[Annotated[int, Field(ge=1950, le=2099)]],

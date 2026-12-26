@@ -2,6 +2,7 @@
 
 import hashlib
 import re
+from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from types import MappingProxyType
@@ -13,7 +14,8 @@ from depositarai.site import SITE
 
 from .formats import alternate_urls, file_urls
 from .metadata import STRING_LIMITS, ordered_resources
-from .resources import edition_labels
+from .resources import DOI_TEXT, edition_labels
+from .search_terms import catalog_comparison_key, subject_terms
 
 _DOI = re.compile(DOI_TEXT, re.I | re.ASCII)
 DOI_WRAPPER = r"(?:https?://(?:dx\.)?doi\.org/|doi:)"
@@ -76,6 +78,55 @@ def _display_resource(resource: Mapping[str, Any], raw: Mapping[str, Any]):
     )
 
 
+def _unrelated_titles(titles: Sequence[str]):
+    # Count a series of editions as one subject. A shared project name
+    # alone need not make two reports about the same thing.
+    subjects: list[set[str]] = []
+    for title in titles:
+        words = {term for term in subject_terms(title) if not term.isdigit()}
+        if words and all(
+            2 * len(words & seen) < min(len(words), len(seen))
+            for seen in subjects
+        ):
+            subjects.append(words)
+            if len(subjects) == 3:
+                return True
+    return False
+
+
+def _description_groups(records: Sequence[Mapping[str, Any]]):
+    groups: dict[tuple[str, str], dict[str, list[int]]] = defaultdict(dict)
+    for record in records:
+        organization = record["organization"]
+        if not isinstance(organization, Mapping):
+            continue
+        publisher = organization.get("id")
+        if not isinstance(publisher, str) or not publisher:
+            continue
+        identifier = record["dataset_id"]
+        for position, file in enumerate(record["resources"]):
+            if key := catalog_comparison_key(file["description"]):
+                group = groups[publisher, key]
+                group.setdefault(identifier, []).append(position)
+    return groups.values()
+
+
+def repeated_descriptions(records: Sequence[Mapping[str, Any]]):
+    """Find descriptions shared by three unrelated records of one publisher.
+
+    Return positions in corpus order, counting each dataset only once.
+    """
+    titles = {record["dataset_id"]: record["title"] for record in records}
+    repeated: dict[str, list[int]] = defaultdict(list)
+    for group in _description_groups(records):
+        if len(group) >= 3 and _unrelated_titles(
+            [titles[key] for key in sorted(group)]
+        ):
+            for identifier, positions in group.items():
+                repeated[identifier].extend(positions)
+    return {key: sorted(positions) for key, positions in repeated.items()}
+
+
 def display_row(
     row: Mapping[str, Any], source: Mapping[str, Any]
 ) -> MappingProxyType[str, Any]:
@@ -90,6 +141,9 @@ def display_row(
         {
             "remarks": row["remarks"],
             "process_step": row["process_step"],
+            "repeated_descriptions": tuple(
+                row.get("repeated_descriptions", ())
+            ),
             "edition": _display_editions(source),
             "resources": resources,
         }
@@ -125,6 +179,7 @@ def presentation_digest(
     evidence = (
         row["remarks"],
         row["process_step"],
+        row["repeated_descriptions"],
         editions,
         keys,
         [_file_evidence(file) for file in files],

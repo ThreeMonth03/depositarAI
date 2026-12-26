@@ -243,6 +243,9 @@ it, send the usual edit of this group. The list is empty if no condition helps.
   has the text for both. Some have a `url`, which is the page of the publisher.
 - `presentation.process_step` gives the publisher's processing steps when
   they are separate from the fallback summary.
+- `presentation.file_descriptions` pairs each file's `name` with the publisher's
+  `text`. When the dataset has no description, remarks or processing steps,
+  the card can show up to two such pairs, with the requested format first.
 - In each CSV, `matching_columns` lists up to three zero-based indices in
   that file's `columns` that match the question.
 - `resource_context` has up to three files with their column names or the beginning of

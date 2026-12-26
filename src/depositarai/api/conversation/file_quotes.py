@@ -24,9 +24,9 @@ from depositarai.api.shared.backend_contract import BackendFailure
 from depositarai.api.shared.catalog import file_texts
 from depositarai.api.shared.config import Settings
 from depositarai.api.shared.schemas import StrictModel
-from depositarai.api.shared.search_terms import search_terms
 from depositarai.catalog.errors import BundleError
 from depositarai.catalog.public_values import public_value
+from depositarai.catalog.search_terms import search_terms
 from depositarai.reranker.contract import MAX_CANDIDATES
 
 from . import catalog_answers, cues

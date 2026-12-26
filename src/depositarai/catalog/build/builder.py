@@ -9,6 +9,7 @@ from typing import Any, Optional
 from depositarai.catalog import layout, metadata
 from depositarai.catalog import policy as catalog_policy
 from depositarai.catalog.codec import EmbeddingIdentity
+from depositarai.catalog.presentation import repeated_descriptions
 
 from . import codec, identity, normalize, policy, snapshot, storage
 
@@ -119,6 +120,11 @@ def _normalize_records(
             "resource context references an unknown dataset"
         )
     normalized.sort(key=lambda item: item[0])
+    if identity.RECIPE_VERSION >= 5:
+        repeated = repeated_descriptions([item[3] for item in normalized])
+        for identifier, _, _, corpus, _, _ in normalized:
+            if identifier in repeated:
+                corpus["repeated_descriptions"] = repeated[identifier]
     return normalized, counters, geometry_fallback_ids
 
 

@@ -20,8 +20,7 @@ from depositarai.api.retrieval.metadata import (
     MISSING_LINK,
     NO_LICENCE,
     SUMMARY_LABELS,
-    catalog_comparison_key,
-    derived_summary,
+    fallback,
     licence_line,
 )
 from depositarai.api.retrieval.schemas import (
@@ -39,12 +38,15 @@ from depositarai.api.shared.catalog import (
 from depositarai.api.shared.config import Settings
 from depositarai.api.shared.identifiers import verified_public_keys
 from depositarai.api.shared.schemas import StrictModel
-from depositarai.api.shared.search_terms import search_terms
 from depositarai.catalog.choices import Text
 from depositarai.catalog.coverage import dated_versions
 from depositarai.catalog.errors import BundleError
 from depositarai.catalog.formats import file_urls
 from depositarai.catalog.resources import MAX_RESOURCE_NAME_CHARS, resource_url
+from depositarai.catalog.search_terms import (
+    catalog_comparison_key,
+    search_terms,
+)
 from depositarai.conditions.predicates import resource_formats
 from depositarai.eligibility import EligibilityError
 
@@ -131,7 +133,7 @@ class Resource:
 
 Evidence = tuple[
     Mapping[str, Any],
-    Mapping[str, Any] | None,
+    Mapping[str, Any],
     Text | None,
     list[Resource],
     tuple[Resource, ...],
@@ -345,7 +347,9 @@ def evidence(settings: Settings, identifier: str, question: str):
     The tuple holds the document, summary, requested licence if any,
     the best files for the question and all files in catalog order.
     """
-    for document, metadata, _ in _catalog_rows(settings, (identifier,)):
+    for document, metadata, conditions in _catalog_rows(
+        settings, (identifier,)
+    ):
         rows = _project(document, metadata["resources"])
         terms = search_terms(question)
         ordered = sorted(
@@ -353,7 +357,13 @@ def evidence(settings: Settings, identifier: str, question: str):
         )
         return (
             document,
-            derived_summary(document, metadata),
+            fallback(
+                document,
+                metadata,
+                topic=question,
+                wanted_formats=stated_formats(question),
+                evidence=conditions.get("resource_evidence", ()),
+            ),
             _licence(settings, document) if asks_licence(question) else None,
             ordered[:MAX_EVIDENCE],
             rows,
@@ -725,15 +735,18 @@ def _answer_status(selected: Sequence[CitedResource], order: str):
 def _record_text(
     evidence: Evidence, message: str, rows: Sequence[str], lang: int
 ):
-    document, summary, licence, *_ = evidence
+    document, derived, licence, *_ = evidence
     lines = [f"《{document['title']}》"]
     if notes := _compact(document["notes"], 320):
         lines.append(
             f"{('資料集描述', 'Dataset description')[lang]} — {notes}"
         )
-    if summary:
+    if summary := derived.get("summary"):
         label = SUMMARY_LABELS[summary["source"]][lang]
         lines.append(f"{label} — {summary['text']}")
+    for file in derived.get("file_descriptions", ()):
+        label = SUMMARY_LABELS["resource_description"][lang]
+        lines.append(f"{label} — {file['name']} — {file['text']}")
     if licence:
         lines.append(licence[lang])
     return "\n".join([*lines, message, *rows])

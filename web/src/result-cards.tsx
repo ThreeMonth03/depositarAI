@@ -492,6 +492,14 @@ function CardDetails({
           {summary.text}
         </p>
       )}
+      {card.presentation?.file_descriptions?.map(({ name, text }) => (
+        <p className="excerpt" key={text}>
+          <strong className="summary-source">
+            {m.summarySources.resource_description} {name}
+          </strong>{" "}
+          {text}
+        </p>
+      ))}
       <CardDescription {...{ card, matchTopic }} />
       {process && (
         <details className="process-step">

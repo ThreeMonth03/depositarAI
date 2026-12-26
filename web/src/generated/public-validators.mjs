@@ -13755,7 +13755,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	var schema143 = {
+	var schema144 = {
 		"properties": {
 			"group": {
 				"enum": [
@@ -13973,7 +13973,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 		"title": "PublicCoverage",
 		"type": "object"
 	};
-	var schema135 = {
+	var schema136 = {
 		"properties": {
 			"place": {
 				"enum": ["match", "unknown"],
@@ -14144,65 +14144,130 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 				var valid0 = true;
 			} else var valid0 = true;
 			if (valid0) {
-				if (data.filename_years !== void 0) {
-					let data3 = data.filename_years;
+				if (data.file_descriptions !== void 0) {
+					let data3 = data.file_descriptions;
 					if (Array.isArray(data3)) {
-						if (data3.length > 150) {
+						if (data3.length > 2) {
 							validate87.errors = [{
-								instancePath: instancePath + "/filename_years",
-								schemaPath: "#/properties/filename_years/maxItems",
+								instancePath: instancePath + "/file_descriptions",
+								schemaPath: "#/properties/file_descriptions/maxItems",
 								keyword: "maxItems",
-								params: { limit: 150 },
-								message: "must NOT have more than 150 items"
+								params: { limit: 2 },
+								message: "must NOT have more than 2 items"
+							}];
+							return false;
+						} else if (data3.length < 1) {
+							validate87.errors = [{
+								instancePath: instancePath + "/file_descriptions",
+								schemaPath: "#/properties/file_descriptions/minItems",
+								keyword: "minItems",
+								params: { limit: 1 },
+								message: "must NOT have fewer than 1 items"
 							}];
 							return false;
 						} else {
 							const len0 = data3.length;
 							for (let i0 = 0; i0 < len0; i0++) {
 								let data4 = data3[i0];
-								if (!(typeof data4 == "number" && !(data4 % 1) && !isNaN(data4) && isFinite(data4))) {
+								if (data4 && typeof data4 == "object" && !Array.isArray(data4)) {
+									let missing1;
+									if (data4.name === void 0 && (missing1 = "name") || data4.text === void 0 && (missing1 = "text")) {
+										validate87.errors = [{
+											instancePath: instancePath + "/file_descriptions/" + i0,
+											schemaPath: "#/$defs/PublicFileDescription/required",
+											keyword: "required",
+											params: { missingProperty: missing1 },
+											message: "must have required property '" + missing1 + "'"
+										}];
+										return false;
+									} else {
+										if (data4.name !== void 0) {
+											let data5 = data4.name;
+											if (typeof data5 === "string") {
+												if (func1(data5) > 160) {
+													validate87.errors = [{
+														instancePath: instancePath + "/file_descriptions/" + i0 + "/name",
+														schemaPath: "#/$defs/PublicFileDescription/properties/name/maxLength",
+														keyword: "maxLength",
+														params: { limit: 160 },
+														message: "must NOT have more than 160 characters"
+													}];
+													return false;
+												} else if (func1(data5) < 1) {
+													validate87.errors = [{
+														instancePath: instancePath + "/file_descriptions/" + i0 + "/name",
+														schemaPath: "#/$defs/PublicFileDescription/properties/name/minLength",
+														keyword: "minLength",
+														params: { limit: 1 },
+														message: "must NOT have fewer than 1 characters"
+													}];
+													return false;
+												}
+											} else {
+												validate87.errors = [{
+													instancePath: instancePath + "/file_descriptions/" + i0 + "/name",
+													schemaPath: "#/$defs/PublicFileDescription/properties/name/type",
+													keyword: "type",
+													params: { type: "string" },
+													message: "must be string"
+												}];
+												return false;
+											}
+											var valid5 = true;
+										} else var valid5 = true;
+										if (valid5) {
+											if (data4.text !== void 0) {
+												let data6 = data4.text;
+												if (typeof data6 === "string") {
+													if (func1(data6) > 320) {
+														validate87.errors = [{
+															instancePath: instancePath + "/file_descriptions/" + i0 + "/text",
+															schemaPath: "#/$defs/PublicFileDescription/properties/text/maxLength",
+															keyword: "maxLength",
+															params: { limit: 320 },
+															message: "must NOT have more than 320 characters"
+														}];
+														return false;
+													} else if (func1(data6) < 1) {
+														validate87.errors = [{
+															instancePath: instancePath + "/file_descriptions/" + i0 + "/text",
+															schemaPath: "#/$defs/PublicFileDescription/properties/text/minLength",
+															keyword: "minLength",
+															params: { limit: 1 },
+															message: "must NOT have fewer than 1 characters"
+														}];
+														return false;
+													}
+												} else {
+													validate87.errors = [{
+														instancePath: instancePath + "/file_descriptions/" + i0 + "/text",
+														schemaPath: "#/$defs/PublicFileDescription/properties/text/type",
+														keyword: "type",
+														params: { type: "string" },
+														message: "must be string"
+													}];
+													return false;
+												}
+												var valid5 = true;
+											} else var valid5 = true;
+										}
+									}
+								} else {
 									validate87.errors = [{
-										instancePath: instancePath + "/filename_years/" + i0,
-										schemaPath: "#/properties/filename_years/items/type",
+										instancePath: instancePath + "/file_descriptions/" + i0,
+										schemaPath: "#/$defs/PublicFileDescription/type",
 										keyword: "type",
-										params: { type: "integer" },
-										message: "must be integer"
+										params: { type: "object" },
+										message: "must be object"
 									}];
 									return false;
-								}
-								if (typeof data4 == "number" && isFinite(data4)) {
-									if (data4 > 2099 || isNaN(data4)) {
-										validate87.errors = [{
-											instancePath: instancePath + "/filename_years/" + i0,
-											schemaPath: "#/properties/filename_years/items/maximum",
-											keyword: "maximum",
-											params: {
-												comparison: "<=",
-												limit: 2099
-											},
-											message: "must be <= 2099"
-										}];
-										return false;
-									} else if (data4 < 1950 || isNaN(data4)) {
-										validate87.errors = [{
-											instancePath: instancePath + "/filename_years/" + i0,
-											schemaPath: "#/properties/filename_years/items/minimum",
-											keyword: "minimum",
-											params: {
-												comparison: ">=",
-												limit: 1950
-											},
-											message: "must be >= 1950"
-										}];
-										return false;
-									}
 								}
 							}
 						}
 					} else {
 						validate87.errors = [{
-							instancePath: instancePath + "/filename_years",
-							schemaPath: "#/properties/filename_years/type",
+							instancePath: instancePath + "/file_descriptions",
+							schemaPath: "#/properties/file_descriptions/type",
 							keyword: "type",
 							params: { type: "array" },
 							message: "must be array"
@@ -14212,49 +14277,65 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 					var valid0 = true;
 				} else var valid0 = true;
 				if (valid0) {
-					if (data.missing_links !== void 0) {
-						let data5 = data.missing_links;
-						if (Array.isArray(data5)) {
-							if (data5.length > 256) {
+					if (data.filename_years !== void 0) {
+						let data7 = data.filename_years;
+						if (Array.isArray(data7)) {
+							if (data7.length > 150) {
 								validate87.errors = [{
-									instancePath: instancePath + "/missing_links",
-									schemaPath: "#/properties/missing_links/maxItems",
+									instancePath: instancePath + "/filename_years",
+									schemaPath: "#/properties/filename_years/maxItems",
 									keyword: "maxItems",
-									params: { limit: 256 },
-									message: "must NOT have more than 256 items"
+									params: { limit: 150 },
+									message: "must NOT have more than 150 items"
 								}];
 								return false;
 							} else {
-								const len1 = data5.length;
+								const len1 = data7.length;
 								for (let i1 = 0; i1 < len1; i1++) {
-									let data6 = data5[i1];
-									if (typeof data6 === "string") {
-										if (func1(data6) > 80) {
+									let data8 = data7[i1];
+									if (!(typeof data8 == "number" && !(data8 % 1) && !isNaN(data8) && isFinite(data8))) {
+										validate87.errors = [{
+											instancePath: instancePath + "/filename_years/" + i1,
+											schemaPath: "#/properties/filename_years/items/type",
+											keyword: "type",
+											params: { type: "integer" },
+											message: "must be integer"
+										}];
+										return false;
+									}
+									if (typeof data8 == "number" && isFinite(data8)) {
+										if (data8 > 2099 || isNaN(data8)) {
 											validate87.errors = [{
-												instancePath: instancePath + "/missing_links/" + i1,
-												schemaPath: "#/properties/missing_links/items/maxLength",
-												keyword: "maxLength",
-												params: { limit: 80 },
-												message: "must NOT have more than 80 characters"
+												instancePath: instancePath + "/filename_years/" + i1,
+												schemaPath: "#/properties/filename_years/items/maximum",
+												keyword: "maximum",
+												params: {
+													comparison: "<=",
+													limit: 2099
+												},
+												message: "must be <= 2099"
+											}];
+											return false;
+										} else if (data8 < 1950 || isNaN(data8)) {
+											validate87.errors = [{
+												instancePath: instancePath + "/filename_years/" + i1,
+												schemaPath: "#/properties/filename_years/items/minimum",
+												keyword: "minimum",
+												params: {
+													comparison: ">=",
+													limit: 1950
+												},
+												message: "must be >= 1950"
 											}];
 											return false;
 										}
-									} else {
-										validate87.errors = [{
-											instancePath: instancePath + "/missing_links/" + i1,
-											schemaPath: "#/properties/missing_links/items/type",
-											keyword: "type",
-											params: { type: "string" },
-											message: "must be string"
-										}];
-										return false;
 									}
 								}
 							}
 						} else {
 							validate87.errors = [{
-								instancePath: instancePath + "/missing_links",
-								schemaPath: "#/properties/missing_links/type",
+								instancePath: instancePath + "/filename_years",
+								schemaPath: "#/properties/filename_years/type",
 								keyword: "type",
 								params: { type: "array" },
 								message: "must be array"
@@ -14264,58 +14345,75 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 						var valid0 = true;
 					} else var valid0 = true;
 					if (valid0) {
-						if (data.duplicate_key !== void 0) {
-							let data7 = data.duplicate_key;
-							if (typeof data7 === "string") {
-								if (!pattern4.test(data7)) {
+						if (data.missing_links !== void 0) {
+							let data9 = data.missing_links;
+							if (Array.isArray(data9)) {
+								if (data9.length > 256) {
 									validate87.errors = [{
-										instancePath: instancePath + "/duplicate_key",
-										schemaPath: "#/properties/duplicate_key/pattern",
-										keyword: "pattern",
-										params: { pattern: "^[0-9a-f]{64}$" },
-										message: "must match pattern \"^[0-9a-f]{64}$\""
+										instancePath: instancePath + "/missing_links",
+										schemaPath: "#/properties/missing_links/maxItems",
+										keyword: "maxItems",
+										params: { limit: 256 },
+										message: "must NOT have more than 256 items"
 									}];
 									return false;
+								} else {
+									const len2 = data9.length;
+									for (let i2 = 0; i2 < len2; i2++) {
+										let data10 = data9[i2];
+										if (typeof data10 === "string") {
+											if (func1(data10) > 80) {
+												validate87.errors = [{
+													instancePath: instancePath + "/missing_links/" + i2,
+													schemaPath: "#/properties/missing_links/items/maxLength",
+													keyword: "maxLength",
+													params: { limit: 80 },
+													message: "must NOT have more than 80 characters"
+												}];
+												return false;
+											}
+										} else {
+											validate87.errors = [{
+												instancePath: instancePath + "/missing_links/" + i2,
+												schemaPath: "#/properties/missing_links/items/type",
+												keyword: "type",
+												params: { type: "string" },
+												message: "must be string"
+											}];
+											return false;
+										}
+									}
 								}
 							} else {
 								validate87.errors = [{
-									instancePath: instancePath + "/duplicate_key",
-									schemaPath: "#/properties/duplicate_key/type",
+									instancePath: instancePath + "/missing_links",
+									schemaPath: "#/properties/missing_links/type",
 									keyword: "type",
-									params: { type: "string" },
-									message: "must be string"
+									params: { type: "array" },
+									message: "must be array"
 								}];
 								return false;
 							}
 							var valid0 = true;
 						} else var valid0 = true;
 						if (valid0) {
-							if (data.process_step !== void 0) {
-								let data8 = data.process_step;
-								if (typeof data8 === "string") {
-									if (func1(data8) > 320) {
+							if (data.duplicate_key !== void 0) {
+								let data11 = data.duplicate_key;
+								if (typeof data11 === "string") {
+									if (!pattern4.test(data11)) {
 										validate87.errors = [{
-											instancePath: instancePath + "/process_step",
-											schemaPath: "#/properties/process_step/maxLength",
-											keyword: "maxLength",
-											params: { limit: 320 },
-											message: "must NOT have more than 320 characters"
-										}];
-										return false;
-									} else if (func1(data8) < 1) {
-										validate87.errors = [{
-											instancePath: instancePath + "/process_step",
-											schemaPath: "#/properties/process_step/minLength",
-											keyword: "minLength",
-											params: { limit: 1 },
-											message: "must NOT have fewer than 1 characters"
+											instancePath: instancePath + "/duplicate_key",
+											schemaPath: "#/properties/duplicate_key/pattern",
+											keyword: "pattern",
+											params: { pattern: "^[0-9a-f]{64}$" },
+											message: "must match pattern \"^[0-9a-f]{64}$\""
 										}];
 										return false;
 									}
 								} else {
 									validate87.errors = [{
-										instancePath: instancePath + "/process_step",
-										schemaPath: "#/properties/process_step/type",
+										instancePath: instancePath + "/duplicate_key",
+										schemaPath: "#/properties/duplicate_key/type",
 										keyword: "type",
 										params: { type: "string" },
 										message: "must be string"
@@ -14324,6 +14422,42 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 								}
 								var valid0 = true;
 							} else var valid0 = true;
+							if (valid0) {
+								if (data.process_step !== void 0) {
+									let data12 = data.process_step;
+									if (typeof data12 === "string") {
+										if (func1(data12) > 320) {
+											validate87.errors = [{
+												instancePath: instancePath + "/process_step",
+												schemaPath: "#/properties/process_step/maxLength",
+												keyword: "maxLength",
+												params: { limit: 320 },
+												message: "must NOT have more than 320 characters"
+											}];
+											return false;
+										} else if (func1(data12) < 1) {
+											validate87.errors = [{
+												instancePath: instancePath + "/process_step",
+												schemaPath: "#/properties/process_step/minLength",
+												keyword: "minLength",
+												params: { limit: 1 },
+												message: "must NOT have fewer than 1 characters"
+											}];
+											return false;
+										}
+									} else {
+										validate87.errors = [{
+											instancePath: instancePath + "/process_step",
+											schemaPath: "#/properties/process_step/type",
+											keyword: "type",
+											params: { type: "string" },
+											message: "must be string"
+										}];
+										return false;
+									}
+									var valid0 = true;
+								} else var valid0 = true;
+							}
 						}
 					}
 				}
@@ -14344,6 +14478,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 	validate87.evaluated = {
 		"props": {
 			"summary": true,
+			"file_descriptions": true,
 			"filename_years": true,
 			"missing_links": true,
 			"duplicate_key": true,
@@ -16237,7 +16372,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																															instancePath: instancePath + "/condition_parts/place",
 																															schemaPath: "#/$defs/PublicConditionParts/properties/place/enum",
 																															keyword: "enum",
-																															params: { allowedValues: schema135.properties.place.enum },
+																															params: { allowedValues: schema136.properties.place.enum },
 																															message: "must be equal to one of the allowed values"
 																														}];
 																														return false;
@@ -16263,7 +16398,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																																instancePath: instancePath + "/condition_parts/time",
 																																schemaPath: "#/$defs/PublicConditionParts/properties/time/enum",
 																																keyword: "enum",
-																																params: { allowedValues: schema135.properties.time.enum },
+																																params: { allowedValues: schema136.properties.time.enum },
 																																message: "must be equal to one of the allowed values"
 																															}];
 																															return false;
@@ -16289,7 +16424,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																																	instancePath: instancePath + "/condition_parts/formats",
 																																	schemaPath: "#/$defs/PublicConditionParts/properties/formats/enum",
 																																	keyword: "enum",
-																																	params: { allowedValues: schema135.properties.formats.enum },
+																																	params: { allowedValues: schema136.properties.formats.enum },
 																																	message: "must be equal to one of the allowed values"
 																																}];
 																																return false;
@@ -16315,7 +16450,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																																		instancePath: instancePath + "/condition_parts/extensions",
 																																		schemaPath: "#/$defs/PublicConditionParts/properties/extensions/enum",
 																																		keyword: "enum",
-																																		params: { allowedValues: schema135.properties.extensions.enum },
+																																		params: { allowedValues: schema136.properties.extensions.enum },
 																																		message: "must be equal to one of the allowed values"
 																																	}];
 																																	return false;
@@ -16341,7 +16476,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																																			instancePath: instancePath + "/condition_parts/publisher",
 																																			schemaPath: "#/$defs/PublicConditionParts/properties/publisher/enum",
 																																			keyword: "enum",
-																																			params: { allowedValues: schema135.properties.publisher.enum },
+																																			params: { allowedValues: schema136.properties.publisher.enum },
 																																			message: "must be equal to one of the allowed values"
 																																		}];
 																																		return false;
@@ -16367,7 +16502,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																																				instancePath: instancePath + "/condition_parts/data_type",
 																																				schemaPath: "#/$defs/PublicConditionParts/properties/data_type/enum",
 																																				keyword: "enum",
-																																				params: { allowedValues: schema135.properties.data_type.enum },
+																																				params: { allowedValues: schema136.properties.data_type.enum },
 																																				message: "must be equal to one of the allowed values"
 																																			}];
 																																			return false;
@@ -16393,7 +16528,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																																					instancePath: instancePath + "/condition_parts/language",
 																																					schemaPath: "#/$defs/PublicConditionParts/properties/language/enum",
 																																					keyword: "enum",
-																																					params: { allowedValues: schema135.properties.language.enum },
+																																					params: { allowedValues: schema136.properties.language.enum },
 																																					message: "must be equal to one of the allowed values"
 																																				}];
 																																				return false;
@@ -16419,7 +16554,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																																						instancePath: instancePath + "/condition_parts/licence",
 																																						schemaPath: "#/$defs/PublicConditionParts/properties/licence/enum",
 																																						keyword: "enum",
-																																						params: { allowedValues: schema135.properties.licence.enum },
+																																						params: { allowedValues: schema136.properties.licence.enum },
 																																						message: "must be equal to one of the allowed values"
 																																					}];
 																																					return false;
@@ -16445,7 +16580,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																																							instancePath: instancePath + "/condition_parts/file_access",
 																																							schemaPath: "#/$defs/PublicConditionParts/properties/file_access/enum",
 																																							keyword: "enum",
-																																							params: { allowedValues: schema135.properties.file_access.enum },
+																																							params: { allowedValues: schema136.properties.file_access.enum },
 																																							message: "must be equal to one of the allowed values"
 																																						}];
 																																						return false;
@@ -19675,7 +19810,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																		instancePath: instancePath + "/filter_suggestions/" + i1 + "/group",
 																		schemaPath: "#/$defs/FilterSuggestion/properties/group/enum",
 																		keyword: "enum",
-																		params: { allowedValues: schema143.properties.group.enum },
+																		params: { allowedValues: schema144.properties.group.enum },
 																		message: "must be equal to one of the allowed values"
 																	}];
 																	return false;
@@ -24117,7 +24252,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 		"dynamicItems": false
 	};
 	exports.isPublicOverviewReply = validate118;
-	var schema173 = {
+	var schema174 = {
 		"properties": {
 			"status": {
 				"enum": ["ok", "none"],
@@ -24169,7 +24304,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 							instancePath: instancePath + "/status",
 							schemaPath: "#/properties/status/enum",
 							keyword: "enum",
-							params: { allowedValues: schema173.properties.status.enum },
+							params: { allowedValues: schema174.properties.status.enum },
 							message: "must be equal to one of the allowed values"
 						}];
 						return false;

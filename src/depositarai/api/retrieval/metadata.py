@@ -17,9 +17,18 @@ from depositarai.catalog.resources import (
     MAX_COLUMN_TOTAL_CHARS,
     MAX_COLUMNS,
     MAX_INDEX_TEXT_CHARS,
+    MAX_RESOURCE_NAME_CHARS,
     edition_labels,
 )
-from depositarai.conditions.predicates import date_bounds, project
+from depositarai.catalog.search_terms import (
+    catalog_comparison_key,
+    subject_terms,
+)
+from depositarai.conditions.predicates import (
+    date_bounds,
+    project,
+    resource_formats,
+)
 from depositarai.serialization import canonical_json
 
 # Keep these values aligned with the catalog normalization limits.
@@ -165,6 +174,23 @@ def _valid_summary(value: object):
     )
 
 
+def _valid_file_descriptions(value: object):
+    return (
+        type(value) is list
+        and 1 <= len(value) <= 2
+        and all(
+            type(item) is dict
+            and set(item) == {"name", "text"}
+            and bool(item["name"])
+            and bounded_text(item["name"], MAX_RESOURCE_NAME_CHARS)
+            and _valid_excerpt(item["text"])
+            for item in value
+        )
+        and len({catalog_comparison_key(item["text"]) for item in value})
+        == len(value)
+    )
+
+
 def _valid_years(value: object):
     return (
         type(value) is list
@@ -189,6 +215,7 @@ def _valid_duplicate_key(value: object):
 
 _PRESENTATION_FIELDS = {
     "summary": (_valid_summary, dict),
+    "file_descriptions": (_valid_file_descriptions, list),
     "process_step": (_valid_excerpt, str),
     "filename_years": (_valid_years, list),
     "missing_links": (_valid_missing_links, list),
@@ -198,14 +225,22 @@ _PRESENTATION_FIELDS = {
 
 def validate_card_presentation(value: object):
     """Check and copy the optional data carried by a result card."""
-    if type(value) is not dict or value.keys() - _PRESENTATION_FIELDS.keys():
+    if (
+        type(value) is not dict
+        or value.keys() - _PRESENTATION_FIELDS.keys()
+        or {"summary", "file_descriptions"} <= value.keys()
+    ):
         raise ValueError("invalid card presentation")
     copy = {}
     for key, item in value.items():
         validate, constructor = _PRESENTATION_FIELDS[key]
         if not validate(item):
             raise ValueError("invalid card presentation")
-        copy[key] = constructor(item)
+        copy[key] = (
+            [dict(entry) for entry in item]
+            if key == "file_descriptions"
+            else constructor(item)
+        )
     if card_presentation_bytes(copy) > MAX_CARD_PRESENTATION_BYTES:
         raise ValueError("card presentation exceeds its byte budget")
     return copy
@@ -220,15 +255,6 @@ def _display_text(value: object, maximum: int):
             " " if unicodedata.category(char).startswith("C") else char
             for char in text
         ).split()
-    )
-
-
-def catalog_comparison_key(value: str) -> str:
-    """Normalize catalog text for comparison across display and evidence."""
-    return "".join(
-        char
-        for char in unicodedata.normalize("NFKC", value).casefold()
-        if char.isalnum()
     )
 
 
@@ -250,42 +276,18 @@ def _ellipsize(text: str, limit: int):
     return text if len(text) <= limit else text[: limit - 3].rstrip() + "..."
 
 
-def _summary_candidates(
-    document: Mapping[str, Any], metadata: Mapping[str, Any], process: str
-):
-    title = document["title"]
-    yield (
-        "remarks",
-        _independent_text(
-            metadata.get("remarks"), DISPLAY_STRING_LIMITS["remarks"], title
-        ),
-    )
-    yield "process_step", process
-    for resource in metadata.get("resources", ()):
-        yield (
-            "resource_description",
-            _independent_text(
-                resource["description"],
-                DISPLAY_STRING_LIMITS["resource_description"],
-                title,
-                resource["name"],
-                minimum=18,
-            ),
-        )
-    contexts = document["resource_context"]
+def _archived_extract(contexts: Sequence[Mapping[str, Any]]):
     for entry in contexts:
-        yield (
-            "archived_extract",
-            _display_text(
-                "、".join(entry["columns"]),
-                MAX_COLUMN_TOTAL_CHARS + MAX_COLUMNS - 1,
-            ),
+        text = _display_text(
+            "、".join(entry["columns"]),
+            MAX_COLUMN_TOTAL_CHARS + MAX_COLUMNS - 1,
         )
+        if text:
+            return text
     for entry in contexts:
-        yield (
-            "archived_extract",
-            _display_text(entry["excerpt"], MAX_INDEX_TEXT_CHARS),
-        )
+        if text := _display_text(entry["excerpt"], MAX_INDEX_TEXT_CHARS):
+            return text
+    return ""
 
 
 def _process_step(document: Mapping[str, Any], metadata: Mapping[str, Any]):
@@ -296,28 +298,102 @@ def _process_step(document: Mapping[str, Any], metadata: Mapping[str, Any]):
     )
 
 
-def derived_summary(
+def _file_description(file: Mapping[str, Any], title: str):
+    name = _display_text(
+        file["name"] or file.get("file_name"),
+        DISPLAY_STRING_LIMITS["resource_name"],
+    )
+    if not name:
+        return None
+    text = _independent_text(
+        file["description"],
+        DISPLAY_STRING_LIMITS["resource_description"],
+        title,
+        name,
+        minimum=5,
+    )
+    if text:
+        return name, text
+    return None
+
+
+def _file_descriptions(
+    title: str,
+    metadata: Mapping[str, Any],
+    topic: str,
+    wanted_formats: set[str],
+    evidence: Sequence[Mapping[str, Any]],
+):
+    terms = subject_terms(topic)
+    repeated = set(metadata.get("repeated_descriptions", ()))
+    ranked = []
+    for index, file in enumerate(metadata.get("resources", ())):
+        if index in repeated or not (pair := _file_description(file, title)):
+            continue
+        name, text = pair
+        formats = (
+            resource_formats(evidence[index])[0]
+            if index < len(evidence)
+            else {file.get("format", "").upper()}
+        )
+        matches = terms & subject_terms(f"{name} {text}")
+        order = (not wanted_formats & formats, not matches, file.get("id", ""))
+        ranked.append((order, name, text))
+
+    shown: dict[str, dict[str, str]] = {}
+    for _, name, text in sorted(ranked):
+        excerpt = _ellipsize(text, MAX_SUMMARY_CHARS)
+        shown.setdefault(
+            catalog_comparison_key(excerpt),
+            {
+                "name": _ellipsize(name, MAX_RESOURCE_NAME_CHARS),
+                "text": excerpt,
+            },
+        )
+        if len(shown) == 2:
+            break
+    return list(shown.values())
+
+
+def fallback(
     document: Mapping[str, Any],
     metadata: Mapping[str, Any],
     process: str | None = None,
+    *,
+    topic: str,
+    wanted_formats: set[str],
+    evidence: Sequence[Mapping[str, Any]],
 ):
-    """Use the first independent text in the catalog fallback order."""
+    """Choose the first source, keeping file names beside their text."""
+    title = document["title"]
     if _independent_text(
-        document["notes"], DISPLAY_STRING_LIMITS["notes"], document["title"]
+        document["notes"], DISPLAY_STRING_LIMITS["notes"], title
     ):
-        return None
+        return {}
+    remarks = _independent_text(
+        metadata.get("remarks"), DISPLAY_STRING_LIMITS["remarks"], title
+    )
     if process is None:
         process = _process_step(document, metadata)
-    return next(
-        (
-            {"source": source, "text": _ellipsize(text, MAX_SUMMARY_CHARS)}
-            for source, text in _summary_candidates(
-                document, metadata, process
-            )
-            if text
-        ),
-        None,
-    )
+    if remarks:
+        source, text = "remarks", remarks
+    elif process:
+        source, text = "process_step", process
+    elif files := _file_descriptions(
+        title, metadata, topic, wanted_formats, evidence
+    ):
+        return {"file_descriptions": files}
+    else:
+        source = "archived_extract"
+        text = _archived_extract(document["resource_context"])
+    if text:
+        return {
+            "summary": {
+                "source": source,
+                "text": _ellipsize(text, MAX_SUMMARY_CHARS),
+            }
+        }
+    return {}
 
 
 def _basename(url: str):
@@ -424,6 +500,10 @@ def card_presentation(
     document: Mapping[str, Any],
     metadata: Mapping[str, Any],
     coverage: Mapping[str, Any],
+    *,
+    topic: str = "",
+    wanted_formats: set[str] | None = None,
+    evidence: Sequence[Mapping[str, Any]] = (),
 ):
     """Project display evidence without changing published or ranked fields."""
     resources = metadata["resources"]
@@ -449,14 +529,22 @@ def card_presentation(
         for row in missing
     ]
     process = _process_step(document, metadata)
-    summary = derived_summary(document, metadata, process)
+    derived: dict[str, Any] = fallback(
+        document,
+        metadata,
+        process,
+        topic=topic,
+        wanted_formats=wanted_formats or set(),
+        evidence=evidence,
+    )
+    summary = derived.get("summary")
     if process:
         process = _ellipsize(process, MAX_SUMMARY_CHARS)
         shown = summary["text"] if summary else document["notes"]
         if catalog_comparison_key(process) == catalog_comparison_key(shown):
             process = ""
     fields = {
-        "summary": summary,
+        **derived,
         "process_step": process,
         "filename_years": years if coverage["status"] == "absent" else [],
         "missing_links": missing_links,
@@ -464,7 +552,16 @@ def card_presentation(
             document, metadata, coverage, urls, names, years
         ),
     }
-    return {key: item for key, item in fields.items() if item}
+    fields = {key: item for key, item in fields.items() if item}
+    if files := fields.get("file_descriptions"):
+        while (
+            files
+            and card_presentation_bytes(fields) > MAX_CARD_PRESENTATION_BYTES
+        ):
+            files.pop()
+        if not files:
+            del fields["file_descriptions"]
+    return fields
 
 
 def coverage_status(start: Any, end: Any) -> str:

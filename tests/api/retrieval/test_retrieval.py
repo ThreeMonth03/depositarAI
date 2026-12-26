@@ -21,7 +21,10 @@ from pydantic import ValidationError
 from depositarai.api import backend_operations
 from depositarai.api.retrieval import candidates
 from depositarai.api.retrieval.candidates import SearchHints
-from depositarai.api.retrieval.cards import _keep_map_candidates
+from depositarai.api.retrieval.cards import (
+    _keep_map_candidates,
+    _match_columns,
+)
 from depositarai.api.retrieval.engine import RetrievalEngine
 from depositarai.api.retrieval.pins import catalog_time
 from depositarai.api.retrieval.ranking import ordered_rows, ranking_calls
@@ -41,6 +44,7 @@ from depositarai.api.shared.backend import (
 )
 from depositarai.api.shared.config import Settings
 from depositarai.api.shared.session_cache import SIZES
+from depositarai.catalog.search_terms import column_terms
 from depositarai.reranker.contract import (
     DEADLINE_HEADER,
     LOCK_WAIT_S,
@@ -423,6 +427,18 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
             [None, None, None, "inside", None],
             [card.get("time_relation") for card in result["cards"]],
         )
+
+    def test_column_words_preserve_codes_and_original_headers(self):
+        columns = ["waterTempC", "pH", "PM2.5", "PM10", "水溫"]
+        resource = {"format": "CSV", "columns": columns.copy()}
+        _match_columns(resource, column_terms("water temperature 水溫"))
+        self.assertEqual([0, 4], resource["matching_columns"])
+        self.assertEqual(columns, resource["columns"])
+        _match_columns(resource, column_terms("pH PM2.5"))
+        self.assertEqual([1, 2], resource["matching_columns"])
+        resource.pop("matching_columns")
+        _match_columns(resource, {"p", "h", "pm", "2", "5"})
+        self.assertNotIn("matching_columns", resource)
 
     async def test_matching_columns_stay_with_their_csv(self):
         query = "河川水質 Station Temperature depth"

@@ -54,7 +54,12 @@ test("card facts survive public validation with or without the new fields", () =
     resource_context: [{ ...csv, matching_columns: [0, 2] }],
   };
   expect(read(facts)).toMatchObject(facts);
+  const file = { name: "readings.csv", text: "河口逐日鹽度" };
+  const presentation = { file_descriptions: [file] };
+  expect(read({ presentation }).presentation).toEqual(presentation);
   for (const fields of [
+    { presentation: { file_descriptions: [file, file, file] } },
+    { presentation: { file_descriptions: [{ ...file, name: "" }] } },
     { file_access: "unknown" },
     { time_relation: "unknown" },
     { presentation: { process_step: "" } },

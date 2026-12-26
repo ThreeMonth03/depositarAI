@@ -26,6 +26,7 @@ from .metadata import (
     bounded_text,
     card_coverage,
     card_licence,
+    card_presentation,
     validate_card_licence,
     validate_card_presentation,
     validate_published_languages,
@@ -367,7 +368,12 @@ def _notes(metadata: Mapping[str, Any], publisher: str):
 
 
 def catalog_card(
-    document: Mapping[str, Any], metadata: Mapping[str, Any], rank: int
+    document: Mapping[str, Any],
+    metadata: Mapping[str, Any],
+    rank: int,
+    *,
+    display: Mapping[str, Any] | None = None,
+    wanted_formats: set[str] | None = None,
 ):
     """Render a directly selected sealed record in the normal card shape."""
     row = {
@@ -379,6 +385,14 @@ def catalog_card(
     }
     if inferred := metadata.get("inferred_language"):
         row["inferred_language"] = inferred
+    if display:
+        row["presentation"] = card_presentation(
+            document,
+            display,
+            row["temporal_coverage"],
+            wanted_formats=wanted_formats,
+            evidence=metadata.get("resource_evidence", ()),
+        )
     card = _card(row, rank)
     add_card_facts(card, row, metadata)
     return card

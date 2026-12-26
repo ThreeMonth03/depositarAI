@@ -670,15 +670,28 @@ def _result_rows(
     branches: Mapping[str, Sequence[str]],
     documents: Mapping[str, Mapping[str, Any]],
     conditions: Mapping[str, Mapping[str, Any]],
-    display_metadata: Mapping[str, Mapping[str, Any]],
+    topic: str,
+    wanted_formats: set[str],
 ):
+    if not fused:
+        return
+    display_metadata = catalog_display_metadata(
+        settings.bundle_path, settings.manifest_sha256
+    )
     for hit in fused:
         document = documents[hit.id]
         row = {k: _json_wire_copy(document[k]) for k in METADATA_FIELDS}
         metadata = conditions[hit.id]
         coverage = card_coverage(metadata)
         if display := display_metadata.get(hit.id):
-            if presentation := card_presentation(document, display, coverage):
+            if presentation := card_presentation(
+                document,
+                display,
+                coverage,
+                topic=topic,
+                wanted_formats=wanted_formats,
+                evidence=metadata.get("resource_evidence", ()),
+            ):
                 row["presentation"] = presentation
             if citation := card_citation(settings, hit.id, display):
                 row["citation"] = citation
@@ -748,13 +761,6 @@ def retrieve(payload: Mapping[str, Any], settings: Settings):
     fused, branches, vector_fallback = retrieve_with_embedding(
         client, queries, conditions, payload["top_k"]
     )
-    display_metadata = (
-        catalog_display_metadata(
-            settings.bundle_path, settings.manifest_sha256
-        )
-        if fused
-        else {}
-    )
     envelope = {
         "manifest_sha256": bundle.manifest_sha256,
         "query_sha256": hashlib.sha256(query.encode()).hexdigest(),
@@ -767,7 +773,8 @@ def retrieve(payload: Mapping[str, Any], settings: Settings):
                 branches,
                 client.by_id,
                 bundle.condition_metadata,
-                display_metadata,
+                query,
+                set(include),
             )
         ),
     }

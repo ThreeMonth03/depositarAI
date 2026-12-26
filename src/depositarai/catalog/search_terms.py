@@ -1,10 +1,21 @@
-"""The words shared by catalog answers and the previews of CSV files."""
+"""Compare catalog text, topics and the original headers of CSV files."""
 
 import re
 import unicodedata
 
 _WORD = re.compile(r"[a-z0-9]+|[\u3400-\u9fff]+")
 _HAN = re.compile(r"[\u3400-\u9fff]+")
+_HEADER = re.compile(r"[a-zA-Z0-9]+(?:\.\d+)*|[\u3400-\u9fff]+")
+_CAMEL = re.compile(r"(?<=[a-z])(?=[A-Z])")
+
+
+def catalog_comparison_key(value: str) -> str:
+    """Normalize catalog text for comparison across display and evidence."""
+    return "".join(
+        char
+        for char in unicodedata.normalize("NFKC", value).casefold()
+        if char.isalnum()
+    )
 
 
 # Words that any catalog card may hold. They are no subject evidence.
@@ -33,3 +44,15 @@ def subject_terms(text: str):
         for term in search_terms(_GENERIC_TERMS.sub(" ", text))
         if not _HAN.fullmatch(term) or len(term) == 2
     }
+
+
+def column_terms(text: str):
+    """Keep codes such as pH and PM2.5, and add words from camel case."""
+    terms: set[str] = set()
+    for word in _HEADER.findall(unicodedata.normalize("NFKC", text)):
+        terms.add(word.casefold())
+        if _HAN.fullmatch(word):
+            terms.update(search_terms(word))
+        elif len(word) > 2:
+            terms.update(part.casefold() for part in _CAMEL.split(word))
+    return terms

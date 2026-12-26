@@ -3,8 +3,8 @@
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from depositarai.api.shared.search_terms import search_terms
 from depositarai.api.shared.stages import current_trace
+from depositarai.catalog.search_terms import column_terms
 from depositarai.conditions.predicates import time_relation
 from depositarai.conditions.query import is_map_area
 
@@ -94,7 +94,7 @@ def render_cards(
         result,
         ValidatedSearch(tuple(rows), found.query_sha256),
         facets,
-        search_terms(hints.literal_query or request.query),
+        column_terms(hints.literal_query or request.query),
     )
 
 
@@ -139,7 +139,7 @@ def _match_columns(resource: dict[str, Any], terms: set[str]):
     if resource["format"] != "CSV":
         return
     hits = [
-        (index, len(terms & search_terms(column)))
+        (index, len(terms & column_terms(column)))
         for index, column in enumerate(resource["columns"])
     ]
     matches = [index for index, score in hits if score]
