@@ -108,7 +108,10 @@ public final class Main {
         return marked;
     }
 
-    private static String decode(byte[] bytes, String encoding)
+    private record Decoded(String text, String encoding) {}
+
+    private static Decoded decode(byte[] bytes, String encoding,
+            boolean syntheticMark)
             throws Exception {
         try (BOMInputStream bom = BOMInputStream.builder()
                 .setInputStream(new ByteArrayInputStream(bytes))
@@ -122,8 +125,17 @@ public final class Main {
             int offset = marked ? bom.getBOM().length() : 0;
             ByteBuffer body = ByteBuffer.wrap(bytes, offset,
                     bytes.length - offset);
-            return Charset.forName(charset).newDecoder().decode(body)
-                    .toString();
+            String text = Charset.forName(charset).newDecoder()
+                    .decode(body).toString();
+            String original = switch (charset) {
+                case "UTF-8", "utf-8" -> marked ? "utf-8-sig" : "utf-8";
+                case "UTF-16LE" -> syntheticMark ? "utf-16-le" : "utf-16";
+                case "UTF-16BE" -> syntheticMark ? "utf-16-be" : "utf-16";
+                case "UTF-32LE", "UTF-32BE" -> "utf-32";
+                case "utf-16" -> "utf-16-be";
+                default -> encoding;
+            };
+            return new Decoded(text, original);
         }
     }
 
@@ -146,10 +158,10 @@ public final class Main {
                 .setDelimiter(delimiter).get();
         List<CSVRecord> records = new ArrayList<>();
         try (CSVParser parser = format.parse(new StringReader(body))) {
-            // Three notes, the header, and two records to confirm its width.
+            // Three notes, the header, and up to five data records.
             for (CSVRecord record : parser) {
                 records.add(record);
-                if (records.size() == 6) break;
+                if (records.size() == 9) break;
             }
         } catch (UncheckedIOException malformed) {
             // A quote can be valid with a different delimiter.
@@ -213,15 +225,39 @@ public final class Main {
         return null;
     }
 
-    private static CSVRecord header(String body, String delimiters)
+    private record Header(CSVRecord row, String separator, boolean certain) {}
+
+    private static boolean confirmed(List<CSVRecord> records,
+            CSVRecord header) {
+        int start = records.indexOf(header) + 1;
+        if (records.size() < start + 2) return false;
+        boolean data = false;
+        for (CSVRecord row : records.subList(start, records.size())) {
+            if (row.size() != header.size()) return false;
+            data |= row.toList().stream().anyMatch(Main::numberOrDate);
+        }
+        List<String> names = header.toList();
+        return data && names.stream().noneMatch(String::isBlank)
+                && names.stream().noneMatch(Main::numberOrDate)
+                && names.stream().distinct().count() == header.size();
+    }
+
+    private static Header header(String body, String delimiters)
             throws Exception {
         CSVRecord single = null;
         boolean multiple = false;
+        Header selected = null;
         for (int i = 0; i < delimiters.length(); i++) {
-            List<CSVRecord> records = sample(body, delimiters.charAt(i));
+            char separator = delimiters.charAt(i);
+            List<CSVRecord> records = sample(body, separator);
             CSVRecord candidate = candidate(records);
             if (candidate != null && width(candidate) > 1) {
-                return candidate;
+                // Keep the reader's first choice but flag competing layouts.
+                selected = selected == null
+                        ? new Header(candidate, String.valueOf(separator),
+                                confirmed(records, candidate))
+                        : new Header(selected.row(), selected.separator(),
+                                false);
             }
             // A ragged table must not become a one-column file under
             // another delimiter.
@@ -230,7 +266,39 @@ public final class Main {
                 single = candidate;
             }
         }
-        return multiple ? null : single;
+        if (selected != null) return selected;
+        if (multiple || delimiters.length() == 1 || single == null) {
+            return null;
+        }
+        return new Header(single, null, false);
+    }
+
+    private static int physicalLine(String text, int start) {
+        int line = 1;
+        for (int i = 0; i < start; i++) {
+            char c = text.charAt(i);
+            if (c == '\n' || (c == '\r' && text.charAt(i + 1) != '\n')) {
+                line++;
+            }
+        }
+        return line;
+    }
+
+    private static Map<String, Object> csvRead(Decoded decoded,
+            Header header, int start, String digest) {
+        int line = physicalLine(decoded.text(), start);
+        boolean certain = header.certain() && line <= 64
+                && !decoded.encoding().equals("cp950")
+                && !decoded.encoding().equals("utf-32")
+                && decoded.text().indexOf('\0') < 0;
+        Map<String, Object> facts = new LinkedHashMap<>();
+        facts.put("input_sha256", digest);
+        facts.put("encoding", decoded.encoding());
+        facts.put("separator", header.separator());
+        facts.put("header_line", line);
+        facts.put("column_count", header.row().size());
+        facts.put("certain", certain);
+        return facts;
     }
 
     /** Whether one cell holds rows, because quotes surround the table. */
@@ -255,16 +323,14 @@ public final class Main {
     }
 
     private static ExtractData readCsv(byte[] bytes, String encoding,
-            String policy, String name, List<String> columns)
+            String policy, String name, String digest,
+            List<String> columns, Map<String, Object> facts)
             throws Exception {
-        if (!encoding.equals("utf-16")) {
-            byte[] marked = markUtf16(bytes);
-            if (marked != bytes) encoding = "utf-16";
-            bytes = marked;
-        }
-        String text = decode(bytes, encoding);
+        byte[] marked = encoding.equals("utf-16") ? bytes : markUtf16(bytes);
+        Decoded decoded = decode(marked, encoding, marked != bytes);
+        String text = decoded.text();
         CsvExtractor parser = new CsvExtractor();
-        parser.setEncoding(encoding.equals("utf-8-sig") ? "UTF-8" : encoding);
+        parser.setEncoding("UTF-8");
         parser.setAutoDetectDelimiter(true);
         parser.setMaxRecords(MAX_ROWS);
         parser.setMaxFields(MAX_FIELDS);
@@ -272,23 +338,26 @@ public final class Main {
             String directive = directive(text);
             String delimiters = directive.isEmpty()
                     ? DELIMITERS : directive.substring(4, 5);
-            CSVRecord header = header(text.substring(directive.length()),
+            Header header = header(text.substring(directive.length()),
                     delimiters);
             if (header != null) {
-                addColumns(header, columns);
+                addColumns(header.row(), columns);
                 int start = directive.length()
-                        + Math.toIntExact(header.getCharacterPosition());
-                if (start > 0) {
-                    // Give Fess the same table, starting at a record boundary.
-                    bytes = text.substring(start)
-                            .getBytes(StandardCharsets.UTF_8);
-                    parser.setEncoding("UTF-8");
+                        + Math.toIntExact(header.row().getCharacterPosition());
+                // Commons CSV skips blank lines before a record.
+                while (start < text.length()
+                        && "\r\n".indexOf(text.charAt(start)) >= 0) {
+                    start++;
                 }
+                facts.putAll(csvRead(decoded, header, start, digest));
+                text = text.substring(start);
             }
         }
         parser.setHasHeader(!columns.isEmpty());
         parser.setExtractColumnMetadata(true);
-        return parser.getText(new ByteArrayInputStream(bytes),
+        // Fess sees the same decoded text as the header reader.
+        byte[] table = text.getBytes(StandardCharsets.UTF_8);
+        return parser.getText(new ByteArrayInputStream(table),
                 Map.of("resourceName", name));
     }
 
@@ -345,8 +414,10 @@ public final class Main {
             }
             ExtractData data;
             List<String> columns = new ArrayList<>();
+            Map<String, Object> facts = new LinkedHashMap<>();
             if (csv) {
-                data = readCsv(bytes, encoding, headerPolicy, name, columns);
+                data = readCsv(bytes, encoding, headerPolicy, name,
+                        digest, columns, facts);
             } else {
                 PdfExtractor parser = new PageTextExtractor();
                 parser.setMaxContentLength(MAX_INPUT);
@@ -358,8 +429,14 @@ public final class Main {
                             Map.of("resourceName", name));
                 }
             }
-            // A second pass over the PDF could lose the entire excerpt.
-            return report(data, columns, csv, mime, digest);
+            Map<String, Object> result = report(
+                    data, columns, csv, mime, digest);
+            if (!facts.isEmpty()) {
+                Long rows = (Long) result.get("rows_observed");
+                if (rows == null || rows < 2) facts.put("certain", false);
+                result.put("csv_read", facts);
+            }
+            return result;
         } catch (Exception error) {
             return empty("parse_error", mime, digest);
         }

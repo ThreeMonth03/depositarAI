@@ -421,6 +421,7 @@ def load_profiles(
                 {**row, "status": "skipped", "reason": "no_public_text"}
             )
             continue
+        evidence = normalize.csv_evidence(result, prepared)
         raw = {
             "context": {
                 "resource_id": resource["id"],
@@ -431,8 +432,10 @@ def load_profiles(
                 ),
                 "columns": prepared["columns"],
                 "excerpt": prepared["excerpt"],
+                **evidence.get("context", {}),
             },
             "index_text": prepared["index_text"],
+            **evidence.get("private", {}),
             "profile_sha256": digest,
             "source_manifest_sha256": manifest_sha256,
             "content_sha256": origin["content_sha256"],

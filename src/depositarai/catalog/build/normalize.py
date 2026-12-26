@@ -105,6 +105,26 @@ def _bounded_join(
     )
 
 
+def _visible_columns(names: list[str]) -> tuple[list[str], list[int]]:
+    """Reserve the last three usable names before spending the head budget."""
+    named = [(i, name) for i, name in enumerate(names, 1) if name]
+    tail = named[-3:]
+    room = resource_contract.MAX_COLUMN_TOTAL_CHARS - sum(
+        len(name) for _, name in tail
+    )
+    head = []
+    for position, name in named[:-3]:
+        if (
+            len(head) + len(tail) == resource_contract.MAX_COLUMNS
+            or len(name) > room
+        ):
+            break
+        head.append((position, name))
+        room -= len(name)
+    visible = head + tail
+    return [name for _, name in visible], [i for i, _ in visible]
+
+
 def resource_profile_content(
     file_format: object,
     *,
@@ -141,23 +161,17 @@ def resource_profile_content(
     public_name = public_text(
         name, "resource_context_name", "resource context name"
     )
-    bounded_columns: list[str] = []
-    remaining = resource_contract.MAX_COLUMN_TOTAL_CHARS
-    for column in columns[: resource_contract.MAX_COLUMNS]:
-        cleaned = public_text(
+    cleaned = [
+        public_text(
             column,
             "resource_context_column",
             "resource context column",
             join_cjk=True,
         )
-        if len(cleaned) > remaining:
-            cleaned = cleaned[:remaining]
-            truncated = True
-        if cleaned:
-            bounded_columns.append(cleaned)
-            remaining -= len(cleaned)
-        else:
-            truncated = True
+        for column in columns[: resource_contract.MAX_CSV_COLUMNS]
+    ]
+    bounded_columns, positions = _visible_columns(cleaned)
+    truncated |= len(bounded_columns) != len(columns)
     index_text = (
         " ".join(bounded_columns)
         if file_format == "CSV"
@@ -171,11 +185,28 @@ def resource_profile_content(
     return {
         "name": public_name,
         "columns": bounded_columns,
+        "positions": positions,
         "index_text": index_text,
         "excerpt": ""
         if file_format == "CSV"
         else index_text[: resource_contract.MAX_EXCERPT_CHARS],
         "truncated": truncated,
+    }
+
+
+def csv_evidence(
+    report: Mapping[str, Any], content: Mapping[str, Any]
+) -> dict[str, Any]:
+    """Keep the reading with the private digest and project safe settings."""
+    if "csv_read" not in report:
+        return {}
+    facts = dict(report["csv_read"])
+    del facts["input_sha256"]
+    return {
+        "private": {"csv_read": report["csv_read"]},
+        "context": {
+            "csv_layout": {**facts, "positions": content["positions"]}
+        },
     }
 
 

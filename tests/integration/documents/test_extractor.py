@@ -253,6 +253,7 @@ class ExtractorRuntimeTests(unittest.TestCase):
         )
         self.assertEqual(["name;score", "site"], ambiguous["columns"])
         self.assertEqual(2, ambiguous["rows_observed"])
+        self.assertFalse(ambiguous["csv_read"]["certain"])
 
         raw = b'name;score;site\r\n"A, B";7;"East\nRoom ""2"""\r\n'
         headed = self.extract_report(raw, "CSV")
@@ -268,6 +269,31 @@ class ExtractorRuntimeTests(unittest.TestCase):
         self.assertEqual(
             'name score site\nA, B 7 East\nRoom "2"', absent["text"]
         )
+
+    def test_csv_read_counts_physical_lines_and_original_columns(self):
+        table = (
+            'sep=;\r\n"Survey, 2024\r\nDraft"\r\n'
+            "site;;code\r\nA;1;001\r\nB;2;002\r\n"
+        )
+        raw = table.encode("utf-8-sig")
+        report = self.extract_report(raw, "CSV")
+        self.assertEqual(
+            {
+                "input_sha256": hashlib.sha256(raw).hexdigest(),
+                "encoding": "utf-8-sig",
+                "separator": ";",
+                "header_line": 4,
+                "column_count": 3,
+                "certain": False,
+            },
+            report["csv_read"],
+        )
+        for encoding in ("utf-8", "utf-16", "utf-16-be", "utf-16-le"):
+            with self.subTest(encoding=encoding):
+                raw = "site,code\nA,001\nB,002\n".encode(encoding)
+                report = self.extract_report(raw, "CSV")
+                self.assertEqual(encoding, report["csv_read"]["encoding"])
+                self.assertTrue(report["csv_read"]["certain"])
 
     def test_csv_without_utf16_mark_keeps_original_digest(self):
         for encoding in ("utf-16-le", "utf-16-be"):

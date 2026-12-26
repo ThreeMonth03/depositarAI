@@ -162,6 +162,33 @@ class ResourceEnrichmentTests(unittest.TestCase):
             selection=ProfileSelection(carry_profiles=True),
         )
 
+    def test_profile_layout_is_bound_to_the_file_across_carry(self):
+        report = self.profile["result"]
+        report["csv_read"] = {
+            "encoding": "utf-8",
+            "separator": None,
+            "header_line": 1,
+            "column_count": 1,
+            "certain": False,
+            "input_sha256": report["input_sha256"],
+        }
+        path = self.publish()
+        # Supply the named record in memory. The real reader requires a
+        # profile directory outside the working tree.
+        with patch.object(
+            enrichment, "_read_profile", return_value=(path.stem, self.profile)
+        ):
+            baseline = self.sync(
+                selection=ProfileSelection(profile_files=[path])
+            )
+        document, entry = self.sealed_profile(self.carry(baseline))
+        self.assertEqual(report["csv_read"], entry["csv_read"])
+        layout = document["resource_context"][0]["csv_layout"]
+        self.assertEqual((1,), layout["positions"])
+        with self.assertRaises(TypeError):
+            layout["header_line"] = 2
+        self.assertNotIn("input_sha256", layout)
+
     def test_unchanged_resource_keeps_sealed_profile_and_document_digest(self):
         # Explicit admission normalizes twice, leaving a literal HTML entity
         # in the sealed column that another pass would decode.

@@ -144,6 +144,36 @@ class ResourceContextTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             resources.validate_resource_context([another, item])
 
+    def test_layout_has_one_position_for_each_visible_column(self):
+        item = self.context()
+        layout = {
+            "encoding": "utf-8",
+            "separator": ",",
+            "header_line": 1,
+            "column_count": 36,
+            "certain": True,
+            "positions": [1, 36],
+        }
+        item["csv_layout"] = layout
+        checked = resources.validate_resource_context([item])[0]
+        self.assertEqual(item, checked)
+        self.assertIsNot(
+            checked["csv_layout"]["positions"], layout["positions"]
+        )
+        for bad in (
+            {"positions": [1, 1]},
+            {"positions": [36, 1]},
+            {"positions": [1, 37]},
+            {"positions": [True, 36]},
+            {"positions": [1]},
+            {"input_sha256": "a" * 64},
+            {"header_line": 65},
+        ):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                resources.validate_resource_context(
+                    [{**item, "csv_layout": {**layout, **bad}}]
+                )
+
     def test_three_files_can_each_name_thirty_two_columns(self):
         entries = []
         for n in range(3):

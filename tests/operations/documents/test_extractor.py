@@ -132,6 +132,40 @@ class FakeDocker:
 
 
 class ReportContractTests(unittest.TestCase):
+    def test_csv_read_is_bound_to_the_header_and_input(self):
+        value = report()
+        facts = {
+            "encoding": "utf-8",
+            "separator": ",",
+            "header_line": 2,
+            "column_count": 2,
+            "certain": False,
+            "input_sha256": value["input_sha256"],
+        }
+        value["csv_read"] = facts
+        checked = extractor.validate_report(value)
+        self.assertEqual(facts, checked["csv_read"])
+        self.assertIsNot(facts, checked["csv_read"])
+        for bad in (
+            {"input_sha256": "a" * 64},
+            {"column_count": 1},
+            {"header_line": True},
+            {"header_line": 0},
+            {"encoding": "utf-8;print(1)"},
+            {"separator": "|"},
+            {"certain": 1},
+            {"certain": True},
+            {"encoding": "cp950", "certain": True},
+            {"sample": "private"},
+        ):
+            with (
+                self.subTest(bad=bad),
+                self.assertRaises(extractor.ExtractorError),
+            ):
+                extractor.validate_report(
+                    {**value, "csv_read": {**facts, **bad}}
+                )
+
     def test_limit_boundaries_remain_usable_without_normalization(self):
         for changes in (
             {"text": "x" * 65536},

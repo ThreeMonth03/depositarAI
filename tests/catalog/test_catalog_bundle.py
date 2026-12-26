@@ -2928,6 +2928,37 @@ class CatalogBundleTests(unittest.TestCase):
         )
         self.assertEqual(json.dumps(malformed, sort_keys=True), before)
 
+    def test_csv_provenance_must_match_the_file_and_the_public_layout(self):
+        entry = _resource_enrichment()
+        facts = {
+            "encoding": "utf-8",
+            "separator": ",",
+            "header_line": 1,
+            "column_count": 2,
+            "certain": False,
+        }
+        entry["context"]["csv_layout"] = {**facts, "positions": [1, 2]}
+        entry["csv_read"] = {**facts, "input_sha256": entry["content_sha256"]}
+        checked = normalize.provenance.validate_enrichment_resources([entry])
+        self.assertEqual([entry], checked)
+        for field, value in (("input_sha256", "d" * 64), ("header_line", 2)):
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                entry["csv_read"][field] = value
+                normalize.provenance.validate_enrichment_resources([entry])
+            entry["csv_read"] = checked[0]["csv_read"].copy()
+
+    def test_column_limits_keep_the_far_edge_and_original_positions(self):
+        names = ["x" * 128] * 34 + ["", "east", "north", "height"]
+        info = normalize.resource_profile_content(
+            "CSV", name="water", columns=names, text="", counters={}
+        )
+        self.assertEqual(names[-3:], info["columns"][-3:])
+        self.assertEqual([36, 37, 38], info["positions"][-3:])
+        self.assertEqual(len(info["columns"]), len(info["positions"]))
+        self.assertTrue(info["truncated"])
+        self.assertLessEqual(sum(map(len, info["columns"])), 2048)
+        self.assertEqual(" ".join(info["columns"]), info["index_text"])
+
     def test_a_profile_must_describe_a_supported_file_and_list_its_columns(
         self,
     ):

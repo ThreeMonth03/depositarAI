@@ -326,6 +326,7 @@ def _entry(
         if file_format == "CSV" and report["status"] == "ok":
             return "unknown_columns", None
         return "empty", None
+    evidence = normalize.csv_evidence(report, text)
     return "read", {
         "context": {
             "resource_id": resource["id"],
@@ -334,8 +335,10 @@ def _entry(
             "url": resources.resource_url(dataset_url, resource["id"]),
             "columns": text["columns"],
             "excerpt": text["excerpt"],
+            **evidence.get("context", {}),
         },
         "index_text": text["index_text"],
+        **evidence.get("private", {}),
         "source_manifest_sha256": manifest_sha256,
         "content_sha256": digest,
         "extractor_image_id": reader.image,

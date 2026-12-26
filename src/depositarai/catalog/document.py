@@ -112,6 +112,15 @@ def validate_document(value: Any) -> dict[str, Any]:
     return result
 
 
+def _freeze_context(context: Mapping[str, Any]):
+    result = {**context, "columns": tuple(context["columns"])}
+    if layout := context.get("csv_layout"):
+        result["csv_layout"] = MappingProxyType(
+            {**layout, "positions": tuple(layout["positions"])}
+        )
+    return MappingProxyType(result)
+
+
 def freeze_document(
     document: Mapping[str, Any],
     bundle_id: str,
@@ -121,8 +130,7 @@ def freeze_document(
     outbound["depositar_bundle_id"] = bundle_id
     outbound["depositar_document_sha256"] = document_sha256
     outbound["resource_context"] = tuple(
-        MappingProxyType({**context, "columns": tuple(context["columns"])})
-        for context in document["resource_context"]
+        _freeze_context(context) for context in document["resource_context"]
     )
     return MappingProxyType(
         {
