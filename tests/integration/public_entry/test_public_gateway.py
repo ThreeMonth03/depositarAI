@@ -1983,8 +1983,9 @@ class OfficeRollbackAuditTests(OfficeAuditFixture):
             old["command"] = [
                 "python",
                 "-c",
-                "from depositarai.website_backend import app; "
-                "app.adopt_authenticated_id = lambda scope: None; "
+                "from unittest.mock import patch; "
+                "patch('depositarai.website_backend.boundary."
+                "adopt_authenticated_id', lambda scope: None).start(); "
                 "from uvicorn.main import main; main()",
                 *WEB_COMMAND[3:],
             ]
