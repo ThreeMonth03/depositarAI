@@ -428,7 +428,7 @@ async function awaitReply(
   reconcile: ReconcileTurn,
   isCurrent: () => boolean,
   onWait: (wait: TurnWait | null) => void,
-  turnFailure: unknown,
+  turnFailure?: unknown,
   signal?: AbortSignal,
 ): Promise<TurnReconciliation | null> {
   if (!mayHaveCommitted(turnFailure) && !isEntryLost(turnFailure))
@@ -436,7 +436,8 @@ async function awaitReply(
   let pauses = 0;
   onWait({ kind: "reconnect" });
   try {
-    await wait(withJitter(SWITCH_RETRY_INITIAL_MS), signal);
+    if (turnFailure !== undefined)
+      await wait(withJitter(SWITCH_RETRY_INITIAL_MS), signal);
     if (!isCurrent()) return null;
     return await retryWhileBusy(
       () => reconcile(TURN_LOOKUP_TIMEOUT_MS, turnFailure),
@@ -464,6 +465,51 @@ async function awaitReply(
   } finally {
     onWait(null);
   }
+}
+
+async function lookupTurn(
+  token: string,
+  version: number,
+  ids: readonly string[],
+  timeoutMs: number,
+  protectedAttempt: boolean,
+  signal?: AbortSignal,
+) {
+  return readReconciliation(
+    await fetchApi(
+      "/api/session",
+      undefined,
+      token,
+      "GET",
+      timeoutMs,
+      {
+        "X-Search-Turn": ids.map((id) => `${version}:${id}`).join(","),
+      },
+      signal,
+    ),
+    version,
+    ids[0],
+    protectedAttempt,
+  );
+}
+
+/** A stopped turn can be read, even if its POST used a protected attempt. */
+export function readStoppedTurn(
+  token: string,
+  submission: TurnSubmission,
+  prior: readonly string[],
+  isCurrent: () => boolean,
+  signal: AbortSignal,
+) {
+  const { version, attempt } = submission;
+  const ids = [...new Set([attempt, ...prior.slice(1 - MAX_LOOKUP_ATTEMPTS)])];
+  return awaitReply(
+    (timeout) => lookupTurn(token, version, ids, timeout, false, signal),
+    isCurrent,
+    () => {},
+    undefined,
+    signal,
+  );
 }
 
 /**
@@ -503,23 +549,6 @@ export async function sendTurn(
     protectedAttempt = false;
     return send(false);
   };
-  const lookup = async (timeoutMs: number, ids: readonly string[]) =>
-    readReconciliation(
-      await fetchApi(
-        "/api/session",
-        undefined,
-        token,
-        "GET",
-        timeoutMs,
-        {
-          "X-Search-Turn": ids.map((id) => `${body.version}:${id}`).join(","),
-        },
-        signal,
-      ),
-      body.version,
-      ids[0],
-      ids[0] === attempt && protectedAttempt,
-    );
   const reconcile: ReconcileTurn = async (timeoutMs, turnFailure) => {
     // After a retry conflicts, start with the earlier attempts that can still
     // commit. A 409 on lookup means that attempt doesn't own the saved result.
@@ -531,7 +560,14 @@ export async function sendTurn(
           : [attempt, ...prior],
       ),
     ];
-    const checked = await lookup(timeoutMs, candidates);
+    const checked = await lookupTurn(
+      token,
+      body.version,
+      candidates,
+      timeoutMs,
+      protectedAttempt && candidates[0] === attempt,
+      signal,
+    );
     if ("uncommitted" in checked && turnFailure instanceof ApiError)
       return {
         ...checked,
@@ -544,7 +580,11 @@ export async function sendTurn(
     let first = true;
     return await retryWhileBusy(
       async () => {
-        if (!first) attempt = newTurnAttempt();
+        if (!first) {
+          // Stop waiting must look up the last POST, even after a busy retry.
+          attempt = newTurnAttempt();
+          submission.attempt = attempt;
+        }
         first = false;
         protectedAttempt = mayResend;
         return send(protectedAttempt);

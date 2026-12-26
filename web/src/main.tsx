@@ -347,6 +347,8 @@ type NoticeProps = {
   resetButton?: ReactNode;
   disabled: boolean;
   resetting: boolean;
+  checkingReply: boolean;
+  checkReply: Search["checkReply"];
   restart: RefObject<HTMLButtonElement | null>;
   retry: RefObject<HTMLButtonElement | null>;
   onRestart: () => void;
@@ -358,7 +360,11 @@ function SearchNotice(props: NoticeProps) {
   const { notice } = props;
   return (
     <div className={notice ? `state-notice ${notice.tone}` : "sr-only"}>
-      <p role="alert">{notice && localize(notice.message, m)}</p>
+      <p role="alert">
+        {props.checkingReply
+          ? m.reconnectHint
+          : notice && localize(notice.message, m)}
+      </p>
       {notice && (
         <NoticeActions {...props} notice={notice} key={notice.retry?.until} />
       )}
@@ -380,16 +386,40 @@ function RetryCountdown({ left }: { left: number }) {
   );
 }
 
-function NoticeActions({
+function ResetActions({
   notice,
   resetButton,
-  disabled,
   resetting,
   restart,
-  retry,
+  checkingReply,
+  checkReply,
   onRestart,
-  onRetry,
-}: NoticeProps & { notice: NonNullable<Search["notice"]> }) {
+}: NoticeProps) {
+  const m = useMessages();
+  return (
+    <>
+      {resetButton}
+      {notice?.reset?.restart && (
+        <button ref={restart} disabled={resetting} onClick={onRestart}>
+          {m.restartKeepQuestion}
+        </button>
+      )}
+      {notice?.reset?.lookup && (
+        <button
+          onClick={() => void checkReply()}
+          disabled={resetting || checkingReply}
+        >
+          {m.checkReply}
+        </button>
+      )}
+    </>
+  );
+}
+
+function NoticeActions(
+  props: NoticeProps & { notice: NonNullable<Search["notice"]> },
+) {
+  const { notice, disabled, resetting, retry, onRetry } = props;
   const m = useMessages();
   const until = notice.retry?.until;
   const left = useRetryCountdown(until);
@@ -398,12 +428,7 @@ function NoticeActions({
     <>
       {until != null && <RetryCountdown left={left} />}
       <div className="notice-actions">
-        {notice.reset && resetButton}
-        {notice.reset?.restart && (
-          <button ref={restart} disabled={resetting} onClick={onRestart}>
-            {m.restartKeepQuestion}
-          </button>
-        )}
+        {notice.reset && <ResetActions {...props} />}
         {notice.resume && (
           <button ref={retry} onClick={onRetry} disabled={resetting}>
             {m.retryReload}
@@ -436,6 +461,8 @@ function SearchApp() {
     hasSession,
     withdrawTrace,
     notice,
+    checkingReply,
+    checkReply,
     mustReset,
     clock,
     epoch,
@@ -591,6 +618,8 @@ function SearchApp() {
           resetButton={!hasConversation && resetButton()}
           disabled={composerDisabled}
           resetting={isResetting}
+          checkingReply={checkingReply}
+          checkReply={checkReply}
           restart={focus.restart}
           retry={focus.retry}
           onRestart={() => {

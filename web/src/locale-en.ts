@@ -458,8 +458,10 @@ const en = (site: string, siteTitle: string): Messages => ({
   traceWithdrawalUnconfirmed:
     "We couldn’t confirm that sharing stopped. Try again before searching.",
   turnLimit: `You’ve reached the ${String(limits.searchQuestions)}-question limit. Start a new search.`,
-  stoppedSent:
-    "Stopped waiting. Your question may have reached the server. Start a new search before sending it again.",
+  stoppedSent: "Stopped waiting. Your question may have reached the server.",
+  checkReply: "Check for results",
+  stoppedFailed:
+    "The search didn’t finish. The server stops the search if you close the connection.",
   stoppedUnsent: "Stopped waiting.",
   previousSearchExpired:
     "Your previous search expired. You can send your saved question again.",

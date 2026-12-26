@@ -55,6 +55,7 @@ import {
   resumeSearch,
   searchEnded,
 } from "./reload";
+import { useStoppedReply } from "./stopped";
 import { canReplay } from "./verification";
 
 export const MAX_QUERY_LENGTH = limits.questionCharacters;
@@ -83,7 +84,11 @@ type Notice = {
   tone: "error" | "info";
 } & (
   | { retry?: Retry; reset?: never; resume?: never }
-  | { reset: { restart?: Draft }; retry?: never; resume?: boolean }
+  | {
+      reset: { restart?: Draft; lookup?: Attempt };
+      retry?: never;
+      resume?: boolean;
+    }
 );
 
 function reloadFailed(): Notice {
@@ -180,6 +185,17 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
   const requiredReset = notice?.reset;
   const mustReset = !!requiredReset;
   const restart = requiredReset?.restart;
+  const stopped = useStoppedReply(
+    requiredReset?.lookup,
+    () => history.current()?.session,
+    recording.generation,
+    endIfDue,
+    applyStopped,
+    (message) => {
+      if (requiredReset)
+        setNotice({ message, tone: "error", reset: requiredReset });
+    },
+  );
 
   function clearSession(
     traceStatus: TraceStatus | null = null,
@@ -386,7 +402,7 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
         ? {
             tone: "info",
             message: (m) => m.stoppedSent,
-            reset: { restart: retained },
+            reset: { restart: retained, lookup: attempt },
           }
         : { tone: "info", message: (m) => m.stoppedUnsent },
     );
@@ -593,6 +609,26 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     );
   }
 
+  function applyStopped(
+    attempt: Attempt,
+    current: Session,
+    sent: TurnReconciliation,
+  ) {
+    if ("uncommitted" in sent) {
+      recording.update(current, sent.trace, attempt.traceGeneration);
+      setNotice({ message: (m) => m.stoppedFailed, tone: "info" });
+      return;
+    }
+    applySent(attempt, current, sent);
+    if (current.version < current.max_turns) setNotice(null);
+    if (attempt.id)
+      changeMessages((prev) =>
+        prev.map((message) =>
+          message.id === attempt.id ? { ...message, stopped: false } : message,
+        ),
+      );
+  }
+
   function applySent(
     attempt: Attempt,
     current: Session,
@@ -745,6 +781,8 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
       }
     },
     notice,
+    checkingReply: stopped.checking,
+    checkReply: stopped.check,
     mustReset,
     clock,
     epoch,
