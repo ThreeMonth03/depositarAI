@@ -471,7 +471,7 @@ test("an interrupted turn requires a new search before another model request", a
   await page.goto("/");
   await submit(page);
   await expect(page.getByRole("alert")).toContainText(
-    "無法確認這次搜尋是否完成",
+    "搜尋已到期或狀態不同步，請開始新搜尋。",
   );
   await expect(
     page.getByRole("textbox", { name: "搜尋或追問" }),

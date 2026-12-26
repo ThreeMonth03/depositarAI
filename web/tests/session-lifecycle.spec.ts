@@ -952,7 +952,9 @@ for (const failure of [
     await submit(page, "只要 CSV");
     const retry = page.getByRole("button", { name: "重試這次搜尋" });
     if (failure === "during lookup") {
-      await expect(page.getByRole("alert")).toContainText("請開始新搜尋");
+      await expect(page.getByRole("alert")).toContainText(
+        "搜尋已到期或狀態不同步，請開始新搜尋。",
+      );
       await expect(input).toBeDisabled();
       await expect(page.locator(".result-card:visible")).toHaveCount(1);
     } else if (failure === "after snapshot expiry") {

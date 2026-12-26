@@ -253,6 +253,18 @@ function isEntryLost(error: unknown): boolean {
   );
 }
 
+/**
+ * Most refusals of a lookup say nothing about the turn. After these, the page
+ * can't go on with its search as it stands.
+ */
+function isSearchLost(error: unknown): boolean {
+  return (
+    error instanceof ApiError &&
+    ([401, 409, 410].includes(error.status) ||
+      error.code === "session_store_unavailable")
+  );
+}
+
 const SWITCH_RETRY_BUDGET_MS = 10_000;
 const SWITCH_RETRY_INITIAL_MS = 500;
 const SWITCH_RETRY_MAX_MS = 2_000;
@@ -286,6 +298,7 @@ async function reconcileWhileBusy(
       signal,
     );
   } catch (error) {
+    if (isSearchLost(error)) throw error;
     throw new Error("turn_reconciliation_failed", { cause: error });
   }
 }
@@ -377,11 +390,7 @@ async function retryInterruptedTurn(
       signal,
     );
   }
-  if (
-    failure instanceof ApiError &&
-    failure.code === "session_store_unavailable"
-  )
-    throw failure;
+  if (isSearchLost(failure)) throw failure;
   throw new Error("turn_reconciliation_failed", { cause: turnFailure });
 }
 
@@ -425,14 +434,7 @@ async function awaitReply(
       signal,
     );
   } catch (error) {
-    // A refusal of the lookup says nothing about the original POST. Only
-    // pass through errors that already require a new search.
-    if (
-      error instanceof ApiError &&
-      ([401, 409, 410].includes(error.status) ||
-        error.code === "session_store_unavailable")
-    )
-      throw error;
+    if (isSearchLost(error)) throw error;
     throw new Error("turn_reconciliation_failed", { cause: error });
   } finally {
     onWait(null);
