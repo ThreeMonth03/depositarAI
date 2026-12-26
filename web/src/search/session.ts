@@ -25,7 +25,6 @@ import {
   openSession,
   sendTurn,
 } from "../api/turn";
-import limits from "../generated/limits";
 import type { LocalizedText } from "../locale";
 import { localize } from "../locale";
 import { useAccess } from "./access";
@@ -47,7 +46,11 @@ import {
 } from "./attempt";
 import { useConversation } from "./conversation";
 import { useSearchExpiry } from "./expiry";
-import { questionTexts } from "./question-texts";
+import {
+  MAX_QUERY_LENGTH,
+  queryTooLong,
+  questionTexts,
+} from "./question-texts";
 import {
   readReload,
   rememberForReload,
@@ -58,20 +61,6 @@ import type { Turn } from "./running-request";
 import { useRunningRequest } from "./running-request";
 import { useStoppedReply } from "./stopped";
 import { canReplay } from "./verification";
-
-export const MAX_QUERY_LENGTH = limits.questionCharacters;
-
-export function queryTooLong(text: string): boolean {
-  // Match the BFF's code point limits before and after NFKC and space folding.
-  if (Array.from(text).length > MAX_QUERY_LENGTH) return true;
-  const normalized = text
-    .normalize("NFKC")
-    // Python str.split() treats these four separators as whitespace.
-    // eslint-disable-next-line no-control-regex
-    .replace(/[\p{White_Space}\u001c-\u001f]+/gu, " ")
-    .replace(/^ | $/g, "");
-  return Array.from(normalized).length > MAX_QUERY_LENGTH;
-}
 
 type Draft = { text: string; agent?: string };
 type Retry = {

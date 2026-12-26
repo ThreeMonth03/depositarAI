@@ -19,11 +19,8 @@ import { HelpNote, helpPlace } from "./crisis-lines";
 import { isEnter } from "./enter-key";
 import { examplesFor, localize, useMessages } from "./locale";
 import { takeLinkedQuestion } from "./search/question-link";
-import {
-  MAX_QUERY_LENGTH,
-  queryTooLong,
-  useSearchSession,
-} from "./search/session";
+import { MAX_QUERY_LENGTH, queryTooLong } from "./search/question-texts";
+import { useSearchSession } from "./search/session";
 import { selectTurns } from "./search/turn-views";
 import { SearchAccess, SiteNoticeBanner } from "./search-access";
 import {

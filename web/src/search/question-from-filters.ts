@@ -10,7 +10,7 @@ import {
   missingConditions,
   wholeUnits,
 } from "../result-conditions";
-import { queryTooLong } from "./session";
+import { queryTooLong } from "./question-texts";
 
 function period(time: NonNullable<SearchState["time"]>) {
   const m = getMessages();
