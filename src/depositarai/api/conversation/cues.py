@@ -21,6 +21,7 @@ from depositarai.conditions.query import CHINESE_REGIONS, FORMATS
 
 from .dates.calendar_eras import NUMBER_WORD, number
 from .places.names import foreign_areas
+from .places.romanizations import PATTERN as ROMANIZATIONS
 
 # Question or operation wording only: a dataset request may name a statistic
 # ("平均雨量資料") without asking for its value.
@@ -244,7 +245,8 @@ _ENGLISH_PLACE = re.compile(
     r"\b(?:new\s+taipei|taipei|taoyuan|taichung|tainan|kaohsiung|keelung"
     r"|hsinchu|miaoli|changhua|nantou|yunlin|chiayi|pingtung|yilan|hualien"
     r"|taitung|penghu|kinmen|matsu|lienchiang|green\s+island|orchid\s+island"
-    r"|taiwan)(?:\s+(?:city|county))?\b",
+    r"|taiwan)(?:\s+(?:city|county))?\b"
+    rf"|{ROMANIZATIONS}",
     re.IGNORECASE,
 )
 # 除了X以外 and 除X外: the excluded text lies between the markers.

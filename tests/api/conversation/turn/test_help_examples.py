@@ -67,12 +67,12 @@ def test_the_server_reads_each_example_of_a_condition(file, field, example):
     ("question", "area"),
     [
         ("河川水質，淡水區附近", "near:65000100"),
-        # The page asks for the Chinese name, because it knows no English one.
         ("river water quality near 淡水區", "near:65000100"),
-        ("river water quality near Tamsui District", None),
+        ("river water quality near Tamsui District", "near:65000100"),
+        ("river water quality near Danshui", "near:65000100"),
     ],
 )
-def test_near_works_with_the_chinese_name_of_a_district(question, area):
+def test_near_works_with_the_names_of_a_district(question, area):
     assert resolve_area(question)[0] == area
 
 

@@ -2,10 +2,13 @@
 
 from collections import defaultdict
 
+import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from depositarai.api.conversation.places.matching import resolve_area
+from depositarai.api.conversation.places.romanizations import _CODES
+from depositarai.api.conversation.turn.mentions import read_mentions
 from depositarai.api.conversation.wire.types import TurnRequest
 from depositarai.catalog import spatial
 from depositarai.catalog.regions import lookup_query_place
@@ -36,6 +39,75 @@ def shared_town_names():
 
 def test_a_short_island_name_with_one_town_needs_no_choice():
     assert resolve_area("找蘭嶼附近的道路") == ("near:10014160", None, ())
+
+
+@pytest.mark.parametrize(
+    ("name", "code"),
+    [
+        ("Taibei", "63000"),
+        ("New-Taipei", "65000"),
+        ("T’ai-pei City", "63000"),
+        ("T'aipei", "63000"),
+        ("Gaoxiong", "64000"),
+        ("Gaosyong City", "64000"),
+        ("Kao-hsiung", "64000"),
+        ("Jilong", "10017"),
+        ("Xinzhu City", "10018"),
+        ("Hsin-ch'u County", "10004"),
+        ("Jiayi County", "10010"),
+        ("Jiayi City", "10020"),
+        ("Pingdong County", "10013"),
+        ("Danshuei District", "65000100"),
+        ("Pan-ch'iao District", "65000010"),
+    ],
+)
+def test_alternate_spelling_keeps_the_span_and_area(name, code):
+    assert resolve_area(name)[0] == f"prefer:{code}"
+    query = f"water quality near {name}, Taiwan"
+    assert resolve_area(query)[0] == f"near:{code}"
+    (place,) = read_mentions(query)
+    assert (place.text, place.values, place.cue) == (
+        name,
+        (f"county:{code}",),
+        "nearby",
+    )
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "Xinzhu",
+        "Jiayi",
+        "Zhongshan District",
+        "Daan District",
+        "Taipei County",
+        "Taibei County",
+        "Tamsui River",
+        "Taibei City Government",
+        '"Gaoxiong"',
+        "abcTaibei",
+    ],
+)
+def test_an_ambiguous_or_embedded_name_does_not_pin_an_area(query):
+    assert resolve_area(query)[0] is None
+    assert not any(
+        m.values for m in read_mentions(query) if m.field == "place"
+    )
+
+
+def test_alternative_names_keep_their_own_roles():
+    places = read_mentions("only Jilong, not Gaoxiong")
+    assert [(m.text, m.cue) for m in places] == [
+        ("Jilong", "only"),
+        ("Gaoxiong", "exclude"),
+    ]
+
+
+def test_each_spelling_names_one_current_area_outside_the_official_names():
+    for name, code in _CODES.items():
+        assert code in AREA_CODES
+        assert not lookup_query_place(name)
+        assert resolve_area(f"near {name}") == (f"near:{code}", None, ())
 
 
 @settings(max_examples=40)

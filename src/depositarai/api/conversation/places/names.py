@@ -9,6 +9,7 @@ from depositarai.api.conversation.dates.calendar_masking import (
     mask_parenthetical_breaks,
 )
 
+from . import romanizations
 from .territory_names import TERRITORY_NAMES
 
 EXPLICIT_UNKNOWN_PLACE = re.compile(
@@ -191,10 +192,16 @@ def names_feature(text: str, span: tuple[int, int]) -> bool:
 
 def mask_proper_names(text: str, places: re.Pattern[str]) -> str:
     """Blank guarded place words without changing the surrounding offsets."""
-    return places.sub(
-        lambda m: " " * len(m[0]) if is_proper_name(text, m.span()) else m[0],
-        text,
-    )
+
+    def mask(match: re.Match[str]):
+        span = match.span()
+        if is_proper_name(text, span) or (
+            romanizations.codes(match[0]) and names_feature(text, span)
+        ):
+            return " " * len(match[0])
+        return match[0]
+
+    return places.sub(mask, text)
 
 
 def foreign_areas(text: str) -> tuple[str, ...]:
