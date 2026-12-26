@@ -254,7 +254,9 @@ def _accept(
     if (hit["_index"], hit["_id"]) != (index, identifier):
         raise CatalogBuildError("catalog_index_known_id_unverified")
     if not blocked:
-        ack = verify_projection._ok(client, "PUT", f"/{index}/_block/write")
+        ack = verify_projection.request_object(
+            client, "PUT", f"/{index}/_block/write"
+        )
         required = ("acknowledged", "shards_acknowledged")
         if not all(ack.get(key) is True for key in required):
             raise CatalogBuildError("catalog_index_write_block_unverified")

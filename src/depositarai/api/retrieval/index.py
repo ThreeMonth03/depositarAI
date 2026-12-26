@@ -41,6 +41,7 @@ from depositarai.catalog.index_name import (
     scoped_query_user,
     valid_catalog_index,
 )
+from depositarai.catalog.index_response import complete_shards
 from depositarai.catalog.query import (
     AREA_RESERVE,
     MAX_ALTERNATES,
@@ -492,14 +493,10 @@ def _classified_hit(
 
 
 def complete_hits(response: Mapping[str, Any]):
-    shards = response.get("_shards", {})
     if (
         response.get("timed_out") is not False
-        or response.get("terminated_early", False)
-        or type(shards.get("total")) is not int
-        or shards["total"] < 1
-        or shards.get("failed") != 0
-        or shards.get("successful") != shards["total"]
+        or response.get("terminated_early", False) is not False
+        or not complete_shards(response)
     ):
         raise ValueError("partial native retrieval")
     return response.get("hits", {}).get("hits")

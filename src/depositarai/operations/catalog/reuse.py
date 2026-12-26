@@ -66,9 +66,9 @@ def routed_lookup(
     if bundle.embedding_identity not in (None, current_identity):
         return (lambda *_: None), 0
     index = catalog_index(bundle.bundle_id, active.get("generation"))
-    settings = verify_projection._ok(client, "GET", "/" + index)[index][
-        "settings"
-    ]
+    settings = verify_projection.request_object(client, "GET", "/" + index)[
+        index
+    ]["settings"]
     _require(schema._settings(settings["index"]).get("blocks.write") == "true")
     targets = {row["dataset_id"]: row for row in candidate.documents}
     titles = {row["dataset_id"]: row["title"] for row in bundle.documents}

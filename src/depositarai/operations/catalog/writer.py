@@ -14,6 +14,7 @@ from depositarai import private_io
 from depositarai.catalog import embedding, spatial
 from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.index_name import catalog_index
+from depositarai.catalog.index_response import complete_shards
 from depositarai.catalog.policy import SHA256_RE
 from depositarai.conditions import index_fields as filters
 from depositarai.operations.catalog import chunks, schema, verify_projection
@@ -225,12 +226,14 @@ def _post(
     payload: dict[str, Any] | str | None = None,
     **options: bool,
 ):
-    status, value = verify_projection.request(
-        client, "POST", path, payload, **options
+    return verify_projection.request_object(
+        client,
+        "POST",
+        path,
+        payload,
+        failure=CatalogBuildError(code),
+        **options,
     )
-    if status != 200 or type(value) is not dict:
-        raise CatalogBuildError(code)
-    return value
 
 
 def _existing(client: OpenSearchClient, index: str, identities: Sequence[str]):
@@ -294,7 +297,7 @@ def _bulk(
         ):
             raise CatalogBuildError("catalog_direct_bulk_item_invalid")
         _require(
-            verify_projection.complete_shards(item),
+            complete_shards(item),
             "catalog_direct_bulk_shards_invalid",
         )
 
@@ -529,7 +532,7 @@ def _build(
         "catalog_direct_refresh_request_failed",
     )
     _require(
-        verify_projection.complete_shards(refresh),
+        complete_shards(refresh),
         "catalog_direct_refresh_shards_invalid",
     )
     result = _verified(verify, bundle, index, intents, written)
