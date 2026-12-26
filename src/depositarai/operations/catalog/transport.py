@@ -297,12 +297,13 @@ class OpenSearchClient:
             self._deadline = min(self._deadline, deadline)
             self._remaining()
 
-    def _remaining(self):
+    def _remaining(self, expired: threading.Event | None = None):
         tick = self._clock()
         if (
             not math.isfinite(tick)
             or tick < self._last_tick
             or tick >= self._deadline
+            or (expired is not None and expired.is_set())
         ):
             raise TransportError(
                 "catalog_transport_deadline_exceeded", transport="timeout"
@@ -397,11 +398,7 @@ class OpenSearchClient:
                 raise TransportError(
                     "catalog_transport_response_invalid", transport="too_large"
                 )
-        self._remaining()
-        if expired.is_set():
-            raise TransportError(
-                "catalog_transport_deadline_exceeded", transport="timeout"
-            )
+        self._remaining(expired)
         if declared is not None and len(data) != int(declared):
             raise TransportError(
                 "catalog_transport_response_invalid", transport="reset"
@@ -429,11 +426,7 @@ class OpenSearchClient:
         if type(value) is not dict:
             raise TransportError("catalog_transport_response_invalid")
         _response_depth(value)
-        self._remaining()
-        if expired.is_set():
-            raise TransportError(
-                "catalog_transport_deadline_exceeded", transport="timeout"
-            )
+        self._remaining(expired)
         return response.status, value
 
     @contextmanager

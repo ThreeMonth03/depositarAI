@@ -476,6 +476,15 @@ class OperatorTransportTests(unittest.TestCase):
             self.request()
         self.connection.finish.assert_called_once()
 
+    def request_failure(self):
+        return self.assertRaisesRegex(
+            transport.TransportError, "catalog_transport_request_failed$"
+        )
+
+    def assert_closed_once(self):
+        self.connection.finish.assert_called_once()
+        self.assertEqual(1, self.response.close_count)
+
     def test_deep_response_json_has_only_fixed_error_code(self):
         self.response = Response(
             b'{"private":"must-not-echo","nested":'
@@ -484,12 +493,9 @@ class OperatorTransportTests(unittest.TestCase):
             + b"]" * 2048
             + b"}"
         )
-        with self.assertRaisesRegex(
-            transport.TransportError, "catalog_transport_request_failed$"
-        ):
+        with self.request_failure():
             self.request()
-        self.connection.finish.assert_called_once()
-        self.assertEqual(1, self.response.close_count)
+        self.assert_closed_once()
 
     def test_depth_limit_does_not_depend_on_json_decoder_recursion_limit(self):
         value = {}
@@ -497,13 +503,10 @@ class OperatorTransportTests(unittest.TestCase):
             value = {"nested": [value]}
         with (
             patch.object(transport, "strict_json", return_value=value),
-            self.assertRaisesRegex(
-                transport.TransportError, "catalog_transport_request_failed$"
-            ),
+            self.request_failure(),
         ):
             self.request()
-        self.connection.finish.assert_called_once()
-        self.assertEqual(1, self.response.close_count)
+        self.assert_closed_once()
 
     def test_depth_boundary_accepts_reviewed_nested_response(self):
         with patch.object(transport, "MAX_JSON_DEPTH", 3):
@@ -511,32 +514,26 @@ class OperatorTransportTests(unittest.TestCase):
             with self.assertRaises(transport.TransportError):
                 transport._response_depth({"nested": [{"vector": [1.0]}]})
 
-    def test_giant_numeric_token_fails_before_python39_integer_decoding(self):
-        self.response = Response(b'{"number":' + b"1" * 100000 + b"}")
+    def assert_rejected_before_decoding(self, raw: bytes):
+        self.response = Response(raw)
         with (
             patch.object(transport, "strict_json") as decoder,
-            self.assertRaisesRegex(
-                transport.TransportError, "catalog_transport_request_failed$"
-            ),
+            self.request_failure(),
         ):
             self.request()
         decoder.assert_not_called()
         self.connection.finish.assert_called_once()
+
+    def test_giant_numeric_token_fails_before_python39_integer_decoding(self):
+        self.assert_rejected_before_decoding(
+            b'{"number":' + b"1" * 100000 + b"}"
+        )
         self.assertEqual(1, self.response.close_count)
 
     def test_deep_wire_json_fails_before_decoder_recursion(self):
-        self.response = Response(
+        self.assert_rejected_before_decoding(
             b'{"value":' + b"[" * 64 + b"0" + b"]" * 64 + b"}"
         )
-        with (
-            patch.object(transport, "strict_json") as decoder,
-            self.assertRaisesRegex(
-                transport.TransportError, "catalog_transport_request_failed$"
-            ),
-        ):
-            self.request()
-        decoder.assert_not_called()
-        self.connection.finish.assert_called_once()
 
     def test_vector_floats_escaped_text_and_long_quoted_digits_are_valid(self):
         value = {
@@ -547,8 +544,7 @@ class OperatorTransportTests(unittest.TestCase):
         }
         self.response = Response(json.dumps(value).encode())
         self.assertEqual((200, value), self.request())
-        self.connection.finish.assert_called_once()
-        self.assertEqual(1, self.response.close_count)
+        self.assert_closed_once()
 
     def test_exponent_overflow_cannot_enter_a_successful_response(self):
         for raw in (
@@ -558,10 +554,7 @@ class OperatorTransportTests(unittest.TestCase):
             self.response = Response(raw)
             with (
                 self.subTest(size=len(raw)),
-                self.assertRaisesRegex(
-                    transport.TransportError,
-                    "catalog_transport_request_failed$",
-                ),
+                self.request_failure(),
             ):
                 self.request()
             self.assertEqual(1, self.response.close_count)
@@ -574,13 +567,10 @@ class OperatorTransportTests(unittest.TestCase):
                 "strict_json",
                 side_effect=OverflowError("private diagnostic"),
             ),
-            self.assertRaisesRegex(
-                transport.TransportError, "catalog_transport_request_failed$"
-            ),
+            self.request_failure(),
         ):
             self.request()
-        self.connection.finish.assert_called_once()
-        self.assertEqual(1, self.response.close_count)
+        self.assert_closed_once()
 
     def test_parser_finishing_after_watchdog_cannot_return_success(self):
         # The clock stands still, so only the watchdog can end this request.
@@ -602,22 +592,26 @@ class OperatorTransportTests(unittest.TestCase):
                 "strict_json",
                 side_effect=parse_until_watchdog_fires,
             ),
-            self.assertRaisesRegex(
-                transport.TransportError, "catalog_transport_request_failed$"
-            ),
+            self.request_failure() as failure,
         ):
             client.request("POST", "/" + INDEX + "/_search", {})
+        self.assertEqual("timeout", transport.failure_kind(failure.exception))
         self.connection.abort.assert_called_once()
-        self.connection.finish.assert_called_once()
-        self.assertEqual(1, self.response.close_count)
+        self.assert_closed_once()
 
     def test_expired_or_backwards_clock_never_opens_connection(self):
         for clock in (iter((0, 600)).__next__, iter((1, 0)).__next__):
             client = transport.OpenSearchClient(
                 PEER, b"CA", PASSWORD, clock=clock
             )
-            with self.assertRaisesRegex(ValueError, "deadline_exceeded"):
+            with self.assertRaisesRegex(
+                transport.TransportError,
+                "catalog_transport_deadline_exceeded$",
+            ) as failure:
                 client.request("POST", "/" + INDEX + "/_search", {})
+            self.assertEqual(
+                "timeout", transport.failure_kind(failure.exception)
+            )
         self.factory.assert_not_called()
 
     def test_parent_deadline_limits_initial_socket_timeout_and_later_requests(
