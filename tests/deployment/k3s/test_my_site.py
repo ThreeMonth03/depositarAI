@@ -1,7 +1,9 @@
 """Render both steps of an installation with deploy/k3s/my-site/site.yaml."""
 
 import json
+import tempfile
 import unittest
+from pathlib import Path
 
 import yaml
 
@@ -67,6 +69,16 @@ class MySiteTests(unittest.TestCase):
         cls.site = render()
         cls.start = render(*START)
         cls.steps = {"build": render(*BUILD), "start": cls.start}
+
+    def test_handbook_page(self):
+        guide = Path("docs/guide/operations/another-ckan-site.md").read_text()
+        example = guide.split("```yaml\npage:", 1)[1].split("```", 1)[0]
+        values = yaml.safe_load("page:" + example)
+        self.assertIn("description", values["page"])
+        with tempfile.NamedTemporaryFile("w") as file:
+            yaml.safe_dump(values, file)
+            file.flush()
+            render(*START, "-f", file.name)
 
     def test_the_chart_brings_no_password(self):
         for text in self.steps.values():

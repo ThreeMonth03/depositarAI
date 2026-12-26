@@ -179,23 +179,25 @@ reads the slot from the record and updates Helm.
 interrupted refresh](#finish-an-interrupted-refresh). If the old slot is gone or runs another
 version, [build the catalog again](#the-index-is-gone-or-damaged).
 
-**The next night pauses** with `catalog_rejected`. When you have checked the correction, turn off
-the timer as above and run this by hand between 19:30 and 19:32 UTC:
+**The next night pauses** with `catalog_rejected`. Once you have checked the correction, you can
+lift the pause at any hour. This checks the serving slot and leaves the rejected catalog out:
 
 ```sh
-as_refresh python3 -I -B scripts/depositarai.py k3s-refresh "$REFRESH_CONFIG"
+as_refresh python3 -I -B scripts/depositarai.py k3s-refresh "$REFRESH_CONFIG" --resume
 ```
 
-The same catalog stops the refresh again. With `refreshed` or `unchanged`, turn the timer back on.
+With `resumed`, the next night can run. If the source still gives the rejected catalog, the refresh
+stops again. With `refresh_disabled`, check `refresh.enabled` in the settings. With
+`no_previous_catalog`, check the refresh root and the serving slot before rebuilding.
 
 ## Full storage
 
 ### The disk with the images
 
-A release needs room for another 12 GB of images below 80 percent usage. A little above that, k3s deletes images that no Pod
+If the node lacks an image, a release needs room for 12 GB below 80 percent usage. A little above that, k3s deletes images that no Pod
 uses, and you need those to go back. So don't release and don't import images until there is room.
 
-1. Measure as a release does. This includes the 12 GB reserve. If the settings of your k3s name
+1. Measure with the 12 GB reserve. For images already on the node, use `check` instead of `reserve`. If the settings of your k3s name
    another folder for the images, write that one:
 
     ```sh

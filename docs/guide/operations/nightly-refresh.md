@@ -78,7 +78,7 @@ says:
 
 | `reason` | What it means | What to do |
 | --- | --- | --- |
-| `catalog_rejected` | You went back to the previous catalog. | [Check the correction and start the refresh by hand](recovery.md#leave-a-wrong-catalog). |
+| `catalog_rejected` | You went back to the previous catalog. | [Check the correction and lift the pause](recovery.md#leave-a-wrong-catalog). |
 | `refresh_missing_limit` | More than 20 datasets are gone. Those that the hourly check has taken out don't count. That check has [a limit of its own](../reference/catalog.md#if-the-hourly-check-fails). | [Look at them, and accept it](#accept-a-large-change). |
 | `refresh_changed_limit` | More than 200 datasets have changed. | The same. If you have just released a new version, read first [what a new version does](#after-a-version-that-fills-a-new-field). |
 | `refresh_unconfirmed_missing` | Twice, the source sent fewer datasets than it counted, and it doesn't confirm that all the missing ones are gone. | See whether the source works. The refresh tries again the next night. |

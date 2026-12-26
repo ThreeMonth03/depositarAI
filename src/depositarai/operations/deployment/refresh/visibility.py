@@ -387,7 +387,7 @@ def blocked(error: Exception, stage: str):
 
 def _message(report: Mapping[str, Any]):
     if report["status"] == "withdrawn":
-        return "The dataset is out of search."
+        return "Check search for the dataset after about a minute."
     messages = {
         "withdrawal_dataset_unknown": "Check the name or ID and try again.",
         "withdrawal_dataset_ambiguous": (

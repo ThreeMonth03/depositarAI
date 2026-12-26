@@ -34,9 +34,9 @@ page:
   map: [2.2, 48.8, 2.5, 48.9]
   help_lines:
     - {number: "112", name: {zh: 緊急電話, en: Emergency}}
+  description: {zh: 搜尋圖書館的研究資料, en: Find library research data}
 operator:
   security: https://example.org/report
-  description: {zh: 搜尋圖書館的研究資料, en: Find library research data}
 ```
 
 The title takes up to 40 characters. Without it, the search takes the English name of the catalog.

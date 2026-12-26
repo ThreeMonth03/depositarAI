@@ -409,7 +409,9 @@ they are real visitors, compare their number with the
 
 On the host, [set the names](../operations.md#names-in-the-commands) and run these commands
 in the checkout of the version on the site. They change the ConfigMap in `inputs.entryMode`
-and ask each running entry to read it now. Check the public address after each change.
+and ask each running entry to read it now. The command prints the confirmed state. If it cannot
+confirm a change, check the public address and repeat the command. If the site folder is locked,
+wait for the other operation to finish.
 
 **Close the entry.** The home page and searches should answer with 503. You can do this
 without smaller quotas:

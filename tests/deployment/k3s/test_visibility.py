@@ -150,6 +150,7 @@ class VisibilityTests(unittest.TestCase):
         self.assertEqual(0, code)
         self.assertEqual("withdrawn", json.loads(output)["status"])
         self.assertEqual(1, len(message.splitlines()))
+        self.assertIn("minute", message)
         listed = self.configmap["data"][eligibility.FILE_NAME]
         self.assertEqual({IDS[1]}, eligibility.parse(listed.encode()).ids)
 

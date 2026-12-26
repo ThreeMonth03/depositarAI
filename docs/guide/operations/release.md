@@ -237,11 +237,12 @@ once.
    This needs no lease.
 2. On the host, open `tmux`, go to your own checkout, and set the [names in the
     commands](../operations.md#names-in-the-commands). [Take the site
-    lease](#show-the-maintenance-page). Then turn the timer of the refresh off. If you are still
-    working at 19:30 UTC, this night has no refresh:
+    lease](#show-the-maintenance-page). Stop both timers. An older version can serve a rejected
+    catalog again. Wait until both services have ended:
 
     ```sh
-    as_refresh systemctl --user disable --now depositarai-k3s-refresh.timer
+    as_refresh systemctl --user disable --now depositarai-k3s-{refresh,visibility}.timer
+    as_refresh systemctl --user is-active depositarai-k3s-{refresh,visibility}.service
     ```
 
 3. Find the version before. This prints one line for each version, with its commit at the end:
@@ -269,11 +270,31 @@ once.
     **Go on only if** the last line is `Going back to` and this commit. Otherwise, you would release
     what is checked out now, perhaps the bad version.
 
-5. Do all steps from [See what would change](#see-what-would-change) to [Finish](#finish). The first
-   one makes the checkout of the older version, so don't leave it out. If the release stops at the
-   lock, the hourly check has it, from five past every hour for up to 21 minutes. Try again then.
+5. Do the steps from [See what would change](#see-what-would-change) through [Take the page
+   off](#take-the-page-off). Leave both timers off. Check the source and compare `active` in
+   `refresh.json` with [the serving slot](recovery.md#see-what-is-running).
+6. When you have a corrected version, [check the catalog](recovery.md#leave-a-wrong-catalog)
+   and [finish](#finish). Enable the hourly check again with
+   `as_refresh systemctl --user enable --now depositarai-k3s-visibility.timer`.
 
 If the release command itself doesn't work, [go back by hand](release-by-hand.md#go-back-by-hand).
+
+## The index dictionary
+
+The release checks the files in `storage.folder/dictionary` against the checksums of its commit.
+For a separate local volume, it reads the claim in `inputs.catalogDictionary` and its volume.
+If it stops, check that this is the folder mounted by the index. With `install`, run it again.
+Otherwise, on the host, use the checkout of the version you are releasing. Set `DICTIONARY` to the
+mounted folder, and copy and check the files there before retrying:
+
+```sh
+words=deploy/config/opensearch/dictionary
+cp -a "$words/." "${DICTIONARY:?}/" &&
+  (cd "$DICTIONARY" && sha256sum -c SHA256SUMS)
+```
+
+If the release cannot read the volume, check its claim and the folder on the host. It needs a
+local path and permission to read the files.
 
 ## Change a setting
 
@@ -436,8 +457,8 @@ doesn't need them.
 - The kubeconfig is `/etc/rancher/k3s/k3s.yaml`.
 - The images are on the disk of `/var/lib/rancher/k3s`. If yours are somewhere else, set
   `K3S_IMAGE_STORE` to a folder on [that disk](recovery.md#the-disk-with-the-images). All images
-  together have about 12 GB. Before the pull, the release reserves that much below 80% usage,
-  even if the node already has some images. [Make room](recovery.md#the-disk-with-the-images).
+  together have about 12 GB. If the node lists every needed image, the release checks only
+  that usage stays below 80%. Otherwise it reserves 12 GB for the pull. [Make room](recovery.md#the-disk-with-the-images).
 - If the registry answers 403, the package isn't public or doesn't exist yet.
 - The release checks no signature for `images.office-origin`, because it comes from your values.
   Check this digest yourself when you set it.

@@ -324,7 +324,7 @@ as_refresh systemctl --user enable --now depositarai-k3s-visibility.timer
 
 ### 關閉或限制入口
 
-請在主機上[設定名稱](../operations.md#names-in-the-commands)，再到網站目前使用的版本所在的資料夾執行下列指令。指令會變更 `inputs.entryMode` 指定的 ConfigMap，並要求每個運作中的入口立即讀取變更。每次變更後，請從公開網址確認結果。
+請在主機上[設定名稱](../operations.md#names-in-the-commands)，再到網站目前使用的版本所在的資料夾執行下列指令。指令會變更 `inputs.entryMode` 指定的 ConfigMap，並要求每個運作中的入口立即讀取變更。指令會顯示確認後的入口狀態。如果無法確認，請從公開網址檢查結果，再執行一次指令。如果網站資料夾已上鎖，請等其他作業結束。
 
 **關閉入口。** 首頁和搜尋應回應 503。即使你沒有設定較小的額度，也可以關閉入口：
 

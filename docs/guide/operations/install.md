@@ -166,7 +166,7 @@ Do this now, and again in every new shell. The pages for operators use all of th
 ```sh
 export PATH=~/depositarai-tools/tools/bin:$PATH KUBECONFIG=~/.kube/config
 export SITE_NAMESPACE=depositarai HELM_RELEASE=depositarai
-REFRESH_ROOT=/srv/depositarai    # the folder of the site, storage.folder in your settings
+export REFRESH_ROOT=/srv/depositarai    # the folder of the site, storage.folder in your settings
 REFRESH_CONFIG=$REFRESH_ROOT/refresh-settings.json
 SITE_LEASE=/var/lib/depositarai-site.lock    # the lock file of the site lease
 [ -e "$SITE_LEASE" ] || sudo install -m 0644 /dev/null "$SITE_LEASE"

@@ -5,9 +5,9 @@ here, [set the names](install.md#set-the-names).
 
 ## Change a setting
 
-Change `~/my-site/site.yaml`, and [start `install` again](install.md#start-the-installation). It changes
-only what is different and keeps the catalog. The site doesn't answer for a minute. After a change
-under `site`, [make the catalog anew](#make-the-catalog-anew) yourself.
+Change `~/my-site/site.yaml`. For a change under `site`, [make the catalog anew](#make-the-catalog-anew).
+For other changes, [start install again](install.md#start-the-installation). The site keeps its
+catalog and may stop answering for a minute.
 
 ## See which release runs
 
@@ -25,12 +25,18 @@ git tag --points-at "$commit" --list 'v*'
 
 ## Keep what runs now
 
-Do this before each new version, so that you can go back:
+Before each new version, save the settings and the commit together. If you still use
+`~/my-site.yaml`, first create `~/my-site` and move the file there as `site.yaml`. Move any files
+that it names by relative paths with it, keeping the same layout.
 
 ```sh
-git -C ~/depositarAI rev-parse HEAD > ~/my-site-before.txt
-cp -a ~/my-site ~/my-site-before
+backup=$(mktemp -d "$HOME/my-site-before.XXXXXXXX") &&
+  cp -a ~/my-site "$backup/site" &&
+  git -C ~/depositarAI rev-parse HEAD > "$backup/commit" &&
+  printf '%s\n' "$backup"
 ```
+
+Keep the printed folder name. Each run creates a fresh folder.
 
 ## Get a new version
 
@@ -68,22 +74,37 @@ Until a new catalog is ready, searches use the old one.
 First read [what to save and check before you go back](release.md#before-you-go-back).
 
 If the new version doesn't work, install the one that ran before, with its settings. If your site is
-open to visitors, first [show the maintenance page](release.md#show-the-maintenance-page):
+open to visitors, first [show the maintenance page](release.md#show-the-maintenance-page).
+Set `backup` to the folder printed before this upgrade. Stop both timers and wait for both services
+to finish. An older version can serve a rejected catalog again.
 
 ```sh
-cd ~/depositarAI
-git switch --detach "$(cat ~/my-site-before.txt)"
-bash scripts/operations/k3s-release-tools.sh ~/depositarai-tools
-python3 scripts/depositarai.py install ~/my-site-before/site.yaml
+systemctl --user disable --now depositarai-k3s-{refresh,visibility}.timer
+systemctl --user is-active depositarai-k3s-{refresh,visibility}.service
+```
+
+When both have stopped, make a working copy. In its `site.yaml`, set `refresh: {enabled: false}`
+before you run `install`. Otherwise it starts the timers again.
+
+```sh
+work=$(mktemp -d "$HOME/my-site-rollback.XXXXXXXX") &&
+  cp -a "${backup:?}/site" "$work/site"
+```
+
+```sh
+cd ~/depositarAI &&
+  git switch --detach "$(cat "${backup:?}/commit")" &&
+  bash scripts/operations/k3s-release-tools.sh ~/depositarai-tools &&
+  python3 scripts/depositarai.py install "${work:?}/site/site.yaml"
 ```
 
 **It worked if** its last lines are those of [the first
-installation](install.md#start-the-installation), and a search gives results. Then leave
-`~/depositarAI` as it is until you install another version, because the refresh at night needs the
-code of the version that runs.
+installation](install.md#start-the-installation), and a search gives results. Keep both timers off
+until you have a corrected version. Check the source and compare `active` in `refresh.json` with
+[the serving slot](recovery.md#see-what-is-running). If the serving catalog was rejected,
+[restore the previous one](recovery.md#leave-a-wrong-catalog) before enabling the refresh.
 
-**If `~/my-site-before.txt` is missing,** this prints one line for each version that Helm still
-knows, with its commit at the end:
+**If the backup is missing,** this prints one line for each version that Helm still knows:
 
 ```sh
 helm history "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" --output json |
@@ -96,13 +117,11 @@ helm history "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" --output json |
 ```
 
 The version that runs is `deployed`. From there, go up to the first line that says `superseded` and
-has another commit. Write this commit into `~/my-site-before.txt`, and begin again. If
-`~/my-site-before/` is missing too, copy `~/my-site/`, and take out what you have added for
-the new version. `helm get values` with `--revision` and the number at the start of the line shows
-the settings of that time.
+has another commit. Use that commit and the settings from that revision. `helm get values` with
+`--revision` and the number at the start of the line shows those settings.
 
 In two cases, the old version doesn't start. Then [make the catalog anew](#make-the-catalog-anew)
-with the old version, and write `~/my-site-before/site.yaml` in its last command:
+with the old version, and write `"$work/site/site.yaml"` in its last command:
 
 - A refresh has already made a catalog that the old version can't read. `install` fails, and the new
   version runs on.

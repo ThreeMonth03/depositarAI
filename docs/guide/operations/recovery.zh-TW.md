@@ -151,13 +151,13 @@ as_refresh python3 -I -B scripts/depositarai.py k3s-refresh "$REFRESH_CONFIG" --
 
 如果失敗，請保留維護頁。紀錄中若有 `pending`，請[完成中斷的更新](#finish-an-interrupted-refresh)。如果舊的 slot 已不存在，或 API 版本不同，請[重建資料集目錄](#the-index-is-gone-or-damaged)。
 
-若有資料集正等候更新，換回上一份資料集目錄後仍會隱藏。下次排程會以 `catalog_rejected` 暫停。確認來源已修正後，請先停止排程，在臺灣時間凌晨 3:30 到 3:32 手動執行：
+若有資料集正等候更新，換回上一份資料集目錄後仍會隱藏。下次排程會以 `catalog_rejected` 暫停。確認來源已修正後，你可以隨時解除暫停。指令會檢查目前提供搜尋服務的 slot，並繼續排除你拒絕的資料集目錄。
 
 ```sh
-as_refresh python3 -I -B scripts/depositarai.py k3s-refresh "$REFRESH_CONFIG"
+as_refresh python3 -I -B scripts/depositarai.py k3s-refresh "$REFRESH_CONFIG" --resume
 ```
 
-如果來源仍提供同一份有誤的資料集目錄，更新會再次停止。看到 `refreshed` 或 `unchanged` 後，請重新啟用排程。
+看到 `resumed` 後，下次排程就能執行。如果來源仍提供你拒絕的資料集目錄，更新會再次停止。看到 `refresh_disabled` 時，請檢查設定中的 `refresh.enabled`。看到 `no_previous_catalog` 時，請先確認更新資料夾和目前使用的 slot，再決定是否重建。
 
 <a id="full-storage"></a>
 
@@ -167,9 +167,9 @@ as_refresh python3 -I -B scripts/depositarai.py k3s-refresh "$REFRESH_CONFIG"
 
 ### 存放映像的磁碟
 
-發行前須預留 12 GB 給新映像，加入這些映像後的使用量須低於 80%。只要再增加一些，k3s 就會開始刪除沒有 Pod 使用的映像，而退回舊版時需要這些映像。因此請先清出空間，再發行或匯入映像。
+如果節點缺少映像，發行前須預留 12 GB，加入這些映像後的使用量須低於 80%。只要再增加一些，k3s 就會開始刪除沒有 Pod 使用的映像，而退回舊版時需要這些映像。因此請先清出空間，再發行或匯入映像。
 
-1. 使用與發行相同的方式測量。這個指令會把預留的 12 GB 算進去。`K3S_IMAGE_STORE` 是存放映像的資料夾，如果 k3s 的設定指定了其他資料夾，請改為該資料夾：
+1. 這個指令會把預留的 12 GB 算進去。如果節點已有所有映像，請將 `reserve` 改為 `check`。`K3S_IMAGE_STORE` 是存放映像的資料夾，如果 k3s 的設定指定了其他資料夾，請改為該資料夾：
 
     ```sh
     K3S_IMAGE_STORE=/var/lib/rancher/k3s

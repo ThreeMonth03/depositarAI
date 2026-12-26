@@ -121,7 +121,7 @@ record](operations/recovery.md#the-site-record), so that you only have to paste 
 export KUBECONFIG=~/.kube/depositarai    # lets kubectl and helm into the cluster
 export SITE_NAMESPACE=  # where the site runs in k3s, as in: helm list --all-namespaces
 export HELM_RELEASE=    # its name in the same list
-REFRESH_ROOT=    # the folder with the record of the nightly refresh
+export REFRESH_ROOT=    # the folder with the record of the nightly refresh
 SITE_LEASE=      # the lock file of the site lease, one absolute path for all of you
 OBS_NAMESPACE=   # where the monitoring runs, in the same list
 OBS_RELEASE=     # its name there

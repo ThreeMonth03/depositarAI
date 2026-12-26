@@ -16,6 +16,8 @@ it goes on where it was. If it stops with the same message, look here:
 | Message | What to do |
 | --- | --- |
 | `values don't meet the specifications of the schema` | The lines after it name the setting that is wrong. |
+| `site changed` | The catalog uses another source. [Make the catalog anew](update-the-site.md#make-the-catalog-anew). |
+| `Check refresh-settings.json` | The journal exists but its settings are missing. Check the folder and restore the settings for the serving catalog. |
 | `site file: …` | The message names the key under `site` that is wrong, and what it should be. [Use another CKAN site](another-ckan-site.md) explains the keys. |
 | `site.fields.title removed the title of more than half the datasets` | Add the original title as the last path, for example `title: [title_translated.en, title]`. [Check the fields](another-ckan-site.md#the-fields-of-your-site) and start again. |
 | `storage.folder must name a folder of this machine` | Write the folder for the data into your settings, for example `/srv/depositarai`. |
@@ -83,6 +85,10 @@ Nothing has changed, and the site runs on.
 | `has not published …`, `didn't sign …` | `main` hasn't built all images of this commit, or not yet. | After a `git pull`, try again in an hour. Otherwise, take a commit whose run of `Container image security` is green, or run it again for this one. It builds and signs what is missing. |
 | `Can't find the published images` with another reason | The machine doesn't reach `ghcr.io`. | Look at its network, and try again. |
 | `This checkout has local changes`, `Check out a commit of origin/main first` | The site runs only the published code of `main`. | `git status` shows what is different. |
+| `The site folder is locked` | Another operation holds the folder. | Wait for it to finish and try again. |
+| `site changed` | These settings name another catalog. | [Make the catalog anew](update-the-site.md#make-the-catalog-anew). |
+| `Check the index dictionary` | A file differs or the folder is missing. | [Check the dictionary](release.md#the-index-dictionary). |
+| `inputs.entryMode` | The ConfigMap is missing, immutable or has an invalid value. | Check its name and use `normal` or `tightened` for the switch. |
 | `Image filesystem usage` | The disk would reach 80% with another 12 GB of images, or has already reached it. | [Make room](recovery.md#the-disk-with-the-images). |
 | `timed out waiting`, `context deadline exceeded` | A Pod wasn't ready in time. | `kubectl --namespace "$SITE_NAMESPACE" get pods` shows which one. If it is `Pending`, the machine has too little CPU or memory for `requests` in your settings. Otherwise, look at its log. |
 | `This host has a refresh timer` | The nightly refresh runs on this machine, so the release must know its folder. | Give the [refresh root](release.md#the-steps) to the release. |

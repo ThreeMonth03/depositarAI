@@ -99,9 +99,9 @@ sudo journalctl --since "3 days ago" _SYSTEMD_USER_UNIT=$unit + USER_UNIT=$unit
 
 ```sh
 export KUBECONFIG=~/.kube/depositarai    # kubectl 和 helm 連線到叢集時使用的檔案
-SITE_NAMESPACE=  # 網站在 k3s 中的命名空間，查詢指令為 helm list --all-namespaces
-HELM_RELEASE=    # 發行名稱，使用相同的指令查詢
-REFRESH_ROOT=    # 存放每晚更新狀態檔的資料夾
+export SITE_NAMESPACE=  # 網站在 k3s 中的命名空間，查詢指令為 helm list --all-namespaces
+export HELM_RELEASE=    # 發行名稱，使用相同的指令查詢
+export REFRESH_ROOT=    # 存放每晚更新狀態檔的資料夾
 SITE_LEASE=      # 站台鎖檔案的絕對路徑，所有維運人員都必須使用同一個
 OBS_NAMESPACE=   # 監控所在的命名空間，使用相同的指令查詢
 OBS_RELEASE=     # 監控的發行名稱
