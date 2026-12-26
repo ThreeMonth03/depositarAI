@@ -14,6 +14,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 import httpx
+from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import (
     OutOfMemoryError,
     ResponseError,
@@ -437,19 +438,18 @@ class SessionSchemaTests(unittest.TestCase):
                 )
 
 
-def timeout_update(execute, *, after):
-    """Lose exactly one update response, before or after the write."""
-    timed_out = False
+def lose_reply(execute, script, *, after, error=RedisTimeoutError):
+    """Lose one response, before or after the write."""
+    lost = False
 
     async def command(*args):
-        nonlocal timed_out
-        if timed_out or args[:2] != ("EVAL", redis_sessions._UPDATE):
+        nonlocal lost
+        if lost or args[:2] != ("EVAL", script):
             return await execute(*args)
-        timed_out = True
+        lost = True
         if after:
-            written = await execute(*args)
-            assert written == 1
-        raise RedisTimeoutError
+            await execute(*args)
+        raise error
 
     return command
 
@@ -462,12 +462,16 @@ class ClaimTests(unittest.IsolatedAsyncioTestCase):
         self.addAsyncCleanup(self.store.close)
         self.raw = _encode(Session(0), shared=True)
         self.claim: bytes | None = None
+        self.ledger: bytes | None = None
         self.released = []
         self.releasing = asyncio.Event()
         self.resume_release = asyncio.Event()
         self.resume_release.set()
         self.snapshot = None
         self.store.redis.execute_command = self.command
+        self.other = RedisSessions("fixture", "fixture")
+        self.addAsyncCleanup(self.other.close)
+        self.other.redis.execute_command = self.command
         self.trace_sink = mock.Mock()
         self.trace = SearchTrace(SETTINGS, self.trace_sink)
         self.events = mock.Mock()
@@ -482,18 +486,16 @@ class ClaimTests(unittest.IsolatedAsyncioTestCase):
 
     async def script(self, script, keys, *args):
         if script == redis_sessions._READ_TURN:
-            return [self.raw, self.claim, None, 999999, 60000]
+            return [self.raw, self.claim, self.ledger, 999999, 60000]
         if script == redis_sessions._CLAIM:
-            if self.claim:
-                return 2
-            self.claim = args[1].encode()
-            return [0, 999999]
+            return self.claim_turn(*args)
         if script == redis_sessions._UPDATE:
             if self.claim != args[2].encode():
                 return -1
             if self.raw != args[0]:
                 return 0
             self.raw = args[1]
+            self.ledger = None
             return 1
         if script == redis_sessions._SAVE_SNAPSHOT:
             self.assertEqual(self.claim, args[0].encode())
@@ -504,10 +506,25 @@ class ClaimTests(unittest.IsolatedAsyncioTestCase):
         await self.resume_release.wait()
         self.released.append(args[0].encode())
         if self.claim == args[0].encode():
+            if args[1] and self.ledger:
+                previous = self.ledger.removesuffix(args[1].encode() + b":")
+                self.ledger = previous if previous.count(b":") > 1 else None
             self.claim = None
         return None
 
-    async def turn(self, upstream, name, *, attempt=None):
+    def claim_turn(self, *args):
+        if self.claim:
+            return 2
+        attempt = args[4].encode() + b":"
+        seen = self.ledger or f"{args[3]}:".encode()
+        if b":" + attempt in seen:
+            return 3
+        if args[4] and args[6]:
+            self.ledger = seen + attempt
+        self.claim = args[1].encode()
+        return [0, 999999]
+
+    async def turn(self, upstream, name, *, attempt=None, store=None):
         headers = {"Authorization": "Bearer " + "a" * 43}
         if attempt:
             headers["X-Search-Turn"] = "v2:0:" + attempt
@@ -525,37 +542,203 @@ class ClaimTests(unittest.IsolatedAsyncioTestCase):
         return await _observe_website_turn(
             request,
             upstream,
-            self.store,
-            self.store,
+            store or self.store,
+            store or self.store,
             self.slots,
             self.trace,
             "b" * 40,
             self.events,
         )
 
-    async def test_update_timeout_allows_replay_by_a_second_worker(self):
-        other = RedisSessions("fixture", "fixture")
-        self.addAsyncCleanup(other.close)
-        other.redis.execute_command = self.command
-        attempt = "b" * 32
-        for after in (False, True):
-            with self.subTest(after=after):
+    async def test_charged_busy_stays_fenced_across_workers(self):
+        attempt = "a" * 32
+        upstream = Upstream()
+        upstream.error = UpstreamError(429, charged=True)
+        upstream.resume.clear()
+        task = asyncio.create_task(
+            self.turn(upstream, "first", attempt=attempt)
+        )
+        try:
+            await upstream.entered.wait()
+            with self.assertRaisesRegex(SessionError, "busy"):
+                await self.other.reconcile("a" * 43, None, 0, [attempt])
+        finally:
+            upstream.resume.set()
+            response = await task
+        self.assertEqual(429, response.status_code)
+        self.assertTrue(response.charged)
+        _, status, _ = await self.other.reconcile("a" * 43, None, 0, [attempt])
+        self.assertEqual("failed", status)
+        duplicate = await self.turn(
+            upstream, "second", attempt=attempt, store=self.other
+        )
+        self.assertEqual(409, duplicate.status_code)
+        self.assertEqual("attempt_failed", duplicate.data["error"]["code"])
+        self.assertEqual(1, len(upstream.calls))
+
+    async def test_lost_claim_releases_only_the_lease(self):
+        attempt = "a" * 32
+        for error in (RedisTimeoutError, RedisConnectionError):
+            with self.subTest(error=error):
                 self.raw = _encode(Session(0), shared=True)
-                self.snapshot = None
+                self.ledger = None
                 upstream = Upstream()
-                self.store.redis.execute_command = timeout_update(
-                    self.command, after=after
+                self.store.redis.execute_command = lose_reply(
+                    self.command,
+                    redis_sessions._CLAIM,
+                    after=True,
+                    error=error,
                 )
-                response = await self.turn(upstream, "first", attempt=attempt)
-                session, status, reply = await other.reconcile(
+                result = await self.turn(upstream, "first", attempt=attempt)
+                self.assertEqual(503, result.status_code)
+                self.assertEqual([], upstream.calls)
+                self.assertIsNone(self.claim)
+                _, status, _ = await self.other.reconcile(
                     "a" * 43, None, 0, [attempt]
                 )
-                self.assertEqual(1, len(upstream.calls))
-                self.assertEqual(1, session.version)
-                self.assertEqual("committed", status)
-                self.assertIsNotNone(reply)
-                self.assertEqual(200, response.status_code)
-                self.assertEqual(response.data["result"], reply.result)
+                self.assertEqual("failed", status)
+                duplicate = await self.turn(
+                    upstream, "second", attempt=attempt, store=self.other
+                )
+                self.assertEqual(409, duplicate.status_code)
+                self.assertEqual([], upstream.calls)
+                retry = await self.turn(
+                    upstream, "next", attempt="b" * 32, store=self.other
+                )
+                self.assertEqual(200, retry.status_code)
+
+    async def test_lost_claim_cannot_release_a_new_owner(self):
+        original = None
+
+        async def replace_lease(*args):
+            nonlocal original
+            result = await self.command(*args)
+            if args[:2] == ("EVAL", redis_sessions._CLAIM):
+                original = self.claim
+                self.claim = b"newer"
+                raise RedisTimeoutError
+            return result
+
+        self.store.redis.execute_command = replace_lease
+        result = await self.turn(Upstream(), "first", attempt="a" * 32)
+        self.assertEqual(503, result.status_code)
+        self.assertEqual(b"newer", self.claim)
+        self.assertEqual(b"0:" + b"a" * 32 + b":", self.ledger)
+        self.assertEqual([original], self.released)
+
+    async def test_cancelled_claim_retains_the_attempt(self):
+        attempt = "a" * 32
+        self.store.redis.execute_command = lose_reply(
+            self.command,
+            redis_sessions._CLAIM,
+            after=True,
+            error=asyncio.CancelledError,
+        )
+        with self.assertRaises(asyncio.CancelledError):
+            await self.turn(Upstream(), "first", attempt=attempt)
+        self.assertIsNone(self.claim)
+        _, status, _ = await self.other.reconcile("a" * 43, None, 0, [attempt])
+        self.assertEqual("failed", status)
+
+    async def test_lost_refund_releases_only_the_refused_attempt(self):
+        failed, refused = "a" * 32, "b" * 32
+        for after in (False, True):
+            with self.subTest(after=after):
+                self.ledger = f"0:{failed}:".encode()
+                self.store.redis.execute_command = lose_reply(
+                    self.command, redis_sessions._RELEASE, after=after
+                )
+                upstream = Upstream()
+                upstream.error = UpstreamError(429)
+                result = await self.turn(upstream, "first", attempt=refused)
+                self.assertEqual(429, result.status_code)
+                self.assertIsNone(self.claim)
+                self.assertEqual(f"0:{failed}:".encode(), self.ledger)
+                _, status, _ = await self.other.reconcile(
+                    "a" * 43, None, 0, [refused]
+                )
+                self.assertEqual("not_admitted", status)
+
+    async def test_refund_retry_cannot_release_a_new_owner(self):
+        async def replace_lease(*args):
+            result = await self.command(*args)
+            if args[:2] == ("EVAL", redis_sessions._RELEASE):
+                self.claim = b"newer"
+                self.ledger = b"0:" + b"b" * 32 + b":"
+            return result
+
+        self.store.redis.execute_command = lose_reply(
+            replace_lease,
+            redis_sessions._RELEASE,
+            after=True,
+            error=RedisConnectionError,
+        )
+        upstream = Upstream()
+        upstream.error = UpstreamError(429)
+        result = await self.turn(upstream, "first", attempt="a" * 32)
+        self.assertEqual(429, result.status_code)
+        self.assertEqual(b"newer", self.claim)
+        self.assertEqual(b"0:" + b"b" * 32 + b":", self.ledger)
+        self.assertEqual(2, len(self.released))
+        self.assertEqual(self.released[0], self.released[1])
+
+    async def test_lost_release_after_commit_keeps_the_reply(self):
+        attempt = "a" * 32
+        self.store.redis.execute_command = lose_reply(
+            self.command, redis_sessions._RELEASE, after=False
+        )
+        result = await self.turn(Upstream(), "first", attempt=attempt)
+        self.assertEqual(200, result.status_code)
+        self.assertIsNone(self.claim)
+        _, status, reply = await self.other.reconcile(
+            "a" * 43, None, 0, [attempt]
+        )
+        self.assertEqual("committed", status)
+        self.assertEqual(result.data["result"], reply.result)
+
+    async def test_release_stops_after_one_retry(self):
+        async def unavailable(command, script, count, *values):
+            if script == redis_sessions._RELEASE:
+                self.released.append(values[count].encode())
+                raise RedisTimeoutError
+            return await self.command(command, script, count, *values)
+
+        self.store.redis.execute_command = unavailable
+        upstream = Upstream()
+        upstream.error = UpstreamError(429, charged=True)
+        result = await self.turn(upstream, "first", attempt="a" * 32)
+        self.assertEqual(503, result.status_code)
+        self.assertIsNotNone(self.claim)
+        self.assertEqual([self.claim, self.claim], self.released)
+        self.assertEqual(b"0:" + b"a" * 32 + b":", self.ledger)
+
+    async def test_lost_update_allows_replay_by_a_second_worker(self):
+        attempt = "b" * 32
+        for error in (RedisTimeoutError, RedisConnectionError):
+            for after in (False, True):
+                with self.subTest(error=error, after=after):
+                    await self.check_lost_update(attempt, error, after)
+
+    async def check_lost_update(self, attempt, error, after):
+        self.raw = _encode(Session(0), shared=True)
+        self.snapshot = None
+        upstream = Upstream()
+        self.store.redis.execute_command = lose_reply(
+            self.command,
+            redis_sessions._UPDATE,
+            after=after,
+            error=error,
+        )
+        response = await self.turn(upstream, "first", attempt=attempt)
+        session, status, reply = await self.other.reconcile(
+            "a" * 43, None, 0, [attempt]
+        )
+        self.assertEqual(1, len(upstream.calls))
+        self.assertEqual(1, session.version)
+        self.assertEqual("committed", status)
+        self.assertIsNotNone(reply)
+        self.assertEqual(200, response.status_code)
+        self.assertEqual(response.data["result"], reply.result)
 
     async def test_timeout_cannot_reclaim_a_replaced_lease(self):
         async def replace_lease(*args):
@@ -1274,7 +1457,9 @@ class SharedSessionsTests(SharedSessionsFixture):
             with self.subTest(after=after):
                 token = await self.start(self.a)
                 calls = len(self.upstream_a.calls)
-                command = timeout_update(redis.execute_command, after=after)
+                command = lose_reply(
+                    redis.execute_command, redis_sessions._UPDATE, after=after
+                )
                 with mock.patch.object(redis, "execute_command", command):
                     response = await self.turn(
                         self.a, token, 0, attempt="a" * 32, protected=True
@@ -1865,16 +2050,28 @@ class SharedSessionsTests(SharedSessionsFixture):
         self,
     ):
         token = await self.start(self.a)
-        headers = {**self.bearer(token), "X-Search-Turn": "0:" + "a" * 32}
+        attempt = "a" * 32
+        self.upstream_a.error = UpstreamError(429, charged=True)
         self.upstream_a.resume.clear()
-        task = asyncio.create_task(self.turn(self.a, token, 0))
+        task = asyncio.create_task(
+            self.turn(self.a, token, 0, attempt=attempt, protected=True)
+        )
         try:
             await asyncio.wait_for(self.upstream_a.entered.wait(), 5)
-            response = await self.b.get("/api/session", headers=headers)
+            response = await self.reconcile(token, attempt=attempt)
             self.problem(response, 429, "busy")
         finally:
             self.upstream_a.resume.set()
-            await task
+            response = await task
+        self.problem(response, 429, "busy")
+        self.assertEqual("1", response.headers["X-Depositar-Turn-Charged"])
+        outcome = await self.reconcile(token, attempt=attempt)
+        self.assertEqual("failed", outcome.json()["status"])
+        duplicate = await self.turn(
+            self.b, token, 0, attempt=attempt, protected=True
+        )
+        self.problem(duplicate, 409, "attempt_failed")
+        self.assertEqual([], self.upstream_b.calls)
 
     async def test_same_turn_commits_once_and_stale_version_cannot_run(self):
         token = await self.start(self.a)

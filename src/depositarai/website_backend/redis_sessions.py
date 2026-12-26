@@ -13,6 +13,7 @@ from typing import Any
 from redis.asyncio import Redis
 from redis.asyncio.retry import Retry
 from redis.backoff import NoBackoff
+from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import RedisError, ResponseError
 from redis.exceptions import TimeoutError as RedisTimeoutError
 
@@ -51,6 +52,7 @@ MAX_SNAPSHOT_JSON_BYTES = 2 * 1024**2
 # Longer than the browser waits for a turn. An abandoned turn releases
 # its claim after this interval, and only the current claimant can commit.
 TURN_LEASE_SECONDS = 150
+RELEASE_TIMEOUT_SECONDS = 4
 CAS_ATTEMPTS = 4
 
 _FORGET = """
@@ -284,7 +286,7 @@ def _decode(raw: bytes):
     return Session(expires=0, **fields)
 
 
-class _CommandTimeoutError(SessionError):
+class _UncertainCommandError(SessionError):
     """Redis may have run the command before its reply was lost."""
 
 
@@ -329,8 +331,8 @@ class RedisSessions(Sessions):
     ) -> Any:
         try:
             return await self.redis.execute_command(*command)
-        except RedisTimeoutError:
-            raise _CommandTimeoutError(
+        except (RedisTimeoutError, RedisConnectionError):
+            raise _UncertainCommandError(
                 503, "session_store_unavailable"
             ) from None
         except RedisError as error:
@@ -644,22 +646,29 @@ class RedisSessions(Sessions):
         for _ in range(CAS_ATTEMPTS):
             raw, session, _, _ = await self._load_turn(key, owner)
             self.check_turn(session, version)
-            result = await self._script(
-                _CLAIM,
-                [
-                    key,
-                    key + ":turn",
-                    key + ":cache-generation",
-                    key + ":attempts",
-                ],
-                raw,
-                claim,
-                TURN_LEASE_SECONDS * 1000,
-                version,
-                attempt or "",
-                MAX_TURN_ATTEMPTS,
-                int(protect_attempt),
-            )
+            try:
+                result = await self._script(
+                    _CLAIM,
+                    [
+                        key,
+                        key + ":turn",
+                        key + ":cache-generation",
+                        key + ":attempts",
+                    ],
+                    raw,
+                    claim,
+                    TURN_LEASE_SECONDS * 1000,
+                    version,
+                    attempt or "",
+                    MAX_TURN_ATTEMPTS,
+                    int(protect_attempt),
+                )
+            except (SessionError, asyncio.CancelledError):
+                # The claim may have run. Release only its lease, retaining
+                # the admission even when the search never reached the API.
+                with suppress(SessionError):
+                    await self._release_claim(key, claim, "", version)
+                raise
             if result == 2:
                 raise SessionError(429, "session_busy")
             if result == 3:
@@ -699,7 +708,7 @@ class RedisSessions(Sessions):
                 break
             try:
                 status = await self._update(key, raw, session, claim)
-            except _CommandTimeoutError:
+            except _UncertainCommandError:
                 status = await self._recover_update(
                     key, owner, version, session, claim
                 )
@@ -773,16 +782,9 @@ class RedisSessions(Sessions):
     async def _release_claim(
         self, key: str, claim: str, attempt: str, version: int
     ):
-        # A second cancellation can arrive during cleanup. Join the bounded
-        # Redis call before returning the slot, even if cancellation repeats.
+        # Join cleanup before returning the slot, even if cancellation repeats.
         release = asyncio.create_task(
-            self._script(
-                _RELEASE,
-                [key + ":turn", key + ":attempts"],
-                claim,
-                attempt,
-                version,
-            )
+            self._release_with_retry(key, claim, attempt, version)
         )
         cancelled = False
         while not release.done():
@@ -796,6 +798,27 @@ class RedisSessions(Sessions):
             release.exception()
             raise asyncio.CancelledError
         release.result()
+
+    async def _release_with_retry(
+        self, key: str, claim: str, attempt: str, version: int
+    ):
+        # The script checks the claim before touching either key. Repeating
+        # it once is safe even if the first reply was lost after the refund.
+        for _ in range(2):
+            try:
+                async with asyncio.timeout(RELEASE_TIMEOUT_SECONDS):
+                    await self._script(
+                        _RELEASE,
+                        [key + ":turn", key + ":attempts"],
+                        claim,
+                        attempt,
+                        version,
+                    )
+            except (_UncertainCommandError, TimeoutError):
+                continue
+            else:
+                return
+        raise SessionError(503, "session_store_unavailable")
 
     async def _take_overview(self, key: str, owner: str | None, version: int):
         for _ in range(CAS_ATTEMPTS):

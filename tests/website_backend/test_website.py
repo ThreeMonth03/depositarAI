@@ -3476,11 +3476,28 @@ class WebAdmissionTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_charged_busy_reaches_the_browser(self):
         token = self.store.create()
+        attempt = "0:" + "a" * 32
+        headers = {"X-Search-Turn": "v2:" + attempt}
         self.upstream.error = UpstreamError(429, 7, charged=True)
-        response = await self.turn(token)
+        response = await self.turn(token, **headers)
         self.assertEqual(response.status_code, 429)
         self.assertEqual(response.headers["x-depositar-turn-charged"], "1")
         self.assertNotIn("x-depositar-quota-refund", response.headers)
+
+        lookup = await self.client.get(
+            "/api/session",
+            headers={
+                "Authorization": "Bearer " + token,
+                "X-Search-Turn": attempt,
+            },
+        )
+        self.assertEqual(lookup.status_code, 200)
+        self.assertEqual(lookup.json()["status"], "failed")
+        self.upstream.error = None
+        duplicate = await self.turn(token, **headers)
+        self.assertEqual(duplicate.status_code, 409)
+        self.assertEqual(duplicate.json()["error"]["code"], "attempt_failed")
+        self.assertEqual(len(self.upstream.calls), 1)
 
     async def test_api_busy_reaches_the_browser_with_its_hint(self):
         token = self.store.create()
