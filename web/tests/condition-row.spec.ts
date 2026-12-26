@@ -333,7 +333,7 @@ for (const language of ["zh-TW", "en"] as const)
         const submit = row.locator(".condition-apply");
         await expect(submit).toBeEnabled();
         await turn(page, () => submit.press("Enter"));
-        await expect(row.locator(".condition-chip")).toHaveCount(1);
+        await expect(row.locator(".condition-control")).toHaveCount(1);
         const toggle = row.getByRole("button", { name, exact: !phone });
         if ((await toggle.getAttribute("aria-expanded")) === "true")
           await toggle.click();

@@ -334,7 +334,7 @@ for (const locale of ["zh-TW", "en-US"])
       await expect(page.getByRole("search").getByRole("button")).toBeEnabled();
       await box.press("Enter");
       await exhaustRetries(page);
-      expect(calls).toBe(4);
+      await expect.poll(() => calls).toBe(4);
       const alert = page.locator(".state-notice");
       const button = alert.getByRole("button");
       await expect(button).toBeVisible({ timeout: 15_000 });

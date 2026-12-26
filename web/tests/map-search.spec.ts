@@ -158,6 +158,7 @@ for (const state of ["complete", "interactive"])
     expect(loads).toBe(1);
     await expect(page.locator(".start-notice")).toBeHidden();
 
+    await page.clock.resume();
     await pressEnter(area(page));
     await expect(panel(page).locator(".map-load-status")).toHaveText(
       "地圖無法載入。仍可選縣市或輸入座標。",
