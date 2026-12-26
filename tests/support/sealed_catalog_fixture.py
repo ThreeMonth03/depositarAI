@@ -107,6 +107,7 @@ def index_response(sources, *, index_name):
         "timed_out": False,
         "_shards": {"total": 1, "successful": 1, "failed": 0},
         "hits": {
+            "total": {"value": len(sources), "relation": "eq"},
             "hits": [
                 {
                     "_index": index_name,
@@ -115,26 +116,26 @@ def index_response(sources, *, index_name):
                     "_source": source,
                 }
                 for rank, source in enumerate(sources, 1)
-            ]
+            ],
         },
     }
 
 
 def search_index(body, indexed, index_name):
-    """Apply the outer filter and the nested kNN filter in index order."""
+    """Take the nearest that pass the kNN filter, then filter them again."""
     outer = body["query"]["bool"]
-    filters = list(outer["filter"])
+    matches = list(indexed)
     if vector := outer.get("must", [{}])[0].get("nested"):
         knn = vector["query"]["knn"][index_fields.VECTOR_FIELD]
-        filters.append(knn["filter"])
+        matches = [row for row in matches if evaluate(knn["filter"], row[0])]
+        matches = matches[: knn["k"]]
     sources = [
         source
-        for flat, source in indexed
-        if all(evaluate(query, flat) for query in filters)
+        for flat, source in matches
+        if all(evaluate(query, flat) for query in outer["filter"])
     ]
     response = index_response(sources[: body["size"]], index_name=index_name)
-    if body["_source"] is False:
-        response["hits"]["total"] = {"value": len(sources), "relation": "eq"}
+    response["hits"]["total"]["value"] = len(sources)
     return response
 
 

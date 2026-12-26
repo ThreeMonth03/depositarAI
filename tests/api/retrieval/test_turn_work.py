@@ -214,6 +214,7 @@ class SearchWorkTests(SealedSearch):
                 hits[:] = hits[-1:]
             else:
                 hits.pop()
+            response["hits"]["total"]["value"] = len(hits)
             return response
 
         with patch.object(IndexServer, "_search", fail_second_vector):

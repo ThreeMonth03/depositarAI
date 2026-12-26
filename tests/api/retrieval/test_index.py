@@ -87,13 +87,14 @@ class IndexBoundaryTests(unittest.TestCase):
             "timed_out": False,
             "_shards": {"total": 5, "successful": 5, "failed": 0},
             "hits": {
+                "total": {"value": 1, "relation": "eq"},
                 "hits": [
                     {
                         "_index": INDEX,
                         "_score": 1.0,
                         "_source": self.source,
                     }
-                ]
+                ],
             },
         }
 
@@ -354,6 +355,65 @@ class IndexBoundaryTests(unittest.TestCase):
         )
         with self.assertRaises(ValueError):
             index.IndexClient.area_members(client, {})
+
+    def test_a_full_area_page_cannot_hide_more_intersections(self):
+        client = object.__new__(index.IndexClient)
+        client.by_id = self.bundle.by_id
+        client.bundle = self.bundle
+        client.binding = BINDING
+        self.bundle.condition_metadata[IDS[0]]["extent"] = {
+            "provenance": "inferred_region",
+        }
+        hit = {"_id": IDS[0], "_index": INDEX}
+        response = {
+            **self.response,
+            "hits": {"hits": [hit], "total": {"value": 2, "relation": "eq"}},
+        }
+        with (
+            patch.object(client, "_search", return_value=response),
+            self.assertRaises(ValueError),
+        ):
+            client.area_members({})
+
+    def test_ranked_recall_refuses_a_missing_or_short_page(self):
+        client = object.__new__(index.IndexClient)
+        client.bundle = self.bundle
+        client.by_id = self.bundle.by_id
+        client.excluded = frozenset()
+        client.binding = BINDING
+        client.exact_urls = (self.doc["url"],)
+        for branch, (count, total) in product(
+            ("lexical", "vector", "exact"),
+            (
+                (0, {"value": 1, "relation": "eq"}),
+                (1, {"value": 2, "relation": "eq"}),
+                (1, {"value": 0, "relation": "eq"}),
+                (0, {"value": 0, "relation": "gte"}),
+                (0, {"value": False, "relation": "eq"}),
+                (0, None),
+            ),
+        ):
+            hits = self.response["hits"]["hits"][:count]
+            response = {
+                **self.response,
+                "hits": {"hits": hits, "total": total},
+            }
+            vector = [0.1] * 768 if branch == "vector" else None
+            with (
+                self.subTest(branch=branch, total=total),
+                patch.object(client, "_search", return_value=response),
+                self.assertRaises(ValueError),
+            ):
+                client._recall("water", {}, branch, vector)
+
+    def test_error_with_an_empty_list_is_not_a_success(self):
+        response = {
+            **self.response,
+            "error": {"type": "search_phase_execution_exception"},
+            "hits": {"hits": [], "total": {"value": 0, "relation": "eq"}},
+        }
+        with self.assertRaises(ValueError):
+            self.check_hits(response)
 
     def test_readiness_lookup_checks_the_sealed_dataset_by_id(self):
         client = object.__new__(index.IndexClient)
@@ -977,8 +1037,11 @@ class WithdrawnRecallTests(unittest.TestCase):
     """
 
     def setUp(self):
+        self.build_index(40)
+
+    def build_index(self, size):
         documents, metadata = [], {}
-        for number in range(1, 41):
+        for number in range(1, size + 1):
             identifier = f"00000000-0000-4000-8000-{number:012d}"
             url = f"https://data.depositar.io/dataset/ranked-{number}"
             documents.append(
@@ -1021,15 +1084,51 @@ class WithdrawnRecallTests(unittest.TestCase):
         }
         return client
 
-    def recall(self, client, branch):
+    def recall(self, client, branch, conditions=None):
         vector = [0.1] * 768 if branch == "vector" else None
         area = {"place": "region:北部"} if client.area_ids is not None else {}
         with (
             patch.object(index, "read_secret", return_value="fixture"),
             patch.object(client, "json_request", side_effect=self.opensearch),
         ):
-            hits = client.retrieve("氣候", area, branch, vector)
+            hits = client.retrieve("氣候", conditions or area, branch, vector)
         return [identifier for identifier, _ in hits]
+
+    def test_filters_run_before_the_hundred_nearest_neighbours(self):
+        self.build_index(101)
+        year = CONDITIONS
+        both = {**year, "formats": formats(["CSV"])}
+        for conditions, unknown, withdrawn in (
+            (year, False, False),
+            (year, True, False),
+            (year, False, True),
+            (both, False, False),
+        ):
+            for i, (flat, source) in enumerate(self.indexed):
+                last = i == 100
+                match = last or (withdrawn and i == 0)
+                date = (
+                    "2025"
+                    if match or (i % 2 and conditions == both)
+                    else "2020"
+                )
+                if last and unknown:
+                    date = None
+                file = "CSV" if last or i % 2 == 0 else "PDF"
+                meta = condition_document(date, date, formats=[file])
+                self.bundle.condition_metadata[self.ids[i]] = meta
+                fields = index_fields.metadata(meta, self.bundle.bundle_id)
+                source[index_fields.FIELD] = fields
+                flat.update(
+                    {f"{index_fields.FIELD}.{k}": v for k, v in fields.items()}
+                )
+            excluded = self.ids[:1] if withdrawn else ()
+            for branch in ("lexical", "vector"):
+                with self.subTest(conditions=conditions, branch=branch):
+                    self.assertEqual(
+                        self.ids[-1:],
+                        self.recall(self.client(excluded), branch, conditions),
+                    )
 
     def test_withdrawn_top_documents_leave_every_slot_to_eligible_ones(self):
         # The twenty best-ranked documents fill a whole request.

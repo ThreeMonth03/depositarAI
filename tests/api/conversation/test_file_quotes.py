@@ -203,7 +203,10 @@ def search_projection(
         return {
             "timed_out": False,
             "_shards": shards(),
-            "hits": {"hits": hits},
+            "hits": {
+                "hits": hits,
+                "total": {"value": len(hits), "relation": "eq"},
+            },
         }
 
     def bind(client, bundle, excluded):

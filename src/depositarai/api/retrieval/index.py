@@ -252,8 +252,10 @@ class IndexClient:
                 },
             }
         )
-        hits = complete_hits(response)
-        if response["hits"]["total"] != {"value": len(hits), "relation": "eq"}:
+        hits = complete_hits(response, len(self.by_id))
+        # The request has room for the whole catalog, even when every
+        # dataset intersects. There can be no second page.
+        if len(hits) != response["hits"]["total"]["value"]:
             raise ValueError("incomplete area hits")
         members = frozenset(hit["_id"] for hit in hits)
         if (
@@ -379,6 +381,7 @@ class IndexClient:
         body = {
             "size": 1,
             "timeout": "10s",
+            "track_total_hits": True,
             "query": {
                 "bool": {
                     "filter": [
@@ -424,6 +427,7 @@ class IndexClient:
             conditions,
             self.excluded,
             area_ids=self.area_ids,
+            size=body["size"] if body["track_total_hits"] else None,
         )
 
     def exact_recall(self, query: str, conditions: Mapping[str, Any]):
@@ -510,14 +514,30 @@ def _classified_hit(
     return status
 
 
-def complete_hits(response: Mapping[str, Any]):
+def complete_hits(response: Mapping[str, Any], size: int | None):
+    """Require a complete page, including its exact total when requested."""
     if (
-        response.get("timed_out") is not False
+        type(response) is not dict
+        or "error" in response
+        or response.get("timed_out") is not False
         or response.get("terminated_early", False) is not False
         or not complete_shards(response)
     ):
         raise ValueError("partial native retrieval")
-    return response.get("hits", {}).get("hits")
+    page = response.get("hits")
+    if type(page) is not dict or type(page.get("hits")) is not list:
+        raise ValueError("invalid index hits")
+    hits = page["hits"]
+    if size is not None:
+        total = page.get("total")
+        if (
+            type(total) is not dict
+            or total.get("relation") != "eq"
+            or type(total.get("value")) is not int
+            or len(hits) != min(size, total["value"])
+        ):
+            raise ValueError("incomplete index page")
+    return hits
 
 
 def validate_hits(
@@ -528,6 +548,7 @@ def validate_hits(
     excluded: AbstractSet[str] | tuple[()],
     *,
     area_ids: frozenset[str] | None = None,
+    size: int | None = MAX_TOP_K,
 ):
     """Return ``(dataset ID, score)`` for hits that obey the sealed catalog.
 
@@ -535,8 +556,8 @@ def validate_hits(
     so a hit that is either means the index ignored its filter. That fails
     the search rather than quietly returning fewer results.
     """
-    hits = complete_hits(response)
-    if type(hits) is not list or len(hits) > MAX_TOP_K:
+    hits = complete_hits(response, size)
+    if len(hits) > MAX_TOP_K:
         raise ValueError("invalid index hits")
     seen, result = set(), []
     for hit in hits:
