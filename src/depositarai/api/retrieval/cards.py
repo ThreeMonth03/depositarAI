@@ -226,10 +226,6 @@ _STOPWORDS = frozenset(
 )
 
 
-def _phrase(words: Sequence[str]):
-    return " ".join(map(literal_text, words))
-
-
 def _contains(phrase: str, text: str):
     # Han text can continue on either side of the name without spaces.
     left = "" if HAN.match(phrase) else " "
@@ -245,7 +241,8 @@ class _Form:
     @classmethod
     def read(cls, text: str):
         words = column_words(text)
-        return cls(_phrase(words), column_terms(words) - _STOPWORDS)
+        phrase = " ".join(map(literal_text, words))
+        return cls(phrase, column_terms(words) - _STOPWORDS)
 
     def strongest(self, names: Sequence["_Form | None"]):
         scores = [self.score(name) if name else (0, 0) for name in names]
