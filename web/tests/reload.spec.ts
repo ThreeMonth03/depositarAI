@@ -383,6 +383,46 @@ test("a rate-limited lookup gets only reads until the reply", async () => {
   }
 });
 
+for (const outcome of ["failed", "not_admitted"] as const) {
+  test(`first lookup keeps ${outcome} without earlier searches`, async () => {
+    const original = globalThis.fetch;
+    const calls: string[] = [];
+    globalThis.fetch = async (_url, init) => {
+      calls.push(String(init?.method));
+      if (!new Headers(init?.headers).has("X-Search-Turn"))
+        return Response.json({ trace });
+      if (outcome === "failed")
+        return Response.json({ status: outcome, trace });
+      return new Response(null, {
+        status: 204,
+        headers: { "X-Search-Turn-Status": outcome },
+      });
+    };
+    try {
+      const saved = await resumeSearch(
+        {
+          token: "session",
+          expiresAt: Date.now() + 60_000,
+          lookup: {
+            version: 0,
+            ids: ["a".repeat(32)],
+            topK: 10,
+            protectedAttempt: true,
+          },
+        },
+        new AbortController().signal,
+      );
+      expect(calls).toEqual(["GET", "GET"]);
+      expect(saved?.sent).toMatchObject({ uncommitted: outcome });
+      expect(saved?.session.version).toBe(0);
+      expect(saved?.searches).toEqual([]);
+      expect(saved?.reply).toBeUndefined();
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+}
+
 test("an older server returns a first text reply", async () => {
   const original = globalThis.fetch;
   const answer = {

@@ -199,6 +199,17 @@ function checkVersions({ searches, version, max_turns }: PublicResume) {
     throw new Error("invalid_session_response");
 }
 
+function canRestore(
+  resume: PublicResume | undefined,
+  reply: unknown,
+  lookup?: TurnLookup,
+  sent?: TurnReconciliation,
+) {
+  if (resume || reply) return true;
+  // A first attempt can fail before the server has a version to resume.
+  return lookup?.version === 0 && sent && "uncommitted" in sent;
+}
+
 function restoreSession(
   { token, expiresAt, lookup, summary }: Handle,
   sent: TurnReconciliation | undefined,
@@ -223,7 +234,7 @@ function restoreSession(
     summaryOnRequest: false,
   };
 
-  if (!resume && !recovered.reply) return null;
+  if (!canRestore(resume, recovered.reply, lookup, sent)) return null;
   if (recovered.reply) session.version = recovered.reply.version;
   const earlier = searches.filter(
     (item) => item.version !== recovered.reply?.version,
