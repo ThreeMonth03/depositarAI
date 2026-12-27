@@ -46,7 +46,11 @@ data:
     {{- if eq $selector "app.kubernetes.io/name=depositarai-shadow" }}
     {{- $selector = "app.kubernetes.io/name in (depositarai,depositarai-shadow)" }}
     {{- end }}
-    {{- .Files.Get "files/collector.alloy" | replace "__OBS_NAME__" $name | replace "__PRODUCT_SELECTOR__" (toJson $selector) | nindent 4 }}
+    {{- $collector := .Files.Get "files/collector.alloy" }}
+    {{- if not .Values.collectCountry }}
+    {{- $collector = regexReplaceAll "(?s)  // Begin of collectCountry.*  // End of collectCountry[.]\n\n" $collector "" }}
+    {{- end }}
+    {{- $collector | replace "__OBS_NAME__" $name | replace "__PRODUCT_SELECTOR__" (toJson $selector) | nindent 4 }}
   {{- end }}
   prometheus.yaml: |
     global:

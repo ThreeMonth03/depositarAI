@@ -62,7 +62,7 @@ app.kubernetes.io/instance: {{ . | quote -}}
 {{- if and (include "observability.scrapeWithdrawals" .) .Values.grafana.alertRulesConfigMap -}}
   {{- fail "scrapeWithdrawals requires the bundled Grafana rule mount" -}}
 {{- end -}}
-{{- if hasKey .Values "imageFilesystem" -}}
+{{- if .Values.imageFilesystem -}}
   {{- fail "Remove imageFilesystem and set up the depositar-disk timer" -}}
 {{- end -}}
 {{- if not (kindIs "bool" .Values.grafana.provisionAbuseAlerts) -}}
@@ -152,6 +152,11 @@ app.kubernetes.io/instance: {{ . | quote -}}
 {{- $port := .Values.apiServer.port -}}
 {{- if or (not (regexMatch "^[1-9][0-9]{0,4}$" (toString $port))) (gt (int $port) 65535) -}}
   {{- fail "apiServer.port must be the Kubernetes Service backend port" -}}
+{{- end -}}
+{{- end -}}
+{{- if .Values.collectCountry -}}
+{{- if not .Values.geoip.claimName -}}
+  {{- fail "geoip.claimName must name the claim with the table of countries" -}}
 {{- end -}}
 {{- if not (regexMatch "^[a-f0-9]{64}$" (toString .Values.geoip.sha256)) -}}
   {{- fail "geoip.sha256 must be a SHA-256 digest" -}}

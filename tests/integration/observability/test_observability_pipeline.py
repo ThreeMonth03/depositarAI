@@ -820,7 +820,12 @@ class ProducerCollectorTests(unittest.TestCase):
         )
 
     def test_producer_records_reach_their_retention_layer_once(self):
-        fixture = self.rendered_fixture()
+        for country in (False, True):
+            with self.subTest(country=country):
+                self.check_producer_records(country)
+
+    def check_producer_records(self, country):
+        fixture = self.rendered_fixture(country=country)
         request_id = "3" * 32
         session_id = "4" * 64
         turn = TurnEvent(
@@ -904,9 +909,9 @@ class ProducerCollectorTests(unittest.TestCase):
             )
             self.assertEqual(loki_records(port, start), expected)
 
-        self.assert_collector_metrics(fixture)
+        self.assert_collector_metrics(fixture, countries=int(country))
 
-    def assert_collector_metrics(self, fixture):
+    def assert_collector_metrics(self, fixture, countries):
         status, raw = request(fixture.metrics, "/metrics")
         self.assertEqual(status, 200, raw)
         raw = raw.decode()
@@ -920,7 +925,7 @@ class ProducerCollectorTests(unittest.TestCase):
             "depositar_interactions_total": 2,
             "depositar_feedback_replaced_total": 1,
             "depositar_app_events_dropped": 2,
-            "depositar_country_requests_total": 1,
+            "depositar_country_requests_total": countries,
             "depositar_access_events_total": 8,
         }
         for name, total in expected.items():

@@ -18,8 +18,7 @@ that is 70% full keeps less every 15 minutes, down to one day, and takes the nor
 below 55%. Prometheus deletes its oldest data at 85% of its disk.
 
 The page "Data and privacy" tells visitors these periods. For this, a chart that collects logs writes
-them and `collectCountry` into the ConfigMap `monitoring-records` in the namespace of the site. If
-you change one of them, update the monitoring. The website reads them again by itself.
+them and `collectCountry` into the ConfigMap `monitoring-records` in the namespace of the site.
 [What visitors can read about it](../../../docs/guide/operations/visitor-data.md#what-visitors-can-read-about-it)
 lists the other sources of this page.
 
@@ -31,69 +30,105 @@ says what to do.
 
 ## Install it
 
-The monitoring is a release of its own, in a namespace of its own.
-[values.yaml](values.yaml) explains the settings.
+The monitoring is a release of its own, in a namespace of its own. [values.yaml](values.yaml) explains
+the settings.
 
-1. Bring the images of `images` onto the machine. The chart never downloads one.
-2. Create the volumes, and a Secret for Grafana with the entry `admin-password`.
-3. [Prepare the table of countries](#the-table-of-countries).
-4. Write your values: `storageClassName`, `grafana.credentialsSecret`, and
-   the address and port of the Kubernetes API in `apiServer`. The last two are in the
-   EndpointSlice of the Service `kubernetes`, not in the Service itself.
-5. Set the [names in the commands](../../../docs/guide/operations.md#names-in-the-commands),
-   `KUBE_VERSION` to the version of your Kubernetes, and `OBS_SITE_VALUES` to the file with your
-   values. Look at the result, and then install it with the same options and
-   `helm upgrade --install`:
+1. Do steps 1 to 3 of [Monitor a small site](../../../docs/guide/operations/monitoring.md). They choose
+    the names, let the monitoring read the numbers of the search, and make a password and the volumes.
+    For this version, write `metrics=16 qa=24 access=16 grafana=2` into the line that begins with
+    `for`. This is 58 GiB.
+2. Add to your settings where Kubernetes itself answers, because the collector asks it for the Pods
+    of the site:
 
     ```sh
-    helm template "$OBS_RELEASE" deploy/charts/observability \
-      --namespace "$OBS_NAMESPACE" --kube-version "$KUBE_VERSION" \
-      -f deploy/k3s/values-observability.yaml -f "$OBS_SITE_VALUES" \
-      --set-string "productNamespace=$SITE_NAMESPACE"
+    kubectl get endpointslices --namespace default --output json \
+      --selector kubernetes.io/service-name=kubernetes |
+      jq -r '.items[0] | {address: .endpoints[0].addresses[0], port: .ports[0].port} |
+        "apiServer: \(.)"' >> "$OBS_SITE_VALUES"
     ```
 
-Keep `productNamespace` on every upgrade, also for metrics alone.
+3. Get the images, and install the chart. The line before the last keeps Kubernetes from giving each
+    Pod of this namespace a token. Only the parts that need one get their own:
 
-Before you install or upgrade, stop Kubernetes from giving each Pod of the monitoring namespace a
-token for its interface. Only the parts that need one mount their own. The second command must
-print `false`.
+    ```sh
+    options=(deploy/charts/observability --namespace "$OBS_NAMESPACE"
+      -f deploy/k3s/values-observability.yaml -f "$OBS_SITE_VALUES"
+      --set-string "productNamespace=$SITE_NAMESPACE")
+    helm template "$OBS_RELEASE" "${options[@]}" \
+      --kube-version "$(kubectl version --output json | jq -r .serverVersion.gitVersion)" |
+      sed -n 's/^ *image: "\(.*\)"$/\1/p' | sort -u |
+      xargs -n 1 sudo "$(command -v k3s)" crictl pull
+    kubectl --namespace "$OBS_NAMESPACE" patch serviceaccount default --type=merge \
+      --patch '{"automountServiceAccountToken":false}'
+    helm upgrade --install "$OBS_RELEASE" "${options[@]}" --wait --timeout 5m
+    ```
+
+**It worked if** you see `STATUS: deployed`, and all four claims are `Bound` in
+`kubectl --namespace "$OBS_NAMESPACE" get pvc`. [Open
+Grafana](../../../docs/guide/operations/monitoring.md#see-that-it-works). It lists 8 alarms now, and 14
+with the [six about certificates and searches](#alarms-about-certificates-and-searches). If you take
+datasets out by hand (`refresh.withdrawals: manual`), *Dataset visibility check stale* never ends, so
+silence it there. The dashboard **Defenses by layer** counts events by layer, including passed
+challenges. One request can count in more than one part.
+
+**Do you have the small monitoring already?** Then make only the volumes `qa=24 access=16` in step 1,
+and add `metrics: {quotaGiB: 4}` to your settings, because the volume of Prometheus keeps its size.
+
+You need the right to create a ClusterRole, which can only read the numbers of k3s, and in the
+namespace of the site one Role, one RoleBinding and one ConfigMap. Alloy reads the logs of its Pods,
+and the website reads the periods.
+
+Grafana has no address on the network, because whoever opens it also sees the logs.
+
+### Local volumes on one node
+
+If you have file systems of your own, mount them under `/srv/monitoring`, and leave out the commands
+from `fallocate` to `mount` in the commands for the volumes. Use a release name of at most 43
+characters. For another kind of storage, set `storageClassName`.
+
+## Change a setting
+
+Write it into the file with your settings, and update the monitoring. Its Pods start again, and the
+site goes on. The first file turns on what a new version has added:
 
 ```sh
-kubectl -n "$OBS_NAMESPACE" patch serviceaccount default --type=merge \
-  --patch '{"automountServiceAccountToken":false}'
-kubectl -n "$OBS_NAMESPACE" get serviceaccount default \
-  -o jsonpath='{.automountServiceAccountToken}{"\n"}'
+helm upgrade "$OBS_RELEASE" deploy/charts/observability --namespace "$OBS_NAMESPACE" \
+  --reset-then-reuse-values -f deploy/k3s/values-observability.yaml -f "$OBS_SITE_VALUES" \
+  --wait --timeout 5m
 ```
 
-You need the right to create one Role, one RoleBinding and one ConfigMap in the namespace of the
-site, because Alloy reads the logs of its Pods and the website reads the periods. With
-`deploy/k3s/values-metrics.yaml` instead, you get only Prometheus and Grafana.
+Whatever isn't in the file stays as it was installed. So to take a setting back, write its default
+from [values.yaml](values.yaml) into the file, and don't just delete the line. **A shorter
+`retentionDays` also deletes the older data,** soon after the update and for good. For a new version
+of the chart, [get its images first](../../../docs/guide/operations/monitoring.md#update-it).
 
-Grafana has no address on the network, because whoever opens it also sees the logs. Use
-`kubectl port-forward`. The dashboard **Defenses by layer** is a good start: it counts events by layer,
-including passed challenges. One request can count in more than one part.
+### Alarms about certificates and searches
 
-## Local volumes on one node
+Six alarms come before a certificate of the site ends, when Pods of the search aren't ready, and when
+many searches fail or give only plain results. They need the names of the Secrets that hold a
+certificate. This prints them as a line for your settings:
 
-k3s can run without a storage provisioner. The commands in [Monitor a small
-site](../../../docs/guide/operations/monitoring.md#3-give-each-program-a-disk-of-its-own) then make a
-file system of a fixed size and a PersistentVolume for each part. For the default 58 GiB, write
-`metrics=16 qa=24 access=16 grafana=2` into the line that begins with `for`. If you have file systems
-of your own, mount them under `/srv/monitoring` instead, and leave out the commands from `fallocate`
-to `mount`.
+```sh
+helm get values "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" --output json |
+  jq -r '[.inputs.catalogTLS, .inputs.gatewayTLS, .inputs.entryTLS, .entry.proxy.tls |
+    strings | select(. != "")] | "productHealth: {secretNames: \(.)}"'
+```
 
-Use a release name of at most 43 characters here. Check that all four claims are
-`Bound` with `kubectl --namespace "$OBS_NAMESPACE" get pvc`.
+Write the line into the file, in place of an older one, and [update the monitoring](#change-a-setting).
+Do this again when one of these Secrets gets another name. `install` gives a new name to every
+certificate that it renews.
+
+For the certificate of the machine in front, add `edgeTargets` to the same line, with one entry of
+`name`, `address`, `port` and `serverName`.
 
 ## Turn on more
 
 | What you want | Setting |
 | --- | --- |
 | Alarms by e-mail | `grafana.healthchecks.secret`, see [the steps](../../../docs/guide/operations/alarms-by-e-mail.md). It can't be combined with `grafana.alertRulesConfigMap`. |
-| Countries, without storing an address | `collectCountry` here, and `countryCollector.namespace` and `.release` in the chart of the site |
+| Countries, without storing an address | `collectCountry` and [the table of countries](#the-table-of-countries) here. In the chart of the site, `countryCollector.namespace` and `.release`. Leave these two out if the logs have the addresses. |
 | Requests with address and browser | `observability_access` in the [`entryPolicy`](../../../docs/guide/reference/limits.md#quotas) of the site |
 | Questions in full | `rawQuestionEvents` in the chart of the site |
-| Alarms before a certificate ends, when Pods of the search aren't ready, and when many searches fail or give only plain results | `productHealth.secretNames` with the Secrets of the site that hold a certificate. An empty list turns all of these alarms off. For the machine in front of the site also `productHealth.edgeTargets`, each with `name`, `address`, `port` and `serverName`. |
 | Disk space, including the disk with the images | [Set up the disk check on the host](../../../docs/guide/operations/open-to-visitors.md#set-up-the-checks-from-outside). |
 
 Before you collect addresses or full questions,
@@ -101,10 +136,9 @@ Before you collect addresses or full questions,
 
 ### Certificates of k3s
 
-`scrapeK3sCertificates=true` gives an alarm 90 and 14 days before the first certificate of k3s ends.
-Prometheus gets an account for it that can read only `/metrics` of the Kubernetes API. Whoever
-installs the chart must be allowed to create this cluster role. To see whether it works, ask
-Prometheus for the days that are left:
+With `scrapeK3sCertificates`, an alarm comes 90 and 14 days before the first certificate of k3s ends.
+Prometheus gets an account for it that can read only `/metrics` of the Kubernetes API. To see whether
+it works, ask Prometheus for the days that are left:
 
 ```text
 min(k3s_certificate_expiration_seconds) / 86400

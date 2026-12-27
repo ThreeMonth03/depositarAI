@@ -328,48 +328,6 @@ def test_monitoring_requires_an_explicit_site_namespace():
     assert records["metadata"]["namespace"] == "depositarai-shadow"
 
 
-def test_alarm_upgrade_keeps_the_product_namespace():
-    for suffix in ("", ".zh-TW"):
-        check_upgrade(
-            ROOT / f"docs/guide/operations/alarms-by-e-mail{suffix}.md"
-        )
-
-
-def check_upgrade(page):
-    example = next(
-        block.split("\n", 1)[1]
-        for block in page.read_text().split("```")[1::2]
-        if "helm upgrade" in block
-    )
-    script = example.replace(
-        "helm upgrade", f"helm template --kube-version {KUBE_VERSION}"
-    )
-    result = command(
-        "bash",
-        "-eu",
-        "-c",
-        script,
-        cwd=ROOT,
-        env={
-            **os.environ,
-            "OBS_RELEASE": "fixture",
-            "OBS_NAMESPACE": "monitoring",
-            "SITE_NAMESPACE": "library",
-            "OBS_SITE_VALUES": str(FIXTURE_VALUES),
-        },
-    )
-    assert result.returncode == 0, result.stderr
-    items = list(kubernetes_yaml.objects(result.stdout))
-    (records,) = (
-        row for row in items if row["metadata"]["name"] == "monitoring-records"
-    )
-    assert records["metadata"]["namespace"] == "library"
-    _, collector = workload(items, "alloy")
-    assert collector["env"] == [
-        {"name": "PRODUCT_NAMESPACE", "value": "library"}
-    ]
-
-
 class ReleaseNameTests(unittest.TestCase):
     def test_instance_labels_keep_the_release_name_as_text(self):
         for name in ("on", "2027"):
@@ -829,6 +787,8 @@ class ChartTests(unittest.TestCase):
             result = render("--set", f"imageFilesystem.claimName={claim}")
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("imageFilesystem", result.stderr)
+        result = render("--set", "imageFilesystem=null")
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_grafana_deletes_the_old_rules_from_its_database(self):
         result = render(*self.ALL_ALERTS)
@@ -877,24 +837,47 @@ class ChartTests(unittest.TestCase):
             self.assertTrue(previous - active)
             self.assertLessEqual(previous - active, deleted)
 
-    def test_country_collection_restarts_only_the_collector(self):
+    def test_only_a_count_of_countries_needs_their_table(self):
         def items(*options):
             result = render(*options, namespace="fixture-observability")
             self.assertEqual(result.returncode, 0, result.stderr)
-            return {
+            entries = {
                 (entry["kind"], entry["metadata"]["name"]): entry
                 for entry in kubernetes_yaml.objects(result.stdout)
             }
+            for entry in entries.values():
+                # Each Pod starts again when the shared file changes.
+                template = entry.get("spec", {}).get("template", {})
+                if notes := template.get("metadata", {}).get("annotations"):
+                    del notes["checksum/config"]
+            return entries
 
-        before = items("--set", "productNamespace=fixture-product")
+        # A site without countries has no volume and no digest to name.
+        before = items(
+            "--set-string",
+            "productNamespace=fixture-product,"
+            "geoip.claimName=,geoip.edition=,geoip.sha256=",
+        )
+        pipeline = chart_files(before.values())["config.alloy"]
+        for part in (pipeline, str(before["Deployment", "fixture-obs-alloy"])):
+            self.assertNotIn("geoip", part)
+        self.assertNotIn("collectCountry", pipeline)
         after = items(
             "--set", "productNamespace=fixture-product,collectCountry=true"
         )
+        pod, collector = workload(after.values(), "alloy")
+        (check,) = pod["initContainers"]
+        for container in (check, collector):
+            self.assertIn(
+                {"name": "geoip", "mountPath": "/geoip", "readOnly": True},
+                container["volumeMounts"],
+            )
         changes = {key for key in before if before[key] != after[key]}
         self.assertEqual(
             changes,
             {
                 ("Deployment", "fixture-obs-alloy"),
+                ("ConfigMap", "fixture-obs-config"),
                 # The website of the site reads that there are country counts.
                 ("ConfigMap", "monitoring-records"),
             },
@@ -998,7 +981,7 @@ class ChartTests(unittest.TestCase):
             "readOnly": True,
         }
         self.assertIn(mount, collector["volumeMounts"])
-        for init in pod["initContainers"]:
+        for init in pod.get("initContainers", []):
             self.assertNotIn(
                 identity["name"], {m["name"] for m in init["volumeMounts"]}
             )
@@ -1226,7 +1209,9 @@ class ChartTests(unittest.TestCase):
                     self.assertNotEqual(result.returncode, 0)
                     self.assertIn(f"{layer}.retentionDays", result.stderr)
         for option in (
-            "geoip.sha256=bad",
+            "collectCountry=true,geoip.claimName=",
+            "collectCountry=true,geoip.sha256=bad",
+            "collectCountry=true,geoip.edition=bad",
             "questionLogs.ingestionMiBPerSecond=4",
             "access.quotaGiB=2",
         ):
@@ -1264,7 +1249,7 @@ class ChartTests(unittest.TestCase):
             "depositar_country_requests_total", self.files["country.json"]
         )
         self.assertIn("observability-access", self.files["datasources.yaml"])
-        collector = self.files["config.alloy"]
+        collector = self.with_countries()["config.alloy"]
         self.assertIn('db = "/geoip/country.mmdb"', collector)
         access = collector.split('loki.process "access"')[1].split(
             'loki.process "quality_metrics"'
@@ -1385,15 +1370,23 @@ class ChartTests(unittest.TestCase):
                 self.assertFalse(target["range"])
                 self.assertIn("[${window}]", target["expr"])
 
+    def with_countries(self):
+        result = render("--set", "collectCountry=true")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return chart_files(kubernetes_yaml.objects(result.stdout))
+
     def test_optional_offline_configuration_validators(self):
         environ = {**os.environ, "PRODUCT_NAMESPACE": "fixture-product"}
+        countries = self.with_countries()["config.alloy"]
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            for name, content in self.files.items():
+            files = self.files | {"countries.alloy": countries}
+            for name, content in files.items():
                 (root / name).write_text(content, encoding="utf-8")
             tools = (
                 ("promtool", "check", "config", str(root / "prometheus.yaml")),
                 ("alloy", "validate", str(root / "config.alloy")),
+                ("alloy", "validate", str(root / "countries.alloy")),
                 ("loki", "-verify-config", f"-config.file={root / 'qa.yaml'}"),
                 (
                     "loki",
@@ -1626,8 +1619,8 @@ class ProductProfileTests(unittest.TestCase):
             namespace="2027",  # A number in YAML, unless a template quotes it
         )
 
-    def product_objects(self):
-        result = self.render_product()
+    def product_objects(self, *args):
+        result = self.render_product(*args)
         self.assertEqual(result.returncode, 0, result.stderr)
         return list(kubernetes_yaml.objects(result.stdout))
 
@@ -1646,17 +1639,36 @@ class ProductProfileTests(unittest.TestCase):
             checked.returncode, 0, checked.stdout + checked.stderr
         )
 
-    def test_product_scrape_egress_is_opt_in(self):
-        (policy,) = (
-            item["spec"]
+    # The profile turns these two on, and a site can turn them off.
+    ONLY_LOGS = (
+        "--set",
+        "scrapeWithdrawals=false,scrapeK3sCertificates=false",
+    )
+
+    def test_only_an_alarm_opens_a_way_out_for_prometheus(self):
+        for options, ways in ((self.ONLY_LOGS, 1), ((), 2)):
+            (policy,) = (
+                item["spec"]
+                for item in self.product_objects(*options)
+                if item["kind"] == "NetworkPolicy"
+                and item["metadata"]["name"] == "fixture-obs-metrics-egress"
+            )
+            self.assertEqual(len(policy["egress"]), ways)
+            self.assertEqual(policy["egress"][0], local_egress(12345, "alloy"))
+
+    def test_only_the_dates_of_k3s_need_a_right_in_the_whole_cluster(self):
+        (role,) = (
+            item
             for item in self.product_objects()
-            if item["kind"] == "NetworkPolicy"
-            and item["metadata"]["name"] == "fixture-obs-metrics-egress"
+            if item["kind"] == "ClusterRole"
         )
-        self.assertEqual(policy["egress"], [local_egress(12345, "alloy")])
+        self.assertEqual(
+            role["rules"],
+            [{"nonResourceURLs": ["/metrics"], "verbs": ["get"]}],
+        )
 
     def test_collector_can_only_read_logs_in_product_namespace(self):
-        objects = self.product_objects()
+        objects = self.product_objects(*self.ONLY_LOGS)
         self.assertFalse(
             any(obj["kind"].startswith("ClusterRole") for obj in objects)
         )

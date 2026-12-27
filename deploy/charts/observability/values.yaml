@@ -2,15 +2,15 @@
 # alarms of scrapeWithdrawals. If you collect logs, also set
 # monitoringKeepsLogs in the settings of the site, for its privacy page.
 collectLogs: true
-# Count visits by country, without storing an address. Needs collectLogs, and
-# countryCollector in the settings of the site.
+# Count visits by country, without storing an address. Needs collectLogs, the
+# table in geoip, and countryCollector in the settings of the site.
 collectCountry: false
 # Its volumes need a real size limit. README.md shows how to make them.
 storageClassName: observability-quota
 # Select the site's Pods by their application label. New sites use depositarai.
 # Older sites keep depositarai-shadow so their Services still select them.
 productPodSelector: app.kubernetes.io/name in (depositarai,depositarai-shadow)
-# Set the site namespace on every upgrade, also for metrics alone.
+# The namespace of the site, also for metrics alone.
 productNamespace: ""
 # With true, there are alarms when the site stops checking for withdrawn
 # datasets, and when a model hangs. Needs withdrawals.metricsNamespace and
@@ -25,7 +25,8 @@ apiServer:
   port: 0
 
 # How long each store keeps its data, and how large its volume is. If a volume
-# fills up, the oldest data goes earlier.
+# fills up, the oldest data goes earlier. A shorter period also deletes the
+# older data, for good.
 metrics:
   retentionDays: 395
   quotaGiB: 16
@@ -42,7 +43,7 @@ access:
   quotaGiB: 16
   ingestionMiBPerSecond: 0.05
 
-# Needed for collectLogs: the volume with country.mmdb, the month of its
+# Needed for collectCountry: the volume with country.mmdb, the month of its
 # release and the SHA-256 of the file.
 geoip:
   claimName: depositarai-observability-country
@@ -78,8 +79,8 @@ images:
 # aren't ready, and when many searches fail or give only plain results. Needs
 # collectLogs.
 productHealth:
-  # The Secrets of the site that hold a certificate. An empty list turns all of
-  # these alarms off.
+  # The Secrets of the site that hold a certificate. README.md has a command
+  # that finds them. An empty list turns all of these alarms off.
   secretNames: []
   # Certificates of the machine in front, if you have one. Each entry has a
   # name, an IPv4 address, a port and the serverName of the certificate.
