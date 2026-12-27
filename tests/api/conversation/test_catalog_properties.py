@@ -133,6 +133,62 @@ def _groups(catalog, filters):
     return matched, unknown
 
 
+def test_unfiltered_total_uses_the_catalog_size():
+    bundle, withdrawn = _catalog([([], None, None, False)] * 20)
+    withdrawn.update((bundle.documents[0]["dataset_id"], "absent"))
+    with (
+        _sealed((bundle, withdrawn)),
+        patch.object(
+            periods, "_candidates", wraps=periods._candidates
+        ) as candidates,
+        patch.object(periods, "_total", wraps=periods._total) as total,
+    ):
+        periods.count_catalog(
+            SETTINGS, SearchState(), periods.CountTopic(), "count", 1, ""
+        )
+    total.assert_called_once_with(19, 0, "", 1)
+    candidates.assert_not_called()
+
+
+def test_reference_count_reads_only_the_named_datasets():
+    bundle, withdrawn = _catalog([(["CSV"], None, None, False)] * 20)
+    keys = list(bundle.by_id)
+    withdrawn.add(keys[1])
+    topic = periods.CountTopic(reference_ids=(keys[0], keys[1], keys[0]))
+    with (
+        _sealed((bundle, withdrawn)),
+        patch.object(periods, "_total", wraps=periods._total) as total,
+        patch.object(
+            periods.CountTopic, "matches", side_effect=topic.matches
+        ) as matches,
+    ):
+        periods.count_catalog(
+            SETTINGS, SearchState(), topic, "count", 1, "reference"
+        )
+    total.assert_called_once_with(1, 0, "reference", 1)
+    assert matches.call_count <= 1
+
+
+def test_count_checks_conditions_only_on_topic_matches():
+    catalog = _catalog([(["CSV"], None, None, False)] * 20)
+    state = SearchState(browse=True, formats=formats(["CSV"]))
+    with (
+        _sealed(catalog),
+        patch.object(
+            periods, "condition_parts", wraps=periods.condition_parts
+        ) as checks,
+    ):
+        periods.count_catalog(
+            SETTINGS,
+            state,
+            periods.CountTopic(("station 19",)),
+            "count",
+            1,
+            "",
+        )
+    assert checks.call_count == 1
+
+
 def _edit(state, edit):
     request = ConditionEditRequest(state=state, edit=edit)
     return request.plan().apply(state)

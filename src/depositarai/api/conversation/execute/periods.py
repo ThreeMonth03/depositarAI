@@ -1,5 +1,7 @@
 """Bind relative selections to a public record and its verified period."""
 
+from __future__ import annotations
+
 import re
 import unicodedata
 from calendar import monthrange
@@ -429,8 +431,10 @@ def _browse_filters(settings: Settings, state: SearchState):
     return _BrowseFilters(parsed, applied, conditions, area_ids)
 
 
-def _browse_candidates(
-    settings: Settings, state: SearchState, within: SearchState | None = None
+def _browse_selection(
+    settings: Settings,
+    state: SearchState,
+    within: SearchState | None = None,
 ):
     """Prepare one selection before pagination, including unknowns."""
     bundle = sealed_bundle(settings)
@@ -444,8 +448,10 @@ def _browse_candidates(
             return None
     excluded = withdrawals(settings).ids
     inspect_target(bundle, filters.conditions, filters.area_ids, excluded)
-    candidates = _candidates(bundle, filters, excluded, previous)
-    return bundle, filters, excluded, candidates
+    groups = [
+        group for group in (filters, previous) if group and group.conditions
+    ]
+    return bundle, filters, excluded, groups
 
 
 _PUBLISHER = next(choice for choice in CHOICES if choice.name == "publisher")
@@ -585,15 +591,31 @@ def count_catalog(
     within: SearchState | None = None,
 ):
     """Count the whole catalog. `basis` names what was counted."""
-    selection = _browse_candidates(settings, as_browse(state), within)
+    selection = _browse_selection(settings, as_browse(state), within)
     if selection is None or selection[1].missing:
         raise EligibilityError("count conditions unavailable")
-    bundle, _, excluded, candidates = selection
+    bundle, _, excluded, groups = selection
+    if kind == "count" and not (groups or topic.forms or topic.reference_ids):
+        count = len(bundle.documents) - len(bundle.by_id.keys() & excluded)
+        answer = _total(count, 0, basis, lang)
+    else:
+        candidates = _candidates(bundle, excluded, groups, topic)
+        answer = _summarize_count(bundle, candidates, kind, lang, basis)
+    if withdrawals(settings).ids != excluded:
+        raise EligibilityError("withdrawals changed during count")
+    return answer
+
+
+def _summarize_count(
+    bundle: CatalogBundle,
+    candidates: Iterable[tuple[bool, Mapping[str, Any]]],
+    kind: str,
+    lang: int,
+    basis: str,
+):
     rows = []
     unknown = 0
     for match, doc in candidates:
-        if not topic.matches(doc):
-            continue
         if match:
             rows.append(bundle.condition_metadata[doc["dataset_id"]])
         else:
@@ -603,8 +625,6 @@ def count_catalog(
         answer += ("", " ")[lang] + _publishers(rows, lang)
     elif rows and kind == "years":
         answer += ("", " ")[lang] + _years(rows, lang)
-    if withdrawals(settings).ids != excluded:
-        raise EligibilityError("withdrawals changed during count")
     return answer
 
 
@@ -616,10 +636,14 @@ def browse_search(
     context: dict[str, str] | None,
 ):
     """Select matches first, then unconfirmed rows, newest in each group."""
-    selection = _browse_candidates(settings, state)
+    selection = _browse_selection(settings, state)
     if selection is None:
         return None
-    bundle, filters, _, candidates = selection
+    bundle, filters, excluded, groups = selection
+    # Never turn a failed only filter into a list of the entire catalog.
+    if filters.missing and not groups:
+        return None
+    candidates = _candidates(bundle, excluded, groups)
 
     def priority(item: tuple[bool, Mapping[str, Any]]):
         matched, row = item
@@ -644,20 +668,23 @@ def browse_search(
 
 def _candidates(
     bundle: CatalogBundle,
-    filters: _BrowseFilters,
     excluded: frozenset[str],
-    previous: _BrowseFilters | None,
+    groups: Sequence[_BrowseFilters],
+    topic: CountTopic | None = None,
 ):
     metadata = bundle.condition_metadata
-    # Never turn a failed only filter into a list of the entire catalog.
-    if filters.missing and not filters.conditions:
-        return
-    groups = [
-        group for group in (filters, previous) if group and group.conditions
-    ]
-    for row in bundle.documents:
+    documents = bundle.documents
+    if topic and topic.reference_ids:
+        documents = tuple(
+            bundle.by_id[key]
+            for key in dict.fromkeys(topic.reference_ids)
+            if key in bundle.by_id
+        )
+    for row in documents:
         key = row["dataset_id"]
-        if key in excluded:
+        if key in excluded or (
+            topic and topic.forms and not topic.matches(row)
+        ):
             continue
         if not groups:
             yield True, row
