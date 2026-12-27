@@ -40,6 +40,7 @@ import {
   MAX_QUERY_LENGTH,
   queryTooLong,
   questionTexts,
+  questionWithoutQuotes,
 } from "./question-texts";
 import { useReloadStorage } from "./reload-storage";
 import {
@@ -942,10 +943,11 @@ export function useSearchSession(
     drafting: draftMode(),
     alternate,
     swap,
-    editQuestion: (text: string, exact = false) => {
-      if (exact && alternate?.isDraft) return text;
+    editQuestion: (text: string, phrase?: string) => {
+      const edited = questionWithoutQuotes(boxText(), phrase);
+      if (edited) return edited;
       return swap(
-        !exact && alternate && !alternate.isDraft
+        !phrase && alternate && !alternate.isDraft
           ? alternate
           : { text, agent, isDraft: false },
       );

@@ -896,7 +896,7 @@ export function Results({
       <ResultNotices
         editor={conditionEditor}
         result={result}
-        unconfirmed={sections.conditioned && filters.unconfirmed}
+        unconfirmed={filters.unconfirmed}
         canRestore={Boolean(canRestore)}
       />
       <ConditionChanges

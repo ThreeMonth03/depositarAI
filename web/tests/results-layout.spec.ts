@@ -31,6 +31,7 @@ for (const failed of [true, false]) {
     await page.goto("/?lang=en");
     await askForData(page, "NASA");
     await searchEnded(page, 1);
+    await expect(page.locator(".result-count")).toHaveText("0");
     await expect(page.getByText(/couldn’t be translated/)).toHaveCount(
       failed ? 1 : 0,
     );
@@ -79,11 +80,19 @@ test("removing one pair edits the question and keeps the draft and filters", asy
   const button = current.getByRole("button", {
     name: "Remove quotation marks",
   });
+  await page.getByRole("button", { name: "Edit this question" }).click();
+  await box.fill(question + " since 2020 near Tainan");
   await button.press("Enter");
   await expect(box).toBeFocused();
-  await expect(box).toHaveValue('Find river study in "CSV"');
+  await expect(box).toHaveValue(
+    'Find river study in "CSV" since 2020 near Tainan',
+  );
   await expect(current.locator(".conditions")).toContainText("CSV");
   expect(posts).toBe(1);
+  await page.getByRole("button", { name: /Edit draft/ }).click();
+  await expect(box).toHaveValue("Lake data");
+  await button.click();
+  await expect(box).toHaveValue('Find river study in "CSV"');
   await page.getByRole("button", { name: /Edit draft/ }).click();
   await expect(box).toHaveValue("Lake data");
 });

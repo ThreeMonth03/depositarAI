@@ -130,6 +130,10 @@ test("only a single reported pair in the original question can be removed", () =
     'Find river study from "Water Office" in "CSV"',
   );
   expect(view("找「水質」和『河川』", ["河川"])).toBe("找「水質」和河川");
+  expect(view('2024"water quality"data', ["water quality"])).toBe(
+    "2024 water quality data",
+  );
+  expect(view("找「水質」資料", ["水質"])).toBe("找水質資料");
   expect(view(question, [])).toBeUndefined();
   expect(view(question, ["river study", "water"])).toBeUndefined();
   expect(view(question, ["river"])).toBeUndefined();
@@ -290,6 +294,17 @@ test("only loading more keeps the changes from the last search", () => {
     changes,
   );
   expect(withShownChanges(result, messages).changes).toBeUndefined();
+});
+
+test("only conditioned results can be all unconfirmed", () => {
+  const message = listMessage(1);
+  const list = message.result.search!;
+  for (const card of list.cards) card.condition_status = "unknown";
+  const unconfirmed = () =>
+    selectTurns([message]).results.get("1")?.filters.unconfirmed;
+  expect(unconfirmed()).toBe(true);
+  list.applied_conditions = null;
+  expect(unconfirmed()).toBe(false);
 });
 
 test("views share one grouping and keep distinct newest turns", () => {

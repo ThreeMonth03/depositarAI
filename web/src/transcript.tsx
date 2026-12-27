@@ -170,7 +170,7 @@ function headingLabel(source: SearchMessage, m: Messages) {
 
 type Actions = {
   disabled: boolean;
-  fillQuery: (text: string, exact?: boolean) => void;
+  fillQuery: (text: string, phrase?: string) => void;
   searchInstead: (text: string) => Promise<boolean>;
   searchAnyway: (text: string, token: string) => Promise<boolean>;
 };
@@ -413,7 +413,8 @@ export function Transcript({
         onRelax={
           question
             ? (edited) => {
-                fillQuery(edited ?? question, edited !== undefined);
+                const phrase = edited && view.sections.missingPhrase;
+                fillQuery(edited ?? question, phrase);
               }
             : undefined
         }

@@ -15,11 +15,13 @@ export function questionWithoutQuotes(question?: string, phrase?: string) {
     .filter(([pair]) => pair.slice(1, -1).trim() === phrase);
   if (matches.length !== 1) return undefined;
   const { index, 0: pair } = matches[0];
-  return (
-    question.slice(0, index) +
-    pair.slice(1, -1) +
-    question.slice(index + pair.length)
-  );
+  const before = question.slice(0, index);
+  const inside = pair.slice(1, -1);
+  const after = question.slice(index + pair.length);
+  const word = /[\p{Script=Latin}\p{N}]/u;
+  const gap = (left: string, right: string) =>
+    word.test(left.slice(-1)) && word.test(right.slice(0, 1)) ? " " : "";
+  return before + gap(before, inside) + inside + gap(inside, after) + after;
 }
 
 function citationId(value: unknown): string | null {
