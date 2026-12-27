@@ -311,7 +311,8 @@ incident in a private place.
 
 Dependabot opens a pull request for each security update at once, and one for each group of
 version updates every month. The images of the models, the packages of the reranker and Playwright
-have groups of their own, because they wait for a release or for work by hand. For each of them:
+have groups of their own. Check that Playwright's image and npm versions match.
+For each group:
 
 1. Look at what changed upstream, and at the new version in the lock file.
 2. Add the four sections to the text. Link security updates to

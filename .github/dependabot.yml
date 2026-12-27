@@ -1,9 +1,17 @@
 version: 2
+multi-ecosystem-groups:
+  playwright:
+    schedule:
+      interval: monthly
+    labels: [dependencies, "area:frontend", "priority:P3"]
+    rebase-strategy: disabled
 # A dependency joins the first group that names it. An update that a person must
 # finish, or that waits for a release of its own, has its own group, so that the
 # others don't wait for it.
 updates:
   - package-ecosystem: npm
+    multi-ecosystem-group: playwright
+    patterns: ["@playwright/test"]
     directories:
       - /web
       - /scripts/ci/source/jscpd
@@ -23,13 +31,10 @@ updates:
     rebase-strategy: disabled
     labels: [dependencies, "area:frontend", "priority:P3"]
     groups:
-      # Each version of Playwright needs its Chromium in tools.env.
-      playwright:
-        applies-to: version-updates
-        patterns: ["@playwright/test"]
       npm:
         applies-to: version-updates
         patterns: ["*"]
+        exclude-patterns: ["@playwright/test"]
 
   - package-ecosystem: github-actions
     directory: /
@@ -46,6 +51,8 @@ updates:
         patterns: ["*"]
 
   - package-ecosystem: docker
+    multi-ecosystem-group: playwright
+    patterns: ["mcr.microsoft.com/playwright"]
     directories:
       - /deploy/docker/api
       - /deploy/docker/ci
@@ -99,6 +106,7 @@ updates:
       docker:
         applies-to: version-updates
         patterns: ["*"]
+        exclude-patterns: ["mcr.microsoft.com/playwright"]
 
   - package-ecosystem: uv
     directory: /dependencies

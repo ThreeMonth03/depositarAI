@@ -11,6 +11,7 @@ from unittest.mock import Mock
 import pytest
 import yaml
 
+from depositarai.operations import dockerfile
 from scripts.ci.runner import ci_image
 
 
@@ -195,6 +196,9 @@ def registry_step(tmp_path):
     for name in (
         "scripts/ci/runner/ci-image.sh",
         "scripts/ci/runner/ci-image-publish.sh",
+        "src/depositarai/operations/dockerfile.py",
+        "src/depositarai/operations/shared/paths.py",
+        "deploy/docker/ci/Dockerfile",
         "scripts/ci/install/tools.env",
     ):
         put(checkout, name, (ci_image.ROOT / name).read_text())
@@ -207,6 +211,7 @@ def registry_step(tmp_path):
     for name in (
         "src/depositarai/__init__.py",
         "src/depositarai/operations/__init__.py",
+        "src/depositarai/operations/shared/__init__.py",
     ):
         put(checkout, name, "")
     put(
@@ -299,6 +304,11 @@ def test_only_main_hands_on_a_new_image_to_be_signed(
 ):
     result, output = registry_step(ref, may_push="true", **options)
     assert result.returncode == 0, result.stderr
+    if built:
+        builder = dockerfile.base(
+            "deploy/docker/ci/Dockerfile", "buildkit-base"
+        )
+        assert f"image={builder}" in result.stdout
     expected = f"image=ghcr.io/example/depositarai-ci@{DIGEST}\n"
     if signs := built and ref == MAIN:
         expected += f"new_digest={DIGEST}\n"

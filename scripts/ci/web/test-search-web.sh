@@ -63,7 +63,8 @@ if [[ "$job" == website-fixture ]]; then
   build_images "$PWD"
   exit 0
 fi
-browser_image='mcr.microsoft.com/playwright:v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe'
+browser_image=$(python3 -B -m depositarai.operations.dockerfile \
+  deploy/docker/ci/Dockerfile playwright-base)
 if [[ "$job" == @(website-nginx|entry-policy) ]]; then
   # Start the bounded image check and download while the other steps run.
   python3 -B scripts/ci/images/registry.py background-pull "$browser_image" &

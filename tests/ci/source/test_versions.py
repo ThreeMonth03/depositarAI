@@ -1,5 +1,6 @@
 """Check that each version has one home, and compare the needed copies."""
 
+import json
 import re
 import subprocess
 from collections import Counter
@@ -169,6 +170,29 @@ def test_ci_uses_the_extractors_jdk():
     major = jdk("extractor").split(":")[1].split("-")[0]
     source = (ROOT / "deploy/docker/extractor/Dockerfile").read_text()
     assert re.findall(r"\bjavac --release (\d+)\b", source) == [major]
+
+
+def test_playwright_image_matches_the_locked_test_runner():
+    image = dockerfile.base("deploy/docker/ci/Dockerfile", "playwright-base")
+    repository, _, tag = image.partition(":")
+    assert repository == "mcr.microsoft.com/playwright"
+    version = re.fullmatch(r"v(\d+\.\d+\.\d+)-noble@sha256:.*", tag)[1]
+    project = json.loads((ROOT / "web/package.json").read_text())
+    assert project["devDependencies"]["@playwright/test"] == version
+    packages = json.loads((ROOT / "web/package-lock.json").read_text())
+    for name in ("@playwright/test", "playwright", "playwright-core"):
+        entry = packages["packages"][f"node_modules/{name}"]
+        assert entry["version"] == version
+        assert entry["integrity"].startswith("sha512-")
+
+    config = yaml.safe_load((ROOT / ".github/dependabot.yml").read_text())
+    assert "playwright" in config["multi-ecosystem-groups"]
+    members = {
+        item["package-ecosystem"]: item["patterns"]
+        for item in config["updates"]
+        if item.get("multi-ecosystem-group") == "playwright"
+    }
+    assert members == {"npm": ["@playwright/test"], "docker": [repository]}
 
 
 def test_dependabot_updates_every_folder_with_pins():

@@ -171,10 +171,56 @@ def test_pictures_are_copied_with_their_folders(tmp_path, monkeypatch):
     assert copy.read_bytes() == b"picture"
 
 
+@pytest.mark.parametrize(
+    ("revision", "version", "success"),
+    [
+        ("123", "1.2.3.4", True),
+        ("456", "1.2.3.4", False),
+        ("123", "1.2.3.5", False),
+    ],
+)
+def test_browser_specs_use_the_build_playwright_expects(
+    tmp_path, revision, version, success
+):
+    script = tmp_path / ci_image_run.WEB_SPEC
+    script.parent.mkdir(parents=True)
+    shutil.copyfile(ROOT / ci_image_run.WEB_SPEC, script)
+    browsers = tmp_path / "web/node_modules/playwright-core/browsers.json"
+    browsers.parent.mkdir(parents=True)
+    browsers.write_text(
+        '{"browsers":[{"name":"chromium-headless-shell",'
+        '"browserVersion":"1.2.3.4","revision":"123"}]}'
+    )
+    shell = (
+        tmp_path
+        / f"chromium_headless_shell-{revision}"
+        / "chrome-headless-shell-linux64/chrome-headless-shell"
+    )
+    shell.parent.mkdir(parents=True)
+    shell.write_text(f"#!/bin/sh\necho Chromium {version}\n")
+    shell.chmod(0o755)
+    npm = tmp_path / "npm"
+    npm.write_text('#!/bin/sh\necho "$1"\n')
+    npm.chmod(0o755)
+    done = subprocess.run(
+        ["bash", script],
+        cwd=tmp_path,
+        env={
+            **os.environ,
+            "PATH": f"{tmp_path}:{os.environ['PATH']}",
+            "PLAYWRIGHT_BROWSERS_PATH": str(tmp_path),
+        },
+        capture_output=True,
+        text=True,
+    )
+    assert (done.returncode == 0) is success, done.stderr
+    assert ("test" in done.stdout) is success
+
+
 def test_a_failed_browser_check_leaves_no_old_pictures(tmp_path):
-    for name in (ci_image_run.WEB_SPEC, "scripts/ci/install/tools.env"):
-        (tmp_path / name).parent.mkdir(parents=True)
-        shutil.copyfile(ROOT / name, tmp_path / name)
+    script = tmp_path / ci_image_run.WEB_SPEC
+    script.parent.mkdir(parents=True)
+    shutil.copyfile(ROOT / ci_image_run.WEB_SPEC, script)
     old = tmp_path / "web/test-results/home.png"
     browsers = tmp_path / "web/node_modules/playwright-core/browsers.json"
     for path in (old, browsers):

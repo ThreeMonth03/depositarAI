@@ -368,6 +368,11 @@ class WebsiteScriptTests(unittest.TestCase):
         browser = next(
             i for i, (_, args) in enumerate(calls) if args[-1:] == ["test"]
         )
+        image = dockerfile.base(
+            "deploy/docker/ci/Dockerfile", "playwright-base"
+        )
+        self.assertEqual(image, calls[browser][1][-3])
+        self.assertEqual([["pull", image]], docker_calls(calls, "pull"))
         self.assertLess(kinds.index("pull-completed"), browser)
         self.assertEqual(
             1, sum("background-pull" in args for _, args in calls)
