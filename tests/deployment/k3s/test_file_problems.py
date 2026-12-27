@@ -79,6 +79,17 @@ class FileProblems(SyncFixture):
         self.assertIn("File reading is off", self.report())
         self.assertIn("--cause failed", self.report())
 
+    def test_missing_history_cannot_claim_a_clean_night(self):
+        self.catalog(dataset())
+        self.assertIn("files.json", self.report())
+        self.assertNotIn("No problems found", self.report())
+        report = self.report("--json")
+        self.assertFalse(report["has_attempts_file"])
+        active = json.loads((self.root / record.STATE).read_bytes())["active"]
+        self.assertEqual(active["manifest"], report["catalog_manifest_sha256"])
+        self.config.unlink()
+        self.assertIn("refresh-settings.json", self.report(code=1))
+
     def test_disabled_reading_reports_only_saved_evidence(self):
         file = file_entry(1)
         self.catalog(dataset(resources=[file]))
@@ -86,7 +97,7 @@ class FileProblems(SyncFixture):
         save(self.config, {**config, "files": {"per_night": 0}})
         self.assertFalse(self.report("--json")["reading_enabled"])
         self.assertIn("File reading is off", self.report())
-        self.assertNotIn("No file problems found", self.report())
+        self.assertNotIn("No problems found", self.report())
         self.assertNotIn("--cause", self.report())
         save(self.memory, {"tried": {file["id"]: attempt(file, "empty")}})
         report = self.report("--cause", "empty", "--json")

@@ -984,6 +984,10 @@ def test_a_failed_withdrawal_names_its_cause(withdraw, broken, stage, cause):
     assert (report["stage"], report["cause"]) == (stage, cause)
     page = "withdraw-a-dataset.md#if-it-cant-be-taken-out"
     assert page in report["next_step"]
+    if cause == "settings_unreadable":
+        assert "refresh-settings.json" in report["next_step"]
+    if cause == "site_differs_from_record":
+        assert "refresh.json" in report["next_step"]
 
 
 def test_a_damaged_catalog_is_a_cause_too(withdraw, tmp_path, monkeypatch):

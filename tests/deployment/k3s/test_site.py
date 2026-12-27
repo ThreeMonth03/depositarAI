@@ -585,7 +585,31 @@ def test_wrong_manifest_does_not_supply_a_date(site, capsys):
     data = json.loads(site.config.read_bytes())
     data["seed"]["manifest"] = "1" * 64
     site.write(site.config, data)
-    assert report(capsys)["catalog_day"] is None
+    result = report(capsys)
+    assert result["catalog_day"] is None
+    assert "refresh.json" in result["hint"]
+
+
+def test_site_distinguishes_missing_settings_from_an_old_record(site, capsys):
+    site.slot = SLOT
+    site.write(
+        site.root / record.STATE,
+        {
+            "active": site.seed,
+            "service_uid": "route",
+            "retiring": {"slot": SLOT},
+        },
+    )
+    result = report(capsys)
+    assert result["slot"] == SLOT
+    assert result["pending"] is None and not result.get("retiring")
+    assert "refresh.json" in result["hint"]
+    site.config.unlink()
+    (site.root / record.STATE).unlink()
+    site.root.rmdir()
+    result = report(capsys)
+    assert result["slot"] == SLOT
+    assert "refresh-settings.json" in result["hint"]
 
 
 def test_wrong_site_does_not_supply_a_refresh(site, capsys):

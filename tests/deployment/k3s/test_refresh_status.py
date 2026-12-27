@@ -69,6 +69,23 @@ def site(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize(
+    "flag", ["--record-scheduled-result", "--resume", "--use-previous"]
+)
+def test_missing_settings_are_named_before_recovery(site, capsys, flag):
+    site.config.unlink()
+    assert refresh.main([str(site.config), flag]) == 1
+    output = capsys.readouterr()
+    result = json.loads(output.out)
+    assert "refresh-settings.json" in result["next_step"]
+    assert "rollback" not in output.err
+    if flag == "--record-scheduled-result":
+        saved = json.loads(site.status_file.read_bytes())
+        assert saved["next_step"] == result["next_step"]
+    else:
+        assert result["next_step"] in output.err
+
+
+@pytest.mark.parametrize(
     ("result", "exit_code", "code"),
     [
         ({"status": "refreshed"}, 0, "ok"),

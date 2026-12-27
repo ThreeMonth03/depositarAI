@@ -111,6 +111,7 @@ def routed_inputs(
         if pending["slot"] == slot:
             active, other = pending, active
     else:
+        record.require_current(journal, service)
         other = record.rollback_catalog(journal)
     refresh_cluster.check(active["slot"] == slot)
     refresh_cluster.check(

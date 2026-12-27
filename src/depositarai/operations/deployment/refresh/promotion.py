@@ -29,11 +29,15 @@ def promote(
         before["rejected_catalogs"] = state["rejected_catalogs"].copy()
     try:
         progress.stage = "switch_route"
-        cluster.switch(service, active["slot"], candidate["slot"])
+        switch = cluster.switch(service, active["slot"], candidate["slot"])
         progress.stage = "verify_route"
         cluster.verify_route(candidate, state["service_uid"])
         progress.stage = "commit"
-        state.update(active=state.pop("pending"), previous=active)
+        state.update(
+            active=state.pop("pending"),
+            previous=active,
+            catalog_switch={"slot": candidate["slot"], "id": switch},
+        )
         resume(state)
         if "returning" in state:
             del state["returning"]

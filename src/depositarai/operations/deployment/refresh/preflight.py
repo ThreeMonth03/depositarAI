@@ -24,9 +24,10 @@ from .cluster import (
 from .record import (
     API,
     RefreshStateError,
-    initial_catalog,
+    first_state,
     read_record,
     require_clear_journal,
+    require_current,
 )
 
 
@@ -59,14 +60,16 @@ def read_state(
     rollback: bool = False,
 ):
     try:
-        return read_record(fd)
+        state = read_record(fd)
     except FileNotFoundError:
         if rollback:
             raise RefreshStateError("k3s_refresh_journal_missing") from None
-        return {
-            "active": initial_catalog(cfg["seed"]),
-            "service_uid": cluster.get("service", API)["metadata"]["uid"],
-        }
+        return first_state(cfg["seed"], cluster.get("service", API))
+    if "pending" not in state:
+        state["catalog_switch"] = require_current(
+            state, cluster.get("service", API)
+        )
+    return state
 
 
 def check_refresh_tls(cluster: Cluster, cfg: Mapping[str, Any]):

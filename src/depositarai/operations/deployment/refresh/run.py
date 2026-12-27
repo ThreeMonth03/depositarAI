@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from depositarai import private_io
+from depositarai.catalog.errors import BundleError
 from depositarai.operations import refresh_policy
 from depositarai.operations.catalog.errors import (
     BulkWriteError,
@@ -24,6 +25,7 @@ from depositarai.operations.documents.pending_extraction import (
 from depositarai.operations.metadata_sync import (
     failures,
 )
+from depositarai.operations.metadata_sync.storage import Baseline
 from depositarai.serialization import strict_json
 
 from . import export as refresh_export
@@ -162,6 +164,7 @@ def run(
         cluster = Cluster(cfg, started + prepare_seconds)
         if (restore or restart) and "embedding" not in cfg:
             return {"status": "failed", "reason": "refresh_disabled"}
+        progress.stage = "verify_active"
         state = read_state(cluster, cfg, fd, rollback=manual)
         if manual:
             return _manual(
@@ -270,6 +273,7 @@ def _manual(
     if rejected(state, active["bundle_id"]):
         return {"status": "paused", "reason": "catalog_rejected"}
     cluster.verify_route(active, state["service_uid"])
+    Baseline(Path(active["bundle_path"]), active["manifest"])
     if "rejected" in state:
         resume(state)
         save()
@@ -296,18 +300,14 @@ def report_return(result: Mapping[str, Any], config: Path):
     fallback = (
         "Check refresh.json. With pending, run k3s-refresh CONFIG --rollback."
     )
-    print(messages.get(code, fallback), file=sys.stderr)
+    print(
+        messages.get(code, result.get("next_step", fallback)), file=sys.stderr
+    )
     if result["status"] in {"restored", "already_restored"}:
         refresh_export.replace_outdated(config)
 
 
-def _failed(error: Exception, stage: str, *, restore: bool = False):
-    if (
-        restore
-        and isinstance(error, RefreshStateError)
-        and str(error) == "k3s_refresh_journal_missing"
-    ):
-        return {"status": "failed", "reason": "no_previous_catalog"}
+def _failed(error: Exception, stage: str):
     result: dict[str, Any] = {
         "status": "failed",
         "reason": "k3s_refresh_blocked",
@@ -317,6 +317,18 @@ def _failed(error: Exception, stage: str, *, restore: bool = False):
     }
     if isinstance(error, StartWindowMissedError):
         result["reason"] = str(error)
+    if isinstance(error, BundleError):
+        result["error_code"] = "k3s_refresh_catalog_unreadable"
+    if isinstance(error, FileNotFoundError):
+        missing = {
+            "config": "k3s_refresh_settings_missing",
+            "initialize": "k3s_refresh_input_missing",
+            "verify_active": "k3s_refresh_catalog_unreadable",
+            "verify_previous": "k3s_refresh_catalog_unreadable",
+            "certificates": "k3s_refresh_input_missing",
+        }
+        if stage in missing:
+            result["error_code"] = missing[stage]
     if isinstance(error, InvalidFileLimitError):
         result["error_code"] = "k3s_refresh_file_limit_invalid"
         result["file_limit"] = error.field
@@ -397,13 +409,13 @@ def main(argv: Sequence[str] | None = None):
         exit_code = int(args.preflight or returning)
     except Exception as error:  # noqa: BLE001
         # The CLI reports unexpected failures with a fixed result schema.
-        result = _failed(error, progress.stage, restore=args.use_previous)
+        result = _failed(error, progress.stage)
         exit_code = 1
     result = _report(args, config, progress, result)
     print(json.dumps(result), flush=True)
     if returning:
         report_return(result, args.config)
-    else:
+    elif not args.preflight and isinstance(config, dict) and "root" in config:
         refresh_export.write(args.config, result)
     return exit_code or int(result["status"] in {"failed", "paused"})
 

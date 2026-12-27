@@ -47,7 +47,9 @@ Use the following tables for the details of a particular night.
 | `outside_start_window` | The timer started at the wrong time. [Install it again](release.md#finish). |
 | `start_window_missed_after_lock` | It began on time, but had to wait too long for the machine. Look what else worked at that time. The next night does it again. |
 | `k3s_refresh_file_limit_invalid` | A number under `refresh.files` in the settings is too small. `next_step` names it and the smallest one. Correct it, and start `install` again. |
-| `k3s_refresh_journal_missing` | The record `refresh.json` isn't in the refresh root. See whether this is the right folder, and [what is running](recovery.md#see-what-is-running), before you put back a copy. |
+| `k3s_refresh_settings_missing`, `k3s_refresh_input_missing` | A file is missing. `next_step` says which one. |
+| `k3s_refresh_catalog_unreadable` | The folder of the catalog in use is missing or damaged. Put it back, or [make the catalog anew](update-the-site.md#make-the-catalog-anew). |
+| `k3s_refresh_journal_missing`, `k3s_refresh_journal_mismatch` | The record `refresh.json` [is lost or old](recovery.md#the-record-is-lost-or-old). |
 | `k3s_refresh_revision_mismatch` | The code of the refresh isn't the version of the site. On a site from `install`, start `install` again. Otherwise, [give the refresh the version that runs](release.md#finish). |
 | `product_operation_busy` | Another program had the lock. Find out who worked on the site at that time. The next night does it again. |
 | `catalog_datasets_to_embed_limit` | More than 50 datasets need new vectors, and these are more than 5 % of all. One night may be too short for that. [Build the index again](#when-the-index-must-be-built-again). |

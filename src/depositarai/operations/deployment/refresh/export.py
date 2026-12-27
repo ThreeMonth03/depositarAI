@@ -49,6 +49,10 @@ def write(config: Path, result: Mapping[str, Any]):
         _attempt(
             config, LATEST_START, keep_current=result["status"] == "unchanged"
         )
+    elif result["status"] == "failed":
+        # A restored archive may predate a withdrawal even if the night
+        # stopped before reading the catalog.
+        _attempt(config, LATEST_START, keep_current=True, existing_only=True)
 
 
 def replace_outdated(config: Path):
@@ -65,9 +69,12 @@ def _attempt(
     latest_start: timedelta | None = None,
     *,
     keep_current: bool = False,
+    existing_only: bool = False,
 ):
     settings = strict_json(config.read_bytes())
     root = Path(settings["root"])
+    if existing_only and not offered(root).exists():
+        return
     with ExitStack() as lock:
         try:
             fd = lock.enter_context(private_io.locked_directory(root))

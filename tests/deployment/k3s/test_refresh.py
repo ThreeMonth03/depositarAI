@@ -244,6 +244,7 @@ class RefreshFixture(unittest.TestCase):
         self.withdrawal_version = 1
         self.probes = []
         self.patches = []
+        self.annotations = {}
         self.embedding_inputs = []
         self.delayed = None
         self.race = self.reject_routed = self.wrong_manifest = False
@@ -433,6 +434,7 @@ class RefreshFixture(unittest.TestCase):
                 "metadata": {
                     "uid": "fixture",
                     "resourceVersion": str(len(self.patches)),
+                    "annotations": self.annotations,
                 },
                 "spec": {
                     "selector": {record.SLOT: self.routed},
@@ -557,7 +559,7 @@ class RefreshFixture(unittest.TestCase):
         }
 
     def patch_route(self, args):
-        uid, version, old, new, _ = json.loads(args[3])
+        uid, version, old, new, annotations = json.loads(args[3])
         self.assertEqual("fixture", uid["value"])
         self.assertEqual(str(len(self.patches)), version["value"])
         self.assertEqual(self.routed, old["value"])
@@ -575,6 +577,7 @@ class RefreshFixture(unittest.TestCase):
             self.patches.append(self.routed)
             raise subprocess.CalledProcessError(1, "resourceVersion test")
         self.routed = new["value"]
+        self.annotations = annotations["value"]
         self.patches.append(self.routed)
 
     def standby_pods(self, deployment):
@@ -950,7 +953,10 @@ class VectorSwitchTests(RefreshFixture):
         return {
             "timed_out": False,
             "_shards": {"total": 1, "successful": 1, "failed": 0},
-            "hits": {"hits": hits},
+            "hits": {
+                "hits": hits,
+                "total": {"value": len(hits), "relation": "eq"},
+            },
         }
 
     def test_swapped_axes_keep_scores_through_promotion_and_return(self):
@@ -984,7 +990,14 @@ class PreviousCatalogTests(RefreshFixture):
 
     def assert_unchanged(self):
         self.assertEqual(self.current, self.routed)
-        self.assertEqual(self.before, self.state())
+        expected = {
+            **self.before,
+            "catalog_switch": {
+                "slot": self.current,
+                "id": self.annotations[record.SWITCH],
+            },
+        }
+        self.assertEqual(expected, self.state())
 
     def test_restored_catalog_survives_retry_and_next_night(self):
         code, report = self.leave()
@@ -1092,7 +1105,10 @@ class PreviousCatalogTests(RefreshFixture):
 
     def test_return_without_a_journal(self):
         (self.root / record.STATE).unlink()
-        self.assertEqual("no_previous_catalog", self.leave()[1]["reason"])
+        code, result = self.leave()
+        self.assertEqual(1, code)
+        self.assertEqual("k3s_refresh_journal_missing", result["error_code"])
+        self.assertIn("refresh.json", result["next_step"])
         self.cfg.pop("embedding")
         self.assertEqual("refresh_disabled", self.leave()[1]["reason"])
 
@@ -1388,6 +1404,7 @@ class NightlyCuts(RefreshFixture):
         remote = copy.deepcopy(
             (
                 self.routed,
+                self.annotations,
                 self.manifests,
                 self.standbys,
                 self.withdrawn,
@@ -1406,6 +1423,7 @@ class NightlyCuts(RefreshFixture):
         shutil.copytree(folder, self.root)
         (
             self.routed,
+            self.annotations,
             self.manifests,
             self.standbys,
             self.withdrawn,
@@ -2088,6 +2106,112 @@ class RefreshTests(RefreshFixture):
         self.assertFalse((self.root / record.STATE).exists())
         self.assertFalse(self.patches)
 
+    def test_lost_journal_after_return_cannot_forget_the_rejection(self):
+        self.extent(EXTENT_A)
+        self.run_window()
+        journal = self.root / record.STATE
+        old = journal.read_bytes()
+        self.extent(EXTENT_B)
+        self.run_window(day=16)
+        self.assertEqual(0, self.run_cli("--use-previous")[0])
+        self.assertEqual("seed", self.routed)
+        self.set_window(day=23)
+        for saved in (None, old):
+            with self.subTest(backup=saved is not None):
+                journal.unlink(missing_ok=True)
+                if saved:
+                    journal.write_bytes(saved)
+                    journal.chmod(0o600)
+                self.patches.clear()
+                for args in (("--resume",), ("--record-scheduled-result",)):
+                    code, report = self.run_cli(*args)
+                    self.assertEqual(1, code)
+                    self.assertIn("refresh.json", report["next_step"])
+                    self.assertFalse(self.patches)
+                self.assertEqual("seed", self.routed)
+                self.assertEqual(saved is not None, journal.exists())
+
+    def test_a_journal_of_an_older_version_goes_on(self):
+        self.extent(EXTENT_A)
+        self.run_window()
+        old_switch = {"slot": "seed", "id": "an-earlier-switch"}
+        for day, extent, older in (
+            (16, EXTENT_B, {}),
+            (17, EXTENT_A, {"catalog_switch": old_switch}),
+        ):
+            with self.subTest(older=older):
+                state = self.state()
+                del state["catalog_switch"]
+                (self.root / record.STATE).write_bytes(
+                    canonical_json({**state, **older})
+                )
+                self.extent(extent)
+                self.run_window(day=day)
+                switch = self.state()["catalog_switch"]
+                self.assertEqual(self.routed, switch["slot"])
+                self.assertNotEqual(state["active"]["slot"], self.routed)
+
+    def test_missing_bundle_stops_before_the_source_and_names_the_copy(self):
+        self.set_window()
+        self.cfg["seed"]["bundle_path"] = str(self.root / "missing")
+        code, report = self.run_cli()
+        self.assertEqual(1, code)
+        self.assertIn("catalog", report["next_step"])
+        self.assertNotIn(str(self.root), json.dumps(report))
+        self.assertFalse((self.root / record.STATE).exists())
+        self.assertFalse(self.patches)
+
+    def test_resume_keeps_the_hold_when_the_active_catalog_is_missing(self):
+        self.run_window()
+        self.assertEqual(0, self.run_cli("--use-previous")[0])
+        state = self.state()
+        bundle = Path(state["active"]["bundle_path"])
+        bundle.rename(bundle.with_name("missing"))
+        code, report = self.run_cli("--resume")
+        self.assertEqual(1, code)
+        self.assertIn("catalog", report["next_step"])
+        self.assertEqual(state, self.state())
+
+    def test_old_download_and_lost_journal_keep_manual_id_out_of_search(self):
+        self.set_window()
+        self.run_cli()
+        archive = refresh_export.offered(self.root)
+        old = archive.read_bytes()
+        key = self.rows[0]["id"]
+        self.assertIn(key, self.downloaded())
+        with patch.object(watchdog, "time", self.time):
+            watchdog.run(self.cfg, watchdog.WITHDRAW, key)
+        self.assertFalse(archive.exists())
+        archive.write_bytes(old)
+        (self.root / record.STATE).unlink()
+        self.set_window(day=22)
+        self.assertEqual(1, self.run_cli("--record-scheduled-result")[0])
+        self.assertFalse(archive.exists())
+        spec = self.standbys[record.name(self.routed)]["spec"]
+        name = refresh_cluster.withdrawal_list(spec)
+        data = self.cluster.get("configmap", name)["data"]
+        mounted = self.root / eligibility.FILE_NAME
+        mounted.write_text(data[eligibility.FILE_NAME])
+        listed = eligibility.Reader(self.root).current()
+        self.assertEqual("manual", listed.datasets[key]["evidence"])
+        self.assertNotIn(key, self.bundle.by_id.keys() - listed.ids)
+
+    def test_stale_record_cannot_approve_a_restoration(self):
+        self.extent(EXTENT_A)
+        self.run_window()
+        record_path = self.root / record.STATE
+        old = record_path.read_bytes()
+        self.extent(EXTENT_B)
+        self.run_window(day=16)
+        self.assertEqual(0, self.run_cli("--use-previous")[0])
+        record_path.write_bytes(old)
+        self.cluster.deadline = self.tick + 60
+        with (
+            patch.object(watchdog, "time", self.time),
+            self.assertRaisesRegex(record.RefreshStateError, "mismatch"),
+        ):
+            watchdog.run(self.cfg, watchdog.CHECK)
+
     def test_wrong_checkout_identifies_both_revisions_before_sync(self):
         self.set_window()
         self.cfg["seed"]["revision"] = "private-value"
@@ -2646,7 +2770,13 @@ class RefreshTests(RefreshFixture):
         with private_io.locked_directory(self.root) as fd:
             for field, answer in (
                 ("endpoints", []),
-                ("get", {"spec": {"selector": {record.SLOT: "other"}}}),
+                (
+                    "get",
+                    {
+                        "metadata": {"uid": "fixture"},
+                        "spec": {"selector": {record.SLOT: "other"}},
+                    },
+                ),
             ):
                 with patch.object(self.cluster, field, return_value=answer):
                     with self.assertRaises(ValueError):

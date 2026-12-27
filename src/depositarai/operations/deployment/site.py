@@ -495,9 +495,7 @@ def _serving(
         report["commit"], manifest = _live(scope, selector, report)
         if report["commit"] == values.get("sourceRevision"):
             report["since"] = _since(scope, report["release"])
-    inspection.inspect(
-        report, config, root, service["metadata"]["uid"], manifest
-    )
+    inspection.inspect(report, config, root, service, manifest)
 
 
 def _show_last_refresh(last: Mapping[str, Any] | None):
@@ -565,19 +563,25 @@ def _show(report: Mapping[str, Any]):
         print(report["hint"])
 
 
+def _configured_namespace(config: Path, namespace: str | None):
+    named, _, data = inspection.settings_file(config)
+    if namespace and namespace != named:
+        raise ValueError
+    if "kubeconfig" in data:
+        os.environ.setdefault("KUBECONFIG", data["kubeconfig"])
+    return _name(named)
+
+
 def _choose(args: argparse.Namespace) -> dict[str, Any]:
     config = args.config.absolute() if args.config else None
     namespace = args.namespace
     if config:
         try:
-            named, _, data = inspection.settings_file(config)
-            if namespace and namespace != named:
-                raise ValueError
-            namespace = _name(named)
-            if "kubeconfig" in data:
-                os.environ.setdefault("KUBECONFIG", data["kubeconfig"])
+            namespace = _configured_namespace(config, namespace)
         except PermissionError:
             return {"hint": f"sudo {COMMAND} {shlex.quote(str(config))}"}
+        except FileNotFoundError:
+            return {"hint": inspection.MISSING_SETTINGS}
         except ERRORS:
             return {"hint": "Check the refresh settings."}
     if not os.environ.get("KUBECONFIG"):

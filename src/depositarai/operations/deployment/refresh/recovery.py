@@ -46,7 +46,8 @@ def recover(
                 candidate = cluster.get("deployment", name(pending["slot"]))
                 check_withdrawals(incumbent["spec"], candidate["spec"])
             # Even a no-op selector change fences a queued forward patch.
-            cluster.switch(service, slot, active["slot"], timeout=5)
+            switch = cluster.switch(service, slot, active["slot"], timeout=5)
+            state["catalog_switch"] = {"slot": active["slot"], "id": switch}
         except (OSError, subprocess.SubprocessError):
             if attempt == 2:
                 raise

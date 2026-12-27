@@ -155,24 +155,28 @@ def _snapshot(config: Mapping[str, Any]):
             journal = record.read_record(fd)
         except FileNotFoundError:
             active = record.initial_catalog(config["seed"])
+            source = "seed"
         else:
             record.require_clear_journal(journal)
             active = journal["active"]
+            source = record.STATE
+        has_attempts = True
         try:
             tried = pending_extraction.read_memory(fd)["tried"]
         except FileNotFoundError:
+            has_attempts = False
             tried = {}
         lines = enrichment.catalog_lines(
             active["bundle_path"], active["manifest"], SOURCE_NAME
         )
-    return lines, tried
+    return lines, tried, source, has_attempts, active["manifest"]
 
 
 def _report(config: Mapping[str, Any], selected: str | None):
     from .reader import limits
 
     reading_enabled = "files" in config and bool(limits(config).per_night)
-    lines, tried = _snapshot(config)
+    lines, tried, source, has_attempts, manifest = _snapshot(config)
     counts = dict.fromkeys(_CAUSES, 0)
     groups: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for line in lines:
@@ -181,6 +185,9 @@ def _report(config: Mapping[str, Any], selected: str | None):
             if selected == cause:
                 groups[publisher].append(row)
     result = {
+        "catalog_source": source,
+        "catalog_manifest_sha256": manifest,
+        "has_attempts_file": has_attempts,
         "reading_enabled": reading_enabled,
         "causes": [
             {"cause": cause, "description": _CAUSES[cause], "files": count}
@@ -206,12 +213,14 @@ def _print_file(row: Mapping[str, Any]):
 
 
 def _print(report: Mapping[str, Any]):
+    if report["catalog_source"] == "seed":
+        print("No refresh.json yet, so this is the site's first catalog.")
+    if not report["has_attempts_file"]:
+        print("No files.json yet, so only faulty addresses are shown.")
     if not report["reading_enabled"]:
-        print(
-            "File reading is off. Only saved attempts and addresses are shown."
-        )
-    elif not report["causes"]:
-        print("No file problems found.")
+        print("File reading is off.")
+    elif report["has_attempts_file"] and not report["causes"]:
+        print("No problems found in the files tried so far.")
     for cause in report["causes"]:
         print(f"{cause['files']}  {cause['cause']}  {cause['description']}")
     if report["causes"] and "publishers" not in report:
@@ -244,6 +253,13 @@ def main(set_site: Callable[[object], None]):
         return 1
     except BlockingIOError:
         print("Refresh busy. Try again later.", file=sys.stderr)
+        return 1
+    except FileNotFoundError:
+        print(
+            "A file is missing. Check the path of refresh-settings.json, "
+            "and the refresh root and catalog folder that it names.",
+            file=sys.stderr,
+        )
         return 1
     except (
         OSError,

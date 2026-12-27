@@ -20,6 +20,7 @@ NAMESPACE = os.environ.get("SITE_NAMESPACE", LEGACY_NAMESPACE)
 FOLDER_LABEL = "depositarai-folder"
 API = "conversation-api"
 SLOT = "depositarai-catalog-slot"
+SWITCH = "depositar.ai/catalog-switch"
 # The settings key "seed" holds the first catalog even after promotion.
 # Its slot is "first" on new sites. Older selectors and journals use "seed".
 FIRST_SLOTS = ("first", "seed")
@@ -74,6 +75,43 @@ class SlotPendingError(RefreshStateError):
 def require_clear_journal(state: Mapping[str, Any]):
     if "pending" in state:
         raise SlotPendingError("k3s_refresh_slot_pending")
+
+
+def _last_switch(service: Mapping[str, Any]):
+    annotations = service["metadata"].get("annotations") or {}
+    return {
+        "slot": service["spec"]["selector"][SLOT],
+        "id": annotations.get(SWITCH),
+    }
+
+
+def require_current(state: Mapping[str, Any], service: Mapping[str, Any]):
+    """Refuse a restored journal that is older than the last switch.
+
+    An older version records no switch for its active slot. Then only the
+    slot and the Service can be compared.
+    """
+    slot, uid = state["active"]["slot"], service["metadata"]["uid"]
+    last, saved = _last_switch(service), state.get("catalog_switch", {})
+    if (
+        slot != last["slot"]
+        or state.get("service_uid", uid) != uid
+        or (saved.get("slot") == slot and saved != last)
+    ):
+        raise RefreshStateError("k3s_refresh_journal_mismatch")
+    return last
+
+
+def first_state(seed: Mapping[str, Any], service: Mapping[str, Any]):
+    """Start a journal, unless the route shows that one was lost."""
+    active, last = initial_catalog(seed), _last_switch(service)
+    if last != {"slot": active["slot"], "id": None}:
+        raise RefreshStateError("k3s_refresh_journal_missing")
+    return {
+        "active": active,
+        "service_uid": service["metadata"]["uid"],
+        "catalog_switch": last,
+    }
 
 
 def read_record(fd: int):
