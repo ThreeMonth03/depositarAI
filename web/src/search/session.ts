@@ -942,12 +942,14 @@ export function useSearchSession(
     drafting: draftMode(),
     alternate,
     swap,
-    editQuestion: (text: string) =>
-      swap(
-        alternate && !alternate.isDraft
+    editQuestion: (text: string, exact = false) => {
+      if (exact && alternate?.isDraft) return text;
+      return swap(
+        !exact && alternate && !alternate.isDraft
           ? alternate
           : { text, agent, isDraft: false },
-      ),
+      );
+    },
     stopWaiting,
     waiting: runningRequest?.waiting ?? null,
     isResetting,

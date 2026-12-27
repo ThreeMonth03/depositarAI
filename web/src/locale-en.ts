@@ -526,10 +526,13 @@ const en = (site: string, siteTitle: string): Messages => ({
     `${count === 1 ? "dataset" : "datasets"} for “${topic}”`,
   rephraseHint: "Try other words:",
   editQuery: "Edit search",
+  removeQuotes: "Remove quotation marks",
   ...choices.en,
   adjustFilters: "Edit search filters",
   appliedFilters: "Applied filters",
   searchWords: "Search words",
+  searchedWords: (words, translation) =>
+    `Searched for “${words}” and “${translation}”`,
   yourWords: "Your words",
   translation: "Translation",
   translationUnavailable:
@@ -586,7 +589,9 @@ const en = (site: string, siteTitle: string): Messages => ({
       : "Some datasets";
     return `No confirmed matches. ${candidates} may match your filters.`;
   },
-  noFilteredResults: "No results match these filters. Try removing a filter.",
+  noFilteredResults: "No results match these filters.",
+  tryRemovingFilter: "No results match these filters. Try removing a filter.",
+  noHelpfulRemoval: "No results match these filters. Try other search words.",
   fileBrowseVerificationUnavailable:
     "The catalog check couldn’t finish. Try again in a moment.",
   noResults: "No results found. Try a different search.",

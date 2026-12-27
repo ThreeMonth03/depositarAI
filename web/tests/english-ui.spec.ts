@@ -651,7 +651,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
           "0 confirmed matches",
         );
         await expect(page.locator(".message.assistant").last()).toContainText(
-          "No results match these filters. Try removing a filter.",
+          "No results match these filters.",
         );
         await expect(latest(page).getByText("Try fewer filters:")).toHaveCount(
           0,

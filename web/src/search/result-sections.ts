@@ -118,6 +118,7 @@ export function resultSections(
   search: Search,
   comparisonVisibleCount = 0,
   result?: TurnResult,
+  hasRemoval = Boolean(search.filter_suggestions?.length),
 ) {
   const { cards, relevant_count: relevant } = search;
   const mapArea = isMapArea(search.applied_conditions?.place);
@@ -149,7 +150,7 @@ export function resultSections(
     incomplete,
     checkFailed: cards.length === 0 && incomplete,
     canReword: canReword(search, incomplete, result),
-    ...emptyState(search, conditioned, incomplete),
+    ...emptyState(search, conditioned, incomplete, hasRemoval, result),
     primary: shown,
     weaker,
     pending,
@@ -221,7 +222,27 @@ export function mapCounts(search: Search, sections: ResultSections) {
   );
 }
 
-function emptyState(search: Search, conditioned: boolean, incomplete: boolean) {
+function emptyWords(words: TurnResult["search_words"]) {
+  const translation = words?.translation;
+  return {
+    emptyWords:
+      translation && translation !== words.your_words
+        ? getMessages().searchedWords(words.your_words, translation)
+        : undefined,
+    missingPhrase:
+      words?.missing_phrases.length === 1
+        ? words.missing_phrases[0]
+        : undefined,
+  };
+}
+
+function emptyState(
+  search: Search,
+  conditioned: boolean,
+  incomplete: boolean,
+  hasRemoval: boolean,
+  result?: TurnResult,
+) {
   const unknown = search.condition_counts?.unknown;
   const uncertainEmpty =
     search.cards.length === 0 &&
@@ -230,9 +251,12 @@ function emptyState(search: Search, conditioned: boolean, incomplete: boolean) {
       search.warnings.includes("unknown_condition_results_retained"));
   return {
     uncertainEmpty,
+    ...emptyWords(
+      search.cards.length || incomplete ? undefined : result?.search_words,
+    ),
     emptyMessage: uncertainEmpty
       ? getMessages().uncertainEmpty(unknown)
-      : emptyMessage(search, conditioned, incomplete),
+      : emptyMessage(search, conditioned, incomplete, hasRemoval),
   };
 }
 
@@ -240,21 +264,28 @@ function emptyMessage(
   search: Search,
   conditioned: boolean,
   incomplete: boolean,
+  hasRemoval: boolean,
 ): string {
-  if (search.cards.length === 0) {
-    const m = getMessages();
-    if (keywordOnly(search)) return m.noKeywordResults;
-    if (search.warnings.includes("file_browse_verification_unavailable"))
-      return m.fileBrowseVerificationUnavailable;
-    if (
-      !conditioned &&
-      search.warnings.includes("condition_filter_unavailable")
-    )
-      return m.onlyFilterUnavailable;
-    if (incomplete) return m.incompleteSearch;
-    return conditioned ? m.noFilteredResults : m.noResults;
-  }
-  return "";
+  if (search.cards.length) return "";
+  const m = getMessages();
+  if (keywordOnly(search)) return m.noKeywordResults;
+  if (search.warnings.includes("file_browse_verification_unavailable"))
+    return m.fileBrowseVerificationUnavailable;
+  if (!conditioned && search.warnings.includes("condition_filter_unavailable"))
+    return m.onlyFilterUnavailable;
+  if (incomplete) return m.incompleteSearch;
+  if (!conditioned) return m.noResults;
+  return filteredMessage(search.filter_suggestions, hasRemoval);
+}
+
+function filteredMessage(
+  offers: Search["filter_suggestions"],
+  hasRemoval: boolean,
+) {
+  const m = getMessages();
+  if (offers?.length === 0) return m.noHelpfulRemoval;
+  if (offers && hasRemoval) return m.tryRemovingFilter;
+  return m.noFilteredResults;
 }
 
 /** Preserve the source indexes used by citations and result feedback. */

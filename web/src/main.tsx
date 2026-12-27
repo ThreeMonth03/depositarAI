@@ -741,8 +741,8 @@ function SearchApp() {
         announceHelp={announceHelp()}
         conditionNotice={showConditionAccess ? accessNotice : undefined}
         disabled={transcriptDisabled}
-        fillQuery={(text) => {
-          fillQuery(editQuestion(text));
+        fillQuery={(text, exact) => {
+          fillQuery(editQuestion(text, exact));
         }}
         editConditions={editConditions}
         editCurrent={(edit, label, onReject) => {

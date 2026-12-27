@@ -492,10 +492,13 @@ const zhTW = (site: string, siteTitle: string) => ({
     `移除「${label}」後，會多出 ${String(count)} 筆「${topic}」資料集`,
   rephraseHint: "換個說法再試：",
   editQuery: "調整搜尋文字",
+  removeQuotes: "移除引號",
   ...choices.zh,
   adjustFilters: "調整搜尋條件",
   appliedFilters: "這次的搜尋條件",
   searchWords: "搜尋詞",
+  searchedWords: (words: string, translation: string) =>
+    `搜尋了「${words}」和「${translation}」`,
   yourWords: "你用的詞",
   translation: "翻譯",
   translationUnavailable:
@@ -544,7 +547,9 @@ const zhTW = (site: string, siteTitle: string) => ({
         : `${label}。展開清單可以查看 ${String(count)} 筆可能相關的資料`,
   uncertainEmpty: (count?: number) =>
     `沒有確認符合條件的資料集，但${count ? `有 ${String(count)} 筆` : "有些資料集"}可能符合。`,
-  noFilteredResults: "這組條件沒有找到資料。可以放寬條件再試。",
+  noFilteredResults: "這組條件沒有找到資料。",
+  tryRemovingFilter: "這組條件沒有找到資料。可以放寬條件再試。",
+  noHelpfulRemoval: "這組條件沒有找到資料。你可以換個搜尋詞再試。",
   fileBrowseVerificationUnavailable: "暫時無法完成目錄查核，請稍後再試。",
   noResults: "沒有找到資料。可以換個關鍵字再試。",
   incompleteSearch:

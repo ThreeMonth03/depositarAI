@@ -2,6 +2,26 @@ import limits from "../generated/limits";
 
 export const MAX_QUERY_LENGTH = limits.questionCharacters;
 
+// Match the catalog's pairs, keeping apostrophes inside words intact.
+const quotations = [
+  /"[^"]*"|“[^“”]*”|「[^「」]*」|『[^『』]*』|《[^《》]+》|〈[^〈〉]+〉/gu,
+  /‘[^‘’]*’(?![a-zA-Z0-9])|(?<![a-zA-Z0-9])'[^']*'(?![a-zA-Z0-9])/gu,
+];
+
+export function questionWithoutQuotes(question?: string, phrase?: string) {
+  if (!question || !phrase) return undefined;
+  const matches = quotations
+    .flatMap((pattern) => Array.from(question.matchAll(pattern)))
+    .filter(([pair]) => pair.slice(1, -1).trim() === phrase);
+  if (matches.length !== 1) return undefined;
+  const { index, 0: pair } = matches[0];
+  return (
+    question.slice(0, index) +
+    pair.slice(1, -1) +
+    question.slice(index + pair.length)
+  );
+}
+
 function citationId(value: unknown): string | null {
   const item = value as Record<string, unknown> | null;
   if (item?.type !== "dataset" || typeof item.title !== "string") return null;

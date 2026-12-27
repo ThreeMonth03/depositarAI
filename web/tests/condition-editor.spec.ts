@@ -47,6 +47,12 @@ test("an uncounted empty search still offers the filters", async ({ page }) => {
   });
   await pressEnter(byName(page, "時間"));
   await setYears(page, "2090");
+  await expect(page.locator(".message.assistant").last()).toContainText(
+    "這組條件沒有找到資料。",
+  );
+  await expect(page.locator(".message.assistant").last()).not.toContainText(
+    "可以放寬條件再試。",
+  );
   await expect(
     relax(page).getByRole("button", { name: "不限年份" }),
   ).toBeVisible();
@@ -93,6 +99,9 @@ test("an empty suggestion list offers only rephrasing", async ({ page }) => {
   await pressEnter(byName(page, "時間"));
   await setYears(page, "2090");
   await expect(relax(page)).toHaveCount(0);
+  await expect(page.locator(".message.assistant").last()).toContainText(
+    "這組條件沒有找到資料。你可以換個搜尋詞再試。",
+  );
   await expect(
     page.getByRole("button", { name: "調整搜尋文字" }),
   ).toBeVisible();

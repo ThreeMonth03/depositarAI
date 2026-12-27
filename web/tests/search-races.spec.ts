@@ -124,6 +124,9 @@ test("a title with no matches can be edited as written", async ({ page }) => {
   await expect(page.locator(".message.assistant .message-text")).toHaveText(
     "No results found. Try a different search.",
   );
+  await expect(
+    page.getByRole("button", { name: "Remove quotation marks" }),
+  ).toHaveCount(0);
   await page.getByRole("button", { name: "Edit search", exact: true }).click();
   await expect(advance(page)).toHaveValue(question);
 });

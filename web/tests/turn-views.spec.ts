@@ -68,6 +68,81 @@ test("viewing steps through openable messages, even after a version drops", () =
   expect(opened.latestResult).toBe(messages[5]);
 });
 
+test("an earlier empty view keeps its own words and drops unavailable offers", () => {
+  const first = listMessage(1);
+  first.result = results({ cards: [], filter_suggestions: [] });
+  first.result.search_words = {
+    your_words: "river",
+    translation: "河川",
+    translation_unavailable: false,
+    also_looked_for: [],
+    preferred_place: [],
+    missing_phrases: [],
+  };
+  const second = listMessage(2);
+  second.result = results({ cards: [], filter_suggestions: [] });
+  second.result.search_words = {
+    ...first.result.search_words,
+    your_words: "birds",
+    translation: "鳥類",
+  };
+  const { results: views } = selectTurns([first, second], new Set(["1"]));
+  expect(views.get("1")?.sections.emptyWords).toContain("river");
+  expect(views.get("2")?.sections.emptyWords).toContain("birds");
+  expect(views.get("2")?.sections.emptyMessage).toBe(
+    getMessages().noHelpfulRemoval,
+  );
+  const restored = {
+    ...listMessage(3),
+    result: first.result,
+    question: first.result.state.topic,
+  };
+  const again = selectTurns([first, second, restored]).results.get("3");
+  expect(again?.sections.emptyWords).toContain("河川");
+  expect(again?.sections.emptyMessage).toBe(getMessages().noHelpfulRemoval);
+  expect(again?.filters.relaxChoices.choices).toEqual([]);
+});
+
+test("only a single reported pair in the original question can be removed", () => {
+  const view = (
+    question: string,
+    missing_phrases: string[],
+    result = results({ cards: [], filter_suggestions: [] }),
+  ) => {
+    const message = {
+      ...listMessage(1),
+      question,
+      result,
+    };
+    message.result.search_words = {
+      your_words: "river study",
+      translation: null,
+      translation_unavailable: false,
+      also_looked_for: [],
+      preferred_place: [],
+      missing_phrases,
+    };
+    return selectTurns([message]).results.get("1")?.unquotedQuestion;
+  };
+  const question = 'Find “river study” from "Water Office" in "CSV"';
+  expect(view(question, ["river study"])).toBe(
+    'Find river study from "Water Office" in "CSV"',
+  );
+  expect(view("找「水質」和『河川』", ["河川"])).toBe("找「水質」和河川");
+  expect(view(question, [])).toBeUndefined();
+  expect(view(question, ["river study", "water"])).toBeUndefined();
+  expect(view(question, ["river"])).toBeUndefined();
+  expect(
+    view('Find "river study" or "river study"', ["river study"]),
+  ).toBeUndefined();
+  expect(view("Find river study in 'CSV'", ["river study"])).toBeUndefined();
+  expect(
+    view(question, ["river study"], results({ relevant_count: 0 })),
+  ).toBeUndefined();
+  const partial = results({ cards: [], warnings: ["rerank_fallback"] });
+  expect(view(question, ["river study"], partial)).toBeUndefined();
+});
+
 test("undo uses only the preceding committed search across intervening replies", () => {
   const first = listMessage(1);
   const second = listMessage(2);

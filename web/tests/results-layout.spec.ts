@@ -4,6 +4,7 @@ import { expect, test } from "@playwright/test";
 import type { Reply } from "../src/api/endpoints";
 import { searchEnded } from "./ask";
 import {
+  advance,
   fixture,
   reply,
   results,
@@ -38,6 +39,54 @@ for (const failed of [true, false]) {
     ).toHaveCount(failed ? 1 : 0);
   });
 }
+
+test("removing one pair edits the question and keeps the draft and filters", async ({
+  page,
+}) => {
+  const question = 'Find "river study" in "CSV"';
+  const gate = Promise.withResolvers<void>();
+  let posts = 0;
+  await fixture(page, async (route) => {
+    posts++;
+    await gate.promise;
+    const empty = results({
+      cards: [],
+      relevant_count: null,
+      filter_suggestions: [{ group: "time", count: 2 }],
+    });
+    empty.search_words = {
+      your_words: "river study",
+      translation: "河川調查",
+      also_looked_for: [],
+      preferred_place: [],
+      translation_unavailable: false,
+      missing_phrases: ["river study"],
+    };
+    await reply(route, empty);
+  });
+  await page.goto("/?lang=en");
+  const sent = page.waitForRequest("**/api/turn");
+  await askForData(page, question);
+  await sent;
+  const box = advance(page);
+  await box.fill("Lake data");
+  gate.resolve();
+  const current = page.locator(".results").last();
+  await expect(current.locator(".result-overview")).toContainText(
+    "Searched for “river study” and “河川調查”",
+  );
+  await expect(current.locator(".search-words dd").first()).toBeHidden();
+  const button = current.getByRole("button", {
+    name: "Remove quotation marks",
+  });
+  await button.press("Enter");
+  await expect(box).toBeFocused();
+  await expect(box).toHaveValue('Find river study in "CSV"');
+  await expect(current.locator(".conditions")).toContainText("CSV");
+  expect(posts).toBe(1);
+  await page.getByRole("button", { name: /Edit draft/ }).click();
+  await expect(box).toHaveValue("Lake data");
+});
 
 test("search words open over the results without moving them", async ({
   page,

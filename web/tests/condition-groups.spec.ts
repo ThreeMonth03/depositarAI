@@ -939,7 +939,7 @@ test("whole years and months read as such, other days stay exact", async ({
   for (const [start, end, label] of cases) {
     await ask(page, `${start} ${end}`);
     await expect(answer(page).locator(".message-text")).toHaveText(
-      "這組條件沒有找到資料。可以放寬條件再試。",
+      "這組條件沒有找到資料。",
     );
     await expect(latest(page).locator(".applied-item")).toHaveText([label]);
   }
