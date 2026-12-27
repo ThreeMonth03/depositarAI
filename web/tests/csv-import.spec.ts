@@ -58,6 +58,7 @@ test("the import guide uses the first match and its original position", () => {
   expect(guide.examples?.python).toContain("csv.reader");
   expect(guide.examples?.r).toContain("colClasses");
   const first = preview({ csv_layout: layout }, chinese)!;
+  expect(first.examples).toEqual(importExamples(layout, chinese));
   expect(first.text).toContain("第 1 欄");
   expect(first.text).toContain("「採樣日期」");
   expect(first.text).toContain("第 4 行");
@@ -68,6 +69,9 @@ test("the import guide uses the first match and its original position", () => {
   })!;
   expect(unnumbered.text).toContain("測站");
   expect(unnumbered.text).not.toMatch(/column \d|undefined/);
+  expect(unnumbered.examples).toEqual(
+    importExamples({ ...layout, positions: [] }, english),
+  );
 });
 
 test("tentative layouts give hints alone and old cards omit the guide", () => {
@@ -108,6 +112,69 @@ function runPython(code: string, file: string | Buffer) {
     rmSync(cwd, { recursive: true, force: true });
   }
 }
+
+test("the first match after a gap prints five values from column 39", () => {
+  const layout = { ...checked, column_count: 40, positions: [1, 39, 40] };
+  const code = preview({
+    csv_layout: layout,
+    matching_columns: [1, 2],
+  })!.examples!;
+  const middle = ",".repeat(38);
+  const file = [
+    "日期" + middle + "測站,水溫",
+    ...["09007", "NA", '"a\nb"', "004", "005", "006"].map(
+      (value) => "1" + middle + value + ",18",
+    ),
+  ].join("\n");
+  const result = runPython(code.python, file);
+  expect(result.status, result.stderr).toBe(0);
+  expect(result.stdout.split("\n").slice(1)).toEqual([
+    "測站 ['09007', 'NA', 'a\\nb', '004', '005']",
+    "",
+  ]);
+  expect(code.r).toContain("column <- 39");
+  expect(code.r).toContain("names(rows)[column]");
+  expect(code.r).toContain("print(rows[[column]])");
+});
+
+test("swapped headings prompt a check and keep the original position", () => {
+  for (const m of [english, chinese]) {
+    const code = preview(
+      { csv_layout: checked, matching_columns: [1] },
+      m,
+    )!.examples!;
+    const file = "測站,日期,水溫\n09007,1,18\n001,2,19";
+    const result = runPython(code.python, file);
+    expect(result.status, result.stderr).toBe(0);
+    const warning = m === english ? "Check the column names" : "請你確認欄名";
+    const [, check, values] = result.stdout.split("\n");
+    expect(check).toContain(warning);
+    expect(check).toContain("測站");
+    expect(check).toContain("日期");
+    expect(values).toBe("日期 ['1', '2']");
+    expect(code.r).toContain("if (heading != expected)");
+    expect(code.r).toContain(warning);
+    expect(code.r).toContain("測站");
+  }
+});
+
+test("a quoted duplicate with a backslash selects its own values", () => {
+  const name = '站名 "A"\\B';
+  const code = preview({
+    columns: [name, name, "水溫"],
+    csv_layout: checked,
+    matching_columns: [1],
+  })!.examples!;
+  const header = '"站名 ""A""\\B"';
+  const file = [header + "," + header + ",水溫", "a,b,1", "c,d,2"].join("\n");
+  const result = runPython(code.python, file);
+  expect(result.status, result.stderr).toBe(0);
+  expect(result.stdout.split("\n").slice(1)).toEqual([
+    name + " ['b', 'd']",
+    "",
+  ]);
+  expect(code.r).toContain(JSON.stringify(name));
+});
 
 test("local examples skip physical lines and preserve codes as text", () => {
   const examples = importExamples(

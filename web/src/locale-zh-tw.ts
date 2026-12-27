@@ -149,6 +149,7 @@ const zhTW = (site: string, siteTitle: string) => ({
     );
   },
   csvRows: (count: string) => `前 ${count} 列，欄數正確：`,
+  csvHeadingCheck: "請你確認欄名（卡片、檔案）",
   csvReadError: "無法這樣讀取檔案，請確認是目錄中的那個檔案。",
   csvWidthError: "檔案的欄位數量和目錄記錄的不同。",
   csvShortError: "檔案的資料少於兩列。",
