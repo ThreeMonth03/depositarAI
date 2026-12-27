@@ -382,7 +382,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
         await expect(
           page
             .getByRole("alert")
-            .filter({ hasText: "Search is unavailable for now" }),
+            .filter({ hasText: "Search is down for maintenance" }),
         ).toBeVisible();
         await capture("maintenance");
       });

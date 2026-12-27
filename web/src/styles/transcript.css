@@ -34,12 +34,10 @@
   font-weight: 650;
 }
 
-/* The row is as high as its link from the start, so nothing moves later. */
 .turn-header {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  min-block-size: var(--space-6);
   gap: 0 var(--space-3);
   font-size: var(--text-xs);
 }
@@ -52,8 +50,11 @@
   min-block-size: var(--space-6);
 }
 
+/* It is as high as the link that arrives later, so nothing moves then. */
 .turn-heading {
   width: fit-content;
+  min-block-size: var(--space-6);
+  align-content: center;
   margin: 0;
   color: var(--accent);
   scroll-margin-block-start: var(--space-3);
