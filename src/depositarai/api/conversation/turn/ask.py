@@ -144,6 +144,8 @@ Yilan ODS lesson plans, as ODS, no KML
 "2":"topic","3":"include","4":"exclude"}}
 我 2020 年搬來，有去年的潮間帶圖嗎
 {"topic":"潮間帶圖","kind":"new_search","roles":{"1":"topic","2":"include"}}
+能高越嶺道的蕨類 CSV
+{"topic":"能高越嶺道的蕨類","kind":"new_search","roles":{"1":"include"}}
 
 With a search in force for 梯田 (terraces) in 2019, in PDF, and three datasets
 shown, 1: 梯田復育成果報告, 2: 八煙水梯田導覽手冊, 3: Terrace farming survey:
