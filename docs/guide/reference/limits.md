@@ -23,9 +23,9 @@ flowchart TB
 ```
 
 1. **The search runs** at once if a place is free.
-2. **It waits** if all places are taken. The line is short, and each visitor and each
-   network can have only one search in it. One place is kept for searches from the machine of the
-   site itself, which don't come through the entry for visitors.
+2. **It waits** if all places are taken. The line has four places. One is kept for
+   searches from the machine of the site itself, so three visitors can wait, for up to 30 seconds.
+   Each visitor and each network can have only one search in the line.
 3. **A first question can still be checked** if the line is full or the wait was too long.
    The API reserves a plain search place first. The separate subject model gets two seconds.
    It can return help or a refusal. Only an allowed question gets a plain search for up to
@@ -53,9 +53,10 @@ work in the API. With a click the same single offer applies.
 ## Fixed limits
 
 An operator can't change these, because the chart has no setting for them. The page about
-privacy tells visitors most of these numbers. The code reads them from
+privacy tells visitors most of these numbers. The Python programs read them from
 [`limits.json`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/limits.json).
-A test compares that file with this table.
+The chart and some other files repeat them. `tests/test_limits.py` compares all copies, and this
+table, with that file. After a change, it names each copy that you have to change too.
 
 **A longer question needs more than a change of this file.** The reranker takes 512 characters too
 (`reranker/contract.py`). The model for the [subject check](questions.md#when-a-message-is-refused)
@@ -128,7 +129,7 @@ The website server works on 32 requests at a time. The proxy right in front of i
 | New conversations of everybody in an hour | 1000 | `entryPolicy.session_global` |
 | The monitoring keeps its measurements for | 395 days | `metrics.retentionDays` |
 | It keeps questions and answers for | 365 days | `questionLogs.retentionDays` |
-| It keeps the requests with address and browser for | 180 days | `access.retentionDays` |
+| It keeps signs of abuse, and requests with their address if you turn that on, for | 180 days | `access.retentionDays` |
 
 The settings of the monitoring are in
 [its own chart](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/charts/observability/README.md).
@@ -221,7 +222,7 @@ These limits protect the machine. A change of them needs a new release. The file
 | `PLAIN_SEARCH_CAPACITY`, `PLAIN_WAIT_SECONDS` | Plain searches and the public wait | `api/shared/admission.py` |
 | `CROWDED_CHECK_SECONDS` | Time for the short subject check | `api/conversation/message.py` |
 | `SESSION_CAPACITY` | Conversations at the same time | `website_backend/session_limits.py` |
-| `TURN_DEADLINE_S` | One search, with the wait | `api/conversation/context.py` |
+| `TURN_DEADLINE_S` | One search, with the wait | `api/shared/admission.py` |
 | `TURN_TIMEOUT` | How long the website server waits for the search API | `website_backend/upstream.py` |
 | `OVERVIEW_WAITING`, `OVERVIEW_WAIT_SECONDS` | The line for the summary | `website_backend/app.py` |
 | `REQUEST_DEADLINE_S` | The reranker, with all its attempts | `reranker/contract.py` |

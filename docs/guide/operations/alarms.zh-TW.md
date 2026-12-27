@@ -84,9 +84,9 @@ uptime --since                          # 在主機上：何時啟動
 
 ### depositar-k3s-refresh
 
-**意思。** 每晚更新沒有完成，或正在等待你確認。網站仍使用最近一次成功時的資料。
+**意思。** 每晚更新沒有完成，或正在等待你確認。搜尋通常仍使用先前的資料集目錄，[`site`](../operations.zh-TW.md) 會顯示它的日期。
 
-**是否緊急？** 應在當天處理，即使搜尋仍然正常。下一次每晚更新在臺灣時間凌晨 3:30 開始，也就是 19:30 UTC。請在此之前確認[是否還有 `pending` 的 slot](recovery.zh-TW.md#finish-an-interrupted-refresh)。如果有，就無法開始每晚更新或發行新版。兩個 slot 使用同一份清單時，每小時的檢查仍可移除資料集。只要指令能確認目前由哪個 slot 提供搜尋，你仍可手動移除資料集。
+**是否緊急？** 應在當天處理，即使搜尋仍然正常。請在下一次每晚更新開始前確認[是否還有 `pending` 的 slot](recovery.zh-TW.md#finish-an-interrupted-refresh)。如果有，就無法開始每晚更新或發行新版。兩個 slot 使用同一份清單時，每小時的檢查仍可移除資料集。只要指令能確認目前由哪個 slot 提供搜尋，你仍可手動移除資料集。
 
 **首先，** 請看 `site` 顯示的上次更新結果。若更新暫停，請依照 `Reason` 處理。
 如果你需要查看紀錄，請見[確認每晚更新是否成功](../operations.zh-TW.md#did-the-nightly-refresh-work)。
@@ -96,10 +96,10 @@ uptime --since                          # 在主機上：何時啟動
 | `code` | 處理方式 |
 | --- | --- |
 | `refresh_space` | 磁碟空間不足，無法建立新的資料集目錄。結果中的 `next_step` 說明還差多少。請在下一次每晚更新之前[清出空間](nightly-refresh.md#make-room-on-the-disk)。 |
-| `refresh_failed` | 最近一次每晚更新失敗，或正在等待你確認。原因列在前述頁面的表格中。 |
+| `refresh_failed` | 最近一次每晚更新失敗，或正在等待你確認。[這些表格](nightly-refresh.md#see-whether-it-worked)（英文）列出各種原因。 |
 | `refresh_catalog_file_failed` | 每晚更新無法寫入[供下載的目錄檔案](nightly-refresh.md#offer-the-catalog-as-a-file)，之後每小時會再試一次。如果持續失敗，請檢查磁碟空間。執行 [`site`](../operations.zh-TW.md) 可以查看從何時開始失敗。 |
 | `files_reader_failed`、`files_reader_not_started`、`files_source_refused`、`files_step_failed` | 檔案讀取已連續三晚提前停止。`files_` 後面的文字是[最近一晚的原因](nightly-refresh.md#files-of-new-datasets)。執行 [`site`](../operations.zh-TW.md) 可以查看從何時開始。 |
-| `refresh_overdue` | 已有 26 小時沒有任何每晚更新結束。如果你在前一晚停止了排程，或[網站已退回舊版](#dataset-visibility-check-stale)，屬於正常情形。否則用 `as_refresh systemctl --user list-timers --all` 檢查排程。如果下次執行的時間不是 19:30 UTC，也就是臺灣時間凌晨 3:30，就[重新安裝排程](release.md#finish)。以 `install` 安裝的網站則重新執行 `install`。 |
+| `refresh_overdue` | 已有 26 小時沒有任何每晚更新結束。如果 `site` 顯示 `interrupted`，代表最近一次更新中途被切斷，請確認[是否還有 `pending` 的 slot](recovery.zh-TW.md#finish-an-interrupted-refresh)。如果你在前一晚停止了排程，或[網站已退回舊版](#dataset-visibility-check-stale)，屬於正常情形。否則用 `as_refresh systemctl --user list-timers --all` 檢查排程。如果下次執行的時間不是 19:30 UTC，也就是臺灣時間凌晨 3:30，就[重新安裝排程](release.md#finish)。以 `install` 安裝的網站則重新執行 `install`。 |
 | `refresh_stale` | 每晚更新已有 50 小時沒有成功。查看每晚紀錄中的 `reason`。 |
 | `refresh_unavailable` | 存放結果的檔案遺失或損壞。如果紀錄中有 `k3s_refresh_status_write_failed`，代表每晚更新無法寫入這個檔案。確認[該資料夾](nightly-refresh.md#the-folder-for-the-result)屬於執行每晚更新的帳號。 |
 
@@ -145,7 +145,7 @@ uptime --since                          # 在主機上：何時啟動
 | `disk_<folder>_blocks`、`disk_<folder>_inodes` | 請清出磁碟空間或移除不需要的檔案。 |
 | `disk_images_blocks_warning`、`disk_images_inodes_warning` | 請在下次匯入前清出空間。 |
 | `disk_<folder>_readonly` | 請檢查磁碟和掛載狀態。 |
-| `disk_<folder>_timeout`、`disk_<folder>_unavailable` | 請確認掛載狀態和排程帳號的存取權限。 |
+| `disk_<folder>_timeout`、`disk_<folder>_unavailable` | 請確認資料夾存在，而且所在的磁碟已掛載。執行排程的帳號必須能進入網站的資料夾和 `status`，但不需要進入 `k3s` 和 `images`。如果這兩個資料夾裡還掛載了另一個磁碟，只有 root 能查看它的用量，請自行留意這個磁碟。 |
 
 **如果這個磁碟存放映像，** 請暫停匯入映像和發行，直到你[清出空間](recovery.zh-TW.md#the-disk-with-the-images)。如果代碼含有 `inodes`，請用 `df -i` 查看該資料夾所在的磁碟，找出存放大量小檔案的資料夾。
 
@@ -250,7 +250,7 @@ kubectl --namespace "$SITE_NAMESPACE" logs "$pod" --previous
 
 **首先，** 在網站上搜尋一次。如果失敗，就[列出所有 Pod](../operations.zh-TW.md#is-the-site-well)，並檢查各個模型的 Pod。如果有 Pod 未就緒，則依照[上一個告警](#search-workload-has-unready-or-missing-pods)處理。
 
-**如果仍未解決，** 請記下失敗的搜尋的 `X-Request-ID`，並[追蹤這次請求](#follow-one-request)，找出失敗的部分。
+**如果仍未解決，** 請記下失敗的搜尋顯示的參考編號，並[追蹤這次請求](#follow-one-request)，找出失敗的部分。
 
 ### Many searches show only plain results
 
@@ -441,7 +441,7 @@ python3 scripts/depositarai.py entry manual
 
 ## 追蹤一次請求
 
-每個回應都有 `X-Request-ID` 標頭，網站的各個部分都會將它寫入紀錄。頁面顯示 HTTP 錯誤時，會附上這個編號的前 12 個字元。如果提問遭到拒絕，或清單是空的，頁面不會顯示編號。這時請開啟瀏覽器的開發人員工具，在 **Network** 中找到 `POST /api/turn`，複製回應標頭裡完整的 `X-Request-ID`。
+發生錯誤或提問遭到拒絕時，頁面會顯示參考編號，例如「（參考編號 5f0c9a4be1d2）」，也就是請求編號的前 12 個字元。清單是空的時候，訪客點選「這裡少了你要的資料集嗎？」，編號就會寫進信件。只有在[紀錄保存期間](visitor-data.md#what-is-kept-and-for-how-long)（英文），才能憑它找到問題。如果你只知道問題的字詞和時間，請先[找出那個問題](visitor-data.md#find-it)（英文），再使用它的 `request_id`。
 
 請先在主機上用 [site](../operations.zh-TW.md) 確認叢集和 namespace。接著將 `request_id` 設為前 12 個字元或完整編號，將 `from_utc` 設為請求之前的時間，例如 `2026-12-21T08:00:00Z`，再執行下列指令：
 
@@ -452,10 +452,10 @@ python3 scripts/depositarai.py request "$request_id" \
 
 指令會讀取目前提供搜尋的 Pod，每晚更新之後也一樣。執行的帳號必須能讀取 `conversation-api` 這個 Service、列出 Pod，並讀取它們的紀錄。如果略過了部分紀錄，指令會列出名稱並以狀態碼 1 結束。下結論之前，請先查看略過的部分。僅供內部使用的網站可能沒有公開入口和接收連線的 Pod。
 
-欄位內容如果不符合代碼格式，指令會顯示 `omitted`。紀錄依讀取順序排列。請一起查看 `job`、`event`、`status` 和 `duration_ms`。錯誤代碼的意思，詳見[訊息與代碼](messages.md#the-entry-answers-with-an-error)（英文）。如果紀錄中有 `upstream_request_id`，請用該編號再執行一次指令。
+紀錄依讀取順序排列。如果某個內容可能包含訪客輸入的文字，指令會顯示 `hidden, see the log`，請直接查看紀錄。請一起查看 `job`、`event`、`status` 和 `duration_ms`。錯誤代碼的意思，詳見[訊息與代碼](messages.md#the-entry-answers-with-an-error)（英文）。如果紀錄中有 `upstream_request_id`，請用該編號再執行一次指令。
 
 - `ambiguous` 表示有兩筆請求的前 12 個字元相同，請改用完整的 32 個字元。
-- `unknown` 表示沒有任何 JSON 格式的紀錄包含這個編號。該部分仍可能收到過請求，因為 Nginx 的錯誤訊息是一般文字，因此也請查看它的紀錄。
+- `unknown` 表示沒有任何 JSON 格式的紀錄包含這個編號，紀錄也可能已經刪除。該部分仍可能收到過請求，因為 Nginx 的錯誤訊息是一般文字，因此也請查看它的紀錄。
 - 要查看舊版或已當機的容器，請將 `kubectl logs pod/<name>` 的輸出送給同一個指令，只傳入請求編號。加上 `--previous` 可查看上次當機的紀錄。
 - 如果你有主機上的舊紀錄，請逐一讀取 `/var/log/pods` 下的檔案。指令會接回同一筆紀錄的各個片段。
 - 在前置機器上，請將 `docker logs --since "$from_utc"` 加上容器 ID 的輸出，送給同一個指令。
@@ -480,7 +480,7 @@ python3 scripts/depositarai.py request "$request_id" \
 | `model_calls.planner.service_ms` | 回答模型處理的時間。如果 `attempts` 是 2，代表模型[規劃了兩次](../reference/logs.md#one-plan-or-two)（英文）。 |
 | `timing_ms` 的其他數字 | [搜尋的各個步驟](../reference/limits.md#where-the-time-goes)（英文）。 |
 
-AI 摘要使用另一個請求 `POST /api/overview`。這個請求的紀錄只有 `duration_ms`。
+AI 摘要使用另一個請求 `POST /api/overview`。它的 `overview` 紀錄有[結果 `outcome`](../reference/logs.md#other-lines)（英文）和 `duration_ms`，但沒有各個步驟的時間。
 
 <a id="get-the-alarms-by-e-mail"></a>
 <a id="set-it-up"></a>
@@ -492,4 +492,4 @@ AI 摘要使用另一個請求 `POST /api/overview`。這個請求的紀錄只�
 
 [完成設定](alarms-by-e-mail.zh-TW.md)之前，告警只會顯示在 Grafana 中。該頁也說明如何傳送測試告警，以及如何更換 ping key。
 
-<!-- English: 79fd6b91815f -->
+<!-- English: f1138fd16389 -->

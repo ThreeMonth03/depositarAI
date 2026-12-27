@@ -11,7 +11,7 @@ A test is often the shortest answer. Search the file for the name of the test.
 
 | Question | Test | File |
 | --- | --- | --- |
-| Why was a message refused although one model allowed it? | `test_without_a_planner_an_overruled_refusal_stays` | [test_second_opinion.py] |
+| Why was a message refused although one model allowed it? | `test_an_overruled_refusal_leads_to_a_search_or_a_refusal` | [test_second_opinion.py] |
 | What is computed again when the title of a dataset changes? | `test_legacy_recipe_recomputes_only_the_changed_embedding_input` | [test_refresh.py] |
 | What do I change to add a filter? | `test_one_more_choice_filters_without_a_new_index` | [test_choices.py] |
 | Which card is "the second one"? | `test_the_second_one_is_the_second_card_of_the_page` | [test_website.py] |
@@ -52,25 +52,9 @@ class that does the work, and the step that follows each possible result. The su
 its own, because it is a request of its own.
 
 [flow.py] has `Piece`, the base class of all steps. A step declares what it takes (`Input`), what it
-can return (`Output`) and which models it may ask (`possible_models`).
-
-To change the flow, change an arrow in `flow.yaml`, or name a subclass there.
-When the API starts, it checks that each step gets the type that it takes.
-
-An operator can do the same without a change in this repository, with a `flow.yaml` beside their
-`extensions.yaml`. That file needs only the list that they change: `message` or `summary`, or
-`literal` for a site without a language model. Their class
-imports `MessagePiece` or `SummaryPiece` from `depositarai.api.conversation.flow`, and its input type
-from the file of the step before it. Unlike `depositarai.extension`, these can change with every
-version. A site without agents still needs `extensions.yaml`, with only `{}` in it. The command
-`install` turns this file into the `extensions.json` that the search API reads.
-
-To replace the question, send a new `TurnRequest` to `ReadMessage`. To add synonyms, set
-`PlannedSearch.search_words`. The saved topic stays intact.
-
-To count all returned cards, put a `MessagePiece` after `Search`. Set `result_note` on the
-reply for a line below the summary. `PlainSearch` also accepts it, but a degraded reply
-must leave `notices` empty. The summary itself has only cited sentences about selected cards.
+can return (`Output`) and which models it may ask (`possible_models`). To change the flow, change an
+arrow in `flow.yaml`, or name another class there. When the API starts, it checks that each step gets
+the type that it takes. [A site can do the same](#add-a-step-of-your-own) without a change here.
 
 The first row of `message` and `literal` names two entries. `entry: {message: read, edit: edit}`
 sends a message to `ReadMessage`, and a changed filter to `EditConditions`. In each step, the first
@@ -78,8 +62,8 @@ result under `next` is the usual one. Two examples of the others:
 
 - **Your site has agents:** `JudgeMessage` first hands the message to `AskAgents`.
 - **Somebody asks how many datasets there are:** `CountCatalog` counts a supported request.
-  If a condition cannot be checked, it explains why. If the plan loses the subject,
-  `search_words` sends the message to `PlainSearch` with the filters already in force.
+  If a condition cannot be checked, it explains why. If the message doesn't say what to count,
+  `no_count` leads to `PlainSearch`, which searches with the filters already in force.
   To turn this off, remove the row `count` and the result `count` of `plan`.
 
 **A step can't reach every message.** If `JudgeMessage` refuses a message, or finds that somebody is
@@ -94,9 +78,9 @@ This command draws the picture from `flow.yaml` and the first sentence of each c
 PYTHONPATH=src python -m depositarai.api.conversation.show_flow
 ```
 
-To draw your own flow, put `extensions.json` with `{}` beside `flow.yaml` and set
-`SEARCH_API_EXTENSIONS_FILE` to its path. For `literal`, set `SEARCH_API_LITERAL_SEARCH=1`.
-Comments below the picture name the steps of ours that your list leaves out.
+To draw a flow of your own, add `--folder` and its folder. For `literal`, set
+`SEARCH_API_LITERAL_SEARCH=1`. Comments below the picture name the steps of ours that your list
+leaves out.
 
 The picture shows every possible way. One message takes only one of them. This test prints the way
 of two messages:
@@ -220,6 +204,106 @@ flowchart TB
     style summarys fill:#fbfbfd,stroke:#d2d2d7,color:#1d1d1f
 ```
 
+### Add a step of your own
+
+A site can have its own steps, without a change in this repository. They lie in [the folder of its
+agents](operations/your-own-agents.md#the-settings), here `~/my-site/agents`. This step is the file
+`our_datasets.py`. It writes a line below the AI summary:
+
+```python
+"""Say how many datasets of a list are ours."""
+
+from typing import ClassVar
+
+from depositarai.api.conversation.flow import MessagePiece
+from depositarai.api.conversation.wire.turn_replies import TurnResponse
+
+OURS = "org-1"
+
+
+class CountOurs(MessagePiece):
+    """Say how many of the relevant datasets are ours."""
+
+    Input = TurnResponse
+    Output: ClassVar = {"counted": TurnResponse}
+
+    async def run(self, turn, value):
+        if value.search is None:
+            return "counted", value
+        relevant = value.search.cards[: value.search.relevant_count]
+        count = sum(card.organization_id == OURS for card in relevant)
+        note = (
+            f"Datasets from our institute in this list: {count}"
+            if turn.locale == "en"
+            else f"這份清單中，由本院發布的資料集有 {count} 筆"
+        )
+        return "counted", value.model_copy(update={"result_note": note})
+```
+
+`org-1` is a publisher in the tests. Your own `id` is in the reply of your CKAN to
+`/api/3/action/organization_show?id=NAME`.
+
+1. Copy the list `message` from [flow.yaml] into a `flow.yaml` in the same folder, or `literal` if
+   your site has no language model. Your list replaces ours as a whole.
+2. Change its end, so that the results of both searches go through your step. In `literal`, only
+   change `next` of the row `search`, and add the row `ours`:
+
+    ```yaml
+      - id: search
+        class: depositarai.api.conversation.execute.search.Search
+        next: {reply: ours}
+      - id: plain
+        class: depositarai.api.conversation.execute.plain_search.PlainSearch
+        next: {reply: ours}
+      - id: ours
+        class: our_datasets.CountOurs
+        next: {counted: end}
+    ```
+
+3. Check the folder with [the command `agents`](operations/your-own-agents.md#try-it). It also needs
+   an `extensions.yaml`, with only `{}` if your site has no agents. You should see
+   `ours: our_datasets.CountOurs` in the list `message (flow.yaml)`:
+
+    ```sh
+    agents check ~/my-site/agents/extensions.yaml
+    ```
+
+4. Write a test into `~/my-site/test_our_datasets.py`. [site_flow.py] runs the real steps with your
+   folder. Only the models and the catalog are stand-ins:
+
+    ```python
+    import asyncio
+    from pathlib import Path
+
+    from depositarai.api.conversation.wire.types import TurnRequest
+    from tests.support.site_flow import site_engine
+
+
+    def test_the_line_counts_our_datasets():
+        site = site_engine(Path.home() / "my-site/agents")
+        question = TurnRequest(query="氣候", locale="en")
+        reply = asyncio.run(site.turn(question, "test"))
+        note = "Datasets from our institute in this list: 1"
+        assert reply.result_note == note
+    ```
+
+5. Run it from the root of the repository, in the [Python
+   environment](development.md#set-up-the-python-checkout):
+
+    ```sh
+    python -m pytest ~/my-site/test_our_datasets.py
+    ```
+
+Then [give the files to the site](operations/your-own-agents.md#give-the-files-to-the-site). The
+classes of the search can change with every version, unlike `depositarai.extension`. So run your test
+again before each update.
+
+`MessagePiece` in [flow.py] says where else a step can stand, for example to change the question or to
+look for synonyms too.
+
+**A step can't ask a service of yours.** The site opens its network only for the tools of agents. Put
+the data into a file beside your code, and start `install` again whenever it changes.
+
 ### From the sentence to the conditions
 
 `ReadMessage` finds the phrases that can be conditions, and `PlanSearch` numbers them:
@@ -331,7 +415,7 @@ show the cases that are known already. `make test TESTS=…` runs them.
 | The right condition, but it replaced another one or was left out | `apply_roles` in [apply.py], then the prompt in [ask.py] | `tests/api/conversation/turn` |
 | A dataset of another year in the list | `_time_state` in [predicates.py] | `tests/conditions` |
 | A normal question was refused | Check both votes in `JudgeMessage` in [message.py] and the plan in [planning.py]. A failed plan can restore a refusal. | `tests/api/conversation/test_second_opinion.py` |
-| A dataset is missing | Ordinary events list only returned IDs. To see where a dataset fell out, the visitor must have shared the search beforehand. Check `_retrieve_with_embedding` in [pipeline.py] and `render_cards` in [cards.py]. | `tests/api/retrieval` |
+| A dataset is missing | [Ask the site](operations/messages.md#a-dataset-doesnt-appear) where the dataset falls out. Then check `_retrieve_with_embedding` in [pipeline.py] and `render_cards` in [cards.py]. | `tests/api/retrieval` |
 | A strange order | `as_shown` in [turn_replies.py], which sorts last, then `_ordered` in [answer.py] and `ordered_rows` in [ranking.py]. The scores come from `rerank_candidates` in [rerank.py]. | `tests/website_backend/test_website.py`, `tests/website_backend/test_load_more.py`, `tests/api/retrieval` |
 | Plain results without conditions | `PlainSearch.run` in [plain_search.py] after a failed plan, or `_claim_turn_or_reserve_plain_search` in [engine.py] when the queue is full. `conversation_degraded` gives the cause of an attempt. Count only turns with `status=degraded` and `has_search=true`. | `tests/api/conversation/test_degraded_search.py` |
 | No summary, or a sentence without an explanation | `checked_sentences` in [sentences.py]. The website logs the reasons in `overview` in [website app.py]. | `tests/api/conversation/test_overview.py` |
@@ -513,3 +597,4 @@ replies. There is no database, no `manage.py` and no admin page. Start with
 [test_website_overview.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/website_backend/test_website_overview.py
 [flow.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/flow.py
 [flow.yaml]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/flow.yaml
+[site_flow.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/support/site_flow.py

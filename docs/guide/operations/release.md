@@ -38,9 +38,9 @@ From now on, `as_refresh` works in the checkout of this new version. The next st
 
 ### See what would change
 
-This downloads the images and lists what is different. It changes nothing on the site, but the
-images need room on the disk. If you have an alarm about this disk, [make
-room](recovery.md#the-disk-with-the-images) first:
+This downloads the images and lists those that would be different. It also names each setting that
+would change, but not its value. It changes nothing on the site, but the images need room on the
+disk. If you have an alarm about this disk, [make room](recovery.md#the-disk-with-the-images) first:
 
 ```sh
 make release ARGS="--pull-only $SITE"
@@ -61,11 +61,11 @@ flock --exclusive --nonblock 8 && echo "You have the site lease."
 
 Tell the next operator who has the lease and why the page is on.
 
-Then, on the [machine in front of the site](machine-in-front.md), set `EDGE_TLS_VM_DIR` to the
-folder of the running proxy:
+Then, on the [machine in front of the site](machine-in-front.md), [set
+`EDGE_TLS_VM_DIR`](../operations.md#on-the-machine-in-front) and write the end into its folder:
 
 ```sh
-date -u -d '10 minutes' +%Y-%m-%dT%H:%M:%SZ >"$EDGE_TLS_VM_DIR/maintenance"
+date -u -d '10 minutes' +%Y-%m-%dT%H:%M:%SZ >"${EDGE_TLS_VM_DIR:?}/maintenance"
 ```
 
 Open the public address. The page should show the estimated end in UTC, ten minutes from now
@@ -78,18 +78,21 @@ and open it again when you take the page off.
 #### If somebody else has the lease
 
 Wait with a new version. **If the site is broken, show the page now, because that needs no lease,**
-and then call the person who has it. This lists the processes that have the file open, also your own
-shell. `ps -fp` with the number after `/proc/` shows whose each one is:
+and then call the person who has it. This shows who holds the lock: the number of the process, its
+account, when it began and its command. A program that this shell has started comes on a line of its
+own:
 
 ```sh
-sudo find /proc/[0-9]*/fd -maxdepth 1 -lname "$(realpath "$SITE_LEASE")" 2>/dev/null
+sudo find /proc/[0-9]*/fd -maxdepth 1 -lname "$(realpath "$SITE_LEASE")" 2>/dev/null |
+  sed 's#/fd/#/fdinfo/#' | xargs -r sudo grep -ls ^lock: | cut -d/ -f3 |
+  xargs -rn1 ps -o pid=,user=,lstart=,args= -p
 ```
 
 You may end the other shell only if nobody answers and `systemctl is-active depositarai-k3s-release`
 prints `inactive`. Check [`site`](../operations.md) and note what you stopped. Then take the lease again:
 
 ```sh
-other_shell=    # the number after /proc/
+other_shell=    # the number of the shell
 sudo kill -HUP "${other_shell:?}"
 ```
 
@@ -116,8 +119,8 @@ On the machine in front:
 rm -- "$EDGE_TLS_VM_DIR/maintenance"
 ```
 
-**Look:** search at once through the public address. If there are no results, show the page again
-and [go back](#go-back).
+**Look:** search at once through the public address. After a way back, also repeat what was wrong. If
+there are no results, or it is still wrong, show the page again and [go back](#go-back).
 
 ### Finish
 
@@ -216,16 +219,6 @@ The earlier chart needs its own keys, Pod labels and first catalog slot. If it
 doesn't know the stored names, [go back by hand](release-by-hand.md#go-back-by-hand)
 with its own Helm revision.
 
-**Before you go back** to a version of December 2026 or earlier:
-
-- [Take out by hand](withdraw-a-dataset.md) each dataset that must stay hidden. The earlier version
-  shows it again as soon as the source says that it is public, even with the old text.
-- Keep a copy of `files.json` from the refresh root. The earlier version forgets which files it has
-  tried.
-- Go back with the settings of that time. The earlier version refuses `reread_per_night`.
-- [Look at the date of the refresh certificate](k3s-update.md#4-see-that-it-worked) yourself. The
-  earlier version doesn't warn you.
-
 **Is it the program, a setting or the catalog?**
 
 - Bad since the release: it is the program, and you are right here.
@@ -237,7 +230,7 @@ with its own Helm revision.
 If the recipe changed, the earlier program may be unable to read the new catalog.
 The refresh [asks before deleting an older copy](nightly-refresh.md#it-has-paused).
 The first catalog stays, but after the second changed night `--use-previous` can no
-longer reach it. Choose the catalog in step 3 while the new program still runs.
+longer reach it. So choose the catalog while the new program still runs.
 
 **What time is it?** From 19:25 to 20:48 UTC, which is 3:25 to 4:48 in Taiwan, do only the first
 step, and wait with the others until the nightly refresh has ended. At any other time, begin at
@@ -258,19 +251,7 @@ once.
     Repeat the second command until it prints `inactive` or `failed` twice. `activating` means that
     one of them still works.
 
-3. **Choose the catalog.**
-
-    - Only the program is wrong. Keep the serving catalog if the old version can read it.
-    - The program and catalog are wrong before the first refresh. The release still uses
-      the old catalog. Skip `--use-previous`. Go back with that catalog, then correct
-      the source and refresh it with the corrected version.
-    - A refresh has switched to a newer recipe. If you need the earlier recipe, [restore
-      the previous catalog](recovery.md#restore-the-previous-catalog) now. Continue only
-      after `restored` or `already_restored`. If that copy is gone, stop. Use a version
-      that can read the serving catalog or [rebuild](recovery.md#rebuild-from-empty-storage)
-      with the settings and code you need.
-
-4. Find the version before. This prints one line for each version, with its commit at the end:
+3. Find the version before. This prints one line for each version, with its commit at the end:
 
     ```sh
     helm history "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" --output json |
@@ -283,9 +264,30 @@ once.
     ```
 
     The version that runs is `deployed`. From there, go up to the first line that says `superseded`
-    and has another commit. This is the version before.
+    and has another commit. This is the version before. Keep its commit:
 
-5. Set `GOOD_COMMIT` to that commit, and take it instead of the newest `main`:
+    ```sh
+    GOOD_COMMIT=    # the commit at the end of that line
+    ```
+
+4. **Choose the catalog.** This prints the recipe of both versions. The old one can read the serving
+    catalog if you see two lines with the same number at the end:
+
+    ```sh
+    git grep '^RECIPE_VERSION' "${GOOD_COMMIT:?}" "$COMMIT" -- src/depositarai/catalog/build/identity.py
+    ```
+
+    - Only the program is wrong. Keep the serving catalog if the old version can read it.
+    - The program and catalog are wrong before the first refresh. The release still uses
+      the old catalog. Skip `--use-previous`. Go back with that catalog, then correct
+      the source and refresh it with the corrected version.
+    - A refresh has switched to a newer recipe. If you need the earlier recipe, [restore
+      the previous catalog](recovery.md#restore-the-previous-catalog) now. Continue only
+      after `restored` or `already_restored`. If that copy is gone, stop. Use a version
+      that can read the serving catalog or [rebuild](recovery.md#rebuild-from-empty-storage)
+      with the settings and code you need.
+
+5. Take this commit instead of the newest `main`:
 
     ```sh
     git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main &&

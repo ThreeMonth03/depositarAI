@@ -49,12 +49,13 @@ site can't apply a condition, it says so.
 
 There are two exceptions:
 
-- **Many people ask at once.** The site answers one question at a time, and three can wait. If
-  the line is full or you wait 30 seconds, the subject model checks your first question alone.
-  If the question is fine, you get a plain search by words and meaning, without filters or a
-  summary. A count question gets a list here, too. Otherwise you see the usual explanation or
-  help. For a follow-up, the page keeps your results and filters, and tries again up to three
-  times. A site without a separate subject model says that it is busy, for a first question too.
+- **Many people ask at once.** The site answers one question at a time, unless its operator
+  allows more, and three more can wait. If the line is full or you wait 30 seconds, the subject
+  model checks your first question alone. If the question is fine, you get a plain search by words
+  and meaning, without filters or a summary. A count question gets a list here, too. Otherwise you
+  see the usual explanation or help. For a follow-up, the page keeps your results and filters, and
+  tries again up to three times. A site without a separate subject model says that it is busy, for
+  a first question too.
 - **Somebody writes about hurting themselves.** Then the site doesn't search. It shows a fixed
   text with telephone numbers for help, which no model has written.
 

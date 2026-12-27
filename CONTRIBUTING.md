@@ -55,4 +55,6 @@ How the maintainers plan, review and merge is in
 [MAINTAINING.md](docs/development/MAINTAINING.md), with examples of an
 [Issue](docs/development/MAINTAINING.md#issues) and a
 [pull request](docs/development/MAINTAINING.md#review-and-merge).
-[AGENTS.md](AGENTS.md) has the rules for coding agents. You need neither for a pull request.
+[AGENTS.md](AGENTS.md) has the rules for the maintainer's coding agents. You need neither for a
+pull request. If you work with a coding agent, let it follow this page, and check its work
+yourself before you send it.

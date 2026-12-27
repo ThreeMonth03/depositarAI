@@ -1,14 +1,35 @@
 # Messages and codes
 
-Look here when a command, a log or a web page shows a message that you don't understand. Search this
-page for a part of the message, because names and numbers in it can differ.
-
-If somebody misses a dataset, [ask the site where it fell out](#a-dataset-doesnt-appear).
+Look here when a command, a log or the website shows a message that you don't understand. Search
+this page for a part of the message, because names and numbers in it can differ.
 
 Three other pages explain their own results: [A new version](release.md#how-it-ended) for a release
 that has ended, [The nightly refresh](nightly-refresh.md#see-whether-it-worked) for `status` and
 `reason`, and [The catalog](../reference/catalog.md#if-the-download-fails) for the `error_code` of
 `stage-catalog`.
+
+## A visitor asks about a message
+
+A refusal and most errors end with a reference, such as `(Reference 5f0c9a4be1d2)`. Under an empty
+list, **Is a dataset missing here?** writes it into the mail. The reference [leads to the log
+lines](alarms.md#follow-one-request) while they are kept, and so do [the words and the
+time](visitor-data.md#find-it) of the question.
+
+| The page says | Why | What to look at |
+| --- | --- | --- |
+| We didn’t search, because this didn’t look like a question about data.<br>這次沒有搜尋，因為這看起來不像在找資料。 | The [subject check](../reference/questions.md#when-a-message-is-refused) saw no question about data. The log has `off_topic`. | It is sometimes wrong. The button below the message searches anyway. After a list, there is no button, so choose **New search** first. |
+| We didn’t search, because the site can’t help with this request.<br>這次沒有搜尋，因為網站無法處理這個要求。 | The check found a private person, harm or a secret. The log has `unsafe`. | Other words can help. Five such refusals in three minutes [block the browser](alarms.md#public-entry-abuse-signal) for ten minutes. |
+| I can’t read or calculate values from the files.<br>我無法讀取檔案內容或計算檔案中的數值。 | The question was about rows or a calculation. | Nothing is broken. The visitor opens the file. |
+| No results<br>沒有找到資料 | Nothing fits the words and the filters. | `applied_conditions` in the log names the filters. If one dataset is missing, [ask the site](#a-dataset-doesnt-appear). |
+| Only the search for words worked this time<br>這次只能比對你輸入的字詞 | The embedding model didn't answer. The log has `retrieval_degraded`. | See whether [its Pod is ready](../operations.md#is-the-site-well). |
+| Part of the search didn’t work<br>這次搜尋有一部分沒有完成 | A filter wasn't applied, or a model didn't answer. | A line below the question names the filter. If there is none, look at the Pods. |
+| we searched for your message as you typed it<br>這次直接以你輸入的文字搜尋 | The site was busy, or the answer model gave no usable plan. | `cause` of `conversation_degraded` in the log. If it happens often, see [When many people search](../reference/limits.md#when-many-people-search). |
+| Search is busy, so nothing has changed.<br>服務正在處理其他搜尋。 | There was no place left in the queue. | The same page |
+| We couldn’t complete your search.<br>暫時無法完成搜尋<br>We couldn’t update your search.<br>無法更新這次搜尋 | A part of the search failed. | [`stage`](../reference/logs.md#why-a-search-failed) of `conversation_failed` in the log says which. |
+| Too many searches in a short time.<br>短時間內的搜尋太多 | More than one search at a time, or the browser is blocked for ten minutes. | A block has [`abuse_block_started`](alarms.md#public-entry-abuse-signal) in the log of the entry. |
+| You’ve reached the search limit<br>的搜尋次數已用完<br>has reached its shared search limit.<br>The limit for new searches has been reached.<br>新搜尋的次數已達上限 | A quota of the last hour is used up. | [Which one it was](#a-quota-is-used-up) |
+| Search is unavailable for now.<br>搜尋服務暫時無法使用<br>Search is down for maintenance.<br>搜尋服務維護中 | The entry is closed. | [Why it is closed](alarms.md#why-is-the-maintenance-page-on) |
+| The site couldn’t accept this search.<br>網站無法接受這次搜尋 | The visitor came by an address that isn't in `entry.origin`, or not through the machine in front. | The codes 403 and 421 [below](#the-entry-answers-with-an-error) |
 
 ## A dataset doesn't appear
 
@@ -24,15 +45,28 @@ as_refresh python3 -I -B scripts/depositarai.py explain-search "$REFRESH_CONFIG"
 Then type the question on one line and press Enter, so that it doesn't get into the history of the
 shell. `--dataset` takes the name in the address of the dataset, its ID or its exact title.
 
+The site takes the question for the first one of a conversation. If the visitor had filters from
+earlier messages, write them into the question.
+
 | Answer | What to do |
 | --- | --- |
+| `No search ran` | The answer says why, and the [table above](#a-visitor-asks-about-a-message) explains the refusals. |
 | `Missing from catalog` | Check the name. A new dataset comes with [the nightly refresh](nightly-refresh.md). |
+| `Ambiguous name` | Several datasets have this title. Use the ID. |
 | `Withdrawn` | It is on [the list of withdrawn datasets](withdraw-a-dataset.md). |
 | `Excluded by …` | It doesn't meet this filter of the question. If it should, the publisher has to correct the description of the dataset. The next refresh reads it. |
+| `No hit by words, and the search by meaning failed` | See whether the Pod of the embedding model is ready, and try again. |
 | `No hit` | Neither its words nor its meaning are close to the question. A better title or description helps. |
-| `Below the candidate cut`, `Below the ranking cut` | Other datasets fit better. Nothing is wrong. |
+| `Below the candidate cut`, `Below the ranking cut`, `Exact match missed the candidate cut` | Other datasets fit better. Nothing is wrong. |
+| `Outside the newest results` | The question asked for the newest datasets, and others are newer. |
 | `Beyond the page` | It is further down in the list. **Load more results** shows up to twenty, and so does `--top-k 20`. |
+| `Shown` | It is on the page. |
+| `Unconfirmed` | It is on the page, in the part for datasets whose description doesn't say whether they meet a filter. |
 | `Weaker match`, `Folded into another card` | It is on the page, behind the button for weaker matches or on the first card of its copies. |
+| `Search unavailable` | A part of the search failed. See whether [all Pods are ready](../operations.md#is-the-site-well). |
+
+`Plain search` or `Reranking failed` before an answer means that a model was missing or busy, so the
+order can differ at another time.
 
 The search takes a place in the queue like that of a visitor, and [your models](models.md) get the
 question. It opens no conversation, keeps no record and counts against no quota.
@@ -66,6 +100,8 @@ Summary: off (models.reranker.enabled=false)
   model](models.md#search-without-a-language-model).
 - **Summary** says whether visitors get an AI summary, and which setting decides that. It needs
   [the reranker](models.md#use-your-own-card-for-the-reranker) and the model that writes it.
+- **Not ready** comes only if a Pod of the site isn't ready, and names each one. So look at it also
+  when the other lines are good: without `quota-redis`, for example, the entry refuses every search.
 
 `Unknown` means that the command can't tell, for example while Pods start or when a model runs
 outside the cluster. The command itself asks no model, so [look at the
@@ -81,11 +117,13 @@ it goes on where it was. If it stops with the same message, look here:
 | `Unknown setting`, `invalid setting` | Check the name or value at the place shown. For `refresh`, write `enabled: true` or `enabled: false`. For a blank `models.answer`, write `null` to disable it or remove the line for the default. |
 | `site changed` | You have changed the part `site` of your settings, but the folder still has the catalog from before. [Make the catalog anew](update-the-site.md#make-the-catalog-anew). |
 | `For publicEntry.enabled` | To test the listener, set `entry.proxy.precheck: true`. To open its port, set `entry.proxy.enabled: true` instead. For a private site, set `publicEntry.enabled: false`. |
+| `public_entry_…` | The message names the setting of `entryPolicy` and says what it should be. A visitor may not have more searches than the network, and a network not more than a quarter of everybody. [Quotas](../reference/limits.md#quotas) has an example. |
 | `For entry.proxy.enabled` | Turn on `refresh.enabled` for the nightly update and the hourly check. If you remove withdrawn datasets by hand, write `refresh: {enabled: false, withdrawals: manual}` instead. |
 | `Check refresh-settings.json` | Somebody deleted this file from the folder of the site. Put it back from a copy. If there is none, [make the catalog anew](update-the-site.md#make-the-catalog-anew). |
 | `site file: …` | The message names the key under `site` that is wrong, and what it should be. [Use another CKAN site](another-ckan-site.md) explains the keys. |
 | `site.fields.title removed the title of more than half the datasets` | Add the original title as the last path, for example `title: [title_translated.en, title]`. [Check the fields](another-ckan-site.md#the-fields-of-your-site) and start again. |
 | `storage.folder must name a folder of this machine` | Write the folder for the data into your settings, for example `/srv/depositarai`. |
+| `inputs.catalogDownload must be cache or empty` | `install` makes only the volume claim `cache` for this file. Write `cache` to offer the download, or leave the setting out. |
 | `the Secret … has no …` | [Store the key](install.md#store-the-key) again, with the name that stands in the settings. If the name begins with `catalogtls-`, somebody deleted a Secret of the site that runs. Then remove the programs with `helm uninstall "$HELM_RELEASE" --namespace "$SITE_NAMESPACE"`, and start again. The data stays. With the [nightly refresh](install.md#the-refresh-at-night) on, [make the catalog anew](update-the-site.md#make-the-catalog-anew) instead. |
 | `the key in the Secret … isn't one word` | [Replace the key](models.md#replace-the-key-of-a-model-service) with one line of ASCII without spaces. |
 | `the test of models.… failed: …` | Check the named role. For `can't reach the service`, check `address` and the route from the search API. For `has no such model`, check `model`. A plain 404 can also mean the address is wrong. For `refused the key`, [replace the key](models.md#replace-the-key-of-a-model-service). |
@@ -99,6 +137,9 @@ it goes on where it was. If it stops with the same message, look here:
 | `the metadata couldn't be copied` | The word after it is a code. [The catalog](../reference/catalog.md#if-the-download-fails) says what to do. |
 | `no good Helm revision for the refreshed site` | Helm has no state of this site that worked. [Make the catalog anew](update-the-site.md#make-the-catalog-anew). |
 | `the release failed` | The lines above it say why. Look for them [in the next table](#a-release-refuses-to-start). If Helm had already begun, [How it ended](release.md#how-it-ended) explains the result. With `refresh binding update failed`, the new version already runs, so start `install` again to finish. |
+| `Run install without --rotate first` | An installation hasn't finished. Finish it, and then [change the key](../operations.md#change-a-key). |
+| `The site needs the public entry for this key`, `The nightly refresh needs the same API key` | This site can't change this key. [The table](../operations.md#change-a-key) says which ones it can. |
+| `Choose a key made by install for this site` | The site uses a Secret that `install` didn't make, or the key isn't in the folder `private`. Replace the key where you made it. |
 | `helm … failed`, `kubectl … failed` | The line above it says why. After `certificate has expired` or `You must be logged in to the server`, [renew the certificates](update-the-site.md#renew-the-certificates). After `connection refused`, start Kubernetes with `sudo systemctl start k3s`. For `Check the Kubernetes certificate`, check the certificate and its issuer. For `timed out waiting` or `context deadline exceeded`, check the Pods. If Helm gives no cause, check the cluster and the settings. |
 | `returned non-zero exit status` | A download or another program failed. The lines above it say why. |
 | `No such file or directory` | The message names a file or a program. If it is a program such as `helm`, [set the names](install.md#set-the-names) in this shell. If it is the folder of the site, [create it](install.md#install-kubernetes). |
@@ -165,7 +206,7 @@ failed`, the new version already runs. Then follow [How it ended](release.md#how
 | `has not published …`, `didn't sign …` | `main` hasn't built all images of this commit, or not yet. | After a `git pull`, try again in an hour. Otherwise, take a commit whose run of `Container image security` is green, or run it again for this one. It builds and signs what is missing. |
 | `Can't find the published images` with another reason | The machine doesn't reach `ghcr.io`. | Look at its network, and try again. |
 | `This checkout has local changes`, `Check out a commit of origin/main first` | The site runs only the published code of `main`. | `git status` shows what is different. |
-| `The site folder is locked` | Another program works on the site, for example the hourly check, which can take 21 minutes. | Try again when it has ended. |
+| `The site folder is locked` | Another program works on the site, for example the hourly check, which can take 21 minutes. | Try again when it has ended. To shut visitors out now, [show the maintenance page](release.md#show-the-maintenance-page). |
 | `site changed` | These settings name another CKAN site than the one whose catalog runs. | Put back the part `site`, or [make the catalog anew](update-the-site.md#make-the-catalog-anew). |
 | `Check the index dictionary` | The files with the lists of words aren't those of this version. | [Copy them](release.md#the-index-dictionary). |
 | `inputs.entryMode` | The ConfigMap with the switch of the entry is missing, can't be changed, or has a word in it that the entry doesn't know. | Compare its name. Its key `open` must say `normal` or `tightened`. |
@@ -184,7 +225,7 @@ failed`, the new version already runs. Then follow [How it ended](release.md#how
 | `is retired. Please delete it.` | The line names an old setting that has no effect any more: `cutover.enabled`, `cutover.gpuEnabled`, `cutover.redisEnabled`, `storage.className` or `route.enabled`. Check the name against the settings of this version. | Delete this setting from your settings file. |
 | `set operator.name and operator.email` | Visitors must see who runs the site and where they can write to. | [Set both](release.md#once-say-who-runs-the-site). |
 | `set logCleanupConfirmed=true` | The privacy page promises that the machine deletes its old logs every day. The chart can't see whether it does, so you confirm it. | [See that the timer works](visitor-data.md#see-that-it-is-deleted), and [set the value](release.md#once-confirm-that-old-logs-are-deleted). |
-| `k3s_settings_failed`, and the name of a setting | This setting of the entry is missing or has the wrong form. The output says what it must look like. | Correct it in your settings file. [Let visitors in](open-to-visitors.md#let-visitors-in) has an example. This prints a fingerprint in the right form: `openssl x509 -in client.crt -outform DER \| sha256sum`. |
+| `k3s_settings_failed`, and the name of a setting | This setting of the entry is missing or has the wrong form. The output says what it must look like. | Correct it in your settings file. [Let a few visitors in](open-to-visitors.md#let-a-few-visitors-in) has an example. This prints a fingerprint in the right form: `openssl x509 -in client.crt -outform DER \| sha256sum`. |
 | `k3s_settings_failed (values)` | Another value of the entry can't be read. The output doesn't repeat it, because it could be private. | Compare your settings with the [list of all settings](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/REFERENCE.md). |
 | A setting whose path isn't absolute | The refresh starts in another folder after each release, so a relative path would lead nowhere. | Write the full path into the settings of the refresh. |
 | `the refresh settings file is missing` | The service of the refresh names a settings file that isn't there. | Compare the path in the service with `REFRESH_CONFIG`. On a site from `install`, put the file back from a copy. If the refresh has never worked here, start `install` again instead, because it writes the file. |
@@ -202,7 +243,7 @@ error page. A program gets JSON with `error.code`:
 | 403 `forbidden` | Listener on the host | It doesn't accept the [machine in front of the site](machine-in-front.md). Compare its certificate and its address with `clientFingerprints` and `frontMachineCIDR` in `entry.proxy`. |
 | 408 `request_timeout` | Website server | The question arrived too slowly. Send it again. |
 | 421 `misdirected_request` | Any | Somebody asked for another host name than the one in `entry.origin`. |
-| 429 `rate_limited`, or 429 without a code | Browser check, or the machine in front | Too many requests at once from one address. The `Retry-After` header says how long to wait. |
+| 429 `rate_limited`, or 429 without a code | Browser check, or the machine in front | Too many requests at once from one address, or a [block of ten minutes](alarms.md#public-entry-abuse-signal). The `Retry-After` header says how long to wait. |
 | 404 `not_found` | Any | There is no page at this address. Nothing is broken. |
 | 429 `guest_quota_exceeded`, `pool_quota_exceeded`, `global_quota_exceeded` | Quotas | Too many searches in this hour. See [which limit it was](#a-quota-is-used-up). |
 | 429 `quota_exceeded` | Quotas | Too many new conversations [in this hour](#a-quota-is-used-up). |
@@ -212,10 +253,8 @@ error page. A program gets JSON with `error.code`:
 | 503 `service_unavailable`, or the page "We can’t verify your browser at the moment" | Browser check | The next part doesn't answer, or the browser check itself doesn't. See which [Pod isn't ready](../operations.md#is-the-site-well). |
 | 503 `public_entry_maintenance` | Browser check, or the machine in front | Somebody [closed the entry](alarms.md#close-or-limit-the-entry) or shows the maintenance page. [Find out why](alarms.md#why-is-the-maintenance-page-on) before you open it. |
 
-To see which part a request reached, [follow it through the logs](alarms.md#follow-one-request). You
-can use the 12-character reference shown on a failed search when the reply has a valid ID.
-For the full ID, look at that reply's `X-Request-ID` in the browser's developer tools. The codes of the website and of the search are in the [API
-reference](../reference/api.md#when-it-fails).
+To see which part a request reached, [follow it through the logs](alarms.md#follow-one-request). The
+codes of the website and of the search are in the [API reference](../reference/api.md#when-it-fails).
 
 ### A quota is used up
 
@@ -247,6 +286,9 @@ one.
 | `k3s_visibility_blocked` | `depositarai-k3s-visibility.service`, or the command that takes out a dataset | The dataset can still be found. `cause` says what stopped the program, and [this table](withdraw-a-dataset.md#if-it-cant-be-taken-out) says what to do. |
 | `withdrawal_dataset_ambiguous` | The command that takes out a dataset | Several datasets have this name, so [use the ID](withdraw-a-dataset.md#if-it-cant-be-taken-out). |
 | `withdrawal_already_manual` | The command that takes out a dataset | An earlier command has taken the dataset out, and visitors don't find it any more. You have nothing to do. |
+| `datasets_left` | `depositarai-k3s-visibility.service`, or the command `withdrawals … check` | There wasn't enough time to ask the source about all datasets. The next check continues. During a repair, run the command again. |
+| `slot_pending` | The same | The last refresh was cut off. [Finish it](recovery.md#finish-an-interrupted-refresh). |
+| `--allow-client-cidr: expected …` | Command `render-front-machine` | A line in `front_machine_client_cidrs_file` isn't an IPv4 network with its first address. Correct it, for example to `192.0.2.0/24`. [Two lines](open-to-visitors.md#let-everybody-in) let everybody in. |
 | `product_operation_recovery_required` | Command `stage-catalog` | An earlier `stage-catalog` was cut off. Keep its folder as it is, and run `stage-catalog` again with a new `--state-root`. |
 | `site_notice_k3s_target_invalid` | Command `notice` | The site runs with another ConfigMap than `inputs.notice` names, or with none. [Release](release.md#the-steps) again. |
 

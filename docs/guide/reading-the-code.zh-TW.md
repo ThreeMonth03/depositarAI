@@ -9,7 +9,7 @@
 
 | 問題 | 測試 | 檔案 |
 | --- | --- | --- |
-| 有一個模型允許，訊息為什麼仍被拒絕？ | `test_without_a_planner_an_overruled_refusal_stays` | [test_second_opinion.py] |
+| 有一個模型允許，訊息為什麼仍被拒絕？ | `test_an_overruled_refusal_leads_to_a_search_or_a_refusal` | [test_second_opinion.py] |
 | 資料集改了標題，哪些內容需要重新計算？ | `test_legacy_recipe_recomputes_only_the_changed_embedding_input` | [test_refresh.py] |
 | 新增一種篩選條件要改哪裡？ | `test_one_more_choice_filters_without_a_new_index` | [test_choices.py] |
 | 「第二筆」是指哪一張卡片？ | `test_the_second_one_is_the_second_card_of_the_page` | [test_website.py] |
@@ -42,21 +42,13 @@
 
 一則訊息會經過幾個步驟。[flow.yaml] 依序列出這些步驟，並寫明每個步驟由哪個類別執行，以及每種結果之後接哪個步驟。摘要是另一個請求，因此有自己的清單。
 
-[flow.py] 中的 `Piece` 是所有步驟的基底類別。每個步驟都會宣告它接受的資料（`Input`）、可能傳回的結果（`Output`），以及可能詢問的模型（`possible_models`）。
-
-若要更改流程，請修改 `flow.yaml` 中的連線，或撰寫 `MessagePiece` 或 `SummaryPiece` 的子類別，再將它寫入 `flow.yaml`。搜尋 API 啟動時會檢查每個步驟收到的資料型別是否正確。
-
-網站經營者也可以在 `extensions.yaml` 旁放一份自己的 `flow.yaml`，不必修改本專案。檔案裡只需要寫出要更改的清單，也就是 `message` 或 `summary`。沒有語言模型的網站則使用 `literal`。自己的類別從 `depositarai.api.conversation.flow` 匯入 `MessagePiece` 或 `SummaryPiece`，資料型別則從前一個步驟所在的檔案匯入。這些內容和 `depositarai.extension` 不同，每次改版都可能改變。網站即使沒有代理，仍然需要 `extensions.yaml`，內容只要寫 `{}`。`install` 指令會將它轉換為搜尋 API 讀取的 `extensions.json`。
-
-要替換訪客的問題，請將新的 `TurnRequest` 交給 `ReadMessage`。要加入同義詞，請設定 `PlannedSearch.search_words`，保存的主題不會改變。頁面語言由 `turn.locale` 取得。
-
-要統計整份清單，請在 `Search` 之後放一個 `MessagePiece`，並在回覆中設定 `result_note`，內容會顯示在摘要下方。`PlainSearch` 的回覆也可以使用，但簡易搜尋的 `notices` 必須是空的。摘要本身只包含附有來源的句子，而且只根據選出的資料集撰寫。
+[flow.py] 中的 `Piece` 是所有步驟的基底類別。每個步驟都會宣告它接受的資料（`Input`）、可能傳回的結果（`Output`），以及可能詢問的模型（`possible_models`）。若要更改流程，請修改 `flow.yaml` 中的連線，或在那裡寫上另一個類別。搜尋 API 啟動時，會檢查每個步驟收到的資料型別是否正確。[網站也可以有自己的步驟](#add-a-step-of-your-own)，不必修改本專案。
 
 `message` 和 `literal` 的第一列會指定兩個起點。`entry: {message: read, edit: edit}` 會將訊息交給 `ReadMessage`，將條件變更交給 `EditConditions`。每個步驟的 `next` 中，第一個是最常見的結果。以下是另外兩種情況：
 
 - **網站有代理：** `JudgeMessage` 會先將訊息交給 `AskAgents`。
 - **訪客詢問有幾筆資料集：** `CountCatalog` 會統計符合條件的資料集。若有條件無法核對，就會說明原因。
-  若規劃漏掉主題，`search_words` 會把訊息交給 `PlainSearch`，並保留原有篩選條件。
+  若看不出要統計什麼，`no_count` 會接到 `PlainSearch`，以目前的篩選條件搜尋。
   若要停用這項功能，請刪除 `count` 這一列，以及 `plan` 的 `count` 結果。
 
 **並非每則訊息都會經過這些步驟。** 如果 `JudgeMessage` 拒絕訊息，或判斷訪客可能想傷害自己，後面的步驟就不會收到這則訊息。排隊名額已滿時，第一個問題只會執行到 `Judged`，而且只詢問獨立的主題模型。模型允許時，就和規劃失敗時一樣，由接收 `NoPlan` 的步驟做簡易搜尋，也就是比對文字和意思，但不套用條件。適用於所有訊息的規則，應寫在網站伺服器的 [website turn.py] 中的 `send_turn_and_update_session`。
@@ -67,7 +59,7 @@
 PYTHONPATH=src python -m depositarai.api.conversation.show_flow docs/guide/flow.zh-TW.yaml
 ```
 
-若要畫出自己的 `flow.yaml`，由於沒有 `install` 代為產生 JSON 檔案，請在旁邊放一份內容為 `{}` 的 `extensions.json`，再將 `SEARCH_API_EXTENSIONS_FILE` 設為這個 JSON 檔案的路徑。要畫 `literal` 的流程，請設定 `SEARCH_API_LITERAL_SEARCH=1`。圖後的註解會列出你的清單沒有包含的內建步驟。
+若要畫出自己的流程，請加上 `--folder` 和資料夾的路徑。要畫 `literal` 的流程，請設定 `SEARCH_API_LITERAL_SEARCH=1`。圖後的註解會列出你的清單沒有包含的內建步驟。
 
 流程圖畫出所有可能的路線，但一則訊息只會走其中一條。以下測試會印出兩則訊息實際經過的步驟：
 
@@ -185,6 +177,94 @@ flowchart TB
     style summarys fill:#fbfbfd,stroke:#d2d2d7,color:#1d1d1f
 ```
 
+<a id="add-a-step-of-your-own"></a>
+### 加入自己的步驟
+
+網站可以有自己的步驟，不必修改本專案。檔案放在[代理的資料夾](operations/your-own-agents.zh-TW.md#the-settings)，這裡以 `~/my-site/agents` 為例。以下是 `our_datasets.py` 的完整內容，這個步驟會在 AI 摘要下方加上一行字：
+
+```python
+"""Say how many datasets of a list are ours."""
+
+from typing import ClassVar
+
+from depositarai.api.conversation.flow import MessagePiece
+from depositarai.api.conversation.wire.turn_replies import TurnResponse
+
+OURS = "org-1"
+
+
+class CountOurs(MessagePiece):
+    """Say how many of the relevant datasets are ours."""
+
+    Input = TurnResponse
+    Output: ClassVar = {"counted": TurnResponse}
+
+    async def run(self, turn, value):
+        if value.search is None:
+            return "counted", value
+        relevant = value.search.cards[: value.search.relevant_count]
+        count = sum(card.organization_id == OURS for card in relevant)
+        note = (
+            f"Datasets from our institute in this list: {count}"
+            if turn.locale == "en"
+            else f"這份清單中，由本院發布的資料集有 {count} 筆"
+        )
+        return "counted", value.model_copy(update={"result_note": note})
+```
+
+`org-1` 是測試資料中的發布者。你自己的 `id` 可以向 CKAN 的 `/api/3/action/organization_show?id=NAME` 查詢。
+
+1. 將 [flow.yaml] 的 `message` 清單複製到同一個資料夾的 `flow.yaml`。沒有語言模型的網站，請複製 `literal`。你的清單會取代整份內建清單。
+2. 修改清單的結尾，讓兩種搜尋的結果都經過你的步驟。`literal` 清單只需要修改 `search` 那一列的 `next`，再加上 `ours` 這一列：
+
+    ```yaml
+      - id: search
+        class: depositarai.api.conversation.execute.search.Search
+        next: {reply: ours}
+      - id: plain
+        class: depositarai.api.conversation.execute.plain_search.PlainSearch
+        next: {reply: ours}
+      - id: ours
+        class: our_datasets.CountOurs
+        next: {counted: end}
+    ```
+
+3. 以 [`agents` 指令](operations/your-own-agents.zh-TW.md#try-it)檢查資料夾。資料夾裡也要有 `extensions.yaml`，網站沒有代理時，內容只要寫 `{}`。你應該會在 `message (flow.yaml)` 清單中看到 `ours: our_datasets.CountOurs`：
+
+    ```sh
+    agents check ~/my-site/agents/extensions.yaml
+    ```
+
+4. 將測試寫入 `~/my-site/test_our_datasets.py`。[site_flow.py] 會以你的資料夾執行真正的步驟，只有模型和資料集目錄是替身：
+
+    ```python
+    import asyncio
+    from pathlib import Path
+
+    from depositarai.api.conversation.wire.types import TurnRequest
+    from tests.support.site_flow import site_engine
+
+
+    def test_the_line_counts_our_datasets():
+        site = site_engine(Path.home() / "my-site/agents")
+        question = TurnRequest(query="氣候", locale="en")
+        reply = asyncio.run(site.turn(question, "test"))
+        note = "Datasets from our institute in this list: 1"
+        assert reply.result_note == note
+    ```
+
+5. 進入 [Python 環境](development.md#set-up-the-python-checkout)（英文），從專案的根目錄執行測試：
+
+    ```sh
+    python -m pytest ~/my-site/test_our_datasets.py
+    ```
+
+最後，[將檔案交給網站](operations/your-own-agents.zh-TW.md#give-the-files-to-the-site)。搜尋的類別和 `depositarai.extension` 不同，每次改版都可能改變，因此更新網站前，請再執行一次測試。
+
+步驟還可以放在其他位置，例如用來改寫問題，或一併搜尋同義詞。[flow.py] 中的 `MessagePiece` 有完整的說明。
+
+**步驟無法向你的其他服務查詢。** 網站只會為代理的工具開放連線。請將資料存成檔案，放在程式碼旁邊，每次更新後重新執行 `install`。
+
 ### 從句子到條件
 
 `ReadMessage` 找出句子裡可以作為條件的詞句，`PlanSearch` 再編上號碼：
@@ -275,7 +355,7 @@ flowchart TB
 | 條件讀對了，卻取代了別的條件，或沒有套用 | [apply.py] 的 `apply_roles`，再看 [ask.py] 裡的提示詞 | `tests/api/conversation/turn` |
 | 結果裡有其他年份的資料集 | [predicates.py] 的 `_time_state` | `tests/conditions` |
 | 正常的問題被婉拒 | 先看 [message.py] 的 `JudgeMessage` 中兩個模型的判斷，再看 [planning.py] 的搜尋計畫。計畫失敗時，可能恢復原本的拒絕。 | `tests/api/conversation/test_second_opinion.py` |
-| 少了某個資料集 | 一般紀錄只有最後列出的資料集編號。要知道資料集在哪一步消失，訪客必須事先同意提供那次搜尋的紀錄。程式先看尋找資料集的 `_retrieve_with_embedding`（[pipeline.py]），再看截取清單的 `render_cards`（[cards.py]） | `tests/api/retrieval` |
+| 少了某個資料集 | 先[用指令詢問網站](operations/messages.md#a-dataset-doesnt-appear)（英文），找出資料集在哪一步消失。程式先看尋找資料集的 `_retrieve_with_embedding`（[pipeline.py]），再看截取清單的 `render_cards`（[cards.py]） | `tests/api/retrieval` |
 | 順序不合理 | 請由後往前查：先看最後排序的 `as_shown`（[turn_replies.py]），再看 `_ordered`（[answer.py]），最後看 `ordered_rows`（[ranking.py]）。分數來自 [rerank.py] 的 `rerank_candidates`。 | `tests/website_backend/test_website.py`、`tests/website_backend/test_load_more.py`、`tests/api/retrieval` |
 | 出現「這次直接以你輸入的文字搜尋」，條件沒有套用 | 回答模型無法解讀問題時，看 [plain_search.py] 的 `PlainSearch.run`。排隊名額已滿時，看 [engine.py] 的 `_claim_turn_or_reserve_plain_search`。紀錄檔中的 `conversation_degraded` 會寫出這次嘗試的原因。統計時只計入 `status=degraded` 且 `has_search=true` 的 `turn`。 | `tests/api/conversation/test_degraded_search.py` |
 | 沒有摘要，或某一句沒有說明內容 | [sentences.py] 的 `checked_sentences`。你可以在網站的 [website app.py] 所記錄的 `overview` 中查看原因。 | `tests/api/conversation/test_overview.py` |
@@ -436,5 +516,6 @@ make test TESTS="tests/website_backend tests/deployment/public_entry \
 [writer.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/operations/catalog/writer.py
 [promotion.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/operations/deployment/refresh/promotion.py
 [cluster.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/operations/deployment/refresh/cluster.py
+[site_flow.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/support/site_flow.py
 
-<!-- English: ef4dffa1802a -->
+<!-- English: 3f049301640c -->

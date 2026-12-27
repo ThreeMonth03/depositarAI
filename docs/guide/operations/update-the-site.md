@@ -39,7 +39,7 @@ backup=$(mktemp -d "$HOME/my-site-before.XXXXXXXX") &&
   printf '%s\n' "$backup"
 ```
 
-Write down the folder that it prints. If your settings are still in `~/my-site.yaml`, first make the
+The last line prints the new folder. If your settings are still in `~/my-site.yaml`, first make the
 folder `~/my-site`, and move the file there as `site.yaml`, together with the files that it names.
 
 ## Get a new version
@@ -66,16 +66,9 @@ keep the existing Secret and go straight from step 2 to the monitoring upgrade i
 If you used `imageFilesystem`, delete only the old probe's claim, retained volume and empty
 folder by hand after the upgrade.
 
-The [log timer](open-to-visitors.md#limit-the-logs-of-the-machine) covers only your site's
-namespace. To include monitoring in `metrics` and the Traefik ingress in `kube-system`, replace
-the `-path` test in `depositarai-k3s-expiry.service` with this group before installing it.
-Use your own namespace and Pod names.
-
-```text
-( -path "/var/log/pods/depositarai_*/*/*" \
-  -o -path "/var/log/pods/metrics_*/*/*" \
-  -o -path "/var/log/pods/kube-system_traefik-*/*/*" )
-```
+The timer that deletes old logs covers only the namespace of your site. [Limit the
+logs](open-to-visitors.md#limit-the-logs-of-the-machine) shows how you add the monitoring, and
+Traefik if your cluster has it.
 
 ### After the first refresh
 
@@ -92,8 +85,19 @@ change many datasets at once, and then the refresh can stop and keep the old cat
 
 ## Go back to the version before
 
-First [check what to save](release.md#before-you-go-back). Use the settings of the
-version you want back. Follow steps 1 and 2, then choose the catalog in step 3.
+First [check what to save](release.md#before-you-go-back). Then find the copy that you made [before
+the new version](#keep-what-runs-now). This shows the commit of each copy, the newest first:
+
+```sh
+ls -t ~/my-site-before.*/commit | xargs grep -H .
+```
+
+`backup` is the newest folder whose commit isn't the one that [`site`](../operations.md) prints. If
+there is none, [take the settings from Helm](#no-copy-of-the-settings) before you go on:
+
+```sh
+backup=    # the folder, without /commit
+```
 
 1. [Take the site lease and show the maintenance page](release.md#show-the-maintenance-page).
    Without a machine in front, [stop the way in](../operations.md#on-a-site-from-install)
@@ -111,6 +115,14 @@ version you want back. Follow steps 1 and 2, then choose the catalog in step 3.
 
 3. **Choose the catalog while the new program still runs.**
 
+    This prints the recipe of both versions. The old one can read the serving catalog if you see two
+    lines with the same number at the end:
+
+    ```sh
+    git -C ~/depositarAI grep '^RECIPE_VERSION' "$(cat "${backup:?}/commit")" HEAD \
+      -- src/depositarai/catalog/build/identity.py
+    ```
+
     - Only the program is wrong. Keep the serving catalog if the old version can read it.
     - The program and catalog are wrong before the first refresh. The release still uses
       the old catalog. Skip `--use-previous`. If the catalog itself needs rebuilding, use
@@ -119,8 +131,8 @@ version you want back. Follow steps 1 and 2, then choose the catalog in step 3.
       previous catalog](recovery.md#restore-the-previous-catalog) now. Continue only after
       `restored` or `already_restored`. If that copy is gone, rebuild in step 5.
 
-4. Set `backup` to the folder you wrote down before the upgrade. Copy the settings and
-   set `refresh: {enabled: false}` in the copy so the timers stay off.
+4. Copy the settings from before, and set `refresh: {enabled: false}` in the copy so that the
+   timers stay off.
    If the listener stays open, look at the settings of the old version. This shows them in your
    checkout: `git show "$(cat "${backup:?}/commit"):deploy/k3s/chart/values.yaml"`
    Only if the `refresh` section there mentions `withdrawals: manual`, add that line
@@ -151,8 +163,8 @@ longer public, so [do it yourself](withdraw-a-dataset.md) if you hear of one. Wh
 corrected version, [check the serving catalog](recovery.md#see-what-is-running), and [get
 the new version](#get-a-new-version) with your usual settings. That turns the timers on again.
 
-**If you have no copy of the settings,** Helm still knows the last versions. This prints one line for
-each:
+<a id="no-copy-of-the-settings"></a>**If you have no copy of the settings,** Helm still knows the
+last versions. This prints one line for each:
 
 ```sh
 helm history "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" --output json |
@@ -167,9 +179,16 @@ helm history "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" --output json |
 The version that runs is `deployed`. From there, go up to the first line that says `superseded` and
 has another commit. This is the commit from before, and the number at its start is the revision.
 `helm get values "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" --revision` with this number shows
-the settings of that time. Copy only what you know from your own file into a new `site.yaml`.
-For a listener, keep `images.frontMachineListener`. Leave out the other images and
-`sourceRevision`. Take the present logo and agents.
+the settings of that time. Make a copy of your folder, and change its `site.yaml` to these settings.
+Take only what you know from your own file. For a listener, keep `images.frontMachineListener`. Leave
+out the other images and `sourceRevision`. The present logo and agents stay:
+
+```sh
+good_commit=    # the commit from before
+backup=$(mktemp -d "$HOME/my-site-before.XXXXXXXX") &&
+  echo "${good_commit:?}" >"$backup/commit" &&
+  cp -a ~/my-site "$backup/site" && nano "$backup/site/site.yaml"
+```
 
 In two cases, the old version doesn't start. Then [make the catalog anew](#make-the-catalog-anew)
 with the old version, but give `"$work/site/site.yaml"` to its last command:
@@ -254,7 +273,21 @@ sudo rm -r "${REFRESH_ROOT:?}" &&
 rm -f ~/model-key.txt
 ```
 
-The monitoring, the machine in front, your backups and the keys at other services stay. [Take them
-away too](visitor-data.md#take-a-part-away-for-good), and revoke the keys.
-
 To remove Kubernetes too, run `k3s-uninstall.sh`.
+
+**A site from `make release`** has no `mark`. There, turn off both timers as the account of the
+refresh, uninstall the release with `helm uninstall "$HELM_RELEASE" --namespace "$SITE_NAMESPACE"`,
+and [delete each claim, volume and folder](visitor-data.md#take-a-part-away-for-good).
+
+### What stays
+
+We have never removed a whole public site, so go through this list yourself:
+
+- **The machine in front:** stop its container, its [tunnel](tunnel.md) and its check. Delete its
+  folders, because they hold private keys.
+- **The monitoring:** uninstall it, and [delete its data](visitor-data.md#take-a-part-away-for-good).
+- **The [deletion](visitor-data.md#set-up-the-deletion) of logs and shared searches:** leave its
+  timers on until both are gone.
+- **Other services:** revoke the keys of the models, and delete the checks at Healthchecks.
+- **Your backups:** they hold keys too. Keep the log of [what was in
+  force](visitor-data.md#what-was-in-force) as long as somebody can ask about their data.

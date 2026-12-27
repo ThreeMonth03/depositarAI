@@ -403,6 +403,27 @@ the Secret that `keySecret` names. The keys of the vendors stay with LiteLLM. Se
 because each new try uses quota, and `drop_params: true`, because not every vendor knows `effort`. In
 `provider`, name the vendors, not LiteLLM, and never write `own`.
 
+## A graphics card fails or is replaced
+
+We haven't tried this with a broken card. `nvidia-smi -L` doesn't list such a card any more, and the
+Pods that use it don't get ready. What visitors notice depends on the model:
+
+| Model on this card | What visitors get | Until the new card is there |
+|---|---|---|
+| Reranker | The results in the order of the index, and no summary | [Do without it](#do-without-the-reranker) |
+| Answer model | A plain search. With `scope: {use: answer}`, no results at all | [Use a service](#use-a-service-on-the-internet), or [search without a language model](#search-without-a-language-model) |
+| Subject check | No results, only a message that the search doesn't work | [Let the answer model do it](#let-the-answer-model-do-the-subject-check) |
+
+When you change the card:
+
+1. The machine must be off for it. So do what comes [before](visitor-data.md#after-a-time-offline)
+   and [after a restart](recovery.md#after-a-restart-of-the-machine).
+2. Look at the names and numbers with `nvidia-smi -L`. They can change, also those of the other
+   cards. If one in your settings is different now, change its `device`, and [start `install`
+   again](install.md#start-the-installation) or [release the setting](release.md#change-a-setting).
+3. [Test the models](#test-the-models), and search for a dataset that you know. If the reranker runs
+   on this card, the search must have an AI summary again.
+
 ## If something goes wrong
 
 The log of the search API names the reason once, for example `answer model: the service refused the

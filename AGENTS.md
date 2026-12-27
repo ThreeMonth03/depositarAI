@@ -1,10 +1,11 @@
 # Agent workflow
 
-This page has the rules for coding agents. [MAINTAINING.md](docs/development/MAINTAINING.md)
-explains the same work to people, with examples.
+This page has the rules for the coding agents of the maintainer. **If you prepare a change for
+somebody else, for example from a fork, follow [CONTRIBUTING.md](CONTRIBUTING.md) instead.** It
+asks for less: no labels, no squashed commits and no work on the machine of our site.
 
-Read [CONTRIBUTING.md](CONTRIBUTING.md) for Issue, sub-issue and PR examples,
-[STYLE.md](STYLE.md) for code and documentation, and
+[MAINTAINING.md](docs/development/MAINTAINING.md) explains the same work to people, with examples
+of Issues, sub-issues and PRs. Read [STYLE.md](STYLE.md) for code and documentation, and
 [SECURITY.md](SECURITY.md) before publishing evidence.
 
 ## Start and claim work

@@ -209,9 +209,9 @@ Every change of the code must keep these rules:
    notice. `Applied.placed` says where, and the tests check it.
 2. **In doubt, leave it out.** The program doesn't guess, and it never turns a refusal
    into a wish.
-3. **The topic comes from the visitor.** Its words must stand in the message or in the
-   topic in force. A topic copied from a title on the page is refused, because
-   publishers write the titles.
+3. **The topic comes from the visitor.** At least half of its words must stand in the
+   message or in the topic in force. The planner may add others, such as a translation.
+   A topic copied from a title on the page is refused, because publishers write the titles.
 4. **The planner sees the phrase that the visitor wrote.** For “published by Bay Lab”,
    the reader looks for one whole catalog name. The planner gets the phrase and
    possible roles. It sees “one selected” for a saved filter, without the catalog label. It may read a language or a licence, because these names are
@@ -252,7 +252,7 @@ a licence), is answered from the files.
 
 A small model does the *subject check*: it says whether a message is a search for data. Settings and
 logs call it `scope`. It is sometimes wrong, so the answer model is asked at the same time. If a
-refusal stands, nothing is searched, and the page asks for a description of the data:
+refusal stands, nothing is searched, and the page says so and asks for a subject:
 
 | Answer | Effect |
 | --- | --- |
@@ -261,13 +261,14 @@ refusal stands, nothing is searched, and the page asks for a description of the 
 | `forbidden` | Private persons, harm or secrets. A refusal stands, without "search anyway". |
 | `distress` | The person may want to die or to hurt themselves, or fears it for somebody close. No search. The page shows where to get help. |
 
-If the subject check allows a search, only `distress` stops it. Without an answer in
-time, the subject check decides alone.
+If the subject check allows a search, only `distress` stops it here. Without an answer in
+time, the subject check decides alone. The planner reads the message next, and can still refuse it
+as `unsafe` or ask for a subject.
 
 A site can [do without this small model][use answer]. Then `nothing` and `forbidden` refuse,
 and without an answer in time, the page asks the visitor to try again. Some messages are
 searched in spite of `nothing`, for example one that has the ID, the DOI or a name such as
-`river-water` of a dataset in the catalog, or that asks for a title in quotes.
+`river-water` of a dataset in the catalog, or that asks for a title in 《…》 or 〈…〉.
 
 When the line is full, the separate subject model gets the four choices above, once.
 It has two seconds, including the wait for the model. Only `data` leads to a plain search.
@@ -286,7 +287,8 @@ no saved search or summary. A repeated search or a change in the condition bar u
 saved search, and a summary uses its cards. None takes a new message.
 
 **Search anyway** uses the exact question of the refusal, including a first reply of
-distress. The visitor explicitly asks to search it. The scope model can still refuse it
+distress. The page offers it as long as a conversation has no search yet, and after
+distress only for the first message. The visitor explicitly asks to search it. The scope model can still refuse it
 as unsafe. A site with only the answer model skips a second judgment. The first decision
 about keeping the words still applies.
 
@@ -301,8 +303,9 @@ The answer model is asked once more in two cases:
   program finds the conditions, and it has found none. If the second reply changes nothing
   either, as after 「謝謝」 (thanks), the search stays, and a notice says so.
 
-Only a message that passed the judge reaches the planner. If the planner fails, a
-refusal that it could have overturned stands. Otherwise the result depends on the message:
+Only a message that passed the judge reaches the planner. If the subject check had refused it
+and the planner fails, nothing is searched. After `data` from the answer model, the page asks to
+try again, and otherwise the refusal stands. For all other messages, this happens:
 
 | Message | What happens |
 | --- | --- |

@@ -17,9 +17,10 @@ rule no longer fits. Therefore:
     PYTHONPATH=src python3 -B -m scripts.ci.source.catalog_recipe_output
     ```
 
-3. Say in the pull request what is different for visitors. In the release notes, tell operators
-   that the refresh [waits for approval](../operations/nightly-refresh.md#it-has-paused) before
-   deleting the last slot with the old recipe.
+3. Say in the pull request what is different for visitors, and that the refresh [waits for
+   approval](../operations/nightly-refresh.md#it-has-paused) before it deletes the last slot with
+   the old recipe. This also belongs in the notes of the [next
+   version](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/MAINTAINING.md#publish-a-version).
 
 The next refresh then builds a new catalog, even if nothing changed at the source. The
 same goes for the data files of the build, such as the table of places, and for the

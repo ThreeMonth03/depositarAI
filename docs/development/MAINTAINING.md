@@ -171,6 +171,25 @@ have to start the script again.
 - Delete your branch and your worktree. Keep the source, data and records that a running site
   uses.
 
+## Publish a version
+
+There is no version yet. Until then, a site follows `main`. A version is a tag such as `v0.1.0`:
+
+1. Choose a commit of `main` that has passed all checks, also "Container image security", and that
+   our site has run for at least one night.
+2. Write the notes. Begin with what an operator has to do: settings that are gone, a nightly
+   refresh that [waits for approval](../guide/operations/nightly-refresh.md#it-has-paused), and
+   from which versions an update works. Then say what visitors notice.
+3. Push the tag. It starts the trial installation on an empty machine
+   ([install.yml](../../.github/workflows/install.yml)), with the images that `main` has published.
+   Publish the notes on GitHub only after this trial has passed.
+4. Take the words about `main` out of [SECURITY.md](../../SECURITY.md#supported-versions) when the
+   first version is out.
+5. Save what the next version must still understand. Replace
+   `skills/ckan-catalog/previous/catalog.py` with the reader of this version, and its SHA-256 in
+   `tests/catalog/test_export.py`. From the first version on, never change
+   `tests/fixtures/previous_site`: it stands for the steps and agents that others have written.
+
 ## Run the checks
 
 `make ci-dev` runs the checks of a pull request on your machine, in the container image that

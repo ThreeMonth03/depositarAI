@@ -14,7 +14,8 @@ question goes to an AI service of another company.
 
 ![The page in Chinese after a search for historical maps and old photos of Tainan, with a summary, filters and the first dataset](docs/guide/images/results.png)
 
-**There is no public site yet.** The one that we run is a private test.
+**There is no public site yet.** The one that we run is a private test. One person maintains the
+project with the help of AI agents, so nobody can promise you support.
 
 ## Try it on your machine
 
