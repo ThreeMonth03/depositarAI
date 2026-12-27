@@ -221,7 +221,7 @@ def _check_search(body: Mapping[str, Any] | None, bundle: CatalogBundle):
         raise AccessError("catalog_access_search_incomplete")
     try:
         verify_projection.require_complete_shards(body)
-    except (verify_projection.ProjectionError, AttributeError):
+    except verify_projection.ProjectionError:
         raise AccessError("catalog_access_search_incomplete") from None
     hits = body.get("hits")
     if (

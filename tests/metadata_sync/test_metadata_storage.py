@@ -101,6 +101,60 @@ class MetadataStorageTests(unittest.TestCase):
             with self.subTest(name=name), self.assertRaises(error):
                 storage.bundle_manifest(path, digest, None)
 
+    def test_source_reuse_requires_exact_expansion_and_complete_gzip(self):
+        records = b'{"id":1}\n'
+        raw = gzip.compress(records)
+        catalog = SimpleNamespace(
+            source_records_sha256=hashlib.sha256(records).hexdigest()
+        )
+        for size, accepted in (
+            (len(records), True),
+            (len(records) - 1, False),
+            (len(records) + 1, False),
+        ):
+            manifest = {
+                "artifacts": {
+                    "source.jsonl.gz": {
+                        "sha256": "other",
+                        "expanded_bytes": size,
+                    }
+                }
+            }
+            path, digest = self.bundle(
+                json.dumps(manifest).encode(), name=str(size)
+            )
+            pointer = {
+                "manifest_sha256": digest,
+                "snapshot_sha256": hashlib.sha256(raw).hexdigest(),
+            }
+            self.assertEqual(
+                accepted,
+                storage.cached_source_matches(path, catalog, raw, pointer),
+            )
+            self.assertFalse(
+                storage.cached_source_matches(
+                    path, catalog, raw[:10] + b"\xff" * 12, pointer
+                )
+            )
+
+    def test_a_manifest_read_closes_the_descriptor_even_on_failure(self):
+        path, digest = self.bundle(b"{}")
+        descriptors = []
+        real_open = private_io.open_directory
+
+        def remember(*args, **kwargs):
+            fd = real_open(*args, **kwargs)
+            descriptors.append(fd)
+            return fd
+
+        with patch.object(private_io, "open_directory", side_effect=remember):
+            with self.assertRaisesRegex(ValueError, "changed"):
+                storage.bundle_manifest(path, "wrong", ValueError("changed"))
+            self.assertEqual({}, storage.bundle_manifest(path, digest, None))
+        for fd in descriptors:
+            with self.assertRaises(OSError):
+                os.fstat(fd)
+
     def test_callers_keep_their_own_error_for_an_unsafe_manifest(self):
         path, digest = self.bundle(b"{}", mode=0o600)
         pointer = {"manifest_sha256": digest, "snapshot_sha256": "0"}
@@ -324,9 +378,15 @@ class MetadataStorageTests(unittest.TestCase):
     def test_invalid_and_oversized_writes_keep_error_cause_and_publish_nothing(
         self,
     ):
+        excess = (
+            storage.MAX_RECORD_BYTES
+            + 1
+            - len(private_io.canonical({"value": ""}))
+        )
         for value in (
             {"value": float("nan")},
             {"value": "x" * storage.MAX_RECORD_BYTES},
+            {"value": "x" * excess},
         ):
             with self.subTest(value_type=type(value["value"]).__name__):
                 with self.assertRaisesRegex(

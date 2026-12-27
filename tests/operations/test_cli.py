@@ -12,9 +12,15 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+import pytest
+
+from depositarai.api.conversation.engine import _QUEUE_CAUSES
+from depositarai.api.conversation.planning import PlannerRetry
+from depositarai.api.shared.backend_contract import BackendTimeout
 from depositarai.operations import cli
 from depositarai.operations.deployment import request
 from depositarai.operations.shared.paths import repository_root
+from depositarai.query_text import message_refusal
 from tests.support.handbook import commands_under
 
 ROOT = repository_root()
@@ -23,6 +29,18 @@ EXISTING = str(Path(__file__).resolve())
 FIXTURES = Path(__file__).resolve().with_name("fixtures")
 CLI_PROBE = FIXTURES / "cli_startup.py"
 SLOW_SEARCH_PROGRAMS = FIXTURES / "slow_search_programs.sh"
+
+
+def test_an_old_python_is_named_instead_of_a_traceback(monkeypatch):
+    # Python 3.9 fails in the first line that it can't evaluate.
+    monkeypatch.setattr(cli, "import_module", Mock(side_effect=TypeError))
+    with pytest.raises(TypeError):
+        cli.main(["site"])
+    monkeypatch.setattr(sys, "version_info", (3, 9, 25, "final", 0))
+    with pytest.raises(SystemExit) as stopped:
+        cli.main(["site"])
+    assert "site needs Python 3.12 or newer" in str(stopped.value)
+    assert '"Set the names"' in str(stopped.value)
 
 
 def test_alarm_counts_only_completed_fallbacks():
@@ -414,7 +432,7 @@ class CLIStartupTests(unittest.TestCase):
                 "reason": "please find my records",
                 "cause": "請幫我找這些資料。",
                 "step": "lookup.v2-1",
-                "kind": "MixedCase",
+                "kind": "private Text",
             },
             {"request_id": "e" * 32, "event": "request", "status": 200},
         ]
@@ -462,10 +480,10 @@ class CLIStartupTests(unittest.TestCase):
                     {
                         "event": "conversation_failed",
                         "stage": "eligibility_unavailable",
-                        "reason": "omitted",
-                        "cause": "omitted",
+                        "reason": "hidden, see the log",
+                        "cause": "hidden, see the log",
                         "step": "lookup.v2-1",
-                        "kind": "omitted",
+                        "kind": "hidden, see the log",
                     },
                 ],
             )
@@ -488,6 +506,63 @@ class CLIStartupTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 2)
         self.assertEqual(json.loads(result.stdout), {"status": "ambiguous"})
+
+    def read_event(self, **fields: object):
+        output = subprocess.check_output(
+            [sys.executable, "-I", "-B", LAUNCHER, "request", "a" * 32],
+            input=json.dumps({"request_id": "a" * 32, **fields}),
+            text=True,
+            timeout=10,
+        )
+        [event] = json.loads(output)["events"]
+        return event
+
+    def test_request_shows_each_reason_that_the_program_writes(self):
+        reasons = {*_QUEUE_CAUSES, *PlannerRetry, "unusable count"} | {
+            message_refusal({"query": text})
+            for text in ("雨" * 513, "???", "雨\u202e量")
+        }
+        self.assertEqual(request._REASONS, reasons)
+        for field, value in (
+            *(("cause", str(reason)) for reason in reasons),
+            ("cause", BackendTimeout.__name__),
+            ("kind", TimeoutError.__name__),
+        ):
+            with self.subTest(value=value):
+                self.assertEqual(
+                    {field: value}, self.read_event(**{field: value})
+                )
+        self.assertEqual(
+            {"reason": "hidden, see the log"}, self.read_event(reason="Smith")
+        )
+
+    def test_request_describes_an_empty_list_without_its_filters(self):
+        turn = {
+            "has_search": True,
+            "dataset_ids": [],
+            "relevant_count": 0,
+            "applied_conditions": {
+                "time": {"start": "private", "end": None},
+                "place": None,
+                "publisher": {"include": ["private"]},
+            },
+            "planner_retry_reason": "topic from elsewhere",
+        }
+        self.assertEqual(
+            {
+                "has_search": True,
+                "applied_conditions": ["time", "publisher"],
+                "dataset_count": 0,
+                "relevant_count": 0,
+                "planner_retry_reason": "topic from elsewhere",
+            },
+            self.read_event(**turn),
+        )
+        self.assertNotIn(
+            "dataset_count", self.read_event(**(turn | {"has_search": False}))
+        )
+        summary = {"outcome": "none", "sentence_counts": {"number": 2}}
+        self.assertEqual(summary, self.read_event(**summary))
 
     def test_slow_search_commands_read_the_serving_api(self):
         for page, heading in (

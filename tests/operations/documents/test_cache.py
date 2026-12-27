@@ -56,6 +56,74 @@ class DocumentCacheTests(unittest.TestCase):
                 self.fail("missing lock cannot be repaired")
         self.assertEqual(list(self.root.iterdir()), [])
 
+    def test_bad_lock_options_do_not_create_a_folder(self):
+        for options in ({"read_only": 0}, {"on_lock": "invalid"}):
+            with (
+                self.subTest(options=options),
+                self.assertRaisesRegex(cache.CacheError, "lock_invalid"),
+                cache.locked(self.root, **options),
+            ):
+                self.fail("entered the cache")
+            self.assertFalse(self.root.exists())
+
+    def test_the_folder_stays_bound_until_the_lock_is_released(self):
+        with (
+            self.assertRaisesRegex(cache.CacheError, "io_failed"),
+            cache.locked(self.root) as fd,
+        ):
+            self.root.rename(self.root.with_name("old"))
+            self.root.mkdir(mode=0o700)
+        with self.assertRaises(OSError):
+            os.fstat(fd)
+
+    def test_receipt_read_failure_is_not_a_cache_miss(self):
+        self.acquire(now=100)
+        with (
+            patch.object(cache.private_io, "read_file", side_effect=OSError),
+            patch.object(source, "fetch") as fetch,
+            self.assertRaisesRegex(source.SourceError, "body_invalid"),
+        ):
+            source.acquire(self.root, self.item, now=101)
+        fetch.assert_not_called()
+
+    def test_an_unreadable_object_is_not_treated_as_missing(self):
+        identity = source.source_identity(self.item)
+        with (
+            cache.locked(self.root) as fd,
+            patch.object(cache.private_io, "read_file", side_effect=OSError),
+            patch.object(cache.private_io, "write_file") as write,
+            self.assertRaisesRegex(cache.CacheError, "io_failed"),
+        ):
+            cache.store(
+                fd,
+                cache.key_for(identity),
+                identity,
+                self.body,
+                self.headers,
+                100,
+            )
+        write.assert_not_called()
+
+    def test_a_folder_replaced_before_acquisition_is_never_used(self):
+        opened = cache.private_io.open_directory
+        entered = False
+
+        def replace(*args, **kwargs):
+            fd = opened(*args, **kwargs)
+            self.root.rename(self.root.with_name("old"))
+            self.root.mkdir(mode=0o700)
+            return fd
+
+        with (
+            patch.object(
+                cache.private_io, "open_directory", side_effect=replace
+            ),
+            self.assertRaisesRegex(cache.CacheError, "io_failed"),
+            cache.locked(self.root),
+        ):
+            entered = True
+        self.assertFalse(entered)
+
     def test_read_only_lock_is_shared_and_preserves_source_bytes(self):
         self.acquire(now=100)
         before = {p.name: p.read_bytes() for p in self.root.iterdir()}
@@ -149,6 +217,8 @@ class DocumentCacheTests(unittest.TestCase):
             hashlib.sha256(self.body).hexdigest(), second["sha256"]
         )
         self.assertEqual(self.body, second["local_path"].read_bytes())
+        for key, value in self.headers.items():
+            self.assertEqual(value, second[key])
         self.assertEqual(0o700, self.root.stat().st_mode & 0o777)
         for path in self.root.iterdir():
             self.assertEqual(0o600, path.stat().st_mode & 0o777)
@@ -250,6 +320,93 @@ class DocumentCacheTests(unittest.TestCase):
                             self.root, self.item, now=101, refresh=True
                         )
                     fetch.assert_not_called()
+
+    def test_bad_receipt_fields_cannot_authorize_a_cache_hit(self):
+        self.acquire(now=100)
+        path = self.record_path()
+        record = json.loads(path.read_bytes())
+        for field, value in (
+            ("schema_version", True),
+            ("schema_version", 2),
+            ("cache_key", "another"),
+            ("acquired_at", True),
+            ("acquired_at", -1),
+            ("sha256", 1),
+            ("content_type", None),
+            ("etag", "a\nb"),
+            ("etag", "a\x7fb"),
+            ("etag", "a" * 513),
+            ("bytes", len(self.body) + 1),
+            ("bytes", float(len(self.body))),
+        ):
+            path.write_bytes(canonical({**record, field: value}))
+            with (
+                self.subTest(field=field, value=value),
+                self.assertRaises(source.SourceError),
+            ):
+                self.acquire(now=101)
+        path.write_bytes(json.dumps(record).encode())
+        with self.assertRaisesRegex(source.SourceError, "record_invalid"):
+            self.acquire(now=101)
+        path.write_bytes(canonical({**record, "etag": "a" * 512}))
+        self.assertTrue(self.acquire(now=101)[0]["cache_hit"])
+
+    def test_an_invalid_object_name_stops_before_the_body_budget(self):
+        self.acquire(now=100)
+        path = self.record_path()
+        record = json.loads(path.read_bytes())
+        path.write_bytes(canonical({**record, "sha256": "bad"}))
+        identity = source.source_identity(self.item)
+        with (
+            cache.locked(self.root) as fd,
+            self.assertRaisesRegex(cache.CacheError, "record_invalid"),
+        ):
+            cache.load(fd, cache.key_for(identity), identity, max_body_bytes=1)
+
+    def test_a_zero_length_receipt_is_invalid_before_reading_the_body(self):
+        self.acquire(now=100)
+        path = self.record_path()
+        record = json.loads(path.read_bytes())
+        path.write_bytes(canonical({**record, "bytes": 0}))
+        with self.assertRaisesRegex(source.SourceError, "record_invalid"):
+            self.acquire(now=101)
+
+    def test_invalid_limits_are_rejected_even_on_a_miss(self):
+        identity = source.source_identity(self.item)
+        with cache.locked(self.root) as fd:
+            for limit in (True, 0, cache.MAX_FILE_BYTES + 1):
+                with self.assertRaisesRegex(cache.CacheError, "body_limit"):
+                    cache.load(
+                        fd,
+                        cache.key_for(identity),
+                        identity,
+                        max_body_bytes=limit,
+                    )
+            for body in (b"", bytearray(self.body)):
+                with self.assertRaisesRegex(cache.CacheError, "body_invalid"):
+                    cache.store(
+                        fd,
+                        cache.key_for(identity),
+                        identity,
+                        body,
+                        self.headers,
+                        100,
+                    )
+        self.assertFalse(self.record_path().exists())
+
+    def test_a_corrupt_shared_object_cannot_gain_a_second_receipt(self):
+        first, _ = self.acquire(now=100)
+        first["local_path"].write_bytes(b"corrupt")
+        self.item["id"] = "other"
+        with self.assertRaisesRegex(source.SourceError, "body_invalid"):
+            self.acquire(now=101)
+        self.assertFalse(self.record_path().exists())
+
+    def test_missing_headers_do_not_publish_a_receipt(self):
+        del self.headers["etag"]
+        with self.assertRaisesRegex(source.SourceError, "io_failed"):
+            self.acquire(now=100)
+        self.assertFalse(self.record_path().exists())
 
     def test_receipt_validation_rejects_future_clock_and_invalid_shapes(self):
         for corruption in ("future", "extra", "duplicate", "digest", "bytes"):

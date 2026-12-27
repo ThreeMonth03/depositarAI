@@ -363,6 +363,27 @@ class ProductLifecycleTests(unittest.TestCase):
                 else:
                     os.close(descriptor)
 
+    def test_interrupted_lock_sync_closes_its_descriptor(self):
+        opened = []
+        real_open = os.open
+
+        def remember(name, *args, **kwargs):
+            fd = real_open(name, *args, **kwargs)
+            if name == "operations.lock":
+                opened.append(fd)
+            return fd
+
+        self.state_root.mkdir(mode=0o700)
+        with (
+            patch.object(os, "open", remember),
+            patch.object(os, "fsync", side_effect=KeyboardInterrupt),
+            self.assertRaises(KeyboardInterrupt),
+            locked_state(self.state_root, create=True),
+        ):
+            self.fail("held an unsynced lock")
+        with self.assertRaises(OSError):
+            os.fstat(opened[0])
+
     def test_receipts_of_removed_commands_still_count(self):
         finished = {
             "schema_version": 1,
@@ -382,6 +403,65 @@ class ProductLifecycleTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "recovery_required"):
             self.sync()
         self.assertEqual(first["bundle_id"], self.records()[0]["bundle_id"])
+
+    def test_a_malformed_receipt_cannot_be_overlooked(self):
+        with locked_state(self.state_root, create=True) as store:
+            name = "op-" + "a" * 32 + ".json"
+            good = {"schema_version": 1, "status": "staged"}
+            store.write("op-short.json", good)
+            with self.assertRaisesRegex(ValueError, "receipt_invalid"):
+                receipts.operation_receipts(store)
+            (self.state_root / "op-short.json").unlink()
+            for invalid in (
+                {**good, "schema_version": True},
+                {**good, "schema_version": 2},
+                {**good, "status": "unknown"},
+            ):
+                store.write(name, invalid, replace=True)
+                with self.assertRaisesRegex(ValueError, "receipt_invalid"):
+                    receipts.operation_receipts(store)
+
+    def test_only_a_record_name_can_be_read_or_written(self):
+        with locked_state(self.state_root, create=True) as store:
+            for name in ("record", "a_b.json", "a" * 96 + ".json"):
+                with self.assertRaisesRegex(ValueError, "name_invalid"):
+                    store.write(name, {})
+                with self.assertRaisesRegex(ValueError, "name_invalid"):
+                    store.read(name)
+            name = "a" * 95 + ".json"
+            store.write(name, {})
+            self.assertEqual({}, store.read(name))
+
+    def test_a_broken_record_is_not_overwritten_by_a_retry(self):
+        with locked_state(self.state_root, create=True) as store:
+            path = self.state_root / "record.json"
+            store.write(path.name, {})
+            path.write_bytes(b"{")
+            with self.assertRaises(ValueError):
+                store.write(path.name, {}, replace=True)
+            self.assertEqual(b"{", path.read_bytes())
+
+    def test_unfinished_retirement_blocks_a_new_operation(self):
+        with (
+            locked_state(self.state_root, create=True) as store,
+            patch.object(receipts.namespace, "check_directory"),
+        ):
+            store.write(receipts.CATALOG_RETIREMENT, {})
+            with (
+                self.assertRaisesRegex(ValueError, "recovery_required"),
+                self.operation(store),
+            ):
+                self.fail("ran during retirement")
+            self.assertEqual([], receipts.operation_receipts(store))
+
+    def test_reading_unmarked_state_cannot_create_the_lock(self):
+        self.state_root.mkdir(mode=0o700)
+        with (
+            self.assertRaises(FileNotFoundError),
+            locked_state(self.state_root),
+        ):
+            self.fail("adopted a folder on read")
+        self.assertEqual([], list(self.state_root.iterdir()))
 
     def test_operation_history_validation_and_retention_precede_recovery(self):
         cases = (
@@ -487,6 +567,19 @@ class ProductLifecycleTests(unittest.TestCase):
             self.fail("operation ran without room for its receipt")
         self.assertFalse(any(self.state_root.glob("op-*")))
 
+    def test_exactly_enough_room_for_two_receipts_allows_a_new_intent(self):
+        with (
+            locked_state(self.state_root, create=True) as store,
+            patch.object(receipts.namespace, "check_directory"),
+            patch.object(
+                persistent_usage, "RECEIPT_BYTES", 2 * receipts.MAX_BYTES
+            ),
+            self.operation(store),
+        ):
+            self.assertEqual(
+                "started", receipts.operation_receipts(store)[0]["status"]
+            )
+
     def test_abandoned_receipt_temporary_counts_against_locked_budget(self):
         with locked_state(self.state_root, create=True) as store:
             pending = store.root / ".record-interrupted"
@@ -532,6 +625,13 @@ class ProductLifecycleTests(unittest.TestCase):
             self.state_root.mkdir(mode=0o700)
             with self.assertRaisesRegex(ValueError, "directory_changed"):
                 store.write("test.json", {})
+            with self.assertRaisesRegex(ValueError, "directory_changed"):
+                store.read("test.json")
+            with (
+                patch.object(receipts.namespace, "check_directory"),
+                self.assertRaisesRegex(ValueError, "directory_changed"),
+            ):
+                receipts.unmanaged_state_names(store)
 
     def test_source_change_during_sync_leaves_the_candidate_intact(self):
         self.sync()
@@ -624,9 +724,13 @@ class ProductLifecycleTests(unittest.TestCase):
 
     def test_failed_operation_never_records_exception_message(self):
         with locked_state(self.state_root, create=True) as store:
+            failure = Mock()
             with self.assertRaises(ValueError):
-                with self.operation(store):
+                with receipts.operation(
+                    store, REVISION, record_failure=failure
+                ):
                     raise ValueError("secret-value-do-not-log")
+            failure.assert_called_once()
         raw = "".join(
             path.read_text() for path in self.state_root.glob("op-*.json")
         )

@@ -16,6 +16,7 @@ from depositarai.catalog.build.policy import BundleError
 from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.errors import CatalogError
 from depositarai.operations.metadata_sync import (
+    cache,
     evidence,
     storage,
 )
@@ -26,6 +27,65 @@ from tests.metadata_sync.sync_fixture import SyncFixture, dataset
 
 
 class CacheTests(SyncFixture):
+    def test_an_unmarked_folder_with_other_files_is_never_adopted(self):
+        (self.cache / "other").touch()
+        with self.assertRaisesRegex(storage.SyncError, "not empty"):
+            self.sync()
+        self.assertFalse((self.cache / "cache.json").exists())
+        self.assertEqual([], self.calls)
+
+    def test_a_failed_marker_read_does_not_start_a_new_cache(self):
+        with (
+            patch.object(storage, "read_record", side_effect=PermissionError),
+            self.assertRaises(PermissionError),
+        ):
+            self.sync()
+        self.assertFalse((self.cache / "cache.json").exists())
+
+    def test_a_dedicated_cache_cannot_be_the_checkout(self):
+        with (
+            patch.object(
+                cache.paths, "repository_root", return_value=self.cache
+            ),
+            self.assertRaisesRegex(storage.SyncError, "dedicated"),
+            cache.locked_cache(self.cache),
+        ):
+            self.fail("opened the checkout")
+        self.assertEqual([], list(self.cache.iterdir()))
+
+    def test_replaced_root_or_run_blocks_publication(self):
+        for name in ("root", "run"):
+            folder = self.root / name
+            folder.mkdir(mode=0o700)
+            with cache.open_run(folder) as run:
+                target = (
+                    folder
+                    if name == "root"
+                    else (folder / "runs" / run.run_id)
+                )
+                target.rename(target.with_name("saved"))
+                target.mkdir(mode=0o700)
+                with self.assertRaisesRegex(storage.SyncError, "changed"):
+                    cache.verify_directories(run)
+            with self.assertRaises(OSError):
+                os.fstat(run.run_fd)
+
+    def test_retention_leaves_unrelated_folders_and_dangling_links_alone(self):
+        self.sync()
+        runs = self.cache / "runs"
+        unrelated = runs / "notes"
+        unrelated.mkdir()
+        broken = runs / ("0" * 32)
+        broken.symlink_to("missing")
+        os.utime(broken, (0, 0), follow_symlinks=False)
+        with (
+            patch.object(storage, "KEPT_RUNS", 1),
+            self.assertLogs(storage.__name__, "WARNING") as logs,
+        ):
+            self.sync()
+        self.assertIn("run=" + broken.name, logs.output[0])
+        self.assertTrue(unrelated.is_dir())
+
     def test_interruption_after_snapshot_publication_allows_retry(self):
         rename = build_storage.rename_noreplace
 
@@ -239,6 +299,16 @@ class CacheTests(SyncFixture):
             ):
                 self.assertEqual("ready", self.sync()["status"])
                 self.assertTrue(old.exists())
+
+    def test_a_damaged_pointer_keeps_the_original_download_receipt(self):
+        first = self.sync()
+        self.sync(settings=SyncPolicy(ttl_seconds=3600))
+        pointer = json.loads(self.pointer().read_bytes())
+        del pointer["source_observation"]["evidence_run_id"]
+        self.pointer().write_bytes(compact_json(pointer))
+        with patch.object(storage, "KEPT_RUNS", 1):
+            self.sync()
+        self.assertTrue(Path(first["receipt_path"]).is_file())
 
     def test_an_interrupted_deletion_does_not_stop_the_next_sync(self):
         old = self.cache / "runs" / self.sync()["run_id"]
