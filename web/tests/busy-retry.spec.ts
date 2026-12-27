@@ -7,6 +7,7 @@ import type { Session } from "../src/api/endpoints";
 import type { Access } from "../src/api/endpoints";
 import { ApiError } from "../src/api/errors";
 import { retryWhileBusy, sendTurn } from "../src/api/turn";
+import { getMessages, localize } from "../src/locale";
 import { useOverviews } from "../src/search/overview";
 import {
   activeAlert,
@@ -717,6 +718,50 @@ for (const [reason, headers, expected] of [
     }
   });
 }
+
+test("a busy summary explains the wait before a manual retry", async () => {
+  const original = globalThis.fetch;
+  const finished = Promise.withResolvers<string>();
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls++;
+    return Response.json(
+      { error: { code: "busy" } },
+      { status: 429, headers: { "Retry-After": "60" } },
+    );
+  };
+  try {
+    function Summary() {
+      const overviews = useOverviews(
+        () => true,
+        (_, view) => {
+          if (view?.state === "failed")
+            finished.resolve(localize(view.message));
+        },
+      );
+      overviews.request(
+        "reply",
+        {
+          session: {
+            token: "session",
+            version: 1,
+            expires_in: 1800,
+            max_turns: 20,
+          },
+          version: 1,
+          cited: 2,
+        },
+        false,
+      );
+      return null;
+    }
+    renderToStaticMarkup(createElement(Summary));
+    expect(await finished.promise).toContain(getMessages().retryHint(60));
+    expect(calls).toBe(1);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
 
 test("a stopped summary can be generated and stopped again", async () => {
   const original = globalThis.fetch;

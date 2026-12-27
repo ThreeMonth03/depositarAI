@@ -73,16 +73,20 @@ function failureOf(err: unknown) {
   }
   const maintenance = isPublicEntryMaintenance(err);
   const isBusy = err instanceof ApiError && err.status === 429;
+  const until = manualRetryUntil(err);
   const message: LocalizedText = maintenance
     ? maintenanceMessage(err)
     : isBusy
-      ? (m) => m.overviewBusy
+      ? (m) => {
+          const left = until ? Math.ceil((until - Date.now()) / 1000) : 0;
+          return m.overviewBusy + (left > 0 ? m.retryHint(left) : "");
+        }
       : (m) => m.overviewFailed;
   return {
     state: "failed" as const,
     message,
     retry: maintenance || isBusy,
-    until: manualRetryUntil(err),
+    until,
   };
 }
 
