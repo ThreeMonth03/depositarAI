@@ -318,36 +318,36 @@ class ColleagueSearchTests(unittest.TestCase):
                     self.assertIn(year, reply["notices"][0])
 
     def test_distance_notice_needs_a_distance_or_anchor(self):
-        for query, topic, omitted in (
-            ("查氣象站資料有沒有座標", "氣象站", ""),
+        omitted = "未套用的條件：半徑 4 公里內。"
+        for query, topic, roles, notices in (
+            ("查氣象站資料有沒有座標", "氣象站", {}, []),
             (
                 "找水庫入口半徑 4 公里內的雨量站",
                 "雨量站",
-                "半徑 4 公里內",
+                {"1": "include"},
+                [omitted],
             ),
-            ("查基隆附近的潮位站", "潮位站", ""),
+            (
+                "查基隆附近的潮位站",
+                "潮位站",
+                {"1": "include"},
+                [searched_as_text("基隆")],
+            ),
             (
                 "Find tides around Orchid Island",
                 "tides",
-                "around Orchid Island",
+                {"1": "include"},
+                [searched_as_text("Orchid Island")],
             ),
         ):
             with (
                 self.subTest(query=query),
                 patch.object(FacetLabels, "supports_place", False),
             ):
-                self.backend.plan = {
-                    **PLAN,
-                    "topic": topic,
-                    "roles": {"1": "include"}
-                    if omitted or topic == "潮位站"
-                    else {},
-                }
+                self.backend.plan = {**PLAN, "topic": topic, "roles": roles}
                 reply = self.turn(query)
                 self.assertEqual("ok", reply["status"])
-                named = [f"未套用的條件：{omitted}。"] if omitted else []
-                named += [searched_as_text("基隆")] if "基隆" in query else []
-                self.assertEqual(named, reply["notices"])
+                self.assertEqual(notices, reply["notices"])
 
     def test_direct_value_returns_datasets_and_keeps_the_year(self):
         self.backend.plan = {

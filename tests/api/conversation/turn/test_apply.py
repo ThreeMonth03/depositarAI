@@ -814,7 +814,8 @@ def test_place_choices_keep_the_original_intent(
     )
     state = request.plan().apply(first.state)
     assert state.place == area
-    assert state.topic == topic
+    expected = f"{name} {topic}" if name == "東沙島" else topic
+    assert state.topic == expected
     assert state.time == first.state.time
     assert state.formats == first.state.formats
     assert not state.has_map_area
@@ -1961,11 +1962,7 @@ def test_the_subject_loses_the_area_that_ends(topic, area, left):
     [
         ("第二筆附近的自行車道", "附近"),
         ("第一張卡片附近的步道", "附近"),
-        ("想找學校附近的步道", "附近"),
-        ("淡水河附近有什麼", "附近"),
         ("bicycle routes near the second dataset", "near the second dataset"),
-        ("trails near the river", "near the river"),
-        ("trails near the river, only in spring", "near the river"),
         ("Bicycle routes around the second site's area", "second site's"),
         ("schools around that dataset’s area", "around that dataset’s"),
         ("第二筆周邊的步道", "周邊"),

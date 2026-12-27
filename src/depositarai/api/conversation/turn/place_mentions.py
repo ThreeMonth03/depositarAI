@@ -39,25 +39,13 @@ def names_place(mention: Mention) -> bool:
 
 
 def read_places(text: str):
-    (area, omission, choices), nearest = places.read_area(text)
-    return _place_mentions(text, area, omission, choices), nearest
-
-
-def _place_mentions(
-    text: str, area: str | None, omission: str | None, choices: tuple[str, ...]
-):
-    named = places.stated_places(text)
-    kind, _, around = (area or "").partition(":")
     words = places._place_words(text)
+    decision, nearest, anchors, word = places.read_area(words)
+    area, omission, choices = decision
+    named = places.stated_places(text, words)
+    kind, _, around = (area or "").partition(":")
     nearby_keys = {f"county:{code}" for code in choices or (around,)}
     if choices:
-        # A locality can be the whole operand of "near" without being
-        # a township name that we would recognize elsewhere in a sentence.
-        word = places._near_place(words)
-        if word and not nearby_keys.intersection(
-            key for keys in named.values() for key in keys
-        ):
-            named[word] = tuple(f"county:{code}" for code in choices)
         kind = places.nearby_kind(text)
     tokens = list(places._place_tokens(words))
     beside = {
@@ -68,11 +56,20 @@ def _place_mentions(
             named.setdefault(name, ())
     # In 花蓮的日本旅客, the country belongs to the subject.
     named = {**beside, **named}
+    features = {item.name: item for item in anchors.values() if item.feature}
+    for phrase, item in anchors.items():
+        keys = tuple(f"county:{code}" for code in item.codes)
+        # In 臺灣臺南附近, 臺南 is a mention already.
+        if item.feature or item.parent or keys not in named.values():
+            inside = f"{item.parent} {phrase}"
+            named = {n: k for n, k in named.items() if n not in inside}
+            named[item.name] = keys
     occurrences = _place_occurrences(text, words, tokens, named)
     # A repeated name has one mention but can still end a list.
     spans = sorted(
         span for matches in occurrences.values() for span in matches
     )
+    found = []
     for name, keys in named.items():
         # "In English" can look like an unknown place.
         if not keys and is_language_name(name):
@@ -81,8 +78,11 @@ def _place_mentions(
         first = occurrences[name][0]
         end = _list_end(text, first, spans)
         cue = _place_cue(text, occurrences[name], end, nearby)
-        yield Found(first, "place", keys, cue)
-    yield from _distances(text, named, area, omission)
+        found.append(
+            Found(first, "place", keys, cue, anchor=features.get(name))
+        )
+    found.extend(_distances(text, named, area, omission, word))
+    return found, nearest
 
 
 def _place_occurrences(
@@ -164,6 +164,7 @@ def _distances(
     named: Mapping[str, tuple[str, ...]],
     area: str | None,
     omission: str | None,
+    word: str | None,
 ):
     """Read coordinates as an area and keep other distances unresolved."""
     spatial = [m for m in cues._SPATIAL_WORDING.finditer(text) if m["spatial"]]
@@ -176,7 +177,36 @@ def _distances(
     if not (named or spatial):
         spatial = _unnamed_neighbours(text, omission)
     for match in spatial:
-        yield Found(_phrase(match), "place", cue=_distance_cue(text, match))
+        cue, phrase = _distance_cue(text, match), _phrase(match)
+        if cue == "beside" and match.re is not NEAR_OTHER:
+            yield from _noun_beside(text, word or "", phrase)
+        yield Found(phrase, "place", cue=cue)
+
+
+# 那學校附近 asks about the school, as 那座橋附近 does about the bridge.
+_POINTING = re.compile(r"^[那這这][麼么座個个間间條条所]?")
+
+
+def _noun_beside(text: str, word: str, phrase: tuple[int, int]):
+    """Read 學校附近 as one phrase, because the school is a search word.
+
+    In 去年附近, the date already has the word, so only 附近 remains. The
+    second result (第二筆) is no search word either.
+    """
+    start, end = phrase
+    word = _POINTING.sub("", word)
+    at = text.rfind(word, 0, end)
+    if (
+        word
+        and at >= 0
+        and not text[at + len(word) : start].strip()
+        and not cues._RESULT_RANK.search(word)
+        and not cues._SHOWN_RESULT.search(word)
+        and not cues._DATASET_REFERENCE.search(word)
+    ):
+        anchor = places.Anchor(word, (), word)
+        span = min(at, start), end
+        yield Found(span, "other", cue="topic", anchor=anchor)
 
 
 def _unnamed_neighbours(text: str, omission: str | None):

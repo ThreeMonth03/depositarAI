@@ -255,6 +255,7 @@ def read_mentions(
             query[origin[item.span[0]] : origin[item.span[1] - 1] + 1],
             item.values,
             item.cue,
+            anchor=item.anchor,
             source=query,
             span=(origin[item.span[0]], origin[item.span[1] - 1] + 1),
             run=joined[:index].count(False),

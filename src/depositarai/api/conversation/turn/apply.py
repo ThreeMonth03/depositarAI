@@ -21,6 +21,7 @@ from depositarai.api.conversation.notices import (
     unset_choice_notice,
 )
 from depositarai.api.conversation.places.matching import (
+    Anchor,
     resolve_area,
     supported_anchor,
 )
@@ -63,6 +64,7 @@ from .topic_text import (
     trimmed,
     without_conditions,
     without_name,
+    without_nearby,
     without_place_name,
     without_signed_lists,
 )
@@ -124,11 +126,19 @@ def apply_roles(
         if draft.has_map_area
         else _loose_places(slots, usable_roles, edited)
     )
-    subject = _subject(topic, slots, usable_roles, loose, state.topic)
+    anchors = [
+        item.anchor
+        for item in slots.values()
+        if item.anchor and item.cue not in {"exclude", "remove"}
+    ]
+    subject = _subject(topic, slots, usable_roles, loose, state.topic, anchors)
     if loose or any(slots[key].field == "place" for key in edited):
         given = [item.text for item in slots.values() if item.field == "place"]
         subject = without_area(subject, state.place, given)
         draft, subject = _with_new_place(draft, subject, state.place, loose)
+    if anchors:
+        names = [item.feature for item in anchors]
+        subject = _with_place_names(subject or draft.topic, names)
     draft = _with_subject(draft, subject)
     if draft is None:
         return _applied(state, slots, requested_roles, {}, needs_topic=True)
@@ -267,7 +277,9 @@ def _with_conditions(
         chosen = {
             key: (slots[key], role)
             for key, role in usable_roles.items()
-            if slots[key].field == field and role not in NAMED_ROLES
+            if slots[key].field == field
+            and role not in NAMED_ROLES
+            and not (slots[key].anchor and not slots[key].values)
         }
         chosen = _beside_kept(_without_superseded(chosen))
         edits = [edit for edit in chosen.values() if edit[1] != "keep"]
@@ -308,16 +320,20 @@ def _subject(
     usable_roles: Mapping[str, str],
     loose: Mapping[str, str],
     current: str,
+    anchors: Sequence[Anchor],
 ):
     """Leave the conditions out of the topic, apart from the named ones."""
     named = [key for key, role in usable_roles.items() if role in NAMED_ROLES]
     named += loose
-    return without_conditions(
+    kept = [slots[key].text for key in named]
+    kept.extend(item.feature for item in anchors)
+    subject = without_conditions(
         topic,
         [mention for key, mention in slots.items() if key not in named],
-        [slots[key].text for key in named],
+        kept,
         current,
     )
+    return without_nearby(subject, anchors) if anchors else subject
 
 
 def without_area(
@@ -500,7 +516,9 @@ def _place_options(
 
 
 def _options_for(state: SearchState, mention: Mention, role: str):
-    topic = without_place_name(state.topic, mention.text)
+    topic = state.topic
+    if not mention.anchor:
+        topic = without_place_name(topic, mention.text)
     areas = [
         _area_key(replace(mention, values=(value,)), role)
         for value in mention.values
@@ -516,6 +534,9 @@ def _is_exclusion(mention: Mention, role: str | None):
 
 def _shown(state: SearchState, mention: Mention, place: Placement):
     """Whether a condition or the order of the results has the mention."""
+    if mention.field == "other" and mention.anchor:
+        # 學校附近 needs no notice, because the school is in the topic.
+        return True
     if place in {"text", "topic"}:
         # In "PDF readers as PDF", the second PDF filters by the first too.
         return bool(mention.values) and holds(state, mention)
@@ -845,6 +866,9 @@ def _edit_place(state: SearchState, edits: Sequence[Edit]):
 def _area_key(mention: Mention, role: str):
     # A name with several meanings has several values.
     ((kind, _, code),) = (value.partition(":") for value in mention.values)
+    # 臺中車站附近 is a part of 臺中, not the towns around it.
+    if role == "near" and (anchor := mention.anchor):
+        role = "near" if anchor.feature == anchor.name else "include"
     if kind == "county" and role == "near":
         kind = "near"
     elif role == "near" and kind != "radius":

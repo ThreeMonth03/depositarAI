@@ -12,7 +12,11 @@ from depositarai.api.conversation.format_wording import (
     _FORMAT_SCOPE,
     FORMAT_LABEL,
 )
-from depositarai.api.conversation.places.matching import _nearest_as_nearby
+from depositarai.api.conversation.places.matching import (
+    _NEAR,
+    Anchor,
+    _nearest_as_nearby,
+)
 from depositarai.api.conversation.places.names import names_feature
 
 from .mentions import Mention
@@ -27,6 +31,18 @@ _EXCEPT = re.compile(
 _OUTSIDE = re.compile(r"^\s*[以之]外(?:的)?")
 # The topic keeps the phrase, even when its role is not applied.
 NAMED_ROLES = {"topic", "unsure"}
+
+
+def without_nearby(topic: str, anchors: Sequence[Anchor]):
+    """Keep the lake in 南投縣日月潭附近, without the words around it."""
+    for item in anchors:
+        if item.parent:
+            topic = without_name(topic, item.parent)
+        name = re.escape(item.feature)
+        before = rf"\b(?:in|near|around)\s+(?={name})"
+        topic = re.sub(before, "", topic, flags=re.I)
+        topic = re.sub(rf"({name})\s*(?:(?:{_NEAR})的?|的)", r"\1 ", topic)
+    return " ".join(topic.split())
 
 
 def without_conditions(
@@ -183,6 +199,7 @@ def _around(topic: str, match: re.Match[str], field: str):
     elif field == "place":
         located = cues.without_distance(before + match[0])
         before = _EXCEPT.sub("", located.removesuffix(match[0]))
+        before = re.sub(r"\b(?:near|around)\s*$", "", before, flags=re.I)
         after = _behind(after, field)
     else:
         if field == "formats":
