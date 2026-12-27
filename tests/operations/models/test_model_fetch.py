@@ -4,12 +4,14 @@ import hashlib
 import io
 import json
 import os
+import sys
 import tempfile
 import unittest
-from contextlib import contextmanager
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import ANY, Mock, patch
 
+from depositarai.operations.models import cli
 from depositarai.operations.models import preparation as models
 
 
@@ -206,6 +208,41 @@ class ModelFetchTests(unittest.TestCase):
             models.checked_file(
                 self.stage / name, item["sha256"], item["bytes"]
             )
+
+    def test_r07_has_weights_and_a_manifest_of_its_own(self):
+        trained, params = b"weights after our training", b'{"num_ctx":2048}'
+        model_pins = self.manifests / self.model.split(":")[0]
+        expected = self.write_manifest(
+            model_pins.name + ":270m-q8-r07", self.config, trained, params
+        )
+        (model_pins / "config.json").write_bytes(self.config)
+        (model_pins / "params.json").write_bytes(params)
+        source = self.root / "r07.gguf"
+        source.touch(0o600)
+        command = ["prepare-search-models", "fetch"]
+        command += ["--model-set", "embedding-r07", "--source", str(source)]
+        command += ["--destination", str(self.stage)]
+        pins = {
+            "MODEL": self.model,
+            "R07_MODEL_DIGEST": expected,
+            "R07_WEIGHTS_DIGEST": self.digest(trained),
+        }
+        output, error = io.StringIO(), io.StringIO()
+        with (
+            patch.multiple(models.embedding, **pins),
+            patch.object(sys, "argv", command),
+            redirect_stdout(output),
+            redirect_stderr(error),
+        ):
+            source.write_bytes(self.weights)
+            with self.assertRaises(SystemExit):
+                cli.main()
+            self.assertIn("size mismatch", error.getvalue())
+            self.assertFalse((self.stage / "manifests").exists())
+            source.write_bytes(trained)
+            cli.main()
+        report = json.loads(output.getvalue().splitlines()[-1])
+        self.assertEqual({self.model: expected}, report["models"])
 
     def test_bad_blob_leaves_no_temporary_file_or_manifest(self):
         for data, reason in (

@@ -446,18 +446,17 @@ def _stage_local_blob(
 
 
 def import_embedding(
-    source: Path, destination: str | Path, *, c1: bool = False
+    source: Path, destination: str | Path, *, r07: bool = False
 ):
     """Stage the local Q8_0 GGUF under the pinned Ollama model identity."""
     model, expected = embedding.MODEL, embedding.MODEL_DIGEST
     pins = PINNED_MANIFESTS / _model_path(model)
     pin_file = pins.with_suffix(".json")
     weights_digest = embedding.WEIGHTS_DIGEST
-    if c1:
-        # The comparison model needs an index built with its own vectors.
-        pin_file = pins.with_name("270m-q8-c1.json")
-        expected = embedding.C1_MODEL_DIGEST
-        weights_digest = embedding.C1_WEIGHTS_DIGEST
+    if r07:
+        pin_file = pins.with_name("270m-q8-r07.json")
+        expected = embedding.R07_MODEL_DIGEST
+        weights_digest = embedding.R07_WEIGHTS_DIGEST
     raw = verified_bytes(pin_file, expected)
     manifest = {"sha256": expected, "bytes": len(raw)}
     blobs = dict(_blob_records(raw))

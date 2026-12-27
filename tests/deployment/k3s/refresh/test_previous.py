@@ -368,7 +368,7 @@ class PreviousCatalogTests(RefreshFixture):
 
     def test_previous_catalog_must_match_the_shared_encoder(self):
         self.cfg["embedding"][embedding.CATALOG_MANIFEST] = (
-            embedding.C1_MODEL_DIGEST
+            embedding.R07_MODEL_DIGEST
         )
         code, _ = self.leave()
         self.assertEqual(1, code)

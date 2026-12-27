@@ -67,7 +67,9 @@ def require_embedding(catalog: Mapping[str, Any], digest: str):
         raise ReleaseError("Check the catalog and its manifest.") from None
     _require(
         matches_catalog(files.embedding_identity, digest),
-        f"{embedding.CATALOG_MISMATCH}. Make the catalog anew. See "
+        f"{embedding.CATALOG_MISMATCH}: another model than the one in "
+        "identity.embeddingManifest has built the index. Correct the "
+        "setting, or make the catalog anew. See "
         "docs/guide/operations/update-the-site.md#make-the-catalog-anew",
     )
 

@@ -56,7 +56,7 @@ def test_embedding_change_stops_before_settings_are_stored(
     identity = {
         "bundle": built["bundle_id"],
         "manifest": built["manifest_sha256"],
-        "embeddingManifest": embedding.C1_MODEL_DIGEST,
+        "embeddingManifest": embedding.R07_MODEL_DIGEST,
     }
     storage = {
         "folder": str(folder),
@@ -90,6 +90,34 @@ def test_embedding_change_stops_before_settings_are_stored(
         )
     assert site[1] == []
     assert not (folder / "objects.json").exists()
+
+
+def test_a_release_takes_r07_only_with_an_index_of_r07(
+    site, folder, capsys, monkeypatch
+):
+    (folder / "catalog").mkdir()
+    words = settings.CHART.parents[1] / "config/opensearch/dictionary"
+    shutil.copytree(words, folder / "dictionary")
+    base, r07 = embedding.MODEL_DIGEST, embedding.R07_MODEL_DIGEST
+    with monkeypatch.context() as default:
+        default.setattr(embedding, "MODEL_DIGEST", r07)
+        built = build_sample(folder / "catalog")
+    path = Path(built["bundle_path"]).relative_to(folder / "catalog")
+
+    def release(digest):
+        identity = {
+            "bundle": built["bundle_id"],
+            "manifest": built["manifest_sha256"],
+            "embeddingManifest": digest,
+        }
+        storage = {"folder": str(folder), "bundle": str(path)}
+        site[0](capsys, identity=identity, storage=storage)
+
+    with pytest.raises(ValueError, match="another model.*embeddingManifest"):
+        release(base)
+    assert not (folder / "settings.json").exists()
+    release(r07)
+    assert (folder / "settings.json").exists()
 
 
 def test_dictionary_mismatch(folder):

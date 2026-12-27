@@ -33,8 +33,8 @@ def main():
     )
     parser.add_argument(
         "--model-set",
-        choices=("api", "embedding", "embedding-c1"),
-        help="For comparison, embedding-c1 needs its own index.",
+        choices=("api", "embedding", "embedding-r07"),
+        help="embedding-r07 is our own training and needs its own index",
     )
     args = parser.parse_args()
     if args.model_set is not None and args.action != "fetch":
@@ -44,7 +44,7 @@ def main():
             parser.error("copy requires --source")
         receipt = prepare(args.source, args.destination)
     elif args.action == "fetch":
-        embed = args.model_set in {"embedding", "embedding-c1"}
+        embed = args.model_set in {"embedding", "embedding-r07"}
         if embed and args.source is None:
             parser.error("--model-set embedding requires --source LOCAL_GGUF")
         try:
@@ -52,7 +52,7 @@ def main():
                 import_embedding(
                     args.source,
                     args.destination,
-                    c1=args.model_set == "embedding-c1",
+                    r07=args.model_set == "embedding-r07",
                 )
                 if embed
                 else fetch(args.destination, source=args.source)

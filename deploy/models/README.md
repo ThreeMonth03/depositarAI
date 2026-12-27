@@ -115,9 +115,14 @@ before you add this one.
       --source "$embedding_gguf" --destination "$embedding_model_root"
     ```
 
-To compare this model with our own training of it, C1, use `--model-set embedding-c1` and another
-folder. Give that folder to a test site as `embedding`, and set `identity.embeddingManifest` to the
-digest of the C1 manifest. The search index must then be built with the same model.
+[r07](../../docs/models/r07-model-card.md) is this model after our own training. **We haven't
+published its file yet.** If you have it, choose it for your site like this:
+
+1. Do step 2 with an empty folder, the file of r07 and `--model-set embedding-r07`.
+2. In the values of the site, set `identity.embeddingManifest` to the `digest` of r07 in
+   [serving-manifest.json](serving-manifest.json).
+3. Build the index with the same model. A release stops with `catalog_embedding_mismatch`, before it
+   changes anything, if the index has the vectors of the other model.
 
 ## Reranker
 

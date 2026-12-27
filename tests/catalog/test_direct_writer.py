@@ -33,7 +33,6 @@ from depositarai.operations.catalog.errors import (
     CatalogBuildError,
 )
 from depositarai.operations.catalog.transport import OFF_INDEX, _operation
-from depositarai.operations.shared.digests import canonical_json_sha256
 from depositarai.operations.shared.paths import repository_root
 from tests.support.projection import make_bundle
 
@@ -246,7 +245,7 @@ class WriterTests(unittest.TestCase):
         self,
     ):
         recorded = chunks.embedding_identity(
-            {embedding.CATALOG_MANIFEST: embedding.C1_MODEL_DIGEST}
+            {embedding.CATALOG_MANIFEST: embedding.R07_MODEL_DIGEST}
         )
         context = {
             "bundle": replace(self.bundle, embedding_identity=recorded),
@@ -339,10 +338,10 @@ class WriterTests(unittest.TestCase):
         path.chmod(0o600)
         original = chunks.embedding_identity({})
         tuned = chunks.embedding_identity(
-            {embedding.CATALOG_MANIFEST: embedding.C1_MODEL_DIGEST}
+            {embedding.CATALOG_MANIFEST: embedding.R07_MODEL_DIGEST}
         )
         with patch.dict(
-            os.environ, {embedding.API_MANIFEST: embedding.C1_MODEL_DIGEST}
+            os.environ, {embedding.API_MANIFEST: embedding.R07_MODEL_DIGEST}
         ):
             load_binding(path, replace(self.bundle, embedding_identity=tuned))
             for identity in (
@@ -406,7 +405,7 @@ class WriterTests(unittest.TestCase):
         )
 
     def test_vectors_of_a_changed_encoder_are_never_saved(self):
-        good, other = embedding.MODEL_DIGEST, embedding.C1_MODEL_DIGEST
+        good, other = embedding.MODEL_DIGEST, embedding.R07_MODEL_DIGEST
         with self.assertRaisesRegex(
             CatalogBuildError, "^catalog_embedding_mismatch$"
         ):
@@ -833,7 +832,7 @@ class ContractTests(unittest.TestCase):
         self.assertEqual(768, vector_mapping["dimension"])
         self.assertEqual(768, len(vector))
 
-    def test_c1_and_a_refuse_each_others_vectors(self):
+    def test_r07_and_the_base_refuse_each_others_vectors(self):
         compose = {
             "services": {
                 "ollama-embedding": {
@@ -844,9 +843,9 @@ class ContractTests(unittest.TestCase):
                 }
             }
         }
-        c1_compose = {
+        r07_compose = {
             **compose,
-            embedding.CATALOG_MANIFEST: embedding.C1_MODEL_DIGEST,
+            embedding.CATALOG_MANIFEST: embedding.R07_MODEL_DIGEST,
         }
         directory = self.enterContext(tempfile.TemporaryDirectory())
         bundle = make_bundle(Path(directory), count=1)
@@ -859,18 +858,17 @@ class ContractTests(unittest.TestCase):
             "manifest_sha256": bundle.manifest_sha256,
             "document_count": len(bundle.documents),
             "state": directory,
-            "embedding": c1_compose,
+            "embedding": r07_compose,
         }
         context = build_inputs.service_context(service)
         profile = build_index._inputs(context)["profile"]
         self.assertEqual(
-            embedding.C1_MODEL_DIGEST, profile["model_manifest_sha256"]
+            embedding.R07_MODEL_DIGEST, profile["model_manifest_sha256"]
         )
-        a = reuse._direct_profile(compose)
-        c1 = reuse._direct_profile(c1_compose)
-        self.assertEqual(a["request"], c1["request"])
-        self.assertNotEqual(
-            canonical_json_sha256(a), canonical_json_sha256(c1)
+        base = reuse._direct_profile(compose)
+        r07 = reuse._direct_profile(r07_compose)
+        self.assertEqual(
+            {**base, "model_manifest_sha256": embedding.R07_MODEL_DIGEST}, r07
         )
         client = IndexClient.__new__(IndexClient)
         self.enterContext(
@@ -880,10 +878,12 @@ class ContractTests(unittest.TestCase):
             )
         )
         client.embedding_transport = object()
-        c1_environment = {embedding.API_MANIFEST: c1["model_manifest_sha256"]}
+        r07_environment = {
+            embedding.API_MANIFEST: r07["model_manifest_sha256"]
+        }
         for expected, mismatched, environment in (
-            (a, c1, {}),
-            (c1, a, c1_environment),
+            (base, r07, {}),
+            (r07, base, r07_environment),
         ):
             manifest = expected["model_manifest_sha256"]
             tags = {

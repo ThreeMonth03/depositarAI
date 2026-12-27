@@ -30,7 +30,7 @@ ANSWER = (
 )
 FOUND_FACTS = ("found-facts", fact_question.MODEL, fact_question.MODEL_SHA)
 RERANKER = ("reranker", contract.MODEL_ID, contract.MODEL_SHA256)
-EMBEDDING_DIGESTS = (embedding.MODEL_DIGEST, embedding.C1_MODEL_DIGEST)
+EMBEDDING_DIGESTS = (embedding.MODEL_DIGEST, embedding.R07_MODEL_DIGEST)
 
 
 def _read_yaml(path):
@@ -207,9 +207,9 @@ def test_manifest_inventory(records):
             None,
         ),
         (
-            _embedding_pin(embedding.C1_MODEL_DIGEST),
-            embedding.C1_WEIGHTS_DIGEST,
-            "270m-q8-c1.json",
+            _embedding_pin(embedding.R07_MODEL_DIGEST),
+            embedding.R07_WEIGHTS_DIGEST,
+            "270m-q8-r07.json",
         ),
     ],
 )

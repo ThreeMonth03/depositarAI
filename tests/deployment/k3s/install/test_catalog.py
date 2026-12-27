@@ -588,7 +588,7 @@ def test_cached_catalog_refuses_another_embedding(folder, record, snapshot):
     with pytest.raises(
         ValueError, match="catalog_embedding_mismatch.*make-the-catalog-anew"
     ):
-        catalog.download(folder, REVISION, embedding.C1_MODEL_DIGEST)
+        catalog.download(folder, REVISION, embedding.R07_MODEL_DIGEST)
     assert catalog.read(folder, catalog.RECORD) == record
     assert snapshot.call_count == 1
 

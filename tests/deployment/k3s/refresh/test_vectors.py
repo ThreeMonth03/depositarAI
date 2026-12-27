@@ -422,7 +422,7 @@ class EmbeddingIdentityRefreshTests(RefreshFixture):
         previous = state["previous"]
         self.assertNotEqual("seed", previous["slot"])
         self.cfg["embedding"][embedding.CATALOG_MANIFEST] = (
-            embedding.C1_MODEL_DIGEST
+            embedding.R07_MODEL_DIGEST
         )
         with patch.object(
             retirement, "retire", wraps=retirement.retire
@@ -440,7 +440,7 @@ class EmbeddingIdentityRefreshTests(RefreshFixture):
 
     def test_model_digest_change_misses_every_document(self):
         self.cfg["embedding"][embedding.CATALOG_MANIFEST] = (
-            embedding.C1_MODEL_DIGEST
+            embedding.R07_MODEL_DIGEST
         )
         self.assert_identity_change_recomputes_all_documents()
 
