@@ -19,7 +19,8 @@ NATIVE_PEERS = {
     "public-entry": "peer",
     "native-gateway": "server",
 }
-# These names are also the certificate filenames in the listener Secret.
+# The host listener authenticates to public-edge with office-origin-hop.
+# Both peers trust the CA mounted as office-hop-ca.pem.
 ENTRY_HOP_PEERS = {"office-origin-hop": "client", "public-edge-hop": "server"}
 MOUNT_ROOT = "/run/secrets/local-tls"
 

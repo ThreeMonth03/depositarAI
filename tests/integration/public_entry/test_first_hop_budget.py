@@ -1,4 +1,4 @@
-"""Exercise first-hop HTTPS behavior with the pinned Nginx image."""
+"""Check the front proxy connection budget for incoming HTTPS requests."""
 
 import json
 import os

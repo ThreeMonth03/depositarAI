@@ -69,6 +69,7 @@ INPUTS = {
     "gateway-settings": "gatewaySettings",
     "sessions-settings": "sessionsSettings",
 }
+# ConfigMap for the nginx listener that receives the front proxy requests.
 LISTENER_SETTINGS = "office-origin-settings"
 
 

@@ -27,7 +27,7 @@ def _hsts_argument(command: argparse.ArgumentParser):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="action", required=True)
-    # Remove after 2027-03-31: old runbooks use the VM names.
+    # Remove after 2027-03-31: runbooks call the front proxy a VM.
     front = commands.add_parser("render-front-machine", aliases=["render-vm"])
     front.add_argument(
         "--transport", choices=tls.TRANSPORTS, default=tls.DIRECT

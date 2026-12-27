@@ -245,6 +245,7 @@ class Release(SlotSync, RoutedVerification):
             scale_down_only=scale_down_only,
         )
         self.listener_changed = _listener_changed(rendered, old, live)
+        # Replacing the listener can briefly interrupt visitor access.
         report["office_origin_template_changed"] = self.listener_changed
         print(json.dumps(report), flush=True)
         _require(not report["reasons"], "scheduler capacity")
