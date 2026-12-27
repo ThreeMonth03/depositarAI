@@ -1298,7 +1298,7 @@ class PreviousCatalogTests(RefreshFixture):
         self.assertEqual(0, self.replicas["seed"])
         self.assertEqual([], self.patches)
 
-    def test_old_withdrawal_list_cannot_reintroduce_a_dataset(self):
+    def test_stale_withdrawal_list_cannot_reintroduce_a_dataset(self):
         pod = self.standbys[record.API]["spec"]["template"]["spec"]
         [volume] = [
             item for item in pod["volumes"] if item["name"] == "eligibility"
@@ -1551,9 +1551,9 @@ class NightlyCuts(RefreshFixture):
             self.assertNotIn(self.hidden, downloaded)
             self.assertNotIn(self.automatic, downloaded)
 
-    def check_cut(self, old, incumbent, newest):
+    def check_cut(self, old, serving, newest):
         state = self.state()
-        self.check_page(newest if self.routed == newest["slot"] else incumbent)
+        self.check_page(newest if self.routed == newest["slot"] else serving)
         report = self.check_public()
         self.assertEqual(1, report["waiting_for_refresh"])
         self.assertEqual(
@@ -1564,7 +1564,7 @@ class NightlyCuts(RefreshFixture):
             self.assertEqual(
                 "rolled_back", refresh.run(self.cfg, rollback=True)["status"]
             )
-            self.check_page(incumbent)
+            self.check_page(serving)
         state = self.state()
         previous = state.get("previous")
         if previous and not state.get("previous_unserved"):
@@ -1608,7 +1608,7 @@ class NightlyCuts(RefreshFixture):
         self.extent(EXTENT_A)
         self.set_window(day=16)
         self.run_cli("--scheduled")
-        old, incumbent = self.state()["previous"], self.state()["active"]
+        old, serving = self.state()["previous"], self.state()["active"]
         for kind in ("configmap", "secret"):
             self.objects[kind, record.name(old["slot"])] = {}
         # A second withdrawal falls between the two comparisons. The
@@ -1634,7 +1634,7 @@ class NightlyCuts(RefreshFixture):
         for number, (step, folder, remote) in enumerate(self.cuts):
             with self.subTest(number=number, step=step):
                 self.reopen(folder, remote)
-                self.check_cut(old, incumbent, newest)
+                self.check_cut(old, serving, newest)
 
     def test_deletion_resumes_even_on_a_duplicate_start(self):
         self.run_window()
@@ -1663,7 +1663,7 @@ class NightlyCuts(RefreshFixture):
             refresh_preflight.catalog_index_name(old), self.indexes
         )
 
-    def test_resume_retirement_with_a_new_standby(self):
+    def test_resuming_retirement_preserves_the_standby(self):
         self.run_window()
         self.extent(EXTENT_A)
         self.run_window(day=16)
@@ -1688,7 +1688,7 @@ class NightlyCuts(RefreshFixture):
             refresh_preflight.catalog_index_name(old), self.indexes
         )
 
-    def test_retirement_cannot_take_the_new_standby(self):
+    def test_retirement_refuses_a_standby_slot_or_index(self):
         self.run_window()
         self.extent(EXTENT_A)
         self.run_window(day=16)
@@ -2223,14 +2223,14 @@ class RefreshTests(RefreshFixture):
             "k3s_refresh_journal_mismatch", report.get("error_code")
         )
 
-    def test_old_program_recovered_on_the_same_slot(self):
+    def test_recovery_on_the_same_slot_can_leave_a_stale_switch(self):
         self.extent(EXTENT_A)
         self.run_window()
         path = self.root / record.STATE
         old = path.read_bytes()
         self.extent(EXTENT_B)
-        # 11085166 saves the day and the recovered candidate but leaves
-        # the switch from the earlier night in place.
+        # A recovery can save the day and candidate but leave the switch
+        # from the earlier night in place.
         with patch.object(
             self.cluster, "verify_route", wraps=self.cluster.verify_route
         ) as verify:
@@ -2253,7 +2253,7 @@ class RefreshTests(RefreshFixture):
         self.assertEqual("checked", self.check_public()["status"])
         self.assertEqual("refreshed", self.run_cli()[1]["status"])
 
-    def test_old_rollback_cleared_pending_on_the_same_day(self):
+    def test_rollback_can_clear_pending_without_updating_the_switch(self):
         self.reject_routed = True
         with (
             patch.object(recovery, "recover", side_effect=InterruptedError),
@@ -2298,10 +2298,10 @@ class RefreshTests(RefreshFixture):
     def test_a_journal_of_an_older_version_goes_on(self):
         self.extent(EXTENT_A)
         self.run_window()
-        old_switch = {"slot": "seed", "id": "an-earlier-switch"}
+        prior_switch = {"slot": "seed", "id": "an-earlier-switch"}
         for day, extent, older in (
             (16, EXTENT_B, {}),
-            (17, EXTENT_A, {"catalog_switch": old_switch}),
+            (17, EXTENT_A, {"catalog_switch": prior_switch}),
         ):
             with self.subTest(older=older):
                 state = self.state()
@@ -2336,7 +2336,7 @@ class RefreshTests(RefreshFixture):
         self.assertIn("catalog", report["next_step"])
         self.assertEqual(state, self.state())
 
-    def test_old_download_and_lost_journal_keep_manual_id_out_of_search(self):
+    def test_lost_journal_and_restored_download_keep_withdrawal(self):
         self.set_window()
         self.run_cli()
         archive = refresh_export.offered(self.root)
@@ -3212,7 +3212,7 @@ class RefreshTests(RefreshFixture):
             refresh_export._write(self.cfg, fd, keep_current=False)
         self.assertEqual(before, file.read_bytes())
 
-    def test_old_download_is_gone_before_the_new_record_is_written(self):
+    def test_remove_download_before_writing_the_withdrawal_record(self):
         self.set_window()
         self.run_cli()
         module = refresh_export
@@ -4193,7 +4193,7 @@ class RefreshTests(RefreshFixture):
         self.assertNotIn("previous", self.state())
 
     def test_recipe_bump_builds_slot_and_reuses_vectors(self):
-        incumbent = self.cfg["seed"]
+        serving = self.cfg["seed"]
         self.extent(EXTENT_A)
         old_version = identity.RECIPE_VERSION
         with (
@@ -4212,7 +4212,7 @@ class RefreshTests(RefreshFixture):
         )
         self.assertEqual(len(self.rows), result["reused_documents"])
         self.assertEqual([], self.embedding_inputs)
-        self.assertNotEqual(incumbent["bundle_id"], active["bundle_id"])
+        self.assertNotEqual(serving["bundle_id"], active["bundle_id"])
         self.assertNotEqual("seed", active["slot"])
         index = self.indexes[refresh_preflight.catalog_index_name(active)]
         self.assertEqual(len(self.rows), len(index.documents))

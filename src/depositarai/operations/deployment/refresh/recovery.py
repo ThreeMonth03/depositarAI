@@ -1,4 +1,4 @@
-"""Fence a failed switch and keep the incumbent and its standby safe."""
+"""Fence a failed switch and protect the serving API and its standby."""
 
 import json
 import subprocess
@@ -44,9 +44,9 @@ def recover(
             slot = service["spec"]["selector"][SLOT]
             check(slot in {pending["slot"], active["slot"]})
             if slot != active["slot"]:
-                incumbent = cluster.get("deployment", name(active["slot"]))
+                serving_api = cluster.get("deployment", name(active["slot"]))
                 candidate = cluster.get("deployment", name(pending["slot"]))
-                check_withdrawals(incumbent["spec"], candidate["spec"])
+                check_withdrawals(serving_api["spec"], candidate["spec"])
             # Even a no-op selector change fences a queued forward patch.
             switch = cluster.switch(service, slot, active["slot"], timeout=5)
             state["catalog_switch"] = {"slot": active["slot"], "id": switch}

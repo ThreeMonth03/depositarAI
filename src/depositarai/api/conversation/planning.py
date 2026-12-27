@@ -102,7 +102,7 @@ class _Try:
     retry_counts: bool = False
 
 
-def _second_try(doubt: str, titles: dict[int, str], state: SearchState):
+def _retry_options(doubt: str, titles: dict[int, str], state: SearchState):
     if doubt == PlannerRetry.POSSIBLE_SEARCH:
         return _Try(titles, note="possible_search")
     if doubt == PlannerRetry.NO_TOPIC:
@@ -310,7 +310,7 @@ class PlanSearch(MessagePiece[Judged, TurnRequest]):
         spare = _spare(reply, doubt, first)
         spent = time.monotonic() - begun
         if _left(turn) >= max(MIN_RETRY_S, spent):
-            second = _second_try(doubt, titles, state)
+            second = _retry_options(doubt, titles, state)
             try:
                 with planner_attempt(doubt):
                     reply, doubt = await ask(second)

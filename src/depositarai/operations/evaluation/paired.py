@@ -209,11 +209,13 @@ def _overview(client: AnswerModelClient) -> Iterator[dict[str, Any]]:
         prompt = ask.prompt(english=case.language == "en")
         query = ask.model_input(case.query, records)
         schema = cast(dict[str, Any], ask.schema(len(records)))
-        old = _write(client, case, records, prompt, query, schema)
+        baseline = _write(client, case, records, prompt, query, schema)
         fields = schema["properties"]["datasets"]["items"]["properties"]
         fields["contains"] = fields.pop("contains")
-        new = _write(client, case, records, prompt, query, schema)
-        yield _compare(case.name, case.language, old, new, "match_first")
+        variant = _write(client, case, records, prompt, query, schema)
+        yield _compare(
+            case.name, case.language, baseline, variant, "match_first"
+        )
 
 
 def main(argv: Sequence[str] | None = None):

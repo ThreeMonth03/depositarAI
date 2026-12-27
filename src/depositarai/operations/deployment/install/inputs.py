@@ -339,7 +339,9 @@ def lists(namespace: str, installed: Mapping[str, Any]):
     return names, missing
 
 
-def first_install_bytes(folder: Path, roles: Mapping[str, Mapping[str, Any]]):
+def required_install_bytes(
+    folder: Path, roles: Mapping[str, Mapping[str, Any]]
+):
     """Include the answer download if it has not started yet."""
     from . import models
 

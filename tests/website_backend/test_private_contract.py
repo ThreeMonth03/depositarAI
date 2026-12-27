@@ -479,7 +479,7 @@ def _with_alternatives():
     )
 
 
-def test_short_list_examples_and_large_counts_respect_old_readers():
+def test_removal_offers_keep_examples_and_large_counts():
     data = _with_alternatives().model_dump()
     search = data["search"]
     (offer,) = search["filter_suggestions"]

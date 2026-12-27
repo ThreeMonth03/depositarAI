@@ -74,7 +74,7 @@ def _journal(root: Path):
 def separate_refresh(
     folder: Path, config: Path | None, installed: str | None, namespace: str
 ) -> Path | None:
-    """Recognize the old layout before and after the Helm values move."""
+    """Find refresh settings stored outside the site folder."""
     if installed:
         return Path(installed)
     if (folder / record.SETTINGS).exists():

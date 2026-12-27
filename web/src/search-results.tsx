@@ -15,7 +15,7 @@ import { CompareChoice, Comparison } from "./comparison";
 import type { ConditionChip, SubmitEdit } from "./condition-editor";
 import {
   ConditionToolbar,
-  finishFirst,
+  focusPendingFilter,
   pickerFacets,
 } from "./condition-editor";
 import { CoverageTimeline } from "./coverage-timeline";
@@ -864,7 +864,8 @@ export function Results({
   const guarded: SubmitEdit = async (edit, label) => {
     if (!conditionEditor) return false;
     // Removing every filter settles the chosen one as well.
-    if (edit.op !== "topic_only" && finishFirst(panel.current)) return false;
+    if (edit.op !== "topic_only" && focusPendingFilter(panel.current))
+      return false;
     return conditionEditor.onEdit(edit, label);
   };
   const relax = view.canRelax && (

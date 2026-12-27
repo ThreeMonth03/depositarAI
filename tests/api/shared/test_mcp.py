@@ -290,10 +290,10 @@ def test_a_cached_old_server_can_name_a_new_revision(exchange):
     ]
 
 
-@pytest.mark.parametrize("old", [False, True])
-def test_reply_finishes_an_open_event_stream(monkeypatch, old):
+@pytest.mark.parametrize("use_handshake", [False, True])
+def test_reply_finishes_an_open_event_stream(monkeypatch, use_handshake):
     address = "https://example.org/mcp"
-    if old:
+    if use_handshake:
         mcp_2025.OLD.add(address)
 
     def open_stream(self, request, timeout):

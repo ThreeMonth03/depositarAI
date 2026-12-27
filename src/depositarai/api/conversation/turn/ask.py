@@ -475,7 +475,7 @@ def _question(
         return kind, True
     if kind == "record_question" and topic:
         words = _words(topic)
-        if words and not _new(words, _words(query)):
+        if words and not _unmatched_words(words, _words(query)):
             kind = "refine" if state.has_search else "new_search"
     return kind, False
 
@@ -633,9 +633,12 @@ def _after_correction(corrected: str, topic: str | None):
 def _related(words: Sequence[str], others: Sequence[str]):
     """Whether a text has all these words, a long one or two in a row."""
     return (
-        not _new(words, others)
+        not _unmatched_words(words, others)
         or not {*pairwise(words)}.isdisjoint(pairwise(others))
-        or any(len(word) > 3 and not _new([word], others) for word in words)
+        or any(
+            len(word) > 3 and not _unmatched_words([word], others)
+            for word in words
+        )
     )
 
 
@@ -652,21 +655,21 @@ def _taken_from(
     Up to half of the words may be new, because the user may switch between
     Chinese and English.
     """
-    new = _new(topic, given)
-    if new and topic in shown:
+    unmatched = _unmatched_words(topic, given)
+    if unmatched and topic in shown:
         return False
     # The word "in" or a single Han character is in many titles.
     titles = [
         word
-        for word in new
+        for word in unmatched
         if any(word in title for title in shown)
         and (len(word) > 3 or not word.isascii())
     ]
     copied = len(titles) > 1 or any(word.isascii() for word in titles)
-    return not copied and 2 * len(new) <= len(topic)
+    return not copied and 2 * len(unmatched) <= len(topic)
 
 
-def _new(topic: Sequence[str], given: Sequence[str]):
+def _unmatched_words(topic: Sequence[str], given: Sequence[str]):
     return [
         word for word in topic if not any(_same_word(word, w) for w in given)
     ]
@@ -691,8 +694,7 @@ class PlannerRequest(StrictModel):
     doubted: bool = False
     counts: bool = False
     which_list: bool = False
-    # The model answers the same question in the same way, so a second try
-    # tells it what was wrong with the first one.
+    # Tell the model why it must plan again so it can revise its reply.
     second_try: (
         Literal["unusable", "unchanged", "no_topic", "possible_search"] | None
     ) = None

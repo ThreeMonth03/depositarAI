@@ -1012,8 +1012,8 @@ def test_restart_only_reaches_the_final_web_pod(machine, file):
     file.write_text(file.read_text() + "restartNonce: {web: restart-1}\n")
     assert invoke(file, "--check")[0] == 0
     installed(file)
-    _, _, _, phases, _ = run.check_site(file, preview=True)
-    first, final = map(commands._deployments, phases)
+    _, _, _, manifests, _ = run.check_site(file, preview=True)
+    first, final = map(commands._deployments, manifests)
     assert "web" not in first
     annotations = commands._template(final["web"])["metadata"]["annotations"]
     assert annotations["io.depositar.ai/restart-nonce"] == "restart-1"
@@ -2229,7 +2229,7 @@ def test_install_ends_with_only_public_fields(machine, file):
 
 
 @pytest.mark.parametrize("directory", [False, True])
-def test_check_renders_both_phases_without_touching_the_site(
+def test_check_renders_both_manifests_without_touching_the_site(
     machine, file, directory
 ):
     before = file.read_bytes()

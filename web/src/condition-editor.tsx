@@ -625,7 +625,7 @@ function canEdit(group: ConditionGroup, box?: boolean) {
 }
 
 /** Focus the pending choice before a different action can discard it. */
-export function finishFirst(root: HTMLElement | null) {
+export function focusPendingFilter(root: HTMLElement | null) {
   const prompt = root?.querySelector<HTMLElement>(".condition-pending");
   prompt?.focus();
   return !!prompt;
@@ -676,7 +676,7 @@ export function ConditionToolbar({
   }, [editor]);
 
   function open(button: HTMLButtonElement, target: Editor) {
-    if (finishFirst(form.current)) return;
+    if (focusPendingFilter(form.current)) return;
     if (trigger.current === button && editor) {
       close();
       return;
@@ -909,7 +909,8 @@ export function ConditionToolbar({
                       aria-label={m.removeCondition(label())}
                       disabled={disabled}
                       onClick={() => {
-                        if (!openChip && finishFirst(form.current)) return;
+                        if (!openChip && focusPendingFilter(form.current))
+                          return;
                         void onEdit({ op: "remove", id: key }, (messages) =>
                           messages.removeCondition(label()),
                         );
@@ -931,7 +932,7 @@ export function ConditionToolbar({
           aria-controls={filtersId}
           onClick={() => {
             if (filtersOpen && trigger.current?.closest(".filter-actions")) {
-              if (finishFirst(form.current)) return;
+              if (focusPendingFilter(form.current)) return;
               setEditor(null);
             }
             setFiltersOpen(!filtersOpen);
@@ -965,7 +966,7 @@ export function ConditionToolbar({
                       field &&
                       !staysVisible(field)
                     ) {
-                      if (finishFirst(form.current)) return;
+                      if (focusPendingFilter(form.current)) return;
                       setEditor(null);
                     }
                     setMoreOpen(!moreOpen);

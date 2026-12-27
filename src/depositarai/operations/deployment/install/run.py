@@ -117,8 +117,8 @@ def check_site(file: Path, *, preview: bool):
         folder, literal=not values["models"].get("answer"), quiet=preview
     )
     made = _example(values, files, services)
-    phases = _render_phases(values, made)
-    return values, files, services, phases, overrides
+    manifests = _render_index_and_site(values, made)
+    return values, files, services, manifests, overrides
 
 
 # The keys that --rotate can change, with the input of the chart for each
@@ -312,23 +312,23 @@ def _final(made: dict[str, Any]):
     return _whole(made, digest, digest, f"bundles/{digest}", names)
 
 
-def _render_phases(values: dict[str, Any], made: dict[str, Any]):
+def _render_index_and_site(values: dict[str, Any], made: dict[str, Any]):
     """Render the index and embedding model, then the full site."""
     final = _final(made)
-    phases = []
+    manifests = []
     errors = []
     diagnostics = StringIO()
     for settings_for_step in (made | {"onlyIndex": True}, final):
         try:
             with redirect_stderr(diagnostics):
-                phases.append(_render(values, settings_for_step))
+                manifests.append(_render(values, settings_for_step))
         except ReleaseError as error:
             errors.append(str(error))
     if errors:
         for line in dict.fromkeys(diagnostics.getvalue().splitlines()):
             print(line, file=sys.stderr)
         raise ReleaseError("\n".join(dict.fromkeys(errors)))
-    return phases
+    return manifests
 
 
 def _render(values: dict[str, Any], made: dict[str, Any]):
@@ -449,7 +449,7 @@ def _prepare(
         )
         _check_rotation(folder, rotate, values, has_refresh_journal)
     if not last and not owner[2]:
-        required = inputs.first_install_bytes(folder, values["models"])
+        required = inputs.required_install_bytes(folder, values["models"])
         missing = required - shutil.disk_usage(folder).free
         _require(
             missing <= 0,
@@ -458,7 +458,7 @@ def _prepare(
     # A lost connection can leave the model check in this namespace.
     _claim(folder, *owner)
     _disable_default_token()
-    network.remove_old(SCOPE)
+    network.remove_interrupted_checks(SCOPE)
     node = nodes[0]["metadata"]["name"]
 
     def probe_rows():

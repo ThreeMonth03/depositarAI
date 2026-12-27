@@ -101,15 +101,15 @@ def require_current(state: Mapping[str, Any], service: Mapping[str, Any]):
     last, saved = _last_switch(service), state.get("catalog_switch", {})
     if slot != last["slot"] or state.get("service_uid", uid) != uid:
         raise RefreshStateError("k3s_refresh_journal_mismatch")
-    # 11085166 writes day before a night and clears pending on rollback.
-    # It preserves the switch untouched. A restored copy still agrees
-    # with its own day and pending flag, including after a failed night.
-    new_day = (
+    # A writer can advance the day or clear pending on rollback without
+    # updating the switch. A restored copy still matches its own day and
+    # pending flag, so it must pass the switch ID check.
+    day_advanced = (
         "day" in saved and "day" in state and saved["day"] != state["day"]
     )
     cleared = saved.get("pending") is True and "pending" not in state
     if (
-        not (new_day or cleared)
+        not (day_advanced or cleared)
         and saved.get("slot") == slot
         and saved.get("id") != last["id"]
     ):
@@ -210,7 +210,7 @@ def candidate_spec(
     spec: dict[str, Any], claim: str, candidate: Mapping[str, Any]
 ):
     """Let the API of a template serve the catalog of one slot."""
-    new = name(candidate["slot"])
+    binding_name = name(candidate["slot"])
     spec["replicas"] = 1
     spec["selector"]["matchLabels"][SLOT] = candidate["slot"]
     pod = spec["template"]
@@ -229,8 +229,8 @@ def candidate_spec(
             )
     volumes = {volume["name"]: volume for volume in pod["spec"]["volumes"]}
     volumes["catalog-bundle"]["persistentVolumeClaim"]["claimName"] = claim
-    volumes["query-binding"]["configMap"]["name"] = new
-    volumes["query-credentials"]["secret"]["secretName"] = new
+    volumes["query-binding"]["configMap"]["name"] = binding_name
+    volumes["query-credentials"]["secret"]["secretName"] = binding_name
     return spec
 
 

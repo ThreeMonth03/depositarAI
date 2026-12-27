@@ -36,14 +36,16 @@ def review(
         previous["manifest"],
         RefreshStateError("k3s_refresh_previous_manifest_changed"),
     )
-    old_recipe = bundle_recipe_version(manifest["builder"]["source_sha256"])
+    previous_recipe = bundle_recipe_version(
+        manifest["builder"]["source_sha256"]
+    )
     # After a return, the rejected copy can be newer than the serving one.
-    if old_recipe is not None and (
-        active_recipe is None or old_recipe >= active_recipe
+    if previous_recipe is not None and (
+        active_recipe is None or previous_recipe >= active_recipe
     ):
         return None
     return difference.review_retirement(
-        cfg["root"], previous, state["active"], old_recipe, active_recipe
+        cfg["root"], previous, state["active"], previous_recipe, active_recipe
     )
 
 
@@ -97,11 +99,11 @@ def _delete(
         # Keep cleanup marked failed until foreground deletion verifies drain.
         progress.idle_api = "failed"
         idle_api(cluster, state, slot, progress, wait=False)
-    old = name(slot)
+    target = name(slot)
     cluster.call(
         "delete",
         "deployment",
-        old,
+        target,
         "--ignore-not-found",
         "--cascade=foreground",
         "-o",
@@ -114,7 +116,9 @@ def _delete(
         progress.idle_api = "failed" if prior == "failed" else "ok"
     for kind in ("configmap", "secret"):
         # Waiting would read the object, and this user may not read Secrets.
-        cluster.call("delete", kind, old, "--ignore-not-found", "--wait=false")
+        cluster.call(
+            "delete", kind, target, "--ignore-not-found", "--wait=false"
+        )
     client = admin(
         cluster, cfg, cluster.peer("opensearch-search"), retired_index=index
     )
