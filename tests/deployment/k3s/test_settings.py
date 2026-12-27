@@ -857,6 +857,41 @@ def test_a_private_release_replaces_its_own_old_gateway(site, capsys):
     assert "Library" in gateway["page-settings.conf"]
 
 
+def test_private_upgrade_refreshes_the_session_store_with_the_logo(
+    site, folder, capsys
+):
+    render, _ = site
+    inputs = {"entryTLS": "entry-tls"}
+    items, values, _ = render(capsys, inputs=inputs, entry={})
+    installed = values["inputs"]
+    sessions = items[installed["sessionsSettings"]]["data"]
+    assert " +zcount +zscore" in sessions["start.sh"]
+    old = {
+        **sessions,
+        "start.sh": sessions["start.sh"].replace(" +zcount +zscore", ""),
+    }
+    previous = settings.stored("sessions-settings", old)
+    installed["sessionsSettings"] = previous["metadata"]["name"]
+    logo = folder / "mark.png"
+    logo.write_bytes(_png(192, bytes(193 * 192)))
+    items, values, _ = render(
+        capsys,
+        inputs=inputs | installed,
+        entry={},
+        page={"logo": str(logo)},
+    )
+    names = values["inputs"]
+    assert items[names["sessionsSettings"]]["data"] == sessions
+    assert "logo.png" in items[names["gatewaySettings"]]["binaryData"]
+
+
+def test_private_release_keeps_an_operator_session_store(site, capsys):
+    inputs = {"entryTLS": "entry-tls", "sessionsSettings": "own"}
+    items, values, _ = site[0](capsys, inputs=inputs, entry={})
+    assert set(values["inputs"]) == {"gatewaySettings"}
+    assert set(items) == {values["inputs"]["gatewaySettings"]}
+
+
 def test_named_settings_of_a_site_without_visitors_stay(site, capsys):
     inputs = {"entryTLS": "entry-tls", "gatewaySettings": "own"}
     items, values, _ = site[0](capsys, inputs=inputs, entry={})

@@ -610,7 +610,10 @@ def _entry_files(namespace: str, values: Mapping[str, Any], title: str):
         or inputs["gatewaySettings"].startswith("gateway-settings-")
     ):
         files = render_inner(namespace, inputs["entryTLS"])
-        if inputs.get("sessionsSettings"):
+        # As with the gateway, a private site can supply its own ConfigMap.
+        # Regenerate ours so the Redis ACL follows the website's commands.
+        sessions = inputs.get("sessionsSettings")
+        if sessions and not sessions.startswith("sessions-settings-"):
             del files["sessions-settings"]
     else:
         if inputs.get("entrySettings") and not values.get("onlyIndex"):
