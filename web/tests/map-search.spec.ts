@@ -24,7 +24,7 @@ const panel = (page: Page) => latest(page).getByRole("form", { name: "地區" })
 const boxButton = (page: Page) =>
   panel(page).getByRole("button", { name: "框選範圍", exact: true });
 const apply = (page: Page) =>
-  panel(page).getByRole("button", { name: "套用", exact: true });
+  panel(page).getByRole("button", { name: "套用並搜尋", exact: true });
 
 async function query(page: Page, text: string) {
   await input(page).fill(text);
@@ -516,7 +516,7 @@ test("drawing applies to the current result and keeps the two result groups", as
     name: "未標示位置的土壤樣本",
   });
   await expect(unknown).toBeHidden();
-  await latest(page).getByText("查看其他 1 筆可能相關的結果").press("Enter");
+  await latest(page).getByText("查看 1 筆條件待確認的資料集").press("Enter");
   await expect(unknown).toBeVisible();
   await searchEnded(page);
   await query(page, "請繼續搜尋");

@@ -35,6 +35,7 @@ async def link_resources(
             search.cards,
             named.pop(),
             message,
+            state.time,
         )
     except (BundleError, OSError):
         return search

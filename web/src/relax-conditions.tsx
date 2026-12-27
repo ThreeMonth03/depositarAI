@@ -2,10 +2,14 @@ import type { ConditionGroup } from "./api/turn";
 import { countyNames, licenceText } from "./card-facts";
 import type { ConditionChip, SubmitEdit } from "./condition-editor";
 import { catalogField } from "./condition-editor";
-import type { PublicFilterExample } from "./generated/public-types";
+import type {
+  PublicFilterExample,
+  PublicFilterSuggestion,
+} from "./generated/public-types";
 import { useMessages } from "./locale";
 import { DatasetLink } from "./result-cards";
 import { coverageLabel, valueLabel } from "./result-conditions";
+import type { ResultSections } from "./search/result-sections";
 
 function RemovalExample({
   example,
@@ -13,11 +17,11 @@ function RemovalExample({
   label,
 }: {
   example: PublicFilterExample;
-  group: ConditionGroup;
-  label: string;
+  group?: ConditionGroup;
+  label?: string;
 }) {
   const m = useMessages();
-  const field = catalogField(group);
+  const field = group && catalogField(group);
   const values = example.values?.map((value) =>
     field ? valueLabel(field, value) : value,
   );
@@ -32,8 +36,9 @@ function RemovalExample({
   ].filter(Boolean);
   return (
     <p className="removal-example">
-      {m.removalExample(label)}
-      <DatasetLink card={example} /> ({facts.join(m.listSeparator)})
+      {label ? m.removalExample(label) : m.topicOnlyExample}
+      <DatasetLink card={example} />
+      {facts.length > 0 && ` (${facts.join(m.listSeparator)})`}
     </p>
   );
 }
@@ -111,43 +116,49 @@ function Rephrase({
 
 export function RelaxConditions({
   choices,
-  topicOnlyCount,
-  empty,
-  showHint,
+  topicOnlyOffer,
+  sections,
   topic,
   disabled,
   onEdit,
   onRelax,
 }: {
   choices: Choice[];
-  topicOnlyCount?: number;
-  empty: boolean;
-  showHint: boolean;
+  topicOnlyOffer?: PublicFilterSuggestion;
+  sections: Pick<ResultSections, "primary" | "moreCount" | "uncertainEmpty">;
   topic: string | null;
   disabled?: boolean;
   onEdit?: SubmitEdit;
   onRelax?: () => void;
 }) {
   const m = useMessages();
-  const topicOnly = topic && topicOnlyCount && onEdit;
+  // A folded list still has cards. Its offers count only the gain.
+  const empty = sections.primary.length === 0 && sections.moreCount === 0;
+  const showHint = !empty || sections.uncertainEmpty;
+  const topicOnly = topic && topicOnlyOffer && onEdit;
   if (!choices.length && !topicOnly)
     return <Rephrase {...{ onRelax, disabled, showHint }} />;
   return (
     <div className="relax-conditions" role="group" aria-label={m.relaxFilters}>
       {showHint && <p>{m.relaxHint}</p>}
       {topicOnly && (
-        <button
-          className="condition-action"
-          type="button"
-          disabled={disabled}
-          onClick={() => {
-            void onEdit({ op: "topic_only" }, (messages) =>
-              messages.topicOnly(topic),
-            );
-          }}
-        >
-          {m.topicOnly(topic)} · {m.matchingDatasets(topicOnlyCount)}
-        </button>
+        <div className="removal-choice">
+          <button
+            className="condition-action"
+            type="button"
+            disabled={disabled}
+            onClick={() => {
+              void onEdit({ op: "topic_only" }, (messages) =>
+                messages.topicOnly(topic),
+              );
+            }}
+          >
+            {m.topicOnly(topic)} · {m.matchingDatasets(topicOnlyOffer.count)}
+          </button>
+          {topicOnlyOffer.example && (
+            <RemovalExample example={topicOnlyOffer.example} />
+          )}
+        </div>
       )}
       {choices.map((choice) => (
         <RemovalChoice

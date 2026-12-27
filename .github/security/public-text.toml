@@ -127,5 +127,4 @@ regexes = [
   '''^webodm\.twgrid\.org:''',
   '''(?i)^fd00[:]1$''',
   '''^(?:after|ark|before|discarded|i|ID-before|near|prefer|turn):\d+$''',
-  '''^workloads\.yaml:\d+$''',
 ]

@@ -5,7 +5,7 @@ import type {
   PublicSession,
   PublicTurnReply,
 } from "../src/generated/public-types";
-import { activeAlert, privateAccess } from "./access-fixture";
+import { activeAlert, expiredSession, privateAccess } from "./access-fixture";
 import { ask, searchEnded, submitWithEnter } from "./ask";
 import { observeLateReply } from "./late-reply";
 
@@ -306,6 +306,8 @@ for (const end of ["the website", "the timer"] as const)
       const request = route.request();
       const path = new URL(request.url()).pathname;
       if (path === "/api/access") return route.fulfill({ json: privateAccess });
+      if (path === "/api/session" && request.method() === "GET")
+        return route.fulfill(expiredSession);
       if (path === "/api/session")
         return route.fulfill({
           json:
@@ -318,7 +320,7 @@ for (const end of ["the website", "the timer"] as const)
       if (sessions === 1 && query === "只要 CSV")
         return route.fulfill(
           queries.length === 2
-            ? { status: 429, json: { error: { code: "rate_limited" } } }
+            ? { status: 429, json: { error: { code: "quota_exceeded" } } }
             : { status: 410, json: { error: { code: "session_expired" } } },
         );
       return route.fulfill({ json: { ...reply, version: version + 1 } });
@@ -485,7 +487,9 @@ test("a long new field doesn't use up the budget of the filters", async ({
     await filters.getByRole("button", { name: field, exact: true }).click();
     const editor = filters.getByRole("form");
     await editor.getByRole("checkbox").first().check();
-    await editor.getByRole("button", { name: "套用", exact: true }).click();
+    await editor
+      .getByRole("button", { name: "套用並搜尋", exact: true })
+      .click();
     await expect(
       filters.getByRole("button", { name: /^移除條件：/ }),
     ).toHaveCount(index + 1);
@@ -506,7 +510,7 @@ test("a failed reset replaces the retry offer for the previous turn", async ({
   await page.route("**/api/turn", (route) =>
     route.fulfill({
       status: 429,
-      json: { error: { code: "rate_limited" } },
+      json: { error: { code: "quota_exceeded" } },
     }),
   );
   await page.goto("/");
@@ -564,4 +568,32 @@ test("a restored page can search before the old turn finishes", async ({
   } finally {
     release();
   }
+});
+
+test("a 204 without proof offers another read, never another POST", async ({
+  page,
+}) => {
+  const calls: string[] = [];
+  await page.route("**/api/session", (route) => {
+    if (route.request().method() !== "GET") return route.continue();
+    calls.push("GET");
+    return route.fulfill({ status: 204 });
+  });
+  await page.route("**/api/turn", (route) => {
+    calls.push("POST");
+    expect(route.request().headers()["x-search-turn"]).toMatch(/^v2:/);
+    return route.abort("connectionreset");
+  });
+  await page.goto("/");
+  const box = page.getByRole("textbox", { name: "搜尋或追問" });
+  await box.fill("氣候資料");
+  await box.press("Enter");
+  await expect(activeAlert(page)).toContainText(
+    "無法確認網站是否已回覆這個問題",
+  );
+  const check = page.getByRole("button", { name: "查看搜尋結果" });
+  await check.click();
+  await expect(check).toBeEnabled();
+  await expect(box).toHaveValue("氣候資料");
+  expect(calls).toEqual(["POST", "GET", "GET"]);
 });

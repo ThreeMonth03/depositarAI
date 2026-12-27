@@ -3,9 +3,33 @@ import { expect, test } from "@playwright/test";
 
 import { topicLink } from "../src/copy-link";
 import type { SearchMessage } from "../src/search/messages";
+import { linkToSearch, takeLinkedQuestion } from "../src/search/question-link";
 import { anonymousAccess, privateAccess } from "./access-fixture";
 import { searchEnded, submitWithEnter } from "./ask";
 import { conditions, fixture, reply, results } from "./english-fixture";
+
+test("a shared question stays in the fragment and leaves the language", () => {
+  const origin = "https://example.test";
+  const question = "水".repeat(511) + "𠮷";
+  const page = new URL("/?lang=en", origin);
+  const replaceState = (_state: unknown, _title: string, url: string) => {
+    page.href = new URL(url, page).href;
+  };
+  const globals = { location: page, history: { state: null, replaceState } };
+  try {
+    for (const [key, value] of Object.entries(globals))
+      Object.defineProperty(globalThis, key, { value, configurable: true });
+    const link = new URL(linkToSearch(question));
+    expect(link.search).toBe("");
+    page.hash = link.hash;
+    expect(takeLinkedQuestion(512)).toBe(question);
+    expect(page.href).toBe(origin + "/?lang=en");
+    expect(takeLinkedQuestion(512)).toBeNull();
+  } finally {
+    for (const key of Object.keys(globals))
+      Reflect.deleteProperty(globalThis, key);
+  }
+});
 
 test("literal links belong only to typed messages without help", () => {
   const typed: SearchMessage = { id: "1", role: "user", text: "rain" };

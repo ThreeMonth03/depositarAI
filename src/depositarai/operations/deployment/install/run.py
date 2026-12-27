@@ -23,6 +23,7 @@ from typing import Any
 from depositarai import private_io
 from depositarai.catalog.embedding import CATALOG_MANIFEST, MODEL_DIGEST
 from depositarai.catalog.errors import CatalogError
+from depositarai.operations import refresh_policy
 from depositarai.operations.deployment import site
 from depositarai.operations.deployment.install import (
     agents,
@@ -36,17 +37,20 @@ from depositarai.operations.deployment.install import (
 from depositarai.operations.deployment.refresh import reader
 from depositarai.operations.deployment.refresh.record import (
     API,
-    FIRST_SLOTS,
     FOLDER_LABEL,
     SLOT,
     STATE,
+    RefreshStateError,
+    first_state,
 )
 from depositarai.operations.deployment.release import refresh_binding, settings
 from depositarai.operations.deployment.release.commands import (
+    HELM_STATES,
     ReleaseError,
     Support,
     _require,
     _run,
+    template_version,
 )
 from depositarai.operations.deployment.release.slot import stored_slot
 from depositarai.operations.shared.source_identity import (
@@ -275,7 +279,7 @@ def _render(values: dict[str, Any], made: dict[str, Any]):
         site.flush()
         generated.write(compact_json(made))
         generated.flush()
-        options = ("-f", site.name, "-f", generated.name)
+        options = (*template_version(), "-f", site.name, "-f", generated.name)
         manifest = _run(
             "helm", SCOPE, "template", (RELEASE, CHART, *options), timeout=60
         )
@@ -364,7 +368,7 @@ def _prepare(
     # A declared key may already be there even when its model is off.
     declared = _key_names(values["models"], services)
     owner = _owner(folder, {f"secret/{name}" for name in declared})
-    last = _helm("list", "--all", "--filter", f"^{RELEASE}$")
+    last = _helm("list", *HELM_STATES, "--filter", f"^{RELEASE}$")
     if not last and not owner[2]:
         required = inputs.first_install_bytes(folder, values["models"])
         missing = required - shutil.disk_usage(folder).free
@@ -601,10 +605,8 @@ def _recovery(last: Sequence[Mapping[str, Any]], has_refresh_journal: bool):
     api = _get("service", API)
     slot = api and api["spec"].get("selector", {}).get(SLOT)
     if not has_refresh_journal and api:
-        _require(
-            slot in FIRST_SLOTS,
-            "the nightly refresh has lost its refresh.json",
-        )
+        # The installer has yet to read the catalog. Check the route now.
+        first_state({"slot": slot}, api)
     if last and last[0]["status"] == "deployed":
         return True, ""
     history = _helm("history", RELEASE) if last else []
@@ -778,4 +780,8 @@ def _run_install(parser: argparse.ArgumentParser, support: Support):
         if options.check:
             print(e, file=sys.stderr)
             parser.exit(1)
-        parser.exit(1, f"The installation stopped: {e}\n{EXPLAINED}\n")
+        detail = str(e)
+        if isinstance(e, RefreshStateError):
+            advice = refresh_policy.next_step({"error_code": detail})
+            detail = f"{detail}. {advice['next_step']}"
+        parser.exit(1, f"The installation stopped: {detail}\n{EXPLAINED}\n")

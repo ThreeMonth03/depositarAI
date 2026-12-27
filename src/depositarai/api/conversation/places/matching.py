@@ -19,7 +19,7 @@ from depositarai.catalog.regions import (
 )
 from depositarai.conditions.query import FORMATS, is_area_preference
 
-from . import english_regions
+from . import english_regions, romanizations
 from . import names as place_names
 
 DIRECTION_CONDITION = "地區篩選"
@@ -229,7 +229,7 @@ def _turn_place_names():
         rf"(?P<town>(?:{cues._KNOWN_PLACE})?(?:{names}))(?!域|間|间|段)|"
         rf"(?P<region>{english_regions.TAIWAN_REGION.pattern}|"
         rf"{cues.CHINESE_REGIONS})|"
-        rf"{cues._ENGLISH_PLACE.pattern}|{cues._KNOWN_PLACE}|"
+        rf"(?P<english>{cues._ENGLISH_PLACE.pattern})|{cues._KNOWN_PLACE}|"
         rf"(?:{shared})(?=的|{_NEAR})|"
         rf"(?:{aliases})(?=$|[\s、的]|附近|一[帶带]|周[邊边]|"
         rf"{place_names.HISTORICAL_SUFFIX})",
@@ -242,7 +242,40 @@ def _place_words(text: str):
     text = place_names.mask_historical_places(
         cues._without_quoted_text(text), names
     )
-    return place_names.mask_proper_names(text, names)
+    masked = list(text)
+    for match in names.finditer(text):
+        end = _name_end(text, match)
+        if end:
+            masked[match.start() : end] = " " * (end - match.start())
+    return "".join(masked)
+
+
+# Without an administrative suffix, a spelling can begin a person's name
+# or an institution. Keep a bare name, a locative or a measured subject.
+_LOCATIVE = re.compile(place_names.LOCATIVE + "$")
+_TOPIC = re.compile(rf"\s+(?:{cues._COMPARISON_METRIC})", re.I)
+_CONTINUATION = re.compile(r"\s+[a-z]", re.I)
+
+
+def _name_end(text: str, match: re.Match[str]):
+    start, end = match.span()
+    if not romanizations.codes(match[0]):
+        return end if place_names.is_proper_name(text, match.span()) else None
+    if suffix := place_names.feature_suffix(text, match.span()):
+        return suffix.end()
+    if institution := place_names._GENERIC_INSTITUTION.match(text, end):
+        return institution.end()
+    if place_names.is_proper_name(text, match.span()):
+        return end
+    if place_names._ADMINISTRATIVE_NAME.search(match[0]):
+        return None
+    if not _CONTINUATION.match(text, end):
+        return None
+    if _AREA_LIST_JOIN.match(text, end) or _TOPIC.match(text, end):
+        return None
+    if _LOCATIVE.search(text, 0, start):
+        return None
+    return end
 
 
 def stated_places(query: str):
@@ -416,7 +449,7 @@ def _query_area_codes(name: str) -> tuple[str, ...]:
 def _administrative_prefix(text: str) -> tuple[tuple[str, ...], str]:
     name = _EN_SEARCH_PREFIX.sub("", _place_prefix(text))
     match = _turn_place_names().match(name)
-    if match and match[0].isascii() and not match["region"]:
+    if match and match["english"]:
         return _english_admin(match[0]), name[match.end() :]
     if match := _ADMIN_PREFIX.match(name):
         ends = [suffix.end() for suffix in _ADMIN_SUFFIX.finditer(match[0])]
@@ -431,6 +464,8 @@ def _administrative_prefix(text: str) -> tuple[tuple[str, ...], str]:
 
 
 def _english_admin(word: str) -> tuple[str, ...]:
+    if alternate := romanizations.codes(word):
+        return alternate
     codes = _query_area_codes(word)
     if not codes and (suffix := _EN_ADMIN_SUFFIX.search(word)):
         ending = "縣" if suffix[1].lower() == "county" else "市"

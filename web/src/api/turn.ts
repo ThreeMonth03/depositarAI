@@ -28,6 +28,7 @@ import {
   isPublicEntryMaintenance,
   isRecord,
   isSessionChanged,
+  UnconfirmedTurn,
 } from "./errors";
 import { currentPage, fetchApi, REQUEST_TIMEOUT_MS, requestId } from "./http";
 
@@ -71,10 +72,8 @@ type TurnResponse = {
   requestId?: string;
 };
 type UncommittedTurn = {
-  uncommitted: true;
+  uncommitted: "failed" | "not_admitted" | "unknown";
   requestId?: string;
-  neverAdmitted?: boolean;
-  recoveryAttempt?: string;
   trace?: TraceStatus;
 };
 export type TurnReconciliation =
@@ -92,7 +91,7 @@ export function newTurnAttempt(): string {
 
 export const BUSY_RETRY_ATTEMPTS = 3;
 const BUSY_RETRY_BUDGET_MS = 60_000;
-const BUSY_HINT_MAX_SECONDS = 60;
+const RATE_SPREAD_MS = 24_000;
 
 type BusyWait = {
   kind: "busy";
@@ -102,33 +101,53 @@ type BusyWait = {
 };
 export type TurnWait = BusyWait | { kind: "reconnect" | "recover" };
 
-function withJitter(delayMs: number, maxExtraMs = Infinity): number {
-  return (
-    delayMs + Math.floor(Math.random() * Math.min(delayMs / 4, 500, maxExtraMs))
-  );
+function withJitter(
+  delayMs: number,
+  maxExtraMs = Infinity,
+  retries = 0,
+  rate = false,
+  polling = false,
+): number {
+  const spread = rate ? RATE_SPREAD_MS : Math.min(delayMs / 4, 500);
+  const extra = Math.min(spread * 2 ** (polling ? 0 : retries), maxExtraMs);
+  return delayMs + Math.floor(Math.random() * extra);
 }
 
-function wait(delayMs: number, signal?: AbortSignal): Promise<void> {
+function wait(
+  delayMs: number,
+  signal?: AbortSignal,
+  deadline?: number,
+): Promise<void> {
   signal?.throwIfAborted();
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => {
-      signal?.removeEventListener("abort", abort);
-      resolve();
-    }, delayMs);
-    function abort() {
-      clearTimeout(timer);
-      const reason: unknown = signal?.reason;
-      reject(
-        reason instanceof Error
-          ? reason
-          : new DOMException("Aborted", "AbortError"),
-      );
+    let timer = setTimeout(ready, delayMs);
+    function ready() {
+      if (deadline && typeof document !== "undefined" && document.hidden) {
+        document.addEventListener("visibilitychange", visible);
+        timer = setTimeout(finish, Math.ceil(deadline - performance.now()));
+      } else finish();
     }
-    signal?.addEventListener("abort", abort, { once: true });
+    function visible() {
+      if (document.hidden) return;
+      document.removeEventListener("visibilitychange", visible);
+      clearTimeout(timer);
+      // Tabs waking together need independent delays again.
+      const left = (deadline ?? Infinity) - performance.now();
+      timer = setTimeout(ready, Math.random() * Math.min(500, left));
+    }
+    function finish() {
+      clearTimeout(timer);
+      if (typeof document !== "undefined")
+        document.removeEventListener("visibilitychange", visible);
+      signal?.removeEventListener("abort", finish);
+      if (signal?.aborted) reject(new DOMException("Aborted", "AbortError"));
+      else resolve();
+    }
+    signal?.addEventListener("abort", finish, { once: true });
   });
 }
 
-/** Manual retries honor the full hint. Only busy turns retry automatically. */
+/** Manual retries honor the full hint. */
 export function manualRetryUntil(error: unknown): number | null {
   if (!(error instanceof ApiError)) return null;
   if (error.status !== 429 && !isPublicEntryMaintenance(error)) return null;
@@ -145,17 +164,22 @@ export function busyRetryAfter(error: unknown): number | null {
     error.charged
   )
     return null;
-  return Math.min(
-    Math.max(error.retryAfterSeconds ?? 2, 1),
-    BUSY_HINT_MAX_SECONDS,
-  );
+  return Math.max(error.retryAfterSeconds ?? 2, 1);
+}
+
+function rateRetryAfter(error: unknown, polling: boolean) {
+  return !polling &&
+    error instanceof ApiError &&
+    error.status === 429 &&
+    error.code === "rate_limited" &&
+    !error.charged
+    ? (error.retryAfterSeconds ?? 1)
+    : null;
 }
 
 /**
- * Send, and while the reply is `busy`, wait its hint and send again, at most
- * `attempts` more times. Resolves null when `isCurrent` turns false during a
- * wait; the caller's search was reset or expired, so the reply would belong
- * to nobody.
+ * Send, then retry refusals at most `attempts` times within one budget.
+ * Polling keeps its own delays. Return null if ownership ends during a wait.
  */
 export async function retryWhileBusy<T>(
   send: () => Promise<T>,
@@ -165,26 +189,34 @@ export async function retryWhileBusy<T>(
   budgetMs = BUSY_RETRY_BUDGET_MS,
   getRetryAfter = busyRetryAfter,
   signal?: AbortSignal,
+  polling = false,
 ): Promise<T | null> {
   const deadline = performance.now() + budgetMs;
   for (let retries = 0; ; retries++) {
     try {
       return await send();
     } catch (error) {
-      const hint = getRetryAfter(error);
+      const rate = rateRetryAfter(error, polling);
+      const hint = rate ?? getRetryAfter(error);
       if (hint === null || retries >= attempts || !isCurrent()) throw error;
       const baseMs = hint * 1000;
       const slackMs = deadline - performance.now() - baseMs;
       if (slackMs <= 0) throw error;
       // Leave room for timer delivery when the server's hint barely fits.
-      const delayMs = withJitter(baseMs, slackMs / 2);
+      const delayMs = withJitter(
+        baseMs,
+        slackMs / 2,
+        retries,
+        rate !== null,
+        polling,
+      );
       onWait({
         kind: "busy",
         seconds: Math.round(delayMs / 1000),
         retry: retries + 1,
         attempts,
       });
-      await wait(delayMs, signal);
+      await wait(delayMs, signal, deadline);
       onWait(null);
       if (!isCurrent()) return null;
       if (performance.now() >= deadline) throw error;
@@ -208,16 +240,16 @@ async function readTurn(response: Response): Promise<TurnResponse> {
 
 function failedLookup(reply: unknown): UncommittedTurn | undefined {
   if (!isRecord(reply) || reply.status !== "failed") return undefined;
-  if (Object.keys(reply).length === 1) return { uncommitted: true };
+  const failed: UncommittedTurn = { uncommitted: "failed" };
+  if (Object.keys(reply).length === 1) return failed;
   if (isPublicSessionStatus(reply))
-    return { uncommitted: true, trace: reply.trace ?? undefined };
+    return { ...failed, trace: reply.trace ?? undefined };
   return undefined;
 }
 
 async function readReconciliation(
   response: Response,
   version: number,
-  attempt: string,
   protectedAttempt: boolean,
 ): Promise<TurnReconciliation> {
   if (response.status === 204) {
@@ -226,14 +258,12 @@ async function readReconciliation(
       protectedAttempt &&
       response.headers.get("X-Search-Turn-Status") === "not_admitted";
     return {
-      uncommitted: true,
-      neverAdmitted,
-      recoveryAttempt: neverAdmitted ? undefined : attempt,
+      uncommitted: neverAdmitted ? "not_admitted" : "unknown",
     };
   }
   const turn = await readTurn(response);
   const failed = failedLookup(turn.reply);
-  if (failed) return failed;
+  if (failed) return { ...failed, requestId: turn.requestId };
   if (isPublicCommittedTurn(turn.reply)) {
     if (turn.reply.version !== version + 1)
       throw new InvalidTurnResponse(turn.requestId);
@@ -280,16 +310,16 @@ function isEntryLost(error: unknown): boolean {
   );
 }
 
-/**
- * Most refusals of a lookup say nothing about the turn. After these, the page
- * can't go on with its search as it stands.
- */
-function isSearchLost(error: unknown): boolean {
-  return (
+// Preserve the reference on an invalid reply and the reason a search ended.
+function throwLookupFailure(error: unknown, cause: unknown): never {
+  if (error instanceof InvalidTurnResponse) throw error;
+  if (
     error instanceof ApiError &&
     ([401, 409, 410].includes(error.status) ||
       error.code === "session_store_unavailable")
-  );
+  )
+    throw error;
+  throw new UnconfirmedTurn(cause);
 }
 
 const SWITCH_RETRY_BUDGET_MS = 10_000;
@@ -298,7 +328,7 @@ const SWITCH_RETRY_MAX_MS = 2_000;
 const TURN_LOOKUP_TIMEOUT_MS = 10_000;
 const REPLY_WAIT_BUDGET_MS = limits.replyMinutes * 60_000;
 const REPLY_WAIT_MAX_SECONDS = 5;
-export const MAX_LOOKUP_ATTEMPTS = limits.lookupAttempts;
+const MAX_LOOKUP_ATTEMPTS = limits.lookupAttempts;
 
 async function reconcileWhileBusy(
   reconcile: ReconcileTurn,
@@ -323,11 +353,10 @@ async function reconcileWhileBusy(
         return hint ?? (sawBusy && isLookupInterruption(error) ? 2 : null);
       },
       signal,
+      true,
     );
   } catch (error) {
-    if (error instanceof InvalidTurnResponse || isSearchLost(error))
-      throw error;
-    throw new Error("turn_reconciliation_failed", { cause: error });
+    return throwLookupFailure(error, error);
   }
 }
 
@@ -408,7 +437,12 @@ async function retryInterruptedTurn(
     if (!isCurrent()) return null;
     const { checked, canResend } = lookup;
     if (!("uncommitted" in checked)) return checked;
-    if (!resend || !canResend || !checked.neverAdmitted || remaining() === 0)
+    if (
+      !resend ||
+      !canResend ||
+      checked.uncommitted !== "not_admitted" ||
+      remaining() === 0
+    )
       return checked;
     const sent = await resendTurn(resend);
     if (sent !== undefined) return sent;
@@ -428,9 +462,7 @@ async function retryInterruptedTurn(
         signal,
       );
     }
-    if (failure instanceof InvalidTurnResponse || isSearchLost(failure))
-      throw failure;
-    throw new Error("turn_reconciliation_failed", { cause: turnFailure });
+    return throwLookupFailure(failure, turnFailure);
   }
 }
 
@@ -473,11 +505,10 @@ async function awaitReply(
         return busyRetryAfter(error);
       },
       signal,
+      true,
     );
   } catch (error) {
-    if (error instanceof InvalidTurnResponse || isSearchLost(error))
-      throw error;
-    throw new Error("turn_reconciliation_failed", { cause: error });
+    return throwLookupFailure(error, error);
   } finally {
     onWait(null);
   }
@@ -505,7 +536,6 @@ async function lookupTurn(
       signal,
     ),
     version,
-    ids[0],
     protectedAttempt,
   );
 }
@@ -514,27 +544,37 @@ export type TurnLookup = {
   version: number;
   ids: string[];
   topK: number;
+  protectedAttempt?: boolean;
 };
 
-export function turnLookup(
+function turnLookup(
   submission: TurnSubmission,
   prior: readonly string[],
+  protectedAttempt: boolean,
 ): TurnLookup {
   const { version, attempt, top_k: topK } = submission;
   const earlier = prior.slice(1 - MAX_LOOKUP_ATTEMPTS);
   const ids = [...new Set([attempt, ...earlier])];
-  return { version, ids, topK };
+  return { version, ids, topK, protectedAttempt };
 }
 
 /** A stopped or reloaded turn can only read its reply. */
 export function readTurnReply(
   token: string,
-  { version, ids }: TurnLookup,
+  { version, ids, protectedAttempt }: TurnLookup,
   isCurrent: () => boolean,
   signal: AbortSignal,
 ) {
   return awaitReply(
-    (timeout) => lookupTurn(token, version, ids, timeout, false, signal),
+    (timeout) =>
+      lookupTurn(
+        token,
+        version,
+        ids,
+        timeout,
+        !!protectedAttempt && ids.length === 1,
+        signal,
+      ),
     isCurrent,
     () => {},
     undefined,
@@ -563,7 +603,7 @@ export async function sendTurn(
   // The website can prove for a protected attempt that it never arrived.
   let protectedAttempt = mayResend;
   const send = async (protect: boolean) => {
-    beforePost?.(turnLookup(submission, recoveryAttempts));
+    beforePost?.(turnLookup(submission, recoveryAttempts, protect));
     return readTurn(
       await fetchApi(
         "/api/turn",
@@ -692,21 +732,40 @@ async function createSession(choice: object, signal: AbortSignal) {
 export async function openSession(
   capture: boolean,
   signal: AbortSignal,
+  onWait?: (wait: BusyWait | null) => void,
+  attempts = BUSY_RETRY_ATTEMPTS,
 ): Promise<Session & { expiresAt: number }> {
-  if (!capture) return createSession({}, signal);
-  const choice = { capture, consent_version: consentVersion };
-  try {
-    return await createSession(choice, signal);
-  } catch (error) {
-    if (!(error instanceof ApiError) || error.status !== 422) throw error;
-    // An older server doesn't know the words of this page. It may not record,
-    // but the search goes on, and the page says that nothing is shared.
-    const opened = await createSession({}, signal);
-    return {
-      ...opened,
-      trace: opened.trace && { ...opened.trace, capture_status: "unavailable" },
-    };
-  }
+  let choice = capture && { capture, consent_version: consentVersion };
+  const opened = await retryWhileBusy(
+    async () => {
+      if (choice) {
+        try {
+          return await createSession(choice, signal);
+        } catch (error) {
+          if (!(error instanceof ApiError) || error.status !== 422) {
+            throw error;
+          }
+          // An older server cannot record under these terms. Keep the
+          // fallback choice even if the entry refuses the next request.
+          choice = false;
+        }
+      }
+      const session = await createSession({}, signal);
+      if (!capture || !session.trace) return session;
+      return {
+        ...session,
+        trace: { ...session.trace, capture_status: "unavailable" as const },
+      };
+    },
+    () => !signal.aborted,
+    attempts,
+    onWait,
+    undefined,
+    () => null,
+    signal,
+  );
+  if (!opened) throw new DOMException("Aborted", "AbortError");
+  return opened;
 }
 
 export function decodeTraceReply(value: unknown): TraceStatus {

@@ -219,6 +219,12 @@ class AntibotDurableQuotaTests(AntibotGatewayFixture):
             self.assertIn(blocked["status"], (400, 401, 403, 404, 405))
         self.assertEqual(self.calls(), 2)
 
+        for path in ("/api/.hidden", "/api/nested/%2ehidden"):
+            with self.subTest(path=path):
+                blocked = self.probe("path", "unverified", {"path": path})
+                self.assertEqual(blocked["status"], 404)
+                self.assertEqual(self.calls(), 2)
+
         self.assertEqual(self.probe("verify", "bob")["status"], 200)
         self.assertEqual(self.probe("session", "bob")["status"], 200)
         time.sleep(1)

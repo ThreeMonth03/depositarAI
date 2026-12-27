@@ -128,6 +128,19 @@ def result(index: int, score: float) -> dict:
     }
 
 
+def csv_context(
+    dataset_url: str, identifier: str, name: str, columns: list[str]
+):
+    return {
+        "resource_id": identifier,
+        "name": name,
+        "format": "CSV",
+        "url": dataset_url + "/resource/" + identifier,
+        "columns": columns,
+        "excerpt": "",
+    }
+
+
 def report(query: str, count: int = TOP_K, *, conditions=None) -> dict:
     normalized = normalize_query(query)
     rows = [result(index, 1.0 / index) for index in range(1, count + 1)]

@@ -43,7 +43,7 @@ results whether you mean the one in Taipei or the one in Keelung. Your other fil
 | Filter | What you can write | Good to know |
 | --- | --- | --- |
 | Years | "from 2015 to 2020", "since 2020", "before 1900", "last year" | These are the years that the data covers, not the date of the upload. A dataset from 2018 fits "from 2015 to 2020" too. |
-| Places in Taiwan | "Taipei City", "northern Taiwan", "near Hualien", "within 5 km of 25.05, 121.5" | With "northern Taiwan" or "near Hualien", you see only datasets from that area. "Near" works with cities and counties. For a district, write its Chinese name, as in "near 淡水區". For a place in another country, draw a box on the map under **Area**. |
+| Places in Taiwan | "Taipei City", "northern Taiwan", "near Hualien", "within 5 km of 25.05, 121.5" | With "northern Taiwan" or "near Hualien", you see only datasets from that area. "Near" works with cities and counties. For a district, write its full Chinese name, as in "near 淡水區". You can also use some English spellings, such as "near Tamsui District" or "near Danshui". For a place in another country, draw a box on the map under **Area**. |
 | Formats | "CSV only", "CSV or JSON", "no PDF", "file extension .gpkg" | "CSV only" means at least one CSV file, and "no PDF" leaves out every dataset that has a PDF file. |
 | Licences | "for commercial use", "CC BY" | "For commercial use" finds datasets with an open licence. depositar decides which licences are open. |
 | Files | "that I can download" | Some datasets have a description, but no file. Their results say so, and this filter leaves them out. |
@@ -60,9 +60,9 @@ separate periods, or write only "recent". To exclude a licence, use the **Licenc
 the results. If you name two places, such as "soil data in Hualien or Taitung", the site
 searches for both names as ordinary words instead.
 
-The site looks for words from your topic in the title and the beginning of
-the description. It underlines up to one word or phrase in each. Some results
-use other words or another language, so they may have no underlining.
+The site underlines one matching word or phrase in the title and one in the description. It
+looks for your words first, then for the translation that this search used. If neither appears,
+nothing is underlined.
 When you search for 「台北」, the site also matches 「臺北」.
 
 ## Why a result is "unconfirmed"
@@ -108,8 +108,8 @@ up, calculate or compare values, open the file yourself.
 1. Remove a filter, first the format and then the years. If nothing fits all your filters, the page
    offers what helps, such as "Remove “CSV”: then 21 datasets mention “rain”", or a search without
    any filter. The new list can be shorter than that number, because it shows only the datasets that
-   fit best. With one or two results, the number is an estimate from the first 20 datasets about
-   your topic, and the button says "may fit".
+   fit best. With one to three results, the number counts the further datasets in the catalog that
+   fit. Each offer can show one of them as an example, which you can open first.
 2. Use a wider word. If there is nothing about "chlorophyll a", try "water quality".
 3. Look at the end of the list. If there is more, buttons there show weaker matches and load up
    to ten more results.
@@ -134,9 +134,11 @@ you load the page again. Save what you want to keep:
 
 - **Download results list** saves the list as a CSV or JSON file, with a link to each dataset.
 - **Download comparison** saves the table of the two or three datasets that you compare, with
-  their links and room for your notes. **Common years** are the years that all of them cover, by
-  the dates in the catalog. If two CSV files have a column with the same name, check the units and
-  what a row stands for before you join them.
+  their links and room for your notes. **Days in common** includes both ends: a period that ends
+  on March 14 and one that starts on March 1 share March 1 to 14. The table uses only the dates
+  that the publishers declared. If one of them gives only a month or a year, it names the months
+  or years in common instead, and the periods may still share no day. If two CSV files have a
+  column with the same name, check the units and what a row stands for before you join them.
 - **Cite** beside a dataset saves a file for programs that manage references, such as Zotero. Look
   up the year of publication on the dataset's page. The catalog knows only the date of the last
   change.

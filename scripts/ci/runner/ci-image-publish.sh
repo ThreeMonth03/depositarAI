@@ -53,8 +53,8 @@ while [[ -z $digest ]]; do
 done
 
 if [[ $publish == true ]]; then
-  # shellcheck source=scripts/ci/install/tools.env
-  source scripts/ci/install/tools.env
+  buildkit_image=$(python3 -B -m depositarai.operations.dockerfile \
+    deploy/docker/ci/Dockerfile buildkit-base)
   bash scripts/ci/install/install-tool.sh buildx "$DOCKER_CONFIG/cli-plugins"
   python3 -B scripts/ci/images/registry.py pull "$buildkit_image"
   docker buildx create --name depositarai-ci --driver docker-container \

@@ -21,7 +21,7 @@ reach() { # Wait until this is true, but not longer than the command runs.
 }
 
 release_is() {
-  helm list --namespace "$SITE_NAMESPACE" --all --output json |
+  helm list --namespace "$SITE_NAMESPACE" --pending --output json |
     jq --exit-status --arg status "$1" '.[0].status == $status' > /dev/null
 }
 

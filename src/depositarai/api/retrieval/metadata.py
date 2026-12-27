@@ -4,12 +4,12 @@ import hashlib
 import re
 import unicodedata
 from collections.abc import Iterable, Mapping, Sequence
-from typing import Any
+from typing import Any, NamedTuple
 from urllib.parse import unquote, urlsplit
 
 from depositarai.api.shared.catalog_limits import MAX_CARD_LANGUAGES
 from depositarai.catalog.choices import CHOICES, Text
-from depositarai.catalog.coverage import file_years, title_coverage
+from depositarai.catalog.coverage import filename_periods
 from depositarai.catalog.formats import file_urls
 from depositarai.catalog.policy import MAX_CATALOG_LABEL, catalog_label
 from depositarai.catalog.query import MAX_TOP_K
@@ -28,6 +28,7 @@ from depositarai.conditions.predicates import (
     date_bounds,
     project,
     queried_file_years,
+    query_years,
     resource_formats,
 )
 from depositarai.serialization import canonical_json
@@ -327,7 +328,17 @@ def add_row_descriptions(
             context["one_row"] = sentence
 
 
-def _archived_extract(contexts: Sequence[Mapping[str, Any]]):
+def _archived_extract(
+    contexts: Sequence[Mapping[str, Any]],
+    modified: str | None,
+    interval: tuple[int, int] | None,
+):
+    if interval:
+        contexts = sorted(
+            contexts,
+            key=lambda file: file_matches_period(file, modified, interval),
+            reverse=True,
+        )
     for entry in contexts:
         text = _display_text(
             "、".join(entry["columns"]),
@@ -374,6 +385,8 @@ def _file_descriptions(
     topic: str,
     wanted_formats: set[str],
     evidence: Sequence[Mapping[str, Any]],
+    modified: str | None,
+    interval: tuple[int, int] | None,
 ):
     terms = subject_terms(topic)
     repeated = set(metadata.get("repeated_descriptions", ()))
@@ -388,7 +401,12 @@ def _file_descriptions(
             else {file.get("format", "").upper()}
         )
         matches = terms & subject_terms(f"{name} {text}")
-        order = (not wanted_formats & formats, not matches, file.get("id", ""))
+        order = (
+            not wanted_formats & formats,
+            not matches,
+            not file_matches_period(file, modified, interval),
+            file.get("id", ""),
+        )
         ranked.append((order, name, text))
 
     shown: dict[str, dict[str, str]] = {}
@@ -414,6 +432,7 @@ def fallback(
     topic: str,
     wanted_formats: set[str],
     evidence: Sequence[Mapping[str, Any]],
+    interval: tuple[int, int] | None = None,
 ):
     """Choose the first source, keeping file names beside their text."""
     title = document["title"]
@@ -431,12 +450,22 @@ def fallback(
     elif process:
         source, text = "process_step", process
     elif files := _file_descriptions(
-        title, metadata, topic, wanted_formats, evidence
+        title,
+        metadata,
+        topic,
+        wanted_formats,
+        evidence,
+        document.get("metadata_modified"),
+        interval,
     ):
         return {"file_descriptions": files}
     else:
         source = "archived_extract"
-        text = _archived_extract(document["resource_context"])
+        text = _archived_extract(
+            document["resource_context"],
+            document.get("metadata_modified"),
+            interval,
+        )
     if text:
         return {
             "summary": {
@@ -473,14 +502,29 @@ def _filenames(
 
 
 def _filename_years(names: list[str], modified: str | None):
-    modified = modified or "2098"
-    years = set(file_years(names, modified))
-    for name in names:
-        # URL basenames can contain whitespace runs absent from sealed titles.
-        if period := title_coverage(" ".join(name.split()), modified):
-            # A file name supplies only the years that it actually names.
-            years.update(int(period[end][:4]) for end in ("start", "end"))
+    # The card lists only named years, even for a range.
+    years = {
+        year
+        for span in filename_periods(names, modified or "2098")
+        for year in span
+    }
     return sorted(year for year in years if year <= MAX_FILENAME_YEAR)
+
+
+def file_matches_period(
+    file: Mapping[str, Any],
+    modified: str | None,
+    interval: tuple[int, int] | None,
+):
+    """Break ties by overlap with a file's named years, never by its age."""
+    if not interval:
+        return False
+    first, last = query_years(*interval)
+    names = _filenames([file], file_urls(file))
+    return any(
+        start <= last and first <= min(end, MAX_FILENAME_YEAR)
+        for start, end in filename_periods(names, modified or "2098")
+    )
 
 
 def _editions(
@@ -552,16 +596,20 @@ def _duplicate_key(
     return hashlib.sha256(canonical_json(identity)).hexdigest()
 
 
-def card_file_years(
-    projected: Mapping[str, Any], interval: tuple[int, int] | None
-):
+class CardTime(NamedTuple):
+    interval: tuple[int, int] | None
+    outside_coverage: Sequence[int]
+
+
+def card_time(projected: Mapping[str, Any], interval: tuple[int, int] | None):
     if interval is None:
-        return []
-    return [
+        return CardTime(None, [])
+    outside = [
         year
         for year in queried_file_years(projected, interval)
         if 1950 <= year <= MAX_FILENAME_YEAR
     ]
+    return CardTime(interval, outside)
 
 
 def card_presentation(
@@ -572,9 +620,10 @@ def card_presentation(
     topic: str = "",
     wanted_formats: set[str] | None = None,
     evidence: Sequence[Mapping[str, Any]] = (),
-    requested_years: Sequence[int] = (),
+    time: CardTime | None = None,
 ):
     """Project display evidence without changing published or ranked fields."""
+    time = time or CardTime(None, ())
     resources = metadata["resources"]
     resource_urls = [file_urls(resource) for resource in resources]
     urls = sorted({url for links in resource_urls for url in links})
@@ -605,6 +654,7 @@ def card_presentation(
         topic=topic,
         wanted_formats=wanted_formats or set(),
         evidence=evidence,
+        interval=time.interval,
     )
     summary = derived.get("summary")
     if process:
@@ -616,7 +666,9 @@ def card_presentation(
         **derived,
         "process_step": process,
         "filename_years": (
-            years if coverage["status"] == "absent" else list(requested_years)
+            years
+            if coverage["status"] == "absent"
+            else list(time.outside_coverage)
         ),
         "missing_links": missing_links,
         "duplicate_key": _duplicate_key(

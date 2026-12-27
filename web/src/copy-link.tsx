@@ -3,6 +3,7 @@ import { useState } from "react";
 import type { TurnResult } from "./api/endpoints";
 import { bringsHelp } from "./crisis-lines";
 import { useMessages } from "./locale";
+import type { Messages } from "./locale-zh-tw";
 import type { SearchMessage } from "./search/messages";
 import { questionFromFilters } from "./search/question-from-filters";
 import { linkToSearch } from "./search/question-link";
@@ -63,14 +64,15 @@ function Preview({
 function CopyFallback({
   value,
   multiline,
+  label,
 }: {
   value: string;
   multiline: boolean;
+  label: string;
 }) {
-  const m = useMessages();
   return (
     <label>
-      {multiline ? m.copySummaryByHand : m.copyLinkByHand}
+      {label}
       {multiline ? (
         <textarea ref={selectAll} readOnly value={value} rows={5} />
       ) : (
@@ -80,12 +82,20 @@ function CopyFallback({
   );
 }
 
+function copyLabels(m: Messages, question?: string, summary?: string) {
+  if (question) return [m.copyQuestion, m.copyQuestionByHand];
+  if (summary) return [m.copySummary, m.copySummaryByHand];
+  return [m.copyLink, m.copyLinkByHand];
+}
+
 export function CopyButton({
   question,
+  plainQuestion,
   current,
   summary,
 }: {
   question?: string;
+  plainQuestion?: string;
   current?: TurnResult;
   summary?: string;
 }) {
@@ -94,6 +104,8 @@ export function CopyButton({
   const [outcome, setOutcome] = useState<"pending" | "copied" | "refused">();
   const [value, setValue] = useState("");
   const pending = outcome === "pending";
+  const plain = plainQuestion ?? summary;
+  const [label, fallback] = copyLabels(m, plainQuestion, summary);
 
   async function copy(text: string) {
     setValue(text);
@@ -109,13 +121,13 @@ export function CopyButton({
 
   return (
     <div className="copy-link">
-      {(question || summary) && (
+      {(question || plain) && (
         <button
           type="button"
           disabled={pending}
-          onClick={() => void copy(summary ?? linkToSearch(question ?? ""))}
+          onClick={() => void copy(plain ?? linkToSearch(question ?? ""))}
         >
-          {summary ? m.copySummary : m.copyLink}
+          {label}
         </button>
       )}
       {current && (
@@ -136,10 +148,10 @@ export function CopyButton({
       )}
       {/* A screen reader reads what changes in it, so it comes empty first. */}
       <span aria-live="polite">
-        {outcome === "copied" && (summary ? m.codeCopied : m.linkCopied)}
+        {outcome === "copied" && (plain ? m.codeCopied : m.linkCopied)}
       </span>
       {outcome === "refused" && (
-        <CopyFallback value={value} multiline={Boolean(summary)} />
+        <CopyFallback value={value} multiline={!!plain} label={fallback} />
       )}
     </div>
   );

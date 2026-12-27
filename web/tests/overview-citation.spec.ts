@@ -6,6 +6,30 @@ import { fixture, reply, results, sampleCards } from "./english-fixture";
 const first = "11111111-1111-4111-8111-111111111111";
 const second = "22222222-2222-4222-8222-222222222222";
 
+test("a summary cites each visible rank once and keeps its language", () => {
+  const read = (sources: number[]) =>
+    decodeOverview(
+      {
+        version: 1,
+        overview: {
+          status: "ok",
+          output_language: "zh-TW",
+          sentences: [{ text: "水位", sources }],
+        },
+      },
+      1,
+      2,
+      "en",
+    );
+  expect(read([1, 2]).locale).toBe("zh-TW");
+  for (const sources of [
+    [1, 1],
+    [2, 1],
+    [1, 3],
+  ])
+    expect(() => read(sources)).toThrow("invalid_overview_response");
+});
+
 test("only one cited card can have a named source field", () => {
   const read = (sentence: unknown) =>
     decodeOverview(

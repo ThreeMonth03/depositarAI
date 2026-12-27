@@ -94,12 +94,9 @@ def full_search_reply():
     card = _card(dataset_fixtures.result(1, 1.0), 1)
     identifier = "11111111-1111-4111-8111-111111111111"
     context = {
-        "resource_id": identifier,
-        "name": "water.csv",
-        "format": "CSV",
-        "url": card["url"] + "/resource/" + identifier,
-        "columns": ["station", "date"],
-        "excerpt": "",
+        **dataset_fixtures.csv_context(
+            card["url"], identifier, "water.csv", ["station", "date"]
+        ),
         "csv_layout": {
             "encoding": "utf-8",
             "separator": ",",
@@ -117,6 +114,7 @@ def full_search_reply():
         condition_parts={"formats": "match", "time": "match"},
         file_access="available",
         time_relation="covers",
+        place_relation="town",
         coverage_counties=["10002"],
         coverage_source="files",
         notes=[{"condition": "file_access", "value": "available"}],
@@ -178,7 +176,9 @@ def full_search_reply():
 
 def previous_turn():
     reply = full_search_reply()
-    current = PublicSearch.model_validate(reply.model_dump()["search"])
+    search = reply.model_dump()["search"]
+    search["alternatives"] = {"language": ["zho"]}
+    current = PublicSearch.model_validate(search)
     search = current.model_dump(mode="json")
     card = search["cards"][0]
     # A new optional field requires a value in this fixture.
@@ -1085,6 +1085,34 @@ class RedisCommandTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(1, new["resume"]["extensions"])
         self.assertEqual(1800.5, resume["expires_in"])
         self.assertEqual(1, resume["version"])
+
+    async def test_text_reply_without_history_has_a_server_deadline(self):
+        store = sessions.Sessions(clock=lambda: 0)
+        token, session = await store.open(None)
+        session.advance_turn()
+        store.clock = lambda: 1799
+        await store.extend(token, None, 0)
+        request = SimpleNamespace(
+            headers=httpx.Headers({"Authorization": "Bearer " + token}),
+            scope={"state": {"owner": None}},
+        )
+        status = await session_status(
+            request, store, SearchTrace(SETTINGS, None), Upstream()
+        )
+        old = public_reply("sessionStatus", status.data, request=request)
+        self.assertNotIn("resume", old)
+        request.headers["Accept"] = "application/json; depositar-session=2"
+        new = public_reply("sessionStatus", status.data, request=request)
+        self.assertEqual(
+            {
+                "version": 1,
+                "extensions": 1,
+                "expires_in": 1801,
+                "max_turns": store.max_turns,
+                "searches": [],
+            },
+            new["resume"],
+        )
 
     async def test_reload_uses_the_memory_store_clock(self):
         store = sessions.Sessions(clock=lambda: 100.0)

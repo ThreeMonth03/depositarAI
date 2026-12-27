@@ -8,7 +8,8 @@ source "$(dirname -- "${BASH_SOURCE[0]}")/install-common.sh"
 usage='Usage: install-tool.sh TOOL DIRECTORY'
 tool=${1:?$usage}
 directory=${2:?$usage}
-tools='actionlint|buildx|chromium|compose|gh|gitleaks|hadolint|helm|k3s|kubeconform|luacheck|lychee|node|observability-fixtures|python|trivy|uv'
+tools='actionlint|buildx|compose|gh|gitleaks|hadolint|helm|k3s|kubeconform'
+tools+='|luacheck|lychee|node|observability-fixtures|python|trivy|uv'
 if [[ ! "$tool" =~ ^($tools)$ ]]; then
   printf 'Unknown tool: %s. Use one of %s.\n' "$tool" "$tools" >&2
   exit 2
@@ -28,12 +29,6 @@ case "$tool" in
     url=${tool}_url digest=${tool}_sha256
     download_verified "${!url}" "${!digest}" "$scratch/docker-$tool"
     install -m 0755 -- "$scratch/docker-$tool" "$destination/"
-    ;;
-  chromium)
-    download_verified "$chromium_url" "$chromium_sha256" "$scratch/chromium.zip"
-    browser="$destination/chromium_headless_shell-$chromium_revision"
-    rm -rf -- "$browser"
-    unzip -q "$scratch/chromium.zip" -d "$browser"
     ;;
   luacheck)
     download_verified "$luacheck_url" "$luacheck_sha256" "$scratch/luacheck.rock"

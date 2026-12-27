@@ -14,7 +14,12 @@ import {
   MAX_EXPORT_BYTES,
   serializeResultExport,
 } from "../src/search/export";
-import { activeAlert, anonymousAccess, privateAccess } from "./access-fixture";
+import {
+  activeAlert,
+  anonymousAccess,
+  expireWhenDue,
+  privateAccess,
+} from "./access-fixture";
 import { ask, searchEnded } from "./ask";
 import {
   DATA_A,
@@ -858,6 +863,7 @@ test("expiry clears export state and each successful Blob URL is revoked once", 
 }) => {
   await page.clock.install();
   await mockWebsite(page, { expires: 5 });
+  await expireWhenDue(page);
   await page.addInitScript(() => {
     const create = URL.createObjectURL.bind(URL);
     const revoke = URL.revokeObjectURL.bind(URL);
@@ -973,7 +979,7 @@ test("real BFF reply, displayed cards and both downloaded files agree without ex
     reference_date: actual.context_used.reference_date,
     timezone: actual.context_used.timezone,
   });
-  const candidates = page.getByText("查看其他 1 筆可能相關的結果");
+  const candidates = page.getByText("查看 1 筆條件待確認的資料集");
   await expect(page.locator(".result-card:visible")).toHaveCount(4);
   await candidates.press("Enter");
   await expect(page.locator(".result-card:visible")).toHaveCount(

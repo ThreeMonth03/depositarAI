@@ -9,8 +9,10 @@
       .copy-link,
       .result-export,
       .compare-choice,
+      .coverage-timeline,
       .answer-feedback,
-      .card-feedback
+      .card-feedback,
+      .more-results > [hidden]
     ) {
     display: none;
   }

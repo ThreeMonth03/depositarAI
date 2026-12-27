@@ -14,6 +14,7 @@ import {
   isVerificationRequired,
   maintenanceMessage,
 } from "../api/errors";
+import { BUSY_RETRY_ATTEMPTS, retryWhileBusy } from "../api/turn";
 import type { LocalizedText } from "../locale";
 import { setSite } from "../locale";
 import { siteFeaturesOf } from "../site-features";
@@ -67,6 +68,7 @@ export function useAccess({
   resend: (pending: PendingQuery) => void;
 }) {
   const [status, setStatus] = useState<AccessStatus>("checking");
+  const [waiting, setWaiting] = useState<AbortController | null>(null);
   const [maintenance, setMaintenance] = useState<LocalizedText>("");
   const [info, setInfo] = useState<Access | null>(null);
   const mode = info?.mode;
@@ -80,6 +82,7 @@ export function useAccess({
 
   const recheck = useCallback(() => {
     returning.current = null;
+    setWaiting(null);
     setStatus("checking");
     setRequests(++latestRequest.current);
   }, []);
@@ -107,11 +110,22 @@ export function useAccess({
   );
 
   useEffect(() => {
-    let active = true;
-    const isCurrent = () => active && requests === latestRequest.current;
-    requestAccess()
+    const controller = new AbortController();
+    const isCurrent = () =>
+      !controller.signal.aborted && requests === latestRequest.current;
+    retryWhileBusy(
+      requestAccess,
+      isCurrent,
+      BUSY_RETRY_ATTEMPTS,
+      (wait) => {
+        setWaiting(wait ? controller : null);
+      },
+      undefined,
+      () => null,
+      controller.signal,
+    )
       .then((value) => {
-        if (!isCurrent()) return;
+        if (!value || !isCurrent()) return;
         setSite(value.site, siteFeaturesOf(value.trace_policy).literal_search);
         const before = previous.current;
         if (
@@ -141,7 +155,7 @@ export function useAccess({
         }
       });
     return () => {
-      active = false;
+      controller.abort();
     };
   }, [requests]);
 
@@ -304,6 +318,13 @@ export function useAccess({
     // What the page shows, and what the visitor can do about it.
     access: {
       status,
+      stop:
+        waiting &&
+        (() => {
+          waiting.abort();
+          setWaiting(null);
+          setStatus("unavailable");
+        }),
       maintenance,
       info,
       verification,

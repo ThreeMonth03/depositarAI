@@ -256,7 +256,7 @@ test.describe("resultSections", () => {
       cards: search.cards.slice(0, 3),
     });
     expect(shortCount).toBe(fewer.shortCount);
-    expect(countLabel).toContain("5");
+    expect(countLabel).toContain("3");
     expect(fewer.countLabel).toContain("2");
   });
 
@@ -285,7 +285,7 @@ test.describe("resultSections", () => {
     expect(compared.shortCount).toBe(
       "2 " + getMessages().resultCountGeneral(2),
     );
-    expect(compared.countLabel).toContain("4");
+    expect(compared.countLabel).toContain("3");
     expect(compared).toMatchObject({
       primary: [0, 3],
       pending: [1, 4],
@@ -364,8 +364,8 @@ for (const locale of ["zh-TW", "en"] as const)
         const disclosure = results.locator(".more-results");
         const toggle = disclosure.getByRole("button", {
           name: en
-            ? "Show 5 more possible matches"
-            : "查看其他 5 筆可能相關的結果",
+            ? "Show 2 datasets with unconfirmed conditions and 3 less relevant datasets"
+            : "查看 2 筆條件待確認、3 筆與主題較不相關的資料集",
           exact: true,
         });
         await expect(results.locator(".more-results-toggle")).toHaveCount(1);
@@ -636,7 +636,7 @@ test("mixed results are grouped, and the summary separates the filters", async (
   await expect(latest(page).locator(".result-total")).toContainText(
     "1 筆確認符合",
   );
-  const candidates = latest(page).getByText("查看其他 2 筆可能相關的結果");
+  const candidates = latest(page).getByText("查看 2 筆條件待確認的資料集");
   await expect(latest(page).locator(".result-card:visible")).toHaveCount(1);
   await candidates.click();
   // Each candidate keeps its original rank after expansion.
@@ -699,10 +699,10 @@ test("says plainly when nothing can be confirmed, and why", async ({
     "比對的 20 筆資料都缺少足夠資訊。待確認：涵蓋 2035 年。原因：資料沒有標示涵蓋時間。",
   );
   await expect(latest(page).locator(".result-total")).toContainText(
-    "0 筆較相關",
+    "0 筆確認符合，另有 2 筆條件待確認",
   );
   await expect(
-    latest(page).getByText("查看其他 2 筆可能相關的結果"),
+    latest(page).getByText("查看 2 筆年份待確認的資料集"),
   ).toBeVisible();
   // The notice comes before the results it explains.
   const order = await latest(page)
@@ -776,14 +776,49 @@ test("unconfirmed cards below the relevance band stay in the counted disclosure"
   await page.goto("/");
   await ask(page, "none");
   await expect(latest(page).locator(".result-total")).toContainText(
-    "0 筆較相關",
+    "0 筆確認符合，另有 4 筆與主題較不相關、條件也待確認",
   );
   await expect(notice(page)).toHaveCount(1);
   const ranks = latest(page).locator(".result-card:visible .card-rank");
   await expect(ranks).toHaveCount(0);
-  await latest(page).getByText("查看其他 4 筆可能相關的結果").click();
+  await latest(page).getByText("查看 4 筆年份待確認的資料集").click();
   await expect(ranks).toHaveText(["01", "02", "03", "04"]);
   await expect(latest(page).locator(".weak-label:visible")).toHaveCount(4);
+});
+
+test("the year label counts visible groups and requires every year to be uncertain", async ({
+  page,
+}) => {
+  const unknown = { time: "unknown" as const };
+  const first = card("a", unknown, { coverage: "absent" });
+  const second = card("b", unknown, { coverage: "absent" });
+  const search = {
+    applied_conditions: applied("2035-01-01", "2035-12-31"),
+    condition_counts: { match: 0, unknown: 20, outside: 0, not_checked: 0 },
+    relevant_count: 1,
+  };
+  await mockTurns(page, {
+    years: { ...search, cards: [first, second, card("c", unknown)] },
+    mixed: {
+      ...search,
+      applied_conditions: applied("2035-01-01", "2035-12-31", true),
+      cards: [first, card("d", { time: "match", formats: "unknown" })],
+    },
+  });
+  await page.goto("/?lang=en");
+  await ask(page, "years");
+  await latest(page)
+    .getByRole("button", {
+      name: "Show 3 datasets with no confirmed year",
+    })
+    .click();
+  await expect(latest(page).locator(".result-card:visible")).toHaveCount(3);
+  await ask(page, "mixed");
+  await expect(
+    latest(page).locator(".more-results-toggle"),
+  ).toHaveAccessibleName(
+    "Show 1 dataset with unconfirmed conditions and 1 less relevant dataset",
+  );
 });
 
 test("unscored results are visible without weaker labels", async ({ page }) => {

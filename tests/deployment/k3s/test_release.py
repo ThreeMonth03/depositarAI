@@ -1584,6 +1584,14 @@ class ReleaseTests(unittest.TestCase):
     def test_promotion_syncs_incumbent_values_before_upgrade(self):
         fake, code, out, err = self.run_release("helm-first", promoted=True)
         self.assertEqual(0, code, err)
+        [listing] = [a for a, _ in fake.calls if a[0] == "list"]
+        self.assertNotIn("--all", listing)
+        self.assertIn("--pending", listing)
+        self.assertIn("--failed", listing)
+        renders = [a for a, _ in fake.calls if a[0] == "template"]
+        self.assertEqual(2, len(renders))
+        for args in renders:
+            self.assertIn("--kube-version", args)
         config = deepcopy(fake.previous["config"])
         config["refresh"]["slot"] = SLOT
         self.assertEqual(

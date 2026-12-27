@@ -1,6 +1,11 @@
 # syntax=docker/dockerfile:1.18.0@sha256:dabfc0969b935b2080555ace70ee69a5261af8a8f1b4df97b9e7fbcf6722eddf
 # check=error=true
 
+# The publisher reads this stage for its builder.
+FROM docker.io/moby/buildkit:v0.28.1@sha256:a82d1ab899cda51aade6fe818d71e4b58c4079e047a0cf29dbb93b2b0465ea69 AS buildkit-base
+
+FROM mcr.microsoft.com/playwright:v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe AS playwright-base
+
 FROM eclipse-temurin:21-jdk-jammy@sha256:22f88be5b263ffcbe2e2d70eeea13478a6010736146194f0bfb7f68d91d5bbf1 AS temurin-base
 # The compiler needs no files for jlink.
 RUN rm -r /opt/java/openjdk/jmods
@@ -25,8 +30,13 @@ RUN --mount=type=bind,source=deploy/docker/extractor,target=/build \
     bash /build/install-jars.sh /opt/depositarai-extractor/lib /jar-cache
 
 RUN --mount=type=bind,source=scripts/ci/install,target=/tmp/ci-tools \
-    bash /tmp/ci-tools/install-tool.sh chromium /opt/browsers \
-    && bash /tmp/ci-tools/install-tool.sh observability-fixtures /opt/observability
+    bash /tmp/ci-tools/install-tool.sh observability-fixtures \
+        /opt/observability
+
+# Keep the revision directory that Playwright uses to find its headless shell.
+RUN --mount=from=playwright-base,source=/ms-playwright,target=/tmp/browsers \
+    mkdir /opt/browsers \
+    && cp -a /tmp/browsers/chromium_headless_shell-* /opt/browsers/
 
 # The loopback fixtures start sshd with ephemeral test keys.
 RUN install -d -m 0755 /run/sshd

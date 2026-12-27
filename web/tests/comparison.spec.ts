@@ -41,6 +41,127 @@ const labels = {
 
 type Language = keyof typeof labels;
 
+test("the same county can have different relations to a district", () => {
+  const cards = sampleCards(4);
+  cards[0].coverage_counties = ["65000"];
+  cards[0].place_relation = "county_only";
+  cards[1].place_relation = "unknown";
+  cards[2].coverage_counties = ["65000"];
+  cards[2].place_relation = "nearby";
+  cards[3].coverage_counties = ["65000"];
+  cards[3].place_relation = "town";
+  for (const [locale, county, relations] of [
+    [
+      zhTW,
+      "新北市",
+      ["只知道縣市", "地區待確認", "在指定地區附近", "與指定地區重疊"],
+    ],
+    [
+      en,
+      "New Taipei City",
+      [
+        "County only",
+        "Area not confirmed",
+        "Near your area",
+        "Overlaps your area",
+      ],
+    ],
+  ] as const) {
+    const m = locale("Example", "Example");
+    const row = comparisonRows(cards, m).find(
+      (item) => item.label === m.areaFilter,
+    );
+    expect(row?.same).toBe(false);
+    expect(row?.values).toEqual(
+      relations.map((label, i) => (i === 1 ? label : `${county} · ${label}`)),
+    );
+  }
+});
+
+test("shared days include both endpoints once in the download", () => {
+  const cards = sampleCards(2);
+  cards[0].temporal_coverage = {
+    start: "2020-12-31",
+    end: "2021-3-14",
+    status: "complete",
+  };
+  cards[1].temporal_coverage = {
+    start: "2021-03-01",
+    end: "2021-10-1",
+    status: "complete",
+  };
+  cards[1].presentation = { filename_years: [2020] };
+  for (const [locale, label, range, day, none] of [
+    [
+      en,
+      "Days in common",
+      "Mar 1, 2021 – Mar 14, 2021",
+      "Mar 14, 2021",
+      "No day in common",
+    ],
+    [
+      zhTW,
+      "共同日期",
+      "2021 年 3 月 1 日～2021 年 3 月 14 日",
+      "2021 年 3 月 14 日",
+      "沒有共同日期",
+    ],
+  ] as const) {
+    const m = locale("Example", "Example");
+    const rows = comparisonRows(cards, m);
+    expect(rows[0]).toMatchObject({
+      label,
+      values: [range],
+      spansColumns: true,
+    });
+    const notes = comparisonNotes(
+      cards.map((card) => ({ card, weak: false })),
+      rows,
+      m,
+      "today",
+    );
+    expect(notes.split(label + "\n  " + range)).toHaveLength(2);
+    cards[1].temporal_coverage.start = "2021-03-14";
+    expect(comparisonRows(cards, m)[0].values).toEqual([day]);
+    cards[1].temporal_coverage.start = "2021-03-15";
+    expect(comparisonRows(cards, m)[0].values).toEqual([none]);
+    cards[1].temporal_coverage.start = "2021-03-01";
+  }
+});
+
+test("one month endpoint limits all three periods to months", () => {
+  const cards = sampleCards(3);
+  cards[0].temporal_coverage = {
+    start: "2020-2",
+    end: "2020-12-31",
+    status: "complete",
+  };
+  cards[1].temporal_coverage = {
+    start: "2020-02-29",
+    end: "2020-10-01",
+    status: "complete",
+  };
+  cards[2].temporal_coverage = {
+    start: "2020-01-01",
+    end: "2020-9-30",
+    status: "complete",
+  };
+  const m = en("Example", "Example");
+  const zh = zhTW("Example", "Example");
+  expect(comparisonRows(cards, m)[0]).toMatchObject({
+    label: "Months in common",
+    values: ["Feb 2020 – Sep 2020"],
+  });
+  cards[0].temporal_coverage.start = "2020-9";
+  expect(comparisonRows(cards, zh)[0]).toMatchObject({
+    label: "共同月份",
+    values: ["2020 年 9 月"],
+  });
+  cards[0].temporal_coverage.start = "2020-10";
+  expect(comparisonRows(cards, m)[0].values).toEqual(["No month in common"]);
+  expect(comparisonRows(cards, zh)[0].values).toEqual(["沒有共同月份"]);
+});
+
 test("common years intersect all declared periods once in the download", () => {
   const cards = sampleCards(3);
   cards[0].temporal_coverage = {
@@ -59,20 +180,8 @@ test("common years intersect all declared periods once in the download", () => {
     status: "complete",
   };
   for (const [locale, label, range, year, none] of [
-    [
-      en,
-      "Years with data in every dataset",
-      "2015–2019",
-      "2019",
-      "No year in common",
-    ],
-    [
-      zhTW,
-      "各資料集都有資料的年份",
-      "2015～2019 年",
-      "2019 年",
-      "沒有共同年份",
-    ],
+    [en, "Years in common", "2015–2019", "2019", "No year in common"],
+    [zhTW, "共同年份", "2015～2019 年", "2019 年", "沒有共同年份"],
   ] as const) {
     const m = locale("Example", "Example");
     const rows = comparisonRows(cards, m);
@@ -95,15 +204,12 @@ test("common years intersect all declared periods once in the download", () => {
   }
 });
 
-test("missing, open, title and split periods cannot supply common years", () => {
+test("missing, open, title and invalid periods cannot supply dates", () => {
   const cards = sampleCards(3);
   const m = en("Example", "Example");
   const zh = zhTW("Example", "Example");
-  const years = () =>
-    comparisonRows(cards, m).find(
-      ({ label }) => label === "Years with data in every dataset",
-    );
-  expect(years()).toBeUndefined();
+  const span = () => comparisonRows(cards, m).find((row) => row.spansColumns);
+  expect(span()).toBeUndefined();
   cards[0].temporal_coverage.source = "metadata";
   cards[1].title = "Survey 2020";
   cards[1].presentation = { filename_years: [2020] };
@@ -115,17 +221,17 @@ test("missing, open, title and split periods cannot supply common years", () => 
     { start: "2015, 2018", end: "2016, 2019", status: "invalid" },
   ] as const) {
     cards[2].temporal_coverage = coverage;
-    expect(years()?.values).toEqual([
-      "No confirmed period for Survey 2020, Returns",
-    ]);
-    expect(
-      comparisonRows(cards, zh).find(
-        ({ label }) => label === "各資料集都有資料的年份",
-      )?.values,
-    ).toEqual(["無法確認涵蓋期間：Survey 2020、Returns"]);
+    expect(span()).toMatchObject({
+      label: "Shared period",
+      values: ["No confirmed period for Survey 2020, Returns"],
+    });
+    expect(comparisonRows(cards, zh)[0]).toMatchObject({
+      label: "共同期間",
+      values: ["無法確認涵蓋期間：Survey 2020、Returns"],
+    });
   }
   cards[0].temporal_coverage = cards[2].temporal_coverage;
-  expect(years()).toBeUndefined();
+  expect(span()).toBeUndefined();
 });
 
 test("row meaning follows each CSV and is omitted without a statement", () => {
@@ -400,10 +506,7 @@ for (const width of [360, 768, 1280]) {
           const table = dialog.getByRole("table", { name: text.title });
           await expect(table.getByRole("columnheader")).toHaveCount(3);
           const years = table.getByRole("rowheader", {
-            name:
-              language === "en"
-                ? "Years with data in every dataset"
-                : "各資料集都有資料的年份",
+            name: language === "en" ? "Years in common" : "共同年份",
           });
           await expect(years).toHaveAttribute("scope", "row");
           const answer = years.locator("..").getByRole("cell");
@@ -526,7 +629,7 @@ test("different reasons for blank cells are visible by keyboard", async ({
     "No column preview",
   ]);
   await expect(cells("Licence")).toHaveCount(0);
-  await expect(cells("Years with data in every dataset")).toHaveCount(0);
+  await expect(cells("Shared period")).toHaveCount(0);
 });
 
 test("three columns scroll on a phone and a fourth choice is blocked", async ({
@@ -546,11 +649,9 @@ test("three columns scroll on a phone and a fourth choice is blocked", async ({
   await view.last().press("Enter");
   const table = page.getByRole("table", { name: "Compare datasets" });
   await expect(table.getByRole("columnheader")).toHaveCount(4);
-  const years = table
-    .getByRole("row")
-    .filter({ hasText: "Years with data in every dataset" });
-  await expect(years.getByRole("cell")).toHaveAttribute("colspan", "3");
-  await expect(years.getByRole("cell")).toHaveText(
+  const shared = table.getByRole("row").filter({ hasText: "Shared period" });
+  await expect(shared.getByRole("cell")).toHaveAttribute("colspan", "3");
+  await expect(shared.getByRole("cell")).toHaveText(
     "No confirmed period for " + "Water".repeat(20),
   );
   await page.evaluate(() => document.fonts.ready);

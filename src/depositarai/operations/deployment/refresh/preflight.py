@@ -7,12 +7,14 @@ from pathlib import Path
 from typing import Any
 
 from depositarai import private_io
+from depositarai.catalog.errors import BundleError
 from depositarai.catalog.index_name import catalog_index
 from depositarai.operations.catalog.transport import (
     MAX_CA_BYTES,
     OpenSearchClient,
 )
 from depositarai.operations.deployment import certificate_check, opensearch_tls
+from depositarai.operations.metadata_sync.storage import Baseline
 from depositarai.secrets import read_secret
 
 from . import reader
@@ -23,15 +25,23 @@ from .cluster import (
 )
 from .record import (
     API,
-    RefreshStateError,
-    initial_catalog,
+    first_state,
     read_record,
     require_clear_journal,
+    require_current,
 )
 
 
 def catalog_index_name(release: Mapping[str, Any]):
     return catalog_index(release["bundle_id"], release.get("generation"))
+
+
+def load_catalog(release: Mapping[str, Any]):
+    """Identify a missing catalog at the read, not by the stage alone."""
+    try:
+        return Baseline(Path(release["bundle_path"]), release["manifest"])
+    except FileNotFoundError as error:
+        raise BundleError("k3s_refresh_catalog_unreadable") from error
 
 
 def admin(
@@ -55,18 +65,17 @@ def read_state(
     cluster: Cluster,
     cfg: Mapping[str, Any],
     fd: int,
-    *,
-    rollback: bool = False,
 ):
+    """Return the journal and whether it was just inferred from the site."""
     try:
-        return read_record(fd)
+        state = read_record(fd)
     except FileNotFoundError:
-        if rollback:
-            raise RefreshStateError("k3s_refresh_journal_missing") from None
-        return {
-            "active": initial_catalog(cfg["seed"]),
-            "service_uid": cluster.get("service", API)["metadata"]["uid"],
-        }
+        return first_state(cfg["seed"], cluster.get("service", API)), True
+    if "pending" not in state:
+        state["catalog_switch"] = require_current(
+            state, cluster.get("service", API)
+        )
+    return state, False
 
 
 def check_refresh_tls(cluster: Cluster, cfg: Mapping[str, Any]):
@@ -99,7 +108,7 @@ def run_preflight(cfg: Mapping[str, Any], progress: refresh_status.Progress):
         progress.stage = "certificates"
         client, report = check_refresh_tls(cluster, cfg)
         progress.stage = "verify_active"
-        state = read_state(cluster, cfg, fd)
+        state, _ = read_state(cluster, cfg, fd)
         require_clear_journal(state)
         active = state["active"]
         cluster.verify_route(active, state["service_uid"])

@@ -73,3 +73,25 @@ h1[tabindex="-1"]:focus,
 .app-shell[hidden] {
   display: none;
 }
+
+/* Leave room at the foot of the home page for the static download link. */
+body:has(.catalog-download):has(.home:not([hidden])) {
+  display: grid;
+  grid-template-rows: 1fr auto;
+  min-height: 100dvh;
+}
+
+body:has(.catalog-download) .home {
+  min-height: 100%;
+}
+
+/* In line with the footer above it, which belongs to the page. */
+body > .catalog-download {
+  width: 100%;
+  max-width: var(--page-width);
+  margin: 0 auto;
+  padding: 0 var(--gutter) var(--space-5);
+  color: var(--muted);
+  font-family: inherit;
+  text-align: start;
+}

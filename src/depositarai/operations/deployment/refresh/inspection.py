@@ -12,6 +12,7 @@ from typing import Any
 
 from depositarai import private_io
 from depositarai.catalog.index_name import GENERATION
+from depositarai.operations import refresh_policy
 from depositarai.operations.deployment.opensearch_tls import read_bounded
 from depositarai.operations.deployment.release import units
 from depositarai.serialization import strict_json
@@ -27,6 +28,9 @@ ERRORS = (
     RecursionError,
 )
 COMMAND = "python3 scripts/depositarai.py site"
+MISSING_SETTINGS = refresh_policy.next_step(
+    {"reason": "k3s_refresh_settings_missing"}
+)["next_step"]
 
 
 def settings_file(path: Path):
@@ -90,7 +94,7 @@ def _serving_catalog_day(
     state: Mapping[str, Any], uid: str, slot: str, manifest: str | None
 ):
     # The selector may already have moved while the journal still says pending.
-    if state.get("service_uid", uid) != uid or not manifest:
+    if not manifest:
         return None
     matches = [
         item
@@ -99,7 +103,9 @@ def _serving_catalog_day(
         and item["slot"] == slot
         and item.get("manifest") == manifest
     ]
-    if len(matches) != 1 or not matches[0].get("catalog_day"):
+    if state.get("service_uid", uid) != uid or len(matches) != 1:
+        raise record.RefreshStateError("k3s_refresh_journal_mismatch")
+    if not matches[0].get("catalog_day"):
         return None
     return date.fromisoformat(matches[0]["catalog_day"]).isoformat()
 
@@ -188,7 +194,7 @@ def inspect(
     report: dict[str, Any],
     config: Path | None,
     folder: Path | None,
-    uid: str,
+    service: Mapping[str, Any],
     manifest: str | None,
 ):
     """Bind the local record to the namespace, Service and manifest."""
@@ -201,7 +207,7 @@ def inspect(
                 folder / record.SETTINGS if folder else _config_from_unit()
             )
         root, data, owner = _binding(report, config, folder)
-        _local(report, root, data, uid, manifest, owner)
+        _local(report, root, data, service, manifest, owner)
     except PermissionError:
         account = report["refresh_account"]
         report["hint"] = (
@@ -209,6 +215,12 @@ def inspect(
             if account
             else f"sudo {COMMAND} --namespace {namespace}"
         )
+    except FileNotFoundError:
+        report["hint"] = MISSING_SETTINGS
+    except record.RefreshStateError as error:
+        report["hint"] = refresh_policy.next_step({"error_code": str(error)})[
+            "next_step"
+        ]
     except ERRORS:
         report["hint"] = "Check the refresh settings and journal."
 
@@ -217,22 +229,25 @@ def _local(
     report: dict[str, Any],
     root: Path,
     data: Mapping[str, Any],
-    uid: str,
+    service: Mapping[str, Any],
     manifest: str | None,
     owner: pwd.struct_passwd,
 ):
     try:
         state = _journal(root)
     except FileNotFoundError:
-        state = {"active": record.initial_catalog(data["seed"])}
+        state = record.first_state(data["seed"], service)
+    uid = service["metadata"]["uid"]
+    if "pending" not in state:
+        record.require_current(state, service)
+    report["catalog_day"] = _serving_catalog_day(
+        state, uid, report["slot"], manifest
+    )
     report["pending"] = "pending" in state
     if "retiring" in state and state.get("service_uid") == uid:
         slot = state["retiring"]["slot"]
         if re.fullmatch(GENERATION, slot):
             report["retiring"] = slot
-    report["catalog_day"] = _serving_catalog_day(
-        state, uid, report["slot"], manifest
-    )
     try:
         report["timer"], report["next_refresh"] = _timer(owner)
         if report["timer"] == "on" and "embedding" not in data:

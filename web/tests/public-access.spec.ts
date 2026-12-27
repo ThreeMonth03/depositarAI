@@ -4,6 +4,7 @@ import { expect, test } from "@playwright/test";
 import {
   activeAlert,
   anonymousAccess,
+  expiredSession,
   newSession,
   privateAccess,
   rejectedReply,
@@ -367,7 +368,6 @@ for (const [code, message] of [
   ["quota_exceeded", "新搜尋的次數已達上限"],
   ["session_capacity", "目前開啟的搜尋太多，請稍後再試。"],
   ["session_busy", "先前的搜尋還在進行"],
-  ["rate_limited", "頻率較高"],
 ] as const)
   test(`${code} is explained without automatic retries or allocating a session`, async ({
     page,
@@ -427,7 +427,7 @@ test("maintenance on access offers a manual recheck before enabling search", asy
   });
   await page.goto("/");
   const notice = page.locator(".state-notice");
-  await expect(notice).toContainText("搜尋服務維護中，請稍後再試。");
+  await expect(notice).toContainText("搜尋服務暫時無法使用，請稍後再試。");
   await expect(notice).toHaveCSS("border-left-color", "rgb(20, 100, 72)");
   const input = page.getByRole("textbox", { name: "搜尋或追問" });
   await expect(input).toBeDisabled();
@@ -528,7 +528,9 @@ test("maintenance during a turn allows retry with the existing session and versi
   });
   await page.goto("/");
   await submitRivers(page);
-  await expect(activeAlert(page)).toContainText("搜尋服務維護中，請稍後再試。");
+  await expect(activeAlert(page)).toContainText(
+    "搜尋服務暫時無法使用，請稍後再試。",
+  );
   expect(turns).toEqual([0]);
   await page.getByRole("button", { name: "重試這次搜尋" }).click();
   await expect(page.locator(".assistant")).toContainText("測試搜尋回覆");
@@ -629,6 +631,8 @@ test.describe("office edge maintenance", () => {
       if (path === "/api/access")
         return route.fulfill({ json: anonymousAccess });
       if (path === "/api/session") {
+        if (route.request().method() === "GET")
+          return route.fulfill(expiredSession);
         sessions++;
         return route.fulfill({ json: { ...newSession, expires_in: 120 } });
       }

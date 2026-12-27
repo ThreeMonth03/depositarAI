@@ -60,6 +60,10 @@ test("the possible-match disclosure uses the singular for one result", () => {
   expect(en.showPossibleMatches(1)).toBe("Show 1 more possible match");
   expect(en.showPossibleMatches(2)).toBe("Show 2 more possible matches");
   expect(zhTW.showPossibleMatches(1)).toBe("查看其他 1 筆可能相關的結果");
+  expect(en.showUnconfirmedYears(1)).toBe(
+    "Show 1 dataset with no confirmed year",
+  );
+  expect(zhTW.showUnconfirmedYears(1)).toBe("查看 1 筆年份待確認的資料集");
 });
 
 test("a failed switch shows the alert beside the language button", async ({

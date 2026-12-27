@@ -22,11 +22,12 @@ from depositarai.operations.deployment.refresh.record import (
     SETTINGS,
     START,
     STATE,
-    initial_catalog,
+    first_state,
 )
 from depositarai.operations.deployment.release import units
 from depositarai.operations.deployment.release.commands import _require
 from depositarai.operations.deployment.release.settings import get
+from depositarai.serialization import strict_json
 
 RELEASE = "depositarai.operations.deployment.release.run"
 # systemd has a file here for each user whose timers go on after a logout.
@@ -127,14 +128,13 @@ def _start(
     site: Mapping[str, str],
 ):
     if not (folder / STATE).exists():
+        service = strict_json(get(namespace, "service", API, output="json"))
+        state = first_state(seed, service)
         # The image that made the vectors, which can be older than this one
         work = folder / "build" / seed["bundle_id"]
         made = catalog.read(work, catalog.SERVICE)["embedding"]["services"]
         image = made["ollama-embedding"]["image"]
         inputs.write(folder / units.COMPARED, image.rpartition("@")[2])
-        uid = get(namespace, "service", API, output="jsonpath={.metadata.uid}")
-        active = initial_catalog(seed)
-        state = {"active": active, "service_uid": uid.decode()}
         build_records.write_record(folder, STATE, state)
     python = sys.executable
     ended = subprocess.run(

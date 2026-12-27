@@ -7,6 +7,7 @@
 | 新版本有問題 | 如果網站是以 `install` 安裝的，[以 `install` 退回舊版](update-the-site.md#go-back-to-the-version-before)。其他網站[重新發行舊版](release.md#go-back)。 |
 | 主機曾經關機 | [主機重新啟動之後](#after-a-restart-of-the-machine) |
 | 每晚更新中斷，而且它的狀態檔 `refresh.json` 將新的資料集目錄標示為 `pending` | [完成中斷的每晚更新](#finish-an-interrupted-refresh) |
+| 每晚更新因為 `refresh.json` 遺失或過舊而停止 | [更新紀錄遺失或過舊](#the-record-is-lost-or-old) |
 | 每晚更新成功，但新的資料集目錄有誤 | [停用有誤的資料集目錄](#leave-a-wrong-catalog) |
 | 磁碟已滿，或 Redis 無法啟動 | [儲存空間不足](#full-storage) |
 | 索引損壞 | [重新建立索引](#the-index-is-gone-or-damaged) |
@@ -140,6 +141,18 @@ as_refresh python3 -I -B scripts/depositarai.py k3s-refresh "$REFRESH_CONFIG" --
 
 這個指令會將搜尋切換回舊的資料集目錄，並確認它能正常回應。**如果顯示 `rolled_back`，** 請依照[修復完成後](#when-you-are-done)的步驟結束。否則查看 `stage` 和 `exception`，排除原因後再執行一次。
 
+<a id="the-record-is-lost-or-old"></a>
+
+## 更新紀錄遺失或過舊
+
+每晚更新將紀錄存放在 `refresh.json`，內容包含目前使用的資料集目錄、前一份目錄、你停用過的目錄，以及上次切換目錄的記號。如果這個檔案遺失，或內容早於上次切換，每晚更新、每小時的檢查和 `--use-previous` 都會停止，以免停用過的目錄在無人察覺的情況下重新上線。搜尋不受影響。
+
+1. 完成[修復之前](#before-you-repair-something)的步驟。
+2. 將最新的 `refresh.json` 和 `refresh-settings.json` 放回更新資料夾。擁有者須與資料夾相同，權限為 `0600`。`active` 指定的目錄資料夾也必須存在。
+3. 執行 [`site`](../operations.zh-TW.md)。這個指令會比對紀錄和網站目前的狀態，並指出仍不一致的地方。
+
+請不要放回舊的目錄下載檔。每小時的檢查會產生新的下載檔，其中不含已移除的資料集。如果沒有備份，請[重新建立資料集目錄](update-the-site.md#make-the-catalog-anew)（英文）。
+
 <a id="leave-a-wrong-catalog"></a>
 
 ## 停用有誤的資料集目錄
@@ -253,6 +266,9 @@ df -h "$data_path"
 
 請在主機以外備份設定、資源檔、私鑰和手動移除的資料集清單。也請保存最後正常運作的 commit、Helm 版次、映像和模型的 digest、API 的 selector 和 Pod 標籤、唯讀使用者的 ConfigMap，以及磁碟區的對應關係。
 
+每晚更新結束後，以及你每次手動執行更新指令後，都請備份 `refresh.json`。
+即使切換失敗，網站換回原本的資料集目錄時，仍可能留下新的切換記號。
+
 <a id="the-index-is-gone-or-damaged"></a>
 
 ## 索引遺失或損壞
@@ -290,4 +306,4 @@ df -h "$data_path"
 7. 磁碟區已經更換，因此須確認[過期的資料仍會刪除](visitor-data.md#set-up-the-deletion)。
 8. 關閉維護頁，並立即搜尋一次。如果沒有結果，就重新顯示維護頁。
 
-<!-- English: dce0adb3306c -->
+<!-- English: 0cfac7f0568e -->

@@ -35,11 +35,17 @@ class Links(HTMLParser):
     def __init__(self, html):
         super().__init__()
         self.links = []
+        self.in_noscript = False
+        self.text = []
         self.canonical = []
         self.preview = {}
         self.feed(html)
 
     def handle_starttag(self, tag, attrs):
+        if tag == "noscript":
+            self.in_noscript = True
+        if self.in_noscript:
+            return
         fields = dict(attrs)
         if tag == "a":
             self.links.append(fields["href"])
@@ -47,6 +53,14 @@ class Links(HTMLParser):
             self.canonical.append(fields["href"])
         if tag == "meta" and "property" in fields:
             self.preview[fields["property"]] = fields["content"]
+
+    def handle_endtag(self, tag):
+        if tag == "noscript":
+            self.in_noscript = False
+
+    def handle_data(self, data):
+        if not self.in_noscript:
+            self.text.append(data)
 
 
 def home(download):
@@ -88,8 +102,11 @@ def test_from_home_to_a_csv_count(tmp_path, monkeypatch):
     )
     refresh_export._compress(database, archive).replace(archive)
     monkeypatch.setattr(catalog_page, "FILE", archive)
-    [page] = [url for url in Links(home(archive)).links if url]
+    entry = Links(home(archive))
+    [page] = [url for url in entry.links if url]
     assert page == "/catalog"
+    assert "offline" in " ".join(entry.text)
+    assert "離線" in " ".join(entry.text)
     response = request(SETTINGS, page)
     assert response.status_code == 200
     html = response.content.decode()
@@ -105,7 +122,10 @@ def test_from_home_to_a_csv_count(tmp_path, monkeypatch):
     assert rows(database, query) == [(2,)]
     assert "2 個資料集" in html and "2 datasets" in html
     archive.unlink()
-    assert page not in Links(home(archive)).links
+    entry = Links(home(archive))
+    assert page not in entry.links
+    assert "offline" not in " ".join(entry.text)
+    assert "離線" not in " ".join(entry.text)
     missing = request(SETTINGS, page)
     assert missing.status_code == 404
     assert "Keep your copy and try again tomorrow." in missing.content.decode()

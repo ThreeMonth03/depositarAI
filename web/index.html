@@ -101,8 +101,19 @@
         animation-delay: 0s;
       }
       .start-script:lang(en) .start-notice [lang="zh-TW"],
-      .start-script:lang(zh) .start-notice [lang="en"] {
+      .start-script:lang(zh) .start-notice [lang="en"],
+      .start-script:lang(en) .catalog-download [lang="zh-TW"],
+      .start-script:lang(zh) .catalog-download [lang="en"],
+      #root:not(:empty):not(:has(.home:not([hidden]))) ~ .catalog-download {
         display: none;
+      }
+      .catalog-download {
+        margin: 0 auto;
+        padding: 0.75rem 1rem;
+        font:
+          0.875rem/1.65 system-ui,
+          sans-serif;
+        text-align: center;
       }
       .start-notice a {
         display: inline-block;
@@ -143,8 +154,8 @@
         This site needs JavaScript. Turn it on in your browser, then reload the
         page.
       </p>
-      <!-- catalog-link -->
     </noscript>
+    <!-- catalog-link -->
     <script type="module" src="/src/bootstrap.ts"></script>
   </body>
 </html>

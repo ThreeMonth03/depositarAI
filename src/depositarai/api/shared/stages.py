@@ -33,6 +33,7 @@ ModelStage = Literal[
 ]
 ModelMetric = Literal[
     "prompt_eval_count",
+    "prompt_eval_cached_count",
     "eval_count",
     "total_duration",
     "load_duration",

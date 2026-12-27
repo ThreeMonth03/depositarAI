@@ -49,10 +49,29 @@ export function noteText(
   return texts[note.condition]?.[note.value];
 }
 
-export function countyNames(counties: Card["coverage_counties"]) {
-  return counties?.flatMap(
-    (code) => areaLabel(`county:${code}`, getMessages()) ?? [],
-  );
+export function countyNames(
+  counties: Card["coverage_counties"],
+  m = getMessages(),
+) {
+  return counties?.flatMap((code) => areaLabel(`county:${code}`, m) ?? []);
+}
+
+export function cardArea(card: Card, m: Messages) {
+  if (card.place_relation === "unknown") {
+    const label = m.placeRelation.unknown;
+    return { full: label, short: label };
+  }
+  const names = countyNames(card.coverage_counties, m);
+  if (!names || (!names.length && card.coverage_counties?.length))
+    return undefined;
+  const full = names.join(m.listSeparator) || m.mappedArea;
+  const short =
+    names.length > 2
+      ? m.areaMore(names.slice(0, 2).join(m.listSeparator), names.length - 2)
+      : full;
+  const relation = card.place_relation && m.placeRelation[card.place_relation];
+  const suffix = relation ? " · " + relation : "";
+  return { full: full + suffix, short: short + suffix };
 }
 
 export function datasetLanguage(card: Card, m: Messages) {

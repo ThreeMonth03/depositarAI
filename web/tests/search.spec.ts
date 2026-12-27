@@ -433,7 +433,7 @@ test("search → format → year, reset; real website and private API HTTP", asy
   await expect(page.locator(".results").last()).toContainText("CSV");
   await expect(page.locator(".previous-results")).toHaveCount(2);
   await expect(page.locator(".result-card:visible")).toHaveCount(4);
-  await latest(page).getByText("查看其他 1 筆可能相關的結果").press("Enter");
+  await latest(page).getByText("查看 1 筆條件待確認的資料集").press("Enter");
   await expect(page.locator(".result-card:visible")).toHaveCount(5);
   await page.screenshot({
     path: "test-results/desktop-results.png",
@@ -512,6 +512,11 @@ test("waiting shows actual elapsed time, not fabricated stream stages", async ({
     await page.getByRole("button", { name: "送出搜尋" }).click();
     await expect(progress).toContainText("正在處理你的搜尋");
     await expect(live).toHaveText("正在處理你的搜尋");
+    const stop = page.getByRole("button", { name: "停止等待" });
+    await expect(stop).toBeInViewport();
+    await expect(page.locator(".search-progress")).toContainText(
+      "等待時可以先寫下一個問題。",
+    );
     await expect(progress.getByRole("timer")).toHaveAttribute(
       "aria-live",
       "off",
@@ -537,9 +542,11 @@ test("waiting shows actual elapsed time, not fabricated stream stages", async ({
     });
     await page.clock.fastForward(4_000);
     await expect(hint).toBeEmpty();
+    const before = await stop.boundingBox();
     await page.clock.fastForward(1_000);
     const message = "你可以停止等待，問題會保留下來。";
     await expect(hint).toHaveText(message);
+    expect(await stop.boundingBox()).toEqual(before);
     await page.clock.fastForward(5_000);
     expect(await hints.jsonValue()).toEqual([message]);
     expect(await updates.jsonValue()).toEqual(["正在處理你的搜尋"]);
@@ -649,7 +656,7 @@ test("long descriptions expand as text, older result groups remain accessible", 
   await expect(card.locator(".excerpt")).toContainText("完整內容結尾");
   await ask(page, "只要 CSV");
   await expect(page.locator(".result-card:visible")).toHaveCount(4);
-  await latest(page).getByText("查看其他 1 筆可能相關的結果").press("Enter");
+  await latest(page).getByText("查看 1 筆條件待確認的資料集").press("Enter");
   await expect(page.locator(".result-card:visible")).toHaveCount(5);
   await page.locator(".previous-results summary").first().click();
   await expect(page.locator(".result-card:visible")).toHaveCount(10);

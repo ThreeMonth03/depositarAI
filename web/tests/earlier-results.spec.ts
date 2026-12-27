@@ -494,7 +494,7 @@ test("discard during a follow-up keeps searches", async ({ page }) => {
   });
   try {
     expect(await handle(page)).toMatch(
-      /^\d+:english-fixture:2:10:[0-9a-f]{32}$/,
+      /^\d+:english-fixture:2:10:[0-9a-f]{32}:v2$/,
     );
     await page.reload();
     await expect(action(page, 2)).toBeVisible();
@@ -528,7 +528,7 @@ test("a turn finishing while hidden survives discard without a second POST", asy
   await earlier(page);
   await expect
     .poll(() => handle(page))
-    .toMatch(/^\d+:english-fixture:1:10:[0-9a-f]{32}$/);
+    .toMatch(/^\d+:english-fixture:1:10:[0-9a-f]{32}:v2$/);
   await page.evaluate(() => {
     Object.defineProperty(document, "hidden", {
       value: false,
@@ -705,7 +705,7 @@ for (const outcome of ["expired", "empty", "abandon", "deadline", "identity"]) {
     } else await expect(retry(page)).toBeVisible();
     if (outcome === "abandon")
       await page.getByRole("button", { name: "Start a new search" }).click();
-    if (outcome === "deadline") await page.clock.fastForward(1_800_000);
+    if (outcome === "deadline") await page.clock.fastForward(10_800_000);
     if (outcome === "identity") {
       await page.route("**/api/access", (route) =>
         route.fulfill({ json: anonymousAccess }),
@@ -787,7 +787,9 @@ for (const recovered of [true, false]) {
     });
     await page.reload();
     await expect(activeAlert(page)).toContainText(
-      recovered ? "results from before the reload" : "Please ask it again",
+      recovered
+        ? "This is the answer from before the reload"
+        : "started but didn’t finish",
     );
     await expect(activeAlert(page)).toContainText("20-question limit");
     await expect(advance(page)).toBeDisabled();
@@ -804,22 +806,19 @@ test("a reload during a question keeps the earlier searches", async ({
   await sent;
   await page.reload();
   await expect(page.locator(".state-notice")).toContainText(
-    "Please ask it again",
+    "don’t know whether your question was answered",
   );
   await expect(action(page, 1)).toBeVisible();
   await expect(action(page, 2)).toBeVisible();
 });
 
-test("a reload after sleep says that the search has ended", async ({
-  page,
-}) => {
+test("reload checks after two extensions", async ({ page }) => {
   await installClock(page, new Date("2026-12-24T12:00:00Z"));
   await earlier(page);
-  // The clock of the computer goes on while it sleeps. A timer doesn't.
-  await page.clock.setSystemTime(new Date("2026-12-24T13:00:00Z"));
+  await page.clock.setSystemTime(new Date("2026-12-24T13:01:00Z"));
   await page.reload();
-  await expect(activeAlert(page)).toContainText("no longer kept");
-  await expect(advance(page)).toBeEnabled();
+  await expect(action(page, 1)).toBeVisible();
+  await searchEnded(page);
   expect(await handle(page)).toBeNull();
 });
 

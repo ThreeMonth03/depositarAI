@@ -22,6 +22,7 @@ from depositarai.operations.deployment.refresh.record import (
     API,
     NAMESPACE,
     SLOT,
+    SWITCH,
     name,
 )
 from depositarai.operations.deployment.release.commands import kubectl_wait
@@ -197,7 +198,7 @@ def guarded_patch(
     patch.extend(changes)
     if fence:
         annotations = dict(meta.get("annotations", {}))
-        annotations["depositar.ai/catalog-switch"] = uuid4().hex
+        annotations[SWITCH] = uuid4().hex
         patch.append(
             {
                 "op": "add",
@@ -415,6 +416,7 @@ class Cluster:
             json.dumps(patch),
             timeout=timeout,
         )
+        return patch[-1]["value"][SWITCH]
 
     def create(self, kind: str, object_name: str, **fields: object):
         self.call(

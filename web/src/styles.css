@@ -17,6 +17,7 @@
 /* Card defaults precede comparison and file controls. */
 @import "./styles/result-cards.css";
 @import "./styles/comparison.css";
+@import "./styles/coverage-timeline.css";
 @import "./styles/result-description.css";
 
 /* The toggle shares its base style with the description button. */

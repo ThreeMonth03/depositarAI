@@ -34,6 +34,7 @@ API_SERVER = yaml.safe_load(FIXTURE_VALUES.read_text())["apiServer"]
 API_ADDRESS = API_SERVER["address"]
 API_PORT = API_SERVER["port"]
 COMPONENT = "app.kubernetes.io/component"
+KUBE_VERSION = "1.34.0"
 HELM = shutil.which("helm")
 KUBECONFORM = shutil.which("kubeconform")
 spec = importlib.util.spec_from_file_location(
@@ -51,7 +52,7 @@ def command(*argv, **kwargs):
 
 def render(
     *options,
-    kube_version="1.34.0",
+    kube_version=KUBE_VERSION,
     namespace="depositarai-shadow",
     release="fixture",
 ):
@@ -357,7 +358,9 @@ def check_upgrade(page):
         for block in page.read_text().split("```")[1::2]
         if "helm upgrade" in block
     )
-    script = example.replace("helm upgrade", "helm template")
+    script = example.replace(
+        "helm upgrade", f"helm template --kube-version {KUBE_VERSION}"
+    )
     result = command(
         "bash",
         "-eu",

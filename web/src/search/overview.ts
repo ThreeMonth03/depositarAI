@@ -97,6 +97,7 @@ export function useOverviews(
     id: string;
     target: OverviewTarget;
     action: "offer" | "retry";
+    cancel?: () => void;
   } | null>(null);
 
   // The website allows one overview per turn. It runs beside the next turn,
@@ -110,6 +111,10 @@ export function useOverviews(
     const currentVersion = () => target.session.version === target.version;
     const manualRequest = manual ? true : undefined;
     const isCurrent = () => isOpen(target.session);
+    const controller = new AbortController();
+    const cancel = () => {
+      controller.abort();
+    };
     show(id, { state: "loading", manual });
     const deadline = performance.now() + overviewBudgetMs;
     try {
@@ -130,11 +135,17 @@ export function useOverviews(
             currentPage,
           ).then((response): Promise<unknown> => response.json());
         },
-        isCurrent,
+        () => isCurrent() && currentVersion(),
         BUSY_RETRY_ATTEMPTS,
-        undefined,
+        (wait) => {
+          const pending = { id, target, action: "offer" as const, cancel };
+          offer.current = wait ? pending : null;
+          const stop = wait ? cancel : undefined;
+          show(id, { state: "loading", manual, stop });
+        },
         overviewBudgetMs,
         retryAfter,
+        controller.signal,
       );
       if (sent === null || !isCurrent()) return;
       const overview = decodeOverview(
@@ -163,6 +174,11 @@ export function useOverviews(
         show(id);
         return;
       }
+      if (controller.signal.aborted) {
+        offer.current = { id, target, action: "offer" };
+        show(id, { state: "offered" });
+        return;
+      }
       if (superseded(err)) {
         show(id, target.recovery ? lost : manual ? empty : undefined);
         return;
@@ -186,17 +202,19 @@ export function useOverviews(
     },
     retry: (id: string) => {
       const pending = offer.current;
-      if (pending?.id !== id) return;
+      if (pending?.id !== id || pending.cancel) return;
       offer.current = null;
       void load(id, pending.target, pending.action);
     },
     advance(version: number) {
       const pending = offer.current;
       if (!pending || pending.target.version === version) return;
+      pending.cancel?.();
       offer.current = null;
       show(pending.id);
     },
     forget: () => {
+      offer.current?.cancel?.();
       offer.current = null;
     },
   };

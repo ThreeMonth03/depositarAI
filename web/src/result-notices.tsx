@@ -270,15 +270,13 @@ function AboutResult({
   const applied = search.applied_conditions;
   const caption = conditionCaption(result, unconfirmed);
   const lunar = state.unapplied_time;
-  const generalOrder = search.warnings.includes("rerank_fallback");
   const kept = [state.topic, ...stateParts(state)].filter(Boolean);
   const unknown = applied === undefined;
   const hasDetails =
     (unknown && kept.length > 0) ||
     lunar ||
     result.notices?.length ||
-    unconfirmed ||
-    generalOrder;
+    unconfirmed;
   if (!caption && !hasDetails) return null;
   if (!hasDetails)
     return <p className="result-context condition-caption">{caption}</p>;
@@ -320,7 +318,6 @@ function AboutResult({
               {m.conditionReason(gaps(search.cards))}
             </p>
           )}
-          {generalOrder && <p>{m.generalOrdering}</p>}
         </div>
       </details>
     </div>

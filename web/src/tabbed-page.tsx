@@ -2,6 +2,7 @@ import type { MouseEvent, MouseEventHandler, ReactNode } from "react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
+import { FindableGroup } from "./findable-group";
 import { useLocale, useMessages } from "./locale";
 import { PageLanguage } from "./page-parts";
 import { SiteFooter, SiteHeader } from "./site-chrome";
@@ -67,14 +68,6 @@ export function TabbedPage({
     0,
   );
 
-  useLayoutEffect(() => {
-    // React writes `hidden` as a boolean. This value lets the browser's text
-    // search look into closed groups. Older browsers just keep them hidden.
-    for (const group of card.current?.children ?? [])
-      if (group.hasAttribute("hidden"))
-        group.setAttribute("hidden", "until-found");
-  }, [current]);
-
   const shown = groups
     .flatMap(({ sections }) => sections.map(({ id }) => id))
     .join();
@@ -102,20 +95,16 @@ export function TabbedPage({
         setHash(location.hash);
       });
     };
-    const openFoundGroup = (event: Event) => {
-      const found = (event.target as Element).querySelector("h2");
-      if (!found) return;
-      history.replaceState(history.state, "", `#${found.id}`);
-      followAddress();
-    };
-    const element = card.current;
     window.addEventListener("popstate", followAddress);
-    element?.addEventListener("beforematch", openFoundGroup);
     return () => {
       window.removeEventListener("popstate", followAddress);
-      element?.removeEventListener("beforematch", openFoundGroup);
     };
   }, []);
+
+  function openFoundGroup(id: string) {
+    history.replaceState(history.state, "", `#${id}`);
+    setHash(location.hash);
+  }
 
   function openGroup(event: MouseEvent<HTMLAnchorElement>, isOpen: boolean) {
     if (!followHere(event)) return;
@@ -154,7 +143,13 @@ export function TabbedPage({
         <div className="page-card" ref={card}>
           <PageLanguage value={locale}>
             {groups.map(({ sections }, index) => (
-              <div key={sections[0].id} hidden={index !== current}>
+              <FindableGroup
+                key={sections[0].id}
+                open={index === current}
+                onFound={() => {
+                  openFoundGroup(sections[0].id);
+                }}
+              >
                 {sections.map(({ id, heading: name, content }) => (
                   <section aria-labelledby={id} key={id}>
                     <h2 id={id} tabIndex={-1}>
@@ -163,7 +158,7 @@ export function TabbedPage({
                     {content}
                   </section>
                 ))}
-              </div>
+              </FindableGroup>
             ))}
           </PageLanguage>
         </div>

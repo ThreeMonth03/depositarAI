@@ -1,7 +1,9 @@
 import type { Card, TurnResult } from "../api/endpoints";
 import { catalogFields } from "../api/endpoints";
 import { getMessages } from "../locale";
-import { isAreaPreference, isMapArea } from "../map-area";
+import { areaLabel, isAreaPreference, isMapArea } from "../map-area";
+import { wholeUnits } from "../result-conditions";
+import { hasNoticeCode } from "./notices";
 
 type Search = NonNullable<TurnResult["search"]>;
 
@@ -9,10 +11,25 @@ function keywordOnly(search: Search) {
   return search.warnings.includes("vector_recall_unavailable");
 }
 
-export function checkFailed(search: Search) {
+export function incompleteSearch(search: Search, result?: TurnResult) {
   return (
     search.warnings.includes("file_browse_verification_unavailable") ||
-    (search.cards.length === 0 && keywordOnly(search))
+    search.warnings.includes("condition_filter_unavailable") ||
+    search.warnings.includes("rerank_fallback") ||
+    keywordOnly(search) ||
+    Boolean(incompleteTurn(result))
+  );
+}
+
+function incompleteTurn(result?: TurnResult) {
+  return (
+    (result && result.status !== "ok") ||
+    result?.search_words?.translation_unavailable ||
+    result?.notices?.some(
+      (notice) =>
+        hasNoticeCode(notice, "conditions_omitted") ||
+        hasNoticeCode(notice, "place_exclusion_unapplied"),
+    )
   );
 }
 
@@ -37,9 +54,10 @@ function resultLabel(
   shown: number[],
   relevant: number | null,
   conditioned: boolean,
+  unconfirmed: number,
 ) {
   const m = getMessages();
-  if (relevant === null && conditioned)
+  if (conditioned && (relevant === null || (!shown.length && unconfirmed)))
     return m.resultCountConfirmed(shown.length);
   if (relevant !== null && shown.every((index) => index < relevant))
     return m.resultCountRelevant(shown.length);
@@ -78,7 +96,29 @@ function countUnknownPlaces(cards: Card[], groups: Map<number, number[]>) {
   ).length;
 }
 
-export function resultSections(search: Search, comparisonVisibleCount = 0) {
+// A plain search takes the words as written, so other words can help.
+function canReword(search: Search, incomplete: boolean, result?: TurnResult) {
+  return (
+    search.cards.length > 0 || !incomplete || result?.status === "degraded"
+  );
+}
+
+function onlyUnconfirmedYears(search: Search) {
+  const time = search.applied_conditions?.time;
+  if (!time || search.condition_counts?.match !== 0) return false;
+  const [start, end] = wholeUnits(time.start, time.end);
+  return (
+    start?.length === 4 &&
+    start === end &&
+    search.cards.every((card) => card.condition_parts.time === "unknown")
+  );
+}
+
+export function resultSections(
+  search: Search,
+  comparisonVisibleCount = 0,
+  result?: TurnResult,
+) {
   const { cards, relevant_count: relevant } = search;
   const mapArea = isMapArea(search.applied_conditions?.place);
   const areaFilter = filtersByArea(search);
@@ -92,28 +132,38 @@ export function resultSections(search: Search, comparisonVisibleCount = 0) {
   const representatives = (indexes: number[]) =>
     indexes.filter((index) => duplicates.has(index));
   const shown = representatives(parts.primary);
+  const pending = representatives(parts.pending);
+  const noLocation = representatives(parts.noLocation);
+  const weaker = representatives(parts.weaker);
+  const overlap = conditioned
+    ? weaker.filter((index) => cards[index].condition_status !== "match").length
+    : 0;
+  const unconfirmed = pending.length + noLocation.length + overlap;
   const unknownLocationCount = mapArea
     ? countUnknownPlaces(cards, duplicates)
     : 0;
-  const suffix = resultLabel(shown, relevant, conditioned);
-  const moreCount = duplicates.size - shown.length;
-  const label = moreCount
-    ? getMessages().resultWithMore(suffix, moreCount, shown.length > 0)
-    : suffix;
+  const incomplete = incompleteSearch(search, result);
   return {
     conditioned,
     keywordOnly: keywordOnly(search),
-    checkFailed: cards.length === 0 && checkFailed(search),
-    emptyMessage: emptyMessage(search, conditioned),
+    incomplete,
+    checkFailed: cards.length === 0 && incomplete,
+    canReword: canReword(search, incomplete, result),
+    ...emptyState(search, conditioned, incomplete),
     primary: shown,
-    weaker: representatives(parts.weaker),
-    pending: representatives(parts.pending),
-    noLocation: representatives(parts.noLocation),
-    moreCount,
+    weaker,
+    pending,
+    noLocation,
     duplicates,
-    label,
-    shortCount: `${String(shown.length)} ${suffix}`,
-    countLabel: `${String(shown.length)} ${label}`,
+    ...resultCounts(
+      shown,
+      relevant,
+      conditioned,
+      unconfirmed,
+      weaker.length,
+      overlap,
+    ),
+    moreLabel: moreLabel(search, unconfirmed, weaker.length, overlap),
     mapArea,
     locationCount: mapArea ? duplicates.size - unknownLocationCount : 0,
     unknownLocationCount,
@@ -121,27 +171,87 @@ export function resultSections(search: Search, comparisonVisibleCount = 0) {
   };
 }
 
+function moreLabel(
+  search: Search,
+  unconfirmed: number,
+  weaker: number,
+  overlap: number,
+) {
+  const m = getMessages();
+  return onlyUnconfirmedYears(search)
+    ? m.showUnconfirmedYears(unconfirmed + weaker - overlap)
+    : m.showPossibleMatches(weaker, unconfirmed, overlap);
+}
+
+function resultCounts(
+  shown: number[],
+  relevant: number | null,
+  conditioned: boolean,
+  unconfirmed: number,
+  weaker: number,
+  overlap: number,
+) {
+  const m = getMessages();
+  const suffix = resultLabel(shown, relevant, conditioned, unconfirmed);
+  const moreCount = unconfirmed + weaker - overlap;
+  const label = moreCount
+    ? m.resultWithMore(suffix, weaker, shown.length > 0, unconfirmed, overlap)
+    : suffix;
+  return {
+    moreCount,
+    label,
+    shortCount: `${String(shown.length)} ${suffix}`,
+    countLabel: `${String(shown.length)} ${label}`,
+  };
+}
+
 export type ResultSections = ReturnType<typeof resultSections>;
 
 export function mapCounts(search: Search, sections: ResultSections) {
   if (!sections.mapArea) return "";
-  return getMessages().mapResultCounts(
-    Boolean(search.applied_conditions?.place?.startsWith("bbox:")),
+  const m = getMessages();
+  const place = search.applied_conditions?.place;
+  const town =
+    place && /^county:\d{8}$/.test(place) ? areaLabel(place, m) : undefined;
+  return m.mapResultCounts(
+    Boolean(place?.startsWith("bbox:")),
     sections.locationCount,
     sections.unknownLocationCount,
+    town,
   );
 }
 
-function emptyMessage(search: Search, conditioned: boolean): string {
+function emptyState(search: Search, conditioned: boolean, incomplete: boolean) {
+  const unknown = search.condition_counts?.unknown;
+  const uncertainEmpty =
+    search.cards.length === 0 &&
+    !incomplete &&
+    (Boolean(unknown) ||
+      search.warnings.includes("unknown_condition_results_retained"));
+  return {
+    uncertainEmpty,
+    emptyMessage: uncertainEmpty
+      ? getMessages().uncertainEmpty(unknown)
+      : emptyMessage(search, conditioned, incomplete),
+  };
+}
+
+function emptyMessage(
+  search: Search,
+  conditioned: boolean,
+  incomplete: boolean,
+): string {
   if (search.cards.length === 0) {
     const m = getMessages();
     if (keywordOnly(search)) return m.noKeywordResults;
-    if (checkFailed(search)) return m.fileBrowseVerificationUnavailable;
+    if (search.warnings.includes("file_browse_verification_unavailable"))
+      return m.fileBrowseVerificationUnavailable;
     if (
       !conditioned &&
       search.warnings.includes("condition_filter_unavailable")
     )
       return m.onlyFilterUnavailable;
+    if (incomplete) return m.incompleteSearch;
     return conditioned ? m.noFilteredResults : m.noResults;
   }
   return "";

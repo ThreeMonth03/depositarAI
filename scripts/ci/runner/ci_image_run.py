@@ -40,13 +40,6 @@ def existing_tests(names: list[str]) -> list[str]:
     return chosen
 
 
-def pytest_command(chosen: list[str]) -> list[str]:
-    """Run one file in one process, because starting workers takes longer."""
-    one_file = len(chosen) == 1 and chosen[0].partition(":")[0].endswith(".py")
-    workers = "-n 0" if one_file else PARALLEL
-    return [*PYTEST.split(), *workers.split(), *chosen]
-
-
 def selected_command(target: str) -> list[str]:
     if target == "format":
         return ["bash", "scripts/ci/source/format.sh"]
@@ -58,7 +51,10 @@ def selected_command(target: str) -> list[str]:
     if not specs:
         if grep:
             raise ValueError("give a browser spec with --grep")
-        return pytest_command(chosen)
+        # Starting workers takes longer than running one file.
+        one_file = len(chosen) == 1 and chosen[0].split(":")[0].endswith(".py")
+        workers = "-n 0" if one_file else PARALLEL
+        return [*PYTEST.split(), *workers.split(), *chosen]
     if len(specs) < len(chosen):
         raise ValueError("run Python tests and browser specs separately")
     if specs == ["web/tests"] and not grep:

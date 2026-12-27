@@ -375,19 +375,25 @@ def _cleanup_directory_entry(
 ) -> None:
     """Remove only the known contents of the exact held directory inode."""
 
+    def still_named():
+        try:
+            named = os.stat(name, dir_fd=root_fd, follow_symlinks=False)
+        except FileNotFoundError:
+            return False
+        opened = os.fstat(directory_fd)
+        return stat.S_ISDIR(named.st_mode) and (
+            _inode_identity(named) == _inode_identity(opened)
+        )
+
+    # A rename can succeed before reporting an error. The open descriptor
+    # then points at the published bundle, even though staging has vanished.
+    if not still_named():
+        return
+    os.fchmod(directory_fd, 0o700)
     for artifact_name in layout.ARTIFACT_NAMES + (layout.MANIFEST_NAME,):
         with contextlib.suppress(FileNotFoundError):
             os.unlink(artifact_name, dir_fd=directory_fd)
-    try:
-        named = os.stat(name, dir_fd=root_fd, follow_symlinks=False)
-        opened = os.fstat(directory_fd)
-    except FileNotFoundError:
-        return
-    if (
-        stat.S_ISDIR(named.st_mode)
-        and not stat.S_ISLNK(named.st_mode)
-        and _inode_identity(named) == _inode_identity(opened)
-    ):
+    if still_named():
         os.rmdir(name, dir_fd=root_fd)
 
 
@@ -435,13 +441,10 @@ def _retire_portable_staging(
 def _discard_portable_reservation(
     root_fd: int, destination: str, destination_fd: int
 ) -> None:
-    try:
-        os.fchmod(destination_fd, 0o700)
+    # Keep an owner-only, non-consumer-accepted reservation for
+    # explicit inspection if cleanup fails.
+    with contextlib.suppress(OSError):
         _cleanup_directory_entry(root_fd, destination, destination_fd)
-    except OSError:
-        # Keep an owner-only, non-consumer-accepted reservation for
-        # explicit inspection; never guess that it is safe to publish.
-        pass
 
 
 def _portable_publish_directory(

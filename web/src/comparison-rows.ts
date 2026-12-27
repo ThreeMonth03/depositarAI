@@ -1,7 +1,7 @@
 import { type Card, safeDatasetUrl } from "./api/endpoints";
 import {
+  cardArea,
   cardPeriod,
-  countyNames,
   datasetLanguage,
   lacksFiles,
   licenceText,
@@ -10,14 +10,12 @@ import {
 } from "./card-facts";
 import { columnPreview } from "./csv-preview-text";
 import type { Messages } from "./locale-zh-tw";
-import { byCodeUnit, unknownFields, unknownLabel } from "./result-conditions";
-
-function area(card: Card, m: Messages) {
-  const names = countyNames(card.coverage_counties);
-  if (!names) return undefined;
-  if (names.length) return names.join(m.listSeparator);
-  return card.coverage_counties?.length ? undefined : m.mappedArea;
-}
+import {
+  boundaryDay,
+  byCodeUnit,
+  unknownFields,
+  unknownLabel,
+} from "./result-conditions";
 
 function files(card: Card, m: Messages) {
   const note = card.notes?.find((n) => n.condition === "file_access");
@@ -123,35 +121,56 @@ function updated(card: Card, m: Messages) {
 }
 
 // The API validates endpoints and their order before marking a period complete.
-// A missing bound gives no evidence about the years beyond the stated date.
-function declaredYears(card: Card) {
+// A missing bound gives no evidence about the time beyond the stated date.
+function declaredPeriod(card: Card) {
   const { status, source, start, end } = card.temporal_coverage;
   if (source === "title" || status !== "complete" || !start || !end)
     return undefined;
-  return { start: start.slice(0, 4), end: end.slice(0, 4) };
+  const units = Math.min(start.split("-").length, end.split("-").length);
+  // "2021", "2021-03" or "2021-03-14"
+  const width = 1 + 3 * units;
+  return {
+    first: boundaryDay(start, false).slice(0, width),
+    last: boundaryDay(end, true).slice(0, width),
+  };
 }
 
-function commonYears(cards: Card[], m: Messages) {
+function commonUnit(width: number, m: Messages) {
+  if (width === 4) return m.comparison.commonYears;
+  if (width === 7) return m.comparison.commonMonths;
+  return m.comparison.commonDays;
+}
+
+function commonPeriod(cards: Card[], m: Messages) {
+  const { comparison } = m;
   const missing: string[] = [];
-  const starts: string[] = [];
-  const ends: string[] = [];
+  const periods = [];
   for (const card of cards) {
-    const period = declaredYears(card);
-    if (!period) {
-      missing.push(card.title.trim() || m.untitledDataset);
-      continue;
-    }
-    starts.push(period.start);
-    ends.push(period.end);
+    const period = declaredPeriod(card);
+    if (period) periods.push(period);
+    else missing.push(card.title.trim() || m.untitledDataset);
   }
-  if (!starts.length || cards.length < 2) return undefined;
+  if (!periods.length || cards.length < 2) return undefined;
   if (missing.length)
-    return m.comparison.missingPeriod(missing.join(m.listSeparator));
+    return {
+      label: comparison.sharedPeriod,
+      value: comparison.missingPeriod(missing.join(m.listSeparator)),
+    };
+
+  const width = Math.min(...periods.map((period) => period.first.length));
+  const starts = periods.map((p) => p.first.slice(0, width));
+  const ends = periods.map((p) => p.last.slice(0, width));
   const first = starts.reduce((a, b) => (a > b ? a : b));
   const last = ends.reduce((a, b) => (a < b ? a : b));
-  if (first > last) return m.comparison.noCommonYear;
-  if (first === last) return m.calendarDate(first);
-  return m.yearRange(first, last);
+  const unit = commonUnit(width, m);
+  if (first > last) return { label: unit.label, value: unit.none };
+  if (first === last)
+    return { label: unit.label, value: m.calendarDate(first) };
+  const value =
+    width === 4
+      ? m.yearRange(first, last)
+      : m.dateRange(m.calendarDate(first), m.calendarDate(last));
+  return { label: unit.label, value };
 }
 
 type Row = {
@@ -178,7 +197,7 @@ export function comparisonRows(cards: Card[], m: Messages): Row[] {
       },
       (card) => m.timeGaps[card.temporal_coverage.status],
     ],
-    [m.areaFilter, (card) => area(card, m)],
+    [m.areaFilter, (card) => cardArea(card, m)?.full],
     [m.resultFiles, (card) => files(card, m)],
     [
       m.formatFilter,
@@ -243,11 +262,11 @@ export function comparisonRows(cards: Card[], m: Messages): Row[] {
     ];
   });
   rows.sort((a, b) => Number(a.same) - Number(b.same));
-  const years = commonYears(cards, m);
-  if (years)
+  const period = commonPeriod(cards, m);
+  if (period)
     rows.unshift({
-      label: comparison.commonYears,
-      values: [years],
+      label: period.label,
+      values: [period.value],
       spansColumns: true,
       same: false,
       incomplete: false,

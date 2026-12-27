@@ -26,6 +26,12 @@ OUTCOMES: dict[str, set[Reason]] = {
     },
 }
 RELEVANCE_VERDICTS = {"relevant", "irrelevant", "undetermined"}
+JUDGE_FAILURES = {"invalid_reply", "timeout"}
+UNRESOLVED = ("undetermined", *sorted(JUDGE_FAILURES))
+
+
+def unresolved_counts(counts: Mapping[str, int]) -> dict[str, int]:
+    return {f"{name}_count": counts.get(name, 0) for name in UNRESOLVED}
 
 
 def conditions(value: Any):
@@ -138,7 +144,7 @@ def _relevance_review(value: Any):
             not bounded_text(dataset_id, 128)
             or not dataset_id
             or type(verdict) is not str
-            or verdict not in RELEVANCE_VERDICTS
+            or verdict not in RELEVANCE_VERDICTS | JUDGE_FAILURES
         ):
             raise ValueError("invalid relevance judgment")
 

@@ -76,7 +76,6 @@ def _place_mentions(
         nearby = kind == "near" and nearby_keys.issuperset(keys) and bool(keys)
         end = _list_end(text, spans[name], sorted(spans.values()))
         cue = _place_cue(text, occurrences[name], end, nearby)
-        cue = kept_or(cue, text[: spans[name][0]], text[end:])
         yield Found(spans[name], "place", keys, cue)
     yield from _distances(text, named, area, omission)
 
@@ -121,29 +120,34 @@ def _place_cue(
     name = text[slice(*span)]
     if lifts_value(" ".join(same_clause(text, span))):
         return "remove"
-    around = text[: span[0]], text[end:]
-    rejected = refusal(*around)
-    if _is_excluded(text, occurrences) or excludes_period("", around[1]):
-        rejected = "exclude"
-    if rejected:
-        return rejected
+    start = span[0]
+    exclusion = _exclusion(text, occurrences)
+    if exclusion and exclusion.groupdict().get("place_list"):
+        # In "neither A nor B" count refusals around the whole list.
+        start, end = exclusion.span("x")
+    around = text[:start], text[end:]
+    if exclusion or excludes_period("", around[1]):
+        return kept_or("exclude", *around)
+    if rejected := refusal(*around):
+        return kept_or(rejected, *around)
     if nearby:
         return "nearby"
-    return "only" if places.restricts_place(text, (name,)) else ""
+    cue: Cue = "only" if places.restricts_place(text, (name,)) else ""
+    return kept_or(cue, *around)
 
 
-def _is_excluded(text: str, occurrences: Sequence[tuple[int, int]]):
-    """Whether an exclusion holds the place, and not only a part of a name.
+def _exclusion(text: str, occurrences: Sequence[tuple[int, int]]):
+    """Find the exclusion holding a whole place, not just part of its name.
 
     "Taipei, not New Taipei City" and "Taipei, not Taipei City Government
     data" both keep Taipei.
     """
-    return any(
-        match["x"] and match.start("x") <= start < match.end("x")
-        for pattern, _ in cues._PLACE_EXCLUSIONS
-        for match in pattern.finditer(text)
-        for start, _ in occurrences
-    )
+    for pattern, _ in cues._PLACE_EXCLUSIONS:
+        for match in pattern.finditer(text):
+            for start, _ in occurrences:
+                if match.start("x") <= start < match.end("x"):
+                    return match
+    return None
 
 
 def _distances(

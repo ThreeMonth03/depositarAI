@@ -316,6 +316,7 @@
       }
     },
     "route": {
+      "x-owner": "retired",
       "type": "object",
       "additionalProperties": false,
       "properties": {

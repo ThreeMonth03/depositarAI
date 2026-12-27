@@ -12,6 +12,8 @@ from depositarai.catalog import geometry, spatial
 from depositarai.catalog.build import builder
 from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.layout import MANIFEST_NAME
+from depositarai.conditions import index_fields
+from depositarai.serialization import mutable_json
 
 
 def _intersects(
@@ -75,6 +77,66 @@ def evaluate(query: Mapping[str, Any], flat: Mapping[str, Any]):
             for value in values
         )
     raise AssertionError(kind)
+
+
+def indexed_documents(bundle):
+    for row in bundle.documents:
+        key = row["dataset_id"]
+        meta = bundle.condition_metadata[key]
+        fields = index_fields.metadata(meta, bundle.bundle_id)
+        source = mutable_json(row)
+        flat = {f"{index_fields.FIELD}.{k}": v for k, v in fields.items()}
+        extent = meta.get("extent", spatial.UNKNOWN)
+        flat.update(
+            {
+                **source,
+                "_id": key,
+                spatial.PROVENANCE: extent["provenance"],
+                spatial.FIELD: extent.get("shape"),
+                spatial.TOWNSHIPS: list(extent.get("codes", ())),
+            }
+        )
+        if county := meta.get("inferred_county"):
+            flat[spatial.INFERRED_COUNTY] = county
+        source[index_fields.FIELD] = fields
+        yield flat, source
+
+
+def index_response(sources, *, index_name):
+    return {
+        "timed_out": False,
+        "_shards": {"total": 1, "successful": 1, "failed": 0},
+        "hits": {
+            "total": {"value": len(sources), "relation": "eq"},
+            "hits": [
+                {
+                    "_index": index_name,
+                    "_id": source["dataset_id"],
+                    "_score": 1.0 / rank,
+                    "_source": source,
+                }
+                for rank, source in enumerate(sources, 1)
+            ],
+        },
+    }
+
+
+def search_index(body, indexed, index_name):
+    """Take the nearest that pass the kNN filter, then filter them again."""
+    outer = body["query"]["bool"]
+    matches = list(indexed)
+    if vector := outer.get("must", [{}])[0].get("nested"):
+        knn = vector["query"]["knn"][index_fields.VECTOR_FIELD]
+        matches = [row for row in matches if evaluate(knn["filter"], row[0])]
+        matches = matches[: knn["k"]]
+    sources = [
+        source
+        for flat, source in matches
+        if all(evaluate(query, flat) for query in outer["filter"])
+    ]
+    response = index_response(sources[: body["size"]], index_name=index_name)
+    response["hits"]["total"]["value"] = len(sources)
+    return response
 
 
 def _record(number: int, name: str):

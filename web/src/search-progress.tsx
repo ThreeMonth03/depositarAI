@@ -14,13 +14,27 @@ export function progressPhase(waiting: TurnWait | null, m: Messages): string {
   return m.progressSearching;
 }
 
+export function BusyNotice({ stop }: { stop: () => void }) {
+  const m = useMessages();
+  return (
+    <>
+      {m.progressBusy}{" "}
+      <button type="button" onClick={stop}>
+        {m.progressStop}
+      </button>
+    </>
+  );
+}
+
 export function SearchProgress({
   visible,
+  canDraft,
   phase,
   waiting,
   onStop,
 }: {
   visible: boolean;
+  canDraft: boolean;
   phase: string;
   waiting: TurnWait | null;
   onStop: () => void;
@@ -71,11 +85,6 @@ export function SearchProgress({
               )}
         </p>
       )}
-      <p className="progress-reminder" aria-live="polite" aria-atomic="true">
-        {seconds >= 20 &&
-          waiting?.kind !== "recover" &&
-          messages.progressKeepQuestion}
-      </p>
       <button
         ref={stop}
         type="button"
@@ -84,11 +93,12 @@ export function SearchProgress({
       >
         {messages.progressStop}
       </button>
-      <div className="skeleton" aria-hidden="true">
-        <span />
-        <span />
-        <span />
-      </div>
+      <p className="progress-reminder">
+        {canDraft && seconds < 20 && messages.progressDraft}
+        <span aria-live="polite" aria-atomic="true">
+          {canDraft && seconds >= 20 && messages.progressKeepQuestion}
+        </span>
+      </p>
     </div>
   );
 }

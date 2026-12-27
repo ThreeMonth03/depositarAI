@@ -2,15 +2,18 @@
 # Build the website and run its browser specs in the CI image: all of them, or
 # the named ones, for example: bash scripts/ci/web/web-spec.sh tests/privacy.spec.ts
 set -euo pipefail
-# shellcheck source=scripts/ci/install/tools.env
-source scripts/ci/install/tools.env
 cd web
 # If a later step fails, make test must not copy the pictures of an earlier run.
 rm -rf test-results
 expected=$(jq -r '.browsers[] | select(.name == "chromium-headless-shell") |
   "\(.browserVersion) \(.revision)"' node_modules/playwright-core/browsers.json)
-if [[ $expected != "$chromium_version $chromium_revision" ]]; then
-  echo "Playwright expects Chromium $expected. Update tools.env." >&2
+shell="${PLAYWRIGHT_BROWSERS_PATH:-/opt/browsers}"
+shell+="/chromium_headless_shell-${expected##* }"
+shell+=/chrome-headless-shell-linux64/chrome-headless-shell
+if [[ ! $expected =~ ^[0-9.]+\ [0-9]+$ || ! -x $shell ]] ||
+  ! reported=$("$shell" --version) ||
+  [[ ${reported% } != *" ${expected% *}" ]]; then
+  echo 'Playwright expects Chromium from the matching CI image.' >&2
   exit 1
 fi
 scratch=$(mktemp -d)

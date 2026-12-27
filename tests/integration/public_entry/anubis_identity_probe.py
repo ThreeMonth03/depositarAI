@@ -823,8 +823,8 @@ def _office_maintenance_limit():
         ]
         page = response.read().decode("utf-8")
         assert 'data-public-entry-mode="maintenance"' in page
-        assert "搜尋服務維護中" in page
-        assert "Search is down for maintenance" in page
+        assert "搜尋服務暫時無法使用" in page
+        assert "Search is temporarily unavailable" in page
     with _request("POST", "/api/turn", source=source) as response:
         assert_local_error(
             response, 503, {"code": "public_entry_maintenance"}, hsts=True

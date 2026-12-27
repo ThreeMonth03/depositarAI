@@ -163,6 +163,25 @@ test("card facts survive public validation with or without the new fields", () =
     ).result.search!.cards[0];
 
   expect(read({})).toEqual(card);
+  const layout = { ...checked, header_line: 64 };
+  const withLayout = (csv_layout: CsvLayout) => ({
+    resource_context: [{ ...csv, csv_layout }],
+  });
+  expect(read(withLayout(layout)).resource_context).toEqual(
+    withLayout(layout).resource_context,
+  );
+  expect(() => read(withLayout({ ...layout, header_line: 65 }))).toThrow(
+    "invalid_turn_response",
+  );
+  const period = { start: "2024", end: null, status: "partial" };
+  const partial = read({ temporal_coverage: period });
+  expect(partial.temporal_coverage).toEqual(period);
+  expect(() =>
+    read({ temporal_coverage: { ...period, source: "title" } }),
+  ).toThrow("invalid_turn_response");
+  expect(() =>
+    read({ presentation: { filename_years: [2024, 2024] } }),
+  ).toThrow("invalid_turn_response");
   const facts = {
     snippet_truncated: true,
     file_access: "available",

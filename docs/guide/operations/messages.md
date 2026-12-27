@@ -125,7 +125,7 @@ it goes on where it was. If it stops with the same message, look here:
 | `invalid public metadata cache marker` | The part `site` of your settings has changed. [Make the catalog anew](update-the-site.md#make-the-catalog-anew). |
 | `the timers of the refresh don't start` | The site runs, but without a refresh at night. The lines above the message say why. After you have repaired it, start `install` again. |
 | `the timer stays off until a comparison result names …` | The new version computes the vectors with another program than the one that made your index. A refresh would mix both, so it stays off. [Make the catalog anew](update-the-site.md#make-the-catalog-anew) when nobody needs the search for some hours. |
-| `the nightly refresh has lost its refresh.json` | Somebody deleted this file from the folder of the site. Put it back from a copy. If there is none, [make the catalog anew](update-the-site.md#make-the-catalog-anew). |
+| `k3s_refresh_journal_missing` | [Put the newest copy of `refresh.json` back](recovery.md#the-record-is-lost-or-old). |
 | Any other message | We didn't expect it. [Tell us](https://github.com/ThreeMonth03/depositarAI/issues) what the last lines say. |
 
 The test of a model can also fail because of its reply:

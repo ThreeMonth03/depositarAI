@@ -91,10 +91,9 @@ def _chinese_publisher(
         return Found((begin, _data_end(text, match.end())), "other")
     if starts_list(text[match.end() :]):
         return Found((begin, match.end()), "other")
-    if names and phrase:
-        item = _chinese_name(phrase, begin, match.end(), names)
-        if item.values:
-            return item
+    item = _chinese_name(phrase, begin, match.end(), names) if names else None
+    if item:
+        return item
     if "或" in phrase and (match["zh"] or names):
         return Found((begin, _data_end(text, match.end())), "other")
     if explicit := re.search(r"(?:^|\s)(由\s*\S+)\s*$", phrase):
@@ -111,7 +110,6 @@ def _chinese_name(
 ):
     # Try the full label first. A space can separate a place or a
     # format from the publisher, but can also occur inside its name.
-    item = Found((begin, end), "other")
     for offset in (0, *(space.end() for space in re.finditer(r"\s+", phrase))):
         prefix = phrase[:offset].rstrip()
         if re.search(r"(?:或|、|\bor)\s*由?$", prefix, re.I):
@@ -122,13 +120,13 @@ def _chinese_name(
         if prefix.endswith("由"):
             continue
         part = re.sub(r"^由\s+", "由", part)
-        candidate = item._replace(span=(begin + offset, end))
+        candidate = Found((begin + offset, end), "other")
         resolved = _publisher(part, candidate, names)
         if resolved.values:
             if offset and refusal(prefix, ""):
                 return resolved._replace(cue="undecided")
             return resolved
-    return item
+    return None
 
 
 def _english_publisher(
@@ -165,10 +163,8 @@ def _english_publisher(
         _, values = label
         item = Found((start, stop), "other")
         if len(values) == 1:
-            return item._replace(field="publisher", values=tuple(values))
+            return item._replace(field="publisher", values=values)
         return item
-    if not name:
-        return Found((start, begin), "other")
     return _publisher(name, Found((start, limit), "other"), labels)
 
 
@@ -198,7 +194,7 @@ def _publisher(phrase: str, item: Found, names: Mapping[str, tuple[str, ...]]):
             # 不要臺南市政府發布 includes the refusal in the notice span.
             return item._replace(
                 field="publisher",
-                values=tuple(values),
+                values=values,
                 cue=choice_refusal(prefix, ""),
             )
     return item

@@ -18,6 +18,7 @@ from depositarai.operations.deployment.release.commands import (
     _deployments,
     _require,
     _status,
+    template_version,
 )
 from depositarai.operations.deployment.release.preflight import (
     release_workloads,
@@ -122,6 +123,7 @@ class SlotSync(ReleaseCommands):
             "template",
             self.name,
             chart,
+            *template_version(),
             "--is-upgrade",
             "--no-hooks",
             "-f",

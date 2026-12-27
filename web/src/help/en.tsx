@@ -79,8 +79,9 @@ export const conditions = (usesTaiwan: boolean, clock?: string) => ({
           in the list. To see only local data, write “only Yilan County”. “Near”
           works with the counties and cities of Taiwan. For a district or
           township, write its full Chinese name, as in “near{" "}
-          <span lang="zh-Hant">淡水區</span>”. For a place outside Taiwan, the
-          site looks for its name in the descriptions.
+          <span lang="zh-Hant">淡水區</span>”. You can also use some English
+          spellings, such as “near Tamsui District” or “near Danshui”. For a
+          place outside Taiwan, the site looks for its name in the descriptions.
         </p>
       )}
       <p>

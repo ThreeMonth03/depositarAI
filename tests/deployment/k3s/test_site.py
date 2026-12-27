@@ -36,6 +36,7 @@ class Site:
             "manifest": "c" * 64,
         }
         self.slot = "seed"
+        self.annotations = {}
         self.install = True
         self.enabled = True
         self.denied = False
@@ -106,6 +107,7 @@ class Site:
 
     def helm(self, words: list[str]):
         if "list" in words:
+            assert "--deployed" in words and "--failed" in words
             row = {
                 "namespace": "library",
                 "name": "books",
@@ -153,7 +155,7 @@ class Site:
             }
         if "service" in words:
             return {
-                "metadata": {"uid": "route"},
+                "metadata": {"uid": "route", "annotations": self.annotations},
                 "spec": {
                     "selector": {
                         record.SLOT: self.slot,
@@ -581,11 +583,52 @@ def test_private_settings_need_the_refresh_account(site, capsys, monkeypatch):
     assert "sudo -Hu" in result["hint"]
 
 
+@pytest.mark.parametrize("saved", [False, True])
+def test_a_return_to_seed_needs_the_latest_record(site, capsys, saved):
+    site.annotations[record.SWITCH] = "new"
+    if saved:
+        site.write(
+            site.root / record.STATE,
+            {
+                "active": site.seed,
+                "service_uid": "route",
+                "catalog_switch": {"slot": "seed", "id": "old"},
+            },
+        )
+    result = report(capsys)
+    assert result["catalog_day"] is None
+    assert "newest copy" in result["hint"]
+
+
 def test_wrong_manifest_does_not_supply_a_date(site, capsys):
     data = json.loads(site.config.read_bytes())
     data["seed"]["manifest"] = "1" * 64
     site.write(site.config, data)
-    assert report(capsys)["catalog_day"] is None
+    result = report(capsys)
+    assert result["catalog_day"] is None
+    assert "refresh.json" in result["hint"]
+
+
+def test_site_distinguishes_missing_settings_from_an_old_record(site, capsys):
+    site.slot = SLOT
+    site.write(
+        site.root / record.STATE,
+        {
+            "active": site.seed,
+            "service_uid": "route",
+            "retiring": {"slot": SLOT},
+        },
+    )
+    result = report(capsys)
+    assert result["slot"] == SLOT
+    assert result["pending"] is None and not result.get("retiring")
+    assert "refresh.json" in result["hint"]
+    site.config.unlink()
+    (site.root / record.STATE).unlink()
+    site.root.rmdir()
+    result = report(capsys)
+    assert result["slot"] == SLOT
+    assert "refresh-settings.json" in result["hint"]
 
 
 def test_wrong_site_does_not_supply_a_refresh(site, capsys):

@@ -19,6 +19,7 @@ from depositarai.operations.deployment.refresh.record import (
     FIRST_SLOTS,
     SLOT,
 )
+from depositarai.operations.shared.paths import repository_root
 from depositarai.operations.shared.source_identity import run_captured_command
 from depositarai.serialization import canonical_json, strict_json
 
@@ -28,6 +29,15 @@ HELM_WAIT_SECONDS = 300
 HELM_COMMAND_SECONDS = HELM_WAIT_SECONDS + 60
 # Ten revisions keep the incumbent, slot-sync, upgrade and rollback records.
 HELM_HISTORY = ("--history-max", "10")
+# Helm 3 defaults to deployed and failed. Helm 4 removed list --all.
+HELM_STATES = (
+    "--deployed",
+    "--failed",
+    "--pending",
+    "--uninstalling",
+    "--uninstalled",
+    "--superseded",
+)
 WAIT = ("--wait", "--timeout", f"{HELM_WAIT_SECONDS}s", *HELM_HISTORY)
 COMMAND_TIMEOUT_GRACE = 10
 RUN_SECONDS = 35 * 60
@@ -126,6 +136,15 @@ class ReleaseError(ValueError):
 def _require(condition: object, guard: str):
     if not condition:
         raise ReleaseError(guard)
+
+
+def template_version():
+    """Render against the site's schemas, independent of Helm's defaults."""
+    tools = repository_root() / "scripts/ci/install/tools.env"
+    version = re.search(r"(?m)^k3s_schema_version=(\S+)$", tools.read_text())
+    if version is None:
+        raise ReleaseError("k3s_schema_version")
+    return "--kube-version", version[1]
 
 
 def kubectl_wait(seconds: float, margin: int):

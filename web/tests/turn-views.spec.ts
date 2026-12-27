@@ -278,6 +278,21 @@ test("views share one grouping and keep distinct newest turns", () => {
   });
 });
 
+test("a follow-up without cards retires Load more on the earlier list", () => {
+  const first = {
+    ...listMessage(1),
+    requestedTopK: 10,
+    result: results({ cards: sampleCards(10), more_relevant: true }),
+  };
+  expect(selectTurns([first]).results.get("1")?.showMore).toBe(true);
+  const followUp = {
+    ...listMessage(2),
+    result: { ...results(), search: null },
+  };
+  const view = selectTurns([first, followUp]);
+  expect(view.results.get("1")?.showMore).toBe(false);
+});
+
 test("only the current version can retry a failed summary", () => {
   const first = {
     id: "1",

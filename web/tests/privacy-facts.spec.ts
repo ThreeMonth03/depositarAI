@@ -622,9 +622,6 @@ for (const locale of locales) {
       locale === "en" ? "result limit" : "結果筆數上限",
     );
     expect(browser[5].join(" ")).toContain(expired);
-    expect(browser[5].join(" ")).toContain(
-      locale === "en" ? "When you keep a search for longer" : "你延長搜尋時",
-    );
     await openPage(page, withoutEntry, locale);
     await expect(
       page.locator('[data-promise="kept-in-the-browser"]'),

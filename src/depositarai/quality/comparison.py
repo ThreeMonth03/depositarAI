@@ -1,8 +1,9 @@
 """Compare paired search rankings, giving each conversation one vote."""
 
 from collections import Counter, defaultdict
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass
+from itertools import chain
 from math import comb, fsum, isclose, log2
 from random import Random
 from statistics import fmean
@@ -12,9 +13,11 @@ from depositarai.api.retrieval.metadata import separate_copies
 from depositarai.api.retrieval.schemas import relevance_cutoff
 
 from .contract import (
+    UNRESOLVED,
     plan_digest,
     question_index,
     review_judgments,
+    unresolved_counts,
     validate_cases,
 )
 from .evaluator import check_turn, ranked_ids, relevance_prefix
@@ -151,13 +154,20 @@ class Pool:
     verdicts: dict[str, str]
     relevant: set[str]
     unknown: list[str]
+    unresolved: Counter[str]
 
 
 def _pool(before: Ranking, after: Ranking) -> Pool:
     pool = before.judgments.copy()
     for key, verdict in after.judgments.items():
-        if pool.setdefault(key, verdict) != verdict:
+        previous = pool.setdefault(key, verdict)
+        if verdict in UNRESOLVED:
+            continue
+        if previous != verdict and previous not in UNRESOLVED:
             raise ValueError("conflicting judgments")
+        pool[key] = verdict
+    # A retry can settle relevance without erasing the earlier failure.
+    reviews = before.judgments.items() | after.judgments.items()
     ids = dict.fromkeys([*before.cards, *after.cards, *pool])
     return Pool(
         pool,
@@ -167,6 +177,7 @@ def _pool(before: Ranking, after: Ranking) -> Pool:
             for key in ids
             if pool.get(key) not in {"relevant", "irrelevant"}
         ],
+        Counter(label for _, label in reviews if label in UNRESOLVED),
     )
 
 
@@ -257,20 +268,15 @@ def _strong_outcomes(
 
 
 def _score(
-    before: Ranking, after: Ranking, pool: Pool
-) -> tuple[Score, dict[str, float]]:
-    relevant = pool.relevant
+    before: Ranking, after: Ranking, relevant: set[str], unknown: list[str]
+) -> tuple[Score, set[str]]:
     first = _gain(before.ids, relevant)
     second = _gain(after.ids, relevant)
     count = len(relevant)
     weights = dict(zip(before.ids, DISCOUNTS))
     gains = dict(zip(after.ids, DISCOUNTS))
-    changes = {
-        key: gains.get(key, 0.0) - weights.get(key, 0.0)
-        for key in pool.unknown
-    }
-    loss, missing = _visibility(before, after, relevant, set(changes))
-    deltas = list(changes.values())
+    deltas = [gains.get(key, 0.0) - weights.get(key, 0.0) for key in unknown]
+    loss, missing = _visibility(before, after, relevant, set(unknown))
     difference = second - first
     score = Score(
         _normalized(first, count),
@@ -280,11 +286,7 @@ def _score(
         _extreme(difference, count, deltas, upper=True),
         loss,
     )
-    return score, {
-        key: abs(delta)
-        for key, delta in changes.items()
-        if delta or key in missing
-    }
+    return score, missing
 
 
 def _mean(scores: Sequence[Score]) -> Score:
@@ -335,19 +337,48 @@ def _question(
     key: tuple[str, int],
     before: Ranking,
     after: Ranking,
-    changes: dict[str, float],
-) -> tuple[float, dict[str, Any]]:
-    dataset = max(changes, key=changes.__getitem__)
+    dataset: str,
+) -> dict[str, Any]:
     side, cards = (
         ("baseline", before.cards)
         if dataset in before.cards
         else ("candidate", after.cards)
     )
-    return changes[dataset], {
+    return {
         **_question_id(key),
         "capture": side,
         "rank": cards.index(dataset) + 1,
     }
+
+
+Questions = Iterator[tuple[float, bool, dict[str, Any]]]
+
+
+def _questions(
+    key: tuple[str, int],
+    before: Ranking,
+    after: Ranking,
+    pool: Pool,
+    score: Score,
+    missing: set[str],
+    turns: int,
+) -> Questions:
+    # Other turns keep their bounds. Each conversation gets one vote,
+    # so compare reductions in its mean width across conversations.
+    cards = set(before.cards) | set(after.cards)
+    width = score.upper - score.lower
+    for dataset in pool.unknown:
+        if dataset not in cards:
+            continue
+        remaining = [item for item in pool.unknown if item != dataset]
+        widths = []
+        for relevant in (pool.relevant, pool.relevant | {dataset}):
+            result, _ = _score(before, after, relevant, remaining)
+            widths.append(result.upper - result.lower)
+        visible = dataset in missing
+        if min(widths) < width - 1e-12 or visible:
+            reduction = (width - max(widths)) / turns
+            yield reduction, visible, _question(key, before, after, dataset)
 
 
 def _recall_loss(stages: Mapping[str, Any], key: str):
@@ -467,11 +498,14 @@ def _conversation(
     baseline: dict[tuple[str, int], Ranking],
     candidate: dict[tuple[str, int], Ranking],
     totals: dict[str, Counter[str]],
-    questions: list[tuple[float, dict[str, Any]]],
+    questions: list[Questions],
     first_cards: FirstCards,
 ) -> tuple[Score, dict[str, Any]] | None:
     scores = []
     rows = []
+    turns = sum(
+        turn["expected"].get("status", "ok") == "ok" for turn in case["turns"]
+    )
     for number, turn in enumerate(case["turns"], 1):
         if turn["expected"].get("status", "ok") != "ok":
             continue
@@ -479,14 +513,17 @@ def _conversation(
         before, after = baseline[key], candidate[key]
         pool = _pool(before, after)
         first_cards.record(key, before, after, pool)
-        score, changes = _score(before, after, pool)
-        if changes:
-            questions.append(_question(key, before, after, changes))
+        score, missing = _score(before, after, pool.relevant, pool.unknown)
+        if pool.unknown:
+            questions.append(
+                _questions(key, before, after, pool, score, missing, turns)
+            )
         scores.append(score)
         rows.append(
             {
                 "turn": number,
                 **asdict(score),
+                **unresolved_counts(pool.unresolved),
                 **_strong_outcomes(before, after, pool),
                 "baseline_first_loss": {
                     key: _first_loss(before, key)
@@ -563,7 +600,7 @@ def compare(
     }
     scores = []
     cases = []
-    questions: list[tuple[float, dict[str, Any]]] = []
+    questions: list[Questions] = []
     first_cards = FirstCards()
     for case in plan["cases"]:
         result = _conversation(
@@ -580,7 +617,11 @@ def compare(
     counts = Counter(score.verdict() for score in scores)
     next_judgment = None
     if verdict == "inconclusive":
-        _, next_judgment = max(questions, key=lambda item: item[0])
+        _, _, next_judgment = max(
+            chain.from_iterable(questions),
+            key=lambda item: item[:2],
+            default=(0.0, False, None),
+        )
     days = [baseline.get("capture_dates"), candidate.get("capture_dates")]
     return {
         "schema_version": 1,
@@ -601,6 +642,11 @@ def compare(
         **asdict(mean),
         "verdict": verdict,
         "next_judgment": next_judgment,
+        **(
+            {"reason": "no_decisive_card"}
+            if verdict == "inconclusive" and next_judgment is None
+            else {}
+        ),
         "bootstrap_95": _bootstrap(scores),
         "wins": counts["win"],
         "losses": counts["loss"],

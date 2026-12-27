@@ -7,6 +7,7 @@ case "${1:?}" in
     [[ "$FIXTURE_PULL" == "Digest: "* ]]
     ;;
   buildx)
+    if [[ $2 == create ]]; then printf '%s\n' "$@"; fi
     [[ $2 == bake ]] || exit 0
     while [[ $1 != --metadata-file ]]; do shift; done
     printf '{"ci": {"containerimage.digest": "%s"}}' "${FIXTURE_BUILT:?}" > "$2"

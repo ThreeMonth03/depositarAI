@@ -5,6 +5,7 @@ import json
 import sys
 import tempfile
 import unittest
+from functools import partial
 from itertools import product
 from pathlib import Path
 from threading import Barrier, Event
@@ -43,11 +44,14 @@ from tests.support.dataset_fixtures import (
     upload,
 )
 from tests.support.language_fixture import language_bundle, language_report
-from tests.support.recall_fixture import retrieve
+from tests.support.recall_fixture import RecordingIndex, retrieve
 from tests.support.sealed_catalog_fixture import (
     SealedCatalogFixture,
     _record,
     evaluate,
+    index_response,
+    indexed_documents,
+    search_index,
 )
 
 INDEX = catalog_index("a" * 64)
@@ -83,13 +87,14 @@ class IndexBoundaryTests(unittest.TestCase):
             "timed_out": False,
             "_shards": {"total": 5, "successful": 5, "failed": 0},
             "hits": {
+                "total": {"value": 1, "relation": "eq"},
                 "hits": [
                     {
                         "_index": INDEX,
                         "_score": 1.0,
                         "_source": self.source,
                     }
-                ]
+                ],
             },
         }
 
@@ -350,6 +355,65 @@ class IndexBoundaryTests(unittest.TestCase):
         )
         with self.assertRaises(ValueError):
             index.IndexClient.area_members(client, {})
+
+    def test_a_full_area_page_cannot_hide_more_intersections(self):
+        client = object.__new__(index.IndexClient)
+        client.by_id = self.bundle.by_id
+        client.bundle = self.bundle
+        client.binding = BINDING
+        self.bundle.condition_metadata[IDS[0]]["extent"] = {
+            "provenance": "inferred_region",
+        }
+        hit = {"_id": IDS[0], "_index": INDEX}
+        response = {
+            **self.response,
+            "hits": {"hits": [hit], "total": {"value": 2, "relation": "eq"}},
+        }
+        with (
+            patch.object(client, "_search", return_value=response),
+            self.assertRaises(ValueError),
+        ):
+            client.area_members({})
+
+    def test_ranked_recall_refuses_a_missing_or_short_page(self):
+        client = object.__new__(index.IndexClient)
+        client.bundle = self.bundle
+        client.by_id = self.bundle.by_id
+        client.excluded = frozenset()
+        client.binding = BINDING
+        client.exact_urls = (self.doc["url"],)
+        for branch, (count, total) in product(
+            ("lexical", "vector", "exact"),
+            (
+                (0, {"value": 1, "relation": "eq"}),
+                (1, {"value": 2, "relation": "eq"}),
+                (1, {"value": 0, "relation": "eq"}),
+                (0, {"value": 0, "relation": "gte"}),
+                (0, {"value": False, "relation": "eq"}),
+                (0, None),
+            ),
+        ):
+            hits = self.response["hits"]["hits"][:count]
+            response = {
+                **self.response,
+                "hits": {"hits": hits, "total": total},
+            }
+            vector = [0.1] * 768 if branch == "vector" else None
+            with (
+                self.subTest(branch=branch, total=total),
+                patch.object(client, "_search", return_value=response),
+                self.assertRaises(ValueError),
+            ):
+                client._recall("water", {}, branch, vector)
+
+    def test_error_with_an_empty_list_is_not_a_success(self):
+        response = {
+            **self.response,
+            "error": {"type": "search_phase_execution_exception"},
+            "hits": {"hits": [], "total": {"value": 0, "relation": "eq"}},
+        }
+        with self.assertRaises(ValueError):
+            self.check_hits(response)
 
     def test_readiness_lookup_checks_the_sealed_dataset_by_id(self):
         client = object.__new__(index.IndexClient)
@@ -973,8 +1037,11 @@ class WithdrawnRecallTests(unittest.TestCase):
     """
 
     def setUp(self):
-        documents, metadata, self.indexed = [], {}, []
-        for number in range(1, 41):
+        self.build_index(40)
+
+    def build_index(self, size):
+        documents, metadata = [], {}
+        for number in range(1, size + 1):
             identifier = f"00000000-0000-4000-8000-{number:012d}"
             url = f"https://data.depositar.io/dataset/ranked-{number}"
             documents.append(
@@ -989,24 +1056,6 @@ class WithdrawnRecallTests(unittest.TestCase):
                 }
             )
             metadata[identifier] = condition_document("2025", "2025")
-            projected = index_fields.metadata(metadata[identifier], "a" * 64)
-            fields = {
-                index_fields.FIELD + "." + key: value
-                for key, value in projected.items()
-            }
-            source = {
-                **documents[-1],
-                index_fields.FIELD: projected,
-            }
-            flat = {
-                "_id": identifier,
-                "url": url,
-                "role": CATALOG_SEARCH_ROLE,
-                "label": CATALOG_LABEL,
-                "virtual_host": CATALOG_VIRTUAL_HOST,
-                **fields,
-            }
-            self.indexed.append((flat, source))
         self.bundle = SimpleNamespace(
             documents=documents,
             by_id={row["dataset_id"]: row for row in documents},
@@ -1014,40 +1063,14 @@ class WithdrawnRecallTests(unittest.TestCase):
             manifest_sha256="b" * 64,
             condition_metadata=metadata,
         )
+        self.indexed = list(indexed_documents(self.bundle))
         self.ids = [row["dataset_id"] for row in documents]
 
     def opensearch(self, _transport, _url, body, *, authorization):
-        outer = body["query"]["bool"]["filter"][0]
-        nested = body["query"]["bool"]["must"][0].get("nested")
-        inner = (
-            nested["query"]["knn"][index_fields.VECTOR_FIELD]["filter"]
-            if nested
-            else outer
-        )
-        passed = [
-            source
-            for flat, source in self.indexed
-            if evaluate(inner, flat) and evaluate(outer, flat)
-        ]
         index_name = _url.split("/")[-2] if _url else INDEX
-        return self.response(passed[: body["size"]], index_name=index_name)
+        return search_index(body, self.indexed, index_name)
 
-    @staticmethod
-    def response(sources, *, index_name=INDEX):
-        return {
-            "timed_out": False,
-            "_shards": {"total": 1, "successful": 1, "failed": 0},
-            "hits": {
-                "hits": [
-                    {
-                        "_index": index_name,
-                        "_score": 1.0 / rank,
-                        "_source": source,
-                    }
-                    for rank, source in enumerate(sources, 1)
-                ]
-            },
-        }
+    response = staticmethod(partial(index_response, index_name=INDEX))
 
     def client(self, withdrawn):
         client = index.IndexClient.__new__(index.IndexClient)
@@ -1061,15 +1084,52 @@ class WithdrawnRecallTests(unittest.TestCase):
         }
         return client
 
-    def recall(self, client, branch):
+    def recall(self, client, branch, conditions=None):
         vector = [0.1] * 768 if branch == "vector" else None
         area = {"place": "region:北部"} if client.area_ids is not None else {}
         with (
             patch.object(index, "read_secret", return_value="fixture"),
             patch.object(client, "json_request", side_effect=self.opensearch),
         ):
-            hits = client.retrieve("氣候", area, branch, vector)
+            hits = client.retrieve("氣候", conditions or area, branch, vector)
         return [identifier for identifier, _ in hits]
+
+    def give_metadata(self, position, date, file):
+        meta = condition_document(date, date, formats=[file])
+        self.bundle.condition_metadata[self.ids[position]] = meta
+        fields = index_fields.metadata(meta, self.bundle.bundle_id)
+        flat, source = self.indexed[position]
+        source[index_fields.FIELD] = fields
+        flat.update(
+            {f"{index_fields.FIELD}.{k}": v for k, v in fields.items()}
+        )
+
+    def test_filters_run_before_the_hundred_nearest_neighbours(self):
+        self.build_index(101)
+        year = CONDITIONS
+        both = {**year, "formats": formats(["CSV"])}
+        for conditions, unknown, withdrawn in (
+            (year, False, False),
+            (year, True, False),
+            (year, False, True),
+            (both, False, False),
+        ):
+            # With two conditions, each earlier dataset meets only one.
+            pdf = "2025" if conditions == both else "2020"
+            for i in range(0, 100, 2):
+                self.give_metadata(i, "2020", "CSV")
+                self.give_metadata(i + 1, pdf, "PDF")
+            excluded = ()
+            if withdrawn:
+                excluded = self.ids[:1]
+                self.give_metadata(0, "2025", "CSV")
+            self.give_metadata(100, None if unknown else "2025", "CSV")
+            for branch in ("lexical", "vector"):
+                with self.subTest(conditions=conditions, branch=branch):
+                    self.assertEqual(
+                        self.ids[-1:],
+                        self.recall(self.client(excluded), branch, conditions),
+                    )
 
     def test_withdrawn_top_documents_leave_every_slot_to_eligible_ones(self):
         # The twenty best-ranked documents fill a whole request.
@@ -1626,18 +1686,9 @@ class IndexPipelineTests(unittest.TestCase):
             {"formats": formats(["CSV"])},
             {**CONDITIONS, "formats": formats(["CSV"], exclude=["ZIP"])},
         ):
-            calls = []
-
-            class Client:
-                by_id = MappingProxyType({row["dataset_id"]: row})
-
-                def embed(self, queries):
-                    self.queries = queries
-                    return [[1.0] * 768 for _ in queries]
-
-                def retrieve(self, query, received_conditions, branch, vector):
-                    calls.append((query, received_conditions, branch, vector))
-                    return [(row["dataset_id"], 1.0)]
+            client = RecordingIndex(
+                [row], lambda query, branch: [row["dataset_id"]]
+            )
 
             with (
                 self.subTest(conditions=conditions),
@@ -1645,7 +1696,7 @@ class IndexPipelineTests(unittest.TestCase):
                 patch.object(
                     index, "catalog_display_metadata", return_value={}
                 ),
-                patch.object(index, "IndexClient", return_value=Client()),
+                patch.object(index, "IndexClient", return_value=client),
             ):
                 result = index.retrieve_from_index(
                     {
@@ -1669,10 +1720,13 @@ class IndexPipelineTests(unittest.TestCase):
                     [row["dataset_id"]], [r["dataset_id"] for r in found.rows]
                 )
                 self.assertCountEqual(
-                    [("氣候", "lexical"), ("氣候", "vector")],
-                    [(call[0], call[2]) for call in calls],
+                    [
+                        ("embed", ("氣候",)),
+                        ("lexical", "氣候", conditions),
+                        ("vector", "氣候", conditions, 0.0),
+                    ],
+                    client.calls,
                 )
-                self.assertTrue(all(call[1] == conditions for call in calls))
                 self.assertEqual(
                     ["opensearch-bm25", "opensearch-knn"],
                     found.rows[0]["searchers"],
@@ -1708,25 +1762,13 @@ class IndexPipelineTests(unittest.TestCase):
             manifest_sha256="b" * 64,
             condition_metadata={key: condition_document() for key in by_id},
         )
-        calls = []
 
-        class Client:
-            def embed(self, queries):
-                calls.append(("embed", tuple(queries)))
-                return [[float(i)] * 768 for i in range(len(queries))]
+        def hits(query, branch):
+            if query == "空氣品質":
+                return [rows[1]["dataset_id"]] if branch == "lexical" else []
+            return [rows[0]["dataset_id"]]
 
-            def retrieve(self, query, conditions, branch, vector):
-                calls.append((query, branch, vector and vector[0]))
-                if query == "空氣品質" and branch == "lexical":
-                    return [(rows[1]["dataset_id"], 3.0)]
-                return (
-                    []
-                    if query == "空氣品質"
-                    else [(rows[0]["dataset_id"], 1.0)]
-                )
-
-        client = Client()
-        client.by_id = by_id
+        client = RecordingIndex(rows, hits)
         with (
             patch.object(index, "sealed_bundle", return_value=bundle),
             patch.object(index, "catalog_display_metadata", return_value={}),
@@ -1747,12 +1789,12 @@ class IndexPipelineTests(unittest.TestCase):
         self.assertCountEqual(
             [
                 ("embed", ("air quality", "空氣品質")),
-                ("air quality", "lexical", None),
-                ("air quality", "vector", 0.0),
-                ("空氣品質", "lexical", None),
-                ("空氣品質", "vector", 1.0),
+                ("lexical", "air quality", {}),
+                ("vector", "air quality", {}, 0.0),
+                ("lexical", "空氣品質", {}),
+                ("vector", "空氣品質", {}, 1.0),
             ],
-            calls,
+            client.calls,
         )
         # The envelope still identifies the user's own query.
         found = ValidatedSearch.from_report(

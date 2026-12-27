@@ -71,7 +71,7 @@ function resultView(
   const canChoosePlace = message === conditionTurn;
   return {
     result,
-    sections: resultSections(search, result.comparison_visible_count),
+    sections: resultSections(search, result.comparison_visible_count, result),
     current,
     replaced,
     summaryLink: link,

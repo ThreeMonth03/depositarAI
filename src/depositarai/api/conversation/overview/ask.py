@@ -163,7 +163,10 @@ class Summary:
         if request.catalog_manifest_sha256 != self.settings.manifest_sha256:
             raise ValueError("overview catalog mismatch")
         return select_datasets(
-            request.dataset_ids, sealed_bundle(self.settings), self.settings
+            request.dataset_ids,
+            sealed_bundle(self.settings),
+            self.settings,
+            request.place,
         )
 
     def check_eligibility(self):

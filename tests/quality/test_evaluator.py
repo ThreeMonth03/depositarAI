@@ -1149,6 +1149,36 @@ class RelevanceQualityTests(unittest.TestCase):
         self.assertEqual(1, scored["undetermined_count"])
         self.assertEqual(1, scored["top5"]["judged_count"])
 
+    def test_failed_calls_and_uncertainty_stay_separate_from_misses(self):
+        for count in (0, 3):
+            value, _ = self.assessed_turn(
+                "water-quality-photo-evidence",
+                ["invalid_reply", "timeout", "undetermined"],
+                count,
+            )
+            report, row = self.evaluate_turn(value)
+            self.assertEqual("incomplete", report["status"])
+            scored = row["relevance"]
+            self.assertEqual("incomplete", scored["review_status"])
+            self.assertEqual("invalid_reply", scored["top5"]["first_verdict"])
+            self.assertEqual(0, scored["judged_count"])
+            self.assertIsNone(scored["false_positive_count"])
+            self.assertIsNone(scored["false_negative_count"])
+            for name in ("invalid_reply", "timeout", "undetermined"):
+                key = name + "_count"
+                self.assertEqual(1, scored[key])
+                self.assertEqual(1, report["relevance_summary"][key])
+
+    def test_failed_call_keeps_a_partial_review_incomplete(self):
+        value, _ = self.assessed_turn(
+            "water-quality-photo-evidence", ["relevant", "timeout"], 2
+        )
+        report, row = self.evaluate_turn(value)
+        self.assertEqual("incomplete", report["status"])
+        self.assertIn("relevance_review_incomplete", row["issues"])
+        self.assertEqual(1, row["relevance"]["judged_count"])
+        self.assertEqual(0, row["relevance"]["false_positive_count"])
+
     def test_forest_first_card_and_top_five_regression_fails_acceptance(self):
         case = "forest-survey-pdf-top-five"
         judgments = dict(zip(IDS, ["relevant"] + ["irrelevant"] * 6))

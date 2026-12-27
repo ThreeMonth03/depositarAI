@@ -39,7 +39,11 @@ from depositarai.catalog.build import (
     storage,
 )
 from depositarai.catalog.bundle import CatalogBundle
-from depositarai.catalog.coverage import file_years, title_coverage
+from depositarai.catalog.coverage import (
+    file_years,
+    filename_periods,
+    title_coverage,
+)
 from depositarai.catalog.document import validate_document
 from depositarai.catalog.errors import BundleError
 from depositarai.catalog.layout import DOCUMENTS_NAME
@@ -2084,6 +2088,28 @@ class CatalogBundleTests(unittest.TestCase):
                 (Path(result_b["bundle_path"]) / name).read_bytes(), expected
             )
 
+    def test_lost_rename_reply_preserves_the_published_bundle(self):
+        source = self.write_jsonl([_dataset()])
+        rename = storage.rename_noreplace
+
+        def lose_reply(*args):
+            rename(*args)
+            raise OSError("lost reply")
+
+        with (
+            mock.patch.object(storage, "rename_noreplace", lose_reply),
+            self.assertRaises(OSError),
+        ):
+            builder.build_bundle(source, self.output)
+
+        [published] = self.output.glob("sha256-*")
+        self.assertEqual(0o500, stat.S_IMODE(published.stat().st_mode))
+        retry = builder.build_bundle(source, self.output)
+        self.assertFalse(retry["created"])
+        CatalogBundle.load(
+            published, expected_manifest_sha256=retry["manifest_sha256"]
+        )
+
     def test_ceph_compatible_publish_is_fail_closed_and_idempotent(self):
         source = self.write_jsonl([_dataset()], "ceph.jsonl")
         with mock.patch.object(
@@ -3118,6 +3144,16 @@ class TitleCoverageTests(unittest.TestCase):
     def coverage(self, title: str, modified: str = "2026-06-01T00:00:00"):
         found = title_coverage(title, modified)
         return None if found is None else (found["start"], found["end"])
+
+    def test_file_ranges_include_the_interior_but_separate_years_do_not(self):
+        for join in ("-", "~", "至"):
+            with self.subTest(join=join):
+                periods = filename_periods([f"2015{join}2020.csv"], "2024")
+                self.assertIn((2015, 2020), periods)
+        for names in (["2015.csv", "2020.csv"], ["2015_2020.csv"]):
+            self.assertEqual(
+                {(2015, 2015), (2020, 2020)}, filename_periods(names, "2024")
+            )
 
     def test_other_catalogs_keep_the_precision_of_four_digit_dates(self):
         with mock.patch("depositarai.catalog.coverage.SITE") as site:

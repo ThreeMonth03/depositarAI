@@ -75,6 +75,7 @@ test("the page needs no line of its own for a condition of the table", async ({
     await box.fill("值 5");
     await expect(list.getByRole("checkbox")).toHaveCount(2);
     await expect(list.getByRole("checkbox", { checked: true })).toHaveCount(1);
+    await byName(page, "取消").click();
   }
 
   const zh = Object.values(choices.zh.catalogNames);
@@ -341,7 +342,7 @@ for (const language of ["zh-TW", "en"] as const)
         await capture("closed");
 
         const phone = width < 640;
-        const name = phone ? /^(更多篩選|More filters)/ : text.more;
+        const name = phone ? /^(篩選|Filters)/ : text.more;
         await row.getByRole("button", { name, exact: !phone }).click();
         const other = row.getByRole("button", {
           name: text.other,

@@ -47,6 +47,21 @@ export const newSession = {
   max_turns: 20,
 } satisfies PublicSession;
 
+/** The answer to a read of a search that the site no longer has. */
+export const expiredSession = {
+  status: 410,
+  json: { error: { code: "session_expired" } },
+};
+
+/** Let the site say that a search is over when the page asks. */
+export async function expireWhenDue(page: Page) {
+  await page.route("**/api/session", (route) =>
+    route.request().method() === "GET"
+      ? route.fulfill(expiredSession)
+      : route.fallback(),
+  );
+}
+
 export const rejectedReply = {
   version: 1,
   context_used: { reference_date: "2026-10-14", timezone: "Asia/Taipei" },

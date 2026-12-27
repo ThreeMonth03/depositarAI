@@ -8,31 +8,38 @@ import asyncio
 import json
 import unittest
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
-from typing import ClassVar
 from unittest.mock import patch
 
+from depositarai.api.conversation import cues
 from depositarai.api.conversation.engine import ConversationEngine
 from depositarai.api.conversation.wire.condition_edits import (
     ConditionEditRequest,
 )
-from depositarai.api.retrieval import index
+from depositarai.api.retrieval import index, retrieval_backend
+from depositarai.api.retrieval.candidates import SearchHints
 from depositarai.api.retrieval.retrieval_backend import RetrievalBackend
-from depositarai.api.shared.backend_contract import BackendFailure
+from depositarai.api.retrieval.schemas import RetrievalRequest
+from depositarai.api.shared.backend_contract import (
+    BackendFailure,
+    CallDeadline,
+)
 from depositarai.api.shared.config import Settings
-from depositarai.catalog import steps
+from depositarai.catalog import embedding, steps
 from depositarai.catalog.build import identity
 from depositarai.catalog.choices import CKAN_CHOICES
 from depositarai.catalog.index_name import catalog_index
 from depositarai.catalog.resources import publisher_url
-from depositarai.conditions import index_fields
+from depositarai.reranker.contract import rank_scores
 from tests.support.conversation_http import ConversationHTTPCase
 from tests.support.dataset_fixtures import ConversationFixture, formats
 from tests.support.sealed_catalog_fixture import (
     SealedCatalogFixture,
     _record,
-    evaluate,
+    indexed_documents,
+    search_index,
 )
 
 # The licence of each dataset, and whether the site calls it open.
@@ -47,39 +54,36 @@ LICENCES = {
 
 
 class IndexServer(index.IndexClient):
-    requests: ClassVar[list] = []
+    embedding_transport = object()
 
-    def __init__(self, bundle, excluded):
+    def __init__(self, bundle, excluded, *, recorder):
         self.bundle, self.excluded = bundle, excluded
         self.binding = {"index": catalog_index(bundle.bundle_id)}
-        self.by_id = {row["dataset_id"]: row for row in bundle.documents}
+        self.by_id = bundle.by_id
+        self.recorder = recorder
 
-    def embed(self, queries):
-        return [[0.1] * 768 for _ in queries]
+    def json_request(
+        self, transport, url, payload=None, *, authorization=None
+    ):
+        if url.endswith("/api/tags"):
+            return {
+                "models": [
+                    {"name": embedding.MODEL, "digest": embedding.MODEL_DIGEST}
+                ]
+            }
+        assert url.endswith("/api/embed")
+        inputs = payload["input"]
+        self.recorder.embeddings.append(inputs)
+        return {
+            "model": embedding.MODEL,
+            "embeddings": [[0.1] * embedding.DIMENSIONS for _ in inputs],
+        }
 
     def _search(self, body):
-        self.requests.append(body)
-        outer = body["query"]["bool"]
-        filters = [*outer["filter"]]
-        if vector := outer.get("must", [{}])[0].get("nested"):
-            knn = vector["query"]["knn"][index_fields.VECTOR_FIELD]
-            filters.append(knn["filter"])
-        hits = []
-        for key, row in self.by_id.items():
-            metadata = self.bundle.condition_metadata[key]
-            fields = index_fields.metadata(metadata, self.bundle.bundle_id)
-            source = json.loads(json.dumps(dict(row), default=list))
-            flat = {f"{index_fields.FIELD}.{k}": v for k, v in fields.items()}
-            flat |= {**source, "_id": key}
-            if all(evaluate(query, flat) for query in filters):
-                source[index_fields.FIELD] = fields
-                hit = {"_index": self.binding["index"], "_source": source}
-                hits.append(hit | {"_score": 1.0})
-        return {
-            "timed_out": False,
-            "_shards": {"total": 1, "successful": 1, "failed": 0},
-            "hits": {"hits": hits[: body["size"]]},
-        }
+        self.recorder.requests.append(body)
+        return search_index(
+            body, indexed_documents(self.bundle), self.binding["index"]
+        )
 
 
 class RealRetrieval(ConversationFixture):
@@ -92,15 +96,31 @@ class RealRetrieval(ConversationFixture):
     def __init__(self, settings):
         super().__init__()
         self.worker = RetrievalBackend(settings=settings)
+        self.requests = []
+        self.embeddings = []
 
     async def call(self, operation, payload, timeout):
-        if operation in self.operations:
-            self.record(operation, payload, timeout)
-            return self.worker.dispatch(operation, payload)
-        return await super().call(operation, payload, timeout)
+        if operation not in self.operations and operation != "rerank":
+            return await super().call(operation, payload, timeout)
+        self.record(operation, payload, timeout)
+        if operation == "rerank":
+            return rank_scores([1.0] * len(payload["passages"]))
+        return self.worker._exchange(operation, json.dumps(payload).encode())
 
 
-class ChoiceSearchTests(ConversationHTTPCase):
+class SealedSearch(unittest.TestCase):
+    settings = Settings(
+        "a" * 40, "b" * 64, Path("catalog"), Path("key"), True, 20
+    )
+
+    def setUp(self):
+        super().setUp()
+
+        async def in_memory(function, *args, **kwargs):
+            return function(*args, **kwargs)
+
+        self.enterContext(patch("asyncio.to_thread", in_memory))
+
     def publish(self, records, *, recipe=identity.RECIPE_VERSION):
         """Search these CKAN records from now on."""
         rows = [
@@ -120,7 +140,81 @@ class ChoiceSearchTests(ConversationHTTPCase):
             manifest_sha256=built.manifest_sha256,
         )
         self.backend = RealRetrieval(self.settings)
-        self.enterContext(patch.object(index, "IndexClient", IndexServer))
+        self.enterContext(
+            patch.object(
+                index,
+                "IndexClient",
+                partial(IndexServer, recorder=self.backend),
+            )
+        )
+        self.enterContext(
+            patch.object(index, "service_address", return_value="")
+        )
+        self.engine = ConversationEngine(self.settings, self.backend)
+        self.engine.search.facets.bundle = built.bundle
+        self.requests = self.backend.requests
+        self.addCleanup(index.area_members.cache_clear)
+
+
+class AlternativeTests(SealedSearch):
+    def test_excluded_versions_cannot_supply_alternatives(self):
+        def dataset(name, title):
+            return {
+                "title": title,
+                "organization": {"title": name, "id": name, "name": name},
+            }
+
+        self.publish(
+            {
+                "one": dataset("bay", "Nova 5.0 translations"),
+                "two": dataset("hill", "Nova 4.2 translations"),
+                "three": dataset("city", "Nova 5.0 translations"),
+            }
+        )
+        request = RetrievalRequest(
+            query="Nova translations",
+            conditions={"publisher": formats(["bay"])},
+        )
+        exclude = cues.version_exclusion("Find Nova 5.0 docs, not 4.x builds")
+        reply = asyncio.run(
+            self.engine.search.search(
+                request, "a" * 32, hints=SearchHints(exclude_version=exclude)
+            )
+        )
+        self.assertEqual(["city"], reply["alternatives"]["publisher"])
+
+    def test_a_second_publisher_costs_no_further_index_request(self):
+        def dataset(name, title):
+            return {
+                "title": title,
+                "organization": {"title": name, "id": name, "name": name},
+            }
+
+        self.publish(
+            {
+                "one": dataset("bay", "Rain"),
+                "two": dataset("hill", "Rain"),
+                "three": dataset("city", "Sun"),
+            }
+        )
+        request = RetrievalRequest(
+            query="Rain", conditions={"publisher": formats(["bay"])}
+        )
+        reply = asyncio.run(self.engine.search.search(request, "a" * 32))
+        self.assertEqual(2, len(self.requests))
+        operations = [op for op, _, _ in self.backend.calls]
+        self.assertEqual(
+            ["retrieve", "condition_states", "rerank"], operations
+        )
+        self.assertEqual(
+            [{"value": "bay", "count": 1}], reply["facets"]["publisher"]
+        )
+        self.assertEqual(["hill"], reply["alternatives"]["publisher"])
+
+
+class ChoiceSearchTests(SealedSearch, ConversationHTTPCase):
+    def publish(self, records, *, recipe=identity.RECIPE_VERSION):
+        super().publish(records, recipe=recipe)
         # The labels of the catalog are loaded here.
         self.client = self.facet_test_client()
 
@@ -179,6 +273,41 @@ class ChoiceSearchTests(ConversationHTTPCase):
             name = card["url"].rsplit("/", 1)[-1]
             names[card["condition_status"]].add(name)
         return names["match"], names["unknown"]
+
+    def test_incomplete_index_pages_cannot_become_empty_answers(self):
+        self.publish({"one": {}})
+        self.backend.english = {"topic_en": ["water"]}
+        original = IndexServer._search
+
+        def search(client, body):
+            vector = "nested" in body["query"]["bool"]["must"][0]
+            reply = original(client, body)
+            if vector in broken:
+                reply["hits"]["hits"] = []
+                reply.update(fault)
+            return reply
+
+        with patch.object(IndexServer, "_search", search):
+            for fault in (
+                {"timed_out": True},
+                {"_shards": {"total": 2, "successful": 1, "failed": 1}},
+                {"error": {"type": "unavailable"}},
+                {},
+            ):
+                for broken in ({False}, {True}, {True, False}):
+                    with self.subTest(fault=fault, broken=broken):
+                        reply = self.send()
+                        if False in broken:
+                            self.assertEqual(503, reply.status_code)
+                            self.assertIsNone(reply.json()["search"])
+                        else:
+                            self.assertEqual(200, reply.status_code)
+                            result = reply.json()["search"]
+                            self.assertEqual(1, len(result["cards"]))
+                            self.assertIn(
+                                "vector_recall_unavailable",
+                                result["warnings"],
+                            )
 
     def test_every_choice_leaves_out_the_other_datasets(self):
         for choice in CKAN_CHOICES:
@@ -325,26 +454,99 @@ class ChoiceSearchTests(ConversationHTTPCase):
                 )
 
 
-class FilterSuggestionTests(unittest.TestCase):
-    def publish(self, records):
-        built = SealedCatalogFixture(
-            _record(number, name) | record
-            for number, (name, record) in enumerate(records.items(), 1)
-        )
-        self.addCleanup(built.close)
-        settings = Settings(
-            "a" * 40, built.manifest_sha256, built.path, Path("key"), True, 20
-        )
-        self.backend = RealRetrieval(settings)
-        self.engine = ConversationEngine(settings, self.backend)
-        self.enterContext(patch.object(index, "IndexClient", IndexServer))
+MAP = "bbox:121.0000000,24.0000000,122.0000000,25.0000000"
 
-        async def in_memory(function, *args, **kwargs):
-            return function(*args, **kwargs)
 
-        self.enterContext(patch("asyncio.to_thread", in_memory))
-        self.requests = []
-        self.enterContext(patch.object(IndexServer, "requests", self.requests))
+class FilterSuggestionTests(SealedSearch):
+    def test_each_condition_only_removes_proven_misses_before_ranking(self):
+        inside = {
+            "start_time": "2020",
+            "end_time": "2020",
+            "spatial": {"type": "Point", "coordinates": [121.5, 24.5]},
+            "language": ["eng"],
+        }
+        self.publish(
+            {
+                "first": inside,
+                "outside": {
+                    "start_time": "2017",
+                    "end_time": "2017",
+                    "spatial": {"type": "Point", "coordinates": [130, 24.5]},
+                    "language": ["zho"],
+                    "organization": {
+                        "id": "bay",
+                        "name": "bay",
+                        "title": "Bay",
+                    },
+                    "license_id": "cc-zero",
+                    "license_title": "CC0",
+                    "resources": [
+                        {"format": "PDF", "url": "https://example.org/a.pdf"}
+                    ],
+                },
+                "second": inside,
+                "unknown": {
+                    "organization": None,
+                    "license_id": "notspecified",
+                    "license_title": "",
+                    "resources": [{"name": "readings", "format": ""}],
+                },
+            }
+        )
+        ranker = self.engine.search.reranker
+        with patch.object(
+            ranker, "rerank_candidates", wraps=ranker.rerank_candidates
+        ) as rank:
+            state = {"topic": "water"}
+            baseline = self.search(state)["cards"]
+            keys = [card["dataset_id"] for card in baseline]
+            self.assertEqual([_record(n, "")["id"] for n in range(1, 5)], keys)
+            # The last record has no publisher and is known to have no
+            # downloadable file. Its other facts are unconfirmed.
+            for field, value, last in (
+                ("formats", formats(["CSV"]), "unknown"),
+                ("time", {"start": "2020", "end": "2020"}, "unknown"),
+                ("place", MAP, "unknown"),
+                ("publisher", formats(["研究室"]), "outside"),
+                ("licence", formats(["cc-by"]), "unknown"),
+                ("language", formats(["eng"]), "unknown"),
+                ("file_access", formats(["none"]), "match"),
+            ):
+                with self.subTest(field):
+                    self.requests.clear()
+                    cards = self.search({**state, field: value})["cards"]
+                    if field == "place":
+                        lookups = [
+                            b for b in self.requests if b["_source"] is False
+                        ]
+                        self.assertEqual(1, len(lookups))
+                    expected = [keys[0], keys[2]]
+                    statuses = ["match", "match"]
+                    if last != "outside":
+                        expected.append(keys[3])
+                        statuses.append(last)
+                    rows = rank.call_args.args[1].rows
+                    # Map recall reads the unlocated rows first, then the
+                    # in-area list. Both lists preserve their own order.
+                    before_rank = (
+                        expected[-1:] + expected[:-1]
+                        if field == "place"
+                        else expected
+                    )
+                    self.assertEqual(
+                        before_rank, [r["dataset_id"] for r in rows]
+                    )
+                    self.assertEqual(
+                        expected, [c["dataset_id"] for c in cards]
+                    )
+                    self.assertEqual(
+                        statuses,
+                        [card["condition_status"] for card in cards],
+                    )
+                    self.assertEqual(
+                        [{field: c["condition_status"]} for c in cards],
+                        [c["condition_parts"] for c in cards],
+                    )
 
     def search(self, state, **kwargs):
         request = ConditionEditRequest(
@@ -409,13 +611,15 @@ class FilterSuggestionTests(unittest.TestCase):
             "publisher": formats(["研究室"]),
         }
         search = self.search(state)
+        access, publisher = search["filter_suggestions"]
         self.assertEqual(
-            [
-                {"group": "file_access_include", "count": 3},
-                {"group": "publisher_include", "count": 1},
-            ],
-            search["filter_suggestions"],
+            ("file_access_include", 2), (access["group"], access["count"])
         )
+        self.assertEqual(
+            ("publisher_include", 1), (publisher["group"], publisher["count"])
+        )
+        self.assertTrue(access["example"]["url"].endswith("/title"))
+        self.assertTrue(publisher["example"]["url"].endswith("/other"))
         self.assertEqual(3, len(self.requests))
         self.assertEqual(
             1, sum(op == "rerank" for op, *_ in self.backend.calls)
@@ -445,8 +649,10 @@ class FilterSuggestionTests(unittest.TestCase):
         self.assertEqual("file_access_include", access["group"])
         self.assertEqual(3, access["count"])
         self.assertEqual(["none"], access["example"]["values"])
-        self.assertEqual({"group": "publisher_include", "count": 2}, publisher)
-        self.assertEqual({"group": "language_include", "count": 1}, language)
+        self.assertEqual(2, publisher["count"])
+        self.assertTrue(publisher["example"]["url"].endswith("/a"))
+        self.assertEqual(1, language["count"])
+        self.assertEqual(["zho"], language["example"]["values"])
         state["topic"] = "rainfall"
         self.assertEqual([], self.search(state)["filter_suggestions"])
 
@@ -499,6 +705,11 @@ class FilterSuggestionTests(unittest.TestCase):
         )
         self.assertEqual(3, len(self.requests))
         self.assertNotIn("aggs", self.requests[-1])
+        self.assertEqual(4, sum("example" in item for item in offers))
+        ids = self.requests[-1]["query"]["bool"]["filter"][-1]["ids"]["values"]
+        self.assertEqual(11, len(ids))
+        self.assertEqual(11, len(set(ids)))
+        self.assertNotIn(_record(1, "a")["id"], ids)
 
     def test_partial_or_wrong_examples_do_not_discard_counts(self):
         self.publish({"one": {"title": "Water"}})
@@ -507,14 +718,16 @@ class FilterSuggestionTests(unittest.TestCase):
 
         def broken(client, body):
             response = original(client, body)
-            if body["size"] == 3:
+            if "should" in body["query"]["bool"]:
+                if defect == "timeout":
+                    raise TimeoutError
                 if defect == "partial":
                     response["timed_out"] = True
                 else:
                     response["hits"]["hits"][0]["_source"]["url"] = "bad"
             return response
 
-        for defect in ("partial", "wrong"):
+        for defect in ("partial", "wrong", "timeout"):
             with (
                 self.subTest(defect=defect),
                 patch.object(IndexServer, "_search", broken),
@@ -613,12 +826,36 @@ class FilterSuggestionTests(unittest.TestCase):
             "formats": formats(["CSV"]),
             "publisher": formats(["別處"]),
         }
-        self.assertEqual(
-            [{"group": "all", "count": 1}],
-            self.search(state)["filter_suggestions"],
-        )
+        (offer,) = self.search(state)["filter_suggestions"]
+        self.assertEqual(("all", 1), (offer["group"], offer["count"]))
+        self.assertEqual("Water", offer["example"]["title"])
+        self.assertEqual(3, len(self.requests))
         state["topic"] = "snow"
         self.assertEqual([], self.search(state)["filter_suggestions"])
+
+    def test_three_double_misses_cannot_hide_the_fourth_dataset(self):
+        self.publish(
+            {
+                **{
+                    name: {"title": "Water", "resources": []} for name in "abc"
+                },
+                "fourth": {"title": "Water station"},
+            }
+        )
+        state = {
+            "topic": "water",
+            "formats": formats(["CSV"]),
+            "publisher": formats(["別處"]),
+        }
+        (offer,) = self.search(state)["filter_suggestions"]
+        self.assertEqual("publisher_include", offer["group"])
+        self.assertEqual(1, offer["count"])
+        self.assertEqual("Water station", offer["example"]["title"])
+        self.assertEqual(3, len(self.requests))
+        self.assertEqual(
+            [_record(4, "fourth")["id"]],
+            self.requests[-1]["query"]["bool"]["filter"][-1]["ids"]["values"],
+        )
 
     def test_examples_follow_topic_rank_and_require_one_proven_miss(self):
         pdf = {
@@ -701,10 +938,9 @@ class FilterSuggestionTests(unittest.TestCase):
             "formats": formats(["PDF"]),
             "time": {"start": "2022", "end": "2022"},
         }
-        self.assertEqual(
-            [{"group": "all", "count": 1}],
-            self.search(state)["filter_suggestions"],
-        )
+        (offer,) = self.search(state)["filter_suggestions"]
+        self.assertEqual(("all", 1), (offer["group"], offer["count"]))
+        self.assertEqual("Water", offer["example"]["title"])
         del state["formats"]
         self.assertEqual([], self.search(state)["filter_suggestions"])
 
@@ -716,31 +952,93 @@ class FilterSuggestionTests(unittest.TestCase):
             }
         )
         state = {"topic": "台北", "publisher": formats(["研究室"])}
-        self.assertEqual(
-            [{"group": "publisher_include", "count": 1}],
-            self.search(state)["filter_suggestions"],
-        )
+        (offer,) = self.search(state)["filter_suggestions"]
+        self.assertEqual("publisher_include", offer["group"])
+        self.assertEqual(1, offer["count"])
+        self.assertEqual("臺北", offer["example"]["title"])
 
-    def test_two_cards_but_not_three(self):
+    def test_a_shown_dataset_cannot_illustrate_an_additional_match(self):
+        self.publish({"one": {"title": "Water"}})
+        bundle = self.engine.search.facets.bundle
+        reply = self.backend.worker.dispatch(
+            "filter_suggestions",
+            {
+                "topic": "water",
+                "translation": None,
+                "conditions": {"formats": formats(["PDF"])},
+                "withdrawn": [],
+                "shown": list(bundle.by_id),
+            },
+        )
+        self.assertEqual([], reply["suggestions"])
+
+    def test_short_list_ignores_unknown_years_in_the_gain(self):
+        self.publish(
+            {
+                "shown": {
+                    "title": "Water",
+                    "start_time": "2022",
+                    "end_time": "2022",
+                },
+                "unknown": {"title": "Water"},
+                "outside": {
+                    "title": "Water",
+                    "start_time": "2019",
+                    "end_time": "2019",
+                },
+            }
+        )
+        state = {"topic": "water", "time": {"start": "2022", "end": "2022"}}
+        (offer,) = self.search(state, top_k=1)["filter_suggestions"]
+        self.assertEqual(("time", 1), (offer["group"], offer["count"]))
+        self.assertTrue(offer["example"]["url"].endswith("/outside"))
+
+    def test_example_lookup_reserves_half_the_remaining_budget(self):
+        self.publish({"one": {"title": "Water"}})
+        with (
+            patch.object(CallDeadline, "remaining", return_value=8),
+            patch.object(retrieval_backend, "CallDeadline") as child,
+        ):
+            child.return_value.run.return_value = []
+            search = CallDeadline(10).run(
+                self.search, {"topic": "water", "formats": formats(["PDF"])}
+            )
+        child.assert_called_once_with(4)
+        (offer,) = search["filter_suggestions"]
+        self.assertEqual(1, offer["count"])
+        self.assertNotIn("example", offer)
+
+    def test_short_lists_count_only_new_matches_across_the_catalog(self):
         self.publish(
             {
                 "one": {"title": "Typhoons"},
                 "two": {"title": "Typhoons"},
-                "three": {"title": "Typhoons", "organization": None},
+                "three": {"title": "Typhoons"},
+                **{
+                    f"row-{i}": {"title": "Typhoons", "organization": None}
+                    for i in range(21)
+                },
             }
         )
         state = {"topic": "typhoons", "publisher": formats(["研究室"])}
-        for size in (2, 3):
+        for size in (1, 2, 3):
             self.requests.clear()
             search = self.search(state, top_k=size)
-            self.assertEqual(2, len(search["cards"]))
+            self.assertEqual(size, len(search["cards"]))
             self.assertEqual(3, len(self.requests))
-            self.assertNotIn("example", search["filter_suggestions"][0])
+            (offer,) = search["filter_suggestions"]
+            self.assertEqual(21, offer["count"])
+            self.assertTrue(offer["example"]["url"].endswith("/row-0"))
+            ids = self.requests[-1]["query"]["bool"]["filter"][-1]
+            self.assertEqual(3, len(ids["ids"]["values"]))
+            for card in search["cards"]:
+                self.assertNotIn(card["dataset_id"], ids["ids"]["values"])
         self.requests.clear()
         search = self.search(
-            {"topic": "typhoons", "formats": formats(exclude=["PDF"])}
+            {"topic": "typhoons", "formats": formats(exclude=["PDF"])},
+            top_k=4,
         )
-        self.assertEqual(3, len(search["cards"]))
+        self.assertEqual(4, len(search["cards"]))
         self.assertNotIn("filter_suggestions", search)
         self.assertEqual(2, len(self.requests))
 
@@ -768,16 +1066,16 @@ class FilterSuggestionTests(unittest.TestCase):
         self.assertEqual(2, suggestion["count"])
         self.assertEqual(["CSV"], suggestion["example"]["resource_formats"])
         state["formats"] = formats(exclude=["CSV"])
+        (offer,) = self.search(state)["filter_suggestions"]
         self.assertEqual(
-            [{"group": "formats_exclude", "count": 1}],
-            self.search(state)["filter_suggestions"],
+            ("formats_exclude", 2), (offer["group"], offer["count"])
         )
+        self.assertEqual(["CSV"], offer["example"]["resource_formats"])
         state["formats"] = formats(["JSON"], exclude=["PDF"])
         state["publisher"] = formats(["別處"])
-        self.assertEqual(
-            [{"group": "all", "count": 3}],
-            self.search(state)["filter_suggestions"],
-        )
+        (offer,) = self.search(state)["filter_suggestions"]
+        self.assertEqual(("all", 3), (offer["group"], offer["count"]))
+        self.assertTrue(offer["example"]["url"].endswith("/csv"))
 
     def test_translated_topic_and_excluded_side(self):
         resource = _record(1, "a")["resources"][0]
@@ -801,10 +1099,11 @@ class FilterSuggestionTests(unittest.TestCase):
         search = self.search(
             state, retrieval_text={"query": "typhoons", "query_zh": "颱風"}
         )
+        (offer,) = search["filter_suggestions"]
         self.assertEqual(
-            [{"group": "formats_exclude", "count": 1}],
-            search["filter_suggestions"],
+            ("formats_exclude", 1), (offer["group"], offer["count"])
         )
+        self.assertTrue(offer["example"]["url"].endswith("/both"))
         self.assertEqual(5, len(self.requests))
         clauses = self.requests[-1]["query"]["bool"]["should"][0]["bool"][
             "should"
@@ -848,3 +1147,7 @@ class FilterSuggestionTests(unittest.TestCase):
         self.assertNotIn("filter_suggestions", search)
         self.assertEqual({first, second}, ids)
         self.assertEqual([([first], 2)], observed)
+        self.assertEqual(
+            [_record(n, "a")["id"] for n in (2, 3)],
+            self.requests[-1]["query"]["bool"]["filter"][-1]["ids"]["values"],
+        )

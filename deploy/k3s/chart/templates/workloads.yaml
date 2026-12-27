@@ -46,7 +46,9 @@
 {{- $_ := set $web.env "WEB_SUMMARY_MODE_FILE" "/etc/depositar-public-entry-mode/current/summary" }}
 {{- end }}
 {{- range $name, $_ := .Values.requests }}
-{{- if not (or (hasKey $contracts $name) (eq $name "frontMachineListener")) }}
+{{- if eq $name "office-origin" }}
+{{- $_ := set $faults "Use requests.frontMachineListener for the listener." true }}
+{{- else if not (or (hasKey $contracts $name) (eq $name "frontMachineListener")) }}
 {{- $reason := "requests names an unknown container. Check the names in workloads.yaml." }}
 {{- $_ := set $faults $reason true }}
 {{- end }}

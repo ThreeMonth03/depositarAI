@@ -232,11 +232,11 @@ def _ranked_query(
 
 
 def removal_examples_query(
-    bundle_id: str, forms: Sequence[str], topic_ids: Sequence[str]
+    bundle_id: str, forms: Sequence[str], candidate_ids: Sequence[str]
 ):
-    """Rank up to three examples among the catalog's topic matches."""
+    """Rank the bounded candidates together, including zero-score matches."""
     return {
-        "size": 3,
+        "size": len(candidate_ids),
         "timeout": "10s",
         "track_total_hits": False,
         "query": {
@@ -244,7 +244,7 @@ def removal_examples_query(
                 "filter": [
                     catalog_filter(bundle_id),
                     condition_filter({}),
-                    one_of(topic_ids),
+                    one_of(candidate_ids),
                 ],
                 "should": [
                     _ranked_query("topic", forms[0], None, {}, (), forms[1:])

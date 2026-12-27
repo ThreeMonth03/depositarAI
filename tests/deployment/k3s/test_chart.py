@@ -747,6 +747,8 @@ def schema_properties(field, definitions):
         if "$ref" in part:
             name = part["$ref"].split("/")[-1]
             children.update(definitions[name].get("properties", {}))
+    for part in field.get("anyOf", []):
+        children.update(part.get("properties", {}))
     return children | field.get("properties", {})
 
 
@@ -783,7 +785,7 @@ class _OwnerCheck:
     def has_choice(self, field):
         if not isinstance(field, dict) or "x-owner" in field:
             return False
-        children = field.get("properties", {})
+        children = schema_properties(field, self.schema["definitions"])
         return not children or any(map(self.has_choice, children.values()))
 
     def sections(self, root):
@@ -821,6 +823,10 @@ class _OwnerCheck:
             words = f"Set by {self.owners[owner]}."
             self.case.assertIn(words, remarks, path)
         children = schema_properties(field, self.schema["definitions"])
+        for name in yaml_children(node):
+            self.case.assertIn(name, children, f"{path}.{name} needs a group")
+        for name in field.get("propertyNames", {}).get("enum", []):
+            self.case.assertIn(name, remarks, f"{path}.{name} needs a comment")
         for name, child in children.items():
             if child is not False:
                 self.child(child, node, name, path, remarks)
@@ -834,14 +840,24 @@ class _OwnerCheck:
             key, value = defaults[name]
             comment = self.comment(key)
             if self.has_choice(child):
-                self.case.assertTrue(comment, f"{path} needs a comment")
+                self.case.assertTrue(
+                    comment.strip(". ") not in ("", name, path),
+                    f"{path} needs a comment",
+                )
                 if not child.get("properties"):
                     self.case.assertNotIn("Set by ", comment, path)
+            else:
+                self.case.assertIn("Set by ", comment, path)
             self.field(child, value, path, comment)
             return
-        if child.get("x-owner") in self.owners:
-            self.case.assertIn(name, remarks, path)
-        self.field(child, node, path, remarks)
+        if child.get("x-owner") == "retired":
+            return
+        if "const" in child and child["const"] == "":
+            return
+        self.case.assertRegex(
+            remarks, rf"\b{re.escape(name)}\b", f"{path} needs a comment"
+        )
+        self.field(child, None, path, remarks)
 
 
 class HelmTests(unittest.TestCase):
@@ -1028,29 +1044,35 @@ class HelmTests(unittest.TestCase):
                     output,
                 )
 
+    def check_owners(self, definitions, field, default, path):
+        children = schema_properties(field, definitions)
+        # A value without an owner is for the operator of the site.
+        self.assertIn(
+            field.get("x-owner", "install"),
+            {"install", "release", "frontMachine", "command", "retired"},
+            path,
+        )
+        for child in field.get("patternProperties", {}).values():
+            self.check_owners(definitions, child, {}, path)
+        if not children:
+            return
+        if default is None and "anyOf" in field:
+            default = {}
+        self.assertLessEqual(set(default), set(children), path)
+        for name, child in children.items():
+            if child is not False:
+                self.check_owners(
+                    definitions, child, default.get(name, {}), f"{path}.{name}"
+                )
+
     def test_the_schema_names_every_value_and_known_owners(self):
         schema = json.loads((CHART / "values.schema.json").read_text())
         values = yaml.safe_load((CHART / "values.yaml").read_text())
-        # A value without an owner is for the operator of the site.
-        owners = {"install", "release", "frontMachine", "command", "retired"}
-
-        def check(field, default, path):
-            children = schema_properties(field, schema["definitions"])
-            if "x-owner" in field:
-                self.assertIn(field["x-owner"], owners, path)
-            for child in field.get("patternProperties", {}).values():
-                check(child, {}, path)
-            if not children:
-                return
-            self.assertLessEqual(set(default), set(children), path)
-            for name, child in children.items():
-                if child is not False:
-                    check(child, default.get(name, {}), f"{path}.{name}")
-
-        check(schema, values, "")
-        for name, field in schema["definitions"].items():
+        definitions = schema["definitions"]
+        self.check_owners(definitions, schema, values, "")
+        for name, field in definitions.items():
             if "properties" in field:
-                check(field, {}, name)
+                self.check_owners(definitions, field, {}, name)
 
     def test_generated_values_name_the_command_that_fills_them(self):
         schema = json.loads((CHART / "values.schema.json").read_text())

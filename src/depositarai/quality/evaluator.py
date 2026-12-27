@@ -27,12 +27,15 @@ from depositarai.reranker.contract import (
 )
 
 from .contract import (
+    JUDGE_FAILURES,
     OUTCOMES,
+    UNRESOLVED,
     bind_plan,
     conditions,
     normalized,
     plan_digest,
     review_judgments,
+    unresolved_counts,
     validate_cases,
 )
 
@@ -580,7 +583,7 @@ def _relevance_counts(
         if relevant_count is not None and judged
         else None,
         "judged_count": judged,
-        "undetermined_count": counts["undetermined"],
+        **unresolved_counts(counts),
         "unreviewed_count": counts["unreviewed"],
         "top5": {
             "returned_count": len(top5),
@@ -689,7 +692,11 @@ def _record_relevance(
         issues.append("reranker_replay_not_measured")
     if relevant_count is None or not metrics["judged_count"]:
         issues.append("relevance_labels_not_measured")
-    reviewed = not metrics["unreviewed_count"] and bool(identifiers)
+    reviewed = (
+        bool(identifiers)
+        and not metrics["unreviewed_count"]
+        and not any(metrics[f"{name}_count"] for name in JUDGE_FAILURES)
+    )
     if not reviewed:
         issues.append("relevance_review_incomplete")
     if metrics["false_negative_count"] or metrics["false_positive_count"]:
@@ -767,7 +774,7 @@ def _relevance_summary(reports: Sequence[Mapping[str, Any]]):
                 "false_negative_count",
                 "false_positive_count",
                 "judged_count",
-                "undetermined_count",
+                *(f"{name}_count" for name in UNRESOLVED),
                 "unreviewed_count",
             )
         },

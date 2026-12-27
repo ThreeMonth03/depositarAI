@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+from depositarai.operations.deployment.refresh.record import JOURNAL_MISSING
 from depositarai.operations.metadata_sync.failures import FAILURE_DESCRIPTIONS
 from depositarai.operations.shared.paths import repository_root
 
@@ -52,6 +53,7 @@ OTHERS = {
     "local_tls_peer_invalid",
     "invalid public metadata cache marker",
     "the timer stays off until a comparison result names …",
+    JOURNAL_MISSING,
 }
 
 

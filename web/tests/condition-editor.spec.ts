@@ -52,6 +52,36 @@ test("an uncounted empty search still offers the filters", async ({ page }) => {
   ).toBeVisible();
 });
 
+test("an uncertain empty page explains the count before offering a filter", async ({
+  page,
+}) => {
+  await firstSearch(page);
+  await page.route("**/api/turn", async (route) => {
+    const response = await route.fetch();
+    const reply: Reply = await response.json();
+    const search = reply.result.search;
+    if (search && !search.cards.length) {
+      search.condition_counts = {
+        match: 0,
+        unknown: 1,
+        outside: 0,
+        not_checked: 0,
+      };
+      search.filter_suggestions = [{ group: "time", count: 2 }];
+    }
+    await route.fulfill({ response, json: reply });
+  });
+  await pressEnter(byName(page, "時間"));
+  await setYears(page, "2090");
+  await expect(page.locator(".message.assistant").last()).toContainText(
+    "沒有確認符合條件的資料集，但有 1 筆可能符合。",
+  );
+  await expect(relax(page)).toContainText("放寬條件再試：");
+  await expect(relax(page).getByRole("button")).toHaveText(
+    "移除「2090 年」後，有 2 筆資料集提到「氣候」",
+  );
+});
+
 test("an empty suggestion list offers only rephrasing", async ({ page }) => {
   await firstSearch(page);
   await page.route("**/api/turn", async (route) => {
@@ -77,7 +107,19 @@ test("the topic-only offer clears all filters in one edit", async ({
     const reply: Reply = await response.json();
     const search = reply.result.search;
     if (search && !search.cards.length)
-      search.filter_suggestions = [{ group: "all", count: 27 }];
+      search.filter_suggestions = [
+        {
+          group: "all",
+          count: 27,
+          example: {
+            title: "氣候觀測",
+            url: "https://data.depositar.io/dataset/climate",
+            resource_formats: ["CSV"],
+            temporal_coverage: { start: null, end: null, status: "absent" },
+            licence: null,
+          },
+        },
+      ];
     await route.fulfill({ response, json: reply });
   });
   await byName(page, "格式").click();
@@ -89,6 +131,9 @@ test("the topic-only offer clears all filters in one edit", async ({
   await setYears(page, "2090");
   const button = relax(page).getByRole("button");
   await expect(button).toHaveText("移除所有條件，只搜尋「氣候」 · 27 筆資料集");
+  await expect(
+    relax(page).getByRole("link", { name: "氣候觀測" }),
+  ).toHaveAttribute("href", "https://data.depositar.io/dataset/climate");
   const restored = await turn(page, () => button.press("Enter"));
   expect(restored.result.state.topic).toEqual(first.result.state.topic);
   expect(restored.result.state.time).toBeNull();
@@ -109,15 +154,6 @@ test("the suggested removal uses the current chip ID on Enter", async ({
       reply.result.state.topic = "颱風";
       reply.result.state.place = "county:10002";
       reply.result.search.parsed_conditions!.place = "county:10002";
-      reply.result.search.warnings.push("condition_filter_unavailable");
-      reply.result.notices = [
-        {
-          code: "conditions_omitted",
-          params: {
-            labels: [{ kind: "category", value: "place county:10002" }],
-          },
-        },
-      ];
       reply.result.search.filter_suggestions = [
         {
           group: "formats_include",
@@ -150,17 +186,6 @@ test("the suggested removal uses the current chip ID on Enter", async ({
   await pressEnter(byName(page, "時間"));
   const empty = await setYears(page, "2090");
   const buttons = relax(page).getByRole("button");
-  const caption = page.locator(".condition-caption");
-  await expect(caption).toContainText("未套用：宜蘭縣");
-  expect(
-    await caption.evaluate((node) =>
-      Boolean(
-        node.compareDocumentPosition(
-          node.closest(".results")!.querySelector(".relax-conditions")!,
-        ) & Node.DOCUMENT_POSITION_FOLLOWING,
-      ),
-    ),
-  ).toBe(true);
   await expect(buttons).toHaveText([
     "移除「CSV」後，有 6 筆資料集提到「颱風」",
     "移除「2090 年」後，有 2 筆資料集提到「颱風」",
@@ -611,7 +636,7 @@ test("a refused filter stays editable and waits before retrying", async ({
   await openList(page, "時間");
   const form = toolbar(page).getByRole("form");
   await form.getByLabel("起始年份").selectOption("2024");
-  const submit = byName(page, "套用");
+  const submit = byName(page, "套用並搜尋");
   await submit.click();
   const retry = form.getByRole("button", { name: "重試這次搜尋" });
   await expect(form.locator(".retry-countdown")).toContainText("80");
@@ -649,7 +674,7 @@ for (const move of [false, true]) {
     const year = form.getByLabel("起始年份");
     await year.selectOption("2024");
     const sent = page.waitForRequest("**/api/turn");
-    await byName(page, "套用").press("Enter");
+    await byName(page, "套用並搜尋").press("Enter");
     await sent;
     const box = page.getByRole("textbox", { name: "搜尋或追問" });
     if (move) await box.focus();
@@ -699,7 +724,7 @@ test("a challenged condition edit keeps the result and selected years until re-v
   const end = toolbar(page).getByLabel("結束年份");
   await start.selectOption("2024");
   await end.selectOption("2024");
-  await byName(page, "套用").click();
+  await byName(page, "套用並搜尋").click();
   const alert = page.locator(".access-unavailable");
   await expect(alert).toContainText("條件未套用");
   await expect(alert).toContainText(
@@ -852,7 +877,7 @@ for (const operation of ["remove", "update"] as const) {
       await pressEnter(byName(page, "修改條件：2024 年"));
       await toolbar(page).getByLabel("起始年份").selectOption("2023");
       await toolbar(page).getByLabel("結束年份").selectOption("2023");
-      await pressEnter(byName(page, "套用"));
+      await pressEnter(byName(page, "套用並搜尋"));
     }
     const recovered = await reconciliation;
     const reply: Reply = await recovered.json();
@@ -881,7 +906,7 @@ test("a year added after resizing keeps the CSV search", async ({ page }) => {
     .getByRole("checkbox", { name: "CSV", exact: true })
     .check();
   const csv = await apply(page);
-  await expect(byName(page, "套用")).toBeHidden();
+  await expect(byName(page, "套用並搜尋")).toBeHidden();
   await expect(byName(page, "修改條件：CSV")).toBeVisible();
 
   await page.setViewportSize({ width: 390, height: 900 });
@@ -909,7 +934,7 @@ test("the toolbar combines flat format groups with one ordered time interval", a
 }) => {
   await firstSearch(page);
   await byName(page, "時間").click();
-  await expect(byName(page, "套用")).toBeDisabled();
+  await expect(byName(page, "套用並搜尋")).toBeDisabled();
   await expect(toolbar(page).getByRole("combobox")).toHaveCount(2);
   await expect(toolbar(page).getByRole("checkbox")).toHaveCount(0);
   await toolbar(page).getByLabel("起始年份").selectOption("2024");
@@ -1106,6 +1131,63 @@ for (const [device, viewport] of Object.entries({
   }
 }
 
+test("a second publisher adds its 2024 dataset without clearing the first", async ({
+  page,
+}) => {
+  await firstSearch(page, "樣本觀測");
+  await byName(page, "時間").click();
+  expectTime(await setYears(page, "2024"), "2024");
+  await openList(page, "發布者");
+  const options = toolbar(page).getByRole("checkbox");
+  await toolbar(page)
+    .getByRole("checkbox", {
+      name: "測試氣候中心 2 筆",
+      exact: true,
+    })
+    .check();
+  const first = await apply(page);
+  expect(first.result.search?.cards).toHaveLength(2);
+  await byName(page, "修改條件：發布者 測試氣候中心").click();
+  await expect(options).toHaveCount(2);
+  await expect(toolbar(page).locator(".facet-count")).toHaveCount(0);
+  await expect(
+    toolbar(page).getByRole("checkbox", {
+      name: "測試氣候中心",
+      exact: true,
+    }),
+  ).toBeChecked();
+  await toolbar(page)
+    .getByRole("checkbox", {
+      name: "觀測研究室",
+      exact: true,
+    })
+    .check();
+  const both = await apply(page);
+  expectTime(both, "2024");
+  expect(both.result.search?.applied_conditions?.publisher?.include).toEqual([
+    "測試氣候中心",
+    "觀測研究室",
+  ]);
+  expect(both.result.search?.cards).toHaveLength(3);
+});
+
+test("a format can already be added from the site's list", async ({ page }) => {
+  await firstSearch(page, "樣本觀測");
+  await byName(page, "格式").click();
+  await toolbar(page)
+    .getByRole("checkbox", { name: "TIFF", exact: true })
+    .check();
+  const first = await apply(page);
+  expect(first.result.search?.cards).toHaveLength(3);
+  await byName(page, "格式").click();
+  await toolbar(page)
+    .getByRole("checkbox", { name: "CSV", exact: true })
+    .check();
+  const both = await apply(page);
+  expectFormats(both, ["TIFF", "CSV"], []);
+  expect(both.result.search?.cards).toHaveLength(4);
+});
+
 test("catalog filters show exact counts and combine with time and format", async ({
   page,
 }) => {
@@ -1256,7 +1338,7 @@ for (const [locale, name, open, chip, possible, unknown, missing, messages] of [
     "授權",
     "開放（可商用） 3 筆",
     "修改條件：授權 開放（可商用）",
-    "查看其他 1 筆可能相關的結果",
+    "查看 1 筆條件待確認的資料集",
     "授權待確認",
     "資料沒有標示授權。",
     ["不限授權", "也要可以商用的"],
@@ -1266,7 +1348,7 @@ for (const [locale, name, open, chip, possible, unknown, missing, messages] of [
     "Licence",
     "Open (commercial use allowed) 3 results",
     "Edit filter: Licence Open (commercial use allowed)",
-    "Show 1 more possible match",
+    "Show 1 dataset with unconfirmed conditions",
     "Unconfirmed: licence",
     "No licence is listed.",
     ["any license is fine", "only what I may use commercially"],
@@ -1416,12 +1498,12 @@ for (const [device, viewport] of Object.entries({
           mountedStatus,
         ),
       ).toBe(true);
-      await expect(byName(page, "套用")).toBeDisabled();
+      await expect(byName(page, "套用並搜尋")).toBeDisabled();
       await capture(page, `${device}-${colorScheme}-over-budget`, editor);
 
       await option(5, '"').press("Space");
       await option(4, "x").press("Space");
-      await expect(status).toHaveText("");
+      await expect(status).toHaveText("已達選取上限。請先移除一項。");
       const { result } = await apply(page);
       expect(result.state.publisher?.include).toEqual([
         label(1),
@@ -1434,7 +1516,7 @@ for (const [device, viewport] of Object.entries({
       await expect(status).toHaveText("");
       await editor.getByRole("checkbox", { name: "英文 4 筆" }).check();
       await expect(status).toHaveText(message);
-      await expect(byName(page, "套用")).toBeDisabled();
+      await expect(byName(page, "套用並搜尋")).toBeDisabled();
     });
 
     test(`expanded catalog filters on ${device} in ${colorScheme}`, async ({

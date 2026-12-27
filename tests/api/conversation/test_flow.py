@@ -76,6 +76,8 @@ from tests.support.dataset_fixtures import (
 )
 from tests.support.site_flow import site_engine
 
+from .test_catalog_counts import in_memory
+
 CHINESE_WORDS = repository_root() / "docs/guide/flow.zh-TW.yaml"
 SITE_FLOW = repository_root() / "tests/fixtures/site_flow"
 
@@ -166,8 +168,6 @@ def test_step_for_the_wrong_list_fails_at_start():
 
 
 def test_literal_search_pins_public_identifiers(monkeypatch):
-    from .test_catalog_counts import in_memory
-
     monkeypatch.setattr(asyncio, "to_thread", in_memory)
     index = {
         IDS[0]: (IDS[0], "uuid"),
@@ -245,8 +245,6 @@ def test_a_full_queue_without_a_subject_model_returns_busy(monkeypatch):
 
 
 def test_ordinary_search_visits_only_the_five_working_steps(monkeypatch):
-    from .test_catalog_counts import in_memory
-
     monkeypatch.setattr(asyncio, "to_thread", in_memory)
     engine = ConversationEngine(SETTINGS, ConversationFixture())
     visited = []
@@ -275,8 +273,6 @@ def test_main_wiring_cannot_send_ordinary_plans_to_count(tmp_path):
 
 
 def test_previous_site_keeps_counting_after_its_rewrite(monkeypatch):
-    from .test_catalog_counts import in_memory
-
     monkeypatch.setattr(asyncio, "to_thread", in_memory)
     monkeypatch.setattr(sys, "path", sys.path.copy())
     folder = SITE_FLOW.parent / "previous_site"
@@ -296,8 +292,6 @@ def test_previous_site_keeps_counting_after_its_rewrite(monkeypatch):
 
 
 def test_without_count_the_original_planner_browses_by_format(monkeypatch):
-    from .test_catalog_counts import in_memory
-
     monkeypatch.setattr(asyncio, "to_thread", in_memory)
     plan = [row for row in rows() if row.get("id") != "count"]
     del next(row for row in plan if row.get("id") == "plan")["next"]["count"]
@@ -617,8 +611,6 @@ def test_first_question_does_not_read_titles(monkeypatch):
 
 
 def test_site_engine_supplies_previous_titles(tmp_path, monkeypatch):
-    from .test_catalog_counts import in_memory
-
     monkeypatch.setattr(asyncio, "to_thread", in_memory)
     monkeypatch.setattr(sys, "path", sys.path.copy())
     engine = site_engine(tmp_path, monkeypatch=monkeypatch)
@@ -655,12 +647,8 @@ def test_site_folder_sets_up_a_localized_reply(tmp_path, monkeypatch):
         sys.modules.pop("welcome", None)
 
 
-@pytest.mark.parametrize("fallback", [False, True])
-def test_a_step_after_search_can_annotate_both_paths(
-    tmp_path, monkeypatch, fallback
-):
-    from .test_catalog_counts import in_memory
-
+@pytest.fixture
+def annotated_engine(tmp_path, monkeypatch):
     monkeypatch.setattr(asyncio, "to_thread", in_memory)
     monkeypatch.setattr(sys, "path", sys.path.copy())
     plan = rows()
@@ -672,63 +660,49 @@ def test_a_step_after_search_can_annotate_both_paths(
     (tmp_path / "flow.yaml").write_text(yaml.safe_dump({"message": plan}))
     shutil.copy(Path(__file__).parent / "fixtures/annotate.py", tmp_path)
     try:
-        engine = site_engine(tmp_path)
-        if fallback:
-            engine.backend.fail = "conversation_plan"
-        reply = asyncio.run(engine.turn(TurnRequest(query="氣候"), "test"))
-        assert reply.status == ("degraded" if fallback else "ok")
-        assert reply.search
-        checked = TurnResponse.model_validate_json(reply.model_dump_json())
-        assert checked.result_note == str(len(reply.search.cards))
-        step = engine.extensions.steps["annotate"]
-
-        class InvalidNote(MessagePiece):
-            Input = TurnResponse
-            Output: ClassVar = {"done": TurnResponse}
-
-            def __init__(self, line: str):
-                self.line = line
-
-            async def run(self, turn, value):
-                return "done", value.model_copy(
-                    update={"result_note": self.line}
-                )
-
-        for line in ("\n", " \t ", "x\ny", " x", "x ", "x\u2028y"):
-            engine.extensions.steps["annotate"] = step._replace(
-                piece=InvalidNote(line)
-            )
-            invalid = asyncio.run(
-                engine.turn(TurnRequest(query="氣候"), "test")
-            )
-            assert invalid.status == "unavailable"
-            assert invalid.search is None
-        engine.extensions.steps["annotate"] = step
-        if fallback:
-            invalid = asyncio.run(
-                engine.turn(TurnRequest(query="bad"), "test")
-            )
-            assert invalid.status == "unavailable"
+        yield site_engine(tmp_path)
     finally:
         sys.modules.pop("annotate", None)
 
 
+@pytest.mark.parametrize("fallback", [False, True])
+def test_a_step_after_search_can_annotate_both_paths(
+    annotated_engine, monkeypatch, fallback
+):
+    if fallback:
+        annotated_engine.backend.fail = "conversation_plan"
+    reply = asyncio.run(
+        annotated_engine.turn(TurnRequest(query="氣候"), "test")
+    )
+    assert reply.status == ("degraded" if fallback else "ok")
+    assert reply.search
+    checked = TurnResponse.model_validate_json(reply.model_dump_json())
+    assert checked.result_note == str(len(reply.search.cards))
+    step = annotated_engine.extensions.steps["annotate"]
+
+    with monkeypatch.context() as patch:
+        for line in ("\n", " \t ", "x\ny", " x", "x ", "x\u2028y"):
+
+            async def invalid_note(turn, value, note=line):
+                return "done", value.model_copy(update={"result_note": note})
+
+            patch.setattr(step.piece, "run", invalid_note)
+            invalid = asyncio.run(
+                annotated_engine.turn(TurnRequest(query="氣候"), "test")
+            )
+            assert invalid.status == "unavailable"
+            assert invalid.search is None
+    if fallback:
+        invalid = asyncio.run(
+            annotated_engine.turn(TurnRequest(query="bad"), "test")
+        )
+        assert invalid.status == "unavailable"
+
+
 @pytest.mark.parametrize("change", ["title", "note", "valid"])
 def test_site_reply_checks_nested_fields_and_keeps_the_original(
-    tmp_path, monkeypatch, change
+    annotated_engine, monkeypatch, change
 ):
-    from .test_catalog_counts import in_memory
-
-    monkeypatch.setattr(asyncio, "to_thread", in_memory)
-    monkeypatch.setattr(sys, "path", sys.path.copy())
-    plan = rows()
-    for row in plan[-2:]:
-        row["next"]["reply"] = "annotate"
-    plan.append(
-        {"id": "annotate", "class": "annotate.Count", "next": {"done": "end"}}
-    )
-    (tmp_path / "flow.yaml").write_text(yaml.safe_dump({"message": plan}))
-    shutil.copy(Path(__file__).parent / "fixtures/annotate.py", tmp_path)
     seen = []
 
     async def update(turn, value):
@@ -740,20 +714,18 @@ def test_site_reply_checks_nested_fields_and_keeps_the_original(
             value.result_note = ""
         return "done", value
 
-    try:
-        engine = site_engine(tmp_path)
-        engine.backend.fail = "conversation_plan"
-        step = engine.extensions.steps["annotate"].piece
-        monkeypatch.setattr(step, "run", update)
-        reply = asyncio.run(engine.turn(TurnRequest(query="氣候"), "test"))
-        if change == "valid":
-            assert reply.status == "degraded"
-            assert reply is seen[0]
-            assert reply._stage_trace == {"fixture": True}
-        else:
-            assert reply.status == "unavailable"
-    finally:
-        sys.modules.pop("annotate", None)
+    annotated_engine.backend.fail = "conversation_plan"
+    step = annotated_engine.extensions.steps["annotate"].piece
+    monkeypatch.setattr(step, "run", update)
+    reply = asyncio.run(
+        annotated_engine.turn(TurnRequest(query="氣候"), "test")
+    )
+    if change == "valid":
+        assert reply.status == "degraded"
+        assert reply is seen[0]
+        assert reply._stage_trace == {"fixture": True}
+    else:
+        assert reply.status == "unavailable"
 
 
 def test_a_full_line_uses_the_site_judge_and_the_site_plain_step(operator):
@@ -773,8 +745,6 @@ def test_a_full_line_uses_the_site_judge_and_the_site_plain_step(operator):
 
 
 def test_operator_file_inserts_and_replaces_pieces(operator, monkeypatch):
-    from .test_catalog_counts import in_memory
-
     monkeypatch.setattr(asyncio, "to_thread", in_memory)
     backend = ConversationFixture()
     engine = ConversationEngine(SETTINGS, backend, extensions=operator)
@@ -811,8 +781,6 @@ def test_operator_flow_keeps_evidence_checks(operator, case, method):
 
 @pytest.mark.parametrize("name", [row["id"] for row in rows()[1:]])
 def test_each_piece_can_be_replaced(name, monkeypatch):
-    from .test_catalog_counts import in_memory
-
     monkeypatch.setattr(asyncio, "to_thread", in_memory)
     backend = ConversationFixture()
     engine = ConversationEngine(SETTINGS, backend)
@@ -922,8 +890,6 @@ def test_replaced_judge_supplies_evidence_for_agents_and_privacy(opinion):
 
 
 def test_search_words_do_not_change_the_topic_or_plan(monkeypatch):
-    from .test_catalog_counts import in_memory
-
     monkeypatch.setattr(asyncio, "to_thread", in_memory)
     backend = ConversationFixture()
     backend.english = {"topic_en": ["climate", "weather", "Climate!"]}
@@ -987,8 +953,6 @@ def test_search_words_do_not_change_the_topic_or_plan(monkeypatch):
 
 
 def test_search_words_with_a_preferred_place(monkeypatch):
-    from .test_catalog_counts import in_memory
-
     monkeypatch.setattr(asyncio, "to_thread", in_memory)
     backend = ConversationFixture()
     state = SearchState(topic="水質", place="prefer:10009")
@@ -1018,9 +982,32 @@ def test_search_words_with_a_preferred_place(monkeypatch):
     assert words["also_looked_for"] == ["WQ", "W Q"]
 
 
-def test_search_words_follow_the_recall_limit(monkeypatch):
-    from .test_catalog_counts import in_memory
+@pytest.mark.parametrize(
+    ("topic", "failed"),
+    [("NASA", False), ("iNaturalist", False), ("NASA", True)],
+)
+def test_search_words_distinguish_no_other_form_from_failure(
+    monkeypatch, topic, failed, caplog
+):
+    monkeypatch.setattr(asyncio, "to_thread", in_memory)
+    backend = ConversationFixture()
+    backend.plan = {"kind": "new_search", "topic": topic}
+    backend.translation = {"topic_zh": topic}
+    if failed:
+        backend.fail = "conversation_translate"
+    backend.retrieval = report(topic, count=0)
+    engine = ConversationEngine(SETTINGS, backend)
+    reply = asyncio.run(engine.turn(TurnRequest(query=topic), "test"))
+    assert reply.status == "ok"
+    assert not reply.search.cards
+    words = reply.model_dump()["search_words"]
+    assert words["translation"] is None
+    assert words["translation_unavailable"] is failed
+    assert ("conversation_translation_failed" in caplog.text) is failed
+    assert "conversation_translate" in reply.timing_ms
 
+
+def test_search_words_follow_the_recall_limit(monkeypatch):
     monkeypatch.setattr(asyncio, "to_thread", in_memory)
     backend = ConversationFixture()
     topic = " ".join(["ox"] * 64)
@@ -1032,7 +1019,7 @@ def test_search_words_follow_the_recall_limit(monkeypatch):
     words = reply.model_dump()["search_words"]
     assert words["your_words"] == topic
     assert reply.status == "ok"
-    assert words["translation_unavailable"]
+    assert not words["translation_unavailable"]
 
 
 @pytest.mark.parametrize(
@@ -1055,8 +1042,6 @@ def test_search_words_follow_the_recall_limit(monkeypatch):
 def test_quoted_phrase_in_the_catalog(
     monkeypatch, phrase, title, notes, withdrawn, missing
 ):
-    from .test_catalog_counts import in_memory
-
     monkeypatch.setattr(asyncio, "to_thread", in_memory)
     bundle = browse_bundle()
     doc = bundle.documents[0]
@@ -1078,8 +1063,6 @@ def test_quoted_phrase_in_the_catalog(
 
 
 def test_only_quoted_search_words_need_a_phrase_notice(monkeypatch):
-    from .test_catalog_counts import in_memory
-
     monkeypatch.setattr(asyncio, "to_thread", in_memory)
     bundle = browse_bundle()
     bundle.documents[-1].update(title="River study")
@@ -1101,8 +1084,6 @@ def test_only_quoted_search_words_need_a_phrase_notice(monkeypatch):
 
 
 def test_picture_and_judge_use_the_same_setting(monkeypatch):
-    from .test_catalog_counts import in_memory
-
     monkeypatch.setattr(asyncio, "to_thread", in_memory)
     monkeypatch.setenv("SEARCH_API_SCOPE_USE", "answer")
     backend = ConversationFixture()
@@ -1327,8 +1308,6 @@ def test_piece_answer_checks_arguments_immediately(fields, wrong):
 
 
 def test_read_uses_the_message_it_receives(monkeypatch):
-    from .test_catalog_counts import in_memory
-
     monkeypatch.setattr(asyncio, "to_thread", in_memory)
     engine = ConversationEngine(SETTINGS, ConversationFixture())
     step = engine.extensions.steps["read"]

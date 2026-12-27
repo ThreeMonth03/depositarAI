@@ -1,11 +1,11 @@
-import type { ReactNode, RefObject } from "react";
+import type { ChangeEvent, ReactNode, RefObject } from "react";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
 import type {
-  CatalogFacets,
   CatalogField,
   ConditionEditor,
   SearchState,
+  TurnResult,
 } from "./api/endpoints";
 import { catalogFields, commonFields } from "./api/endpoints";
 import type { ConditionEdit, ConditionGroup, ConditionValue } from "./api/turn";
@@ -65,11 +65,30 @@ type Editor = {
   source: "chip" | "filter";
 };
 
+type Options = { value: string; count: number | null }[];
+
+export function pickerFacets(search: NonNullable<TurnResult["search"]>) {
+  const { facets, alternatives } = search;
+  if (!alternatives) return facets;
+  const options: Partial<Record<CatalogField, Options>> = { ...facets };
+  for (const field of catalogFields) {
+    const extra = alternatives[field];
+    if (!extra?.length) continue;
+    // Card totals would give two meanings to the numbers in one list.
+    const labels = (facets?.[field] ?? []).map(({ value }) => value);
+    options[field] = [...labels, ...extra].map((value) => ({
+      value,
+      count: null,
+    }));
+  }
+  return options;
+}
+
 type ToolProps = {
   tools: ConditionEditor;
   state: SearchState;
   disabled: boolean;
-  facets?: CatalogFacets;
+  facets?: Partial<Record<CatalogField, Options>>;
 };
 
 type Reject = (message: LocalizedText, until?: number | null) => boolean;
@@ -78,9 +97,10 @@ export type SubmitEdit = (
   edit: ConditionEdit,
   label: LocalizedText,
   onReject?: Reject,
-) => Promise<false | void>;
+) => Promise<boolean>;
 
 type Draft = ConditionValue | "remove" | null;
+
 type FormProps = {
   id: string;
   form: RefObject<HTMLFormElement | null>;
@@ -109,6 +129,7 @@ function EditorForm({
   }>();
   const left = useRetryCountdown(error?.until);
   const [sending, setSending] = useState(false);
+  const [changed, setChanged] = useState(false);
   const alert = useRef<HTMLParagraphElement>(null);
 
   useLayoutEffect(() => {
@@ -118,6 +139,16 @@ function EditorForm({
 
   const blocked = disabled || left > 0;
   const canSubmit = !blocked && !sending && !!value;
+  function change(event: ChangeEvent) {
+    if (
+      event.target instanceof HTMLInputElement &&
+      event.target.type === "search"
+    )
+      return;
+    setChanged(true);
+    setError(undefined);
+  }
+
   async function send(choice: ConditionValue | "remove") {
     const submitted = form.current;
     setSending(true);
@@ -150,31 +181,14 @@ function EditorForm({
     );
   }
 
-  return (
-    <form
-      id={id}
-      ref={form}
-      className={area ? "condition-editor area-editor" : "condition-editor"}
-      tabIndex={area ? -1 : undefined}
-      noValidate={area}
-      aria-label={label}
-      onChange={() => {
-        setError(undefined);
-      }}
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (canSubmit) void send(value);
-      }}
-    >
-      {children}
-      {error && (
-        <p className="condition-error" role="alert" ref={alert} tabIndex={-1}>
-          {localize(error.message, m)}
-        </p>
-      )}
-
-      {retryButton()}
+  function actions() {
+    return (
       <div className="condition-editor-actions">
+        {(changed || (area && value !== null)) && (
+          <p className="condition-pending" tabIndex={-1}>
+            {m.finishFilter}
+          </p>
+        )}
         <button
           className="condition-action condition-apply"
           type="submit"
@@ -191,6 +205,32 @@ function EditorForm({
           {m.cancel}
         </button>
       </div>
+    );
+  }
+
+  return (
+    <form
+      id={id}
+      ref={form}
+      className={area ? "condition-editor area-editor" : "condition-editor"}
+      tabIndex={area ? -1 : undefined}
+      noValidate={area}
+      aria-label={label}
+      onChange={change}
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (canSubmit) void send(value);
+      }}
+    >
+      {children}
+      {error && (
+        <p className="condition-error" role="alert" ref={alert} tabIndex={-1}>
+          {localize(error.message, m)}
+        </p>
+      )}
+
+      {retryButton()}
+      {actions()}
     </form>
   );
 }
@@ -346,7 +386,7 @@ function visibleOptions(
 
 function choicesFor(
   tools: ConditionEditor,
-  facets: CatalogFacets | undefined,
+  facets: ToolProps["facets"],
   field: CatalogField | undefined,
 ) {
   const formats = () => tools.formats.map((value) => ({ value, count: null }));
@@ -540,23 +580,17 @@ function ValueEditor({ state, tools, initial, facets, props }: PickerProps) {
           disabled={disabled}
         >
           <legend>{m.conditionOptions(name, exclude)}</legend>
-          {limit <= 0 ? (
-            <span>{m.selectionLimit}</span>
-          ) : options.length === 0 ? (
+          {limit <= 0 ? null : options.length === 0 ? (
             <span>{field ? m.noFacetOptions : m.allFormatsSelected}</span>
           ) : (
             options.map(({ value, count }) => checkbox(value, count))
           )}
         </fieldset>
-        {field && (
-          <p
-            className="condition-budget-status"
-            role="status"
-            aria-atomic="true"
-          >
-            {overBudget && m.filterBudget}
-          </p>
-        )}
+        <p className="condition-limit" role="status" aria-atomic="true">
+          {overBudget
+            ? m.filterBudget
+            : values.length >= limit && m.selectionLimit}
+        </p>
       </>
     );
   }
@@ -582,6 +616,13 @@ function canEdit(group: ConditionGroup, box?: boolean) {
     group.startsWith("formats_") ||
     catalogField(group)
   );
+}
+
+/** Focus the pending choice before a different action can discard it. */
+export function finishFirst(root: HTMLElement | null) {
+  const prompt = root?.querySelector<HTMLElement>(".condition-pending");
+  prompt?.focus();
+  return !!prompt;
 }
 
 export function ConditionToolbar({
@@ -614,6 +655,7 @@ export function ConditionToolbar({
   const filtersTrigger = useRef<HTMLButtonElement>(null);
   const moreId = useId();
   const moreTrigger = useRef<HTMLButtonElement>(null);
+  const placeBox = state.place?.startsWith("bbox:");
 
   useEffect(() => {
     if (editor?.group === "place") {
@@ -628,6 +670,7 @@ export function ConditionToolbar({
   }, [editor]);
 
   function open(button: HTMLButtonElement, target: Editor) {
+    if (finishFirst(form.current)) return;
     if (trigger.current === button && editor) {
       close();
       return;
@@ -638,7 +681,9 @@ export function ConditionToolbar({
 
   function close() {
     setEditor(null);
-    trigger.current?.focus();
+    const button = trigger.current;
+    if (button?.getClientRects().length) button.focus();
+    else filtersTrigger.current?.focus();
   }
 
   async function apply(value: Draft, reject: Reject) {
@@ -655,7 +700,7 @@ export function ConditionToolbar({
     if (!edit) return;
     const label = submissionLabel(editor, value);
     const applied = await onEdit(edit, label, reject);
-    if (applied !== false && form.current === submittedForm) close();
+    if (applied && form.current === submittedForm) close();
   }
 
   function submissionLabel(target: Editor, value: Draft): LocalizedText {
@@ -730,13 +775,12 @@ export function ConditionToolbar({
   }
 
   function jumpButton() {
-    if (!onJump || !(editor || filtersOpen || moreOpen)) return null;
+    if (!onJump || editor || !(filtersOpen || moreOpen)) return null;
     return (
       <button
         type="button"
         className="condition-action"
         onClick={() => {
-          setEditor(null);
           setFiltersOpen(false);
           setMoreOpen(false);
           onJump();
@@ -794,138 +838,145 @@ export function ConditionToolbar({
         }
       }}
     >
-      <div
-        className="conditions"
-        role={
-          appliedCount === chips.length && appliedCount > 0
-            ? "group"
-            : undefined
-        }
-        aria-label={
-          appliedCount === chips.length && appliedCount > 0
-            ? m.appliedFilters
-            : undefined
-        }
-      >
-        {topic && (
-          <span className="condition-chip search-topic">
-            <span className="sr-only">{m.topicLabel}</span>
-            {topic}
-          </span>
-        )}
-        {chips.map(({ group, label, descriptions, id: key }, index) => {
-          const box = group === "place" && state.place?.startsWith("bbox:");
-          const editable = key && canEdit(group, box);
-          const openChip = editor?.source === "chip" && editor.id === key;
-          return (
-            <span className="condition-group" key={group}>
-              {index > 0 && (
-                <span className="condition-join">{m.andFilter}</span>
-              )}
-              <span
-                className="condition-chip condition-control"
-                title={descriptions.join(m.detailSeparator)}
-              >
-                {editable ? (
-                  <button
-                    type="button"
-                    aria-label={m.modifyCondition(label())}
-                    aria-expanded={openChip}
-                    aria-controls={openChip ? id : undefined}
-                    disabled={disabled}
-                    onClick={(event) =>
-                      open(event.currentTarget, {
-                        group: group as Editor["group"],
-                        id: key,
-                        source: "chip",
-                      })
-                    }
-                  >
-                    {label()}
-                  </button>
-                ) : (
-                  <span aria-hidden="true">{label()}</span>
-                )}
-                {descriptions.map((description) => (
-                  <span className="applied-item sr-only" key={description}>
-                    {description}
-                  </span>
-                ))}
-                {key && !box && (
-                  <button
-                    className="condition-remove"
-                    type="button"
-                    aria-label={m.removeCondition(label())}
-                    disabled={disabled}
-                    onClick={() =>
-                      void onEdit({ op: "remove", id: key }, (messages) =>
-                        messages.removeCondition(label()),
-                      )
-                    }
-                  >
-                    ×
-                  </button>
-                )}
-              </span>
+      <div className="condition-row">
+        <div
+          className="conditions"
+          role={
+            appliedCount === chips.length && appliedCount > 0
+              ? "group"
+              : undefined
+          }
+          aria-label={
+            appliedCount === chips.length && appliedCount > 0
+              ? m.appliedFilters
+              : undefined
+          }
+        >
+          {topic && (
+            <span className="condition-chip search-topic">
+              <span className="sr-only">{m.topicLabel}</span>
+              {topic}
             </span>
-          );
-        })}
-      </div>
-      <button
-        type="button"
-        ref={filtersTrigger}
-        className="condition-action filter-disclosure"
-        aria-expanded={filtersOpen}
-        aria-controls={filtersId}
-        onClick={() => {
-          if (filtersOpen && trigger.current?.closest(".filter-actions"))
-            setEditor(null);
-          setFiltersOpen(!filtersOpen);
-        }}
-      >
-        {m.moreFilters}
-        {appliedCount > 0 && <span>{m.appliedCount(appliedCount)}</span>}
-        <span className="disclosure-caret" aria-hidden="true">
-          ▾
-        </span>
-      </button>
-      <div className="filter-actions" id={filtersId}>
-        {filterButton(m.timeFilter, "time", tools.ids.time)}
-        {filterButton(m.areaFilter, "place", tools.ids.place)}
-        {filterButton(m.formatFilter, "formats_include")}
-        {tools.max_catalog_values && (
-          <>
-            {offered(commonFields).map(catalogButton)}
-            {others.length > 0 && (
-              <button
-                type="button"
-                ref={moreTrigger}
-                className="condition-action more-conditions"
-                aria-expanded={moreOpen}
-                aria-controls={moreId}
-                onClick={() => {
-                  const field = editor && catalogField(editor.group);
-                  if (
-                    moreOpen &&
-                    editor?.source === "filter" &&
-                    field &&
-                    !staysVisible(field)
-                  )
-                    setEditor(null);
-                  setMoreOpen(!moreOpen);
-                }}
-              >
-                {m.moreConditions}{" "}
-                <span className="disclosure-caret" aria-hidden="true">
-                  ▾
+          )}
+          {chips.map(({ group, label, descriptions, id: key }, index) => {
+            const box = group === "place" && placeBox;
+            const editable = key && canEdit(group, box);
+            const openChip = editor?.source === "chip" && editor.id === key;
+            return (
+              <span className="condition-group" key={group}>
+                {index > 0 && (
+                  <span className="condition-join">{m.andFilter}</span>
+                )}
+                <span
+                  className="condition-chip condition-control"
+                  title={descriptions.join(m.detailSeparator)}
+                >
+                  {editable ? (
+                    <button
+                      type="button"
+                      aria-label={m.modifyCondition(label())}
+                      aria-expanded={openChip}
+                      aria-controls={openChip ? id : undefined}
+                      disabled={disabled}
+                      onClick={(event) =>
+                        open(event.currentTarget, {
+                          group: group as Editor["group"],
+                          id: key,
+                          source: "chip",
+                        })
+                      }
+                    >
+                      {label()}
+                    </button>
+                  ) : (
+                    <span aria-hidden="true">{label()}</span>
+                  )}
+                  {descriptions.map((description) => (
+                    <span className="applied-item sr-only" key={description}>
+                      {description}
+                    </span>
+                  ))}
+                  {key && !box && (
+                    <button
+                      className="condition-remove"
+                      type="button"
+                      aria-label={m.removeCondition(label())}
+                      disabled={disabled}
+                      onClick={() => {
+                        if (!openChip && finishFirst(form.current)) return;
+                        void onEdit({ op: "remove", id: key }, (messages) =>
+                          messages.removeCondition(label()),
+                        );
+                      }}
+                    >
+                      ×
+                    </button>
+                  )}
                 </span>
-              </button>
-            )}
-            <div className="other-conditions" id={moreId}>
-              {others.map(catalogButton)}
-            </div>
-          </>
-        )}
+              </span>
+            );
+          })}
+        </div>
+        <button
+          type="button"
+          ref={filtersTrigger}
+          className="condition-action filter-disclosure"
+          aria-expanded={filtersOpen}
+          aria-controls={filtersId}
+          onClick={() => {
+            if (filtersOpen && trigger.current?.closest(".filter-actions")) {
+              if (finishFirst(form.current)) return;
+              setEditor(null);
+            }
+            setFiltersOpen(!filtersOpen);
+          }}
+        >
+          {m.filters}
+          {appliedCount > 0 && <span>{m.appliedCount(appliedCount)}</span>}
+          <span className="disclosure-caret" aria-hidden="true">
+            ▾
+          </span>
+        </button>
+        <div className="filter-actions" id={filtersId}>
+          {filterButton(m.timeFilter, "time", tools.ids.time)}
+          {filterButton(m.areaFilter, "place", tools.ids.place)}
+          {filterButton(m.formatFilter, "formats_include")}
+          {tools.max_catalog_values && (
+            <>
+              {offered(commonFields).map(catalogButton)}
+              {others.length > 0 && (
+                <button
+                  type="button"
+                  ref={moreTrigger}
+                  className="condition-action more-conditions"
+                  aria-expanded={moreOpen}
+                  aria-controls={moreId}
+                  onClick={() => {
+                    const field = editor && catalogField(editor.group);
+                    if (
+                      moreOpen &&
+                      editor?.source === "filter" &&
+                      field &&
+                      !staysVisible(field)
+                    ) {
+                      if (finishFirst(form.current)) return;
+                      setEditor(null);
+                    }
+                    setMoreOpen(!moreOpen);
+                  }}
+                >
+                  {m.moreConditions}{" "}
+                  <span className="disclosure-caret" aria-hidden="true">
+                    ▾
+                  </span>
+                </button>
+              )}
+              <div className="other-conditions" id={moreId}>
+                {others.map(catalogButton)}
+              </div>
+            </>
+          )}
+        </div>
       </div>
       {picker()}
       {jumpButton()}

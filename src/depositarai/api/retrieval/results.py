@@ -7,7 +7,7 @@ import math
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any, Optional
+from typing import TYPE_CHECKING, Any, Optional
 
 from depositarai.api.shared.catalog_limits import MAX_RETRIEVED
 from depositarai.catalog import spatial
@@ -27,14 +27,17 @@ from .metadata import (
     add_row_descriptions,
     bounded_text,
     card_coverage,
-    card_file_years,
     card_licence,
     card_presentation,
+    card_time,
     validate_card_licence,
     validate_card_presentation,
     validate_published_languages,
     validate_temporal_coverage,
 )
+
+if TYPE_CHECKING:
+    from .schemas import PlaceRelation
 
 TOP_K = 5
 RESULT_TEXT_LIMITS = {
@@ -326,12 +329,17 @@ _AREA_SOURCES = {"file_coordinates": "files", "inferred_region": "text"}
 
 
 def add_card_facts(
-    card: dict[str, Any], row: Mapping[str, Any], metadata: Mapping[str, Any]
+    card: dict[str, Any],
+    row: Mapping[str, Any],
+    metadata: Mapping[str, Any],
+    place: str | None = None,
 ):
     """Add what the catalog has found out about the dataset of this row."""
     if access := metadata.get("inferred_file_access"):
         card["file_access"] = access
     _add_area(card, metadata)
+    if relation := place_relation(metadata, place):
+        card["place_relation"] = relation
     if notes := _notes(metadata, row["organization_name"]):
         card["notes"] = notes
 
@@ -348,6 +356,27 @@ def coverage_counties(metadata: Mapping[str, Any]) -> list[str] | None:
     if county := metadata.get("inferred_county"):
         return [county]
     return None
+
+
+def place_relation(
+    metadata: Mapping[str, Any], place: str | None
+) -> PlaceRelation | None:
+    """Describe a town search without disclosing a dataset's coordinates."""
+    kind, _, code = (place or "").partition(":")
+    if kind not in {"county", "near", "prefer"} or len(code) != 8:
+        return None
+    extent = metadata.get("extent", spatial.UNKNOWN)
+    if extent["provenance"] == "unknown":
+        county = metadata.get("inferred_county")
+        if not county:
+            return "unknown"
+        return "county_only" if county == code[:5] else "outside"
+    codes = extent["codes"]
+    if code in codes:
+        return "town"
+    if kind == "near" and not set(codes).isdisjoint(spatial.areas()[code][1]):
+        return "nearby"
+    return "outside"
 
 
 def _add_area(card: dict[str, Any], metadata: Mapping[str, Any]):
@@ -389,10 +418,11 @@ def catalog_card(
     display: Mapping[str, Any] | None = None,
     wanted_formats: set[str] | None = None,
     interval: tuple[int, int] | None = None,
+    place: str | None = None,
 ):
     """Render a directly selected sealed record in the normal card shape."""
     projected = project(metadata)
-    years = card_file_years(projected, interval)
+    time = card_time(projected, interval)
     row = {
         **document,
         "licence": card_licence(document, metadata),
@@ -409,13 +439,13 @@ def catalog_card(
             display,
             row["temporal_coverage"],
             wanted_formats=wanted_formats,
-            requested_years=years,
+            time=time,
             evidence=metadata.get("resource_evidence", ()),
         )
-    elif years:
-        row["presentation"] = {"filename_years": years}
+    elif time.outside_coverage:
+        row["presentation"] = {"filename_years": time.outside_coverage}
     card = _card(row, rank)
-    add_card_facts(card, row, metadata)
+    add_card_facts(card, row, metadata, place)
     return card
 
 

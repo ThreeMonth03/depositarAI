@@ -11,40 +11,217 @@ import { useOverviews } from "../src/search/overview";
 import {
   activeAlert,
   anonymousAccess,
+  newSession,
   pauseClock,
   privateAccess,
+  rejectedReply,
 } from "./access-fixture";
+import { ask } from "./ask";
 
-test("a charged busy turn needs a fresh decision", async () => {
-  const original = globalThis.fetch;
-  const calls: string[] = [];
-  globalThis.fetch = async (_, options) => {
-    calls.push(options!.method!);
-    return Response.json(
-      { error: { code: "busy" } },
-      {
-        status: 429,
-        headers: { "X-Depositar-Turn-Charged": "1", "Retry-After": "1" },
-      },
-    );
-  };
+test("a classroom shares the entry without retrying in lockstep", async () => {
+  const original = { now: performance.now, random: Math.random, setTimeout };
+  let now = 0;
+  const timers: { at: number; fire: () => void }[] = [];
+  performance.now = () => now;
+  globalThis.setTimeout = ((fire: () => void, delay: number) => {
+    timers.push({ at: now + delay, fire });
+  }) as typeof setTimeout;
   try {
-    const request = sendTurn(
-      {
-        query: "water",
-        top_k: 10,
-        version: 0,
-        timezone: "UTC",
-        attempt: "a".repeat(32),
-      },
-      "session",
-      () => true,
-      () => {},
-    );
-    await expect(request).rejects.toMatchObject({ code: "busy" });
-    expect(calls).toEqual(["POST"]);
+    for (let seed = 1; seed <= 32; seed++) {
+      now = 0;
+      const streams = Array.from({ length: 30 }, (_, i) =>
+        Math.imul(seed * 30 + i, 0x9e3779b9),
+      );
+      const slots = new Map<number, number>();
+      const times = new Set<number>();
+      const pages = Array.from({ length: 30 }, async (_, page) => {
+        let calls = 0;
+        let last = -1000;
+        return retryWhileBusy(
+          async () => {
+            Math.random = () => {
+              let x = streams[page];
+              x ^= x << 13;
+              x ^= x >>> 17;
+              x ^= x << 5;
+              streams[page] = x;
+              return (x >>> 0) / 2 ** 32;
+            };
+            expect(now - last).toBeGreaterThanOrEqual(1000);
+            last = now;
+            if (calls++) {
+              expect(times.has(now)).toBe(false);
+              times.add(now);
+            }
+            expect(calls).toBeLessThanOrEqual(4);
+            const second = Math.floor(now / 1000);
+            const used = slots.get(second) ?? 0;
+            if (used >= (second === 0 ? 7 : 2))
+              throw new ApiError(429, "rate_limited", 1);
+            slots.set(second, used + 1);
+            return page;
+          },
+          () => true,
+          3,
+        );
+      });
+      await Promise.resolve();
+      while (timers.length) {
+        timers.sort((a, b) => a.at - b.at);
+        const next = timers.shift()!;
+        now = next.at;
+        next.fire();
+        await Promise.resolve();
+        await Promise.resolve();
+      }
+      expect(await Promise.all(pages)).toEqual(pages.map((_, i) => i));
+    }
   } finally {
-    globalThis.fetch = original;
+    performance.now = original.now;
+    Math.random = original.random;
+    globalThis.setTimeout = original.setTimeout;
+  }
+});
+
+test("mixed refusals share the budget and grow the spread", async () => {
+  const original = { now: performance.now, random: Math.random, setTimeout };
+  let now = 0;
+  performance.now = () => now;
+  Math.random = () => 0.5;
+  const waits: number[] = [];
+  globalThis.setTimeout = ((fire: () => void, delay: number) => {
+    now += delay;
+    waits.push(delay);
+    queueMicrotask(fire);
+  }) as typeof setTimeout;
+  try {
+    const pending = retryWhileBusy(
+      async () => {
+        const code = waits.length === 1 ? "busy" : "rate_limited";
+        throw new ApiError(429, code, 1);
+      },
+      () => true,
+      3,
+      undefined,
+      180_000,
+    );
+    await expect(pending).rejects.toMatchObject({ code: "rate_limited" });
+    expect(waits).toHaveLength(3);
+    expect(waits[2]).toBeGreaterThan(waits[0]);
+    expect(waits[1]).toBeGreaterThanOrEqual(1000);
+    now = 0;
+    waits.length = 0;
+    const limited = retryWhileBusy(
+      async () => {
+        throw new ApiError(429, waits.length ? "busy" : "rate_limited", 1);
+      },
+      () => true,
+      3,
+      undefined,
+      2000,
+    );
+    await expect(limited).rejects.toMatchObject({ code: "busy" });
+    expect(waits).toHaveLength(1);
+  } finally {
+    performance.now = original.now;
+    Math.random = original.random;
+    globalThis.setTimeout = original.setTimeout;
+  }
+});
+
+for (const code of ["busy", "rate_limited"])
+  test(`a charged ${code} turn needs a fresh decision`, async () => {
+    const original = globalThis.fetch;
+    const calls: string[] = [];
+    globalThis.fetch = async (_, options) => {
+      calls.push(options!.method!);
+      return Response.json(
+        { error: { code } },
+        {
+          status: 429,
+          headers: { "X-Depositar-Turn-Charged": "1", "Retry-After": "1" },
+        },
+      );
+    };
+    try {
+      const request = sendTurn(
+        {
+          query: "water",
+          top_k: 10,
+          version: 0,
+          timezone: "UTC",
+          attempt: "a".repeat(32),
+        },
+        "session",
+        () => true,
+        () => {},
+      );
+      await expect(request).rejects.toMatchObject({ code });
+      expect(calls).toEqual(["POST"]);
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
+test("cancelling a hidden retry removes its listener", async () => {
+  const controller = new AbortController();
+  const tab = Object.assign(new EventTarget(), { hidden: true });
+  const added = Promise.withResolvers<void>();
+  const add = tab.addEventListener.bind(tab);
+  const remove = tab.removeEventListener.bind(tab);
+  let listeners = 0;
+  tab.addEventListener = (...args) => {
+    add(...args);
+    listeners++;
+    added.resolve();
+  };
+  tab.removeEventListener = (...args) => {
+    remove(...args);
+    listeners--;
+  };
+  Object.defineProperty(globalThis, "document", {
+    value: tab,
+    configurable: true,
+  });
+  const random = Math.random;
+  Math.random = () => 0;
+  try {
+    const pending = retryWhileBusy(
+      () => Promise.reject(new ApiError(429, "rate_limited", 0)),
+      () => true,
+      3,
+      undefined,
+      undefined,
+      undefined,
+      controller.signal,
+    );
+    await added.promise;
+    controller.abort();
+    await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+    expect(listeners).toBe(0);
+  } finally {
+    Math.random = random;
+    Reflect.deleteProperty(globalThis, "document");
+  }
+});
+
+test("a retry that would use the whole budget never starts", async () => {
+  const clock = performance.now;
+  const waits: unknown[] = [];
+  performance.now = () => 0;
+  try {
+    const refusal = new ApiError(429, "busy", 1);
+    const pending = retryWhileBusy(
+      () => Promise.reject(refusal),
+      () => true,
+      1,
+      (wait) => waits.push(wait),
+      1000,
+    );
+    await expect(pending).rejects.toBe(refusal);
+    expect(waits).toEqual([]);
+  } finally {
+    performance.now = clock;
   }
 });
 
@@ -64,7 +241,7 @@ test("a busy search respects the full retry hint", async () => {
     controller.signal,
   );
   await expect(pending).rejects.toMatchObject({ name: "AbortError" });
-  expect(waits).toEqual([30]);
+  expect(waits[0]).toBeGreaterThanOrEqual(30);
 });
 
 test("a reset during the wait prevents the next POST", async () => {
@@ -85,7 +262,6 @@ test("a reset during the wait prevents the next POST", async () => {
   expect(posts).toBe(1);
 });
 
-// Only an uncharged busy reply permits an automatic retry in every mode.
 function useAccess(page: Page, access: Access) {
   return page.route("**/api/access", (route) =>
     route.fulfill({ json: access }),
@@ -110,10 +286,129 @@ async function exhaustRetries(page: Page) {
   for (let attempt = 1; attempt <= 3; attempt++) {
     const hint = page.locator(".progress-hint");
     await expect(hint).toContainText(new RegExp(`${attempt}(?:／| of )3`));
-    // The one-second hint has up to 250 ms of jitter.
-    await page.clock.runFor(1250);
+    await page.clock.runFor(1000 + 250 * 2 ** (attempt - 1));
   }
 }
+
+for (const stop of [true, false]) {
+  test(`access and opening wait for the entry, stop=${stop}`, async ({
+    page,
+  }) => {
+    await pauseClock(page);
+    await page.addInitScript(() => {
+      Math.random = () => 0;
+    });
+    let checks = 0;
+    let opens = 0;
+    let posts = 0;
+    await page.route("**/api/access", (route) =>
+      ++checks === 1
+        ? busy(route, "rate_limited")
+        : route.fulfill({ json: anonymousAccess }),
+    );
+    await page.route("**/api/session", (route) =>
+      ++opens === 1
+        ? busy(route, "rate_limited")
+        : route.fulfill({ json: newSession }),
+    );
+    await page.route("**/api/turn", (route) => {
+      posts++;
+      return route.fulfill({ json: rejectedReply });
+    });
+    await page.goto("/");
+    const box = page.getByRole("textbox", { name: "搜尋或追問" });
+    await box.fill("河川水質");
+    await box.press("Enter");
+    await expect(page.locator(".access-status")).toContainText("搜尋服務忙碌");
+    if (stop) {
+      await page.getByRole("button", { name: "停止等待" }).click();
+      await page.clock.runFor(2000);
+      expect(checks).toBe(1);
+      await page.getByRole("button", { name: "重新確認" }).click();
+      await expect(box).toHaveValue("河川水質");
+      await expect(
+        page.getByRole("button", { name: "送出搜尋" }),
+      ).toBeEnabled();
+      expect(opens).toBe(0);
+      expect(posts).toBe(0);
+      return;
+    }
+    await page.clock.runFor(1000);
+    await expect(page.locator(".progress-hint")).toContainText("1／3");
+    expect(posts).toBe(0);
+    await page.clock.runFor(1000);
+    await expect(page.locator(".assistant")).toContainText("測試搜尋回覆");
+    expect([checks, opens, posts]).toEqual([2, 2, 1]);
+  });
+}
+
+for (const stop of [true, false]) {
+  test(`a hidden tab holds a refused turn, stop=${stop}`, async ({ page }) => {
+    await pauseClock(page);
+    await page.addInitScript(() => {
+      Math.random = () => 0;
+      Object.defineProperty(document, "hidden", {
+        configurable: true,
+        value: false,
+      });
+    });
+    const attempts: string[] = [];
+    await page.route("**/api/turn", (route) => {
+      attempts.push(route.request().headers()["x-search-turn"]);
+      return attempts.length === 1
+        ? busy(route, "rate_limited")
+        : route.continue();
+    });
+    await page.goto("/");
+    await submit(page, "河川水質");
+    await expect(page.locator(".progress-hint")).toContainText("1／3");
+    await page.evaluate(() => {
+      Object.defineProperty(document, "hidden", { value: true });
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await page.clock.runFor(2000);
+    expect(attempts).toHaveLength(1);
+    if (stop) await page.getByRole("button", { name: "停止等待" }).click();
+    await page.evaluate(() => {
+      Object.defineProperty(document, "hidden", { value: false });
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await page.clock.runFor(1000);
+    if (stop) {
+      expect(attempts).toHaveLength(1);
+    } else {
+      await expect(page.locator(".results")).toHaveCount(1);
+      expect(new Set(attempts).size).toBe(2);
+    }
+  });
+}
+
+test("a follow-up keeps its question and version", async ({ page }) => {
+  await pauseClock(page);
+  await page.addInitScript(() => {
+    Math.random = () => 0;
+  });
+  await page.goto("/");
+  await ask(page, "河川水質");
+  const calls: unknown[] = [];
+  const attempts: string[] = [];
+  await page.route("**/api/turn", (route) => {
+    calls.push(route.request().postDataJSON());
+    attempts.push(route.request().headers()["x-search-turn"]);
+    if (calls.length === 1) return busy(route, "rate_limited");
+    if (calls.length === 2) return busy(route);
+    return route.continue();
+  });
+  await submit(page, "只要 CSV");
+  for (const retry of [1, 2]) {
+    await expect(page.locator(".progress-hint")).toContainText(retry + "／3");
+    await expect(page.locator(".results")).toBeVisible();
+    await page.clock.runFor(1000);
+  }
+  await expect(page.locator(".message.assistant")).toHaveCount(2);
+  expect(calls).toEqual([calls[0], calls[0], calls[0]]);
+  expect(new Set(attempts).size).toBe(3);
+});
 
 test("private mode: a busy search waits and retries with a fresh attempt", async ({
   page,
@@ -239,7 +534,7 @@ for (const [name, access] of [["guest", anonymousAccess]] as const) {
   });
 }
 
-for (const code of ["session_busy", "rate_limited", "quota_exceeded"])
+for (const code of ["session_busy", "quota_exceeded", ""])
   test(`${code} is not retried automatically`, async ({ page }) => {
     let calls = 0;
     await pauseClock(page);
@@ -261,16 +556,23 @@ test("the entry holds manual retry without announcing each tick", async ({
   const start = new Date("2026-11-12T12:00:00Z");
   await page.clock.install({ time: start });
   await page.clock.pauseAt(new Date("2026-11-12T12:00:01Z"));
+  await page.addInitScript(() => {
+    Math.random = () => 0;
+  });
   await useAccess(page, privateAccess);
   let calls = 0;
   await page.route("**/api/turn", (route) =>
-    ++calls === 1 ? busy(route, "rate_limited", 5) : route.continue(),
+    ++calls <= 4 ? busy(route, "rate_limited", 5) : route.continue(),
   );
   await page.goto("/");
   const region = page.getByRole("alert");
   await expect(region).toBeEmpty();
   const original = await region.elementHandle();
   await submit(page, "氣候");
+  for (let i = 1; i <= 3; i++) {
+    await expect(page.locator(".progress-hint")).toContainText(i + "／3");
+    await page.clock.runFor(5_000);
+  }
   const alert = page.locator(".state-notice");
   const button = alert.getByRole("button", { name: "重試這次搜尋" });
   await expect(button).toBeDisabled();
@@ -287,13 +589,13 @@ test("the entry holds manual retry without announcing each tick", async ({
   await page.clock.runFor(4_500);
   await expect(live).toBeEmpty();
   await expect(button).toBeDisabled();
-  expect(calls).toBe(1);
+  expect(calls).toBe(4);
   await page.clock.runFor(500);
   await expect(live).toHaveText("現在可以按「重試這次搜尋」。");
   await expect(button).toBeEnabled();
   await button.press("Enter");
   await expect(page.locator(".results")).toHaveCount(1);
-  expect(calls).toBe(2);
+  expect(calls).toBe(5);
 });
 
 test("jitter preserves a busy retry that fits the remaining budget", async ({
@@ -412,6 +714,109 @@ for (const [reason, headers, expected] of [
       );
     } finally {
       globalThis.fetch = original;
+    }
+  });
+}
+
+test("a stopped summary can be generated and stopped again", async () => {
+  const original = globalThis.fetch;
+  const calls: unknown[] = [];
+  globalThis.fetch = async (_, init) => {
+    calls.push(JSON.parse(String(init?.body)));
+    return Response.json(
+      { error: { code: "rate_limited" } },
+      { status: 429, headers: { "Retry-After": "10" } },
+    );
+  };
+  try {
+    const generate = Promise.withResolvers<() => void>();
+    let offered = Promise.withResolvers<void>();
+    let stop: (() => void) | undefined;
+    let waiting = Promise.withResolvers<void>();
+    function Summary() {
+      const overviews = useOverviews(
+        () => true,
+        (_, view) => {
+          if (view?.state === "loading" && view.stop) {
+            stop = view.stop;
+            waiting.resolve();
+          }
+          if (view?.state === "offered") offered.resolve();
+        },
+      );
+      generate.resolve(() => overviews.retry("reply"));
+      overviews.request(
+        "reply",
+        {
+          session: {
+            token: "session",
+            version: 1,
+            expires_in: 1800,
+            max_turns: 20,
+          },
+          version: 1,
+          cited: 2,
+        },
+        false,
+      );
+      return null;
+    }
+    renderToStaticMarkup(createElement(Summary));
+    await waiting.promise;
+    stop!();
+    await offered.promise;
+    offered = Promise.withResolvers<void>();
+    waiting = Promise.withResolvers<void>();
+    const retry = await generate.promise;
+    retry();
+    await waiting.promise;
+    // A second click from the previous render must not start a third request.
+    retry();
+    stop!();
+    await offered.promise;
+    expect(calls).toHaveLength(2);
+    expect(calls[1]).toMatchObject({ manual: true });
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+for (const stop of [true, false]) {
+  test(`a rate-limited summary waits beside the cards, stop=${stop}`, async ({
+    page,
+  }) => {
+    await pauseClock(page);
+    await page.addInitScript(() => {
+      Math.random = () => 0;
+    });
+    let calls = 0;
+    await page.route("**/api/overview", (route) =>
+      ++calls === 1
+        ? route.fulfill({
+            status: 429,
+            headers: { "Retry-After": "1" },
+            json: { error: { code: "rate_limited" } },
+          })
+        : route.fulfill({ json: summaryReply }),
+    );
+    await page.goto("/");
+    await ask(page, "颱風路徑");
+    const panel = page.getByRole("region", { name: "AI 摘要" });
+    await expect(panel).toContainText("搜尋服務忙碌");
+    await expect(page.locator(".result-card").first()).toBeVisible();
+    if (stop) await panel.getByRole("button", { name: "停止等待" }).click();
+    await page.clock.runFor(1000);
+    if (stop) {
+      await expect(
+        panel.getByRole("button", { name: "產生 AI 摘要" }),
+      ).toBeVisible();
+      expect(calls).toBe(1);
+      await panel.getByRole("button", { name: "產生 AI 摘要" }).click();
+      await expect(panel.locator(".overview-cite")).toHaveCount(1);
+      expect(calls).toBe(2);
+    } else {
+      await expect(panel.locator(".overview-cite")).toHaveCount(1);
+      expect(calls).toBe(2);
     }
   });
 }

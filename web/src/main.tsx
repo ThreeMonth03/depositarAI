@@ -15,9 +15,10 @@ import TextareaAutosize from "react-textarea-autosize";
 import { AgentChoice, useAgentTitle } from "./agents";
 import type { Access } from "./api/endpoints";
 import { followVisualViewport } from "./composer-viewport";
+import { CopyButton } from "./copy-link";
 import { HelpNote, helpPlace } from "./crisis-lines";
 import { isEnter } from "./enter-key";
-import { examplesFor, localize, useMessages } from "./locale";
+import { examplesFor, getSiteAddress, localize, useMessages } from "./locale";
 import { takeLinkedQuestion } from "./search/question-link";
 import { MAX_QUERY_LENGTH, questionStatus } from "./search/question-texts";
 import { useSearchSession } from "./search/session";
@@ -460,6 +461,7 @@ function NoticeActions(
   const { notice, disabled, resetting, retry, onRetry } = props;
   const m = useMessages();
   const until = notice.retry?.until;
+  const alternatives = notice.retry?.alternatives;
   const left = useRetryCountdown(until);
   const waiting = left > 0;
   return (
@@ -476,6 +478,20 @@ function NoticeActions(
           <button ref={retry} onClick={onRetry} disabled={disabled || waiting}>
             {m.retrySearch}
           </button>
+        )}
+        {alternatives && (
+          <>
+            {alternatives.question && (
+              <CopyButton plainQuestion={alternatives.question} />
+            )}
+            <a
+              href={getSiteAddress()}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              {m.openSourceCatalog}
+            </a>
+          </>
         )}
       </div>
     </>
@@ -576,6 +592,13 @@ function SearchApp() {
     return (
       <SearchAccess
         status={access.status}
+        stop={
+          access.stop &&
+          (() => {
+            setSendWhenReady(undefined);
+            access.stop?.();
+          })
+        }
         sendWhenReady={!!sendWhenReady}
         maintenance={localize(access.maintenance, m)}
         phase={verification?.phase}
@@ -593,6 +616,7 @@ function SearchApp() {
   const progress = isRunning && (
     <SearchProgress
       visible={!showHelp}
+      canDraft={drafting === "turn"}
       phase={phase}
       waiting={waiting}
       onStop={() => {

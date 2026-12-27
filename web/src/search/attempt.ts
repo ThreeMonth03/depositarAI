@@ -1,14 +1,23 @@
 // Build the request for a message, and the one that sends it again.
 import type { Session, TraceStatus } from "../api/endpoints";
-import { ApiError } from "../api/errors";
-import type { ConditionEdit, TurnSubmission } from "../api/turn";
-import { MAX_LOOKUP_ATTEMPTS, newTurnAttempt } from "../api/turn";
+import { ApiError, isPublicEntryMaintenance } from "../api/errors";
+import type {
+  ConditionEdit,
+  TurnLookup,
+  TurnReconciliation,
+  TurnSubmission,
+} from "../api/turn";
+import { manualRetryUntil, newTurnAttempt } from "../api/turn";
 import type { SearchMessage } from "./messages";
 import { questionForSearch } from "./question-texts";
 import { resultLimit } from "./result-limits";
+import {
+  questionForSearch as originalQuestion,
+  searchNeedsHelp,
+} from "./turn-views";
 import type { PendingQuery } from "./verification";
 
-export type RetryQuery = {
+type RetryQuery = {
   text: string;
   topK: number;
   // Whom the visitor chose. "search" means no agent.
@@ -17,6 +26,7 @@ export type RetryQuery = {
   submission?: TurnSubmission;
   recoveryAttempts?: readonly string[];
   freshSession?: boolean;
+  confirmedFailure?: boolean;
 };
 
 export type NewAttempt = Omit<RetryQuery, "freshSession" | "submission"> & {
@@ -35,6 +45,7 @@ export type AttemptOptions = Pick<
 /** What a message carries from the click to its reply. */
 export type Attempt = NewAttempt & {
   submission?: TurnSubmission;
+  lookup?: TurnLookup;
   // The message that it added to the page.
   id: string | null;
   traceGeneration: number;
@@ -83,27 +94,19 @@ export function newSubmission(
   };
 }
 
-export function retryOf(
-  { text, topK, agent, edit, submission, recoveryAttempts }: Attempt,
-  recoveryAttempt?: string,
-): RetryQuery {
-  return {
-    text,
-    topK,
-    agent,
-    edit,
-    submission,
-    recoveryAttempts: recoveryAttempt
-      ? [
-          ...recoveryAttempts.filter((id) => id !== recoveryAttempt),
-          recoveryAttempt,
-        ].slice(1 - MAX_LOOKUP_ATTEMPTS)
-      : recoveryAttempts,
-  };
+function retryOf({
+  text,
+  topK,
+  agent,
+  edit,
+  submission,
+  recoveryAttempts,
+}: Attempt): RetryQuery {
+  return { text, topK, agent, edit, submission, recoveryAttempts };
 }
 
 /** The search to send again when the site is back. */
-export function heldDraft({ text, topK, agent }: Attempt): RetryQuery {
+function heldDraft({ text, topK, agent }: Attempt): RetryQuery {
   return { text, topK, agent, freshSession: true };
 }
 
@@ -140,4 +143,44 @@ export function isRecordingDeclined(error: unknown): boolean {
     !error.trace.enabled &&
     error.trace.capture_status !== "disabled"
   );
+}
+
+export type Retry = {
+  query: RetryQuery;
+  until: number | null;
+  afterExpiry?: RetryQuery;
+  alternatives?: { question?: string };
+};
+
+function confirmedFailure(error: unknown) {
+  return (
+    error instanceof ApiError &&
+    error.hasErrorCode &&
+    [502, 503, 504].includes(error.status) &&
+    (error.code === "upstream_unavailable" || error.code === "unavailable")
+  );
+}
+
+export function retryFor(
+  messages: SearchMessage[],
+  attempt: Attempt,
+  err: unknown,
+  lookup?: Extract<TurnReconciliation, { uncommitted: string }>,
+): Retry | undefined {
+  if (isRefusedAsWritten(err)) return undefined;
+  const failed = lookup?.uncommitted === "failed" || confirmedFailure(err);
+  const query = { ...retryOf(attempt), confirmedFailure: failed };
+  const retry: Retry = {
+    query,
+    until: manualRetryUntil(err),
+    afterExpiry:
+      isPublicEntryMaintenance(err) && !attempt.edit
+        ? heldDraft(attempt)
+        : undefined,
+  };
+  if (!failed || !attempt.retry?.confirmedFailure) return retry;
+  const question = searchNeedsHelp(messages, attempt)
+    ? undefined
+    : originalQuestion(messages, attempt);
+  return { ...retry, alternatives: { question } };
 }

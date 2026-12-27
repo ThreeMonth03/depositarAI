@@ -1,18 +1,29 @@
 """Answer a question about one of the displayed datasets."""
 
 import asyncio
+import re
+from collections.abc import Mapping
+from typing import Any
 
 from depositarai.api.conversation import catalog_answers, cues, file_quotes
 from depositarai.api.conversation.catalog_answers import Evidence
 from depositarai.api.conversation.context import TurnContext
 from depositarai.api.conversation.translation import needs_translation
+from depositarai.api.conversation.turn.mentions import (
+    Mention,
+    read_mentions,
+)
 from depositarai.api.conversation.wire.public_replies import MESSAGES
 from depositarai.api.conversation.wire.turn_plan import CatalogTurnPlan
 from depositarai.api.conversation.wire.turn_replies import TurnResponse
 from depositarai.api.conversation.wire.types import ShownRecord, TurnRequest
+from depositarai.api.retrieval.results import coverage_counties, place_relation
+from depositarai.api.retrieval.schemas import ResourceLink
+from depositarai.catalog import spatial
 from depositarai.catalog.errors import BundleError
 from depositarai.conditions.clock import normalize_context
 from depositarai.eligibility import EligibilityError
+from depositarai.site import BUILT_IN, SITE
 
 from . import periods
 
@@ -65,11 +76,14 @@ async def answer_record_question(
     if record is None:
         return await _answer_from_any(turn, records, rank, question)
     try:
+        if answer := await _place_answer(turn, record, question):
+            return answer
         evidence = await asyncio.to_thread(
             catalog_answers.evidence,
             turn.settings,
             record.dataset_id,
             question,
+            request.state.time,
         )
         if evidence is None:
             return _ask_which(turn)
@@ -86,8 +100,20 @@ async def answer_record_question(
     status, text, links = answered
     if not catalog_answers.still_eligible(turn.settings, record.dataset_id):
         return _ask_which(turn)
-    if quoted:
-        return quoted
+    return quoted or _record_reply(
+        turn, request, records, record, status, text, links
+    )
+
+
+def _record_reply(
+    turn: TurnContext,
+    request: TurnRequest,
+    records: list[ShownRecord],
+    record: ShownRecord,
+    status: str,
+    text: str,
+    links: list[ResourceLink],
+):
     if status == "needs_file_contents":
         return _unreadable_files(turn)
     unclear = status == "ambiguous_file"
@@ -100,6 +126,88 @@ async def answer_record_question(
         catalog_sources=links,
         catalog_record_id=record.dataset_id,
     )
+
+
+# A place can also qualify a file, a licence or a publisher. Match the
+# question around the place, including a reference to the displayed card.
+_COVERAGE = re.compile(
+    r"(?:(?:[這这那]筆|[這这那]份)?(?:資料集?)?\s*"
+    r"(?:有|是否)?\s*(?:涵[蓋盖]|覆[蓋盖])"
+    r"|(?:does\s+)?(?:it|(?:the|this|that)\s+"
+    rf"(?:{cues._RESULT}|one\b))\s+covers?)\s*$",
+    re.I,
+)
+
+
+def _asks_coverage(question: str, place: Mention):
+    start, end = place.span
+    before = cues._RESULT_RANK.sub(
+        lambda match: "" if match["han"] else "record", question[:start]
+    )
+    return bool(
+        _COVERAGE.fullmatch(before.strip())
+        and re.fullmatch(r"\s*[嗎吗]?\s*[?？]?", question[end:])
+    )
+
+
+async def _place_answer(turn: TurnContext, record: ShownRecord, question: str):
+    """Use the catalog for a place question about the selected record."""
+    if SITE.address != BUILT_IN.address or cues.asks_file_contents(question):
+        return None
+    mentions = read_mentions(question)
+    if len(mentions) != 1 or mentions[0].field != "place":
+        return None
+    mention = mentions[0]
+    if len(mention.values) != 1 or mention.cue not in {"", "only"}:
+        return None
+    english = needs_translation(question)
+    if not _asks_coverage(question, mention):
+        return None
+    place = mention.values[0]
+    if not place.startswith("county:"):
+        return None
+    key = record.dataset_id
+    rows = await catalog_answers.condition_metadata(turn.settings, [key])
+    if key not in rows:
+        return _ask_which(turn)
+    text = _area_text(rows[key], place, int(english))
+    if not catalog_answers.still_eligible(turn.settings, key):
+        return _ask_which(turn)
+    return turn.response(
+        "ok",
+        f"《{record.title}》\n{text}",
+        reason="catalog_metadata",
+        catalog_sources=[],
+        catalog_record_id=key,
+    )
+
+
+def _area_text(metadata: Mapping[str, Any], place: str, lang: int):
+    code = place.partition(":")[2]
+    name = spatial.area_name(code)
+    relation = place_relation(metadata, place)
+    counties = coverage_counties(metadata)
+    if relation == "county_only":
+        county = spatial.area_name(metadata["inferred_county"])
+        return (
+            f"目錄只記載{county}，無法確認是否涵蓋{name}。",
+            f"The catalog only says {county}. "
+            f"We can’t tell whether that includes {name}.",
+        )[lang]
+    if relation == "unknown" or counties is None:
+        return (
+            f"目錄沒有說明是否涵蓋{name}。",
+            f"The catalog doesn’t say whether it covers {name}.",
+        )[lang]
+    if relation == "town" or relation is None and code in counties:
+        return (
+            f"依目錄的記載，它至少涵蓋一部分的{name}。",
+            f"According to the catalog, it covers at least part of {name}.",
+        )[lang]
+    return (
+        f"依目錄的記載，它不涵蓋{name}。",
+        f"According to the catalog, it doesn’t cover {name}.",
+    )[lang]
 
 
 def _meant_record(

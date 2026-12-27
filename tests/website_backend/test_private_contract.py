@@ -30,6 +30,7 @@ from depositarai.api.conversation.wire.types import SearchState, TurnRequest
 from depositarai.api.retrieval.schemas import RetrievalText
 from depositarai.http_server.views import JSONRenderer
 from depositarai.transport.version import (
+    ALTERNATIVES_VERSION,
     CONVERSATION_CONTRACT_VERSION,
     OLDEST_VERSION,
     OVERVIEW_FIELDS_VERSION,
@@ -292,6 +293,7 @@ def _replies():
                 "facets": {
                     "file_access": [{"value": "available", "count": 1}]
                 },
+                "alternatives": {"file_access": ["on_request"]},
                 "filter_suggestions": [
                     {"group": "file_access_include", "count": 1}
                 ],
@@ -434,6 +436,93 @@ def test_empty_search_offers_reach_contract_38_and_later(group, count):
         )
 
 
+def _page(sent, *, current=False):
+    value = {
+        "version": 1,
+        "result": sent,
+        "context_used": {"reference_date": "2026-01-01", "timezone": "UTC"},
+    }
+    return browser_turn(value, SETTINGS.key_file, current=current)["result"]
+
+
+def _with_alternatives():
+    return next(
+        item
+        for item in _replies()
+        if isinstance(item, TurnResponse)
+        and item.search
+        and item.search.alternatives
+    )
+
+
+def test_short_list_examples_and_large_counts_respect_old_readers():
+    data = _with_alternatives().model_dump()
+    search = data["search"]
+    (offer,) = search["filter_suggestions"]
+    card = search["cards"][0]
+    offer["example"] = {
+        key: card[key]
+        for key in (
+            "dataset_id",
+            "title",
+            "url",
+            "resource_formats",
+            "temporal_coverage",
+            "licence",
+        )
+    }
+    with pytest.raises(ValidationError, match="invalid filter suggestions"):
+        TurnResponse.model_validate(data)
+    offer["example"]["dataset_id"] = "00000000-0000-4000-8000-000000000001"
+    for count in (1, 21):
+        offer["count"] = count
+        reply = TurnResponse.model_validate(data)
+        for version in SUPPORTED_CONTRACTS:
+            sent = _sent(reply, version)
+            _validate(version, "TurnResponse", sent)
+            if version >= REMOVAL_OFFERS_VERSION:
+                assert sent["search"]["filter_suggestions"] == [offer]
+
+
+def test_alternatives_reach_only_readers_that_know_them():
+    reply = _with_alternatives()
+    for version in SUPPORTED_CONTRACTS:
+        search = _sent(reply, version)["search"]
+        assert search.get("alternatives") == (
+            reply.search.alternatives
+            if version >= ALTERNATIVES_VERSION
+            else None
+        )
+    data = reply.model_dump()
+    for current in (False, True):
+        shown = _page(data, current=current)["search"]
+        assert shown.get("alternatives") == (
+            reply.search.alternatives if current else None
+        )
+        assert shown["facets"] == data["search"]["facets"]
+
+
+def test_tight_reply_keeps_cards_and_selected_labels_before_alternatives():
+    reply = _with_alternatives()
+    full = _sent(reply, ALTERNATIVES_VERSION)
+    del full["search"]["alternatives"]
+    with patch(
+        "depositarai.api.conversation.app.turn_response_budget",
+        return_value=len(JSONRenderer().render(full)),
+    ):
+        assert _sent(reply, ALTERNATIVES_VERSION) == full
+
+
+@pytest.mark.parametrize(
+    "labels", [["available"], ["on_request", "on_request"], [" "], ["x"] * 32]
+)
+def test_invalid_alternatives_cannot_replace_counted_choices(labels):
+    data = _with_alternatives().model_dump()
+    data["search"]["alternatives"]["file_access"] = labels
+    with pytest.raises(ValidationError):
+        TurnResponse.model_validate(data)
+
+
 def test_four_offers_reach_only_the_new_page():
     result = next(
         item.model_dump()
@@ -458,14 +547,8 @@ def test_four_offers_reach_only_the_new_page():
     ):
         conditions.update(place="county:10002", language={"include": ["eng"]})
     reply = TurnResponse.model_validate(result)
-    value = {
-        "version": 1,
-        "result": reply.model_dump(),
-        "context_used": {"reference_date": "2026-01-01", "timezone": "UTC"},
-    }
     for current in (False, True):
-        public = browser_turn(value, SETTINGS.key_file, current=current)
-        shown = public["result"]["search"]
+        shown = _page(reply.model_dump(), current=current)["search"]
         assert shown.get("filter_suggestions") == (
             search["filter_suggestions"] if current else None
         )
@@ -520,13 +603,8 @@ def test_recovery_checks_only_offers_with_examples(eligible):
 
 
 def test_result_note_reaches_only_readers_that_know_it():
-    reply = next(
-        item
-        for item in _replies()
-        if isinstance(item, TurnResponse) and item.search
-    )
     note = "Two publishers"
-    data = reply.model_dump()
+    data = full_search_reply().model_dump()
     data["result_note"] = note
     reply = TurnResponse.model_validate(data)
     for version in SUPPORTED_CONTRACTS:
@@ -536,18 +614,7 @@ def test_result_note_reaches_only_readers_that_know_it():
             assert "result_note" not in sent
         else:
             assert sent["result_note"] == note
-            projected = browser_turn(
-                {
-                    "version": 1,
-                    "result": sent,
-                    "context_used": {
-                        "reference_date": "2026-01-01",
-                        "timezone": "UTC",
-                    },
-                },
-                SETTINGS.key_file,
-            )
-            assert projected["result"]["result_note"] == note
+            assert _page(sent)["result_note"] == note
 
 
 def test_search_words_only_reach_the_new_page():
@@ -566,20 +633,30 @@ def test_search_words_only_reach_the_new_page():
         sent = _sent(reply, version)
         _validate(version, "TurnResponse", sent)
         assert sent.get("search_words") == (words if version >= 38 else None)
-    page = browser_turn(
-        {
-            "version": 1,
-            "result": sent,
-            "context_used": {
-                "reference_date": "2026-01-01",
-                "timezone": "UTC",
-            },
-        },
-        SETTINGS.key_file,
-    )["result"]
+    page = _page(sent)
     assert page["search_words"] == words
     assert "retrieval_text" not in page
     assert "ranking_query" not in page
+
+
+def test_town_relation_reaches_only_readers_that_know_it():
+    reply = next(
+        item
+        for item in _replies()
+        if isinstance(item, TurnResponse) and item.search and item.search.cards
+    )
+    for version in SUPPORTED_CONTRACTS:
+        sent = _sent(reply, version)
+        _validate(version, "TurnResponse", sent)
+        card = sent["search"]["cards"][0]
+        assert card.get("place_relation") == (
+            "town" if version >= 38 else None
+        )
+    assert "place_relation" not in _page(sent)["search"]["cards"][0]
+    assert (
+        _page(sent, current=True)["search"]["cards"][0]["place_relation"]
+        == "town"
+    )
 
 
 def test_a_website_without_the_header_gets_the_oldest_form():
@@ -709,6 +786,7 @@ def _requests():
         catalog_manifest_sha256="b" * 64,
         dataset_ids=list(session.previous_dataset_ids),
         confirmed_sources=[1],
+        place="near:65000100",
     )
 
 

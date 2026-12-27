@@ -750,9 +750,15 @@ class NativePublicKeepaliveTests(NativePublicGatewayFixture):
     def render_route(alias, *, native_public):
         # Label the TLS hop without changing its keepalive behavior.
         include = "include /etc/nginx/public-website.conf;"
-        return gateway_routes(alias, native_public=native_public).replace(
+        routes = gateway_routes(alias, native_public=native_public).replace(
             include,
             include + "\n        add_header X-Fixture-Connection $connection;",
+        )
+        private = "include /etc/nginx/website-private.conf;"
+        return routes.replace(
+            private,
+            private + "\n        add_header X-Fixture-Upstream "
+            "$upstream_status always;",
         )
 
     @classmethod
@@ -765,6 +771,25 @@ class NativePublicKeepaliveTests(NativePublicGatewayFixture):
 
     def test_mtls_upstream_pool_expires_before_five_second_boundary(self):
         self.public_probe("mtls-keepalive")
+
+    def test_hidden_api_paths_stop_before_the_website_backend(self):
+        # APISIX rejects unknown routes before the website can select one.
+        authority = f"127.0.0.1:{self.gateway.port}"
+        with closing(HTTPConnection(authority, timeout=5)) as client:
+            client.request("GET", "/healthz")
+            with client.getresponse() as response:
+                self.assertEqual(
+                    response.getheader("X-Fixture-Upstream"), "200"
+                )
+        for path in ("/api/.hidden", "/api/nested/%2ehidden"):
+            with self.subTest(path=path):
+                with closing(HTTPConnection(authority, timeout=5)) as client:
+                    client.request("GET", path)
+                    with client.getresponse() as response:
+                        self.assertEqual(response.status, 404)
+                        self.assertIsNone(
+                            response.getheader("X-Fixture-Upstream"), path
+                        )
 
     def test_published_information_routes_serve_the_app_shell(self):
         authority = urlsplit(self.profile.public_origin).netloc

@@ -66,6 +66,7 @@ from tests.support.dataset_fixtures import (
     ConversationFixture,
     ConversationHTTPFixture,
     condition_document,
+    csv_context,
     facet_bundle,
     formats,
     ranked_with_digests,
@@ -73,6 +74,7 @@ from tests.support.dataset_fixtures import (
     searched_as_text,
 )
 from tests.support.growth import cost_ratio
+from tests.support.recall_fixture import RecordingIndex
 
 
 class ResourceVersionCueTests(unittest.TestCase):
@@ -1789,32 +1791,6 @@ class ConversationRankingLatencyTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(refined.search._rerank_replay)
 
 
-class RecordingIndex:
-    def __init__(self, rows: list[dict[str, Any]]):
-        self.by_id = {row["dataset_id"]: row for row in rows}
-        self.calls = []
-
-    def embed(self, queries: Sequence[str]):
-        self.calls.append(("embed", tuple(queries)))
-        return [[float(i)] * 768 for i in range(len(queries))]
-
-    def retrieve(
-        self,
-        query: str,
-        conditions: dict[str, Any],
-        branch: str,
-        vector: Sequence[float] | None,
-    ):
-        if branch == "vector":
-            self.calls.append((branch, query, conditions, vector[0]))
-        else:
-            self.calls.append((branch, query, conditions))
-        # Only the translation finds the final dataset.
-        ids = list(self.by_id)
-        selected = ids if query == "climate" else ids[:-1]
-        return [(identifier, 1.0) for identifier in selected]
-
-
 class ConversationTranslatedRecallTests(unittest.IsolatedAsyncioTestCase):
     async def test_csv_only_keeps_the_columns_of_the_current_topic(self):
         async def in_memory(function, *args, **kwargs):
@@ -1832,14 +1808,12 @@ class ConversationTranslatedRecallTests(unittest.IsolatedAsyncioTestCase):
         backend.retrieval = report(topic, count=1)
         row = backend.retrieval["results"][0]
         row["resource_context"] = [
-            {
-                "resource_id": IDS[0],
-                "name": "readings.csv",
-                "format": "CSV",
-                "url": row["url"] + "/resource/" + IDS[0],
-                "columns": ["station", "waterTempC", "水溫", "Flow (m3/s)"],
-                "excerpt": "",
-            }
+            csv_context(
+                row["url"],
+                IDS[0],
+                "readings.csv",
+                ["station", "waterTempC", "水溫", "Flow (m3/s)"],
+            )
         ]
         first = await engine.turn(
             TurnRequest(query=topic), "first", session=session
@@ -1898,12 +1872,11 @@ class ConversationTranslatedRecallTests(unittest.IsolatedAsyncioTestCase):
         settings = Settings(
             "a" * 40, "b" * 64, Path("catalog"), Path("key"), True
         )
-        clients = []
-
-        def client(*_args: Any):
-            value = RecordingIndex(rows)
-            clients.append(value)
-            return value
+        # Only the translation finds the final dataset.
+        ids = [row["dataset_id"] for row in rows]
+        client = RecordingIndex(
+            rows, lambda query, branch: ids if query == "climate" else ids[:-1]
+        )
 
         async def call(
             operation: str, payload: dict[str, Any], timeout: float
@@ -1922,7 +1895,7 @@ class ConversationTranslatedRecallTests(unittest.IsolatedAsyncioTestCase):
         with (
             patch.object(index, "sealed_bundle", return_value=bundle),
             patch.object(index, "catalog_display_metadata", return_value={}),
-            patch.object(index, "IndexClient", side_effect=client),
+            patch.object(index, "IndexClient", return_value=client),
         ):
             turn = await engine.turn(
                 TurnRequest(query="找氣候資料", top_k=4), "first"
@@ -1930,7 +1903,7 @@ class ConversationTranslatedRecallTests(unittest.IsolatedAsyncioTestCase):
         calls = [
             (op, p, round(seconds, 6)) for op, p, seconds in backend.calls
         ]
-        return turn, calls, clients[0].calls
+        return turn, calls, client.calls
 
     async def test_recall_uses_the_rewritten_topic_in_both_branches(self):
         turn, calls, recall = await self.first_turn()
@@ -2449,14 +2422,12 @@ class ConversationConditionRegressionTests(unittest.TestCase):
 
     def test_year_followup_preserves_topic_and_dataset_coverage(self):
         row = self.backend.rows[0]
-        context = {
-            "resource_id": IDS[6],
-            "name": "Observations published in 2020",
-            "format": "CSV",
-            "url": row["url"] + "/resource/" + IDS[6],
-            "columns": ["2020 reference", "temperature"],
-            "excerpt": "",
-        }
+        context = csv_context(
+            row["url"],
+            IDS[6],
+            "Observations published in 2020",
+            ["2020 reference", "temperature"],
+        )
         row["resource_context"] = [context]
         first = self.turn(
             "找 2020 到 2025 年的氣候資料",

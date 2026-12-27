@@ -12,6 +12,7 @@ from depositarai.api.retrieval.metadata import (
     card_coverage,
     card_licence,
     card_presentation,
+    file_matches_period,
     licence_line,
     validate_card_presentation,
 )
@@ -19,10 +20,16 @@ from depositarai.api.retrieval.results import catalog_card
 from depositarai.api.shared.catalog import catalog_display_metadata
 from depositarai.catalog.metadata import STRING_LIMITS
 from depositarai.catalog.presentation import repeated_descriptions
-from depositarai.conditions.predicates import project
+from depositarai.conditions.predicates import date_bounds, project
 from depositarai.conditions.query import classify_parts
 from depositarai.website_backend.public_models import PublicCardPresentation
-from tests.support.dataset_fixtures import formats
+from tests.support.dataset_fixtures import (
+    IDS,
+    condition_document,
+    csv_context,
+    formats,
+    result,
+)
 from tests.support.sealed_catalog_fixture import SealedCatalogFixture, _record
 
 
@@ -254,6 +261,73 @@ class CatalogPresentationTests(unittest.TestCase):
                 second,
             )
             self.assertNotIn("summary", public)
+
+    def test_file_name_ranges_cover_2018(self):
+        low, high, _ = date_bounds("2018")
+        for name in ("2015~2020.csv", "2015至2020.csv"):
+            with self.subTest(name=name):
+                self.assertTrue(
+                    file_matches_period(
+                        {"name": name}, "2025-06-01", (low, high)
+                    )
+                )
+
+    def test_a_range_covers_its_interior_but_separate_years_do_not(self):
+        low, high, _ = date_bounds("2022-05")
+        for name, fits in (
+            ("levels_2019-2023.csv", True),
+            ("levels_2019_2023.csv", False),
+            ("民國110至112年度水位", True),
+            ("民國110年度水位", False),
+            ("levels_２０２２.csv", True),
+            ("levels_2022.csv", True),
+            ("levels_2022a.csv", False),
+        ):
+            with self.subTest(name=name):
+                self.assertEqual(
+                    fits,
+                    file_matches_period(
+                        {"name": name}, "2025-06-01", (low, high)
+                    ),
+                )
+
+    def test_fallback_uses_the_year_before_id_or_preview_order(self):
+        document = {**result(1, 1.0), **self.document, "resource_count": 4}
+        self.metadata["resources"] = [
+            {
+                "id": str(year),
+                "name": f"levels {year}.csv",
+                "description": "Daily readings for every station",
+                "format": "CSV",
+            }
+            for year in range(2019, 2023)
+        ]
+        document["resource_context"] = [
+            csv_context(
+                document["url"], IDS[i], f"levels {year}.csv", [str(year)]
+            )
+            for i, year in enumerate(range(2020, 2023), 1)
+        ]
+        low, high, _ = date_bounds("2022")
+
+        def show():
+            return catalog_card(
+                document,
+                condition_document(formats=["CSV"] * 4),
+                1,
+                display=self.metadata,
+                interval=(low, high),
+            )["presentation"]
+
+        presentation = show()
+        [file] = presentation["file_descriptions"]
+        self.assertEqual("levels 2022.csv", file["name"])
+        self.assertEqual(
+            [2019, 2020, 2021, 2022], presentation["filename_years"]
+        )
+        self.metadata["resources"] = []
+        self.assertEqual("2022", show()["summary"]["text"])
+        self.assertEqual("2020", document["resource_context"][0]["columns"][0])
 
     def test_short_description_and_filename_year_are_separate(self):
         self.metadata["resources"] = [

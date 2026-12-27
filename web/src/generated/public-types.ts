@@ -141,7 +141,6 @@ export type Calendar = "lunar";
 export type Text1 = string;
 export type Topic = string;
 /**
- * @minItems 1
  * @maxItems 5
  */
 export type Searches = PublicSavedSearch[];
@@ -231,6 +230,8 @@ export type Source = "metadata" | "title";
  */
 export type CoverageCounties = string[];
 export type CoverageSource = "files" | "text";
+export type PlaceRelation =
+  "town" | "nearby" | "county_only" | "unknown" | "outside";
 export type Condition =
   "publisher" | "data_type" | "language" | "licence" | "file_access";
 export type Value4 = string;
@@ -341,6 +342,31 @@ export type DataType1 = PublicFacet[];
 export type Language2 = PublicFacet[];
 export type Licence2 = PublicFacet[];
 export type FileAccess2 = PublicFacet[];
+/**
+ * @minItems 1
+ * @maxItems 32
+ */
+export type Publisher2 = string[];
+/**
+ * @minItems 1
+ * @maxItems 32
+ */
+export type DataType2 = string[];
+/**
+ * @minItems 1
+ * @maxItems 32
+ */
+export type Language3 = string[];
+/**
+ * @minItems 1
+ * @maxItems 32
+ */
+export type Licence3 = string[];
+/**
+ * @minItems 1
+ * @maxItems 32
+ */
+export type FileAccess3 = string[];
 export type Group =
   | (
       | "time"
@@ -372,12 +398,12 @@ export type Start4 = string | null;
 export type End4 = string | null;
 export type Status5 = "complete" | "partial" | "absent" | "invalid";
 export type Source2 = "metadata" | "title";
-export type Licence3 = NamedLicence | OwnLicence | null;
+export type Licence4 = NamedLicence | OwnLicence | null;
 export type Id2 = string;
 export type Text12 = string;
 export type Values = string[] | null;
 export type CoverageCounties1 = string[] | null;
-export type Language3 = string[] | null;
+export type Language4 = string[] | null;
 export type InferredLanguage1 = ("zho" | "eng") | null;
 /**
  * @maxItems 4
@@ -821,6 +847,7 @@ export interface PublicConditionSet {
 export interface PublicSearch {
   cards: Cards1;
   facets?: PublicFacets;
+  alternatives?: PublicAlternatives;
   filter_suggestions?: FilterSuggestions;
   warnings: Warnings;
   parsed_conditions?: PublicConditions;
@@ -844,6 +871,7 @@ export interface PublicCard {
   temporal_coverage: PublicCoverage;
   coverage_counties?: CoverageCounties;
   coverage_source?: CoverageSource;
+  place_relation?: PlaceRelation;
   notes?: Notes;
   presentation?: PublicCardPresentation;
   language?: Language;
@@ -949,6 +977,13 @@ export interface PublicFacet {
   value: Value5;
   count: Count1;
 }
+export interface PublicAlternatives {
+  publisher?: Publisher2;
+  data_type?: DataType2;
+  language?: Language3;
+  licence?: Licence3;
+  file_access?: FileAccess3;
+}
 export interface PublicFilterSuggestion {
   group: Group;
   count: Count2;
@@ -962,10 +997,10 @@ export interface PublicFilterExample {
   url: Url5;
   resource_formats: ResourceFormats1;
   temporal_coverage: TemporalCoverage;
-  licence: Licence3;
+  licence: Licence4;
   values?: Values;
   coverage_counties?: CoverageCounties1;
-  language?: Language3;
+  language?: Language4;
   inferred_language?: InferredLanguage1;
 }
 export interface TemporalCoverage {

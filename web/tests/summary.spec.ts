@@ -70,6 +70,15 @@ for (const outcome of ["ready", "failed"]) {
             .height,
         }));
       await page.evaluate(() => document.fonts.ready);
+      if (outcome === "failed") {
+        // A missing summary gives its space back. Test the page's own
+        // correction with the browser's scroll anchoring switched off.
+        await page.addStyleTag({ content: "html { overflow-anchor: none; }" });
+        await card.evaluate((element) =>
+          element.scrollIntoView({ block: "start" }),
+        );
+        await expect(panel).not.toBeInViewport();
+      }
       const before = await position();
       expect(before.width).toBe(320);
       held.resolve();
@@ -78,10 +87,13 @@ for (const outcome of ["ready", "failed"]) {
           ? "AI summary is ready."
           : "No AI summary for this search.",
       );
+      const after = await position();
+      expect(Math.abs(after.top - before.top)).toBeLessThan(1);
       if (outcome === "ready") {
-        const after = await position();
-        expect(Math.abs(after.top - before.top)).toBeLessThan(1);
         expect(after).toEqual({ ...before, top: after.top });
+      } else {
+        expect(after.height).toBeLessThan(before.height);
+        expect(after.scroll).toBeLessThan(before.scroll);
       }
     } finally {
       held.resolve();
@@ -109,6 +121,15 @@ test("the copied sources use full ranks once and only safe URLs", () => {
       getMessages().overviewNote,
     ].join("\n"),
   );
+});
+
+test("a copied source needs a dataset page at the start of its URL", () => {
+  const cards = sampleCards(1);
+  cards[0].url =
+    "https://example.test/?next=" + getSiteAddress() + "/dataset/a";
+  const copied = summaryText([{ text: "Rivers.", sources: [1] }], cards);
+  expect(copied).not.toContain(cards[0].url);
+  expect(copied).toContain(cards[0].title);
 });
 
 test("blank source titles and the warning follow the page language", async () => {
@@ -340,7 +361,7 @@ for (const manual of [false, true]) {
     const handle = await page.evaluate(() =>
       sessionStorage.getItem("depositar.search"),
     );
-    expect(handle).toContain(manual ? ":offered:+0" : ":offered");
+    expect(handle).toMatch(/:offered$/);
     if (!manual)
       expect(Number(handle?.split(":")[0])).toBeGreaterThan(
         time.getTime() + 3000_000,

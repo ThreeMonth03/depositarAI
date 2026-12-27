@@ -156,9 +156,12 @@ test("repeated gateway failures back off with jitter and stop within the recover
     "正在重新連線",
   );
   await expect(activeAlert(page)).toHaveCount(0);
-  await expect(activeAlert(page)).toContainText("這次搜尋沒有完成", {
-    timeout: 12_000,
-  });
+  await expect(activeAlert(page)).toContainText(
+    "網站沒有收到你的問題，請再送出一次",
+    {
+      timeout: 12_000,
+    },
+  );
 
   expect(performance.now() - sent[0]).toBeGreaterThanOrEqual(9_300);
   expect(sent.length).toBeGreaterThanOrEqual(5);
@@ -171,7 +174,8 @@ test("repeated gateway failures back off with jitter and stop within the recover
   }
 
   recovered = true;
-  await page.getByRole("button", { name: "重試這次搜尋" }).click();
+  await expect(input(page)).toHaveValue("氣候資料");
+  await page.getByRole("button", { name: "送出搜尋" }).click();
   await expect(page.locator(".results")).toHaveCount(1);
   expect(attempts[0].attempt).toMatch(/^0:[a-f0-9]{32}$/);
   for (const attempt of attempts.slice(0, -1))
@@ -321,26 +325,6 @@ test("a rejected protected attempt does not fall back to an unprotected POST", a
   await submit(page);
   await expect(activeAlert(page)).toBeVisible();
   expect(attempts).toEqual([expect.stringMatching(/^v2:/)]);
-});
-
-test("a 204 without admission proof cannot authorize resending a v2 attempt", async ({
-  page,
-}) => {
-  let posts = 0;
-  await page.route("**/api/session", (route) => {
-    if (route.request().method() !== "GET") return route.continue();
-    return route.fulfill({ status: 204 });
-  });
-  await page.route("**/api/turn", (route) => {
-    posts++;
-    expect(route.request().headers()["x-search-turn"]).toMatch(/^v2:/);
-    return route.abort("connectionreset");
-  });
-  await submit(page);
-  await expect(
-    page.getByRole("button", { name: "重試這次搜尋" }),
-  ).toBeVisible();
-  expect(posts).toBe(1);
 });
 
 test("attempt capacity allows one manual submission at a time", async ({
@@ -503,9 +487,12 @@ test("a stalled first lookup times out without authorizing another POST", async 
     await expect(page.locator(".turn-announcement")).toContainText(
       "正在重新連線",
     );
-    await expect(activeAlert(page)).toContainText("無法確認這次搜尋是否完成", {
-      timeout: 12_000,
-    });
+    await expect(activeAlert(page)).toContainText(
+      "無法確認網站是否已回覆這個問題",
+      {
+        timeout: 12_000,
+      },
+    );
   } finally {
     resume();
   }
@@ -602,7 +589,7 @@ test("a failed lookup keeps the original gateway reference", async () => {
       () => true,
       () => {},
     );
-    expect(result).toMatchObject({ uncommitted: true, requestId: id });
+    expect(result).toMatchObject({ uncommitted: "failed", requestId: id });
   } finally {
     globalThis.fetch = original;
   }
@@ -637,9 +624,7 @@ test("a guest looks up a lost reply without resending", async () => {
       false,
     );
     expect(result).toMatchObject({
-      uncommitted: true,
-      neverAdmitted: false,
-      recoveryAttempt: attempt,
+      uncommitted: "unknown",
     });
     expect(calls.map(({ method }) => method)).toEqual(["POST", "GET", "GET"]);
     for (const { headers } of calls) {
@@ -655,7 +640,7 @@ test("a quota refusal waits for the last window to reset", async () => {
   const original = globalThis.fetch;
   globalThis.fetch = async () =>
     Response.json(
-      { error: { code: "rate_limited" } },
+      { error: { code: "quota_exceeded" } },
       {
         status: 429,
         headers: {
@@ -680,7 +665,7 @@ test("a quota refusal waits for the last window to reset", async () => {
     const failure: unknown = await result.catch((error: unknown) => error);
     expect(failure).toBeInstanceOf(ApiError);
     expect(failure).toMatchObject({
-      code: "rate_limited",
+      code: "quota_exceeded",
       retryAfterSeconds: 9,
     });
   } finally {
@@ -789,7 +774,9 @@ test("a guest who stays away gets the question back in a new search", async ({
   });
   await expect(page.locator(".turn-announcement")).toContainText("連線中斷");
   for (let minute = 0; minute < 11; minute++) await page.clock.runFor(60_000);
-  await expect(activeAlert(page)).toContainText("連線中斷");
+  await expect(activeAlert(page)).toContainText(
+    "無法確認網站是否已回覆這個問題",
+  );
   await expect(input(page)).toBeDisabled();
   await expect(input(page)).toHaveValue("氣候資料");
   await page.getByRole("button", { name: "開始新搜尋並保留問題" }).click();
@@ -804,7 +791,7 @@ test("a guest whose reply is gone gets the question back", async ({ page }) => {
     lookup: (route) =>
       route.fulfill({ json: { status: "committed", version: 1 } }),
   });
-  await expect(page.locator(".assistant")).toContainText("結果已無法取回");
+  await expect(page.locator(".assistant")).toContainText("網站沒有保留");
   await searchEnded(page);
   await expect(input(page)).toHaveValue("氣候資料");
   expect(exchanges).toHaveLength(2);
@@ -819,11 +806,16 @@ test("a guest sends a search that never arrived again by hand", async ({
       isLost ? route.abort("connectionreset") : route.continue(),
     lookup: (route) => route.continue(),
   });
-  await expect(activeAlert(page)).toContainText("這次搜尋沒有完成");
+  await expect(activeAlert(page)).toContainText(
+    "無法確認網站是否已回覆這個問題",
+  );
   await expect(input(page)).toHaveValue("氣候資料");
+  await expect(input(page)).toBeDisabled();
   expect(exchanges).toHaveLength(2);
   isLost = false;
-  await page.getByRole("button", { name: "重試這次搜尋" }).click();
+  await page.getByRole("button", { name: "開始新搜尋並保留問題" }).click();
+  await expect(input(page)).toHaveValue("氣候資料");
+  await page.getByRole("button", { name: "送出搜尋" }).click();
   await expect(page.locator(".results")).toHaveCount(1);
   await expect(input(page)).toHaveValue("");
   await expect(page.locator(".message.user")).toHaveCount(1);
@@ -979,7 +971,9 @@ for (const outcome of outcomes) {
           0,
         );
       } else {
-        await expect(activeAlert(page)).toContainText("這次搜尋已中斷");
+        await expect(activeAlert(page)).toContainText(
+          "搜尋已經開始，但沒有完成",
+        );
       }
       await expect(input(page)).toHaveValue("只看去年");
       await expect(page.locator(".switch-question")).toContainText("氣候資料");

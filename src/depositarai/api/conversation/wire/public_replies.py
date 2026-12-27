@@ -7,6 +7,7 @@ from pydantic import Field, PrivateAttr, field_validator, model_validator
 from depositarai.api.shared.schemas import OMITTED, StrictModel
 from depositarai.api.shared.stage_contract import OverviewDecision
 from depositarai.api.shared.stages import MAX_OVERVIEW_INPUTS
+from depositarai.catalog import spatial
 from depositarai.ckan_ids import UUID_PATTERN
 from depositarai.site import BUILT_IN, SITE
 
@@ -39,6 +40,12 @@ class OverviewRequest(StrictModel):
     output_language: OverviewLanguage | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
+    # The subject of a follow-up omits its applied place.
+    place: str | None = Field(
+        default=None,
+        pattern=r"^(?:county|near|prefer):[0-9]{5}(?:[0-9]{3})?$",
+        exclude_if=lambda value: value is None,
+    )
     catalog_manifest_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     dataset_ids: list[DatasetId] = Field(
         min_length=1, max_length=MAX_OVERVIEW_DATASETS
@@ -54,6 +61,13 @@ class OverviewRequest(StrictModel):
     query_text = field_validator("query", "submitted_query")(
         checked_optional_query
     )
+
+    @field_validator("place")
+    @classmethod
+    def known_place(cls, value: str | None):
+        if value and value.partition(":")[2] not in spatial.areas():
+            raise ValueError("unknown administrative area")
+        return value
 
     @field_validator("dataset_ids")
     @classmethod

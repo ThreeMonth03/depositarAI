@@ -4,7 +4,7 @@ import type { TurnResult } from "../src/api/endpoints";
 import { overviewSources } from "../src/api/turn";
 import { getLocale, getMessages, setLocale } from "../src/locale";
 import { missingDatasetLink } from "../src/search/missing-dataset-link";
-import { resultSections } from "../src/search/result-sections";
+import { mapCounts, resultSections } from "../src/search/result-sections";
 import { results, sampleCards } from "./english-fixture";
 
 test("the count describes the folded groups in both languages", async () => {
@@ -22,6 +22,68 @@ test("the count describes the folded groups in both languages", async () => {
     await setLocale("zh-TW");
     expect(count(0)).toBe("0 筆較相關。展開清單可以查看 5 筆可能相關的資料");
     expect(count(2)).toBe("2 筆較相關，另有 3 筆可能相關");
+  } finally {
+    await setLocale(previous);
+  }
+});
+
+test("a district selection counts only confirmed intersections", async () => {
+  const previous = getLocale();
+  const cards = sampleCards(2);
+  cards[0].condition_parts.place = "match";
+  cards[1].condition_parts.place = "unknown";
+  const search = results({
+    cards,
+    applied_conditions: {
+      time: null,
+      formats: null,
+      place: "county:65000100",
+    },
+  }).search!;
+  try {
+    for (const language of ["en", "zh-TW"] as const) {
+      await setLocale(language);
+      const text = mapCounts(search, resultSections(search));
+      expect(text).toContain("淡水區");
+      expect(text).not.toContain("selected city or county");
+      expect(text).not.toContain("縣市範圍內");
+    }
+  } finally {
+    await setLocale(previous);
+  }
+});
+
+test("reranking alone can leave an empty search incomplete", () => {
+  const search = results({
+    cards: [],
+    warnings: ["rerank_fallback"],
+    relevant_count: null,
+  }).search!;
+  expect(resultSections(search).checkFailed).toBe(true);
+  expect(resultSections(search).emptyMessage).toBe(
+    getMessages().incompleteSearch,
+  );
+});
+
+test("a weaker dataset can also have unconfirmed conditions", async () => {
+  const cards = sampleCards(3);
+  cards[1].condition_status = "unknown";
+  cards[1].condition_parts.time = "unknown";
+  const search = results({ cards, relevant_count: 1 }).search!;
+  const previous = getLocale();
+  try {
+    await setLocale("en");
+    const sections = resultSections(search);
+    expect(sections.moreCount).toBe(2);
+    expect(sections.moreLabel).toBe(
+      "Show 2 less relevant datasets, 1 with unconfirmed conditions",
+    );
+    expect(sections.countLabel).toContain("1 with unconfirmed conditions");
+    await setLocale("zh-TW");
+    expect(resultSections(search).moreLabel).toBe(
+      "查看 2 筆與主題較不相關的資料集，其中 1 筆條件待確認",
+    );
+    expect(resultSections(search).countLabel).toContain("其中 1 筆條件待確認");
   } finally {
     await setLocale(previous);
   }
@@ -130,19 +192,154 @@ test("empty filtered searches distinguish unavailable catalog verification", asy
   }
 });
 
-test("the disclosure counts groups across hidden sections", () => {
+test("an empty page with uncertain candidates does not rule them out", async () => {
+  const previous = getLocale();
+  const search = results({
+    cards: [],
+    relevant_count: null,
+    condition_counts: { match: 0, unknown: 1, outside: 0, not_checked: 0 },
+  }).search!;
+  try {
+    await setLocale("en");
+    expect(resultSections(search).emptyMessage).toBe(
+      "No confirmed matches. 1 dataset may match your filters.",
+    );
+    await setLocale("zh-TW");
+    expect(resultSections(search).emptyMessage).toBe(
+      "沒有確認符合條件的資料集，但有 1 筆可能符合。",
+    );
+    expect(resultSections(search).checkFailed).toBe(false);
+    expect(resultSections(search).uncertainEmpty).toBe(true);
+    const older = {
+      ...search,
+      condition_counts: undefined,
+      warnings: ["unknown_condition_results_retained" as const],
+    };
+    expect(resultSections(older).emptyMessage).toBe(
+      "沒有確認符合條件的資料集，但有些資料集可能符合。",
+    );
+    const incomplete = {
+      ...search,
+      warnings: ["condition_filter_unavailable" as const],
+    };
+    expect(resultSections(incomplete).emptyMessage).toBe(
+      getMessages().incompleteSearch,
+    );
+  } finally {
+    await setLocale(previous);
+  }
+});
+
+test("the disclosure counts groups across hidden sections", async () => {
   const cards = sampleCards(5);
   cards[1].condition_status = "unknown";
   cards[2].presentation = cards[3].presentation = {
     duplicate_key: "a".repeat(64),
   };
   const search = results({ cards, relevant_count: 2 }).search!;
-  const sections = resultSections(search);
-  expect(sections.primary).toEqual([0]);
-  expect(sections.pending).toEqual([1]);
-  expect(sections.weaker).toEqual([2, 4]);
-  expect(sections.moreCount).toBe(3);
-  expect(sections.countLabel).toContain("3");
+  const previous = getLocale();
+  try {
+    await setLocale("zh-TW");
+    const sections = resultSections(search);
+    expect(sections.primary).toEqual([0]);
+    expect(sections.pending).toEqual([1]);
+    expect(sections.weaker).toEqual([2, 4]);
+    expect(sections.moreCount).toBe(3);
+    expect(sections.countLabel).toBe(
+      "1 筆較相關，另有 1 筆條件待確認、2 筆與主題較不相關",
+    );
+    expect(sections.moreLabel).toBe(
+      "查看 1 筆條件待確認、2 筆與主題較不相關的資料集",
+    );
+  } finally {
+    await setLocale(previous);
+  }
+});
+
+test("a folded list distinguishes uncertain filters from a weak topic", async () => {
+  const previous = getLocale();
+  const cards = sampleCards(3);
+  cards[0].condition_status = "unknown";
+  cards[1].condition_status = "unknown";
+  const search = results({
+    cards,
+    relevant_count: 2,
+    condition_counts: { match: 1, unknown: 19, outside: 0, not_checked: 0 },
+  }).search!;
+  try {
+    await setLocale("en");
+    const mixed = resultSections(search);
+    expect(mixed.emptyMessage).toBe("");
+    expect(mixed.uncertainEmpty).toBe(false);
+    expect(mixed.countLabel).toBe(
+      "0 confirmed matches, plus 2 datasets with unconfirmed conditions " +
+        "and 1 less relevant dataset",
+    );
+    expect(mixed.moreLabel).toBe(
+      "Show 2 datasets with unconfirmed conditions and 1 less relevant dataset",
+    );
+    const pending = resultSections({ ...search, cards: cards.slice(0, 2) });
+    expect(pending.countLabel).toBe(
+      "0 confirmed matches, plus 2 datasets with unconfirmed conditions",
+    );
+    expect(pending.moreLabel).toBe(
+      "Show 2 datasets with unconfirmed conditions",
+    );
+  } finally {
+    await setLocale(previous);
+  }
+});
+
+test("an incomplete check cannot claim no match or invite a report", async () => {
+  const previous = getLocale();
+  const email = ["help", "example.test"].join("@");
+  const empty = results({
+    cards: [],
+    relevant_count: null,
+    data_version: "data-" + "a".repeat(24),
+  }).search!;
+  try {
+    for (const locale of ["en", "zh-TW"] as const) {
+      await setLocale(locale);
+      const m = getMessages();
+      expect(resultSections(empty).emptyMessage).toBe(m.noFilteredResults);
+      expect(missingDatasetLink(empty, email)).toBeDefined();
+      const partial = {
+        ...empty,
+        warnings: ["condition_filter_unavailable" as const],
+      };
+      expect(resultSections(partial).emptyMessage).toBe(m.incompleteSearch);
+      expect(resultSections(partial).checkFailed).toBe(true);
+      const weak = {
+        ...empty,
+        cards: sampleCards(1),
+        relevant_count: 0,
+        warnings: ["vector_recall_unavailable" as const],
+      };
+      expect(missingDatasetLink(weak, email)).toBeUndefined();
+      const original = results(empty);
+      for (const result of [
+        { ...original, status: "degraded" as const },
+        {
+          ...original,
+          search_words: {
+            your_words: "water",
+            translation: null,
+            translation_unavailable: true,
+            also_looked_for: [],
+            preferred_place: [],
+            missing_phrases: [],
+          },
+        },
+      ]) {
+        const sections = resultSections(empty, 0, result);
+        expect(sections.emptyMessage).toBe(m.incompleteSearch);
+        expect(sections.incomplete).toBe(true);
+      }
+    }
+  } finally {
+    await setLocale(previous);
+  }
 });
 
 test("a missing filter blocks overview and explains the browse", async () => {

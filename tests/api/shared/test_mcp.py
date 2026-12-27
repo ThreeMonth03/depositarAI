@@ -104,12 +104,18 @@ def test_a_missing_id_is_not_a_result(exchange):
         ask(address)
 
 
-def test_an_error_for_another_id_is_not_reported(exchange):
-    address, _ = exchange(
-        reply({"id": 2, "error": {"code": -32602, "message": "other"}})
-    )
-    with pytest.raises(mcp.McpError, match="HTTP 200"):
+@pytest.mark.parametrize(
+    ("number", "code", "status"),
+    [(2, -32602, 200), ("2", -32020, 400)],
+)
+def test_foreign_errors_give_only_the_http_status(
+    exchange, number, code, status
+):
+    said = {"code": code, "message": "other"}
+    address, sent = exchange(reply({"id": number, "error": said}, status))
+    with pytest.raises(mcp.McpError, match=f"HTTP {status}"):
         ask(address)
+    assert len(sent) == 1
 
 
 def test_a_stream_with_only_a_wrong_id_is_rejected(exchange):
@@ -204,14 +210,6 @@ def test_a_refusal_without_our_number_gives_its_reason(exchange, number):
     said = {"code": -32020, "message": "Header mismatch"}
     address, sent = exchange(reply({"id": number, "error": said}, 400))
     with pytest.raises(mcp.McpError, match="Header mismatch"):
-        ask(address)
-    assert len(sent) == 1
-
-
-def test_foreign_http_error_does_not_trigger_a_handshake(exchange):
-    said = {"code": -32020, "message": "other"}
-    address, sent = exchange(reply({"id": "2", "error": said}, 400))
-    with pytest.raises(mcp.McpError, match="HTTP 400"):
         ask(address)
     assert len(sent) == 1
 

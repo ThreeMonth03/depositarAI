@@ -177,6 +177,7 @@ def render_cards(
             saved=hints.column_subject,
         ),
     )
+    facets.add_facets(result, run.facet_rows)
 
 
 def _label_cards(
@@ -190,7 +191,8 @@ def _label_cards(
     parts = result.get("_condition_parts", {})
     result["cards"] = found.cards()
     metadata = facets.metadata or {}
-    time = (result["applied_conditions"] or {}).get("time")
+    applied = result["applied_conditions"] or {}
+    time = applied.get("time")
     asked = {side: time[side] for side in ("start", "end")} if time else None
     for card, row in zip(result["cards"], found.rows, strict=True):
         identifier = card["dataset_id"]
@@ -198,7 +200,9 @@ def _label_cards(
             card["organization_id"] = organization
         card["condition_status"] = states.get(identifier, "not_checked")
         card["condition_parts"] = parts.get(identifier, {})
-        add_card_facts(card, row, metadata.get(identifier, {}))
+        add_card_facts(
+            card, row, metadata.get(identifier, {}), applied.get("place")
+        )
         for resource in card["resource_context"]:
             query.label(resource)
         if (
@@ -212,7 +216,6 @@ def _label_cards(
         result["rerank_scores"] = [
             scores[card["dataset_id"]] for card in result["cards"]
         ]
-    facets.add_facets(result)
 
 
 _CODE = re.compile(r"[A-Z]{2,3}")
@@ -224,10 +227,6 @@ _STOPWORDS = frozenset(
     .read_text(encoding="utf-8")
     .splitlines()
 )
-
-
-def _phrase(words: Sequence[str]):
-    return " ".join(map(literal_text, words))
 
 
 def _contains(phrase: str, text: str):
@@ -245,7 +244,8 @@ class _Form:
     @classmethod
     def read(cls, text: str):
         words = column_words(text)
-        return cls(_phrase(words), column_terms(words) - _STOPWORDS)
+        phrase = " ".join(map(literal_text, words))
+        return cls(phrase, column_terms(words) - _STOPWORDS)
 
     def strongest(self, names: Sequence["_Form | None"]):
         scores = [self.score(name) if name else (0, 0) for name in names]

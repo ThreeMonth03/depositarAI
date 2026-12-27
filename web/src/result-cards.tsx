@@ -1,5 +1,13 @@
 import type { ReactNode } from "react";
-import { createContext, Fragment, useContext, useId, useState } from "react";
+import {
+  createContext,
+  Fragment,
+  useContext,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
 
 import type {
   Card,
@@ -10,6 +18,7 @@ import type {
 } from "./api/endpoints";
 import { safeDatasetUrl, safePublisherUrl } from "./api/endpoints";
 import {
+  cardArea,
   cardPeriod,
   countyNames,
   datasetLanguage,
@@ -34,10 +43,11 @@ const Source = createContext<Pick<OverviewSentence, "field" | "resource_id">>(
   {},
 );
 
-function useSourceField(field: NonNullable<SourceField>, resourceId?: string) {
+function useSourceField(field: SourceField, resourceId?: string) {
   const selected = useContext(Source);
   const m = useMessages();
-  return selected.field === field &&
+  return field &&
+    selected.field === field &&
     (!selected.resource_id || selected.resource_id === resourceId)
     ? {
         "data-source-field": field,
@@ -246,13 +256,7 @@ function DatasetChip({
   name: string;
   explanation?: string;
 }) {
-  const selected = useContext(Source);
-  const m = useMessages();
-  const description = field && m.sourceField[field];
-  const mark =
-    field && selected.field === field
-      ? { "data-source-field": field, "aria-description": description }
-      : undefined;
+  const mark = useSourceField(field);
   if (explanation) {
     return (
       <details className="chip-details">
@@ -270,31 +274,24 @@ function DatasetChip({
   );
 }
 
-function AreaCoverage({
-  coverage_counties: counties,
-  coverage_source: source,
-}: Card) {
+function AreaCoverage(card: Card) {
   const m = useMessages();
-  const names = countyNames(counties);
-  if (!names) {
+  const area = cardArea(card, m);
+  if (!area) {
     return (
       <DatasetChip
-        label={m.unknownArea}
-        name={m.coverageArea(m.unknownArea)}
+        label={m.placeRelation.unknown}
+        name={m.coverageArea(m.placeRelation.unknown)}
         explanation={m.sentenceEnd(m.placeMissing)}
       />
     );
   }
-  const full = names.join(m.listSeparator) || m.mappedArea;
-  const short =
-    names.length > 2
-      ? m.areaMore(names.slice(0, 2).join(m.listSeparator), names.length - 2)
-      : full;
+  const { coverage_source: source } = card;
   return (
     <DatasetChip
       field="place"
-      label={short}
-      name={m.coverageArea(full)}
+      label={area.short}
+      name={m.coverageArea(area.full)}
       explanation={source && m.areaSource[source]}
     />
   );
@@ -309,7 +306,7 @@ type DatasetTitle = Pick<
  * A title and its description can be in different languages. Check the
  * letters of each passage against the languages of the data.
  */
-function textLanguage(
+export function textLanguage(
   { language, inferred_language }: DatasetTitle,
   text: string,
 ) {
@@ -330,12 +327,11 @@ function textLanguage(
 
 function MarkedText({
   text,
-  matchTopic,
+  span,
 }: {
   text: string;
-  matchTopic?: TopicHighlighter;
+  span: ReturnType<TopicHighlighter> | undefined;
 }) {
-  const span = matchTopic?.(text);
   if (!span) return <>{text}</>;
   return (
     <>
@@ -360,7 +356,7 @@ function CardTitle({
   const source = useSourceField("title");
   return title ? (
     <span lang={textLanguage(card, title)} {...source}>
-      <MarkedText {...{ matchTopic }} text={title} />
+      <MarkedText text={title} span={matchTopic?.(title)} />
     </span>
   ) : (
     datasetTitle(card.title, url, m)
@@ -484,6 +480,27 @@ function CardCoverage({
   );
 }
 
+// The clamp hides lines without removing their text. A match can cross
+// the text nodes on either side of the previous mark after a resize.
+function visibleMatch(excerpt: HTMLElement, start: number, end: number) {
+  const range = document.createRange();
+  const nodes = document.createTreeWalker(excerpt, NodeFilter.SHOW_TEXT);
+  let offset = 0;
+  for (let node = nodes.nextNode(); node; node = nodes.nextNode()) {
+    const next = offset + (node.textContent ?? "").length;
+    if (start >= offset && start < next) range.setStart(node, start - offset);
+    if (end <= next) {
+      range.setEnd(node, end - offset);
+      const box = range.getBoundingClientRect();
+      return (
+        box.height > 0 && box.bottom <= excerpt.getBoundingClientRect().bottom
+      );
+    }
+    offset = next;
+  }
+  return false;
+}
+
 function CardDescription({
   card,
   matchTopic,
@@ -496,10 +513,35 @@ function CardDescription({
   const description = useId();
   const source = useSourceField("description");
   const lang = textLanguage(card, card.snippet);
+  const excerpt = useRef<HTMLParagraphElement>(null);
+  const clamped = !expanded && card.snippet.length > 120;
+  const [preview, setPreview] = useState(() => matchTopic(card.snippet));
+  useEffect(() => {
+    const element = excerpt.current;
+    if (!element || !clamped) return undefined;
+    const measure = () => {
+      // A folded list has no visible lines to measure. The observer
+      // measures them when the list opens.
+      if ("checkVisibility" in element && !element.checkVisibility()) return;
+      setPreview(
+        matchTopic(card.snippet, ({ start, end }) =>
+          visibleMatch(element, start, end),
+        ),
+      );
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    document.fonts.addEventListener("loadingdone", measure);
+    return () => {
+      observer.disconnect();
+      document.fonts.removeEventListener("loadingdone", measure);
+    };
+  }, [card.snippet, clamped, matchTopic]);
+  const span = clamped ? preview : matchTopic(card.snippet);
   if (card.snippet.length <= 120)
     return card.snippet ? (
       <p className="excerpt" lang={lang} {...source}>
-        <MarkedText {...{ matchTopic }} text={card.snippet} />
+        <MarkedText text={card.snippet} span={span} />
       </p>
     ) : null;
   const action = card.snippet_truncated ? m.expandExcerpt : m.expandDescription;
@@ -507,11 +549,12 @@ function CardDescription({
     <>
       <p
         {...source}
+        ref={excerpt}
         id={description}
         className={expanded ? "excerpt" : "excerpt clamped"}
         lang={lang}
       >
-        <MarkedText {...{ matchTopic }} text={card.snippet} />
+        <MarkedText text={card.snippet} span={span} />
       </p>
       <button
         type="button"
@@ -647,7 +690,7 @@ export function ResultCard({
   card: Card;
   matchTopic: TopicHighlighter;
   rank: number;
-  id?: string;
+  id: string;
   applied: AppliedConditions;
   weak: boolean;
   report?: ReportInteraction;

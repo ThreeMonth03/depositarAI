@@ -1,11 +1,20 @@
 """Order cards for display within the limits of their retrieval scores."""
 
-from collections.abc import Awaitable, Callable, Container, Iterable, Sequence
+from collections.abc import (
+    Awaitable,
+    Callable,
+    Container,
+    Iterable,
+    Mapping,
+    Sequence,
+)
 from itertools import groupby
+from typing import Any
 
 from depositarai.api.conversation.wire.public_replies import MESSAGES
 from depositarai.api.conversation.wire.turn_replies import TurnResponse
 from depositarai.api.retrieval.ranking import score_bands
+from depositarai.api.retrieval.results import place_relation
 from depositarai.api.retrieval.schemas import (
     Card,
     Conditions,
@@ -102,6 +111,7 @@ async def apply_area_preference(
     preferred_area_matches: Callable[
         [str, Iterable[str]], Awaitable[set[str] | None]
     ],
+    metadata: Mapping[str, Mapping[str, Any]] | None,
 ):
     place = result.state.place
     matched = (
@@ -111,6 +121,10 @@ async def apply_area_preference(
         if place and search.cards
         else set()
     )
+    if metadata is not None:
+        for card in search.cards:
+            if row := metadata.get(card.dataset_id):
+                card.place_relation = place_relation(row, place)
     # A missing catalog cannot establish coverage for the returned cards.
     notices = (
         [MESSAGES["no_preferred_area_match"]]

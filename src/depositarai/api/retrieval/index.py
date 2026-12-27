@@ -77,9 +77,9 @@ from depositarai.transport.http import (
 from .metadata import (
     add_row_descriptions,
     card_coverage,
-    card_file_years,
     card_licence,
     card_presentation,
+    card_time,
 )
 from .query import (
     catalog_filter,
@@ -252,8 +252,10 @@ class IndexClient:
                 },
             }
         )
-        hits = complete_hits(response)
-        if response["hits"]["total"] != {"value": len(hits), "relation": "eq"}:
+        hits = complete_hits(response, len(self.by_id))
+        # The request has room for the whole catalog, even when every
+        # dataset intersects. There can be no second page.
+        if len(hits) != response["hits"]["total"]["value"]:
             raise ValueError("incomplete area hits")
         members = frozenset(hit["_id"] for hit in hits)
         if (
@@ -336,7 +338,6 @@ class IndexClient:
         vector: list[float] | None,
         *,
         in_area_only: bool = False,
-        topic_forms: Sequence[str] = (),
     ):
         body = retrieval_query(
             query,
@@ -351,7 +352,6 @@ class IndexClient:
                 self.map_area and not in_area_only and branch != "exact"
             ),
             exact_urls=self.exact_urls,
-            topic_forms=topic_forms,
             dataset_filter=self.dataset_filter,
         )
         hits = self._checked_hits(body, conditions)
@@ -379,6 +379,7 @@ class IndexClient:
         body = {
             "size": 1,
             "timeout": "10s",
+            "track_total_hits": True,
             "query": {
                 "bool": {
                     "filter": [
@@ -391,12 +392,16 @@ class IndexClient:
         hits = self._checked_hits(body, {})
         return len(hits) == 1 and hits[0][0] == key
 
-    def removal_examples(self, forms: Sequence[str], topic_ids: Sequence[str]):
+    def removal_examples(
+        self, forms: Sequence[str], candidate_ids: Sequence[str]
+    ):
         """Use only verified hits from the selected topic as examples."""
-        body = removal_examples_query(self.bundle.bundle_id, forms, topic_ids)
+        body = removal_examples_query(
+            self.bundle.bundle_id, forms, candidate_ids
+        )
         hits = self._checked_hits(body, {})
         if len(hits) > body["size"] or any(
-            key not in topic_ids for key, _ in hits
+            key not in candidate_ids for key, _ in hits
         ):
             raise ValueError("invalid filter removal examples")
         return hits
@@ -424,6 +429,7 @@ class IndexClient:
             conditions,
             self.excluded,
             area_ids=self.area_ids,
+            size=body["size"] if body["track_total_hits"] else None,
         )
 
     def exact_recall(self, query: str, conditions: Mapping[str, Any]):
@@ -510,14 +516,30 @@ def _classified_hit(
     return status
 
 
-def complete_hits(response: Mapping[str, Any]):
+def complete_hits(response: Mapping[str, Any], size: int | None):
+    """Require a complete page, including its exact total when requested."""
     if (
-        response.get("timed_out") is not False
+        type(response) is not dict
+        or "error" in response
+        or response.get("timed_out") is not False
         or response.get("terminated_early", False) is not False
         or not complete_shards(response)
     ):
         raise ValueError("partial native retrieval")
-    return response.get("hits", {}).get("hits")
+    page = response.get("hits")
+    if type(page) is not dict or type(page.get("hits")) is not list:
+        raise ValueError("invalid index hits")
+    hits = page["hits"]
+    if size is not None:
+        total = page.get("total")
+        if (
+            type(total) is not dict
+            or total.get("relation") != "eq"
+            or type(total.get("value")) is not int
+            or len(hits) != min(size, total["value"])
+        ):
+            raise ValueError("incomplete index page")
+    return hits
 
 
 def validate_hits(
@@ -528,6 +550,7 @@ def validate_hits(
     excluded: AbstractSet[str] | tuple[()],
     *,
     area_ids: frozenset[str] | None = None,
+    size: int | None = MAX_TOP_K,
 ):
     """Return ``(dataset ID, score)`` for hits that obey the sealed catalog.
 
@@ -535,8 +558,8 @@ def validate_hits(
     so a hit that is either means the index ignored its filter. That fails
     the search rather than quietly returning fewer results.
     """
-    hits = complete_hits(response)
-    if type(hits) is not list or len(hits) > MAX_TOP_K:
+    hits = complete_hits(response, size)
+    if len(hits) > MAX_TOP_K:
         raise ValueError("invalid index hits")
     seen, result = set(), []
     for hit in hits:
@@ -736,7 +759,7 @@ def _result_rows(
         projected = project(metadata)
         coverage = card_coverage(metadata, projected=projected)
         contexts = mutable_json(document["resource_context"])
-        years = card_file_years(projected, interval)
+        time = card_time(projected, interval)
         if display := display_metadata.get(hit.id):
             add_row_descriptions(contexts, display["resources"])
             if presentation := card_presentation(
@@ -744,15 +767,15 @@ def _result_rows(
                 display,
                 coverage,
                 topic=topic,
-                requested_years=years,
+                time=time,
                 wanted_formats=wanted_formats,
                 evidence=metadata.get("resource_evidence", ()),
             ):
                 row["presentation"] = presentation
             if citation := card_citation(settings, hit.id, display):
                 row["citation"] = citation
-        elif years:
-            row["presentation"] = {"filename_years": years}
+        elif time.outside_coverage:
+            row["presentation"] = {"filename_years": time.outside_coverage}
         if inferred := metadata.get("inferred_language"):
             row["inferred_language"] = inferred
         row.update(

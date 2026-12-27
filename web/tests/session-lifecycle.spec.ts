@@ -6,7 +6,12 @@ import type {
   PublicSession,
   PublicTurnReply,
 } from "../src/generated/public-types";
-import { activeAlert, privateAccess } from "./access-fixture";
+import {
+  activeAlert,
+  expiredSession,
+  newSession,
+  privateAccess,
+} from "./access-fixture";
 import { searchEnded } from "./ask";
 
 function reply(version: number, referenceDate: string): Reply {
@@ -191,6 +196,21 @@ for (const outcome of ["success", "unavailable", "identity_refused"] as const)
       version: number;
       query: string;
     }[] = [];
+    function sessionResponse(route: Route) {
+      if (route.request().method() === "GET")
+        return route.fulfill({
+          status: 410,
+          json: { error: { code: "session_expired" } },
+        });
+      return route.fulfill({
+        json: {
+          token: `session-lifecycle-${++sessions}`,
+          version: 0,
+          expires_in: 5,
+          max_turns: 20,
+        } satisfies PublicSession,
+      });
+    }
     await page.route("**/api/**", async (route) => {
       const request = route.request();
       const path = new URL(request.url()).pathname;
@@ -199,15 +219,7 @@ for (const outcome of ["success", "unavailable", "identity_refused"] as const)
         return route.fulfill({
           json: privateAccess,
         });
-      if (path === "/api/session" && request.method() === "POST")
-        return route.fulfill({
-          json: {
-            token: `session-lifecycle-${++sessions}`,
-            version: 0,
-            expires_in: 5,
-            max_turns: 20,
-          } satisfies PublicSession,
-        });
+      if (path === "/api/session") return sessionResponse(route);
       if (path !== "/api/turn")
         throw new Error(`unexpected request: ${request.method()} ${path}`);
       const body = request.postDataJSON();
@@ -296,6 +308,7 @@ for (const outcome of ["success", "unavailable", "identity_refused"] as const)
         "POST /api/session",
         "POST /api/turn",
         "POST /api/turn",
+        "GET /api/session",
       ]);
 
       await submit(page, "氣候");
@@ -328,6 +341,7 @@ for (const outcome of ["success", "unavailable", "identity_refused"] as const)
         "POST /api/session",
         "POST /api/turn",
         "POST /api/turn",
+        "GET /api/session",
         "POST /api/session",
         "POST /api/turn",
       ]);
@@ -345,30 +359,24 @@ for (const next of ["reply", "message"] as const)
   }) => {
     const opened = new Date("2026-10-16T12:00:00Z");
     await page.clock.install({ time: opened });
-    let release = () => {};
-    const hold = new Promise<void>((resolve) => {
-      release = resolve;
-    });
+    const held = Promise.withResolvers<void>();
     const turns: { token?: string; version: number; query: string }[] = [];
     let sessions = 0;
     await page.route("**/api/access", (route) =>
       route.fulfill({ json: privateAccess }),
     );
     await page.route("**/api/session", (route) =>
-      route.fulfill({
-        json: {
-          token: `late-timer-${++sessions}`,
-          version: 0,
-          expires_in: 1800,
-          max_turns: 20,
-        } satisfies PublicSession,
-      }),
+      route.fulfill(
+        route.request().method() === "GET"
+          ? expiredSession
+          : { json: { ...newSession, token: `late-timer-${++sessions}` } },
+      ),
     );
     await page.route("**/api/turn", async (route) => {
       const { version, query } = route.request().postDataJSON();
       const token = route.request().headers().authorization;
       turns.push({ token, version, query });
-      if (next === "reply" && version === 1) await hold;
+      if (next === "reply" && version === 1) await held.promise;
       await route.fulfill({ json: reply(version + 1, "2026-10-16") });
     });
     // The clock of a computer that slept moves on, but its timers don't.
@@ -385,7 +393,7 @@ for (const next of ["reply", "message"] as const)
       await submit(page, "只要 CSV");
       await expect.poll(() => turns.length).toBe(2);
       await wake();
-      release();
+      held.resolve();
     } else {
       await wake();
       await submit(page, "只要 CSV");
@@ -964,7 +972,7 @@ for (const failure of [
       await expect(page.locator(".result-card:visible")).toHaveCount(1);
     } else if (failure === "after snapshot expiry") {
       await expect(page.locator(".message").last()).toContainText(
-        "這次搜尋已完成，但結果已無法取回",
+        "這個問題已經有回覆，但網站沒有保留",
       );
       await expect(page.locator(".result-card:visible")).toHaveCount(1);
       await expect(retry).toHaveCount(0);

@@ -214,6 +214,25 @@ class LoadMoreTests(unittest.TestCase):
         self.assertEqual([10, 9, 8, 7, 6, 5, 4, 3, 2, 1], first)
         self.assertEqual([*first, 11, 12, 13, 14], self.load_more())
 
+    def test_failed_expansion_keeps_the_previous_page_for_retry(self):
+        first = self.send(query=NEWEST)
+        self.catalog.fail = "retrieve"
+        failed = self.client.post(
+            "/api/turn",
+            json={
+                "version": self.version,
+                "top_k": 20,
+                "edit": {"op": "repeat"},
+            },
+            headers=self.headers,
+        )
+        self.assertEqual(503, failed.status_code)
+        self.assertEqual(
+            "upstream_unavailable", failed.json()["error"]["code"]
+        )
+        self.catalog.fail = None
+        self.assertEqual([*first, 11, 12, 13, 14], self.load_more())
+
     def test_the_dataset_of_a_typed_id_stays_first(self):
         self.catalog.only_by_id = {14}
         named = dataset_id(14)

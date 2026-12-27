@@ -426,8 +426,6 @@ def _independent_count(
     request: TurnRequest, read: MessageReading, reply: Reply
 ):
     """A complete question can set its own scope without changing the page."""
-    if not read.state.has_search:
-        return False
     query = cues.literal_text(request.query)
     if _WHOLE_CATALOG.search(query):
         return True
@@ -549,24 +547,11 @@ def _count_decision(
     topic = _scope_topic(query, within, reply)
     subject, quoted = _count_topic(query, topic or "", reply.kind, within)
     scope = _count_filters(read, reply, subject)
-    if scope is None:
-        return "search" if _undecided_role(read, reply) else "refuse"
+    if isinstance(scope, str):
+        return scope
     if topic is None or _needs_search(query, read, reply, topic):
         return "search"
     return _CountScope(scope, within, quoted)
-
-
-def _undecided_role(read: MessageReading, reply: Reply):
-    """An undecided role cannot override an unavailable or conflicting one."""
-    slots = planner_slots(read.condition_mentions, read.state)
-    return (
-        "unsure" in reply.roles.values()
-        and len(read.condition_mentions) <= MAX_MENTIONS
-        and slots.keys() == reply.roles.keys()
-        and all(item.values for item in slots.values())
-        and "remove" not in reply.roles.values()
-        and sum(item.field == "place" for item in slots.values()) <= 1
-    )
 
 
 def _needs_search(query: str, read: MessageReading, reply: Reply, topic: str):
@@ -614,18 +599,26 @@ def _count_problem(request: TurnRequest, read: MessageReading, reply: Reply):
     return topic or request.query
 
 
-def _count_filters(read: MessageReading, reply: Reply, topic: str):
+def _count_filters(
+    read: MessageReading, reply: Reply, topic: str
+) -> SearchState | Literal["search", "refuse"]:
     # A count adds a test, even when an edit would replace an old filter
     # or join two formats with OR. Keep both tests for the catalog scan.
     if len(read.condition_mentions) > MAX_MENTIONS:
-        return None
+        return "refuse"
     mentions = planner_slots(read.condition_mentions, read.state)
     if mentions.keys() != reply.roles.keys():
-        return None
+        return "refuse"
     if not mentions:
         return SearchState(topic=topic)
-    if {"remove", "unsure"}.intersection(reply.roles.values()):
-        return None
+    if "remove" in reply.roles.values():
+        return "refuse"
+    if "unsure" in reply.roles.values():
+        # An undecided role cannot override an unavailable or conflicting one.
+        if not all(item.values for item in mentions.values()):
+            return "refuse"
+        places = sum(item.field == "place" for item in mentions.values())
+        return "search" if places <= 1 else "refuse"
     roles = {
         str(n): "include"
         if reply.roles[key] in {"also", "only"}
@@ -641,26 +634,28 @@ def _count_filters(read: MessageReading, reply: Reply, topic: str):
         "new_search",
     )
     if applied.needs_topic or applied.state.unapplied_time:
-        return None
+        return "refuse"
     if set(applied.placed.values()) - {"state", "topic"}:
-        return None
+        return "refuse"
     if applied.state.topic != core:
-        return None
+        return "refuse"
     return applied.state.updated({"topic": topic})
 
 
 async def _count_forms(turn: TurnContext[TurnRequest], count: _CountScope):
-    """Keep the visitor’s spelling and the main translation for display."""
+    """Return the forms actually counted and whether translation failed."""
     topic = _unquoted(count.filters.topic)
     if not topic:
-        return ()
+        return (), False
     core = topic
     if not whole_quotation(topic, count.quoted):
         core = phrase_core(topic, count.quoted)
     translated = (
         () if turn.settings.literal_search else await topic_forms(turn, core)
     )
-    return tuple(dict.fromkeys((core, *translated[:1])))
+    if translated is None:
+        return (core,), True
+    return tuple(dict.fromkeys((core, *translated[:1]))), False
 
 
 def _form_basis(form: tuple[TopicPart, ...], lang: int):
@@ -831,13 +826,15 @@ class CountCatalog(MessagePiece[PlannerDecision, TurnRequest]):
         reference_ids = await catalog_answers.reference(
             turn.settings, scope.topic
         )
-        forms = () if reference_ids else await _count_forms(turn, count)
+        forms, failed = (
+            ((), False) if reference_ids else await _count_forms(turn, count)
+        )
         subject = CountTopic(forms, reference_ids, count.quoted)
         within = count.within
         if within and is_area_preference(within.place):
             within = within.with_place(None)
         states = (within, scope) if within else (scope,)
-        return await asyncio.to_thread(
+        answer = await asyncio.to_thread(
             count_catalog,
             turn.settings,
             scope,
@@ -847,6 +844,13 @@ class CountCatalog(MessagePiece[PlannerDecision, TurnRequest]):
             _basis(states, subject, lang),
             within=within,
         )
+        if failed:
+            answer += (
+                "這次無法翻譯，只計算你寫的詞。",
+                " Your words couldn't be translated this time, so only they"
+                " were counted.",
+            )[lang]
+        return answer
 
 
 class AnswerAboutDataset(MessagePiece[Question, TurnRequest]):

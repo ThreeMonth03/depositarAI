@@ -1,0 +1,72 @@
+# Reviewed query spellings. Area codes and Chinese names from the Ministry
+# of the Interior, Department of Land Administration, Taiwan place names
+# (administrative areas, 2026), Open Government Data License 1.0.
+# See catalog/region_data/README.md for source and attribution.
+# Spellings written here from the names using the systems below. The task
+# supplied Taibei, Gaoxiong, Xinzhu, Danshui, Tamsui, Jiayi and Jilong.
+# No external spelling list or separate licence.
+# The repository has no code licence. The last field lists alternatives.
+# Code, optional administrative suffix (- for complete forms), spellings.
+# Hanyu Pinyin without tones
+63000	city	taibei|tai-bei
+65000	city	xinbei|new taibei
+66000	city	taizhong|tai-zhong
+64000	city	gaoxiong|gao-xiong
+10017	city	jilong|ji-long
+10018	-	xinzhu city|xin-zhu city
+10004	-	xinzhu county|xin-zhu county
+10020	-	jiayi city|jia-yi city
+10010	-	jiayi county|jia-yi county
+10015	county	hualian|hua-lian
+10013	county	pingdong|ping-dong
+10014	county	taidong|tai-dong
+09020	county	jinmen|jin-men
+65000100	district	danshui|dan-shui
+65000010	district	banqiao|ban-qiao
+65000060	district	xindian|xin-dian
+65000050	district	xinzhuang|xin-zhuang
+65000110	district	xizhi|xi-zhi
+65000120	district	ruifang|rui-fang
+63000100	district	neihu|nei-hu
+63000120	district	beitou|bei-tou
+63000070	district	wanhua|wan-hua
+64000030	district	zuoying|zuo-ying
+64000120	district	fengshan|feng-shan
+64000100	district	qijin|qi-jin
+68000020	district	zhongli|zhong-li
+# Tongyong Pinyin
+66000	city	taijhong
+64000	city	gaosyong
+10018	-	sinjhu city
+10004	-	sinjhu county
+65000100	district	danshuei
+65000060	district	sindian
+65000050	district	sinjhuang
+65000110	district	sijhih
+68000020	district	jhongli
+# Wade-Giles, including common omissions of the aspiration mark
+63000	city	t'ai-pei|t'aipei|tai-pei
+66000	city	t'ai-chung|t'aichung|tai-chung
+67000	city	t'ai-nan|t'ainan|tai-nan
+64000	city	kao-hsiung
+10017	city	chi-lung|chilung
+10018	-	hsin-ch'u city|hsin-chu city|hsinch'u city
+10004	-	hsin-ch'u county|hsin-chu county|hsinch'u county
+10020	-	chia-i city
+10010	-	chia-i county
+10015	county	hua-lien
+10013	county	p'ing-tung|ping-tung|p'ingtung
+10014	county	t'ai-tung|tai-tung|t'aitung
+65000100	district	tan-shui|tanshui
+65000010	district	pan-ch'iao|pan-chiao|panch'iao|panchiao
+65000060	district	hsin-tien|hsintien
+65000050	district	hsin-chuang|hsinchuang
+63000120	district	pei-t'ou|pei-tou|peitou
+64000030	district	tso-ying|tsoying
+68000020	district	chung-li|chungli
+# Mixed spelling of 基隆, with the Hanyu initial and Wade-Giles final
+10017	city	jilung
+# Conventional and postal spellings, including hyphenated English names
+65000	city	new-taipei
+65000100	district	tamsui
+09020	county	quemoy

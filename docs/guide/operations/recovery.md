@@ -8,6 +8,7 @@ read its part in [Alarms](alarms.md) first. Otherwise, find your case:
 | The new version has a problem. | [Go back with `install`](update-the-site.md#go-back-to-the-version-before) if it made your site. Otherwise, [go back with a release](release.md#go-back). |
 | The machine was off. | [After a restart of the machine](#after-a-restart-of-the-machine) |
 | The refresh was cut off, and its record names a new catalog as `pending`. | [Finish an interrupted refresh](#finish-an-interrupted-refresh) |
+| The refresh stopped because `refresh.json` is missing or old. | [The record is lost or old](#the-record-is-lost-or-old) |
 | The refresh worked, but the new catalog is wrong. | [Leave a wrong catalog](#leave-a-wrong-catalog) |
 | A disk is full, or Redis doesn't start. | [Full storage](#full-storage) |
 | The index is damaged. | [Build it again](#the-index-is-gone-or-damaged) |
@@ -164,6 +165,23 @@ It moves the searches back to the old catalog and checks that it answers. **If i
 `rolled_back`,** [finish the repair](#when-you-are-done). If not, read `stage` and `exception`,
 repair the cause, and run it again.
 
+## The record is lost or old
+
+The refresh keeps its record in `refresh.json`: which catalog answers the searches, which one came
+before, and which ones you rejected. It also notes the last switch between two catalogs. If the
+file is missing or comes from before that switch, the refresh, the hourly check and `--use-previous`
+stop, so that a rejected catalog can't come back unnoticed. The searches go on.
+
+1. Do [the steps before a repair](#before-you-repair-something).
+2. Put the newest copies of `refresh.json` and `refresh-settings.json` back into the refresh root,
+   with the owner of the folder and mode `0600`. The folder in `active` must be there too.
+3. Run [`site`](../operations.md). It compares the record with the running site and says what still
+   differs.
+
+Don't put an old file for the catalog download back. The hourly check makes a
+new one without the withdrawn datasets. If you have no copy of the record,
+[make the catalog anew](update-the-site.md#make-the-catalog-anew).
+
 ## Leave a wrong catalog
 
 Often you don't need to go back:
@@ -298,6 +316,9 @@ does that, but it takes [some hours](install.md#tested). When a disk is gone, yo
 Save the settings and assets, private keys and list of manual withdrawals off the host.
 Keep the last good commit, Helm revision, image and model digests, API selector and Pod
 labels, read-only user ConfigMap and volume assignments with them.
+
+Copy `refresh.json` after every night and after every refresh command you run by hand.
+Even a failed switch can leave a new mark when the site goes back to the same catalog.
 
 ## The index is gone or damaged
 

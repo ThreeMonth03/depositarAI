@@ -41,6 +41,12 @@ export class InvalidTurnResponse extends Error {
   }
 }
 
+export class UnconfirmedTurn extends Error {
+  constructor(cause: unknown) {
+    super("turn_reconciliation_failed", { cause });
+  }
+}
+
 export class ApiError extends Error {
   constructor(
     public status: number,
@@ -194,6 +200,7 @@ function searchPolicy(
 ): SearchErrorPolicy {
   if (error instanceof InvalidTurnResponse)
     return reset((m) => m.unreadableReply);
+  if (error instanceof UnconfirmedTurn) return reset((m) => m.replyUnknown);
   if (!(error instanceof ApiError)) return reset((m) => m.searchDisconnected);
   if (isAttemptCapacity(error)) return retry((m) => m.retryTrackingExhausted);
   if (isVerificationRequired(error))

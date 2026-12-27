@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import type { Card } from "../src/api/endpoints";
+import { cardArea, cardPeriod, datasetLanguage } from "../src/card-facts";
 import {
   columnPreview,
   firstNames,
@@ -13,6 +14,27 @@ import en from "../src/locale-en";
 import zhTW from "../src/locale-zh-tw";
 import { submitWithEnter } from "./ask";
 import { fixture, reply, results, sampleCards } from "./english-fixture";
+
+test("missing names and inferred facts cannot replace known ones", () => {
+  const card = sampleCards(1)[0];
+  const m = zhTW("", "");
+  expect(
+    cardArea({ ...card, coverage_counties: ["99999"] }, m),
+  ).toBeUndefined();
+  const area = cardArea({ ...card, coverage_counties: ["63000", "65000"] }, m);
+  expect(area?.short).toBe(area?.full);
+  expect(datasetLanguage({ ...card, language: ["eng"] }, m)).toBe(
+    datasetLanguage(
+      { ...card, language: ["eng"], inferred_language: undefined },
+      m,
+    ),
+  );
+  const period = cardPeriod(
+    { ...card, presentation: { filename_years: [2026] } },
+    m,
+  );
+  expect(period.coverage).toContain(m.unconfirmedFileYears("2026"));
+});
 
 const csv: CsvResourceContext = {
   name: "readings.csv",

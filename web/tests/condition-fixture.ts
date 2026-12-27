@@ -9,7 +9,7 @@ export const toolbar = (page: Page) =>
 export const byName = (page: Page, name: string) =>
   toolbar(page).getByRole("button", { name, exact: true });
 export const filterToggle = (page: Page) =>
-  toolbar(page).getByRole("button", { name: /^更多篩選/ });
+  toolbar(page).getByRole("button", { name: /^篩選/ });
 
 const moreToggle = (page: Page) => byName(page, "更多");
 
@@ -64,7 +64,7 @@ export async function firstSearch(page: Page, query = "氣候") {
 }
 
 export async function apply(page: Page) {
-  const submit = byName(page, "套用");
+  const submit = byName(page, "套用並搜尋");
   await expect(submit).toBeEnabled();
   return turn(page, () => submit.press("Enter"));
 }

@@ -10,6 +10,35 @@ import {
   search as askForData,
 } from "./english-fixture";
 
+for (const failed of [true, false]) {
+  test(`a name without another form shows a warning only on failure: ${failed}`, async ({
+    page,
+  }) => {
+    await fixture(page, (route) =>
+      reply(route, {
+        ...results({ cards: [], relevant_count: null }),
+        search_words: {
+          your_words: "NASA",
+          translation: null,
+          also_looked_for: [],
+          preferred_place: [],
+          translation_unavailable: failed,
+          missing_phrases: [],
+        },
+      }),
+    );
+    await page.goto("/?lang=en");
+    await askForData(page, "NASA");
+    await searchEnded(page);
+    await expect(page.getByText(/couldn’t be translated/)).toHaveCount(
+      failed ? 1 : 0,
+    );
+    await expect(
+      page.getByRole("button", { name: "Try this search again" }),
+    ).toHaveCount(failed ? 1 : 0);
+  });
+}
+
 test("search words open over the results without moving them", async ({
   page,
 }) => {
@@ -271,13 +300,18 @@ for (const [viewport, size] of Object.entries({
 
       await composer.fill("颱風路徑");
       await measure("first_search", () => activate(submit));
-      const filters = toolbar.getByRole("button", { name: /^More filters/ });
+      const filters = toolbar.getByRole("button", { name: /^Filters/ });
       if (await filters.isVisible()) await activate(filters);
       const time = toolbar.getByRole("button", { name: /Time/ });
       await activate(time);
       await toolbar.getByLabel("Start year").selectOption("2023");
       await measure("condition_edit", () =>
-        activate(toolbar.getByRole("button", { name: "Apply", exact: true })),
+        activate(
+          toolbar.getByRole("button", {
+            name: "Apply and search",
+            exact: true,
+          }),
+        ),
       );
     });
 
@@ -395,7 +429,7 @@ for (const [viewport, size] of Object.entries({
       await activate(page.getByRole("button", { name: "Search", exact: true }));
       await expect(page.locator(".overview-text")).toBeVisible();
       const toolbar = page.getByRole("group", { name: "Edit search filters" });
-      const filters = toolbar.getByRole("button", { name: /^More filters/ });
+      const filters = toolbar.getByRole("button", { name: /^Filters/ });
       if (await filters.isVisible()) await activate(filters);
 
       // Exercise both the lazy library and later basemap response.

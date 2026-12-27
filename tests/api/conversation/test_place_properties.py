@@ -1,11 +1,16 @@
 """Generated contracts for administrative and coordinate place resolution."""
 
+import unicodedata
 from collections import defaultdict
 
+import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from depositarai.api.conversation.places.matching import resolve_area
+from depositarai.api.conversation.places.romanizations import _CODES
+from depositarai.api.conversation.turn.apply import without_area
+from depositarai.api.conversation.turn.mentions import read_mentions
 from depositarai.api.conversation.wire.types import TurnRequest
 from depositarai.catalog import spatial
 from depositarai.catalog.regions import lookup_query_place
@@ -36,6 +41,121 @@ def shared_town_names():
 
 def test_a_short_island_name_with_one_town_needs_no_choice():
     assert resolve_area("找蘭嶼附近的道路") == ("near:10014160", None, ())
+
+
+@pytest.mark.parametrize(
+    ("name", "code"),
+    [
+        ("Taibei", "63000"),
+        ("New-Taipei", "65000"),
+        ("T’ai-pei City", "63000"),
+        ("T‘ai-pei", "63000"),
+        ("Tʻai-pei", "63000"),
+        ("T'ai‐pei", "63000"),
+        ("T'ai‑pei", "63000"),
+        ("T'ai–pei", "63000"),
+        ("T'aipei", "63000"),
+        ("Gaoxiong", "64000"),
+        ("Gaosyong City", "64000"),
+        ("Kao-hsiung", "64000"),
+        ("Jilong", "10017"),
+        ("Xinzhu City", "10018"),
+        ("Hsin-ch'u County", "10004"),
+        ("Jiayi County", "10010"),
+        ("Jiayi City", "10020"),
+        ("Pingdong County", "10013"),
+        ("Danshuei District", "65000100"),
+        ("Pan-ch'iao District", "65000010"),
+    ],
+)
+def test_alternate_spelling_keeps_the_span_and_area(name, code):
+    assert resolve_area(name)[0] == f"prefer:{code}"
+    query = f"water quality near {name}, Taiwan"
+    assert resolve_area(query)[0] == f"near:{code}"
+    (place,) = read_mentions(query)
+    assert (place.text, place.values, place.cue) == (
+        unicodedata.normalize("NFKC", name),
+        (f"county:{code}",),
+        "nearby",
+    )
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "Xinzhu",
+        "Jiayi",
+        "Zhongshan District",
+        "Daan District",
+        "Taipei County",
+        "Taibei County",
+        "Tamsui River",
+        "Taibei City Government",
+        '"Gaoxiong"',
+        "abcTaibei",
+    ],
+)
+def test_an_ambiguous_or_embedded_name_does_not_pin_an_area(query):
+    assert resolve_area(query)[0] is None
+    assert not any(
+        m.values for m in read_mentions(query) if m.field == "place"
+    )
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "papers by Chung-li Wu",
+        "photos by Jin-men Lee",
+        "Chi-Lung Wang",
+        "Hsinchuang High School",
+        "Zuoying Naval Base",
+        "only Taibei University",
+        "water quality in Taibei University",
+        "water quality in Tamsui River",
+    ],
+)
+def test_a_longer_name_is_not_a_place_filter(query):
+    for text in (query, query.lower()):
+        assert resolve_area(text) == (None, None, ())
+        assert not read_mentions(text)
+        assert without_area(text, "county:63000") == text
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "not Taipei or Tainan",
+        "not Taipei and Tainan",
+        "neither Taipei nor Tainan",
+        "not Taibei or Tainan",
+        "not Taipei or Taibei",
+    ],
+)
+def test_an_exclusion_applies_to_both_places(query):
+    assert [m.cue for m in read_mentions(query)] == ["exclude", "exclude"]
+
+
+def test_an_alternate_place_can_still_qualify_a_topic():
+    assert resolve_area("Danshui water quality")[0] == "prefer:65000100"
+    (place,) = read_mentions("only Taibei")
+    assert place.cue == "only"
+    assert place.values == ("county:63000",)
+
+
+def test_alternative_names_keep_their_own_roles():
+    places = read_mentions("only Jilong, not Gaoxiong")
+    assert [(m.text, m.cue) for m in places] == [
+        ("Jilong", "only"),
+        ("Gaoxiong", "exclude"),
+    ]
+
+
+def test_each_spelling_names_one_current_area_outside_the_official_names():
+    for name, code in _CODES.items():
+        assert code in AREA_CODES
+        assert not lookup_query_place(name)
+        assert resolve_area(f"near {name}") == (f"near:{code}", None, ())
 
 
 @settings(max_examples=40)

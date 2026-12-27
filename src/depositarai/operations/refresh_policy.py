@@ -57,14 +57,41 @@ _LOOK_UP = (
     "Look up the cause, repair it, and run the command again "
     f"(see {_WITHDRAW_PAGE}#if-it-cant-be-taken-out)"
 )
+_VISIBILITY = {
+    "settings_unreadable": "Check that refresh-settings.json is readable.",
+    "refresh_root_unusable": "Check the refresh root in the settings.",
+    "api_key_unreadable": "Check the api_key file in the settings.",
+    "site_differs_from_record": (
+        "Compare the slot in refresh.json with the one that site shows."
+    ),
+    "catalog_unreadable": "Check the catalog folder named in refresh.json.",
+}
 _BUILD = (
     "If this change is right, build a new index "
     f"(see {_PAGE}#when-the-index-must-be-built-again)"
 )
 _JOURNAL = {
+    "k3s_refresh_settings_missing": (
+        "refresh-settings.json is missing. Put your copy back, and check "
+        "that the timer names its path."
+    ),
+    "k3s_refresh_input_missing": (
+        "The refresh root, a key or a certificate is missing. Check the "
+        "paths in refresh-settings.json."
+    ),
+    "k3s_refresh_catalog_unreadable": (
+        "The catalog folder that refresh.json or the settings name is "
+        "missing or damaged. Put the same catalog back before you try again."
+    ),
+    "k3s_refresh_journal_mismatch": (
+        "refresh.json is older than the running site or belongs to another. "
+        "Put the newest copy back "
+        "(see docs/guide/operations/recovery.md#the-record-is-lost-or-old)."
+    ),
     "k3s_refresh_journal_missing": (
-        "Rollback needs refresh.json in the refresh root. Check the root and "
-        "the running catalog before restoring a copy of the journal."
+        "refresh.json is missing, although the site has changed its catalog. "
+        "Put the newest copy back before a rollback or another refresh "
+        "(see docs/guide/operations/recovery.md#the-record-is-lost-or-old)."
     ),
     "k3s_refresh_revision_mismatch": (
         "The checkout revision differs from the one recorded for the active "
@@ -210,6 +237,11 @@ def next_step(result: Mapping[str, Any]):
         return _file_advice(result.get("files") or {}, code)
     if code not in _NEXT_STEPS:
         return {}
+    cause = result.get("cause")
+    if code == "k3s_visibility_blocked" and isinstance(cause, str):
+        action = _VISIBILITY.get(cause)
+        if action:
+            return {"next_step": f"{action} {_LOOK_UP}"}
     return {"next_step": _NEXT_STEPS[code]}
 
 

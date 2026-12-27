@@ -139,7 +139,7 @@ def turn_response_budget(data: Mapping[str, Any]) -> int:
     """Leave room for the website's additions when the reply has facets."""
     search = data.get("search") or {}
     limit = turn_response_limit(search.get("cards", ()))
-    if search.get("facets"):
+    if search.get("facets") or search.get("alternatives"):
         return limit - 32 * 1024
     return limit
 
@@ -278,15 +278,11 @@ class TurnResponse(StrictModel):
             return self
         groups = {item.group for item in search.filter_suggestions}
         counts = [item.count for item in search.filter_suggestions]
+        shown = {card.dataset_id for card in search.cards}
         if (
-            len(search.cards) >= 3
+            len(search.cards) > 3
             or any(
-                item.example
-                and (
-                    search.cards
-                    or item.group == "all"
-                    or item.group.endswith("_exclude")
-                )
+                item.example and item.example.dataset_id in shown
                 for item in search.filter_suggestions
             )
             or search.filter_scope != "index_prefilter"
@@ -295,7 +291,7 @@ class TurnResponse(StrictModel):
             or not self._valid_removals(applied, groups)
             or ("all" in groups and search.cards)
             or ("place" in groups and is_area_preference(applied.place))
-            or (search.cards and (len(counts) > 2 or sum(counts) > MAX_TOP_K))
+            or (search.cards and len(counts) > 2)
             or counts != sorted(counts, reverse=True)
         ):
             raise ValueError("invalid filter suggestions")

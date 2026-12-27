@@ -12,7 +12,7 @@ import type { OverviewView } from "./search/messages";
 import type { ResultSections } from "./search/result-sections";
 import { overviewAnchor } from "./search/turn-views";
 import { AnswerFeedback } from "./search-feedback";
-import { useRetryCountdown } from "./search-progress";
+import { BusyNotice, useRetryCountdown } from "./search-progress";
 
 function matchingFiles(cards: Card[], { primary, relevant }: ResultSections) {
   const files = new Map<string, CsvResourceContext>();
@@ -61,7 +61,17 @@ export function WhereToLook({
   );
 }
 
+function Loading({ stop }: { stop?: () => void }) {
+  const m = useMessages();
+  return (
+    <p className="overview-status">
+      {stop ? <BusyNotice stop={stop} /> : m.overviewLoading}
+    </p>
+  );
+}
+
 function statusText(overview: OverviewView, m: ReturnType<typeof useMessages>) {
+  if (overview.state === "loading" && overview.stop) return m.progressBusy;
   if (overview.state === "loading" && overview.manual)
     return overview.manual === "retry" ? m.overviewRetrying : m.overviewLoading;
   if (overview.state === "ready") return m.overviewReady;
@@ -149,6 +159,12 @@ function OverviewFooter({
   );
 }
 
+export type RevealCard = (
+  id: string,
+  sentence: OverviewSentence,
+  citation: string,
+) => void;
+
 // Model text is rendered as text; citations come only from checked sources.
 export function OverviewPanel({
   overview,
@@ -163,11 +179,7 @@ export function OverviewPanel({
   cards: Card[];
   anchor: string;
   onRetry?: () => void;
-  onRevealCard: (
-    id: string,
-    sentence?: OverviewSentence,
-    citation?: string,
-  ) => void;
+  onRevealCard: RevealCard;
   announce: boolean;
   showNote: boolean;
 }) {
@@ -214,9 +226,7 @@ export function OverviewPanel({
         data-expanded={expanded}
         data-absent={overview.state === "failed" && !overview.retry}
       >
-        {overview.state === "loading" && (
-          <p className="overview-status">{m.overviewLoading}</p>
-        )}
+        {overview.state === "loading" && <Loading stop={overview.stop} />}
         {overview.state === "ready" && (
           <>
             <p

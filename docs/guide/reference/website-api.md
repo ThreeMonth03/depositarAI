@@ -38,7 +38,10 @@ policy lists the accepted `consent_versions`. The reply gives the `shared_search
 for deletion. A `network_limit` stops sharing for this search.
 
 For extensions, send `Accept: application/json; depositar-session=2` when starting or
-resuming. If the reply or its `resume` includes `extensions`, send that count in a PATCH,
+resuming. After an answer, a GET without `X-Search-Turn` gives the seconds
+left in `resume.expires_in`, even if `resume.searches` is empty. An expired
+search gets 410.
+If the reply or its `resume` includes `extensions`, send that count in a PATCH,
 for example `{"extensions": 0}`. The reply gives the new count and seconds left in
 `extension`. Repeat the same count after a lost reply. See [limits](limits.md#open-conversations).
 

@@ -2,10 +2,43 @@ import type { Page, Route } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import type { Card } from "../src/api/endpoints";
+import { ApiError } from "../src/api/errors";
+import { newAttempt, retryFor } from "../src/search/attempt";
 import { expandedResults, selectTurns } from "../src/search/turn-views";
-import { privateAccess } from "./access-fixture";
+import { pauseClock, privateAccess } from "./access-fixture";
 import { ask, pressEnter, searchEnded, submitWithEnter } from "./ask";
 import { fixture, reply, results, sampleCards } from "./english-fixture";
+
+test("a retry keeps the limit chosen before the map changed", () => {
+  const edit = {
+    op: "add",
+    value: { group: "place", area: "county:63000" },
+  } as const;
+  const map = newAttempt("water", [], { edit });
+  expect(map.topK).toBe(20);
+  const first = newAttempt("water", [], {});
+  const retry = retryFor(
+    [],
+    { ...first, id: "1", traceGeneration: 0, session: null },
+    new Error("lost"),
+  );
+  const selected = newAttempt("water", [], { retry: retry!.query, edit });
+  expect(selected.topK).toBe(10);
+});
+
+test("a gateway failure without a code cannot confirm a failed turn", () => {
+  const attempt = {
+    ...newAttempt("water", [], {}),
+    id: "1",
+    traceGeneration: 0,
+    session: null,
+  };
+  const unknown = new ApiError(503, "unavailable");
+  unknown.hasErrorCode = false;
+  expect(retryFor([], attempt, unknown)?.query.confirmedFailure).toBe(false);
+  const refused = new ApiError(503, "upstream_unavailable");
+  expect(retryFor([], attempt, refused)?.query.confirmedFailure).toBe(true);
+});
 
 test("stopping a repeat leaves the earlier summary quiet", () => {
   const locale = "en" as const;
@@ -43,11 +76,11 @@ test("a smaller list can still add a dataset", () => {
 });
 
 test("a weak map card can leave a strong result for Load more", () => {
-  const cards = sampleCards(10);
   const view = (
     more_relevant: boolean | undefined,
     requestedTopK = 10,
     relevant_count: number | null = 9,
+    cards = sampleCards(10),
   ) =>
     selectTurns([
       {
@@ -70,6 +103,7 @@ test("a weak map card can leave a strong result for Load more", () => {
   expect(view(true)).toBe(true);
   expect(view(false)).toBe(false);
   expect(view(true, 20)).toBe(false);
+  expect(view(true, 10, 9, sampleCards(11))).toBe(false);
   expect(view(undefined)).toBe(false);
   expect(view(undefined, 10, null)).toBe(true);
   expect(view(undefined, 10, 10)).toBe(true);
@@ -80,14 +114,16 @@ const labels = {
   "zh-TW": {
     query: "河川水質",
     input: "搜尋或追問",
-    disclosure: "查看其他 2 筆可能相關的結果",
+    lessRelevant: "查看 2 筆與主題較不相關、條件也待確認的資料集",
+    unconfirmed: "查看 2 筆條件待確認的資料集",
     load: "載入更多結果",
     end: "清單到這裡結束。",
   },
   en: {
     query: "River water quality",
     input: "Search or ask a follow-up",
-    disclosure: "Show 2 more possible matches",
+    lessRelevant: "Show 2 less relevant datasets with unconfirmed conditions",
+    unconfirmed: "Show 2 datasets with unconfirmed conditions",
     load: "Load more results",
     end: "That’s the end of the list.",
   },
@@ -153,6 +189,36 @@ for (const { name, count, relevant, visible } of [
   });
 }
 
+test("the entry can refuse a repeat before the list grows", async ({
+  page,
+}) => {
+  await pauseClock(page);
+  await page.addInitScript(() => {
+    Math.random = () => 0;
+  });
+  const list = await showResults(page, "en", 10, 10, false);
+  const bodies: unknown[] = [];
+  const ids: string[] = [];
+  await page.route("**/api/turn", (route) => {
+    bodies.push(route.request().postDataJSON());
+    ids.push(route.request().headers()["x-search-turn"]);
+    return ids.length === 1
+      ? route.fulfill({
+          status: 429,
+          headers: { "Retry-After": "1" },
+          json: { error: { code: "rate_limited" } },
+        })
+      : reply(route, results({ cards: sampleCards(11), relevant_count: 11 }));
+  });
+  await pressEnter(list.getByRole("button", { name: labels.en.load }));
+  await expect(page.locator(".progress-hint")).toContainText("1 of 3");
+  await expect(list).toBeVisible();
+  await page.clock.runFor(1000);
+  await expect(page.locator(".result-card")).toHaveCount(11);
+  expect(bodies).toEqual([bodies[0], bodies[0]]);
+  expect(new Set(ids).size).toBe(2);
+});
+
 test("withdrawals update the list without claiming growth", async ({
   page,
 }) => {
@@ -211,7 +277,9 @@ for (const locale of ["zh-TW", "en"] as const) {
         for (const relevant of [8, 10]) {
           const searchResults = await showResults(page, locale, 10, relevant);
           const disclosure = searchResults.getByRole("button", {
-            name: labels[locale].disclosure,
+            name: labels[locale][
+              relevant === 8 ? "lessRelevant" : "unconfirmed"
+            ],
             exact: true,
           });
           await expect(disclosure).toHaveAttribute("aria-expanded", "false");
@@ -327,7 +395,7 @@ test("a failed stopped edit does not invite another question", async ({
   await page.getByRole("button", { name: "Stop waiting" }).click();
   await page.getByRole("button", { name: "Check for results" }).click();
   await expect(page.locator(".state-notice")).toHaveText(
-    "This search was stopped before it had results.",
+    "Your search started but didn’t finish.",
   );
 });
 

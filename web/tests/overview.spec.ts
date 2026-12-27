@@ -619,7 +619,7 @@ test("the page, the summary and a follow-up count the cards alike", async ({
   const cards = page.locator(".result-card");
   const citations = overview(page).locator("a.overview-cite");
   await expect(citations).toHaveText(["1", "2"]);
-  await page.getByRole("button", { name: /^查看其他/ }).click();
+  await page.locator(".more-results-toggle").click();
   await expect(cards.locator(".card-rank")).toHaveText([
     "01",
     "02",
@@ -645,7 +645,7 @@ test("a source link shows its card under the other possible matches", async ({
   await ask(page, unconfirmedFirst);
   const citation = overview(page).locator("a.overview-cite").nth(1);
   const card = page.locator((await citation.getAttribute("href"))!);
-  const toggle = page.getByRole("button", { name: /^查看其他/ });
+  const toggle = page.locator(".more-results-toggle");
   await expect(card).toBeHidden();
   await citation.click();
   await expect(card).toBeInViewport();
@@ -916,6 +916,7 @@ for (const [path, panel, text] of [
       const region = page.getByRole("region", { name: panel });
       const status = region.locator(".overview-status");
       await expect(status).toBeVisible();
+      await expect(region).toBeInViewport();
       const waiting = (await region.boundingBox())!;
       arrival.resolve();
       await expect(status).toHaveText(text);

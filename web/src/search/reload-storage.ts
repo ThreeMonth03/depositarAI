@@ -23,30 +23,13 @@ export function useReloadStorage(
   const canSaveHistory =
     versions.length > 0 && !mustReset && !history.trace.isBlocked;
 
-  function clear(saved?: Handle) {
+  function saveHandle(saved?: Handle) {
     pending.current = saved;
     rememberForReload(saved);
   }
 
   function beforePost(handle: Handle, lookup: TurnLookup) {
-    pending.current = { ...handle, lookup };
-    rememberForReload(pending.current);
-  }
-
-  function extending(count?: number) {
-    const current = history.current();
-    if (!current) return;
-    const { session, expiresAt } = current;
-    clear({
-      ...pending.current,
-      token: session.token,
-      expiresAt,
-      extending: count,
-    });
-  }
-
-  function restored() {
-    if (pending.current?.extending !== undefined) extending();
+    saveHandle({ ...handle, lookup });
   }
 
   function returning() {
@@ -87,9 +70,9 @@ export function useReloadStorage(
 
   const save = useEffectEvent((away: boolean) => {
     if (leaving.current && work.current()?.kind === "resume") work.cancel();
-    if (!away && !keepLookup && pending.current?.extending === undefined)
-      pending.current = undefined;
-    if (pending.current) saveLookup(pending.current);
+    if (!away && !keepLookup) pending.current = undefined;
+    if (!away && reload && reload.expiresAt <= Date.now()) rememberForReload();
+    else if (pending.current) saveLookup(pending.current);
     else saveHistory(away);
   });
 
@@ -117,5 +100,5 @@ export function useReloadStorage(
     };
   }, []);
 
-  return { clear, beforePost, returning, extending, restored };
+  return { clear: saveHandle, beforePost, returning };
 }

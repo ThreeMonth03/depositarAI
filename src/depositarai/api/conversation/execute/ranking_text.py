@@ -97,7 +97,7 @@ def search_words(
     ranked: RetrievalText,
     prefixes: dict[str, str],
     *,
-    translate: bool,
+    translation_failed: bool,
     missing: list[str],
 ):
     """Show only the distinct forms that actually reach both index branches."""
@@ -129,7 +129,7 @@ def search_words(
         translation=translation,
         also_looked_for=others,
         preferred_place=list(places),
-        translation_unavailable=translate and not forms,
+        translation_unavailable=translation_failed,
         missing_phrases=missing,
     )
 

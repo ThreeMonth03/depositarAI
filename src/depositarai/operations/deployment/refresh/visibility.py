@@ -92,8 +92,8 @@ def routed_inputs(
     try:
         journal = record.read_record(fd)
     except FileNotFoundError:
-        journal = {"active": record.initial_catalog(config["seed"])}
         service = cluster.get("service", record.API)
+        journal = record.first_state(config["seed"], service)
     else:
         if (
             command not in (CHECK, WITHDRAW)
@@ -111,6 +111,7 @@ def routed_inputs(
         if pending["slot"] == slot:
             active, other = pending, active
     else:
+        record.require_current(journal, service)
         other = record.rollback_catalog(journal)
     refresh_cluster.check(active["slot"] == slot)
     refresh_cluster.check(
@@ -566,6 +567,10 @@ def blocked(error: Exception, stage: str):
         "cause": find_cause(error, stage),
         "exception": type(error).__name__,
     }
+    if isinstance(error, record.RefreshStateError) and not isinstance(
+        error, SlotPendingError
+    ):
+        report["error_code"] = str(error)
     return report | refresh_policy.next_step(report)
 
 

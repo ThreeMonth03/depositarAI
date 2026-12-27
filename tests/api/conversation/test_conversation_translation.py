@@ -13,9 +13,13 @@ from depositarai.api.conversation import translation
 from depositarai.api.conversation.conversation_backend import (
     ConversationBackend,
 )
+from depositarai.api.conversation.engine import ConversationEngine
 from depositarai.api.conversation.execute.search import (
     TRANSLATION_DEADLINE_S,
     topic_forms,
+)
+from depositarai.api.conversation.wire.condition_edits import (
+    ConditionEditRequest,
 )
 from depositarai.api.conversation.wire.types import SearchState
 from depositarai.api.shared.admission import (
@@ -33,6 +37,7 @@ from tests.support.conversation_http import ConversationHTTPCase
 from tests.support.dataset_fixtures import (
     IDS,
     PLAN,
+    ConversationFixture,
     ConversationHTTPFixture,
     report,
 )
@@ -321,6 +326,28 @@ class ChineseTopicTests(unittest.TestCase):
             first, ["珊瑚礁調查"], ["珊瑚礁調查"]
         )
 
+    def test_retry_of_an_empty_search_retries_a_failed_translation(self):
+        self.backend.retrieval = report("coral reef survey", count=0)
+        self.backend.fail = "conversation_translate"
+        first = self.turn(query="coral reef survey data")
+        self.assertEqual([], first["search"]["cards"])
+        self.assertTrue(first["search_words"]["translation_unavailable"])
+        self.backend.fail = None
+        self.backend.retrieval = None
+        self.backend.calls.clear()
+        response = self.http.client.post(
+            "/v1/turn",
+            headers=self.http.headers,
+            json={
+                "state": first["state"],
+                "retrieval_text": first["retrieval_text"],
+                "edit": {"op": "repeat"},
+            },
+        )
+        self.assertEqual(200, response.status_code, response.text)
+        self.assertEqual(["coral reef survey"], self.translated())
+        self.assertEqual("珊瑚礁調查", chinese_form(response.json()))
+
     def test_year_edit_preserves_the_english_forms(self):
         self.backend.plan = {**PLAN, "topic": "河川水質"}
         self.backend.english = {"topic_en": ["river water quality"]}
@@ -493,6 +520,26 @@ class ChineseTopicTests(unittest.TestCase):
             ["coral reef", "mangrove", "sea temperature", "mangrove"],
             translated,
         )
+
+
+def test_expanding_an_untranslated_list_keeps_its_words():
+    async def in_memory(function, *args, **kwargs):
+        return function(*args, **kwargs)
+
+    backend = ConversationFixture()
+    backend.translation = {"topic_zh": "珊瑚礁調查"}
+    engine = ConversationEngine(backend.retrieval_settings, backend)
+    request = ConditionEditRequest(
+        state={"topic": "coral reef survey"},
+        retrieval_text={"query": "coral reef survey"},
+        previous_dataset_ids=[IDS[0]],
+        edit={"op": "repeat"},
+    )
+    with patch("asyncio.to_thread", in_memory):
+        reply = asyncio.run(engine.turn(request, "test"))
+    assert reply.status == "ok"
+    assert "conversation_translate" not in [op for op, *_ in backend.calls]
+    assert chinese_form(reply.model_dump()) is None
 
 
 def test_a_broken_query_checker_is_not_a_missing_translation():

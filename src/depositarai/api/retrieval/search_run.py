@@ -39,6 +39,7 @@ class SearchRun:
         self.backend = backend
         self.settings = settings
         self.request = request
+        self.facet_rows: dict[str, str | None] = {}
         self.start = time.monotonic()
         self.deadline = min(self.start + 120, request_deadline)
         self.result: dict[str, Any] = {

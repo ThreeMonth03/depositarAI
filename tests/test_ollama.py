@@ -6,6 +6,7 @@ import json
 import unittest
 from unittest.mock import Mock
 
+from depositarai.api.shared.stage_contract import TurnStages
 from depositarai.api.shared.stages import capture_stages, measure_model_call
 from depositarai.model_policy import PLANNER_MODEL, PLANNER_MODEL_DIGEST
 from depositarai.ollama import OPTIONS, AnswerModelClient
@@ -14,7 +15,12 @@ from depositarai.transport.http import HTTPResponse
 
 class OllamaTests(unittest.TestCase):
     def transport(
-        self, *, digest=PLANNER_MODEL_DIGEST, done_reason="stop", metrics=True
+        self,
+        *,
+        digest=PLANNER_MODEL_DIGEST,
+        done_reason="stop",
+        metrics=True,
+        cached=None,
     ):
         transport = Mock()
         transport.send.side_effect = [
@@ -33,6 +39,11 @@ class OllamaTests(unittest.TestCase):
                     {
                         "done": True,
                         "done_reason": done_reason,
+                        **(
+                            {"prompt_eval_cached_count": cached}
+                            if cached is not None
+                            else {}
+                        ),
                         "message": {
                             "content": '{"action":"clarify","time":null,'
                             '"place":null,"formats":[],"reason":'
@@ -124,6 +135,23 @@ class OllamaTests(unittest.TestCase):
                 "thinking_characters": 16,
             },
             first,
+        )
+
+    def test_only_reported_integer_cache_counts_reach_private_stages(self):
+        with capture_stages(True, metrics=True) as trace:
+            for cached in (37, 0, None, True, 1.5, -1, 2**63):
+                measure_model_call(
+                    "conversation_translate",
+                    AnswerModelClient(self.transport(cached=cached)).generate,
+                    "system",
+                    "topic",
+                    {},
+                )
+        stages = TurnStages.model_validate(trace.turn_data())
+        calls = stages.model_calls["conversation_translate"]
+        self.assertEqual(
+            [37, 0, None, None, None, None, None],
+            [call.get("prompt_eval_cached_count") for call in calls],
         )
 
     def test_wrong_model_digest_stops_before_chat(self):

@@ -63,3 +63,44 @@ test("no invented translations, partial words or isolated characters", () => {
   }
   expect(makeTopicHighlighter(null)("rain")).toBeNull();
 });
+
+test("each field tries the whole original topic before its translation", () => {
+  const match = makeTopicHighlighter("river water quality", "河川水質");
+  const title = "河川水質監測 River";
+  expect(match(title)).toEqual({ start: 7, end: 12 });
+  expect(match("𠀀河川水質監測")).toEqual({ start: 2, end: 6 });
+  expect(match("河川水質監測 River", ({ end }) => end <= 6)).toEqual({
+    start: 0,
+    end: 4,
+  });
+  expect(match("河川水質監測 River", ({ end }) => end <= 2)).toEqual({
+    start: 0,
+    end: 2,
+  });
+  expect(match("河川水質監測 River", ({ end }) => end <= 1)).toBeNull();
+});
+
+test("a translated word can match on its own, within the same limits", () => {
+  const chinese = makeTopicHighlighter("river water quality", "河川水質");
+  expect(chinese("湖泊水質監測")).toEqual({ start: 2, end: 4 });
+  expect(chinese("河水溫度")).toBeNull();
+  expect(chinese("水溫與土質")).toBeNull();
+
+  const english = makeTopicHighlighter("河川水質", "river water quality");
+  expect(english("Groundwater and rivers")).toBeNull();
+  expect(english("Groundwater QUALITY")).toEqual({ start: 12, end: 19 });
+  expect(english("river ＷＡＴＥＲ quality")).toEqual({ start: 0, end: 19 });
+  expect(english("water quality 河川")).toEqual({ start: 14, end: 16 });
+});
+
+test("only a supplied translation can add a match", () => {
+  for (const translation of [undefined, null, "", "   "]) {
+    const match = makeTopicHighlighter("river", translation);
+    expect(match("河川")).toBeNull();
+    expect(match("River")).toEqual({ start: 0, end: 5 });
+  }
+  expect(makeTopicHighlighter(null, "台北")("臺北市")).toEqual({
+    start: 0,
+    end: 2,
+  });
+});

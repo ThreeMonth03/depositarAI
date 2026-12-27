@@ -1,4 +1,7 @@
 .overview {
+  /* Reserve room for the closed summary and footer to keep cards in place. */
+  --overview-lines: 4;
+  --overview-footer: 5.5rem;
   margin-block: var(--space-2) var(--space-4);
   padding: var(--space-4) var(--space-5);
   border: 1px solid var(--line);
@@ -24,13 +27,6 @@
 
 .overview-toggle {
   font-size: var(--text-sm);
-}
-
-/* The slot has room for the closed summary and its footer from the start, so
-   the results below stay in place when the overview arrives or fails. */
-.overview {
-  --overview-lines: 4;
-  --overview-footer: 5.5rem;
 }
 
 .overview-preview[data-absent="false"] {

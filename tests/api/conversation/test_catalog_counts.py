@@ -470,7 +470,8 @@ class CatalogQuestions(unittest.TestCase):
             result = self.run_turn(query=query, session=session)
         self.assertEqual(
             "1 dataset matches: title and description together contain "
-            "both “air” and “quality”.",
+            "both “air” and “quality”. Your words couldn't be translated "
+            "this time, so only they were counted.",
             result.message,
         )
         self.backend.fail = "conversation_translate"
@@ -481,6 +482,24 @@ class CatalogQuestions(unittest.TestCase):
         retry = self.run_turn(query=query, session=session)
         self.assertIn("2 datasets match:", retry.message)
         self.assertIn("“空氣品質”", retry.message)
+
+    def test_failed_translation_marks_a_zero_count_in_the_page_language(self):
+        self.backend.fail = "conversation_translate"
+        for locale, text in (
+            ("en", "so only they were counted."),
+            ("zh-TW", "這次無法翻譯，只計算你寫的詞。"),
+        ):
+            reply = self.ask(
+                "How many air quality datasets?",
+                topic="air quality",
+                locale=locale,
+            )
+            self.assertEqual("ok", reply.status)
+            self.assertTrue(reply.message.endswith(text))
+            self.assertIn(
+                "No dataset matches" if locale == "en" else "沒有資料集符合",
+                reply.message,
+            )
 
     def test_bad_primary_cannot_promote_a_further_word(self):
         self.backend.english = {"topic_en": ["unknown", "air quality"]}
@@ -708,6 +727,50 @@ class CatalogQuestions(unittest.TestCase):
         )
         self.assertIn("1 dataset matches: format CSV.", without_topic.message)
 
+    def test_only_unknowns_keep_the_basis_and_doubt_in_one_sentence(self):
+        self._titles(["groundwater", "groundwater", "rainfall"])
+        self.rows[0]["resource_declared_formats"] = [""]
+        self.backend.translation = {"topic_zh": "地下水"}
+        for kind in ("count", "top_publisher", "years"):
+            with self.subTest(kind=kind):
+                reply = self.ask(
+                    "How many CSV datasets about groundwater are there?",
+                    kind,
+                    "groundwater",
+                    roles={"CSV": "include"},
+                )
+                self.assertEqual(
+                    "No confirmed match: title or description contains "
+                    "“groundwater” or, in Chinese, “地下水”, format CSV. "
+                    "1 dataset can’t be checked, because the catalog "
+                    "doesn’t say enough about it.",
+                    reply.message,
+                )
+
+    def test_only_unknowns_in_both_languages(self):
+        for row in self.rows[:3]:
+            row["resource_declared_formats"] = [""]
+        for locale, expected in (
+            (
+                "en",
+                "No confirmed match: format CSV. 3 datasets can’t be "
+                "checked, because the catalog doesn’t say enough about "
+                "them.",
+            ),
+            (
+                "zh-TW",
+                "沒有確認符合的資料集：格式 CSV。另有 3 筆的資訊不足，"
+                "無法確認是否符合。",
+            ),
+        ):
+            with self.subTest(locale=locale):
+                reply = self.ask(
+                    "How many datasets have a CSV file?",
+                    roles={"CSV": "include"},
+                    locale=locale,
+                )
+                self.assertEqual(expected, reply.message)
+
     def test_counts_before_page_limit_and_separates_unknowns(self):
         self.rows[1]["resource_declared_formats"] = [""]
         reply = self.ask(
@@ -717,6 +780,65 @@ class CatalogQuestions(unittest.TestCase):
         self.assertIn("1 dataset matches: format CSV.", reply.message)
         self.assertIn("1 more can’t be checked", reply.message)
         self.assertEqual(reply.state, SearchState())
+
+    def test_town_count_and_browse_use_the_same_extent(self):
+        for row, code in zip(
+            self.rows,
+            (None, None, "65000230", "65000100", "64000010"),
+            strict=True,
+        ):
+            row["extent"] = (
+                {"provenance": "inferred_region", "codes": [code]}
+                if code
+                else {"provenance": "unknown"}
+            )
+        self.rows[0]["inferred_county"] = "65000"
+        count = self.ask(
+            "How many datasets are about 淡水區?", roles={"1": "include"}
+        )
+        self.assertIn("1 dataset matches: 新北市淡水區", count.message)
+        self.assertIn("2 more can’t be checked", count.message)
+        self.backend.plan = {
+            "kind": "new_search",
+            "roles": {"1": "near"},
+        }
+        browse = self.run_turn(query="淡水區附近的資料集")
+        self.assertEqual("near:65000100", browse.state.place)
+        cards = {card.dataset_id: card for card in browse.search.cards}
+        for row, relation, status in zip(
+            self.bundle.documents[:4],
+            ("county_only", "unknown", "nearby", "town"),
+            ("unknown", "unknown", "match", "match"),
+            strict=True,
+        ):
+            card = cards[row["dataset_id"]]
+            self.assertEqual(status, card.condition_parts["place"])
+            self.assertEqual(relation, card.place_relation)
+        self.assertEqual(4, len(cards))
+
+    def test_a_town_and_its_county_replace_each_other_on_follow_up(self):
+        self.backend.translation = {"topic_zh": "水質"}
+        state = SearchState()
+        for query, role, area, prefix in (
+            ("water quality near 淡水區", "near", "near:65000100", None),
+            ("改成新北市", "include", "prefer:65000", "New Taipei"),
+            ("改成淡水區附近", "near", "near:65000100", None),
+        ):
+            self.backend.plan = {
+                "kind": "refine" if state.topic else "new_search",
+                "topic": None if state.topic else "water quality",
+                "roles": {"1": role},
+            }
+            result = self.run_turn(query=query, state=state)
+            state = result.state
+            self.assertEqual("water quality", state.topic)
+            self.assertEqual(area, state.place)
+            self.assertEqual(area, result.search.applied_conditions.place)
+            self.assertEqual(
+                f"{prefix} water quality" if prefix else None,
+                result.ranking_query,
+            )
+            self.assertEqual("水質", result.retrieval_text.query_zh)
 
     def test_place_uses_membership_and_skips_withdrawals(self):
         self.rows[-1].pop("extent")

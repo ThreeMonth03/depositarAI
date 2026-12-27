@@ -22,6 +22,7 @@ from depositarai.api.conversation.wire.public_replies import (
 )
 from depositarai.api.conversation.wire.turn_plan import executed_plan
 from depositarai.api.conversation.wire.turn_replies import TurnResponse
+from depositarai.api.retrieval.schemas import Conditions
 from depositarai.api.shared.admission import FairQueue
 from depositarai.api.shared.config import Settings
 from depositarai.http_server.app_events import AppEventSink, OverviewEvent
@@ -30,7 +31,11 @@ from depositarai.website_backend.app import UserOverview, create_app
 from depositarai.website_backend.boundary import problem
 from depositarai.website_backend.redis_sessions import RedisSessions
 from depositarai.website_backend.sessions import Session, Sessions
-from depositarai.website_backend.turn import _commit_results, queue_overview
+from depositarai.website_backend.turn import (
+    _commit_results,
+    _overview_request,
+    queue_overview,
+)
 from depositarai.website_backend.upstream import (
     Upstream,
     UpstreamError,
@@ -52,6 +57,16 @@ from tests.support.web_support import (
     FakeUpstream,
     plain_search,
 )
+from tests.website_backend.test_shared_sessions import full_search_reply
+
+
+def test_a_follow_up_sends_the_applied_area_with_the_topic():
+    search = full_search_reply().search
+    assert search is not None
+    search.applied_conditions = Conditions(place="near:65000100")
+    request = _overview_request(search, "水質", "淡水區附近").model_dump()
+    assert request["query"] == "水質"
+    assert request["place"] == "near:65000100"
 
 
 class ScoredFixture(ConversationFixture):

@@ -22,10 +22,12 @@ from depositarai.api.conversation.wire.turn_replies import (
 from depositarai.api.conversation.wire.types import MAX_SAVED_SEARCHES
 from depositarai.api.retrieval.schemas import (
     MAX_SUGGESTIONS,
+    AlternativeLabels,
     CatalogLabel,
     CitationDOI,
     CitationText,
     CsvLayout,
+    PlaceRelation,
     PublicFilterSuggestion,
 )
 from depositarai.api.shared.schemas import with_choices
@@ -300,6 +302,7 @@ class PublicCard(PublicModel):
         | MISSING
     ) = MISSING
     coverage_source: Literal["files", "text"] | MISSING = MISSING
+    place_relation: PlaceRelation | MISSING = MISSING
     notes: list[PublicCardNote] | MISSING = MISSING
     presentation: PublicCardPresentation | MISSING = MISSING
     language: Annotated[list[CatalogLabel], Field(max_length=32)] | MISSING = (
@@ -330,6 +333,11 @@ class PublicFacets(PublicModel):
     pass
 
 
+@with_choices(AlternativeLabels | MISSING, MISSING)
+class PublicAlternatives(PublicModel):
+    pass
+
+
 class PublicConditionCounts(PublicModel):
     match: int = Field(ge=0)
     unknown: int = Field(ge=0)
@@ -340,6 +348,7 @@ class PublicConditionCounts(PublicModel):
 class PublicSearch(PublicModel):
     cards: list[PublicCard] = Field(max_length=MAX_TOP_K)
     facets: PublicFacets | MISSING = MISSING
+    alternatives: PublicAlternatives | MISSING = MISSING
     filter_suggestions: list[PublicFilterSuggestion] | MISSING = Field(
         default=MISSING, max_length=MAX_SUGGESTIONS
     )
@@ -619,9 +628,7 @@ class PublicResume(PublicModel):
     version: int = Field(ge=1, le=MAX_QUESTIONS)
     expires_in: float = Field(gt=0)
     max_turns: int = Field(ge=1, le=MAX_QUESTIONS)
-    searches: list[PublicSavedSearch] = Field(
-        min_length=1, max_length=MAX_SAVED_SEARCHES
-    )
+    searches: list[PublicSavedSearch] = Field(max_length=MAX_SAVED_SEARCHES)
 
 
 class PublicExtensionReply(PublicModel):

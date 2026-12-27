@@ -66,6 +66,7 @@ from tests.support.dataset_fixtures import (
     RetrievalFixture,
     browse_bundle,
     condition_parts,
+    csv_context,
     formats,
     ranked_with_digests,
     report,
@@ -640,14 +641,7 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
                 self.backend.retrieval = report(request.query)
                 row = self.backend.retrieval["results"][4]
                 row["resource_context"] = [
-                    {
-                        "resource_id": IDS[6],
-                        "name": "sample.csv",
-                        "format": "CSV",
-                        "url": row["url"] + "/resource/" + IDS[6],
-                        "columns": headers,
-                        "excerpt": "",
-                    }
+                    csv_context(row["url"], IDS[6], "sample.csv", headers)
                 ]
                 result = await self.engine.search(
                     request, "test", hints=SearchHints(literal_query=literal)
@@ -738,14 +732,7 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
             ["日期", "stationary"],
         ]
         row["resource_context"] = [
-            {
-                "resource_id": identifier,
-                "name": name,
-                "format": "CSV",
-                "url": row["url"] + "/resource/" + identifier,
-                "columns": headers,
-                "excerpt": "",
-            }
+            csv_context(row["url"], identifier, name, headers)
             for identifier, name, headers in zip(
                 IDS[4:7],
                 ["a.csv", "b.csv", "c.csv"],
@@ -847,6 +834,7 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
             (BackendTimeout("PRIVATE"), "rerank_timeout"),
             (BackendFailure("PRIVATE"), "rerank_unavailable"),
             (None, "rerank_unavailable"),
+            ({"error": "unavailable", "order": []}, "rerank_unavailable"),
             (
                 {"order": [0, 1], "model_revision": MODEL_REVISION},
                 "rerank_unavailable",
@@ -872,6 +860,23 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(result["rerank_status"], "fallback")
             self.assertEqual(result["warnings"], [warning])
             self.assertNotIn("PRIVATE", str(result))
+
+    async def test_a_broken_ranking_after_embedding_failure_keeps_keyword_hits(
+        self,
+    ):
+        self.backend.retrieval = {**report("氣候"), "vector_fallback": True}
+        for reply in (["broken"], {"error": "busy", "order": []}):
+            self.backend.rerank = reply
+            result = await self.search()
+            self.assertEqual("ok", result["status"])
+            self.assertEqual("fallback", result["rerank_status"])
+            self.assertEqual(
+                ["vector_recall_unavailable", "rerank_unavailable"],
+                result["warnings"],
+            )
+            self.assertEqual(
+                IDS[:5], [card["dataset_id"] for card in result["cards"]]
+            )
 
     async def test_rerank_uses_normalized_query_and_all_candidates(self):
         query = "ＣＳＶ 氣候"

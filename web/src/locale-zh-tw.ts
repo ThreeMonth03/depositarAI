@@ -43,6 +43,21 @@ function noticePeriod(value: string) {
   return civilRange(start, end);
 }
 
+function foldedGroups(
+  unconfirmed: number,
+  weaker: number,
+  overlap: number,
+  noun = "",
+) {
+  const others = unconfirmed - overlap;
+  const group = `${String(weaker)} 筆與主題較不相關`;
+  if (others)
+    return `${String(others)} 筆條件待確認${weaker ? `、${group}` : ""}${noun}`;
+  return overlap === weaker
+    ? `${group}、條件也待確認${noun}`
+    : `${group}的資料集，其中 ${String(overlap)} 筆條件待確認`;
+}
+
 // A notice never names the site.
 const texts = () => zhTW("", "");
 
@@ -164,8 +179,10 @@ const zhTW = (site: string, siteTitle: string) => ({
     incomplete: (fields: string) => `資料不全：${fields}。`,
     allSame: "顯示的資料都相同。",
     period: "涵蓋期間",
-    commonYears: "各資料集都有資料的年份",
-    noCommonYear: "沒有共同年份",
+    sharedPeriod: "共同期間",
+    commonDays: { label: "共同日期", none: "沒有共同日期" },
+    commonMonths: { label: "共同月份", none: "沒有共同月份" },
+    commonYears: { label: "共同年份", none: "沒有共同年份" },
     missingPeriod: (names: string) => `無法確認涵蓋期間：${names}`,
     rowMeaning: "每列代表什麼",
     invalidDate: "更新日期無法判讀",
@@ -227,6 +244,9 @@ const zhTW = (site: string, siteTitle: string) => ({
   extensionFailed: "無法確認是否已延長，請再試一次。",
   resultsExpiring: "這次搜尋將在兩分鐘內到期，結果和條件也會一併消失。",
   copyLink: "複製連結",
+  copyQuestion: "複製問題",
+  copyQuestionByHand: "無法自動複製，請自行選取問題並複製。",
+  openSourceCatalog: "前往原始的資料集目錄",
   copySummary: "複製摘要與來源",
   copySummaryByHand: "無法自動複製，請自行選取摘要並複製。",
   copyCurrent: "複製目前搜尋",
@@ -309,7 +329,12 @@ const zhTW = (site: string, siteTitle: string) => ({
   filenameYears: (value: string) => `檔名年份：${value}`,
   unconfirmedFileYears: (value: string) => `檔名提到 ${value} 年（待確認）`,
   inferredLanguage: (label: string) => `推測：${label}`,
-  showPossibleMatches: (count: number) => `查看其他 ${count} 筆可能相關的結果`,
+  showPossibleMatches: (count: number, unconfirmed?: number, overlap = 0) =>
+    unconfirmed
+      ? `查看 ${foldedGroups(unconfirmed, count, overlap, "的資料集")}`
+      : `查看其他 ${count} 筆可能相關的結果`,
+  showUnconfirmedYears: (count: number) =>
+    `查看 ${String(count)} 筆年份待確認的資料集`,
   conditionsNotConfirmed: "條件無法確認",
   areaNotConfirmed: "無法確認是否涵蓋這個範圍",
   weakerReason: "這些資料集和你的主題關聯較低。",
@@ -320,12 +345,23 @@ const zhTW = (site: string, siteTitle: string) => ({
   duplicates: (count: number) => `另有 ${count} 筆相同資料`,
   keywordSearchNotice: "這次只比對了你輸入的詞，結果可能不完整。",
   resultDuration: (seconds: number) => `${seconds.toFixed(1)} 秒`,
-  mapResultCounts: (box: boolean, visible: number, unknown: number) =>
-    `這次的結果 · ${box ? "框選範圍內" : "縣市範圍內"} ${visible} 筆 · 無法確認 ${unknown} 筆`,
+  mapResultCounts: (
+    box: boolean,
+    visible: number,
+    unknown: number,
+    town?: string,
+  ) => {
+    const area = box ? "框選範圍內" : "縣市範圍內";
+    return `這次的結果 · ${town ? town + "內" : area} ${visible} 筆 · 無法確認 ${unknown} 筆`;
+  },
   missingDataset: "這裡少了你要的資料集嗎？",
   missingDatasetSubject: "搜尋找不到的資料集",
   catalogVersion: (version: string) => `資料集目錄版本：${version}`,
   loadMoreResults: "載入更多結果",
+  timeline: {
+    summary: (count: number) => `比較涵蓋期間 · ${String(count)} 筆資料集`,
+    missing: (count: number) => `日期不明 · ${String(count)} 筆`,
+  },
   endOfList: "清單到這裡結束。",
   noConfirmedConditions: "沒有結果能確認符合條件",
   unconfirmedConditions: "列出的資料仍待確認是否符合條件",
@@ -350,7 +386,13 @@ const zhTW = (site: string, siteTitle: string) => ({
   showCoverage: "顯示涵蓋範圍",
   countiesTouched: "涵蓋的縣市",
   coverageUnavailable: "地圖無法載入。",
-  unknownArea: "地區待確認",
+  placeRelation: {
+    town: "與指定地區重疊",
+    nearby: "在指定地區附近",
+    county_only: "只知道縣市",
+    unknown: "地區待確認",
+    outside: "在指定地區以外",
+  },
   areaSource: {
     files: "地區取自檔案中的座標。",
     text: "地區取自標題、說明或標籤。",
@@ -426,20 +468,22 @@ const zhTW = (site: string, siteTitle: string) => ({
     `，已選 ${String(chosen)} 個。`,
   searchOptions: (name: string) => `搜尋${name}`,
   selectionLimit: "已達選取上限。請先移除一項。",
-  moreFilters: "更多篩選",
+  filters: "篩選",
   moreConditions: "更多",
   timeFilter: "時間",
   formatFilter: "格式",
   goToResults: "前往搜尋結果",
-  applyFilters: "套用",
+  applyFilters: "套用並搜尋",
+  finishFilter: "請先套用或取消目前的篩選變更。",
   relaxHint: "放寬條件再試：",
   removalExample: (label: string) => `除了「${label}」都符合：`,
   topicOnly: (topic: string) => `移除所有條件，只搜尋「${topic}」`,
+  topicOnlyExample: "例如：",
   matchingDatasets: (count: number) => `${String(count)} 筆資料集`,
   matchingWithout: (label: string, count: number, topic: string) =>
     `移除「${label}」後，有 ${String(count)} 筆資料集提到「${topic}」`,
   withoutFilter: (label: string, count: number, topic: string) =>
-    `移除「${label}」：另有 ${String(count)} 筆「${topic}」資料集可能符合`,
+    `移除「${label}」後，會多出 ${String(count)} 筆「${topic}」資料集`,
   rephraseHint: "換個說法再試：",
   editQuery: "調整搜尋文字",
   ...choices.zh,
@@ -448,7 +492,8 @@ const zhTW = (site: string, siteTitle: string) => ({
   searchWords: "搜尋詞",
   yourWords: "你用的詞",
   translation: "翻譯",
-  translationUnavailable: "無法取得翻譯",
+  translationUnavailable:
+    "這次無法翻譯你的搜尋詞，可能漏掉以另一種語言描述的資料。",
   alsoLookedFor: "也搜尋了",
   searchPreferredPlace: "優先地點",
   missingPhrase: (phrase: string) =>
@@ -479,13 +524,25 @@ const zhTW = (site: string, siteTitle: string) => ({
   resultCountGeneral: (() => "筆搜尋結果") as ResultSuffix,
   resultCountRelevant: (() => "筆較相關") as ResultSuffix,
   resultCountConfirmed: (() => "筆確認符合") as ResultSuffix,
-  resultWithMore: (label: string, count: number, hasPrimary: boolean) =>
-    hasPrimary
-      ? `${label}，另有 ${String(count)} 筆可能相關`
-      : `${label}。展開清單可以查看 ${String(count)} 筆可能相關的資料`,
+  resultWithMore: (
+    label: string,
+    count: number,
+    hasPrimary: boolean,
+    unconfirmed: number,
+    overlap = 0,
+  ) =>
+    unconfirmed
+      ? `${label}，另有 ${foldedGroups(unconfirmed, count, overlap)}`
+      : hasPrimary
+        ? `${label}，另有 ${String(count)} 筆可能相關`
+        : `${label}。展開清單可以查看 ${String(count)} 筆可能相關的資料`,
+  uncertainEmpty: (count?: number) =>
+    `沒有確認符合條件的資料集，但${count ? `有 ${String(count)} 筆` : "有些資料集"}可能符合。`,
   noFilteredResults: "這組條件沒有找到資料。可以放寬條件再試。",
   fileBrowseVerificationUnavailable: "暫時無法完成目錄查核，請稍後再試。",
   noResults: "沒有找到資料。可以換個關鍵字再試。",
+  incompleteSearch:
+    "這次搜尋有一部分沒有完成，可能還有符合的資料。請再試一次。",
   noKeywordResults: "這次只能比對你輸入的字詞，沒有找到資料。請稍後再試一次。",
   identityChanged: "瀏覽器的使用資格已更新，請開始新搜尋。",
   resetUnconfirmed: "無法確認新搜尋是否完成，請重試。原有對話暫時保留。",
@@ -494,14 +551,13 @@ const zhTW = (site: string, siteTitle: string) => ({
   turnLimit: `這次搜尋已達 ${String(limits.searchQuestions)} 次提問的上限，請開始新搜尋。`,
   stoppedSent: "已停止等待。你的問題可能已送達伺服器。",
   checkReply: "查看搜尋結果",
-  stoppedEditFailed: "這次搜尋已中斷，沒有產生結果。",
-  stoppedFailed: "這次搜尋已中斷，沒有產生結果。你可以再送出一次問題。",
   stoppedUnsent: "已停止等待。",
   previousSearchExpired: "先前的搜尋已到期，可以重新送出保留的問題。",
   sessionExpired: "本次搜尋已到期，請開始新搜尋。",
-  turnUnavailable: "這次搜尋沒有完成，可以重試。",
-  turnResultMissing:
-    "這次搜尋已完成，但結果已無法取回。你可以繼續追問，或再送出一次問題，取得目前的搜尋結果。",
+  turnUnavailable: "搜尋已經開始，但沒有完成。",
+  turnNotAdmitted: "網站沒有收到你的問題，請再送出一次。",
+  replyUnknown: "無法確認網站是否已回覆這個問題。",
+  turnResultMissing: "這個問題已經有回覆，但網站沒有保留。",
   overviewBusy: "AI 摘要目前忙碌。",
   overviewUnavailable: "這次沒有 AI 摘要。",
   overviewLost: "重新整理頁面後，無法復原 AI 摘要。",
@@ -534,7 +590,7 @@ const zhTW = (site: string, siteTitle: string) => ({
   unreadableReply: "無法讀取回覆，請開始新搜尋。",
   searchDisconnected:
     "連線中斷，無法確認這次搜尋是否完成。請開始新搜尋，以免沿用錯誤的條件。",
-  maintenance: "搜尋服務維護中，請稍後再試。",
+  maintenance: "搜尋服務暫時無法使用，請稍後再試。",
   maintenanceUntil: (time: string) => `搜尋服務維護中，預計 ${time} 恢復。`,
   guestQuota: (hourly: boolean) =>
     `${hourly ? "本小時" : "目前時段"}的搜尋次數已用完，`,
@@ -641,8 +697,7 @@ const zhTW = (site: string, siteTitle: string) => ({
   startNewSearch: "開始新搜尋",
   searchChanged: "這次搜尋的內容已經變更。請按「再試一次」載入最新的內容。",
   searchUpdated: "已載入這次搜尋的最新內容。",
-  replyRecovered: "這是重新整理前的搜尋結果。提問的文字沒有保留。",
-  replyLost: "最後一個問題的結果已無法取回，請再問一次。",
+  replyRecovered: "這是重新整理前的回覆。提問的文字沒有保留。",
   earlierSearchUnavailable: "這次搜尋已不再保留，請重新輸入。",
   unchangedWithHistory: `這則訊息沒有改變搜尋。若要套用先前的條件，請按旁邊的「${restoreSearch}」。`,
   previousResults: (label: string) => `先前的結果（${label}）`,
@@ -650,7 +705,6 @@ const zhTW = (site: string, siteTitle: string) => ({
   literal: {
     label: "搜尋資料集的標題和說明",
     resumedSearch: "你可以回到先前的搜尋。",
-    turnResultMissing: "結果已經無法取回，請重新搜尋。",
     siteDescription: `搜尋 ${site} 的資料集。`,
     linkCopied: "已複製連結，內容包含你搜尋的文字。",
     examples: ["水質"],
@@ -753,6 +807,7 @@ const zhTW = (site: string, siteTitle: string) => ({
   progressSearching: "正在處理你的搜尋",
   progressElapsed: (seconds: number) => `已等候 ${seconds} 秒`,
   progressStop: "停止等待",
+  progressDraft: "等待時可以先寫下一個問題。",
   progressKeepQuestion: "你可以停止等待，問題會保留下來。",
   retryLater: (seconds: number) => `約 ${seconds} 秒後再按「${retrySearch}」。`,
   retryNow: `現在可以按「${retrySearch}」。`,

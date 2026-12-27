@@ -65,13 +65,15 @@ Then, on the [machine in front of the site](machine-in-front.md), set `EDGE_TLS_
 folder of the running proxy:
 
 ```sh
-echo unknown >"$EDGE_TLS_VM_DIR/maintenance"
+date -u -d '10 minutes' +%Y-%m-%dT%H:%M:%SZ >"$EDGE_TLS_VM_DIR/maintenance"
 ```
 
-Open the public address. You must see the page now. If you know when you will be done, write this
-time in UTC in place of `unknown`, for example `2027-01-15T16:00:00Z`, and the page shows it. If you
-can't reach that machine, [close the entry](alarms.md#close-or-limit-the-entry) instead, and open it
-again when you take the page off.
+Open the public address. The page should show the estimated end in UTC, ten minutes from now
+in this example. Change the estimate to fit your release. If you can't estimate it, write
+`unknown` instead. The page shows a time only while it is still in the future.
+
+If you can't reach that machine, [close the entry](alarms.md#close-or-limit-the-entry) instead,
+and open it again when you take the page off.
 
 #### If somebody else has the lease
 

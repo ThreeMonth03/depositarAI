@@ -92,16 +92,17 @@ def assert_maintenance(
     assert headers.get_all("Content-Type") == ["text/html; charset=utf-8"]
     page = response.read().decode("utf-8")
     assert 'data-public-entry-mode="maintenance"' in page
-    assert "服務維護中" in page and "Service maintenance" in page
     assert "prefers-color-scheme: dark" in page
     assert not re.search(r"\b(?:src|href)\s*=|\burl\s*\(|@import", page)
     if retry_after == "60":
-        assert "<time>" not in page and "服務稍後恢復" in page
+        assert "<time>" not in page and "目前還不確定何時會恢復" in page
+        assert "<h1>搜尋服務暫時無法使用</h1>" in page
     else:
         time = parsedate_to_datetime(retry_after).strftime(
             "%Y-%m-%d %H:%M UTC"
         )
         assert f"<time>{time}</time>" in page
+        assert "服務維護中" in page and "Service maintenance" in page
 
 
 class TLSConnection(HTTPSConnection):

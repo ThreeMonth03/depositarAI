@@ -241,6 +241,28 @@ First, more and more visitors search without a break. Then one visitor floods th
 while another one searches normally. The command says beforehand how long this can
 take, and stops after too many unexpected errors.
 
+Use `--arrivals 2,3` instead for two visitors at the start and three evenly spaced
+through the run. Each asks once. In a 60-second run, the last three arrive at 15, 30
+and 45 seconds.
+
+The report has one row per visitor in `arrivals`. The clock for each reply starts at
+the planned arrival, so a late start counts too.
+
+| In each row | What it tells you |
+| --- | --- |
+| `planned_seconds` | Seconds from the start of the run to the planned arrival |
+| `start_lag_seconds` | Seconds from the planned arrival to the first request |
+| `outcome` | `full` for a normal reply, `plain` for a plain search, `busy` for a busy site, `refusal` for another refusal, `error` for a failure or `skipped` if the visitor got no reply and no session code |
+| `reply_seconds` | Seconds to the reply, including refusals and errors |
+| `list_seconds`, `summary_seconds` | Seconds to the list and to the summary, each from the planned arrival. A missing result has `null`. |
+| `server_stage_ms` | Milliseconds per step with `--private-diagnostics` when the visitor got a search reply |
+
+`outcomes` counts visitors by outcome. `reply_seconds_by_outcome` gives the median
+and maximum for each outcome. The report also gives these two numbers for lists and
+summaries separately, omitting `null` times.
+
+For the run with increasing numbers of visitors and the flood, look at these fields.
+
 | In the report | What it tells you |
 | --- | --- |
 | `non_degraded_replies_per_minute` | Valid turn replies per minute, including refusals. Both this rate and `completed` exclude degraded replies. |
