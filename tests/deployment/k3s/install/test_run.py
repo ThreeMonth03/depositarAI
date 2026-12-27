@@ -243,6 +243,8 @@ class Machine:
             for number, status in enumerate(self.helm, 1)
         ]
         if action == "list":
+            assert "--all" not in rest
+            assert {"--failed", "--pending", "--deployed"} <= set(rest)
             return json.dumps(rows[-1:]).encode()
         assert rest[0] == "depositarai"
         if action == "history":
@@ -1025,7 +1027,13 @@ def test_repeated_install_pins_the_same_pod_templates(machine, file, tmp_path):
         )
         settings.main("depositarai", str(work), *map(str, options))
         files = ("-f", work / "normalized.json", "-f", work / "settings.json")
-        args = ("depositarai", str(CHART), *map(str, files))
+        args = (
+            "depositarai",
+            str(CHART),
+            "--kube-version",
+            KUBERNETES_VERSION,
+            *map(str, files),
+        )
         rows = release.release_workloads(
             runner.helm("template", *args), runner.namespace
         )
@@ -1867,8 +1875,11 @@ def replay_commands(real):
                     for path in sorted(chart.rglob("*"))
                     if path.is_file()
                 )
-            values = tuple(Path(path).read_bytes() for path in words[7::2])
-            key = (tuple(words[:5]), files, values)
+            arguments = tuple(
+                (flag, Path(value).read_bytes() if flag == "-f" else value)
+                for flag, value in zip(words[6::2], words[7::2], strict=True)
+            )
+            key = (tuple(words[:5]), files, arguments)
         elif words == ["openssl", "x509", "-noout", "-enddate"]:
             key = (tuple(words), options["input"])
         else:
@@ -2012,6 +2023,8 @@ def test_check_renders_both_phases_without_touching_the_site(
     )
     renders = [words for words in machine.programs if str(CHART) in words]
     assert len(renders) == 2
+    for words in renders:
+        assert words[words.index("--kube-version") + 1] == KUBERNETES_VERSION
 
 
 def test_check_the_shipped_site(machine):
@@ -2524,8 +2537,10 @@ def test_withdraw_on_a_site_without_timers(machine, folder, file):
         "volumes": [{"name": "eligibility", "configMap": {"name": name}}],
     }
     deployment = {"spec": {"template": {"spec": pod}}}
+    service = machine.objects["service", "conversation-api"]
+    service["metadata"] = {"uid": "fixture-service"}
     cluster.get.side_effect = [
-        machine.objects["service", "conversation-api"],
+        service,
         deployment,
         listing,
     ]

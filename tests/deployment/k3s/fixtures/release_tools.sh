@@ -40,10 +40,12 @@ case $command in
       exec "${REAL_HELM:?}" "$@"
     fi
     if [[ -n ${VALUE_REFUSED-} ]]; then
-      echo 'Error: execution error at (depositarai/templates/workloads.yaml:72:4): entry.origin must be the https:// address of the site' >&2
+      # Let Helm name the current line of the chart's fail call.
+      exec "${REAL_HELM:?}" "$@" -f tests/deployment/k3s/values.yaml \
+        --set publicEntry.enabled=true,entry.origin=bad
     fi
     printf '%s\n' web@sha256:new "${RERANKER_OFF-reranker@sha256:same}"
-    exit "${VALUE_REFUSED:-0}"
+    exit 0
     ;;
   *release.settings\ --check-site\ *)
     if [[ -n ${REAL_CHECK-} ]]; then
@@ -95,6 +97,7 @@ case $command in
     checkout=${!#}
     mkdir -p "$checkout/scripts/operations"
     ln -s "${REPOSITORY_ROOT:?}"/{src,deploy} "$checkout"
+    ln -s "$REPOSITORY_ROOT/scripts/ci" "$checkout/scripts"
     ln -s "$REPOSITORY_ROOT"/scripts/operations/k3s-{pull-images,release,release-exit}.sh \
       "$checkout/scripts/operations"
     printf 'echo "install tools in %s" >>"%s"\n' "${LAUNCHED_IN:?}" "$COMMAND_LOG" \

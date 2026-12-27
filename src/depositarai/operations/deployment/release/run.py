@@ -34,6 +34,7 @@ from depositarai.operations.deployment.release.capacity import (
 from depositarai.operations.deployment.release.commands import (
     COMMAND_TIMEOUT_GRACE,
     HELM_COMMAND_SECONDS,
+    HELM_STATES,
     HELM_WAIT_SECONDS,
     RUN_SECONDS,
     WAIT,
@@ -198,7 +199,7 @@ class Release(SlotSync, RoutedVerification):
         releases = strict_json(
             self.helm(
                 "list",
-                "--all",
+                *HELM_STATES,
                 "--filter",
                 f"^{re.escape(self.name)}$",
                 "-o",

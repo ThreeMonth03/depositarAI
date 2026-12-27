@@ -53,6 +53,7 @@ def run(tmp_path):
         "REVISION": REVISION,
         "INSTALLED": INSTALLED,
         "REAL_PYTHON": sys.executable,
+        "REAL_HELM": shutil.which("helm"),
         "KUBECONFIG": "/kubeconfig",
         "STATE_DIRECTORY": str(tmp_path / "state"),
         "LAUNCHED_IN": str(tmp_path / "state"),
@@ -123,6 +124,7 @@ def test_a_release_pulls_the_images_before_it_changes_the_site(run, tmp_path):
         assert text in command
     # Only the merger reads the options. Preview and upgrade use its files.
     merged, preview = commands[9:11]
+    assert "--kube-version " in preview
     assert f"--set-string sourceRevision={REVISION} -f " in merged
     assert "values.json -f private.yaml --set-file cutover.nodeName=" in merged
     assert merged.endswith(f"images.json --set-string {SLOT}")
@@ -427,9 +429,7 @@ def test_release_keeps_secrets_out_of_both_streams(
 ):
     file = tmp_path / "site.yaml"
     file.write_text(f"models: {{answer: {{api: openai, {field}: '{value}'}}}}")
-    result, commands = run(
-        file=file, REAL_CHECK="1", REAL_HELM=shutil.which("helm")
-    )
+    result, commands = run(file=file, REAL_CHECK="1")
     assert result.returncode == 1
     assert "MARKER_MARKER" not in result.stdout + result.stderr
     assert f"models.answer.{field}" in result.stderr

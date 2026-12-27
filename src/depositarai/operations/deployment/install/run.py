@@ -43,10 +43,12 @@ from depositarai.operations.deployment.refresh.record import (
 )
 from depositarai.operations.deployment.release import refresh_binding, settings
 from depositarai.operations.deployment.release.commands import (
+    HELM_STATES,
     ReleaseError,
     Support,
     _require,
     _run,
+    template_version,
 )
 from depositarai.operations.deployment.release.slot import stored_slot
 from depositarai.operations.shared.source_identity import (
@@ -275,7 +277,7 @@ def _render(values: dict[str, Any], made: dict[str, Any]):
         site.flush()
         generated.write(compact_json(made))
         generated.flush()
-        options = ("-f", site.name, "-f", generated.name)
+        options = (*template_version(), "-f", site.name, "-f", generated.name)
         manifest = _run(
             "helm", SCOPE, "template", (RELEASE, CHART, *options), timeout=60
         )
@@ -364,7 +366,7 @@ def _prepare(
     # A declared key may already be there even when its model is off.
     declared = _key_names(values["models"], services)
     owner = _owner(folder, {f"secret/{name}" for name in declared})
-    last = _helm("list", "--all", "--filter", f"^{RELEASE}$")
+    last = _helm("list", *HELM_STATES, "--filter", f"^{RELEASE}$")
     if not last and not owner[2]:
         required = inputs.first_install_bytes(folder, values["models"])
         missing = required - shutil.disk_usage(folder).free

@@ -106,6 +106,7 @@ class Site:
 
     def helm(self, words: list[str]):
         if "list" in words:
+            assert "--deployed" in words and "--failed" in words
             row = {
                 "namespace": "library",
                 "name": "books",

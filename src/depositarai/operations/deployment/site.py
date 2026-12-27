@@ -57,7 +57,16 @@ def _sites():
         "kubectl", (), "get", "namespaces", "-l", record.FOLDER_LABEL
     )
     installed = {_name(row["metadata"]["name"]) for row in spaces["items"]}
-    releases = _read("helm", (), "list", "--all-namespaces", "--max", "0")
+    releases = _read(
+        "helm",
+        (),
+        "list",
+        "--all-namespaces",
+        "--deployed",
+        "--failed",
+        "--max",
+        "0",
+    )
     sites = {}
     for row in releases:
         namespace = _name(row["namespace"])

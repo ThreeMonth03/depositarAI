@@ -54,13 +54,14 @@ changes nothing yet, and it also brings the slot of the catalog up to date:
 
 ```bash
 values=$(mktemp) manifest=$(mktemp)
+source scripts/ci/install/tools.env
 slot=$(kubectl --namespace "$SITE_NAMESPACE" get service conversation-api --output json |
   jq -r '.spec.selector["depositarai-catalog-slot"] // ""')
 helm get values "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" --output json |
   jq --arg slot "$slot" 'del(.cpuOnly, .inputs.fixtureCatalog)
     | .refresh.slot = $slot' >"$values"
 helm template "$HELM_RELEASE" "$INCUMBENT_CHART" --namespace "$SITE_NAMESPACE" \
-  --values "$values" >"$manifest"
+  --kube-version "$k3s_schema_version" --values "$values" >"$manifest"
 helm get manifest "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" |
   diff --ignore-blank-lines - "$manifest"
 kubectl diff --namespace "$SITE_NAMESPACE" -f "$manifest"

@@ -85,7 +85,10 @@ fi
 step=release.settings
 "${settings[@]}" ${pull_only:+--pull-only} "$namespace" "$work" --refresh-root "$refresh_root" "$@"
 set -- -f "$work/normalized.json" -f "$work/settings.json"
-helm template "$release" deploy/k3s/chart "${scope[@]}" "$@" \
+# shellcheck source=scripts/ci/install/tools.env
+source scripts/ci/install/tools.env
+helm template "$release" deploy/k3s/chart "${scope[@]}" \
+  --kube-version "$k3s_schema_version" "$@" \
   > "$work/release.yaml" 2> "$work/error" || explain
 step=release.pull
 pulling=1

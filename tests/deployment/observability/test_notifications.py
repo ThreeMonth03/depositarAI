@@ -12,6 +12,7 @@ from depositarai.operations.shared import kubernetes_yaml
 from tests.deployment.observability.test_chart import (
     CHART,
     HELM,
+    KUBE_VERSION,
     KUBECONFORM,
     ROOT,
     command,
@@ -249,7 +250,13 @@ class NotificationTests(unittest.TestCase):
         values = ROOT / "tests/deployment/observability/values.yaml"
         result = command(
             HELM,
-            *("template", "fixture", str(chart), "--values", str(values)),
+            "template",
+            "fixture",
+            str(chart),
+            "--kube-version",
+            KUBE_VERSION,
+            "--values",
+            str(values),
             *("--show-only", "templates/shown.yaml", *options),
         )
         self.assertEqual(result.returncode, 0, result.stderr)
