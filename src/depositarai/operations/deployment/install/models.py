@@ -6,7 +6,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from depositarai.api.shared.model_service import ModelService
-from depositarai.model_policy import PLANNER_MODEL, PLANNER_MODEL_DIGEST
+from depositarai.model_policy import ANSWER_MODEL, ANSWER_MODEL_DIGEST
 from depositarai.operations.models import preparation
 
 from .network import ModelCheck
@@ -42,7 +42,7 @@ def prepare_answer(folder: Path):
     """Resume the verified download into the read-only mount of Ollama."""
     store = folder / "models/api"
     store.mkdir(mode=0o700, exist_ok=True)
-    print(f"{PLANNER_MODEL} SHA-256 {PLANNER_MODEL_DIGEST}", flush=True)
+    print(f"{ANSWER_MODEL} SHA-256 {ANSWER_MODEL_DIGEST}", flush=True)
     preparation.fetch(store, answer_only=True)
 
 

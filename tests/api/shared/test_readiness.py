@@ -22,7 +22,7 @@ from depositarai.api.shared.readiness import CACHE_SECONDS, BackendReadiness
 from depositarai.api.shared.setup_errors import SetupError
 from depositarai.catalog import embedding, policy
 from depositarai.catalog.errors import BundleError
-from depositarai.model_policy import PLANNER_MODEL, PLANNER_MODEL_DIGEST
+from depositarai.model_policy import ANSWER_MODEL, ANSWER_MODEL_DIGEST
 from depositarai.reranker.contract import MODEL_REVISION
 from depositarai.transport.http import HTTPResponse
 from tests.support.asgi_client import ASGITestClient
@@ -254,8 +254,8 @@ class WorkerReadinessTests(unittest.TestCase):
                             ),
                         },
                         {
-                            "name": PLANNER_MODEL,
-                            "digest": PLANNER_MODEL_DIGEST,
+                            "name": ANSWER_MODEL,
+                            "digest": ANSWER_MODEL_DIGEST,
                         },
                     ]
                 }
@@ -293,8 +293,8 @@ class WorkerReadinessTests(unittest.TestCase):
             return response.content.decode()
 
         row = {
-            "name": PLANNER_MODEL,
-            "digest": PLANNER_MODEL_DIGEST,
+            "name": ANSWER_MODEL,
+            "digest": ANSWER_MODEL_DIGEST,
             "size": 10,
             "size_vram": 9,
             "context_length": 16384,

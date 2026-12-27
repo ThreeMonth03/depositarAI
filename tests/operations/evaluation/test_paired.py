@@ -6,7 +6,7 @@ from itertools import cycle
 import pytest
 
 from depositarai.api.shared import model_service, model_slots, model_transport
-from depositarai.model_policy import PLANNER_MODEL, PLANNER_MODEL_DIGEST
+from depositarai.model_policy import ANSWER_MODEL, ANSWER_MODEL_DIGEST
 from depositarai.ollama import OPTIONS
 from depositarai.operations.evaluation import paired
 from depositarai.transport.http import HTTPResponse
@@ -25,7 +25,7 @@ class Model:
         if request.method == "GET":
             value = {
                 "models": [
-                    {"name": PLANNER_MODEL, "digest": PLANNER_MODEL_DIGEST}
+                    {"name": ANSWER_MODEL, "digest": ANSWER_MODEL_DIGEST}
                 ]
             }
         else:

@@ -2476,7 +2476,7 @@ def test_two_cards_install_and_warm_only_the_answer(
     monkeypatch.setattr(machine, "exec", probe, raising=False)
     out = installed(file)
     probe.assert_called_once()
-    assert model_policy.PLANNER_MODEL_DIGEST in out
+    assert model_policy.ANSWER_MODEL_DIGEST in out
     fetch.assert_called_once_with(folder / "models/api", answer_only=True)
     assert not machine.asked
     text = render(tmp_path, machine.values, file)

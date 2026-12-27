@@ -23,7 +23,9 @@ def main():
     parser.add_argument("--source", type=Path)
     parser.add_argument("--destination", required=True, type=Path)
     parser.add_argument(
-        "--model-set", choices=("api", "embedding", "embedding-c1")
+        "--model-set",
+        choices=("api", "embedding", "embedding-c1"),
+        help="For comparison, embedding-c1 needs its own index.",
     )
     args = parser.parse_args()
     if args.model_set is not None and args.action != "fetch":

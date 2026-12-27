@@ -6,9 +6,9 @@ import unittest
 
 from depositarai.api.shared.identifiers import PublicKey, verified_public_keys
 from depositarai.model_policy import (
+    ANSWER_MODEL,
+    ANSWER_MODEL_DIGEST,
     OLLAMA_BASE_URL,
-    PLANNER_MODEL,
-    PLANNER_MODEL_DIGEST,
     SCOPE_MODEL,
     SCOPE_MODEL_DIGEST,
     SCOPE_NUM_CTX,
@@ -229,10 +229,10 @@ class ScopeAdapterTests(unittest.TestCase):
             SCOPE_MODEL_DIGEST,
         )
         self.assertEqual((4096, 64), (SCOPE_NUM_CTX, SCOPE_NUM_PREDICT))
-        self.assertEqual("gpt-oss:20b", PLANNER_MODEL)
+        self.assertEqual("gpt-oss:20b", ANSWER_MODEL)
         self.assertEqual(
             "17052f91a42e97930aa6e28a6c6c06a983e6a58dbb00434885a0cf5313e376f7",
-            PLANNER_MODEL_DIGEST,
+            ANSWER_MODEL_DIGEST,
         )
         self.assertEqual(
             "dea6ce9be8f7375f52de1e8f4e859d92e3f13f128dc8eb50606612ba26c6601a",

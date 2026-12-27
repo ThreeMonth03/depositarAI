@@ -10,9 +10,9 @@ from collections.abc import Mapping
 from typing import Any
 
 from depositarai.model_policy import (
+    ANSWER_MODEL,
+    ANSWER_MODEL_DIGEST,
     OLLAMA_BASE_URL,
-    PLANNER_MODEL,
-    PLANNER_MODEL_DIGEST,
 )
 from depositarai.transport.http import HTTPRequest, HTTPTransport
 
@@ -66,8 +66,8 @@ class AnswerModelClient:
             max_bytes=65536,
         )
         if response.status != 200 or not any(
-            m.get("name") == PLANNER_MODEL
-            and m.get("digest") == PLANNER_MODEL_DIGEST
+            m.get("name") == ANSWER_MODEL
+            and m.get("digest") == ANSWER_MODEL_DIGEST
             for m in json.loads(response.body).get("models", [])
         ):
             raise ValueError("model digest mismatch")
@@ -87,7 +87,7 @@ class AnswerModelClient:
         """
         options = {**OPTIONS, "num_predict": max_tokens}
         body = {
-            "model": PLANNER_MODEL,
+            "model": ANSWER_MODEL,
             "messages": [
                 {"role": "system", "content": prompt},
                 {"role": "user", "content": query},

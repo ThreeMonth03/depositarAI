@@ -34,10 +34,10 @@ from depositarai.api.shared.backend import BackendFailure
 from depositarai.api.shared.model_service import ModelService
 from depositarai.api.shared.model_transport import ModelTransport
 from depositarai.model_policy import (
+    ANSWER_MODEL,
+    ANSWER_MODEL_DIGEST,
     MAX_REQUEST_BYTES,
     OLLAMA_BASE_URL,
-    PLANNER_MODEL,
-    PLANNER_MODEL_DIGEST,
 )
 from depositarai.ollama import AnswerModelClient
 from depositarai.scope_classifier import scope_schema
@@ -636,7 +636,7 @@ class SettingTests(ServiceCase):
         self.assertNotIn(SECRET, repr(service) + repr(service.request(asked)))
 
     def test_our_own_model_can_answer_at_another_address(self):
-        models = [{"name": PLANNER_MODEL, "digest": PLANNER_MODEL_DIGEST}]
+        models = [{"name": ANSWER_MODEL, "digest": ANSWER_MODEL_DIGEST}]
         self.answers(Answer(body=json.dumps({"models": models}).encode()))
         settings = {
             "SEARCH_API_ANSWER_API": "ollama",

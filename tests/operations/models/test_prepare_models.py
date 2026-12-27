@@ -110,7 +110,7 @@ class ModelFetchTests(unittest.TestCase):
                 blob_response(BlobResponse(self.weights)),
             ]
         )
-        with patch.object(models, "PLANNER_MODEL", self.model):
+        with patch.object(models, "ANSWER_MODEL", self.model):
             with self.assertRaises(KeyboardInterrupt):
                 models.fetch(self.stage, open_blob=opener, answer_only=True)
             self.assertFalse((self.stage / "manifests").exists())

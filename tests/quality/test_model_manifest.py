@@ -22,8 +22,8 @@ DENIED_COUNTRIES = {"CN"}
 SCOPE = ("scope", model_policy.SCOPE_MODEL, model_policy.SCOPE_MODEL_DIGEST)
 ANSWER = (
     "answer",
-    model_policy.PLANNER_MODEL,
-    model_policy.PLANNER_MODEL_DIGEST,
+    model_policy.ANSWER_MODEL,
+    model_policy.ANSWER_MODEL_DIGEST,
 )
 RERANKER = ("reranker", contract.MODEL_ID, contract.MODEL_SHA256)
 EMBEDDING_DIGESTS = (embedding.MODEL_DIGEST, embedding.C1_MODEL_DIGEST)

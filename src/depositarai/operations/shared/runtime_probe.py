@@ -21,9 +21,9 @@ from typing import Any
 
 from depositarai.api.shared.service_address import service_address
 from depositarai.model_policy import (
+    ANSWER_MODEL,
+    ANSWER_MODEL_DIGEST,
     OLLAMA_BASE_URL,
-    PLANNER_MODEL,
-    PLANNER_MODEL_DIGEST,
     SCOPE_MODEL,
     SCOPE_MODEL_DIGEST,
     SCOPE_NUM_CTX,
@@ -101,7 +101,7 @@ def _payload(role: str):
             "keep_alive": KEEP_ALIVE,
         }
     return {
-        "model": PLANNER_MODEL,
+        "model": ANSWER_MODEL,
         "messages": [
             {
                 "role": "system",
@@ -279,8 +279,8 @@ def _warm_role(
 def _roles(answer_only: bool):
     planner = (
         "planner",
-        PLANNER_MODEL,
-        PLANNER_MODEL_DIGEST,
+        ANSWER_MODEL,
+        ANSWER_MODEL_DIGEST,
         PLANNER_BUDGET_SECONDS,
     )
     if answer_only:

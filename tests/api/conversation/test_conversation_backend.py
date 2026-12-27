@@ -29,7 +29,7 @@ from depositarai.api.shared.backend_contract import (
 from depositarai.api.shared.model_slots import ModelSlots, current_model_slots
 from depositarai.api.shared.stage_contract import TurnStages
 from depositarai.api.shared.stages import ModelStage, capture_stages
-from depositarai.model_policy import PLANNER_MODEL, PLANNER_MODEL_DIGEST
+from depositarai.model_policy import ANSWER_MODEL, ANSWER_MODEL_DIGEST
 from depositarai.ollama import OPTIONS, AnswerModelClient
 from depositarai.transport.http import HTTPRequest, HTTPResponse
 
@@ -43,7 +43,7 @@ class OurModel:
 
     def __init__(self, reply, done_reason="stop", thinking=""):
         self.requests = []
-        self.models = [{"name": PLANNER_MODEL, "digest": PLANNER_MODEL_DIGEST}]
+        self.models = [{"name": ANSWER_MODEL, "digest": ANSWER_MODEL_DIGEST}]
         self.value = {
             "message": {"content": reply, "thinking": thinking},
             "done": True,
@@ -86,7 +86,7 @@ def dispatch(operation, payload, model):
 
 def request_body(prompt, payload, schema, *ending, max_tokens=2048):
     body = {
-        "model": PLANNER_MODEL,
+        "model": ANSWER_MODEL,
         "messages": [
             {"role": "system", "content": prompt},
             {
