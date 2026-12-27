@@ -9,7 +9,7 @@ from unittest.mock import patch
 from depositarai import private_io
 from depositarai.operations import cli
 from depositarai.operations.deployment.refresh import record
-from depositarai.operations.documents import pending_extraction
+from depositarai.operations.documents import file_turns, pending_extraction
 from depositarai.operations.metadata_sync import transport
 from depositarai.site import SITE
 from tests.deployment.k3s.test_pending_extraction import file_entry
@@ -23,7 +23,7 @@ def save(path: Path, data):
 
 def attempt(file, status="failed", **changes):
     return {
-        "fingerprint": pending_extraction.fingerprint(file),
+        "fingerprint": file_turns.fingerprint(file),
         "day": "2026-12-15",
         "tries": 3,
         "status": status,

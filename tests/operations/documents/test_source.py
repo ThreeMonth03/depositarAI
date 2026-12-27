@@ -40,6 +40,10 @@ class DocumentSourceTests(unittest.TestCase):
             "https://data.depositar.io/data.csv?secret=private",
             "https://data.depositar.io/data.csv#fragment",
             "https://data.depositar.io.evil.test/data.csv",
+            "https://data.depositar.io/files/..%2Fdata.csv",
+            "https://data.depositar.io/files/.%2e/data.csv",
+            "https://data.depositar.io/files/a%5Cb.csv",
+            "https://data.depositar.io/files/../data.csv",
             "file:///private/file.csv",
         )
         with patch.object(source, "_run") as run:

@@ -439,7 +439,9 @@ class FetchPageTests(unittest.TestCase):
 
     def test_exact_cap_requires_the_one_byte_eof_probe(self):
         raw = wire()
-        response = self.response(raw)
+        response = self.response(
+            raw, headers={"Content-Length": str(len(raw))}
+        )
         with patch.object(transport, "MAX_PAGE_BYTES", len(raw)):
             self.fetch(response)
         self.assertEqual([len(raw) + 1, 1], self.read_sizes())

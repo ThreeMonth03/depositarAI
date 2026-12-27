@@ -1,9 +1,16 @@
 from datetime import date, timedelta
 from types import SimpleNamespace
 
+from depositarai.catalog.resources import canonical_dataset_url
+from depositarai.operations.documents import file_turns
 from depositarai.operations.documents import pending_extraction as queue
 from depositarai.operations.metadata_sync.errors import MetadataSourceError
-from tests.deployment.k3s.test_pending_extraction import file_entry
+from tests.deployment.k3s.test_pending_extraction import (
+    TOO_SLOW_FOR_VERSION_4,
+    entries,
+    file_entry,
+    report_of,
+)
 
 
 def _download(url, night, turns, bulk):
@@ -20,7 +27,7 @@ def _download(url, night, turns, bulk):
 
 def _read(step, site, files, texts, night):
     tried = step.memory["tried"]
-    due = queue.waiting(files, texts, tried, step.today, most=30)
+    due = file_turns.waiting(files, texts, tried, step.today)
     step.counts["waiting"] = len(due)
     try:
         step._read_all(due, site, texts, {k: k for k in files}, "", 30)
@@ -36,7 +43,7 @@ def _empty_long_ago(number, item):
         "status": "empty",
         "tries": 3,
         "reader_version": 1,
-        "fingerprint": queue.fingerprint(item),
+        "fingerprint": file_turns.fingerprint(item),
     }
 
 
@@ -44,7 +51,9 @@ def simulate(monkeypatch, *, bulk=False):
     start = date(2026, 1, 1)
     files = {str(n): {} for n in range(500)}
     tried, texts, turns = {}, {}, {}
-    site = SimpleNamespace(bytes_left=200 * 1024**2, has_time=lambda: True)
+    site = SimpleNamespace(
+        bytes_left=200 * 1024**2, has_time=lambda size: True
+    )
     reader = SimpleNamespace(answers=lambda: True)
 
     def add(number, day):
@@ -58,7 +67,7 @@ def simulate(monkeypatch, *, bulk=False):
         tried[key]["status"] = "read"
         texts.setdefault(dataset, []).append({"context": {"resource_id": key}})
 
-    site.get = lambda url: _download(url, night, turns, bulk)
+    site.get = lambda url, size: _download(url, night, turns, bulk)
     for number in range(1, 5001 if bulk else 41):
         item = add(number, start - timedelta(days=1))
         if not bulk:
@@ -101,18 +110,21 @@ def test_a_changed_file_does_not_take_the_turn_of_a_retry():
             "day": "2026-01-01",
             "status": "failed",
             "tries": 1,
-            "reader_version": queue.READER_VERSION,
+            "reader_version": file_turns.READER_VERSION,
             "fingerprint": fingerprint,
         }
         for item, fingerprint in (
             (changed, "before the change"),
-            (failed, queue.fingerprint(failed)),
+            (failed, file_turns.fingerprint(failed)),
         )
     }
     files = {str(n): {item["id"]: item} for n, item in enumerate(items)}
-    due = queue.waiting(files, {}, tried, today, most=2)
-    first = queue._night_order(due, tried, today, 2, 2**30)[:2]
-    assert failed in [resource for _, resource, _, _ in first]
+    due = file_turns.waiting(files, {}, tried, today)
+    site = SimpleNamespace(bytes_left=2**30, has_time=lambda size: True)
+    first = file_turns.night_order(due, today, 2, site)[:2]
+    assert failed in [file[2] for _, _, file in first]
+    assert [item[2][2] for item in due[-2:]] == [changed, failed]
+    assert file_turns.night_order(due, today, 40, site)[0][2][2] == items[-1]
 
 
 def test_files_that_were_tried_count_as_turns_of_their_dataset():
@@ -123,14 +135,177 @@ def test_files_that_were_tried_count_as_turns_of_their_dataset():
             "day": "2026-01-19",
             "status": "empty",
             "tries": 1,
-            "reader_version": queue.READER_VERSION,
-            "fingerprint": queue.fingerprint(tried_one),
+            "reader_version": file_turns.READER_VERSION,
+            "fingerprint": file_turns.fingerprint(tried_one),
         }
     }
     files = {
         "served": {item["id"]: item for item in (tried_one, waiting_one)},
         "never served": {other["id"]: other},
     }
-    due = queue.waiting(files, {}, tried, today)
+    due = file_turns.waiting(files, {}, tried, today)
     # By its date alone, the newer file of the other dataset would be first.
-    assert due[0][0] == "never served"
+    assert due[0][2][1] == "never served"
+    tried_one["hash"] = "changed"
+    assert file_turns.waiting(files, {}, tried, today)[0][2][1] == "served"
+
+
+def test_one_slot_rotates_between_new_files_retries_and_rereads():
+    today = date(2026, 1, 20)
+    new, retry, old = map(file_entry, (1, 2, 3))
+    files = entries([new], [retry], [old])
+    tried = {item["id"]: _empty_long_ago(3, item) for item in (old, retry)}
+    tried[retry["id"]].update(status="failed", tries=1)
+    site = SimpleNamespace(bytes_left=2**30, has_time=lambda size: True)
+    due = file_turns.waiting(files, {}, tried, today)
+    first = [
+        file_turns.night_order(due, today + timedelta(days=n), 1, site)[0][2][
+            2
+        ]
+        for n in range(3)
+    ]
+    assert all(item in first for item in (new, retry, old))
+    disabled = file_turns.waiting(files, {}, tried, today, reread=False)
+    assert [item[2][2] for item in disabled] == [new, retry]
+
+
+def _read_scans(*, cut=None, tried=None):
+    files = entries([file_entry(1)], [file_entry(2)])
+    site = SimpleNamespace(bytes_left=2**30, has_time=lambda size: True)
+    site.get = lambda url, _: url.encode()
+    reader = SimpleNamespace(
+        answers=lambda: True,
+        image="sha256:" + "a" * 64,
+        read=lambda raw, *_: report_of(
+            raw,
+            status="empty_text",
+            may_require_ocr=True,
+            text_truncated=raw == cut,
+        ),
+    )
+    limits = queue.Limits(reread_per_night=1)
+    step = queue.PendingExtraction(reader, limits, ".", "")
+    step.today = date(2026, 12, 15)
+    step.deadline = 1000
+    step.save = lambda: None
+    step.memory = {"tried": {k: dict(v) for k, v in (tried or {}).items()}}
+    due = file_turns.waiting(files, {}, step.memory["tried"], step.today)
+    corpus = {
+        key: {"dataset_id": key, "url": canonical_dataset_url("water")}
+        for key in files
+    }
+    step._read_all(due, site, {}, corpus, "", 2)
+    next_day = step.today + timedelta(days=1)
+    waiting = file_turns.waiting(files, {}, step.memory["tried"], next_day)
+    return step, [item[2][2] for item in waiting]
+
+
+def test_a_reread_limit_leaves_the_next_old_file_for_another_night():
+    step, waiting = _read_scans(tried=TOO_SLOW_FOR_VERSION_4)
+    assert step.counts["reread"] == 1
+    assert step.counts["empty"] == 1
+    assert len(waiting) == 1
+
+
+def test_a_cut_pdf_without_text_gets_a_retry_but_a_scan_does_not():
+    cut = file_entry(2)
+    step, waiting = _read_scans(cut=cut["url"].encode())
+    assert step.causes == {"reader-timeout": 1}
+    assert waiting == [cut]
+
+
+def test_newer_file_beats_a_late_rename_of_an_older_file():
+    renamed = file_entry(1, metadata_modified="2026-01-01T00:00:00")
+    newer = file_entry(2, last_modified="2026-02-01T00:00:00")
+    files = entries([renamed, newer])
+    due = file_turns.waiting(files, {}, {}, date(2026, 12, 15))
+    assert [item[2][2] for item in due] == [renamed, newer]
+
+
+def test_oldest_retry_gets_the_first_turn_even_with_a_newer_file():
+    items = list(map(file_entry, (1, 2)))
+    files = entries(items)
+    tried = {}
+    for n, item in enumerate(items, 1):
+        entry = _empty_long_ago(n, item)
+        entry.update(day=f"2026-01-0{n}", status="failed", tries=1)
+        tried[item["id"]] = entry
+    due = file_turns.waiting(files, {}, tried, date(2026, 12, 15))
+    assert [item[2][2] for item in due] == items
+
+
+def test_a_fourth_file_cannot_displace_existing_text():
+    items = list(map(file_entry, range(1, 5)))
+    files = entries(items)
+    texts = {
+        "dataset-0": [
+            {
+                "context": {"resource_id": item["id"], "format": "PDF"},
+                "index_text": "x" * 200,
+            }
+            for item in items[:3]
+        ]
+    }
+    assert not file_turns.waiting(files, texts, {}, date(2026, 12, 15))
+    entry = _empty_long_ago(1, items[0])
+    entry.update(status="read", may_require_ocr=True)
+    tried = {items[0]["id"]: entry}
+    due = file_turns.waiting(files, texts, tried, date(2026, 12, 15))
+    assert [item[2][2] for item in due] == items[:1]
+
+
+def test_utf16_big_endian_keeps_its_header():
+    assert queue._encoding(b"\xfe\xff\x00A", "CSV") == "utf-16"
+
+
+def test_a_single_column_cannot_replace_a_table_after_a_title():
+    def reading(names, line, sep):
+        layout = {"certain": False, "separator": sep, "header_line": line}
+        return {
+            "context": {"columns": names, "csv_layout": layout},
+            "index_text": " ".join(names),
+        }
+
+    old = reading(["site", "level"], 1, ",")
+    assert queue._keep_previous(old, reading(["site"], 2, None))
+
+
+def test_a_replaced_pdf_loses_its_text_even_if_publication_fails(
+    tmp_path, monkeypatch
+):
+    item = file_entry(1)
+    report = report_of(b"pdf", "Water levels")
+    manifest = "f" * 64
+    _, text = queue._entry(
+        report,
+        "sha256:" + manifest,
+        report["input_sha256"],
+        item,
+        canonical_dataset_url("water"),
+        manifest,
+        {},
+    )
+    assert text["context"]["name"] == item["name"]
+    assert text["source_manifest_sha256"] == manifest
+
+    def replace(*args):
+        step.memory["catalog"] = manifest
+        step._previous(texts, "water", item["id"], "a" * 64)
+
+    texts = {"water": [text]}
+    step = queue.PendingExtraction(None, queue.Limits(), tmp_path, manifest)
+    monkeypatch.setattr(step, "_read", replace)
+    step((None, None), {}, texts, 1000)
+    assert not texts
+    retry = queue.PendingExtraction(None, queue.Limits(), tmp_path, manifest)
+    result = retry((None, None), {}, {}, 1000)
+    assert result["stopped_by"] == "last_night_unused"
+
+
+def test_a_removed_file_no_longer_has_a_saved_attempt(monkeypatch):
+    step = queue.PendingExtraction(None, queue.Limits(), ".", "before")
+    step.memory = {"tried": dict(TOO_SLOW_FOR_VERSION_4)}
+    monkeypatch.setattr(queue.enrichment, "snapshot_resources", lambda *_: {})
+    built = {"bundle_path": ".", "manifest_sha256": "after"}
+    step._read((None, None), built, {})
+    assert not step.memory["tried"]

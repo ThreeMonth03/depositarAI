@@ -102,6 +102,66 @@ def pdf_fixture(text):
     return _document(objects)
 
 
+def packed(part, copies, first=b"", last=b""):
+    """Return a small stream that unpacks to very many copies of a part."""
+    packer = zlib.compressobj()
+    data = packer.compress(first)
+    data += b"".join(packer.compress(part) for _ in range(copies))
+    data += packer.compress(last) + packer.flush()
+    return (
+        b"<< /Length %d /Filter /FlateDecode >>\nstream\n" % len(data)
+        + data
+        + b"\nendstream"
+    )
+
+
+def text_pdf(*pages):
+    """Return a PDF with these streams as pages and a font for them."""
+    kids = b" ".join(b"%d 0 R" % (4 + 2 * i) for i in range(len(pages)))
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [%s] /Count %d >>" % (kids, len(pages)),
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    ]
+    for i, page in enumerate(pages):
+        objects += (
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] "
+            b"/Resources << /Font << /F1 3 0 R >> >> "
+            b"/Contents %d 0 R >>" % (5 + 2 * i),
+            page,
+        )
+    return _document(objects)
+
+
+TITLE = b"BT /F1 9 Tf 5 90 Td (Opening words) Tj ET\n"
+
+
+def scan_of(size):
+    """Return a PDF of exactly this size with a title and one picture."""
+
+    def document(length):
+        return _document(
+            (
+                b"<< /Type /Catalog /Pages 2 0 R >>",
+                b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] "
+                b"/Resources << /Font << /F1 4 0 R >> "
+                b"/XObject << /Im 5 0 R >> >> /Contents 6 0 R >>",
+                b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+                b"<< /Type /XObject /Subtype /Image /Width 1 /Height 1 "
+                b"/ColorSpace /DeviceGray /BitsPerComponent 8 "
+                b"/Filter /DCTDecode /Length %d >>\nstream\n"
+                % length
+                + bytes(length)
+                + b"\nendstream",
+                _stream(b"BT /F1 9 Tf (Title) Tj ET q /Im Do Q"),
+            )
+        )
+
+    length = size - 2000
+    return document(length + size - len(document(length)))
+
+
 def csv_fixture(columns, values, encoding="utf-8"):
     stream = io.StringIO(newline="")
     writer = csv.writer(stream, lineterminator="\n")
@@ -129,7 +189,7 @@ def image():
     )
 
 
-def compile_parser(directory):
+def compile_parser(directory, source=SOURCE):
     javac = shutil.which("javac")
     if not javac:
         reason = "The extractor tests need javac from the CI image."
@@ -158,7 +218,7 @@ def compile_parser(directory):
             *(
                 word.replace("/lib-jars/", f"{JARS}/")
                 .replace("/classes", str(classes))
-                .replace("/source/", f"{SOURCE}/")
+                .replace("/source/", f"{source}/")
                 for word in arguments[arguments.index("javac") + 1 :]
             ),
         ],
@@ -241,6 +301,8 @@ class ExtractorRuntimeTests(unittest.TestCase):
         except extractor.ExtractorError as error:
             # The product keeps the parser's own words to itself.
             for _, _, result in self.commands[start:]:
+                # 124 is the time limit.
+                error.add_note(f"The parser ended with {result.returncode}.")
                 error.add_note(result.stderr.decode(errors="replace"))
             raise
         runs = [
@@ -304,9 +366,40 @@ class ExtractorRuntimeTests(unittest.TestCase):
         report = self.extract_report(pdf_fixture("A" * 70000), "PDF")
         self.assertEqual("ok", report["status"])
         self.assertTrue(report["text_truncated"])
+        self.assertNotIn("time_cut", report)
         self.assertNotIn("page_count", report)
         self.assertNotIn("pages_with_text", report)
         self.assertFalse(report["may_require_ocr"])
+
+    def test_blank_text_at_the_limit_is_not_a_timeout(self):
+        report = self.extract_report(pdf_fixture("\x00" * 70000), "PDF")
+        self.assertEqual("empty_text", report["status"])
+        self.assertFalse(report["text_truncated"])
+        self.assertTrue(report["may_require_ocr"])
+
+    def test_the_beginning_of_a_pdf_with_too_much_text_is_kept(self):
+        line = b"1 0 0 1 0 -9 cm BT /F1 9 Tf (%s) Tj ET\n" % (b"word " * 200)
+        for copies in ((70, 400_000), (400_000,)):
+            with self.subTest(pages=len(copies)):
+                first, *others = copies
+                raw = text_pdf(
+                    packed(line, first, first=TITLE),
+                    *(packed(line, count) for count in others),
+                )
+                report = self.extract_report(raw, "PDF")
+                self.assertEqual("ok", report["status"])
+                self.assertTrue(report["text"].startswith("Opening words"))
+                self.assertEqual(extractor.MAX_TEXT_CHARS, len(report["text"]))
+                self.assertTrue(report["text_truncated"])
+                self.assertNotIn("page_count", report)
+
+    def test_text_that_is_printed_twice_takes_no_room(self):
+        shadow = b"BT /F1 9 Tf 5 50 Td (shadow) Tj ET\n"
+        raw = text_pdf(packed(shadow, 30_000, last=TITLE))
+        report = self.extract_report(raw, "PDF")
+        self.assertIn("shadow", report["text"])
+        self.assertIn("Opening words", report["text"])
+        self.assertFalse(report["text_truncated"])
 
     def test_nul_only_pdf_is_empty_with_an_ocr_hint(self):
         report = self.extract_report(pdf_fixture("\x00\x00\x00"), "PDF")
@@ -676,6 +769,72 @@ class ExtractorRuntimeTests(unittest.TestCase):
                 self.assertIs(truncated, result["text_truncated"])
                 self.assertFalse(result["rows_complete"])
 
+    def test_a_csv_line_with_too_many_separators_is_refused(self):
+        table = b"station,value\nA,7\n"
+        for count, status in ((1_000_000, "ok"), (1_000_001, "parse_error")):
+            with self.subTest(count=count):
+                report = self.extract_report(table + b"," * count, "CSV")
+                self.assertEqual(status, report["status"])
+
+    def test_a_long_quoted_cell_stays_one_cell(self):
+        if self.parser:
+            # As millions of cells, the long one needs more memory than this.
+            self.parser = [
+                word.replace("-Xmx1400m", "-Xmx150m") for word in self.parser
+            ]
+        for separator in (b",", b";"):
+            with self.subTest(separator=separator):
+                raw = b'id,shape\n1,"%s"\n2,x\n'.replace(b",", separator)
+                report = self.extract_report(raw % (b",;" * 3_000_000), "CSV")
+                self.assertEqual("ok", report["status"])
+                self.assertEqual(["id", "shape"], report["columns"])
+                self.assertEqual(2, report["rows_observed"])
+
+    def test_only_bad_bytes_inside_the_table_limit_matter(self):
+        table = b"station,note\nA,7\n"
+        for encoding, last in (("utf-8", "水"), ("cp950", "一")):
+            with self.subTest(encoding=encoding):
+                head = table.ljust(2**24 - 1, b"x")
+                raw = head + last.encode(encoding) + b"\xff"
+                report = self.extract_report(raw, "CSV", encoding)
+                self.assertEqual(["station", "note"], report["columns"])
+                self.assertTrue(report["text_truncated"])
+                bad = self.extract_report(head + b"\xff", "CSV", encoding)
+                self.assertEqual("parse_error", bad["status"])
+
+    def test_a_large_table_keeps_every_complete_row(self):
+        for separator, end in ((",", "\n"), (",", "\r"), (";", "\r\n")):
+            with self.subTest(separator=separator, end=end):
+                rows = (
+                    ("site", "note"),
+                    ("A", '1" pipe'),
+                    ("B", '"a ""b"", c; d\n"'),
+                    # In the other kind of table, this quote opens a cell.
+                    ("C", f'x{";" if separator == "," else ","}"y'),
+                    ("D", 'la"st'),
+                    # This row is longer than the part that is used.
+                    ("E", "x" * 2**24),
+                )
+                raw = end.join(separator.join(row) for row in rows).encode()
+                report = self.extract_report(raw, "CSV")
+                self.assertEqual(["site", "note"], report["columns"])
+                self.assertEqual(4, report["rows_observed"])
+                self.assertIn('site: B note: a "b", c; d', report["text"])
+                self.assertTrue(report["text"].endswith('site: D note: la"st'))
+                self.assertTrue(report["text_truncated"])
+
+    def test_a_large_table_ends_after_a_complete_row(self):
+        table = b"station,note\nA,7\n"
+        for size, status in ((2**22, "parse_error"), (2**24, "ok")):
+            with self.subTest(size=size):
+                # The quotes of the second row never end.
+                raw = table + b'B,"' + b"x\n" * (size // 2)
+                report = self.extract_report(raw, "CSV")
+                self.assertEqual(status, report["status"])
+        self.assertEqual("station note\nstation: A note: 7", report["text"])
+        self.assertEqual(1, report["rows_observed"])
+        self.assertTrue(report["text_truncated"])
+
     def test_csv_text_limit_counts_utf16_and_does_not_split_surrogates(self):
         maximum = extractor.MAX_TEXT_CHARS
         prefix = "column\n"
@@ -706,20 +865,7 @@ def docker(*arguments):
 
 def endless_pdf():
     """Return a small PDF whose only page unpacks to three gigabytes."""
-    packer = zlib.compressobj()
-    page = b"0 " * 2**19
-    packed = b"".join(packer.compress(page) for _ in range(3000))
-    packed += packer.flush()
-    header = f"<< /Length {len(packed)} /Filter /FlateDecode >>\nstream\n"
-    return _document(
-        (
-            b"<< /Type /Catalog /Pages 2 0 R >>",
-            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 9 9] "
-            b"/Resources << >> /Contents 4 0 R >>",
-            header.encode("ascii") + packed + b"\nendstream",
-        )
-    )
+    return text_pdf(packed(b"0 " * 2**19, 3000))
 
 
 # This parser leaves a process behind. A CSV file ends normally, and a PDF file
@@ -846,6 +992,19 @@ class ServiceTests(unittest.TestCase):
         ):
             with self.subTest(method=method, path=path):
                 self.assertEqual(status, self.ask(method, path, body)[0])
+
+    def test_the_largest_files_are_read(self):
+        size = extractor.MAX_INPUT_BYTES
+        table = b"station,value\n" + b"A,1.50\n" * (size // 7 - 2)
+        for raw, path, text in (
+            (scan_of(size), self.PDF, "Title"),
+            (table.ljust(size, b"7"), "/read/CSV/utf-8/absent", "A 1.50"),
+        ):
+            with self.subTest(path):
+                self.assertEqual(size, len(raw))
+                report = self.read(raw, path)
+                self.assertEqual("ok", report["status"])
+                self.assertIn(text, report["text"])
 
     def test_too_large_and_unfinished_files_are_refused(self):
         for length, body, status in (

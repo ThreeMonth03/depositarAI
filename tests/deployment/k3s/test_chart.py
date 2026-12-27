@@ -1383,7 +1383,7 @@ class HelmTests(unittest.TestCase):
             assert_restricted(self, pod)
             self.assertFalse(pod["automountServiceAccountToken"])
             self.assertNotIn("serviceAccountName", pod)
-            memory = {"medium": "Memory", "sizeLimit": "128Mi"}
+            memory = {"medium": "Memory", "sizeLimit": "192Mi"}
             self.assertEqual(
                 [{"name": "tmp-resource-extractor", "emptyDir": memory}],
                 pod["volumes"],

@@ -152,27 +152,31 @@ beginning of a PDF file. The refresh reads up to 30 files a night and keeps the 
 files for each dataset. For 5,000 files, this takes about half a year.
 
 **Which files it reads.** Only files at the address of the CKAN site itself, and only if CKAN knows
-their size and the time of their last change. A file at another address stays unread.
+their size and the time of their last change. A file at another address stays unread, and so does one
+of more than 64 MiB. If a file has very much text, only its beginning is read. If a PDF file takes too
+long, the refresh usually keeps the text that it has read until then.
 
 **In which order.** Every dataset gets a first file before any gets a second. If there are more files
 than places, the night begins with the file that has waited longest, then the oldest retry and the
 oldest file to read again. The other places go to new files, those that changed last first. A file that
-is too large for what is left of the night waits.
+needs more data or time than the night has left waits, and smaller ones still get their turn.
 
 **When it reads a file again.** A new version of the reader can find more in some files: CSV files with
 one column, without clear column names or with an uncertain layout, files whose encoding was a guess,
-and PDF files with little text. The old text stays if the new one has fewer columns or is at least a
-tenth shorter, unless the new column names are clearly better. An older CSV file has no description of
-its layout until it is read again. A version that changes only how CSV files are read leaves the PDF
-files alone.
+and PDF files with little text. A file that took the reader too long three times gets one more try.
+The old text stays if the new one has fewer columns or is at least a tenth shorter, unless the new
+column names are clearly better. An older CSV file has no description of its layout until it is read
+again. A version that changes only how CSV files are read leaves the PDF files alone.
 
 If the new catalog can't be built with the new texts, that night is lost, and the next one goes
-without files. Each file gets three tries at most. `files` in the log says what came out:
+without files. A file gets at most three tries with one version of the reader. `files` in the log says
+what came out:
 
 | In `files` | What it counts |
 | --- | --- |
 | `read` | Files whose text is in the new catalog |
 | `partial` | PDF files in `read` with some pages that have no text, such as scanned ones |
+| `time_cut` | PDF files in `read` that took too long, so only the beginning of their text is kept |
 | `reread` | Old files that were read again |
 | `kept` | Those of them that keep their old text, also because nothing has changed |
 | `empty` | Files without any text, such as scans |
@@ -187,7 +191,7 @@ with `files_` before them:
 
 | `stopped_by` | What it means | What to do |
 | --- | --- | --- |
-| `time_up` | The minutes for the files were over. | Nothing. The rest comes in the next nights. |
+| `time_up` | The minutes that were left were too few for the other files. | Nothing. The rest comes in the next nights. |
 | `many_changes` | So many datasets have changed at the source that there was no room for files. | Nothing |
 | `many_failures` | Six files failed in one night, even if others were read in between. | Look at `causes` below. The other files wait for the next night. |
 | `last_night_unused` | The night before read files, but its catalog didn't get to the site. This night goes without files, in case they were the reason. | Find out why that night failed. |
@@ -246,7 +250,7 @@ change, for example `refresh: {enabled: true, files: {per_night: 0}}` to turn th
 | --- | --- | --- |
 | `per_night` | 30 | So many files take about 7 minutes, and give the index about 200 new vectors. |
 | `reread_per_night` | 3 | Of the files of a night, at most so many are old ones that are read again. New files are more useful. 0 turns this off. |
-| `minutes` | 10 | The refresh has 25 minutes for reading the source, and the metadata takes about 7 of them. |
+| `minutes` | 10 | The refresh has 25 minutes for reading the source, and the metadata takes about 7 of them. A file of 64 MiB needs about two and a half minutes, so with fewer than three it is never read. |
 | `mebibytes` | 200 | This is twice what 30 files usually have. It keeps a night with huge files short. |
 | `pause_seconds` | 10 | depositar asks for this pause between two requests. If the `robots.txt` of the source asks for a longer one, the refresh keeps to that. |
 

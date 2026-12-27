@@ -199,6 +199,7 @@ class ReportContractTests(unittest.TestCase):
         for bad in (
             {"input_sha256": "a" * 64},
             {"column_count": 1},
+            {"column_count": 3},
             {"header_line": True},
             {"header_line": 0},
             {"encoding": "utf-8;print(1)"},
@@ -215,6 +216,13 @@ class ReportContractTests(unittest.TestCase):
                 extractor.validate_report(
                     {**value, "csv_read": {**facts, **bad}}
                 )
+
+        value["rows_observed"] = 2
+        value["csv_read"] = {**facts, "certain": True}
+        extractor.validate_report(value)
+        for names in (["site", " "], ["site", "site"]):
+            with self.assertRaises(extractor.ExtractorError):
+                extractor.validate_report({**value, "columns": names})
 
     def test_limit_boundaries_remain_usable_without_normalization(self):
         for changes in (
@@ -392,6 +400,10 @@ class ReportContractTests(unittest.TestCase):
             with self.subTest(context=context):
                 with self.assertRaises(extractor.ExtractorError):
                     extractor.validate_report(value, **context)
+        with self.assertRaises(extractor.ExtractorError):
+            extractor.validate_report(
+                {**value, "rows_observed": 0}, header_policy="absent"
+            )
 
     def test_success_and_empty_pdf_have_distinct_semantics(self):
         value = report()
@@ -406,12 +418,38 @@ class ReportContractTests(unittest.TestCase):
         )
         self.assertEqual(value, extractor.validate_report(value))
 
+        for bad in (
+            {
+                "columns": [""],
+                "detected_mime": "text/csv",
+                "may_require_ocr": False,
+            },
+            {"page_count": 0, "pages_with_text": 0, "may_require_ocr": False},
+            {"text": "Station measurements"},
+        ):
+            with self.assertRaises(extractor.ExtractorError):
+                extractor.validate_report({**value, **bad})
         with self.assertRaises(extractor.ExtractorError):
             extractor.validate_report(value, expected_format="CSV")
-        with self.assertRaises(extractor.ExtractorError):
-            extractor.validate_report(
-                {**value, "text": "Station measurements"}
-            )
+
+    def test_only_a_truncated_pdf_with_text_can_report_a_time_cut(self):
+        value = report()
+        value.update(
+            detected_mime="application/pdf",
+            columns=[],
+            rows_observed=None,
+            text_truncated=True,
+            time_cut=True,
+        )
+        self.assertEqual(value, extractor.validate_report(value))
+        for changes in (
+            {"time_cut": 1},
+            {"text_truncated": False},
+            {"detected_mime": "text/csv"},
+            {"status": "empty_text", "text": "", "may_require_ocr": True},
+        ):
+            with self.assertRaises(extractor.ExtractorError):
+                extractor.validate_report({**value, **changes})
 
     def test_a_text_cover_can_still_need_ocr(self):
         value = report()
@@ -428,6 +466,7 @@ class ReportContractTests(unittest.TestCase):
         for changes in (
             {"page_count": True},
             {"page_count": -1},
+            {"page_count": 2**31},
             {"pages_with_text": 3},
             {"text_truncated": True},
             {"may_require_ocr": False},

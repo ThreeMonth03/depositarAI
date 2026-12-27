@@ -8,6 +8,7 @@ import java.io.StringReader;
 import java.io.UncheckedIOException;
 import java.io.Writer;
 import java.nio.ByteBuffer;
+import java.nio.CharBuffer;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -21,15 +22,21 @@ import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 import org.apache.commons.csv.CSVFormat;
 import org.apache.commons.csv.CSVParser;
 import org.apache.commons.csv.CSVRecord;
 import org.apache.commons.io.ByteOrderMark;
 import org.apache.commons.io.input.BOMInputStream;
+import org.apache.pdfbox.contentstream.operator.Operator;
+import org.apache.pdfbox.cos.COSBase;
 import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.encryption.InvalidPasswordException;
 import org.apache.pdfbox.text.PDFTextStripper;
+import org.apache.pdfbox.text.TextPosition;
 import org.apache.tika.Tika;
 import org.apache.tika.mime.MediaType;
 import org.codelibs.fess.crawler.entity.ExtractData;
@@ -40,21 +47,52 @@ import org.codelibs.fess.crawler.extractor.impl.PdfExtractor;
 public final class Main {
     private static final String DELIMITERS = ",;\t";
     private static final int MAX_TEXT = 65_536;
+    // PDFBox keeps the glyphs of a page until it ends. Some give no text.
+    private static final int MAX_GLYPHS = 2 * MAX_TEXT;
+    // The time starts when a PDF is loaded. After LAST_TEXT_MS, the text so far
+    // is the result. PDFBox can need longer for a single step. Then Fess gives
+    // up after PDF_MS, or the Service ends this program.
+    private static final long LAST_TEXT_MS = 18_000;
+    private static final long PDF_MS = 20_000;
     private static final int MAX_COLUMNS = 256;
     private static final int MAX_COLUMN_CHARS = 512;
     private static final int MAX_COLUMN_TOTAL_CHARS = 8_192;
-    private static final long MAX_INPUT = 16L * 1024 * 1024;
+    private static final long MAX_INPUT = 64L * 1024 * 1024;
     private static final long MAX_ROWS = 10_000;
     private static final long MAX_FIELDS = 100_000;
+    private static final int MAX_TABLE = 16 * 1024 * 1024;  // Characters
+    // More cells in one row would need too much memory.
+    private static final int MAX_SEPARATORS = 1_000_000;
 
     /** Attachments are separate resources. */
     private static final class PageTextExtractor extends PdfExtractor {
         private int pages;
         private int withText;
         private boolean complete;
+        private boolean timeCut;
+        private long characters;
+        private final long started = System.nanoTime();
+
+        private long milliseconds() {
+            return TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
+        }
+
+        boolean late() {
+            return milliseconds() >= LAST_TEXT_MS;
+        }
+
+        private void stopIfLate() {
+            if (late()) {
+                timeCut = true;
+                throw new CancellationException();
+            }
+        }
 
         @Override
         protected PDFTextStripper createStripper() throws IOException {
+            stopIfLate();
+            // Fess starts to count here. Loading the file took time too.
+            setTimeout(PDF_MS - milliseconds());
             return new PDFTextStripper() {
                 private boolean hasText;
 
@@ -63,8 +101,46 @@ public final class Main {
                         throws IOException {
                     // PDFBox skips pages without a content stream.
                     pages = document.getNumberOfPages();
-                    super.writeText(document, writer);
-                    complete = true;
+                    try {
+                        super.writeText(document, writer);
+                        complete = true;
+                    } catch (CancellationException enough) {
+                        // The writer has the text so far.
+                    }
+                }
+
+                @Override
+                public void processPage(PDPage page) throws IOException {
+                    if (characters > MAX_TEXT) throw new CancellationException();
+                    stopIfLate();
+                    try {
+                        super.processPage(page);
+                    } catch (CancellationException enough) {
+                        // Keep what this page has so far.
+                        writePage();
+                        throw enough;
+                    }
+                }
+
+                @Override
+                protected void processOperator(Operator operator,
+                        List<COSBase> operands) throws IOException {
+                    // A drawing can have millions of lines and no text.
+                    stopIfLate();
+                    super.processOperator(operator, operands);
+                }
+
+                @Override
+                protected void processTextPosition(TextPosition glyph) {
+                    // One operator can print millions of glyphs.
+                    stopIfLate();
+                    super.processTextPosition(glyph);
+                    // PDFBox has dropped the second print of a bold word.
+                    int kept = 0;
+                    for (List<TextPosition> article : charactersByArticle) {
+                        kept += article.size();
+                    }
+                    if (kept > MAX_GLYPHS) throw new CancellationException();
                 }
 
                 @Override
@@ -77,14 +153,20 @@ public final class Main {
                 @Override
                 protected void writeString(String text) throws IOException {
                     super.writeString(text);
+                    characters += text.length();
                     if (!hasText) hasText = !blank(text.replace('\0', ' '));
                 }
             };
         }
 
         void coverage(Map<String, Object> result) {
-            if (!complete
-                    || Boolean.TRUE.equals(result.get("text_truncated"))) {
+            if (!complete) result.put("text_truncated", true);
+            if (Boolean.TRUE.equals(result.get("text_truncated"))) {
+                if ("empty_text".equals(result.get("status"))) {
+                    result.put("text_truncated", late());
+                } else if (timeCut) {
+                    result.put("time_cut", true);
+                }
                 return;
             }
             result.put("page_count", pages);
@@ -126,11 +208,11 @@ public final class Main {
 
     /** Check that separators and line breaks agree on the byte order. */
     private static byte[] markUtf16(byte[] bytes) {
-        if (bytes.length < 16 || bytes.length % 2 != 0) return bytes;
+        if (bytes.length < 16) return bytes;
         if (bytes[0] == (byte) 0xff || bytes[0] == (byte) 0xfe
                 || bytes[0] == (byte) 0xef) return bytes;
         int zero = -1, commas = 0, width = 0, rows = 0;
-        for (int i = 0; i < Math.min(bytes.length, 512); i += 2) {
+        for (int i = 0; i + 1 < Math.min(bytes.length, 512); i += 2) {
             int lane = bytes[i] == 0 ? 0 : bytes[i + 1] == 0 ? 1 : -1;
             if (lane < 0) continue;
             int c = bytes[i + 1 - lane];
@@ -157,7 +239,19 @@ public final class Main {
         return marked;
     }
 
-    private record Decoded(String text, String encoding) {}
+    private record Decoded(String text, String encoding, boolean cut) {}
+
+    private static String decodePrefix(ByteBuffer body, String charset)
+            throws java.nio.charset.CharacterCodingException {
+        CharBuffer text = CharBuffer.allocate(
+                Math.min(body.remaining(), MAX_TABLE));
+        var result = Charset.forName(charset).newDecoder()
+                .decode(body, text, true);
+        // A decoder can report an error just beyond the last character.
+        if (result.isError() && text.hasRemaining()) result.throwException();
+        text.flip();
+        return text.toString();
+    }
 
     private static Decoded decode(byte[] bytes, String encoding,
             boolean syntheticMark)
@@ -174,8 +268,7 @@ public final class Main {
             int offset = marked ? bom.getBOM().length() : 0;
             ByteBuffer body = ByteBuffer.wrap(bytes, offset,
                     bytes.length - offset);
-            String text = Charset.forName(charset).newDecoder()
-                    .decode(body).toString();
+            String text = decodePrefix(body, charset);
             String original = switch (charset) {
                 case "UTF-8", "utf-8" -> marked ? "utf-8-sig" : "utf-8";
                 case "UTF-16LE" -> syntheticMark ? "utf-16-le" : "utf-16";
@@ -184,7 +277,7 @@ public final class Main {
                 case "utf-16" -> "utf-16-be";
                 default -> encoding;
             };
-            return new Decoded(text, original);
+            return new Decoded(text, original, body.hasRemaining());
         }
     }
 
@@ -212,6 +305,12 @@ public final class Main {
         CSVFormat format = CSVFormat.DEFAULT.builder()
                 .setDelimiter(delimiter).get();
         List<CSVRecord> records = new ArrayList<>();
+        try {
+            beginning(body, String.valueOf(delimiter), false);
+        } catch (IllegalArgumentException wide) {
+            // With another separator, all these cells can be a single one.
+            return new Sample(records, true);
+        }
         try (CSVParser parser = format.parse(new StringReader(body))) {
             // Up to three more records can rule out a certain layout.
             for (CSVRecord record : parser) {
@@ -367,38 +466,42 @@ public final class Main {
     private static boolean strictSample(String text, char separator,
             int start) {
         int records = LAYOUT_SAMPLE;
-        boolean quoted = false;
         boolean first = true;
         boolean empty = true;
         for (int i = start; i < text.length() && records > 0; i++) {
             char c = text.charAt(i);
-            if (quoted) {
-                if (c != '"') continue;
-                if (i + 1 < text.length() && text.charAt(i + 1) == '"') {
-                    i++;
-                    continue;
-                }
-                quoted = false;
-                if (i + 1 < text.length()) {
-                    char next = text.charAt(i + 1);
-                    if (next != separator && next != '\r' && next != '\n') {
-                        return false;
-                    }
-                }
-            } else if (c == '\r' || c == '\n') {
+            if (c == '\r' || c == '\n') {
                 if (empty) return false;
                 if (c == '\r' && i + 1 < text.length()
                         && text.charAt(i + 1) == '\n') i++;
                 records--;
                 first = empty = true;
                 continue;
-            } else {
-                quoted = first && c == '"';
-                first = c == separator;
-                empty = false;
             }
+            if (first && c == '"') {
+                i = closingQuote(text, i);
+                if (i == text.length()) return false;
+                if (i + 1 < text.length()) {
+                    char next = text.charAt(i + 1);
+                    if (next != separator && next != '\r' && next != '\n') {
+                        return false;
+                    }
+                }
+            }
+            first = c == separator;
+            empty = false;
         }
-        return !quoted;
+        return true;
+    }
+
+    /** Return where a quoted cell ends, or the end of the text. */
+    private static int closingQuote(String text, int opening) {
+        for (int i = opening + 1; i < text.length(); i++) {
+            if (text.charAt(i) != '"') continue;
+            if (i + 1 == text.length() || text.charAt(i + 1) != '"') return i;
+            i++;
+        }
+        return text.length();
     }
 
     private static final Pattern YEAR = Pattern.compile(
@@ -538,13 +641,38 @@ public final class Main {
         }
     }
 
+    /** Return all complete rows that the parsers have enough memory for. */
+    private static String beginning(String text, String delimiters,
+            boolean cut) {
+        int separators = 0, end = 0;
+        boolean first = true;
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (first && c == '"') i = closingQuote(text, i);
+            first = c == '\n' || c == '\r';
+            if (first) {
+                separators = 0;
+                end = i + 1;
+            } else if (delimiters.indexOf(c) >= 0) {
+                first = true;
+                if (++separators > MAX_SEPARATORS) {
+                    throw new IllegalArgumentException();
+                }
+            }
+        }
+        if (!cut) return text;
+        if (end == 0) throw new IllegalArgumentException();
+        return text.substring(0, end);
+    }
+
     private static ExtractData readCsv(byte[] bytes, String encoding,
             String policy, String name, String digest,
             List<String> columns, Map<String, Object> facts)
             throws Exception {
         byte[] marked = encoding.equals("utf-16") ? bytes : markUtf16(bytes);
         Decoded decoded = decode(marked, encoding, marked != bytes);
-        String text = decoded.text();
+        boolean cut = decoded.cut();
+        String text = beginning(decoded.text(), DELIMITERS, cut);
         CsvExtractor parser = new CsvExtractor();
         parser.setEncoding("UTF-8");
         parser.setAutoDetectDelimiter(true);
@@ -558,6 +686,10 @@ public final class Main {
                     delimiters);
             if (header != null) {
                 addColumns(header.row(), columns);
+                if (cut && header.separator() != null) {
+                    // A quote after another separator doesn't open a cell.
+                    text = beginning(decoded.text(), header.separator(), true);
+                }
                 int start = directive.length()
                         + Math.toIntExact(header.row().getCharacterPosition());
                 // Commons CSV skips blank lines before a record.
@@ -573,8 +705,10 @@ public final class Main {
         parser.setExtractColumnMetadata(true);
         // Fess sees the same decoded text as the header reader.
         byte[] table = text.getBytes(StandardCharsets.UTF_8);
-        return parser.getText(new ByteArrayInputStream(table),
+        ExtractData data = parser.getText(new ByteArrayInputStream(table),
                 Map.of("resourceName", name));
+        if (cut) data.putValue("truncated", "true");
+        return data;
     }
 
     private static Map<String, Object> report(ExtractData data,
@@ -608,6 +742,7 @@ public final class Main {
     private static Map<String, Object> extract(String format, Path input,
             String encoding, String headerPolicy) {
         String mime = "", digest = "";
+        PageTextExtractor pdf = null;
         try {
             if (!Files.isRegularFile(input) || Files.size(input) < 1
                     || Files.size(input) > MAX_INPUT) {
@@ -629,7 +764,6 @@ public final class Main {
                 return empty("unsupported_format", mime, digest);
             }
             ExtractData data;
-            PageTextExtractor pdf = null;
             List<String> columns = new ArrayList<>();
             Map<String, Object> facts = new LinkedHashMap<>();
             if (csv) {
@@ -639,7 +773,6 @@ public final class Main {
                 pdf = new PageTextExtractor();
                 pdf.setMaxContentLength(MAX_INPUT);
                 pdf.setMaxTextLength(MAX_TEXT);
-                pdf.setTimeout(20_000L);
                 pdf.setCancelGracePeriodMs(1_000L);
                 try (InputStream stream = new ByteArrayInputStream(bytes)) {
                     data = pdf.getText(stream,
@@ -663,9 +796,15 @@ public final class Main {
                 if (cause instanceof InvalidPasswordException
                         && mime.equals("application/pdf")) {
                     result.put("password_required", true);
-                    break;
+                    return result;
                 }
                 cause = cause.getCause();
+            }
+            if (pdf != null && pdf.late()) {
+                // Nothing is known about the text of this file yet.
+                result = empty("empty_text", mime, digest);
+                result.put("text_truncated", true);
+                result.put("may_require_ocr", true);
             }
             return result;
         }

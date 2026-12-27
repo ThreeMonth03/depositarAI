@@ -22,7 +22,8 @@ from depositarai.operations.shared.paths import repository_root
 from depositarai.serialization import strict_json
 
 EXTRACTOR_SCHEMA_VERSION = 1
-MAX_INPUT_BYTES = 16 * 1024**2
+# Main.java and Service.java have the same limit.
+MAX_INPUT_BYTES = 64 * 1024**2
 MAX_REPORT_BYTES = 512 * 1024
 MAX_TEXT_CHARS = 65536
 MAX_COLUMN_CHARS = 512
@@ -142,6 +143,7 @@ def _validate_fields(value: Mapping[str, Any]):
         _REPORT_KEYS | {"csv_read"},
         _REPORT_KEYS | {"page_count", "pages_with_text"},
         _REPORT_KEYS | {"password_required"},
+        _REPORT_KEYS | {"time_cut"},
     ):
         raise ExtractorError(error)
     if (
@@ -211,15 +213,23 @@ def _validate_content(
         raise ExtractorError(error)
     if mime == "application/pdf" and (columns or rows is not None):
         raise ExtractorError(error)
-    if "page_count" in value:
-        _validate_coverage(value, status, mime)
-    elif value["may_require_ocr"] != (
-        status == "empty_text" and mime == "application/pdf"
-    ):
-        raise ExtractorError(error)
+    _validate_coverage(value, status, mime)
 
 
 def _validate_coverage(value: Mapping[str, Any], status: str, mime: str):
+    if "time_cut" in value and (
+        value["time_cut"] is not True
+        or mime != "application/pdf"
+        or status != "ok"
+        or not value["text_truncated"]
+    ):
+        raise ExtractorError("document_extractor_report_invalid")
+    if "page_count" not in value:
+        if value["may_require_ocr"] != (
+            status == "empty_text" and mime == "application/pdf"
+        ):
+            raise ExtractorError("document_extractor_report_invalid")
+        return
     pages, with_text = value["page_count"], value["pages_with_text"]
     if (
         mime != "application/pdf"

@@ -54,7 +54,11 @@ def _get(action: str, query: Mapping[str, str], deadline: float):
         request, timeout=min(REQUEST_SECONDS, remaining)
     ) as response:
         raw = transport.response_body(
-            response, deadline, "application/json", transport.MAX_PAGE_BYTES
+            response,
+            deadline,
+            "application/json",
+            transport.MAX_PAGE_BYTES,
+            bytearray(),
         )
     payload = strict_json(bytes(raw))
     if type(payload) is not dict or payload.get("success") is not True:
