@@ -42,17 +42,16 @@ import { AnswerFeedback } from "./search-feedback";
 import { restoreCard, visibleCard } from "./search-position";
 
 function MoreResults({
-  sections,
+  label,
   children,
   open,
   setOpen,
 }: {
-  sections: ResultSections;
+  label: string;
   children: ReactNode;
   open: boolean;
   setOpen: (open: boolean) => void;
 }) {
-  const m = useMessages();
   const region = useId();
   return (
     <div className="more-results">
@@ -65,10 +64,7 @@ function MoreResults({
           setOpen(!open);
         }}
       >
-        {sections.onlyUnconfirmedYears
-          ? m.showUnconfirmedYears(sections.moreCount)
-          : m.showPossibleMatches(sections.moreCount)}{" "}
-        <span aria-hidden="true">{open ? "▴" : "▾"}</span>
+        {label} <span aria-hidden="true">{open ? "▴" : "▾"}</span>
       </button>
       <div id={region} hidden={!open}>
         {children}
@@ -434,7 +430,11 @@ function ResultList({
     <>
       {renderSection(primary, "h3")}
       {moreCount > 0 && (
-        <MoreResults sections={sections} open={moreOpen} setOpen={setMoreOpen}>
+        <MoreResults
+          label={sections.moreLabel}
+          open={moreOpen}
+          setOpen={setMoreOpen}
+        >
           {pending.length > 0 && (
             <MoreResultSection
               title={m.conditionsNotConfirmed}
@@ -900,8 +900,7 @@ export function Results({
   const relax = filters.canRelax && (
     <RelaxConditions
       {...filters.relaxChoices}
-      empty={!cards.length}
-      showHint={!sections.emptyMessage}
+      sections={sections}
       topic={topic}
       disabled={conditionEditor?.disabled ?? disabled}
       onEdit={conditionEditor?.onEdit}

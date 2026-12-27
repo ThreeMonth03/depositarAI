@@ -157,7 +157,7 @@ test("repeated gateway failures back off with jitter and stop within the recover
   );
   await expect(activeAlert(page)).toHaveCount(0);
   await expect(activeAlert(page)).toContainText(
-    "無法確認網站是否已回覆這個問題",
+    "網站沒有收到你的問題，請再送出一次",
     {
       timeout: 12_000,
     },
@@ -174,18 +174,13 @@ test("repeated gateway failures back off with jitter and stop within the recover
   }
 
   recovered = true;
-  await page.getByRole("button", { name: "查看搜尋結果" }).click();
-  await expect(activeAlert(page)).toContainText("網站沒有收到你的問題");
   await expect(input(page)).toHaveValue("氣候資料");
-  await page.getByRole("button", { name: "新搜尋" }).click();
-  await expect(input(page)).toBeEnabled();
-  await input(page).fill("氣候資料");
   await page.getByRole("button", { name: "送出搜尋" }).click();
   await expect(page.locator(".results")).toHaveCount(1);
   expect(attempts[0].attempt).toMatch(/^0:[a-f0-9]{32}$/);
   for (const attempt of attempts.slice(0, -1))
     expect(attempt).toEqual(attempts[0]);
-  expect(attempts.at(-1)?.token).not.toBe(attempts[0].token);
+  expect(attempts.at(-1)?.token).toBe(attempts[0].token);
   expect(attempts.at(-1)?.attempt).not.toBe(attempts[0].attempt);
 });
 

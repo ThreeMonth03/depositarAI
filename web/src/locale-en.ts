@@ -36,6 +36,15 @@ function noticePeriod(value: string) {
   return start === end ? start : `${start}–${end}`;
 }
 
+function foldedGroups(unconfirmed: number, weaker: number) {
+  const waiting = unconfirmed === 1 ? "dataset" : "datasets";
+  const pending = `${String(unconfirmed)} ${waiting} with unconfirmed conditions`;
+  const topic = weaker === 1 ? "dataset" : "datasets";
+  return weaker
+    ? `${pending} and ${String(weaker)} less relevant ${topic}`
+    : pending;
+}
+
 // A notice never names the site.
 const texts = () => en("", "");
 
@@ -318,8 +327,10 @@ const en = (site: string, siteTitle: string): Messages => ({
   unconfirmedFileYears: (value: string) =>
     `File name mentions ${value} (unconfirmed)`,
   inferredLanguage: (label: string) => `Inferred language: ${label}`,
-  showPossibleMatches: (count: number) =>
-    `Show ${count} more possible ${count === 1 ? "match" : "matches"}`,
+  showPossibleMatches: (count: number, unconfirmed?: number) =>
+    unconfirmed
+      ? `Show ${foldedGroups(unconfirmed, count)}`
+      : `Show ${count} more possible ${count === 1 ? "match" : "matches"}`,
   showUnconfirmedYears: (count: number) =>
     `Show ${String(count)} ${count === 1 ? "dataset" : "datasets"}` +
     " with no confirmed year",
@@ -536,12 +547,25 @@ const en = (site: string, siteTitle: string): Messages => ({
     count === 1 ? "close match" : "close matches",
   resultCountConfirmed: (count: number) =>
     count === 1 ? "confirmed match" : "confirmed matches",
-  resultWithMore: (label: string, count: number, hasPrimary: boolean) => {
+  resultWithMore: (
+    label: string,
+    count: number,
+    hasPrimary: boolean,
+    unconfirmed: number,
+  ) => {
+    if (unconfirmed)
+      return `${label}, plus ${foldedGroups(unconfirmed, count)}`;
     const noun = count === 1 ? "match" : "matches";
     const possible = `${String(count)} possible ${noun}`;
     return hasPrimary
       ? `${label} and ${possible}`
       : `${label}. Expand the list to see ${possible}`;
+  },
+  uncertainEmpty: (count?: number) => {
+    const candidates = count
+      ? `${String(count)} ${count === 1 ? "dataset" : "datasets"}`
+      : "Some datasets";
+    return `No confirmed matches. ${candidates} may match your filters.`;
   },
   noFilteredResults: "No results match these filters. Try removing a filter.",
   fileBrowseVerificationUnavailable:

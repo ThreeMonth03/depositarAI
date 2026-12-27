@@ -9,6 +9,7 @@ import type {
 import { useMessages } from "./locale";
 import { DatasetLink } from "./result-cards";
 import { coverageLabel, valueLabel } from "./result-conditions";
+import type { ResultSections } from "./search/result-sections";
 
 function RemovalExample({
   example,
@@ -116,8 +117,7 @@ function Rephrase({
 export function RelaxConditions({
   choices,
   topicOnlyOffer,
-  empty,
-  showHint,
+  sections,
   topic,
   disabled,
   onEdit,
@@ -125,14 +125,16 @@ export function RelaxConditions({
 }: {
   choices: Choice[];
   topicOnlyOffer?: PublicFilterSuggestion;
-  empty: boolean;
-  showHint: boolean;
+  sections: Pick<ResultSections, "primary" | "moreCount" | "uncertainEmpty">;
   topic: string | null;
   disabled?: boolean;
   onEdit?: SubmitEdit;
   onRelax?: () => void;
 }) {
   const m = useMessages();
+  // A folded list still has cards. Its offers count only the gain.
+  const empty = sections.primary.length === 0 && sections.moreCount === 0;
+  const showHint = !empty || sections.uncertainEmpty;
   const topicOnly = topic && topicOnlyOffer && onEdit;
   if (!choices.length && !topicOnly)
     return <Rephrase {...{ onRelax, disabled, showHint }} />;

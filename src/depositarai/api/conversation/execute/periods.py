@@ -539,10 +539,17 @@ def _total(count: int, unknown: int, basis: str, lang: int):
             f"No dataset matches: {basis}.",
         )[lang]
     if unknown:
+        others = f"{unknown:,} more"
+        if not count:
+            text = (
+                f"沒有確認符合的資料集：{basis}。",
+                f"No confirmed match: {basis}.",
+            )[lang]
+            others = "1 dataset" if unknown == 1 else f"{unknown:,} datasets"
         text += (
             f"另有 {unknown:,} 筆的資訊不足，無法確認是否符合。",
-            f" {unknown:,} more can’t be checked, because the catalog"
-            " doesn’t say enough about them.",
+            f" {others} can’t be checked, because the catalog doesn’t say"
+            f" enough about {'it' if unknown == 1 else 'them'}.",
         )[lang]
     return text
 

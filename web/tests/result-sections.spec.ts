@@ -156,19 +156,102 @@ test("empty filtered searches distinguish unavailable catalog verification", asy
   }
 });
 
-test("the disclosure counts groups across hidden sections", () => {
+test("an empty page with uncertain candidates does not rule them out", async () => {
+  const previous = getLocale();
+  const search = results({
+    cards: [],
+    relevant_count: null,
+    condition_counts: { match: 0, unknown: 1, outside: 0, not_checked: 0 },
+  }).search!;
+  try {
+    await setLocale("en");
+    expect(resultSections(search).emptyMessage).toBe(
+      "No confirmed matches. 1 dataset may match your filters.",
+    );
+    await setLocale("zh-TW");
+    expect(resultSections(search).emptyMessage).toBe(
+      "沒有確認符合條件的資料集，但有 1 筆可能符合。",
+    );
+    expect(resultSections(search).checkFailed).toBe(false);
+    expect(resultSections(search).uncertainEmpty).toBe(true);
+    const older = {
+      ...search,
+      condition_counts: undefined,
+      warnings: ["unknown_condition_results_retained" as const],
+    };
+    expect(resultSections(older).emptyMessage).toBe(
+      "沒有確認符合條件的資料集，但有些資料集可能符合。",
+    );
+    const incomplete = {
+      ...search,
+      warnings: ["condition_filter_unavailable" as const],
+    };
+    expect(resultSections(incomplete).emptyMessage).toBe(
+      getMessages().incompleteSearch,
+    );
+  } finally {
+    await setLocale(previous);
+  }
+});
+
+test("the disclosure counts groups across hidden sections", async () => {
   const cards = sampleCards(5);
   cards[1].condition_status = "unknown";
   cards[2].presentation = cards[3].presentation = {
     duplicate_key: "a".repeat(64),
   };
   const search = results({ cards, relevant_count: 2 }).search!;
-  const sections = resultSections(search);
-  expect(sections.primary).toEqual([0]);
-  expect(sections.pending).toEqual([1]);
-  expect(sections.weaker).toEqual([2, 4]);
-  expect(sections.moreCount).toBe(3);
-  expect(sections.countLabel).toContain("3");
+  const previous = getLocale();
+  try {
+    await setLocale("zh-TW");
+    const sections = resultSections(search);
+    expect(sections.primary).toEqual([0]);
+    expect(sections.pending).toEqual([1]);
+    expect(sections.weaker).toEqual([2, 4]);
+    expect(sections.moreCount).toBe(3);
+    expect(sections.countLabel).toBe(
+      "1 筆較相關，另有 1 筆條件待確認、2 筆與主題較不相關",
+    );
+    expect(sections.moreLabel).toBe(
+      "查看 1 筆條件待確認、2 筆與主題較不相關的資料集",
+    );
+  } finally {
+    await setLocale(previous);
+  }
+});
+
+test("a folded list distinguishes uncertain filters from a weak topic", async () => {
+  const previous = getLocale();
+  const cards = sampleCards(3);
+  cards[0].condition_status = "unknown";
+  cards[1].condition_status = "unknown";
+  const search = results({
+    cards,
+    relevant_count: 2,
+    condition_counts: { match: 1, unknown: 19, outside: 0, not_checked: 0 },
+  }).search!;
+  try {
+    await setLocale("en");
+    const mixed = resultSections(search);
+    expect(mixed.emptyMessage).toBe("");
+    expect(mixed.uncertainEmpty).toBe(false);
+    expect(mixed.countLabel).toBe(
+      "0 confirmed matches, plus 2 datasets with unconfirmed conditions " +
+        "and 1 less relevant dataset",
+    );
+    expect(mixed.moreLabel).toBe(
+      "Show 2 datasets with unconfirmed conditions and 1 less relevant dataset",
+    );
+    const pending = resultSections({ ...search, cards: cards.slice(0, 2) });
+    expect(pending.countLabel).toBe(
+      "0 confirmed matches, plus 2 datasets with unconfirmed conditions",
+    );
+    expect(pending.moreLabel).toBe(
+      "Show 2 datasets with unconfirmed conditions",
+    );
+  } finally {
+    await setLocale(previous);
+  }
 });
 
 test("an incomplete check cannot claim no match or invite a report", async () => {

@@ -43,6 +43,11 @@ function noticePeriod(value: string) {
   return civilRange(start, end);
 }
 
+function foldedGroups(unconfirmed: number, weaker: number) {
+  const pending = `${String(unconfirmed)} 筆條件待確認`;
+  return weaker ? `${pending}、${String(weaker)} 筆與主題較不相關` : pending;
+}
+
 // A notice never names the site.
 const texts = () => zhTW("", "");
 
@@ -312,7 +317,10 @@ const zhTW = (site: string, siteTitle: string) => ({
   filenameYears: (value: string) => `檔名年份：${value}`,
   unconfirmedFileYears: (value: string) => `檔名提到 ${value} 年（待確認）`,
   inferredLanguage: (label: string) => `推測：${label}`,
-  showPossibleMatches: (count: number) => `查看其他 ${count} 筆可能相關的結果`,
+  showPossibleMatches: (count: number, unconfirmed?: number) =>
+    unconfirmed
+      ? `查看 ${foldedGroups(unconfirmed, count)}的資料集`
+      : `查看其他 ${count} 筆可能相關的結果`,
   showUnconfirmedYears: (count: number) =>
     `查看 ${String(count)} 筆年份待確認的資料集`,
   conditionsNotConfirmed: "條件無法確認",
@@ -505,10 +513,19 @@ const zhTW = (site: string, siteTitle: string) => ({
   resultCountGeneral: (() => "筆搜尋結果") as ResultSuffix,
   resultCountRelevant: (() => "筆較相關") as ResultSuffix,
   resultCountConfirmed: (() => "筆確認符合") as ResultSuffix,
-  resultWithMore: (label: string, count: number, hasPrimary: boolean) =>
-    hasPrimary
-      ? `${label}，另有 ${String(count)} 筆可能相關`
-      : `${label}。展開清單可以查看 ${String(count)} 筆可能相關的資料`,
+  resultWithMore: (
+    label: string,
+    count: number,
+    hasPrimary: boolean,
+    unconfirmed: number,
+  ) =>
+    unconfirmed
+      ? `${label}，另有 ${foldedGroups(unconfirmed, count)}`
+      : hasPrimary
+        ? `${label}，另有 ${String(count)} 筆可能相關`
+        : `${label}。展開清單可以查看 ${String(count)} 筆可能相關的資料`,
+  uncertainEmpty: (count?: number) =>
+    `沒有確認符合條件的資料集，但${count ? `有 ${String(count)} 筆` : "有些資料集"}可能符合。`,
   noFilteredResults: "這組條件沒有找到資料。可以放寬條件再試。",
   fileBrowseVerificationUnavailable: "暫時無法完成目錄查核，請稍後再試。",
   noResults: "沒有找到資料。可以換個關鍵字再試。",

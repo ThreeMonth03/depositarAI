@@ -52,6 +52,36 @@ test("an uncounted empty search still offers the filters", async ({ page }) => {
   ).toBeVisible();
 });
 
+test("an uncertain empty page explains the count before offering a filter", async ({
+  page,
+}) => {
+  await firstSearch(page);
+  await page.route("**/api/turn", async (route) => {
+    const response = await route.fetch();
+    const reply: Reply = await response.json();
+    const search = reply.result.search;
+    if (search && !search.cards.length) {
+      search.condition_counts = {
+        match: 0,
+        unknown: 1,
+        outside: 0,
+        not_checked: 0,
+      };
+      search.filter_suggestions = [{ group: "time", count: 2 }];
+    }
+    await route.fulfill({ response, json: reply });
+  });
+  await pressEnter(byName(page, "時間"));
+  await setYears(page, "2090");
+  await expect(page.locator(".message.assistant").last()).toContainText(
+    "沒有確認符合條件的資料集，但有 1 筆可能符合。",
+  );
+  await expect(relax(page)).toContainText("放寬條件再試：");
+  await expect(relax(page).getByRole("button")).toHaveText(
+    "移除「2090 年」後，有 2 筆資料集提到「氣候」",
+  );
+});
+
 test("an empty suggestion list offers only rephrasing", async ({ page }) => {
   await firstSearch(page);
   await page.route("**/api/turn", async (route) => {
@@ -1328,7 +1358,7 @@ for (const [locale, name, open, chip, possible, unknown, missing, messages] of [
     "授權",
     "開放（可商用） 3 筆",
     "修改條件：授權 開放（可商用）",
-    "查看其他 1 筆可能相關的結果",
+    "查看 1 筆條件待確認的資料集",
     "授權待確認",
     "資料沒有標示授權。",
     ["不限授權", "也要可以商用的"],
@@ -1338,7 +1368,7 @@ for (const [locale, name, open, chip, possible, unknown, missing, messages] of [
     "Licence",
     "Open (commercial use allowed) 3 results",
     "Edit filter: Licence Open (commercial use allowed)",
-    "Show 1 more possible match",
+    "Show 1 dataset with unconfirmed conditions",
     "Unconfirmed: licence",
     "No licence is listed.",
     ["any license is fine", "only what I may use commercially"],

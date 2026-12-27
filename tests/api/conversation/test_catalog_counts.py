@@ -727,6 +727,50 @@ class CatalogQuestions(unittest.TestCase):
         )
         self.assertIn("1 dataset matches: format CSV.", without_topic.message)
 
+    def test_only_unknowns_keep_the_basis_and_doubt_in_one_sentence(self):
+        self._titles(["groundwater", "groundwater", "rainfall"])
+        self.rows[0]["resource_declared_formats"] = [""]
+        self.backend.translation = {"topic_zh": "地下水"}
+        for kind in ("count", "top_publisher", "years"):
+            with self.subTest(kind=kind):
+                reply = self.ask(
+                    "How many CSV datasets about groundwater are there?",
+                    kind,
+                    "groundwater",
+                    roles={"CSV": "include"},
+                )
+                self.assertEqual(
+                    "No confirmed match: title or description contains "
+                    "“groundwater” or, in Chinese, “地下水”, format CSV. "
+                    "1 dataset can’t be checked, because the catalog "
+                    "doesn’t say enough about it.",
+                    reply.message,
+                )
+
+    def test_only_unknowns_in_both_languages(self):
+        for row in self.rows[:3]:
+            row["resource_declared_formats"] = [""]
+        for locale, expected in (
+            (
+                "en",
+                "No confirmed match: format CSV. 3 datasets can’t be "
+                "checked, because the catalog doesn’t say enough about "
+                "them.",
+            ),
+            (
+                "zh-TW",
+                "沒有確認符合的資料集：格式 CSV。另有 3 筆的資訊不足，"
+                "無法確認是否符合。",
+            ),
+        ):
+            with self.subTest(locale=locale):
+                reply = self.ask(
+                    "How many datasets have a CSV file?",
+                    roles={"CSV": "include"},
+                    locale=locale,
+                )
+                self.assertEqual(expected, reply.message)
+
     def test_counts_before_page_limit_and_separates_unknowns(self):
         self.rows[1]["resource_declared_formats"] = [""]
         reply = self.ask(

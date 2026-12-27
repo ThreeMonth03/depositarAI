@@ -54,9 +54,10 @@ function resultLabel(
   shown: number[],
   relevant: number | null,
   conditioned: boolean,
+  unconfirmed: number,
 ) {
   const m = getMessages();
-  if (relevant === null && conditioned)
+  if (conditioned && (relevant === null || (!shown.length && unconfirmed)))
     return m.resultCountConfirmed(shown.length);
   if (relevant !== null && shown.every((index) => index < relevant))
     return m.resultCountRelevant(shown.length);
@@ -131,14 +132,13 @@ export function resultSections(
   const representatives = (indexes: number[]) =>
     indexes.filter((index) => duplicates.has(index));
   const shown = representatives(parts.primary);
+  const pending = representatives(parts.pending);
+  const noLocation = representatives(parts.noLocation);
+  const weaker = representatives(parts.weaker);
+  const unconfirmed = pending.length + noLocation.length;
   const unknownLocationCount = mapArea
     ? countUnknownPlaces(cards, duplicates)
     : 0;
-  const suffix = resultLabel(shown, relevant, conditioned);
-  const moreCount = duplicates.size - shown.length;
-  const label = moreCount
-    ? getMessages().resultWithMore(suffix, moreCount, shown.length > 0)
-    : suffix;
   const incomplete = incompleteSearch(search, result);
   return {
     conditioned,
@@ -146,21 +146,46 @@ export function resultSections(
     incomplete,
     checkFailed: cards.length === 0 && incomplete,
     canReword: canReword(search, incomplete, result),
-    emptyMessage: emptyMessage(search, conditioned, incomplete),
+    ...emptyState(search, conditioned, incomplete),
     primary: shown,
-    weaker: representatives(parts.weaker),
-    pending: representatives(parts.pending),
-    noLocation: representatives(parts.noLocation),
-    moreCount,
-    onlyUnconfirmedYears: onlyUnconfirmedYears(search),
+    weaker,
+    pending,
+    noLocation,
     duplicates,
-    label,
-    shortCount: `${String(shown.length)} ${suffix}`,
-    countLabel: `${String(shown.length)} ${label}`,
+    ...resultCounts(shown, relevant, conditioned, unconfirmed, weaker.length),
+    moreLabel: moreLabel(search, unconfirmed, weaker.length),
     mapArea,
     locationCount: mapArea ? duplicates.size - unknownLocationCount : 0,
     unknownLocationCount,
     relevant,
+  };
+}
+
+function moreLabel(search: Search, unconfirmed: number, weaker: number) {
+  const m = getMessages();
+  return onlyUnconfirmedYears(search)
+    ? m.showUnconfirmedYears(unconfirmed + weaker)
+    : m.showPossibleMatches(weaker, unconfirmed);
+}
+
+function resultCounts(
+  shown: number[],
+  relevant: number | null,
+  conditioned: boolean,
+  unconfirmed: number,
+  weaker: number,
+) {
+  const m = getMessages();
+  const suffix = resultLabel(shown, relevant, conditioned, unconfirmed);
+  const moreCount = unconfirmed + weaker;
+  const label = moreCount
+    ? m.resultWithMore(suffix, weaker, shown.length > 0, unconfirmed)
+    : suffix;
+  return {
+    moreCount,
+    label,
+    shortCount: `${String(shown.length)} ${suffix}`,
+    countLabel: `${String(shown.length)} ${label}`,
   };
 }
 
@@ -178,6 +203,21 @@ export function mapCounts(search: Search, sections: ResultSections) {
     sections.unknownLocationCount,
     town,
   );
+}
+
+function emptyState(search: Search, conditioned: boolean, incomplete: boolean) {
+  const unknown = search.condition_counts?.unknown;
+  const uncertainEmpty =
+    search.cards.length === 0 &&
+    !incomplete &&
+    (Boolean(unknown) ||
+      search.warnings.includes("unknown_condition_results_retained"));
+  return {
+    uncertainEmpty,
+    emptyMessage: uncertainEmpty
+      ? getMessages().uncertainEmpty(unknown)
+      : emptyMessage(search, conditioned, incomplete),
+  };
 }
 
 function emptyMessage(

@@ -178,14 +178,16 @@ test("a folded copy with a confirmed year rules out the year label", () => {
     warnings: [],
     cards: [first, second],
   };
-  expect(resultSections(replySearch).onlyUnconfirmedYears).toBe(false);
+  const label = (value: Parameters<typeof resultSections>[0]) =>
+    resultSections(value).moreLabel;
+  expect(label(replySearch)).not.toContain("年份待確認");
   const one = { ...replySearch, cards: [first] };
-  expect(resultSections(one).onlyUnconfirmedYears).toBe(true);
+  expect(label(one)).toContain("年份待確認");
   const month = {
     ...conditions,
     time: { ...conditions.time!, start: "2035-01-01", end: "2035-01-31" },
   };
-  expect(
-    resultSections({ ...one, applied_conditions: month }).onlyUnconfirmedYears,
-  ).toBe(false);
+  expect(label({ ...one, applied_conditions: month })).not.toContain(
+    "年份待確認",
+  );
 });
