@@ -256,6 +256,13 @@ def test_challenge_methods():
 
 def test_only_public_assets_can_enter_the_office_cache():
     layers = servers()
+    website = layers["website"]
+    cache_policy = nginx_map(
+        website, '"$status:$uri"', "website_cache_control"
+    )
+    for path in ("/api/turn", "/catalog", "/assets/unversioned.js"):
+        assert mapped(cache_policy, f"200:{path}") == '"no-store"'
+    assert "proxy_hide_header Cache-Control;" in website
     key = "$status:$uri:$upstream_http_cache_control:$upstream_http_set_cookie"
     for name, policy in (
         ("entry", "$entry_cache_control"),
@@ -271,6 +278,13 @@ def test_only_public_assets_can_enter_the_office_cache():
 
     vm = layers["office"]
     assert re.findall(r"proxy_ignore_headers ([^;]+);", vm) == ["Vary"]
+
+
+def test_the_website_strips_untrusted_forwarding_headers():
+    website = servers()["website"]
+    assert "server_tokens off;" in website
+    for name in ("For", "Host", "Proto"):
+        assert f'proxy_set_header X-Forwarded-{name} "";' in website
 
 
 class TimeoutTests(unittest.TestCase):

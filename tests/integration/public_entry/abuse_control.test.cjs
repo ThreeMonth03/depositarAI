@@ -73,7 +73,11 @@ beforeEach(() => {
 function request(responses = {}, { source = 1, exempt = false } = {}) {
   const r = {
     status: responses.status ?? 429,
-    rawVariables: { binary_remote_addr: Buffer.from([0, 0, 0, source]) },
+    rawVariables: {
+      binary_remote_addr: Buffer.isBuffer(source)
+        ? source
+        : Buffer.from([0, 0, 0, source]),
+    },
     variables: {
       abuse_exempt: exempt ? "1" : "0",
       entry_route: "@search",
@@ -195,6 +199,13 @@ for (const [rule, hits, response] of cases) {
     },
   );
 }
+
+test("a mapped IPv4 address shares the original visitor's block", () => {
+  const response = { audit_check_event: "challenge_failed" };
+  for (let hit = 0; hit < 12; hit++) request(response);
+  const source = Buffer.from("00000000000000000000ffff00000001", "hex");
+  assert.equal(request(response, { source }).retry, 600);
+});
 
 test("a block counts from the start of the request that caused it", () => {
   const response = { audit_check_event: "challenge_failed" };

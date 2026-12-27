@@ -117,6 +117,7 @@ class AntibotTests(unittest.TestCase):
     def test_no_user_agent_or_api_allowlist_can_skip_required_challenge(self):
         plan = self.plan()
         policy = json.loads(plan["assets"]["antibot-policy.yaml"])
+        self.assertEqual(policy["status_codes"]["CHALLENGE"], 403)
         self.assertEqual(
             [bot["action"] for bot in policy["bots"]], ["WEIGH", "WEIGH"]
         )
@@ -206,6 +207,10 @@ class AntibotTests(unittest.TestCase):
         plan = self.plan()
         nginx = plan["assets"]["antibot-nginx.conf"]
         self.assertIn("set_real_ip_from 192.0.2.0/24;", nginx)
+        self.assertIn("real_ip_header X-Real-IP;", nginx)
+        self.assertIn("real_ip_recursive off;", nginx)
+        self.assertIn("proxy_set_header X-Forwarded-Proto https;", nginx)
+        self.assertIn("proxy_hide_header X-Depositar-Admission;", nginx)
         self.assertIn("proxy_set_header X-Real-IP $remote_addr;", nginx)
         self.assertIn("proxy_pass_request_headers off;", nginx)
         self.assertNotIn("proxy_set_header X-Forwarded-For ", nginx)
@@ -246,13 +251,22 @@ class AntibotTests(unittest.TestCase):
     def test_public_http_budget_leaves_room_for_private_requests(self):
         nginx = self.plan()["assets"]["antibot-nginx.conf"]
         self.assertIn("limit_conn connections_ip 12;", nginx)
+        self.assertIn("@search $binary_remote_addr;", nginx)
+        self.assertIn("limit_req zone=expensive_ip burst=6 nodelay;", nginx)
+        self.assertIn(
+            "limit_req_zone $binary_remote_addr zone=entry_ip:1m rate=20r/s;",
+            nginx,
+        )
         self.assertIn("limit_conn connections_global 16;", nginx)
         self.assertIn("limit_conn file_connections 12;", nginx)
         self.assertIn("large_client_header_buffers 2 8k;", nginx)
 
     def test_the_catalog_file_has_limits_of_its_own(self):
         nginx = self.plan()["assets"]["antibot-nginx.conf"]
-        self.assertIn("zone=catalog_ip:1m rate=2r/m;", nginx)
+        self.assertIn(
+            "limit_req_zone $binary_remote_addr zone=catalog_ip:1m rate=2r/m;",
+            nginx,
+        )
         block = nginx.split("location = /catalog.sqlite.gz {", 1)[1]
         block = block.split("\n        }", 1)[0]
         self.assertIn("limit_req zone=catalog_ip burst=2 nodelay;", block)

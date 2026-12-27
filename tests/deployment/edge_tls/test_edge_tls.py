@@ -267,6 +267,7 @@ class EdgeTransportTests(unittest.TestCase):
             "proxy_ssl_server_name on;",
             "proxy_ssl_name origin.test;",
             "proxy_ssl_verify on;",
+            "proxy_ssl_verify_depth 2;",
             "proxy_ssl_certificate /run/edge-tls/client.crt;",
             "proxy_next_upstream off;",
         ):
