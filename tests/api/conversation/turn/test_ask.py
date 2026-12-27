@@ -904,6 +904,12 @@ def test_a_linked_subject_keeps_the_limits(old, query, topic, kind):
         ("I meant snowfall, not hail", "snowfall", "refine"),
         ("What about hail since 2020?", "hail since 2020", "refine"),
         ("我說的是降雪", "降雪", "refine"),
+        ("應該是降雪", "降雪", "refine"),
+        ("應該是降雪才對，不是冰雹", "降雪", "refine"),
+        ("打錯了，應該是降雪", "降雪", "refine"),
+        ("應該是降雪，改找水獺", "水獺", "new_search"),
+        ("It should be snowfall, not hail", "snowfall", "refine"),
+        ("I meant snowfall, find otters instead", "otters", "new_search"),
         ("不是，降雪", "降雪", "refine"),
         ("那日月潭附近的水質呢", "日月潭附近的水質", "refine"),
         ("換成 2020 年的水獺", "2020 年的水獺", "new_search"),
@@ -916,6 +922,42 @@ def test_a_copied_message_leaves_only_the_subject(query, topic, kind):
     raw = {"kind": REPLACE, "topic": query, "roles": roles}
     reply = read_reply(json.dumps(raw), query, IBIS, mentions, {})
     assert (reply.kind, reply.topic) == (kind, topic)
+
+
+@pytest.mark.parametrize("kind", ["refine", REPLACE, "new_search"])
+@pytest.mark.parametrize(
+    ("query", "subject"),
+    [
+        ("I meant sleet", "sleet"),
+        ("It should be sleet", "sleet"),
+        ("should be ibis eggs", "ibis eggs"),
+        ("應該是凍雨", "凍雨"),
+        ("應該是朱鷺的蛋", "朱鷺的蛋"),
+        ("應該是凍雨，換成 CSV", "凍雨"),
+    ],
+)
+def test_a_correction_never_ends_the_conditions(query, subject, kind):
+    roles = ["only"] if "CSV" in query else []
+    reply = replied(query, IBIS, {}, kind=kind, topic=subject, roles=roles)
+    assert (reply.kind, reply.topic) == ("refine", subject)
+
+
+@pytest.mark.parametrize("kind", ["refine", REPLACE, "new_search"])
+@pytest.mark.parametrize(
+    ("query", "subject"),
+    [
+        ("應該是朱鷺的蛋，改找海龜", "海龜"),
+        ("應該是朱鷺的蛋，改看海龜，只要 CSV", "海龜"),
+        ("I meant ibis eggs, find turtles instead", "turtles"),
+        ("It should be ibis eggs. Switch to turtles", "turtles"),
+    ],
+)
+def test_a_switch_after_a_correction_ends_the_conditions(query, subject, kind):
+    roles = ["only"] if "CSV" in query else []
+    # The planner can copy the whole message.
+    for topic in (subject,) if roles else (subject, query):
+        reply = replied(query, IBIS, {}, kind=kind, topic=topic, roles=roles)
+        assert (reply.kind, reply.topic) == ("new_search", subject)
 
 
 @pytest.mark.parametrize(

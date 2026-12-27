@@ -154,6 +154,7 @@ def test_header_width(catalog, tmp_path, width):
     assert search(columns_any=[names[-1]])["matched"] == 1
     if width > 32:
         assert search(columns_any=[names[29]])["uncertain"] == 1
+        assert search(columns_all=[names[29], names[-1]])["uncertain"] == 1
 
 
 @pytest.mark.parametrize("name", ["x" * 129, "a@example.test", "0912-345-678"])

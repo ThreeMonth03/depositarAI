@@ -212,6 +212,22 @@ def test_source_fields_follow_only_the_kept_checks():
             assert "field" not in item
 
 
+def test_a_column_that_the_model_does_not_see_is_not_called_absent():
+    names = [f"欄位{n}" for n in range(20)] + ["鹽度"]
+    file = {"format": "CSV", "name": "測站.csv", "columns": names}
+    record = dataset_input(
+        1,
+        document(IDS[0], resource_context=[{**file, "excerpt": ""}]),
+        conditions(None, None),
+    )
+    [sent] = json.loads(overview.model_input("鹽度與濁度", [record]))[
+        "datasets"
+    ]
+    assert sent["resources"][0]["columns"] == names[:16]
+    assert "鹽度" not in "".join(sent["not_in_record"])
+    assert "濁度" in "".join(sent["not_in_record"])
+
+
 def test_file_descriptions_reach_the_writer_and_the_checks():
     files = [
         (key, "water.csv", words)

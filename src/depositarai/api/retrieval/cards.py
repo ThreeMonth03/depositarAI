@@ -16,7 +16,7 @@ from depositarai.catalog.search_terms import (
     literal_text,
 )
 from depositarai.conditions.predicates import time_relation
-from depositarai.conditions.query import is_map_area
+from depositarai.conditions.query import is_map_area, validate_conditions
 
 from .candidates import SearchHints
 from .facets import FacetLabels
@@ -196,6 +196,7 @@ def _label_cards(
     applied = result["applied_conditions"] or {}
     time = applied.get("time")
     asked = {side: time[side] for side in ("start", "end")} if time else None
+    interval = validate_conditions({"time": asked})["time"] if asked else None
     for card, row in zip(result["cards"], found.rows, strict=True):
         identifier = card["dataset_id"]
         if organization := row["organization_id"]:
@@ -203,7 +204,11 @@ def _label_cards(
         card["condition_status"] = states.get(identifier, "not_checked")
         card["condition_parts"] = parts.get(identifier, {})
         add_card_facts(
-            card, row, metadata.get(identifier, {}), applied.get("place")
+            card,
+            row,
+            metadata.get(identifier, {}),
+            applied.get("place"),
+            interval,
         )
         for resource in card["resource_context"]:
             query.label(resource)

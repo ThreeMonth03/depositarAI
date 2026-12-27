@@ -143,7 +143,10 @@ def absent_words(request: str, dataset: Mapping[str, Any]):
     Across languages the comparison says nothing, so the result is empty.
     """
     # The requested place is a filter, not a word supplied by the publisher.
-    fields = _publisher_fields(dataset)
+    fields = [_publisher_fields(dataset)]
+    for file in dataset.get("resources", ()):
+        if isinstance(file, Preview):
+            fields += file.more_columns
     record = literal_text(_normal(json.dumps(fields, ensure_ascii=False)))
     request = _normal(request).casefold()
     if not _HAN.search(record):

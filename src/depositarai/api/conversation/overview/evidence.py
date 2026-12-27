@@ -54,18 +54,22 @@ def _without_at_signs(text: str):
 
 
 class Preview(dict[str, Any]):
-    """Keep the card's ID outside the dictionary sent to the model."""
+    """Keep the card's ID outside the dictionary sent to the model.
+
+    The model gets 16 column names. The others still say what the file has.
+    """
 
     def __init__(self, resource: Mapping[str, Any]):
+        columns = [
+            clean_publisher_label(column) for column in resource["columns"]
+        ]
         super().__init__(
             name=clean_publisher_label(resource["name"], MAX_FILE_NAME_CHARS),
             format=resource["format"],
-            columns=[
-                clean_publisher_label(column)
-                for column in resource["columns"][:16]
-            ],
+            columns=columns[:16],
             excerpt=clean_publisher_text(resource["excerpt"], 200),
         )
+        self.more_columns = columns[16:]
         self.resource_id: str | None = resource.get("resource_id") or None
 
 

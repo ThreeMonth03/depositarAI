@@ -28,6 +28,7 @@ from tests.support.dataset_fixtures import (
     PLAN,
     REFUSAL_CALLS,
     ConversationFixture,
+    browse_bundle,
     facet_bundle,
 )
 from tests.support.dataset_fixtures import formats as format_state
@@ -122,6 +123,35 @@ def test_publisher_decision_reaches_retrieval(query, role, field, monkeypatch):
         assert any(
             "published by Unknown" in notice for notice in reply.notices
         )
+
+
+def test_count_survives_when_the_combined_filters_cannot_be_saved(monkeypatch):
+    from .test_catalog_counts import BROWSE, in_memory
+
+    monkeypatch.setattr(asyncio, "to_thread", in_memory)
+    backend = ConversationFixture()
+    engine = ConversationEngine(backend.retrieval_settings, backend)
+    bundle = browse_bundle()
+    names = [f"{index}{'水' * 142}" for index in range(8)]
+    state = SearchState(
+        topic="rain",
+        publisher={"include": names[:4], "exclude": names[4:]},
+    )
+    for index, doc in enumerate(bundle.documents):
+        doc.update(title="rain", notes="")
+        row = bundle.condition_metadata[doc["dataset_id"]]
+        row.update(publisher=[names[index]], language=["eng"])
+    engine.search.facets.bundle = bundle
+    backend.plan = {"kind": "count", "roles": {"1": "include"}}
+    request = TurnRequest(
+        query="其中有幾筆是英文資料？", state=state, locale="en"
+    )
+    with patch(f"{BROWSE}.sealed_bundle", return_value=bundle):
+        reply = asyncio.run(engine.turn(request, "count"))
+    assert reply.status == "ok"
+    assert "4 datasets match" in reply.message
+    assert reply.state == state
+    assert reply.count_selection is None
 
 
 class ConversationHTTPTests(ConversationHTTPCase):

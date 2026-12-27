@@ -4,7 +4,7 @@ import asyncio
 import time
 from collections import Counter
 from contextlib import nullcontext
-from types import SimpleNamespace
+from types import MappingProxyType, SimpleNamespace
 from unittest.mock import patch
 
 from depositarai.api.conversation import catalog_answers
@@ -16,6 +16,8 @@ from depositarai.api.shared.admission import FairQueue, ScoreCacheSessionKey
 from depositarai.api.shared.catalog import clear, lookups, public_keys
 from depositarai.api.shared.catalog_limits import MAX_PUBLIC_KEYS
 from depositarai.catalog import embedding
+from depositarai.catalog.errors import BundleError
+from depositarai.eligibility import EligibilityError
 from tests.api.retrieval.test_choice_search import (
     MAP,
     IndexServer,
@@ -56,9 +58,17 @@ class FileReferenceTests(SealedSearch):
         self.filename = "Tide_gauge_2019_v2.csv"
         self.chinese = "施工檢查表_112年7月.pdf"
         names = [
-            ["shared.csv", "shared.csv", "unknown.abc", "folder/a.csv"],
+            [
+                "shared.csv",
+                "shared.csv",
+                "unknown.abc",
+                "folder/a.csv",
+                r"folder\b.csv",
+                ".csv",
+                "rain.2025.csv",
+            ],
             [self.filename, "SHARED.CSV", "臺南.csv", "pair.csv"],
-            [self.chinese, "shared.csv", "pair.csv"],
+            [self.chinese, "shared.csv", "pair.csv", "rain.2024.csv"],
             [],
         ]
         self.publish(
@@ -185,6 +195,17 @@ class FileReferenceTests(SealedSearch):
             )
             self.assertEqual((), self.reference("common.csv"))
 
+    def test_a_fifth_owner_cannot_revive_an_overflowed_filename(self):
+        self.publish(
+            {
+                f"station-{n}": {
+                    "resources": [{"name": "common.csv", "format": "CSV"}]
+                }
+                for n in range(MAX_PUBLIC_KEYS + 2)
+            }
+        )
+        self.assertEqual((), self.reference("common.csv"))
+
     def test_only_the_whole_known_name_resolves(self):
         for query in (
             "find " + self.filename,
@@ -192,12 +213,79 @@ class FileReferenceTests(SealedSearch):
             f"「{self.chinese}」 資料",
             "unknown.abc",
             "folder/a.csv",
+            r"folder\b.csv",
+            ".csv",
             "a.csv",
             "missing.csv",
             "station-0",
         ):
             with self.subTest(query):
                 self.assertEqual((), self.reference(query))
+
+    def test_only_the_complete_base_name_identifies_the_owner(self):
+        self.assertEqual(
+            (self.owners[0],), self.reference('" rain.2025.csv "')
+        )
+        self.assertEqual((self.owners[2],), self.reference("rain.2024.csv"))
+        self.assertEqual((), self.reference("rain.2025.pdf"))
+        index = lookups(self.settings)
+        self.assertIs(index, lookups(self.settings))
+        self.assertIs(index.keys, public_keys(self.settings))
+        self.assertIsInstance(index.files, MappingProxyType)
+
+    def test_a_failed_read_cannot_reveal_file_owners(self):
+        for name, error in (
+            ("lookups", BundleError),
+            ("withdrawals", EligibilityError),
+            ("withdrawals", OSError),
+        ):
+            with (
+                self.subTest(name=name, error=error),
+                patch.object(catalog_answers, name, side_effect=error),
+            ):
+                self.assertEqual((), self.reference(self.filename))
+        with (
+            patch.object(catalog_answers, "lookups", side_effect=TypeError),
+            self.assertRaises(TypeError),
+        ):
+            self.reference(self.filename)
+
+    def test_a_repeat_resolves_only_current_owners(self):
+        def repeat():
+            return self.runner.run(
+                catalog_answers.looked_up(
+                    self.settings, "pair.csv", self.owners[1:3]
+                )
+            )
+
+        self.assertEqual(self.owners[1:3], repeat())
+        with patch.object(
+            catalog_answers,
+            "withdrawals",
+            return_value=SimpleNamespace(ids={self.owners[1]}),
+        ):
+            self.assertEqual([self.owners[2]], repeat())
+
+    def test_count_opens_only_the_file_owners_even_with_a_title_match(self):
+        self.backend.plan = {"kind": "count"}
+        state = SearchState(topic=self.filename)
+        question = TurnRequest(query="How many of these?", state=state)
+        count = self.runner.run(self.engine.turn(question, "count"))
+        self.assertNotIn(
+            "conversation_translate", [op for op, *_ in self.backend.calls]
+        )
+        page = self.runner.run(
+            self.engine.turn(
+                ConditionEditRequest(
+                    state=state,
+                    edit={"op": "repeat"},
+                    count_selection=count.count_selection,
+                ),
+                "page",
+            )
+        )
+        self.assertEqual([self.owners[1]], ids(page))
+        self.assertEqual(count.message, page.followup_notice)
 
     def test_full_queue_still_searches_plainly(self):
         self.engine.slots = FairQueue(waiting=0)

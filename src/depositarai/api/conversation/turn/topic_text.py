@@ -5,7 +5,10 @@ from collections.abc import Iterable, Mapping, Sequence
 from itertools import pairwise
 
 from depositarai.api.conversation import cues
-from depositarai.api.conversation.dates.calendar_masking import QUOTED_TITLE
+from depositarai.api.conversation.dates.calendar_masking import (
+    DATE_CLAUSE,
+    QUOTED_TITLE,
+)
 from depositarai.api.conversation.dates.calendar_ranges import open_bound_parts
 from depositarai.api.conversation.format_wording import (
     _FORMAT_DESCRIPTION,
@@ -26,12 +29,13 @@ from .mentions import Mention
 # is a title, and 那瑪夏區呢 names a place.
 _LINKED_SUBJECT = re.compile(
     r"(?:(?:no|sorry|不[是對对]|打[錯错]了)\s*[,，]\s*)?"
-    r"(?:i\s+meant?\s|我[說说指]的是)\s*(?P<meant>.+?)"
-    r"(?:\s*[,，]\s*(?:not\s|而?不是).+)?"
+    r"(?:i\s+meant?\s|(?:it\s+)?should\s+be\s|我[說说指]的是|[應应][該该]是)"
+    r"\s*(?P<meant>.*?)"
+    r"(?:才[對对])?(?:\s*[,，]\s*(?:not\s|而?不是).+)?"
     r"|(?:no|sorry|不[是對对]|打[錯错]了)\s*[,，]\s*(?P<corrected>.+)"
     r"|(?:and\s+)?(?:(?:search|look)\s+for\s+|find\s+)?"
     r"(?P<instead>.+?)\s+instead\s*[?？]*"
-    r"|(?:改[找查看成]|[換换]成)\s*(?P<switched>.+)"
+    r"|(?:改[找查看成]|[換换]成|switch\s+to\s)\s*(?P<switched>.+)"
     r"|(?:what|how)\s+about\s+(?P<about>.+?)\s*[?？]*"
     r"|(?:and|also)\s+(?P<also>.+?)\s*[?？]"
     r"|(?P<too>.+?),?\s+(?-i:too)\s*[?？]*"
@@ -43,7 +47,24 @@ _LINKED_SUBJECT = re.compile(
 def linked_subject(text: str | None):
     """Return the subject of a correction or of a link to the last search."""
     match = _LINKED_SUBJECT.fullmatch(text) if text else None
+    if match and match["meant"]:
+        return switched_words(match["meant"]) or match["meant"]
     return match[match.lastgroup] if match and match.lastgroup else text
+
+
+def corrected_words(query: str):
+    """Return what "I meant" or 應該是 puts in place of the last subject."""
+    match = _LINKED_SUBJECT.fullmatch(query)
+    return match["meant"] if match else None
+
+
+def switched_words(corrected: str):
+    """Return what a later clause asks for: 應該是水下噪音，改找海龜."""
+    for clause in DATE_CLAUSE.split(corrected)[1:]:
+        match = _LINKED_SUBJECT.fullmatch(clause.strip())
+        if match and match.lastgroup in {"instead", "switched"}:
+            return match[match.lastgroup]
+    return None
 
 
 _PREPOSITION = re.compile(r"\b(?:around|as|at|for|from|in|of)\s+$", re.I)

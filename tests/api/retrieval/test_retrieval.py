@@ -787,6 +787,33 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(ValidationError):
                 RetrievalResponse.model_validate(item)
 
+    async def test_files_of_the_year_survive_reranking_and_fallback(self):
+        conditions = {"time": {"start": "2023", "end": "2023"}}
+        self.backend.retrieval = report("氣候", count=5, conditions=conditions)
+        row = self.backend.retrieval["results"][4]
+        names = ["氣候_2021.csv", "氣候_2023.csv", "氣候_2022-2024.csv"]
+        row["resource_context"] = [
+            csv_context(row["url"], key, name, ["時間", "氣候"])
+            for key, name in zip(IDS[4:7], names, strict=True)
+        ]
+        for ranking in (self.backend.rerank, BackendFailure("unavailable")):
+            self.backend.rerank = ranking
+            search = await self.search(conditions=conditions)
+            card = next(
+                item
+                for item in search["cards"]
+                if item["dataset_id"] == IDS[4]
+            )
+            public = PublicCard.model_validate(card)
+            # An open page of the last version refuses previews out of order.
+            self.assertEqual(
+                names, [file.name for file in public.resource_context]
+            )
+            self.assertEqual([1], public.resource_context[1].matching_columns)
+            self.assertEqual(
+                names[1:], [file.name for file in public.matched_resources]
+            )
+
     async def test_resource_context_survives_rerank_and_fallback(self):
         self.backend.retrieval = report("氣候", count=5)
         row = self.backend.retrieval["results"][4]

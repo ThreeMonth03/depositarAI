@@ -1,6 +1,7 @@
 """Change the search in force by a message that has only conditions."""
 
 from collections.abc import Awaitable, Callable
+from itertools import product
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
@@ -572,6 +573,34 @@ class ConditionMessageTests(ConversationHTTPCase):
                 self.assertEqual(
                     SearchState().model_dump(), value["changes"]["removed"]
                 )
+
+    def test_a_correction_changes_only_what_it_names(self):
+        before = {"topic": "高雄港的船舶噪音", "place": "prefer:64000"}
+        year = {"time": {"start": "2020", "end": "2020"}}
+        noise = {"topic": "underwater noise"}
+        for query, subject, changed in (
+            ("應該是水下噪音", "水下噪音", {"topic": "水下噪音"}),
+            ("應該是 2020 年", None, year),
+            ("It should be underwater noise", noise["topic"], noise),
+            ("I meant 2020", None, year),
+        ):
+            for kind, topic in product(
+                ("refine", "replace", "new_search"), (subject, query)
+            ):
+                with self.subTest(query, kind=kind, topic=topic):
+                    self.backend.plan = {
+                        "kind": kind,
+                        "topic": topic,
+                        "roles": {"1": "include"} if "time" in changed else {},
+                    }
+                    status, _, value = self.outcome(query, before)
+                    self.assertEqual("ok", status)
+                    self.assertEqual(
+                        SearchState.model_validate(
+                            before | changed
+                        ).model_dump(),
+                        value["state"],
+                    )
 
     def test_a_subject_that_ends_the_conditions_says_so(self):
         for query, topic in (

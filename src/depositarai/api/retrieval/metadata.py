@@ -76,6 +76,14 @@ _LINK_OR_EMAIL = re.compile(
     r"|(?<![^\s@])[^\s@]++@[^\s@]++"
     r"|(?<![a-z0-9+.-])([0-9+.-]++)[a-z][a-z0-9+.-]*+://\S++"
 )
+# A short label such as 雨量: or "2. Air temperature:". A Chinese label has no
+# space, and one can stand before it. An English one starts a line or sentence.
+_LABEL_AT_END = re.compile(
+    r"(?i)(?:(?:^|(?<=[\s.。;!?]))(?:\d{1,2}[.)、]\s*)?"
+    r"(?=\S*[\u3400-\u9fff])[^\s.。;!?:]{1,10}"
+    r"|(?:^|(?<=[\n.。;!?]))[^\S\n]*(?:\d{1,2}[.)、]\s*)?"
+    r"[a-z0-9 ,/&'()-]{1,20}):\s*$"
+)
 _BOILERPLATE = frozenset(
     (
         "無",
@@ -328,17 +336,44 @@ def add_row_descriptions(
             context["one_row"] = sentence
 
 
+def _names_period(
+    file: Mapping[str, Any],
+    modified: str | None,
+    interval: tuple[int, int] | None,
+):
+    # A preview's URL is a landing page ending in a UUID, not a filename.
+    return bool(interval) and file_matches_period(
+        {"name": file["name"]}, modified, interval
+    )
+
+
+def period_links(
+    contexts: Sequence[Mapping[str, Any]],
+    modified: str | None,
+    interval: tuple[int, int],
+):
+    """Link the previews of the requested years, which a page shows first.
+
+    The previews themselves stay in the order of their IDs. A page that was
+    opened before a release refuses any other order.
+    """
+    return [
+        {field: file[field] for field in ("name", "format", "url")}
+        for file in contexts
+        if _names_period(file, modified, interval)
+    ]
+
+
 def _archived_extract(
     contexts: Sequence[Mapping[str, Any]],
     modified: str | None,
     interval: tuple[int, int] | None,
 ):
-    if interval:
-        contexts = sorted(
-            contexts,
-            key=lambda file: file_matches_period(file, modified, interval),
-            reverse=True,
-        )
+    contexts = sorted(
+        contexts,
+        key=lambda file: _names_period(file, modified, interval),
+        reverse=True,
+    )
     for entry in contexts:
         text = _display_text(
             "、".join(entry["columns"]),
@@ -352,9 +387,23 @@ def _archived_extract(
     return ""
 
 
+def _without_link_labels(text: str):
+    """Drop each label that has only a link behind it.
+
+    The card shows no links, so 雨量: https://… would leave a bare 雨量:.
+    """
+    text = unicodedata.normalize("NFKC", text)
+    parts: list[str] = []
+    end = 0
+    for link in _LINK_OR_EMAIL.finditer(text):
+        parts += _LABEL_AT_END.sub(" ", text[end : link.start()]), link[0]
+        end = link.end()
+    return "".join(parts) + text[end:]
+
+
 def _process_step(document: Mapping[str, Any], metadata: Mapping[str, Any]):
     return _independent_text(
-        metadata.get("process_step"),
+        _without_link_labels(metadata.get("process_step") or ""),
         DISPLAY_STRING_LIMITS["process_step"],
         document["title"],
     )

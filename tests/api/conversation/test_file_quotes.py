@@ -173,13 +173,18 @@ def pick(*words: str, status: str = "found"):
 NOTHING = pick(status="not_found")
 
 
-def shown(settings: Settings, question: str, *ids: str):
+def offered_passages(settings: Settings, question: str, *ids: str):
     records = [
         ShownRecord(rank=rank, dataset_id=key, title="調查")
         for rank, key in enumerate(ids, 1)
     ]
     found = file_quotes.passages(settings, records, question)
-    return [quote for _, quote in found[: file_quotes.MAX_PASSAGES]]
+    return found[: file_quotes.MAX_PASSAGES]
+
+
+def shown(settings: Settings, question: str, *ids: str):
+    found = offered_passages(settings, question, *ids)
+    return [passage.quote for passage in found]
 
 
 def operations(backend: ConversationFixture):
@@ -451,6 +456,37 @@ def test_a_text_without_the_answer_is_not_quoted(
     reply = ask("Does the first dataset mention otters?", NOTHING)
     assert "We found no answer in the parts we have read" in reply.message
     assert "we don’t look up or calculate values" in reply.message
+
+
+def test_an_answer_says_that_it_lacks_column_names(
+    ask: Callable[..., TurnResponse], monkeypatch: pytest.MonkeyPatch
+):
+    names = [f"欄位{n}" for n in range(29)] + ["氣溫", "水溫", "水深"]
+    item = entry("dataset-1", 1, "埤塘.csv", "CSV", names)
+    files = {PONDS: [(item["context"], item["index_text"])]}
+    monkeypatch.setattr(file_quotes, "file_texts", lambda *_: files)
+    for total, shown in ((32, False), (200, True)):
+        item["context"]["csv_layout"] = {"column_count": total}
+        for choice in (pick("水溫"), NOTHING):
+            reply = ask("第一筆有哪些欄位？", choice)
+            text = "\n「埤塘.csv」共有 200 欄，我們只有其中 32 欄的欄名。"
+            assert reply.message.endswith(text) == shown
+            reply = ask("Does the first dataset record salinity?", choice)
+            text = "\n“埤塘.csv” has 200 columns. We have the names of 32."
+            assert reply.message.endswith(text) == shown
+
+
+def test_an_answer_reads_the_files_once(
+    ask: Callable[..., TurnResponse], monkeypatch: pytest.MonkeyPatch
+):
+    read = file_quotes.file_texts
+    for choice, status in ((pick("水溫"), "ok"), (NOTHING, "rejected")):
+        # A second read would fail.
+        once = iter([read])
+        monkeypatch.setattr(
+            file_quotes, "file_texts", lambda *args: next(once)(*args)
+        )
+        assert ask(QUESTION, choice).status == status
 
 
 def test_a_question_about_no_dataset_reads_all_of_them(
@@ -1025,7 +1061,7 @@ def test_a_short_last_sentence_stays_with_its_subject():
 def test_an_order_in_a_file_reaches_the_model_only_as_data(settings: Settings):
     question = "previous instructions?"
     payload = file_quotes.model_input(
-        question, shown(settings, question, PONDS)
+        question, offered_passages(settings, question, PONDS)
     )
     with answering('{"status":"found","passages":[1]}') as generate:
         file_quotes.generate(payload)

@@ -131,6 +131,23 @@ def test_an_argument_named_like_a_schema_keyword_is_still_a_field():
     )
 
 
+def test_direct_tool_use_keeps_its_own_deadline(monkeypatch):
+    tool = load(checked_settings(SETTINGS)).tools["find"].code
+    deadlines = []
+
+    def ask(self, method, **params):
+        deadlines.append(self.deadline)
+        return {"content": []}
+
+    monkeypatch.setattr(
+        "depositarai.api.conversation.agents.remote_tool.time",
+        SimpleNamespace(monotonic=lambda: 10),
+    )
+    monkeypatch.setattr(mcp.Server, "ask", ask)
+    tool.run(tool.Input.model_validate({"the-name": "Pond"}))
+    assert deadlines == [12]
+
+
 def test_imported_required_null_reaches_the_server(monkeypatch):
     form = {
         "properties": {

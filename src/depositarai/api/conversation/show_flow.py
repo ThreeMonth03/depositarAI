@@ -25,6 +25,10 @@ _ENTRIES = {
     "message": "A visitor sends a message",
     "edit": "A visitor changes a filter",
 }
+_LABELS = {
+    "agents": "site has agents",
+    "scope": "subject model (scope)",
+}
 # GitHub needs room for the two lines of a title, and one look at night too.
 _HEAD = """---
 config:
@@ -54,7 +58,9 @@ def picture(
     steps: Steps, summary: Steps, words: Mapping[str, str] | None = None
 ) -> str:
     say = (words or {}).get
-    draw = _Picture(lambda text: say(text, text).replace('"', "'"))
+    draw = _Picture(
+        lambda text: say(text, _LABELS.get(text, text)).replace('"', "'")
+    )
     draw.door("reply", "Results or an answer")
     for name, step in steps.items():
         for entry in step.entries:
