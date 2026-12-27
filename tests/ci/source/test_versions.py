@@ -185,15 +185,6 @@ def test_playwright_image_matches_the_locked_test_runner():
         assert entry["version"] == version
         assert entry["integrity"].startswith("sha512-")
 
-    config = yaml.safe_load((ROOT / ".github/dependabot.yml").read_text())
-    assert "playwright" in config["multi-ecosystem-groups"]
-    members = {
-        item["package-ecosystem"]: item["patterns"]
-        for item in config["updates"]
-        if item.get("multi-ecosystem-group") == "playwright"
-    }
-    assert members == {"npm": ["@playwright/test"], "docker": [repository]}
-
 
 def test_dependabot_updates_every_folder_with_pins():
     config = yaml.safe_load((ROOT / ".github/dependabot.yml").read_text())

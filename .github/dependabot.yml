@@ -1,17 +1,9 @@
 version: 2
-multi-ecosystem-groups:
-  playwright:
-    schedule:
-      interval: monthly
-    labels: [dependencies, "area:frontend", "priority:P3"]
-    rebase-strategy: disabled
 # A dependency joins the first group that names it. An update that a person must
 # finish, or that waits for a release of its own, has its own group, so that the
 # others don't wait for it.
 updates:
   - package-ecosystem: npm
-    multi-ecosystem-group: playwright
-    patterns: ["@playwright/test"]
     directories:
       - /web
       - /scripts/ci/source/jscpd
@@ -31,10 +23,14 @@ updates:
     rebase-strategy: disabled
     labels: [dependencies, "area:frontend", "priority:P3"]
     groups:
+      # The npm package and the image must have the same version, so a person puts
+      # the two updates into one pull request.
+      playwright:
+        applies-to: version-updates
+        patterns: ["@playwright/test"]
       npm:
         applies-to: version-updates
         patterns: ["*"]
-        exclude-patterns: ["@playwright/test"]
 
   - package-ecosystem: github-actions
     directory: /
@@ -51,8 +47,6 @@ updates:
         patterns: ["*"]
 
   - package-ecosystem: docker
-    multi-ecosystem-group: playwright
-    patterns: ["mcr.microsoft.com/playwright"]
     directories:
       - /deploy/docker/api
       - /deploy/docker/ci
@@ -95,7 +89,7 @@ updates:
       interval: monthly
     cooldown:
       default-days: 7
-    open-pull-requests-limit: 2
+    open-pull-requests-limit: 3
     rebase-strategy: disabled
     labels: [dependencies, "area:deployment", "priority:P3"]
     groups:
@@ -103,10 +97,12 @@ updates:
       models:
         applies-to: version-updates
         patterns: [ollama/ollama, pytorch/pytorch]
+      playwright:
+        applies-to: version-updates
+        patterns: [mcr.microsoft.com/playwright]
       docker:
         applies-to: version-updates
         patterns: ["*"]
-        exclude-patterns: ["mcr.microsoft.com/playwright"]
 
   - package-ecosystem: uv
     directory: /dependencies

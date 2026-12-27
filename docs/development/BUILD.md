@@ -44,11 +44,6 @@ vulnerabilities in all Python packages.
 
 **A program.** Change version, address and checksum in `tools.env`.
 
-**Playwright.** Check the npm lock and the `playwright-base` tag in
-`deploy/docker/ci/Dockerfile` together. Dependabot groups the two updates.
-The CI image takes Chromium from that digest, and the nginx and Anubis tests
-run the same image. If only one version changes, wait for its match.
-
 **A package of the operating system.** There are two kinds of lists:
 
 - `[ci]` has exact versions from one dated snapshot of Ubuntu. Change the date and the versions
@@ -69,6 +64,7 @@ Dependabot can't change these, because each of them stands in more than one file
 | Python, Node, uv | `tools.env` and every `FROM` line that uses them |
 | Ubuntu | The base of the CI image, the `[ci]` list, and in `tools.env` the address of Python and the Docker packages |
 | nginx | `deploy/docker/web-nginx/Dockerfile` and `deploy/edge-tls/vm.compose.json` |
+| Playwright | `@playwright/test` in `web/`, and the image `playwright-base` in `deploy/docker/ci/Dockerfile`, which brings Chromium. Dependabot opens one pull request for each. Put both into one, because each fails alone. |
 | Java | The Temurin pin in both the extractor and CI Dockerfiles. Change the major version only between long-term releases. |
 | Redis | The base image, after you have read the comment about old files |
 
