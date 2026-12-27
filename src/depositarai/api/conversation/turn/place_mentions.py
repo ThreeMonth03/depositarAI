@@ -69,7 +69,9 @@ def _place_mentions(
     named = {**beside, **named}
     occurrences = _place_occurrences(text, words, tokens, named)
     # A repeated name has one mention but can still end a list.
-    spans = sorted(span for matches in occurrences.values() for span in matches)
+    spans = sorted(
+        span for matches in occurrences.values() for span in matches
+    )
     for name, keys in named.items():
         # "In English" can look like an unknown place.
         if not keys and is_language_name(name):
