@@ -80,7 +80,7 @@ export function wholeUnits(
   return [start, end];
 }
 
-function timeLabel(time: NonNullable<SearchState["time"]>, spoken = false) {
+function timeLabel(time: NonNullable<SearchState["time"]>) {
   const m = getMessages();
   const [start, end] = wholeUnits(time.start, time.end);
   if (start === null)
@@ -89,15 +89,16 @@ function timeLabel(time: NonNullable<SearchState["time"]>, spoken = false) {
   if (end === null) return m.startsFrom(startLabel);
   const endLabel = m.calendarDate(end);
   if (startLabel === endLabel) return startLabel;
-  if (spoken) return m.timeline.range(startLabel, endLabel);
   if (start.length === 4 && end.length === 4) return m.yearRange(start, end);
   return m.dateRange(startLabel, endLabel);
 }
 
-export function coverageLabel(
-  { start, end, status, source }: TemporalCoverage,
-  spoken = false,
-): string | undefined {
+export function coverageLabel({
+  start,
+  end,
+  status,
+  source,
+}: TemporalCoverage): string | undefined {
   const m = getMessages();
   if (status === "absent" || status === "invalid") return undefined;
   if (status === "partial")
@@ -106,7 +107,7 @@ export function coverageLabel(
       : end !== null
         ? m.coverageMissingStart(m.calendarDate(end))
         : undefined;
-  const label = timeLabel({ start, end }, spoken);
+  const label = timeLabel({ start, end });
   return source === "title" ? m.coverageFromTitle(label) : label;
 }
 

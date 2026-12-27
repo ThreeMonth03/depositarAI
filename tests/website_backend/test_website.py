@@ -3390,10 +3390,9 @@ class WebAdmissionTests(unittest.IsolatedAsyncioTestCase):
             "/api/session", json={"extensions": 0}, headers=headers
         )
         self.assertEqual(200, response.status_code)
-        self.assertEqual(
-            {"extensions": 1, "expires_in": 1801},
-            response.json()["extension"],
-        )
+        extension = response.json()["extension"]
+        self.assertEqual(1, extension["extensions"])
+        self.assertAlmostEqual(1801, extension["expires_in"])
         self.assertEqual([], self.upstream.calls)
 
     async def test_distress_reply_is_read_once_by_the_sending_attempt(self):

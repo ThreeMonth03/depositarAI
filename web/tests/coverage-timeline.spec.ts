@@ -101,7 +101,7 @@ test("a keyboard jump opens a folded duplicate at its original rank", async ({
   await expect(list.locator(".overview-status")).toBeVisible();
   const timeline = list.locator(".coverage-timeline");
   const row = timeline.getByRole("button", {
-    name: "3, River stations 1950 to 2020",
+    name: "3. River stations 1950–2020",
     exact: true,
   });
   await expect(row).toBeHidden();
@@ -151,7 +151,7 @@ test("load more recalculates the years and counts all loaded cards", async ({
   const toggle = timeline.locator("summary");
   await expect(toggle).toContainText("10 datasets");
   await toggle.click();
-  await expect(timeline).toContainText("2020 to 2025 (from title)");
+  await expect(timeline).toContainText("2020–2025 (from title)");
   await page.route("**/api/turn", (route) =>
     reply(route, results({ cards, relevant_count: 10 })),
   );
@@ -162,7 +162,7 @@ test("load more recalculates the years and counts all loaded cards", async ({
   await expect(timeline.getByRole("button")).toHaveCount(20);
   await expect(timeline.locator(".coverage-years")).toHaveText(/1900.*2025/);
   await expect(timeline.getByRole("button").nth(10)).toContainText(
-    "11, Water quality station 11",
+    "11. Water quality station 11",
   );
 });
 

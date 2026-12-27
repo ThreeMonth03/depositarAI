@@ -9,6 +9,11 @@
   overflow-wrap: anywhere;
 }
 
+/* The heading above it already keeps its distance. */
+.result-note:first-child {
+  margin-block-start: 0;
+}
+
 .result-expiry,
 .result-extended {
   grid-column: 1 / -1;

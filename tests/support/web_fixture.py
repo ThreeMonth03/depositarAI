@@ -492,6 +492,9 @@ class Backend(ConversationFixture):
         self.slot = slot
         self.built = built
         self.catalog_metadata = metadata
+        # Without a translation the page calls each search incomplete.
+        self.english = {"topic_en": ["test translation"]}
+        self.translation = {"topic_zh": "測試譯文"}
 
     async def call(self, operation, payload, timeout):
         if operation == "scope":

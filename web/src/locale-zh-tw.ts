@@ -349,7 +349,6 @@ const zhTW = (site: string, siteTitle: string) => ({
   timeline: {
     summary: (count: number) => `比較涵蓋期間 · ${String(count)} 筆資料集`,
     missing: (count: number) => `日期不明 · ${String(count)} 筆`,
-    range: (start: string, end: string) => `${start}至${end}`,
   },
   endOfList: "清單到這裡結束。",
   noConfirmedConditions: "沒有結果能確認符合條件",

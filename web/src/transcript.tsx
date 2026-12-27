@@ -78,10 +78,12 @@ function TurnHeading({
   source,
   current,
   view,
+  headingControls,
 }: {
   source: SearchMessage;
   current: boolean;
   view?: ResultView;
+  headingControls: ReactNode;
 }) {
   const m = useMessages();
   const state = (source.savedSearch ?? source.result)?.state;
@@ -102,6 +104,7 @@ function TurnHeading({
         {detail && <span className="sr-only">{m.headingDetail(detail)}</span>}
       </h2>
       {view && <ResultNavigation view={view} />}
+      {headingControls}
     </div>
   );
 }
@@ -256,14 +259,16 @@ function TurnLabel({
   source,
   current,
   view,
+  headingControls,
 }: {
   source: SearchMessage;
   current: boolean;
   view?: ResultView;
+  headingControls: ReactNode;
 }) {
   const m = useMessages();
   if (source.role === "assistant")
-    return <TurnHeading source={source} current={current} view={view} />;
+    return <TurnHeading {...{ source, current, view, headingControls }} />;
   return source.text ? (
     <div className="message-label">{m.yourSearch}</div>
   ) : null;
@@ -275,6 +280,7 @@ function TurnBody({
   current,
   earlier,
   restore,
+  headingControls,
   controls,
   showHelpNote,
   hasEarlierResults,
@@ -286,7 +292,8 @@ function TurnBody({
   current: boolean;
   earlier?: SearchMessage;
   restore: boolean;
-  controls: ReactNode;
+  headingControls?: ReactNode;
+  controls?: ReactNode;
   showHelpNote: boolean;
   hasEarlierResults: boolean;
   disabled: boolean;
@@ -299,7 +306,7 @@ function TurnBody({
       {source.expandedResults && (
         <p className="transcript-action">{expansionLabel(source, m)}</p>
       )}
-      <TurnLabel source={source} current={current} view={view} />
+      <TurnLabel {...{ source, current, view, headingControls }} />
       {showHelpNote && <HelpNote />}
       {text && <p className="message-text">{text}</p>}
       {restore && earlier && (
@@ -474,10 +481,12 @@ export function Transcript({
     return messages.find((item) => item.searchVersion === version);
   }
 
+  /** A reply has its controls beside the heading, a question below its text. */
   function controls(source: SearchMessage) {
     const copy = copyControls(source, turns, helpReply, literal);
-    if (source !== turns.latestQuestion) return copy;
-    return (
+    if (source.role === "assistant") return { headingControls: copy };
+    if (source !== turns.latestQuestion) return { controls: copy };
+    const edit = (
       <div className="question-actions">
         {copy}
         <EditQuestion
@@ -487,6 +496,7 @@ export function Transcript({
         />
       </div>
     );
+    return { controls: edit };
   }
 
   function turn(source: SearchMessage, position: number) {
@@ -509,7 +519,7 @@ export function Transcript({
             source={source}
             view={view}
             current={current}
-            controls={controls(source)}
+            {...controls(source)}
             earlier={earlier}
             restore={!!earlier && goesBack(earlier)}
             showHelpNote={source === helpReply}

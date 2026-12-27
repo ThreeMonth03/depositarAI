@@ -16,7 +16,7 @@ export function CoverageTimeline({
   reveal: (id: string) => void;
 }) {
   const m = useMessages();
-  if (!cards.length) return null;
+  if (cards.length < 2) return null;
   const axis = coverageAxis(cards.map((card) => card.temporal_coverage));
 
   const row = (index: number, mark?: (typeof axis.marks)[number]) => {
@@ -33,9 +33,9 @@ export function CoverageTimeline({
         }}
       >
         <span lang={textLanguage(card, title)}>
-          {rank}, {title}
+          {rank}. {title}
         </span>
-        <span>{coverageLabel(period, true) ?? m.timeGaps[period.status]}</span>
+        <span>{coverageLabel(period) ?? m.timeGaps[period.status]}</span>
         {mark && (
           <span className="coverage-track" aria-hidden="true">
             <span
@@ -52,7 +52,7 @@ export function CoverageTimeline({
   };
 
   return (
-    <details className="coverage-timeline result-context">
+    <details className="coverage-timeline">
       <summary>{m.timeline.summary(cards.length)}</summary>
       {"first" in axis && (
         <div className="coverage-years">

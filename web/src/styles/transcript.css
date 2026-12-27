@@ -54,7 +54,7 @@
 
 .turn-heading {
   width: fit-content;
-  margin-block-start: 0;
+  margin: 0;
   color: var(--accent);
   scroll-margin-block-start: var(--space-3);
 }

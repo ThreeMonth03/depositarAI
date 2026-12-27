@@ -1,8 +1,5 @@
-.coverage-timeline summary {
-  min-height: var(--target);
-  padding-block: var(--space-2);
-  color: var(--accent);
-  font-weight: 650;
+.coverage-timeline[open] {
+  flex-basis: 100%;
 }
 
 .coverage-timeline button,

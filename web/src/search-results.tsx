@@ -740,6 +740,7 @@ function ResultFilters({
   topic,
   conditionEditor,
   onJump,
+  children,
 }: {
   search: Search;
   words: TurnResult["search_words"];
@@ -748,6 +749,7 @@ function ResultFilters({
   topic: string | null;
   conditionEditor?: ConditionEditor;
   onJump?: () => void;
+  children: ReactNode;
 }) {
   const m = useMessages();
   const counts = mapCounts(search, sections);
@@ -771,7 +773,10 @@ function ResultFilters({
           appliedCount={appliedCount}
         />
       )}
-      {words && <SearchWords words={words} />}
+      <div className="result-disclosures">
+        {words && <SearchWords words={words} />}
+        {children}
+      </div>
       {conditionEditor?.notice}
       {sections.keywordOnly && search.cards.length > 0 && (
         <p className="result-context">{m.keywordSearchNotice}</p>
@@ -941,13 +946,14 @@ export function Results({
         topic={topic}
         conditionEditor={conditionEditor}
         onJump={cards.length ? jumpToFirstCard : undefined}
-      />
+      >
+        <CoverageTimeline
+          key={anchor}
+          {...{ cards, anchor }}
+          reveal={revealCard}
+        />
+      </ResultFilters>
       {relax}
-      <CoverageTimeline
-        key={`${anchor}-years`}
-        {...{ cards, anchor }}
-        reveal={revealCard}
-      />
       <ResultList
         key={anchor}
         cards={cards}

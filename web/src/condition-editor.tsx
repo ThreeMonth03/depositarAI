@@ -839,143 +839,145 @@ export function ConditionToolbar({
         }
       }}
     >
-      <div
-        className="conditions"
-        role={
-          appliedCount === chips.length && appliedCount > 0
-            ? "group"
-            : undefined
-        }
-        aria-label={
-          appliedCount === chips.length && appliedCount > 0
-            ? m.appliedFilters
-            : undefined
-        }
-      >
-        {topic && (
-          <span className="condition-chip search-topic">
-            <span className="sr-only">{m.topicLabel}</span>
-            {topic}
-          </span>
-        )}
-        {chips.map(({ group, label, descriptions, id: key }, index) => {
-          const box = group === "place" && placeBox;
-          const editable = key && canEdit(group, box);
-          const openChip = editor?.source === "chip" && editor.id === key;
-          return (
-            <span className="condition-group" key={group}>
-              {index > 0 && (
-                <span className="condition-join">{m.andFilter}</span>
-              )}
-              <span
-                className="condition-chip condition-control"
-                title={descriptions.join(m.detailSeparator)}
-              >
-                {editable ? (
-                  <button
-                    type="button"
-                    aria-label={m.modifyCondition(label())}
-                    aria-expanded={openChip}
-                    aria-controls={openChip ? id : undefined}
-                    disabled={disabled}
-                    onClick={(event) =>
-                      open(event.currentTarget, {
-                        group: group as Editor["group"],
-                        id: key,
-                        source: "chip",
-                      })
-                    }
-                  >
-                    {label()}
-                  </button>
-                ) : (
-                  <span aria-hidden="true">{label()}</span>
-                )}
-                {descriptions.map((description) => (
-                  <span className="applied-item sr-only" key={description}>
-                    {description}
-                  </span>
-                ))}
-                {key && !box && (
-                  <button
-                    className="condition-remove"
-                    type="button"
-                    aria-label={m.removeCondition(label())}
-                    disabled={disabled}
-                    onClick={() => {
-                      if (!openChip && finishFirst()) return;
-                      void onEdit({ op: "remove", id: key }, (messages) =>
-                        messages.removeCondition(label()),
-                      );
-                    }}
-                  >
-                    ×
-                  </button>
-                )}
-              </span>
-            </span>
-          );
-        })}
-      </div>
-      <button
-        type="button"
-        ref={filtersTrigger}
-        className="condition-action filter-disclosure"
-        aria-expanded={filtersOpen}
-        aria-controls={filtersId}
-        onClick={() => {
-          if (filtersOpen && trigger.current?.closest(".filter-actions")) {
-            if (finishFirst()) return;
-            setEditor(null);
+      <div className="condition-row">
+        <div
+          className="conditions"
+          role={
+            appliedCount === chips.length && appliedCount > 0
+              ? "group"
+              : undefined
           }
-          setFiltersOpen(!filtersOpen);
-        }}
-      >
-        {m.filters}
-        {appliedCount > 0 && <span>{m.appliedCount(appliedCount)}</span>}
-        <span className="disclosure-caret" aria-hidden="true">
-          ▾
-        </span>
-      </button>
-      <div className="filter-actions" id={filtersId}>
-        {filterButton(m.timeFilter, "time", tools.ids.time)}
-        {filterButton(m.areaFilter, "place", tools.ids.place)}
-        {filterButton(m.formatFilter, "formats_include")}
-        {tools.max_catalog_values && (
-          <>
-            {offered(commonFields).map(catalogButton)}
-            {others.length > 0 && (
-              <button
-                type="button"
-                ref={moreTrigger}
-                className="condition-action more-conditions"
-                aria-expanded={moreOpen}
-                aria-controls={moreId}
-                onClick={() => {
-                  const field = editor && catalogField(editor.group);
-                  if (
-                    moreOpen &&
-                    editor?.source === "filter" &&
-                    field &&
-                    !staysVisible(field)
-                  ) {
-                    if (finishFirst()) return;
-                    setEditor(null);
-                  }
-                  setMoreOpen(!moreOpen);
-                }}
-              >
-                {m.moreConditions}{" "}
-                <span className="disclosure-caret" aria-hidden="true">
-                  ▾
+          aria-label={
+            appliedCount === chips.length && appliedCount > 0
+              ? m.appliedFilters
+              : undefined
+          }
+        >
+          {topic && (
+            <span className="condition-chip search-topic">
+              <span className="sr-only">{m.topicLabel}</span>
+              {topic}
+            </span>
+          )}
+          {chips.map(({ group, label, descriptions, id: key }, index) => {
+            const box = group === "place" && placeBox;
+            const editable = key && canEdit(group, box);
+            const openChip = editor?.source === "chip" && editor.id === key;
+            return (
+              <span className="condition-group" key={group}>
+                {index > 0 && (
+                  <span className="condition-join">{m.andFilter}</span>
+                )}
+                <span
+                  className="condition-chip condition-control"
+                  title={descriptions.join(m.detailSeparator)}
+                >
+                  {editable ? (
+                    <button
+                      type="button"
+                      aria-label={m.modifyCondition(label())}
+                      aria-expanded={openChip}
+                      aria-controls={openChip ? id : undefined}
+                      disabled={disabled}
+                      onClick={(event) =>
+                        open(event.currentTarget, {
+                          group: group as Editor["group"],
+                          id: key,
+                          source: "chip",
+                        })
+                      }
+                    >
+                      {label()}
+                    </button>
+                  ) : (
+                    <span aria-hidden="true">{label()}</span>
+                  )}
+                  {descriptions.map((description) => (
+                    <span className="applied-item sr-only" key={description}>
+                      {description}
+                    </span>
+                  ))}
+                  {key && !box && (
+                    <button
+                      className="condition-remove"
+                      type="button"
+                      aria-label={m.removeCondition(label())}
+                      disabled={disabled}
+                      onClick={() => {
+                        if (!openChip && finishFirst()) return;
+                        void onEdit({ op: "remove", id: key }, (messages) =>
+                          messages.removeCondition(label()),
+                        );
+                      }}
+                    >
+                      ×
+                    </button>
+                  )}
                 </span>
-              </button>
-            )}
-            <div className="other-conditions" id={moreId}>
-              {others.map(catalogButton)}
-            </div>
-          </>
-        )}
+              </span>
+            );
+          })}
+        </div>
+        <button
+          type="button"
+          ref={filtersTrigger}
+          className="condition-action filter-disclosure"
+          aria-expanded={filtersOpen}
+          aria-controls={filtersId}
+          onClick={() => {
+            if (filtersOpen && trigger.current?.closest(".filter-actions")) {
+              if (finishFirst()) return;
+              setEditor(null);
+            }
+            setFiltersOpen(!filtersOpen);
+          }}
+        >
+          {m.filters}
+          {appliedCount > 0 && <span>{m.appliedCount(appliedCount)}</span>}
+          <span className="disclosure-caret" aria-hidden="true">
+            ▾
+          </span>
+        </button>
+        <div className="filter-actions" id={filtersId}>
+          {filterButton(m.timeFilter, "time", tools.ids.time)}
+          {filterButton(m.areaFilter, "place", tools.ids.place)}
+          {filterButton(m.formatFilter, "formats_include")}
+          {tools.max_catalog_values && (
+            <>
+              {offered(commonFields).map(catalogButton)}
+              {others.length > 0 && (
+                <button
+                  type="button"
+                  ref={moreTrigger}
+                  className="condition-action more-conditions"
+                  aria-expanded={moreOpen}
+                  aria-controls={moreId}
+                  onClick={() => {
+                    const field = editor && catalogField(editor.group);
+                    if (
+                      moreOpen &&
+                      editor?.source === "filter" &&
+                      field &&
+                      !staysVisible(field)
+                    ) {
+                      if (finishFirst()) return;
+                      setEditor(null);
+                    }
+                    setMoreOpen(!moreOpen);
+                  }}
+                >
+                  {m.moreConditions}{" "}
+                  <span className="disclosure-caret" aria-hidden="true">
+                    ▾
+                  </span>
+                </button>
+              )}
+              <div className="other-conditions" id={moreId}>
+                {others.map(catalogButton)}
+              </div>
+            </>
+          )}
+        </div>
       </div>
       {picker()}
       {jumpButton()}

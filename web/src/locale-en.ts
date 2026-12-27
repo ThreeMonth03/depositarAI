@@ -361,12 +361,9 @@ const en = (site: string, siteTitle: string): Messages => ({
   catalogVersion: (version: string) => `Catalog version: ${version}`,
   loadMoreResults: "Load more results",
   timeline: {
-    summary: (count: number) => {
-      const noun = count === 1 ? "dataset" : "datasets";
-      return `Compare time periods · ${String(count)} ${noun}`;
-    },
+    summary: (count: number) =>
+      `Compare time periods · ${String(count)} datasets`,
     missing: (count: number) => `Dates missing or unclear · ${String(count)}`,
-    range: (start: string, end: string) => `${start} to ${end}`,
   },
   endOfList: "That’s the end of the list.",
   noConfirmedConditions: "No results could be confirmed against the filters",

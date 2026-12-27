@@ -1,11 +1,19 @@
-.search-words {
+/* What opens here gets the whole width of the row. */
+.result-disclosures {
   position: relative;
-  font-size: var(--text-sm);
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--space-5);
   margin-block-end: var(--space-3);
+  font-size: var(--text-sm);
   overflow-wrap: anywhere;
 }
 
-.search-words > summary {
+.result-disclosures:empty {
+  display: none;
+}
+
+.result-disclosures summary {
   width: fit-content;
   padding-block: var(--space-2);
   color: var(--accent);
