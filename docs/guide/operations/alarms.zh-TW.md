@@ -244,7 +244,7 @@ kubectl --namespace "$SITE_NAMESPACE" logs "$pod" --previous
 
 ### Half or more of edge turn responses are 5xx
 
-**意思。** 連續兩分鐘，至少一半的搜尋得到伺服器錯誤。夜間訪客較少時，兩次錯誤就可能觸發。
+**意思。** 連續兩分鐘，入口記錄的搜尋回應至少有一半的 HTTP 狀態碼是 5xx。即使請求沒有到達網站伺服器，入口也會計入這次回應。夜間訪客較少時，兩次錯誤就可能觸發告警。
 
 **是否緊急？** 如果你自己搜尋也失敗，須立即處理。
 
@@ -487,4 +487,4 @@ AI 摘要使用另一個請求 `POST /api/overview`。它的 `overview` 紀錄�
 
 [完成設定](alarms-by-e-mail.zh-TW.md)之前，告警只會顯示在 Grafana 中。該頁也說明如何傳送測試告警，以及如何更換 ping key。
 
-<!-- English: 3e1d0b1d28a2 -->
+<!-- English: a82deb4f613f -->

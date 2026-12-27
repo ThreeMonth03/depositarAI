@@ -307,8 +307,9 @@ maintenance page](release.md#show-the-maintenance-page) until the refresh has en
 
 ### Half or more of edge turn responses are 5xx
 
-**What it means.** For two minutes, at least half of the searches got an error of the server. At
-night, two such answers can be enough.
+**What it means.** For two minutes, at least half of the recorded search responses at the entry
+had a 5xx status. The entry counts HTTP responses even when the request never reaches the website.
+At night, two such answers can be enough.
 
 **Is it urgent?** Yes, if your own search fails too.
 

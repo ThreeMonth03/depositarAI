@@ -395,6 +395,7 @@ def observe_turn(
     Without a sink there is no record. The entry still needs the outcome to
     block visitors who send several unsafe questions.
     """
+    # The website starts here after validation and stops before queuing.
     started = time.monotonic()
     event = TurnEvent(request_id, session_id, question, scope_override)
     try:
