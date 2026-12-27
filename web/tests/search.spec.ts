@@ -132,24 +132,37 @@ test("only plain, uncancelled Enter submits after a missing end", async ({
   expect((await turn).postDataJSON().query).toBe("水質");
 });
 
-test("blur clears a missing end and Enter reads past stale React text", async ({
-  page,
-}) => {
-  await page.goto("/");
-  const box = page.getByRole("textbox", { name: "搜尋或追問" });
-  await box.focus();
-  await box.dispatchEvent("compositionstart");
-  await box.blur();
-  await box.focus();
-  const turn = page.waitForRequest("**/api/turn");
-  await box.evaluate((input: HTMLTextAreaElement) => {
-    input.value = "水";
-    input.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
-    );
+for (const checking of [false, true]) {
+  test(`blur clears a missing end and Enter reads past stale React text ${checking ? "during" : "after"} the access check`, async ({
+    page,
+  }) => {
+    const gate = Promise.withResolvers<void>();
+    await page.route("**/api/access", async (route) => {
+      await gate.promise;
+      await route.fallback();
+    });
+    await page.goto("/");
+    const box = page.getByRole("textbox", { name: "搜尋或追問" });
+    await expect(page.locator(".access-status")).toBeVisible();
+    if (!checking) {
+      gate.resolve();
+      await composerReady(page);
+    }
+    await box.focus();
+    await box.dispatchEvent("compositionstart");
+    await box.blur();
+    await box.focus();
+    const turn = page.waitForRequest("**/api/turn");
+    await box.evaluate((input: HTMLTextAreaElement) => {
+      input.value = "水";
+      input.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+      );
+    });
+    gate.resolve();
+    expect((await turn).postDataJSON().query).toBe("水");
   });
-  expect((await turn).postDataJSON().query).toBe("水");
-});
+}
 
 test("composer keeps multiline and composing input until plain Enter", async ({
   page,
