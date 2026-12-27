@@ -1,6 +1,5 @@
 """Apply the planner's roles to the committed search."""
 
-import re
 import unicodedata
 from collections import defaultdict
 from collections.abc import Collection, Iterable, Mapping, Sequence
@@ -11,13 +10,8 @@ from itertools import pairwise
 from typing import Literal
 
 from depositarai.api.conversation import cues
-from depositarai.api.conversation.dates.calendar_masking import QUOTED_TITLE
-from depositarai.api.conversation.dates.calendar_ranges import open_bound_parts
 from depositarai.api.conversation.format_wording import (
-    _FORMAT_DESCRIPTION,
-    _FORMAT_SCOPE,
     _OR,
-    FORMAT_LABEL,
 )
 from depositarai.api.conversation.notices import (
     ambiguous_place_notice,
@@ -28,11 +22,9 @@ from depositarai.api.conversation.notices import (
     unset_choice_notice,
 )
 from depositarai.api.conversation.places.matching import (
-    _nearest_as_nearby,
     resolve_area,
     supported_anchor,
 )
-from depositarai.api.conversation.places.names import names_feature
 from depositarai.api.conversation.wire.catalog_edits import Group
 from depositarai.api.conversation.wire.types import (
     PLACE_FIELDS,
@@ -64,16 +56,17 @@ from .roles import (
     holds,
     keeps,
 )
+from .topic_text import (
+    NAMED_ROLES,
+    copied_in,
+    named_in,
+    without_conditions,
+    without_name,
+    without_place_name,
+    without_signed_lists,
+)
 from .wording import YEARLESS
 
-_PREPOSITION = re.compile(r"\b(?:around|as|at|for|from|in|of)\s+$", re.I)
-# The words that exclude a place leave the topic with it.
-_EXCEPT = re.compile(
-    r"(?:除了|排除|不是|不要|不含|\b(?:except(?:\s+for)?|excluding|outside"
-    r"(?:\s+of)?|other\s+than|not\s+in))\s*$",
-    re.I,
-)
-_OUTSIDE = re.compile(r"^\s*[以之]外(?:的)?")
 # "order" sorts the results without limiting them. A notice names the rest:
 # "topic" and "text" only look for the phrase, "text" because no filter can
 # hold the place, and "ended" ends a limit that the search cannot exclude.
@@ -81,8 +74,6 @@ Edit = tuple[Mention, str]
 Placement = Literal["state", "topic", "text", "ended", "order", "notice"]
 _NOT_EXCLUDED = {"time", "place"}
 _CHOICES = {choice.name: choice for choice in CHOICES}
-# The topic keeps the phrase, even when its role is not applied.
-_NAMED_ROLES = {"topic", "unsure"}
 # The other conditions are one field each.
 _KEPT_NAMES = {"time": ("time", "unapplied_time"), "place": PLACE_FIELDS}
 
@@ -123,7 +114,7 @@ def apply_roles(
         return _applied(state, slots, requested_roles, {}, needs_topic=True)
     topic = unicodedata.normalize("NFKC", topic or "")
     topic = _without_waivers(topic, slots, requested_roles, state.topic)
-    topic = _without_signed_lists(topic, slots, requested_roles)
+    topic = without_signed_lists(topic, slots, requested_roles)
     usable_roles = _settled_roles(slots, requested_roles, state, topic)
     base, applied = _base(state, kind, slots, usable_roles)
     draft, edited = _with_conditions(base, slots, usable_roles)
@@ -199,7 +190,7 @@ def _without_waivers(
         for key, mention in slots.items()
         if mention.cue in {"any", "keep"} and roles.get(key) != "topic"
     ]
-    return _without_conditions(topic, waived, (), subject)
+    return without_conditions(topic, waived, (), subject)
 
 
 def _settled_roles(
@@ -222,7 +213,7 @@ def _settled_roles(
     for key, mention in slots.items():
         if mention.field in {"formats", "extensions"} and (
             "topic" in allowed_roles(mention, state)
-            and any(_copied(mention, topic, texts, state.topic, inside=True))
+            and any(copied_in(mention, topic, texts, state.topic, inside=True))
         ):
             agrees = usable_roles.get(key, "topic") == "topic"
             usable_roles[key] = "topic" if agrees else "unsure"
@@ -268,7 +259,7 @@ def _with_conditions(
         chosen = {
             key: (slots[key], role)
             for key, role in usable_roles.items()
-            if slots[key].field == field and role not in _NAMED_ROLES
+            if slots[key].field == field and role not in NAMED_ROLES
         }
         chosen = _beside_kept(_without_superseded(chosen))
         edits = [edit for edit in chosen.values() if edit[1] != "keep"]
@@ -311,9 +302,9 @@ def _subject(
     current: str,
 ):
     """Leave the conditions out of the topic, apart from the named ones."""
-    named = [key for key, role in usable_roles.items() if role in _NAMED_ROLES]
+    named = [key for key, role in usable_roles.items() if role in NAMED_ROLES]
     named += loose
-    return _without_conditions(
+    return without_conditions(
         topic,
         [mention for key, mention in slots.items() if key not in named],
         [slots[key].text for key in named],
@@ -331,7 +322,7 @@ def without_area(
     """
     for mention in read_mentions(topic) if topic else ():
         if mention.text not in given and _ends_with(mention, area):
-            topic = _without_name(topic, mention.text)
+            topic = without_name(topic, mention.text)
     return cues._EDGE_FILLER.sub("", " ".join(topic.split()))
 
 
@@ -402,7 +393,7 @@ def _placements(
     """Say where the search holds each mention that it uses."""
     kept: dict[str, Placement] = {**in_force, **dict.fromkeys(loose, "text")}
     for key, role in usable_roles.items():
-        if role == "topic" and _named_in(slots[key].text, draft.topic):
+        if role == "topic" and named_in(slots[key].text, draft.topic):
             kept[key] = "topic"
     # A period answers how new the data must be, so it replaces the order.
     if not (draft.time or draft.unapplied_time):
@@ -540,31 +531,14 @@ def without_open_names(state: SearchState):
     )
 
 
-def without_place_name(topic: str, name: str):
-    """Remove just the chosen phrase, leaving other names in the subject."""
-    return cues._EDGE_FILLER.sub(
-        "", " ".join(_without_name(topic, name).split())
-    )
-
-
 def _ends_with(mention: Mention, area: str | None):
     codes = {value.partition(":")[2] for value in mention.values}
     ends = codes == {area.partition(":")[2]} if area else len(codes) != 1
     return ends and names_place(mention)
 
 
-def _without_name(topic: str, name: str):
-    for match in reversed([*_occurrences(name, topic)]):
-        before, after = _around(topic, match, "place")
-        if not (
-            names_feature(topic, match.span()) or re.match(r"\w(?!\w)", after)
-        ):
-            topic = f"{before} {after}"
-    return topic
-
-
 def _with_place_names(subject: str, names: Iterable[str]):
-    missing = [name for name in names if not _named_in(name, subject)]
+    missing = [name for name in names if not named_in(name, subject)]
     return " ".join([*missing, subject]).strip()[:MAX_QUERY_CHARS]
 
 
@@ -888,125 +862,3 @@ _EDITS = {
     },
     "place": _edit_place,
 }
-
-
-def _occurrences(text: str, topic: str):
-    """Find the text as whole words; Han text has no word boundaries."""
-    before = r"(?<![a-z0-9])" if text[:1].isascii() else ""
-    after = r"(?![a-z0-9])" if text[-1:].isascii() else ""
-    text = re.sub("[臺台]", "[臺台]", re.escape(text))
-    return re.finditer(before + text + after, topic, re.I)
-
-
-def _named_in(text: str, topic: str):
-    return any(True for _ in _occurrences(text, topic))
-
-
-def _without_conditions(
-    topic: str,
-    conditions: Sequence[Mention],
-    named: Sequence[str],
-    subject: str,
-):
-    """Drop the numbered conditions that the planner copied into the topic."""
-    original = topic
-    topic, boundary = _nearest_as_nearby(topic)
-    shift = len(topic) - len(original)
-    # Work from the right so that removing a condition leaves earlier
-    # offsets intact. A planner's own topic has no question offsets.
-    for mention in reversed(conditions):
-        if mention.source != original:
-            continue
-        at = mention.span[0]
-        if at >= boundary:
-            at += shift
-        for match in _copied(mention, topic, named, subject):
-            if match.start() == at:
-                before, after = _around(topic, match, mention.field)
-                topic = f"{before} {after}"
-                break
-    # Match again each time, because nearby words go with a condition.
-    while copied := [
-        (match, mention.field)
-        for mention in conditions
-        if mention.source != original
-        for match in _copied(mention, topic, named, subject)
-    ]:
-        before, after = _around(topic, *copied[-1])
-        topic = f"{before} {after}"
-    return cues._EDGE_FILLER.sub("", " ".join(topic.split()))
-
-
-def _without_signed_lists(
-    topic: str, slots: Mapping[str, Mention], roles: Mapping[str, str]
-):
-    """A connector between two filters belongs to neither subject."""
-    original = topic
-    conditions = [
-        item
-        for key, item in slots.items()
-        if roles.get(key, "unsure") not in _NAMED_ROLES
-    ]
-    for first, last in reversed(list(pairwise(conditions))):
-        if first.run != last.run or first.source != original:
-            continue
-        start, end = first.span[1], last.span[0]
-        if (
-            first.signed
-            or last.signed
-            or FORMAT_LABEL.search(original[: first.span[0]])
-        ):
-            topic = topic[:start] + " " * (end - start) + topic[end:]
-    return topic
-
-
-def _copied(
-    mention: Mention,
-    topic: str,
-    named: Sequence[str],
-    subject: str = "",
-    *,
-    inside: bool = False,
-):
-    """Find the phrase outside titles and named phrases, or inside a name.
-
-    The place in 台中港 belongs to the topic even when it is also a condition,
-    but 台中公廁 after a search for 公廁 only names the place.
-    """
-    kept = [match.span() for match in QUOTED_TITLE.finditer(topic)]
-    for phrase in named:
-        kept += [match.span() for match in _occurrences(phrase, topic)]
-    joined = (r"\s?" if mention.text.isascii() else "") + r"(?!的)\w"
-    for match in _occurrences(mention.text, topic):
-        after = topic[match.end() :]
-        name = (
-            mention.field != "time"
-            and not mention.signed
-            and mention.cue not in {"any", "keep", "latest", "exclude"}
-            and after.strip() != subject
-            and re.match(joined, after)
-            and _around(topic, match, mention.field)[1] == after
-        )
-        owned = any(a <= match.start() and match.end() <= b for a, b in kept)
-        if not owned and bool(name) == inside:
-            yield match
-
-
-def _around(topic: str, match: re.Match[str], field: str):
-    """Return the topic on both sides of a condition and its bound words."""
-    before, after = topic[: match.start()], topic[match.end() :]
-    if field == "time":
-        prefix, suffix = open_bound_parts(before, after)
-        before = before[: prefix.start()] if prefix else before
-        after = after[suffix.end() :] if suffix else after
-        after = after.removeprefix("的")
-    elif field == "place":
-        located = cues.without_distance(before + match[0])
-        before = _EXCEPT.sub("", located.removesuffix(match[0]))
-        after = _OUTSIDE.sub("", cues.without_distance(after))
-    else:
-        if field == "formats":
-            before = FORMAT_LABEL.sub("", before)
-        noun = rf"\s*{_FORMAT_SCOPE}|{_FORMAT_DESCRIPTION}"
-        after = re.sub(noun, "", after, count=1, flags=re.I)
-    return _PREPOSITION.sub("", before), after
