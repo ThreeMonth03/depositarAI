@@ -304,6 +304,13 @@ def test_an_ordinary_file_failure_breaks_the_streak(site, files):
     assert refresh_status.last_refresh()["files_nights"] == 1
 
 
+def test_a_skipped_night_breaks_the_streak(site):
+    stopped = {"status": "unchanged", "files": {"stopped_by": "reader_failed"}}
+    site.refresh(stopped)
+    site.refresh(stopped, night=2)
+    assert refresh_status.last_refresh()["files_nights"] == 1
+
+
 @pytest.mark.parametrize("quiet", [{"status": "deferred"}, DUPLICATE])
 def test_second_quiet_night_in_a_row_alerts(site, quiet):
     site.refresh({"status": "refreshed"})

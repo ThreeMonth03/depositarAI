@@ -11,6 +11,7 @@ from depositarai.operations.deployment.refresh import promotion, recovery
 from depositarai.operations.deployment.refresh import record as journal
 from depositarai.operations.deployment.refresh import run as refresh
 from depositarai.operations.deployment.refresh import status as refresh_status
+from depositarai.operations.deployment.refresh.timing import ROLLBACK_RESERVE
 
 
 class PromotionTests(unittest.TestCase):
@@ -31,6 +32,9 @@ class PromotionTests(unittest.TestCase):
         self.save = Mock()
 
     def test_retry_only_the_final_write(self):
+        self.cluster.switch.return_value = "switch-id"
+        self.state["rejected"] = "c" * 64
+        self.state["restored_slot"] = "old"
         self.save.side_effect = [OSError, None]
         promotion.promote(
             self.cluster,
@@ -44,6 +48,73 @@ class PromotionTests(unittest.TestCase):
         self.assertEqual(2, self.save.call_count)
         self.cluster.switch.assert_called_once()
         self.assertEqual(self.pending, self.state["active"])
+        self.assertEqual(self.active, self.state["previous"])
+        self.assertEqual(
+            {"slot": "new", "id": "switch-id"}, self.state["catalog_switch"]
+        )
+        self.assertNotIn("restored_slot", self.state)
+        self.assertNotIn("rejected", self.state)
+        self.assertTrue(journal.rejected(self.state, "c" * 64))
+        self.assertEqual(100 - ROLLBACK_RESERVE, self.cluster.deadline)
+
+    def test_return_rejects_the_catalog_that_was_left(self):
+        self.state["returning"] = 1
+        promotion.promote(
+            self.cluster,
+            self.cfg,
+            self.state,
+            self.save,
+            self.cluster.service.return_value,
+            100,
+            self.progress,
+        )
+        self.assertEqual("new", self.state["restored_slot"])
+        self.assertEqual(self.active["bundle_id"], self.state["rejected"])
+        self.assertIsNone(journal.rollback_catalog(self.state))
+
+    def test_failed_return_preserves_rejections_and_restores_the_route(self):
+        self.state.update(
+            returning=1, rejected="c" * 64, rejected_catalogs=["d" * 64]
+        )
+        self.save.side_effect = [OSError, OSError, None]
+        with self.assertRaises(OSError):
+            promotion.promote(
+                self.cluster,
+                self.cfg,
+                self.state,
+                self.save,
+                self.cluster.service.return_value,
+                100,
+                self.progress,
+            )
+        self.assertEqual(self.active, self.state["active"])
+        self.assertEqual(["d" * 64], self.state["rejected_catalogs"])
+        self.assertEqual("c" * 64, self.state["rejected"])
+        self.assertEqual(100, self.cluster.deadline)
+        self.assertEqual("commit", self.progress.stage)
+        self.assertNotIn("pending", self.state)
+
+    def test_journal_must_belong_to_this_service_and_switch(self):
+        service = {
+            "metadata": {"uid": "one", "annotations": {journal.SWITCH: "2"}},
+            "spec": {"selector": {journal.SLOT: "old"}},
+        }
+        self.state["catalog_switch"] = {"slot": "old", "id": "2"}
+        journal.require_current(self.state, service)
+        for changed in (
+            {"service_uid": "another"},
+            {"catalog_switch": {"slot": "old", "id": "1"}},
+        ):
+            with self.assertRaises(journal.RefreshStateError):
+                journal.require_current(self.state | changed, service)
+
+    def test_a_second_switch_keeps_a_rejected_catalog_unavailable(self):
+        self.state["rejected"] = self.active["bundle_id"]
+        self.state["rejected_catalogs"] = [self.active["bundle_id"]]
+        journal.resume(self.state)
+        self.assertEqual(
+            [self.active["bundle_id"]], self.state["rejected_catalogs"]
+        )
 
     def test_a_failed_commit_keeps_the_verified_route(self):
         self.save.side_effect = OSError

@@ -91,6 +91,26 @@ def _ids(page):
     return [card.dataset_id for card in page.cards]
 
 
+def test_a_failed_place_lookup_cannot_show_the_whole_catalog():
+    catalog = _catalog([(["CSV"], None, None, False)])
+    with (
+        _sealed(catalog),
+        patch.object(periods, "area_members", side_effect=ValueError),
+    ):
+        for source in ("map", None):
+            state = SearchState(
+                browse=True, place="county:67000", place_source=source
+            )
+            request = ConditionEditRequest(state=state, edit={"op": "repeat"})
+            page = periods.browse_search(
+                SETTINGS, request, state, "a" * 32, None
+            )
+            if source == "map":
+                assert page is None
+            else:
+                assert page is not None and not page.cards
+
+
 def _groups(catalog, filters):
     state = SearchState(browse=True, formats=filters)
     page = _page(catalog, state)

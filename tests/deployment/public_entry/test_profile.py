@@ -148,9 +148,16 @@ class PublicEntryTests(unittest.TestCase):
         tightened = routes(tightened_quotas=ceilings)
         nginx = entry(tightened_quotas=ceilings)["antibot-nginx.conf"]
         self.assertIn(f"set $entry_open '{MODE_OPEN_FILE}';", nginx)
-        for route in ("turn", "session-create"):
+        for route, counts in (
+            ("turn", "10, 30, 150"),
+            ("session-create", "5, 20, 500"),
+        ):
             functions = tightened[route]["plugins"]["serverless-post-function"]
-            self.assertIn(MODE_OPEN_FILE, "\n".join(functions["functions"]))
+            source = "\n".join(functions["functions"])
+            self.assertIn(MODE_OPEN_FILE, source)
+            self.assertIn("local counts = {" + counts + "}", source)
+            if route == "turn":
+                self.assertIn("'X-Depositar-Turn-Limit', '10'", source)
             for plugin in ("limit-count", "depositar-quota-refund"):
                 self.assertEqual(
                     original[route]["plugins"][plugin],

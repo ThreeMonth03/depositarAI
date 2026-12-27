@@ -464,6 +464,18 @@ class VisibilityTests(unittest.TestCase):
             dict.fromkeys(catalog, visibility.PRIVATE), self.listed()
         )
 
+    def test_fractional_missing_limit_rounds_up(self):
+        catalog = {
+            f"00000000-0000-4000-8000-{n:012d}": str(n) for n in range(1001)
+        }
+        with patch.object(
+            watchdog, "catalog_datasets", return_value=datasets(catalog)
+        ):
+            names = list(catalog.values())[21:]
+            report = self.check(names, [visibility.PRIVATE] * 21)
+        self.assertEqual("checked", report["status"])
+        self.assertEqual(21, len(self.listed()))
+
     def test_unreadable_approvals_dont_keep_a_private_dataset(self):
         path = Path(self.root, difference.FILE)
         for content, mode in (
@@ -586,9 +598,27 @@ class VisibilityTests(unittest.TestCase):
             report = self.check(CATALOG.values(), [visibility.PUBLIC])
             self.assertEqual(1, report["waiting_for_refresh"])
             self.assertEqual({IDS[0]: visibility.PRIVATE}, self.listed())
-        self.active["fetched_at"] = 301
-        self.check(CATALOG.values(), [visibility.PUBLIC])
+        self.active["fetched_at"] = clock.return_value
+        restored = self.check(CATALOG.values(), [visibility.PUBLIC])
+        self.assertEqual(0, restored["waiting_for_refresh"])
         self.assertEqual({}, self.listed())
+
+    def test_manual_decision_clears_the_waiting_report(self):
+        self.check(["second", "third"], [visibility.PRIVATE])
+        self.check(CATALOG.values(), [visibility.PUBLIC])
+        watchdog.run({"root": self.root}, watchdog.WITHDRAW, IDS[0])
+        self.assertEqual("", self.configmap["data"]["visibility_waiting"])
+        self.assertEqual({IDS[0]: "manual"}, self.listed())
+
+    def test_a_new_name_before_the_cursor_needs_its_own_check(self):
+        with patch.object(withdrawals, "MAX_CONFIRMATIONS", 1):
+            self.check(["third"], [visibility.PUBLIC])
+            renamed = {**CATALOG, IDS[0]: "renamed"}
+            with patch.object(
+                watchdog, "catalog_datasets", return_value=datasets(renamed)
+            ):
+                self.check(["third"], [visibility.PRIVATE])
+        self.assertEqual({IDS[0]: visibility.PRIVATE}, self.listed())
 
     def test_list_reports_public_datasets_waiting_without_checking_again(self):
         config = {"root": self.root}
@@ -1016,6 +1046,27 @@ def test_a_damaged_catalog_is_a_cause_too(withdraw, tmp_path, monkeypatch):
     )
     # Nobody knows whether it fits the catalog, so nobody can download it.
     assert not older.exists()
+
+
+def test_a_stale_switch_refuses_the_check(monkeypatch):
+    service = {
+        "metadata": {"uid": "one", "annotations": {journal.SWITCH: "new"}},
+        "spec": {"selector": {journal.SLOT: "first"}},
+    }
+    cluster = Mock()
+    cluster.service.return_value = service
+    cluster.endpoints.return_value = [cluster.target.return_value]
+    cluster.version.return_value = {"catalog_manifest_sha256": "a" * 64}
+    cluster.get.return_value = {"spec": {}}
+    state = {
+        "service_uid": "one",
+        "active": {"slot": "first", "manifest": "a" * 64},
+        "catalog_switch": {"slot": "first", "id": "old"},
+    }
+    monkeypatch.setattr(journal, "read_record", lambda _: state)
+    monkeypatch.setattr(watchdog, "withdrawal_list", lambda _: "list")
+    with pytest.raises(journal.RefreshStateError):
+        watchdog.routed_inputs(cluster, {}, 0, command=watchdog.CHECK)
 
 
 def test_the_handbook_has_an_answer_for_each_cause():

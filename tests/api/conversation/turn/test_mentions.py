@@ -1415,6 +1415,11 @@ def test_reads_file_values_and_their_wording(query, expected):
         ("mid Taiwan hot springs", [("mid Taiwan", (), "")]),
         ("高屏溪", []),
         ("取消宜蘭限制", [("宜蘭", (f"county:{YILAN}",), "remove")]),
+        ("不要拿掉花蓮", [("花蓮", (f"county:{HUALIEN}",), "keep")]),
+        (
+            "新竹附近的道路",
+            [("新竹", ("county:10004", "county:10018"), "nearby")],
+        ),
         ("那附近的溫泉", [("附近", (), "nearby")]),
         ("宜蘭附近的溫泉", [("宜蘭", (f"county:{YILAN}",), "nearby")]),
         ("springs near Yilan", [("Yilan", (f"county:{YILAN}",), "nearby")]),

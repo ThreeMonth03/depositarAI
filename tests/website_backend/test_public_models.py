@@ -39,6 +39,7 @@ class PublicModelTests(unittest.TestCase):
         session = {
             "token": "a" * 43,
             "version": 0,
+            "extensions": 0,
             "expires_in": 1800,
             "max_turns": 20,
             "trace": {
@@ -54,12 +55,14 @@ class PublicModelTests(unittest.TestCase):
             "session", session, request=SimpleNamespace(data=old, headers={})
         )
         self.assertEqual(reply["trace"]["capture_status"], "visitor_limit")
+        self.assertNotIn("extensions", reply)
         self.assertEqual(
             reply["trace"]["notice_version"], old["notice_version"]
         )
         self.assertIsNone(reply["trace"]["test_session_id"])
         current = public_reply("session", session)
         self.assertEqual(current["trace"]["capture_status"], "network_limit")
+        self.assertEqual(0, current["extensions"])
 
     def test_condition_id_can_be_omitted_but_cannot_be_null(self):
         model = PublicConditionIds.model_validate({})

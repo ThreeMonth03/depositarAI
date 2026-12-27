@@ -494,3 +494,10 @@ def test_a_derived_value_only_fills_a_gap():
     assert language.values({"inferred_language": None}) == ()
     publisher = next(item for item in CHOICES if item.name == "publisher")
     assert publisher.values({"publisher": (), **derived}) == ()
+
+
+def test_catalog_labels_keep_plain_text_and_reserve_group_names():
+    licence = next(item for item in CHOICES if item.name == "licence")
+    assert licence.declared_labels(
+        {"license_id": ("  Sea   &amp;  Land ", "A\tB", "open")}
+    ) == {"Sea & Land"}
