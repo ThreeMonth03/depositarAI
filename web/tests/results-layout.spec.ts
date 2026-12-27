@@ -10,6 +10,35 @@ import {
   search as askForData,
 } from "./english-fixture";
 
+for (const failed of [true, false]) {
+  test(`a name without another form shows a warning only on failure: ${failed}`, async ({
+    page,
+  }) => {
+    await fixture(page, (route) =>
+      reply(route, {
+        ...results({ cards: [], relevant_count: null }),
+        search_words: {
+          your_words: "NASA",
+          translation: null,
+          also_looked_for: [],
+          preferred_place: [],
+          translation_unavailable: failed,
+          missing_phrases: [],
+        },
+      }),
+    );
+    await page.goto("/?lang=en");
+    await askForData(page, "NASA");
+    await searchEnded(page);
+    await expect(page.getByText(/couldn’t be translated/)).toHaveCount(
+      failed ? 1 : 0,
+    );
+    await expect(
+      page.getByRole("button", { name: "Try this search again" }),
+    ).toHaveCount(failed ? 1 : 0);
+  });
+}
+
 test("search words open over the results without moving them", async ({
   page,
 }) => {

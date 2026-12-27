@@ -105,8 +105,14 @@ class Search(MessagePiece[PlannedSearch]):
         if turn.settings.literal_search or planned.reference:
             text = RetrievalText(query=planned.state.topic)
             return await _rank(turn, planned, text, None)
-        text = await _subject_text(turn, planned.state)
-        return await _rank(turn, planned, text, turn.request.message)
+        text, failed = await _subject_text(turn, planned.state)
+        return await _rank(
+            turn,
+            planned,
+            text,
+            turn.request.message,
+            translation_failed=failed,
+        )
 
 
 class LiteralSearch(Search):
@@ -137,6 +143,8 @@ async def _rank(
     planned: PlannedSearch,
     text: RetrievalText,
     message: str | None,
+    *,
+    translation_failed: bool = False,
 ):
     request, state = turn.request, planned.state
     if planned.search_words:
@@ -185,7 +193,7 @@ async def _rank(
         text,
         ranked,
         prefixes,
-        translate=not turn.settings.literal_search and not planned.reference,
+        translation_failed=translation_failed,
         missing=await missing_phrases(
             turn.settings, message or state.topic, text.query
         ),
@@ -306,7 +314,8 @@ def _edited_text(
 
 async def _subject_text(
     turn: TurnContext, state: SearchState
-) -> RetrievalText:
+) -> tuple[RetrievalText, bool]:
+    """Keep failure distinct from a successful answer with no other form."""
     request = turn.request
     if isinstance(request, ConditionEditRequest):
         saved = request.retrieval_text or RetrievalText(query=state.topic)
@@ -317,17 +326,20 @@ async def _subject_text(
             and not request.previous_dataset_ids
             and not (saved.query_zh or saved.query_en)
         ):
-            forms = await topic_forms(turn, state.topic) or ()
-            if needs_translation(state.topic):
-                return saved.model_copy(
-                    update={"query_zh": next(iter(forms), None)}
-                )
-            return saved.model_copy(update={"query_en": list(forms)})
-        return _edited_text(request, state, saved)
-    forms = await topic_forms(turn, state.topic) or ()
+            forms = await topic_forms(turn, state.topic)
+            update = (
+                {"query_zh": next(iter(forms or ()), None)}
+                if needs_translation(state.topic)
+                else {"query_en": list(forms or ())}
+            )
+            return saved.model_copy(update=update), forms is None
+        return _edited_text(request, state, saved), False
+    forms = await topic_forms(turn, state.topic)
     if needs_translation(state.topic):
-        return subject_text(state, next(iter(forms), None), [])
-    return subject_text(state, None, forms)
+        text = subject_text(state, next(iter(forms or ()), None), [])
+    else:
+        text = subject_text(state, None, forms or ())
+    return text, forms is None
 
 
 async def topic_forms(turn: TurnContext, topic: str):

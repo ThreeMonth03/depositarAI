@@ -103,7 +103,7 @@ class PlainSearch(MessagePiece[NoPlan]):
             retrieval,
             retrieval,
             {},
-            translate=False,
+            translation_failed=False,
             missing=await missing_phrases(turn.settings, text, text),
         )
         return "reply", turn.response(

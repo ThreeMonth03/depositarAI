@@ -982,6 +982,31 @@ def test_search_words_with_a_preferred_place(monkeypatch):
     assert words["also_looked_for"] == ["WQ", "W Q"]
 
 
+@pytest.mark.parametrize(
+    ("topic", "failed"),
+    [("NASA", False), ("iNaturalist", False), ("NASA", True)],
+)
+def test_search_words_distinguish_no_other_form_from_failure(
+    monkeypatch, topic, failed, caplog
+):
+    monkeypatch.setattr(asyncio, "to_thread", in_memory)
+    backend = ConversationFixture()
+    backend.plan = {"kind": "new_search", "topic": topic}
+    backend.translation = {"topic_zh": topic}
+    if failed:
+        backend.fail = "conversation_translate"
+    backend.retrieval = report(topic, count=0)
+    engine = ConversationEngine(SETTINGS, backend)
+    reply = asyncio.run(engine.turn(TurnRequest(query=topic), "test"))
+    assert reply.status == "ok"
+    assert not reply.search.cards
+    words = reply.model_dump()["search_words"]
+    assert words["translation"] is None
+    assert words["translation_unavailable"] is failed
+    assert ("conversation_translation_failed" in caplog.text) is failed
+    assert "conversation_translate" in reply.timing_ms
+
+
 def test_search_words_follow_the_recall_limit(monkeypatch):
     monkeypatch.setattr(asyncio, "to_thread", in_memory)
     backend = ConversationFixture()
@@ -994,7 +1019,7 @@ def test_search_words_follow_the_recall_limit(monkeypatch):
     words = reply.model_dump()["search_words"]
     assert words["your_words"] == topic
     assert reply.status == "ok"
-    assert words["translation_unavailable"]
+    assert not words["translation_unavailable"]
 
 
 @pytest.mark.parametrize(
