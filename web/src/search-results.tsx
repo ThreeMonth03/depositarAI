@@ -863,7 +863,8 @@ export function Results({
   const topic = result.status === "ok" ? result.state.topic : null;
   const guarded: SubmitEdit = async (edit, label) => {
     if (!conditionEditor) return false;
-    if (finishFirst(panel.current)) return false;
+    // Removing every filter settles the chosen one as well.
+    if (edit.op !== "topic_only" && finishFirst(panel.current)) return false;
     return conditionEditor.onEdit(edit, label);
   };
   const relax = view.canRelax && (
