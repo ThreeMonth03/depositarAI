@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+
 import type { ConditionGroup } from "./api/turn";
 import { countyNames, licenceText } from "./card-facts";
 import type { ConditionChip, SubmitEdit } from "./condition-editor";
@@ -92,25 +94,55 @@ function Rephrase({
   onRelax,
   disabled,
   showHint,
+  children,
 }: {
-  onRelax?: () => void;
+  onRelax?: (edited?: string) => void;
   disabled?: boolean;
   showHint: boolean;
+  children: ReactNode;
 }) {
   const m = useMessages();
   if (!onRelax) return null;
   return (
     <div className="relax-conditions" role="group" aria-label={m.editQuery}>
       {showHint && <p>{m.rephraseHint}</p>}
+      {children}
       <button
         className="condition-action"
         type="button"
         disabled={disabled}
-        onClick={onRelax}
+        onClick={() => {
+          onRelax();
+        }}
       >
         {m.editQuery}
       </button>
     </div>
+  );
+}
+
+function RemoveQuotes({
+  question,
+  disabled,
+  onRelax,
+}: {
+  question?: string;
+  disabled?: boolean;
+  onRelax?: (edited?: string) => void;
+}) {
+  const m = useMessages();
+  if (!question || !onRelax) return null;
+  return (
+    <button
+      className="condition-action"
+      type="button"
+      disabled={disabled}
+      onClick={() => {
+        onRelax(question);
+      }}
+    >
+      {m.removeQuotes}
+    </button>
   );
 }
 
@@ -122,6 +154,7 @@ export function RelaxConditions({
   disabled,
   onEdit,
   onRelax,
+  unquotedQuestion,
 }: {
   choices: Choice[];
   topicOnlyOffer?: PublicFilterSuggestion;
@@ -129,15 +162,19 @@ export function RelaxConditions({
   topic: string | null;
   disabled?: boolean;
   onEdit?: SubmitEdit;
-  onRelax?: () => void;
+  onRelax?: (edited?: string) => void;
+  unquotedQuestion?: string;
 }) {
   const m = useMessages();
   // A folded list still has cards. Its offers count only the gain.
   const empty = sections.primary.length === 0 && sections.moreCount === 0;
   const showHint = !empty || sections.uncertainEmpty;
   const topicOnly = topic && topicOnlyOffer && onEdit;
+  const unquote = (
+    <RemoveQuotes question={unquotedQuestion} {...{ disabled, onRelax }} />
+  );
   if (!choices.length && !topicOnly)
-    return <Rephrase {...{ onRelax, disabled, showHint }} />;
+    return <Rephrase {...{ onRelax, disabled, showHint }}>{unquote}</Rephrase>;
   return (
     <div className="relax-conditions" role="group" aria-label={m.relaxFilters}>
       {showHint && <p>{m.relaxHint}</p>}
@@ -166,6 +203,7 @@ export function RelaxConditions({
           {...{ choice, topic, empty, disabled, onEdit }}
         />
       ))}
+      {unquote}
     </div>
   );
 }

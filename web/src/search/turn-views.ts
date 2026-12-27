@@ -1,11 +1,14 @@
 import type { TurnResult } from "../api/endpoints";
 import type { ConditionEdit } from "../api/turn";
+import type { ConditionChip } from "../condition-editor";
 import { namesSubject, searchHasHelp } from "../crisis-lines";
 import type { Messages } from "../locale-zh-tw";
-import { hasChangedConditions } from "../result-conditions";
+import { isAreaPreference } from "../map-area";
+import { hasChangedConditions, resultChips } from "../result-conditions";
 import type { NewAttempt } from "./attempt";
 import type { SearchMessage } from "./messages";
 import { isValueSearch } from "./notices";
+import { questionWithoutQuotes } from "./question-texts";
 import { canLoadMore } from "./result-limits";
 import { type ResultSections, resultSections } from "./result-sections";
 
@@ -14,6 +17,9 @@ type Search = NonNullable<TurnResult["search"]>;
 export type ResultView = {
   result: TurnResult & { search: Search };
   sections: ResultSections;
+  filters: ReturnType<typeof resultFilters>;
+  canRelax: boolean;
+  unquotedQuestion?: string;
   current: boolean;
   replaced: boolean;
   previousId?: string;
@@ -55,6 +61,82 @@ function announceSummary(message: SearchMessage, announcing?: SearchMessage) {
   );
 }
 
+function suggestedChoices(
+  chips: ConditionChip[],
+  search: Search,
+  editor?: SearchMessage,
+) {
+  const preference = isAreaPreference(editor?.result?.state.place);
+  const available = chips.flatMap(({ group, label, id }) =>
+    id && (group !== "place" || !preference) ? [{ group, label, id }] : [],
+  );
+  const offers = search.filter_suggestions;
+  if (!offers) return { choices: available };
+  const topicOnlyOffer = editor && offers.find(({ group }) => group === "all");
+  const choices = offers.flatMap(({ group, count, example }) => {
+    const chip = available.find((item) => item.group === group);
+    return chip ? [{ ...chip, count, example }] : [];
+  });
+  return { choices, topicOnlyOffer };
+}
+
+function resultFilters(
+  result: ResultView["result"],
+  conditionTurn?: SearchMessage,
+) {
+  const { search } = result;
+  const editor =
+    conditionTurn?.conditionEditor && conditionTurn.result
+      ? conditionTurn
+      : undefined;
+  const { chips, appliedCount } = resultChips(
+    result,
+    editor?.conditionEditor?.ids,
+    editor?.result?.state,
+  );
+  return {
+    chips,
+    appliedCount,
+    relaxChoices: suggestedChoices(chips, search, editor),
+    showTopic: !editor && chips.length === 0,
+    unconfirmed:
+      search.cards.length > 0 &&
+      !search.cards.some((card) => card.condition_status === "match"),
+  };
+}
+
+function resultDetails(
+  result: ResultView["result"],
+  current: boolean,
+  conditionTurn?: SearchMessage,
+  question?: string,
+) {
+  const filters = resultFilters(result, current ? conditionTurn : undefined);
+  const { choices, topicOnlyOffer } = filters.relaxChoices;
+  const hasRemoval =
+    choices.length > 0 || Boolean(result.state.topic && topicOnlyOffer);
+  const sections = resultSections(
+    result.search,
+    result.comparison_visible_count,
+    result,
+    hasRemoval,
+  );
+  // Without a condition no result can be "confirmed".
+  filters.unconfirmed &&= sections.conditioned;
+  return {
+    sections,
+    filters,
+    canRelax:
+      sections.canReword &&
+      (Boolean(result.search.filter_suggestions?.length) ||
+        sections.primary.length === 0),
+    unquotedQuestion: questionWithoutQuotes(
+      current ? question : undefined,
+      sections.missingPhrase,
+    ),
+  };
+}
+
 function resultView(
   message: SearchMessage,
   result: ResultView["result"],
@@ -71,7 +153,7 @@ function resultView(
   const canChoosePlace = message === conditionTurn;
   return {
     result,
-    sections: resultSections(search, result.comparison_visible_count, result),
+    ...resultDetails(result, current, conditionTurn, message.question),
     current,
     replaced,
     summaryLink: link,

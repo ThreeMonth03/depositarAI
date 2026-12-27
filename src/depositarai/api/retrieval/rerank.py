@@ -17,7 +17,7 @@ from depositarai.api.shared.backend_contract import (
     BackendBusy,
     BackendFailure,
     BackendTimeout,
-    before_rerank_deadline,
+    before_deadline,
 )
 from depositarai.api.shared.session_cache import (
     CacheKey,
@@ -72,7 +72,7 @@ async def rank_when_free(
         async with asyncio.timeout(left):
             for pause in (*RERANK_BUSY_PAUSES_S, None):
                 try:
-                    with before_rerank_deadline(deadline):
+                    with before_deadline(deadline):
                         return await attempt(left)
                 except BackendBusy:
                     left = _remaining(deadline)

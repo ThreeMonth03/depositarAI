@@ -148,15 +148,15 @@ def _roc_period(match: re.Match, last: int) -> tuple[date, date, str, str]:
     return day, day, day.isoformat(), day.isoformat()
 
 
-# A year in an identifier, a decimal or a short range is ambiguous.
+# Identifiers, decimals, short ranges, scales and index bases are ambiguous.
 # Keep the precision of an explicit date and reject conflicting readings.
 _CIVIL_PERIOD = re.compile(
-    r"(?<![a-zA-Z0-9./-])(?P<year>[0-9]{4})"
+    r"(?<![a-zA-Z0-9./-])(?<![0-9]:)(?P<year>[0-9]{4})"
     r"(?:\s*[-–—‒~至]\s*(?P<until>[0-9]{4})"
     r"|-(?P<month>[0-9]{2})(?:-(?P<day>[0-9]{2}))?"
     r"|年(?:(?P<local_month>[0-9]{1,2})月"
     r"(?:(?P<local_day>[0-9]{1,2})日)?)?)?"
-    r"(?![a-zA-Z0-9]|[./-][0-9]|-[a-zA-Z])"
+    r"(?![a-zA-Z0-9]|[./-][0-9]|-[a-zA-Z]|\s*=\s*[0-9])"
 )
 
 
@@ -178,6 +178,7 @@ def _civil_period(match: re.Match[str], last: int):
 
 
 def _civil_coverage(title: str, last: int):
+    title = re.sub(r"\b[0-9]+\s*:\s*[0-9]+\b", " ", title)
     matches = list(_CIVIL_PERIOD.finditer(title))
     if len(matches) != 1:
         return None

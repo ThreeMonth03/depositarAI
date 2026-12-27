@@ -602,6 +602,34 @@ def test_recovery_checks_only_offers_with_examples(eligible):
     assert len(offers) == 2
 
 
+def test_recovery_cannot_return_a_different_saved_reply():
+    saved = SavedReply(
+        revision="a", result=full_search_reply().model_dump(), context_used={}
+    )
+    other = saved.model_copy(update={"revision": "b"})
+    session = Session(1, version=1)
+    store = SimpleNamespace(
+        reconcile=AsyncMock(
+            side_effect=[
+                (session, "committed", saved),
+                (session, "committed", other),
+            ]
+        )
+    )
+    request = SimpleNamespace(
+        headers={
+            "authorization": "Bearer " + "a" * 43,
+            "X-Search-Turn": "0:" + "b" * 32,
+        },
+        scope={"state": {"owner": None}},
+    )
+    upstream = SimpleNamespace(eligible=AsyncMock(return_value=True))
+    response = asyncio.run(
+        session_status(request, store, SearchTrace(SETTINGS, None), upstream)
+    )
+    assert response.data == {"status": "committed", "version": 1}
+
+
 def test_result_note_reaches_only_readers_that_know_it():
     note = "Two publishers"
     data = full_search_reply().model_dump()

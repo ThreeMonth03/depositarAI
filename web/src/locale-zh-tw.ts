@@ -6,7 +6,7 @@ import * as help from "./help/zh-tw";
 import { areaLabel } from "./map-area";
 import { withNames } from "./privacy/names";
 import type { NoticeCatalog } from "./search/notices";
-import { noticeLabels, unsetChoices } from "./search/notices";
+import { noticeLabels, removedLimits, unsetChoices } from "./search/notices";
 type ResultSuffix = (count: number) => string;
 
 const restoreSearch = "重新搜尋（算 1 次提問）";
@@ -66,9 +66,14 @@ const notices: NoticeCatalog = {
   distress: () => texts().distressMessage,
   unsafe: () => "無法處理這個要求。請描述你想找的公開資料集。",
   missing_topic: () => "想找哪一類資料集？例如河川水質或氣候觀測。",
-  conditions_omitted: ({ labels, explanation }) =>
-    `未套用的條件：${noticeLabels(labels, texts()).join("、")}。` +
-    (explanation === "unsupported" ? "目前無法依此篩選，未套用。" : ""),
+  conditions_omitted: ({ labels, explanation }) => {
+    const names = removedLimits({ labels, explanation }).join("、");
+    if (names) return `已移除「${names}」的限制，結果仍可能包含「${names}」。`;
+    return (
+      `未套用的條件：${noticeLabels(labels, texts()).join("、")}。` +
+      (explanation === "unsupported" ? "目前無法依此篩選，未套用。" : "")
+    );
+  },
   place_exclusion_unapplied: ({ labels }) =>
     `未套用的條件：${noticeLabels(labels, texts()).join("、")}。${texts().exclusionUnsupported}`,
   searched_as_text: ({ labels }) =>
@@ -149,6 +154,7 @@ const zhTW = (site: string, siteTitle: string) => ({
     );
   },
   csvRows: (count: string) => `前 ${count} 列，欄數正確：`,
+  csvHeadingCheck: "欄名和卡片不同（卡片、檔案）：",
   csvReadError: "無法這樣讀取檔案，請確認是目錄中的那個檔案。",
   csvWidthError: "檔案的欄位數量和目錄記錄的不同。",
   csvShortError: "檔案的資料少於兩列。",
@@ -381,7 +387,7 @@ const zhTW = (site: string, siteTitle: string) => ({
   coverageTime: (label: string) => `資料涵蓋時間：${label}`,
   coverageArea: (label: string) => `資料涵蓋地區：${label}`,
   cardFormat: (label: string) => `格式：${label}`,
-  areaMore: (label: string, count: number) => `${label}等 ${count} 處`,
+  areaMore: (label: string, count: number) => `${label}，另有 ${count} 處`,
   mappedArea: "有地理範圍",
   showCoverage: "顯示涵蓋範圍",
   countiesTouched: "涵蓋的縣市",
@@ -486,10 +492,13 @@ const zhTW = (site: string, siteTitle: string) => ({
     `移除「${label}」後，會多出 ${String(count)} 筆「${topic}」資料集`,
   rephraseHint: "換個說法再試：",
   editQuery: "調整搜尋文字",
+  removeQuotes: "移除引號",
   ...choices.zh,
   adjustFilters: "調整搜尋條件",
   appliedFilters: "這次的搜尋條件",
   searchWords: "搜尋詞",
+  searchedWords: (words: string, translation: string) =>
+    `搜尋了「${words}」和「${translation}」`,
   yourWords: "你用的詞",
   translation: "翻譯",
   translationUnavailable:
@@ -538,7 +547,9 @@ const zhTW = (site: string, siteTitle: string) => ({
         : `${label}。展開清單可以查看 ${String(count)} 筆可能相關的資料`,
   uncertainEmpty: (count?: number) =>
     `沒有確認符合條件的資料集，但${count ? `有 ${String(count)} 筆` : "有些資料集"}可能符合。`,
-  noFilteredResults: "這組條件沒有找到資料。可以放寬條件再試。",
+  noFilteredResults: "這組條件沒有找到資料。",
+  tryRemovingFilter: "這組條件沒有找到資料。可以放寬條件再試。",
+  noHelpfulRemoval: "這組條件沒有找到資料。你可以換個搜尋詞再試。",
   fileBrowseVerificationUnavailable: "暫時無法完成目錄查核，請稍後再試。",
   noResults: "沒有找到資料。可以換個關鍵字再試。",
   incompleteSearch:
@@ -788,8 +799,8 @@ const zhTW = (site: string, siteTitle: string) => ({
   verifying: "正在驗證瀏覽器…",
   verificationDraftUnavailable: "無法暫存這次的查詢，驗證後請重新輸入",
   verificationContinue: "繼續驗證",
-  verificationConditionsUnchanged: "條件未套用。",
-  verificationInterrupted: "需要重新完成瀏覽器驗證，驗證後會重新開始搜尋。",
+  verificationConditionsUnchanged: "條件維持原樣，剛才的變更沒有套用。",
+  verificationInterrupted: "請重新完成瀏覽器驗證，才能開始新搜尋。",
   verificationFailed:
     "無法完成瀏覽器驗證。請確認瀏覽器允許 cookie 與 JavaScript，再重新驗證。",
   verificationRetry: "重新驗證",

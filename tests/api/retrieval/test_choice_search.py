@@ -739,6 +739,28 @@ class FilterSuggestionTests(SealedSearch):
                     search["filter_suggestions"],
                 )
 
+    def test_suggestions_leave_time_for_the_reply_after_retrieval(self):
+        self.publish({"one": {"title": "Typhoons"}})
+        state = {"topic": "typhoons", "publisher": formats(["研究室"])}
+        clock = [0.0]
+        call = self.backend.call
+
+        async def spend(operation, payload, timeout):
+            result = await call(operation, payload, timeout)
+            if operation == "retrieve":
+                clock[0] += 23.75
+            return result
+
+        with (
+            patch.object(self.backend, "call", spend),
+            patch("time.monotonic", lambda: clock[0]),
+            patch("depositarai.api.conversation.context.TURN_DEADLINE_S", 25),
+        ):
+            search = self.search(state)
+        self.assertEqual(1, len(search["cards"]))
+        limits = {op: seconds for op, _, seconds in self.backend.calls}
+        self.assertEqual(0.25, limits["filter_suggestions"])
+
     def test_an_optional_failure_keeps_the_search(self):
         self.publish({"one": {"title": "Typhoons"}})
         state = {"topic": "typhoons", "publisher": formats(["研究室"])}

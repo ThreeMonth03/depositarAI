@@ -3,7 +3,7 @@ import type { Locator, Page, Route, TestInfo } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import { privateAccess } from "./access-fixture";
-import { searchEnded } from "./ask";
+import { composerReady, searchEnded } from "./ask";
 
 test.use({ launchOptions: { args: ["--disable-gpu"] } });
 
@@ -25,8 +25,9 @@ async function startSearch(page: Page, text: string) {
 
 // The browser marks the focus only after a key, not after a click.
 async function ask(page: Page, text: string) {
+  const previous = await page.locator(".message.user").count();
   await startSearch(page, text);
-  await searchEnded(page);
+  await searchEnded(page, previous + 1);
 }
 
 function holdResponse(page: Page, path: string) {
@@ -161,7 +162,8 @@ async function visitStates(
   ).toBeVisible();
   await inspect("off-topic");
 
-  await ask(page, errorQuery);
+  await startSearch(page, errorQuery);
+  await composerReady(page);
   await expect(
     page.getByRole("button", { name: "重試這次搜尋" }),
   ).toBeVisible();
@@ -515,7 +517,8 @@ test("new results, condition omissions and errors update live semantics once per
   ).toBeFocused();
   await ask(page, offTopicQuery);
   await expect(page.getByRole("heading", { name: "回覆" })).toBeFocused();
-  await ask(page, errorQuery);
+  await startSearch(page, errorQuery);
+  await composerReady(page);
   await expectFocusMark(page.getByRole("button", { name: "重試這次搜尋" }));
 
   await expect(alert).toHaveText("搜尋服務暫時無法使用，請稍後再試。");
@@ -646,7 +649,7 @@ test("reduced motion stops the loading pulse and map animation", async ({
   } finally {
     turn.release();
   }
-  await searchEnded(page);
+  await composerReady(page);
   await mapTrigger(page).press("Enter");
   const zoom = findMap(page).getByRole("button", { name: "放大地圖" });
   const ready = findMap(page).getByRole("button", { name: "框選範圍" });

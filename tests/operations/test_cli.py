@@ -169,6 +169,32 @@ def test_request_reads_the_selected_api_and_reports_missing_logs(capsys):
 
 
 class CLIStartupTests(unittest.TestCase):
+    def test_module_runs_the_same_commands_as_the_launcher(self):
+        for command in (["--help"], ["install", "--help"], ["unknown"]):
+            with self.subTest(command=command):
+                result = subprocess.run(
+                    [
+                        sys.executable,
+                        "-B",
+                        "-m",
+                        "depositarai.operations.cli",
+                        *command,
+                    ],
+                    cwd=ROOT,
+                    env={**os.environ, "PYTHONPATH": "src"},
+                    capture_output=True,
+                    text=True,
+                    timeout=15,
+                    check=False,
+                )
+                if command == ["unknown"]:
+                    self.assertEqual(2, result.returncode)
+                    self.assertIn("invalid choice", result.stderr)
+                else:
+                    self.assertEqual(0, result.returncode, result.stderr)
+                    self.assertIn("usage:", result.stdout)
+                    self.assertIn("install", result.stdout)
+
     def test_launcher_help_leaves_checkout_without_bytecode(self):
         checkout = Path(self.enterContext(tempfile.TemporaryDirectory()))
         scripts = checkout / "scripts"

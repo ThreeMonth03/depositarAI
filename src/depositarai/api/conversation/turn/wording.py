@@ -2,14 +2,17 @@
 
 import re
 from collections.abc import Iterable, Iterator, Sequence
-from typing import Literal
+from typing import Literal, NamedTuple
 
+from depositarai.api.conversation import cues
 from depositarai.api.conversation.cues import _LATEST
+from depositarai.api.conversation.dates.calendar_cache import _memoize_for_turn
 from depositarai.api.conversation.dates.calendar_masking import (
     DATE_CLAUSE,
     without_titles,
 )
 from depositarai.api.conversation.dates.calendar_ranges import (
+    _CONTRAST,
     _MONTH_WORD,
     _RANGE_CLAUSE_BREAK,
     _RANGE_EXCLUSION_PREFIX,
@@ -183,12 +186,13 @@ _BOUND_AFTER = re.compile(
     r"(?=$|[,;.。!?])",
     re.I,
 )
-_ADDED_BEFORE = re.compile(
+_ADDITION = (
     r"(?:(?<![參参])加[上入]?|增加|補上|补上"
     r"|(?<!不)[也還还](?:想|可以)?要?(?:看看|[看查找有])?"
-    r"|\b(?:add(?:ing)?|also|plus)(?:\s+(?:for|from|in|the|year|want|like|show|me|find|see|include)){0,3})\s*$",
-    re.I,
+    r"|\b(?:add(?:ing)?|also|plus)\b"
+    r"(?:\s+(?:for|from|in|the|year|want|like|show|me|find|see|include)){0,3})"
 )
+_ADDED_BEFORE = re.compile(rf"{_ADDITION}\s*$", re.I)
 _ADDED_AFTER = re.compile(
     r"\s*年?\s*的?\s*(?:也[要看查找]|\b(?:as\s+well|too)\b)", re.I
 )
@@ -499,6 +503,105 @@ def bound_noun(before: str, after: str):
 def adds_period(before: str, after: str):
     """Whether 也要 or "as well" asks for a second period."""
     return bool(_ADDED_BEFORE.search(before) or _ADDED_AFTER.match(after))
+
+
+_ADDS_ON = re.compile(rf"{_ADDITION}|{_ADDED_AFTER.pattern}", re.I)
+
+
+class Exclusions(NamedTuple):
+    rejected: tuple[tuple[int, int], ...]
+    added: tuple[tuple[int, int], ...]
+    # The rejected spans of "neither A nor B".
+    place_lists: tuple[tuple[int, int], ...]
+
+
+@_memoize_for_turn
+def exclusion_spans(text: str) -> Exclusions:
+    """Read refusals and additions for the place and period readers.
+
+    Keep the visitor's offsets. In 除了 X 以外，也要 Y the next clause
+    adds to X. In "not X but Y" the visitor replaces X.
+    """
+    rejected, added, lists = set(), set(), set()
+    for pattern in cues._EXCLUSIONS:
+        for match in pattern.finditer(text):
+            if not match["x"]:
+                continue
+            if _adds_on(match):
+                added.add(match.span("x"))
+            elif span := _refused_span(match):
+                rejected.add(span)
+                if match.groupdict().get("place_list"):
+                    lists.add(span)
+    return Exclusions(
+        *(tuple(sorted(x)) for x in (rejected - added, added, lists - added))
+    )
+
+
+# A subject refusal must begin a clause. Keep a quoted title opaque,
+# including punctuation inside it and a refusal immediately before it.
+_CLAUSE_START = rf"(?:^|{DATE_CLAUSE.pattern}|[但也而]|\b(?:but|and)\b)"
+_SUBJECT_REFUSAL = re.compile(
+    rf"{_CLAUSE_START}\s*(?P<phrase>"
+    rf"(?:(?P<between>除了)|{cues._REJECT}|{cues._REJECT_EN})\s*"
+    rf"(?P<x>(?:(?!{_CLAUSE_START}|{cues._REJECT})[^()的]|、){{1,40}})"
+    rf"(?(between)(?:以外|之外)|(?=$|{_CLAUSE_START}|的|{cues._REJECT})))",
+    re.I,
+)
+
+
+def subject_refusals(text: str):
+    masked = cues._TITLE_OR_QUOTE.sub(lambda m: "(" * len(m[0]), text)
+    for match in _SUBJECT_REFUSAL.finditer(masked):
+        phrase = match["phrase"].strip()
+        if _adds_on(match) or phrase.endswith("了"):
+            continue
+        tail = masked[match.end() :]
+        if tail.startswith("的") and not is_connecting(tail[1:]):
+            continue
+        if not match["x"].strip():
+            continue
+        if phrase.casefold().startswith("not ") and (
+            _CONTRAST.match(tail) or is_connecting(match["x"].split()[0])
+        ):
+            continue
+        yield match.span("x"), phrase
+
+
+def _adds_on(match: re.Match[str]):
+    """Only an exception can introduce an addition. 不要 X，也要 Y
+    still refuses X.
+    """
+    if not (
+        match[0].endswith("外")
+        or re.match(
+            cues._APART, match.groupdict().get("phrase", match[0]), re.I
+        )
+    ):
+        return False
+    tail = match.string[match.end() :].lstrip(" ,，")
+    if addition := _ADDS_ON.match(tail):
+        return not _NO.match(tail, addition.end())
+    return bool(_ADDS_ON.search(match["x"]))
+
+
+def _refused_span(match: re.Match[str]):
+    text = match.string
+    start, end = match.span("x")
+    lead = text[match.start() : start].strip()
+    if _NEGATED.search(text[: match.start()]):
+        return None
+    if stop := _CONTRAST.search(text, start, end):
+        if lead.casefold() == "not":
+            return None
+        end = stop.start()
+    if text[start:end].rstrip().endswith("了"):
+        return None
+    if (join := _ADDED_BEFORE.search(text[start:end])) and _NO.match(
+        text, end
+    ):
+        end = join.start() + start
+    return start, end
 
 
 def lifts_value(clause: str):

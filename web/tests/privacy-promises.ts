@@ -17,7 +17,7 @@ export const promisedWords = {
     "delete-while-active":
       "搜尋仍有效時，請開啟頁面上方的「已同意提供紀錄」，再按「撤回並刪除紀錄」。網站會停止記錄，並刪除已保存的內容，頁面隨後會顯示紀錄是否已刪除。",
     "delete-by-mail":
-      "搜尋已結束或無法取回時，請將紀錄編號寄到 privacy@example.test，由我們刪除。編號顯示在同一個位置，請在第一次提問後記下。",
+      "搜尋已過期，或頁面上已經沒有那次搜尋時，請將紀錄編號寄到 privacy@example.test，由我們刪除。編號顯示在同一個位置，請在第一次提問後記下。",
     "records-without-account":
       "我們會記錄你的提問、調整的條件、AI 摘要的處理情形、點選的資料集和回饋，用來改善搜尋品質。紀錄不包含帳號或 IP 位址。",
     "only-masked-kept":

@@ -12,8 +12,15 @@ from depositarai.api.conversation.wire.public_replies import (
     OverviewResponse,
     sentence_counts,
 )
+from depositarai.api.shared.admission import (
+    OVERVIEW_DEADLINE_S as OVERVIEW_DEADLINE_S,
+)
 from depositarai.api.shared.admission import Busy, ConcurrencyLimit, FairQueue
-from depositarai.api.shared.backend import BackendFailure, LocalBackend
+from depositarai.api.shared.backend import (
+    BackendFailure,
+    LocalBackend,
+    call_before,
+)
 from depositarai.api.shared.config import Settings
 from depositarai.api.shared.model_service import server
 from depositarai.api.shared.schemas import OMITTED
@@ -23,9 +30,6 @@ from .evidence import require_eligible
 
 # Keep request failures in the conversation engine log category.
 LOGGER = logging.getLogger(__name__)
-
-# One planner generation with a short prompt; well under the turn deadline.
-OVERVIEW_DEADLINE_S = 30
 
 
 class OverviewEngine:
@@ -67,10 +71,13 @@ class OverviewEngine:
             counts = None
             try:
                 payload = _worker_payload(request)
-                value = await self.backend.call(
+                value = await call_before(
+                    self.backend,
                     "conversation_overview",
                     payload,
                     OVERVIEW_DEADLINE_S,
+                    now=start,
+                    deadline=start + OVERVIEW_DEADLINE_S,
                 )
                 worker = SummaryReply.model_validate(value)
                 reply = OverviewResponse(

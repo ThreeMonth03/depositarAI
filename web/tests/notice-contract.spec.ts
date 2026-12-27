@@ -3,13 +3,38 @@ import { expect, test } from "@playwright/test";
 
 import type { PublicTurnResult } from "../src/generated/public-types";
 import { isPublicTurnReply } from "../src/generated/public-validators.mjs";
+import en from "../src/locale-en";
+import zhTW from "../src/locale-zh-tw";
+import { incompleteSearch } from "../src/search/result-sections";
 import { searchEnded, submitWithEnter } from "./ask";
 import { fixture, reply as answer, results } from "./english-fixture";
+import { sendTurn } from "./fixture-replies";
 
 const EAST_ASIAN =
   /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
 
 type Notice = Extract<PublicTurnResult["message"], { code: string }>;
+
+test("a lifted limit names what can still appear in both languages", () => {
+  const limit = (value: string) => ({
+    labels: [{ kind: "excluded" as const, value }],
+    explanation: "unsupported" as const,
+  });
+  const result = results({ cards: [], applied_conditions: null });
+  result.notices = [{ code: "conditions_omitted", params: limit("Taipei") }];
+  expect(incompleteSearch(result.search!, result)).toBe(false);
+  result.notices.push({
+    code: "conditions_omitted",
+    params: { labels: [{ kind: "literal", value: "soon" }] },
+  });
+  expect(incompleteSearch(result.search!, result)).toBe(true);
+  expect(en("", "").notices.conditions_omitted(limit("2020"))).toBe(
+    "Removed the limit to 2020. Results may still include 2020.",
+  );
+  expect(zhTW("", "").notices.conditions_omitted(limit("2020 年"))).toBe(
+    "已移除「2020 年」的限制，結果仍可能包含「2020 年」。",
+  );
+});
 
 const copy = {
   off_topic: "Tell us what public dataset you’re looking for.",
@@ -180,21 +205,19 @@ test("the English announcement uses the visible clarification", async ({
   page,
 }) => {
   await fixture(page, (route) =>
-    route.fulfill({
-      json: {
-        version: 1,
-        context_used: { reference_date: "2026-10-16", timezone: "Asia/Taipei" },
-        result: {
-          status: "clarification_required",
-          message: {
-            code: "missing_topic",
-            params: {},
-            text: "想找哪一類資料集？",
-          },
-          state: { topic: "", time: null, formats: null },
-          timing_ms: {},
-          search: null,
+    sendTurn(route, {
+      version: 1,
+      context_used: { reference_date: "2026-10-16", timezone: "Asia/Taipei" },
+      result: {
+        status: "clarification_required",
+        message: {
+          code: "missing_topic",
+          params: {},
+          text: "想找哪一類資料集？",
         },
+        state: { topic: "", time: null, formats: null },
+        timing_ms: {},
+        search: null,
       },
     }),
   );
@@ -232,7 +255,7 @@ test("a carried county preference has no omission in the public turn", async ({
   expect((await submit(page, "Find Yilan County coastal erosion")).ok()).toBe(
     true,
   );
-  await searchEnded(page);
+  await searchEnded(page, 1);
   const response = await submit(page, "For these results, CSV only");
   expect(response.ok()).toBe(true);
   const reply: unknown = await response.json();

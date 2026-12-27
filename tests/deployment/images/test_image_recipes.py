@@ -117,6 +117,9 @@ def test_unlisted_and_test_files_stay_out_of_every_image(monkeypatch):
 def test_a_new_module_reaches_only_the_images_of_its_package(monkeypatch):
     cases = {
         "src/depositarai/api/conversation/new.py": {"conversation-api"},
+        "src/depositarai/catalog/region_data/features.tsv": {
+            "conversation-api"
+        },
         "src/depositarai/http_server/new.py": {"conversation-api", "web"},
         "src/depositarai/reranker/new.py": {"conversation-api", "reranker"},
         "src/depositarai/website_backend/new.py": {"web"},

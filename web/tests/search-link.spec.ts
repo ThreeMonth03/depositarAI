@@ -5,7 +5,7 @@ import { topicLink } from "../src/copy-link";
 import type { SearchMessage } from "../src/search/messages";
 import { linkToSearch, takeLinkedQuestion } from "../src/search/question-link";
 import { anonymousAccess, privateAccess } from "./access-fixture";
-import { searchEnded, submitWithEnter } from "./ask";
+import { composerReady, searchEnded, submitWithEnter } from "./ask";
 import { conditions, fixture, reply, results } from "./english-fixture";
 
 test("a shared question stays in the fragment and leaves the language", () => {
@@ -117,7 +117,7 @@ for (const language of ["zh-TW", "en"] as const)
       await page.goto(`/?lang=${language}`);
       await search(page, language, question);
       await expect(page.locator(".results")).toHaveCount(1);
-      await searchEnded(page);
+      await searchEnded(page, 1);
       await search(page, language, "CSV");
       await expect(page.locator(".message.user")).toHaveCount(2);
       const button = page.getByRole("button", { name: copy, exact: true });
@@ -173,7 +173,7 @@ for (const language of ["en", "zh-TW"] as const)
     await page.goto(`/?lang=${language}`);
     await search(page, language, question);
     await expect(page.locator(".results")).toHaveCount(1);
-    await searchEnded(page);
+    await searchEnded(page, 1);
     await search(page, language, "2022");
     await expect(page.locator(".message.assistant")).toHaveCount(2);
     await box(page, language).fill("Unsent");
@@ -307,7 +307,7 @@ for (const way of ["by itself", "by hand"] as const)
       await expect(box(page)).toHaveValue(question);
       await page.getByRole("button", { name: "重新驗證" }).click();
     }
-    await searchEnded(page);
+    await composerReady(page);
     await expect(box(page)).toHaveValue(question);
     await expect(page).toHaveURL(/\/$/);
     expect(calls).toEqual(["/api/access", "/api/access"]);

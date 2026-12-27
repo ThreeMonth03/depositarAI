@@ -456,6 +456,14 @@ def test_the_longest_waits_leave_time_for_the_agent_and_the_search():
     assert context.TURN_DEADLINE_S - before - agents.SEARCH_S == 20
 
 
+def test_the_agent_step_cannot_borrow_the_search_reserve(monkeypatch):
+    monkeypatch.setattr(context, "TURN_DEADLINE_S", agents.SEARCH_S + 2)
+    monkeypatch.setattr("time.monotonic", lambda: 100.0)
+    site = Site(DONE)
+    assert site.ask().answer
+    assert [t for op, _, t in site.calls if op == STEP] == [2]
+
+
 def test_after_a_long_wait_the_agent_leaves_time_for_the_search(monkeypatch):
     short = agents.SEARCH_S + 0.05
     monkeypatch.setattr(context, "TURN_DEADLINE_S", short)

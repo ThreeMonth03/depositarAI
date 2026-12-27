@@ -235,6 +235,30 @@ def test_publisher_beside_a_date_place_and_format():
         assert query[slice(*item.span)] == item.text
 
 
+@pytest.mark.parametrize(
+    "query",
+    [
+        "雨量，水利署發布，CSV",
+        "雨量，水利署發布，臺北",
+        "雨量，不要水利署發布，2020年",
+        "雨量，排除水利署發布，CSV",
+    ],
+)
+def test_a_condition_after_a_comma_keeps_the_publisher(query):
+    first, second = read_mentions(query, publisher_labels=["水利署"])
+    assert (first.field, first.values) == ("publisher", ("水利署",))
+    assert second.field in {"formats", "place", "time"}
+
+
+@pytest.mark.parametrize("joined", ["、", "，或", "和", " 或 "])
+def test_a_list_after_the_verb_keeps_the_publishers_open(joined):
+    found = read_mentions(
+        f"水利署發布{joined}臺南市政府的雨量",
+        publisher_labels=["水利署", "臺南市政府"],
+    )
+    assert not any(item.field == "publisher" for item in found)
+
+
 def test_publisher_label_can_include_a_comma_and_a_place():
     name = "Department of Health, Taipei City Government"
     query = f"datasets published by {name}"
@@ -1415,6 +1439,11 @@ def test_reads_file_values_and_their_wording(query, expected):
         ("mid Taiwan hot springs", [("mid Taiwan", (), "")]),
         ("高屏溪", []),
         ("取消宜蘭限制", [("宜蘭", (f"county:{YILAN}",), "remove")]),
+        ("不要拿掉花蓮", [("花蓮", (f"county:{HUALIEN}",), "keep")]),
+        (
+            "新竹附近的道路",
+            [("新竹", ("county:10004", "county:10018"), "nearby")],
+        ),
         ("那附近的溫泉", [("附近", (), "nearby")]),
         ("宜蘭附近的溫泉", [("宜蘭", (f"county:{YILAN}",), "nearby")]),
         ("springs near Yilan", [("Yilan", (f"county:{YILAN}",), "nearby")]),
@@ -1618,6 +1647,8 @@ def test_numbers_follow_the_written_order():
         ("雨量，花蓮要、台中不要", ["", "exclude"]),
         ("花蓮和台中不需要，台南需要", ["exclude", "exclude", ""]),
         ("不要台中、花蓮", ["exclude", "exclude"]),
+        ("台北市、台北市都不要", ["exclude"]),
+        ("台中、花蓮、台中都不要", ["exclude", "exclude"]),
         ("rainfall in Hualien, not Taichung", ["", "exclude"]),
         ("rainfall, Taichung not needed, Tainan needed", ["exclude", ""]),
         ("rainfall for Tainan but not Taichung", ["", "exclude"]),

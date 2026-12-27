@@ -7,7 +7,10 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from depositarai.api.conversation.places.matching import resolve_area
+from depositarai.api.conversation.places.matching import (
+    administrative_spans,
+    resolve_area,
+)
 from depositarai.api.conversation.places.romanizations import _CODES
 from depositarai.api.conversation.turn.apply import without_area
 from depositarai.api.conversation.turn.mentions import read_mentions
@@ -41,6 +44,22 @@ def shared_town_names():
 
 def test_a_short_island_name_with_one_town_needs_no_choice():
     assert resolve_area("找蘭嶼附近的道路") == ("near:10014160", None, ())
+
+
+def test_a_record_can_name_a_town_without_its_suffix():
+    assert list(administrative_spans("南竿", record=True)) == [
+        (0, 2, "town", ("09007010",))
+    ]
+
+
+def test_near_one_city_does_not_include_the_ambiguous_name():
+    city, ambiguous = read_mentions("新竹市附近，新竹")
+    assert city.cue == "nearby"
+    assert ambiguous.cue == ""
+
+
+def test_a_language_after_in_cannot_be_an_unknown_place():
+    assert not read_mentions("Rainfall in English")
 
 
 @pytest.mark.parametrize(

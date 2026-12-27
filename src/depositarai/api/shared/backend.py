@@ -24,7 +24,7 @@ from .backend_contract import (
     BackendFailure,
     BackendTimeout,
     CallDeadline,
-    rerank_deadline,
+    before_deadline,
 )
 from .catalog_limits import MAX_RETRIEVED
 from .stages import StageName, stage_status
@@ -123,8 +123,8 @@ class LocalBackend:
     async def call(self, operation: str, payload: dict, timeout: float):
         if operation not in self.operations:
             raise ValueError("unsupported worker operation")
-        expires = rerank_deadline.get() if operation == "rerank" else None
-        deadline = CallDeadline(timeout, expires=expires)
+        deadline = CallDeadline(timeout)
+        deadline.remaining()
         try:
             encoded = _bounded(payload)
         except (TypeError, ValueError):
@@ -160,3 +160,21 @@ class LocalBackend:
             raise BackendTimeout("backend deadline exceeded") from None
         finally:
             deadline.cancel()
+
+
+async def call_before(
+    backend: LocalBackend,
+    operation: str,
+    payload: dict[str, Any],
+    timeout: float,
+    *,
+    now: float,
+    deadline: float,
+):
+    """Give adapters a duration and keep the absolute end across dispatch."""
+    with before_deadline(min(now + timeout, deadline)) as end:
+        if end <= now:
+            raise BackendTimeout("backend deadline exceeded")
+        # Adding and subtracting the time of day would round a full timeout.
+        left = end - now if end < now + timeout else timeout
+        return await backend.call(operation, payload, left)

@@ -278,11 +278,23 @@ def lists(namespace: str, installed: Mapping[str, Any]):
     empty = {eligibility.FILE_NAME: eligibility.encode(0, {}).decode()}
     data = {"withdrawals": empty, "entryMode": {"open": "normal"}}
     kind = {"apiVersion": "v1", "kind": "ConfigMap"}
-    return names, {
-        key: {**kind, "metadata": {"name": name}, "data": data.get(key, {})}
-        for key, name in names.items()
-        if not get(namespace, "configmap", name, output="name")
-    }
+    previous = installed.get("inputs", {})
+    missing = {}
+    for key, name in names.items():
+        if get(namespace, "configmap", name, output="name"):
+            continue
+        # Recreating a lost switch could reopen the site or show a
+        # withdrawn dataset. Only a new site may take the defaults.
+        if key in data and name in previous.values():
+            raise ValueError(
+                f"Restore the ConfigMap {name} before installing."
+            )
+        missing[key] = {
+            **kind,
+            "metadata": {"name": name},
+            "data": data.get(key, {}),
+        }
+    return names, missing
 
 
 def first_install_bytes(folder: Path, roles: Mapping[str, Mapping[str, Any]]):

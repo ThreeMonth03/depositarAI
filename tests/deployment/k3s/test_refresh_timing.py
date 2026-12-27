@@ -80,6 +80,8 @@ def test_host_units_match_operator_windows():
     _, start, zone = timer["Timer"]["OnCalendar"].split()
     assert zone == "UTC"
     assert not timer["Timer"].getboolean("Persistent")
+    assert service["Service"].getboolean("NoNewPrivileges")
+    assert int(service["Service"]["UMask"], 8) == 0o077
     assert (
         service["Service"]["ExecStart"].split()[-1]
         == "--record-scheduled-result"

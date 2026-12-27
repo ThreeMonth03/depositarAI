@@ -53,6 +53,22 @@ def rows(path, query):
         return database.execute(query).fetchall()
 
 
+def test_download_keeps_the_declaration_and_the_recognized_format(tmp_path):
+    output = write(
+        tmp_path,
+        package(
+            1,
+            resources=[
+                {"format": "application/x-netcdf"},
+                {"format": "Excel XLSX"},
+            ],
+        ),
+    )
+    assert rows(
+        output, "SELECT format, canonical_format FROM files ORDER BY format"
+    ) == [("Excel XLSX", "XLSX"), ("application/x-netcdf", "NC")]
+
+
 def test_private_and_deleted_datasets_stay_out(tmp_path):
     output = write(
         tmp_path,

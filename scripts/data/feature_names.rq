@@ -1,0 +1,9 @@
+SELECT ?item (GROUP_CONCAT(DISTINCT ?zhs;separator="|") AS ?zh) (GROUP_CONCAT(DISTINCT ?zha;separator="|") AS ?zhalias) (SAMPLE(?en0) AS ?en) (GROUP_CONCAT(DISTINCT ?ena;separator="|") AS ?enalias) (GROUP_CONCAT(DISTINCT STRAFTER(STR(?cls),"entity/");separator="|") AS ?classes) (COUNT(DISTINCT ?site) AS ?links) WHERE {
+  ?item wdt:P17 wd:Q865 ; wdt:P625 ?c ; rdfs:label ?zhs ; rdfs:label ?en0 .
+  FILTER(LANG(?zhs) IN ("zh-tw","zh-hant","zh")) FILTER(LANG(?en0)="en")
+  FILTER(REGEX(STR(?zhs),"(溪|河|川|湖|潭|埤|池|山|岳|嶺|島|嶼|礁|灣|澳|半島|水庫|濕地|溼地|瀑布|平原|盆地|台地|臺地|海峽|群島|山脈|火山群|國家公園|自然公園|風景區|保護區|保留區)$"))
+  OPTIONAL { ?item skos:altLabel ?zha . FILTER(LANG(?zha) IN ("zh-tw","zh-hant","zh")) }
+  OPTIONAL { ?item skos:altLabel ?ena . FILTER(LANG(?ena)="en") }
+  OPTIONAL { ?item wdt:P31 ?cls }
+  OPTIONAL { ?site schema:about ?item }
+} GROUP BY ?item

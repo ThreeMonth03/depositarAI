@@ -8,7 +8,7 @@ import {
 } from "../src/api/errors";
 import { manualRetryUntil, sendTurn } from "../src/api/turn";
 import { activeAlert, anonymousAccess } from "./access-fixture";
-import { searchEnded } from "./ask";
+import { composerReady } from "./ask";
 import { observeLateReply } from "./late-reply";
 
 test("maintenance honors the full manual retry deadline", () => {
@@ -91,7 +91,7 @@ for (const outage of [
 
     await submit(page);
     await expect(page.locator(".results")).toHaveCount(1, { timeout: 12_000 });
-    await searchEnded(page);
+    await composerReady(page);
     await expect(activeAlert(page)).toHaveCount(0);
     await expect(page.locator(".message.user")).toHaveCount(1);
     expect(posts[0].identity.attempt).toMatch(/^0:[a-f0-9]{32}$/);
@@ -306,7 +306,7 @@ test("a slow lookup after busy recovers the turn beyond the resend window", asyn
     release();
   }
   await expect(page.locator(".results")).toHaveCount(1, { timeout: 7_000 });
-  await searchEnded(page);
+  await composerReady(page);
   expect(posts).toHaveLength(1);
   expect(lookups).toEqual([posts[0], posts[0]]);
 });
@@ -399,7 +399,7 @@ test("a confirmed upstream failure preserves the current search and manual retry
     timeout: 12_000,
   });
   await expect(retry).toBeVisible();
-  await searchEnded(page);
+  await composerReady(page);
   await expect(page.locator(".results")).toHaveCount(1);
 
   const reply = page.waitForResponse("**/api/turn");
@@ -735,7 +735,7 @@ for (const failure of ["connection", "entry"] as const)
     await expect(page.locator(".turn-announcement")).toContainText("連線中斷");
     await expect(page.locator(".results")).toHaveCount(1, { timeout: 15_000 });
     await expect(activeAlert(page)).toHaveCount(0);
-    await searchEnded(page);
+    await composerReady(page);
     await expect(input(page)).toHaveValue("");
     const attempt = attemptOf(exchanges[0]);
     expect(attempt).toMatch(/^0:[a-f0-9]{32}$/);
@@ -792,7 +792,7 @@ test("a guest whose reply is gone gets the question back", async ({ page }) => {
       route.fulfill({ json: { status: "committed", version: 1 } }),
   });
   await expect(page.locator(".assistant")).toContainText("網站沒有保留");
-  await searchEnded(page);
+  await composerReady(page);
   await expect(input(page)).toHaveValue("氣候資料");
   expect(exchanges).toHaveLength(2);
 });

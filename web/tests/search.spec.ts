@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 import { shortQuery } from "../src/graphemes";
 import { questionStatus } from "../src/search/question-texts";
 import { activeAlert, privateAccess } from "./access-fixture";
-import { ask, searchEnded, submitWithEnter } from "./ask";
+import { ask, composerReady, searchEnded, submitWithEnter } from "./ask";
 import { advance, fixture, reply, search } from "./english-fixture";
 import cases from "./question-texts.json" with { type: "json" };
 
@@ -132,24 +132,37 @@ test("only plain, uncancelled Enter submits after a missing end", async ({
   expect((await turn).postDataJSON().query).toBe("水質");
 });
 
-test("blur clears a missing end and Enter reads past stale React text", async ({
-  page,
-}) => {
-  await page.goto("/");
-  const box = page.getByRole("textbox", { name: "搜尋或追問" });
-  await box.focus();
-  await box.dispatchEvent("compositionstart");
-  await box.blur();
-  await box.focus();
-  const turn = page.waitForRequest("**/api/turn");
-  await box.evaluate((input: HTMLTextAreaElement) => {
-    input.value = "水";
-    input.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
-    );
+for (const checking of [false, true]) {
+  test(`blur clears a missing end and Enter reads past stale React text ${checking ? "during" : "after"} the access check`, async ({
+    page,
+  }) => {
+    const gate = Promise.withResolvers<void>();
+    await page.route("**/api/access", async (route) => {
+      await gate.promise;
+      await route.fallback();
+    });
+    await page.goto("/");
+    const box = page.getByRole("textbox", { name: "搜尋或追問" });
+    await expect(page.locator(".access-status")).toBeVisible();
+    if (!checking) {
+      gate.resolve();
+      await composerReady(page);
+    }
+    await box.focus();
+    await box.dispatchEvent("compositionstart");
+    await box.blur();
+    await box.focus();
+    const turn = page.waitForRequest("**/api/turn");
+    await box.evaluate((input: HTMLTextAreaElement) => {
+      input.value = "水";
+      input.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+      );
+    });
+    gate.resolve();
+    expect((await turn).postDataJSON().query).toBe("水");
   });
-  expect((await turn).postDataJSON().query).toBe("水");
-});
+}
 
 test("composer keeps multiline and composing input until plain Enter", async ({
   page,
@@ -157,7 +170,7 @@ test("composer keeps multiline and composing input until plain Enter", async ({
   await page.goto("/");
   const input = page.getByRole("textbox", { name: "搜尋或追問" });
   const send = page.getByRole("button", { name: "送出搜尋" });
-  await searchEnded(page);
+  await composerReady(page);
   await input.fill("  ");
   await expect(send).toBeDisabled();
 
@@ -224,7 +237,7 @@ test("correcting the newest question keeps the unfinished draft", async ({
   await page.goto("/?lang=en");
   const box = advance(page);
   await search(page, "Find lakes");
-  await searchEnded(page);
+  await searchEnded(page, 1);
   await expect(box).toHaveValue("");
   const edit = page.getByRole("button", { name: "Edit this question" });
   await expect(edit).toBeEnabled();
@@ -232,7 +245,7 @@ test("correcting the newest question keeps the unfinished draft", async ({
   await expect(box).toBeFocused();
   await expect(box).toHaveValue("Find lakes");
   await search(page, "Find rivrs");
-  await searchEnded(page);
+  await searchEnded(page, 2);
   await expect(edit).toHaveCount(1);
   await expect(
     page.locator(".message.user").last().getByRole("button", {
@@ -253,7 +266,7 @@ test("correcting the newest question keeps the unfinished draft", async ({
   const sent = page.waitForRequest("**/api/turn");
   await submitWithEnter(page);
   expect((await sent).postDataJSON().query).toBe("Find rivers");
-  await searchEnded(page);
+  await searchEnded(page, 3);
   await expect(box).toHaveValue("Only in 2024");
   await expect(edit).toHaveCount(1);
 });
@@ -932,8 +945,10 @@ test("private mode: busy retries a bounded number of times, then leaves reset av
       body: '{"error":{"code":"busy"}}',
     });
   });
-  await ask(page, "氣候");
+  await page.locator("#search-input").fill("氣候");
+  await submitWithEnter(page);
   await expect(activeAlert(page)).toContainText("服務正在處理其他搜尋");
+  await composerReady(page);
   // The first attempt plus three automatic retries.
   expect(calls).toBe(4);
   await expect(page.locator(".retry-countdown")).toBeVisible();

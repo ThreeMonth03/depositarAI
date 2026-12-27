@@ -48,7 +48,9 @@
 
 網站經營者也可以在 `extensions.yaml` 旁放一份自己的 `flow.yaml`，不必修改本專案。檔案裡只需要寫出要更改的清單，也就是 `message` 或 `summary`。沒有語言模型的網站則使用 `literal`。自己的類別從 `depositarai.api.conversation.flow` 匯入 `MessagePiece` 或 `SummaryPiece`，資料型別則從前一個步驟所在的檔案匯入。這些內容和 `depositarai.extension` 不同，每次改版都可能改變。網站即使沒有代理，仍然需要 `extensions.yaml`，內容只要寫 `{}`。`install` 指令會將它轉換為搜尋 API 讀取的 `extensions.json`。
 
-例如，可以用 `MessagePiece[PlannedSearch]` 加入搜尋詞 `search_words`，搜尋的主題不會改變。頁面語言由 `turn.locale` 取得。
+要替換訪客的問題，請將新的 `TurnRequest` 交給 `ReadMessage`。要加入同義詞，請設定 `PlannedSearch.search_words`，保存的主題不會改變。頁面語言由 `turn.locale` 取得。
+
+要統計整份清單，請在 `Search` 之後放一個 `MessagePiece`，並在回覆中設定 `result_note`，內容會顯示在摘要下方。`PlainSearch` 的回覆也可以使用，但簡易搜尋的 `notices` 必須是空的。摘要本身只包含附有來源的句子，而且只根據選出的資料集撰寫。
 
 `message` 和 `literal` 的第一列會指定兩個起點。`entry: {message: read, edit: edit}` 會將訊息交給 `ReadMessage`，將條件變更交給 `EditConditions`。每個步驟的 `next` 中，第一個是最常見的結果。
 
@@ -59,7 +61,7 @@
   若規劃漏掉主題，`search_words` 會把訊息交給 `PlainSearch`，並保留原有篩選條件。
   若要停用這項功能，請刪除 `count` 這一列，以及 `plan` 的 `count` 結果。
 
-**並非每則訊息都會經過這些步驟。** 如果 `JudgeMessage` 拒絕訊息，或判斷訪客可能想傷害自己，後面的步驟就不會收到這則訊息。排隊名額已滿時，第一個問題只會執行到 `Judged`，而且只詢問獨立的主題模型。模型允許時，就和規劃失敗時一樣，由接收 `NoPlan` 的步驟做簡易搜尋。適用於所有訊息的規則，應寫在網站伺服器的 [website turn.py] 中的 `send_turn_and_update_session`。
+**並非每則訊息都會經過這些步驟。** 如果 `JudgeMessage` 拒絕訊息，或判斷訪客可能想傷害自己，後面的步驟就不會收到這則訊息。排隊名額已滿時，第一個問題只會執行到 `Judged`，而且只詢問獨立的主題模型。模型允許時，就和規劃失敗時一樣，由接收 `NoPlan` 的步驟做簡易搜尋，也就是比對文字和意思，但不套用條件。適用於所有訊息的規則，應寫在網站伺服器的 [website turn.py] 中的 `send_turn_and_update_session`。
 
 以下指令會依照 `flow.yaml` 和每個類別說明的第一句話畫出流程圖。最後的檔案提供中文譯文，省略時則顯示英文：
 
@@ -67,7 +69,7 @@
 PYTHONPATH=src python -m depositarai.api.conversation.show_flow docs/guide/flow.zh-TW.yaml
 ```
 
-若要畫出自己的 `flow.yaml`，由於沒有 `install` 代為產生 JSON 檔案，請在旁邊放一份內容為 `{}` 的 `extensions.json`，再將 `SEARCH_API_EXTENSIONS_FILE` 設為這個 JSON 檔案的路徑。圖後的註解會列出你的清單沒有包含的內建步驟。
+若要畫出自己的 `flow.yaml`，由於沒有 `install` 代為產生 JSON 檔案，請在旁邊放一份內容為 `{}` 的 `extensions.json`，再將 `SEARCH_API_EXTENSIONS_FILE` 設為這個 JSON 檔案的路徑。要畫 `literal` 的流程，請設定 `SEARCH_API_LITERAL_SEARCH=1`。圖後的註解會列出你的清單沒有包含的內建步驟。
 
 ```mermaid
 ---
@@ -228,7 +230,7 @@ flowchart TB
 
 | 名稱 | 呼叫對象 | 函式 |
 | --- | --- | --- |
-| `scope` | 判斷提問是否在找資料的模型，僅限另外設定了這個模型的網站 | [backend_operations.py] 的 `run` |
+| `scope` | 判斷提問是否在找資料的模型，僅限另外設定了這個模型的網站。排隊名額已滿時，同一個模型會改為回答一次第二意見的四個選項。 | [backend_operations.py] 的 `run`、[second_opinion.py] 的 `subject` |
 | `conversation_…` | 回答模型。`MODEL_TASKS` 列出所有名稱。如果另外設定了撰寫摘要的模型，`conversation_overview` 會呼叫該模型。 | [conversation_backend.py] 的 `ConversationBackend.dispatch` |
 | `retrieve` | OpenSearch 和向量模型 | [index.py] 的 `retrieve_from_index` |
 | `rerank` | 重排模型 | [backend_operations.py] 的 `run` |
@@ -255,10 +257,10 @@ flowchart TB
 | 結果上方顯示的年份、地點或格式，和訪客寫的不同 | [mentions.py] 的 `read_mentions` | `tests/api/conversation/turn/test_mentions.py` |
 | 條件讀對了，卻取代了別的條件，或沒有套用 | [apply.py] 的 `apply_roles`，再看 [ask.py] 裡的提示詞 | `tests/api/conversation/turn` |
 | 結果裡有其他年份的資料集 | [predicates.py] 的 `_time_state` | `tests/conditions` |
-| 正常的問題被婉拒 | [message.py] 的 `JudgeMessage` | `tests/api/conversation/test_second_opinion.py` |
-| 少了某個資料集 | 先看尋找資料集的 `_retrieve_with_embedding`（[pipeline.py]），再看截取清單的 `render_cards`（[cards.py]） | `tests/api/retrieval` |
+| 正常的問題被婉拒 | 先看 [message.py] 的 `JudgeMessage` 中兩個模型的判斷，再看 [planning.py] 的搜尋計畫。計畫失敗時，可能恢復原本的拒絕。 | `tests/api/conversation/test_second_opinion.py` |
+| 少了某個資料集 | 一般紀錄只有最後列出的資料集編號。要知道資料集在哪一步消失，訪客必須事先同意提供那次搜尋的紀錄。程式先看尋找資料集的 `_retrieve_with_embedding`（[pipeline.py]），再看截取清單的 `render_cards`（[cards.py]） | `tests/api/retrieval` |
 | 順序不合理 | 請由後往前查：先看最後排序的 `as_shown`（[turn_replies.py]），再看 `_ordered`（[answer.py]），最後看 `ordered_rows`（[ranking.py]）。分數來自 [rerank.py] 的 `rerank_candidates`。 | `tests/website_backend/test_website.py`、`tests/website_backend/test_load_more.py`、`tests/api/retrieval` |
-| 出現「這次直接以你輸入的文字搜尋」，條件沒有套用 | 回答模型無法解讀問題時，看 [plain_search.py] 的 `PlainSearch.run`。排隊名額已滿時，看 [engine.py] 的 `_claim_turn_or_reserve_plain_search`。紀錄檔中的 `conversation_degraded` 會寫出原因。 | `tests/api/conversation/test_degraded_search.py` |
+| 出現「這次直接以你輸入的文字搜尋」，條件沒有套用 | 回答模型無法解讀問題時，看 [plain_search.py] 的 `PlainSearch.run`。排隊名額已滿時，看 [engine.py] 的 `_claim_turn_or_reserve_plain_search`。紀錄檔中的 `conversation_degraded` 會寫出這次嘗試的原因。統計時只計入 `status=degraded` 且 `has_search=true` 的 `turn`。 | `tests/api/conversation/test_degraded_search.py` |
 | 沒有摘要，或某一句沒有說明內容 | [sentences.py] 的 `checked_sentences`。你可以在網站的 [website app.py] 所記錄的 `overview` 中查看原因。 | `tests/api/conversation/test_overview.py` |
 | 出現錯誤訊息 | [這次請求的紀錄](reference/logs.md#follow-one-request) | |
 
@@ -392,6 +394,7 @@ make test TESTS="tests/website_backend tests/deployment/public_entry \
 
 [message.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/message.py
 [scope.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/scope.py
+[planning.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/planning.py
 [second_opinion.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/second_opinion.py
 [ask.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/turn/ask.py
 [apply.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/turn/apply.py

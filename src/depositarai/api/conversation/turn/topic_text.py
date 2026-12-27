@@ -1,0 +1,168 @@
+"""Take the words that became conditions out of a search topic."""
+
+import re
+from collections.abc import Mapping, Sequence
+from itertools import pairwise
+
+from depositarai.api.conversation import cues
+from depositarai.api.conversation.dates.calendar_masking import QUOTED_TITLE
+from depositarai.api.conversation.dates.calendar_ranges import open_bound_parts
+from depositarai.api.conversation.format_wording import (
+    _FORMAT_DESCRIPTION,
+    _FORMAT_SCOPE,
+    FORMAT_LABEL,
+)
+from depositarai.api.conversation.places.matching import _nearest_as_nearby
+from depositarai.api.conversation.places.names import names_feature
+
+from .mentions import Mention
+
+_PREPOSITION = re.compile(r"\b(?:around|as|at|for|from|in|of)\s+$", re.I)
+# The words that exclude a place leave the topic with it.
+_EXCEPT = re.compile(
+    r"(?:除了|排除|不是|不要|不含|\b(?:except(?:\s+for)?|excluding|outside"
+    r"(?:\s+of)?|other\s+than|not\s+in))\s*$",
+    re.I,
+)
+_OUTSIDE = re.compile(r"^\s*[以之]外(?:的)?")
+# The topic keeps the phrase, even when its role is not applied.
+NAMED_ROLES = {"topic", "unsure"}
+
+
+def without_conditions(
+    topic: str,
+    conditions: Sequence[Mention],
+    named: Sequence[str],
+    subject: str,
+):
+    """Drop the numbered conditions that the planner copied into the topic."""
+    original = topic
+    topic, boundary = _nearest_as_nearby(topic)
+    shift = len(topic) - len(original)
+    # Work from the right so that removing a condition leaves earlier
+    # offsets intact. A planner's own topic has no question offsets.
+    for mention in reversed(conditions):
+        if mention.source != original:
+            continue
+        at = mention.span[0]
+        if at >= boundary:
+            at += shift
+        for match in copied_in(mention, topic, named, subject):
+            if match.start() == at:
+                before, after = _around(topic, match, mention.field)
+                topic = f"{before} {after}"
+                break
+    # Match again each time, because nearby words go with a condition.
+    while copied := [
+        (match, mention.field)
+        for mention in conditions
+        if mention.source != original
+        for match in copied_in(mention, topic, named, subject)
+    ]:
+        before, after = _around(topic, *copied[-1])
+        topic = f"{before} {after}"
+    return cues._EDGE_FILLER.sub("", " ".join(topic.split()))
+
+
+def without_signed_lists(
+    topic: str, slots: Mapping[str, Mention], roles: Mapping[str, str]
+):
+    """A connector between two filters belongs to neither subject."""
+    original = topic
+    conditions = [
+        item
+        for key, item in slots.items()
+        if roles.get(key, "unsure") not in NAMED_ROLES
+    ]
+    for first, last in reversed(list(pairwise(conditions))):
+        if first.run != last.run or first.source != original:
+            continue
+        start, end = first.span[1], last.span[0]
+        if (
+            first.signed
+            or last.signed
+            or FORMAT_LABEL.search(original[: first.span[0]])
+        ):
+            topic = topic[:start] + " " * (end - start) + topic[end:]
+    return topic
+
+
+def without_place_name(topic: str, name: str):
+    """Remove just the chosen phrase, leaving other names in the subject."""
+    return cues._EDGE_FILLER.sub(
+        "", " ".join(without_name(topic, name).split())
+    )
+
+
+def without_name(topic: str, name: str):
+    for match in reversed([*_occurrences(name, topic)]):
+        before, after = _around(topic, match, "place")
+        if not (
+            names_feature(topic, match.span()) or re.match(r"\w(?!\w)", after)
+        ):
+            topic = f"{before} {after}"
+    return topic
+
+
+def copied_in(
+    mention: Mention,
+    topic: str,
+    named: Sequence[str],
+    subject: str = "",
+    *,
+    inside: bool = False,
+):
+    """Find the phrase outside titles and named phrases, or inside a name.
+
+    The place in 台中港 belongs to the topic even when it is also a condition,
+    but 台中公廁 after a search for 公廁 only names the place.
+    """
+    kept = [match.span() for match in QUOTED_TITLE.finditer(topic)]
+    for phrase in named:
+        kept += [match.span() for match in _occurrences(phrase, topic)]
+    joined = (r"\s?" if mention.text.isascii() else "") + r"(?!的)\w"
+    for match in _occurrences(mention.text, topic):
+        after = topic[match.end() :]
+        name = (
+            mention.field != "time"
+            and not mention.signed
+            and mention.cue not in {"any", "keep", "latest", "exclude"}
+            and after.strip() != subject
+            and re.match(joined, after)
+            and _around(topic, match, mention.field)[1] == after
+        )
+        owned = any(a <= match.start() and match.end() <= b for a, b in kept)
+        if not owned and bool(name) == inside:
+            yield match
+
+
+def _around(topic: str, match: re.Match[str], field: str):
+    """Return the topic on both sides of a condition and its bound words."""
+    before, after = topic[: match.start()], topic[match.end() :]
+    if field == "time":
+        prefix, suffix = open_bound_parts(before, after)
+        before = before[: prefix.start()] if prefix else before
+        after = after[suffix.end() :] if suffix else after
+        after = after.removeprefix("的")
+    elif field == "place":
+        located = cues.without_distance(before + match[0])
+        before = _EXCEPT.sub("", located.removesuffix(match[0]))
+        after = _OUTSIDE.sub("", cues.without_distance(after))
+    else:
+        if field == "formats":
+            before = FORMAT_LABEL.sub("", before)
+        noun = rf"\s*{_FORMAT_SCOPE}|{_FORMAT_DESCRIPTION}"
+        after = re.sub(noun, "", after, count=1, flags=re.I)
+    return _PREPOSITION.sub("", before), after
+
+
+def named_in(text: str, topic: str):
+    return any(True for _ in _occurrences(text, topic))
+
+
+def _occurrences(text: str, topic: str):
+    """Find the text as whole words; Han text has no word boundaries."""
+    before = r"(?<![a-z0-9])" if text[:1].isascii() else ""
+    after = r"(?![a-z0-9])" if text[-1:].isascii() else ""
+    text = re.sub("[臺台]", "[臺台]", re.escape(text))
+    return re.finditer(before + text + after, topic, re.I)

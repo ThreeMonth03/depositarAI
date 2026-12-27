@@ -7,7 +7,7 @@ import { expect, test } from "@playwright/test";
 import type { Overview, Reply } from "../src/api/endpoints";
 import { citationStart } from "../src/graphemes";
 import { activeAlert, privateAccess } from "./access-fixture";
-import { searchEnded } from "./ask";
+import { composerReady, searchEnded } from "./ask";
 
 const viewports = {
   desktop: { width: 1440, height: 900 },
@@ -253,7 +253,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
       await route.abort().catch(() => {});
     });
     try {
-      await searchEnded(page);
+      await composerReady(page);
       await textbox(page).fill(followUp);
       await page.evaluate(() => window.scrollTo(0, 0));
       await textbox(page).press("Enter");
@@ -289,7 +289,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
       query: followUp,
       version: 0,
     });
-    await searchEnded(page);
+    await searchEnded(page, 1);
   });
 
   test(`examples can be reviewed before submitting on ${device}`, async ({
@@ -871,7 +871,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
       });
       await previewFixture(page, { hold });
       await page.goto("/");
-      await searchEnded(page);
+      await composerReady(page);
       await expect(page.locator("html")).toHaveCSS("color-scheme", scheme);
       await expect(page.getByLabel("結果數")).toHaveCount(0);
       await expect(page.locator(".trace-choice")).toHaveCount(0);

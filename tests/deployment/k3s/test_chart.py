@@ -295,6 +295,13 @@ def assert_restricted(case, pod):
     """Refuse root and extra privileges in every container of the Pod."""
     case.assertTrue(pod["securityContext"]["runAsNonRoot"])
     case.assertGreater(pod["securityContext"]["runAsUser"], 0)
+    case.assertGreater(pod["securityContext"]["runAsGroup"], 0)
+    case.assertEqual(
+        {"type": "RuntimeDefault"}, pod["securityContext"]["seccompProfile"]
+    )
+    for volume in pod["volumes"]:
+        if "secret" in volume and volume["name"] != "trace-notice":
+            case.assertEqual(0o440, volume["secret"]["defaultMode"])
     for container in pod.get("initContainers", []) + pod["containers"]:
         case.assertEqual(
             {
@@ -356,6 +363,16 @@ class AssetsTests(unittest.TestCase):
                 self.assertIn("proxy_pass https://$office_edge;", origin)
                 self.assertIn("proxy_ssl_verify on;", origin)
                 self.assertIn("ssl_verify_client on;", origin)
+                self.assertIn("real_ip_header X-Real-IP;", origin)
+                self.assertIn(
+                    "if ($approved_client = 0) { return 403; }", origin
+                )
+                for route in ("location /", "location = /catalog.sqlite.gz"):
+                    block = origin.split(route + " {", 1)[1]
+                    self.assertEqual(
+                        block.strip().splitlines()[0],
+                        "if ($approved_vm_source = 0) { return 403; }",
+                    )
                 self.assertIn(f"{peer}/32 1;", origin)
                 self.assertNotIn(f"{other}/32 1;", origin)
                 self.assertIn("listen 8080;", edge)
@@ -946,8 +963,12 @@ class HelmTests(unittest.TestCase):
             peer["namespaceSelector"]["matchLabels"],
         )
         self.assertEqual(
-            "metrics",
-            peer["podSelector"]["matchLabels"]["app.kubernetes.io/component"],
+            {
+                "app.kubernetes.io/name": "depositarai-observability",
+                "app.kubernetes.io/instance": "fixture",
+                "app.kubernetes.io/component": "metrics",
+            },
+            peer["podSelector"]["matchLabels"],
         )
 
     def test_refresh_user_gets_exactly_the_rights_it_uses(self):
@@ -1175,6 +1196,92 @@ class HelmTests(unittest.TestCase):
             allowed,
         )
 
+    def test_only_site_pods_can_ask_cluster_dns(self):
+        (dns,) = (
+            obj["spec"]
+            for obj in self.objects
+            if obj["metadata"]["name"] == "shadow-dns"
+        )
+        self.assertEqual(dns["policyTypes"], ["Egress"])
+        self.assertFalse(
+            selects(
+                dns["podSelector"],
+                {"app.kubernetes.io/name": "unrelated"},
+            )
+        )
+        for obj in self.objects:
+            if obj["kind"] in {"Deployment", "StatefulSet"}:
+                labels = obj["spec"]["template"]["metadata"]["labels"]
+                self.assertEqual(
+                    obj["metadata"]["name"] != "resource-extractor",
+                    selects(dns["podSelector"], labels),
+                )
+        (rule,) = dns["egress"]
+        self.assertEqual(
+            rule["to"],
+            [
+                {
+                    "namespaceSelector": {
+                        "matchLabels": {
+                            "kubernetes.io/metadata.name": "kube-system"
+                        }
+                    },
+                    "podSelector": {"matchLabels": {"k8s-app": "kube-dns"}},
+                }
+            ],
+        )
+        self.assertEqual(
+            rule["ports"],
+            [{"port": 53, "protocol": p} for p in ("UDP", "TCP")],
+        )
+
+    def test_each_service_accepts_only_its_callers(self):
+        services = {
+            obj["metadata"]["name"]: obj["spec"]
+            for obj in self.objects
+            if obj["kind"] == "Service"
+        }
+        policies = {
+            obj["metadata"]["name"]: obj["spec"]
+            for obj in self.objects
+            if obj["kind"] == "NetworkPolicy"
+        }
+        callers = {
+            "public-edge": ("web-nginx", "quota-redis"),
+            "web-nginx": ("web",),
+            "web": ("conversation-api", "session-redis"),
+            "conversation-api": (
+                "scope-model",
+                "answer-model",
+                "reranker",
+                "filtered-embedding",
+                "opensearch-search",
+            ),
+        }
+        for caller, targets in callers.items():
+            outgoing = policies[f"{caller}-egress"]
+            source = outgoing["podSelector"]
+            self.assertEqual(outgoing["policyTypes"], ["Egress"])
+            self.assertEqual(
+                source["matchLabels"]["app.kubernetes.io/component"], caller
+            )
+            self.assertEqual(len(outgoing["egress"]), len(targets))
+            for target in targets:
+                incoming = policies[f"{caller}-to-{target}"]
+                self.assertEqual(incoming["policyTypes"], ["Ingress"])
+                service = services[target]
+                peer = incoming["podSelector"]
+                self.assertEqual(peer["matchLabels"], service["selector"])
+                ports = [{"port": service["ports"][0]["port"]}]
+                self.assertEqual(
+                    incoming["ingress"],
+                    [{"from": [{"podSelector": source}], "ports": ports}],
+                )
+                self.assertIn(
+                    {"to": [{"podSelector": peer}], "ports": ports},
+                    outgoing["egress"],
+                )
+
     def test_the_reader_of_files_is_off_and_isolated(self):
         office = kubernetes_yaml.objects(SiteChartTests().render_office())
         for objects in (self.objects, list(office)):
@@ -1275,8 +1382,50 @@ class HelmTests(unittest.TestCase):
                     self.assertEqual(count, resources.get("nvidia.com/gpu", 0))
                 self.assertEqual(bool(count), "runtimeClassName" in pod)
                 self.assertFalse(pod["automountServiceAccountToken"])
-                self.assertIn("readinessProbe", container)
+                self.check_probes(role, container)
                 self._assert_mounts(role, pod, container)
+
+    def check_probes(self, role, container):
+        startup = container["startupProbe"]
+        ready = container["readinessProbe"]
+        # A container that starts slowly gets more tries of the same check.
+        self.assertGreater(
+            startup["failureThreshold"], ready["failureThreshold"]
+        )
+        self.assertEqual(
+            startup | {"failureThreshold": 0}, ready | {"failureThreshold": 0}
+        )
+        if role in {
+            "web",
+            "conversation-api",
+            "reranker",
+            "resource-extractor",
+        }:
+            self.assertEqual(ready["httpGet"]["path"], "/healthz")
+            self.assertEqual(
+                ready["httpGet"]["port"],
+                container["ports"][0]["containerPort"],
+            )
+        elif role == "public-edge":
+            self.assertEqual(
+                ready["httpGet"],
+                {
+                    "path": "/_edge_healthz",
+                    "port": 8080,
+                    "httpHeaders": [
+                        {
+                            "name": "Host",
+                            "value": ORIGIN.removeprefix("https://"),
+                        }
+                    ],
+                },
+            )
+        elif role == "web-nginx":
+            self.assertEqual(
+                ready["exec"]["command"][-1], "http://127.0.0.1:8080/healthz"
+            )
+        elif role in {"answer-model", "filtered-embedding"}:
+            self.assertEqual(ready["exec"]["command"], ["ollama", "list"])
 
     def test_the_website_starts_without_a_volume_for_the_download(self):
         result = helm("--set-string", "inputs.catalogDownload=")
@@ -2468,6 +2617,10 @@ class SiteChartTests(unittest.TestCase):
         (origin,) = deploy["office-origin"]["template"]["spec"]["containers"]
         self.assertEqual("office-origin", origin["name"])
         (listener,) = origin["ports"]
+        for probe in ("startupProbe", "readinessProbe"):
+            self.assertEqual(
+                origin[probe]["tcpSocket"], {"port": listener["containerPort"]}
+            )
         self.assertEqual("192.0.2.7", listener["hostIP"])
         self.assertEqual(9443, listener["hostPort"])
         (policy,) = (

@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 
 import { decodeOverview } from "../src/api/turn";
 import { fixture, reply, results, sampleCards } from "./english-fixture";
+import { sendOverview } from "./fixture-replies";
 
 const first = "11111111-1111-4111-8111-111111111111";
 const second = "22222222-2222-4222-8222-222222222222";
@@ -75,15 +76,17 @@ for (const [lang, label] of [
     await fixture(page, (route) =>
       reply(route, results({ cards, relevant_count: 1 })),
     );
-    const broad = { text: "水質紀錄。", sources: [1], field: "column" };
+    const broad = {
+      text: "水質紀錄。",
+      sources: [1],
+      field: "column" as const,
+    };
     await page.route("**/api/overview", (route) =>
-      route.fulfill({
-        json: {
-          version: 1,
-          overview: {
-            status: "ok",
-            sentences: [broad, { ...broad, resource_id: second }],
-          },
+      sendOverview(route, {
+        version: 1,
+        overview: {
+          status: "ok",
+          sentences: [broad, { ...broad, resource_id: second }],
         },
       }),
     );

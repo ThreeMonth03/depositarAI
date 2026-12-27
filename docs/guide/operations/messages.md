@@ -109,6 +109,7 @@ it goes on where it was. If it stops with the same message, look here:
 | `Another install or the nightly refresh works in this folder` | The command runs in another shell, or the release of a run that was killed hasn't ended. Or [the refresh or its hourly check](install.md#the-refresh-at-night) runs. The check needs up to 21 minutes, and the refresh ends by 20:48 UTC. Wait for it. |
 | `the namespace … has things of others` | This folder didn't make what is in the namespace, so the command doesn't touch it. Use the folder of that site, or another namespace. |
 | `The ConfigMaps eligibility and withdrawals differ` | Compare the two lists in the namespace. Keep all withdrawals in `withdrawals`, then remove `eligibility` and start again. |
+| `Restore the ConfigMap … before installing` | Keep the site closed. Put back the last good list of [withdrawals](withdraw-a-dataset.md#prepare-the-list) or the [entry switch](alarms.md#close-or-limit-the-entry) under the same name. Check it with `site` before you open the site. |
 | `…: the commands set this. Delete it from your settings.` | Remove the named setting from your file. For `nameOverride`, the site keeps the label that selects its running Pods. |
 | `the site needs a namespace of its own` | [Set the names](install.md#set-the-names) with another namespace than `default`. |
 | `… must be empty, or made for this namespace and cluster` | The folder has other files, or belongs to another site. Only the folder `models` may be there before. If it is the folder of this site, and only Kubernetes is new, [say so](#the-folder-of-a-site-on-a-new-kubernetes). |
@@ -123,9 +124,9 @@ it goes on where it was. If it stops with the same message, look here:
 | `the machine isn't prepared for the nightly refresh` | Type the last two commands of [Install Kubernetes](install.md#install-kubernetes), and start again. |
 | `another site here has the nightly refresh` | Only one site of a machine can have it. For the others, write `refresh: {enabled: false}`. If the other site is gone, turn its timers off with `systemctl --user disable --now depositarai-k3s-{refresh,visibility}.timer`, and start again. |
 | `invalid public metadata cache marker` | The part `site` of your settings has changed. [Make the catalog anew](update-the-site.md#make-the-catalog-anew). |
-| `the timers of the refresh don't start` | The site runs, but without a refresh at night. The lines above the message say why. After you have repaired it, start `install` again. |
+| `the timers of the refresh don't start` | Check both timers. The site may already run the new version. Read the lines above, repair the cause and start `install` again. Until the hourly check runs, [take datasets out yourself](withdraw-a-dataset.md). |
 | `the timer stays off until a comparison result names …` | The new version computes the vectors with another program than the one that made your index. A refresh would mix both, so it stays off. [Make the catalog anew](update-the-site.md#make-the-catalog-anew) when nobody needs the search for some hours. |
-| `k3s_refresh_journal_missing` | [Put the newest copy of `refresh.json` back](recovery.md#the-record-is-lost-or-old). |
+| `k3s_refresh_journal_missing`, `k3s_refresh_journal_mismatch` | [Put the newest copy of `refresh.json` back](recovery.md#the-record-is-lost-or-old). Check the slot and the Service. A new cluster needs a [new folder](recovery.md#rebuild-from-empty-storage). |
 | Any other message | We didn't expect it. [Tell us](https://github.com/ThreeMonth03/depositarAI/issues) what the last lines say. |
 
 The test of a model can also fail because of its reply:

@@ -9,8 +9,11 @@ import yaml
 
 from depositarai.operations.shared import kubernetes_yaml
 from tests.deployment.observability.test_chart import (
+    API_ADDRESS,
+    API_PORT,
     HELM,
     command,
+    observer_selector,
     render,
     workload,
 )
@@ -65,6 +68,21 @@ class K3sCertificateAlertTests(unittest.TestCase):
             == NAME
         ]
         self.assertEqual(users, ["fixture-obs-metrics"])
+        (policy,) = (
+            item["spec"]
+            for item in items
+            if item["metadata"]["name"] == f"{NAME}-egress"
+        )
+        self.assertEqual(policy["podSelector"], observer_selector("metrics"))
+        self.assertEqual(
+            policy["egress"],
+            [
+                {
+                    "to": [{"ipBlock": {"cidr": f"{API_ADDRESS}/32"}}],
+                    "ports": [{"port": API_PORT, "protocol": "TCP"}],
+                }
+            ],
+        )
 
     def test_prometheus_checks_k3s_and_keeps_only_the_end_dates(self):
         items = self.render()

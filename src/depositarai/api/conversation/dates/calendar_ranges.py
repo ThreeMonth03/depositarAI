@@ -47,15 +47,19 @@ def excluded_range_label(bounds: tuple[None, str] | tuple[str, str | None]):
     return f"排除 {_date_text(start)}起"
 
 
-_RANGE_CLAUSE_BREAK = re.compile(rf"{DATE_CLAUSE.pattern}|\bbut\b|但是?", re.I)
+_CONTRAST = re.compile(r"\bbut\b|但是?", re.I)
+_RANGE_CLAUSE_BREAK = re.compile(
+    rf"{DATE_CLAUSE.pattern}|{_CONTRAST.pattern}", re.I
+)
 _RANGE_TAIL_JOIN = re.compile(
     r"[且並并和跟與与]|以及|同時|同时|\b(?:and|or|plus|also)\b", re.I
 )
+_NOT = r"not(?!\s+(?:before|after|later|earlier|only|just)\b)"
 _RANGE_EXCLUSION_PREFIX = re.compile(
     r"\b(?:exclud(?:e|es|ing)|except|omit(?:ting)?|skip(?:ping)?|without|"
     r"ignor(?:e|ing)|never|nothing(?!\s+(?:but|before|after)\b)|"
     r"(?:leave|leaving|filter|filtering|rule)\s+out|remove|drop|avoid|outside|"
-    r"(?:do not|don['’]t|not(?!\s+(?:before|after|later|earlier)\b))"
+    rf"(?:do not|don['’]t|{_NOT})"
     r"(?!\s+(?:only|just)\b))\b"
     r"|排除|剔除|略[過过]|跳[過过]|排掉|避[開开]|不要(?!只)|不[計计]|"
     r"不(?:含|包括|包含|納入|收錄|列入|需要|用|必)|[無无毋][需須须]"

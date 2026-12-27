@@ -25,7 +25,7 @@ from .dates.civil_dates import compares_quantities
 from .format_wording import split_clauses
 from .turn.apply import Applied
 from .turn.mentions import Mention, says_more, words_beside
-from .turn.wording import keeps_value
+from .turn.wording import is_connecting, keeps_value, subject_refusals
 from .wire.catalog_edits import GROUP_EDITS
 from .wire.condition_edits import MAX_CONDITION_YEAR, MIN_CONDITION_YEAR
 from .wire.notice_codes import join_notices
@@ -77,6 +77,10 @@ def turn_notices(
         if place == "state"
     ]
     notices = [*applied.notices, *_unread_clauses(query, mentions)]
+    if rejected := unread_exclusions(
+        query, mentions, applied.state.topic, previous.topic
+    ):
+        notices.append(condition_notices.omitted_notice(rejected))
     if signs := _dropped_signs(query, mentions):
         notices.append(condition_notices.omitted_notice(signs))
     lunar = applied.state.unapplied_time
@@ -92,6 +96,35 @@ def turn_notices(
     if not notices and _is_without_effect(query, previous, mentions, applied):
         notices.append(MESSAGES["search_unchanged"])
     return pack_notices(notices)
+
+
+def unread_exclusions(
+    query: str, mentions: Sequence[Mention], topic: str, previous: str
+):
+    """Leave numbered phrases, quoted titles and subject edits alone."""
+    subject = cues.literal_text(topic)
+    old = cues.literal_text(previous)
+    text = cues._normalized(query)
+    versions = cues.excluded_versions(text)
+    rejected = []
+    for (start, end), phrase in subject_refusals(text):
+        if versions and any(
+            version.start() <= start < version.end() for version in versions[1]
+        ):
+            continue
+        if any(
+            start < item.span[1] and item.span[0] < end for item in mentions
+        ):
+            continue
+        value = text[start:end].strip()
+        if compares_quantities(phrase):
+            continue
+        if is_connecting(value) or cues.literal_text(phrase) in subject:
+            continue
+        if old and old != subject and cues.literal_text(value) == old:
+            continue
+        rejected.append(f"排除 {value}")
+    return rejected
 
 
 _TOPIC_SIGN = re.compile(

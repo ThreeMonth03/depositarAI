@@ -21,6 +21,7 @@ import {
   sampleCards,
   search,
 } from "./english-fixture";
+import { sendOverview, sendTurn } from "./fixture-replies";
 
 function listMessage(version: number) {
   return {
@@ -66,6 +67,85 @@ test("viewing steps through openable messages, even after a version drops", () =
   expect(opened.results.get("2")?.previousId).toBeUndefined();
   expect(opened.results.get("1")?.nextId).toBeUndefined();
   expect(opened.latestResult).toBe(messages[5]);
+});
+
+test("an earlier empty view keeps its own words and drops unavailable offers", () => {
+  const first = listMessage(1);
+  first.result = results({ cards: [], filter_suggestions: [] });
+  first.result.search_words = {
+    your_words: "river",
+    translation: "河川",
+    translation_unavailable: false,
+    also_looked_for: [],
+    preferred_place: [],
+    missing_phrases: [],
+  };
+  const second = listMessage(2);
+  second.result = results({ cards: [], filter_suggestions: [] });
+  second.result.search_words = {
+    ...first.result.search_words,
+    your_words: "birds",
+    translation: "鳥類",
+  };
+  const { results: views } = selectTurns([first, second], new Set(["1"]));
+  expect(views.get("1")?.sections.emptyWords).toContain("river");
+  expect(views.get("2")?.sections.emptyWords).toContain("birds");
+  expect(views.get("2")?.sections.emptyMessage).toBe(
+    getMessages().noHelpfulRemoval,
+  );
+  const restored = {
+    ...listMessage(3),
+    result: first.result,
+    question: first.result.state.topic,
+  };
+  const again = selectTurns([first, second, restored]).results.get("3");
+  expect(again?.sections.emptyWords).toContain("河川");
+  expect(again?.sections.emptyMessage).toBe(getMessages().noHelpfulRemoval);
+  expect(again?.filters.relaxChoices.choices).toEqual([]);
+});
+
+test("only a single reported pair in the original question can be removed", () => {
+  const view = (
+    question: string,
+    missing_phrases: string[],
+    result = results({ cards: [], filter_suggestions: [] }),
+  ) => {
+    const message = {
+      ...listMessage(1),
+      question,
+      result,
+    };
+    message.result.search_words = {
+      your_words: "river study",
+      translation: null,
+      translation_unavailable: false,
+      also_looked_for: [],
+      preferred_place: [],
+      missing_phrases,
+    };
+    return selectTurns([message]).results.get("1")?.unquotedQuestion;
+  };
+  const question = 'Find “river study” from "Water Office" in "CSV"';
+  expect(view(question, ["river study"])).toBe(
+    'Find river study from "Water Office" in "CSV"',
+  );
+  expect(view("找「水質」和『河川』", ["河川"])).toBe("找「水質」和河川");
+  expect(view('2024"water quality"data', ["water quality"])).toBe(
+    "2024 water quality data",
+  );
+  expect(view("找「水質」資料", ["水質"])).toBe("找水質資料");
+  expect(view(question, [])).toBeUndefined();
+  expect(view(question, ["river study", "water"])).toBeUndefined();
+  expect(view(question, ["river"])).toBeUndefined();
+  expect(
+    view('Find "river study" or "river study"', ["river study"]),
+  ).toBeUndefined();
+  expect(view("Find river study in 'CSV'", ["river study"])).toBeUndefined();
+  expect(
+    view(question, ["river study"], results({ relevant_count: 0 })),
+  ).toBeUndefined();
+  const partial = results({ cards: [], warnings: ["rerank_fallback"] });
+  expect(view(question, ["river study"], partial)).toBeUndefined();
 });
 
 test("undo uses only the preceding committed search across intervening replies", () => {
@@ -214,6 +294,17 @@ test("only loading more keeps the changes from the last search", () => {
     changes,
   );
   expect(withShownChanges(result, messages).changes).toBeUndefined();
+});
+
+test("only conditioned results can be all unconfirmed", () => {
+  const message = listMessage(1);
+  const list = message.result.search!;
+  for (const card of list.cards) card.condition_status = "unknown";
+  const unconfirmed = () =>
+    selectTurns([message]).results.get("1")?.filters.unconfirmed;
+  expect(unconfirmed()).toBe(true);
+  list.applied_conditions = null;
+  expect(unconfirmed()).toBe(false);
 });
 
 test("views share one grouping and keep distinct newest turns", () => {
@@ -410,19 +501,17 @@ async function threeLists(page: Page, wait: Promise<void>) {
   await fixture(page, (route) => {
     const { version } = route.request().postDataJSON();
     turns.push(version);
-    return route.fulfill({ json: studyReply(version) });
+    return sendTurn(route, studyReply(version));
   });
   await page.route("**/api/overview", async (route) => {
     const { version } = route.request().postDataJSON();
     summaries.push(version);
     if (version === 3) await wait;
-    return route.fulfill({
-      json: {
-        version,
-        overview: {
-          status: "ok",
-          sentences: [{ text: `Summary ${version}.`, sources: [1, 2] }],
-        },
+    return sendOverview(route, {
+      version,
+      overview: {
+        status: "ok",
+        sentences: [{ text: `Summary ${version}.`, sources: [1, 2] }],
       },
     });
   });
@@ -430,7 +519,7 @@ async function threeLists(page: Page, wait: Promise<void>) {
   for (const [index, topic] of ["Rivers", "Lakes", "Streams"].entries()) {
     await search(page, topic);
     await expect(page.locator(".results")).toHaveCount(index + 1);
-    await searchEnded(page);
+    await searchEnded(page, index + 1);
     if (index < 2)
       await expect(page.locator(".overview-cite:visible")).toHaveCount(2);
   }

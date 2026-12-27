@@ -19,6 +19,8 @@ from depositarai.api.shared.backend_contract import BackendFailure
 from depositarai.catalog.query import MAX_ALTERNATES
 from depositarai.query_text import checked_query
 
+from .places.features import feature_names
+
 PROMPT = (
     "Translate a dataset search phrase into Traditional Chinese as used in "
     "Taiwan.\n"
@@ -70,6 +72,9 @@ ENGLISH_PROMPT = (
     'Example: "海水表面溫度" -> {"topic_en":["sea surface temperature",'
     '"SST"]}'
 )
+# Follows either prompt if the topic names a feature that has an entry in
+# region_data/features.tsv.
+NAMES = "\nUse each translation in names exactly once per phrase."
 MAX_ENGLISH_CHARS = 128
 ENGLISH_SCHEMA = {
     "type": "object",
@@ -211,10 +216,15 @@ def generate(payload: Mapping[str, Any]):
         raise ValueError("invalid translation request")
     topic = checked_query(payload["topic"])
     chinese = needs_translation(topic)
+    prompt = PROMPT if chinese else ENGLISH_PROMPT
+    request: dict[str, Any] = {"topic": topic}
+    if names := feature_names(topic, chinese):
+        prompt += NAMES
+        request["names"] = names
     reply = ask(
         "conversation_translate",
-        PROMPT if chinese else ENGLISH_PROMPT,
-        {"topic": topic},
+        prompt,
+        request,
         SCHEMA if chinese else ENGLISH_SCHEMA,
     )
     if chinese:

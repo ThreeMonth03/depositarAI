@@ -19,6 +19,7 @@ import {
   sampleCards,
   search,
 } from "./english-fixture";
+import { sendTurn } from "./fixture-replies";
 import { reply as listReply } from "./result-export-fixture";
 
 // Capture the Blob at the browser's save boundary with a fixed local date.
@@ -223,7 +224,7 @@ test("the list saves citations in rank order, including collapsed results", asyn
   cards[0].citation = { author: "林小明" };
   cards[1].title = "";
   cards[2].url = "https://example.test/dataset/other";
-  await fixture(page, (route) => route.fulfill({ json: input }));
+  await fixture(page, (route) => sendTurn(route, input));
   await page.goto("/?lang=zh-TW");
   await ask(page, "氣候");
   const menu = page.locator(".result-export > summary");

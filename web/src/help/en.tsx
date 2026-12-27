@@ -71,7 +71,8 @@ export const conditions = (usesTaiwan: boolean, clock?: string) => ({
       <p>
         The period is the time that the data describes, not the day when it was
         uploaded. “Last year” is counted from{" "}
-        {clock ? <Value name="clock">{clock}</Value> : "today"}.
+        {clock ? <Value name="clock">{clock}</Value> : "today"}. Convert a lunar
+        date to the Gregorian calendar first.
       </p>
       {usesTaiwan && (
         <p>

@@ -78,6 +78,36 @@ test("loading more and removing an offer require a filter decision", async ({
   await expect.poll(() => turns.length).toBe(2);
 });
 
+test("trying a search again requires a filter decision", async ({ page }) => {
+  const turns: unknown[] = [];
+  await fixture(page, (route) => {
+    turns.push(route.request().postDataJSON());
+    return reply(
+      route,
+      results({
+        cards: [],
+        relevant_count: null,
+        warnings: ["vector_recall_unavailable"],
+      }),
+    );
+  });
+  await page.goto("/?lang=en");
+  await search(page);
+  const bar = page.getByRole("group", { name: "Edit search filters" });
+  await bar.getByRole("button", { name: "Format", exact: true }).click();
+  const pdf = bar.getByRole("checkbox", { name: "PDF" });
+  await pdf.check();
+  const again = page.getByRole("button", { name: "Try this search again" });
+  await again.click();
+  await expect(bar.locator(".condition-pending")).toBeFocused();
+  await expect(pdf).toBeChecked();
+  expect(turns).toHaveLength(1);
+  await bar.getByRole("button", { name: "Cancel" }).click();
+  await again.click();
+  await expect.poll(() => turns.length).toBe(2);
+  expect(turns[1]).toMatchObject({ edit: { op: "repeat" } });
+});
+
 test("an empty chip edit still needs a decision", async ({ page }) => {
   await fixture(page, (route) => reply(route));
   await page.goto("/?lang=en");

@@ -4,6 +4,7 @@ import asyncio
 import json
 import tempfile
 import unittest
+from contextlib import ExitStack, asynccontextmanager
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -13,6 +14,7 @@ import httpx
 
 from depositarai.api.conversation.app import _respond
 from depositarai.api.conversation.app import create_app as create_api
+from depositarai.api.conversation.engine import ConversationEngine
 from depositarai.api.conversation.overview import ask as overview
 from depositarai.api.conversation.overview.sentences import checked_sentences
 from depositarai.api.conversation.wire.public_replies import (
@@ -22,11 +24,15 @@ from depositarai.api.conversation.wire.public_replies import (
 )
 from depositarai.api.conversation.wire.turn_plan import executed_plan
 from depositarai.api.conversation.wire.turn_replies import TurnResponse
+from depositarai.api.conversation.wire.types import TurnRequest
 from depositarai.api.retrieval.schemas import Conditions
 from depositarai.api.shared.admission import FairQueue
 from depositarai.api.shared.config import Settings
+from depositarai.api.shared.middleware import BoundaryMiddleware
 from depositarai.http_server.app_events import AppEventSink, OverviewEvent
+from depositarai.http_server.responses import json_response
 from depositarai.reranker.contract import rank_scores
+from depositarai.website_backend import upstream as private
 from depositarai.website_backend.app import UserOverview, create_app
 from depositarai.website_backend.boundary import problem
 from depositarai.website_backend.redis_sessions import RedisSessions
@@ -170,6 +176,100 @@ class LandUseFixture(ScoredFixture):
 
 
 class OverviewRoundTripTests(unittest.TestCase):
+    def test_late_planner_and_plain_search_share_the_website_end(self):
+        from tests.api.conversation.test_catalog_counts import in_memory
+
+        temporary = self.enterContext(tempfile.TemporaryDirectory())
+        key = Path(temporary) / "key"
+        key.write_text(KEY + "\n")
+        key.chmod(0o600)
+        backend = ConversationFixture()
+        settings = replace(backend.retrieval_settings, key_file=key)
+        engine = ConversationEngine(settings, backend)
+
+        async def run(scope, receive, send):
+            body = await receive()
+            reply = await engine.turn(
+                TurnRequest.model_validate_json(body["body"]), "test"
+            )
+            await json_response(reply.model_dump())(scope, receive, send)
+
+        api = BoundaryMiddleware(run, key, routes={"/v1/turn": "turn"})
+        transport = httpx.ASGITransport(app=api)
+        clock = SimpleNamespace(now=0.0, monotonic=lambda: clock.now)
+        call = backend.call
+        ends = {}
+
+        async def spend(operation, payload, timeout):
+            ends[operation] = clock.now + timeout
+            if operation == "scope":
+                clock.now += 20
+            if operation == "conversation_plan":
+                clock.now += timeout
+            return await call(operation, payload, timeout)
+
+        @asynccontextmanager
+        async def wait(*args, **kwargs):
+            clock.now += 30
+            yield
+
+        async def exchange(request):
+            if request.method == "GET":
+                clock.now += 6
+                return httpx.Response(
+                    200, json={"conversation_contract_version": 999}
+                )
+            ends["api"] = (
+                clock.now
+                + int(
+                    request.headers.get("X-Depositar-Remaining-Ms", "120000")
+                )
+                / 1000
+            )
+            return await transport.handle_async_request(request)
+
+        async def ask():
+            async with private.turn_budget():
+                return await upstream.turn({"query": "氣候", "locale": "en"})
+
+        backend.fail = "conversation_plan"
+        upstream = Upstream(replace(SETTINGS, key_file=key))
+        factory = httpx.AsyncClient
+        with ExitStack() as patches:
+            for module in (
+                "shared.middleware",
+                "conversation.engine",
+                "conversation.context",
+                "conversation.planning",
+                "retrieval.search_run",
+            ):
+                patches.enter_context(
+                    patch(f"depositarai.api.{module}.time", clock, create=True)
+                )
+            patches.enter_context(
+                patch.object(asyncio, "to_thread", in_memory)
+            )
+            patches.enter_context(patch.object(FairQueue, "claim", wait))
+            patches.enter_context(patch.object(backend, "call", spend))
+            patches.enter_context(
+                patch.object(private, "monotonic", clock.monotonic)
+            )
+            patches.enter_context(
+                patch.object(
+                    httpx,
+                    "AsyncClient",
+                    side_effect=lambda **options: factory(
+                        transport=httpx.MockTransport(exchange), **options
+                    ),
+                )
+            )
+            reply = asyncio.run(ask())
+        self.assertEqual("degraded", reply.status)
+        self.assertEqual(122, ends["api"])
+        self.assertEqual(112, ends["conversation_plan"])
+        self.assertEqual(122, ends["retrieve"])
+        self.assertLessEqual(max(ends.values()), 125)
+
     def test_land_use_summary_states_the_confirmed_record(self):
         for has_header in (True, False):
             with self.subTest(has_header=has_header):
@@ -805,6 +905,78 @@ async def _check_switch(tmp_path):
 
 
 class BusyOverviewTests(unittest.IsolatedAsyncioTestCase):
+    async def test_queue_and_version_share_the_browser_allowance(self):
+        clock = 0
+        sent = []
+        line = FairQueue(1)
+
+        @asynccontextmanager
+        async def wait(*args):
+            nonlocal clock
+            clock += 15
+            yield
+
+        def exchange(request):
+            nonlocal clock
+            if request.method == "GET":
+                clock += 8
+                return httpx.Response(
+                    200, json={"conversation_contract_version": 999}
+                )
+            sent.append(
+                (
+                    request.extensions["timeout"]["read"],
+                    request.headers.get("X-Depositar-Remaining-Ms"),
+                )
+            )
+            return httpx.Response(
+                200,
+                json={"status": "none", "sentences": [], "revision": "b" * 40},
+            )
+
+        request = OverviewRequest(
+            query="水質",
+            place="near:65000100",
+            catalog_manifest_sha256="b" * 64,
+            dataset_ids=IDS[:2],
+        )
+        upstream = Upstream(SETTINGS)
+        factory = httpx.AsyncClient
+        with (
+            patch.object(line, "claim", wait),
+            patch.object(private, "monotonic", lambda: clock),
+            patch.object(private, "read_secret", return_value=KEY),
+            patch.object(
+                httpx,
+                "AsyncClient",
+                side_effect=lambda **options: factory(
+                    transport=httpx.MockTransport(exchange), **options
+                ),
+            ),
+        ):
+            reply = await queue_overview(
+                self.pending(request),
+                1,
+                upstream,
+                line,
+                problem,
+                OverviewEvent("r", "s", 1),
+            )
+        self.assertEqual(200, reply.status_code)
+        self.assertEqual([(29, "29000")], sent)
+
+    async def test_less_than_a_millisecond_left_sends_nothing(self):
+        upstream = Upstream(SETTINGS)
+        with (
+            patch.object(private, "monotonic", return_value=0),
+            patch.object(private, "read_secret", return_value=KEY),
+            patch.object(httpx.AsyncClient, "stream") as sent,
+            self.assertRaises(UpstreamError),
+        ):
+            left = private.READ_MARGIN_SECONDS + 0.0005
+            await upstream._exchange("/v1/turn", {}, 1, left)
+        sent.assert_not_called()
+
     async def test_a_new_turn_while_waiting_stops_the_old_summary(self):
         for shared in (False, True):
             with self.subTest(shared=shared):

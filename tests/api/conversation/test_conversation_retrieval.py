@@ -1376,6 +1376,7 @@ class TimedRankingBackend(ConversationFixture):
     def __init__(self, *, stall: bool):
         super().__init__()
         self.clock = 0.0
+        self.retrieval_seconds = 1.7
         self.stall = stall
         self.english = {"topic_en": ["climate", "climatology"]}
         self.retrieval = report("氣候", count=1)
@@ -1480,7 +1481,7 @@ class TimedRankingBackend(ConversationFixture):
                 "conversation_second_opinion": 0,
                 "conversation_plan": 3.8,
                 "conversation_translate": 3.0,
-                "retrieve": 1.7,
+                "retrieve": self.retrieval_seconds,
             }[operation]
             return value
         if self.stall and payload["query"] == "climate":
@@ -1491,9 +1492,15 @@ class TimedRankingBackend(ConversationFixture):
 
 class ConversationColdRerankTests(unittest.IsolatedAsyncioTestCase):
     async def first_turn(
-        self, *, serial: bool, stall: bool = False, planner_budget: int = 60
+        self,
+        *,
+        serial: bool,
+        stall: bool = False,
+        planner_budget: float = 60,
+        retrieval_seconds: float = 1.7,
     ):
         backend = TimedRankingBackend(stall=stall)
+        backend.retrieval_seconds = retrieval_seconds
         if serial:
             # The serial baseline uses the observed CPU fixture cost per pair.
             backend.ranker._batch_times[1] = deque(
@@ -1539,7 +1546,7 @@ class ConversationColdRerankTests(unittest.IsolatedAsyncioTestCase):
             turn = await engine.turn(
                 TurnRequest(query="找氣候資料", top_k=20), "cold"
             )
-        self.assertEqual(
+        self.assertAlmostEqual(
             planner_budget,
             next(t for op, _, t in backend.calls if op == "conversation_plan"),
         )
@@ -1552,12 +1559,13 @@ class ConversationColdRerankTests(unittest.IsolatedAsyncioTestCase):
         )
 
     async def test_reranking_uses_the_remaining_turn_budget(self):
-        with patch("depositarai.api.conversation.context.TURN_DEADLINE_S", 12):
+        # Leave room for translation, then spend the spare time in recall.
+        with patch("depositarai.api.conversation.context.TURN_DEADLINE_S", 34):
             turn, backend, _ = await self.first_turn(
-                serial=False, planner_budget=5
+                serial=False, planner_budget=22.6, retrieval_seconds=23.7
             )
         self.assertEqual(turn.search.rerank_status, "applied")
-        self.assertAlmostEqual(turn.timing_ms["total"], 11855, places=1)
+        self.assertAlmostEqual(turn.timing_ms["total"], 33855, places=1)
         timeouts = [t for op, _, t in backend.calls if op == "rerank"]
         self.assertAlmostEqual(timeouts[0], 2.1)
         self.assertGreater(timeouts[0], timeouts[1])

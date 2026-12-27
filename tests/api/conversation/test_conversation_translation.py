@@ -563,7 +563,7 @@ def test_translation_keeps_the_budget_and_only_mutes_adapter_failures():
 
 def test_topic_translation_propagates_cancellation():
     call = AsyncMock(side_effect=asyncio.CancelledError)
-    turn = Mock(session=None, call=call)
+    turn = Mock(session=None, call=call, deadline=float("inf"))
     with pytest.raises(asyncio.CancelledError):
         asyncio.run(topic_forms(turn, "reef"))
 
@@ -579,6 +579,7 @@ class TranslationWorkerTests(unittest.TestCase):
     def test_acronym_changes_the_translation_direction(self):
         async def check():
             turn = Mock(
+                deadline=float("inf"),
                 session=ScoreCacheSessionKey(
                     "a", int(wall_time() * 1000) + 60_000
                 ),
@@ -597,6 +598,7 @@ class TranslationWorkerTests(unittest.TestCase):
     def test_rejected_translation_is_tried_again(self):
         async def check():
             turn = Mock(
+                deadline=float("inf"),
                 session=ScoreCacheSessionKey(
                     "a", int(wall_time() * 1000) + 60_000
                 ),

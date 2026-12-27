@@ -10,7 +10,7 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 from depositarai.api.retrieval.results import ValidatedSearch
 from depositarai.api.shared import backend as backend_module
@@ -19,9 +19,11 @@ from depositarai.api.shared.backend import (
     BackendFailure,
     BackendTimeout,
     LocalBackend,
+    call_before,
 )
 from depositarai.api.shared.backend_contract import (
     CallDeadline,
+    before_deadline,
     current_deadline,
 )
 from depositarai.api.shared.catalog_limits import MAX_RETRIEVED
@@ -41,7 +43,54 @@ class StubBackend(LocalBackend):
         return self._exchange(operation, b"{}")
 
 
+class CallBeforeTests(unittest.TestCase):
+    def test_a_call_gets_its_full_time_or_what_the_caller_has_left(self):
+        # This start plus and minus 20 is 19.999999999999993.
+        now = 63.7123456789
+        self.assertNotEqual(20, now + 20 - now)
+        for left, given in ((60, 20), (20, 20), (8.0, 8.0)):
+            backend = Mock(call=AsyncMock())
+            with self.subTest(left=left):
+                asyncio.run(
+                    call_before(
+                        backend, "plan", {}, 20, now=now, deadline=now + left
+                    )
+                )
+                ((_, _, seconds), _) = backend.call.call_args
+                if given == 20:
+                    self.assertEqual(20, seconds)
+                else:
+                    self.assertAlmostEqual(given, seconds)
+
+
 class LocalBackendTests(unittest.IsolatedAsyncioTestCase):
+    async def test_dispatch_cannot_restart_a_short_parent_deadline(self):
+        loop = asyncio.get_running_loop()
+        clock = SimpleNamespace(monotonic=lambda: 100.0)
+        ends = []
+
+        def adapter(operation, payload):
+            ends.append(current_deadline.get().expires)
+            return {}
+
+        def inline(executor, run, *args):
+            result = loop.create_future()
+            result.set_result(run(*args))
+            return result
+
+        backend = StubBackend(adapter)
+        with (
+            patch("depositarai.api.shared.backend_contract.time", clock),
+            patch.object(loop, "run_in_executor", inline),
+            before_deadline(102),
+        ):
+            await backend.call("scope", {}, 10)
+            with before_deadline(110):
+                await backend.call("scope", {}, 1)
+            with before_deadline(100), self.assertRaises(BackendTimeout):
+                await backend.call("scope", {}, 10)
+        self.assertEqual([102, 101], ends)
+
     async def test_unknown_operation_never_reaches_adapter(self):
         adapter = Mock()
         with self.assertRaises(ValueError):

@@ -293,6 +293,7 @@ def test_open_year_bounds_survive_a_second_condition(year, kind, words):
 @example(field="licence", words=("不要{}", "{}不要"))
 @example(field="place", words=("不要{}", "{}不要"))
 @example(field="time", words=("不要{}", "{}不要"))
+@example(field="publisher", words=("不要{}", "{}不要"))
 @example(field="formats", words=("不要{}", "{}不要"))
 @given(
     field=st.sampled_from(

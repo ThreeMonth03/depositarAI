@@ -59,20 +59,29 @@ const rEncoding = {
 export function importGuide(file: CsvResourceContext, m: Messages) {
   const layout = file.csv_layout;
   if (!layout) return undefined;
-  const examples = importExamples(layout, m);
-  const index = file.matching_columns?.[0] ?? 0;
+  const firstMatch = file.matching_columns?.[0];
+  const index = firstMatch ?? 0;
+  const heading = file.columns[index];
+  const position = layout.positions[index];
+  const match =
+    firstMatch !== undefined && position ? { heading, position } : undefined;
+  const examples = importExamples(layout, m, match);
   const text = m.csvSettings({
     separator: layout.separator && m.csvSeparators[layout.separator],
     line: layout.header_line,
-    heading: file.columns[index],
-    position: layout.positions[index],
+    heading,
+    position,
     big5: layout.encoding === "cp950",
     tentative: !examples,
   });
   return { text, examples };
 }
 
-export function importExamples(layout: CsvLayout, m: Messages) {
+export function importExamples(
+  layout: CsvLayout,
+  m: Messages,
+  match?: { heading: string; position: number },
+) {
   const { encoding, separator, header_line, column_count } = layout;
   if (
     !layout.certain ||
@@ -106,7 +115,7 @@ export function importExamples(layout: CsvLayout, m: Messages) {
     "if len(rows) < 2:",
     `    raise ValueError(${short})`,
     `print(f"${m.csvRows("{len(rows)}")}", header, rows)`,
-  ].join("\n");
+  ];
   const r = [
     'rows <- tryCatch(read.table("data.csv",',
     `    fileEncoding="${rEncoding[encoding]}",`,
@@ -119,6 +128,28 @@ export function importExamples(layout: CsvLayout, m: Messages) {
     `if (nrow(rows) < 2) stop(${short})`,
     `cat(sprintf("${m.csvRows("%d")}\\n", nrow(rows)))`,
     "print(rows)",
-  ].join("\n");
-  return { python, r };
+  ];
+  if (match) {
+    const expected = JSON.stringify(match.heading);
+    const check = JSON.stringify(m.csvHeadingCheck);
+    python.push(
+      `column = ${String(match.position - 1)}`,
+      `expected = ${expected}`,
+      "heading = header[column]",
+      'if "".join(heading.split()) != "".join(expected.split()):',
+      `    print(${check}, [expected, heading])`,
+      "print(heading, [row[column] for row in rows])",
+    );
+    r.push(
+      `column <- ${String(match.position)}`,
+      `expected <- ${expected}`,
+      "heading <- names(rows)[column]",
+      'clean <- function(x) gsub("[[:space:]]", "", x)',
+      "if (clean(heading) != clean(expected))",
+      `    cat(${check}, expected, heading, "\\n")`,
+      "print(heading)",
+      "print(rows[[column]])",
+    );
+  }
+  return { python: python.join("\n"), r: r.join("\n") };
 }

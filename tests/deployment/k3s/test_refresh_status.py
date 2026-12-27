@@ -210,6 +210,13 @@ def test_unreadable_record_alerts(site):
     assert site.check() == "refresh_unavailable"
 
 
+def test_download_marker_without_a_zone_cannot_report_a_healthy_site(site):
+    site.refresh({"status": "refreshed"})
+    marker = site.status_file.with_name("download-failed")
+    marker.write_text("2026-01-01T20:00:00")
+    assert site.check() == "refresh_unavailable"
+
+
 def test_preflight_reads_only_the_scheduled_status_and_times(site):
     site.refresh({"status": "refreshed"})
     record = json.loads(site.status_file.read_bytes())
@@ -294,6 +301,13 @@ def test_an_ordinary_file_failure_breaks_the_streak(site, files):
     site.refresh({"status": "unchanged", "files": files}, night=2)
     site.refresh(stopped, night=3)
     assert site.check(night=3) == "ok"
+    assert refresh_status.last_refresh()["files_nights"] == 1
+
+
+def test_a_skipped_night_breaks_the_streak(site):
+    stopped = {"status": "unchanged", "files": {"stopped_by": "reader_failed"}}
+    site.refresh(stopped)
+    site.refresh(stopped, night=2)
     assert refresh_status.last_refresh()["files_nights"] == 1
 
 

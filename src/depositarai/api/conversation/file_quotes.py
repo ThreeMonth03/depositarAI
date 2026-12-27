@@ -21,7 +21,10 @@ from depositarai.api.retrieval.metadata import file_matches_period
 from depositarai.api.retrieval.schemas import ResourceLink
 from depositarai.api.shared.admission import Busy
 from depositarai.api.shared.answer_model import ask
-from depositarai.api.shared.backend_contract import BackendFailure
+from depositarai.api.shared.backend_contract import (
+    BackendFailure,
+    before_deadline,
+)
 from depositarai.api.shared.catalog import file_texts
 from depositarai.api.shared.config import Settings
 from depositarai.api.shared.dates import Interval
@@ -171,7 +174,10 @@ def passages(
 
 
 async def best_passages(
-    turn: TurnContext, records: Sequence[ShownRecord], question: str
+    turn: TurnContext,
+    records: Sequence[ShownRecord],
+    question: str,
+    deadline: float,
 ) -> list[FileQuote]:
     """Return up to 12 passages for a question, in the order of the texts.
 
@@ -188,7 +194,7 @@ async def best_passages(
                 [question] * len(offered),
                 [f"{_name(quote)}\n{quote.text}" for _, quote in offered],
                 turn.call,
-                turn.deadline - REPLY_RESERVE_S - CHOICE_RESERVE_S,
+                deadline - CHOICE_RESERVE_S,
             )
             chosen = [offered[index] for index in order[:MAX_PASSAGES]]
         except (BackendFailure, Busy, TypeError, ValueError) as error:
@@ -258,17 +264,19 @@ async def answer(
     """
     if cues.needs_file_rows(question):
         return None
-    left = turn.deadline - time.monotonic() - REPLY_RESERVE_S
+    now = time.monotonic()
+    deadline = min(now + TIMEOUT_S, turn.deadline - REPLY_RESERVE_S)
     try:
-        async with asyncio.timeout(min(TIMEOUT_S, left)):
-            offered = await best_passages(turn, records, question)
+        async with asyncio.timeout(deadline - now):
+            offered = await best_passages(turn, records, question, deadline)
             if not offered:
                 return None
-            choice: Choice = Choice.model_validate(
-                await turn.call(
-                    OPERATION, model_input(question, offered), TIMEOUT_S
+            with before_deadline(deadline):
+                choice: Choice = Choice.model_validate(
+                    await turn.call(
+                        OPERATION, model_input(question, offered), TIMEOUT_S
+                    )
                 )
-            )
         quotes = [offered[n - 1] for n in sorted(set(choice.passages))]
     except (
         BackendFailure,

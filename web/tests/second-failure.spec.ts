@@ -6,8 +6,15 @@ import {
   privateAccess,
   rejectedReply,
 } from "./access-fixture";
-import { ask, pressEnter, searchEnded, submitWithEnter } from "./ask";
+import {
+  ask,
+  askForError,
+  composerReady,
+  pressEnter,
+  submitWithEnter,
+} from "./ask";
 import { fixture, reply, results, sampleCards } from "./english-fixture";
+import { sendTurn } from "./fixture-replies";
 import { status } from "./trace-fixture";
 
 const site = {
@@ -70,7 +77,7 @@ for (const [language, words] of Object.entries({
     const copy = error.getByRole("button", { name: words.copy });
     const catalog = error.getByRole("link", { name: words.catalog });
     const again = error.getByRole("button", { name: words.retry });
-    await ask(page, words.question);
+    await askForError(page, words.question);
     await expect(again).toBeEnabled();
     await expect(copy).toHaveCount(0);
     await expect(catalog).toHaveCount(0);
@@ -95,7 +102,7 @@ for (const [language, words] of Object.entries({
     await expect(again).toBeEnabled();
     expect(turns).toHaveLength(2);
 
-    await ask(page, "CSV");
+    await askForError(page, "CSV");
     await expect(again).toBeEnabled();
     await expect(copy).toHaveCount(0);
     await expect(catalog).toHaveCount(0);
@@ -161,7 +168,7 @@ test("an automatic retry after busy is still the first search", async ({
       }),
     { times: 1 },
   );
-  await ask(page, "Water quality");
+  await askForError(page, "Water quality");
   await expect(retry(page)).toBeEnabled();
   expect(turns).toHaveLength(1);
   await expect(notice(page).getByRole("link")).toHaveCount(0);
@@ -178,9 +185,7 @@ test("after reload a new question has its own retry chain", async ({
   await page.route(
     "**/api/turn",
     (route) =>
-      route.fulfill({
-        json: { ...rejectedReply, result, search_versions: [1] },
-      }),
+      sendTurn(route, { ...rejectedReply, result, search_versions: [1] }),
     { times: 1 },
   );
   await page.route("**/api/session", (route) => {
@@ -199,14 +204,14 @@ test("after reload a new question has its own retry chain", async ({
   });
   await ask(page, "River water quality");
   await expect(page.locator(".result-card")).toHaveCount(5);
-  await ask(page, "Only CSV");
+  await askForError(page, "Only CSV");
   await expect(retry(page)).toBeEnabled();
   await page.reload();
   const earlier = page.getByRole("button", {
     name: /Search again · 1 question/,
   });
   await expect(earlier).toBeEnabled();
-  await ask(page, "Only CSV");
+  await askForError(page, "Only CSV");
   await expect(retry(page)).toBeEnabled();
   await expect(notice(page).getByRole("link")).toHaveCount(0);
   await retry(page).click();
@@ -249,7 +254,7 @@ for (const confirmed of [false, true]) {
     }
     await expect(retry(page)).toBeEnabled();
     await retry(page).click();
-    await searchEnded(page);
+    await composerReady(page);
     await expect(retry(page)).toBeEnabled();
     await expect(links).toHaveCount(1);
     expect(turns).toHaveLength(2);

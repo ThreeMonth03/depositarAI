@@ -147,9 +147,9 @@ test("a file match opens an earlier list and restores its navigation", async ({
   });
   await page.goto("/?lang=en");
   await search(page);
-  await searchEnded(page);
+  await searchEnded(page, 1);
   await search(page, "Birds");
-  await searchEnded(page);
+  await searchEnded(page, 2);
   const earlier = page.locator("details.previous-results");
   const file = earlier.getByText("historical-samples.csv");
   await expect(file).toHaveCount(1);

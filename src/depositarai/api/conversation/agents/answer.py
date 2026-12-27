@@ -7,12 +7,15 @@ import time
 from collections.abc import Mapping, Sequence
 from typing import Any, Literal
 
-from depositarai.api.conversation.context import TurnContext
+from depositarai.api.conversation.context import PLAIN_RESERVE_S, TurnContext
 from depositarai.api.conversation.wire.agent_settings import SEARCH
 from depositarai.api.conversation.wire.turn_replies import TurnResponse
 from depositarai.api.conversation.wire.types import TurnRequest
 from depositarai.api.shared.admission import Busy
-from depositarai.api.shared.backend_contract import BackendFailure
+from depositarai.api.shared.backend_contract import (
+    BackendFailure,
+    before_deadline,
+)
 from depositarai.extension import MAX_REPLY_CHARS, Agent, Step, Text, Turn
 from depositarai.http_server.request_audit import log_diagnostic
 from depositarai.serialization import compact_json
@@ -30,7 +33,7 @@ CHECK_S = 5
 AGENT_S = 60
 # Kept for the search if the agent fails: 30 for the plan, and 10 for a plain
 # search without one.
-SEARCH_S = 40
+SEARCH_S = 30 + PLAIN_RESERVE_S
 # All results of a message together, so that they fit into the context.
 MAX_RESULTS_CHARS = 8000
 MIN_RESULT_CHARS = 500
@@ -65,9 +68,11 @@ async def answer(
         name = await choose_agent(turn, extensions, is_edit)
         if name == SEARCH:
             return None
-        left = turn.deadline - time.monotonic() - SEARCH_S
-        async with asyncio.timeout(min(AGENT_S, left)):
-            return await _run_agent(turn, extensions, name)
+        now = time.monotonic()
+        end = min(now + AGENT_S, turn.deadline - SEARCH_S)
+        with before_deadline(end):
+            async with asyncio.timeout(end - now):
+                return await _run_agent(turn, extensions, name)
     except (BackendFailure, Busy, NoAnswerError, TimeoutError) as error:
         log_diagnostic(
             LOGGER,

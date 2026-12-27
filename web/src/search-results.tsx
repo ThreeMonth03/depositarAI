@@ -22,11 +22,10 @@ import type { RestoreAction } from "./earlier-results";
 import { FindableGroup } from "./findable-group";
 import { makeTopicHighlighter } from "./highlight-topic";
 import { useMessages } from "./locale";
-import { isAreaPreference } from "./map-area";
 import { RelaxConditions } from "./relax-conditions";
 import { cardAnchor, ResultCard } from "./result-cards";
 import type { AppliedConditions } from "./result-conditions";
-import { gaps, resultChips } from "./result-conditions";
+import { gaps } from "./result-conditions";
 import { ConditionChanges, ResultNotices } from "./result-notices";
 import type { RevealCard } from "./result-overview";
 import { OverviewPanel, WhereToLook } from "./result-overview";
@@ -290,14 +289,13 @@ function ListEnd({
   const { showMore, isSettled, sections } = view;
   const retryCheck = sections.checkFailed && view.canChoosePlace;
   if ((showMore || retryCheck) && editor) {
-    const onEdit = retryCheck ? editor.onEdit : guarded;
     return (
       <button
         type="button"
         className="show-more-results"
         disabled={editor.disabled}
         onClick={() =>
-          void onEdit({ op: "repeat" }, (messages) =>
+          void guarded({ op: "repeat" }, (messages) =>
             retryCheck ? messages.retrySearch : messages.loadMoreResults,
           )
         }
@@ -575,11 +573,15 @@ function ResultHeader({
               </span>
             )}
           </span>
-          {topic && (
-            <span className="search-topic">
-              {m.topicLabel}
-              {topic}
-            </span>
+          {view.sections.emptyWords ? (
+            <span dir="auto">{view.sections.emptyWords}</span>
+          ) : (
+            topic && (
+              <span className="search-topic">
+                {m.topicLabel}
+                {topic}
+              </span>
+            )
           )}
         </div>
         {exportSnapshot !== undefined && (
@@ -639,50 +641,6 @@ function FilterSummary({
 }
 
 type Search = NonNullable<TurnResult["search"]>;
-
-function suggestedChoices(
-  chips: ConditionChip[],
-  search: Search,
-  editor?: ConditionEditor,
-) {
-  const preference = isAreaPreference(editor?.state.place);
-  const available = chips.flatMap(({ group, label, id }) =>
-    id && (group !== "place" || !preference) ? [{ group, label, id }] : [],
-  );
-  const offers = search.filter_suggestions;
-  if (!offers) return { choices: available };
-  const topicOnlyOffer = offers.find(({ group }) => group === "all");
-  const choices = offers.flatMap(({ group, count, example }) => {
-    const chip = available.find((item) => item.group === group);
-    return chip ? [{ ...chip, count, example }] : [];
-  });
-  return { choices, topicOnlyOffer };
-}
-
-function resultFilters(view: ResultView, conditionEditor?: ConditionEditor) {
-  const { result, sections } = view;
-  const { search } = result;
-  const hasConfirmed = search.cards.some(
-    (item) => item.condition_status === "match",
-  );
-  const zeroConfirmed = sections.conditioned && !hasConfirmed;
-  const { chips, appliedCount } = resultChips(
-    result,
-    conditionEditor?.tools.ids,
-    conditionEditor?.state,
-  );
-  return {
-    chips,
-    appliedCount,
-    relaxChoices: suggestedChoices(chips, search, conditionEditor),
-    showTopic: !conditionEditor && chips.length === 0,
-    canRelax:
-      sections.canReword &&
-      (Boolean(search.filter_suggestions?.length) ||
-        sections.primary.length === 0),
-    unconfirmed: zeroConfirmed && search.cards.length > 0,
-  };
-}
 
 function SearchWords({
   words,
@@ -751,7 +709,7 @@ function ResultFilters({
   search: Search;
   words: TurnResult["search_words"];
   sections: ResultSections;
-  filters: ReturnType<typeof resultFilters>;
+  filters: ResultView["filters"];
   topic: string | null;
   conditionEditor?: ConditionEditor;
   onJump?: () => void;
@@ -838,7 +796,7 @@ export function Results({
   view: ResultView;
   canRestore?: boolean;
   undo?: RestoreAction;
-  onRelax?: () => void;
+  onRelax?: (edited?: string) => void;
   disabled?: boolean;
   conditionEditor?: ConditionEditor;
 }) {
@@ -901,14 +859,15 @@ export function Results({
     panel.current?.querySelector<HTMLElement>(".result-card")?.focus();
   }
 
-  const filters = resultFilters(view, conditionEditor);
+  const { filters } = view;
   const topic = result.status === "ok" ? result.state.topic : null;
   const guarded: SubmitEdit = async (edit, label) => {
     if (!conditionEditor) return false;
+    // Removing every filter settles the chosen one as well.
     if (edit.op !== "topic_only" && finishFirst(panel.current)) return false;
     return conditionEditor.onEdit(edit, label);
   };
-  const relax = filters.canRelax && (
+  const relax = view.canRelax && (
     <RelaxConditions
       {...filters.relaxChoices}
       sections={sections}
@@ -916,6 +875,7 @@ export function Results({
       disabled={conditionEditor?.disabled ?? disabled}
       onEdit={conditionEditor && guarded}
       onRelax={onRelax}
+      unquotedQuestion={view.unquotedQuestion}
     />
   );
   return (

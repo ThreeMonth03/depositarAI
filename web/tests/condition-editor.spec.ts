@@ -7,7 +7,7 @@ import { expect, test } from "@playwright/test";
 import type { Reply } from "../src/api/endpoints";
 import type { ConditionEdit } from "../src/api/turn";
 import { activeAlert, anonymousAccess, pauseClock } from "./access-fixture";
-import { pressEnter, searchEnded } from "./ask";
+import { composerReady, pressEnter } from "./ask";
 import {
   apply,
   byName,
@@ -47,6 +47,12 @@ test("an uncounted empty search still offers the filters", async ({ page }) => {
   });
   await pressEnter(byName(page, "時間"));
   await setYears(page, "2090");
+  await expect(page.locator(".message.assistant").last()).toContainText(
+    "這組條件沒有找到資料。",
+  );
+  await expect(page.locator(".message.assistant").last()).not.toContainText(
+    "可以放寬條件再試。",
+  );
   await expect(
     relax(page).getByRole("button", { name: "不限年份" }),
   ).toBeVisible();
@@ -93,6 +99,9 @@ test("an empty suggestion list offers only rephrasing", async ({ page }) => {
   await pressEnter(byName(page, "時間"));
   await setYears(page, "2090");
   await expect(relax(page)).toHaveCount(0);
+  await expect(page.locator(".message.assistant").last()).toContainText(
+    "這組條件沒有找到資料。你可以換個搜尋詞再試。",
+  );
   await expect(
     page.getByRole("button", { name: "調整搜尋文字" }),
   ).toBeVisible();
@@ -726,10 +735,8 @@ test("a challenged condition edit keeps the result and selected years until re-v
   await end.selectOption("2024");
   await byName(page, "套用並搜尋").click();
   const alert = page.locator(".access-unavailable");
-  await expect(alert).toContainText("條件未套用");
-  await expect(alert).toContainText(
-    "需要重新完成瀏覽器驗證，驗證後會重新開始搜尋",
-  );
+  await expect(alert).toContainText("條件維持原樣，剛才的變更沒有套用。");
+  await expect(alert).toContainText("請重新完成瀏覽器驗證，才能開始新搜尋");
   await expect(start).toHaveValue("2024");
   await expect(end).toHaveValue("2024");
   await expect(result).toContainText(title);
@@ -891,7 +898,7 @@ for (const operation of ["remove", "update"] as const) {
       await expect(byName(page, "修改條件：2023 年")).toBeVisible();
     }
     await expect(activeAlert(page)).toHaveCount(0);
-    await searchEnded(page);
+    await composerReady(page);
     expect(attempts[0]).toMatch(/^v2:2:[a-f0-9]{32}$/);
     expect(attempts).toEqual([attempts[0], attempts[0]]);
     expect(lookups).toEqual(attempts.map((attempt) => attempt.slice(3)));
@@ -1072,7 +1079,7 @@ for (const [device, viewport] of Object.entries({
         page.locator(".results").last().locator(".result-total"),
       ).toContainText("0 筆確認符合");
       await expect(page.locator(".message.assistant").last()).toContainText(
-        "這組條件沒有找到資料。可以放寬條件再試。",
+        "這組條件沒有找到資料。",
       );
       await expect(relax(page)).toBeVisible();
       if (device === "mobile") {
@@ -1382,7 +1389,7 @@ for (const [locale, name, open, chip, possible, unknown, missing, messages] of [
 
     for (const [index, message] of messages.entries()) {
       const box = page.getByRole("textbox");
-      await searchEnded(page);
+      await composerReady(page);
       await box.fill(message);
       const reply = await turn(page, () => box.press("Enter"));
       expect(reply.result.state.licence?.include).toEqual(

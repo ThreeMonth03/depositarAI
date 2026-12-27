@@ -120,7 +120,7 @@ test("a later search cannot mark an earlier result", async ({ page }) => {
   await search(page, "River");
   const marks = page.locator(".card-title mark");
   await expect(marks).toHaveText(["River"]);
-  await searchEnded(page);
+  await searchEnded(page, 1);
   await search(page, "rainfall");
   await expect(marks).toHaveText(["River", "rainfall"]);
 });
@@ -223,7 +223,7 @@ test("earlier and expanded lists use the translation in their own reply", async 
   });
   await page.goto("/?lang=en");
   await search(page, "birds");
-  await searchEnded(page);
+  await searchEnded(page, 1);
   await search(page, "river");
   const current = page.locator(".results").last();
   await expect(current.locator(".card-title mark").first()).toHaveText("河川");

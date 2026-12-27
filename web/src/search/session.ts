@@ -40,6 +40,7 @@ import {
   MAX_QUERY_LENGTH,
   queryTooLong,
   questionTexts,
+  questionWithoutQuotes,
 } from "./question-texts";
 import { useReloadStorage } from "./reload-storage";
 import {
@@ -359,19 +360,19 @@ export function useSearchSession(
       recording.blockAfterReset();
   }
 
-  function turnLimit(
-    current: Session,
-    outcome: Notice | null = null,
-  ): Notice | null {
+  function turnLimit(current: Session, outcome: Notice | null = null) {
     if (current.version < current.max_turns) return outcome;
+    const text = boxText();
+    const answered = requiredReset?.lookup?.text;
+    const nextDraft = text && text !== answered ? { text, agent } : undefined;
     return {
       message: (m) =>
         outcome
           ? `${localize(outcome.message, m)} ${m.turnLimit}`
           : m.turnLimit,
       tone: "error",
-      reset: {},
-    };
+      reset: { restart: nextDraft },
+    } satisfies Notice;
   }
 
   function stopRecovery() {
@@ -942,12 +943,15 @@ export function useSearchSession(
     drafting: draftMode(),
     alternate,
     swap,
-    editQuestion: (text: string) =>
-      swap(
-        alternate && !alternate.isDraft
+    editQuestion: (text: string, phrase?: string) => {
+      const edited = questionWithoutQuotes(boxText(), phrase);
+      if (edited) return edited;
+      return swap(
+        !phrase && alternate && !alternate.isDraft
           ? alternate
           : { text, agent, isDraft: false },
-      ),
+      );
+    },
     stopWaiting,
     waiting: runningRequest?.waiting ?? null,
     isResetting,

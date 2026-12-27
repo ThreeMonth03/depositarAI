@@ -8,13 +8,14 @@ import type {
 import { isPublicTurnReply } from "../src/generated/public-validators.mjs";
 import { getLocale, setLocale } from "../src/locale";
 import { conditionChanges } from "../src/result-conditions";
-import { searchEnded } from "./ask";
+import { askForError, searchEnded } from "./ask";
 import {
   fixture,
   reply as sendReply,
   results,
   sampleCards,
 } from "./english-fixture";
+import { sendTurn } from "./fixture-replies";
 
 const NONE: PublicConditionSet = { time: null, formats: null };
 const undo = (page: Page) => page.locator(".undo-change");
@@ -23,10 +24,11 @@ const line = (page: Page) =>
 
 async function ask(page: Page, query: string) {
   const composer = page.getByRole("textbox");
+  const previous = await page.locator(".message.user").count();
   await composer.fill(query);
   await composer.press("Enter");
   await expect(page.locator(".message.user").last()).toContainText(query);
-  await searchEnded(page);
+  await searchEnded(page, previous + 1);
 }
 
 const copy = {
@@ -292,7 +294,7 @@ for (const [locale, words] of Object.entries({
         }),
       { times: 1 },
     );
-    await ask(page, words.change);
+    await askForError(page, words.change);
     const alert = page.locator(".state-notice");
     await expect(alert).toContainText(words.failed);
     // The search in force stays.
@@ -356,13 +358,11 @@ for (const [locale, label] of [
     };
     await fixture(page, (route) => {
       const { version } = route.request().postDataJSON();
-      return route.fulfill({
-        json: {
-          version: version + 1,
-          search_versions: version === 1 ? [1, 2] : [version + 1],
-          context_used: { reference_date: "2026-12-25", timezone: "UTC" },
-          result: version === 1 ? changed : first,
-        },
+      return sendTurn(route, {
+        version: version + 1,
+        search_versions: version === 1 ? [1, 2] : [version + 1],
+        context_used: { reference_date: "2026-12-25", timezone: "UTC" },
+        result: version === 1 ? changed : first,
       });
     });
     await page.goto(`/?lang=${locale}`);

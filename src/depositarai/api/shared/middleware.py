@@ -1,6 +1,9 @@
 """Authenticate before parsing; cap body bytes and never echo invalid input."""
 
+import asyncio
 import hmac
+import re
+import time
 from collections.abc import Awaitable, Mapping
 from pathlib import Path
 from typing import Any, Callable
@@ -23,6 +26,9 @@ from depositarai.http_server.request_audit import (
 )
 from depositarai.http_server.responses import Send, json_response, with_headers
 from depositarai.secrets import read_secret
+
+from .admission import REMAINING_MS_HEADER
+from .backend_contract import before_deadline
 
 ERRORS = {
     400: ("invalid_request", "Invalid request."),
@@ -134,17 +140,45 @@ class BoundaryMiddleware:
         status = self._authenticate(scope, headers)
         if status is not None:
             return await reject(status)
+        remaining = headers.get(REMAINING_MS_HEADER.lower().encode())
+        end = float("inf")
+        if remaining is not None and scope["path"] in {
+            "/v1/turn",
+            "/v1/overview",
+        }:
+            if not re.fullmatch("[0-9]{1,9}", remaining):
+                return await reject(400)
+            if int(remaining) == 0:
+                return await reject(503)
+            end = time.monotonic() + int(remaining) / 1000
         limit = self.max_body_bytes if scope["method"] == "POST" else 0
         try:
-            body = await json_body(receive, headers, limit=limit)
+            body = await _read_body(receive, headers, limit, end)
         except BodyError as error:
             mark_refusal(
                 "body_limit" if error.status == 413 else "invalid_body"
             )
             return await reject(error.status)
-        await self.app(
-            scope,
-            replay_body(body, receive),
-            with_headers(send, _RESPONSE_HEADERS),
-        )
+        with before_deadline(end):
+            await self.app(
+                scope,
+                replay_body(body, receive),
+                with_headers(send, _RESPONSE_HEADERS),
+            )
         return None
+
+
+async def _read_body(
+    receive: ASGIReceiveCallable,
+    headers: Mapping[bytes, str],
+    limit: int,
+    end: float,
+):
+    try:
+        async with asyncio.timeout(end - time.monotonic()):
+            body = await json_body(receive, headers, limit=limit)
+    except TimeoutError:
+        raise BodyError(503) from None
+    if time.monotonic() >= end:
+        raise BodyError(503)
+    return body

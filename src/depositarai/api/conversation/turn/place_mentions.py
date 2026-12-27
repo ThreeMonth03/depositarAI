@@ -1,7 +1,7 @@
 """Find the places and distances in a message."""
 
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 
 from depositarai.api.conversation import cues
 from depositarai.api.conversation.dates.calendar_ranges import (
@@ -15,6 +15,7 @@ from .file_polarity import (
 from .mention_parts import Cue, Found, Mention, kept_or, same_clause
 from .wording import (
     NEAR_OTHER,
+    exclusion_spans,
     is_connecting,
     is_language_name,
     lifts_value,
@@ -68,15 +69,19 @@ def _place_mentions(
     # In 花蓮的日本旅客, the country belongs to the subject.
     named = {**beside, **named}
     occurrences = _place_occurrences(text, words, tokens, named)
-    spans = {name: matches[0] for name, matches in occurrences.items()}
+    # A repeated name has one mention but can still end a list.
+    spans = sorted(
+        span for matches in occurrences.values() for span in matches
+    )
     for name, keys in named.items():
         # "In English" can look like an unknown place.
         if not keys and is_language_name(name):
             continue
         nearby = kind == "near" and nearby_keys.issuperset(keys) and bool(keys)
-        end = _list_end(text, spans[name], sorted(spans.values()))
+        first = occurrences[name][0]
+        end = _list_end(text, first, spans)
         cue = _place_cue(text, occurrences[name], end, nearby)
-        yield Found(spans[name], "place", keys, cue)
+        yield Found(first, "place", keys, cue)
     yield from _distances(text, named, area, omission)
 
 
@@ -121,14 +126,18 @@ def _place_cue(
     if lifts_value(" ".join(same_clause(text, span))):
         return "remove"
     start = span[0]
-    exclusion = _exclusion(text, occurrences)
-    if exclusion and exclusion.groupdict().get("place_list"):
+    exclusions = exclusion_spans(text)
+    if listed := _holding(exclusions.place_lists, occurrences):
         # In "neither A nor B" count refusals around the whole list.
-        start, end = exclusion.span("x")
+        start, end = listed
+    exclusion = _holding(exclusions.rejected, occurrences)
     around = text[:start], text[end:]
     if exclusion or excludes_period("", around[1]):
         return kept_or("exclude", *around)
-    if rejected := refusal(*around):
+    # A refusal with a separate operand can precede the location.
+    # "without injuries in Taipei" still names Taipei.
+    before = re.sub(r"\b(?:without|not)\s+(?=\S)", " ", around[0], flags=re.I)
+    if rejected := refusal(before, around[1]):
         return kept_or(rejected, *around)
     if nearby:
         return "nearby"
@@ -136,17 +145,17 @@ def _place_cue(
     return kept_or(cue, *around)
 
 
-def _exclusion(text: str, occurrences: Sequence[tuple[int, int]]):
+def _holding(
+    spans: Iterable[tuple[int, int]], occurrences: Sequence[tuple[int, int]]
+):
     """Find the exclusion holding a whole place, not just part of its name.
 
     "Taipei, not New Taipei City" and "Taipei, not Taipei City Government
     data" both keep Taipei.
     """
-    for pattern, _ in cues._PLACE_EXCLUSIONS:
-        for match in pattern.finditer(text):
-            for start, _ in occurrences:
-                if match.start("x") <= start < match.end("x"):
-                    return match
+    for first, last in spans:
+        if any(first <= start < last for start, _ in occurrences):
+            return first, last
     return None
 
 

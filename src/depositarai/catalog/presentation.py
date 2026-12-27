@@ -81,26 +81,43 @@ def _display_resource(resource: Mapping[str, Any], raw: Mapping[str, Any]):
     )
 
 
+def _unrelated_to(
+    words: frozenset[str], subjects: Mapping[frozenset[str], int]
+):
+    """Return the earlier unrelated subjects, or None on finding a triple."""
+    unrelated = 0
+    for index, (seen, earlier) in enumerate(subjects.items()):
+        if 2 * len(words & seen) >= min(len(words), len(seen)):
+            continue
+        if earlier & unrelated:
+            return None
+        unrelated |= 1 << index
+    return unrelated
+
+
 def _unrelated_titles(titles: Sequence[str]):
     # Count a series of editions as one subject. A shared project name
     # alone need not make two reports about the same thing.
     subjects: dict[frozenset[str], int] = {}
+    common: frozenset[str] | None = None
     for title in titles:
         words = frozenset(
             term for term in subject_terms(title) if not term.isdigit()
         )
         if not words or words in subjects:
             continue
+        # If half this title occurs in every earlier title, it cannot
+        # be unrelated to any of them. Keep it for later comparisons.
+        common = words if common is None else words & common
+        if 2 * len(common) >= len(words):
+            subjects[words] = 0
+            continue
         # Each mask names the earlier subjects unrelated to its key.
         # A third subject completes a triple if it meets both ends
         # of any such pair. Adding a title cannot destroy that evidence.
-        unrelated = 0
-        for index, (seen, earlier) in enumerate(subjects.items()):
-            if 2 * len(words & seen) >= min(len(words), len(seen)):
-                continue
-            if earlier & unrelated:
-                return True
-            unrelated |= 1 << index
+        unrelated = _unrelated_to(words, subjects)
+        if unrelated is None:
+            return True
         subjects[words] = unrelated
     return False
 

@@ -7,7 +7,7 @@ import { helpPage } from "./help/facts";
 import type { Messages } from "./locale-zh-tw";
 import { areaLabel } from "./map-area";
 import type { NoticeCatalog } from "./search/notices";
-import { noticeLabels, unsetChoices } from "./search/notices";
+import { noticeLabels, removedLimits, unsetChoices } from "./search/notices";
 
 const secondFormat = new Intl.NumberFormat("en", {
   style: "unit",
@@ -60,9 +60,18 @@ const notices: NoticeCatalog = {
     "I can’t process that request. Describe the public dataset you want to find.",
   missing_topic: () =>
     "What kind of dataset are you looking for? For example, river water quality or climate observations.",
-  conditions_omitted: ({ labels, explanation }) =>
-    `Filters not applied: ${noticeLabels(labels, texts()).join(", ")}.` +
-    (explanation === "unsupported" ? " This filter isn’t supported." : ""),
+  conditions_omitted: ({ labels, explanation }) => {
+    const names = removedLimits({ labels, explanation }).join(", ");
+    if (names)
+      return (
+        `Removed the limit to ${names}. ` +
+        `Results may still include ${names}.`
+      );
+    return (
+      `Filters not applied: ${noticeLabels(labels, texts()).join(", ")}.` +
+      (explanation === "unsupported" ? " This filter isn’t supported." : "")
+    );
+  },
   place_exclusion_unapplied: ({ labels }) =>
     `Filters not applied: ${noticeLabels(labels, texts()).join(", ")}. ${texts().exclusionUnsupported}`,
   searched_as_text: ({ labels }) => {
@@ -73,8 +82,8 @@ const notices: NoticeCatalog = {
   },
   range_corrected: ({ start, end }) =>
     `Changed the date range to ${start === end ? start : `${start}–${end}`}.`,
-  calendar_converted: ({ value, date }) =>
-    `Converted “${value}” to the Gregorian date ${date}.`,
+  calendar_converted: ({ value, date, inferred }) =>
+    `Converted “${value}” to the Gregorian date ${date}.${inferred ? "" : " The month and day are read as Gregorian."}`,
   ambiguous_place: ({ value, options, codes }) => {
     const names = codes?.map(
       (code, index) => areaLabel(`county:${code}`, texts()) ?? options[index],
@@ -140,6 +149,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   },
   csvRows: (count: string) =>
     `First ${count} rows, with the expected number of columns:`,
+  csvHeadingCheck: "The column name differs from the card (card, file):",
   csvReadError:
     "The file can’t be read this way. Check that it is the file from the catalog.",
   csvWidthError:
@@ -189,9 +199,9 @@ const en = (site: string, siteTitle: string): Messages => ({
     identifier: "Dataset ID",
     save: "Download comparison (.txt)",
     notes: "My notes",
-    saved: "Comparison downloaded",
+    saved: "Time of this download",
     noPreview: "No column preview",
-    updated: "Record updated",
+    updated: "Updated in the catalog",
     scroll: "Scroll sideways to see all three datasets.",
   },
   aboutResults: "About these results",
@@ -516,10 +526,13 @@ const en = (site: string, siteTitle: string): Messages => ({
     `${count === 1 ? "dataset" : "datasets"} for “${topic}”`,
   rephraseHint: "Try other words:",
   editQuery: "Edit search",
+  removeQuotes: "Remove quotation marks",
   ...choices.en,
   adjustFilters: "Edit search filters",
   appliedFilters: "Applied filters",
   searchWords: "Search words",
+  searchedWords: (words, translation) =>
+    `Searched for “${words}” and “${translation}”`,
   yourWords: "Your words",
   translation: "Translation",
   translationUnavailable:
@@ -576,7 +589,9 @@ const en = (site: string, siteTitle: string): Messages => ({
       : "Some datasets";
     return `No confirmed matches. ${candidates} may match your filters.`;
   },
-  noFilteredResults: "No results match these filters. Try removing a filter.",
+  noFilteredResults: "No results match these filters.",
+  tryRemovingFilter: "No results match these filters. Try removing a filter.",
+  noHelpfulRemoval: "No results match these filters. Try other search words.",
   fileBrowseVerificationUnavailable:
     "The catalog check couldn’t finish. Try again in a moment.",
   noResults: "No results found. Try a different search.",
@@ -588,7 +603,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   resetUnconfirmed:
     "We couldn’t confirm the new search. Try again. You can still see this conversation for now.",
   traceResetUnconfirmed:
-    "We couldn’t confirm that sharing stopped or that the record was deleted. Try again.",
+    "We couldn’t confirm that sharing stopped or that the record was deleted. Withdraw the record again.",
   traceWithdrawalUnconfirmed:
     "We couldn’t confirm that sharing stopped. Try again before searching.",
   turnLimit: `You’ve reached the ${String(limits.searchQuestions)}-question limit. Start a new search.`,

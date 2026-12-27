@@ -173,6 +173,22 @@ def assert_grafana_retention(test, items, annotation_age="7d"):
     )
 
 
+def assert_restricted(test, pod):
+    security = pod["securityContext"]
+    test.assertTrue(security["runAsNonRoot"])
+    test.assertGreater(security["runAsUser"], 0)
+    test.assertEqual(security["seccompProfile"], {"type": "RuntimeDefault"})
+    for container in pod.get("initContainers", []) + pod["containers"]:
+        test.assertEqual(
+            container["securityContext"],
+            {
+                "allowPrivilegeEscalation": False,
+                "readOnlyRootFilesystem": True,
+                "capabilities": {"drop": ["ALL"]},
+            },
+        )
+
+
 def assert_egress(test, items, expected):
     policies = {
         item["metadata"]["name"].removeprefix("fixture-obs-"): item["spec"]
@@ -553,9 +569,23 @@ class ChartTests(unittest.TestCase):
             ],
         )
         pod = reader["Deployment"]["spec"]["template"]["spec"]
+        assert_restricted(self, pod)
         self.assertEqual(pod["serviceAccountName"], name)
         self.assertFalse(pod["automountServiceAccountToken"])
         (container,) = pod["containers"]
+        self.assertEqual(
+            container["readinessProbe"]["httpGet"],
+            {"path": "/metrics", "port": "metrics"},
+        )
+        (identity,) = (v for v in pod["volumes"] if v["name"] == "identity")
+        token, ca = identity["projected"]["sources"]
+        self.assertEqual(
+            token["serviceAccountToken"],
+            {"path": "token", "expirationSeconds": 3600},
+        )
+        self.assertEqual(
+            ca["configMap"]["items"], [{"key": "ca.crt", "path": "ca.crt"}]
+        )
         self.assertEqual(
             {m["name"] for m in container["volumeMounts"] if m["readOnly"]},
             {"config", "identity"},
@@ -856,8 +886,17 @@ class ChartTests(unittest.TestCase):
             {"kubernetes.io/metadata.name": "fixture-product"},
         )
         self.assertEqual(
-            peer["podSelector"]["matchLabels"]["app.kubernetes.io/component"],
-            "public-edge",
+            peer["podSelector"],
+            {
+                "matchLabels": {COMPONENT: "public-edge"},
+                "matchExpressions": [
+                    {
+                        "key": "app.kubernetes.io/name",
+                        "operator": "In",
+                        "values": ["depositarai", "depositarai-shadow"],
+                    }
+                ],
+            },
         )
 
     @classmethod
@@ -868,6 +907,42 @@ class ChartTests(unittest.TestCase):
         cls.manifest = result.stdout
         cls.items = list(kubernetes_yaml.objects(result.stdout))
         cls.files = chart_files(cls.items)
+
+    def test_ingress_is_private_to_this_release(self):
+        (policy,) = (
+            item["spec"]
+            for item in self.items
+            if item["kind"] == "NetworkPolicy" and "ingress" in item["spec"]
+        )
+        selector = {"matchLabels": observer_selector("alloy")["matchLabels"]}
+        del selector["matchLabels"][COMPONENT]
+        self.assertEqual(policy["podSelector"], selector)
+        self.assertEqual(policy["policyTypes"], ["Ingress"])
+        self.assertEqual(
+            policy["ingress"], [{"from": [{"podSelector": selector}]}]
+        )
+
+    def test_only_the_collector_auto_mounts_a_token(self):
+        for role, path in (
+            ("alloy", "/-/ready"),
+            ("metrics", "/-/ready"),
+            ("qa", "/ready"),
+            ("access", "/ready"),
+            ("grafana", "/api/health"),
+        ):
+            with self.subTest(role=role):
+                pod, container = workload(self.items, role)
+                assert_restricted(self, pod)
+                self.assertEqual(
+                    pod["automountServiceAccountToken"], role == "alloy"
+                )
+                self.assertEqual(
+                    container["readinessProbe"],
+                    {
+                        "httpGet": {"path": path, "port": "http"},
+                        "periodSeconds": 10,
+                    },
+                )
 
     def test_grafana_cutover_removes_existing_rows(self):
         guide = CHART.parents[2] / "docs/guide/operations/visitor-data.md"

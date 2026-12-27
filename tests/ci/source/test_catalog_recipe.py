@@ -170,6 +170,8 @@ def test_query_and_operator_comment_edits_keep_version(
     recipe_repo: tuple[Path, str],
 ):
     root, base = recipe_repo
+    names = root / "src/depositarai/catalog/region_data/features.tsv"
+    names.write_text("Q1\triver\t青溪\tBlue River\t\t\n", encoding="utf-8")
     path = root / "src/depositarai/operations/metadata_sync/sync.py"
     path.write_bytes(path.read_bytes() + b"\n# Editorial update\n")
     dockerfile = root / OPENSEARCH_DOCKERFILE

@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 
 import { reportInteraction } from "../src/api/endpoints";
 import { privateAccess } from "./access-fixture";
-import { searchEnded } from "./ask";
+import { composerReady } from "./ask";
 import { fixture, reply, results, search } from "./english-fixture";
 
 test("feedback waits for the site's decision on the proof", async () => {
@@ -200,6 +200,30 @@ test("places answer feedback after the results when there is no overview", async
   ).toHaveAttribute("aria-label", "這次結果有幫助嗎？");
 });
 
+test("a second card needs its own proof after a later search", async ({
+  page,
+}) => {
+  await fixture(page, (route) => reply(route));
+  await page.goto("/?lang=en");
+  await search(page);
+  const first = page.locator(".message.assistant").first();
+  await expect(first.locator(".result-card:visible")).toHaveCount(2);
+  await search(page, "Find lake data");
+  await expect(page.locator(".message.assistant")).toHaveCount(2);
+  await first.locator(".previous-results > summary").press("Enter");
+  const card = first.locator(".result-card").nth(1);
+  const posted = page.waitForResponse("**/api/interactions");
+  await card.getByRole("button", { name: "Report as not relevant" }).click();
+  const response = await posted;
+  expect(response.request().postDataJSON()).toMatchObject({
+    version: 1,
+    rank: 2,
+    dataset_id: "water-1",
+    action: "not_relevant",
+  });
+  expect(response.status()).toBe(204);
+});
+
 test("a count under manual summaries is announced once as text", async ({
   page,
 }) => {
@@ -270,7 +294,7 @@ test("empty lists each accept their own vote", async ({ page }) => {
   await page.goto("/?lang=en");
   const answers = page.locator(".message.assistant");
   for (const version of [1, 2]) {
-    await searchEnded(page);
+    await composerReady(page);
     await search(page);
     await expect(answers).toHaveCount(version);
     const answer = answers.last();

@@ -109,7 +109,7 @@ Use a release name of at most 43 characters here. Check that all four claims are
 | Countries, without storing an address | `collectCountry` here, and `countryCollector.namespace` and `.release` in the chart of the site |
 | Requests with address and browser | `observability_access` in the [`entryPolicy`](../../../docs/guide/reference/limits.md#quotas) of the site |
 | Questions in full | `rawQuestionEvents` in the chart of the site |
-| An alarm before a certificate ends | `productHealth.secretNames` with the Secrets of the site. For the machine in front of the site also `productHealth.edgeTargets`, each with `name`, `address`, `port` and `serverName`. |
+| Alarms before a certificate ends, when Pods of the search aren't ready, and when many searches fail or give only plain results | `productHealth.secretNames` with the Secrets of the site that hold a certificate. An empty list turns all of these alarms off. For the machine in front of the site also `productHealth.edgeTargets`, each with `name`, `address`, `port` and `serverName`. |
 | Disk space, including the disk with the images | [Set up the disk check on the host](../../../docs/guide/operations/open-to-visitors.md#set-up-the-checks-from-outside). |
 
 Before you collect addresses or full questions,

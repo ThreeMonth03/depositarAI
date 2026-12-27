@@ -170,7 +170,7 @@ function headingLabel(source: SearchMessage, m: Messages) {
 
 type Actions = {
   disabled: boolean;
-  fillQuery: (text: string) => void;
+  fillQuery: (text: string, phrase?: string) => void;
   searchInstead: (text: string) => Promise<boolean>;
   searchAnyway: (text: string, token: string) => Promise<boolean>;
 };
@@ -396,6 +396,7 @@ export function Transcript({
     const tools = conditionTurn?.conditionEditor;
     const state = conditionTurn?.result?.state;
     const question = source.question ?? view.result.state.topic;
+
     return (
       <Results
         operatorEmail={operatorEmail}
@@ -411,8 +412,9 @@ export function Transcript({
         undo={undo && { source: undo, disabled, onEdit: editConditions }}
         onRelax={
           question
-            ? () => {
-                fillQuery(question);
+            ? (edited) => {
+                const phrase = edited && view.sections.missingPhrase;
+                fillQuery(edited ?? question, phrase);
               }
             : undefined
         }

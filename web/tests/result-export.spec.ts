@@ -20,7 +20,7 @@ import {
   expireWhenDue,
   privateAccess,
 } from "./access-fixture";
-import { ask, searchEnded } from "./ask";
+import { ask, composerReady } from "./ask";
 import {
   DATA_A,
   DATA_B,
@@ -721,7 +721,7 @@ test("zero-result browser files retain metadata and malformed export fields only
   ).toBeDisabled();
   await ask(page, "再搜尋");
   await expect(exportOption(page, "JSON")).toBeDisabled();
-  await searchEnded(page);
+  await composerReady(page);
   await expect(page.locator(".results").last()).toContainText("0 筆確認符合");
   const unavailable = page.getByText("目前無法下載這份清單。");
   await expect(unavailable).toHaveCount(0);

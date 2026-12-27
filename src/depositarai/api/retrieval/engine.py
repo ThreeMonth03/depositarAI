@@ -65,7 +65,11 @@ class RetrievalEngine:
 
     @asynccontextmanager
     async def plain_capacity(
-        self, network: str | None = None, *, wait: bool = False
+        self,
+        network: str | None = None,
+        *,
+        wait: bool = False,
+        wait_seconds: float = float("inf"),
     ):
         """Reserve both limits before doing any work on a plain search."""
         async with AsyncExitStack() as stack:
@@ -73,7 +77,9 @@ class RetrievalEngine:
                 # The network is the client key, so it cannot hold both places.
                 try:
                     await stack.enter_async_context(
-                        self.public_plain.claim(network, wait=wait)
+                        self.public_plain.claim(
+                            network, wait=wait, wait_seconds=wait_seconds
+                        )
                     )
                 except Busy:
                     # Keep the fixed retry hint of the old public limit.
@@ -88,6 +94,7 @@ class RetrievalEngine:
         *,
         admitted: bool = False,
         network: str | None = None,
+        request_deadline: float = float("inf"),
     ):
         """Search with only the CPU index and embedding services.
 
@@ -102,7 +109,9 @@ class RetrievalEngine:
                 nullcontext() if admitted else self.plain_capacity(network)
             )
             async with capacity:
-                return await self.search(request, request_id)
+                return await self.search(
+                    request, request_id, request_deadline=request_deadline
+                )
         finally:
             _PLAIN.reset(token)
 

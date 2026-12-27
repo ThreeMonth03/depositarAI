@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import { activeAlert, anonymousAccess, installClock } from "./access-fixture";
-import { searchEnded } from "./ask";
+import { composerReady } from "./ask";
 import {
   advance,
   fixture,
@@ -11,6 +11,7 @@ import {
   sampleCards,
   search,
 } from "./english-fixture";
+import { sendTurn } from "./fixture-replies";
 import { observeLateReply } from "./late-reply";
 
 const action = (page: Page, version: number) =>
@@ -25,7 +26,7 @@ const trace = {
   retention_days: 3,
   capture_status: "disabled",
   deletion_status: "none",
-};
+} as const;
 
 async function earlier(
   page: Page,
@@ -57,17 +58,15 @@ async function earlier(
         : edit?.version === 1
           ? fresh
           : second;
-    return route.fulfill({
-      json: {
-        version: version + 1,
-        search_versions: question
-          ? [1, 2]
-          : version
-            ? [1, 2, 3, 4, 5, 6].slice(Math.max(0, version - 4), version + 1)
-            : undefined,
-        context_used: { reference_date: "2026-12-25", timezone: "UTC" },
-        result,
-      },
+    return sendTurn(route, {
+      version: version + 1,
+      search_versions: question
+        ? [1, 2]
+        : version
+          ? [1, 2, 3, 4, 5, 6].slice(Math.max(0, version - 4), version + 1)
+          : undefined,
+      context_used: { reference_date: "2026-12-25", timezone: "UTC" },
+      result,
     });
   });
   if (beforeOverview)
@@ -96,7 +95,7 @@ async function earlier(
   await expect(page.locator(".result-card").first()).toContainText(
     "河川水質監測紀錄",
   );
-  await searchEnded(page);
+  await composerReady(page);
   await search(page, "Birds");
   await expect(page.locator(".previous-results")).toHaveCount(1);
   await expect(action(page, 1)).toBeEnabled();
@@ -218,13 +217,11 @@ test("a removed restore button leaves focus on its own heading", async ({
   const pending = Promise.withResolvers<void>();
   await page.route("**/api/turn", async (route) => {
     await pending.promise;
-    await route.fulfill({
-      json: {
-        version: 3,
-        search_versions: [2, 3],
-        context_used: { reference_date: "2026-12-25", timezone: "UTC" },
-        result: results(),
-      },
+    await sendTurn(route, {
+      version: 3,
+      search_versions: [2, 3],
+      context_used: { reference_date: "2026-12-25", timezone: "UTC" },
+      result: results(),
     });
   });
   try {
@@ -271,17 +268,15 @@ test("a dropped list keeps its notice without the restore button", async ({
 }) => {
   await earlier(page);
   await page.route("**/api/turn", (route) =>
-    route.fulfill({
-      json: {
-        version: 3,
-        search_versions: [2],
-        context_used: { reference_date: "2026-12-25", timezone: "UTC" },
-        result: {
-          ...results(),
-          message: { text: "River water quality" },
-          search: null,
-          earlier_search_version: 1,
-        },
+    sendTurn(route, {
+      version: 3,
+      search_versions: [2],
+      context_used: { reference_date: "2026-12-25", timezone: "UTC" },
+      result: {
+        ...results(),
+        message: { text: "River water quality" },
+        search: null,
+        earlier_search_version: 1,
       },
     }),
   );
@@ -410,14 +405,12 @@ for (const navigation of ["reload", "discard", "back", "hidden reply"]) {
       if (request.method() !== "GET") return route.fallback();
       const header = request.headers()["x-search-turn"];
       if (header)
-        return route.fulfill({
-          json: {
-            version: 1,
-            context_used: { reference_date: "2026-12-25", timezone: "UTC" },
-            result,
-            search_versions: [1],
-            trace,
-          },
+        return sendTurn(route, {
+          version: 1,
+          context_used: { reference_date: "2026-12-25", timezone: "UTC" },
+          result,
+          search_versions: [1],
+          trace,
         });
       return route.fulfill({
         json: {
@@ -719,7 +712,7 @@ for (const outcome of ["expired", "empty", "abandon", "deadline", "identity"]) {
     expect(await handle(page)).toBeNull();
     expect(reads).toBe(1);
     await page.reload();
-    await searchEnded(page);
+    await composerReady(page);
     expect(reads).toBe(1);
   });
 }
@@ -766,15 +759,13 @@ for (const recovered of [true, false]) {
     await earlier(page, async () => 20);
     await page.route("**/api/session", (route) => {
       if (!route.request().headers()["x-search-turn"]) return route.fallback();
-      return route.fulfill({
-        json: recovered
-          ? {
-              version: 20,
-              result: results(),
-              context_used: { reference_date: "2026-12-25", timezone: "UTC" },
-              trace,
-            }
-          : { status: "failed", trace },
+      if (!recovered)
+        return route.fulfill({ json: { status: "failed", trace } });
+      return sendTurn(route, {
+        version: 20,
+        result: results(),
+        context_used: { reference_date: "2026-12-25", timezone: "UTC" },
+        trace,
       });
     });
     await page.addInitScript(() => {
@@ -818,7 +809,7 @@ test("reload checks after two extensions", async ({ page }) => {
   await page.clock.setSystemTime(new Date("2026-12-24T13:01:00Z"));
   await page.reload();
   await expect(action(page, 1)).toBeVisible();
-  await searchEnded(page);
+  await composerReady(page);
   expect(await handle(page)).toBeNull();
 });
 
@@ -894,7 +885,7 @@ test("two tabs recover the current version without resending a turn", async ({
   await search(other, "Only CSV");
   await expect(retry(other)).toBeVisible();
   await retry(other).click();
-  await searchEnded(other);
+  await composerReady(other);
   await expect(action(other, 2)).toBeVisible();
   await expect(advance(other)).toHaveValue("Only CSV");
   await expect(other.locator(".state-notice")).toHaveText(
@@ -957,7 +948,7 @@ test("a dropped search loses its button without offering a retry", async ({
   await expect(activeAlert(page)).toContainText("no longer kept");
   await expect(action(page, 1)).toHaveCount(0);
   await expect(page.getByRole("button", { name: /retry/i })).toHaveCount(0);
-  await searchEnded(page);
+  await composerReady(page);
   await expect(page.getByRole("textbox")).toBeFocused();
 });
 

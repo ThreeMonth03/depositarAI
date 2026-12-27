@@ -477,6 +477,13 @@ class AddressTests(ModelsCase):
                 self.assertNotIn("answer-model-key", volumes)
                 continue
             self.assertIn("answer-model-key", volumes)
+            (secret,) = (
+                volume["secret"]
+                for volume in pod["volumes"]
+                if volume.get("secret", {}).get("secretName")
+                == "answer-model-key"
+            )
+            self.assertEqual(secret["defaultMode"], 0o440)
             [copied] = pod["initContainers"]
             self.assertIn(
                 {
@@ -544,7 +551,17 @@ class AddressTests(ModelsCase):
                     self.assertEqual(peer, allowed)
                     continue
                 self.assertEqual("0.0.0.0/0", allowed["ipBlock"]["cidr"])
-                self.assertIn("10.0.0.0/8", allowed["ipBlock"]["except"])
+                self.assertCountEqual(
+                    allowed["ipBlock"]["except"],
+                    [
+                        "10.0.0.0/8",
+                        "100.64.0.0/10",
+                        "127.0.0.0/8",
+                        "169.254.0.0/16",
+                        "172.16.0.0/12",
+                        "192.168.0.0/16",
+                    ],
+                )
 
     def test_building_the_catalog_needs_no_address(self):
         text = render("--set", "onlyIndex=true", *MODELS)

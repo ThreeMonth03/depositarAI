@@ -2,8 +2,9 @@ import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import { activeAlert, anonymousAccess } from "./access-fixture";
-import { searchEnded, submitWithEnter } from "./ask";
+import { composerReady, submitWithEnter } from "./ask";
 import { results } from "./english-fixture";
+import { sendTurn } from "./fixture-replies";
 import { observeLateReply } from "./late-reply";
 import { installTrace, noticeVersion, status } from "./trace-fixture";
 
@@ -126,7 +127,7 @@ test("a site where nobody can share a search has no panel for it", async ({
     sharing: false,
   };
   await page.goto("/");
-  await searchEnded(page);
+  await composerReady(page);
   await expect(page.locator(".trace-choice")).toHaveCount(0);
   await submit(page);
   await expect(completedReplies(page)).toHaveCount(1);
@@ -389,14 +390,12 @@ test("withdrawing during a turn keeps its result but drops restore actions", asy
     const version = route.request().postDataJSON().version + 1;
     const trace = api.trace;
     if (version === 2) await gate.promise;
-    return route.fulfill({
-      json: {
-        version,
-        trace,
-        search_versions: version === 1 ? [1] : [1, 2],
-        context_used: { reference_date: "2026-12-04", timezone: "UTC" },
-        result: results({ relevant_count: null }),
-      },
+    return sendTurn(route, {
+      version,
+      trace,
+      search_versions: version === 1 ? [1] : [1, 2],
+      context_used: { reference_date: "2026-12-04", timezone: "UTC" },
+      result: results({ relevant_count: null }),
     });
   });
   try {
@@ -421,7 +420,7 @@ test("withdrawing during a turn keeps its result but drops restore actions", asy
     await expect(
       page.getByRole("button", { name: /重新搜尋（算 1 次提問）/ }),
     ).toHaveCount(0);
-    await searchEnded(page);
+    await composerReady(page);
   } finally {
     gate.resolve();
   }
@@ -464,7 +463,7 @@ test("a late withdrawal cannot unlock a newer withdrawal", async ({ page }) => {
         new PageTransitionEvent("pageshow", { persisted: true }),
       );
     });
-    await searchEnded(page);
+    await composerReady(page);
     await withdraw();
     await expect.poll(() => pending.length).toBe(2);
     pending[0]();
@@ -763,7 +762,7 @@ for (const outcome of ["queued", "unavailable", "unknown"] as const)
     await page.clock.runFor(10000);
     expect(api.gets).toHaveLength(outcome === "queued" ? 3 : 1);
     await expect(completedReplies(page)).toHaveCount(1);
-    await searchEnded(page);
+    await composerReady(page);
     await expect(page.locator(".trace-state")).toContainText("正在等待保存");
     await expect(page.locator(".error")).toHaveCount(0);
   });

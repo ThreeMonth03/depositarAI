@@ -1,5 +1,6 @@
 """Install the programs of a release only when their pins change."""
 
+import os
 import shutil
 import subprocess
 
@@ -37,10 +38,22 @@ def install(tmp_path):
             f'echo {name} >>"{log}"\n{body}\n'
         )
 
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+
     def install():
         log.write_text("")
         command = ("bash", SCRIPT, state)
-        subprocess.run(command, cwd=checkout, check=True, timeout=30)
+        try:
+            subprocess.run(
+                command,
+                cwd=checkout,
+                env={**os.environ, "TMPDIR": str(scratch)},
+                check=True,
+                timeout=30,
+            )
+        finally:
+            assert not list(scratch.iterdir())
         return log.read_text().splitlines()
 
     return install, checkout, state

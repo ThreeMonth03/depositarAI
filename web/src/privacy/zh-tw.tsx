@@ -346,13 +346,13 @@ function sharing(facts: Facts) {
         </p>
         {facts.operator ? (
           <p data-promise="delete-by-mail">
-            搜尋已結束或無法取回時，請將紀錄編號寄到{" "}
+            搜尋已過期，或頁面上已經沒有那次搜尋時，請將紀錄編號寄到{" "}
             <Mail address={facts.operator.email} />
             ，由我們刪除。編號顯示在同一個位置，請在第一次提問後記下。
           </p>
         ) : (
           <p data-promise="delete-without-address">
-            搜尋已結束或無法取回時，請向網站經營者提供紀錄編號，要求刪除。編號顯示在同一個位置，請在第一次提問後記下。
+            搜尋已過期，或頁面上已經沒有那次搜尋時，請向網站經營者提供紀錄編號，要求刪除。編號顯示在同一個位置，請在第一次提問後記下。
           </p>
         )}
         <h3>紀錄內容</h3>
@@ -476,7 +476,8 @@ const searchEvents = ({ keepsOriginals, days, features }: Facts) => ({
   content: (
     <>
       <p>
-        你提問、調整條件、點選結果或給予回饋
+        你{features.literal_search ? "搜尋" : "提問"}
+        、調整條件、點選結果或給予回饋
         {features.ai_summary && "，以及頁面要求產生 AI 摘要"}
         時，網站會各新增一筆紀錄，用來分析搜尋品質。
       </p>

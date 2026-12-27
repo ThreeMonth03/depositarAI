@@ -604,19 +604,29 @@ def _entry_files(namespace: str, values: Mapping[str, Any], title: str):
     proxy = _proxy(values)
     inputs = values.get("inputs", {})
     if _uses_listener(proxy):
-        files = render(namespace, values, title)
-    elif inputs.get("entryTLS") and (
-        not inputs.get("gatewaySettings")
-        or inputs["gatewaySettings"].startswith("gateway-settings-")
+        return render(namespace, values, title)
+    # A private site can supply its own ConfigMaps. Renew only ours: the
+    # commands that Redis allows must follow the website.
+    names = {name: inputs.get(key) or "" for name, key in INPUTS.items()}
+    ours = {
+        name
+        for name in ("gateway-settings", "sessions-settings")
+        if re.fullmatch(f"({name}-[0-9a-f]{{16}})?", names[name])
+    }
+    if not inputs.get("entryTLS") or not (
+        "gateway-settings" in ours or names["sessions-settings"]
     ):
-        files = render_inner(namespace, inputs["entryTLS"])
-        if inputs.get("sessionsSettings"):
-            del files["sessions-settings"]
-    else:
-        if inputs.get("entrySettings") and not values.get("onlyIndex"):
-            print("WARNING: Check the entry switch in your own entrySettings.")
+        ours.clear()
+    if (
+        names["entry-settings"]
+        and "gateway-settings" not in ours
+        and not values.get("onlyIndex")
+    ):
+        print("WARNING: Check the entry switch in your own entrySettings.")
+    if not ours:
         return {}
-    return files
+    files = render_inner(namespace, inputs["entryTLS"])
+    return {name: files[name] for name in files if name in ours}
 
 
 def _settings_objects(
@@ -628,8 +638,8 @@ def _settings_objects(
     logo: bytes,
 ):
     """Show the changes and bind the new names into the Helm values."""
-    gateway = files["gateway-settings"]
-    gateway_config.add_page(gateway, public)
+    if gateway := files.get("gateway-settings"):
+        gateway_config.add_page(gateway, public)
     installed = installed_inputs(folder) | values.get("inputs", {})
     installed = {name: installed.get(key) for name, key in INPUTS.items()}
     installed[LISTENER_SETTINGS] = _proxy(values).get("settings")

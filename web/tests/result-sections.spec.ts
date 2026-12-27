@@ -147,9 +147,16 @@ test("empty filtered searches distinguish unavailable catalog verification", asy
   const previous = getLocale();
   try {
     await setLocale("en");
-    expect(resultSummary(search)).toBe(
-      "No results match these filters. Try removing a filter.",
+    expect(resultSummary(search)).toBe("No results match these filters.");
+    expect(resultSummary({ ...search, filter_suggestions: [] })).toBe(
+      "No results match these filters. Try other search words.",
     );
+    expect(
+      resultSummary({
+        ...search,
+        filter_suggestions: [{ group: "formats_include", count: 3 }],
+      }),
+    ).toBe("No results match these filters. Try removing a filter.");
     expect(
       resultSummary({
         ...search,
@@ -187,6 +194,46 @@ test("empty filtered searches distinguish unavailable catalog verification", asy
     expect(resultSummary(unverified)).toBe(
       "暫時無法完成目錄查核，請稍後再試。",
     );
+  } finally {
+    await setLocale(previous);
+  }
+});
+
+test("only a complete empty list shows distinct search words", async () => {
+  const previous = getLocale();
+  const words = {
+    your_words: "river study",
+    translation: "河川調查",
+    translation_unavailable: false,
+    also_looked_for: ["stream survey"],
+    preferred_place: [],
+    missing_phrases: ["river study"],
+  };
+  const result = results({ cards: [], relevant_count: null });
+  const sections = (search_words: typeof words) =>
+    resultSections(result.search!, 0, { ...result, search_words });
+  try {
+    await setLocale("en");
+    expect(sections(words).emptyWords).toBe(
+      "Searched for “river study” and “河川調查”",
+    );
+    await setLocale("zh-TW");
+    expect(sections(words).emptyWords).toBe(
+      "搜尋了「river study」和「河川調查」",
+    );
+    expect(
+      sections({ ...words, translation: words.your_words }).emptyWords,
+    ).toBeUndefined();
+    expect(
+      sections({ ...words, translation_unavailable: true }).emptyWords,
+    ).toBeUndefined();
+    const folded = results({ relevant_count: 0 });
+    expect(
+      resultSections(folded.search!, 0, {
+        ...folded,
+        search_words: words,
+      }).emptyWords,
+    ).toBeUndefined();
   } finally {
     await setLocale(previous);
   }
@@ -364,4 +411,24 @@ test("a missing filter blocks overview and explains the browse", async () => {
   } finally {
     await setLocale(previous);
   }
+});
+
+test("only a complete or degraded empty search offers other words", () => {
+  const empty = results({
+    cards: [],
+    applied_conditions: null,
+    relevant_count: null,
+  });
+  const offer = (result: TurnResult) =>
+    resultSections(result.search!, 0, result).canReword;
+  expect(offer(empty)).toBe(true);
+  expect(offer({ ...empty, status: "degraded" })).toBe(true);
+  expect(
+    offer(
+      results({
+        ...empty.search,
+        warnings: ["vector_recall_unavailable"],
+      }),
+    ),
+  ).toBe(false);
 });

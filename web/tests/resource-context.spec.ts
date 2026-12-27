@@ -1,31 +1,20 @@
-import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import type { Card, ResourceContext, ResourceLink } from "../src/api/endpoints";
 import { decodeReply } from "../src/api/turn";
 import { comparisonRows } from "../src/comparison-rows";
-import {
-  firstNames,
-  importExamples,
-  importGuide,
-  rowMeaning,
-} from "../src/csv-preview-text";
+import { firstNames, rowMeaning } from "../src/csv-preview-text";
 import type {
   CsvLayout,
-  CsvResourceContext,
   PublicFileQuote,
-  PublicSession,
+  PublicTurnReply,
   PublicVersionResource,
 } from "../src/generated/public-types";
 import en from "../src/locale-en";
 import zhTW from "../src/locale-zh-tw";
 import { followUpPlaceholder, selectTurns } from "../src/search/turn-views";
-import { activeAlert, privateAccess } from "./access-fixture";
+import { activeAlert, newSession, privateAccess } from "./access-fixture";
 import {
   fixture,
   reply as sendReply,
@@ -33,6 +22,13 @@ import {
   results,
   sampleCards,
 } from "./english-fixture";
+import {
+  sendAccess,
+  sendDamagedResourceContext,
+  sendOverview,
+  sendSession,
+  sendTurn,
+} from "./fixture-replies";
 
 const csv: ResourceContext = {
   resource_id: "11111111-1111-4111-8111-111111111111",
@@ -163,7 +159,14 @@ test("card facts survive public validation with or without the new fields", () =
     ).result.search!.cards[0];
 
   expect(read({})).toEqual(card);
-  const layout = { ...checked, header_line: 64 };
+  const layout: CsvLayout = {
+    encoding: "utf-8",
+    separator: ",",
+    header_line: 64,
+    column_count: 3,
+    positions: [1, 2, 3],
+    certain: true,
+  };
   const withLayout = (csv_layout: CsvLayout) => ({
     resource_context: [{ ...csv, csv_layout }],
   });
@@ -249,249 +252,6 @@ test("comparison shows physical gaps and old files give only the name count", ()
   expect(row?.values[0]).toContain("採樣日期, …, 測站");
   expect(row?.values[1]).toContain("3 names shown");
   expect(row?.values[1]).not.toContain("40 columns");
-});
-
-const checked: CsvLayout = {
-  encoding: "utf-8",
-  separator: ",",
-  header_line: 1,
-  column_count: 3,
-  positions: [1, 2, 3],
-  certain: true,
-};
-
-const english = en("", "");
-const chinese = zhTW("", "");
-
-function preview(fields: Partial<CsvResourceContext>, m = english) {
-  if (csv.format !== "CSV") throw new Error("Expected a CSV");
-  return importGuide({ ...csv, ...fields }, m);
-}
-
-test("the import guide uses the first match and its original position", () => {
-  const layout: CsvLayout = {
-    ...checked,
-    separator: ";",
-    header_line: 4,
-    column_count: 40,
-    positions: [1, 39, 40],
-  };
-  const guide = preview({ csv_layout: layout, matching_columns: [1, 2] })!;
-  expect(guide.text).toContain("semicolon");
-  expect(guide.text).toContain("line 4");
-  expect(guide.text).toContain("column 39");
-  expect(guide.text).toContain("測站");
-  expect(guide.text).not.toContain("採樣日期");
-  expect(guide.text).not.toContain("row 4");
-  expect(guide.text).toContain("start with zero");
-  expect(guide.text).toContain("text");
-  expect(guide.examples?.python).toContain("csv.reader");
-  expect(guide.examples?.r).toContain("colClasses");
-  const first = preview({ csv_layout: layout }, chinese)!;
-  expect(first.text).toContain("第 1 欄");
-  expect(first.text).toContain("「採樣日期」");
-  expect(first.text).toContain("第 4 行");
-  expect(first.text).not.toContain("第 4 列");
-  const unnumbered = preview({
-    csv_layout: { ...layout, positions: [] },
-    matching_columns: [1],
-  })!;
-  expect(unnumbered.text).toContain("測站");
-  expect(unnumbered.text).not.toMatch(/column \d|undefined/);
-});
-
-test("tentative layouts give hints alone and old cards omit the guide", () => {
-  expect(preview({})).toBeUndefined();
-  const uncertain = { ...checked, certain: false };
-  const big5 = preview({ csv_layout: { ...uncertain, encoding: "cp950" } })!;
-  expect(big5.text).toContain("Big5");
-  expect(big5.text).toContain("Try");
-  expect(big5.text).toContain("採樣日期");
-  expect(big5.examples).toBeUndefined();
-  const single = preview(
-    {
-      columns: ["代碼"],
-      csv_layout: {
-        ...uncertain,
-        separator: null,
-        column_count: 1,
-        positions: [1],
-      },
-    },
-    chinese,
-  )!;
-  expect(single.text).toContain("「代碼」");
-  expect(single.text).toContain("可能");
-  expect(single.text).not.toMatch(/逗號|null|undefined/);
-  expect(single.examples).toBeUndefined();
-});
-
-function runPython(code: string, file: string | Buffer) {
-  const cwd = mkdtempSync(join(tmpdir(), "csv-"));
-  try {
-    writeFileSync(join(cwd, "data.csv"), file);
-    return spawnSync("python3", ["-B", "-c", code], {
-      cwd,
-      encoding: "utf8",
-    });
-  } finally {
-    rmSync(cwd, { recursive: true, force: true });
-  }
-}
-
-test("local examples skip physical lines and preserve codes as text", () => {
-  const examples = importExamples(
-    { ...checked, encoding: "utf-8-sig", separator: "\t", header_line: 4 },
-    english,
-  );
-  expect(examples?.r).toContain("skip=3");
-  expect(examples?.r).toContain('colClasses="character", na.strings=NULL');
-  expect(
-    importExamples({ ...checked, certain: false }, english),
-  ).toBeUndefined();
-});
-
-test("a quoted title spans two lines and equal widths allow changed data", () => {
-  const code = importExamples(
-    { ...checked, encoding: "utf-8-sig", separator: ";", header_line: 3 },
-    english,
-  )!;
-  expect(code.r).toContain("skip=2");
-  for (const [heading, value] of [
-    ["測站;日期;水溫", "18"],
-    ["日期;測站;水溫", "18"],
-    ["測站;日期;水溫", "19"],
-  ]) {
-    const file = [
-      '\uFEFF"水質\r\n調查"',
-      heading,
-      "09007;113/01/01;" + value,
-      "001;113/01/02;19",
-    ].join("\r\n");
-    const result = runPython(code.python, file);
-    expect(result.status, result.stderr).toBe(0);
-    expect(result.stdout).toContain(heading.split(";").join("', '"));
-    expect(result.stdout).toContain("['09007', '113/01/01', '" + value + "']");
-    expect(result.stdout).toContain(
-      "First 2 rows, with the expected number of columns:",
-    );
-  }
-  expect(code.r).toContain("expected number of columns");
-});
-
-test("Python reads the first five CSV records as text", () => {
-  const rows = [
-    ["09007", "民國113年1月2日", "NA"],
-    ["001", "113/01/03", "12.5"],
-    ["002", "113/01/04", "a,b"],
-    ["003", "113/01/05", "a;b"],
-    ["004", "113/01/06", "a\nb"],
-    ["005", "113/01/07", "last"],
-  ];
-  const data = rows.map((row) => row.map((cell) => '"' + cell + '"'));
-  const expected = [
-    "['縣市代碼', '日期', '水溫']",
-    "[['09007', '民國113年1月2日', 'NA'], ['001', '113/01/03', '12.5'],",
-    "['002', '113/01/04', 'a,b'], ['003', '113/01/05', 'a;b'],",
-    "['004', '113/01/06', 'a\\nb']]",
-  ].join(" ");
-  for (const separator of [",", ";", "\t"] as const) {
-    const file = [["縣市代碼", "日期", "水溫"], ...data].map((row) =>
-      row.join(separator),
-    );
-    const code = importExamples({ ...checked, separator }, english);
-    const result = runPython(code!.python, file.join("\r\n"));
-    expect(result.status, result.stderr).toBe(0);
-    expect(result.stdout.trim()).toBe(
-      "First 5 rows, with the expected number of columns: " + expected,
-    );
-  }
-});
-
-test("Python counts two rows after notes and a quoted header", () => {
-  for (const [notes, line] of [
-    ["調查", 2],
-    ["調查\n標題", 3],
-    ['"調查\n標題"', 3],
-  ] as const) {
-    const settings: CsvLayout = {
-      ...checked,
-      encoding: "utf-8-sig",
-      separator: ";",
-      header_line: line,
-    };
-    const code = importExamples(settings, chinese)!.python;
-    const file = [
-      "\uFEFF" + notes,
-      '縣市代碼;日期;"水\n溫"',
-      "09007;113/01/01;18",
-      "09007;113/01/02;19",
-    ].join("\n");
-    const result = runPython(code, file);
-    expect(result.status, result.stderr).toBe(0);
-    expect(result.stdout.trim()).toBe(
-      "前 2 列，欄數正確： ['縣市代碼', '日期', '水\\n溫'] " +
-        "[['09007', '113/01/01', '18'], ['09007', '113/01/02', '19']]",
-    );
-  }
-});
-
-test("Python accepts CSV headings with spaces trimmed by the catalog", () => {
-  const code = importExamples(checked, english)!.python;
-  const file = "縣市代碼,日期, 水溫   \n001,1,18\n002,2,19";
-  const result = runPython(code, file);
-  expect(result.status, result.stderr).toBe(0);
-  expect(result.stdout).toContain(
-    "First 2 rows, with the expected number of columns:",
-  );
-});
-
-test("Both recipes explain invalid widths and short files", () => {
-  for (const m of [english, chinese]) {
-    const code = importExamples(checked, m)!;
-    expect(code.r).not.toContain("names(rows)");
-    for (const [file, error] of [
-      ["a,b", m.csvWidthError],
-      ["a,b,c\n1,2,3\n4,5", m.csvWidthError],
-      ["a,b,c\n1,2,3", m.csvShortError],
-      ['a,b,c\n"unfinished', m.csvReadError],
-    ]) {
-      const result = runPython(code.python, file);
-      expect(result.status).toBe(1);
-      expect(result.stderr).toContain(error);
-      expect(result.stdout).toBe("");
-      expect(code.r).toContain(error);
-    }
-  }
-});
-
-test("Big5 and single-column files have no confirmed import recipe", () => {
-  // Big5 bytes for the same three column names as the UTF-8 fixture.
-  const big5 = Buffer.concat([
-    Buffer.from("bfa4a5aba54ebd582ca4e9b4c12ca4f4b7c5", "hex"),
-    Buffer.from("\n09007,113/01/01,18\n001,113/01/02,19"),
-  ]);
-  const single = "代碼\n09007\n001\n";
-  const code = importExamples(checked, english)!.python;
-  const wrongEncoding = runPython(code, big5);
-  expect(wrongEncoding.stderr).toContain(english.csvReadError);
-  expect(wrongEncoding.stdout).toBe("");
-  expect(runPython(code, single).stderr).toContain(english.csvWidthError);
-  expect(
-    importExamples({ ...checked, encoding: "cp950", certain: false }, english),
-  ).toBeUndefined();
-  expect(
-    importExamples(
-      {
-        ...checked,
-        separator: null,
-        certain: false,
-        column_count: 1,
-        positions: [1],
-      },
-      english,
-    ),
-  ).toBeUndefined();
 });
 
 test("row evidence is suppressed only for the same displayed file", () => {
@@ -608,74 +368,67 @@ test("a row sentence already shown in a file description appears once", async ({
 
 async function mockSearch(
   page: Page,
-  context: unknown,
+  files: ResourceContext[] | { fault: string; context: unknown },
   versionResource?: PublicVersionResource,
   resource?: ResourceLink,
   quotes?: PublicFileQuote[],
   presentation?: Card["presentation"],
 ) {
+  const context = Array.isArray(files) ? files : files.context;
+  const matched = resource ? [resource] : undefined;
   await page.route("**/api/**", (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
-    if (path === "/api/access") return route.fulfill({ json: privateAccess });
-    if (path === "/api/session")
-      return route.fulfill({
-        json: {
-          token: "resource-context-session",
-          version: 0,
-          expires_in: 1800,
-          max_turns: 20,
-        } satisfies PublicSession,
-      });
+    if (path === "/api/access") return sendAccess(route, privateAccess);
+    if (path === "/api/session") return sendSession(route, newSession);
     const version = request.postDataJSON().version + 1;
     const catalogAnswer = version > 1 && resource;
-    return route.fulfill({
-      json: {
-        version,
-        context_used: { reference_date: "2026-10-28", timezone: "Asia/Taipei" },
-        result: {
-          status: "ok",
-          message: {
-            text: catalogAnswer
-              ? "[1] 河川水質.csv · 大小（位元組） — 183120"
-              : "搜尋完成",
-          },
-          catalog_sources: catalogAnswer ? [catalogAnswer] : undefined,
-          quotes: catalogAnswer ? quotes : undefined,
-          state: { topic: "河川水質", time: null, formats: null },
-          timing_ms: { total: 10 },
-          version_resource: versionResource,
-          search: catalogAnswer
-            ? null
-            : {
-                cards: [
-                  {
-                    dataset_id: "water",
-                    title: "河川水質資料集",
-                    url: "https://data.depositar.io/dataset/water",
-                    snippet: "公開資料集說明",
-                    organization_title: "測試機構",
-                    resource_formats: ["CSV", "PDF"],
-                    temporal_coverage: {
-                      start: null,
-                      end: null,
-                      status: "absent",
-                    },
-                    condition_status: "unknown",
-                    condition_parts: {},
-                    presentation,
-                    matched_resources: resource ? [resource] : undefined,
-                    ...(context === undefined
-                      ? {}
-                      : { resource_context: context }),
-                  },
-                ],
-                relevant_count: null,
-                warnings: [],
-              },
+    const body = {
+      version,
+      context_used: { reference_date: "2026-10-28", timezone: "Asia/Taipei" },
+      result: {
+        status: "ok",
+        message: {
+          text: catalogAnswer
+            ? "[1] 河川水質.csv · 大小（位元組） — 183120"
+            : "搜尋完成",
         },
+        catalog_sources: catalogAnswer ? [catalogAnswer] : undefined,
+        quotes: catalogAnswer ? quotes : undefined,
+        state: { topic: "河川水質", time: null, formats: null },
+        timing_ms: { total: 10 },
+        version_resource: versionResource,
+        search: catalogAnswer
+          ? null
+          : {
+              cards: [
+                {
+                  dataset_id: "water",
+                  title: "河川水質資料集",
+                  url: "https://data.depositar.io/dataset/water",
+                  snippet: "公開資料集說明",
+                  organization_title: "測試機構",
+                  resource_formats: ["CSV", "PDF"],
+                  temporal_coverage: {
+                    start: null,
+                    end: null,
+                    status: "absent",
+                  },
+                  condition_status: "unknown",
+                  condition_parts: {},
+                  presentation,
+                  matched_resources: matched,
+                  resource_context: context,
+                },
+              ],
+              relevant_count: null,
+              warnings: [],
+            },
       },
-    });
+    } as PublicTurnReply;
+    return Array.isArray(files)
+      ? sendTurn(route, body)
+      : sendDamagedResourceContext(route, body, files.fault);
   });
 }
 
@@ -816,13 +569,11 @@ test("a cited file keeps its accessible name", async ({ page }) => {
     sendReply(route, results({ cards, relevant_count: 1 })),
   );
   await page.route("**/api/overview", (route) =>
-    route.fulfill({
-      json: {
-        version: 1,
-        overview: {
-          status: "ok",
-          sentences: [{ text: "水質紀錄。", sources: [1], field: "filename" }],
-        },
+    sendOverview(route, {
+      version: 1,
+      overview: {
+        status: "ok",
+        sentences: [{ text: "水質紀錄。", sources: [1], field: "filename" }],
       },
     }),
   );
@@ -990,7 +741,7 @@ for (const { name, context } of invalidContexts)
   test(`invalid resource context ${name} rejects the turn before committing UI state`, async ({
     page,
   }) => {
-    await mockSearch(page, context);
+    await mockSearch(page, { fault: name, context });
     await ask(page);
     await expect(activeAlert(page)).toContainText("請開始新搜尋");
     await expect(page.locator(".result-card")).toHaveCount(0);

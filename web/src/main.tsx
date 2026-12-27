@@ -95,8 +95,11 @@ function SearchComposer({
   // Enter during the access check sends the question once the check is over.
   function sendOrQueue(field: HTMLTextAreaElement) {
     if (drafting !== "access") field.form?.requestSubmit();
-    else if (questionStatus(field.value) === "ready")
+    else if (questionStatus(field.value) === "ready") {
+      // An input method can change the box without telling React.
+      setText(field.value);
       setSendWhenReady(field.value);
+    }
   }
   useEffect(() => {
     if (sendWhenReady && !disabled) input.current?.form?.requestSubmit();
@@ -741,8 +744,8 @@ function SearchApp() {
         announceHelp={announceHelp()}
         conditionNotice={showConditionAccess ? accessNotice : undefined}
         disabled={transcriptDisabled}
-        fillQuery={(text) => {
-          fillQuery(editQuestion(text));
+        fillQuery={(text, phrase) => {
+          fillQuery(editQuestion(text, phrase));
         }}
         editConditions={editConditions}
         editCurrent={(edit, label, onReject) => {

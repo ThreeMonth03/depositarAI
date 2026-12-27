@@ -14,6 +14,14 @@ import type {
 } from "../src/generated/public-types";
 import { privateAccess } from "./access-fixture";
 import { submitWithEnter } from "./ask";
+import {
+  interactions,
+  proofs,
+  sendAccess,
+  sendOverview,
+  sendSession,
+  sendTurn,
+} from "./fixture-replies";
 
 const datasetTitle = "河川水質監測紀錄";
 export const switchToChinese = "Switch to Chinese, 中文";
@@ -136,49 +144,38 @@ export async function fixture(
   respond: (route: Route) => Promise<void>,
 ) {
   await page.route("**/api/access", (route) =>
-    route.fulfill({
-      json: {
-        ...privateAccess,
-        trace_policy: {
-          available: true,
-          consent_version: "search-trace-v3",
-          consent_versions: ["search-trace-v3", "search-trace-v4"],
-          retention_days: 3,
-        },
+    sendAccess(route, {
+      ...privateAccess,
+      trace_policy: {
+        available: true,
+        consent_version: "search-trace-v3",
+        consent_versions: ["search-trace-v3", "search-trace-v4"],
+        retention_days: 3,
       },
     }),
   );
   await page.route("**/api/session", (route) =>
     route.request().method() === "GET"
       ? route.fulfill({ status: 204 })
-      : route.fulfill({
-          json: {
-            token: "english-fixture",
-            version: 0,
-            expires_in: 1800,
-            max_turns: 20,
-          } satisfies PublicSession,
-        }),
+      : sendSession(route, {
+          token: "english-fixture",
+          version: 0,
+          expires_in: 1800,
+          max_turns: 20,
+        } satisfies PublicSession),
   );
+  const text =
+    "The datasets track water quality and publish station observations.";
   await page.route("**/api/overview", (route) =>
-    route.fulfill({
-      json: {
-        version: route.request().postDataJSON().version,
-        overview: {
-          status: "ok",
-          sentences: [
-            {
-              text: "The datasets track water quality and publish station observations.",
-              sources: [1],
-            },
-          ],
-        },
-      } satisfies PublicOverviewReply,
-    }),
+    sendOverview(route, {
+      version: route.request().postDataJSON().version,
+      overview: {
+        status: "ok",
+        sentences: [{ text, sources: [1] }],
+      },
+    } satisfies PublicOverviewReply),
   );
-  await page.route("**/api/interactions", (route) =>
-    route.fulfill({ status: 204 }),
-  );
+  await page.route("**/api/interactions", interactions(page));
   await page.route("**/api/turn", respond);
 }
 
@@ -272,13 +269,11 @@ export function results(options: Partial<Search> = {}): TurnResult {
   };
 }
 
-export async function reply(
-  route: Route,
+export function turnBody(
+  version: number,
   result = results(),
   overrides: Partial<ConditionEditor> = {},
-  headers?: Record<string, string>,
-) {
-  const { version } = route.request().postDataJSON();
+): Reply {
   const applied = result.search?.applied_conditions;
   const body: Reply = {
     version: version + 1,
@@ -305,12 +300,19 @@ export async function reply(
       },
       ...overrides,
     },
-    interaction: {
-      answer: "f".repeat(32),
-      cards: (result.search?.cards ?? []).map(() => "a".repeat(32)),
-    },
+    interaction: proofs(result.search?.cards.length ?? 0),
   };
-  await route.fulfill({ json: body, headers });
+  return body;
+}
+
+export async function reply(
+  route: Route,
+  result = results(),
+  overrides: Partial<ConditionEditor> = {},
+  headers?: Record<string, string>,
+) {
+  const { version } = route.request().postDataJSON();
+  await sendTurn(route, turnBody(version, result, overrides), headers);
 }
 
 export function response(

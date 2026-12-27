@@ -46,7 +46,7 @@ depositarai = [
     "words/en/*.toml", "words/en/stopwords.txt", "words/zh-TW/*.toml",
 ]
 "depositarai.catalog.geo_data" = ["areas.json", "boundaries-0.json.gz.b85", "regions.json"]
-"depositarai.catalog.region_data" = ["places.tsv"]
+"depositarai.catalog.region_data" = ["places.tsv", "features.tsv"]
 "depositarai.api.conversation.places" = ["romanizations.tsv"]
 "depositarai.operations.agents" = ["datasets.json"]
 "depositarai.operations.catalog" = ["chunk_unicode.txt"]

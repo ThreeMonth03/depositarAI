@@ -5,7 +5,7 @@ import { expect, test } from "@playwright/test";
 
 import { questionTexts } from "../src/search/question-texts";
 import { expireWhenDue } from "./access-fixture";
-import { searchEnded, submitWithEnter } from "./ask";
+import { composerReady, searchEnded, submitWithEnter } from "./ask";
 import {
   advance,
   conditions,
@@ -15,6 +15,7 @@ import {
   sampleCards,
   search,
 } from "./english-fixture";
+import { sendOverview } from "./fixture-replies";
 import { observeLateReply } from "./late-reply";
 
 function hold() {
@@ -124,8 +125,32 @@ test("a title with no matches can be edited as written", async ({ page }) => {
   await expect(page.locator(".message.assistant .message-text")).toHaveText(
     "No results found. Try a different search.",
   );
+  await expect(
+    page.getByRole("button", { name: "Remove quotation marks" }),
+  ).toHaveCount(0);
   await page.getByRole("button", { name: "Edit search", exact: true }).click();
   await expect(advance(page)).toHaveValue(question);
+});
+
+test("an incomplete keyword search offers a retry without rephrasing", async ({
+  page,
+}) => {
+  const empty = results({
+    cards: [],
+    relevant_count: null,
+    applied_conditions: null,
+    warnings: ["vector_recall_unavailable"],
+  });
+  await fixture(page, (route) => reply(route, empty));
+  await page.goto("/?lang=en");
+  await search(page);
+  const list = page.locator(".results");
+  await expect(
+    list.getByRole("button", { name: "Try this search again" }),
+  ).toBeVisible();
+  await expect(
+    list.getByRole("button", { name: "Edit search", exact: true }),
+  ).toHaveCount(0);
 });
 
 async function openHelpAt(page: Page, rank: number) {
@@ -148,11 +173,9 @@ async function openHelpAt(page: Page, rank: number) {
 }
 
 function summary(route: Route, text: string, sources: number[]) {
-  return route.fulfill({
-    json: {
-      version: route.request().postDataJSON().version,
-      overview: { status: "ok", sentences: [{ text, sources }] },
-    },
+  return sendOverview(route, {
+    version: route.request().postDataJSON().version,
+    overview: { status: "ok", sentences: [{ text, sources }] },
   });
 }
 
@@ -178,7 +201,7 @@ test("a late summary belongs only to its own open results", async ({
   await page.goto("/?lang=en");
   const requested = page.waitForRequest("**/api/overview");
   await search(page, "Rivers");
-  await searchEnded(page);
+  await searchEnded(page, 1);
   await requested;
   await search(page, "Lakes");
   const current = page.locator(".message.assistant").last();
@@ -232,11 +255,9 @@ test("a disappearing summary keeps the visible card in place", async ({
   await fixture(page, (route) => reply(route, results()));
   await page.route("**/api/overview", async (route) => {
     await release.wait;
-    await route.fulfill({
-      json: {
-        version: route.request().postDataJSON().version,
-        overview: { status: "none", sentences: [] },
-      },
+    await sendOverview(route, {
+      version: route.request().postDataJSON().version,
+      overview: { status: "none", sentences: [] },
     });
   });
   await page.setViewportSize({ width: 390, height: 640 });
@@ -280,7 +301,7 @@ test("a late failure leaves the newer answer and draft alone", async ({
   await page.goto("/?lang=en");
   const requested = page.waitForRequest("**/api/overview");
   await search(page, "Rivers");
-  await searchEnded(page);
+  await searchEnded(page, 1);
   await requested;
   await search(page, "Lakes");
   await expect(page.locator(".overview-text")).toHaveText(/Lakes/);
@@ -419,7 +440,7 @@ for (const width of [320, 768, 1280]) {
     await page.goto("/?lang=en");
     await search(page);
     await expect(page.locator(".overview-text")).toBeVisible();
-    await searchEnded(page);
+    await composerReady(page);
     try {
       await search(page, "Find recent observations");
       const stop = page.getByRole("button", { name: "Stop waiting" });
@@ -520,7 +541,7 @@ test("a focused follow-up stays above the visible keyboard during a reply", asyn
   });
   await page.goto("/?lang=en");
   await search(page);
-  await searchEnded(page);
+  await searchEnded(page, 1);
   await expect(page.locator(".results")).toBeVisible();
   await search(page, "Changes since 2021");
   await expect(page.locator(".search-progress")).toBeVisible();
@@ -575,7 +596,7 @@ test("new search clears both texts and the previous result actions", async ({
   });
   await page.goto("/?lang=en");
   await search(page);
-  await searchEnded(page);
+  await searchEnded(page, 1);
   await expect(page.locator(".results")).toBeVisible();
   await search(page, "Find stations");
   await expect(page.locator(".search-progress")).toBeVisible();
@@ -650,7 +671,7 @@ for (const flow of [
           .click();
       }
       gate.release();
-      await searchEnded(page);
+      await composerReady(page);
       await expect(box).toHaveValue(draft);
       await expect(previous).toContainText(question);
       gate = hold();
@@ -895,7 +916,7 @@ test("a click in the box as a filter closes gets the next key", async ({
   const { x, y, width, height } = (await box.boundingBox())!;
   await page.mouse.click(x + width / 2, y + height / 2);
   gate.release();
-  await searchEnded(page);
+  await composerReady(page);
   await page.keyboard.type("a");
   await expect(box).toHaveValue("a");
   await expect(box).toBeFocused();
@@ -926,14 +947,14 @@ for (const scenario of ["timer", "wake", "unavailable", "too late"]) {
     const box = page.getByRole("search").getByRole("textbox");
     await box.fill("氣候");
     await submitWithEnter(page);
-    await searchEnded(page);
+    await searchEnded(page, 1);
     const warning = page.locator(".results .result-expiry").filter({
       hasText: "這次搜尋將在兩分鐘內到期，結果和條件也會一併消失。",
     });
     await page.clock.fastForward(27 * 60_000);
     await box.fill("再搜尋");
     await box.press("Enter");
-    await searchEnded(page);
+    await searchEnded(page, 2);
     await box.fill("下一個問題");
     await expect(warning).toHaveCount(0);
     if (scenario === "timer") {

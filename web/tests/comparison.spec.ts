@@ -548,7 +548,7 @@ for (const width of [360, 768, 1280]) {
             table.locator("tr.same th").getByText(format),
           ).toBeVisible();
           const updated =
-            language === "en" ? "Record updated" : "目錄中的更新日期";
+            language === "en" ? "Updated in the catalog" : "目錄中的更新日期";
           const dates = table.getByRole("row").filter({ hasText: updated });
           const missing = dates.getByRole("cell").last();
           await expect(missing).toHaveText(text.unknown);

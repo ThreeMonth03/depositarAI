@@ -597,3 +597,7 @@ def main(argv: Sequence[str] | None = None):
         failure = _failure_report(error, options.command)
         print(json.dumps(failure), file=sys.stderr)
         return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

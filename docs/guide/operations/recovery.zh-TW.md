@@ -169,7 +169,7 @@ as_refresh python3 -I -B scripts/depositarai.py k3s-refresh "$REFRESH_CONFIG" --
 
 ### 換回前一份資料集目錄
 
-請先保留目前執行的程式版本，並釋放每晚更新的鎖，因為指令會自行取得。`REFRESH_CONFIG` 是[每晚更新的設定檔](nightly-refresh.md#check-it-without-running-it)：
+請讓 checkout 停在網站目前執行的版本，不要切換。接著釋放每晚更新的鎖，因為指令會自行取得。`REFRESH_CONFIG` 是[每晚更新的設定檔](nightly-refresh.md#check-it-without-running-it)：
 
 ```sh
 as_refresh python3 -I -B scripts/depositarai.py k3s-refresh "$REFRESH_CONFIG" --use-previous
@@ -266,7 +266,7 @@ df -h "$data_path"
 
 請在主機以外備份設定、資源檔、私鑰和手動移除的資料集清單。也請保存最後正常運作的 commit、Helm 版次、映像和模型的 digest、API 的 selector 和 Pod 標籤、唯讀使用者的 ConfigMap，以及磁碟區的對應關係。
 
-每晚更新結束後，以及你每次手動執行更新指令後，都請備份 `refresh.json`。
+每晚更新結束後，以及你每次手動執行更新指令後，都請備份 `refresh.json`。即使切換失敗，網站回到原本的目錄時，也可能留下新的記號。
 即使切換失敗，網站換回原本的資料集目錄時，仍可能留下新的切換記號。
 
 <a id="the-index-is-gone-or-damaged"></a>
@@ -306,4 +306,4 @@ df -h "$data_path"
 7. 磁碟區已經更換，因此須確認[過期的資料仍會刪除](visitor-data.md#set-up-the-deletion)。
 8. 關閉維護頁，並立即搜尋一次。如果沒有結果，就重新顯示維護頁。
 
-<!-- English: 0cfac7f0568e -->
+<!-- English: c1aade76f2c0 -->
