@@ -262,6 +262,16 @@ class CatalogPresentationTests(unittest.TestCase):
             )
             self.assertNotIn("summary", public)
 
+    def test_file_name_ranges_cover_2018(self):
+        low, high, _ = date_bounds("2018")
+        for name in ("2015~2020.csv", "2015至2020.csv"):
+            with self.subTest(name=name):
+                self.assertTrue(
+                    file_matches_period(
+                        {"name": name}, "2025-06-01", (low, high)
+                    )
+                )
+
     def test_a_range_covers_its_interior_but_separate_years_do_not(self):
         low, high, _ = date_bounds("2022-05")
         for name, fits in (

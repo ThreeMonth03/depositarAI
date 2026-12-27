@@ -39,7 +39,11 @@ from depositarai.catalog.build import (
     storage,
 )
 from depositarai.catalog.bundle import CatalogBundle
-from depositarai.catalog.coverage import file_years, title_coverage
+from depositarai.catalog.coverage import (
+    file_years,
+    filename_periods,
+    title_coverage,
+)
 from depositarai.catalog.document import validate_document
 from depositarai.catalog.errors import BundleError
 from depositarai.catalog.layout import DOCUMENTS_NAME
@@ -3140,6 +3144,16 @@ class TitleCoverageTests(unittest.TestCase):
     def coverage(self, title: str, modified: str = "2026-06-01T00:00:00"):
         found = title_coverage(title, modified)
         return None if found is None else (found["start"], found["end"])
+
+    def test_file_ranges_include_the_interior_but_separate_years_do_not(self):
+        for join in ("-", "~", "至"):
+            with self.subTest(join=join):
+                periods = filename_periods([f"2015{join}2020.csv"], "2024")
+                self.assertIn((2015, 2020), periods)
+        for names in (["2015.csv", "2020.csv"], ["2015_2020.csv"]):
+            self.assertEqual(
+                {(2015, 2015), (2020, 2020)}, filename_periods(names, "2024")
+            )
 
     def test_other_catalogs_keep_the_precision_of_four_digit_dates(self):
         with mock.patch("depositarai.catalog.coverage.SITE") as site:

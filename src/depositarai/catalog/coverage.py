@@ -152,7 +152,7 @@ def _roc_period(match: re.Match, last: int) -> tuple[date, date, str, str]:
 # Keep the precision of an explicit date and reject conflicting readings.
 _CIVIL_PERIOD = re.compile(
     r"(?<![a-zA-Z0-9./-])(?P<year>[0-9]{4})"
-    r"(?:\s*[-–—‒]\s*(?P<until>[0-9]{4})"
+    r"(?:\s*[-–—‒~至]\s*(?P<until>[0-9]{4})"
     r"|-(?P<month>[0-9]{2})(?:-(?P<day>[0-9]{2}))?"
     r"|年(?:(?P<local_month>[0-9]{1,2})月"
     r"(?:(?P<local_day>[0-9]{1,2})日)?)?)?"
