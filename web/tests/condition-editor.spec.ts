@@ -736,9 +736,7 @@ test("a challenged condition edit keeps the result and selected years until re-v
   await byName(page, "套用並搜尋").click();
   const alert = page.locator(".access-unavailable");
   await expect(alert).toContainText("條件未套用");
-  await expect(alert).toContainText(
-    "需要重新完成瀏覽器驗證，驗證後會重新開始搜尋",
-  );
+  await expect(alert).toContainText("請重新完成瀏覽器驗證，才能開始新搜尋");
   await expect(start).toHaveValue("2024");
   await expect(end).toHaveValue("2024");
   await expect(result).toContainText(title);

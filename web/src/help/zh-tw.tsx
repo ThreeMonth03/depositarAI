@@ -72,8 +72,9 @@ export const conditions = (usesTaiwan: boolean, clock?: string) => ({
       </p>
       {usesTaiwan && (
         <p>
-          只寫縣市名稱時，當地的資料集會排在前面，其他地方的資料集仍會列出。如果只需要當地的資料，請寫成「只看宜蘭縣」。鄉鎮市區請寫出中文全名，例如「淡水區附近」。部分地名也可以用英文拼法，例如「near
-          Tamsui District」或「near Danshui」。
+          只寫縣市名稱時，當地的資料集會排在前面，其他地方的資料集仍會列出。如果只需要當地的資料，請寫成「只看宜蘭縣」。要找某個鄉鎮市區附近的資料時，請寫出全名，例如「淡水區附近」。部分地名也可以用英文拼法，例如「near
+          Tamsui District」或「near
+          Danshui」。臺灣以外的地名不會當成條件，網站只會在資料集的說明中尋找。
         </p>
       )}
       <p>

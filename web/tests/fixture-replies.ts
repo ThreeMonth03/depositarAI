@@ -110,10 +110,11 @@ function checkTargets(turn: Reply) {
 
 function readTurn(route: Route, json: unknown) {
   const request = route.request();
-  const lookup = request.headers()["x-search-turn"];
-  const version = lookup
-    ? Number(lookup.split(":")[0])
-    : request.postDataJSON().version;
+  // A lookup has no body: its header names the turn as [v2:]VERSION:ID.
+  const version =
+    request.method() === "GET"
+      ? Number(request.headers()["x-search-turn"].split(":").at(-2))
+      : request.postDataJSON().version;
   const turn = decodeReply(json, { ...newSession, version });
   checkTargets(turn);
   return turn;

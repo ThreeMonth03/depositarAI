@@ -254,11 +254,11 @@ kubectl --namespace "$SITE_NAMESPACE" logs "$pod" --previous
 
 ### Many searches show only plain results
 
-**意思。** 回答模型負責理解訪客的條件，例如年份或格式。最近 30 分鐘內，至少有三次搜尋未能使用這個模型，而且占需要這個模型的搜尋一半以上。這些搜尋只得到[簡易搜尋](../architecture.zh-TW.md#from-a-question-to-a-list)的結果。
+**意思。** 回答模型負責理解訪客的條件，例如年份或格式。最近 30 分鐘內，至少有三次搜尋未能使用這個模型，而且占需要這個模型的搜尋一半以上。這些搜尋只得到[簡易搜尋](../architecture.zh-TW.md#from-a-question-to-a-list)的結果，也就是依文字和語意搜尋，但沒有套用條件。
 
 **是否緊急？** 是，須立即處理。訪客仍可看到結果，但品質較差。如果模型已經停止回應，情況不會自行恢復。
 
-**首先，** 查看信中的原因。`queue` 表示同時搜尋的人太多，等候的名額已滿或等候逾時。`planner` 表示回答模型沒有擬出搜尋計畫，請在主機上設定[指令中的名稱](../operations.zh-TW.md#names-in-the-commands)，再依請求編號統計已完成的簡易搜尋。被拒絕的嘗試不列入統計。
+**首先，** 查看信中的原因。`queue` 表示同時搜尋的人太多，等候的名額已滿或等候逾時。`planner` 表示回答模型沒有擬出搜尋計畫，請在主機上設定[指令中的名稱](../operations.zh-TW.md#names-in-the-commands)，再統計已完成的簡易搜尋。`conversation_degraded` 只記錄嘗試，之後仍可能遭到拒絕，因此請依請求編號對照它的 `turn`：
 
 ```sh
 kubectl --namespace "$SITE_NAMESPACE" logs --since 30m --tail=-1 \
@@ -292,7 +292,7 @@ kubectl --namespace "$SITE_NAMESPACE" delete pod --selector app.kubernetes.io/co
 
 **意思。** 一次模型呼叫已超過時限 15 秒以上，或 API 在五分鐘內有兩次無法確認同一用途的模型呼叫是否已結束。訪客離開後，只有仍占用模型名額的呼叫才會計入。兩個模型告警都使用[資料集公開狀態檢查的指標](withdraw-a-dataset.md#prepare-the-list)（英文）。
 
-**首先，** 在 Grafana 查看 `role`，比較 `depositar_model_age_seconds` 和 `depositar_model_limit_seconds`，並查看 `depositar_model_unconfirmed_total` 是否增加。接著查看這個用途的模型伺服器紀錄。
+**首先，** 在 Grafana 的 **Search quality and use** 查看是哪一個 `role`。圖中是最接近時限的那一次呼叫：`depositar_model_age_seconds` 是它已經執行的時間，`depositar_model_limit_seconds` 是它的時限。也請查看 `depositar_model_unconfirmed_total` 是否增加。接著查看這個用途的模型伺服器紀錄。
 
 **如果仍未解決，** 請查看外部服務的狀態和使用額度。如果你使用本機模型，請[檢查它的 Pod](#search-workload-has-unready-or-missing-pods)，只有在模型停止回應時才重新啟動。
 
@@ -380,7 +380,7 @@ as_refresh systemctl --user enable --now depositarai-k3s-visibility.timer
 
 **是否緊急？** 幾分鐘內自行停止時，無須處理。
 
-**首先，** 在 Grafana 開啟 **Defenses by layer** 儀表板，查看達到的是哪一項限制。數字是抽樣結果，不是總數。
+**首先，** 在 Grafana 開啟 **Defenses by layer** 儀表板，查看 **Quota and rate denials by layer**，確認達到的是哪一項限制。圖中是累計事件數的變化，也包含通過的驗證。存取紀錄則可能只有抽樣。
 
 **如果沒有停止，** 而且來自單一來源，請[限制入口](#close-or-limit-the-entry)。如果是真正的訪客，則比對人數和[速度限制](../reference/limits.md#limits-for-the-speed)。
 
@@ -422,14 +422,18 @@ python3 scripts/depositarai.py entry manual
 
 ## 追蹤一次請求
 
-每個回應都有 `X-Request-ID` 標頭，網站的各個部分都會將它寫入紀錄。搜尋失敗時，頁面會顯示這個編號的前 12 個字元，作為參考編號。請將 `request_id` 設為其中一種，並將 `from_utc` 設為請求之前的時間，例如 `2026-12-21T08:00:00Z`，再執行下列指令：
+每個回應都有 `X-Request-ID` 標頭，網站的各個部分都會將它寫入紀錄。頁面顯示 HTTP 錯誤時，會附上這個編號的前 12 個字元。如果提問遭到拒絕，或清單是空的，頁面不會顯示編號。這時請開啟瀏覽器的開發人員工具，在 **Network** 中找到 `POST /api/turn`，複製回應標頭裡完整的 `X-Request-ID`。
+
+請先在主機上用 [site](../operations.zh-TW.md) 確認叢集和 namespace。接著將 `request_id` 設為前 12 個字元或完整編號，將 `from_utc` 設為請求之前的時間，例如 `2026-12-21T08:00:00Z`，再執行下列指令：
 
 ```bash
 python3 scripts/depositarai.py request "$request_id" \
   --namespace "$SITE_NAMESPACE" --since-time "$from_utc"
 ```
 
-欄位內容如果不符合代碼格式，指令會顯示 `omitted`。指令會讀取目前提供搜尋的 Pod。紀錄依讀取順序排列。如果略過了部分紀錄，指令會列出名稱並以狀態碼 1 結束。請比較 `event`、`status` 和 `duration_ms`，錯誤代碼的意思，詳見[訊息與代碼](messages.md#the-entry-answers-with-an-error)（英文）。如果紀錄中有 `upstream_request_id`，請用該編號再執行一次指令。
+指令會讀取目前提供搜尋的 Pod，每晚更新之後也一樣。執行的帳號必須能讀取 `conversation-api` 這個 Service、列出 Pod，並讀取它們的紀錄。如果略過了部分紀錄，指令會列出名稱並以狀態碼 1 結束。下結論之前，請先查看略過的部分。僅供內部使用的網站可能沒有公開入口和接收連線的 Pod。
+
+欄位內容如果不符合代碼格式，指令會顯示 `omitted`。紀錄依讀取順序排列。請一起查看 `job`、`event`、`status` 和 `duration_ms`。錯誤代碼的意思，詳見[訊息與代碼](messages.md#the-entry-answers-with-an-error)（英文）。如果紀錄中有 `upstream_request_id`，請用該編號再執行一次指令。
 
 - `ambiguous` 表示有兩筆請求的前 12 個字元相同，請改用完整的 32 個字元。
 - `unknown` 表示沒有任何 JSON 格式的紀錄包含這個編號。該部分仍可能收到過請求，因為 Nginx 的錯誤訊息是一般文字，因此也請查看它的紀錄。
@@ -441,7 +445,7 @@ python3 scripts/depositarai.py request "$request_id" \
 
 ### 單次搜尋太慢時
 
-如果搜尋成功但花費的時間太長，請在瀏覽器中開啟開發人員工具的 **Network**，再搜尋一次。將 `POST /api/turn` 的 `X-Request-ID` 設為 `request_id`，並依上方說明設定 `from_utc`。下列指令會查詢目前提供搜尋的 slot。如果你搜尋時用的是另一個 slot，請改看當時的 Pod 紀錄：
+如果搜尋成功但花費的時間太長，請使用同一個編號，在上一個指令的 `events` 中找到 `source=api` 的 `turn`。下列指令會查詢目前提供搜尋的 slot。如果你搜尋時用的是另一個 slot，請改看當時的 Pod 紀錄：
 
 ```bash
 set -o pipefail

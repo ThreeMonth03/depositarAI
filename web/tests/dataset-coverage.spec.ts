@@ -127,7 +127,7 @@ for (const { name, coverage, label } of cases)
       card.getByLabel("資料集資訊").locator(".dataset-chip"),
     ).toHaveText([
       ...(label ? [label] : []),
-      "臺北市、新北市等 1 處",
+      "臺北市、新北市，另有 1 處",
       "CSV",
       "<img src=x onerror=alert(1)>",
     ]);

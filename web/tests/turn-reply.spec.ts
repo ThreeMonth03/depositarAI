@@ -124,7 +124,8 @@ test("the fixture refuses impossible turns before sending them", async () => {
   let sent = false;
   const route = {
     request: () => ({
-      headers: () => ({}),
+      method: () => "POST",
+      headers: () => ({ "x-search-turn": `v2:0:${"a".repeat(32)}` }),
       postDataJSON: () => ({ version: 0 }),
     }),
     fulfill: () => {

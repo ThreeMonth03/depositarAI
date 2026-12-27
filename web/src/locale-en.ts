@@ -82,8 +82,8 @@ const notices: NoticeCatalog = {
   },
   range_corrected: ({ start, end }) =>
     `Changed the date range to ${start === end ? start : `${start}–${end}`}.`,
-  calendar_converted: ({ value, date }) =>
-    `Converted “${value}” to the Gregorian date ${date}.`,
+  calendar_converted: ({ value, date, inferred }) =>
+    `Converted “${value}” to the Gregorian date ${date}.${inferred ? "" : " The month and day are read as Gregorian."}`,
   ambiguous_place: ({ value, options, codes }) => {
     const names = codes?.map(
       (code, index) => areaLabel(`county:${code}`, texts()) ?? options[index],
@@ -199,9 +199,9 @@ const en = (site: string, siteTitle: string): Messages => ({
     identifier: "Dataset ID",
     save: "Download comparison (.txt)",
     notes: "My notes",
-    saved: "Comparison downloaded",
+    saved: "Time of this download",
     noPreview: "No column preview",
-    updated: "Record updated",
+    updated: "Updated in the catalog",
     scroll: "Scroll sideways to see all three datasets.",
   },
   aboutResults: "About these results",
@@ -603,7 +603,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   resetUnconfirmed:
     "We couldn’t confirm the new search. Try again. You can still see this conversation for now.",
   traceResetUnconfirmed:
-    "We couldn’t confirm that sharing stopped or that the record was deleted. Try again.",
+    "We couldn’t confirm that sharing stopped or that the record was deleted. Withdraw the record again.",
   traceWithdrawalUnconfirmed:
     "We couldn’t confirm that sharing stopped. Try again before searching.",
   turnLimit: `You’ve reached the ${String(limits.searchQuestions)}-question limit. Start a new search.`,

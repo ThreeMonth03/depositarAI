@@ -113,7 +113,7 @@ agents() { python3 ~/depositarAI/scripts/depositarai.py agents "$@"; }
 | `agents ask extensions.yaml "3 feet in metres?"` | 以你的模型服務回答一則訊息 |
 | `agents choose extensions.yaml messages.yaml` | 統計模型選對代理的次數。`messages.yaml` 為每個代理列出一組訊息，另有一組屬於 `search`。 |
 
-請先看 `message` 和 `summary` 兩列，其中依序列出實際執行的步驟，以及每個步驟出自哪個檔案。如果出現 `Missing from message: count` 之類的文字，表示你的清單沒有列出某個內建步驟。如果類別無法啟動，終端機會顯示檔名、類別名稱和錯誤訊息。網站的紀錄只有類別名稱和錯誤種類。
+請先看 `message`、`literal` 和 `summary` 三份清單。每份清單都會寫出來源，並依序列出步驟和它們的類別。如果出現 `Missing from message: count` 之類的文字，表示你的清單沒有列出某個內建步驟。如果類別無法啟動，終端機會顯示檔名、類別名稱和錯誤訊息。網站的紀錄只有類別名稱和錯誤種類。
 
 採用 `chooser: model` 之前，以及每次增加代理之前，請為每一類準備至少 20 則訊息並統計結果。代理誤收搜尋，比漏掉一則訊息的影響更大。
 
@@ -165,7 +165,7 @@ sudo install -D -m 0600 -o "$(id -un)" ~/my-key.txt /run/secrets/models_service_
 若要[更換工具的金鑰](models.md#replace-the-key-of-a-model-service)（英文），請使用 `extensions.yaml` 中的名稱。`install` 只會向模型提問，因此請自行試用工具。
 
 - **網站會取得直接放在這個資料夾中的檔案，** 總計最多 500 KB。這些檔案只有你能查看，因此存放在 Kubernetes 的 Secret 中。資料夾裡不能再有其他資料夾。檔名以句點開頭的檔案會留在你的電腦上。
-- **你的程式可以匯入 Python 標準函式庫、`pydantic` 和 `depositarai.extension`。** 若工具需要其他套件，請自行執行一個裝有該套件的程式，再讓工具將它當成服務使用。
+- **代理和工具可以匯入 Python 標準函式庫、`pydantic` 和 `depositarai.extension`。** 搜尋步驟的寫法請見[流程的說明](../reading-the-code.zh-TW.md#how-the-search-api-handles-a-message)。若工具需要其他套件，請自行執行一個裝有該套件的程式，再讓工具將它當成服務使用。
 - **工具讀取自己的檔案時，請以程式碼所在的位置指定檔案，** 例如 `Path(__file__).with_name("opening-hours.csv")`。
 
 若不使用 `install`，而是自行啟動這兩個程式，請用 `SEARCH_API_EXTENSIONS_FILE` 和 `WEB_EXTENSIONS_FILE` 指定 JSON 格式的設定檔，並將 Python 檔案放在同一個資料夾。

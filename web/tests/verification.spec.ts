@@ -262,7 +262,7 @@ test("a refused follow-up stays visible until the user chooses to verify and rep
   await expect(page.locator(".assistant")).toContainText(replyMessage);
   await search(page, "只要 CSV");
   await expect(activeAlert(page)).toContainText(
-    "需要重新完成瀏覽器驗證，驗證後會重新開始搜尋。",
+    "請重新完成瀏覽器驗證，才能開始新搜尋。",
   );
   await expect(page.locator(".assistant")).toContainText(replyMessage);
   await expect(page.getByText("河川水質", { exact: true })).toBeVisible();
