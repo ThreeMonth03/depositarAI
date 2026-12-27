@@ -22,34 +22,16 @@ from depositarai.api.shared.config import Settings
 from depositarai.catalog import spatial
 from depositarai.catalog.errors import BundleError
 from depositarai.catalog.query import MAX_QUERY_CHARS, normalize_query
+from depositarai.catalog.regions import COUNTY_NAMES
 from depositarai.catalog.search_terms import literal_text, phrase_pattern
 from depositarai.conditions.query import is_area_preference
 from depositarai.eligibility import EligibilityError
 
 # English metadata names counties; a town has no settled English name.
 _ENGLISH_NAMES = {
-    "09007": "Matsu",
-    "09020": "Kinmen",
-    "10002": "Yilan",
-    "10004": "Hsinchu County",
-    "10005": "Miaoli",
-    "10007": "Changhua",
-    "10008": "Nantou",
-    "10009": "Yunlin",
-    "10010": "Chiayi County",
-    "10013": "Pingtung",
-    "10014": "Taitung",
-    "10015": "Hualien",
-    "10016": "Penghu",
-    "10017": "Keelung",
-    "10018": "Hsinchu City",
-    "10020": "Chiayi City",
-    "63000": "Taipei",
-    "64000": "Kaohsiung",
-    "65000": "New Taipei",
-    "66000": "Taichung",
-    "67000": "Tainan",
-    "68000": "Taoyuan",
+    codes[0]: name
+    for name, codes in reversed(COUNTY_NAMES.items())
+    if len(codes) == 1
 }
 
 

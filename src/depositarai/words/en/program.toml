@@ -1,0 +1,13 @@
+[notice]
+names = [
+    "powerpoint",
+    "spss",
+    "stata",
+    "matlab",
+    "arcgis",
+    "qgis",
+    "autocad",
+    "google earth",
+]
+match = "Find Google Earth data"
+miss = "Find CSV data"

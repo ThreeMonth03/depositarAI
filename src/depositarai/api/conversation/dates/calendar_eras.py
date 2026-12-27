@@ -5,14 +5,13 @@ from collections.abc import Mapping
 from datetime import date
 from typing import Any
 
+from depositarai.catalog.names import read_names
 from depositarai.conditions.predicates import date_bounds
 
 _DIGITS = {c: i for i, c in enumerate("零一二三四五六七八九")}
 _DIGITS.update({"〇": 0, "○": 0, "兩": 2, "两": 2})
 _NUMBER = r"(?:[0-9]{1,4}|[零〇○一二三四五六七八九十百千兩两元]{1,7})"
 NUMBER_WORD = r"[0-9一二兩两三四五六七八九十]+"
-_ROC = r"(?:中華民國|中华民国|民國|民国|R\.?O\.?C\.?)"
-_CE = r"(?:西元|公元|西曆|西历|國曆|国历|公曆|公历)"
 _SERIES_TITLE = re.compile(
     r"(?P<series>.+?)(?:[\s:：–—-]+|(?<=[\u3400-\u9fff]))"
     r"(?:(?P<era>民國|民国|西元|公元)\s*)?"
@@ -27,21 +26,40 @@ _JAPANESE_ERAS = {
     "平成": (date(1989, 1, 8), date(2019, 4, 30)),
     "令和": (date(2019, 5, 1), date.max),
 }
-_ERA = rf"(?:{_ROC}|{_CE}|{'|'.join(_JAPANESE_ERAS)})"
+_ERAS = read_names("era", {"roc", "ce", *_JAPANESE_ERAS}, optional=True)
+_ERA_NAMES = {
+    word.casefold(): value for word, (value,) in _ERAS["names"].items()
+}
+
+
+def _era_names(values: set[str]):
+    return (
+        "|".join(
+            re.escape(word).replace(r"\.", r"\.?")
+            for word, value in _ERA_NAMES.items()
+            if value in values
+        )
+        or "(?!)"
+    )
+
+
+_ROC = rf"(?:{_era_names({'roc'})})"
+_CE = rf"(?:{_era_names({'ce'})})"
+_JAPANESE = _era_names(set(_JAPANESE_ERAS))
+_ERA = rf"(?:{_ROC}|{_CE}|{_JAPANESE})"
 
 
 _FISCAL_YEAR_OFFSETS = {
-    "上一年度": -1,
-    "上年度": -1,
-    "去年度": -1,
-    "前一年度": -1,
-    "本年度": 0,
-    "今年度": 0,
-    "下一年度": 1,
-    "下年度": 1,
+    name: int(value)
+    for name, (value,) in read_names(
+        "fiscal", {"-1", "0", "1"}, optional=True
+    )["names"].items()
 }
 FISCAL_YEAR = re.compile(
-    "|".join(r"\s*".join(text) for text in _FISCAL_YEAR_OFFSETS)
+    "|".join(
+        r"\s*".join(map(re.escape, text)) for text in _FISCAL_YEAR_OFFSETS
+    )
+    or "(?!)"
 )
 
 

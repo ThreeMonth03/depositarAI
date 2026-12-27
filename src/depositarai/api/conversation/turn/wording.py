@@ -24,7 +24,7 @@ from depositarai.api.conversation.dates.civil_dates import (
     _resolve_short_years,
     stated_years,
 )
-from depositarai.api.conversation.dates.time import _E, _N
+from depositarai.api.conversation.dates.time import _E, _N, _PERIODS
 from depositarai.api.conversation.format_wording import (
     _ARCHIVE_FORMAT,
     _EXTENSION_WORD,
@@ -43,7 +43,7 @@ from depositarai.api.conversation.wire.file_edits import (
     format_word_values,
 )
 from depositarai.catalog.choices import CHOICES, CatalogField
-from depositarai.catalog.names import LANGUAGES
+from depositarai.catalog.names import language_names, one_of, read_names
 from depositarai.catalog.policy import INFERRED_LANGUAGES
 
 from .operands import Operand
@@ -62,7 +62,11 @@ YEARLESS = re.compile(
     re.I,
 )
 _WITHIN = r"\s*(?:以?[內内]|[間间]?以?[來来])"
-_NAMED_YEAR = r"(?:(?:last|this)\s+year|(?:1[6-9]|20)\d\d)"
+_YEAR_NAMES = (
+    "|".join(map(re.escape, _PERIODS["year_part"])).replace(r"\ ", r"\s+")
+    or "(?!)"
+)
+_NAMED_YEAR = rf"(?:{_YEAR_NAMES}|(?:1[6-9]|20)\d\d)"
 _PAST = (
     r"\b(?:past|last|previous|preceding|prior|trailing|within)\s+(?:the\s+)?"
 )
@@ -87,19 +91,21 @@ _PLAIN_FORMS = tuple(
         (r"\bcurrent\s+year\b", "this year"),
         *(
             (
-                rf"\b(?:the\s+)?{ordinal}\s+quarter\s+of\s+"
+                rf"\b(?:the\s+)?{re.escape(ordinal)}\s+quarter\s+of\s+"
                 rf"(?P<year>{_NAMED_YEAR})\b",
                 rf"\g<year>年第{index}季",
             )
-            for index, ordinal in enumerate(cues._ORDINALS[:4], 1)
+            for ordinal, index in cues._ORDINALS.items()
+            if index <= 4
         ),
         *(
             (
-                rf"\b(?:the\s+)?{ordinal}\s+half\s+of\s+"
+                rf"\b(?:the\s+)?{re.escape(ordinal)}\s+half\s+of\s+"
                 rf"(?P<year>{_NAMED_YEAR})\b",
-                rf"\g<year>年{half}半年",
+                rf"\g<year>年{'上下'[index - 1]}半年",
             )
-            for ordinal, half in zip(cues._ORDINALS[:2], "上下")
+            for ordinal, index in cues._ORDINALS.items()
+            if index <= 2
         ),
         (
             rf"{_PAST}(?P<n>{_E})\s+(?P<unit>year|month|week|day)s?\b",
@@ -235,32 +241,51 @@ BACK_LINK = re.compile(
     r"|\bback(?:wards?)?\s+(?:to|through|until)\b)[^\d.;。；]{0,8}",
     re.I,
 )
-_EXCEL = "|".join(
-    re.escape(word)
-    for word, values in FORMAT_WORDS["office"].items()
-    if values == ("XLSX",)
+_EXCEL = (
+    "|".join(
+        re.escape(word)
+        for word, values in FORMAT_WORDS["office"].items()
+        if values == ("XLSX",)
+    )
+    or "(?!)"
 )
-_SHEETS = "|".join(
-    re.escape(word)
-    for word in FORMAT_WORDS["spreadsheet"]
-    if not word.isascii()
+_SHEETS = (
+    "|".join(
+        re.escape(word)
+        for word in FORMAT_WORDS["spreadsheet"]
+        if not word.isascii()
+    )
+    or "(?!)"
 )
+_PROGRAMS = read_names("program", {"notice"}, optional=True)["names"]
+_PROGRAM = "|".join(map(re.escape, _PROGRAMS)).replace(r"\ ", r"\s+") or "(?!)"
 _TOOL = re.compile(
     rf"(?<![a-z0-9.])(?:(?P<excel>{_EXCEL})"
-    rf"(?:\s*的?\s*(?:{_SHEETS}))?|powerpoint|spss"
-    r"|stata|matlab|arcgis|qgis|autocad|google\s+earth)(?![a-z0-9])",
+    rf"(?:\s*的?\s*(?:{_SHEETS}))?|{_PROGRAM})(?![a-z0-9])",
     re.I,
 )
 # Names for several counties that match no catalog region.
+_INFORMAL = read_names(
+    "informal", {"notice"}, "names", "english", optional=True
+)
+_INFORMAL_EN = (
+    "|".join(
+        re.escape(name).replace(
+            r"\ ", r"[-\s]+" if name.startswith("mid") else r"\s+"
+        )
+        for name in _INFORMAL["english"]
+    )
+    or "(?!)"
+)
 INFORMAL_REGION = re.compile(
-    r"(?:北北基桃?|桃竹苗?|竹苗|中彰投苗?|[雲云]嘉南?|嘉南|南?高屏|宜花[東东]?"
-    r"|大[臺台]北|首都圈|[東东]北角|[東东西北]海岸|[恆恒]春半[島岛])"
+    rf"{one_of(_INFORMAL['names'])}"
     r"(?!溪|大[圳橋桥學学]|[藥药縱纵])(?:地[區区]|平原|生活圈)?"
-    r"|\bgreater\s+taipei\b|\bmid(?:dle)?[-\s]+taiwan\b"
+    rf"|\b(?:{_INFORMAL_EN})\b"
     r"|\b(?:north|south|east|west|central|mid)(?:ern)?[-\s]+"
     r"(?:region|area|part|side|coast|half|counties|cities)\b(?!\s+of\b)",
     re.I,
 )
+
 
 _CANCEL = r"取消|清除|移除|解除|去掉|拿掉"
 _LIMIT = (
@@ -433,6 +458,7 @@ _PUBLISHER = re.compile(
 )
 # A bare name can set only an inferred language. A dataset phrase can
 # also name an unsupported language, which reaches a notice.
+LANGUAGES = language_names()
 _LANGUAGE_NAMES = {
     word: values
     for names in LANGUAGES.values()
@@ -444,21 +470,26 @@ _LANGUAGE_CODES = {
             re.escape(word)
             for word, values in _LANGUAGE_NAMES.items()
             if values == (code,)
-        ),
+        )
+        or "(?!)",
         re.I,
     )
     for code in INFERRED_LANGUAGES
 }
-_PREFIX = "|".join(map(re.escape, LANGUAGES["prefix"]))
-_WRITING = "|".join(map(re.escape, LANGUAGES["writing"]))
-_LABEL = "|".join(map(re.escape, LANGUAGES["label"]))
-_HAN_LANGUAGES = "|".join(
-    re.escape(word)
-    for word in _LANGUAGE_NAMES
-    if not word.isascii() and word not in LANGUAGES["standalone"]
+_PREFIX = "|".join(map(re.escape, LANGUAGES["prefix"])) or "(?!)"
+_WRITING = "|".join(map(re.escape, LANGUAGES["writing"])) or "(?!)"
+_LABEL = "|".join(map(re.escape, LANGUAGES["label"])) or "(?!)"
+_HAN_LANGUAGES = (
+    "|".join(
+        re.escape(word)
+        for word in _LANGUAGE_NAMES
+        if not word.isascii() and word not in LANGUAGES["standalone"]
+    )
+    or "(?!)"
 )
-_EN_LANGUAGES = "|".join(
-    re.escape(word) for word in _LANGUAGE_NAMES if word.isascii()
+_EN_LANGUAGES = (
+    "|".join(re.escape(word) for word in _LANGUAGE_NAMES if word.isascii())
+    or "(?!)"
 )
 _LANGUAGE_CONDITION = re.compile(
     rf"({_HAN_LANGUAGES})(?:版本?)?的?\s*"
@@ -772,7 +803,8 @@ _CHOICE_WORDS: list[tuple[str, CatalogField, tuple[str, ...]]] = [
 # The longest one wins, so CC BY-NC-SA is not CC BY.
 _CHOICE_WORDS.sort(key=lambda item: -len(item[0]))
 _CHOICE_WORD = re.compile(
-    "|".join(f"({_phrase(word)})" for word, *_ in _CHOICE_WORDS), re.I
+    "|".join(f"({_phrase(word)})" for word, *_ in _CHOICE_WORDS) or "(?!)",
+    re.I,
 )
 
 

@@ -1,0 +1,4 @@
+[notice]
+names = ["archive file"]
+match = "Find archive files"
+miss = "Find ZIP files"

@@ -10,7 +10,7 @@ from typing import Any
 from .choices import CHOICES
 from .formats import _ALIASES, EXTENSION_FORMATS, canonical_format
 from .language import ENGLISH_WORDS
-from .names import LANGUAGES, format_names
+from .names import format_names, language_names
 from .policy import catalog_label
 from .query import HAN
 from .regions import is_place_name, with_traditional_names
@@ -19,6 +19,7 @@ from .search_terms import column_words, search_terms
 _PAIRED = re.compile(r"(.+?)\s*\(([^()]+)\)")
 _BILINGUAL = re.compile(rf"({HAN.pattern}+)\s+([A-Za-z][A-Za-z .&'-]*)")
 _YEAR = re.compile(r"(?:民國\s*)?\d{1,4}\s*(?:年度?)?")
+_LANGUAGES = language_names()
 _FORMAT_NAMES = format_names({*EXTENSION_FORMATS.values(), *_ALIASES.values()})
 _LICENCE = next(choice for choice in CHOICES if choice.name == "licence")
 _LICENCES = {
@@ -75,7 +76,7 @@ def _topics(records: Iterable[Mapping[str, Any]]):
     # A standalone word used as a subject is unsafe even after a verb.
     # Use the catalog's own keywords and title tokens, plus function words.
     words: set[str] = set(ENGLISH_WORDS)
-    for forms in (*_FORMAT_NAMES.values(), *LANGUAGES.values()):
+    for forms in (*_FORMAT_NAMES.values(), *_LANGUAGES.values()):
         words.update(publisher_key(form) for form in forms)
     for record in records:
         words.update(

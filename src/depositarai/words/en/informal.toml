@@ -1,0 +1,4 @@
+[notice]
+english = ["greater taipei", "mid taiwan", "middle taiwan"]
+match = "Find data in Greater Taipei"
+miss = "Find rivers"

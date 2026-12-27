@@ -1,0 +1,61 @@
+# Atomic Energy Council, 我國民眾對電力暨綠色電力願付價格之研究.
+# MOTC Institute of Transportation, 區域整體運輸規劃系列研究.
+# Highway Bureau, 七個區域生活圈. 花東 is Hualien and Taitung.
+# NCDR TCCIP 18分區 uses 外島. NDC 國土空間發展策略 uses 澎金馬.
+# NDC 國土空間發展策略 uses 西部, outside the catalog region filter.
+# Compound directions are outside it too. Their full names keep 北部
+# and 南部 from matching inside 東北部, 西南部 or 中南部.
+["北部"]
+names = ["北部", "北臺灣", "臺灣北部", "臺灣的北部", "北臺區域"]
+match = "找北部的河川資料"
+miss = "找河川資料"
+
+["中部"]
+names = ["中部", "中臺灣", "臺灣中部", "臺灣的中部", "中臺區域"]
+match = "找中部的河川資料"
+miss = "找河川資料"
+
+["南部"]
+names = ["南部", "南臺灣", "臺灣南部", "臺灣的南部", "南臺區域"]
+match = "找南部的河川資料"
+miss = "找河川資料"
+
+["東部"]
+names = ["東部", "東臺灣", "臺灣東部", "臺灣的東部", "東臺區域", "花東", "花東兩縣"]
+match = "找東部的河川資料"
+miss = "找河川資料"
+
+["離島"]
+names = ["離島", "外島", "澎金馬", "金馬澎"]
+match = "找離島的河川資料"
+miss = "找河川資料"
+
+["西部"]
+names = ["西部", "西臺灣", "臺灣西部", "臺灣的西部"]
+match = "找西部的河川資料"
+miss = "找河川資料"
+
+["東北部"]
+names = ["東北部", "臺灣東北部", "臺灣的東北部"]
+match = "找東北部的河川資料"
+miss = "找河川資料"
+
+["西北部"]
+names = ["西北部", "臺灣西北部", "臺灣的西北部"]
+match = "找西北部的河川資料"
+miss = "找河川資料"
+
+["東南部"]
+names = ["東南部", "臺灣東南部", "臺灣的東南部"]
+match = "找東南部的河川資料"
+miss = "找河川資料"
+
+["西南部"]
+names = ["西南部", "臺灣西南部", "臺灣的西南部"]
+match = "找西南部的河川資料"
+miss = "找河川資料"
+
+["中南部"]
+names = ["中南部", "臺灣中南部", "臺灣的中南部"]
+match = "找中南部的河川資料"
+miss = "找河川資料"

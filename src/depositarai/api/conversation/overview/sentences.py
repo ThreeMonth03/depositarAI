@@ -36,6 +36,7 @@ from depositarai.api.retrieval.metadata import coverage_status
 from depositarai.api.shared.stage_contract import OverviewDecision
 from depositarai.api.shared.stages import current_trace
 from depositarai.catalog.formats import canonical_format
+from depositarai.catalog.names import read_names
 from depositarai.catalog.search_terms import _JOINING, literal_text
 
 from .evidence import (
@@ -57,13 +58,14 @@ EXPLAINS_CHINESE_RECORDS_IN_ENGLISH = True
 # About one line of the summary panel. The card shows the whole title.
 _TITLE_COLUMNS = 80
 
-_NUMBER_NAMES = (
-    "two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|"
-    "fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty"
-)
 _NUMBER_WORDS = {
-    word: str(value) for value, word in enumerate(_NUMBER_NAMES.split("|"), 2)
+    word.casefold(): value
+    for word, (value,) in read_names(
+        "number", {str(n) for n in range(1, 21)}, optional=True
+    )["names"].items()
+    if value != "1"
 }
+_NUMBER_NAMES = "|".join(map(re.escape, _NUMBER_WORDS)) or "(?!)"
 # "One" and 一 are also articles.
 _NUMBER = re.compile(
     r"(?P<sign>(?:(?<![a-z\d])(?<!\d )[-−]|負) *)?"

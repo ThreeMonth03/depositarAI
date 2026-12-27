@@ -53,12 +53,14 @@ class RelativeTime(StrictModel):
 
 
 _N = r"(?:[0-9]{1,4}|[零〇一二三四五六七八九十百千兩两]{1,7})"
-_EN_WORDS = (
-    *("one", "two", "three", "four", "five"),
-    *("six", "seven", "eight", "nine", "ten"),
-)
-_EN_NUMBERS = {word: value for value, word in enumerate(_EN_WORDS, start=1)}
-_E = rf"(?:[0-9]{{1,4}}|{'|'.join(_EN_NUMBERS)})"
+_EN_NUMBERS = {
+    word.casefold(): int(value)
+    for word, (value,) in read_names(
+        "number", {str(n) for n in range(1, 21)}, optional=True
+    )["names"].items()
+    if int(value) <= 10
+}
+_E = rf"(?:[0-9]{{1,4}}|{'|'.join(map(re.escape, _EN_NUMBERS)) or '(?!)'})"
 _ROLLING = re.compile(
     rf"(?:最近|近期|過去|过去|(?<!附)近)\s*(?P<zh>{_N})\s*(?:個|个)?\s*(?P<zu>年|月|週|周|天|日)"
     rf"|(?<![A-Za-z0-9_])(?:past|last|recent)\s+(?P<en>{_E})\s+(?P<eu>years?|months?|weeks?|days?)(?![A-Za-z0-9_])",
@@ -70,14 +72,23 @@ _OFFSETS = {
     for offset in (0, -1)
 }
 _OFFSETS.update({"year_-2": ("year", -2), "day_-2": ("day", -2)})
-_PERIODS = read_names("period", _OFFSETS, "names", "anchored")
+_PERIODS = read_names(
+    "period",
+    _OFFSETS,
+    "names",
+    "anchored",
+    "to_date",
+    "year_part",
+    optional=True,
+)
 _CALENDAR = {
     word: _OFFSETS[value]
     for names in _PERIODS.values()
     for word, (value,) in names.items()
 }
+_TO_DATE_NAMES = "|".join(map(re.escape, _PERIODS["to_date"])) or "(?!)"
 _TO_DATE = re.compile(
-    r"(?P<zh>今年|本月|本週|本周)(?:截至今天|至今)"
+    rf"(?P<zh>{_TO_DATE_NAMES})(?:截至今天|至今)"
     r"|(?<![A-Za-z0-9_])(?P<en>year|month|week)[ -]to[ -]date(?![A-Za-z0-9_])",
     re.I,
 )
@@ -87,7 +98,8 @@ _NAMED_RE = re.compile(
         if k.isascii()
         else re.escape(k)
         for k in sorted(_CALENDAR, key=len, reverse=True)
-    ),
+    )
+    or "(?!)",
     re.IGNORECASE,
 )
 _YEARS_AGO = re.compile(

@@ -43,11 +43,10 @@ where = ["src"]
 [tool.setuptools.package-data]
 depositarai = [
     "limits.json", "site.json", "flow.yaml",
-    "words/en/*.toml", "words/en/stopwords.txt", "words/zh-TW/*.toml",
+    "words/*/*.toml", "words/*/*.txt", "words/*/*.tsv",
 ]
 "depositarai.catalog.geo_data" = ["areas.json", "boundaries-0.json.gz.b85", "regions.json"]
 "depositarai.catalog.region_data" = ["places.tsv", "features.tsv"]
-"depositarai.api.conversation.places" = ["romanizations.tsv"]
 "depositarai.operations.agents" = ["datasets.json"]
 "depositarai.operations.catalog" = ["chunk_unicode.txt"]
 "depositarai.operations.deployment.public_entry" = ["identity.lua", "quota_refund.lua", "quota_response.lua"]

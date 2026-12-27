@@ -1,21 +1,19 @@
 """Alternate spellings for the English place scanner."""
 
-from pathlib import Path
-
-from depositarai.catalog.names import one_of
+from depositarai.catalog.names import WORDS, one_of
 
 
 def _spellings() -> dict[str, str]:
-    table = Path(__file__).with_suffix(".tsv")
     forms: dict[str, str] = {}
-    for row in table.read_text(encoding="utf-8").splitlines():
-        if row.startswith("#"):
-            continue
-        code, suffix, names = row.split("\t")
-        for name in names.split("|"):
-            forms[name] = code
-            if suffix != "-":
-                forms[f"{name} {suffix}"] = code
+    for table in sorted(WORDS.glob("*/romanizations.tsv")):
+        for row in table.read_text(encoding="utf-8").splitlines():
+            if row.startswith("#"):
+                continue
+            code, suffix, names = row.split("\t")
+            for name in names.split("|"):
+                forms[name] = code
+                if suffix != "-":
+                    forms[f"{name} {suffix}"] = code
     return forms
 
 

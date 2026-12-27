@@ -8,9 +8,7 @@ from depositarai.api.conversation.dates.calendar_masking import (
     FULL_STOP,
     mask_parenthetical_breaks,
 )
-from depositarai.catalog.names import one_of
-
-from .territory_names import TERRITORY_NAMES
+from depositarai.catalog.names import WORDS, one_of
 
 EXPLICIT_UNKNOWN_PLACE = re.compile(
     r"(?:地點(?:是|在|為)?|位於|位于|限於|限于|範圍在|范围在)"
@@ -62,7 +60,13 @@ _ERA_SUFFIX = re.compile(
     r"|['’]s\s+(?:rule|occupation)\b",
     re.I,
 )
-_TERRITORIES = set(TERRITORY_NAMES.replace("\n", "|").strip("|").split("|"))
+_TERRITORIES = {
+    name
+    for path in sorted(WORDS.glob("*/territories.txt"))
+    for line in path.read_text(encoding="utf-8").splitlines()
+    if line and not line.startswith("#")
+    for name in line.split("|")
+}
 _ENGLISH_TERRITORIES = {name for name in _TERRITORIES if name[0].isascii()}
 _FOREIGN_WORD = re.compile(
     rf"(?<!\w){one_of(_ENGLISH_TERRITORIES)}(?!\w)"

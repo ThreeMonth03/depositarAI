@@ -54,6 +54,21 @@ def test_a_record_can_name_a_town_without_its_suffix():
     ]
 
 
+def test_the_same_place_names_are_masked_once_per_turn(monkeypatch):
+    masked = []
+    mask = names.mask_historical_places
+
+    def counted(text, pattern):
+        masked.append(text)
+        return mask(text, pattern)
+
+    monkeypatch.setattr(names, "mask_historical_places", counted)
+    question = "找台北市的水質資料"
+    for expected in (1, 2):
+        assert read_mentions(question)[0].values == ("county:63000",)
+        assert masked.count(question) == expected
+
+
 def test_a_long_list_of_regions_is_read_once_for_foreign_names(monkeypatch):
     read = []
     foreign_areas = names.foreign_areas

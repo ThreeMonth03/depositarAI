@@ -3,6 +3,7 @@
 import re
 from collections.abc import Sequence
 
+from depositarai.catalog.names import read_names
 from depositarai.conditions.predicates import date_bounds
 
 from .calendar_cache import _memoize_for_turn
@@ -186,12 +187,17 @@ def coverage_bound(before: str, after: str):
     return None
 
 
-_MONTH_NAMES = (
-    "january february march april may june july august september "
-    "october november december"
+_ENGLISH_MONTHS = {
+    name.casefold(): int(value)
+    for name, (value,) in read_names(
+        "month", {str(n) for n in range(1, 13)}, optional=True
+    )["names"].items()
+}
+_MONTH_WORD = (
+    r"(?<![a-z])(?:"
+    + ("|".join(map(re.escape, _ENGLISH_MONTHS)) or "(?!)")
+    + r")(?![a-z])"
 )
-_ENGLISH_MONTHS = {name: n for n, name in enumerate(_MONTH_NAMES.split(), 1)}
-_MONTH_WORD = r"(?<![a-z])(?:" + "|".join(_ENGLISH_MONTHS) + r")(?![a-z])"
 _MONTH_YEAR = r"[0-9]{4}(?![0-9])"
 _ENGLISH_MONTH_RANGE = re.compile(
     rf"(?P<first>{_MONTH_WORD})(?:\s+(?P<first_year>{_MONTH_YEAR}))?\s*"

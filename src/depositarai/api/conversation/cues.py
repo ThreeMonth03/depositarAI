@@ -19,6 +19,8 @@ from depositarai.api.conversation.dates.calendar_ranges import (
     english_month_text,
 )
 from depositarai.catalog.formats import EXTENSION_FORMATS
+from depositarai.catalog.names import one_of, read_names
+from depositarai.catalog.regions import COUNTY_NAMES, PLACE_NAMES
 from depositarai.catalog.search_terms import literal_text
 from depositarai.conditions.query import CHINESE_REGIONS, FORMATS
 
@@ -132,13 +134,19 @@ _SHOWN_RESULT = re.compile(
     re.IGNORECASE,
 )
 _RESULT = r"(?:result|dataset|record|card)\b"
-_ORDINALS = ("first", "second", "third", "fourth", "fifth")
+_ORDINALS = {
+    word.casefold(): int(value)
+    for word, (value,) in read_names(
+        "ordinal", {"1", "2", "3", "4", "5"}, optional=True
+    )["names"].items()
+}
+_ORDINAL_WORD = "|".join(map(re.escape, _ORDINALS)) or "(?!)"
 # The position of one dataset. 第一個檔案 is a file of a dataset instead.
 _RESULT_RANK = re.compile(
     rf"第\s*(?P<han>{NUMBER_WORD})\s*"
     r"(?:[筆笔]"
     r"|[張张個个份項项]\s*(?:卡片|結果|结果|資料|资料|(?=[是的有呢在誰谁]|[^\w\s]|$)))"
-    rf"|\b(?P<word>{'|'.join(_ORDINALS)})\s+(?:one\b|{_RESULT})"
+    rf"|\b(?P<word>{_ORDINAL_WORD})\s+(?:one\b|{_RESULT})"
     rf"|\b(?P<nth>\d{{1,2}})(?:st|nd|rd|th)\s+(?:one\b|{_RESULT})"
     # "record 2 owls" counts owls.
     rf"|\b(?!record\s*\d){_RESULT}"
@@ -237,21 +245,29 @@ _FILE_FOLLOWUP_SEARCH = re.compile(
     re.IGNORECASE,
 )
 
+_DOMESTIC = (
+    *PLACE_NAMES["names"],
+    *PLACE_NAMES["island"],
+    *(word.replace("臺", "台") for word in PLACE_NAMES["island"]),
+)
 _KNOWN_PLACE = (
-    rf"{CHINESE_REGIONS}|本島|本岛|"
-    r"(?:臺北|台北|新北|桃園|臺中|台中|臺南|台南|高雄|基隆|新竹|苗栗|彰化|南投"
-    r"|雲林|嘉義|屏東|宜蘭|花蓮|臺東|台東|澎湖|金門|連江|馬祖|綠島|蘭嶼|小琉球"
-    r"|臺灣|台灣)(?:市|縣|县)?"
+    rf"{CHINESE_REGIONS}|{one_of(PLACE_NAMES['mainland'])}|"
+    rf"{one_of(_DOMESTIC)}(?:市|縣|县)?"
 )
 _PLACE = (
     _KNOWN_PLACE
     + r"|[\u4e00-\u9fff]{2}(?:市|縣|县|鄉|乡|鎮|镇|區|区|島|岛|省|州)"
 )
+_COUNTY_WORDS = (
+    "|".join(
+        re.escape(name).replace(r"\ ", r"\s+")
+        for name in COUNTY_NAMES
+        if not name.endswith((" City", " County"))
+    )
+    or "(?!)"
+)
 _ENGLISH_PLACE = re.compile(
-    r"(?:\b(?:new\s+taipei|taipei|taoyuan|taichung|tainan|kaohsiung|keelung"
-    r"|hsinchu|miaoli|changhua|nantou|yunlin|chiayi|pingtung|yilan|hualien"
-    r"|taitung|penghu|kinmen|matsu|lienchiang|green\s+island|orchid\s+island"
-    r"|taiwan)(?:\s+(?:city|county))?\b"
+    rf"(?:\b(?:{_COUNTY_WORDS})(?:\s+(?:city|county))?\b"
     rf"|{ROMANIZATIONS})",
     re.IGNORECASE,
 )
@@ -601,7 +617,7 @@ def stated_rank(text: str):
     text = _without_quoted_text(text)
     try:
         ranks = {
-            _ORDINALS.index(match["word"].casefold()) + 1
+            _ORDINALS[match["word"].casefold()]
             if match["word"]
             else number(match["han"] or match["nth"] or match["number"])
             for match in _RESULT_RANK.finditer(text)

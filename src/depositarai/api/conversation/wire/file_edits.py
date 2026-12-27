@@ -22,7 +22,7 @@ MAX_FORMAT_VALUES = 4
 
 FORMAT_WORDS = format_names(FORMATS)
 FORMAT_ALIASES = {
-    word: values[0]
+    word.upper(): values[0]
     for kind in ("bare", "names", "office", "literal")
     for word, values in FORMAT_WORDS[kind].items()
 }

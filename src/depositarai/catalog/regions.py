@@ -9,6 +9,9 @@ from typing import Any
 
 from depositarai.catalog.policy import MAX_INFERRED_REGIONS
 
+from .names import read_names
+from .spatial import areas
+
 _TABLE = Path(__file__).with_name("region_data") / "places.tsv"
 _SENTENCE = re.compile(r"[。!?！？;；\n]+")
 _CONTACT_DETAILS = re.compile(
@@ -268,8 +271,6 @@ def infer_regions(title: str, notes: str):
 
 @lru_cache(maxsize=1)
 def _county_names():
-    from .spatial import areas
-
     gazetteer, _ = _gazetteer()
     current = areas()
     names = {
@@ -372,6 +373,21 @@ def infer_county(title: str, notes: str, labels: Iterable[str]):
     return None
 
 
+PLACE_NAMES = read_names(
+    "place", {"notice"}, "names", "island", "mainland", optional=True
+)
+COUNTY_NAMES = read_names(
+    "county",
+    {"notice", *(code for code in areas() if len(code) == 5)},
+    optional=True,
+)["names"]
+_COUNTIES = {
+    "".join(name.casefold().split()): codes
+    for name, codes in COUNTY_NAMES.items()
+    if codes
+}
+
+
 @lru_cache(maxsize=1)
 def _query_counties():
     areas, _ = _gazetteer()
@@ -380,29 +396,7 @@ def _query_counties():
         for code, full, _, _ in areas.values()
         for name in (full, full[:-1])
     } | {
-        "taipei": "63000",
-        "newtaipei": "65000",
-        "keelung": "10017",
-        "taoyuan": "68000",
-        "hsinchucounty": "10004",
-        "hsinchucity": "10018",
-        "yilan": "10002",
-        "miaoli": "10005",
-        "taichung": "66000",
-        "changhua": "10007",
-        "nantou": "10008",
-        "yunlin": "10009",
-        "chiayicounty": "10010",
-        "chiayicity": "10020",
-        "tainan": "67000",
-        "kaohsiung": "64000",
-        "pingtung": "10013",
-        "hualien": "10015",
-        "taitung": "10014",
-        "penghu": "10016",
-        "kinmen": "09020",
-        "matsu": "09007",
-        "lienchiang": "09007",
+        name: codes[0] for name, codes in _COUNTIES.items() if len(codes) == 1
     }
 
 
@@ -419,8 +413,6 @@ def _query_place(word: str, county: str | None = None):
 
 @lru_cache(maxsize=1)
 def _current_town_codes():
-    from .spatial import areas
-
     table = areas()
     by_name = {
         (code[:5], name): code
@@ -452,14 +444,12 @@ _TRADITIONAL = str.maketrans(
 )
 
 
-_ISLAND_NAMES = {"臺灣", "馬祖", "綠島", "蘭嶼"}
+_ISLAND_NAMES = PLACE_NAMES["island"].keys()
 
 
 @lru_cache(maxsize=1)
 def _names_in_both_scripts():
-    from .spatial import areas
-
-    names = set(_ISLAND_NAMES)
+    names: set[str] = set(_ISLAND_NAMES)
     for code, (name, _) in areas().items():
         names |= {name, name[:-1]} if len(code) == 5 else {name}
     scripts = {
@@ -515,8 +505,8 @@ def _lookup_query_place(word: str):
     if not word:
         return ()
     counties = _query_counties()
-    if word in ("hsinchu", "chiayi"):
-        return tuple(counties[word + suffix] for suffix in ("county", "city"))
+    if word in _COUNTIES:
+        return _COUNTIES[word]
     if word in counties:
         # A short name shared by a city and a county needs clarification.
         candidates = sorted(

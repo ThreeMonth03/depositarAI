@@ -1,11 +1,12 @@
 [year_0]
-names = ["this year", "this calendar year"]
+year_part = ["this year"]
+names = ["this calendar year"]
 match = "Find data from this year"
 miss = "Find data for last year"
 
 [year_-1]
+year_part = ["last year"]
 names = [
-    "last year",
     "previous year",
     "last calendar year",
     "previous calendar year",

@@ -3,6 +3,7 @@
 import re
 import unicodedata
 from collections.abc import Collection, Iterable
+from functools import cache
 from pathlib import Path
 
 import tomllib
@@ -21,6 +22,8 @@ def one_of(names: Iterable[str]) -> str:
     groups = {}
     for name in sorted(names, key=lambda name: (-len(name), name)):
         groups.setdefault(re.escape(name[0]), []).append(re.escape(name[1:]))
+    if not groups:
+        return "(?!)"
     alternatives = "|".join(
         first + "(?:" + "|".join(suffixes) + ")"
         for first, suffixes in groups.items()
@@ -70,6 +73,7 @@ def read_names(
     allowed: Collection[str],
     *kinds: str,
     reserved: Collection[str] = (),
+    optional: bool = False,
 ):
     """Group names by kind and map each to its values, empty for a notice."""
     result = {kind: {} for kind in kinds or ("names",)}
@@ -82,7 +86,7 @@ def read_names(
             for word in _names(location, words, seen):
                 result[kind][word] = values
 
-    if not any(result.values()):
+    if not optional and not any(result.values()):
         raise ValueError(f"{WORDS}/{field}.toml: expected names")
     return result
 
@@ -99,15 +103,19 @@ def format_names(allowed: Collection[str]):
         "editable",
         "mixed",
         reserved=allowed,
+        optional=True,
     )
 
 
-LANGUAGES = read_names(
-    "language",
-    {*INFERRED_LANGUAGES, "notice"},
-    "prefix",
-    "writing",
-    "label",
-    "names",
-    "standalone",
-)
+@cache
+def language_names():
+    return read_names(
+        "language",
+        {*INFERRED_LANGUAGES, "notice"},
+        "prefix",
+        "writing",
+        "label",
+        "names",
+        "standalone",
+        optional=True,
+    )

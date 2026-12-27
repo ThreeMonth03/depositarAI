@@ -1,0 +1,49 @@
+["北部"]
+direction = ["north", "northern"]
+match = "Find rivers in northern Taiwan"
+miss = "Find rivers"
+
+["中部"]
+direction = ["central", "center", "centre"]
+match = "Find rivers in centre Taiwan"
+miss = "Find rivers"
+
+["南部"]
+direction = ["south", "southern"]
+match = "Find rivers in southern Taiwan"
+miss = "Find rivers"
+
+["東部"]
+direction = ["east", "eastern"]
+match = "Find rivers in eastern Taiwan"
+miss = "Find rivers"
+
+["西部"]
+direction = ["west", "western"]
+match = "Find rivers in western Taiwan"
+miss = "Find rivers"
+
+["東北部"]
+direction = ["north east", "north eastern"]
+match = "Find rivers in northeastern Taiwan"
+miss = "Find rivers"
+
+["西北部"]
+direction = ["north west", "north western"]
+match = "Find rivers in northwestern Taiwan"
+miss = "Find rivers"
+
+["東南部"]
+direction = ["south east", "south eastern"]
+match = "Find rivers in southeastern Taiwan"
+miss = "Find rivers"
+
+["西南部"]
+direction = ["south west", "south western"]
+match = "Find rivers in southwestern Taiwan"
+miss = "Find rivers"
+
+["離島"]
+island = ["offshore", "outlying", "outer"]
+match = "Find data on offshore islands"
+miss = "Find rivers"

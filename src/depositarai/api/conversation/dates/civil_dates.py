@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import NamedTuple
 
 from depositarai.api.conversation.wire.notice_codes import coded
+from depositarai.catalog.names import one_of, read_names
 from depositarai.conditions.predicates import date_bounds
 
 from .calendar_cache import _memoize_for_turn
@@ -13,6 +14,8 @@ from .calendar_eras import (
     _CE,
     _DIGITS,
     _ERA,
+    _ERA_NAMES,
+    _JAPANESE,
     _JAPANESE_ERAS,
     _NUMBER,
     _ROC,
@@ -31,7 +34,7 @@ from .calendar_masking import (
 )
 
 _MALFORMED_ERA_YEAR = re.compile(
-    rf"(?:{'|'.join(_JAPANESE_ERAS)})\s*(?:[-−]\s*{_NUMBER}|[0-9]{{5,}})\s*年"
+    rf"(?:{_JAPANESE})\s*(?:[-−]\s*{_NUMBER}|[0-9]{{5,}})\s*年"
 )
 # Reject the whole invalid operand before scanning can read its suffix as a
 # separate, unmarked Gregorian year.
@@ -168,9 +171,14 @@ _YEAR_PART = re.compile(
 # A bare 一季 can also be the end of 上一季. Keep its relative reading.
 YEAR_PART = re.compile(rf"(?![\s一二三]){_YEAR_PART.pattern}", re.I)
 # Name winter by its December. Winter 2023 ends in February 2024.
-_SEASONS = {"春": (3, 5), "夏": (6, 8), "秋": (9, 11), "冬": (12, 2)}
+_SEASONS = {
+    name: (int(start), int(end))
+    for name, (start, end) in read_names(
+        "season", {"3", "5", "6", "8", "9", "11", "12", "2"}, optional=True
+    )["names"].items()
+}
 _SEASON = re.compile(
-    rf"\s*(?:的\s*)?([春夏秋冬])(?:季|天)(?!{_RANGE_LINK.pattern})"
+    rf"\s*(?:的\s*)?({one_of(_SEASONS)})(?:季|天)(?!{_RANGE_LINK.pattern})"
 )
 _SHARED_YEAR_MONTH = re.compile(
     rf"\s*(?:到|至|~|〜|–|—)\s*(?P<month>{_NUMBER})\s*月"
@@ -682,9 +690,11 @@ def _linked_date_pairs(query: str, connector: re.Pattern[str]):
 
 def _era(match: re.Match[str]):
     era = match["era"]
-    if not era or era in _JAPANESE_ERAS:
-        return era
-    return "roc" if re.fullmatch(_ROC, era, re.IGNORECASE) else "ce"
+    if not era:
+        return None
+    if re.fullmatch(_ROC, era, re.IGNORECASE):
+        return "roc"
+    return _ERA_NAMES[era.casefold()]
 
 
 def _range_endpoint(query: str, match: re.Match[str], other: re.Match[str]):
@@ -789,7 +799,7 @@ def _exact_date_context(
     suffix = scope[match.end() :]
     qualifiers = (
         _ERA_QUALIFIERS
-        if match["era"] in _JAPANESE_ERAS
+        if _era(match) in _JAPANESE_ERAS
         else _EXACT_TIME_QUALIFIERS
     )
     if qualifiers.search(prefix + " " + suffix) or modified_date_scope(
