@@ -30,7 +30,7 @@ for (const failed of [true, false]) {
     );
     await page.goto("/?lang=en");
     await askForData(page, "NASA");
-    await searchEnded(page);
+    await searchEnded(page, 1);
     await expect(page.getByText(/couldn’t be translated/)).toHaveCount(
       failed ? 1 : 0,
     );

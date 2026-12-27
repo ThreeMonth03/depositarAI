@@ -7,7 +7,7 @@ import {
   pauseClock,
   privateAccess,
 } from "./access-fixture";
-import { searchEnded } from "./ask";
+import { composerReady, searchEnded } from "./ask";
 import {
   advance,
   fixture,
@@ -327,7 +327,7 @@ test("a hidden tab keeps a follow-up whose answer arrives after expiry", async (
   await expireWhenDue(page);
   await page.goto("/?lang=en");
   await search(page);
-  await searchEnded(page);
+  await searchEnded(page, 1);
   // The page gives up on a question long before a search ends.
   await page.clock.fastForward(1790_000);
   const sent = page.waitForRequest("**/api/turn");
@@ -406,7 +406,7 @@ for (const order of [
     });
     await page.goto("/?lang=en");
     await search(page);
-    await searchEnded(page);
+    await searchEnded(page, 1);
     await page.clock.fastForward(1790_000);
     const bar = page.getByRole("group", { name: "Edit search filters" });
     const pdf = bar.getByRole("checkbox", { name: "PDF" });
@@ -431,7 +431,7 @@ for (const order of [
         query: "What about lakes?",
         version: 1,
       });
-      await searchEnded(page);
+      await composerReady(page);
       return;
     }
     if (order === "status first") {
@@ -445,7 +445,7 @@ for (const order of [
       await expect(pdf).toBeChecked();
       status.resolve();
     }
-    await searchEnded(page);
+    await composerReady(page);
     if (order === "success first") {
       await expect(bar.getByRole("form")).toHaveCount(0);
       await expect(page.locator(".message.assistant")).toHaveCount(2);

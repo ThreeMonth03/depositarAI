@@ -811,7 +811,7 @@ test("reload checks after two extensions", async ({ page }) => {
   await page.clock.setSystemTime(new Date("2026-12-24T13:01:00Z"));
   await page.reload();
   await expect(action(page, 1)).toBeVisible();
-  await searchEnded(page);
+  await composerReady(page);
   expect(await handle(page)).toBeNull();
 });
 
