@@ -10,7 +10,7 @@ import {
   search,
 } from "./english-fixture";
 
-test("a match opens cards synchronously and allows refolding", async ({
+test("a match opens the cards and allows refolding", async ({
   page,
 }) => {
   const cards = sampleCards(5);
@@ -35,15 +35,14 @@ test("a match opens cards synchronously and allows refolding", async ({
   });
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
 
-  // The browser removes hidden and scrolls as soon as the event returns.
+  // The browser itself removes hidden after the event.
   const state = await group.evaluate((element) => {
-    element.dispatchEvent(new Event("beforematch", { bubbles: true }));
-    return {
-      hidden: element.hasAttribute("hidden"),
-      expanded: element.previousElementSibling?.getAttribute("aria-expanded"),
-    };
+    element.dispatchEvent(new Event("beforematch"));
+    return element.getAttribute("hidden");
   });
-  expect(state).toEqual({ hidden: false, expanded: "true" });
+  expect(state).toBe("until-found");
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(group).not.toHaveAttribute("hidden");
   await expect(toggle).toBeFocused();
   await expect(visible).toHaveCount(5);
   expect(await list.locator(".result-total").textContent()).toBe(count);
@@ -152,6 +151,7 @@ test("a file match opens an earlier list and restores its navigation", async ({
   await search(page);
   await searchEnded(page);
   await search(page, "Birds");
+  await searchEnded(page);
   const earlier = page.locator("details.previous-results");
   const file = earlier.getByText("historical-samples.csv");
   await expect(file).toHaveCount(1);

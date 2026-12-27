@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
 import { useLayoutEffect, useRef } from "react";
-import { flushSync } from "react-dom";
 
 /** Keep the text in place for Find in page and links to text fragments. */
 export function FindableGroup({
@@ -22,8 +21,9 @@ export function FindableGroup({
     // still treat the attribute as hidden.
     element.setAttribute("hidden", "until-found");
     function reveal(event: Event) {
-      // Commit before the browser removes hidden and scrolls to the text.
-      if (event.target === element) flushSync(onFound);
+      // The browser removes hidden itself. If the page did that first, the
+      // browser would leave a closed <details> around this group closed.
+      if (event.target === element) setTimeout(onFound);
     }
     element.addEventListener("beforematch", reveal);
     return () => {
