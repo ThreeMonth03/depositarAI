@@ -12,6 +12,10 @@ The site lists up to ten datasets that fit, each with its publisher, its licence
 of its files. Select a title to open the page of the dataset on depositar, where you find the
 files and the terms of use.
 
+If you know the name of a file, write only the complete name, such as "water_quality_2024.csv". The
+dataset that has this file comes first. If more than three datasets have a file of that name, the
+site searches for its words instead.
+
 The site keeps your questions, and some sites also send them to an AI service of another company.
 [What happens to your question](#what-happens-to-your-question) says more.
 
@@ -103,6 +107,16 @@ We have read only the beginning of some PDF files and the names of the columns i
 files. If nothing fits, the page says so, but the answer can still be in the file. To look
 up, calculate or compare values, open the file yourself.
 
+## Ask how many datasets there are
+
+Ask "How many datasets are about water quality?", or after a search "How many of these have a CSV
+file?" The site counts datasets in the whole catalog, not values in their files. It says what it has
+counted, and how many more datasets it couldn't check, if there are any. Your list stays as it is.
+To see the matching datasets, select **View matching datasets · 1 question** below the number. There
+is no such button if no match is certain, or if your question and the list both filter the same
+thing, such as the format. In a new search, you can also ask which publisher has the most datasets,
+or which years they cover.
+
 ## If you find too little
 
 1. Remove a filter, first the format and then the years. If nothing fits all your filters, the page
@@ -174,9 +188,10 @@ The page **Data and privacy** has all the details and is binding.
 
 ## Get the whole catalog
 
-To count or compare many datasets, use the whole catalog as one file. If the operator of the
-site offers it, you find it under **Help**. It has the descriptions and the lists of files, is
-about 17 MB, and is new every day. Its format is SQLite, a common format for databases.
+For one number, [ask the site](#ask-how-many-datasets-there-are). To compare many datasets or make
+your own statistics, use the whole catalog as one file. If the operator of the site offers it, you
+find it under **Help**. It has the descriptions and the lists of files, is about 17 MB, and is new
+every day. Its format is SQLite, a common format for databases.
 
 For a question such as "Which CSV files have a water temperature column?", save the
 [guide and the program](https://github.com/ThreeMonth03/depositarAI/tree/main/skills/ckan-catalog)

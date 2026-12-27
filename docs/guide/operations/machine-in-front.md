@@ -220,7 +220,10 @@ curl --cacert "$front_machine_ca" --silent --show-error --output /dev/null --dum
 ```
 
 **Go on only if** this prints `2`. Stop the old proxy with its own Compose file and its own
-`EDGE_TLS_VM_DIR`, and keep its folder. Then make the settings of Nginx and start:
+`EDGE_TLS_VM_DIR`, and keep its folder. Then make the settings of Nginx and start. If your site has a
+[title of its own](another-ckan-site.md#the-title-the-logo-and-the-examples), copy its `site.yaml` to
+this machine, install `python3-yaml`, and add `--site` with the path of the copy to
+`render-front-machine`. The maintenance page then shows this title:
 
 ```bash
 umask 077
@@ -350,8 +353,9 @@ file.
 
 For another network, keep an SSH connection to this machine open, and then try the site from each
 network. For another address of the site, make a new folder with new certificates, and leave the
-running one as it is. HSTS makes browsers insist on HTTPS for one day, so the certificate must stay
-valid for that long, also if you go back.
+running one as it is. Give `entry.origin` in the settings of the site and `HEARTBEAT_SITE` of the
+website check the same new address. HSTS makes browsers insist on HTTPS for one day, so the
+certificate must stay valid for that long, also if you go back.
 
 ## Renew the certificates
 
@@ -367,7 +371,7 @@ Use the checkout so the timer can read the inventory code. After switching the p
 `EDGE_TLS_VM_DIR` if the folder changed. The timer follows `current` inside it when present.
 It reads the files there, so check which folder the proxy uses after a restart.
 
-With 20 days left, `warning:tls_certificate_expiring:vm_client` appears in the ping and
+With 21 days or less left, `warning:tls_certificate_expiring:vm_client` appears in the ping and
 the log. The check stays up so that a website failure can still send an e-mail. With seven
 days or less left, an expired certificate or an unreadable file, the check goes down.
 The last part names the file. `vm_client` means `client.crt`, `vm_server` means `server.crt`,
@@ -394,7 +398,7 @@ trust both CAs:
 | --- | --- |
 | `server.crt` on the machine in front | [Start the proxy](#set-up-the-machine) with the new folder. |
 | `client.crt` | [Change the settings](release.md#change-a-setting) of the site, with the fingerprints of the old **and** the new one in `entry.proxy.clientFingerprints`, and with both CAs in `vm-ca.crt` if the CA changes. Start the proxy with the new folder. When it works, take the old fingerprint out of the settings. |
-| `server.crt` of the listener | If its CA changes, put both into `origin-ca.crt` on the machine in front first. Then make a new Secret, and write its name into `tls`. |
+| `server.crt` of the listener | If its CA changes, put both into `origin-ca.crt` on the machine in front first. Then make a new Secret, and [write its name](release.md#change-a-setting) into `entry.proxy.tls`. |
 
 If the site doesn't answer 60 seconds after you stopped the old proxy, [start the old
 folder](#go-back-to-the-old-folder) at once. So check before that its certificates are still valid.

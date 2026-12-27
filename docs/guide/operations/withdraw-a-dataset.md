@@ -16,7 +16,9 @@ refresh](nightly-refresh.md) is off, and it needs neither the site lease nor the
 3. It must print `"status": "withdrawn"`. Search for the dataset after a minute. With `skipped`,
    another program has the lock of the refresh, so try again when it has ended. The hourly check
    needs up to 21 minutes, and the nightly refresh ends by 20:48 UTC. If you hold this lock
-   yourself for a repair, let go of it. With `failed`, [find the cause](#if-it-cant-be-taken-out).
+   yourself for a repair, let go of it. If the dataset can't stay visible that long, [show the
+   maintenance page](release.md#show-the-maintenance-page) meanwhile. With `failed`, [find the
+   cause](#if-it-cant-be-taken-out).
 
 The dataset stays out until you bring it back, with `remove --dataset-id` and its ID in place of
 `add --dataset-name` and its name. That doesn't ask the source, so look there first. Write down what
@@ -115,4 +117,12 @@ and no other. The [check of its rights](nightly-refresh.md#rights-in-the-cluster
 For the alarm, turn on `scrapeWithdrawals` in the monitoring, and set `withdrawals.metricsNamespace`
 and `withdrawals.metricsRelease` in the values of the site to where the monitoring runs.
 
-If the list is damaged, keep a copy of it, and put the last good one back.
+If the list is damaged, keep a copy of it, and put the last good one back. This copies the list into a
+file:
+
+```sh
+list=$(helm get values "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" --output json |
+  jq -er '.inputs.withdrawals // .inputs.eligibility') &&
+  kubectl --namespace "$SITE_NAMESPACE" get configmap "$list" --output json \
+    > "withdrawals-$(date -u +%F).json"
+```

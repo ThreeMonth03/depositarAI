@@ -119,7 +119,8 @@ sudo find /var/log/pods -path "/var/log/pods/${SITE_NAMESPACE:?}_*" \
    visitors can share searches, `depositarai-trace-expiry.timer` must have run in the last hour. If
    that one is a user unit, use `systemctl --user` with its account.
 2. Both Redis Pods must show `1/1`. Each one writes a new file without the old data every hour, and
-   isn't ready any more if this hasn't worked for two hours.
+   isn't ready any more if this hasn't worked for two hours. A site without the public entry has no
+   `quota-redis-0`.
 3. The last command must print nothing. It looks for log files that should have gone already. If the
    timer covers more namespaces, run the command for each of them.
 

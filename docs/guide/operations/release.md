@@ -154,6 +154,9 @@ GitHub](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/O
 
 ## How it ended
 
+**Look at every try of this release, not only at the last one.** Once `refresh binding update failed`
+has come, the new version runs, whatever a later try says. Then use that row of the table.
+
 | Last result in the output | The site runs | What to do |
 | --- | --- | --- |
 | `release_receipt` | the version that you have just released | Go on with [Compare the models](#compare-the-models). |
@@ -350,7 +353,7 @@ have changed:
 | --- | --- | --- |
 | `entry-settings`: quotas, limits, the browser check, the public entry | `public-edge`, `quota-redis` | New searches are refused for a moment. |
 | `gateway-settings`: the gateway of the website | `web-nginx` | |
-| `sessions-settings`: the Redis of the open conversations | `session-redis` | |
+| `sessions-settings`: the Redis of the open conversations | `session-redis` | New searches fail for a moment. |
 | `office-origin-settings`: the listener for the machine in front | `office-origin` | The site doesn't answer for a moment. |
 
 For a [model key](models.md#replace-the-key-of-a-model-service), use `install`.

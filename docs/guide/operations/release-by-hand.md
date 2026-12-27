@@ -107,7 +107,14 @@ a certificate had ended, Helm knows only the revisions since then.
     ```
 
     Set `GOOD_API_IMAGE` to `images.conversation-api` in the values, `GOOD_COMMIT` to
-    `sourceRevision`, and `ACTIVE_SLOT` to the slot that the last command prints.
+    `sourceRevision`, and `ACTIVE_SLOT` to the slot that the last command prints. Set `SEARCH_API` to
+    `conversation-api` if the slot is `first` or `seed`, and to `conversation-api-$ACTIVE_SLOT`
+    otherwise. Write down both UIDs that this prints, because step 5 compares them:
+
+    ```sh
+    kubectl --namespace "$SITE_NAMESPACE" get service/conversation-api \
+      "deployment/${SEARCH_API:?}" -o custom-columns=NAME:.metadata.name,UID:.metadata.uid
+    ```
 
     **Stop if** one of these is true:
 
@@ -124,14 +131,8 @@ a certificate had ended, Helm knows only the revisions since then.
     refresh](recovery.md#finish-an-interrupted-refresh) first.
 
 3. **Put the search API back,** if the slot is neither `first` nor `seed`. Helm doesn't know this Deployment, because
-    the refresh made it. Write down the two UIDs, and look for the revision with `GOOD_API_IMAGE`.
-    If there is more than one, take the one whose commit is `GOOD_COMMIT`:
-
-    ```sh
-    kubectl --namespace "$SITE_NAMESPACE" get service/conversation-api \
-      "deployment/conversation-api-${ACTIVE_SLOT:?}" \
-      -o custom-columns=NAME:.metadata.name,UID:.metadata.uid
-    ```
+    the refresh made it. Look for the revision with `GOOD_API_IMAGE`. If there is more than one, take
+    the one whose commit is `GOOD_COMMIT`:
 
     ```sh
     kubectl --namespace "$SITE_NAMESPACE" get replicasets \
@@ -158,9 +159,9 @@ a certificate had ended, Helm knows only the revisions since then.
     The newest line of `helm history` must say `deployed`, and `helm get values` must show
     `GOOD_COMMIT` as `sourceRevision`.
 
-5. **Check the search API.** Wait with `kubectl rollout status` for `conversation-api-$ACTIVE_SLOT`,
-   or for `conversation-api` if the slot is `first` or `seed`. It must run `GOOD_API_IMAGE`, and
-   `readyReplicas` must be as large as `spec.replicas`. The two UIDs must be the same as before.
+5. **Check the search API.** Wait with `kubectl rollout status` for the Deployment in `SEARCH_API`.
+   It must run `GOOD_API_IMAGE`, and `readyReplicas` must be as large as `spec.replicas`. The last
+   command of step 2 must show the same two UIDs as before.
    Then [compare the whole selector and the labels of the Pods](recovery.md#see-what-is-running)
    with what you saved while you prepared.
 6. **Correct the record of the refresh.** It still names the newer commit. This keeps a copy and

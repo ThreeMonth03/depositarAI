@@ -59,9 +59,9 @@ operator:
 | `operator.security` | A web address where people report security problems | They write to `operator.email`. |
 
 After a change here, start `install` again. A [machine in front of the
-site](machine-in-front.md#change-the-settings-of-the-machine-in-front) shows the title and the logo
-too, so make its settings anew with the option `--site ~/my-site/site.yaml`. The title used to be
-`site.title`, and this name still works until March 31, 2027.
+site](machine-in-front.md#change-the-settings-of-the-machine-in-front) shows the title on its
+maintenance page, so make its settings anew with the option `--site` and a copy of `site.yaml`. The
+title used to be `site.title`, and this name still works until March 31, 2027.
 
 ## A link from your CKAN site
 

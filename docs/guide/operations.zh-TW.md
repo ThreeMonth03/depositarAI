@@ -57,7 +57,7 @@ kubectl --namespace "$SITE_NAMESPACE" get pods
 
 ## 確認每晚更新是否成功
 
-每晚更新的時間見[自動執行的時間](#what-runs-when)。請查看 `/var/lib/depositarai-refresh-status/last-run.json` 中的 `status`，並以 `ended_at` 的結束時間確認這是昨晚的結果。`last_success_at` 是最近一次成功的時間。`status` 有下列幾種：
+每晚更新的時間見[自動執行的時間](#what-runs-when)。請查看 `/var/lib/depositarai-refresh-status/last-run.json` 中的 `status`，並以 `ended_at` 的結束時間確認這是昨晚的結果。`last_success_at` 是最近一次成功的時間。如果每晚更新拒絕開始，原因會寫在同一個資料夾的 `last-refusal.json`，而 `site` 會顯示兩者中較新的結果。`status` 有下列幾種：
 
 | 結果 | 意思 | 處理方式 |
 | --- | --- | --- |
@@ -101,6 +101,8 @@ sudo journalctl --since "3 days ago" _SYSTEMD_USER_UNIT=$unit + USER_UNIT=$unit
 
 如果在每小時的檢查期間開始發行，發行會自動停止，並顯示與鎖有關的訊息。檢查結束後，再重新執行即可。
 
+<a id="before-you-change-the-site"></a>
+
 ## 變更網站之前
 
 1. **一次只由一人變更。** 先取得站台鎖。指令見[發行與退回](operations/release.md#show-the-maintenance-page)的 Show the maintenance page 一節（英文）。
@@ -119,7 +121,7 @@ export SITE_NAMESPACE=  # site 輸出中的 Namespace
 export HELM_RELEASE=    # Release
 export REFRESH_ROOT=    # 每晚更新的帳號之後的 Folder
 REFRESH_CONFIG=  # Refresh settings
-SITE_LEASE=      # Site lease，所有維運人員都必須使用同一個絕對路徑
+export SITE_LEASE=      # Site lease，所有維運人員都必須使用同一個絕對路徑
 OBS_NAMESPACE=   # 監控所在的命名空間，查詢指令為 helm list --all-namespaces
 OBS_RELEASE=     # 監控的發行名稱，使用相同的指令查詢
 ```
@@ -159,7 +161,7 @@ sudo install -m 600 -o "$(id -un)" /etc/rancher/k3s/k3s.yaml ~/.kube/depositarai
 
 - **以 `install` 取代 `make release`。** 文件中寫 `make release` 的地方，請改為[執行 `install`](operations/install.md#start-the-installation)（英文）。執行期間不會開始每晚更新，因此不必先停用排程。
 - **沒有前置機器，就沒有維護頁。** 文件要求顯示維護頁時，請改為通知使用網站的人，並結束[連線到網站的指令](operations/install.md#open-a-way-to-the-site)（英文）。文件要求關閉維護頁時，再重新執行該指令。前置機器的檢查可以略過。站台鎖和其他步驟都不變。
-- **每晚更新以你自己的帳號，在 `~/depositarAI` 中執行。** 這裡的程式碼必須與網站的版本相同，否則當晚不會執行每晚更新。因此執行 `git pull` 之後，請在同一天執行 `install`。如果 `install` 中途停止，請再執行一次，否則當晚也不會執行。
+- **每晚更新以你自己的帳號，在 `~/depositarAI` 中執行。** 這裡的程式碼必須與網站的版本相同，否則當晚不會執行每晚更新。因此[更新網站](operations/update-the-site.md#get-a-new-version)（英文）時，請在開始的當天完成。如果 `install` 中途停止，請再執行一次，否則當晚也不會執行。
 
 ## 發行新版
 
@@ -223,7 +225,7 @@ sudo install -m 600 -o "$(id -un)" /etc/rancher/k3s/k3s.yaml ~/.kube/depositarai
 
 ## 立即移除某個資料集
 
-只要執行一個指令並指定資料集的名稱，就能[將它移出搜尋](operations/withdraw-a-dataset.md)，約一分鐘後生效。如果每小時的檢查正在執行，最多需要等待 21 分鐘。如果每晚更新正在執行，則須等到臺灣時間 4:48，也就是 20:48 UTC。
+只要執行一個指令並指定資料集的名稱，就能[將它移出搜尋](operations/withdraw-a-dataset.md)，約一分鐘後生效。如果每小時的檢查正在執行，最多需要等待 21 分鐘。如果每晚更新正在執行，則須等到臺灣時間 4:48，也就是 20:48 UTC。如果這段時間內不能讓人看到這個資料集，請先[顯示維護頁](operations/release.md#show-the-maintenance-page)。
 
 如果發布者已將資料集刪除或改為不公開，每小時的檢查會自動將它移出搜尋。不過，如果其他程式正在使用同一個鎖，檢查就會略過這一次，檢查也可能失敗。因此遇到重要的資料集時，請自行搜尋確認。如果仍找得到，就使用上述指令。未啟用每晚更新的網站也能使用這個指令。這類網站沒有每小時的檢查，因此所有不應出現的資料集都須由你自行移除。
 
@@ -267,4 +269,25 @@ Grafana 的告警信在結尾的 **Last Ping Body** 下方，另有一行文字�
 
 在[設定電子郵件通知](operations/alarms-by-e-mail.zh-TW.md)之前，Grafana 的告警只會顯示在 Grafana 中。設定完成後，可以[傳送測試告警](operations/alarms-by-e-mail.zh-TW.md#send-a-test-alarm)，確認能收到通知。
 
-<!-- English: bd2fc4e57980 -->
+<a id="close-the-site-for-a-day"></a>
+
+## 關閉網站一天
+
+1. 提前幾天在網站上[顯示公告](operations/release.md#tell-visitors-about-the-work)。
+2. 當天[顯示維護頁](operations/release.md#show-the-maintenance-page)，並填入重新開放的時間。沒有前置機器的網站請[改用另一種做法](#on-a-site-from-install)。顯示維護頁之後，你會收到一次 `depositar-office-vm` 告警。
+3. 主機保持開機。顯示維護頁期間，每晚更新、每小時的檢查，以及過期搜尋紀錄的刪除都會照常進行。如果主機必須關機，請先完成[關機前的準備](operations/visitor-data.md#after-a-time-offline)，開機後再進行[重新啟動之後的檢查](operations/recovery.zh-TW.md#after-a-restart-of-the-machine)。
+4. 重新開放時，先用 `site` 查看網站的狀態，再[關閉維護頁](operations/release.md#take-the-page-off)，並立即搜尋一次。
+
+<a id="when-a-colleague-leaves"></a>
+
+## 維運人員離職時
+
+請趁對方還能回答問題時完成交接。
+
+1. **找出以對方帳號執行的程式。** `site` 會顯示執行每晚更新的帳號。在主機和前置機器上執行 `ls /var/lib/systemd/linger`，可以列出哪些帳號的排程和通道不需要登入就會執行。請保留這類帳號，因為相關的程式和檔案都需要它。只要更換密碼和 SSH 金鑰即可。
+2. **接手對方保管的內容。** 包括[設定、金鑰和清單](operations/recovery.zh-TW.md#what-to-keep-elsewhere)，以及 Healthchecks 和模型服務的帳號。執行 `as_refresh python3 -I -B scripts/depositarai.py withdrawals "$REFRESH_CONFIG" list` 時，[手動移除的資料集](operations/withdraw-a-dataset.md)會標示為 `manual`，請向對方問清楚移除的原因。
+3. **停用原有的存取權限。** 刪除對方的其他帳號和 SSH 金鑰。kubeconfig 的複本最長一年內仍然有效，因此須[關閉 6443 連接埠](operations/install.md#close-the-ports)，不讓其他機器連線。接著更換[模型服務的金鑰](operations/models.md#replace-the-key-of-a-model-service)和 [ping key](operations/alarms-by-e-mail.zh-TW.md#change-the-ping-key)。如果對方持有某個 CA 的私鑰，也要[更換這個 CA](operations/certificates.md#replace-a-ca)。
+4. **[修改](operations/release.md#change-a-setting) `operator.email`。** 只有在原本填寫對方的信箱時才需要。
+5. **確認你能獨自操作。** 執行 `site`，再取得並歸還站台鎖。隔天早上[查看四項檢查](operations/alarms.zh-TW.md#read-both-checks)。
+
+<!-- English: 948d0173dc72 -->

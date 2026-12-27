@@ -30,26 +30,38 @@ Without another choice, `install` calls both `SITE_NAMESPACE` and `HELM_RELEASE`
 Kubernetes writes what each part prints into files on the disk. Questions can be among it, so
 these files have to stay small, and a full one has to be gone after two days:
 
-1. Tell k3s how large the files may get, and restart it:
+1. Print the settings of the machine. Keep this terminal open, because you compare them after the
+    restart.
 
     ```sh
-    sudo tee -a /etc/rancher/k3s/config.yaml <<'YAML'
-    kubelet-arg:
+    settings() {
+      node=$(kubectl get nodes -o 'jsonpath={.items[0].metadata.name}')
+      kubectl get --raw "/api/v1/nodes/$node/proxy/configz" |
+        jq '.kubeletconfig | {cpuManagerPolicy, reservedSystemCPUs,
+          cpuManagerPolicyOptions, cgroupRoot, seccompDefault,
+          containerLogMaxSize, containerLogMaxFiles}'
+    }
+    settings
+    ```
+
+2. Write the limits into a file of their own and restart k3s. The `+` adds them to the arguments that
+    stand in other files. Without it, they would replace those, so write it in every later file too.
+
+    ```sh
+    sudo install -d -m 0755 /etc/rancher/k3s/config.yaml.d
+    file=/etc/rancher/k3s/config.yaml.d/90-log-limits.yaml
+    sudo tee "$file" <<'YAML'
+    kubelet-arg+:
       - container-log-max-size=10Mi
       - container-log-max-files=3
     YAML
     sudo systemctl restart k3s
     ```
 
-2. Check that Kubernetes has read it. **Go on only if** you see `10Mi` and `3`:
+3. Run `settings` again. **Go on only if** the first five values are the same as before and the two
+    limits are `10Mi` and `3`.
 
-    ```sh
-    node=$(kubectl get nodes --output 'jsonpath={.items[0].metadata.name}')
-    kubectl get --raw "/api/v1/nodes/$node/proxy/configz" |
-      jq '.kubeletconfig | {containerLogMaxSize, containerLogMaxFiles}'
-    ```
-
-3. Turn on the timer that deletes the older files. The line with `sed` writes the namespace of your
+4. Turn on the timer that deletes the older files. The line with `sed` writes the namespace of your
     site into it. If your monitoring runs in a namespace of its own, for example `metrics`, first
     replace the test `-path …` in the service with these two:
 
@@ -66,9 +78,9 @@ these files have to stay small, and a full one has to be gone after two days:
     sudo systemctl enable --now depositarai-k3s-expiry.timer
     ```
 
-4. Try it once. Let a Pod in a namespace for tests write more than 30 MB, and look into
+5. Try it once. Let a Pod in a namespace for tests write more than 30 MB, and look into
    `/var/log/pods`. There may be three files at most. Then delete the Pod.
-5. A day later, [see that the timer has run](visitor-data.md#see-that-it-is-deleted) and has left no
+6. A day later, [see that the timer has run](visitor-data.md#see-that-it-is-deleted) and has left no
    old file. Then write `logCleanupConfirmed: true` into your settings. The privacy page promises
    that old logs are deleted every day, so the chart accepts no entry without this.
 
@@ -174,6 +186,7 @@ has passed, nobody may come in, and nothing may collect logs except for the test
 2. [Set up the machine in front](machine-in-front.md#set-up-the-machine). It shows a maintenance
    page until you take it off after the last checks.
 3. [Search like a visitor](machine-in-front.md#search-like-a-visitor).
+4. [Write down the settings](visitor-data.md#what-was-in-force) that the privacy page shows now.
 
 **Stop if** one step doesn't end as it should. [Close the entry](alarms.md#close-or-limit-the-entry)
 says how you shut visitors out again.

@@ -98,7 +98,7 @@ it goes on where it was. If it stops with the same message, look here:
 | `Kubernetes didn't store the …` | The line above it says why. For a Secret there is no such line, because the answer of Kubernetes can contain the passwords. `kubectl auth can-i create secrets --namespace "$SITE_NAMESPACE"` must say `yes`, and `kubectl get --raw /readyz` must say `ok`. Then start again. |
 | `the metadata couldn't be copied` | The word after it is a code. [The catalog](../reference/catalog.md#if-the-download-fails) says what to do. |
 | `no good Helm revision for the refreshed site` | Helm has no state of this site that worked. [Make the catalog anew](update-the-site.md#make-the-catalog-anew). |
-| `the release failed` | The lines above it say why. Look for them [in the next table](#a-release-refuses-to-start). If Helm had already begun, [How it ended](release.md#how-it-ended) explains the result. |
+| `the release failed` | The lines above it say why. Look for them [in the next table](#a-release-refuses-to-start). If Helm had already begun, [How it ended](release.md#how-it-ended) explains the result. With `refresh binding update failed`, the new version already runs, so start `install` again to finish. |
 | `helm … failed`, `kubectl … failed` | The line above it says why. After `certificate has expired` or `You must be logged in to the server`, [renew the certificates](update-the-site.md#renew-the-certificates). After `connection refused`, start Kubernetes with `sudo systemctl start k3s`. For `Check the Kubernetes certificate`, check the certificate and its issuer. For `timed out waiting` or `context deadline exceeded`, check the Pods. If Helm gives no cause, check the cluster and the settings. |
 | `returned non-zero exit status` | A download or another program failed. The lines above it say why. |
 | `No such file or directory` | The message names a file or a program. If it is a program such as `helm`, [set the names](install.md#set-the-names) in this shell. If it is the folder of the site, [create it](install.md#install-kubernetes). |
@@ -140,7 +140,8 @@ The test of a model can also fail because of its reply:
 ### The folder of a site on a new Kubernetes
 
 The folder remembers its cluster. After you have installed Kubernetes again, the folder and the new
-cluster don't know each other. First see what the namespace has:
+cluster don't know each other. If the folder has a `refresh.json`, [rebuild the site in an empty
+folder](recovery.md#rebuild-from-empty-storage). Otherwise, first see what the namespace has:
 
 ```sh
 kubectl --namespace "$SITE_NAMESPACE" get all,configmaps,secrets,persistentvolumeclaims
@@ -151,12 +152,13 @@ keys of your models. Otherwise somebody else uses this namespace, and you need a
 next command lets the folder take the namespace without this check:
 
 ```sh
-printf new > "$REFRESH_ROOT/mark"
+printf new > "${REFRESH_ROOT:?}/mark"
 ```
 
 ## A release refuses to start
 
-Nothing has changed, and the site runs on.
+With these messages, the version from before runs on. If the output also has `refresh binding update
+failed`, the new version already runs. Then follow [How it ended](release.md#how-it-ended).
 
 | The output names | What it means | What to do |
 | --- | --- | --- |
@@ -199,7 +201,7 @@ error page. A program gets JSON with `error.code`:
 | 403 `challenge_required` | Browser check | The browser hasn't passed the check yet. The page does this by itself, but a program can't. |
 | 403 `forbidden` | Listener on the host | It doesn't accept the [machine in front of the site](machine-in-front.md). Compare its certificate and its address with `clientFingerprints` and `frontMachineCIDR` in `entry.proxy`. |
 | 421 `misdirected_request` | Any | Somebody asked for another host name than the one in `entry.origin`. |
-| 429 `rate_limited`, or 429 without a code | Browser check, or the machine in front | Too many requests at once from one address. `retry_after_seconds` says how long to wait. |
+| 429 `rate_limited`, or 429 without a code | Browser check, or the machine in front | Too many requests at once from one address. The `Retry-After` header says how long to wait. |
 | 404 `not_found` | Any | There is no page at this address. Nothing is broken. |
 | 429 `guest_quota_exceeded`, `pool_quota_exceeded`, `global_quota_exceeded` | Quotas | Too many searches in this hour. See [which limit it was](#a-quota-is-used-up). |
 | 429 `quota_exceeded` | Quotas | Too many new conversations [in this hour](#a-quota-is-used-up). |
@@ -222,7 +224,7 @@ reference](../reference/api.md#when-it-fails).
 | `pool_quota_exceeded` (later `network_quota_exceeded`) | Everybody in the same network, for example a school | 60 | `quota_per_network` |
 | `global_quota_exceeded` | All visitors together | 300 | `quota_global` |
 
-Use `retry_after_seconds` in the answer. Each counter resets at the end of its own window.
+Wait as long as the `Retry-After` header says. Each counter resets at the end of its own window.
 For example, a visitor's searches can reset every half hour and the network's every hour.
 
 **New conversations have their own limits.** The code is `quota_exceeded` for all three.

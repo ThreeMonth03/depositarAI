@@ -1,7 +1,8 @@
 # Update, change or remove the site
 
 This page is for a site that the command [`install`](install.md) made. Before you use the commands
-here, [set the names](install.md#set-the-names).
+here, [set the names](install.md#set-the-names). If other people use your site, also do [what comes
+before each change](../operations.md#before-you-change-the-site).
 
 ## Change a setting
 
@@ -19,17 +20,17 @@ Change `~/my-site/site.yaml`. What comes next depends on the setting:
 such as `v0.1.0`, or nothing if the site runs a version between two releases:
 
 ```sh
-cd ~/depositarAI
-git fetch --tags origin
-commit=$(python3 scripts/depositarai.py site --json | jq -er .commit)
+cd ~/depositarAI &&
+git fetch --tags origin &&
+commit=$(python3 scripts/depositarai.py site --json | jq -er .commit) &&
 git tag --points-at "$commit" --list 'v*'
 ```
 
 ## Keep what runs now
 
-Do this before each new version. It copies your settings and notes the commit, so that you can [go
-back](#go-back-to-the-version-before). **Stop if** `git rev-parse HEAD` isn't the commit that the site
-runs:
+Do this before each new version, and before you change a setting. It copies your settings and notes
+the commit, so that you can [go back](#go-back-to-the-version-before). **Stop if** `git rev-parse
+HEAD` isn't the commit that the site runs:
 
 ```sh
 backup=$(mktemp -d "$HOME/my-site-before.XXXXXXXX") &&
@@ -47,16 +48,18 @@ Only the newest release gets security fixes. First [keep what runs now](#keep-wh
 this takes the newest release, or `main` until there is a first one, and installs it:
 
 ```sh
-cd ~/depositarAI
-git fetch --tags origin
+cd ~/depositarAI &&
+git fetch --tags origin &&
 version=$(git for-each-ref --sort=-version:refname \
   --format='%(refname)' refs/tags |
-  sed -nE '/^refs\/tags\/v[0-9]+\.[0-9]+\.[0-9]+$/p' | sed -n '1p')
-git switch --detach "${version:-refs/remotes/origin/main}"
-bash scripts/operations/k3s-release-tools.sh ~/depositarai-tools
+  sed -nE '/^refs\/tags\/v[0-9]+\.[0-9]+\.[0-9]+$/p' | sed -n '1p') &&
+git switch --detach "${version:-refs/remotes/origin/main}" &&
+bash scripts/operations/k3s-release-tools.sh ~/depositarai-tools &&
 python3 scripts/depositarai.py install --check ~/my-site &&
-  python3 scripts/depositarai.py install ~/my-site/site.yaml
+python3 scripts/depositarai.py install ~/my-site/site.yaml
 ```
+
+If visitors use your site, then [write down the settings](visitor-data.md#what-was-in-force).
 
 If you already get alarms by e-mail, [replace the two old checks](alarms-by-e-mail.md#set-it-up),
 keep the existing Secret and go straight from step 2 to the monitoring upgrade in step 5.
@@ -118,8 +121,9 @@ version you want back. Follow steps 1 and 2, then choose the catalog in step 3.
 
 4. Set `backup` to the folder you wrote down before the upgrade. Copy the settings and
    set `refresh: {enabled: false}` in the copy so the timers stay off.
-   If the listener stays open, check the old version’s `deploy/k3s/chart/values.yaml`.
-   Only if its `refresh` section mentions `withdrawals: manual`, add that line
+   If the listener stays open, look at the settings of the old version. This shows them in your
+   checkout: `git show "$(cat "${backup:?}/commit"):deploy/k3s/chart/values.yaml"`
+   Only if the `refresh` section there mentions `withdrawals: manual`, add that line
    under `refresh` in the copy. In both cases, remove withdrawn datasets by hand.
 
     ```sh
@@ -138,7 +142,8 @@ version you want back. Follow steps 1 and 2, then choose the catalog in step 3.
       python3 scripts/depositarai.py install "${work:?}/site/site.yaml"
     ```
 
-**It worked if** the last lines say `The site runs`, and a search gives results.
+**It worked if** the last lines say `Site: reachable (web and web-nginx ready)`, and a search gives
+results.
 If you showed a maintenance page, [take it off](release.md#take-the-page-off). Otherwise,
 open the way in again. Give back the lease with `exec 8<&-`.
 Leave both timers off until you have a corrected version. Nothing takes datasets out of the search then that are no
@@ -184,13 +189,17 @@ one year. Without valid ones, the search finds nothing. These commands renew all
 they have already ended. The site doesn't answer for some minutes.
 
 ```sh
-sudo systemctl stop k3s
-sudo k3s certificate rotate
-sudo systemctl start k3s
-sudo install -m 0600 -o "$(id -un)" /etc/rancher/k3s/k3s.yaml ~/.kube/config
-cd ~/depositarAI
+sudo systemctl stop k3s &&
+sudo k3s certificate rotate &&
+sudo systemctl start k3s &&
+sudo install -m 0600 -o "$(id -un)" /etc/rancher/k3s/k3s.yaml ~/.kube/config &&
+cd ~/depositarAI &&
 python3 scripts/depositarai.py install ~/my-site/site.yaml
 ```
+
+If the second command fails, k3s is still off. Start it with the third one, and read the message. The
+[listener and the public address](machine-in-front.md#renew-the-certificates) have certificates of
+their own.
 
 ## Make the catalog anew
 
@@ -200,26 +209,29 @@ stop the refresh, remove the programs and the index, copy the metadata, and comp
 again. Nobody can search until they have ended. [Set the names](install.md#set-the-names) first:
 
 ```sh
-systemctl --user stop 'depositarai-k3s-*'
-helm uninstall "$HELM_RELEASE" --namespace "$SITE_NAMESPACE"
-kubectl --namespace "$SITE_NAMESPACE" delete deployments,pods --all
-sudo rm -rf "${REFRESH_ROOT:?}"/{index/*,cache,catalog.json,refresh.json}
-cd ~/depositarAI
+systemctl --user stop 'depositarai-k3s-*' &&
+helm uninstall "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" --ignore-not-found &&
+kubectl --namespace "$SITE_NAMESPACE" delete deployments,pods --all &&
+sudo rm -rf "${REFRESH_ROOT:?}"/{index/*,catalog/*,cache,catalog.json,refresh.json} &&
+cd ~/depositarAI &&
 python3 scripts/depositarai.py install ~/my-site/site.yaml
 ```
+
+If only `install` fails, repair the cause and start it alone again. After any other failure, run all
+of them again.
 
 The list of the datasets that you have [taken out by hand](withdraw-a-dataset.md) is
 kept, so these stay out.
 
 ## Remove the site
 
-This deletes everything for good, also the passwords and the catalog. [Set the
+This deletes the site for good, also the passwords and the catalog. [Set the
 names](install.md#set-the-names) of the site that you want to remove.
 
 ### See that the names are right
 
 ```sh
-kubectl get namespace --selector "depositarai-folder=$(cat "$REFRESH_ROOT/mark")"
+kubectl get namespace --selector "depositarai-folder=$(cat "${REFRESH_ROOT:?}/mark")"
 ```
 
 **Go on only if** it shows the namespace that you have set. Otherwise the folder belongs to
@@ -230,14 +242,17 @@ another site.
 If another disk is mounted at the folder `models`, unmount it first, or you lose the models on it.
 
 ```sh
-systemctl --user stop 'depositarai-k3s-*'
-rm -f ~/.config/systemd/user/{,timers.target.wants/}depositarai-k3s-*
-systemctl --user daemon-reload
-kubectl delete namespace "$SITE_NAMESPACE"
+systemctl --user stop 'depositarai-k3s-*' &&
+rm -f ~/.config/systemd/user/{,timers.target.wants/}depositarai-k3s-* &&
+systemctl --user daemon-reload &&
+kubectl delete namespace --ignore-not-found "${SITE_NAMESPACE:?}" &&
 kubectl delete persistentvolume --ignore-not-found \
-  "$SITE_NAMESPACE"-{models,catalog,cache,dictionary,index,sessions,quota}
-sudo rm -r "$REFRESH_ROOT"
+  "$SITE_NAMESPACE"-{models,catalog,cache,dictionary,index,sessions,quota} &&
+sudo rm -r "${REFRESH_ROOT:?}" &&
 rm -f ~/model-key.txt
 ```
+
+The monitoring, the machine in front, your backups and the keys at other services stay. [Take them
+away too](visitor-data.md#take-a-part-away-for-good), and revoke the keys.
 
 To remove Kubernetes too, run `k3s-uninstall.sh`.

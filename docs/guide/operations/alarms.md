@@ -125,7 +125,7 @@ shows how to read the log.
 | `refresh_failed` | The last run failed, or it waits for you. The table that you have just read has the reasons. |
 | `refresh_catalog_file_failed` | The refresh couldn't write the [file for downloads](nightly-refresh.md#offer-the-catalog-as-a-file). It tries again every hour. If it goes on, look at the space on the disk. `depositarai site` says since when. |
 | `files_reader_failed`, `files_reader_not_started`, `files_source_refused`, `files_step_failed` | The reading of files has stopped early for three nights. The word after `files_` is the [reason of the last night](nightly-refresh.md#files-of-new-datasets). `depositarai site` says since when. |
-| `refresh_overdue` | No run has ended for 26 hours. This is normal if you turned the timer off last night. Otherwise, look at the timer with `as_refresh systemctl --user list-timers --all`. If its next run isn't at 19:30 UTC, [install it again](release.md#finish). |
+| `refresh_overdue` | No run has ended for 26 hours. This is normal if you turned the timer off last night, and also [after a way back](#dataset-visibility-check-stale) to an older version. Otherwise, look at the timer with `as_refresh systemctl --user list-timers --all`. If its next run isn't at 19:30 UTC, [install it again](release.md#finish). If `install` made your site, start `install` again instead. |
 | `refresh_stale` | No run has worked for 50 hours. Read `reason` of each night. |
 | `refresh_unavailable` | The file with the result is missing or damaged. If the log says `k3s_refresh_status_write_failed`, the refresh couldn't write it. See that [its folder](nightly-refresh.md#the-folder-for-the-result) belongs to the account of the refresh. |
 
@@ -345,13 +345,29 @@ kubectl --namespace "$SITE_NAMESPACE" logs --since 30m --tail=-1 \
 
 | Reason | What it means, and what to do |
 | --- | --- |
-| `BackendTimeout`, `BackendFailure`, `TimeoutError` | The model doesn't answer. |
+| `BackendTimeout`, `BackendFailure`, `TimeoutError` | The model doesn't answer, or the search waited too long for its turn at the model. See below which one it is. |
 | `waiting line full`, `waited too long`, `BackendBusy` | Too many people search at once. It ends by itself. |
 | `client already admitted`, `network already waiting` | One visitor or one network sent several searches at once. It ends by itself. |
 | `unreadable reply`, `refinement without a change`, `topic from elsewhere`, `refused beside titles` | The model answers, but the search can't use its plan. If you have just changed the model or its settings, go back to the ones before. |
 | Any other | Read the whole lines, and don't restart anything yet. |
 
-**Only if the model doesn't answer, and it runs in your cluster,** delete its Pod. The cluster starts
+**Before you restart a model, see whether its calls still end.** Search for something yourself. Then
+list the last searches that asked the answer model, the newest one at the bottom. Each line has the
+result, the wait for the model, and the time that it worked, both in milliseconds. A search that was
+cut off can lack a time:
+
+```sh
+kubectl --namespace "$SITE_NAMESPACE" logs --since 10m --tail=-1 \
+  --selector app.kubernetes.io/component=conversation-api |
+  jq -Rr 'fromjson? | select(.event == "turn" and .source == "api" and .model_calls.planner)
+    | [.status, .model_calls.planner.queue_ms, .model_calls.planner.service_ms] | @tsv' | tail
+```
+
+If one of the last lines begins with `ok`, the model still answers, and too many people search at
+once. Don't restart it. If all of them begin with `degraded`, also the one of your own search, the
+model doesn't answer.
+
+**Only then, and only if the model runs in your cluster,** delete its Pod. The cluster starts
 a new one. Until the model is in the GPU again, all searches show plain results for some minutes, so
 this does harm if the model is well:
 
@@ -436,8 +452,20 @@ unit=depositarai-k3s-visibility.service
 sudo journalctl --since "6 hours ago" _SYSTEMD_USER_UNIT=$unit + USER_UNIT=$unit
 ```
 
-If the source doesn't answer, wait. If the log has nothing from the last two hours, the timer is
-off. This turns it on:
+If the source doesn't answer, wait. If the log has nothing from the last two hours, the timer is off,
+perhaps on purpose. Whoever [goes back to an older version](release.md#go-back) turns off the timers
+of the refresh and of this check, and they stay off until a corrected version runs. So look at both
+first:
+
+```sh
+as_refresh systemctl --user is-enabled depositarai-k3s-{refresh,visibility}.timer
+```
+
+**If both are `disabled`,** ask the person who released last. After a way back, don't turn them on.
+[Take datasets out by hand](withdraw-a-dataset.md) until the corrected version runs. The alarm stays
+until then.
+
+**If nobody has gone back,** this turns the timer on:
 
 ```sh
 as_refresh systemctl --user enable --now depositarai-k3s-visibility.timer

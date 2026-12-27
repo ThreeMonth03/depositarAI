@@ -236,8 +236,8 @@ A program checks each explanation before it is shown:
   can support a county name.
 
 The text of a record can influence the summary, because the model reads it. And the
-program can't tell whether a true number describes the right thing. So the page asks the
-reader to check the original record before quoting.
+program can't tell whether a true number describes the right thing, or whether "more than" is
+true. So the page asks the reader to check the original record before quoting.
 
 ### Why a sentence is missing
 

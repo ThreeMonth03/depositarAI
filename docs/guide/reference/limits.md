@@ -111,9 +111,10 @@ the same time:
 | Browser check, the catalog file | 2 per minute, 2 more at once, 1 at the same time | 4 at the same time |
 | Quotas (APISIX), requests to the API | 10 per second, 40 at once, from one network | |
 
-The website server works on 32 requests at a time. A search may take 130 seconds, and
-each part outside waits ten seconds longer than the one behind it. A request may have
-4 KiB, and its headers two places of 8 KiB.
+The website server works on 32 requests at a time. The proxy right in front of it waits
+127 seconds for a reply. Each proxy further out waits a little longer, the outermost
+140 seconds, so that a visitor sees the error of the part that failed. The page itself waits
+145 seconds. A request may have 4 KiB, and its headers two places of 8 KiB.
 
 ## Limits that you can change
 
