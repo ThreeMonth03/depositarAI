@@ -707,6 +707,21 @@ def test_changed_source_refused_before_writes(
     assert saved.read_bytes() == before and len(machine.releases) == count
 
 
+def test_install_rejects_an_old_record_even_on_the_same_slot(
+    machine, folder, refresh_config
+):
+    installed(refresh_config)
+    service = machine.objects["service", "conversation-api"]
+    service["metadata"]["annotations"] = {
+        "depositar.ai/catalog-switch": "newer"
+    }
+    before = (folder / STATE).read_bytes()
+    as_new(machine)
+    error = refused(refresh_config, machine)
+    assert "k3s_refresh_journal_mismatch" in error
+    assert (folder / STATE).read_bytes() == before
+
+
 def test_update_checks_the_serving_catalog_before_preparing_the_site(
     machine, folder, refresh_config
 ):

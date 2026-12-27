@@ -42,6 +42,8 @@ from depositarai.operations.deployment.refresh.record import (
     STATE,
     RefreshStateError,
     first_state,
+    read_record,
+    require_current,
 )
 from depositarai.operations.deployment.release import refresh_binding, settings
 from depositarai.operations.deployment.release.commands import (
@@ -128,7 +130,7 @@ def install(file: Path, support: Support):
         # The site then has its catalog from the nightly refresh.
         has_refresh_journal = (folder / STATE).exists()
         manifest = values["identity"]["embeddingManifest"] or MODEL_DIGEST
-        _check_source(folder, has_refresh_journal, manifest)
+        _check_source(folder, lock if has_refresh_journal else None, manifest)
         made, restart = _prepare(
             folder, values, files, services, has_refresh_journal
         )
@@ -302,18 +304,18 @@ def _whole(
     }
 
 
-def _check_source(folder: Path, has_journal: bool, manifest: str):
+def _check_source(folder: Path, journal_fd: int | None, manifest: str):
     """Keep the hourly check on the same source as the serving catalog."""
     saved = catalog.read(folder, nightly.SETTINGS)
     record = catalog.read(folder, catalog.RECORD)
     expected = os.environ.get("DEPOSITAR_SITE", "")
     sources = []
-    if saved and (has_journal or record):
+    if saved and (journal_fd is not None or record):
         sources.append(saved.get("environment", {}).get("DEPOSITAR_SITE"))
     if record and "site" in record:
         sources.append(record["site"])
     _require(
-        not has_journal or saved,
+        journal_fd is None or saved,
         "Check refresh-settings.json before installing.",
     )
     _require(
@@ -325,8 +327,13 @@ def _check_source(folder: Path, has_journal: bool, manifest: str):
         "#make-the-catalog-anew before installing.",
     )
 
-    if has_journal:
-        active = refresh_binding.served_by_refresh(folder)
+    if journal_fd is not None:
+        state = read_record(journal_fd)
+        active = refresh_binding.active_record(state)
+        service = _get("service", API)
+        if not service:
+            raise RefreshStateError("k3s_refresh_journal_mismatch")
+        require_current(state, service)
         refresh_binding.require_embedding(active, manifest)
     elif record:
         refresh_binding.require_embedding(record, manifest)

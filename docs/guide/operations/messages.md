@@ -124,9 +124,9 @@ it goes on where it was. If it stops with the same message, look here:
 | `the machine isn't prepared for the nightly refresh` | Type the last two commands of [Install Kubernetes](install.md#install-kubernetes), and start again. |
 | `another site here has the nightly refresh` | Only one site of a machine can have it. For the others, write `refresh: {enabled: false}`. If the other site is gone, turn its timers off with `systemctl --user disable --now depositarai-k3s-{refresh,visibility}.timer`, and start again. |
 | `invalid public metadata cache marker` | The part `site` of your settings has changed. [Make the catalog anew](update-the-site.md#make-the-catalog-anew). |
-| `the timers of the refresh don't start` | The site runs, but without a refresh at night. The lines above the message say why. After you have repaired it, start `install` again. |
+| `the timers of the refresh don't start` | Check both timers. The site may already run the new version. Read the lines above, repair the cause and start `install` again. Until the hourly check runs, [take datasets out yourself](withdraw-a-dataset.md). |
 | `the timer stays off until a comparison result names …` | The new version computes the vectors with another program than the one that made your index. A refresh would mix both, so it stays off. [Make the catalog anew](update-the-site.md#make-the-catalog-anew) when nobody needs the search for some hours. |
-| `k3s_refresh_journal_missing` | [Put the newest copy of `refresh.json` back](recovery.md#the-record-is-lost-or-old). |
+| `k3s_refresh_journal_missing`, `k3s_refresh_journal_mismatch` | [Put the newest copy of `refresh.json` back](recovery.md#the-record-is-lost-or-old). Check the slot and the Service. A new cluster needs a [new folder](recovery.md#rebuild-from-empty-storage). |
 | Any other message | We didn't expect it. [Tell us](https://github.com/ThreeMonth03/depositarAI/issues) what the last lines say. |
 
 The test of a model can also fail because of its reply:
