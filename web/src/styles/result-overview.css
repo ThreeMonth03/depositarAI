@@ -1,5 +1,6 @@
 .overview {
-  /* Reserve room for the closed summary and footer to keep cards in place. */
+  /* Reserve room for the warning, the closed summary and the footer, to keep
+     the cards in place. */
   --overview-lines: 4;
   --overview-footer: 5.5rem;
   margin-block: var(--space-2) var(--space-4);
@@ -74,7 +75,7 @@
   padding-block-start: var(--space-2);
 }
 
-.overview-footer > :is(.answer-feedback, .overview-note) {
+.overview-footer > .answer-feedback {
   margin: 0;
   padding: 0;
   border: 0;
@@ -132,5 +133,6 @@
 }
 
 .overview-note {
+  margin: 0 0 var(--space-2);
   font-size: var(--text-sm);
 }

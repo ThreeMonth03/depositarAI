@@ -107,12 +107,10 @@ function OverviewFooter({
   overview,
   cards,
   onRetry,
-  showNote,
 }: {
   overview: OverviewView;
   cards: Card[];
   onRetry?: () => void;
-  showNote: boolean;
 }) {
   const m = useMessages();
   const left = useRetryCountdown(
@@ -132,7 +130,6 @@ function OverviewFooter({
   if (overview.state !== "failed")
     return (
       <div className="overview-footer">
-        {showNote && <p className="overview-note">{m.overviewNote}</p>}
         <AnswerFeedback />
         {overview.state === "ready" && (
           <CopyButton summary={summaryText(overview.sentences, cards)} />
@@ -226,6 +223,7 @@ export function OverviewPanel({
         data-expanded={expanded}
         data-absent={overview.state === "failed" && !overview.retry}
       >
+        {showNote && <p className="overview-note">{m.overviewNote}</p>}
         {overview.state === "loading" && <Loading stop={overview.stop} />}
         {overview.state === "ready" && (
           <>
@@ -302,7 +300,6 @@ export function OverviewPanel({
               onRetry();
             })
           }
-          showNote={showNote}
         />
       </div>
     </section>

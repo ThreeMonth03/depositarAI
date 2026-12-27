@@ -92,7 +92,7 @@ for (const [size, viewport] of Object.entries({
     const notHelpful = feedback.getByRole("button", { name: "沒幫助" });
     await expect(feedback).toContainText("這次結果有幫助嗎？");
     await expect(
-      overview.locator(".overview-note + .answer-feedback"),
+      overview.locator(".overview-footer > .answer-feedback"),
     ).toBeVisible();
     await expect(metadata.getByLabel(/^資料涵蓋時間：/)).toBeVisible();
     await expect(irrelevant).toHaveText("回報不相關");
