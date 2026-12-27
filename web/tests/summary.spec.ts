@@ -123,6 +123,15 @@ test("the copied sources use full ranks once and only safe URLs", () => {
   );
 });
 
+test("a copied source needs a dataset page at the start of its URL", () => {
+  const cards = sampleCards(1);
+  cards[0].url =
+    "https://example.test/?next=" + getSiteAddress() + "/dataset/a";
+  const copied = summaryText([{ text: "Rivers.", sources: [1] }], cards);
+  expect(copied).not.toContain(cards[0].url);
+  expect(copied).toContain(cards[0].title);
+});
+
 test("blank source titles and the warning follow the page language", async () => {
   const previous = getLocale();
   const cards = sampleCards(2);

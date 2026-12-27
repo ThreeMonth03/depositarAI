@@ -2,10 +2,43 @@ import type { Page, Route } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import type { Card } from "../src/api/endpoints";
+import { ApiError } from "../src/api/errors";
+import { newAttempt, retryFor } from "../src/search/attempt";
 import { expandedResults, selectTurns } from "../src/search/turn-views";
 import { pauseClock, privateAccess } from "./access-fixture";
 import { ask, pressEnter, searchEnded, submitWithEnter } from "./ask";
 import { fixture, reply, results, sampleCards } from "./english-fixture";
+
+test("a retry keeps the limit chosen before the map changed", () => {
+  const edit = {
+    op: "add",
+    value: { group: "place", area: "county:63000" },
+  } as const;
+  const map = newAttempt("water", [], { edit });
+  expect(map.topK).toBe(20);
+  const first = newAttempt("water", [], {});
+  const retry = retryFor(
+    [],
+    { ...first, id: "1", traceGeneration: 0, session: null },
+    new Error("lost"),
+  );
+  const selected = newAttempt("water", [], { retry: retry!.query, edit });
+  expect(selected.topK).toBe(10);
+});
+
+test("a gateway failure without a code cannot confirm a failed turn", () => {
+  const attempt = {
+    ...newAttempt("water", [], {}),
+    id: "1",
+    traceGeneration: 0,
+    session: null,
+  };
+  const unknown = new ApiError(503, "unavailable");
+  unknown.hasErrorCode = false;
+  expect(retryFor([], attempt, unknown)?.query.confirmedFailure).toBe(false);
+  const refused = new ApiError(503, "upstream_unavailable");
+  expect(retryFor([], attempt, refused)?.query.confirmedFailure).toBe(true);
+});
 
 test("stopping a repeat leaves the earlier summary quiet", () => {
   const locale = "en" as const;
@@ -43,11 +76,11 @@ test("a smaller list can still add a dataset", () => {
 });
 
 test("a weak map card can leave a strong result for Load more", () => {
-  const cards = sampleCards(10);
   const view = (
     more_relevant: boolean | undefined,
     requestedTopK = 10,
     relevant_count: number | null = 9,
+    cards = sampleCards(10),
   ) =>
     selectTurns([
       {
@@ -70,6 +103,7 @@ test("a weak map card can leave a strong result for Load more", () => {
   expect(view(true)).toBe(true);
   expect(view(false)).toBe(false);
   expect(view(true, 20)).toBe(false);
+  expect(view(true, 10, 9, sampleCards(11))).toBe(false);
   expect(view(undefined)).toBe(false);
   expect(view(undefined, 10, null)).toBe(true);
   expect(view(undefined, 10, 10)).toBe(true);

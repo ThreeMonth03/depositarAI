@@ -1,16 +1,18 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
+import { requestAccess, safePublisherUrl } from "../src/api/endpoints";
 import { ApiError, classifySearchError } from "../src/api/errors";
 import { fetchApi } from "../src/api/http";
 import { decodeReply, sendTurn } from "../src/api/turn";
-import { localize } from "../src/locale";
+import { getSiteAddress, localize } from "../src/locale";
 import en from "../src/locale-en";
 import zhTW from "../src/locale-zh-tw";
 import {
   activeAlert,
   anonymousAccess,
   newSession,
+  privateAccess,
   rejectedReply,
   submitRivers,
 } from "./access-fixture";
@@ -252,6 +254,78 @@ test("the search limit gives one retry instruction in each language", () => {
         expect(chinese).toContain("Example");
       }
     }
+  }
+});
+
+test("a session read stays fresh and stops with the visitor", async () => {
+  const original = globalThis.fetch;
+  const controller = new AbortController();
+  let sent: RequestInit | undefined;
+  globalThis.fetch = async (_, options) => {
+    sent = options;
+    return Response.json({});
+  };
+  try {
+    await fetchApi(
+      "/api/session",
+      undefined,
+      "session",
+      "GET",
+      5000,
+      undefined,
+      controller.signal,
+    );
+    expect(sent).toMatchObject({ cache: "no-store", redirect: "error" });
+    controller.abort();
+    expect(sent?.signal?.aborted).toBe(true);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("a fractional retry hint takes precedence over the body", async () => {
+  const original = globalThis.fetch;
+  globalThis.fetch = async () =>
+    Response.json(
+      { error: { code: "busy", retry_after_seconds: 1 } },
+      { status: 429, headers: { "Retry-After": "2.1" } },
+    );
+  try {
+    await expect(
+      fetchApi("/api/turn", {}, undefined, "POST", 5000),
+    ).rejects.toMatchObject({ retryAfterSeconds: 3 });
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("an unavailable session store requires a new search", () => {
+  const error = new ApiError(503, "session_store_unavailable");
+  expect(classifySearchError(error, anonymousAccess, true).recovery).toBe(
+    "reset",
+  );
+});
+
+test("a publisher link must start at the catalog", () => {
+  const publisher = getSiteAddress() + "/organization/river-center";
+  expect(safePublisherUrl(publisher)).toBe(publisher);
+  expect(
+    safePublisherUrl("https://example.test/?next=" + publisher),
+  ).toBeUndefined();
+});
+
+test("access cannot mix a private identity and guest limits", async () => {
+  const original = globalThis.fetch;
+  try {
+    for (const access of [
+      { ...privateAccess, principal: { kind: "private", id: "a".repeat(64) } },
+      { ...anonymousAccess, limits: { turns: null, window_seconds: 3600 } },
+    ]) {
+      globalThis.fetch = async () => Response.json(access);
+      await expect(requestAccess()).rejects.toThrow("invalid_access_response");
+    }
+  } finally {
+    globalThis.fetch = original;
   }
 });
 

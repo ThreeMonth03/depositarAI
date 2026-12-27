@@ -205,6 +205,26 @@ test("cancelling a hidden retry removes its listener", async () => {
   }
 });
 
+test("a retry that would use the whole budget never starts", async () => {
+  const clock = performance.now;
+  const waits: unknown[] = [];
+  performance.now = () => 0;
+  try {
+    const refusal = new ApiError(429, "busy", 1);
+    const pending = retryWhileBusy(
+      () => Promise.reject(refusal),
+      () => true,
+      1,
+      (wait) => waits.push(wait),
+      1000,
+    );
+    await expect(pending).rejects.toBe(refusal);
+    expect(waits).toEqual([]);
+  } finally {
+    performance.now = clock;
+  }
+});
+
 test("a busy search respects the full retry hint", async () => {
   const controller = new AbortController();
   const waits: number[] = [];

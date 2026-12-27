@@ -89,6 +89,15 @@ test("a replay keeps the original choice even after consent changes", () => {
       expect(newAttempt(replay.query, [], { replay }, !capture)).toMatchObject({
         capture,
       });
+      if (capture) {
+        const key = "depositar.verification.query";
+        const earlier = { ...replay, consentVersion: "search-trace-v3" };
+        saved.set(key, JSON.stringify(earlier));
+        expect(takeVerificationText()).toMatchObject({
+          query: question.query,
+          capture: false,
+        });
+      }
     }
   } finally {
     for (const key of Object.keys(globals)) {

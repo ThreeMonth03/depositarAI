@@ -122,7 +122,7 @@ test("each POST saves only the current lookup before fetch", async () => {
 });
 
 for (const [outcome, expected] of [
-  ["reply", { reply: { version: 1 }, summaryOnRequest: false }],
+  ["reply", { reply: { version: 1 }, summaryOnRequest: true }],
   ["missing", { committedVersion: 1 }],
   ["failed", { uncommitted: "failed" }],
   ["absent", { uncommitted: "unknown" }],
@@ -161,7 +161,9 @@ for (const [outcome, expected] of [
       if (outcome === "failed") return Response.json({ status: "failed" });
       if (outcome === "missing")
         return Response.json({ status: "committed", version: 1 });
-      return Response.json(answer);
+      return Response.json(answer, {
+        headers: { "X-Search-Summary": "manual" },
+      });
     };
     try {
       const saved = await resumeSearch(
@@ -411,6 +413,73 @@ test("an older server returns a first text reply", async () => {
     expect(saved?.searches).toEqual([]);
     expect(saved?.session.version).toBe(1);
     expect(saved?.expiresAt).toBe(expiresAt);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("a reload keeps the full set of possible attempts", () => {
+  const stored = new Map<string, string>();
+  installStorage(stored);
+  try {
+    const handle = {
+      token: "session",
+      expiresAt: Date.now() + 60000,
+      lookup: {
+        version: 1,
+        topK: 10,
+        ids: ["a", "b", "c", "d"].map((id) => id.repeat(32)),
+      },
+    };
+    rememberForReload(handle);
+    expect(readReload(true)).toEqual(handle);
+  } finally {
+    clearStorage();
+  }
+});
+
+test("a reload rejects two searches with the same version", async () => {
+  const original = globalThis.fetch;
+  const search = { version: 1, state: results().state };
+  globalThis.fetch = async () =>
+    Response.json({
+      trace,
+      resume: {
+        version: 1,
+        expires_in: 1200,
+        max_turns: 20,
+        searches: [search, search],
+      },
+    });
+  try {
+    const handle = { token: "session", expiresAt: Date.now() + 60000 };
+    await expect(
+      resumeSearch(handle, new AbortController().signal),
+    ).rejects.toThrow("invalid_session_response");
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("cancelling during the final read discards its answer", async () => {
+  const original = globalThis.fetch;
+  const controller = new AbortController();
+  globalThis.fetch = async () => {
+    controller.abort();
+    return Response.json({
+      trace,
+      resume: {
+        version: 1,
+        expires_in: 1200,
+        max_turns: 20,
+        searches: [{ version: 1, state: results().state }],
+      },
+    });
+  };
+  try {
+    const handle = { token: "session", expiresAt: Date.now() + 60000 };
+    const read = resumeSearch(handle, controller.signal);
+    await expect(read).rejects.toMatchObject({ name: "AbortError" });
   } finally {
     globalThis.fetch = original;
   }

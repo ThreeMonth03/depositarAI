@@ -1,9 +1,32 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
+import { reportInteraction } from "../src/api/endpoints";
 import { privateAccess } from "./access-fixture";
 import { searchEnded } from "./ask";
 import { fixture, reply, results, search } from "./english-fixture";
+
+test("feedback waits for the site's decision on the proof", async () => {
+  const original = globalThis.fetch;
+  const proofs = { answer: "answer", cards: ["first", "second"] };
+  let body: unknown;
+  globalThis.fetch = async (_, init) => {
+    body = JSON.parse(String(init?.body));
+    return Response.json({ error: { code: "unavailable" } }, { status: 503 });
+  };
+  try {
+    const action = {
+      action: "not_relevant",
+      rank: 2,
+      dataset_id: "water-1",
+    } as const;
+    const sent = reportInteraction(action, "session", 3, proofs);
+    await expect(sent).rejects.toMatchObject({ status: 503 });
+    expect(body).toEqual({ ...action, version: 3, proof: "second" });
+  } finally {
+    globalThis.fetch = original;
+  }
+});
 
 async function ask(page: Page, query: string) {
   const turn = page.waitForResponse("**/api/turn");
