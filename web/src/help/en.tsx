@@ -1,6 +1,11 @@
 import { inUnit } from "../duration";
-import { Limit, SearchDuration, Table, Value } from "../page-parts";
-import { linkToSearch } from "../search/question-link";
+import {
+  ExampleLink,
+  Limit,
+  SearchDuration,
+  Table,
+  Value,
+} from "../page-parts";
 import type { HelpFacts } from "./facts";
 import { address, choiceTexts, wholeUnits } from "./facts";
 
@@ -21,14 +26,7 @@ export const usage = (example?: string, literal?: boolean) => ({
           {example ? ", for example:" : "."}
         </p>
       )}
-      {example && (
-        <p className="page-example">
-          <strong>{example}</strong>
-          <a href={linkToSearch(example)} target="_blank" rel="noopener">
-            Use this example
-          </a>
-        </p>
-      )}
+      <ExampleLink question={example} />
       {literal ? (
         <p>
           Above the results, you can choose a period or draw an area on the map.
@@ -257,13 +255,6 @@ export const catalog = (site: string) => ({
           </a>
         </li>
       </ul>
-      <p>
-        To share the catalog, use its{" "}
-        <a href={address.page} target="_blank" rel="noopener">
-          download page
-        </a>
-        .
-      </p>
       <h3>What is in the catalog</h3>
       <p>
         For each dataset, the catalog has the title, the description, the

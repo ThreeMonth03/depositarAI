@@ -4,6 +4,7 @@
 .header-disclosure > summary,
 .trace-close,
 .examples button,
+.page-example a,
 .show-more-results,
 .primary-action,
 .search-anyway,
@@ -19,6 +20,7 @@
 
 .trace-close,
 .examples button,
+.page-example a,
 .show-more-results,
 .search-anyway,
 :where(.state-notice:is(.error, .info)) button:not(.reset) {
@@ -58,6 +60,7 @@
 .locale-toggle:hover,
 .trace-close:hover,
 .examples button:hover:not(:disabled),
+.page-example a:hover,
 .show-more-results:hover:not(:disabled, [aria-disabled="true"]),
 .search-anyway:hover:not(:disabled),
 .state-notice:is(.error, .info) button:not(.reset):hover:not(:disabled) {

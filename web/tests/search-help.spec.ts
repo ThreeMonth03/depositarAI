@@ -206,7 +206,7 @@ test("the help page leads to the catalog file and to its instructions", async ({
   const links = page
     .locator('section[aria-labelledby="catalog"]')
     .getByRole("link");
-  await expect(links).toHaveCount(4);
+  await expect(links).toHaveCount(3);
   await expect(links.nth(1)).toHaveAttribute(
     "href",
     "/skills/ckan-catalog/catalog.py",
@@ -216,16 +216,10 @@ test("the help page leads to the catalog file and to its instructions", async ({
     "href",
     /\/skills\/ckan-catalog\/SKILL\.md$/,
   );
-  await expect(links.last()).toHaveAccessibleName("下載頁面");
-  await expect(links.last()).toHaveAttribute("href", "/catalog");
-  await expect(links.last()).toHaveAttribute("target", "_blank");
   await page.screenshot({
     path: "test-results/ui-preview/help-catalog.png",
     fullPage: true,
   });
-  await page.goto("/help?lang=en#catalog");
-  await expect(links.last()).toHaveAccessibleName("download page");
-  await expect(links.last()).toHaveAttribute("href", "/catalog");
 });
 
 for (const [lang, button] of [
@@ -304,12 +298,12 @@ test("the example opens a search in a new tab, ready to send", async ({
     route.fulfill({ json: privateAccess }),
   );
   await page.goto("/help");
-  const example = page.locator(".page-example");
+  const example = page.locator(".page-example").getByRole("link");
   const opened = page.waitForEvent("popup");
-  await example.getByRole("link").click();
+  await example.click();
   const search = await opened;
   await expect(search.getByRole("textbox", { name: "搜尋或追問" })).toHaveValue(
-    await example.locator("strong").innerText(),
+    await example.innerText(),
   );
   await expect(search.locator(".message")).toHaveCount(0);
 });

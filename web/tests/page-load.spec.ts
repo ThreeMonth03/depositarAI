@@ -182,6 +182,30 @@ test("the notice is in the page while recovery is still loading", async ({
   await expect(page.locator("#root")).toBeEmpty();
 });
 
+// nginx puts this line into the page if the site offers its catalog as a file.
+const catalogLine =
+  '<p class="catalog-download"><a href="/catalog">Download the catalog</a></p>';
+const withCatalogLine = (page: Page) =>
+  page.route("/", async (route) => {
+    const response = await route.fetch();
+    const html = await response.text();
+    expect(html).toContain("<!-- catalog-link -->");
+    await route.fulfill({
+      response,
+      body: html.replace("<!-- catalog-link -->", catalogLine),
+    });
+  });
+
+test("the line for readers without JavaScript stays out of the page", async ({
+  page,
+}) => {
+  await withCatalogLine(page);
+  await page.goto("/");
+  await expect(page.locator(".site-footer")).toBeVisible();
+  await expect(page.locator(".catalog-download")).toHaveCount(1);
+  await expect(page.locator(".catalog-download")).toBeHidden();
+});
+
 test.describe("without JavaScript", () => {
   test.use({ javaScriptEnabled: false });
   test("the page says that it needs JavaScript", async ({ page }) => {
@@ -191,5 +215,13 @@ test.describe("without JavaScript", () => {
     );
     await expect(page.locator("noscript p").first()).toBeVisible();
     await expect(page.locator(".start-notice")).toBeHidden();
+  });
+
+  test("the page leads to the catalog", async ({ page }) => {
+    await withCatalogLine(page);
+    await page.goto("/");
+    await expect(
+      page.getByRole("link", { name: "Download the catalog" }),
+    ).toBeVisible();
   });
 });

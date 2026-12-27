@@ -3,6 +3,7 @@ import { createContext, use } from "react";
 
 import { inUnit } from "./duration";
 import limits from "./generated/limits";
+import { linkToSearch } from "./search/question-link";
 
 /**
  * The language of the page around a value. The English texts wait for this
@@ -19,6 +20,19 @@ export function Value({
   children: ReactNode;
 }) {
   return <span data-value={name}>{children}</span>;
+}
+
+/** A question of this site. The link opens a new page with it in the box. */
+export function ExampleLink({ question }: { question?: string }) {
+  return (
+    question && (
+      <p className="page-example">
+        <a href={linkToSearch(question)} target="_blank" rel="noopener">
+          {question}
+        </a>
+      </p>
+    )
+  );
 }
 
 /** The same retention period in the help and the privacy notice. */
