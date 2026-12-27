@@ -133,6 +133,18 @@ class ReleaseError(ValueError):
     """Report a fixed release or rollback guard failure."""
 
 
+class MissingToolError(ReleaseError):
+    """The shell doesn't find Helm or kubectl, whatever the site is like."""
+
+
+def missing(tool: str) -> MissingToolError:
+    return MissingToolError(
+        f'{tool} isn\'t on your PATH. Follow "Set the names" in '
+        "docs/guide/operations/install.md. If make release made your site, "
+        'follow "Names in the commands" in docs/guide/operations.md.'
+    )
+
+
 def _require(condition: object, guard: str):
     if not condition:
         raise ReleaseError(guard)
@@ -200,6 +212,8 @@ def _run(
             user=os.geteuid(),
             group=os.getegid(),
         ).stdout
+    except FileNotFoundError:
+        raise missing(tool) from None
     except (OSError, subprocess.SubprocessError) as error:
         if log_stderr:
             _diagnostic(tool, action, error, log_stderr)

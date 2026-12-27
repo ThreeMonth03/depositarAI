@@ -16,9 +16,11 @@ go_back() { # The version before runs on the same data, and then the new one aga
   git -C "$HOME/depositarAI" switch --quiet --detach "$before"
   follow 'Keep what runs now' update-the-site.md
   settings origin/main
-  # This site has no timers to stop, so the first commands are not for it.
-  follow 'Go back to the version before' update-the-site.md 2
-  follow 'Go back to the version before' update-the-site.md 3
+  follow 'Go back to the version before' update-the-site.md | grep "/commit:$before$"
+  # The test knows the folder, and this site has no timers to stop.
+  follow 'Go back to the version before' update-the-site.md 4
+  follow 'Go back to the version before' update-the-site.md 5
+  follow 'Go back to the version before' update-the-site.md 6
   runs "$before"
   search 路燈 before
   follow 'Get a new version' update-the-site.md

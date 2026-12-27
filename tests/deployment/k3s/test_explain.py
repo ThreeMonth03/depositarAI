@@ -4,11 +4,14 @@ import io
 import json
 import sys
 from types import SimpleNamespace
+from typing import get_args
 
 import pytest
 
+from depositarai.api.conversation.wire.turn_replies import Reason
 from depositarai.operations import cli
 from depositarai.operations.deployment.refresh import cluster
+from depositarai.operations.deployment.refresh.explain import _WITHOUT_SEARCH
 from depositarai.transport.http import HTTPResponse
 from tests.support.dataset_fixtures import KEY
 
@@ -103,6 +106,47 @@ def test_publisher_exclusion_names_the_field(site, capsys):
     assert capsys.readouterr().out == (
         "Excluded by publisher. Check the publisher's metadata.\n"
     )
+
+
+def test_a_question_without_a_search_names_the_reason(site, capsys):
+    site.reply = {"reason": "no_search", "outcome": "off_topic"}
+    assert run(site) == 0
+    assert capsys.readouterr().out == (
+        "No search ran (off_topic). The site saw no question about data.\n"
+    )
+    site.reply["outcome"] = "private words"
+    assert run(site) == 0
+    assert capsys.readouterr().out == "No search ran.\n"
+
+
+@pytest.mark.parametrize(
+    ("status", "sentence"),
+    [
+        ("ok", "The site counted datasets."),
+        (
+            "clarification_required",
+            "The site couldn't count this and asked for other words.",
+        ),
+    ],
+)
+def test_a_count_that_failed_is_not_called_a_count(
+    site, capsys, status, sentence
+):
+    site.reply = {
+        "reason": "no_search",
+        "outcome": "catalog_count",
+        "status": status,
+    }
+    assert run(site) == 0
+    assert capsys.readouterr().out == (
+        f"No search ran (catalog_count). {sentence}\n"
+    )
+
+
+def test_each_reason_without_a_search_has_a_sentence():
+    # A plain search is a search, and a new question has no earlier one.
+    others = {"none", "plan_unavailable", "earlier_search"}
+    assert set(get_args(Reason)) - others == set(_WITHOUT_SEARCH)
 
 
 def test_untrusted_condition_is_never_printed(site, capsys):

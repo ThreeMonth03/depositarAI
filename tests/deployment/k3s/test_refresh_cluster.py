@@ -10,6 +10,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
 
+from depositarai import eligibility
 from depositarai.operations.deployment.refresh import (
     cluster as refresh_cluster,
 )
@@ -71,6 +72,119 @@ class RouteTests(unittest.TestCase):
             ["one", "4", "new", "old"],
             [op["value"] for op in (first, second, third, change)],
         )
+
+    def test_a_switch_fences_the_old_route_and_keeps_other_annotations(self):
+        self.service["metadata"]["annotations"] = {"note": "keep"}
+        self.cluster.call = Mock()
+        with self.assertRaises(ValueError):
+            self.cluster.switch(self.service, "other", "old")
+        self.cluster.call.assert_not_called()
+        first = self.cluster.switch(self.service, "new", "old")
+        second = self.cluster.switch(self.service, "new", "old")
+        self.assertNotEqual(first, second)
+        *checks, change, fence = json.loads(
+            self.cluster.call.call_args.args[-1]
+        )
+        self.assertEqual(["test"] * 3, [op["op"] for op in checks])
+        self.assertEqual("replace", change["op"])
+        self.assertEqual(
+            {"note": "keep", record.SWITCH: second}, fence["value"]
+        )
+
+    def test_both_slots_need_the_same_live_withdrawal_list(self):
+        def slot(name, **options):
+            mount = {
+                "name": "eligibility",
+                "mountPath": str(eligibility.CONTAINER_ROOT),
+                "readOnly": True,
+                **options,
+            }
+            pod = {
+                "containers": [{"volumeMounts": [mount]}],
+                "volumes": [
+                    {"name": "eligibility", "configMap": {"name": name}}
+                ],
+            }
+            return {"template": {"spec": pod}}
+
+        active = slot("live")
+        refresh_cluster.check_withdrawals(active, slot("live"))
+        for changed in (
+            slot("old"),
+            slot("live", readOnly=False),
+            slot("live", mountPath="/other"),
+            slot("live", subPath="file"),
+            slot("live", subPathExpr="file"),
+        ):
+            with self.assertRaises(ValueError):
+                refresh_cluster.check_withdrawals(active, changed)
+
+    def test_an_extra_address_on_either_slice_prevents_confirmation(self):
+        endpoint = {
+            "conditions": {"ready": True},
+            "targetRef": {"uid": "one"},
+            "addresses": [POD_IP],
+        }
+        self.cluster.get = Mock(
+            return_value={
+                "items": [
+                    {"endpoints": [endpoint]},
+                    {"endpoints": [{**endpoint, "conditions": {"ready": 1}}]},
+                ]
+            }
+        )
+        self.assertEqual(POD_IP, self.cluster.peer(record.API))
+        extra = self.cluster.get.return_value["items"][1]["endpoints"][0]
+        extra["conditions"]["ready"] = True
+        with self.assertRaises(ValueError):
+            self.cluster.peer(record.API)
+        extra["conditions"]["ready"] = False
+        endpoint["addresses"].append("192.0.2.1")
+        with self.assertRaises(ValueError):
+            self.cluster.peer(record.API)
+
+    def test_a_stale_route_is_retried_only_after_the_old_pod_leaves(self):
+        target = ("one", POD_IP)
+        self.cluster.target = Mock(return_value=target)
+        self.cluster.service = Mock(return_value=self.service)
+        self.cluster.endpoints = Mock(
+            side_effect=[
+                [target, ("old", "192.0.2.1")],
+                [target],
+                [target],
+            ]
+        )
+        self.cluster.probe_routed = Mock(side_effect=[ValueError, None])
+        with patch.object(refresh_cluster.time, "sleep"):
+            self.cluster.verify_route(self.release, "one")
+        self.assertEqual(3, self.cluster.endpoints.call_count)
+        self.assertEqual(2, self.cluster.probe_routed.call_count)
+
+    def test_a_routed_version_needs_readiness_too(self):
+        self.cluster.key = KEY
+        self.cluster.api_get = Mock(return_value={})
+        self.cluster.verify_ready = Mock(side_effect=ValueError)
+        with (
+            patch.object(
+                refresh_cluster,
+                "read_routed_version",
+                return_value=refresh_cluster.version_fields(self.release),
+            ),
+            self.assertRaises(ValueError),
+        ):
+            self.cluster.probe_routed(POD_IP, self.release)
+
+    def test_only_a_busy_api_can_retry_a_failed_readiness_check(self):
+        self.cluster.version = Mock(
+            return_value=refresh_cluster.version_fields(self.release)
+        )
+        self.cluster.verify_ready = Mock()
+        self.cluster.api_get = Mock(
+            side_effect=[refresh_cluster.APIStatusError(503), {}]
+        )
+        with patch.object(refresh_cluster.time, "sleep"):
+            self.cluster.probe(POD_IP, self.release)
+        self.cluster.verify_ready.assert_called_once_with({}, self.release)
 
     def test_a_ready_answer_cannot_confirm_a_changed_route(self):
         self.cluster.target = Mock(return_value=("one", POD_IP))
@@ -172,6 +286,76 @@ class ClusterCallTests(unittest.TestCase):
         self.assertEqual(error.exception.returncode, 1)
         self.assertEqual(error.exception.stderr, b"kubectl failed")
         self.assertEqual(error.exception.kubectl_subcommand, "delete")
+
+    def test_only_optional_objects_can_return_no_json(self):
+        with patch.object(refresh_cluster.subprocess, "run") as run:
+            run.return_value.stdout = b""
+            self.assertIsNone(
+                self.cluster.call(
+                    "get", "deployment", "--ignore-not-found", "-o", "json"
+                )
+            )
+            with self.assertRaises(ValueError):
+                self.cluster.call("get", "deployment", "-o", "json")
+
+    def test_rollout_reserves_time_for_kubectl_and_identifies_failure(self):
+        failed = subprocess.CalledProcessError(1, "fixture")
+        with (
+            patch.object(
+                refresh_cluster.subprocess, "run", side_effect=failed
+            ) as run,
+            self.assertRaises(subprocess.CalledProcessError),
+        ):
+            self.cluster.deadline = float("inf")
+            self.cluster.call(
+                "rollout",
+                "status",
+                "deployment/fixture",
+                timeout=30,
+                kubectl_timeout_margin=5,
+            )
+        self.assertIn("--timeout=25s", run.call_args.args[0])
+        self.assertEqual(vars(failed)["kubectl_subcommand"], "rollout status")
+
+    def test_a_deployment_is_created_under_its_slot_name(self):
+        with patch.object(self.cluster, "call") as call:
+            self.cluster.create("Deployment", "new", spec={})
+        body = call.call_args.kwargs["body"]
+        self.assertEqual("apps/v1", body["apiVersion"])
+        self.assertEqual("new", body["metadata"]["name"])
+
+    def test_only_a_successful_authenticated_api_reply_counts(self):
+        url = f"http://{POD_IP}:8000/readyz"
+        reply = HTTPResponse(403, (), b"{}", url)
+        with (
+            patch.object(UrllibTransport, "send", return_value=reply) as send,
+            self.assertRaises(refresh_cluster.APIStatusError),
+        ):
+            self.cluster.api_get(POD_IP, "/readyz")
+        request = send.call_args.args[0]
+        self.assertIn(("Authorization", "Bearer " + KEY), request.headers)
+        self.assertEqual(2 * 1024**2, send.call_args.kwargs["max_bytes"])
+
+    def test_a_search_has_a_larger_request_budget_than_a_probe(self):
+        self.cluster.deadline = float("inf")
+        with (
+            patch.object(
+                self.cluster,
+                "get",
+                return_value={"spec": {"clusterIP": POD_IP}},
+            ),
+            patch.object(UrllibTransport, "send") as send,
+        ):
+            send.side_effect = [
+                HTTPResponse(200, (), b"{}", f"http://{POD_IP}:8000/readyz"),
+                HTTPResponse(
+                    200, (), b"{}", f"http://{POD_IP}:8000/v1/explain-search"
+                ),
+            ]
+            self.cluster.api_get(POD_IP, "/readyz")
+            self.cluster.explain_search({})
+        probe, search = send.call_args_list
+        self.assertLess(probe.kwargs["timeout"], search.kwargs["timeout"])
 
     def test_expired_deadline_stops_before_kubectl(self):
         self.cluster.deadline = time.monotonic()

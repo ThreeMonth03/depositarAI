@@ -94,6 +94,11 @@ def check_site(file: Path, *, preview: bool):
         values["storage"]["folder"],
         "storage.folder must name a folder of this machine",
     )
+    # The refresh writes the file there, and no other claim gets made.
+    _require(
+        values["inputs"]["catalogDownload"] in ("", "cache"),
+        "inputs.catalogDownload must be cache or empty",
+    )
     refresh = values["refresh"]
     if refresh["enabled"]:
         reader.limits(refresh)
@@ -114,7 +119,59 @@ def check_site(file: Path, *, preview: bool):
     return values, files, services, phases, overrides
 
 
-def install(file: Path, support: Support):
+# The keys that --rotate can change, with the input of the chart for each
+ROTATIONS = {
+    "api_key": "queryCredentials",
+    "session_redis_password": "sessionsCredentials",
+    "native-gateway": "gatewayTLS",
+    **dict.fromkeys(inputs.SECRETS["entryCredentials"], "entryCredentials"),
+    **dict.fromkeys(
+        ("public-edge", "public-entry", "public-edge-hop"), "entryTLS"
+    ),
+}
+
+
+def _rotation_name(name: str):
+    if name not in ROTATIONS:
+        raise argparse.ArgumentTypeError(
+            "Choose one of " + ", ".join(ROTATIONS)
+        )
+    return name
+
+
+def _check_rotation(
+    folder: Path, name: str, values: Mapping[str, Any], refreshed: bool
+):
+    """Refuse a key that install didn't make, or can't change alone."""
+    active = _helm("get", "values", RELEASE, "--all")
+    key = ROTATIONS[name]
+    file = inputs.key_file(folder / "private", name)
+    if key in ("entryCredentials", "entryTLS"):
+        _require(
+            all(v["publicEntry"]["enabled"] for v in (values, active)),
+            "The site needs the public entry for this key.",
+        )
+    if name == "api_key":
+        _require(
+            not refreshed
+            and not values["refresh"]["enabled"]
+            and not active["refresh"]["enabled"],
+            "The nightly refresh needs the same API key.",
+        )
+    ref = active["inputs"].get(key)
+    secret = ref and _get("secret", ref)
+    _require(
+        secret
+        and secret.get("immutable")
+        and settings.stored(key.lower(), secret["data"])["metadata"]["name"]
+        == ref
+        and file.name in secret["data"]
+        and file.exists(),
+        "Choose a key made by install for this site.",
+    )
+
+
+def install(file: Path, support: Support, *, rotate: str = ""):
     values, files, services, _, _ = check_site(file, preview=False)
     if models.ignores_summary(values["models"]):
         print(preview.IGNORED_SUMMARY)
@@ -132,7 +189,7 @@ def install(file: Path, support: Support):
         manifest = values["identity"]["embeddingManifest"] or MODEL_DIGEST
         _check_source(folder, lock if has_refresh_journal else None, manifest)
         made, restart = _prepare(
-            folder, values, files, services, has_refresh_journal
+            folder, values, files, services, has_refresh_journal, rotate
         )
         support.step = "install.catalog"
         if has_refresh_journal:
@@ -188,6 +245,8 @@ def install(file: Path, support: Support):
     site.installed(SCOPE)
     print(f"To open it, keep this running:\n  {WAY_IN}")
     print("Then go to http://127.0.0.1:18083 on this machine.")
+    if rotate:
+        print(f"The site now uses the new {rotate}.")
 
 
 def _key_names(
@@ -358,6 +417,7 @@ def _prepare(
     own: dict[str, Any],
     services: dict[str, Any],
     has_refresh_journal: bool,
+    rotate: str,
 ):
     """Check the cluster, store the inputs, and return the values.
 
@@ -376,6 +436,15 @@ def _prepare(
     declared = _key_names(values["models"], services)
     owner = _owner(folder, {f"secret/{name}" for name in declared})
     last = _helm("list", *HELM_STATES, "--filter", f"^{RELEASE}$")
+    if rotate:
+        label, found, mark = owner
+        _require(
+            label == found == mark
+            and last
+            and last[0]["status"] == "deployed",
+            "Run install without --rotate first.",
+        )
+        _check_rotation(folder, rotate, values, has_refresh_journal)
     if not last and not owner[2]:
         required = inputs.first_install_bytes(folder, values["models"])
         missing = required - shutil.disk_usage(folder).free
@@ -398,6 +467,8 @@ def _prepare(
         folder, roles, keys, last, has_refresh_journal, probe_rows
     )
     lists, missing = inputs.lists(NAMESPACE, installed)
+    if rotate:
+        inputs.replace_key(folder / "private", rotate)
     inputs.make_files(folder)
     if models.local_answer(values["models"]):
         models.prepare_answer(folder)
@@ -761,7 +832,15 @@ def main():
             "DEPOSITAR_SITE, K3S_IMAGE_STORE."
         ),
     )
-    parser.add_argument(
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
+        "--rotate",
+        type=_rotation_name,
+        action="append",
+        metavar="NAME",
+        help="also make a new key, one of " + ", ".join(ROTATIONS),
+    )
+    mode.add_argument(
         "--check",
         action="store_true",
         help="check the settings and say what they do, install nothing",
@@ -781,6 +860,9 @@ def main():
 
 def _run_install(parser: argparse.ArgumentParser, support: Support):
     options = parser.parse_args()
+    rotate, *others = options.rotate or [""]
+    if others:
+        parser.error("change one key at a time")
     file = options.settings.resolve()
     if options.check and file.is_dir():
         file /= "site.yaml"
@@ -807,14 +889,16 @@ def _run_install(parser: argparse.ArgumentParser, support: Support):
         os.umask(0o077)
         _require(os.getuid(), "start this as yourself, not as root")
         os.environ.setdefault("KUBECONFIG", str(Path.home() / ".kube/config"))
-        install(file, support)
+        install(file, support, rotate=rotate)
     except BlockingIOError:
         parser.exit(
             1,
             "Another install or the nightly refresh works in this folder.\n",
         )
     except KeyboardInterrupt:
-        parser.exit(130, "\nThe same command goes on from here.\n")
+        # With --rotate, the same command would make one more key.
+        next_run = "Install without --rotate" if rotate else "The same command"
+        parser.exit(130, f"\n{next_run} goes on from here.\n")
     except ERRORS as e:
         if options.check:
             print(e, file=sys.stderr)

@@ -61,6 +61,17 @@ CAUSES = {
     "read_catalog": "catalog_unreadable",
     "change_list": "list_not_changed",
 }
+# Why a check without a fault isn't "checked", and what to do then.
+INCOMPLETE = {
+    "slot_pending": (
+        "This is normal while a slot is pending. The list has every dataset "
+        "that the source confirmed as gone. Go on with the rollback."
+    ),
+    "datasets_left": (
+        "There was no time to ask the source about all datasets. "
+        "Run the check again."
+    ),
+}
 # If kubectl has failed, its answer names the cause.
 KUBECTL_CAUSES = (
     # This comes first, because the rest of that answer has names in it.
@@ -362,11 +373,16 @@ def _check(
     waiting = withdrawal_status.waiting_ids(previous, data)
     waiting.difference_update(plan["withdraw"], plan["restore"])
     waiting.update(plan["waiting"])
+    report: dict[str, Any] = {"status": "checked"}
+    if not checked_at:
+        reason = "datasets_left" if plan["unknown"] else "slot_pending"
+        report = {
+            "status": "incomplete",
+            "reason": reason,
+            "next_step": INCOMPLETE[reason],
+        }
     return (
-        {
-            "status": "checked" if checked_at else "incomplete",
-            **withdrawal_status.report(waiting),
-        },
+        {**report, **withdrawal_status.report(waiting)},
         withdrawals.planned_datasets(plan),
         checked_at,
         plan["resume"],

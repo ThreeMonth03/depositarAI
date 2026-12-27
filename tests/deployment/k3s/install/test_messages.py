@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+from depositarai.operations.deployment.refresh.explain import _ADVICE
 from depositarai.operations.deployment.refresh.record import JOURNAL_MISSING
 from depositarai.operations.metadata_sync.failures import FAILURE_DESCRIPTIONS
 from depositarai.operations.shared.paths import repository_root
@@ -34,7 +35,7 @@ PROGRAMS = [
 NOT_ALONE = {
     "…: …",
     "The installation stopped: …\n…\n",
-    "\nThe same command goes on from here.\n",
+    "\n… goes on from here.\n",
 }
 # What Helm, Kubernetes, Python and the functions for many programs say
 OTHERS = {
@@ -53,6 +54,7 @@ OTHERS = {
     "local_tls_peer_invalid",
     "invalid public metadata cache marker",
     "the timer stays off until a comparison result names …",
+    "public_entry_network_limits_invalid",
     JOURNAL_MISSING,
 }
 
@@ -149,6 +151,7 @@ def covers(row, message):
 
 STOPS = explained("operations/messages.md", "The installation stops")
 RELEASE = explained("operations/messages.md", "A release refuses to start")
+LOG = explained("operations/messages.md", "A line in a log")
 CODES = explained("reference/catalog.md", "If the download fails")
 
 
@@ -199,6 +202,46 @@ def test_each_message_of_the_release_script_is_explained():
 def test_the_first_checks_of_a_release_are_explained(file, words):
     assert words in (ROOT / file).read_text()
     assert any(covers(row, words) for row in RELEASE)
+
+
+@pytest.mark.parametrize(
+    ("file", "words", "rows"),
+    [
+        ("public_entry/profile.py", "public_entry_", STOPS),
+        ("front_proxy_config.py", "--allow-client-cidr: expected ", LOG),
+        ("refresh/visibility.py", "datasets_left", LOG),
+        ("refresh/visibility.py", "slot_pending", LOG),
+    ],
+)
+def test_the_messages_about_visitors_are_explained(file, words, rows):
+    assert words in (SOURCE / "operations/deployment" / file).read_text()
+    assert any(covers(row, words) for row in rows)
+
+
+def test_each_sentence_for_a_visitor_is_on_the_page_of_the_site():
+    _, section = (
+        (GUIDE / "operations/messages.md")
+        .read_text()
+        .split("# A visitor asks about a message\n", 1)
+    )
+    [table, *_] = re.findall(r"(?:^\|.*\n)+", section, re.M)
+    texts = [
+        (ROOT / f"web/src/locale-{locale}.ts").read_text()
+        for locale in ("en", "zh-tw")
+    ]
+    for row in table.splitlines()[2:]:
+        for sentence in row[2:].split(" | ")[0].split("<br>"):
+            assert any(sentence in text for text in texts), sentence
+
+
+@pytest.mark.parametrize("advice", _ADVICE.values())
+def test_each_answer_about_a_dataset_is_explained(advice):
+    answers = explained("operations/messages.md", "A dataset doesn't appear")
+    first, _, _ = advice.partition(".")
+    assert any(
+        re.fullmatch(re.escape(answer).replace("…", ".+"), first)
+        for answer in answers
+    )
 
 
 def test_the_command_names_the_page_and_the_page_exists():

@@ -390,6 +390,38 @@ def show_images(folder: str | Path):
             print(f"+ {name}: {new.get(name, 'none')}")
 
 
+def _leaves(values: Mapping[str, Any], prefix: str = ""):
+    """Yield the full name of each value."""
+    for name, value in values.items():
+        if isinstance(value, dict):
+            yield from _leaves(value, f"{prefix}{name}.")
+        else:
+            yield prefix + name, value
+
+
+# The release sets some of these and refuses another site or nameOverride.
+# show_images has the other images.
+NOT_CHOSEN = re.compile(
+    r"sourceRevision|refresh\.slot|nameOverride|site(\..+)?"
+    r"|images\.(?!frontMachineListener$).+"
+)
+
+
+def show_values(installed: Mapping[str, Any], values: Mapping[str, Any]):
+    """Name the values that change. Their content can be private."""
+    # Compare the JSON, because Python calls 1 and true equal.
+    old, new = (
+        {name: canonical_json(value) for name, value in _leaves(tree)}
+        for tree in (installed, values)
+    )
+    changed = [
+        name
+        for name in sorted(old.keys() | new.keys())
+        if not NOT_CHOSEN.fullmatch(name) and old.get(name) != new.get(name)
+    ]
+    print("Values that change (names only):", *changed or ["none"], sep="\n  ")
+
+
 def require_listener(values: Mapping[str, Any]):
     """Report independent listener errors before reading any certificates."""
     entry, proxy = values["entry"], values["entry"]["proxy"]
@@ -582,6 +614,7 @@ def _release_values(
             == catalog_source(values.get("site")),
             "site changed. See update-the-site.md#make-the-catalog-anew.",
         )
+        show_values(installed, values)
     if values.get("sourceRevision"):
         refresh = values.setdefault("refresh", {})
         first = "seed" if refresh.get("slot") == "seed" else "first"
@@ -784,6 +817,4 @@ if __name__ == "__main__":
     except (OSError, ValueError, KeyError, TypeError) as error:
         # Other messages can repeat what they read.
         known = isinstance(error, (ReleaseError, PublicEntryError))
-        detail = getattr(error, "detail", "") if known else ""
-        shown = f"{error}: {detail}" if detail else error
-        sys.exit(f"k3s_settings_failed ({shown if known else 'values'})")
+        sys.exit(f"k3s_settings_failed ({error if known else 'values'})")

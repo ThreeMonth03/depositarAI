@@ -33,17 +33,16 @@ NETWORK_SHARE = 4
 
 
 class PublicEntryError(ValueError):
-    """A closed code, and in ``detail`` the field and what it should be.
+    """Name a code, the field and what it should be.
 
-    Neither repeats a secret or a text of the operator. Numbers are fine.
+    The message repeats no secret and no text of the operator, only numbers.
     """
 
-    def __init__(self, code: str, detail: str = ""):
-        super().__init__(code)
-        self.detail = detail
+    def __init__(self, code: str, detail: str):
+        super().__init__(f"{code}: {detail}")
 
 
-def _require(condition: bool, code: str, detail: str = ""):
+def _require(condition: bool, code: str, detail: str):
     if not condition:
         raise PublicEntryError("public_entry_" + code, detail)
 

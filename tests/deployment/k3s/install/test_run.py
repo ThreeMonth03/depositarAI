@@ -19,7 +19,7 @@ from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 from pathlib import Path
-from tempfile import NamedTemporaryFile
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 import pytest
@@ -31,7 +31,7 @@ from depositarai.api.shared.model_service import ModelService
 from depositarai.operations import cli
 from depositarai.operations.catalog.access import BINDING_NAME, SECRET_NAME
 from depositarai.operations.catalog.build_index import COMPLETION
-from depositarai.operations.deployment import certificate_check
+from depositarai.operations.deployment import certificate_check, tls
 from depositarai.operations.deployment.install import (
     catalog,
     inputs,
@@ -60,6 +60,7 @@ from tests.deployment.k3s.test_chart import (
     assert_restricted,
     validate,
 )
+from tests.deployment.k3s.test_settings import _png
 from tests.support.handbook import commands_under
 
 EXAMPLE = DEPLOY / "k3s/my-site/site.yaml"
@@ -221,6 +222,15 @@ class Machine:
     def install_common_(self, words, _options):
         Path(words[-1]).write_text("weights")
 
+    def all_values(self):
+        """Merge the defaults, the settings and the made values, as Helm."""
+        with TemporaryDirectory() as folder:
+            site, made = Path(folder, "site.yaml"), Path(folder, "made.json")
+            site.write_text(self.settings)
+            made.write_text(json.dumps(self.values))
+            flags = ("-f", str(site), "-f", str(made))
+            return settings.merged_values("site", flags, CHART / "values.yaml")
+
     def helm_(self, words, _options):
         """Keep the revisions of one release, as Helm does it."""
         action, *rest = words[3:]
@@ -231,13 +241,7 @@ class Machine:
                 return json.dumps(self.saved.get(number, self.values)).encode()
             if "--all" not in rest:
                 return json.dumps(self.values).encode()
-            with NamedTemporaryFile("w") as file:
-                file.write(self.settings)
-                file.flush()
-                every = settings.merged_values(
-                    "site", ("-f", file.name), CHART / "values.yaml"
-                )
-            return json.dumps(every | self.values).encode()
+            return json.dumps(self.all_values()).encode()
         rows = [
             {"name": "depositarai", "revision": number, "status": status}
             for number, status in enumerate(self.helm, 1)
@@ -829,7 +833,9 @@ def visitor_settings(file, step):
     return yaml.safe_load(file.read_text()) | visitors
 
 
-@pytest.mark.parametrize("step", ["Turn on the entry", "Let visitors in"])
+@pytest.mark.parametrize(
+    "step", ["Turn on the entry", "Let a few visitors in"]
+)
 def test_visitors_need_only_the_settings_of_their_page(
     machine, refresh_config, tmp_path, step
 ):
@@ -839,7 +845,7 @@ def test_visitors_need_only_the_settings_of_their_page(
     file.write_text(yaml.safe_dump(values))
     status, out, err = invoke(file, "--check")
     assert (status, err) == (0, "")
-    assert ("Visitors can open it" in out) == (step == "Let visitors in")
+    assert ("Visitors can open it" in out) == (step == "Let a few visitors in")
     assert ("port-forward" in out) == (step == "Turn on the entry")
     installed(file)
     # The release writes these two for the check and for visitors.
@@ -852,13 +858,13 @@ def test_visitors_need_only_the_settings_of_their_page(
     origin = "https://search.example.org"
     assert {"name": "WEB_NATIVE_PUBLIC_ORIGIN", "value": origin} in web["env"]
     # Until visitors may come in, no port of the machine is open.
-    assert ("hostPort" in text) == (step == "Let visitors in")
+    assert ("hostPort" in text) == (step == "Let a few visitors in")
 
 
 @pytest.mark.parametrize("flags", [(), ("--check",)])
 @pytest.mark.parametrize("refresh", [None, {"enabled": False}])
 def test_public_install_requires_withdrawals(machine, file, flags, refresh):
-    values = visitor_settings(file, "Let visitors in")
+    values = visitor_settings(file, "Let a few visitors in")
     values.pop("refresh")
     if refresh:
         values["refresh"] = refresh
@@ -890,6 +896,16 @@ def test_listener_uses_default_limits(machine, file, policy):
     assert "20 / 3600 s, 60 / 3600 s, 300 / 3600 s" in out
     assert "10 / 3600 s, 40 / 3600 s, 1000 / 3600 s" in out
     installed(file)
+
+
+def test_preview_says_why_a_limit_does_not_fit(machine, file):
+    values = visitor_settings(file, "Turn on the entry")
+    values["entryPolicy"] = {"quota_per_guest": 80}
+    file.write_text(yaml.safe_dump(values))
+    code, _, err = invoke(file, "--check")
+    assert code == 1
+    assert "quota_per_guest: 80 in 3600 s doesn't fit into" in err
+    assert "quota_per_network, 60 in 3600 s" in err
 
 
 def test_preview_names_the_inaccessible_site_folder(
@@ -1030,6 +1046,8 @@ def test_repeated_install_pins_the_same_pod_templates(machine, file, tmp_path):
     values["images"]["frontMachineListener"] = RELEASE["images"][
         "frontMachineListener"
     ]
+    file.with_name("mark.png").write_bytes(_png(192, bytes(193 * 192)))
+    values["page"]["logo"] = "mark.png"
     file.write_text(yaml.safe_dump(values))
     runner = release.Release("depositarai", "depositarai", "")
     work = tmp_path / "release"
@@ -1038,8 +1056,11 @@ def test_repeated_install_pins_the_same_pod_templates(machine, file, tmp_path):
     images = work / "images.json"
     images.write_text(json.dumps({"images": RELEASE["images"]}))
 
-    def render_release():
-        installed(file)
+    def render_release(*flags):
+        status, out, err = invoke(file, *flags)
+        assert (status, err) == (0, "")
+        if flags:
+            assert out.endswith("The site now uses the new edge-key.\n")
         options = (
             "--set-string",
             f"sourceRevision={REVISION}",
@@ -1088,6 +1109,11 @@ def test_repeated_install_pins_the_same_pod_templates(machine, file, tmp_path):
             "conversation-api",
         } <= before.keys()
         assert render_release() == before
+        for _ in range(2):
+            after = render_release("--rotate", "edge-key")
+            assert after["web"] != before["web"]
+            assert after["public-edge"] != before["public-edge"]
+            before = after
 
 
 def test_the_chart_takes_what_the_command_makes(
@@ -1147,6 +1173,112 @@ def test_each_volume_is_a_folder_that_stays(machine, folder, file, tmp_path):
         assert row["spec"]["persistentVolumeReclaimPolicy"] == "Retain"
         notes = row["metadata"]["annotations"]
         assert notes["helm.sh/resource-policy"] == "keep"
+
+
+def test_refused_rotation_writes_nothing(machine, folder, refresh_config):
+    installed(refresh_config)
+    machine.values["inputs"]["sessionsCredentials"] = "operator"
+    before = tree(folder)
+    as_new(machine)
+    for name in (
+        "edge-key",
+        "model-key",
+        "api_key@2",
+        "api_key",
+        "session_redis_password",
+    ):
+        status, _, err = invoke(refresh_config, "--rotate", name)
+        assert status and name not in err
+        assert tree(folder) == before and not machine.changes
+
+
+def test_only_one_key_that_install_made_is_changed(machine, folder, file):
+    installed(file)
+    name, key = "session_redis_password", folder / "private/api_key"
+    foreign = inputs.secret("sessionsCredentials", {"other": b"words"})
+    ref = foreign["metadata"]["name"]
+    machine.objects["secret", ref] = foreign
+    made = machine.values["inputs"]["sessionsCredentials"]
+
+    def refuses(reason, *flags):
+        before = tree(folder)
+        as_new(machine)
+        status, _, err = invoke(file, *flags)
+        assert status and reason in err
+        assert tree(folder) == before and not machine.changes
+
+    refuses("one key at a time", "--rotate", "api_key", "--rotate", name)
+    machine.values["inputs"]["sessionsCredentials"] = ref
+    refuses("Choose a key made by install", "--rotate", name)
+    machine.values["inputs"]["sessionsCredentials"] = made
+    saved = key.read_bytes()
+    key.unlink()
+    refuses("Choose a key made by install", "--rotate", "api_key")
+    inputs.write(key, saved.decode())
+    status, out, _ = invoke(file, "--rotate", "api_key")
+    assert not status and out.endswith("now uses the new api_key.\n")
+    assert key.read_bytes() != saved
+
+
+@pytest.mark.parametrize("suffix", ["", ".zh-TW"])
+def test_the_guide_names_each_key_that_can_change(suffix):
+    page = (inputs.ROOT / f"docs/guide/operations{suffix}.md").read_text()
+    [section] = re.findall(
+        r"install --rotate (?s:.*?)(?=\n## )", page, re.MULTILINE
+    )
+    names = {
+        name
+        for cell in re.findall(r"^\| (`.*?) \|", section, re.MULTILINE)
+        for name in re.findall(r"`([^`]+)`", cell)
+    }
+    assert names == run.ROTATIONS.keys()
+
+
+def test_a_stopped_rotation_names_the_way_on(machine, file):
+    installed(file)
+    with patch.object(inputs, "make_files", side_effect=KeyboardInterrupt):
+        status, _, err = invoke(file, "--rotate", "api_key")
+        assert status == 130
+        assert "Install without --rotate goes on from here." in err
+        _, _, err = invoke(file)
+        assert "The same command goes on from here." in err
+
+
+@pytest.mark.parametrize("stop", ["before", "after", "release"])
+def test_resume_rotation(machine, folder, file, stop):
+    installed(file)
+    key = folder / "private/site/native-gateway.key"
+    old = key.read_bytes()
+    replace = os.replace
+
+    def interrupt(source, target, **options):
+        if target == key.name and stop == "before":
+            raise SystemExit(137)
+        replace(source, target, **options)
+        if target == key.name and stop == "after":
+            raise SystemExit(137)
+
+    machine.fails = stop == "release"
+    with patch.object(os, "replace", side_effect=interrupt):
+        status, out, _ = invoke(file, "--rotate", "native-gateway")
+    assert status == (1 if machine.fails else 137)
+    assert "now uses" not in out
+    saved = key.read_bytes()
+    assert (saved == old) == (stop == "before")
+    machine.fails = False
+    installed(file)
+    ref = machine.values["inputs"]["gatewayTLS"]
+    data = machine.objects["secret", ref]["data"]
+    cert = base64.b64decode(data["native-gateway.pem"])
+    assert saved.startswith(key.read_bytes())
+    assert base64.b64decode(data[key.name]) == key.read_bytes()
+    assert openssl.run("x509", "-pubkey", "-noout", data=cert) == openssl.run(
+        "pkey", "-pubout", data=key.read_bytes()
+    )
+    values = settings._release_values(
+        "site", folder, ["-f", str(folder / "values.json"), "-f", str(file)]
+    )
+    assert not values["publicEntry"]["enabled"]
 
 
 def test_every_password_is_new_and_nobody_else_can_read_it(
@@ -1539,6 +1671,26 @@ def test_two_runs_a_year_keep_all_certificates(machine, folder):
         authorities.add((folder / "private/index-ca/root-ca.pem").read_bytes())
     # A CA is valid for ten years, and stays for more than seven.
     assert len(authorities) == 2
+
+
+@pytest.mark.parametrize(
+    ("group", "name"),
+    [("site", "public-entry"), ("hop", "public-edge-hop")],
+)
+def test_renew_each_expiring_certificate(machine, folder, file, group, name):
+    installed(file)
+    private = folder / "private"
+    peers = tls.NATIVE_PEERS if group == "site" else tls.ENTRY_HOP_PEERS
+    fresh = folder / "fresh"
+    with later(machine, 335):
+        tls.issue_generation(private / f"{group}-ca", fresh, peers, days=365)
+        for path in fresh.glob(f"{name}.*"):
+            path.replace(private / group / path.name)
+    with later(machine, 355):
+        installed(file)
+        for peer in peers:
+            pem = (private / group / f"{peer}.pem").read_bytes()
+            assert not inputs.ends(pem, inputs.RENEW)
 
 
 def test_a_new_certificate_is_not_replaced(machine, folder, file):
@@ -2247,6 +2399,16 @@ def test_a_site_can_name_its_embedding_and_download(machine, file):
     assert machine.releases[-1][1]["identity"]["embeddingManifest"] == digest
 
 
+@pytest.mark.parametrize("flags", [(), ("--check",)])
+def test_the_download_needs_the_claim_of_the_refresh(machine, file, flags):
+    with file.open("a") as settings_file:
+        settings_file.write("inputs: {catalogDownload: anything}\n")
+    code, _, err = invoke(file, *flags)
+    assert code == 1
+    assert "inputs.catalogDownload must be cache or empty" in err
+    assert not machine.changes and not machine.releases
+
+
 def test_install_reads_old_settings_without_editing_the_file(machine, file):
     original = file.read_text().replace("monitoringKeepsLogs:", "monitoring:")
     file.write_text(original + "cutover: {enabled: true}\n")
@@ -2859,8 +3021,7 @@ def test_a_wrong_limit_for_the_files_stops_first(machine, refresh_config):
     )
     refresh_config.write_text(text)
     error = refused(refresh_config, machine)
-    assert "refresh.files" in error and "per_night" in error
-    assert "'night'" not in error
+    assert "refresh.files: Unknown setting night (site.yaml: line " in error
 
 
 @pytest.mark.parametrize("name", ["minutes", "mebibytes", "pause_seconds"])

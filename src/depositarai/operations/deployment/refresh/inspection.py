@@ -28,6 +28,8 @@ ERRORS = (
     RecursionError,
 )
 COMMAND = "python3 scripts/depositarai.py site"
+# sudo sets a PATH of its own, without our Helm and Python.
+KEEP_PATH = 'env "PATH=$PATH"'
 MISSING_SETTINGS = refresh_policy.next_step(
     {"reason": "k3s_refresh_settings_missing"}
 )["next_step"]
@@ -157,13 +159,9 @@ def _outcome(root: Path, state: Mapping[str, Any]):
     return result
 
 
-def _timer(account: pwd.struct_passwd):
-    other = account.pw_name if account.pw_uid != os.geteuid() else None
-    return units.timer_state(other)
-
-
 def _hint(account: str, namespace: str):
-    return f"sudo -Hu {shlex.quote(account)} {COMMAND} --namespace {namespace}"
+    user = shlex.quote(account)
+    return f"sudo -Hu {user} {KEEP_PATH} {COMMAND} --namespace {namespace}"
 
 
 def _binding(
@@ -213,7 +211,7 @@ def inspect(
         report["hint"] = (
             _hint(account, namespace)
             if account
-            else f"sudo {COMMAND} --namespace {namespace}"
+            else f"sudo {KEEP_PATH} {COMMAND} --namespace {namespace}"
         )
     except FileNotFoundError:
         report["hint"] = MISSING_SETTINGS
@@ -248,8 +246,13 @@ def _local(
         slot = state["retiring"]["slot"]
         if re.fullmatch(GENERATION, slot):
             report["retiring"] = slot
+    other = owner.pw_name if owner.pw_uid != os.geteuid() else None
+    with suppress(*ERRORS):
+        report["visibility_timer"], _ = units.timer_state(
+            other, units._timer(units.VISIBILITY)
+        )
     try:
-        report["timer"], report["next_refresh"] = _timer(owner)
+        report["timer"], report["next_refresh"] = units.timer_state(other)
         if report["timer"] == "on" and "embedding" not in data:
             report["hint"] = (
                 "The timer is on, but the settings turn the refresh off. "

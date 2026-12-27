@@ -2747,6 +2747,9 @@ class RefreshTests(RefreshFixture):
                 ):
                     result = watchdog.run(self.cfg, watchdog.CHECK)
                 self.assertEqual("incomplete", result["status"])
+                # Exit 1 alone would stop somebody who finishes the refresh.
+                self.assertEqual("slot_pending", result["reason"])
+                self.assertIn("Go on with the rollback", result["next_step"])
                 self.assertIsNone(publish.call_args.kwargs["checked_at"])
                 self.assertEqual(1, result["waiting_for_refresh"])
                 listed = publish.call_args.args[3]

@@ -1,6 +1,8 @@
 """Exercise the documented k3s maintenance guard with a fixed UTC clock."""
 
 import ast
+import fcntl
+import os
 import re
 import shlex
 import subprocess
@@ -157,13 +159,14 @@ class RunbookTests(unittest.TestCase):
     def check_api_reads(self, save, compare, before, after):
         with tempfile.TemporaryDirectory() as folder:
             stubs = read_fixture("api_reads.sh") + (
-                f"TMPDIR={shlex.quote(folder)} SITE_NAMESPACE=fixture "
+                f"export TMPDIR={shlex.quote(folder)} SITE_NAMESPACE=fixture "
                 f"failure={before}\n"
             )
             switch = f"\necho save=$? >&2\nfailure={after}\n"
             result = run_at(
                 "2026-12-15 19:55:00", stubs + save + switch + compare
             )
+            self.assertEqual(before == "ok", bool(os.listdir(folder)))
         success = "The same API gets the searches."
         matched = before == after == "ok"
         self.assertEqual(matched, success in result.stdout)
@@ -218,6 +221,113 @@ class RunbookTests(unittest.TestCase):
             "failed": [],
         }
         self.assertEqual(result.stdout.splitlines(), expected[state])
+
+    def test_only_a_process_with_the_lease_is_shown(self):
+        recipe = commands_under("release.md", "If somebody else has the lease")
+        with tempfile.TemporaryDirectory() as folder:
+            lease = Path(folder) / "site.lock"
+            sudo = Path(folder) / "sudo"
+            sudo.write_text('#!/bin/sh\nexec "$@"\n')
+            sudo.chmod(0o755)
+            env = os.environ | {
+                "PATH": f"{folder}:{os.environ['PATH']}",
+                "SITE_LEASE": str(lease),
+            }
+
+            def holders():
+                shown = subprocess.run(
+                    ["bash", "-c", recipe],
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    timeout=30,
+                    check=False,
+                )
+                return [line.split()[0] for line in shown.stdout.splitlines()]
+
+            with lease.open("w") as held:
+                self.assertEqual([], holders())
+                fcntl.flock(held, fcntl.LOCK_EX)
+                self.assertEqual([str(os.getpid())], holders())
+
+    def test_only_images_that_nothing_needs_are_offered_for_deletion(self):
+        unused = [
+            "sha256:oldest5555555  1500 MB  "
+            "example.org/site/api@sha256:revision-5",
+            "sha256:tagged6666666  1500 MB  docker.io/example/tool:v1",
+        ]
+        stubs = "HELM_RELEASE=fixture SITE_NAMESPACE=fixture\n"
+        stubs += read_fixture("node_images.sh")
+        for page, title in (
+            ("recovery.md", "The disk with the images"),
+            ("recovery.zh-TW.md", "存放映像的磁碟"),
+        ):
+            recipe = commands_under(page, title, "bash")
+            recipe = recipe.replace("RUNNING= ", "RUNNING=7 ")
+            for before, expected in (("6", unused), ("", [])):
+                with self.subTest(page=page, before=before):
+                    result = run_at(
+                        "2026-12-15 19:55:00",
+                        stubs
+                        + recipe.replace("BEFORE= ", f"BEFORE={before} "),
+                    )
+                    self.assertEqual(expected, result.stdout.splitlines())
+                    self.assertEqual(not before, result.returncode != 0)
+
+    def test_the_way_back_finds_the_copy_and_both_recipes(self):
+        title = "Go back to the version before"
+        recipe = "src/depositarai/catalog/build/identity.py"
+        with tempfile.TemporaryDirectory() as home:
+
+            def bash(command, **names):
+                return subprocess.run(
+                    ["bash", "-euo", "pipefail", "-c", command],
+                    cwd=f"{home}/depositarAI",
+                    env=os.environ | {"HOME": home} | names,
+                    capture_output=True,
+                    text=True,
+                    timeout=30,
+                    check=True,
+                ).stdout.splitlines()
+
+            file = Path(home, "depositarAI", recipe)
+            file.parent.mkdir(parents=True)
+            bash("git init --quiet")
+            commits = []
+            for number in (6, 7):
+                file.write_text(f"RECIPE_VERSION = {number}\n")
+                bash("git add src")
+                bash(
+                    "git -c user.name=test -c user.email=test@example.org"
+                    " -c commit.gpgsign=false commit --quiet -m test"
+                )
+                commits += bash("git rev-parse HEAD")
+                copy = Path(home, f"my-site-before.{9 - number}")
+                copy.mkdir()
+                note = copy / "commit"
+                note.write_text(f"{commits[-1]}\n")
+                os.utime(note, (number, number))
+            old, new = commits
+            backup = f"{home}/my-site-before.3"
+            self.assertEqual(
+                [
+                    f"{home}/my-site-before.2/commit:{new}",
+                    f"{backup}/commit:{old}",
+                ],
+                bash(commands_under("update-the-site.md", title)),
+            )
+            for command, names in (
+                (
+                    commands_under("update-the-site.md", title, block=4),
+                    {"backup": backup},
+                ),
+                (
+                    commands_under("release.md", "Go back", block=4),
+                    {"GOOD_COMMIT": old, "COMMIT": new},
+                ),
+            ):
+                numbers = [line[-1] for line in bash(command, **names)]
+                self.assertEqual(["6", "7"], numbers)
 
     def test_rollback_restores_a_catalog_before_switching_code(self):
         for suffix, title in (

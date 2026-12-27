@@ -72,7 +72,7 @@ def main():
         tls.ConnectionBudgetError,
         front_proxy_config.ClientAllowlistError,
     ) as exc:
-        print(exc.code, file=sys.stderr)
+        print(exc, file=sys.stderr)
         return 1
     except (
         ValueError,
