@@ -230,6 +230,8 @@ export type Source = "metadata" | "title";
  */
 export type CoverageCounties = string[];
 export type CoverageSource = "files" | "text";
+export type PlaceRelation =
+  "town" | "nearby" | "county_only" | "unknown" | "outside";
 export type Condition =
   "publisher" | "data_type" | "language" | "licence" | "file_access";
 export type Value4 = string;
@@ -869,6 +871,7 @@ export interface PublicCard {
   temporal_coverage: PublicCoverage;
   coverage_counties?: CoverageCounties;
   coverage_source?: CoverageSource;
+  place_relation?: PlaceRelation;
   notes?: Notes;
   presentation?: PublicCardPresentation;
   language?: Language;

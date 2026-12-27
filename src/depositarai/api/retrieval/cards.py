@@ -191,7 +191,8 @@ def _label_cards(
     parts = result.get("_condition_parts", {})
     result["cards"] = found.cards()
     metadata = facets.metadata or {}
-    time = (result["applied_conditions"] or {}).get("time")
+    applied = result["applied_conditions"] or {}
+    time = applied.get("time")
     asked = {side: time[side] for side in ("start", "end")} if time else None
     for card, row in zip(result["cards"], found.rows, strict=True):
         identifier = card["dataset_id"]
@@ -199,7 +200,9 @@ def _label_cards(
             card["organization_id"] = organization
         card["condition_status"] = states.get(identifier, "not_checked")
         card["condition_parts"] = parts.get(identifier, {})
-        add_card_facts(card, row, metadata.get(identifier, {}))
+        add_card_facts(
+            card, row, metadata.get(identifier, {}), applied.get("place")
+        )
         for resource in card["resource_context"]:
             query.label(resource)
         if (

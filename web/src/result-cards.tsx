@@ -18,6 +18,7 @@ import type {
 } from "./api/endpoints";
 import { safeDatasetUrl, safePublisherUrl } from "./api/endpoints";
 import {
+  cardArea,
   cardPeriod,
   countyNames,
   datasetLanguage,
@@ -273,31 +274,24 @@ function DatasetChip({
   );
 }
 
-function AreaCoverage({
-  coverage_counties: counties,
-  coverage_source: source,
-}: Card) {
+function AreaCoverage(card: Card) {
   const m = useMessages();
-  const names = countyNames(counties);
-  if (!names) {
+  const area = cardArea(card, m);
+  if (!area) {
     return (
       <DatasetChip
-        label={m.unknownArea}
-        name={m.coverageArea(m.unknownArea)}
+        label={m.placeRelation.unknown}
+        name={m.coverageArea(m.placeRelation.unknown)}
         explanation={m.sentenceEnd(m.placeMissing)}
       />
     );
   }
-  const full = names.join(m.listSeparator) || m.mappedArea;
-  const short =
-    names.length > 2
-      ? m.areaMore(names.slice(0, 2).join(m.listSeparator), names.length - 2)
-      : full;
+  const { coverage_source: source } = card;
   return (
     <DatasetChip
       field="place"
-      label={short}
-      name={m.coverageArea(full)}
+      label={area.short}
+      name={m.coverageArea(area.full)}
       explanation={source && m.areaSource[source]}
     />
   );

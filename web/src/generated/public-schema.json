@@ -1003,6 +1003,17 @@
           "title": "Coverage Source",
           "type": "string"
         },
+        "place_relation": {
+          "enum": [
+            "town",
+            "nearby",
+            "county_only",
+            "unknown",
+            "outside"
+          ],
+          "title": "Place Relation",
+          "type": "string"
+        },
         "notes": {
           "items": {
             "$ref": "#/$defs/PublicCardNote"

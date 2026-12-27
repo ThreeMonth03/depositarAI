@@ -395,6 +395,24 @@ class ComposedSentenceTests(unittest.TestCase):
             with self.subTest(words=words):
                 self.assertIn(words, text(words, words.isascii(), query))
 
+    def test_a_feature_or_a_different_district_cannot_locate_a_town(self):
+        for title, words in (
+            ("新北市淡水河水質", "記錄淡水區的水質"),
+            ("Tamsui River", "records water in Tamsui District"),
+            ("臺北市和臺中市大安區", "記錄臺北市大安區的水質"),
+            ("新北市水質", "records water in Tamsui"),
+            ("新北市水質", "記錄新北市淡水區的水質"),
+        ):
+            with self.subTest(title=title):
+                result = text(
+                    words, words.isascii(), words, title=title, description=""
+                )
+                self.assertNotIn(words, result)
+        self.assertIn(
+            "記錄淡水河的水質",
+            text("記錄淡水河的水質", title="淡水河水質"),
+        )
+
     def test_only_the_cited_record_supplies_a_place(self):
         records = [dataset("魚類"), dataset("嘉義縣河川")]
         [item] = shown(
@@ -1476,6 +1494,30 @@ class GenerateTests(unittest.TestCase):
         return overview.generate(
             self.payload(**values), FakePlanner(*drafts), self.settings
         )
+
+    def test_a_town_request_keeps_each_records_own_area(self):
+        facts = self.bundle.condition_metadata
+        self.bundle.by_id[IDS[1]] = document(IDS[1], title="水質", notes="")
+        facts[IDS[1]].update(inferred_county="65000")
+        facts[IDS[0]]["extent"] = {
+            "provenance": "inferred_region",
+            "codes": ["65000230"],
+        }
+        planner = FakePlanner(draft(1, "記錄淡水區水質"), draft(2, "記錄水溫"))
+        reply = overview.generate(
+            self.payload(query="水質", place="near:65000100"),
+            planner,
+            self.settings,
+        )
+        first, second = planner.calls[0][1]["datasets"]
+        self.assertEqual(["新北市"], first["area"]["counties"])
+        self.assertEqual("county_only", first["area"]["relation"])
+        self.assertEqual("新北市淡水區", first["area"]["requested"])
+        self.assertEqual(["新北市八里區"], second["area"]["towns"])
+        self.assertEqual("nearby", second["area"]["relation"])
+        self.assertEqual([2], reply["sentences"][0]["sources"])
+        self.assertNotIn("記錄淡水區水質", str(reply))
+        self.assertIn("另外可參考", reply["sentences"][1]["text"])
 
     def test_only_the_card_county_is_known_from_coordinates(self):
         facts = self.bundle.condition_metadata[IDS[1]]

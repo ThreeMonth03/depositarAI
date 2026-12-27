@@ -64,6 +64,7 @@ from depositarai.transport.version import (
     CONVERSATION_CONTRACT_VERSION,
     OLDEST_VERSION,
     PLACE_CHOICES_VERSION,
+    PLACE_RELATION_VERSION,
     TURN_LOCALE_VERSION,
 )
 
@@ -360,6 +361,13 @@ class Upstream:
             STAGE_TRACE_HEADER: "1" if capture_stages else None,
             STAGE_METRICS_HEADER: "1" if capture_stages else None,
         }
+        if (
+            "place" in payload
+            and await self._contract() < PLACE_RELATION_VERSION
+        ):
+            payload = {
+                key: value for key, value in payload.items() if key != "place"
+            }
         return await self._post(
             "/v1/overview",
             payload,

@@ -41,6 +41,43 @@ const labels = {
 
 type Language = keyof typeof labels;
 
+test("the same county can have different relations to a district", () => {
+  const cards = sampleCards(4);
+  cards[0].coverage_counties = ["65000"];
+  cards[0].place_relation = "county_only";
+  cards[1].place_relation = "unknown";
+  cards[2].coverage_counties = ["65000"];
+  cards[2].place_relation = "nearby";
+  cards[3].coverage_counties = ["65000"];
+  cards[3].place_relation = "town";
+  for (const [locale, county, relations] of [
+    [
+      zhTW,
+      "新北市",
+      ["只知道縣市", "地區待確認", "僅鄰近地區", "與指定地區重疊"],
+    ],
+    [
+      en,
+      "New Taipei City",
+      [
+        "County only",
+        "Area not confirmed",
+        "Nearby only",
+        "Intersects selected area",
+      ],
+    ],
+  ] as const) {
+    const m = locale("Example", "Example");
+    const row = comparisonRows(cards, m).find(
+      (item) => item.label === m.areaFilter,
+    );
+    expect(row?.same).toBe(false);
+    expect(row?.values).toEqual(
+      relations.map((label, i) => (i === 1 ? label : `${county} · ${label}`)),
+    );
+  }
+});
+
 test("common years intersect all declared periods once in the download", () => {
   const cards = sampleCards(3);
   cards[0].temporal_coverage = {

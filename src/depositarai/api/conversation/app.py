@@ -86,6 +86,7 @@ from depositarai.transport.version import (
     OLDEST_VERSION,
     OVERVIEW_FIELDS_VERSION,
     PLACE_CHOICES_VERSION,
+    PLACE_RELATION_VERSION,
     REMOVAL_OFFERS_VERSION,
     RESULT_NOTE_VERSION,
     SEARCH_WORDS_VERSION,
@@ -135,6 +136,9 @@ def error_response(status: int, request_id: str, retry_after: int = 2):
 
 
 def _downgrade_offers(search: dict[str, Any], version: int):
+    if version < PLACE_RELATION_VERSION:
+        for card in search.get("cards", ()):
+            card.pop("place_relation", None)
     if version < ALTERNATIVES_VERSION:
         search.pop("alternatives", None)
     # Older readers only know the two short-list suggestions.

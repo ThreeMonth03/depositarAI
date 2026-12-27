@@ -37,7 +37,14 @@ from depositarai.api.shared.stages import current_trace
 from depositarai.catalog.formats import canonical_format
 from depositarai.catalog.search_terms import literal_text
 
-from .evidence import Evidence, FieldHit, Preview, Source, checked_places
+from .evidence import (
+    Evidence,
+    FieldHit,
+    Preview,
+    Source,
+    SummaryRecord,
+    checked_places,
+)
 from .publisher_text import clean_publisher_label, has_contact
 
 MAX_SENTENCES = 3
@@ -133,7 +140,9 @@ def absent_words(request: str, dataset: Mapping[str, Any]):
     The model takes them for contents of the dataset unless it is told.
     Across languages the comparison says nothing, so the result is empty.
     """
-    record = literal_text(_normal(json.dumps(dataset, ensure_ascii=False)))
+    # The requested place is a filter, not a word supplied by the publisher.
+    fields = _publisher_fields(dataset)
+    record = literal_text(_normal(json.dumps(fields, ensure_ascii=False)))
     request = _normal(request).casefold()
     if not _HAN.search(record):
         words = re.findall(r"[^\W\d_]{3,}", _HAN.sub(" ", request))
@@ -151,6 +160,10 @@ def absent_words(request: str, dataset: Mapping[str, Any]):
         # Neighbouring pairs share a character: 地籍, 籍圖 is 地籍圖.
         absent += [gap[::2] + gap[-1] for gap in gaps.split()]
     return absent
+
+
+def _publisher_fields(record: Mapping[str, Any]):
+    return {key: value for key, value in record.items() if key != "area"}
 
 
 def _normal(text: str):
@@ -193,6 +206,13 @@ def checked_sentences(
         reason: OverviewDecision | None = "invalid_sources"
         if source in range(1, len(datasets) + 1) and source not in used:
             used.add(source)
+            record = datasets[source - 1]
+            if (
+                draft["match"] == "yes"
+                and isinstance(record, SummaryRecord)
+                and record.relation in {"county_only", "outside", "unknown"}
+            ):
+                draft["match"] = "partly"
             draft["contains"], reason, citation = _checked(
                 draft["contains"], source, datasets, request, english
             )
@@ -282,7 +302,7 @@ def _checked(
 ) -> tuple[str, OverviewDecision | None, dict[str, str] | None]:
     """Keep evidence only for the part of the explanation that survives."""
     record = datasets[source - 1]
-    fields = list(_fields(record))
+    fields = list(_fields(_publisher_fields(record)))
     words = " ".join(field.text for field in fields)
     if english and not (
         EXPLAINS_CHINESE_RECORDS_IN_ENGLISH or _is_english(words)

@@ -333,8 +333,15 @@ const en = (site: string, siteTitle: string): Messages => ({
   keywordSearchNotice:
     "Only the words you typed were compared. Some results may be missing.",
   resultDuration: (seconds: number) => `${seconds.toFixed(1)} sec`,
-  mapResultCounts: (box: boolean, visible: number, unknown: number) =>
-    `${visible} in the ${box ? "drawn area" : "selected city or county"} · ${unknown} not clear`,
+  mapResultCounts: (
+    box: boolean,
+    visible: number,
+    unknown: number,
+    town?: string,
+  ) => {
+    const area = box ? "the drawn area" : "the selected city or county";
+    return `${visible} in ${town ?? area} · ${unknown} not clear`;
+  },
   missingDataset: "Is a dataset missing here?",
   missingDatasetSubject: "A dataset that the search doesn’t find",
   catalogVersion: (version: string) => `Catalog version: ${version}`,
@@ -364,7 +371,13 @@ const en = (site: string, siteTitle: string): Messages => ({
   showCoverage: "Show coverage",
   countiesTouched: "Counties touched",
   coverageUnavailable: "The map couldn’t load.",
-  unknownArea: "Area not confirmed",
+  placeRelation: {
+    town: "Intersects selected area",
+    nearby: "Nearby only",
+    county_only: "County only",
+    unknown: "Area not confirmed",
+    outside: "Outside selected area",
+  },
   areaSource: {
     files: "The area comes from coordinates in the files.",
     text: "The area comes from the title, the description or the tags.",

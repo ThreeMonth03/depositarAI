@@ -27,6 +27,7 @@ from depositarai.api.retrieval.schemas import (
     CitationDOI,
     CitationText,
     CsvLayout,
+    PlaceRelation,
     PublicFilterSuggestion,
 )
 from depositarai.api.shared.schemas import with_choices
@@ -301,6 +302,7 @@ class PublicCard(PublicModel):
         | MISSING
     ) = MISSING
     coverage_source: Literal["files", "text"] | MISSING = MISSING
+    place_relation: PlaceRelation | MISSING = MISSING
     notes: list[PublicCardNote] | MISSING = MISSING
     presentation: PublicCardPresentation | MISSING = MISSING
     language: Annotated[list[CatalogLabel], Field(max_length=32)] | MISSING = (

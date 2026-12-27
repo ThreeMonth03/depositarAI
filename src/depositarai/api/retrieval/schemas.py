@@ -496,6 +496,9 @@ class Citation(StrictModel):
     doi: CitationDOI | None = OMITTED
 
 
+PlaceRelation = Literal["town", "nearby", "county_only", "unknown", "outside"]
+
+
 class Card(StrictModel):
     rank: int
     dataset_id: str
@@ -518,6 +521,9 @@ class Card(StrictModel):
     metadata_modified: str
     temporal_coverage: TemporalCoverage
     time_relation: Literal["covers", "inside", "partial"] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    place_relation: PlaceRelation | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
     # Empty means a mapped extent with no Taiwanese county names.

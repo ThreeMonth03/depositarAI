@@ -639,6 +639,26 @@ def test_search_words_only_reach_the_new_page():
     assert "ranking_query" not in page
 
 
+def test_town_relation_reaches_only_readers_that_know_it():
+    reply = next(
+        item
+        for item in _replies()
+        if isinstance(item, TurnResponse) and item.search and item.search.cards
+    )
+    for version in SUPPORTED_CONTRACTS:
+        sent = _sent(reply, version)
+        _validate(version, "TurnResponse", sent)
+        card = sent["search"]["cards"][0]
+        assert card.get("place_relation") == (
+            "town" if version >= 38 else None
+        )
+    assert "place_relation" not in _page(sent)["search"]["cards"][0]
+    assert (
+        _page(sent, current=True)["search"]["cards"][0]["place_relation"]
+        == "town"
+    )
+
+
 def test_a_website_without_the_header_gets_the_oldest_form():
     for reply in _replies():
         assert _sent(reply) == _sent(reply, OLDEST_VERSION)
@@ -766,6 +786,7 @@ def _requests():
         catalog_manifest_sha256="b" * 64,
         dataset_ids=list(session.previous_dataset_ids),
         confirmed_sources=[1],
+        place="near:65000100",
     )
 
 

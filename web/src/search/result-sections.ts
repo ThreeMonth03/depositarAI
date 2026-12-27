@@ -1,7 +1,7 @@
 import type { Card, TurnResult } from "../api/endpoints";
 import { catalogFields } from "../api/endpoints";
 import { getMessages } from "../locale";
-import { isAreaPreference, isMapArea } from "../map-area";
+import { areaLabel, isAreaPreference, isMapArea } from "../map-area";
 import { hasNoticeCode } from "./notices";
 
 type Search = NonNullable<TurnResult["search"]>;
@@ -147,10 +147,15 @@ export type ResultSections = ReturnType<typeof resultSections>;
 
 export function mapCounts(search: Search, sections: ResultSections) {
   if (!sections.mapArea) return "";
-  return getMessages().mapResultCounts(
-    Boolean(search.applied_conditions?.place?.startsWith("bbox:")),
+  const m = getMessages();
+  const place = search.applied_conditions?.place;
+  const town =
+    place && /^county:\d{8}$/.test(place) ? areaLabel(place, m) : undefined;
+  return m.mapResultCounts(
+    Boolean(place?.startsWith("bbox:")),
     sections.locationCount,
     sections.unknownLocationCount,
+    town,
   );
 }
 

@@ -114,6 +114,7 @@ def full_search_reply():
         condition_parts={"formats": "match", "time": "match"},
         file_access="available",
         time_relation="covers",
+        place_relation="town",
         coverage_counties=["10002"],
         coverage_source="files",
         notes=[{"condition": "file_access", "value": "available"}],

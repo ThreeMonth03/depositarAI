@@ -4,7 +4,7 @@ import type { TurnResult } from "../src/api/endpoints";
 import { overviewSources } from "../src/api/turn";
 import { getLocale, getMessages, setLocale } from "../src/locale";
 import { missingDatasetLink } from "../src/search/missing-dataset-link";
-import { resultSections } from "../src/search/result-sections";
+import { mapCounts, resultSections } from "../src/search/result-sections";
 import { results, sampleCards } from "./english-fixture";
 
 test("the count describes the folded groups in both languages", async () => {
@@ -22,6 +22,32 @@ test("the count describes the folded groups in both languages", async () => {
     await setLocale("zh-TW");
     expect(count(0)).toBe("0 筆較相關。展開清單可以查看 5 筆可能相關的資料");
     expect(count(2)).toBe("2 筆較相關，另有 3 筆可能相關");
+  } finally {
+    await setLocale(previous);
+  }
+});
+
+test("a district selection counts only confirmed intersections", async () => {
+  const previous = getLocale();
+  const cards = sampleCards(2);
+  cards[0].condition_parts.place = "match";
+  cards[1].condition_parts.place = "unknown";
+  const search = results({
+    cards,
+    applied_conditions: {
+      time: null,
+      formats: null,
+      place: "county:65000100",
+    },
+  }).search!;
+  try {
+    for (const language of ["en", "zh-TW"] as const) {
+      await setLocale(language);
+      const text = mapCounts(search, resultSections(search));
+      expect(text).toContain("淡水區");
+      expect(text).not.toContain("selected city or county");
+      expect(text).not.toContain("縣市範圍內");
+    }
   } finally {
     await setLocale(previous);
   }

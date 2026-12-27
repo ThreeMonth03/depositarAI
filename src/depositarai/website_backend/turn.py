@@ -192,8 +192,12 @@ def _overview_request(
             for source, card in enumerate(cards, 1)
             if card.condition_status == "match"
         ]
+    place = search.applied_conditions and search.applied_conditions.place
     return OverviewRequest(
         query=query,
+        place=place
+        if place and place.startswith(("county:", "near:", "prefer:"))
+        else None,
         submitted_query=submitted_query if submitted_query != query else None,
         catalog_manifest_sha256=search.catalog_manifest_sha256,
         dataset_ids=[card.dataset_id for card in cards],

@@ -85,7 +85,9 @@ CHANGES = (
     "and count matches for up to four removals or the topic alone. "
     "A search can carry a line below the summary in result_note. "
     "Search words name the forms used for recall and absent quoted phrases. "
-    "A catalog filter can offer alternatives beyond the returned cards.",
+    "A catalog filter can offer alternatives beyond the returned cards. "
+    "Cards can describe their relation to a town. "
+    "A summary request can carry the applied administrative area.",
 )
 CONVERSATION_CONTRACT_VERSION = 4 + len(CHANGES)
 # Remove after 2027-03-31: a site can go back to these versions, or update
@@ -100,6 +102,7 @@ REMOVAL_OFFERS_VERSION = 38
 RESULT_NOTE_VERSION = 38
 SEARCH_WORDS_VERSION = 38
 ALTERNATIVES_VERSION = 38
+PLACE_RELATION_VERSION = 38
 SUPPORTED_CONTRACTS = (
     OLDEST_VERSION,
     CITATION_VERSION,

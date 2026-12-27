@@ -323,8 +323,15 @@ const zhTW = (site: string, siteTitle: string) => ({
   duplicates: (count: number) => `另有 ${count} 筆相同資料`,
   keywordSearchNotice: "這次只比對了你輸入的詞，結果可能不完整。",
   resultDuration: (seconds: number) => `${seconds.toFixed(1)} 秒`,
-  mapResultCounts: (box: boolean, visible: number, unknown: number) =>
-    `這次的結果 · ${box ? "框選範圍內" : "縣市範圍內"} ${visible} 筆 · 無法確認 ${unknown} 筆`,
+  mapResultCounts: (
+    box: boolean,
+    visible: number,
+    unknown: number,
+    town?: string,
+  ) => {
+    const area = box ? "框選範圍內" : "縣市範圍內";
+    return `這次的結果 · ${town ? town + "內" : area} ${visible} 筆 · 無法確認 ${unknown} 筆`;
+  },
   missingDataset: "這裡少了你要的資料集嗎？",
   missingDatasetSubject: "搜尋找不到的資料集",
   catalogVersion: (version: string) => `資料集目錄版本：${version}`,
@@ -353,7 +360,13 @@ const zhTW = (site: string, siteTitle: string) => ({
   showCoverage: "顯示涵蓋範圍",
   countiesTouched: "涵蓋的縣市",
   coverageUnavailable: "地圖無法載入。",
-  unknownArea: "地區待確認",
+  placeRelation: {
+    town: "與指定地區重疊",
+    nearby: "僅鄰近地區",
+    county_only: "只知道縣市",
+    unknown: "地區待確認",
+    outside: "指定地區以外",
+  },
   areaSource: {
     files: "地區取自檔案中的座標。",
     text: "地區取自標題、說明或標籤。",

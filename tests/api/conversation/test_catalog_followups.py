@@ -141,6 +141,33 @@ class CatalogueFollowupTests(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(mock.stop)
         return mock.start()
 
+    async def test_a_record_question_checks_the_town_before_selecting_files(
+        self,
+    ):
+        async def in_memory(function, *args, **kwargs):
+            return function(*args, **kwargs)
+
+        self.enterContext(patch("asyncio.to_thread", in_memory))
+        row = self.bundle.condition_metadata[IDS[0]]
+        for code, answer in (
+            (None, "Only the county is known"),
+            ("65000230", "Outside"),
+            ("65000100", "Intersects"),
+        ):
+            with self.subTest(code=code):
+                row["extent"] = (
+                    {"provenance": "inferred_region", "codes": [code]}
+                    if code
+                    else {"provenance": "unknown"}
+                )
+                row["inferred_county"] = "65000" if not code else None
+                reply = await self.turn("does it cover 淡水區?")
+                self.assertEqual("ok", reply.status)
+                self.assertIn(answer, reply.message)
+                self.assertIn("淡水區", reply.message)
+                self.assertEqual([], reply.catalog_sources)
+                self.assert_calls("scope", "conversation_plan")
+
     async def test_answer_keeps_file_name_with_short_description(self):
         self.docs[0]["notes"] = ""
         self.choose("測站點位", "format")

@@ -697,6 +697,7 @@ def _selected_search(
             display=bundle.display.get(key),
             wanted_formats=wanted,
             interval=interval,
+            place=conditions.get("place"),
         )
         if citation := card_citation(
             settings, key, bundle.display.get(key, {})

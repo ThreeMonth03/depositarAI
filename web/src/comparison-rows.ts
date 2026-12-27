@@ -1,7 +1,7 @@
 import { type Card, safeDatasetUrl } from "./api/endpoints";
 import {
+  cardArea,
   cardPeriod,
-  countyNames,
   datasetLanguage,
   lacksFiles,
   licenceText,
@@ -11,13 +11,6 @@ import {
 import { columnPreview } from "./csv-preview-text";
 import type { Messages } from "./locale-zh-tw";
 import { byCodeUnit, unknownFields, unknownLabel } from "./result-conditions";
-
-function area(card: Card, m: Messages) {
-  const names = countyNames(card.coverage_counties);
-  if (!names) return undefined;
-  if (names.length) return names.join(m.listSeparator);
-  return card.coverage_counties?.length ? undefined : m.mappedArea;
-}
 
 function files(card: Card, m: Messages) {
   const note = card.notes?.find((n) => n.condition === "file_access");
@@ -178,7 +171,7 @@ export function comparisonRows(cards: Card[], m: Messages): Row[] {
       },
       (card) => m.timeGaps[card.temporal_coverage.status],
     ],
-    [m.areaFilter, (card) => area(card, m)],
+    [m.areaFilter, (card) => cardArea(card, m)?.full],
     [m.resultFiles, (card) => files(card, m)],
     [
       m.formatFilter,

@@ -140,6 +140,14 @@ def _browser_search(search: dict[str, Any], key_file: Path, current: bool):
     # Remove after 2027-03-31: open pages know only card counts and the
     # offers of a short list.
     if not current:
+        search["cards"] = [
+            {
+                key: value
+                for key, value in card.items()
+                if key != "place_relation"
+            }
+            for card in search.get("cards", ())
+        ]
         search.pop("alternatives", None)
         if not search.get("cards"):
             search.pop("filter_suggestions", None)

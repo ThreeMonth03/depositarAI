@@ -183,11 +183,16 @@ def names_feature(text: str, span: tuple[int, int]) -> bool:
     full = _ADMINISTRATIVE_NAME.search(text, start, end)
     if full and _GENERIC_START.match(text, end):
         return False
-    return bool(
-        _FEATURE_SUFFIX.match(text, end)
-        or not full
-        and _ENGLISH_FEATURE.match(text, end)
-    )
+    return feature_suffix(text, span) is not None
+
+
+def feature_suffix(text: str, span: tuple[int, int]):
+    start, end = span
+    if suffix := _FEATURE_SUFFIX.match(text, end):
+        return suffix
+    if not _ADMINISTRATIVE_NAME.search(text, start, end):
+        return _ENGLISH_FEATURE.match(text, end)
+    return None
 
 
 def mask_proper_names(text: str, places: re.Pattern[str]) -> str:

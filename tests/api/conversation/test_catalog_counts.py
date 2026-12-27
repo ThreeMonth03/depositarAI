@@ -737,6 +737,65 @@ class CatalogQuestions(unittest.TestCase):
         self.assertIn("1 more can’t be checked", reply.message)
         self.assertEqual(reply.state, SearchState())
 
+    def test_town_count_and_browse_use_the_same_extent(self):
+        for row, code in zip(
+            self.rows,
+            (None, None, "65000230", "65000100", "64000010"),
+            strict=True,
+        ):
+            row["extent"] = (
+                {"provenance": "inferred_region", "codes": [code]}
+                if code
+                else {"provenance": "unknown"}
+            )
+        self.rows[0]["inferred_county"] = "65000"
+        count = self.ask(
+            "How many datasets are about 淡水區?", roles={"1": "include"}
+        )
+        self.assertIn("1 dataset matches: 新北市淡水區", count.message)
+        self.assertIn("2 more can’t be checked", count.message)
+        self.backend.plan = {
+            "kind": "new_search",
+            "roles": {"1": "near"},
+        }
+        browse = self.run_turn(query="淡水區附近的資料集")
+        self.assertEqual("near:65000100", browse.state.place)
+        cards = {card.dataset_id: card for card in browse.search.cards}
+        for row, relation, status in zip(
+            self.bundle.documents[:4],
+            ("county_only", "unknown", "nearby", "town"),
+            ("unknown", "unknown", "match", "match"),
+            strict=True,
+        ):
+            card = cards[row["dataset_id"]]
+            self.assertEqual(status, card.condition_parts["place"])
+            self.assertEqual(relation, card.place_relation)
+        self.assertEqual(4, len(cards))
+
+    def test_a_town_and_its_county_replace_each_other_on_follow_up(self):
+        self.backend.translation = {"topic_zh": "水質"}
+        state = SearchState()
+        for query, role, area, prefix in (
+            ("water quality near 淡水區", "near", "near:65000100", None),
+            ("改成新北市", "include", "prefer:65000", "New Taipei"),
+            ("改成淡水區附近", "near", "near:65000100", None),
+        ):
+            self.backend.plan = {
+                "kind": "refine" if state.topic else "new_search",
+                "topic": None if state.topic else "water quality",
+                "roles": {"1": role},
+            }
+            result = self.run_turn(query=query, state=state)
+            state = result.state
+            self.assertEqual("water quality", state.topic)
+            self.assertEqual(area, state.place)
+            self.assertEqual(area, result.search.applied_conditions.place)
+            self.assertEqual(
+                f"{prefix} water quality" if prefix else None,
+                result.ranking_query,
+            )
+            self.assertEqual("水質", result.retrieval_text.query_zh)
+
     def test_place_uses_membership_and_skips_withdrawals(self):
         self.rows[-1].pop("extent")
         removed = self.bundle.documents[0]["dataset_id"]
