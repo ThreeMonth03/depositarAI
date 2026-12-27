@@ -18,6 +18,7 @@ from depositarai.api.retrieval.metadata import (
 )
 from depositarai.api.retrieval.results import catalog_card
 from depositarai.api.shared.catalog import catalog_display_metadata
+from depositarai.catalog import presentation
 from depositarai.catalog.metadata import STRING_LIMITS
 from depositarai.catalog.presentation import repeated_descriptions
 from depositarai.conditions.predicates import date_bounds, project
@@ -87,6 +88,21 @@ def _marks(titles):
         for index, title in enumerate(titles)
     ]
     return set(repeated_descriptions(rows, 6))
+
+
+def test_a_shared_subject_needs_at_most_one_intersection_per_title():
+    class Terms(frozenset):
+        comparisons = 0
+
+        def __and__(self, other):
+            Terms.comparisons += 1
+            return super().__and__(other)
+
+    titles = [f"River salinity station site{i}" for i in range(100)]
+    with patch.object(presentation, "frozenset", Terms, create=True):
+        assert not _marks(titles)
+    assert Terms.comparisons <= len(titles)
+    assert len(_marks([*titles, "Bird counts", "Bus routes"])) == 102
 
 
 def test_a_combined_title_cannot_unmark_183_editions():
