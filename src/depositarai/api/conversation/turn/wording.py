@@ -817,6 +817,11 @@ def is_connecting(text: str):
     return bool(_ONLY_CONNECTING.fullmatch(text))
 
 
+def without_edits(text: str):
+    """Return the words that neither change nor connect a condition."""
+    return _CONNECTING.sub("", _EDIT.sub(" ", text))
+
+
 def points_back(before: str, after: str):
     """Distinguish a link to the previous question from mere asking words."""
     links = {
@@ -861,6 +866,9 @@ _KEEPS_OR_LOSES = re.compile(
     r"|\b(?:los|clear|chang|touch|forget|miss|cancel)\w*(?! to\b)"
     r"|\bgiv\w+\s+up\b",
     re.I,
+)
+_EDIT = re.compile(
+    rf"{_KEEPS_OR_LOSES.pattern}|{_FILLER.pattern}|{_REST}|{_LINK}", re.I
 )
 _ONLY = r"[只僅仅限]|\b(?:only|just)\b"
 _ONE_REFUSAL = re.compile(

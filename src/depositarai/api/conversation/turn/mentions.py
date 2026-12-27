@@ -17,6 +17,7 @@ from depositarai.api.conversation.dates.calendar_masking import (
     TOKEN_END,
     TOKEN_START,
     catalog_date_clause,
+    without_quantities,
     without_titles,
 )
 from depositarai.api.conversation.dates.calendar_ranges import (
@@ -117,6 +118,7 @@ from .wording import (
     replaces_others,
     tool_operands,
     unknown_limits,
+    without_edits,
 )
 
 MAX_MENTIONS = 12
@@ -130,6 +132,16 @@ def only_conditions(query: str, mentions: tuple[Mention, ...]) -> bool:
     Such a message changes the search in force and never names a subject.
     """
     return bool(mentions) and not own_words(query, mentions)
+
+
+def may_name_subject(query: str, mentions: Sequence[Mention]) -> bool:
+    """Whether words are left beside the conditions.
+
+    Amounts don't count, as in 至少 6200 筆, nor do words that only change a
+    condition, as in 2015 年移除就好.
+    """
+    words = without_quantities(own_words(query, mentions))
+    return bool(without_edits(words))
 
 
 def says_more(query: str, subject: str, mentions: Sequence[Mention]) -> bool:

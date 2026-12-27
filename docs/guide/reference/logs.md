@@ -141,6 +141,7 @@ API stopped after the first reply.
 | Reason | First reply |
 | --- | --- |
 | `place and period without a subject` | The message named a place and a period. The first reply left open whether the visitor wanted a new search. |
+| `filters without a topic` | The plan had only filters, but the message had other words too. |
 | `unreadable reply` | The program couldn't read the plan. |
 | `topic from elsewhere` | The topic may have come from a title. |
 | `refused beside titles` | A title may have led to a refusal. |

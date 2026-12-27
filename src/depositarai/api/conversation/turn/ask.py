@@ -233,6 +233,10 @@ Your first reply to this message changed nothing. No phrase has a number, so
 nothing in the message is a condition. Write its words that describe the data
 as the topic, or null if it has none.
 """,
+    "no_topic": """
+Your first reply to this message had no topic. Write its words that describe
+the data as the topic, or null if it has none.
+""",
 }
 
 
@@ -639,7 +643,7 @@ class PlannerRequest(StrictModel):
     which_list: bool = False
     # The model answers the same question in the same way, so a second try
     # tells it what was wrong with the first one.
-    second_try: Literal["unusable", "unchanged"] | None = None
+    second_try: Literal["unusable", "unchanged", "no_topic"] | None = None
 
 
 def planner_request(
