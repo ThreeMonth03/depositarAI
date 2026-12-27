@@ -39,7 +39,7 @@ async function mockSearch(
     if (request.method() === "DELETE") return route.fulfill({ status: 204 });
     if (request.method() === "POST") {
       expect(request.headers().accept).toBe(
-        "application/json; depositar-session=3",
+        "application/json; depositar-session=2",
       );
       return route.fulfill({
         json: {

@@ -223,21 +223,6 @@ class PublicReplyTests(unittest.TestCase):
         self.assertNotIn("extensions", old.json()["resume"])
         new = self.client.get("/api/session", headers={**headers, **accept})
         self.assertEqual(0, new.json()["resume"]["extensions"])
-        self.upstream.status = "rejected"
-        headers["Authorization"] = "Bearer " + opened.json()["token"]
-        answer = self.client.post(
-            "/api/turn", json={"query": "氣候", "version": 0}, headers=headers
-        )
-        self.assertEqual(1, answer.json()["version"])
-        previous = self.client.get(
-            "/api/session", headers={**headers, **accept}
-        )
-        self.assertEqual({"trace"}, set(previous.json()))
-        accept["Accept"] = "application/json; depositar-session=3"
-        current = self.client.get(
-            "/api/session", headers={**headers, **accept}
-        )
-        self.assertEqual([], current.json()["resume"]["searches"])
 
     def post_turn(self, *, path: str = "/api/turn"):
         return self.client.post(

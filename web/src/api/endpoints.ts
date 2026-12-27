@@ -101,7 +101,7 @@ export async function requestSession(
     token,
     token ? "GET" : "POST",
     10_000,
-    { Accept: "application/json; depositar-session=3" },
+    { Accept: "application/json; depositar-session=2" },
     signal,
   );
   return response.json();

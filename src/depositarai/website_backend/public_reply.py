@@ -61,19 +61,17 @@ _WARNINGS = dict.fromkeys(
 
 
 def _session_fields(reply: dict[str, Any], request: Request | None):
-    if request is None:
-        return
-    accept = request.headers.get("Accept")
-    if accept == "application/json; depositar-session=3":
-        return
-    # Version 2 knows extensions but requires at least one saved search.
-    if "resume" in reply and not reply["resume"]["searches"]:
-        del reply["resume"]
-    if accept == "application/json; depositar-session=2":
+    if request is None or request.headers.get("Accept") == (
+        "application/json; depositar-session=2"
+    ):
         return
     reply.pop("extensions", None)
     if "resume" in reply:
-        reply["resume"].pop("extensions", None)
+        # Older pages require a saved search in every resume.
+        if not reply["resume"]["searches"]:
+            del reply["resume"]
+        else:
+            reply["resume"].pop("extensions", None)
 
 
 def public_reply(
