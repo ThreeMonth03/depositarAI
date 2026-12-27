@@ -12,7 +12,7 @@ checkout=${GITHUB_WORKSPACE:?}
 checks=$HOME/checks/checks/bin/python3
 
 ours() { # Run a program of the tests with the code of this checkout.
-  (cd "$checkout" && PYTHONPATH=src "$checks" -B -m \
+  (cd "${code:-$checkout}" && PYTHONPATH=src "$checks" -B -m \
     "tests.deployment.k3s.install.$1" "${@:2}")
 }
 
