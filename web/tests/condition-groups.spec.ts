@@ -816,7 +816,9 @@ test("the year label counts visible groups and requires every year to be uncerta
   await ask(page, "mixed");
   await expect(
     latest(page).locator(".more-results-toggle"),
-  ).toHaveAccessibleName("Show 2 more possible matches");
+  ).toHaveAccessibleName(
+    "Show 1 dataset with unconfirmed conditions and 1 less relevant dataset",
+  );
 });
 
 test("unscored results are visible without weaker labels", async ({ page }) => {

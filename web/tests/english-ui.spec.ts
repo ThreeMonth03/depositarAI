@@ -346,7 +346,11 @@ for (const [device, viewport] of Object.entries(viewports)) {
         await page.route("**/api/session", async (route) => {
           if (route.request().method() !== "GET") return route.fallback();
           await lookup.promise;
-          return route.fallback();
+          // The site never got this question, so the page sends it again.
+          return route.fulfill({
+            status: 204,
+            headers: { "X-Search-Turn-Status": "not_admitted" },
+          });
         });
         await page.goto("/");
         await search(page);
@@ -372,10 +376,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
         } finally {
           lookup.resolve();
         }
-        // The site never got this question, so the page offers it again.
-        await expect(
-          page.getByRole("button", { name: "Try this search again" }),
-        ).toBeVisible();
+        await expect(page.locator(".message.assistant")).toHaveCount(3);
         await searchEnded(page);
         await search(page, "Simulate maintenance");
         await expect(

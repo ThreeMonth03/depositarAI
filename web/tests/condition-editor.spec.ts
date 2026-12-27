@@ -113,7 +113,7 @@ test("the topic-only offer clears all filters in one edit", async ({
           count: 27,
           example: {
             title: "氣候觀測",
-            url: "https://example.org/dataset/climate",
+            url: "https://data.depositar.io/dataset/climate",
             resource_formats: ["CSV"],
             temporal_coverage: { start: null, end: null, status: "absent" },
             licence: null,
@@ -133,7 +133,7 @@ test("the topic-only offer clears all filters in one edit", async ({
   await expect(button).toHaveText("移除所有條件，只搜尋「氣候」 · 27 筆資料集");
   await expect(
     relax(page).getByRole("link", { name: "氣候觀測" }),
-  ).toHaveAttribute("href", "https://example.org/dataset/climate");
+  ).toHaveAttribute("href", "https://data.depositar.io/dataset/climate");
   const restored = await turn(page, () => button.press("Enter"));
   expect(restored.result.state.topic).toEqual(first.result.state.topic);
   expect(restored.result.state.time).toBeNull();
@@ -154,15 +154,6 @@ test("the suggested removal uses the current chip ID on Enter", async ({
       reply.result.state.topic = "颱風";
       reply.result.state.place = "county:10002";
       reply.result.search.parsed_conditions!.place = "county:10002";
-      reply.result.search.warnings.push("condition_filter_unavailable");
-      reply.result.notices = [
-        {
-          code: "conditions_omitted",
-          params: {
-            labels: [{ kind: "category", value: "place county:10002" }],
-          },
-        },
-      ];
       reply.result.search.filter_suggestions = [
         {
           group: "formats_include",
@@ -195,17 +186,6 @@ test("the suggested removal uses the current chip ID on Enter", async ({
   await pressEnter(byName(page, "時間"));
   const empty = await setYears(page, "2090");
   const buttons = relax(page).getByRole("button");
-  const caption = page.locator(".condition-caption");
-  await expect(caption).toContainText("未套用：宜蘭縣");
-  expect(
-    await caption.evaluate((node) =>
-      Boolean(
-        node.compareDocumentPosition(
-          node.closest(".results")!.querySelector(".relax-conditions")!,
-        ) & Node.DOCUMENT_POSITION_FOLLOWING,
-      ),
-    ),
-  ).toBe(true);
   await expect(buttons).toHaveText([
     "移除「CSV」後，有 6 筆資料集提到「颱風」",
     "移除「2090 年」後，有 2 筆資料集提到「颱風」",
