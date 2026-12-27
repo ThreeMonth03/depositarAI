@@ -1,4 +1,9 @@
 @media (max-width: 40rem) {
+  /* The links beside the heading arrive later. Its row must not grow then. */
+  .turn-header .copy-link {
+    flex-basis: 100%;
+  }
+
   .condition-tools .conditions {
     column-gap: var(--space-1);
   }

@@ -168,7 +168,8 @@ for (const { topic, translation, title, snippet, fragment, language } of [
   }) => {
     await page.setViewportSize({ width: 320, height: 800 });
     const { answer, cards } = translatedResults(topic, translation, 2);
-    Object.assign(cards[0], { title, snippet, language: [language] });
+    const url = "https://data.depositar.io/dataset/water";
+    Object.assign(cards[0], { title, url, snippet, language: [language] });
     Object.assign(cards[1], { title: "Taipei rainfall", snippet: "Taipei" });
     await fixture(page, (route) => reply(route, answer));
     await page.goto("/?lang=en");

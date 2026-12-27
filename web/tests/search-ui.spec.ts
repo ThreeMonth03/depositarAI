@@ -1252,9 +1252,6 @@ async function expectSlimSearch(response: Response) {
 }
 
 async function expectGeneralOrder(page: Page) {
-  const summary = page.locator(".diagnostics > summary:visible");
-  await expect(summary).toBeVisible();
-  await summary.click();
   await expect(
     page
       .getByText("這次沒有使用模型排序，較相符的資料集可能排在後面。", {

@@ -14,7 +14,12 @@ import {
   MAX_EXPORT_BYTES,
   serializeResultExport,
 } from "../src/search/export";
-import { activeAlert, anonymousAccess, privateAccess } from "./access-fixture";
+import {
+  activeAlert,
+  anonymousAccess,
+  expireWhenDue,
+  privateAccess,
+} from "./access-fixture";
 import { ask, searchEnded } from "./ask";
 import {
   DATA_A,
@@ -858,6 +863,7 @@ test("expiry clears export state and each successful Blob URL is revoked once", 
 }) => {
   await page.clock.install();
   await mockWebsite(page, { expires: 5 });
+  await expireWhenDue(page);
   await page.addInitScript(() => {
     const create = URL.createObjectURL.bind(URL);
     const revoke = URL.revokeObjectURL.bind(URL);
