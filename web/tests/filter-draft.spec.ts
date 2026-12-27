@@ -78,6 +78,46 @@ test("loading more and removing an offer require a filter decision", async ({
   await expect.poll(() => turns.length).toBe(2);
 });
 
+for (const retry of [false, true]) {
+  test(`a pending format blocks ${retry ? "retry" : "removing all"}`, async ({
+    page,
+  }) => {
+    const turns: unknown[] = [];
+    await fixture(page, (route) => {
+      turns.push(route.request().postDataJSON());
+      return reply(
+        route,
+        results({
+          cards: [],
+          relevant_count: null,
+          ...(retry
+            ? { warnings: ["vector_recall_unavailable"] }
+            : { filter_suggestions: [{ group: "all", count: 3 }] }),
+        }),
+      );
+    });
+    await page.goto("/?lang=en");
+    await search(page);
+    const bar = page.getByRole("group", { name: "Edit search filters" });
+    await bar.getByRole("button", { name: "Format", exact: true }).click();
+    const pdf = bar.getByRole("checkbox", { name: "PDF" });
+    await pdf.check();
+    const action = page.getByRole("button", {
+      name: retry ? "Try this search again" : /^Remove all filters/,
+    });
+    await action.click();
+    await expect(bar.locator(".condition-pending")).toBeFocused();
+    await expect(pdf).toBeChecked();
+    expect(turns).toHaveLength(1);
+    await bar.getByRole("button", { name: "Cancel" }).click();
+    await action.click();
+    await expect.poll(() => turns.length).toBe(2);
+    expect(turns[1]).toMatchObject({
+      edit: { op: retry ? "repeat" : "topic_only" },
+    });
+  });
+}
+
 test("an empty chip edit still needs a decision", async ({ page }) => {
   await fixture(page, (route) => reply(route));
   await page.goto("/?lang=en");

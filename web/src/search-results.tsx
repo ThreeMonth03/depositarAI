@@ -289,14 +289,13 @@ function ListEnd({
   const { showMore, isSettled, sections } = view;
   const retryCheck = sections.checkFailed && view.canChoosePlace;
   if ((showMore || retryCheck) && editor) {
-    const onEdit = retryCheck ? editor.onEdit : guarded;
     return (
       <button
         type="button"
         className="show-more-results"
         disabled={editor.disabled}
         onClick={() =>
-          void onEdit({ op: "repeat" }, (messages) =>
+          void guarded({ op: "repeat" }, (messages) =>
             retryCheck ? messages.retrySearch : messages.loadMoreResults,
           )
         }
@@ -864,7 +863,7 @@ export function Results({
   const topic = result.status === "ok" ? result.state.topic : null;
   const guarded: SubmitEdit = async (edit, label) => {
     if (!conditionEditor) return false;
-    if (edit.op !== "topic_only" && finishFirst(panel.current)) return false;
+    if (finishFirst(panel.current)) return false;
     return conditionEditor.onEdit(edit, label);
   };
   const relax = view.canRelax && (
