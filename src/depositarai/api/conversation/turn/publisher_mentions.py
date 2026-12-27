@@ -89,7 +89,8 @@ def _chinese_publisher(
         prior, _ = same_clause(text, (begin - 1, begin - 1))
         begin -= len(prior) + 1 - publisher_start(prior)
         return Found((begin, _data_end(text, match.end())), "other")
-    if starts_list(text[match.end() :]):
+    # 水利署發布，CSV starts another condition; 水利署發布、環境部 a list.
+    if starts_list(text[match.end() :].lstrip(" ,，")):
         return Found((begin, match.end()), "other")
     item = _chinese_name(phrase, begin, match.end(), names) if names else None
     if item:

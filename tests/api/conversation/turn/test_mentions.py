@@ -235,6 +235,30 @@ def test_publisher_beside_a_date_place_and_format():
         assert query[slice(*item.span)] == item.text
 
 
+@pytest.mark.parametrize(
+    "query",
+    [
+        "雨量，水利署發布，CSV",
+        "雨量，水利署發布，臺北",
+        "雨量，不要水利署發布，2020年",
+        "雨量，排除水利署發布，CSV",
+    ],
+)
+def test_a_condition_after_a_comma_keeps_the_publisher(query):
+    first, second = read_mentions(query, publisher_labels=["水利署"])
+    assert (first.field, first.values) == ("publisher", ("水利署",))
+    assert second.field in {"formats", "place", "time"}
+
+
+@pytest.mark.parametrize("joined", ["、", "，或", "和", " 或 "])
+def test_a_list_after_the_verb_keeps_the_publishers_open(joined):
+    found = read_mentions(
+        f"水利署發布{joined}臺南市政府的雨量",
+        publisher_labels=["水利署", "臺南市政府"],
+    )
+    assert not any(item.field == "publisher" for item in found)
+
+
 def test_publisher_label_can_include_a_comma_and_a_place():
     name = "Department of Health, Taipei City Government"
     query = f"datasets published by {name}"
