@@ -24,6 +24,7 @@ from depositarai.api.conversation.wire.types import (
     EVERY_DATASET,
     MAX_SAVED_SEARCHES,
     MAX_SAVED_TOPIC_CHARS,
+    CountSelection,
     DatasetId,
     PreviousAnswer,
     SearchState,
@@ -112,6 +113,7 @@ class SavedSearch(StrictModel):
     version: int = Field(ge=1, le=MAX_QUESTIONS)
     state: SearchState
     retrieval_text: RetrievalText | None
+    count_selection: CountSelection | None = OMITTED
 
     @model_validator(mode="after")
     def has_search(self):
@@ -129,6 +131,8 @@ class Session:
     state: SearchState = field(default_factory=SearchState)
     retrieval_text: RetrievalText | None = None
     history: tuple[SavedSearch, ...] = ()
+    pending_count: CountSelection | None = None
+    current_count: CountSelection | None = None
     has_previous_results: bool = False
     previous_dataset_ids: tuple[str, ...] = ()
     focused_dataset_id: str | None = None
@@ -172,20 +176,34 @@ class Session:
     expires_at_ms: int = 0
     feedback: dict[str, FeedbackAction] = field(default_factory=dict)
 
-    def remember_search(self):
-        """Keep the committed search, including its translations only."""
+    def remember_search(self, count_selection: CountSelection | None = None):
+        """Keep the active list even when the visitor has cleared history."""
+        self.current_count = count_selection
         if self.deletion_status != "none" or not self.state.has_search:
             return
         saved = SavedSearch(
             version=self.version,
             state=self.state,
             retrieval_text=self.retrieval_text,
+            count_selection=count_selection,
         )
         # A newer list of the same search replaces the older one.
-        others = (old for old in self.history if old.state != self.state)
+        others = (
+            old
+            for old in self.history
+            if old.state != self.state
+            or old.count_selection != count_selection
+        )
         self.history = (*others, saved)[-MAX_SAVED_SEARCHES:]
 
     def saved_search(self, version: int) -> SavedSearch:
+        if version == self.version and self.pending_count:
+            return SavedSearch(
+                version=version,
+                state=self.pending_count.scope,
+                retrieval_text=None,
+                count_selection=self.pending_count,
+            )
         for saved in self.history:
             if saved.version == version:
                 return saved
@@ -246,6 +264,7 @@ class Session:
         more = edit["op"] == "repeat"
         shown = self.previous_dataset_ids if more else ()
         return {
+            "count_selection": self.current_count if more else None,
             "retrieval_text": self.retrieval_text,
             "previous_message": self.message if more else None,
             "previous_dataset_ids": list(shown),
@@ -303,6 +322,8 @@ class SessionRecord(StrictModel):
     schema_version: Literal[5] = 5
     state: SearchState
     retrieval_text: RetrievalText | None
+    pending_count: CountSelection | None = OMITTED
+    current_count: CountSelection | None = OMITTED
     version: int = Field(ge=0, le=MAX_QUESTIONS)
     history: tuple[SavedSearch, ...] = Field(
         default=(),

@@ -51,7 +51,7 @@ export class ApiError extends Error {
   constructor(
     public status: number,
     public code: ErrorCode,
-    public retryAfterSeconds?: number,
+    public retryAfterSeconds = status === 429 ? 2 : undefined,
     public trace?: TraceStatus,
     public hasErrorCode = true,
     public maintenanceUntil?: number,
@@ -73,7 +73,7 @@ export function isPublicEntryMaintenance(error: unknown): boolean {
 export function maintenanceMessage(error: unknown): LocalizedText {
   const until = error instanceof ApiError ? error.maintenanceUntil : undefined;
   return (m, locale) => {
-    if (until === undefined || until <= Date.now()) return m.maintenance;
+    if (until === undefined) return m.maintenance;
     const time = new Intl.DateTimeFormat(locale, {
       hour: "2-digit",
       minute: "2-digit",
@@ -154,20 +154,17 @@ function quotaPolicy(error: ApiError, access: Access | null) {
     error.code,
     access?.limits.window_seconds ?? null,
   );
+  const seconds = error.retryAfterSeconds ?? 2;
   if (anonymousMessage)
     return retry(
       (m, locale) =>
-        localize(anonymousMessage, m, locale) +
-        (error.retryAfterSeconds === undefined
-          ? m.retryLaterSuffix
-          : m.retryHint(error.retryAfterSeconds)),
+        localize(anonymousMessage, m, locale) + m.retryHint(seconds),
     );
   if (error.code === "quota_exceeded")
-    return retry((m) => m.newSearchQuota(error.retryAfterSeconds));
+    return retry((m) => m.newSearchQuota(seconds));
   if (error.code === "session_capacity") return retry((m) => m.searchCapacity);
   if (error.code === "session_busy") return retry((m) => m.searchesRunning);
-  if (error.code === "rate_limited")
-    return retry((m) => m.rateLimit(error.retryAfterSeconds));
+  if (error.code === "rate_limited") return retry((m) => m.rateLimit(seconds));
   return retry((m) => m.searchBusy);
 }
 
@@ -215,6 +212,8 @@ function refusalPolicy(error: ApiError, access: Access | null) {
     case 400:
     case 403:
       return retry((m) => m.requestRefused);
+    case 408:
+      return retry((m) => m.turnNotAdmitted);
     case 413:
       return retry((m) => m.requestTooLarge);
     case 410:
@@ -222,8 +221,11 @@ function refusalPolicy(error: ApiError, access: Access | null) {
         return reset((m) => m.sessionExpired);
       if (error.code === "turn_limit") return reset((m) => m.turnLimit);
       return reset((m) => m.searchOutOfSync);
-    case 401:
     case 409:
+      if (error.code === "public_entry_contract_changed")
+        return retry((m) => m.entryContractChanged);
+      return reset((m) => m.searchOutOfSync);
+    case 401:
       return reset((m) => m.searchOutOfSync);
     case 429:
       return quotaPolicy(error, access);

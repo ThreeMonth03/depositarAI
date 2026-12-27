@@ -21,7 +21,7 @@ from django.core.handlers.asgi import ASGIRequest
 from django.http import HttpResponseBase
 from django.urls import URLPattern, URLResolver
 
-from depositarai.http_server.request_audit import log_unhandled
+from depositarai.http_server.request_audit import join_cleanup, log_unhandled
 from depositarai.http_server.responses import FailureResponse, Send
 from depositarai.http_server.settings import configure
 
@@ -141,13 +141,13 @@ class Application:
         )
         try:
             await asyncio.shield(task)
-        except asyncio.CancelledError:
+        except asyncio.CancelledError as cancellation:
             # Django joins its view task on http.disconnect. Shield its handler
             # so server-side cancellation follows that same cleanup path.
             disconnected = True
             if pending_receive is not None:
                 pending_receive.cancel()
-            await _join_cancelled(task)
+            await join_cleanup(task, cancellation)
             raise
 
     async def _lifespan(self, receive: ASGIReceiveCallable, send: Send):
@@ -175,18 +175,6 @@ class Application:
             await send(failure)
             raise RuntimeError("Application lifecycle failed.") from None
         await send({"type": "lifespan.shutdown.complete"})
-
-
-async def _join_cancelled(task: asyncio.Task[None]) -> None:
-    """Wait for the handler even if the caller cancels again."""
-    while not task.done():
-        try:
-            await asyncio.shield(task)
-        except asyncio.CancelledError:
-            continue
-    # Retrieve any failure before propagating the caller's cancellation.
-    if not task.cancelled():
-        task.exception()
 
 
 def route_classes(routes: Mapping[URLPattern | URLResolver, str]):

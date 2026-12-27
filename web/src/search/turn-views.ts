@@ -8,6 +8,7 @@ import { hasChangedConditions, resultChips } from "../result-conditions";
 import type { NewAttempt } from "./attempt";
 import type { SearchMessage } from "./messages";
 import { isValueSearch } from "./notices";
+import { questionFromFilters } from "./question-from-filters";
 import { questionWithoutQuotes } from "./question-texts";
 import { canLoadMore } from "./result-limits";
 import { type ResultSections, resultSections } from "./result-sections";
@@ -19,6 +20,8 @@ export type ResultView = {
   sections: ResultSections;
   filters: ReturnType<typeof resultFilters>;
   canRelax: boolean;
+  editQuestion?: string;
+  editOmissions?: string[];
   unquotedQuestion?: string;
   current: boolean;
   replaced: boolean;
@@ -137,6 +140,13 @@ function resultDetails(
   };
 }
 
+function editWording(message: SearchMessage, result: ResultView["result"]) {
+  if (!message.editedFilters && message.question !== undefined)
+    return { editQuestion: message.question };
+  const { text, omitted } = questionFromFilters(result.state, result.search);
+  return { editQuestion: text, editOmissions: omitted };
+}
+
 function resultView(
   message: SearchMessage,
   result: ResultView["result"],
@@ -151,9 +161,11 @@ function resultView(
   const { overview } = message;
   const link = visible ? summaryLink(message) : undefined;
   const canChoosePlace = message === conditionTurn;
+  const wording = editWording(message, result);
   return {
     result,
-    ...resultDetails(result, current, conditionTurn, message.question),
+    ...resultDetails(result, current, conditionTurn, wording.editQuestion),
+    ...wording,
     current,
     replaced,
     summaryLink: link,
@@ -294,7 +306,7 @@ export function followUpPlaceholder(
 }
 
 /** A filter button supplies a label, not a question. A reloaded search
- * has only its saved state, so the caller can fall back to its topic.
+ * has only its saved state, so the caller can use the applied filters.
  */
 export function questionForSearch(
   messages: SearchMessage[],
@@ -307,6 +319,13 @@ function searchSource(messages: SearchMessage[], edit: ConditionEdit) {
   if (edit.op === "restore")
     return messages.find((item) => item.searchVersion === edit.version);
   return previousSearch(messages);
+}
+
+export function manualEdit(messages: SearchMessage[], edit?: ConditionEdit) {
+  if (!edit) return false;
+  if (edit.op === "repeat" || edit.op === "restore")
+    return searchSource(messages, edit)?.editedFilters;
+  return true;
 }
 
 export function searchNeedsHelp(
@@ -327,24 +346,23 @@ function previousSearch<T extends { result?: TurnResult }>(messages: T[]) {
   return messages.filter((message) => message.result?.search).at(-1);
 }
 
-export function expandedResults(
+/** Load more keeps the change summary and compares cards with the same list. */
+export function repeatResult(
   messages: { result?: TurnResult }[],
   result: TurnResult,
-) {
-  const last = previousSearch(messages);
-  const prior = new Set(last?.result?.search?.cards.map((c) => c.dataset_id));
+  edit?: ConditionEdit,
+): Pick<SearchMessage, "expandedResults"> & { result: TurnResult } {
+  if (edit?.op !== "repeat") return { result };
+  const previous = previousSearch(messages)?.result;
+  const shown = { changes: previous?.changes, ...result };
+  if (result.status !== "ok") return { result: shown };
+  return { result: shown, expandedResults: expansion(previous, result) };
+}
+
+function expansion(previous: TurnResult | undefined, result: TurnResult) {
+  const prior = new Set(previous?.search?.cards.map((c) => c.dataset_id));
   return prior.size &&
     result.search?.cards.some((c) => !prior.has(c.dataset_id))
     ? "added"
     : "updated";
-}
-
-/** Keep the line about the last message when "load more" repeats its search. */
-export function withShownChanges(
-  result: TurnResult,
-  messages: { result?: TurnResult }[],
-  edit?: ConditionEdit,
-): TurnResult {
-  if (edit?.op !== "repeat") return result;
-  return { changes: previousSearch(messages)?.result?.changes, ...result };
 }

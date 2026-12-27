@@ -553,7 +553,8 @@ const activeSearch = ({ features }: Facts) => ({
       <p>
         為了讓你回到先前的結果，伺服器也會暫存最近幾次搜尋的主題、條件
         {!features.literal_search && "和譯文"}，最多五次。按「新搜尋」
-        {features.sharing && "或刪除自願提供的紀錄"}時，這些內容會一併清除。
+        {features.sharing && "或刪除自願提供的紀錄"}
+        時，這些內容會一併清除。如果當時無法連上網站，這些內容會保留到搜尋到期為止。
       </p>
       <p data-promise="search-expires">
         <SearchDuration />

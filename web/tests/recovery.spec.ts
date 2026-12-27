@@ -5,7 +5,12 @@ import type {
   PublicSession,
   PublicTurnReply,
 } from "../src/generated/public-types";
-import { activeAlert, expiredSession, privateAccess } from "./access-fixture";
+import {
+  activeAlert,
+  anonymousAccess,
+  expiredSession,
+  privateAccess,
+} from "./access-fixture";
 import { ask, askForError, composerReady, submitWithEnter } from "./ask";
 import { observeLateReply } from "./late-reply";
 
@@ -496,6 +501,217 @@ test("a long new field doesn't use up the budget of the filters", async ({
   }
 });
 
+test("New search clears the tab before DELETE or a late answer", async ({
+  page,
+}) => {
+  const answer = Promise.withResolvers<void>();
+  await page.addInitScript(() => {
+    Math.random = () => 0;
+    const schedule = window.setTimeout;
+    Object.defineProperty(window, "setTimeout", {
+      value(handler: TimerHandler, delay: number, ...args: unknown[]) {
+        if (delay === 2000) {
+          document.documentElement.dataset.retry = String(delay);
+          return schedule(handler, 0, ...args);
+        }
+        return schedule(handler, delay, ...args);
+      },
+    });
+  });
+  let deletes = 0;
+  const deletion = Promise.withResolvers<void>();
+  const processed = await observeLateReply(page, "POST", "/api/turn");
+  await page.route("**/api/access", (route) =>
+    route.fulfill({ json: privateAccess }),
+  );
+  await page.route("**/api/session", async (route) => {
+    if (route.request().method() === "POST")
+      return route.fulfill({ json: session });
+    expect(route.request().method()).toBe("DELETE");
+    expect(route.request().headers().authorization).toBe(
+      "Bearer " + session.token,
+    );
+    if (++deletes > 1) return route.fulfill({ status: 204 });
+    await deletion.promise;
+    return route.fulfill({
+      status: 429,
+      headers: { "Retry-After": "2" },
+      json: { error: { code: "session_busy" } },
+    });
+  });
+  await page.route("**/api/turn", async (route) => {
+    await answer.promise;
+    return route.fulfill({ json: reply });
+  });
+  try {
+    await page.goto("/?lang=en");
+    const input = page.getByRole("textbox");
+    await expect(input).toHaveAttribute("autocomplete", "off");
+    const sent = page.waitForRequest("**/api/turn");
+    await input.fill("Private question");
+    await submitWithEnter(page);
+    await sent;
+    await input.fill("Private draft");
+    await page.evaluate(() => {
+      sessionStorage.setItem("depositar.verification.query", "Private text");
+    });
+    const deleting = page.waitForRequest(
+      (request) => request.method() === "DELETE",
+    );
+    await page.getByRole("button", { name: "New search" }).click();
+    await deleting;
+    await expect(input).toHaveValue("");
+    await expect(page.locator(".message, .search-progress")).toHaveCount(0);
+    expect(
+      await page.evaluate(() => [
+        sessionStorage.getItem("depositar.search"),
+        sessionStorage.getItem("depositar.verification.query"),
+      ]),
+    ).toEqual([null, null]);
+    answer.resolve();
+    await processed();
+    await expect(page.locator(".result-card")).toHaveCount(0);
+    await composerReady(page);
+    deletion.resolve();
+    await expect(page.locator("html")).toHaveAttribute("data-retry", "2000");
+    await expect.poll(() => deletes).toBe(2);
+    await expect(activeAlert(page)).toHaveCount(0);
+    await page.goto("/help");
+    await page.goBack();
+    await composerReady(page);
+    await expect(input).toHaveValue("");
+    await expect(page.locator(".message, .switch-question")).toHaveCount(0);
+  } finally {
+    answer.resolve();
+    deletion.resolve();
+  }
+});
+
+for (const code of ["rate_limited", "challenge_required", "lost"]) {
+  test(`reset during opening ends the wait for ${code}`, async ({ page }) => {
+    const gate = Promise.withResolvers<void>();
+    const busy = code === "rate_limited";
+    const processed = await observeLateReply(page, "POST", "/api/session");
+    await page.route("**/api/access", (route) =>
+      route.fulfill({ json: privateAccess }),
+    );
+    await page.route("**/api/session", async (route) => {
+      if (!busy) await gate.promise;
+      if (code === "lost") {
+        await route.abort("connectionreset");
+        return;
+      }
+      await route.fulfill({
+        status: busy ? 429 : 403,
+        headers: { "Retry-After": "30" },
+        json: { error: { code } },
+      });
+    });
+    try {
+      await page.goto("/?lang=en");
+      const opening = page.waitForRequest("**/api/session");
+      await page.getByRole("textbox").fill("Rain");
+      await submitWithEnter(page);
+      await opening;
+      if (busy) await expect(page.locator(".progress-hint")).toBeVisible();
+      await page.getByRole("button", { name: "New search" }).click();
+      await composerReady(page);
+      gate.resolve();
+      if (code === "lost") {
+        await expect(activeAlert(page)).toContainText("couldn’t confirm");
+      } else {
+        await processed();
+        await expect(activeAlert(page)).toHaveCount(0);
+      }
+    } finally {
+      gate.resolve();
+    }
+  });
+}
+
+for (const recovered of [true, false]) {
+  test(`a lost deletion survives another reset and retries once, success=${recovered}`, async ({
+    page,
+  }) => {
+    const deleted: string[] = [];
+    let opened = 0;
+    await page.route("**/api/access", (route) =>
+      route.fulfill({ json: privateAccess }),
+    );
+    await page.route("**/api/session", (route) => {
+      const request = route.request();
+      if (request.method() === "POST")
+        return route.fulfill({
+          json: { ...session, token: `session-${++opened}` },
+        });
+      deleted.push(request.headers().authorization);
+      if (deleted.length === 1 || (!recovered && deleted.length === 3))
+        return route.abort("connectionreset");
+      return route.fulfill({ status: 204 });
+    });
+    await page.route("**/api/turn", (route) => route.fulfill({ json: reply }));
+    await page.goto("/?lang=en");
+    const reset = page.getByRole("button", { name: "New search" });
+    const warning = page.getByText("We couldn’t confirm", { exact: false });
+    await ask(page, "Rain");
+    await reset.click();
+    await expect(warning).toBeVisible();
+    await ask(page, "Rivers");
+    await reset.click();
+    await expect.poll(() => deleted).toHaveLength(2);
+    await expect(warning).toBeVisible();
+    await page.evaluate(() => window.dispatchEvent(new Event("online")));
+    await expect.poll(() => deleted).toHaveLength(3);
+    await page.evaluate(() => window.dispatchEvent(new Event("online")));
+    await expect(warning).toHaveCount(recovered ? 0 : 1);
+    expect(deleted).toEqual([
+      "Bearer session-1",
+      "Bearer session-2",
+      "Bearer session-1",
+    ]);
+    expect(
+      await page.evaluate(() => sessionStorage.getItem("depositar.search")),
+    ).toBeNull();
+  });
+}
+
+test("a changed visitor loses both pending texts on return", async ({
+  page,
+}) => {
+  const answer = Promise.withResolvers<void>();
+  let changed = false;
+  await page.route("**/api/access", (route) =>
+    route.fulfill({ json: changed ? anonymousAccess : privateAccess }),
+  );
+  await page.route("**/api/session", (route) =>
+    route.fulfill({ json: session }),
+  );
+  await page.route("**/api/turn", async (route) => {
+    await answer.promise;
+    await route.fulfill({ json: reply }).catch(() => {});
+  });
+  try {
+    await page.goto("/?lang=en");
+    const input = page.getByRole("textbox");
+    const sent = page.waitForRequest("**/api/turn");
+    await input.fill("Private question");
+    await submitWithEnter(page);
+    await sent;
+    await input.fill("Private draft");
+    changed = true;
+    await page.evaluate(() => {
+      window.dispatchEvent(
+        new PageTransitionEvent("pageshow", { persisted: true }),
+      );
+    });
+    await expect(activeAlert(page)).toContainText("access was renewed");
+    await expect(input).toHaveValue("");
+    await expect(page.locator(".message, .switch-question")).toHaveCount(0);
+  } finally {
+    answer.resolve();
+  }
+});
+
 test("a failed reset replaces the retry offer for the previous turn", async ({
   page,
 }) => {
@@ -520,7 +736,7 @@ test("a failed reset replaces the retry offer for the previous turn", async ({
   const retry = page.getByRole("button", { name: "重試這次搜尋" });
   await expect(retry).toBeVisible();
   await page.getByRole("button", { name: "＋ 新搜尋" }).click();
-  await expect(activeAlert(page)).toContainText("無法確認新搜尋");
+  await expect(activeAlert(page)).toContainText("無法確認網站");
   await expect(retry).toHaveCount(0);
   await expect(input).toBeEnabled();
 });

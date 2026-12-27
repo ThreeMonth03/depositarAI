@@ -76,6 +76,7 @@ export type Code =
   | "overview_unavailable"
   | "public_entry_contract_changed"
   | "earlier_search_unavailable"
+  | "request_timeout"
   | "session_busy"
   | "session_capacity"
   | "session_changed"
@@ -208,6 +209,7 @@ export type Date1 = string;
 export type Text7 = string;
 export type Text8 = string;
 export type CatalogCount = true;
+export type CountVersion = number;
 export type Place1 = string;
 export type Rank = number;
 export type DatasetId = string;
@@ -750,6 +752,7 @@ export interface PublicTurnResult {
   status: Status3;
   message: Message;
   catalog_count?: CatalogCount;
+  count_version?: CountVersion;
   state: PublicState;
   changes?: PublicConditionChanges;
   search: PublicSearch | null;

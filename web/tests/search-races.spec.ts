@@ -64,13 +64,12 @@ test("editing an empty linked search keeps the draft typed while waiting", async
   ).toContainText(question);
 });
 
-test("a manual removal keeps the second question, not its button label", async ({
+test("Edit search after removing CSV sends the current wording", async ({
   page,
 }) => {
-  const question = "Do you have any measurements of river temperature?";
+  const question = "River water quality, CSV only";
   await fixture(page, (route) => {
-    const { version, edit } = route.request().postDataJSON();
-    if (!version) return reply(route);
+    const { edit } = route.request().postDataJSON();
     return reply(
       route,
       results({
@@ -81,15 +80,20 @@ test("a manual removal keeps the second question, not its button label", async (
     );
   });
   await page.goto("/?lang=en");
-  await search(page, "Find river stations");
-  await expect(page.locator(".results")).toBeVisible();
   await search(page, question);
   const current = page.locator(".results").last();
   await current.getByRole("button", { name: "Remove filter: CSV" }).click();
+  await searchEnded(page, 2);
+  await expect(
+    current.getByRole("button", { name: "Remove filter: CSV" }),
+  ).toHaveCount(0);
   await current
     .getByRole("button", { name: "Edit search", exact: true })
     .click();
-  await expect(advance(page)).toHaveValue(question);
+  await expect(advance(page)).toHaveValue("River water quality");
+  const sent = page.waitForRequest("**/api/turn");
+  await submitWithEnter(page);
+  expect((await sent).postDataJSON().query).toBe("River water quality");
 });
 
 test("a busy plain search with no cards offers the submitted words", async ({

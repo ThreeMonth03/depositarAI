@@ -15,6 +15,7 @@ import en from "../src/locale-en";
 import zhTW from "../src/locale-zh-tw";
 import { followUpPlaceholder, selectTurns } from "../src/search/turn-views";
 import { activeAlert, newSession, privateAccess } from "./access-fixture";
+import { submitWithEnter } from "./ask";
 import {
   fixture,
   reply as sendReply,
@@ -29,6 +30,7 @@ import {
   sendSession,
   sendTurn,
 } from "./fixture-replies";
+import { installTrace } from "./trace-fixture";
 
 const csv: ResourceContext = {
   resource_id: "11111111-1111-4111-8111-111111111111",
@@ -515,6 +517,111 @@ test("an answer shows each passage from the files as a quote", async ({
     pdf.url,
   );
   await page.screenshot({ path: testInfo.outputPath("file-quotes.png") });
+});
+
+test("a count opens its own list with one restore", async ({ page }) => {
+  await fixture(page, async (route) => {
+    const body = route.request().postDataJSON();
+    if (body.version === 0) {
+      await sendReply(route, {
+        ...textReply("ok", "有 1 筆資料集符合：格式 CSV。"),
+        catalog_count: true,
+        count_version: 1,
+      });
+      return;
+    }
+    expect(body.version).toBe(1);
+    expect(body.edit).toEqual({ op: "restore", version: 1 });
+    await sendReply(route, {
+      ...results({ cards: sampleCards(1), relevant_count: null }),
+      followup_notice: { text: "目錄共有 1 筆資料集。" },
+    });
+  });
+  await ask(page, "有幾筆 CSV 資料集？");
+  const action = page.getByRole("button", {
+    name: "查看符合的資料集（算 1 次提問）",
+  });
+  await action.click();
+  await expect(page.locator(".result-card")).toHaveCount(1);
+  await expect(action).toHaveCount(0);
+  await expect(page.getByText("查看符合的資料集", { exact: true })).toHaveCount(
+    1,
+  );
+});
+
+test("a count of a withdrawn search can’t open its datasets", async ({
+  page,
+}) => {
+  const shared = await installTrace(page, {
+    name: "Example Operator",
+    email: "privacy@example.test",
+  });
+  await page.route("**/api/turn", (route) =>
+    sendTurn(route, {
+      version: 1,
+      trace: shared.trace,
+      context_used: { reference_date: "2026-12-04", timezone: "UTC" },
+      result: {
+        ...textReply("ok", "有 1 筆資料集符合：格式 CSV。"),
+        catalog_count: true,
+        count_version: 1,
+      },
+    }),
+  );
+  await page.goto("/");
+  const panel = page.locator(".trace-choice > summary");
+  await panel.click();
+  await page.getByRole("checkbox", { name: "並同意提供" }).check();
+  await page.getByRole("textbox").fill("有幾筆 CSV 資料集？");
+  await submitWithEnter(page);
+  const open = page.getByRole("button", { name: /查看符合的資料集/ });
+  await expect(open).toBeEnabled();
+  await panel.click();
+  await page.getByRole("button", { name: "撤回並刪除紀錄" }).click();
+  await expect(page.locator(".trace-state")).toContainText("紀錄已刪除");
+  await expect(page.locator(".assistant")).toContainText("有 1 筆資料集");
+  await expect(open).toHaveCount(0);
+});
+
+test("deleting the search before it doesn’t close a count’s datasets", async ({
+  page,
+}) => {
+  const shared = await installTrace(page, {
+    name: "Example Operator",
+    email: "privacy@example.test",
+  });
+  const deletion = Promise.withResolvers<void>();
+  shared.holdDelete = deletion.promise;
+  await page.route("**/api/turn", (route) =>
+    sendTurn(route, {
+      version: 1,
+      trace: shared.trace,
+      context_used: { reference_date: "2026-12-04", timezone: "UTC" },
+      result: {
+        ...textReply("ok", "有 1 筆資料集符合：格式 CSV。"),
+        catalog_count: true,
+        count_version: 1,
+      },
+    }),
+  );
+  await page.goto("/");
+  await page.locator(".trace-choice > summary").click();
+  await page.getByRole("checkbox", { name: "並同意提供" }).check();
+  const open = page.getByRole("button", { name: /查看符合的資料集/ });
+  for (const query of ["有幾筆 CSV 資料集？", "有幾筆 PDF 資料集？"]) {
+    await page.getByRole("textbox").fill(query);
+    await submitWithEnter(page);
+    await expect(open).toBeEnabled();
+    if (query.includes("CSV"))
+      await page.getByRole("button", { name: "新搜尋" }).click();
+  }
+  expect(shared.sessionBodies.map(({ capture }) => capture)).toEqual([
+    true,
+    undefined,
+  ]);
+  deletion.resolve();
+  await expect(page.locator(".trace-state")).toContainText("紀錄已刪除");
+  await expect(open).toBeEnabled();
 });
 
 async function ask(page: Page, query = "河川水質") {

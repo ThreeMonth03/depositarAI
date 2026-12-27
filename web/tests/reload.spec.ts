@@ -85,7 +85,7 @@ test("each POST saves only the current lookup before fetch", async () => {
         version: 0,
         topK: 10,
         protectedAttempt: true,
-        ids: [header.split(":").at(-1), "b".repeat(32)],
+        ids: [header.split(":").at(-1)],
       },
     });
     expect(stored.get("depositar.search")).not.toContain("private question");
@@ -108,7 +108,6 @@ test("each POST saves only the current lookup before fetch", async () => {
       "session",
       () => true,
       () => {},
-      ["b".repeat(32)],
       1,
       undefined,
       true,
@@ -641,6 +640,47 @@ for (const flag of ["manual", "auto", "offered"] as const) {
     }
   });
 }
+
+test("reload keeps a stopped automatic summary waiting for a click", async () => {
+  const original = globalThis.fetch;
+  const result = results();
+  const answer = {
+    version: 1,
+    context_used: { reference_date: "2026-12-25", timezone: "UTC" },
+    result,
+    search_versions: [1],
+    trace,
+  };
+  globalThis.fetch = async (_, init) =>
+    Response.json(
+      new Headers(init?.headers).has("X-Search-Turn")
+        ? answer
+        : {
+            trace,
+            resume: {
+              version: 1,
+              max_turns: 20,
+              expires_in: 1700,
+              searches: [{ version: 1, state: result.state }],
+            },
+          },
+    );
+  try {
+    const saved = await resumeSearch(
+      {
+        token: "session",
+        expiresAt: Date.now() + 60_000,
+        lookup: { version: 0, topK: 10, ids: ["a".repeat(32)] },
+        summary: "offered",
+      },
+      new AbortController().signal,
+    );
+    expect(saved?.reply?.result).toEqual(result);
+    expect(saved?.summaryOnRequest).toBe(true);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
 
 test("a spent offer on reload reports the missing summary once", async () => {
   const original = globalThis.fetch;

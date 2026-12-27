@@ -4,6 +4,7 @@ import asyncio
 import base64
 import json
 import os
+import socket
 import tempfile
 import unittest
 import zlib
@@ -47,6 +48,7 @@ from depositarai.api.shared.admission import ConcurrencyLimit, FairQueue
 from depositarai.api.shared.schemas import Feedback
 from depositarai.catalog.formats import MAX_EXTENSION_CHARS
 from depositarai.conditions.predicates import FORMATS
+from depositarai.http_server.request_audit import RequestAudit
 from depositarai.secrets import read_secret
 from depositarai.website_backend import redis_sessions, sessions
 from depositarai.website_backend.app import _observe_website_turn, create_app
@@ -967,6 +969,30 @@ class ClaimTests(unittest.IsolatedAsyncioTestCase):
             await task
         self.assertEqual([original], self.released)
 
+    async def test_cancellation_before_a_failed_release_is_audited(self):
+        entered = asyncio.Event()
+
+        async def fail(*args):
+            raise SessionError(503, "session_store_unavailable")
+
+        async def app(scope, receive, send):
+            async with self.store.turn("token", 0, None):
+                self.store._script = fail
+                entered.set()
+                await asyncio.Event().wait()
+
+        audit = RequestAudit(app, {}, lambda _: self.fail("recovered"))
+        with self.assertLogs("depositar.abuse", "WARNING") as logs:
+            task = asyncio.create_task(
+                audit({"type": "http", "path": "/"}, None, None)
+            )
+            await entered.wait()
+            task.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+        record = json.loads(logs.records[0].getMessage())
+        self.assertEqual(record["exception"], "SessionError")
+
     async def test_failed_release_preserves_cancellation(self):
         self.resume_release.clear()
 
@@ -996,7 +1022,68 @@ class ClaimTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(b"newer", self.claim)
 
 
+async def receive_get(
+    reader: asyncio.StreamReader, writer: asyncio.StreamWriter
+) -> bytes:
+    while True:
+        count = int((await reader.readline())[1:])
+        fields = []
+        for _ in range(count):
+            size = int((await reader.readline())[1:])
+            fields.append((await reader.readexactly(size + 2))[:-2])
+        if fields[0] == b"GET":
+            return fields[1]
+        if fields[0] not in (b"AUTH", b"CLIENT"):
+            raise AssertionError("Unexpected Redis command")
+        writer.write(b"+OK\r\n")
+        await writer.drain()
+
+
 class RedisCommandTests(unittest.IsolatedAsyncioTestCase):
+    async def test_cancelled_command_cannot_supply_the_next_reply(self):
+        store = RedisSessions("fixture", "fixture")
+        self.addAsyncCleanup(store.close)
+        store.redis.connection_pool.max_connections = 1
+        peers = asyncio.Queue()
+        open_stream = asyncio.open_connection
+
+        async def connect(**options):
+            client, server = socket.socketpair()
+            reader, writer = await open_stream(sock=client)
+            # Unix sockets have no TCP_NODELAY option.
+            self.enterContext(
+                mock.patch.object(
+                    writer.transport, "get_extra_info", return_value=None
+                )
+            )
+            peer = await open_stream(sock=server)
+            self.addCleanup(peer[1].close)
+            peers.put_nowait(peer)
+            return reader, writer
+
+        first, second = map(store._key, ("a", "b"))
+        with mock.patch.object(asyncio, "open_connection", connect):
+            async with asyncio.timeout(5), asyncio.TaskGroup() as tasks:
+                pending = tasks.create_task(store._call("GET", first))
+                reader, writer = await peers.get()
+                self.assertEqual(
+                    first.encode(), await receive_get(reader, writer)
+                )
+                pending.cancel()
+                with self.assertRaises(asyncio.CancelledError):
+                    await pending
+                # A's reply is still held. Its socket must already be closed.
+                self.assertEqual(b"", await reader.read())
+
+                pending = tasks.create_task(store._call("GET", second))
+                reader, writer = await peers.get()
+                self.assertEqual(
+                    second.encode(), await receive_get(reader, writer)
+                )
+                writer.write(b"$8\r\nrecord B\r\n")
+                await writer.drain()
+                self.assertEqual(b"record B", await pending)
+
     async def test_extension_at_expiry_keeps_the_search(self):
         store = sessions.Sessions(clock=lambda: 0)
         token, search = await store.open(None)

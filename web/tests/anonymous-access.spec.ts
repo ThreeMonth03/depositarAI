@@ -1,3 +1,5 @@
+import { getEventListeners } from "node:events";
+
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
@@ -54,7 +56,7 @@ for (const [code, retryAfter, message] of [
     "120",
     "本小時的搜尋次數已用完，請約 2 分鐘後再試。",
   ],
-  ["guest_quota_exceeded", null, "本小時的搜尋次數已用完，請稍後再試。"],
+  ["guest_quota_exceeded", null, "本小時的搜尋次數已用完，請約 2 秒後再試。"],
   ["rate_limited", "60", "送出搜尋的頻率較高。請約 1 分鐘後再試。"],
   [
     "network_quota_exceeded",
@@ -90,8 +92,7 @@ for (const [code, retryAfter, message] of [
     await expect(alert).not.toContainText("登入");
     await expectNoLogin(page);
     const button = alert.getByRole("button", { name: "重試這次搜尋" });
-    if (retryAfter) await expect(button).toBeDisabled();
-    else await expect(button).toBeEnabled();
+    await expect(button).toBeDisabled();
     expect(turns).toBe(1);
   });
 
@@ -283,6 +284,137 @@ test("a session read stays fresh and stops with the visitor", async () => {
   }
 });
 
+for (const first of ["Stop", "timeout"]) {
+  test(`without any, ${first} interrupts a pending body once`, async () => {
+    const original = globalThis.fetch;
+    const { any, timeout } = AbortSignal;
+    const stop = new AbortController();
+    const deadline = new AbortController();
+    const reason = new Error(first);
+    let combined: AbortSignal | undefined;
+    Object.defineProperty(AbortSignal, "any", { value: undefined });
+    AbortSignal.timeout = () => deadline.signal;
+    globalThis.fetch = async (_, init) => {
+      combined = init?.signal ?? undefined;
+      return new Response(
+        new ReadableStream({
+          start(body) {
+            combined!.addEventListener("abort", () => {
+              body.error(combined!.reason);
+            });
+          },
+        }),
+      );
+    };
+    try {
+      const response = await fetchApi(
+        "/api/session",
+        {},
+        undefined,
+        "POST",
+        5000,
+        undefined,
+        stop.signal,
+      );
+      const read = response.json();
+      const [winner, other] =
+        first === "Stop" ? [stop, deadline] : [deadline, stop];
+      winner.abort(reason);
+      await expect(read).rejects.toBe(reason);
+      for (const input of [stop, deadline])
+        expect(getEventListeners(input.signal, "abort")).toHaveLength(0);
+      other.abort();
+      expect(combined!.reason).toBe(reason);
+    } finally {
+      globalThis.fetch = original;
+      Object.defineProperty(AbortSignal, "any", { value: any });
+      AbortSignal.timeout = timeout;
+    }
+  });
+}
+
+test("without any, an already stopped session keeps its reason", async () => {
+  const original = globalThis.fetch;
+  const { any } = AbortSignal;
+  const reason = new Error("Stop");
+  Object.defineProperty(AbortSignal, "any", { value: undefined });
+  globalThis.fetch = async (_, init) => {
+    init!.signal!.throwIfAborted();
+    return Response.json({});
+  };
+  try {
+    await expect(
+      fetchApi(
+        "/api/session",
+        {},
+        undefined,
+        "POST",
+        5000,
+        undefined,
+        AbortSignal.abort(reason),
+      ),
+    ).rejects.toBe(reason);
+  } finally {
+    globalThis.fetch = original;
+    Object.defineProperty(AbortSignal, "any", { value: any });
+  }
+});
+
+test("maintenance uses the server clock and displays its reopening", async () => {
+  const original = globalThis.fetch;
+  const clock = Date.now;
+  const start = Date.UTC(2026, 0, 1);
+  const reopening = start + 30_000;
+  const date = new Date(start).toUTCString();
+  try {
+    for (const [server, offset, seconds] of [
+      [date, 300_000, 30],
+      [date, -300_000, 30],
+      [undefined, 500, 30],
+      ["invalid", 1500, 29],
+      ["0", 1500, 29],
+      [undefined, 300_000, 0],
+    ] as const) {
+      Date.now = () => start + offset;
+      globalThis.fetch = async () =>
+        Response.json(
+          { error: { code: "public_entry_maintenance" } },
+          {
+            status: 503,
+            headers: {
+              "Retry-After": new Date(reopening).toUTCString(),
+              ...(server ? { Date: server } : {}),
+            },
+          },
+        );
+      const error = await fetchApi(
+        "/api/turn",
+        {},
+        undefined,
+        "POST",
+        5000,
+      ).catch((reason: unknown) => reason);
+      expect(error).toMatchObject({ retryAfterSeconds: seconds });
+      if (server === date) {
+        expect(error).toMatchObject({ maintenanceUntil: reopening });
+        const { message } = classifySearchError(error);
+        const strings = en("Example", "Example");
+        const time = new Intl.DateTimeFormat("en", {
+          hour: "2-digit",
+          minute: "2-digit",
+          hourCycle: "h23",
+        }).format(reopening);
+        expect(localize(message, strings, "en")).toBe(
+          strings.maintenanceUntil(time),
+        );
+      }
+    }
+  } finally {
+    Date.now = clock;
+    globalThis.fetch = original;
+  }
+});
+
 test("a fractional retry hint takes precedence over the body", async () => {
   const original = globalThis.fetch;
   globalThis.fetch = async () =>
@@ -297,6 +429,58 @@ test("a fractional retry hint takes precedence over the body", async () => {
   } finally {
     globalThis.fetch = original;
   }
+});
+
+test("a stalled upload leaves the decision to send again to the visitor", async () => {
+  const original = globalThis.fetch;
+  const calls: string[] = [];
+  globalThis.fetch = async (_, options) => {
+    calls.push(options!.method!);
+    return Response.json(
+      { error: { code: "request_timeout" } },
+      { status: 408 },
+    );
+  };
+  try {
+    const error = await sendTurn(
+      {
+        query: "water",
+        version: 0,
+        timezone: "UTC",
+        top_k: 10,
+        attempt: "a".repeat(32),
+      },
+      "session",
+      () => true,
+      () => {},
+      3,
+      undefined,
+      false,
+    ).catch((reason: unknown) => reason);
+    expect(calls).toEqual(["POST"]);
+    const { message, recovery } = classifySearchError(error);
+    expect(recovery).toBe("retry");
+    expect(localize(message, en("Example", "Example"), "en")).toBe(
+      "The site didn’t get your question. You can send it again.",
+    );
+    expect(localize(message, zhTW("Example", "Example"), "zh-TW")).toBe(
+      "網站沒有收到你的問題，請再送出一次。",
+    );
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("a contract mismatch asks for time to update the site", () => {
+  const error = new ApiError(409, "public_entry_contract_changed");
+  const { message, recovery } = classifySearchError(error);
+  expect(recovery).toBe("retry");
+  expect(localize(message, en("Example", "Example"), "en")).toBe(
+    "The site is being updated, or it isn’t set up correctly. Try again in a few minutes.",
+  );
+  expect(localize(message, zhTW("Example", "Example"), "zh-TW")).toBe(
+    "網站正在更新，或設定有誤，請過幾分鐘再試。",
+  );
 });
 
 test("an unavailable session store requires a new search", () => {

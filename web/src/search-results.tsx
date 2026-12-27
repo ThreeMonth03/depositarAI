@@ -102,6 +102,17 @@ function MoreResultSection({
   );
 }
 
+function expiryMessage(
+  m: ReturnType<typeof useMessages>,
+  { extended, exhausted }: ExpiryWarning,
+  canDownload: boolean,
+) {
+  const notice = extended ? m.extensionGranted : m.resultsExpiring;
+  if (!exhausted) return notice;
+  const download = !extended && canDownload ? m.downloadBeforeExpiry : "";
+  return [notice, m.extensionLimit, download].filter(Boolean).join(" ");
+}
+
 export function ExpiryNotice({
   expiring,
   children,
@@ -116,7 +127,7 @@ export function ExpiryNotice({
       className={expiring.extended ? "result-extended" : "result-expiry"}
       role="status"
     >
-      {expiring.extended ? m.extensionGranted : m.resultsExpiring}
+      {expiryMessage(m, expiring, Boolean(children))}
       {expiring.keep && (
         <>
           {" "}
@@ -769,6 +780,16 @@ function MissingDataset({ view, email }: { view: ResultView; email?: string }) {
   ) : null;
 }
 
+function revealPreviews(card: HTMLElement, filename: boolean) {
+  const marks = card.querySelectorAll(".resource-context [data-source-field]");
+  for (const mark of marks) {
+    const details = filename
+      ? mark.closest(".resource-context")?.querySelector("details")
+      : mark.closest("details");
+    if (details) details.open = true;
+  }
+}
+
 export function Results({
   operatorEmail,
   report,
@@ -841,12 +862,7 @@ export function Results({
       card.focus();
       return;
     }
-    const preview =
-      resource_id && field === "filename"
-        ? ".resource-context:has([data-source-field=filename]) > details:first-of-type"
-        : ".resource-context details:has([data-source-field])";
-    for (const details of card.querySelectorAll<HTMLDetailsElement>(preview))
-      details.open = true;
+    revealPreviews(card, Boolean(resource_id) && field === "filename");
     card.focus({ preventScroll: true });
   }
 
@@ -875,6 +891,7 @@ export function Results({
       disabled={conditionEditor?.disabled ?? disabled}
       onEdit={conditionEditor && guarded}
       onRelax={onRelax}
+      editOmissions={view.editOmissions}
       unquotedQuestion={view.unquotedQuestion}
     />
   );

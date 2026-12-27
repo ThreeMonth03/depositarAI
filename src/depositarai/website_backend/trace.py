@@ -254,6 +254,7 @@ class SearchTrace:
         # The event-loop fence is set before any sink operation. In-flight
         # upstream results cannot enqueue a snapshot from the previous epoch.
         session.history = ()
+        session.pending_count = None
         session.capture_enabled = False
         session.trace_epoch += 1
         session.capture_status = "revoked"

@@ -13,6 +13,9 @@ from pydantic_core import SchemaValidator, ValidationError
 from pydantic_core import core_schema as core
 
 from depositarai.api.conversation.app import _respond
+from depositarai.api.conversation.wire.condition_edits import (
+    ConditionEditRequest,
+)
 from depositarai.api.conversation.wire.notice_codes import (
     coded,
     notice_details,
@@ -26,12 +29,17 @@ from depositarai.api.conversation.wire.turn_replies import (
     TURN_CONTRACT_HEADER,
     TurnResponse,
 )
-from depositarai.api.conversation.wire.types import SearchState, TurnRequest
+from depositarai.api.conversation.wire.types import (
+    CountSelection,
+    SearchState,
+    TurnRequest,
+)
 from depositarai.api.retrieval.schemas import RetrievalText
 from depositarai.http_server.views import JSONRenderer
 from depositarai.transport.version import (
     ALTERNATIVES_VERSION,
     CONVERSATION_CONTRACT_VERSION,
+    COUNT_SELECTION_VERSION,
     OLDEST_VERSION,
     OVERVIEW_FIELDS_VERSION,
     PLACE_CHOICES_VERSION,
@@ -50,6 +58,7 @@ from depositarai.website_backend.sessions import (
     Sessions,
 )
 from depositarai.website_backend.trace import SearchTrace
+from depositarai.website_backend.turn import _project_result, _settle
 from depositarai.website_backend.upstream import Upstream, UpstreamError
 from depositarai.website_backend.user_turn import (
     UserTurn,
@@ -324,7 +333,20 @@ def _replies():
     )
     for status in ("ok", "clarification_required"):
         yield TurnResponse(
-            status=status, reason="catalog_count", message="Count", **fields
+            status=status,
+            reason="catalog_count",
+            message="Count",
+            count_selection=CountSelection(
+                scope=SearchState(browse=True),
+                forms=[],
+                reference=False,
+                quoted=[],
+                basis="",
+                lang=1,
+            )
+            if status == "ok"
+            else None,
+            **fields,
         )
     yield TurnResponse(
         status="ok",
@@ -714,8 +736,35 @@ def test_an_older_website_shows_a_count_as_a_message(version):
     for reply in counts:
         data = _sent(reply, version)
         assert data["message"] == reply.message
+        assert ("count_selection" in data) == (
+            reply.status == "ok" and version >= COUNT_SELECTION_VERSION
+        )
         known = "catalog_metadata" if reply.status == "ok" else "missing_topic"
         assert data["reason"] == (known if old else reply.reason)
+
+
+@pytest.mark.parametrize(
+    "version", range(TURN_LOCALE_VERSION, CONVERSATION_CONTRACT_VERSION + 1)
+)
+def test_only_a_newer_api_lets_a_count_open_its_list(version):
+    """The page offers its button only for a count_version."""
+    count = next(
+        reply
+        for reply in _replies()
+        if isinstance(reply, TurnResponse) and reply.count_selection
+    )
+    received = TurnResponse.model_validate(_sent(count, version))
+    session = Session(1)
+    _settle(session, received, TurnRequest(query="How many datasets?"))
+    page = _project_result(session, received)
+    assert page["catalog_count"] is True
+    assert "count_selection" not in page
+    if version >= COUNT_SELECTION_VERSION:
+        assert page["count_version"] == session.version
+        return
+    assert "count_version" not in page
+    with pytest.raises(SessionError):
+        session.saved_search(session.version)
 
 
 def test_topic_only_edit_keeps_the_saved_subject_and_translation():
@@ -897,6 +946,42 @@ def test_overview_advertises_the_reader_and_accepts_the_previous_reply():
         asyncio.run(upstream.overview({}))
     headers = post.await_args.kwargs["admission"]
     assert headers[TURN_CONTRACT_HEADER] == str(CONVERSATION_CONTRACT_VERSION)
+
+
+def test_a_count_cannot_open_under_different_filters():
+    count = CountSelection(
+        scope=SearchState(topic="Rain", formats={"include": ["PDF"]}),
+        forms=["Rain"],
+        reference=False,
+        quoted=[],
+        basis="Rain, PDF",
+        lang=1,
+    )
+    state = SearchState(topic="Rain")
+    for edit in ({"op": "repeat"}, {"op": "restore", "state": state}):
+        with pytest.raises(ValidationError, match="needs its saved search"):
+            ConditionEditRequest(state=state, edit=edit, count_selection=count)
+
+
+def test_an_old_api_cannot_open_a_count_as_a_ranked_search():
+    upstream = Upstream(SETTINGS)
+    info = {"conversation_contract_version": COUNT_SELECTION_VERSION - 1}
+    count = next(
+        reply.count_selection
+        for reply in _replies()
+        if isinstance(reply, TurnResponse) and reply.count_selection
+    )
+    request = ConditionEditRequest(
+        state=count.scope, edit={"op": "repeat"}, count_selection=count
+    )
+    with (
+        patch.object(upstream, "_version", AsyncMock(return_value=info)),
+        patch.object(upstream, "_post", AsyncMock()) as post,
+        pytest.raises(UpstreamError) as error,
+    ):
+        asyncio.run(upstream.turn(request.model_dump()))
+    assert error.value.status == 422
+    post.assert_not_awaited()
 
 
 def test_an_old_api_cannot_silently_drop_a_file_access_filter():

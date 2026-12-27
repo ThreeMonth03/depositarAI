@@ -13,15 +13,24 @@ export function isResultLimit(value: string) {
   );
 }
 
+function committedArea(
+  messages: readonly SearchMessage[],
+  edit?: ConditionEdit,
+) {
+  if (edit?.op === "restore") {
+    const source = messages.find((item) => item.searchVersion === edit.version);
+    return (source?.savedSearch ?? source?.result)?.state.place;
+  }
+  return [...messages].reverse().find((item) => item.result)?.result?.state
+    .place;
+}
+
 export function resultLimit(
   messages: readonly SearchMessage[],
   edit?: ConditionEdit,
 ): number {
-  const committedArea = [...messages]
-    .reverse()
-    .find((message) => message.result)?.result?.state.place;
   const mapSearch =
-    isMapArea(committedArea) ||
+    isMapArea(committedArea(messages, edit)) ||
     (edit && "value" in edit && edit.value.group === "place");
   return edit?.op === "repeat" || mapSearch
     ? EXPANDED_RESULT_LIMIT

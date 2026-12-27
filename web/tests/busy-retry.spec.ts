@@ -245,6 +245,57 @@ test("a busy search respects the full retry hint", async () => {
   expect(waits[0]).toBeGreaterThanOrEqual(30);
 });
 
+for (const hint of ["60", "601"]) {
+  test(`a guest follows the wait on the turn and lookup, hint=${hint}`, async () => {
+    const original = { fetch, setTimeout, random: Math.random };
+    const delays: number[] = [];
+    const calls: string[] = [];
+    Math.random = () => 0;
+    globalThis.setTimeout = ((fire: () => void, delay: number) => {
+      delays.push(delay);
+      queueMicrotask(fire);
+    }) as typeof setTimeout;
+    globalThis.fetch = async (_, options) => {
+      calls.push(options!.method!);
+      if (calls.length === 3) return Response.json({ status: "failed" });
+      return Response.json(
+        { error: { code: "service_unavailable" } },
+        { status: 503, headers: { "Retry-After": hint } },
+      );
+    };
+    try {
+      const result = sendTurn(
+        {
+          query: "climate",
+          version: 0,
+          timezone: "UTC",
+          top_k: 10,
+          attempt: "a".repeat(32),
+        },
+        "session",
+        () => true,
+        () => {},
+        0,
+        undefined,
+        false,
+      );
+      if (hint === "601") {
+        await expect(result).rejects.toMatchObject({ name: "Error" });
+        expect(calls).toEqual(["POST"]);
+        expect(delays).toEqual([]);
+        return;
+      }
+      await expect(result).resolves.toMatchObject({ uncommitted: "failed" });
+      expect(calls).toEqual(["POST", "GET", "GET"]);
+      expect(delays).toEqual([60_000, 60_000]);
+    } finally {
+      globalThis.fetch = original.fetch;
+      globalThis.setTimeout = original.setTimeout;
+      Math.random = original.random;
+    }
+  });
+}
+
 test("a reset during the wait prevents the next POST", async () => {
   let current = true;
   let posts = 0;

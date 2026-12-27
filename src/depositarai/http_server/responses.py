@@ -49,6 +49,10 @@ def json_response(
     )
 
 
+def retry_headers(status: int, retry_after: int = 2) -> dict[str, str]:
+    return {"Retry-After": str(retry_after)} if status in (429, 503) else {}
+
+
 def with_headers(send: Send, headers: Sequence[tuple[bytes, bytes]]):
     """Set these headers on the response instead of the application's own."""
     names = {name for name, _ in headers}

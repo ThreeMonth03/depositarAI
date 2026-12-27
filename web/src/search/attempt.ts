@@ -24,13 +24,11 @@ type RetryQuery = {
   agent?: string;
   edit?: ConditionEdit;
   submission?: TurnSubmission;
-  recoveryAttempts?: readonly string[];
   freshSession?: boolean;
   confirmedFailure?: boolean;
 };
 
 export type NewAttempt = Omit<RetryQuery, "freshSession" | "submission"> & {
-  recoveryAttempts: readonly string[];
   searchAnyway?: string;
   retry?: RetryQuery;
   replay?: PendingQuery;
@@ -65,7 +63,6 @@ export function newAttempt(
     agent: (retry ?? selection).agent,
     edit,
     searchAnyway,
-    recoveryAttempts: retry?.recoveryAttempts ?? [],
     retry,
     replay,
     capture: selection.capture,
@@ -94,15 +91,8 @@ export function newSubmission(
   };
 }
 
-function retryOf({
-  text,
-  topK,
-  agent,
-  edit,
-  submission,
-  recoveryAttempts,
-}: Attempt): RetryQuery {
-  return { text, topK, agent, edit, submission, recoveryAttempts };
+function retryOf({ text, topK, agent, edit, submission }: Attempt): RetryQuery {
+  return { text, topK, agent, edit, submission };
 }
 
 /** The search to send again when the site is back. */

@@ -4,8 +4,15 @@ import { expect, test } from "@playwright/test";
 import type { Reply } from "../src/api/endpoints";
 import { decodeReply } from "../src/api/turn";
 import { newSession } from "./access-fixture";
-import { searchEnded } from "./ask";
-import { fixture, reply as sendReply, results } from "./english-fixture";
+import { ask, searchEnded } from "./ask";
+import {
+  advance,
+  fixture,
+  reply as sendReply,
+  results,
+  search as submitSearch,
+  turnBody,
+} from "./english-fixture";
 import { proofs, sendTurn } from "./fixture-replies";
 
 test("the last allowed search keeps only matching feedback proofs", () => {
@@ -157,6 +164,43 @@ test("the fixture refuses impossible turns before sending them", async () => {
   body.interaction.cards.pop();
   await expect(sendTurn(route, body)).rejects.toThrow("discarded");
   expect(sent).toBe(false);
+});
+
+test("an older browser gets an answer and can stop a follow-up", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    Reflect.deleteProperty(AbortSignal, "any");
+    Reflect.deleteProperty(Intl, "Segmenter");
+    Reflect.deleteProperty(Element.prototype, "checkVisibility");
+  });
+  const gate = Promise.withResolvers<void>();
+  await fixture(page, async (route) => {
+    if (!route.request().postDataJSON().version)
+      return sendTurn(route, turnBody(0));
+    await gate.promise;
+    return route.abort().catch(() => {});
+  });
+  await page.goto("/?lang=en");
+  await ask(page, "Find river monitoring data");
+  await expect(page.locator(".result-card").first()).toContainText(
+    "河川水質監測紀錄",
+  );
+  await expect(page.locator(".overview-text")).toBeVisible();
+  const question = "What about lakes?";
+  const sent = page.waitForRequest("**/api/turn");
+  try {
+    await submitSearch(page, question);
+    const request = await sent;
+    const failed = page.waitForEvent("requestfailed", {
+      predicate: (event) => event === request,
+    });
+    await page.getByRole("button", { name: "Stop waiting" }).click();
+    await expect(advance(page)).toHaveValue(question);
+    expect((await failed).failure()?.errorText).toContain("ABORTED");
+  } finally {
+    gate.resolve();
+  }
 });
 
 test("an earlier reply cannot finish the next search", async ({ page }) => {

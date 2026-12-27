@@ -1082,6 +1082,70 @@ class BusyOverviewTests(unittest.IsolatedAsyncioTestCase):
         await pending
         self.assertEqual([{}], upstream.options)
 
+    async def test_cancelled_wait_returns_only_the_current_offer(self):
+        for shared in (False, True):
+            for newer in (False, True):
+                with self.subTest(shared=shared, newer=newer):
+                    await self.cancel_wait(shared, newer)
+
+    async def cancel_wait(self, shared, newer):
+        request = OverviewRequest(
+            query="Coastal surveys",
+            catalog_manifest_sha256="b" * 64,
+            dataset_ids=IDS[:2],
+        )
+        session = self.pending(request)
+        token = "a" * 43
+        store = (
+            RedisSessions("example.test", "fixture") if shared else Sessions()
+        )
+        self.addAsyncCleanup(store.close)
+        latest = replace(session, overview=None) if shared else session
+        if shared:
+
+            async def load(key, owner):
+                if session.overview is not None and task.cancelling():
+                    # Cancel again while the store reads the current version.
+                    task.cancel()
+                    await asyncio.sleep(0)
+                    return b"current", latest
+                return b"old", session
+
+            async def update(key, raw, value):
+                latest.overview = value.overview
+                return True
+
+            self.enterContext(patch.object(store, "_load", load))
+            self.enterContext(patch.object(store, "_update", update))
+        else:
+            session.expires = store.clock() + 60
+            store.items[token] = session
+
+        waiting = asyncio.Event()
+        line = FairQueue(1, observe=lambda _: waiting.set())
+        upstream = OverviewUpstream(None)
+        event = OverviewEvent("r", "s", 1)
+
+        async def ask():
+            async with store.overview(token, None, 1) as held:
+                await queue_overview(held, 1, upstream, line, problem, event)
+
+        async with line.claim("other"):
+            task = asyncio.create_task(ask())
+            await waiting.wait()
+            self.assertIsNone(latest.overview)
+            if newer:
+                latest.advance_turn()
+                latest.overview_version = 2
+            task.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+        self.assertEqual([], upstream.overviews)
+        self.assertEqual("cancelled", event.outcome)
+        self.assertIs(latest.overview, None if newer else request)
+        if shared:
+            self.assertEqual(task.cancelling(), 2)
+
     async def test_cancellation_is_recorded_and_propagated(self):
         request = OverviewRequest(
             query="找氣候資料",
@@ -1090,10 +1154,11 @@ class BusyOverviewTests(unittest.IsolatedAsyncioTestCase):
         )
         upstream = OverviewUpstream(None)
         upstream.overview_error = asyncio.CancelledError()
+        session = self.pending(request)
         event = OverviewEvent("r", "s", 1)
         with self.assertRaises(asyncio.CancelledError):
             await queue_overview(
-                self.pending(request),
+                session,
                 1,
                 upstream,
                 FairQueue(1),
@@ -1101,6 +1166,7 @@ class BusyOverviewTests(unittest.IsolatedAsyncioTestCase):
                 event,
             )
         self.assertEqual("cancelled", event.fields(False)["outcome"])
+        self.assertIsNone(session.overview)
 
     def test_wrong_language_survives_the_header_round_trip(self):
         sentences, counts = checked_sentences(

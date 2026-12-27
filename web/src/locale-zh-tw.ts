@@ -27,8 +27,7 @@ function civilRange(start: string, end: string) {
     : civilDate(start) + "～" + civilDate(end);
 }
 
-function retryHint(value?: number) {
-  if (value === undefined) return "";
+function retryHint(value: number) {
   const duration =
     value < 60
       ? `${Math.ceil(value)} 秒`
@@ -117,7 +116,8 @@ const zhTW = (site: string, siteTitle: string) => ({
   notices,
   catalogSources: "目錄來源",
   csvColumns: (n: number) => `共 ${String(n)} 欄`,
-  namesShown: (n: number) => `顯示 ${String(n)} 個欄名`,
+  namesShown: (n: number, partial?: boolean) =>
+    `${partial ? "只" : ""}顯示 ${String(n)} 個欄名`,
   oneRow: (text: string) => `每列代表什麼 · ${text}`,
   openCsv: "開啟這個檔案",
   csvSeparators: { ",": "逗號", ";": "分號", "\t": "定位字元" },
@@ -248,6 +248,8 @@ const zhTW = (site: string, siteTitle: string) => ({
   extensionGranted: `你的搜尋已延長 ${String(limits.searchMinutes)} 分鐘。`,
   extensionFull: "網站目前滿載，暫時無法延長。請稍後再試，或先下載清單。",
   extensionFailed: "無法確認是否已延長，請再試一次。",
+  extensionLimit: "這次搜尋無法再延長。",
+  downloadBeforeExpiry: "你仍可下載清單。",
   resultsExpiring: "這次搜尋將在兩分鐘內到期，結果和條件也會一併消失。",
   copyLink: "複製連結",
   copyQuestion: "複製問題",
@@ -556,7 +558,7 @@ const zhTW = (site: string, siteTitle: string) => ({
     "這次搜尋有一部分沒有完成，可能還有符合的資料。請再試一次。",
   noKeywordResults: "這次只能比對你輸入的字詞，沒有找到資料。請稍後再試一次。",
   identityChanged: "瀏覽器的使用資格已更新，請開始新搜尋。",
-  resetUnconfirmed: "無法確認新搜尋是否完成，請重試。原有對話暫時保留。",
+  resetUnconfirmed: "無法確認網站是否已刪除上一次的搜尋。",
   traceResetUnconfirmed: "目前無法確認是否已停止記錄或刪除紀錄。請重試撤回。",
   traceWithdrawalUnconfirmed: "目前無法確認是否已撤回。請重試撤回後再搜尋。",
   turnLimit: `這次搜尋已達 ${String(limits.searchQuestions)} 次提問的上限，請開始新搜尋。`,
@@ -575,19 +577,18 @@ const zhTW = (site: string, siteTitle: string) => ({
   overviewFailed: "無法產生 AI 摘要。",
   retryTrackingExhausted: "自動重試已結束。你可以自己再試一次。",
   verificationRetryLater: "無法完成瀏覽器驗證，請稍後再試。",
+  entryContractChanged: "網站正在更新，或設定有誤，請過幾分鐘再試。",
   searchOutOfSync: "搜尋已到期或狀態不同步，請開始新搜尋。",
-  newSearchQuota: (seconds?: number) =>
+  newSearchQuota: (seconds: number) =>
     "新搜尋的次數已達上限，" +
-    (retryHint(seconds) || "請稍後再試。") +
+    retryHint(seconds) +
     `你仍可探索 ${site} 的公開資料。`,
   searchCapacity: "目前開啟的搜尋太多，請稍後再試。",
   requestRefused: "網站無法接受這次搜尋，請修改後再試一次。",
   requestTooLarge: "你的問題太長，請縮短後再試一次。",
   requestReference: (code: string) => `（參考編號 ${code}）`,
   searchesRunning: "先前的搜尋還在進行。等其中一個完成後再試一次。",
-  rateLimit: (seconds?: number) =>
-    "送出搜尋的頻率較高" +
-    (seconds === undefined ? "，請稍候再試。" : "。" + retryHint(seconds)),
+  rateLimit: (seconds: number) => "送出搜尋的頻率較高。" + retryHint(seconds),
   searchBusy: "服務正在處理其他搜尋。這次沒有修改條件，請稍後再送出。",
   searchAnywayExpired: "「仍要搜尋」已失效，請重新輸入問題。",
   conditionExpired: "條件已變更或失效，請開始新搜尋。",
@@ -608,7 +609,6 @@ const zhTW = (site: string, siteTitle: string) => ({
   networkQuota:
     "你所在網路共用的搜尋次數已用完，同一網路（例如同一學校或公司）的訪客共用這個額度。",
   siteQuota: "目前全站的搜尋次數已用完，所有訪客共用這個上限。",
-  retryLaterSuffix: "請稍後再試。",
   retryHint,
   processStep: "資料如何製作",
   summarySources: {
@@ -697,6 +697,8 @@ const zhTW = (site: string, siteTitle: string) => ({
   viewNext: "查看下一次的結果",
   undoChange,
   undoChangeLabel: (change: string) => `${undoChange}（${change}）`,
+  openCount: "查看符合的資料集",
+  openCountButton: "查看符合的資料集（算 1 次提問）",
   restoreSearch,
   restoreSearchLabel: (version: number, description: string) =>
     `${restoreSearch}（第 ${String(version)} 次）：${description}`,

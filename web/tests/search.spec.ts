@@ -521,8 +521,10 @@ test("waiting shows actual elapsed time, not fabricated stream stages", async ({
     await route.continue();
   });
   try {
+    const sent = page.waitForRequest("**/api/turn");
     await page.getByRole("textbox", { name: "搜尋或追問" }).fill("氣候");
     await page.getByRole("button", { name: "送出搜尋" }).click();
+    await sent;
     await expect(progress).toContainText("正在處理你的搜尋");
     await expect(live).toHaveText("正在處理你的搜尋");
     const stop = page.getByRole("button", { name: "停止等待" });

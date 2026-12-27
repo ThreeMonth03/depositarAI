@@ -63,6 +63,14 @@ for (const [lang, label] of [
   test(`a file citation opens one preview and returns to its link in ${lang}`, async ({
     page,
   }) => {
+    await page.addInitScript(() => {
+      const query = Element.prototype.querySelectorAll;
+      Element.prototype.querySelectorAll = function (selector: string) {
+        if (selector.includes(":has("))
+          throw new DOMException("Unsupported selector", "SyntaxError");
+        return query.call(this, selector);
+      };
+    });
     const cards = sampleCards(1);
     cards[0].file_count = 2;
     cards[0].resource_context = [first, second].map((resource_id) => ({
@@ -86,7 +94,16 @@ for (const [lang, label] of [
         version: 1,
         overview: {
           status: "ok",
-          sentences: [broad, { ...broad, resource_id: second }],
+          sentences: [
+            broad,
+            { ...broad, resource_id: second },
+            {
+              text: "water.csv",
+              sources: [1],
+              field: "filename",
+              resource_id: first,
+            },
+          ],
         },
       }),
     );
@@ -95,7 +112,7 @@ for (const [lang, label] of [
     await box.fill("水質");
     await box.press("Enter");
     const links = page.locator(".overview-cite");
-    const target = links.last();
+    const target = links.nth(1);
     await expect(target).toHaveAccessibleName(new RegExp(label));
     await target.press("Enter");
     const card = page.locator(".result-card");
@@ -109,6 +126,13 @@ for (const [lang, label] of [
     await card.locator(".card-marks a").press("Enter");
     await expect(target).toBeFocused();
     await expect(marks).toHaveCount(0);
+    await links.last().press("Enter");
+    await expect(card.locator("[data-source-field=filename]")).toHaveCount(1);
+    await expect(previews.first()).toHaveAttribute("open", "");
+    await card.locator(".card-marks a").press("Enter");
+    await expect(links.last()).toBeFocused();
+    await previews.first().locator("summary").press("Enter");
+    await expect(previews.first()).not.toHaveAttribute("open");
     await links.first().press("Enter");
     await expect(marks).toHaveCount(2);
     await expect(previews.first()).toHaveAttribute("open", "");

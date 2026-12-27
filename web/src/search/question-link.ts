@@ -1,4 +1,5 @@
 import { graphemes } from "../graphemes";
+import { questionForSearch } from "./question-texts";
 
 /**
  * A link to a search carries the question behind the "#", because browsers
@@ -20,19 +21,21 @@ export function takeLinkedQuestion(maxLength: number): string | null {
   history.replaceState(history.state, "", location.pathname + location.search);
   // Anybody can write a link, so it can't fill in more than a search may have.
   if (question.length <= maxLength) return question;
-  const parts = graphemes(question);
+  // A pasted citation can fit as a dataset ID even when its JSON cannot.
+  const query = questionForSearch(question);
+  const parts = graphemes(query);
   if (!parts) {
     // Without segmentation, only a question that fits in full is safe.
-    return question.length <= 2 * maxLength &&
-      Array.from(question).length <= maxLength
-      ? question
+    return query.length <= 2 * maxLength &&
+      Array.from(query).length <= maxLength
+      ? query
       : "";
   }
   let remaining = maxLength;
   for (const { index, segment } of parts) {
-    if (segment.length > 2 * remaining) return question.slice(0, index);
+    if (segment.length > 2 * remaining) return query.slice(0, index);
     remaining -= Array.from(segment).length;
-    if (remaining < 0) return question.slice(0, index);
+    if (remaining < 0) return query.slice(0, index);
   }
-  return question;
+  return query;
 }

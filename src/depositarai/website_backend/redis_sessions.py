@@ -18,7 +18,7 @@ from redis.exceptions import RedisError, ResponseError
 from redis.exceptions import TimeoutError as RedisTimeoutError
 
 from depositarai.api.shared.schemas import Feedback
-from depositarai.http_server.request_audit import mark_event
+from depositarai.http_server.request_audit import join_cleanup, mark_event
 from depositarai.serialization import strict_json
 from depositarai.website_backend.public_models import ErrorCode
 from depositarai.website_backend.session_limits import (
@@ -743,11 +743,19 @@ class RedisSessions(Sessions):
                     MAX_TURN_ATTEMPTS,
                     int(protect_attempt),
                 )
-            except (SessionError, asyncio.CancelledError):
+            except (SessionError, asyncio.CancelledError) as error:
                 # The claim may have run. Release only its lease, retaining
                 # the admission even when the search never reached the API.
                 with suppress(SessionError):
-                    await self._release_claim(key, claim, "", version)
+                    await self._release_claim(
+                        key,
+                        claim,
+                        "",
+                        version,
+                        error
+                        if isinstance(error, asyncio.CancelledError)
+                        else None,
+                    )
                 raise
             if result == 2:
                 raise SessionError(429, "session_busy")
@@ -834,6 +842,7 @@ class RedisSessions(Sessions):
             key, owner, version, claim, attempt, protect_attempt
         )
         committed = False
+        cancellation = None
         # Size the history with the actual snapshot ID before publishing it.
         session.snapshot_id = claim if attempt is not None else None
         try:
@@ -845,6 +854,9 @@ class RedisSessions(Sessions):
                 await self._save_snapshot(key, session.saved_reply, claim)
             elif session.help_reply is not None:
                 await self._save_help(key, claim, session.help_reply)
+        except asyncio.CancelledError as error:
+            cancellation = error
+            raise
         finally:
             try:
                 await self._release_claim(
@@ -854,30 +866,24 @@ class RedisSessions(Sessions):
                     if session.upstream_busy and protect_attempt and attempt
                     else "",
                     version,
+                    cancellation,
                 )
             except SessionError:
                 if not committed:
                     raise
 
     async def _release_claim(
-        self, key: str, claim: str, attempt: str, version: int
+        self,
+        key: str,
+        claim: str,
+        attempt: str,
+        version: int,
+        cancellation: asyncio.CancelledError | None = None,
     ):
-        # Join cleanup before returning the slot, even if cancellation repeats.
         release = asyncio.create_task(
             self._release_with_retry(key, claim, attempt, version)
         )
-        cancelled = False
-        while not release.done():
-            try:
-                # Waiting leaves the task running on cancellation and lets
-                # us read its outcome only after deciding which error wins.
-                await asyncio.wait({release})
-            except asyncio.CancelledError:
-                cancelled = True
-        if cancelled:
-            release.exception()
-            raise asyncio.CancelledError
-        release.result()
+        await join_cleanup(release, cancellation)
 
     async def _release_with_retry(
         self, key: str, claim: str, attempt: str, version: int
@@ -927,10 +933,19 @@ class RedisSessions(Sessions):
     async def overview(self, token: str, owner: str | None, version: int):
         key = self._key(token)
         session = await self._take_overview(key, owner, version)
-        yield session
-        # The upstream only leaves this populated when it refused admission.
+        cancellation = None
+        try:
+            yield session
+        except asyncio.CancelledError as error:
+            cancellation = error
+        # A refusal or cancellation before dispatch leaves the offer intact.
         if session.overview is not None:
-            await self._restore_overview(key, owner, session)
+            restore = asyncio.create_task(
+                self._restore_overview(key, owner, session)
+            )
+            await join_cleanup(restore, cancellation)
+        if cancellation is not None:
+            raise cancellation
 
     async def check(self):
         mark_event("redis_health")

@@ -6,12 +6,12 @@ verification, no redirects or proxies.
 # pyright: reportPrivateUsage=false
 import asyncio
 import re
-from collections.abc import AsyncIterator, Mapping, Sequence
-from contextlib import asynccontextmanager
+from collections.abc import AsyncGenerator, AsyncIterator, Mapping, Sequence
+from contextlib import aclosing, asynccontextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from time import monotonic
-from typing import Any, TypeVar
+from typing import Any, TypeVar, cast
 
 import httpx
 
@@ -65,6 +65,7 @@ from depositarai.secrets import read_secret
 from depositarai.serialization import canonical_json, strict_json
 from depositarai.transport.version import (
     CONVERSATION_CONTRACT_VERSION,
+    COUNT_SELECTION_VERSION,
     OLDEST_VERSION,
     PLACE_CHOICES_VERSION,
     PLACE_RELATION_VERSION,
@@ -416,7 +417,8 @@ class Upstream:
         group = edit.get("group") or (edit.get("value") or {}).get("group", "")
         texts = ("retrieval_text", "previous_search")
         if not (
-            payload.get("locale")
+            payload.get("count_selection")
+            or payload.get("locale")
             or payload.get("earlier_topics")
             or state.get("place_choices")
             or state.get("file_access")
@@ -429,6 +431,8 @@ class Upstream:
         ):
             return payload
         version = await self._contract()
+        if version < COUNT_SELECTION_VERSION and "count_selection" in payload:
+            raise UpstreamError(422)
         if version >= TURN_LOCALE_VERSION:
             return payload
         old = dict(payload)
@@ -543,10 +547,16 @@ class Upstream:
                         ):
                             mark_event("upstream_503")
                         raw = bytearray()
-                        async for block in response.aiter_bytes():
-                            raw.extend(block)
-                            if len(raw) > limit:
-                                raise ValueError("upstream response limit")
+                        # HTTPX annotates its generator as AsyncIterator,
+                        # which omits aclose().
+                        blocks = cast(
+                            AsyncGenerator[bytes], response.aiter_bytes()
+                        )
+                        async with aclosing(blocks):
+                            async for block in blocks:
+                                raw.extend(block)
+                                if len(raw) > limit:
+                                    raise ValueError("upstream response limit")
                     return raw, response
         except (httpx.HTTPError, TimeoutError, ValueError, OSError):
             raise UpstreamError() from None

@@ -849,14 +849,11 @@ for (const cause of [
     const reset = page.getByRole("button", { name: "＋ 新搜尋" });
     if (storeUnavailable) {
       await reset.click();
-      await expect(
-        page.getByText("原有對話暫時保留。", { exact: false }).last(),
-      ).toContainText("無法確認新搜尋是否完成");
-      await expect(page.locator(".message")).toHaveCount(3);
+      await expect(activeAlert(page)).toContainText("無法確認網站");
+      await expect(page.locator(".message")).toHaveCount(0);
       expect(sessions).toBe(1);
       storeUnavailable = false;
-    }
-    await reset.click();
+    } else await reset.click();
     await expect(page.locator(".message")).toHaveCount(0);
     await expect(input).toBeEnabled();
     await submit(page, "氣候");
@@ -864,7 +861,7 @@ for (const cause of [
     await composerReady(page);
     await expect(page.locator(".message")).toHaveCount(2);
     expect(sessions).toBe(2);
-    expect(deletes).toBe(cause === "Redis outage" ? 2 : 1);
+    expect(deletes).toBe(1);
     expect(turns).toHaveLength(3);
     expect(turns[2]).toEqual({
       token: "Bearer cutover-fixture-2",

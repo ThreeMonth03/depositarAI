@@ -4,8 +4,9 @@ import { expect, test } from "@playwright/test";
 import { topicLink } from "../src/copy-link";
 import type { SearchMessage } from "../src/search/messages";
 import { linkToSearch, takeLinkedQuestion } from "../src/search/question-link";
+import { questionForSearch } from "../src/search/question-texts";
 import { anonymousAccess, privateAccess } from "./access-fixture";
-import { composerReady, searchEnded, submitWithEnter } from "./ask";
+import { ask, composerReady, searchEnded, submitWithEnter } from "./ask";
 import { conditions, fixture, reply, results } from "./english-fixture";
 
 test("a shared question stays in the fragment and leaves the language", () => {
@@ -25,6 +26,20 @@ test("a shared question stays in the fragment and leaves the language", () => {
     expect(takeLinkedQuestion(512)).toBe(question);
     expect(page.href).toBe(origin + "/?lang=en");
     expect(takeLinkedQuestion(512)).toBeNull();
+
+    const id = "11111111-1111-4111-8111-111111111111";
+    const citation = JSON.stringify([
+      {
+        id,
+        type: "dataset",
+        title: "水".repeat(512),
+        URL: "https://example.org/dataset/water",
+      },
+    ]);
+    expect(questionForSearch(citation)).toBe(id);
+    page.hash = new URL(linkToSearch(citation)).hash;
+    expect(takeLinkedQuestion(512)).toBe(id);
+    expect(page.href).toBe(origin + "/?lang=en");
   } finally {
     for (const key of Object.keys(globals))
       Reflect.deleteProperty(globalThis, key);
@@ -374,6 +389,54 @@ test("a link that is opened in a tab with a search fills the box there", async (
   await expect(page).toHaveURL(/\/\?lang=zh-TW$/);
   await expect(page.locator(".results")).toHaveCount(1);
   await expect(page.locator(".message.user")).toHaveCount(1);
+});
+
+test("a same-tab link keeps the follow-up behind the switch", async ({
+  page,
+}) => {
+  await fixture(page, (route) => reply(route));
+  await page.goto("/?lang=en");
+  await ask(page, "River flow");
+  const input = box(page, "en");
+  await input.fill("Only gauges");
+  await page.evaluate((address) => {
+    location.hash = address.slice(1);
+  }, linkTo("Lake levels"));
+  await expect(input).toHaveValue("Lake levels");
+  await expect(page).toHaveURL(/\/\?lang=en$/);
+  const draft = page.getByRole("button", { name: /Edit draft/ });
+  await expect(draft).toContainText("Only gauges");
+  await page.evaluate((address) => {
+    location.hash = address.slice(1);
+  }, linkTo("Rainfall"));
+  await expect(input).toHaveValue("Rainfall");
+  await expect(draft).toContainText("Only gauges");
+  await draft.click();
+  await expect(input).toHaveValue("Only gauges");
+  await expect(
+    page.getByRole("button", { name: /Edit previous question/ }),
+  ).toContainText("Rainfall");
+  await expect(page.locator(".message.user")).toHaveCount(1);
+});
+
+test("a second link keeps the edited first link behind the switch", async ({
+  page,
+}) => {
+  await fixture(page, (route) => reply(route));
+  await page.goto("/?lang=en");
+  const input = box(page, "en");
+  await input.fill("Old draft");
+  await page.evaluate((address) => {
+    location.hash = address.slice(1);
+  }, linkTo("Lake levels"));
+  await expect(input).toHaveValue("Lake levels");
+  await input.fill("Lake levels in May");
+  await page.evaluate((address) => {
+    location.hash = address.slice(1);
+  }, linkTo("Rainfall"));
+  await expect(input).toHaveValue("Rainfall");
+  await page.getByRole("button", { name: /Edit draft/ }).click();
+  await expect(input).toHaveValue("Lake levels in May");
 });
 
 test("a shared question opened during a turn stays editable after its reply", async ({

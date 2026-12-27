@@ -27,6 +27,7 @@ import {
   returnedFromVerification,
   startVerification,
   takeVerificationText,
+  updateVerificationText,
 } from "./verification";
 
 type AccessStatus =
@@ -183,6 +184,22 @@ export function useAccess({
     return cancelTimer;
   }, [showHelp, verification]);
 
+  // On a slow line the check can take seconds to replace the page.
+  const isLeaving = verification?.phase === "leaving";
+  const saveTyped = useEffectEvent(() => {
+    updateVerificationText({ draft: boxText() ?? "", agent }, draftForCheck);
+  });
+  useEffect(() => {
+    if (!isLeaving) return undefined;
+    const save = () => {
+      saveTyped();
+    };
+    window.addEventListener("pagehide", save);
+    return () => {
+      window.removeEventListener("pagehide", save);
+    };
+  }, [isLeaving]);
+
   const canRestore = !showHelp && status !== "checking";
   const restore = useEffectEvent(() => {
     const pending = takeVerificationText();
@@ -299,15 +316,6 @@ export function useAccess({
     return undefined;
   }
 
-  /** The check stays due, but no longer sends the question. */
-  function forgetQuestion() {
-    returning.current = null;
-    cancelTimer();
-    clearVerificationText();
-    if (verification)
-      setVerification({ ...verification, phase: "required", query: undefined });
-  }
-
   function end() {
     cancelTimer();
     clearVerificationText();
@@ -334,6 +342,6 @@ export function useAccess({
       cancelVerification,
     },
     // What a search does to the check.
-    check: { require: requireCheck, dismiss, forgetQuestion, end },
+    check: { require: requireCheck, dismiss, end },
   };
 }

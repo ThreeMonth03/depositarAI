@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
+import type { Session } from "../api/endpoints";
 import type { TurnWait } from "../api/turn";
 import type { Attempt } from "./attempt";
 
@@ -7,12 +8,10 @@ export type Turn = {
   kind: "turn";
   controller: AbortController;
   attempt: Attempt;
+  opening?: Promise<Session & { expiresAt: number }>;
 };
 
-type Operation =
-  | { kind: "resume"; controller: AbortController }
-  | { kind: "reset"; controller: AbortController }
-  | Turn;
+type Operation = { kind: "resume"; controller: AbortController } | Turn;
 
 type RunningRequest = {
   operation: Operation;
@@ -59,6 +58,19 @@ export function useRunningRequest() {
     operation.controller.abort();
   }
 
+  // Keep an outstanding POST alive for its token. A busy wait has no
+  // request in flight, so cancel its timer before it can send again.
+  function retire() {
+    const pending = owner.current;
+    const turn = pending?.operation;
+    if (turn?.kind === "turn" && turn.opening && !pending?.waiting) {
+      finish(turn);
+      return turn.opening;
+    }
+    cancel();
+    return undefined;
+  }
+
   function expire() {
     const operation = owner.current?.operation;
     if (operation?.kind !== "turn") {
@@ -74,12 +86,9 @@ export function useRunningRequest() {
     if (owns(operation)) publish({ operation, waiting, expired: false });
   }
 
-  const isResetting = runningRequest?.operation.kind === "reset";
-  const active = !!runningRequest && !runningRequest.expired;
-  const isRunning = active && !isResetting;
+  const isRunning = !!runningRequest && !runningRequest.expired;
   return {
     runningRequest,
-    isResetting,
     isRunning,
     drafting: isRunning && runningRequest.operation.kind === "turn",
     current: () => owner.current?.operation,
@@ -87,6 +96,7 @@ export function useRunningRequest() {
     owns,
     finish,
     cancel,
+    retire,
     expire,
     wait,
   };

@@ -525,7 +525,7 @@ test("new search cancels an imminent verification and forgets the refused query"
   ).toBeNull();
 });
 
-test("a new search that fails keeps the check, but no longer sends the question", async ({
+test("a new search asks for access again, even if the old one can’t be deleted", async ({
   page,
 }) => {
   const visits = await stubVerification(page);
@@ -550,17 +550,14 @@ test("a new search that fails keeps the check, but no longer sends the question"
   );
   await search(page, "河川水質");
   await expect(retryButton(page)).toBeVisible();
-  const refused = page.waitForResponse(
-    (response) => response.request().method() === "DELETE",
-  );
+  const access = page.waitForRequest("**/api/access");
   await page.getByRole("button", { name: /新搜尋/ }).click();
-  expect((await refused).status()).toBe(502);
+  await access;
+  await expect(activeAlert(page)).toContainText("無法確認網站是否已刪除");
+  await composerReady(page);
+  await expect(retryButton(page)).toHaveCount(0);
+  await expect(input(page)).toHaveValue("");
   expect(visits).toEqual([]);
-
-  await retryButton(page).click();
-  await expect.poll(() => visits).toEqual(["/verify"]);
-  await expect(input(page)).toBeEnabled();
-  await expect(input(page)).toHaveValue("河川水質");
   expect(turns).toEqual(["河川水質"]);
 });
 

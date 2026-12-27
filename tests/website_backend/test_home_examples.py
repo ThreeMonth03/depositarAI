@@ -94,12 +94,24 @@ class ExampleBackend(ConversationFixture):
         return index.condition_parts(key, metadata[key], conditions, area)
 
     def recall(self, payload: dict, settings: Settings):
+        assert payload.keys() == {
+            "query",
+            "top_k",
+            "conditions",
+            "withdrawn",
+            "alternates",
+        }
+        assert type(payload["top_k"]) is int
+        assert 1 <= payload["top_k"] <= index.MAX_RETRIEVED
         query = payload["query"]
-        forms = [query, *payload.get("alternates", [])]
+        forms = [query, *index.alternate_queries(payload["alternates"], query)]
+        withdrawn = index.withdrawn_ids(payload["withdrawn"])
         conditions = payload["conditions"]
         found = report(query, count=0, conditions=conditions)
         assert settings.manifest_sha256 == self.bundle.manifest_sha256
         for row in self.bundle.documents:
+            if row["dataset_id"] in withdrawn:
+                continue
             if not any(
                 form.casefold() in row["title"].casefold() for form in forms
             ):
@@ -107,6 +119,8 @@ class ExampleBackend(ConversationFixture):
             parts = self.parts(row["dataset_id"], conditions)
             if combine(parts.values()) != "outside":
                 found["results"].append(row)
+                if len(found["results"]) == payload["top_k"]:
+                    break
         return found
 
     async def call(self, operation: str, payload: dict, timeout: float):

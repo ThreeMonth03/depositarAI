@@ -83,6 +83,10 @@ def _commit(
     turn: TurnRequest | ConditionEditRequest,
 ):
     query = turn.query
+    # A withdrawn shared search saves nothing that could be opened again.
+    session.pending_count = (
+        result.count_selection if session.deletion_status == "none" else None
+    )
     session.previous_answer = result.answer and PreviousAnswer(
         message=query, agent=result.answer.agent
     )
@@ -99,7 +103,11 @@ def _commit(
         session.message = turn.message
     session.advance_turn()
     if committed and result.search is not None:
-        session.remember_search()
+        session.remember_search(
+            turn.count_selection
+            if isinstance(turn, ConditionEditRequest)
+            else None
+        )
     _commit_results(session, result, query)
 
 
@@ -283,11 +291,15 @@ def _project_result(session: Session, result: TurnResponse):
     projected = result.model_dump(exclude=TRACE_ONLY)
     if result.reason == "catalog_count" and result.status == "ok":
         projected["catalog_count"] = True
+        if session.pending_count:
+            projected["count_version"] = session.version
     if isinstance(result.plan, CatalogTurnPlan) and (
         number := result.plan.earlier_search
     ):
-        saved = session.earlier_searches()[number - 1]
-        projected["earlier_search_version"] = saved.version
+        # Withdrawal can clear the history while the API answers.
+        earlier = session.earlier_searches()
+        if number <= len(earlier):
+            projected["earlier_search_version"] = earlier[number - 1].version
     if not result.notice_details and (details := notice_details(result)):
         projected["notice_details"] = details
     return projected
@@ -432,6 +444,7 @@ async def queue_overview(
     if not page_rank_by_source:
         return problem(409, "overview_unavailable")
     link = _overview_link(trace, session)
+    dispatched = False
     try:
         async with turn_budget(OVERVIEW_BUDGET), line.claim(client, network):
             if not await _still_current(session, version, latest):
@@ -439,6 +452,7 @@ async def queue_overview(
                 _finish_overview(trace, session, link, request, None)
                 return problem(409, "overview_unavailable")
             options = _overview_options(session, link, client, network)
+            dispatched = True
             result = await upstream.overview(request.model_dump(), **options)
     except (Busy, UpstreamError) as error:
         if isinstance(error, Busy) or error.status == 429:
@@ -450,6 +464,8 @@ async def queue_overview(
         return _upstream_problem(error, problem)
     except asyncio.CancelledError:
         event.outcome = "cancelled"
+        if not dispatched:
+            _restore_overview(session, version, saved)
         _finish_overview(trace, session, link, request, None)
         raise
     _finish_overview(trace, session, link, request, result)

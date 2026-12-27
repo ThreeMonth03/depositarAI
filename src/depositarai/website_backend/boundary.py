@@ -25,6 +25,7 @@ from depositarai.http_server.responses import (
     Send,
     asgi_response,
     json_response,
+    retry_headers,
     with_headers,
 )
 
@@ -56,12 +57,12 @@ _PROBLEM_EVENTS = {
 }
 
 
-_BODY_PROBLEMS: dict[int, tuple[int, ErrorCode]] = {
-    400: (400, "invalid_request"),
-    408: (400, "invalid_request"),
-    411: (411, "length_required"),
-    413: (413, "body_limit"),
-    415: (415, "json_required"),
+_BODY_PROBLEMS: dict[int, ErrorCode] = {
+    400: "invalid_request",
+    408: "request_timeout",
+    411: "length_required",
+    413: "body_limit",
+    415: "json_required",
 }
 _RESPONSE_HEADERS = (
     (b"cache-control", b"no-store"),
@@ -78,8 +79,11 @@ _RESPONSE_HEADERS = (
 )
 
 
-def _problem_headers(code: ErrorCode, retry_after: int):
-    headers = {"Cache-Control": "no-store", "Retry-After": str(retry_after)}
+def _problem_headers(status: int, code: ErrorCode, retry_after: int = 2):
+    headers = {
+        "Cache-Control": "no-store",
+        **retry_headers(status, retry_after),
+    }
     if code == "session_required":
         headers["WWW-Authenticate"] = "Bearer"
     elif code == "authentication_required":
@@ -92,7 +96,7 @@ def problem(status: int, code: ErrorCode, retry_after: int = 2):
     return WebsiteResponse(
         public_reply("error", {"error": {"code": code}}),
         status=status,
-        headers=_problem_headers(code, retry_after),
+        headers=_problem_headers(status, code, retry_after),
     )
 
 
@@ -100,7 +104,7 @@ def _boundary_problem(status: int, code: ErrorCode):
     return JsonResponse(
         public_reply("error", {"error": {"code": code}}),
         status=status,
-        headers=_problem_headers(code, 2),
+        headers=_problem_headers(status, code),
     )
 
 
@@ -331,7 +335,7 @@ class WebBoundary:
             mark_refusal(
                 "body_limit" if error.status == 413 else "invalid_body"
             )
-            return await reject(*_BODY_PROBLEMS[error.status])
+            return await reject(error.status, _BODY_PROBLEMS[error.status])
         if scope["path"] not in self.routes:
             return await reject(404, "not_found")
         # The catalog view pins its own JSON-LD to the bytes of this reply.

@@ -1,4 +1,4 @@
-import type { Page, Route } from "@playwright/test";
+import type { Page, Request, Route } from "@playwright/test";
 
 import type { TracePolicy, TraceStatus } from "../src/api/endpoints";
 import type {
@@ -90,6 +90,9 @@ export async function installTrace(
         return route.abort();
     }
   });
+  // An earlier session keeps its own record. state.trace is the newest one.
+  const records = new Map<string, TraceStatus>();
+  const bearer = () => `Bearer synthetic-session-${state.sessionBodies.length}`;
   function open(route: Route) {
     const request = route.request();
     const body = request.postDataJSON();
@@ -112,6 +115,7 @@ export async function installTrace(
     state.sessionLost = false;
     const isChosen = body.capture === true && !state.limitCapture;
     state.trace = status(isChosen !== state.ignoreChoice);
+    records.set(bearer(), state.trace);
     return route.fulfill({
       json: {
         token: `synthetic-session-${state.sessionBodies.length}`,
@@ -142,13 +146,17 @@ export async function installTrace(
       });
     return route.fulfill({ json: { trace } });
   }
-  function revoke() {
-    state.trace = {
-      ...state.trace,
+  function revoke(request: Request): TraceStatus {
+    const session = request.headers().authorization;
+    const isNewest = session === bearer();
+    const trace = {
+      ...((!isNewest && records.get(session)) || state.trace),
       enabled: false,
-      capture_status: "revoked",
+      capture_status: "revoked" as const,
       deletion_status: state.deletion,
     };
+    if (isNewest) state.trace = trace;
+    return trace;
   }
 
   function withdraw(route: Route) {
@@ -167,8 +175,7 @@ export async function installTrace(
         status: 503,
         json: { error: { code: "unavailable" } },
       });
-    revoke();
-    return route.fulfill({ json: { trace: state.trace } });
+    return route.fulfill({ json: { trace: revoke(request) } });
   }
   async function reset(route: Route) {
     state.deletes++;
@@ -180,9 +187,8 @@ export async function installTrace(
         status: 503,
         json: { error: { code: "unavailable" } },
       });
-    revoke();
     return route.fulfill({
-      json: { status: "cleared", trace: state.trace },
+      json: { status: "cleared", trace: revoke(route.request()) },
     });
   }
   await page.route("**/api/turn", async (route) => {

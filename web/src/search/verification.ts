@@ -69,6 +69,30 @@ export function startVerification(
   return "leaving";
 }
 
+/** The page can still take text until the check replaces it. A question that
+ * waits for the check keeps its ID and its time.
+ */
+export function updateVerificationText(
+  typed: PendingDraft,
+  followUp: (query: string) => string | undefined,
+) {
+  try {
+    const stored = sessionStorage.getItem(textKey);
+    const pending = stored
+      ? (JSON.parse(stored) as PendingQuery | PendingDraft)
+      : typed;
+    const text =
+      "query" in pending
+        ? { ...pending, followUp: followUp(pending.query) }
+        : typed;
+    if ("query" in text || text.draft)
+      sessionStorage.setItem(textKey, JSON.stringify(text));
+    else sessionStorage.removeItem(textKey);
+  } catch {
+    // Storage may be disabled. What was saved before stays.
+  }
+}
+
 export function clearVerificationText() {
   try {
     sessionStorage.removeItem(textKey);

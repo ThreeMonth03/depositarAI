@@ -150,6 +150,7 @@ function SearchComposer({
           ref={input}
           id="search-input"
           name="input"
+          autoComplete="off"
           enterKeyHint="search"
           value={value}
           onCompositionStart={() => {
@@ -201,6 +202,7 @@ function useSearchFocus(
   running: boolean,
   showHelp: boolean,
   replied: boolean,
+  { alternate, swap }: Pick<Search, "alternate" | "swap">,
 ) {
   const pending = useRef(false);
   const retry = useRef<HTMLButtonElement>(null);
@@ -252,11 +254,22 @@ function useSearchFocus(
     focusFallback(wasEditing);
   }, [composer, running, showHelp, replied]);
 
+  const linked = useRef<string | undefined>(undefined);
+  const fillFromLink = useEffectEvent(() => {
+    const question = takeLinkedQuestion(MAX_QUERY_LENGTH);
+    const box = composer.current;
+    if (!question || !box) return;
+    if (box.getText() === question) return;
+    // An untouched link leaves the draft behind the switch. An edit
+    // becomes the newest draft, just as it does on submission.
+    const untouched = box.getText() === linked.current;
+    linked.current = question;
+    if (alternate?.text === question) box.setText(swap());
+    else if (alternate?.isDraft && untouched) box.setText(question);
+    else box.setText(swap({ text: question, isDraft: false }));
+  });
+
   useEffect(() => {
-    const fillFromLink = () => {
-      const question = takeLinkedQuestion(MAX_QUERY_LENGTH);
-      if (question) composer.current?.setText(question);
-    };
     fillFromLink();
     window.addEventListener("hashchange", fillFromLink);
     return () => {
@@ -402,7 +415,7 @@ type NoticeProps = {
   notice: Search["notice"];
   resetButton?: ReactNode;
   disabled: boolean;
-  resetting: boolean;
+  deletionWarning: boolean;
   checkingReply: boolean;
   checkReply: Search["checkReply"];
   restart: RefObject<HTMLButtonElement | null>;
@@ -413,14 +426,17 @@ type NoticeProps = {
 
 function SearchNotice(props: NoticeProps) {
   const m = useMessages();
-  const { notice } = props;
+  const { notice, deletionWarning } = props;
+  const message = props.checkingReply
+    ? m.reconnectHint
+    : notice && localize(notice.message, m);
+  const text = [deletionWarning && m.resetUnconfirmed, message]
+    .filter(Boolean)
+    .join(" ");
+  const tone = notice?.tone ?? "error";
   return (
-    <div className={notice ? `state-notice ${notice.tone}` : "sr-only"}>
-      <p role="alert">
-        {props.checkingReply
-          ? m.reconnectHint
-          : notice && localize(notice.message, m)}
-      </p>
+    <div className={text ? `state-notice ${tone}` : "sr-only"}>
+      <p role="alert">{text}</p>
       {notice && (
         <NoticeActions {...props} notice={notice} key={notice.retry?.until} />
       )}
@@ -431,7 +447,6 @@ function SearchNotice(props: NoticeProps) {
 function ResetActions({
   notice,
   resetButton,
-  resetting,
   restart,
   checkingReply,
   checkReply,
@@ -442,15 +457,12 @@ function ResetActions({
     <>
       {resetButton}
       {notice?.reset?.restart && (
-        <button ref={restart} disabled={resetting} onClick={onRestart}>
+        <button ref={restart} onClick={onRestart}>
           {m.restartKeepQuestion}
         </button>
       )}
       {notice?.reset?.lookup && (
-        <button
-          onClick={() => void checkReply()}
-          disabled={resetting || checkingReply}
-        >
+        <button onClick={() => void checkReply()} disabled={checkingReply}>
           {m.checkReply}
         </button>
       )}
@@ -461,7 +473,7 @@ function ResetActions({
 function NoticeActions(
   props: NoticeProps & { notice: NonNullable<Search["notice"]> },
 ) {
-  const { notice, disabled, resetting, retry, onRetry } = props;
+  const { notice, disabled, retry, onRetry } = props;
   const m = useMessages();
   const until = notice.retry?.until;
   const alternatives = notice.retry?.alternatives;
@@ -473,7 +485,7 @@ function NoticeActions(
       <div className="notice-actions">
         {notice.reset && <ResetActions {...props} />}
         {notice.resume && (
-          <button ref={retry} onClick={onRetry} disabled={resetting}>
+          <button ref={retry} onClick={onRetry}>
             {m.retryReload}
           </button>
         )}
@@ -506,17 +518,19 @@ function SearchApp() {
   const { showHelp, helpPath, helpLink, openHelp, returnToSearch } =
     useHelpNavigation();
   const composer = useRef<Composer>(null);
-  const [sendWhenReady, setSendWhenReady] = useState<string>();
   const {
+    sendWhenReady,
+    setSendWhenReady,
     messages,
     versions,
     canExportSnapshot,
     isRunning,
     stopWaiting,
     waiting,
-    isResetting,
+    deletionWarning,
     trace,
     hasSession,
+    canOpenCount,
     withdrawTrace,
     notice,
     checkingReply,
@@ -542,11 +556,7 @@ function SearchApp() {
     editConditions,
     retryOverview,
     expiring,
-  } = useSearchSession(
-    showHelp,
-    () => composer.current?.getText(),
-    sendWhenReady,
-  );
+  } = useSearchSession(showHelp, () => composer.current?.getText());
 
   const { info: accessInfo, verification } = access;
   const [openResults, setOpenResults] = useState<Set<string>>(() => new Set());
@@ -559,18 +569,20 @@ function SearchApp() {
     isRunning,
     showHelp,
     turns.latest?.role === "assistant",
+    { alternate, swap },
   );
   const hasConversation = messages.length > 0;
-  const resetDisabled = isRunning || trace.isWithdrawing || isResetting;
+  const showReset = [hasConversation, sendWhenReady, alternate, isRunning].some(
+    Boolean,
+  );
   const resetButton = () => (
     <button
       className="reset"
       onClick={() => {
         focus.expectReset();
         setAgent(undefined);
-        void reset();
+        reset();
       }}
-      disabled={resetDisabled}
     >
       {notice?.resume ? m.startNewSearch : m.newSearch}
     </button>
@@ -653,7 +665,7 @@ function SearchApp() {
               trace={trace.status}
               error={trace.error ? m[trace.error] : ""}
               hasSession={hasSession}
-              locked={isRunning || isResetting || mustReset}
+              locked={isRunning || mustReset}
               withdrawing={trace.isWithdrawing}
               withdraw={withdrawTrace}
             />
@@ -666,7 +678,7 @@ function SearchApp() {
           >
             {m.help}
           </a>
-          {hasConversation && resetButton()}
+          {showReset && resetButton()}
         </SiteHeader>
         <div className="site-notice-slot">
           {siteNotice && (
@@ -684,9 +696,7 @@ function SearchApp() {
   }
 
   function verificationReset() {
-    return (
-      !hasConversation && verification && (verification.query || hasSession)
-    );
+    return !showReset && verification && (verification.query || hasSession);
   }
 
   function notices() {
@@ -699,16 +709,16 @@ function SearchApp() {
         {notice && help && !help.reply && <HelpNote />}
         <SearchNotice
           notice={notice}
-          resetButton={!hasConversation && resetButton()}
+          resetButton={!showReset && resetButton()}
           disabled={composerDisabled}
-          resetting={isResetting}
+          deletionWarning={deletionWarning}
           checkingReply={checkingReply}
           checkReply={checkReply}
           restart={focus.restart}
           retry={focus.retry}
           onRestart={() => {
             focus.expectReset();
-            void reset();
+            reset(true);
           }}
           onRetry={() => {
             const query = notice?.retry?.query;
@@ -738,14 +748,15 @@ function SearchApp() {
         turns={turns}
         setOpenResults={setOpenResults}
         versions={versions}
+        canOpenCount={canOpenCount}
         progress={progress}
         phase={phase}
         helpReply={help?.reply}
         announceHelp={announceHelp()}
         conditionNotice={showConditionAccess ? accessNotice : undefined}
         disabled={transcriptDisabled}
-        fillQuery={(text, phrase) => {
-          fillQuery(editQuestion(text, phrase));
+        fillQuery={(text, exact, phrase) => {
+          fillQuery(editQuestion(text, exact, phrase));
         }}
         editConditions={editConditions}
         editCurrent={(edit, label, onReject) => {

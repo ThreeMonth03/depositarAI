@@ -478,6 +478,29 @@ test("only a server cut changes the description action", async ({ page }) => {
   await expect(toggles.first()).toHaveText("Show less");
 });
 
+test("a 33-column preview warns that a name is missing", () => {
+  const positions = Array.from({ length: 33 }, (_, i) => i + 1).filter(
+    (n) => n !== 30,
+  );
+  const file = {
+    ...csv,
+    columns: positions.map((n) => `field${String(n)}`),
+    csv_layout: { ...checked, column_count: 33, positions },
+  };
+  const preview = columnPreview(file, en("", ""));
+  expect(preview.count).toBe("33 columns · Only 32 names shown");
+  expect(preview.names.slice(28)).toEqual([
+    "field29",
+    "…",
+    "field31",
+    "field32",
+    "field33",
+  ]);
+  expect(columnPreview(file, zhTW("", "")).count).toBe(
+    "共 33 欄 · 只顯示 32 個欄名",
+  );
+});
+
 test("gaps and duplicate names preserve the matched header indices", () => {
   const columns = [
     "失業人數（千人）",

@@ -115,6 +115,8 @@ test("Zebra Library names every page before access", async ({
     expect(html).not.toMatch(/\p{Script=Han}/u);
   }
   const home = pages["index.html"];
+  expect(home).toContain('href="https://catalog.example.org"');
+  expect(home).not.toContain('href="https://data.depositar.io"');
   expect(home).toContain('property="og:locale" content="en_US"');
   expect(pages["index.html"]).toContain(
     'property="og:locale:alternate" content="zh_TW"',

@@ -8,10 +8,11 @@ import { decodeReply } from "../src/api/turn";
 import { getMessages, getSiteAddress } from "../src/locale";
 import { createResultExport } from "../src/search/export";
 import {
+  manualEdit,
   questionForSearch,
+  repeatResult,
   selectTurns,
   undoTarget,
-  withShownChanges,
 } from "../src/search/turn-views";
 import { searchEnded } from "./ask";
 import {
@@ -32,6 +33,35 @@ function listMessage(version: number) {
     searchVersion: version,
   };
 }
+
+test("editing a restored search uses its filters after reload", () => {
+  const result = results({
+    applied_conditions: {
+      time: null,
+      place: null,
+      formats: { mode: "any", include: ["CSV"], exclude: [] },
+    },
+  });
+  result.state.topic = "rain";
+  const saved = {
+    id: "1",
+    role: "assistant" as const,
+    text: "",
+    searchVersion: 1,
+    savedSearch: { state: result.state, version: 1 },
+  };
+  const edit = { op: "restore" as const, version: 1 };
+  const restored = {
+    ...listMessage(2),
+    result,
+    question: questionForSearch([saved], { text: "", edit }),
+    editedFilters: manualEdit([saved], edit),
+  };
+  const view = selectTurns([saved, restored]).results.get("2");
+  expect(view?.editQuestion).toBe(
+    `rain${getMessages().searchWording.separator}CSV`,
+  );
+});
 
 test("viewing steps through openable messages, even after a version drops", () => {
   const first = listMessage(1);
@@ -269,6 +299,12 @@ test("the question follows its search through edits and restores", () => {
   };
   expect(questionForSearch(searches, restore)).toBe(first);
   expect(questionForSearch([searches[1]], restore)).toBeUndefined();
+
+  const removal = { ...listMessage(3), question: second, editedFilters: true };
+  removal.result = results({ cards: [], applied_conditions: null });
+  const views = selectTurns([...searches, removal]).results;
+  expect(views.get("2")?.editQuestion).toBe(second);
+  expect(views.get("3")?.editQuestion).toBe("River water quality");
 });
 
 test("only loading more keeps the changes from the last search", () => {
@@ -290,10 +326,18 @@ test("only loading more keeps the changes from the last search", () => {
     { result: { ...result, changes } },
     { result: { ...result, status: "rejected" as const, search: null } },
   ];
-  expect(withShownChanges(result, messages, { op: "repeat" }).changes).toEqual(
-    changes,
-  );
-  expect(withShownChanges(result, messages).changes).toBeUndefined();
+  const repeated = repeatResult(messages, result, { op: "repeat" });
+  expect(repeated.result.changes).toEqual(changes);
+  expect(repeated.expandedResults).toBe("updated");
+  expect(result.changes).toBeUndefined();
+  expect(repeatResult(messages, result).result).toBe(result);
+  const newer = { ...result, changes: { ...changes, added: empty } };
+  expect(repeatResult(messages, newer, { op: "repeat" }).result).toEqual(newer);
+  expect(repeated.result.changes).toEqual(changes);
+  const failed = { ...result, status: "rejected" as const, search: null };
+  expect(
+    repeatResult(messages, failed, { op: "repeat" }).expandedResults,
+  ).toBeUndefined();
 });
 
 test("only conditioned results can be all unconfirmed", () => {
