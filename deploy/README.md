@@ -16,7 +16,7 @@ where.
 `k3s/my-site/site.yaml` has the settings that a new site needs. Copy the folder, change the file in
 your copy, and give it to the command [`install`](../docs/guide/operations/install.md#install).
 
-**Addresses in the pages.** `web/index.html` and `security.txt` contain an example address. Nginx
+**Addresses in the pages.** `web/index.html` and `web/public/.well-known/security.txt` contain an example address. Nginx
 replaces it with the address of the site. When you change the contact in `security.txt`, also look
 at its date `Expires`.
 

@@ -29,7 +29,8 @@ This holds for Issues, pull requests, commits, screenshots and the logs of CI.
 Look at every picture and attachment before you upload it. Crop a copy, or cover what doesn't
 belong there. When you sum up a private result, also say what you didn't check.
 
-CI looks for secrets, private addresses and e-mail addresses in every commit. It can't read
+CI looks for secrets in every commit, and for private addresses and e-mail addresses in every pull
+request. It can't read
 pictures, and it doesn't know what is private for you.
 
 **If a secret got out,** tell the maintainer in the private form at once. The secret must be replaced.

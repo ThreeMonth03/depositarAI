@@ -79,7 +79,7 @@ in the same folder. `site` shows the later of the two:
 | `refreshed` | The searches use the new catalog. | Nothing, unless `reason` starts with [`files_`](operations/nightly-refresh.md#files-of-new-datasets) |
 | `unchanged` | Nothing changed at the source that matters for the search. | The same |
 | `deferred` | There wasn't enough time or room, so the site keeps the old catalog tonight. | Nothing, up to 50 hours after `last_success_at`. If it is older or empty, find out why. |
-| `skipped` | A first run of that night was cut off early. The refresh starts only once a day. | The same as with `deferred` |
+| `skipped` | The refresh couldn't start, or a first run of that night was cut off early. It starts only once a day. | The same as with `deferred` |
 | `paused` | The refresh waits for you. | Follow [the reason for the pause](operations/nightly-refresh.md#it-has-paused). |
 | `failed` | Something broke, or the refresh didn't start on time. The site normally keeps the old catalog. | Read the log to see where it stopped. |
 

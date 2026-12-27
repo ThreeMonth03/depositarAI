@@ -268,7 +268,7 @@ one offer, so an older page gets a quiet 409 while the offer stays available.
 
 The page shows no summary if the answer of the model is incomplete, or if a dataset was withdrawn in
 the meantime (503). If the visitor has already searched again when the page asks for it, the summary
-is out of date (409). If the site is busy (429), the page asks again.
+is out of date (409). If the site is busy (429), the page asks up to three more times.
 
 ### Calls to the models
 

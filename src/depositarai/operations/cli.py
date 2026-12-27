@@ -39,7 +39,7 @@ MODULES = {
     ),
     "entry": (
         "depositarai.operations.deployment.public_entry.mode",
-        "change entry quotas or automatic summaries",
+        "close or open the entry, or change its limits or summaries",
     ),
     "install": (
         "depositarai.operations.deployment.install.run",
@@ -63,7 +63,7 @@ MODULES = {
     ),
     "visitor-data": (
         "depositarai.operations.deployment.release.visitor_data",
-        "show settings for a UTC day from the release journal on stdin",
+        "record the settings for visitor data, or show those of a day",
     ),
     "withdrawals": (
         "depositarai.operations.deployment.refresh.visibility",

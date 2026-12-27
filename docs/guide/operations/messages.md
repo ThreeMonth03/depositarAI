@@ -81,7 +81,7 @@ it goes on where it was. If it stops with the same message, look here:
 | `Unknown setting`, `invalid setting` | Check the name or value at the place shown. For `refresh`, write `enabled: true` or `enabled: false`. For a blank `models.answer`, write `null` to disable it or remove the line for the default. |
 | `site changed` | You have changed the part `site` of your settings, but the folder still has the catalog from before. [Make the catalog anew](update-the-site.md#make-the-catalog-anew). |
 | `For publicEntry.enabled` | To test the listener, set `entry.proxy.precheck: true`. To open its port, set `entry.proxy.enabled: true` instead. For a private site, set `publicEntry.enabled: false`. |
-| `For entry.proxy.enabled` | Turn on `refresh.enabled` for the nightly update and the hourly check. If you remove withdrawn datasets by hand, set `refresh.withdrawals: manual` instead. |
+| `For entry.proxy.enabled` | Turn on `refresh.enabled` for the nightly update and the hourly check. If you remove withdrawn datasets by hand, write `refresh: {enabled: false, withdrawals: manual}` instead. |
 | `Check refresh-settings.json` | Somebody deleted this file from the folder of the site. Put it back from a copy. If there is none, [make the catalog anew](update-the-site.md#make-the-catalog-anew). |
 | `site file: …` | The message names the key under `site` that is wrong, and what it should be. [Use another CKAN site](another-ckan-site.md) explains the keys. |
 | `site.fields.title removed the title of more than half the datasets` | Add the original title as the last path, for example `title: [title_translated.en, title]`. [Check the fields](another-ckan-site.md#the-fields-of-your-site) and start again. |
@@ -119,8 +119,8 @@ it goes on where it was. If it stops with the same message, look here:
 | `product_source_…` | The site runs only published code. `git status` in `~/depositarAI` shows what is different. |
 | `The index … is there, but … doesn't have all files about it` | Somebody deleted a part of the folder `build`. [Build the index again](recovery.md#the-index-is-gone-or-damaged). |
 | `catalog_…` | The index or the model for the vectors didn't answer as it should. Wait until `kubectl --namespace "$SITE_NAMESPACE" get pods` shows all Pods as ready, and start again. If it stops again, [build the index again](recovery.md#the-index-is-gone-or-damaged). |
-| `index_tls_…`, `local_tls_…`, `tls_certificate_invalid` | A certificate couldn't be read or made. [Install the programs](install.md#install-the-programs), because `openssl` may be missing. If it is there, the machine was too slow, so start again. If that doesn't help, a file is damaged. Then delete the folders `index`, `site` and `hop` in `private`, and the command makes them again. |
-| `the certificate of the index has ended` | The nightly refresh is on, so the command can't start the index anew by itself. [Replace the certificate](certificates.md#replace-an-ended-certificate-of-the-index), and start again. |
+| `index_tls_…`, `local_tls_…`, `tls_certificate_invalid` | A certificate couldn't be read or made. [Install the programs](install.md#install-the-programs), because `openssl` may be missing. If it is there, the machine was too slow, so start again. If that doesn't help, a file is damaged. Put the folders `index`, `site` and `hop` in `private` back from your backup. Only if the refresh has never worked here can you delete them instead, and the command makes them again. |
+| `the certificate of the index has ended` | The nightly refresh has already worked here, so the command can't start the index anew by itself. [Replace the certificate](certificates.md#replace-an-ended-certificate-of-the-index), and start again. |
 | `the machine isn't prepared for the nightly refresh` | Type the last two commands of [Install Kubernetes](install.md#install-kubernetes), and start again. |
 | `another site here has the nightly refresh` | Only one site of a machine can have it. For the others, write `refresh: {enabled: false}`. If the other site is gone, turn its timers off with `systemctl --user disable --now depositarai-k3s-{refresh,visibility}.timer`, and start again. |
 | `invalid public metadata cache marker` | The part `site` of your settings has changed. [Make the catalog anew](update-the-site.md#make-the-catalog-anew). |
@@ -187,7 +187,7 @@ failed`, the new version already runs. Then follow [How it ended](release.md#how
 | `k3s_settings_failed`, and the name of a setting | This setting of the entry is missing or has the wrong form. The output says what it must look like. | Correct it in your settings file. [Let visitors in](open-to-visitors.md#let-visitors-in) has an example. This prints a fingerprint in the right form: `openssl x509 -in client.crt -outform DER \| sha256sum`. |
 | `k3s_settings_failed (values)` | Another value of the entry can't be read. The output doesn't repeat it, because it could be private. | Compare your settings with the [list of all settings](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/REFERENCE.md). |
 | A setting whose path isn't absolute | The refresh starts in another folder after each release, so a relative path would lead nowhere. | Write the full path into the settings of the refresh. |
-| `the refresh settings file is missing` | The service of the refresh names a settings file that isn't there. | Compare the path in the service with `REFRESH_CONFIG`. On a site from `install`, start `install` again, because it writes the file. |
+| `the refresh settings file is missing` | The service of the refresh names a settings file that isn't there. | Compare the path in the service with `REFRESH_CONFIG`. On a site from `install`, put the file back from a copy. If the refresh has never worked here, start `install` again instead, because it writes the file. |
 
 `refresh_unit_drift` isn't an error. The last step of the release replaces these files.
 
@@ -200,6 +200,7 @@ error page. A program gets JSON with `error.code`:
 | --- | --- | --- |
 | 403 `challenge_required` | Browser check | The browser hasn't passed the check yet. The page does this by itself, but a program can't. |
 | 403 `forbidden` | Listener on the host | It doesn't accept the [machine in front of the site](machine-in-front.md). Compare its certificate and its address with `clientFingerprints` and `frontMachineCIDR` in `entry.proxy`. |
+| 408 `request_timeout` | Website server | The question arrived too slowly. Send it again. |
 | 421 `misdirected_request` | Any | Somebody asked for another host name than the one in `entry.origin`. |
 | 429 `rate_limited`, or 429 without a code | Browser check, or the machine in front | Too many requests at once from one address. The `Retry-After` header says how long to wait. |
 | 404 `not_found` | Any | There is no page at this address. Nothing is broken. |

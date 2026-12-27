@@ -36,12 +36,12 @@ Use the following tables for the details of a particular night.
 | `status` | What it means | What to do |
 | --- | --- | --- |
 | `refreshed`, `unchanged` | It worked. With `unchanged`, there was nothing new for the search. | Nothing, unless `reason` starts with `files_`. Then it couldn't read [the files of new datasets](#files-of-new-datasets). |
-| `skipped` | It had started already that day, and was cut off early. It starts only once a day. | [See whether a slot is `pending`](recovery.md#finish-an-interrupted-refresh). If not, there is nothing to do, as long as `last_success_at` is less than 50 hours old. |
+| `skipped` | With `already_started`, it had started that day and was cut off early. It starts only once a day. The next table has the other reasons. | [See whether a slot is `pending`](recovery.md#finish-an-interrupted-refresh). If not, there is nothing to do, as long as `last_success_at` is less than 50 hours old. |
 | `deferred` | There wasn't enough time or room for the new slot. | Nothing, if `last_success_at` is less than 50 hours old. Otherwise read `reason` in the log: `prepare_deadline` and `promotion_window_missed` are about time, and `scheduler_capacity` is about CPU, memory or GPUs. If a new site has no room in its second night, start `install` again. It stops the first search API, which nothing uses any more. |
 | `paused` | The refresh waits for you. | Look up `reason` [below](#it-has-paused). |
 | `failed` | Something broke. | First [see whether a slot is `pending`](recovery.md#finish-an-interrupted-refresh). Then read `stage`, `exception` and `error_code` in the log. The next table has the usual reasons. |
 
-| If it has failed with | What to do |
+| `reason` or `error_code` | What to do |
 | --- | --- |
 | `refresh_space` | The disk has no room for a new catalog, so the refresh stopped before it changed anything. `next_step` says how much is missing. [Make room](#make-room-on-the-disk) before the next night. |
 | `outside_start_window` | The timer started at the wrong time. [Install it again](release.md#finish). On a site from `install`, start `install` again instead. |
@@ -351,7 +351,8 @@ fails.
 [`install`](install.md#the-refresh-at-night) turns the refresh on with the first installation, as
 the example settings say. The refresh runs as your account, and its root is the folder of the site.
 
-- **Off:** write `refresh: {enabled: false}` into your settings, and start `install`. The site keeps
+- **Off:** write `refresh: {enabled: false}` into your settings, and start `install`. If visitors can
+  come in, add `withdrawals: manual`. The site keeps
   its last catalog, and you can still [withdraw a dataset](withdraw-a-dataset.md) yourself.
 - **On again:** write `refresh: {enabled: true}`, and start `install`. If the site is from the time
   before there was this setting, first type the last two commands of [Install

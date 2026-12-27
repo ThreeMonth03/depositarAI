@@ -97,8 +97,8 @@ uptime --since                          # 在主機上：何時啟動
 | --- | --- |
 | `refresh_space` | 磁碟空間不足，無法建立新的資料集目錄。結果中的 `next_step` 說明還差多少。請在下一次每晚更新之前[清出空間](nightly-refresh.md#make-room-on-the-disk)。 |
 | `refresh_failed` | 最近一次每晚更新失敗，或正在等待你確認。原因列在前述頁面的表格中。 |
-| `refresh_catalog_file_failed` | 每晚更新無法寫入[供下載的目錄檔案](nightly-refresh.md#offer-the-catalog-as-a-file)，之後每小時會再試一次。如果持續失敗，請檢查磁碟空間。執行 `depositarai site` 可以查看從何時開始失敗。 |
-| `files_reader_failed`、`files_reader_not_started`、`files_source_refused`、`files_step_failed` | 檔案讀取已連續三晚提前停止。`files_` 後面的文字是[最近一晚的原因](nightly-refresh.md#files-of-new-datasets)。執行 `depositarai site` 可以查看從何時開始。 |
+| `refresh_catalog_file_failed` | 每晚更新無法寫入[供下載的目錄檔案](nightly-refresh.md#offer-the-catalog-as-a-file)，之後每小時會再試一次。如果持續失敗，請檢查磁碟空間。執行 [`site`](../operations.zh-TW.md) 可以查看從何時開始失敗。 |
+| `files_reader_failed`、`files_reader_not_started`、`files_source_refused`、`files_step_failed` | 檔案讀取已連續三晚提前停止。`files_` 後面的文字是[最近一晚的原因](nightly-refresh.md#files-of-new-datasets)。執行 [`site`](../operations.zh-TW.md) 可以查看從何時開始。 |
 | `refresh_overdue` | 已有 26 小時沒有任何每晚更新結束。如果你在前一晚停止了排程，或[網站已退回舊版](#dataset-visibility-check-stale)，屬於正常情形。否則用 `as_refresh systemctl --user list-timers --all` 檢查排程。如果下次執行的時間不是 19:30 UTC，也就是臺灣時間凌晨 3:30，就[重新安裝排程](release.md#finish)。以 `install` 安裝的網站則重新執行 `install`。 |
 | `refresh_stale` | 每晚更新已有 50 小時沒有成功。查看每晚紀錄中的 `reason`。 |
 | `refresh_unavailable` | 存放結果的檔案遺失或損壞。如果紀錄中有 `k3s_refresh_status_write_failed`，代表每晚更新無法寫入這個檔案。確認[該資料夾](nightly-refresh.md#the-folder-for-the-result)屬於執行每晚更新的帳號。 |
@@ -130,7 +130,7 @@ uptime --since                          # 在主機上：何時啟動
 
 **是否緊急？** 請在當天處理。磁碟滿了，搜尋或下一次更新可能會停止。如果所有代碼都以 `_warning` 結尾，你可以在幾天內處理。存放映像的磁碟使用量達 75% 時，檢查會回報 `disk_images_blocks_warning` 或 `disk_images_inodes_warning`。如果警告後又發生故障，你會先收到恢復通知，再收到故障告警。
 
-**首先，** 在主機上執行 `depositarai site`。`Disk` 這一行的代碼和[上方的檢查](#depositar-office-vm)使用 `check=disk` 時相同。代碼會指出是哪個資料夾：
+**首先，** 在主機上執行 `python3 scripts/depositarai.py site`。`Disk` 這一行的代碼和[上方的檢查](#depositar-office-vm)使用 `check=disk` 時相同。代碼會指出是哪個資料夾：
 
 - `site`：`HEARTBEAT_STORAGE` 指定的資料夾，`index`、`sessions`、`quota` 和 `cache` 都在其中。
 - `k3s`：k3s 資料庫所在的資料夾。
@@ -333,7 +333,7 @@ k3s 本身的憑證告警詳見[更新 k3s](k3s-update.md#the-alarm)（英文）
 
 **意思。** 網站的某張憑證即將到期。信中有它的 Secret 名稱或網址。
 
-**是否緊急？** 剩 30 天時，應在兩週內處理，因為剩 14 天以內時，無法發行新版，每晚更新也不會開始。剩 7 天時，應在當天處理。
+**是否緊急？** 剩 30 天時，應在兩週內處理，因為剩 14 天以內時，無法發行新版。如果到期的是索引的憑證，每晚更新也不會開始。剩 7 天時，應在當天處理。
 
 **首先，** [查看哪些憑證即將到期](certificates.md#see-what-expires)，再[更換憑證](certificates.md#renew-a-certificate)。
 
@@ -492,4 +492,4 @@ AI 摘要使用另一個請求 `POST /api/overview`。這個請求的紀錄只�
 
 [完成設定](alarms-by-e-mail.zh-TW.md)之前，告警只會顯示在 Grafana 中。該頁也說明如何傳送測試告警，以及如何更換 ping key。
 
-<!-- English: 7e477c40958e -->
+<!-- English: 79fd6b91815f -->
