@@ -12,6 +12,7 @@ from depositarai.serialization import strict_json
 from depositarai.website_backend.visitor_data import (
     RecordSettings,
     read_features,
+    read_services,
 )
 
 from .commands import get
@@ -34,6 +35,7 @@ def _snapshot(namespace: str):
         records=settings.public(raw),
         retention_days=trace_ttl_seconds(env, DEFAULT_TRACE_TTL) / 86400,
         **read_features(env),
+        **read_services(env),
     )
 
 

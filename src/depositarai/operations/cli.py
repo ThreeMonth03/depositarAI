@@ -1,4 +1,4 @@
-"""Private product CLI. Credentials are never printed."""
+"""Commands for the operator of a site. They never print passwords or keys."""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[3]
 MODULES = {
     "agents": (
         "depositarai.operations.agents.cli",
-        "check and try your own agents and tools",
+        "check and try your own agents, tools and search steps",
     ),
     "check-search-quality": (
         "depositarai.operations.evaluation.quality",

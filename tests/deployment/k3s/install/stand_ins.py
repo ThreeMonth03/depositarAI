@@ -18,7 +18,7 @@ from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
 
 from tests.api.shared.test_model_service import handler_for, refusal
-from tests.operations.test_check_models import Model, said
+from tests.operations.shared.test_check_models import Model, said
 
 KEY = "invented-key-of-a-stand-in"
 MODEL_PORT = 8081

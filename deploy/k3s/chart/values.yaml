@@ -1,6 +1,11 @@
 # What you choose
 # Edit your copy of my-site/site.yaml. Run install --check on that file.
 # Helm alone needs a prepared release with images, inputs and a node.
+# Apply a change with install or make release, because these also write the
+# files that the web servers read. With helm upgrade alone, a change of
+# page, operator.security, entry or entryPolicy does nothing, or only half:
+# with observability_access, the privacy page changes, but not what the
+# entry logs.
 # Leave out every line marked "Set by", also inside a group of yours.
 # The commands fill in those lines and the whole last section.
 # The values below show what the chart uses when you leave a setting out.
@@ -19,7 +24,8 @@ operator:
 # capital letters in the host and a final slash in the address.
 # Use filter for one condition such as organization:parks.
 # List other types to count as datasets. Use fields to map names
-# to paths of up to five parts. Omit these three to use CKAN defaults.
+# to paths of up to five parts. Omit these three to use CKAN defaults,
+# but a site.json needs all of them: "", [] and {} are the defaults.
 # See docs/guide/operations/another-ckan-site.md.
 site:
 
@@ -28,10 +34,10 @@ site:
 # another catalog, title defaults to its English name and language to zh-TW.
 page: {}
 
-# Where the site keeps its data and passwords.
-# Set the volume sizes in Mi or Gi before the first installation. The
-# volumes belong to StatefulSets, where Kubernetes refuses another size
-# later. These sizes do not limit disk use on the host.
+# Where the site keeps its data and passwords. Set the folder and the
+# sizes, in Mi or Gi, before the first installation and keep them. Later,
+# install refuses another folder and Kubernetes another size. The sizes
+# do not limit disk use on the host.
 storage:
   # Give install a folder on this machine. A final slash is optional.
   # For a first install it must be empty or contain only the models folder.
@@ -56,7 +62,7 @@ placement:
 
 # The chart starts four models here. To use a service elsewhere, give its
 # address and leave device empty. For search without a language model,
-# set answer to null and omit agents, summary and scope.address.
+# set answer to null and omit summary and scope.address.
 # To use a separate summary service, keep the reranker on. Set api to
 # openai and give address, model and provider as for answer. Use effort
 # and keySecret only if needed. See docs/guide/operations/models.md.
@@ -111,19 +117,20 @@ models:
 
 # The search checks which embedding model made the index.
 identity:
-  # Leave empty for the model that install downloads. If you supply
-  # a model in models/embedding, give the SHA-256 of its manifest.
+  # Leave empty for the model that install downloads. For another model that
+  # catalog/embedding.py names, give the SHA-256 of its manifest.
   embeddingManifest: ""
   uid: 1000  # Set by install. User that owns the files.
   gid: 1000  # Set by install. Group that owns the files.
   bundle: ""  # Set by install. Digest of the catalog.
   manifest: ""  # Set by install. Digest of its list of files.
 
-# Without this folder the site has no custom agents or tools.
+# Without this folder the site has no custom agents, tools or search steps.
 # See docs/guide/operations/your-own-agents.md.
 agents:
-  # To add your own agents and tools, name a folder beside site.yaml
-  # with extensions.yaml and your Python files for install to read.
+  # To add your own agents, tools and search steps, name a folder beside
+  # site.yaml with extensions.yaml, your Python files and, for search
+  # steps, flow.yaml. Install reads it.
   # You can also give an absolute path. Allow 500000 bytes in total,
   # including the JSON copy of extensions.yaml that install makes.
   folder: ""
@@ -134,7 +141,8 @@ agents:
 # logCleanupConfirmed. Test with entry.proxy.precheck before opening.
 publicEntry:
   # Set to false for a private site. Then open it on this machine
-  # with the port forwarding command that install prints.
+  # with the port forwarding command that install prints. To close a site
+  # for some hours, see "Close the site for a day" in docs/guide/operations.md.
   enabled: true
 
 # For visitors, follow docs/guide/operations/open-to-visitors.md.
@@ -162,16 +170,15 @@ entry:
     settings: ""  # Set by release. The listener's ConfigMap.
 
 # Only for a listener. Give the limits you want to change. The others
-# keep the defaults, which install --check shows. The commands install
-# and make release check these limits and give them to the entry. With
-# helm upgrade alone, they change nothing.
+# keep the defaults, which install --check shows.
 # Searches: quota_per_guest, quota_per_network and quota_global within
-# quota_window_seconds. A guest is one browser. Whatever its quota, a
-# single conversation ends after 20 questions. quota_guest_window_seconds,
+# quota_window_seconds. A guest is one browser. A single conversation also
+# has a fixed number of questions. quota_guest_window_seconds,
 # quota_network_window_seconds and quota_global_window_seconds give one
 # of them its own window.
 # New conversations: session_per_guest, session_per_network and
-# session_global within session_window_seconds.
+# session_global within session_window_seconds. "New search" on the page
+# starts one, so raise them together with the searches.
 # For an emergency, tightened_quotas holds lower values of all six counts.
 # docs/guide/reference/limits.md gives the defaults and what each allows.
 #
@@ -251,7 +258,8 @@ withdrawals:
 # Set to false if no monitoring collects logs. The privacy page then says
 # so, even while one collects them. So set it to true before monitoring
 # gets the first log of a visitor. To stop collection, change collectLogs
-# in the monitoring chart.
+# in the monitoring chart. To keep questions for fewer days, change
+# questionLogs.retentionDays there.
 monitoringKeepsLogs: true  # Changes only the privacy page.
 
 # Set to true once you have tested daily deletion of old logs.
@@ -271,8 +279,7 @@ countryCollector:
   release: ""  # Its Helm release name.
   entrySettings: ""  # Set by release with a listener.
 
-# Shared conversations contain visitor data and last seven days.
-# Set questionLogs.retentionDays in the monitoring chart for question logs.
+# Shared conversations contain visitor data. How long they last is fixed.
 # See docs/guide/operations/visitor-data.md#let-visitors-share-a-search.
 sharedSearches:
   enabled: false  # Set to true after preparing the folder and timer.

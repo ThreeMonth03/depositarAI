@@ -67,6 +67,7 @@ from depositarai.operations.deployment.release.verify import (
 from depositarai.operations.shared import source_identity
 from depositarai.serialization import strict_json
 
+from .outcome import HALFWAY
 from .visitor_data import record
 
 Deployments = Mapping[str, Mapping[str, Any]]
@@ -183,18 +184,16 @@ def _version(row: Mapping[str, Any]):
 class UpgradeError(ReleaseError):
     """Keep the original diagnostic and the outcome of recovery together."""
 
-    def __init__(self, error: Exception, summary: str):
+    def __init__(self, error: Exception, failure: str, outcome: str):
         super().__init__(
             str(error)
             if isinstance(error, ReleaseError)
             else "invalid release read-back"
         )
-        self.summary = summary
+        self.summary = f"{failure} and rollback {outcome}."
 
 
 class Release(SlotSync, RoutedVerification):
-    mixed = False
-
     def plan(self, rendered: Deployments):
         releases = strict_json(
             self.helm(
@@ -226,6 +225,7 @@ class Release(SlotSync, RoutedVerification):
             self.check_key(baseline, rendered[API])
             # An earlier release can have ended between Helm and the API.
             self.mixed = _version(old[API]) != _version(baseline)
+            self.halfway = self.mixed
             candidate = self.routed_candidate(baseline, rendered[API])
             if candidate["spec"] != baseline["spec"]:
                 changed[self.routed] = candidate["spec"]
@@ -694,6 +694,7 @@ class Release(SlotSync, RoutedVerification):
             previous = self.sync_slot(previous)
         revision = previous["version"] + 1 if previous else 1
         self.budget(self.tail, "Helm upgrade")
+        self.halfway = True
         self.stop_standbys(live)
         self.failure = "Helm failed"
         try:
@@ -715,9 +716,8 @@ class Release(SlotSync, RoutedVerification):
                 if previous
                 else "was not verified"
             )
-            raise UpgradeError(
-                error, f"{self.failure} and rollback {outcome}."
-            ) from error
+            self.halfway = outcome != "succeeded"
+            raise UpgradeError(error, self.failure, outcome) from error
         record(self.namespace)
         return revision
 
@@ -800,37 +800,53 @@ def _apply_release(
     options: Sequence[str],
 ):
     workloads = read_release_workloads(Path(path), namespace)
-    fields = {}
-    if refresh_root:
-        # The release script holds the refresh root flock through completion.
-        root = Path(refresh_root)
+    if not refresh_root:
+        return _finish(Release(name, namespace, ""), workloads, options)
+    # The release script holds the refresh root flock through completion.
+    root = Path(refresh_root)
+    with as_owner(root):
+        fd = private_io.open_directory(root)
+    try:
         with as_owner(root):
-            fd = private_io.open_directory(root)
-        try:
-            with as_owner(root):
-                active = refresh_binding.active_record(read_record(fd))
-                refresh_binding.warn_before_refresh(active)
-                # The website can't start without the folder that it mounts.
-                download = refresh_export.offered(root).parent
-                download.mkdir(mode=0o700, exist_ok=True)
-            target = refresh_binding.target_revision(active)
-            transaction = Release(
-                name, namespace, active["slot"], active["manifest"], root
-            )
-            revision = transaction.apply(workloads, options)
-            refresh_binding.move_to(root, fd, active, target)
-        finally:
-            os.close(fd)
-        fields["refresh_source_revision"] = target
-    else:
-        transaction = Release(name, namespace, "")
+            active = refresh_binding.active_record(read_record(fd))
+            refresh_binding.warn_before_refresh(active)
+            # The website can't start without the folder that it mounts.
+            download = refresh_export.offered(root).parent
+            download.mkdir(mode=0o700, exist_ok=True)
+        target = refresh_binding.target_revision(active)
+        transaction = Release(
+            name, namespace, active["slot"], active["manifest"], root
+        )
+        binding = (root, fd, active, target)
+        return _finish(transaction, workloads, options, binding)
+    finally:
+        os.close(fd)
+
+
+def _finish(
+    transaction: Release,
+    workloads: Sequence[Mapping[str, Any]],
+    options: Sequence[str],
+    binding: tuple[Path, int, Mapping[str, Any], str] | None = None,
+):
+    """Release, and return HALFWAY if nobody saw which version runs."""
+    fields = {}
+    try:
         revision = transaction.apply(workloads, options)
-    print(f"release_revision={revision}")
-    _print_receipt(
-        revision=revision,
-        office_origin_template_changed=transaction.listener_changed,
-        **fields,
-    )
+        if binding:
+            refresh_binding.move_to(*binding)
+            fields["refresh_source_revision"] = binding[-1]
+        print(f"release_revision={revision}")
+        _print_receipt(
+            revision=revision,
+            office_origin_template_changed=transaction.listener_changed,
+            **fields,
+        )
+    except Exception as error:  # noqa: BLE001
+        # Whatever it was, the status must say whether the site has changed.
+        _print_error(error)
+        return HALFWAY if transaction.halfway else 1
+    return 0
 
 
 def _print_receipt(**fields: str | int | bool):
@@ -862,6 +878,17 @@ def _release_refresh_units(*paths: str | Path):
     )
 
 
+def _print_error(error: Exception):
+    detail = (
+        str(error)
+        if isinstance(error, ReleaseError)
+        else "invalid release read-back"
+    )
+    print(f"k3s_release_failed ({detail})", file=sys.stderr)
+    if isinstance(error, UpgradeError):
+        print(error.summary, file=sys.stderr)
+
+
 def main():
     try:
         args = sys.argv[1:]
@@ -872,16 +899,9 @@ def main():
             _release_refresh_units(*args[1:])
         else:
             name, namespace, refresh_root, path, *options = args
-            _apply_release(name, namespace, refresh_root, path, options)
+            return _apply_release(name, namespace, refresh_root, path, options)
     except (OSError, ValueError, KeyError, TypeError) as error:
-        detail = (
-            str(error)
-            if isinstance(error, ReleaseError)
-            else "invalid release read-back"
-        )
-        print(f"k3s_release_failed ({detail})", file=sys.stderr)
-        if isinstance(error, UpgradeError):
-            print(error.summary, file=sys.stderr)
+        _print_error(error)
         return 1
     return 0
 

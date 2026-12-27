@@ -1,5 +1,9 @@
-# Opt-in profile for a private release outside the product namespace.
-# Set productNamespace to the product release namespace in site values.
+# The monitoring with its logs, and every alarm that needs no name of your site.
+# README.md of the chart says how you get the six others.
 collectLogs: true
+# Needs withdrawals in the settings of the site.
+scrapeWithdrawals: true
+scrapeK3sCertificates: true
 grafana:
+  credentialsSecret: depositarai-metrics-grafana
   provisionAbuseAlerts: true

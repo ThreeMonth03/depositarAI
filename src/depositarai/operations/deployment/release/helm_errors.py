@@ -42,6 +42,10 @@ def _setting(path: str, reason: str, locations: Mapping[str, str]) -> str:
         )
     if path.endswith("address: "):
         return f"{path}use a URL without credentials or a query."
+    if reason.startswith("missing propert"):
+        # The names come from our schema, not from the settings.
+        missing = ", ".join(re.findall(r"'(\w+)'", reason))
+        return f"{path}set {missing} too."
     if "want boolean" in reason:
         return f"{path}use true or false."
     return f"{path}invalid setting. Check its value."

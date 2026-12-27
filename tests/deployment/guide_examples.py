@@ -19,7 +19,7 @@ def example(marker, page=GUIDE):
 def run(script, **env):
     return subprocess.run(
         ["bash", "-c", script],
-        env={"PATH": os.environ["PATH"], **env},
+        env={"PATH": os.environ["PATH"]} | env,
         capture_output=True,
         text=True,
         check=False,

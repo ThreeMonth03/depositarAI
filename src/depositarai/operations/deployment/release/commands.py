@@ -294,6 +294,10 @@ class ReleaseCommands:
         )
         self.route = None
         self.resume = self.version_plan = None
+        # Helm and the search API had different versions at the start.
+        self.mixed = False
+        # Nobody has seen since the last change which version runs.
+        self.halfway = False
         self.tail = 0
         self.deadline = time.monotonic() + RUN_SECONDS
 

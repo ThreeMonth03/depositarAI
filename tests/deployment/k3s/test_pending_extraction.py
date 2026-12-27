@@ -493,6 +493,22 @@ class RereadTests(PendingExtractionFixture):
             self.night(17)
         self.assertEqual([ROBOTS, first["url"]], [u for u, _ in self.requests])
 
+    def test_time_cut_counts_only_the_pdf_text_that_reaches_the_catalog(self):
+        self.add_files(file_entry(1))
+        self.answer = lambda raw: report_of(raw, "A" * 111)
+        with patch.object(file_turns, "READER_VERSION", 1):
+            self.night()
+        old = self.texts()
+        self.answer = lambda raw: report_of(
+            raw, "B" * 50, text_truncated=True, time_cut=True
+        )
+        result, _ = self.night(16)
+        self.assertEqual(old, self.texts())
+        files = result["files"]
+        self.assertEqual(1, files["kept"])
+        self.assertEqual(0, files["read"])
+        self.assertEqual(0, files["time_cut"])
+
     def test_rereads_keep_shorter_text_and_lost_columns(self):
         pdf, csv = file_entry(1), file_entry(2, format="CSV")
         self.add_files(pdf, csv)
@@ -862,6 +878,12 @@ class BadNightTests(PendingExtractionFixture):
         self.assertNotIn("private", json.dumps(self.tried()))
         self.assertIn("file-problems", result["next_step"])
 
+    def test_no_file_waits_beside_three_texts_of_its_dataset(self):
+        self.add_files(*map(file_entry, range(1, 8)))
+        self.cfg["files"] = {"per_night": 3}
+        files = self.night()[0]["files"]
+        self.assertEqual((3, 0), (files["read"], files["waiting"]))
+
     def test_three_failures_in_a_row_end_the_night(self):
         self.add_files(*map(file_entry, (1, 2, 3)))
         self.add_files(*map(file_entry, (4, 5)))
@@ -1137,6 +1159,44 @@ class BadNightTests(PendingExtractionFixture):
 
 class SmallCatalogTests(PendingExtractionFixture):
     document_count, least = 12, pending_extraction.LEAST
+
+    def test_three_large_csvs_leave_room_for_a_small_one(self):
+        self.cfg["files"] = {"minutes": 2}
+        small = file_entry(1, format="CSV")
+        large = [
+            file_entry(n, format="CSV", size=extractor.MAX_INPUT_BYTES)
+            for n in (2, 3, 4)
+        ]
+        self.add_files(small, *large)
+        self.answer = lambda raw: report_of(raw, columns=["Site", "Date"])
+        result, _ = self.night()
+        self.assertEqual(1, result["files"]["read"])
+        self.assertEqual({small["id"]}, self.texts().keys())
+        self.assertEqual([ROBOTS, small["url"]], [u for u, _ in self.requests])
+        self.assertEqual({small["id"]}, self.tried().keys())
+
+    def test_only_retained_texts_fill_the_dataset(self):
+        files = [file_entry(n) for n in range(1, 7)]
+        self.add_files(*files)
+        self.contents[files[-1]["url"]] = MetadataSourceError(
+            "", http_status=404
+        )
+        blocked = files[-2]["id"]
+        self.robots = (
+            f"User-agent: *\nDisallow: /dataset/d/resource/{blocked}/\n"
+        ).encode()
+        result, _ = self.night()
+        self.assertEqual(3, result["files"]["read"])
+        self.assertEqual(1, result["files"]["failed"])
+        self.assertEqual(
+            {file["id"] for file in files[1:4]}, self.texts().keys()
+        )
+        self.assertEqual(
+            {ROBOTS, *(file["url"] for file in files[1:4] + files[-1:])},
+            {u for u, _ in self.requests},
+        )
+        self.night(16)
+        self.assertEqual([], self.requests)
 
     def test_oversized_files_cannot_block_a_smaller_one_every_night(self):
         self.cfg["files"] = {"mebibytes": 1, "per_night": 1}
@@ -1690,7 +1750,7 @@ def test_every_byte_that_arrives_counts_for_the_night(monkeypatch):
     ]
 
 
-def test_each_dataset_gets_its_turn_and_keeps_its_room():
+def test_each_dataset_gets_its_turn_before_filling_its_room():
     today = date(2026, 12, 15)
     files = entries(
         [file_entry(number) for number in range(1, 6)],
@@ -1709,7 +1769,15 @@ def test_each_dataset_gets_its_turn_and_keeps_its_room():
         ]
     }
     due = file_turns.waiting(files, texts, {}, today)
-    assert names(due) == ["File 7", "File 9", "File 6", "File 5", "File 4"]
+    assert names(due) == [
+        "File 7",
+        "File 9",
+        "File 6",
+        "File 5",
+        "File 4",
+        "File 3",
+        "File 2",
+    ]
 
 
 @pytest.mark.parametrize(

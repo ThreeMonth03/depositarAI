@@ -14,7 +14,7 @@ guard() { # Refuse to fill a disk from which the kubelet would delete images.
 preflight=(python3 -B -m depositarai.operations.deployment.release.preflight)
 transaction=(python3 -B -m depositarai.operations.deployment.release.run)
 settings=(python3 -B -m depositarai.operations.deployment.release.settings)
-arguments=("$@") only_given='' pull_only=''
+arguments=("$@")
 [[ ${1-} != --pull-only ]] || { pull_only=1 && shift; }
 [[ ${1-} != --only-given ]] || { only_given=1 && shift; }
 release=${1:?release name} namespace=${2:?namespace}
@@ -96,3 +96,4 @@ step=release.certificates
 step=release.upgrade
 guard "${transaction[@]}" "$release" "$namespace" "$refresh_root" \
   "$work/release.yaml" "$@"
+step=release.finished

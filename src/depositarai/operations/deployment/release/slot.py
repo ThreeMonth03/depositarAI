@@ -93,6 +93,7 @@ class SlotSync(ReleaseCommands):
             self.check_route()
             _require(self.status() == latest, "slot-sync incumbent revision")
             self.budget(SYNC_SECONDS + RENDER_SECONDS + self.tail, "slot-sync")
+            self.halfway = True
             try:
                 if self.resume:
                     # Roll forward: re-apply the interrupted sync revision.
@@ -110,6 +111,7 @@ class SlotSync(ReleaseCommands):
                 )
                 self.check_route()
                 state = "resumed" if self.resume else "ok"
+                self.halfway = self.mixed
             finally:
                 print(f"release_slot_sync={state}", flush=True)
         print(f"release_slot_sync_revision={synced['version']}", flush=True)

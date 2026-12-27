@@ -72,8 +72,9 @@ _BUILD = (
 )
 _JOURNAL = {
     "k3s_refresh_settings_missing": (
-        "refresh-settings.json is missing. Put your copy back, and check "
-        "that the timer names its path."
+        "refresh-settings.json isn't where the refresh looks for it. "
+        "ExecStart in depositarai-k3s-refresh.service names the path. If the "
+        "file is gone, put your copy back."
     ),
     "k3s_refresh_input_missing": (
         "The refresh root, a key or a certificate is missing. Check the "

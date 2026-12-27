@@ -963,7 +963,7 @@ class HelmTests(unittest.TestCase):
                 result = helm("--set-string", f"restartNonce.{name}=fixture")
                 self.assertNotEqual(0, result.returncode)
                 self.assertIn(
-                    "restartNonce target must be a rendered Deployment",
+                    "The listener is called office-origin here.",
                     result.stderr,
                 )
 

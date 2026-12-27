@@ -1,4 +1,4 @@
-"""Read the folder with the agents and tools of the operator."""
+"""Read the folder with the agents, tools and steps of the operator."""
 
 import json
 import re
@@ -33,9 +33,12 @@ def warn_about_names(folder: Path):
             )
 
 
-def read(folder: str | Path | None, *, quiet: bool = False):
+def read(
+    folder: str | Path | None, *, literal: bool = False, quiet: bool = False
+):
     """Return the Secret, the services and the lists supplied by the site.
 
+    :param literal: the site has no answer model, so only its steps can run
     :raises ValueError: if a mistake would stop the search API later
     """
     if not folder:
@@ -73,6 +76,11 @@ def read(folder: str | Path | None, *, quiet: bool = False):
         )
         files[path.name] = path.read_bytes()
     settings = yaml.safe_load(files[SETTINGS])
+    _require(
+        not (literal and (settings.get("agents") or settings.get("services"))),
+        "With models.answer: null, no agent can answer. Write only {} into "
+        "extensions.yaml. Your search steps in flow.yaml can stay.",
+    )
     files["extensions.json"] = json.dumps(settings).encode()
     _require(
         sum(map(len, files.values())) <= MAX_BYTES,

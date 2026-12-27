@@ -25,12 +25,16 @@ def test_enough_requests_for_a_refusal_reach_the_listener():
     server, cleanup = serve_loopback(Listener)
     script = example("--parallel").replace(":18443", f":{server.server_port}")
     result = run(
-        f"known=()\n{script}",
+        f'{script}\necho "${{known[@]}}"',
         PUBLIC_ORIGIN="http://search.example.test",
         TEST_SERVER_CA="/dev/null",
+        TEST_CLIENT_CRT="known.crt",
+        TEST_CLIENT_KEY="known.key",
     )
     cleanup()
     assert result.returncode == 0, result.stderr
-    assert result.stdout.split() == ["40", "200", "260", "429"]
+    # A new shell doesn't know the client from the page before.
+    known = ["--cert", "known.crt", "--key", "known.key"]
+    assert result.stdout.split() == ["40", "200", "260", "429", *known]
     assert len(set(asked)) == 300
     assert {host for host, _ in asked} == {"search.example.test"}

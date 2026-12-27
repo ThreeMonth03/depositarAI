@@ -64,6 +64,13 @@ def run(site, question="private words"):
     )
 
 
+def answer(capsys):
+    """Leave out the line that says how this search differs."""
+    first, rest = capsys.readouterr().out.split("\n", 1)
+    assert "today's date" in first and "earlier filters" in first
+    return rest
+
+
 @pytest.mark.parametrize("question", ["private words", "-"])
 def test_only_the_body_carries_the_question(
     site, question, capsys, caplog, monkeypatch
@@ -103,7 +110,7 @@ def test_failure_never_prints_the_body(site, status, capsys):
 def test_publisher_exclusion_names_the_field(site, capsys):
     site.reply = {"reason": "condition", "condition": "publisher"}
     assert run(site) == 0
-    assert capsys.readouterr().out == (
+    assert answer(capsys) == (
         "Excluded by publisher. Check the publisher's metadata.\n"
     )
 
@@ -111,12 +118,12 @@ def test_publisher_exclusion_names_the_field(site, capsys):
 def test_a_question_without_a_search_names_the_reason(site, capsys):
     site.reply = {"reason": "no_search", "outcome": "off_topic"}
     assert run(site) == 0
-    assert capsys.readouterr().out == (
+    assert answer(capsys) == (
         "No search ran (off_topic). The site saw no question about data.\n"
     )
     site.reply["outcome"] = "private words"
     assert run(site) == 0
-    assert capsys.readouterr().out == "No search ran.\n"
+    assert answer(capsys) == "No search ran.\n"
 
 
 @pytest.mark.parametrize(
@@ -138,9 +145,7 @@ def test_a_count_that_failed_is_not_called_a_count(
         "status": status,
     }
     assert run(site) == 0
-    assert capsys.readouterr().out == (
-        f"No search ran (catalog_count). {sentence}\n"
-    )
+    assert answer(capsys) == (f"No search ran (catalog_count). {sentence}\n")
 
 
 def test_each_reason_without_a_search_has_a_sentence():

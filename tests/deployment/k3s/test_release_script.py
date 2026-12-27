@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from depositarai.operations.deployment.release import start
 from depositarai.operations.shared.paths import repository_root
 
 SCRIPT = repository_root() / "scripts/operations/k3s-release.sh"
@@ -31,6 +32,12 @@ INSTALLED = "b" * 40
 SLOT = "refresh.slot=0123456789abcdef"
 REPOSITORY = "https://github.com/ThreeMonth03/depositarAI.git"
 RELEASE = "python3 -B -m depositarai.operations.deployment.release.run shadow"
+HELP = "See docs/guide/operations/release.md#how-it-ended."
+AS_BEFORE = f"Result: the site is as it was before this release. {HELP}"
+NOT_SURE = (
+    "Result: it isn't sure which version runs. Leave the maintenance page on. "
+    + HELP
+)
 
 
 @pytest.fixture
@@ -83,6 +90,7 @@ def run(tmp_path):
             text=True,
             timeout=30,
             pass_fds=locks,
+            start_new_session=True,  # A test can stop the whole group.
         )
         assert list(scratch.iterdir()) == []
         return result, log.read_text().splitlines()
@@ -179,7 +187,7 @@ def test_root_releases_from_a_checkout_that_only_root_can_change(
     # The command ends with the status of the unit.
     result, commands = launch(PENDING="1")
     assert result.returncode == 1
-    assert result.stderr.splitlines()[-1].startswith(
+    assert result.stderr.splitlines()[-2].startswith(
         "depositarAI step=release.refresh outcome=failed"
     )
     assert "step=release.launch" not in result.stderr
@@ -248,9 +256,9 @@ def test_the_lock_of_the_refresh_is_a_folder(launch, tmp_path):
     result, commands = launch(root=root)
     assert result.returncode == 1
     assert "Not a directory" in result.stderr
-    assert result.stderr.splitlines()[-1].startswith(
-        "depositarAI step=release.launch "
-    )
+    support, end = result.stderr.splitlines()[-2:]
+    assert support.startswith("depositarAI step=release.launch ")
+    assert end == NOT_SURE
     assert not any(line.startswith("git clone") for line in commands)
 
 
@@ -282,7 +290,7 @@ def test_release_reports_the_failed_step_after_cleanup(run):
         CARDS="24576\n8192",
     )
     assert result.returncode == 1
-    assert result.stderr.splitlines()[-1] == (
+    assert result.stderr.splitlines()[-2] == (
         f"depositarAI step=release.pull outcome=failed commit={REVISION} "
         "k3s=v1.36.7+k3s1 helm=v3.21.4 cards=2 MiB=24576,8192"
     )
@@ -294,10 +302,67 @@ def test_release_reports_the_failed_step_after_cleanup(run):
         CARDS="8192\n" + private,
     )
     assert result.returncode == 1
-    assert result.stderr.splitlines()[-1] == (
+    assert result.stderr.splitlines()[-2] == (
         "depositarAI step=release.settings outcome=failed commit=? "
         "k3s=? helm=? cards=? MiB=?"
     )
+
+
+@pytest.mark.parametrize(
+    ("failure", "status", "end"),
+    [
+        ({"PULL_FAILS": "1"}, 1, AS_BEFORE),
+        ({"PULL_FAILS": "TERM"}, 143, AS_BEFORE),
+        # The release has gone back by itself, and has seen it.
+        ({"RELEASE_FAILS": "1"}, 1, AS_BEFORE),
+        ({"RELEASE_FAILS": "3"}, 3, NOT_SURE),
+        ({"RELEASE_FAILS": "137"}, 137, NOT_SURE),
+        ({"RELEASE_FAILS": "INT"}, 130, NOT_SURE),
+        ({"RELEASE_FAILS": "TERM"}, 143, NOT_SURE),
+        ({"RELEASE_FAILS": "HUP"}, 143, NOT_SURE),
+        ({"RELEASE_FAILS": "QUIT"}, None, NOT_SURE),
+    ],
+)
+def test_a_failed_release_names_no_version(run, failure, status, end):
+    result, _ = run(**failure)
+    assert status in (result.returncode, None)
+    results = (result.stdout + result.stderr).split("Result: ")[1:]
+    assert ["Result: " + line.rstrip() for line in results] == [end]
+
+
+def test_a_release_ends_with_the_version_that_runs(run):
+    result, _ = run()
+    assert result.stdout.splitlines()[-1] == (
+        f"Result: the new version runs, {REVISION[:12]}."
+    )
+
+
+def test_only_a_release_of_its_own_says_how_it_ended(run):
+    """install can need two of them, and a look at the changes is none."""
+    for option in ("--pull-only", "--only-given"):
+        for failure in ({}, {"PULL_FAILS": "1"}, {"PULL_FAILS": "TERM"}):
+            result, _ = run(option, root="", **failure)
+            assert bool(result.returncode) == bool(failure)
+            assert "Result: " not in result.stdout + result.stderr
+
+
+def test_a_checkout_that_stops_does_not_name_a_version(launch):
+    result, _ = launch(NOT_ON_MAIN="1")
+    assert result.returncode == 1
+    assert result.stderr.splitlines()[-1] == NOT_SURE
+
+
+def test_the_release_goes_on_without_the_shell_that_started_it(
+    monkeypatch, capsys
+):
+    def interrupted(_arguments):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(start, "_launch", interrupted)
+    assert start.main("shadow", "site", "/refresh") == 130
+    support, end = capsys.readouterr().err.splitlines()
+    assert "step=release.launch outcome=interrupted" in support
+    assert "the release goes on without this shell" in end
 
 
 def test_a_failed_read_of_the_values_is_not_a_first_installation(run):
@@ -456,9 +521,9 @@ def test_a_failed_check_stops_before_the_release(run, failure, last):
     result, commands = run(**failure)
     assert "MARKER_MARKER" not in result.stdout + result.stderr
     assert result.returncode != 0
-    assert result.stderr.splitlines()[-1].startswith(
-        "depositarAI step=release."
-    )
+    support, end = result.stderr.splitlines()[-2:]
+    assert support.startswith("depositarAI step=release.")
+    assert end == AS_BEFORE
     if "VALUE_REFUSED" in failure:
         assert "entry.origin must be" in result.stderr
     if "PULL_FAILS" in failure:
@@ -473,7 +538,7 @@ def test_a_failed_check_stops_before_the_release(run, failure, last):
         ("FULL_AT", "upgrade" if failure.get("FULL_AT") == "2" else "pull"),
     ):
         if key in failure:
-            assert f"step=release.{step} " in result.stderr.splitlines()[-1]
+            assert f"step=release.{step} " in support
     if commands[-1] == "git rev-parse HEAD":
         commands.pop()  # The last read supplies the support line.
     assert last in commands[-1]

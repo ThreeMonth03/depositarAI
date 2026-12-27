@@ -198,6 +198,10 @@ def describe(
     if "office-origin" in deployments:
         policy = settings.validate_entry_policy(values.get("entryPolicy", {}))
         lines.extend(_limits(policy["quotas"]))
+    elif values.get("entryPolicy"):
+        lines.append(
+            "Without a listener, the limits in entryPolicy have no effect."
+        )
     if features.get("literal_search"):
         lines.append("It works without a language model.")
     else:

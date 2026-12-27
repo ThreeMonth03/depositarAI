@@ -6,6 +6,7 @@ with a doubtful result when a newer reader can find more in them.
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from datetime import date, datetime, timedelta
 from typing import Any, Protocol
@@ -138,28 +139,6 @@ _Groups = dict[tuple[bool, bool], list[_File]]
 Turn = tuple[tuple[bool, bool], int, _File]
 
 
-def _turns(
-    due: _Groups,
-    known: Mapping[str, Any],
-    seen: set[str],
-    byte_limit: int | None,
-):
-    room = resources.MAX_RESOURCES - len(known)
-    for priority, group in sorted(due.items()):
-        group.sort(key=lambda item: item[0], reverse=True)
-        # A file that can never fit tonight mustn't occupy a slot ahead
-        # of a smaller file from the same dataset.
-        if byte_limit is not None:
-            group.sort(key=lambda item: item[2]["size"] > byte_limit)
-        start = len(seen) if priority == (False, False) else 0
-        for turn, item in enumerate(group, start):
-            if item[2]["id"] not in known:
-                if not room:
-                    continue
-                room -= 1
-            yield priority, turn, item
-
-
 def _order(
     found: list[Turn],
     tried: Mapping[str, Mapping[str, Any]],
@@ -177,13 +156,55 @@ def _order(
     return found
 
 
+def has_room(known: Sequence[Mapping[str, Any]], identifier: str):
+    """A replacement uses its own place. Only retained texts fill places."""
+    return len(known) < resources.MAX_RESOURCES or any(
+        item["context"]["resource_id"] == identifier for item in known
+    )
+
+
+def _groups(
+    dataset_id: str,
+    entries: Mapping[str, Mapping[str, Any]],
+    retained: Sequence[Mapping[str, Any]],
+    tried: Mapping[str, Mapping[str, Any]],
+    today: date,
+    reread: bool,
+):
+    known = {item["context"]["resource_id"]: item for item in retained}
+    seen = set(known)
+    due: _Groups = {}
+    for identifier, resource in entries.items():
+        current = fingerprint(resource)
+        if not current or not has_room(retained, identifier):
+            continue
+        previous = tried.get(identifier, {})
+        same = previous.get("fingerprint") == current
+        if same:
+            seen.add(identifier)
+        again = _priority(
+            known.get(identifier),
+            previous,
+            resource["format"].strip().upper(),
+            current,
+            today,
+        )
+        if again is None or (again and not reread):
+            continue
+        retry = not again and same
+        due.setdefault((again, retry), []).append(
+            (_changed_at(resource), dataset_id, resource, current)
+        )
+
+    return due, len(seen)
+
+
 def waiting(
     files: Mapping[str, Mapping[str, Mapping[str, Any]]],
     texts: dict[str, list[dict[str, Any]]],
     tried: Mapping[str, Mapping[str, Any]],
     today: date,
     *,
-    byte_limit: int | None = None,
     reread: bool = True,
 ):
     """List the files that could be read tonight, in their order.
@@ -196,53 +217,25 @@ def waiting(
     """
     found: list[Turn] = []
     for dataset_id, entries in files.items():
-        known = {
-            item["context"]["resource_id"]: item
-            for item in texts.get(dataset_id, [])
-        }
-        seen = set(known)
-        due: _Groups = {}
-        for identifier, resource in entries.items():
-            current = fingerprint(resource)
-            if not current:
-                continue
-            previous = tried.get(identifier, {})
-            if previous.get("fingerprint") == current:
-                seen.add(identifier)
-            again = _priority(
-                known.get(identifier),
-                previous,
-                resource["format"].strip().upper(),
-                current,
-                today,
-            )
-            if again is not None and (reread or not again):
-                retry = not again and previous.get("fingerprint") == current
-                due.setdefault((again, retry), []).append(
-                    (_changed_at(resource), dataset_id, resource, current)
-                )
-        found.extend(_turns(due, known, seen, byte_limit))
+        retained = texts.get(dataset_id, [])
+        due, seen = _groups(
+            dataset_id, entries, retained, tried, today, reread
+        )
+        for priority, group in due.items():
+            group.sort(key=lambda item: item[0], reverse=True)
+            start = seen if priority == (False, False) else 0
+            for turn, item in enumerate(group, start):
+                found.append((priority, turn, item))
 
     return _order(found, tried)
 
 
-def night_order(
-    files: Sequence[Turn],
-    today: date,
-    most: int,
-    site: _Night,
-):
-    if len(files) <= most:
-        return files
-
+def _first(files: Sequence[Turn], today: date, most: int):
     # Give the oldest new file, retry and reread an early turn so a full
     # night or a failure cutoff can't crowd them out. Rotate on tiny limits.
     heads: dict[tuple[bool, bool], Turn] = {}
     for item in files:
-        priority, turn, file = item
-        size = file[2]["size"]
-        if size > site.bytes_left or not site.has_time(size):
-            continue
+        priority, turn, _ = item
         # New files run newest first within a round. Take the last
         # eligible one in the first round, and the first of each retry.
         head = heads.setdefault(priority, item)
@@ -252,4 +245,37 @@ def night_order(
     if len(first) > most:
         start = today.toordinal() % len(first)
         first = first[start:] + first[:start]
-    return first + [item for item in files if item not in first]
+    return first
+
+
+def night_order(
+    files: Sequence[Turn],
+    today: date,
+    most: int,
+    site: _Night,
+):
+    """Give each dataset one eligible file per round across all classes."""
+    eligible: list[Turn] = []
+    later: list[Turn] = []
+    for item in files:
+        size = item[2][2]["size"]
+        if size <= site.bytes_left and site.has_time(size):
+            eligible.append(item)
+        else:
+            later.append(item)
+
+    if len(eligible) > most:
+        first = _first(eligible, today, most)
+        eligible = first + [item for item in eligible if item not in first]
+
+    # Keep the order within each round, even when the whole list fits.
+    turns: Counter[str] = Counter()
+    rounds: list[list[Turn]] = []
+    for item in eligible:
+        dataset = item[2][1]
+        turn = turns[dataset]
+        if turn == len(rounds):
+            rounds.append([])
+        rounds[turn].append(item)
+        turns[dataset] += 1
+    return [item for group in rounds for item in group] + later

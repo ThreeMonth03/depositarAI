@@ -908,6 +908,15 @@ def test_preview_says_why_a_limit_does_not_fit(machine, file):
     assert "quota_per_network, 60 in 3600 s" in err
 
 
+def test_a_private_site_hears_that_its_limits_do_nothing(machine, file):
+    values = yaml.safe_load(file.read_text())
+    values["entryPolicy"] = {"quota_per_guest": 40}
+    file.write_text(yaml.safe_dump(values))
+    code, out, err = invoke(file, "--check")
+    assert (code, err) == (0, "")
+    assert "the limits in entryPolicy have no effect" in out
+
+
 def test_preview_names_the_inaccessible_site_folder(
     machine, refresh_config, monkeypatch
 ):

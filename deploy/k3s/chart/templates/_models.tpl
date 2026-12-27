@@ -2,10 +2,10 @@
 {{- define "depositarai.checkModels" -}}
 {{- $models := .Values.models -}}
 {{- if not $models.answer -}}
-{{- if or $models.scope.address $models.summary .Values.agents.folder .Values.inputs.agents .Values.agents.services -}}
+{{- if or $models.scope.address $models.summary .Values.agents.services -}}
 {{- $_ := set $.faults (cat
-    "With models.answer: null, leave out agents, models.scope.address"
-    "and models.summary") true -}}
+    "With models.answer: null, leave out models.scope.address,"
+    "models.summary and the services of agents") true -}}
 {{- end -}}
 {{- end -}}
 {{- range $role := list "answer" "scope" "summary" -}}
@@ -87,7 +87,7 @@
     "Leave it empty for Kubernetes to choose.") true -}}
 {{- else if and $device (ne $device "cpu") -}}
 {{- $named = $role -}}
-{{- else if and (not $device) (ne $role "embedding") -}}
+{{- else if and (not $device) (not (has $role (list "embedding" "summary"))) -}}
 {{- $counted = $role -}}
 {{- end -}}
 {{- end -}}

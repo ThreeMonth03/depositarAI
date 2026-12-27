@@ -9,6 +9,7 @@ import yaml
 
 from depositarai.operations.shared import kubernetes_yaml
 from depositarai.operations.shared.paths import repository_root
+from depositarai.site import read_site
 from tests.deployment.k3s.test_chart import (
     DEPLOY,
     LISTENER,
@@ -180,12 +181,22 @@ class MySiteTests(unittest.TestCase):
 
     def test_the_site_is_a_table_or_a_text(self):
         """Our own releases name a file, which Helm reads as text."""
-        text = '{"address": "https://ckan.example.org"}'
-        for option in ("--set-literal", "--set-json"):
+        site = {
+            "address": "https://ckan.example.org",
+            "name": {"zh": "開放資料", "en": "Open Data"},
+        }
+        defaults = {"filter": "", "types": [], "fields": {}}
+        for option, given in (
+            ("--set-literal", site | defaults),
+            ("--set-json", site),
+        ):
             with self.subTest(option=option):
-                site = containers(render(option, f"site={text}"))
-                sent = environment(site["web"])["DEPOSITAR_SITE"]
-                self.assertEqual(json.loads(text), json.loads(sent))
+                text = render(option, f"site={json.dumps(given)}")
+                for name in ("web", "conversation-api"):
+                    env = environment(containers(text)[name])
+                    sent = env["DEPOSITAR_SITE"].encode()
+                    self.assertEqual(site | defaults, json.loads(sent))
+                    self.assertEqual("Open Data", read_site(sent).name["en"])
 
     def test_mapped_paths_reach_the_catalog_in_order(self):
         fields = {"title": ["title_translated.en", "title"], "notes": "text"}
@@ -210,6 +221,7 @@ class MySiteTests(unittest.TestCase):
 
     def test_only_the_website_needs_a_changed_title(self):
         site = {"address": "https://example.org", "title": "First"}
+        site |= {"filter": "", "types": [], "fields": {}}
         for option in ("--set-literal", "--set-json"):
             with self.subTest(option=option):
                 first = containers(render(option, f"site={json.dumps(site)}"))
