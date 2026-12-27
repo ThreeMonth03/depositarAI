@@ -272,6 +272,23 @@ class IndexBoundaryTests(unittest.TestCase):
             ):
                 index.condition_parts("a", row, conditions, area)
 
+    def test_publisher_facets_do_not_project_files_or_dates(self):
+        conditions = {"publisher": formats(["Lab"])}
+        rows = [
+            {**condition_document(), "publisher": [label]}
+            for label in ("Lab", "Other", "Lab")
+        ]
+        with patch.object(index, "project", wraps=project) as projected:
+            parts = [
+                index.condition_parts("a", row, conditions, None)
+                for row in rows
+            ]
+        self.assertEqual(
+            [part["publisher"] for part in parts],
+            ["match", "outside", "match"],
+        )
+        projected.assert_not_called()
+
     def test_map_box_rejects_bad_bounds_and_crossing_the_antimeridian(self):
         limit = "bbox:139.0000000,30.0000000,149.0000000,40.0000000"
         self.assertEqual(validate_conditions({"place": limit})["place"], limit)
@@ -1139,6 +1156,19 @@ class WithdrawnRecallTests(unittest.TestCase):
                 self.assertEqual(
                     self.ids[count:][:20], self.recall(client, branch)
                 )
+
+    def test_a_small_exclusion_does_not_enumerate_the_catalog(self):
+        client = self.client([self.ids[0], "absent"])
+
+        class Documents(dict):
+            def keys(self):
+                raise AssertionError("full catalog scan")
+
+        client.by_id = Documents(client.by_id)
+        self.assertEqual(
+            client.dataset_filter,
+            {"bool": {"must_not": [{"ids": {"values": self.ids[:1]}}]}},
+        )
 
     def test_the_index_gets_the_shorter_list_of_datasets(self):
         for count, sent in ((0, None), (5, 5), (35, 5), (40, 0)):

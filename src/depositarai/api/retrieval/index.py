@@ -324,11 +324,10 @@ class IndexClient:
         """Leave out the excluded datasets, or name the others if fewer."""
         if not self.excluded:
             return None
-        kept = self.by_id.keys() - self.excluded
-        left_out = self.by_id.keys() - kept
-        name_kept = len(kept) < len(left_out)
-        named = one_of(sorted(kept if name_kept else left_out))
-        return named if name_kept else {"bool": {"must_not": [named]}}
+        left_out = {key for key in self.excluded if key in self.by_id}
+        if 2 * len(left_out) > len(self.by_id):
+            return one_of(sorted(self.by_id.keys() - left_out))
+        return {"bool": {"must_not": [one_of(sorted(left_out))]}}
 
     def _recall(
         self,
@@ -468,10 +467,20 @@ def condition_parts(
 
     The place condition needs the IDs of the datasets in its area.
     """
+    # Choices already read the sealed labels, including derived values.
+    # Only index fields need the projection of files, dates and bounds.
+    needs_projection = not {
+        "time",
+        "bbox",
+        "formats",
+        "extensions",
+    }.isdisjoint(conditions)
     return classify_parts(
-        project(metadata),
+        project(metadata) if needs_projection else metadata,
         conditions,
-        declared=supplemental_formats(metadata),
+        declared=supplemental_formats(metadata)
+        if "formats" in conditions
+        else (),
         place_state=place_state(
             identifier, metadata, area_ids, conditions["place"]
         )
