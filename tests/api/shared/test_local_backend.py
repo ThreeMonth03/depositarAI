@@ -10,7 +10,7 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 from depositarai.api.retrieval.results import ValidatedSearch
 from depositarai.api.shared import backend as backend_module
@@ -19,6 +19,7 @@ from depositarai.api.shared.backend import (
     BackendFailure,
     BackendTimeout,
     LocalBackend,
+    call_before,
 )
 from depositarai.api.shared.backend_contract import (
     CallDeadline,
@@ -40,6 +41,26 @@ class StubBackend(LocalBackend):
 
     def exchange(self, operation):
         return self._exchange(operation, b"{}")
+
+
+class CallBeforeTests(unittest.TestCase):
+    def test_a_call_gets_its_full_time_or_what_the_caller_has_left(self):
+        # This start plus and minus 20 is 19.999999999999993.
+        now = 63.7123456789
+        self.assertNotEqual(20, now + 20 - now)
+        for left, given in ((60, 20), (20, 20), (8.0, 8.0)):
+            backend = Mock(call=AsyncMock())
+            with self.subTest(left=left):
+                asyncio.run(
+                    call_before(
+                        backend, "plan", {}, 20, now=now, deadline=now + left
+                    )
+                )
+                ((_, _, seconds), _) = backend.call.call_args
+                if given == 20:
+                    self.assertEqual(20, seconds)
+                else:
+                    self.assertAlmostEqual(given, seconds)
 
 
 class LocalBackendTests(unittest.IsolatedAsyncioTestCase):

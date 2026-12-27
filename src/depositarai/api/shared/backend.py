@@ -175,4 +175,6 @@ async def call_before(
     with before_deadline(min(now + timeout, deadline)) as end:
         if end <= now:
             raise BackendTimeout("backend deadline exceeded")
-        return await backend.call(operation, payload, min(timeout, end - now))
+        # Adding and subtracting the time of day would round a full timeout.
+        left = end - now if end < now + timeout else timeout
+        return await backend.call(operation, payload, left)
