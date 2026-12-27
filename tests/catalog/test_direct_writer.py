@@ -277,6 +277,34 @@ class WriterTests(unittest.TestCase):
             deadline=time.monotonic() + 300,
         )
 
+    def test_document_vectors_follow_their_chunks_across_a_reused_row(self):
+        pending = [
+            ({"dataset_id": "a", "title": "river"}, ["upper", "lower"]),
+            ({"dataset_id": "b", "title": "lake"}, ["depth"]),
+            ({"dataset_id": "c", "title": "coast"}, ["tide"]),
+        ]
+        reused = [{"vector": VECTOR}]
+
+        def donor(identifier, content):
+            return reused if identifier == "b" else None
+
+        vectors = {
+            embedding.document_text("river", "upper"): [1.0],
+            embedding.document_text("river", "lower"): [2.0],
+            embedding.document_text("coast", "tide"): [3.0],
+        }
+
+        def embed(inputs):
+            return [vectors[text] for text in inputs]
+
+        rows = list(writer.document_writes(pending, donor, embed))
+        self.assertEqual(
+            [{"vector": [1.0]}, {"vector": [2.0]}],
+            rows[0][filters.VECTOR_PATH],
+        )
+        self.assertEqual(reused, rows[1][filters.VECTOR_PATH])
+        self.assertEqual([{"vector": [3.0]}], rows[2][filters.VECTOR_PATH])
+
     def test_a_night_takes_fifty_new_datasets_or_five_percent(self):
         for documents, new, allowed in (
             (60, 50, True),
