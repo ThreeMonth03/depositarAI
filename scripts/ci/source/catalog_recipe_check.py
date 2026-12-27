@@ -23,6 +23,8 @@ OPENSEARCH_ASSETS = (
 BUILD_DATA = (
     "src/depositarai/catalog",
     "src/depositarai/operations/catalog",
+    # Only the translation worker reads this table, after the build.
+    ":(exclude)src/depositarai/catalog/region_data/features.tsv",
     ":(exclude)*.py",
     ":(exclude)*.md",
 )
