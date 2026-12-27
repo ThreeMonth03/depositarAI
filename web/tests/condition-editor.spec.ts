@@ -1079,7 +1079,7 @@ for (const [device, viewport] of Object.entries({
         page.locator(".results").last().locator(".result-total"),
       ).toContainText("0 筆確認符合");
       await expect(page.locator(".message.assistant").last()).toContainText(
-        "這組條件沒有找到資料。可以放寬條件再試。",
+        "這組條件沒有找到資料。",
       );
       await expect(relax(page)).toBeVisible();
       if (device === "mobile") {

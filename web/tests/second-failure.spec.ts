@@ -8,6 +8,7 @@ import {
 } from "./access-fixture";
 import { ask, composerReady, pressEnter, submitWithEnter } from "./ask";
 import { fixture, reply, results, sampleCards } from "./english-fixture";
+import { sendTurn } from "./fixture-replies";
 import { status } from "./trace-fixture";
 
 const site = {
@@ -178,9 +179,7 @@ test("after reload a new question has its own retry chain", async ({
   await page.route(
     "**/api/turn",
     (route) =>
-      route.fulfill({
-        json: { ...rejectedReply, result, search_versions: [1] },
-      }),
+      sendTurn(route, { ...rejectedReply, result, search_versions: [1] }),
     { times: 1 },
   );
   await page.route("**/api/session", (route) => {

@@ -74,9 +74,12 @@ images:
   prometheus: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
   python: python:3.13.18-slim-bookworm@sha256:e7eb637a371cde6969075753238611dfda78dc9eeea4b5790708ebf4f1addee7
 
-# Raise an alarm before a certificate of the site ends. Needs collectLogs.
+# Raise an alarm before a certificate of the site ends, when Pods of the search
+# aren't ready, and when many searches fail or give only plain results. Needs
+# collectLogs.
 productHealth:
-  # The Secrets of the site that hold a certificate. Empty checks none.
+  # The Secrets of the site that hold a certificate. An empty list turns all of
+  # these alarms off.
   secretNames: []
   # Certificates of the machine in front, if you have one. Each entry has a
   # name, an IPv4 address, a port and the serverName of the certificate.

@@ -210,8 +210,8 @@ inputs:
   # A release by hand without a listener can use your own ConfigMaps.
   # Otherwise the release builds gateway and session settings even
   # for a private site. Only the public entry needs entrySettings.
-  sessionsSettings: ""  # Set by release with a listener.
-  gatewaySettings: ""  # Set by release with a listener.
+  sessionsSettings: ""  # Set by release.
+  gatewaySettings: ""  # Set by release.
   entrySettings: ""  # Set by release with a listener.
 
 # Install keeps the first day's catalog unless you turn on the refresh.

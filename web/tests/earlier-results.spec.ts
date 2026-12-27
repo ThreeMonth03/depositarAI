@@ -405,14 +405,12 @@ for (const navigation of ["reload", "discard", "back", "hidden reply"]) {
       if (request.method() !== "GET") return route.fallback();
       const header = request.headers()["x-search-turn"];
       if (header)
-        return route.fulfill({
-          json: {
-            version: 1,
-            context_used: { reference_date: "2026-12-25", timezone: "UTC" },
-            result,
-            search_versions: [1],
-            trace,
-          },
+        return sendTurn(route, {
+          version: 1,
+          context_used: { reference_date: "2026-12-25", timezone: "UTC" },
+          result,
+          search_versions: [1],
+          trace,
         });
       return route.fulfill({
         json: {
