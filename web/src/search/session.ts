@@ -17,7 +17,6 @@ import type { ConditionEdit, TurnReconciliation } from "../api/turn";
 import {
   decodeReply,
   decodeResetReply,
-  manualRetryUntil,
   openSession,
   sendTurn,
 } from "../api/turn";
@@ -25,20 +24,14 @@ import type { LocalizedText } from "../locale";
 import { localize } from "../locale";
 import { useRetryCountdown } from "../search-progress";
 import { useAccess } from "./access";
-import type {
-  Attempt,
-  AttemptOptions,
-  NewAttempt,
-  RetryQuery,
-} from "./attempt";
+import type { Attempt, AttemptOptions, NewAttempt, Retry } from "./attempt";
 import {
   agentOf,
-  heldDraft,
   isRecordingDeclined,
   isRefusedAsWritten,
   newAttempt,
   newSubmission,
-  retryOf,
+  retryFor,
   traceOf,
 } from "./attempt";
 import { useConversation } from "./conversation";
@@ -68,12 +61,6 @@ function unsentText(waiting: Draft | undefined, sent: Draft) {
   return { ...waiting, isDraft: true };
 }
 
-type Retry = {
-  query: RetryQuery;
-  until: number | null;
-  afterExpiry?: RetryQuery;
-};
-
 type Notice = {
   message: LocalizedText;
   tone: "error" | "info";
@@ -101,8 +88,9 @@ function reloadFailed(sendWhenReady = false): Notice {
 function lookupMessage(sent?: TurnReconciliation): LocalizedText {
   if (!sent || "reply" in sent) return (m) => m.replyUnknown;
   if ("committedVersion" in sent) return (m) => m.turnResultMissing;
-  if (sent.unknown) return (m) => m.replyUnknown;
-  return (m) => (sent.neverAdmitted ? m.turnNotAdmitted : m.turnUnavailable);
+  if (sent.uncommitted === "unknown") return (m) => m.replyUnknown;
+  if (sent.uncommitted === "not_admitted") return (m) => m.turnNotAdmitted;
+  return (m) => m.turnUnavailable;
 }
 
 function restoredNotice(
@@ -124,18 +112,6 @@ function resetFor(attempt: Attempt, checkReply: boolean) {
   return {
     restart: attempt.edit ? undefined : attempt,
     lookup: checkReply ? attempt : undefined,
-  };
-}
-
-function recoveryFor(attempt: Attempt, err: unknown): Retry | undefined {
-  if (isRefusedAsWritten(err)) return undefined;
-  return {
-    query: retryOf(attempt),
-    afterExpiry:
-      isPublicEntryMaintenance(err) && !attempt.edit
-        ? heldDraft(attempt)
-        : undefined,
-    until: manualRetryUntil(err),
   };
 }
 
@@ -748,7 +724,7 @@ export function useSearchSession(
     if ("uncommitted" in sent) {
       recording.update(current, sent.trace, attempt.traceGeneration);
       setNotice({
-        ...(sent.unknown ? { reset: requiredReset } : {}),
+        ...(sent.uncommitted === "unknown" ? { reset: requiredReset } : {}),
         message: withReference(lookupMessage(sent), sent.requestId),
         tone: "info",
       });
@@ -777,7 +753,7 @@ export function useSearchSession(
       recording.update(current, sent.trace, attempt.traceGeneration);
       const message = withReference(lookupMessage(sent), sent.requestId);
       setNotice(
-        sent.unknown
+        sent.uncommitted === "unknown"
           ? {
               message,
               tone: "error",
@@ -786,7 +762,7 @@ export function useSearchSession(
           : {
               message,
               tone: "error",
-              retry: { query: retryOf(attempt), until: null },
+              retry: retryFor(messages, attempt, undefined, sent),
             },
       );
       return;
@@ -905,7 +881,7 @@ export function useSearchSession(
     if (err instanceof ApiError && err.status === 410) access.recheck();
     if (recovery === "reset")
       return { reset: resetFor(attempt, err instanceof UnconfirmedTurn) };
-    return { retry: recoveryFor(attempt, err) };
+    return { retry: retryFor(messages, attempt, err) };
   }
 
   function holdForVerification(attempt: Attempt) {

@@ -226,6 +226,10 @@ const en = (site: string, siteTitle: string): Messages => ({
   resultsExpiring:
     "This search expires within two minutes. Its results and filters will then disappear.",
   copyLink: "Copy link",
+  copyQuestion: "Copy question",
+  copyQuestionByHand:
+    "Copying didn’t work. Please select your question and copy it yourself.",
+  openSourceCatalog: "Open the source catalog",
   copySummary: "Copy summary with sources",
   copySummaryByHand:
     "Copying didn’t work. Please select the summary and copy it yourself.",

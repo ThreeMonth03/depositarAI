@@ -594,7 +594,7 @@ test("a failed lookup keeps the original gateway reference", async () => {
       () => true,
       () => {},
     );
-    expect(result).toMatchObject({ uncommitted: true, requestId: id });
+    expect(result).toMatchObject({ uncommitted: "failed", requestId: id });
   } finally {
     globalThis.fetch = original;
   }
@@ -629,9 +629,7 @@ test("a guest looks up a lost reply without resending", async () => {
       false,
     );
     expect(result).toMatchObject({
-      uncommitted: true,
-      neverAdmitted: false,
-      unknown: true,
+      uncommitted: "unknown",
     });
     expect(calls.map(({ method }) => method)).toEqual(["POST", "GET", "GET"]);
     for (const { headers } of calls) {

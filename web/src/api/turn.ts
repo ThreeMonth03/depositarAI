@@ -72,10 +72,8 @@ type TurnResponse = {
   requestId?: string;
 };
 type UncommittedTurn = {
-  uncommitted: true;
+  uncommitted: "failed" | "not_admitted" | "unknown";
   requestId?: string;
-  neverAdmitted?: boolean;
-  unknown?: true;
   trace?: TraceStatus;
 };
 export type TurnReconciliation =
@@ -242,9 +240,10 @@ async function readTurn(response: Response): Promise<TurnResponse> {
 
 function failedLookup(reply: unknown): UncommittedTurn | undefined {
   if (!isRecord(reply) || reply.status !== "failed") return undefined;
-  if (Object.keys(reply).length === 1) return { uncommitted: true };
+  const failed: UncommittedTurn = { uncommitted: "failed" };
+  if (Object.keys(reply).length === 1) return failed;
   if (isPublicSessionStatus(reply))
-    return { uncommitted: true, trace: reply.trace ?? undefined };
+    return { ...failed, trace: reply.trace ?? undefined };
   return undefined;
 }
 
@@ -259,9 +258,7 @@ async function readReconciliation(
       protectedAttempt &&
       response.headers.get("X-Search-Turn-Status") === "not_admitted";
     return {
-      uncommitted: true,
-      neverAdmitted,
-      ...(neverAdmitted ? {} : { unknown: true }),
+      uncommitted: neverAdmitted ? "not_admitted" : "unknown",
     };
   }
   const turn = await readTurn(response);
@@ -440,7 +437,12 @@ async function retryInterruptedTurn(
     if (!isCurrent()) return null;
     const { checked, canResend } = lookup;
     if (!("uncommitted" in checked)) return checked;
-    if (!resend || !canResend || !checked.neverAdmitted || remaining() === 0)
+    if (
+      !resend ||
+      !canResend ||
+      checked.uncommitted !== "not_admitted" ||
+      remaining() === 0
+    )
       return checked;
     const sent = await resendTurn(resend);
     if (sent !== undefined) return sent;

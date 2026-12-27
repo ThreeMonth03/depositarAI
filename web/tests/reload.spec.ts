@@ -49,11 +49,7 @@ test("the session clock starts before the successful POST", async () => {
   }
 });
 
-test("each POST saves only the current lookup before fetch", async () => {
-  const original = globalThis.fetch;
-  const stored = new Map<string, string>();
-  const attempts: string[] = [];
-  const expiresAt = Date.now() + 60000;
+function installStorage(stored: Map<string, string>) {
   Object.defineProperty(globalThis, "sessionStorage", {
     configurable: true,
     value: {
@@ -66,6 +62,19 @@ test("each POST saves only the current lookup before fetch", async () => {
     configurable: true,
     value: { pathname: "/" },
   });
+}
+
+function clearStorage() {
+  Reflect.deleteProperty(globalThis, "sessionStorage");
+  Reflect.deleteProperty(globalThis, "location");
+}
+
+test("each POST saves only the current lookup before fetch", async () => {
+  const original = globalThis.fetch;
+  const stored = new Map<string, string>();
+  const attempts: string[] = [];
+  const expiresAt = Date.now() + 60000;
+  installStorage(stored);
   globalThis.fetch = async (_url, init) => {
     const header = new Headers(init?.headers).get("X-Search-Turn")!;
     attempts.push(header);
@@ -108,12 +117,17 @@ test("each POST saves only the current lookup before fetch", async () => {
     expect(new Set(attempts).size).toBe(2);
   } finally {
     globalThis.fetch = original;
-    Reflect.deleteProperty(globalThis, "sessionStorage");
-    Reflect.deleteProperty(globalThis, "location");
+    clearStorage();
   }
 });
 
-for (const outcome of ["reply", "missing", "failed", "absent", "unadmitted"]) {
+for (const [outcome, expected] of [
+  ["reply", { reply: { version: 1 }, summaryOnRequest: false }],
+  ["missing", { committedVersion: 1 }],
+  ["failed", { uncommitted: "failed" }],
+  ["absent", { uncommitted: "unknown" }],
+  ["unadmitted", { uncommitted: "not_admitted" }],
+] as const) {
   test(`reload reads the first attempt by GET: ${outcome}`, async () => {
     const original = globalThis.fetch;
     const calls: string[] = [];
@@ -165,10 +179,7 @@ for (const outcome of ["reply", "missing", "failed", "absent", "unadmitted"]) {
       );
       expect(calls).toEqual([`GET 0:${id}`, "GET status"]);
       expect(saved?.session.version).toBe(1);
-      if (outcome === "unadmitted" || outcome === "absent")
-        expect(saved?.sent).toMatchObject({
-          neverAdmitted: outcome === "unadmitted",
-        });
+      expect(saved?.sent).toMatchObject(expected);
       expect(saved?.extensions).toBe(outcome === "reply" ? 3 : undefined);
       expect(saved?.reply?.result).toEqual(
         outcome === "reply" ? answer.result : undefined,
@@ -185,18 +196,7 @@ for (const age of [0, 120_000, 600_000, 1_800_000]) {
     const clock = Date.now;
     const now = clock();
     const stored = new Map<string, string>();
-    Object.defineProperty(globalThis, "sessionStorage", {
-      configurable: true,
-      value: {
-        getItem: (key: string) => stored.get(key),
-        setItem: (key: string, value: string) => stored.set(key, value),
-        removeItem: (key: string) => stored.delete(key),
-      },
-    });
-    Object.defineProperty(globalThis, "location", {
-      configurable: true,
-      value: { pathname: "/" },
-    });
+    installStorage(stored);
     const calls: string[] = [];
     Date.now = () => now;
     globalThis.fetch = async (_url, init) => {
@@ -230,8 +230,7 @@ for (const age of [0, 120_000, 600_000, 1_800_000]) {
     } finally {
       Date.now = clock;
       globalThis.fetch = original;
-      Reflect.deleteProperty(globalThis, "sessionStorage");
-      Reflect.deleteProperty(globalThis, "location");
+      clearStorage();
     }
   });
 }
@@ -467,17 +466,7 @@ for (const order of ["before", "between", "after"]) {
       const stored = new Map([
         [key, `${now - 1000}:session:1:10:${id}${suffix}`],
       ]);
-      Object.defineProperty(globalThis, "sessionStorage", {
-        configurable: true,
-        value: {
-          getItem: () => stored.get(key),
-          removeItem: () => stored.delete(key),
-        },
-      });
-      Object.defineProperty(globalThis, "location", {
-        configurable: true,
-        value: { pathname: "/" },
-      });
+      installStorage(stored);
       const calls: string[] = [];
       let version = order === "before" ? 2 : 1;
       Date.now = () => now;
@@ -518,8 +507,7 @@ for (const order of ["before", "between", "after"]) {
       } finally {
         Date.now = clock;
         globalThis.fetch = original;
-        Reflect.deleteProperty(globalThis, "sessionStorage");
-        Reflect.deleteProperty(globalThis, "location");
+        clearStorage();
       }
     });
   }
@@ -528,17 +516,7 @@ for (const order of ["before", "between", "after"]) {
 for (const flag of ["manual", "auto", "offered"] as const) {
   test(`reload retains the ${flag} summary flag with the turn lookup`, () => {
     const stored = new Map<string, string>();
-    Object.defineProperty(globalThis, "sessionStorage", {
-      configurable: true,
-      value: {
-        getItem: (key: string) => stored.get(key),
-        setItem: (key: string, value: string) => stored.set(key, value),
-      },
-    });
-    Object.defineProperty(globalThis, "location", {
-      configurable: true,
-      value: { pathname: "/" },
-    });
+    installStorage(stored);
     const handle = {
       token: "session",
       expiresAt: Date.now() + 60_000,
@@ -552,8 +530,7 @@ for (const flag of ["manual", "auto", "offered"] as const) {
         `${handle.expiresAt}:session:0:10:${handle.lookup.ids[0]}:${flag}`,
       );
     } finally {
-      Reflect.deleteProperty(globalThis, "sessionStorage");
-      Reflect.deleteProperty(globalThis, "location");
+      clearStorage();
     }
   });
 }
