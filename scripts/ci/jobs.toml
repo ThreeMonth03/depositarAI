@@ -146,6 +146,7 @@ scope = "website"
 [jobs.entry-policy-common]
 suites = [
   "pytest/entry-policy-common",
+  "unittest/tests.website_backend.test_redis_scripts.RedisScriptTests",
   "unittest/tests.website_backend.test_shared_sessions.SharedSessionsTests",
   "unittest/tests.website_backend.test_shared_sessions.RestartCheckpointWriteTests",
   "unittest/tests.website_backend.test_shared_sessions.RestartCheckpointReadTests",

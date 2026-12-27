@@ -24,9 +24,17 @@ from depositarai.api.shared.admission import (
     SEARCH_WAITING,
 )
 from depositarai.catalog.policy import MAX_DOCUMENTS
-from depositarai.catalog.query import DEFAULT_TOP_K, MAX_TOP_K
+from depositarai.catalog.query import (
+    AREA_RESERVE,
+    DEFAULT_TOP_K,
+    MAX_TOP_K,
+)
 from depositarai.eligibility import MAX_DATASETS
 from depositarai.limits import LIMITS
+from depositarai.operations.deployment.public_entry.policy import (
+    QUOTA_DEFAULTS,
+)
+from depositarai.operations.deployment.public_entry.quota import TURN_CEILINGS
 from depositarai.operations.image_recipes import ANUBIS_IMAGE
 from depositarai.reranker.contract import validate_request
 from depositarai.scope_classifier import (
@@ -228,26 +236,47 @@ def test_both_small_models_take_the_longest_question():
         OllamaScopeClassifier(transport=offline).assess(longest)
 
 
-def test_no_counter_of_abuse_lasts_longer_than_the_limit():
+def abuse_rules():
+    """Return how many hits in how many minutes make each rule act."""
     script = (ROOT / f"{ANTIBOT}.js").read_text()
     rules = script.split("const rules = {\n")[1].split("};")[0]
-    windows = re.findall(r"^  \w+: \[\d+, (\d+)\],$", rules, re.M)
-    assert len(windows) == len(rules.splitlines())
-    longest = max(map(int, windows))
-    assert longest == LIMITS["abuseCountMinutes"] * 60_000
+    found = re.findall(r"^  (\w+): \[(\d+), (\d+)\],$", rules, re.M)
+    assert len(found) == len(rules.splitlines())
+    return {name: (int(hits), int(ms) / 60_000) for name, hits, ms in found}
+
+
+def test_no_counter_of_abuse_lasts_longer_than_the_limit():
+    longest = max(minutes for _, minutes in abuse_rules().values())
+    assert longest == LIMITS["abuseCountMinutes"]
+
+
+@pytest.mark.parametrize("page", ["alarms.md", "alarms.zh-TW.md"])
+def test_the_alarm_explains_each_rule_that_blocks(page):
+    text = (ROOT / "docs/guide/operations" / page).read_text()
+    rules = abuse_rules()
+    # A repeated question is only logged, and blocks nobody.
+    del rules["repeated_query"]
+    for rule, expected in rules.items():
+        [row] = re.findall(rf"^\| `{rule}` \| (.+) \|$", text, re.M)
+        numbers = {int(number) for number in re.findall(r"\d+", row)}
+        assert numbers == {*expected}, f"{page}: {rule}"
 
 
 def test_the_table_for_operators_has_the_same_numbers():
-    page = (ROOT / "docs/guide/reference/limits.md").read_text()
-    table = page.split("\n## Fixed limits\n")[1].split("\n## ")[0]
-    rows = re.findall(r"^\|[^|]+\| (\d+) ?(.*) \| `(\w+)` \|$", table, re.M)
-    assert {name for _, _, name in rows} == LIMITS.keys()
-    for value, _, name in rows:
-        line = page[: page.index(f"`{name}`", page.index(table))].count("\n")
+    path = "docs/guide/reference/limits.md"
+    page = (ROOT / path).read_text()
+    start = page.index("\n## Fixed limits\n")
+    end = page.index("\n## ", start + 1)
+    row = re.compile(r"^\|[^|]+\| (\d+) ?(.*) \| `(\w+)` \|$", re.M)
+    matches = list(row.finditer(page, start, end))
+    rows = [match.groups() for match in matches]
+    for match in matches:
+        value, _, name = match.groups()
+        line = page.count("\n", 0, match.start()) + 1
         assert int(value) == LIMITS[name], (
-            f"docs/guide/reference/limits.md:{line + 1}: {name} "
-            f"expected {LIMITS[name]}, found {value}"
+            f"{path}:{line}: {name} expected {LIMITS[name]}, found {value}"
         )
+    assert sorted(name for _, _, name in rows) == sorted(LIMITS)
     units = {"": "", "character": "Characters", "MiB": "Mebibytes"}
     units |= {
         unit: f"{unit.title()}s"
@@ -257,11 +286,15 @@ def test_the_table_for_operators_has_the_same_numbers():
         assert name.endswith(units[unit.removesuffix("s")])
 
 
-def test_the_public_limits_table_matches_the_entry_defaults():
-    from depositarai.operations.deployment.public_entry.policy import (
-        QUOTA_DEFAULTS,
-    )
+def test_the_messages_name_the_default_quotas():
+    page = (ROOT / "docs/guide/operations/messages.md").read_text()
+    rows = re.findall(r"^\| .+ \| (\d+) \| `(quota_\w+)` \|$", page, re.M)
+    assert {name: int(number) for number, name in rows} == {
+        name: QUOTA_DEFAULTS[name] for name in TURN_CEILINGS
+    }
 
+
+def test_the_public_limits_table_matches_the_entry_defaults():
     page = (ROOT / "docs/guide/reference/limits.md").read_text()
     pattern = r"^\|[^|]+\| (\d+) \| `entryPolicy\.(\w+)` \|$"
     rows = re.findall(pattern, page, re.M)
@@ -276,6 +309,9 @@ def test_the_public_limits_table_matches_the_entry_defaults():
 
 SEARCH_MINUTES = LIMITS["searchMinutes"]
 EXTENSIONS = LIMITS["searchExtensions"]
+RECORD_DAYS = LIMITS["sharedRecordDays"]
+BLOCK_MINUTES = LIMITS["abuseBlockMinutes"]
+UNSAFE_HITS, UNSAFE_MINUTES = abuse_rules()["unsafe_refusal"]
 LONGEST_HOURS = SEARCH_MINUTES * (1 + EXTENSIONS) / 60
 PUBLIC_WAITING = SEARCH_WAITING - SEARCH_PRIVATE_RESERVE
 [KEPT] = re.findall(
@@ -292,6 +328,7 @@ SMALL_LIST, LARGE_LIST = map(
     ),
 )
 VISITOR_DATA = "operations/visitor-data.md"
+MESSAGES = "operations/messages.md"
 REFERENCE = "reference/limits.md"
 
 
@@ -306,10 +343,19 @@ REFERENCE = "reference/limits.md"
             r"up to (\d+) questions",
             LIMITS["searchQuestions"],
         ),
+        ("using-search.md", r"this record after (\w+) days", RECORD_DAYS),
         ("using-search.zh-TW.md", r"搜尋會保留 (\d+) 分鐘", SEARCH_MINUTES),
         ("using-search.zh-TW.md", r"再保留 (\d+) 分鐘", SEARCH_MINUTES),
         ("using-search.zh-TW.md", r"延長(\w+)次", EXTENSIONS),
         ("using-search.zh-TW.md", r"提問 (\d+) 次", LIMITS["searchQuestions"]),
+        ("using-search.zh-TW.md", r"紀錄會在(\w)天後刪除", RECORD_DAYS),
+        (VISITOR_DATA, r"\| A folder of its own \| (\d+) days", RECORD_DAYS),
+        (VISITOR_DATA, r"keep one conversation for (\w+) days", RECORD_DAYS),
+        (
+            "operations/withdraw-a-dataset.md",
+            r"has their titles, for (\w+) days",
+            RECORD_DAYS,
+        ),
         (VISITOR_DATA, r"(\d+) minutes plus up to", SEARCH_MINUTES),
         (VISITOR_DATA, r"up to (\w+) extensions", EXTENSIONS),
         (VISITOR_DATA, r"extensions of (\d+) minutes", SEARCH_MINUTES),
@@ -337,6 +383,11 @@ REFERENCE = "reference/limits.md"
             (page, r"(\w+) more can wait", PUBLIC_WAITING)
             for page in ("architecture.md", "is-it-for-you.md")
         ),
+        (MESSAGES, r"(\w+) such refusals in", UNSAFE_HITS),
+        (MESSAGES, r"such refusals in (\w+) minutes", UNSAFE_MINUTES),
+        (MESSAGES, r"(?:for|of) (\w+) minutes", BLOCK_MINUTES),
+        ("operations/alarms.md", r"visitor for (\d+) minutes", BLOCK_MINUTES),
+        ("operations/alarms.zh-TW.md", r"訪客封鎖 (\d+) 分鐘", BLOCK_MINUTES),
         (REFERENCE, r"so (\w+) visitors can wait", PUBLIC_WAITING),
         *(
             (page, r"一次只處理(\w)個問題", SEARCH_CAPACITY)
@@ -346,6 +397,9 @@ REFERENCE = "reference/limits.md"
             (page, r"另外最多(\w)個排隊", PUBLIC_WAITING)
             for page in ("architecture.zh-TW.md", "is-it-for-you.zh-TW.md")
         ),
+        ("reference/results.md", r"returns its (\d+) best", MAX_TOP_K),
+        ("reference/results.md", r"adds up to (\w+) more", AREA_RESERVE),
+        ("reference/results.md", r"text of up to (\d+) datasets", SCORED),
         ("reference/results.md", r"The best (\d+) stay", KEPT),
         ("architecture.md", r"each of up to (\d+) datasets", SCORED),
         ("architecture.md", r"has up to (\w+) datasets", SMALL_LIST),
@@ -388,6 +442,7 @@ REFERENCE = "reference/limits.md"
             r"already holds ([\d,]+) datasets",
             MAX_DATASETS,
         ),
+        ("reference/api.md", r"cards you want, from 1 to (\d+)", MAX_TOP_K),
         ("reference/api.md", r"Without it, you get (\d+)", DEFAULT_TOP_K),
         (
             "reference/api.md",
@@ -430,11 +485,13 @@ def test_guide_repeats_the_limit(page, pattern, expected):
             "three": 3,
             "four": 4,
             "five": 5,
+            "seven": 7,
             "ten": 10,
             "twenty": 20,
             "一": 1,
             "三": 3,
             "五": 5,
+            "七": 7,
             "十": 10,
             "二十": 20,
         }
