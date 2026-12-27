@@ -427,7 +427,7 @@ test("maintenance on access offers a manual recheck before enabling search", asy
   });
   await page.goto("/");
   const notice = page.locator(".state-notice");
-  await expect(notice).toContainText("搜尋服務維護中，請稍後再試。");
+  await expect(notice).toContainText("搜尋服務暫時無法使用，請稍後再試。");
   await expect(notice).toHaveCSS("border-left-color", "rgb(20, 100, 72)");
   const input = page.getByRole("textbox", { name: "搜尋或追問" });
   await expect(input).toBeDisabled();
@@ -528,7 +528,7 @@ test("maintenance during a turn allows retry with the existing session and versi
   });
   await page.goto("/");
   await submitRivers(page);
-  await expect(activeAlert(page)).toContainText("搜尋服務維護中，請稍後再試。");
+  await expect(activeAlert(page)).toContainText("搜尋服務暫時無法使用，請稍後再試。");
   expect(turns).toEqual([0]);
   await page.getByRole("button", { name: "重試這次搜尋" }).click();
   await expect(page.locator(".assistant")).toContainText("測試搜尋回覆");

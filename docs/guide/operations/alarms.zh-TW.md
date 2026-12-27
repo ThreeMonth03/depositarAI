@@ -416,7 +416,7 @@ python3 scripts/depositarai.py entry manual
 
 如果指令顯示 `Check the public address and run the command again`，代表它無法確認入口是否已讀取變更。請從公開的網址查看網站，再執行一次。如果顯示 `The site folder is locked`，代表其他程式正在執行，例如每小時的檢查，最多需要 21 分鐘。如果訪客仍能進入而你無法等待，請[顯示維護頁](release.md#show-the-maintenance-page)。
 
-如果是計畫中的維護，應改用維護頁，因為它會告訴訪客網站正在維護。
+如果是計畫中的維護，應改用維護頁，因為它可以寫出預計完成的時間。
 
 <a id="follow-one-request"></a>
 
@@ -469,4 +469,4 @@ AI 摘要使用另一個請求 `POST /api/overview`。這個請求的紀錄只�
 
 [完成設定](alarms-by-e-mail.zh-TW.md)之前，告警只會顯示在 Grafana 中。該頁也說明如何傳送測試告警，以及如何更換 ping key。
 
-<!-- English: 4f49600368ca -->
+<!-- English: fb49cb64f6b8 -->

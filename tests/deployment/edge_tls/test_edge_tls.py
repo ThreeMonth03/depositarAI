@@ -133,6 +133,8 @@ class EdgeTransportTests(unittest.TestCase):
         self.assertIn(b"error_page 418 = @maintenance;", rendered)
         self.assertIn(b"js_content maintenance.respond;", rendered)
         self.assertIn(b'data-public-entry-mode="maintenance"', rendered)
+        self.assertIn(b"<h1>$vm_maintenance_zh_title</h1>", rendered)
+        self.assertIn('"" "搜尋服務暫時無法使用";'.encode(), rendered)
         self.assertIn(b"<p>$vm_maintenance_zh</p>", rendered)
         self.assertIn(b"<p>$vm_maintenance_en</p>", rendered)
 

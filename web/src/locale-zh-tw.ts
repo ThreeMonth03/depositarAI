@@ -538,7 +538,7 @@ const zhTW = (site: string, siteTitle: string) => ({
   unreadableReply: "無法讀取回覆，請開始新搜尋。",
   searchDisconnected:
     "連線中斷，無法確認這次搜尋是否完成。請開始新搜尋，以免沿用錯誤的條件。",
-  maintenance: "搜尋服務維護中，請稍後再試。",
+  maintenance: "搜尋服務暫時無法使用，請稍後再試。",
   maintenanceUntil: (time: string) => `搜尋服務維護中，預計 ${time} 恢復。`,
   guestQuota: (hourly: boolean) =>
     `${hourly ? "本小時" : "目前時段"}的搜尋次數已用完，`,

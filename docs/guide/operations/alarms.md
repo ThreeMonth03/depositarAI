@@ -529,7 +529,7 @@ entry has read the change, so do that. With `The site folder is locked`, another
 for example the hourly check, which can take 21 minutes. If visitors can still get in and you can't
 wait, [show the maintenance page](release.md#show-the-maintenance-page).
 
-For planned work, use the maintenance page instead, because it says that somebody works on the site.
+For planned work, use the maintenance page instead. It can say when you expect to be done.
 
 ## Follow one request
 

@@ -96,6 +96,16 @@ def html_value(value: str):
     )
 
 
+# The entry is closed, and nobody can say until when.
+UNAVAILABLE = {
+    "zh_title": "搜尋服務暫時無法使用",
+    "en_title": "Search is temporarily unavailable",
+    "zh_message": "目前還不確定何時會恢復，請稍後再試。",
+    "en_message": "We don’t know yet when it will be back. "
+    "Please try again later.",
+}
+
+
 def status_page(
     *,
     zh_title: str,

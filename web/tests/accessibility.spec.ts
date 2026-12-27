@@ -518,7 +518,7 @@ test("new results, condition omissions and errors update live semantics once per
   await ask(page, errorQuery);
   await expectFocusMark(page.getByRole("button", { name: "重試這次搜尋" }));
 
-  await expect(alert).toHaveText("搜尋服務維護中，請稍後再試。");
+  await expect(alert).toHaveText("搜尋服務暫時無法使用，請稍後再試。");
   await expect(alert.getByRole("button")).toHaveCount(0);
   expect(await readChanges.jsonValue()).toEqual({
     turns: [
@@ -526,7 +526,7 @@ test("new results, condition omissions and errors update live semantics once per
       expect.stringMatching(/^找到|^沒有/),
       "已有新的回覆。",
     ],
-    alerts: ["搜尋服務維護中，請稍後再試。"],
+    alerts: ["搜尋服務暫時無法使用，請稍後再試。"],
   });
 });
 

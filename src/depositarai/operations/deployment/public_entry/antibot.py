@@ -132,11 +132,8 @@ def render_challenge_assets(
         "MAINTENANCE_CODE": MAINTENANCE_CODE,
         "MAINTENANCE_HTML": proxy_tls_config.status_page(
             title=title,
-            zh_title="搜尋服務維護中",
-            en_title="Search is down for maintenance",
-            zh_message="請稍後重新載入此頁。",
-            en_message="Please reload this page later.",
             marker=MAINTENANCE_MARKER.decode("ascii"),
+            **proxy_tls_config.UNAVAILABLE,
         ),
         "VERIFICATION_HTML": proxy_tls_config.status_page(
             title=title,

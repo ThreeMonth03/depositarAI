@@ -753,7 +753,7 @@ test("a search after an omitted condition and its retry request ten results", as
   await verifyLayout(page, viewports.mobile.width);
   await search(page, "颱風路徑");
   const alert = page.locator(".state-notice");
-  await expect(alert).toContainText("搜尋服務維護中，請稍後再試。");
+  await expect(alert).toContainText("搜尋服務暫時無法使用，請稍後再試。");
   expect(turns).toEqual([
     { query: "附近的海岸侵蝕資料", top_k: 10 },
     { query: "颱風路徑", top_k: 10 },
@@ -997,7 +997,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
       await search(page, "找空氣品質資料");
       expect((await nextRequest).postDataJSON().top_k).toBe(10);
       await expect(activeAlert(page)).toContainText(
-        "搜尋服務維護中，請稍後再試。",
+        "搜尋服務暫時無法使用，請稍後再試。",
       );
       await expect(
         page.getByRole("button", { name: "重試這次搜尋" }),

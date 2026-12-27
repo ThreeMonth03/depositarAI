@@ -69,10 +69,14 @@ def render_front_proxy(
         VM_MAINTENANCE_PATH=f"{tls.DIRECTORY}/{VM_MAINTENANCE_FILE}",
         VM_MAINTENANCE_HEADER=VM_MAINTENANCE_HEADER,
         VM_MAINTENANCE_CODE=policy.MAINTENANCE_CODE,
+        **{
+            f"UNAVAILABLE_{name.upper()}": text
+            for name, text in tls.UNAVAILABLE.items()
+        },
         VM_MAINTENANCE_HTML=tls.status_page(
             title=title,
-            zh_title="服務維護中",
-            en_title="Service maintenance",
+            zh_title="$vm_maintenance_zh_title",
+            en_title="$vm_maintenance_en_title",
             zh_message="$vm_maintenance_zh",
             en_message="$vm_maintenance_en",
             marker=policy.MAINTENANCE_MARKER.decode("ascii"),

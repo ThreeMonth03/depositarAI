@@ -586,7 +586,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   unreadableReply: "We couldn’t read the reply. Please start a new search.",
   searchDisconnected:
     "The connection dropped before we could confirm this search. Start a new search to reset your filters.",
-  maintenance: "Search is down for maintenance. Try again later.",
+  maintenance: "Search is unavailable for now. Please try again later.",
   maintenanceUntil: (time: string) =>
     `Search is down for maintenance. It should be back at ${time}.`,
   guestQuota: (hourly: boolean) =>

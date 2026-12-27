@@ -21,12 +21,21 @@ http {
     js_set $vm_maintenance_state maintenance.state;
     js_set $vm_maintenance_retry_after maintenance.retryAfter;
     js_set $vm_maintenance_time maintenance.displayTime;
+    # Without an estimate nobody planned this, so don't call it maintenance.
+    map $vm_maintenance_time $vm_maintenance_zh_title {
+        "" "@UNAVAILABLE_ZH_TITLE@";
+        default "服務維護中";
+    }
+    map $vm_maintenance_time $vm_maintenance_en_title {
+        "" "@UNAVAILABLE_EN_TITLE@";
+        default "Service maintenance";
+    }
     map $vm_maintenance_time $vm_maintenance_zh {
-        "" "服務稍後恢復。";
+        "" "@UNAVAILABLE_ZH_MESSAGE@";
         default "預計恢復時間 <time>$vm_maintenance_time</time>";
     }
     map $vm_maintenance_time $vm_maintenance_en {
-        "" "The service will be back shortly.";
+        "" "@UNAVAILABLE_EN_MESSAGE@";
         default "Estimated recovery <time>$vm_maintenance_time</time>";
     }
     map $uri $vm_maintenance_response {
