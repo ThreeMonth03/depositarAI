@@ -1,18 +1,16 @@
 """Give the translation the names of rivers, lakes and islands."""
 
 import re
-import string
 from functools import lru_cache
 from pathlib import Path
 
 _TABLE = Path(__file__).parents[3] / "catalog/region_data/features.tsv"
 # Each character keeps its position, so that a match fits the original text.
-_FOLD = str.maketrans(
-    string.ascii_uppercase + "’台溼", string.ascii_lowercase + "'臺濕"
-)
+# English names must have the spelling and capitals of the table.
+_FOLD = str.maketrans("’台溼", "'臺濕")
 # A longer name can begin with a shorter one: Turtle Island Creek, 大甲溪山.
 _ENGLISH_END = (
-    r"(?![\w]|[’'-]\w|[ -](?:river|creek|stream|xi|lake|pond|"
+    r"(?![\w]|[’'-]\w|[ -](?i:river|creek|stream|xi|lake|pond|"
     r"reservoir|islands?|islet|bay|wetlands?|peninsula|plain|"
     r"mountains?|range|national park)\b)"
 )

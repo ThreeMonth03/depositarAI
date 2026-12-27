@@ -100,7 +100,6 @@ def _river_forms(names: set[str]) -> set[str]:
         stem, _, ending = name.rpartition(" ")
         if ending in {"River", "Creek", "Xi"}:
             forms.update(f"{stem} {end}" for end in ("River", "Creek", "Xi"))
-            forms.add(stem + "xi")
     return forms
 
 
@@ -161,8 +160,6 @@ def _ministry(path: Path):
 def _english(name: str, kind: str) -> bool:
     if not _ENGLISH.fullmatch(name):
         return False
-    if kind == "river" and name.endswith("xi"):
-        return True
     if kind == "mountain" and name.startswith(("Mount ", "Mt. ")):
         return True
     endings = _KINDS[kind][2]
@@ -222,6 +219,11 @@ def _owners(features: list[Feature], areas: set[str]):
     return owners
 
 
+def _chinese_alias(name: str, main: str) -> bool:
+    """A shared geographic ending alone cannot identify the place."""
+    return bool(set(name[:-1]) & set(main[:-1]))
+
+
 def _aliases(names: set[str], main: str, allowed: set[str]) -> str:
     return "|".join(
         sorted(name for name in names & allowed if _key(name) != _key(main))
@@ -251,7 +253,8 @@ def build(source: Path):
         chinese = {
             name
             for name in feature.chinese
-            if re.fullmatch(r"[㐀-鿿]{2,40}", name)
+            if _chinese_alias(name, zh)
+            and re.fullmatch(r"[㐀-鿿]{2,40}", name)
             and name.endswith(tuple(_KINDS[kind][1].split()))
         }
         english = {n for n in feature.english if _english(n, kind)}

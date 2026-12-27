@@ -68,4 +68,4 @@ The exceptions stand in the program, each with its reason. After a new download,
 rows and those exceptions again.
 
 The SHA-256 digest of `features.tsv` is
-`7e90710095a84040d7a3d8513c6505fd63bb801becf0115b6e7fabf3c3c36b0e`.
+`5e16ddb292fb4885a3301a617a17a5541f8a9b23287ed8dd083e654071033c9f`.

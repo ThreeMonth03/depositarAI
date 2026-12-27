@@ -61,5 +61,6 @@ def test_build_feature_names(tmp_path: Path):
     assert rows[-1].startswith("Q2\triver\t青溪\tQing River\t\tBlue Creek|")
     assert "Blue River" in rows[-1]
     assert "Qing Xi" in rows[-1]
+    assert "Qingxi" not in rows[-1]
     assert "Green" not in "\n".join(rows)
     assert "Sky" not in "\n".join(rows)
