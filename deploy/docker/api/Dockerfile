@@ -9,7 +9,7 @@ FROM ghcr.io/astral-sh/uv:0.11.33@sha256:77280f2f771df71f90786c314fe1bbc1e023fea
 FROM scratch AS uv
 COPY --from=uv-base /uv /uv
 
-FROM python:3.13.18-slim-bookworm@sha256:f0fa218d5b06f9b9235024fa061cde2cb141f726de52134471053d2d9b5324a3 AS python-base
+FROM python:3.13.18-slim-bookworm@sha256:e7eb637a371cde6969075753238611dfda78dc9eeea4b5790708ebf4f1addee7 AS python-base
 # Apply the Bookworm security updates until the pinned Python base includes them.
 RUN --mount=type=bind,source=scripts/ci/install/install-os-packages.sh,target=/tmp/install-os-packages.sh \
     --mount=type=bind,source=scripts/ci/install/os-packages/bookworm.packages,target=/tmp/os-packages \
