@@ -178,6 +178,7 @@ def _civil_period(match: re.Match[str], last: int):
 
 
 def _civil_coverage(title: str, last: int):
+    title = re.sub(r"\b[0-9]+\s*:\s*[0-9]+\b", " ", title)
     matches = list(_CIVIL_PERIOD.finditer(title))
     if len(matches) != 1:
         return None

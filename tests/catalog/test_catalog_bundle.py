@@ -3199,6 +3199,10 @@ class TitleCoverageTests(unittest.TestCase):
                 ("Station 2020-12-A", None),
                 ("Price index (2015 = 100)", None),
                 ("Survey map 1:2000", None),
+                ("Survey map 1: 2000", None),
+                ("Survey map 1 : 2000", None),
+                ("Survey map 1 :2000", None),
+                ("Survey map 1 : 2000 (2022)", ("2022", "2022")),
                 ("Water levels (2015-03-04)", ("2015-03-04", "2015-03-04")),
             ):
                 with self.subTest(title=title):
