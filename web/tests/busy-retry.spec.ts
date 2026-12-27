@@ -718,6 +718,69 @@ for (const [reason, headers, expected] of [
   });
 }
 
+test("a stopped summary can be generated and stopped again", async () => {
+  const original = globalThis.fetch;
+  const calls: unknown[] = [];
+  globalThis.fetch = async (_, init) => {
+    calls.push(JSON.parse(String(init?.body)));
+    return Response.json(
+      { error: { code: "rate_limited" } },
+      { status: 429, headers: { "Retry-After": "10" } },
+    );
+  };
+  try {
+    const generate = Promise.withResolvers<() => void>();
+    let offered = Promise.withResolvers<void>();
+    let stop: (() => void) | undefined;
+    let waiting = Promise.withResolvers<void>();
+    function Summary() {
+      const overviews = useOverviews(
+        () => true,
+        (_, view) => {
+          if (view?.state === "loading" && view.stop) {
+            stop = view.stop;
+            waiting.resolve();
+          }
+          if (view?.state === "offered") offered.resolve();
+        },
+      );
+      generate.resolve(() => overviews.retry("reply"));
+      overviews.request(
+        "reply",
+        {
+          session: {
+            token: "session",
+            version: 1,
+            expires_in: 1800,
+            max_turns: 20,
+          },
+          version: 1,
+          cited: 2,
+        },
+        false,
+      );
+      return null;
+    }
+    renderToStaticMarkup(createElement(Summary));
+    await waiting.promise;
+    stop!();
+    await offered.promise;
+    offered = Promise.withResolvers<void>();
+    waiting = Promise.withResolvers<void>();
+    const retry = await generate.promise;
+    retry();
+    await waiting.promise;
+    // A second click from the previous render must not start a third request.
+    retry();
+    stop!();
+    await offered.promise;
+    expect(calls).toHaveLength(2);
+    expect(calls[1]).toMatchObject({ manual: true });
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
 for (const stop of [true, false]) {
   test(`a rate-limited summary waits beside the cards, stop=${stop}`, async ({
     page,
@@ -748,6 +811,9 @@ for (const stop of [true, false]) {
         panel.getByRole("button", { name: "產生 AI 摘要" }),
       ).toBeVisible();
       expect(calls).toBe(1);
+      await panel.getByRole("button", { name: "產生 AI 摘要" }).click();
+      await expect(panel.locator(".overview-cite")).toHaveCount(1);
+      expect(calls).toBe(2);
     } else {
       await expect(panel.locator(".overview-cite")).toHaveCount(1);
       expect(calls).toBe(2);

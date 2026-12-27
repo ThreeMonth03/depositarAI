@@ -175,6 +175,7 @@ export function useOverviews(
         return;
       }
       if (controller.signal.aborted) {
+        offer.current = { id, target, action: "offer" };
         show(id, { state: "offered" });
         return;
       }
@@ -201,7 +202,7 @@ export function useOverviews(
     },
     retry: (id: string) => {
       const pending = offer.current;
-      if (pending?.id !== id) return;
+      if (pending?.id !== id || pending.cancel) return;
       offer.current = null;
       void load(id, pending.target, pending.action);
     },
