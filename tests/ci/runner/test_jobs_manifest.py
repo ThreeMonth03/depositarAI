@@ -43,6 +43,7 @@ CONTROL_STEPS = {
     "Install locked documentation dependencies",
     "Install the locked detector",
     "Install the locked packages",
+    "Download the country database",
     "Install the npm packages of the website",
     "Require the jobs before this check",
     "Require every core job",

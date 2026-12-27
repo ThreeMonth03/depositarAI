@@ -222,9 +222,11 @@ jobs:
         run: |
           bash scripts/ci/install/packages.sh "$RUNNER_TEMP/packages" checks
           bash scripts/ci/install/install-tool.sh helm "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: Download the country database
+        run: |
           source scripts/ci/install/install-common.sh
           download_verified "$country_db_url" "$country_db_sha256" "$RUNNER_TEMP/country.mmdb"
-          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
           # A check on another machine takes the file of the CI image.
           echo "OBSERVABILITY_FIXTURE_MMDB=$RUNNER_TEMP/country.mmdb" >> "$GITHUB_ENV"
       - name: Start the monitoring images with the rendered chart
