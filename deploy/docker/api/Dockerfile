@@ -18,7 +18,6 @@ WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 FROM python-base AS sources
 COPY src/depositarai/ /app/depositarai/
-COPY deploy/config/opensearch/dictionary/en/stopwords.txt /app/depositarai/words/en/
 
 FROM python-base AS runtime
 RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv \

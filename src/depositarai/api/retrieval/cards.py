@@ -218,20 +218,12 @@ def _label_cards(
 _CODE = re.compile(r"[A-Z]{2,3}")
 
 
-def _stopwords():
-    # The API image ships the analyzer's file beside the other question
-    # words. In a source checkout it lives with the index configuration.
-    package = Path(__file__).parents[2]
-    path = package / "words/en/stopwords.txt"
-    if not path.is_file():
-        path = (
-            package.parents[1]
-            / "deploy/config/opensearch/dictionary/en/stopwords.txt"
-        )
-    return frozenset(path.read_text(encoding="utf-8").splitlines())
-
-
-_STOPWORDS = _stopwords()
+# The words that the index leaves out, too.
+_STOPWORDS = frozenset(
+    (Path(__file__).parents[2] / "words/en/stopwords.txt")
+    .read_text(encoding="utf-8")
+    .splitlines()
+)
 
 
 def _phrase(words: Sequence[str]):

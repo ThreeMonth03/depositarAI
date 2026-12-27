@@ -208,21 +208,14 @@ class RuntimeDependencyTests(unittest.TestCase):
         self.assertNotIn("--mount", production)
         self.assertNotIn("--only-group api-test", runtime + production)
         self.assertIn("python -m pip uninstall -y pip", production)
-        # Only the package and the analyzer's stop words enter the API.
-        stopwords = "deploy/config/opensearch/dictionary/en/stopwords.txt"
-        self.assertEqual(
-            ["src/depositarai/", stopwords], copy_sources(sources)
-        )
-        self.assertIn(
-            f"COPY {stopwords} /app/depositarai/words/en/\n", sources
-        )
+        # Only the package enters the API.
+        self.assertEqual(["src/depositarai/"], copy_sources(sources))
         self.assertEqual([], copy_sources(runtime))
         copies = re.findall(r"^COPY .*", runtime + production, re.M)
         self.assertEqual(
             ["COPY --from=sources /app/depositarai/ /app/depositarai/"], copies
         )
         recipe = image_recipes.reviewed_recipes()["conversation-api"]
-        self.assertIn(stopwords, recipe["inputs"])
         self.assertFalse(
             any(path.startswith("tests/") for path in recipe["inputs"])
         )

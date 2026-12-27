@@ -190,7 +190,11 @@ class ExtractorRuntimeTests(unittest.TestCase):
             cls.image = image()
             cls.parser = None
         else:
-            cls.image = identity("sha256:" + "0" * 64)
+            cls.image = {
+                "image_id": "sha256:" + "0" * 64,
+                "source_sha256": "0" * 64,
+                "base_image": extractor.BASE_IMAGE,
+            }
             temporary = tempfile.TemporaryDirectory(
                 prefix="extractor-classes-"
             )

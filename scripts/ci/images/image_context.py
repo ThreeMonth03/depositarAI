@@ -11,7 +11,6 @@ ROOT = repository_root()
 API_PROGRAM = "src/depositarai/api/conversation/app.py"
 # The two checks of the models and their docstring-only package initializers.
 API_SHARED_INPUTS = {
-    "deploy/config/opensearch/dictionary/en/stopwords.txt",
     "src/depositarai/operations/__init__.py",
     "src/depositarai/operations/shared/__init__.py",
     "src/depositarai/operations/shared/check_models.py",
