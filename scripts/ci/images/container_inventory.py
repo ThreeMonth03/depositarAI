@@ -69,6 +69,7 @@ def auxiliary_pins():
     yield pinned(
         "gpu-device-plugin", container["image"], GPU_PLUGIN, "          image:"
     )
+    # Keep the scan name for the image of the front proxy on either host type.
     edge = json.loads(FRONT_PROXY_COMPOSE.read_text())["services"]["edge"]
     yield pinned(
         "office-vm-edge", edge["image"], FRONT_PROXY_COMPOSE, '      "image":'

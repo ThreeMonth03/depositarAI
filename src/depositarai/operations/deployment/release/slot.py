@@ -34,7 +34,7 @@ class SlotSync(ReleaseCommands):
     def incumbent(self, latest: Mapping[str, Any]):
         if _status(latest) == "deployed":
             return latest
-        # Only an interrupted slot-sync may follow the incumbent.
+        # Only an interrupted slot-sync may follow the running release.
         version = latest["version"] - 1
         previous = self.status("--revision", str(version))
         _require(

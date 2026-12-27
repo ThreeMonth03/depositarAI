@@ -93,7 +93,7 @@ def test_a_printed_call_is_only_text(monkeypatch, tmp_path, outcome):
 
 
 def test_the_previous_site_still_corrects_the_model(tmp_path, monkeypatch):
-    """From the first release on, never edit previous_site. If this fails,
+    """Freeze the extension files at the first release. If this fails,
     keep reading the old form and write the change into the release notes.
     """
     folder = Path(__file__).parents[1] / "fixtures/previous_site"

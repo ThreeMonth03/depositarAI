@@ -190,6 +190,8 @@ commit that the site runs, and a new folder for each set of files. Set these nam
 | `front_machine_ca` | The path of `office-ca.crt` |
 | `front_machine_client_cidrs_file` | A file with the networks that may come in, one in each line, such as `192.0.2.0/24` |
 
+`depositar-office-edge` is the proxy's Compose project. The second file adds the reverse SSH tunnel.
+
 First define these functions. The last one puts up the maintenance page, starts the container, and
 checks that its log stays small:
 

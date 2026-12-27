@@ -525,7 +525,7 @@ jobs:
           retention-days: 30
 
   private-website:
-    # Keep the required check pending until the full run.
+    # This required check covers website fixtures, suites and browser tests.
     name: ${{ github.event.pull_request.draft && 'private-website (draft)' || 'private-website' }}
     needs: [main-mode, website-fixture, website-suites, website-browser]
     if: *required-check

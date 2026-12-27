@@ -84,7 +84,7 @@ WAY_IN = " ".join(
 
 
 def check_site(file: Path, *, preview: bool):
-    """Validate both phases before taking a lock or contacting a service."""
+    """Check the index and full site before taking a lock or calling out."""
     _require(
         NAMESPACE != "default",
         "the site needs a namespace of its own, and not default",
@@ -313,15 +313,15 @@ def _final(made: dict[str, Any]):
 
 
 def _render_phases(values: dict[str, Any], made: dict[str, Any]):
-    """Use the installation's two sets of values, including the final index."""
+    """Render the index and embedding model, then the full site."""
     final = _final(made)
     phases = []
     errors = []
     diagnostics = StringIO()
-    for phase in (made | {"onlyIndex": True}, final):
+    for settings_for_step in (made | {"onlyIndex": True}, final):
         try:
             with redirect_stderr(diagnostics):
-                phases.append(_render(values, phase))
+                phases.append(_render(values, settings_for_step))
         except ReleaseError as error:
             errors.append(str(error))
     if errors:

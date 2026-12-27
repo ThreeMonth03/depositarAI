@@ -21,6 +21,7 @@ RENAMES = {
     "eligibility.metricsNamespace": "withdrawals.metricsNamespace",
     "eligibility.metricsRelease": "withdrawals.metricsRelease",
     "sourceLogExpiryReady": "logCleanupConfirmed",
+    # The chart now takes entry, placement and refresh settings separately.
     "cutover.publicOrigin": "entry.origin",
     "cutover.nodeName": "placement.nodeName",
     "cutover.refreshSlot": "refresh.slot",

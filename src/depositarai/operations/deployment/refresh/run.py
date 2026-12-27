@@ -106,7 +106,7 @@ def refresh_once(
                 deadline + ROLLBACK_RESERVE,
                 time.monotonic() + ROLLBACK_RESERVE,
             )
-            # No patch was attempted. Verify the incumbent without writing
+            # No patch was attempted. Verify the serving API without writing
             # its selector, then retain the standby for normal retirement.
             recovery.retain_candidate(
                 cluster,
