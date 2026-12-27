@@ -14,7 +14,6 @@ import tempfile
 import threading
 import time
 import unittest
-from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -320,12 +319,9 @@ class OperatorTransportTests(unittest.TestCase):
                     b"private response" * 3,
                     headers={"Content-Length": declared},
                 )
-                with (
-                    patch.object(transport, "MAX_RESPONSE_BYTES", 32),
-                    self.request_failure() as caught,
-                ):
-                    self.request()
-                self.assertEqual("too_large", caught.exception.transport)
+                with patch.object(transport, "MAX_RESPONSE_BYTES", 32):
+                    error = self.assert_bad_response()
+                self.assertEqual("too_large", error.transport)
 
     def test_socket_errors_keep_only_the_fixed_classification(self):
         for error, kind in (
@@ -403,14 +399,13 @@ class OperatorTransportTests(unittest.TestCase):
                     patch.object(
                         transport.threading, "Timer", side_effect=start_timer
                     ),
-                    self.request_failure() as caught,
                 ):
-                    self.request()
-                self.assertGreater(self.response.read1.call_count, 0)
-                self.assertTrue(self.response.closed)
-                self.assertEqual(1, len(timers))
-                self.assertFalse(timers[0].is_alive())
-                self.assertNotIn("PRIVATE", str(caught.exception))
+                    error = self.assert_bad_response()
+                    self.assertGreater(self.response.read1.call_count, 0)
+                    self.assertTrue(self.response.closed)
+                    self.assertEqual(1, len(timers))
+                    self.assertFalse(timers[0].is_alive())
+                    self.assertNotIn("PRIVATE", str(error))
 
     def test_invalid_ndjson_bytes_fail_before_connection_and_watchdog(self):
         multibyte = "雨\n"
@@ -448,8 +443,8 @@ class OperatorTransportTests(unittest.TestCase):
             Response(b"not JSON"),
         ):
             self.response = response
-            with self.subTest(status=response.status), self.request_failure():
-                self.request()
+            with self.subTest(status=response.status):
+                self.assert_bad_response()
 
     def test_output_and_request_caps_even_without_length(self):
         self.response = Response(b" " * 50)
@@ -476,14 +471,14 @@ class OperatorTransportTests(unittest.TestCase):
             self.request()
         self.connection.finish.assert_called_once()
 
-    @contextmanager
-    def request_failure(self):
+    def assert_bad_response(self):
         self.connection.finish.reset_mock()
         with self.assertRaisesRegex(
             transport.TransportError, "^catalog_transport_request_failed$"
         ) as failure:
-            yield failure
+            self.request()
         self.assert_closed_once()
+        return failure.exception
 
     def assert_closed_once(self):
         self.connection.finish.assert_called_once_with()
@@ -497,18 +492,14 @@ class OperatorTransportTests(unittest.TestCase):
             + b"]" * 2048
             + b"}"
         )
-        with self.request_failure():
-            self.request()
+        self.assert_bad_response()
 
     def test_depth_limit_does_not_depend_on_json_decoder_recursion_limit(self):
         value = {}
         for _ in range(transport.MAX_JSON_DEPTH):
             value = {"nested": [value]}
-        with (
-            patch.object(transport, "strict_json", return_value=value),
-            self.request_failure(),
-        ):
-            self.request()
+        with patch.object(transport, "strict_json", return_value=value):
+            self.assert_bad_response()
 
     def test_depth_boundary_accepts_reviewed_nested_response(self):
         with patch.object(transport, "MAX_JSON_DEPTH", 3):
@@ -518,11 +509,8 @@ class OperatorTransportTests(unittest.TestCase):
 
     def assert_rejected_before_decoding(self, raw: bytes):
         self.response = Response(raw)
-        with (
-            patch.object(transport, "strict_json") as decoder,
-            self.request_failure(),
-        ):
-            self.request()
+        with patch.object(transport, "strict_json") as decoder:
+            self.assert_bad_response()
         decoder.assert_not_called()
 
     def test_giant_numeric_token_fails_before_python39_integer_decoding(self):
@@ -553,26 +541,20 @@ class OperatorTransportTests(unittest.TestCase):
             b'{"vectors":[' + b"0.25," * 767 + b"1e999]}",
         ):
             self.response = Response(raw)
-            with (
-                self.subTest(size=len(raw)),
-                self.request_failure(),
-            ):
-                self.request()
+            with self.subTest(size=len(raw)):
+                self.assert_bad_response()
 
     def test_response_parser_overflow_is_sanitized_and_closed(self):
-        with (
-            patch.object(
-                transport,
-                "strict_json",
-                side_effect=OverflowError("private diagnostic"),
-            ),
-            self.request_failure(),
+        with patch.object(
+            transport,
+            "strict_json",
+            side_effect=OverflowError("private diagnostic"),
         ):
-            self.request()
+            self.assert_bad_response()
 
     def test_parser_finishing_after_watchdog_cannot_return_success(self):
         # The clock stands still, so only the watchdog can end this request.
-        client = transport.OpenSearchClient(
+        self.client = transport.OpenSearchClient(
             PEER, b"synthetic CA", PASSWORD, clock=lambda: 0, budget_seconds=5
         )
 
@@ -590,10 +572,9 @@ class OperatorTransportTests(unittest.TestCase):
                 "strict_json",
                 side_effect=parse_until_watchdog_fires,
             ),
-            self.request_failure() as failure,
         ):
-            client.request("POST", "/" + INDEX + "/_search", {})
-        self.assertEqual("timeout", transport.failure_kind(failure.exception))
+            error = self.assert_bad_response()
+        self.assertEqual("timeout", transport.failure_kind(error))
         self.connection.abort.assert_called_once()
 
     def test_expired_or_backwards_clock_never_opens_connection(self):
@@ -630,15 +611,14 @@ class OperatorTransportTests(unittest.TestCase):
 
     def test_total_budget_includes_body_reading(self):
         ticks = iter((0, 0, 0, 599, 600))
-        client = transport.OpenSearchClient(
+        self.client = transport.OpenSearchClient(
             PEER, b"CA", PASSWORD, clock=ticks.__next__
         )
-        with self.request_failure():
-            client.request("POST", "/" + INDEX + "/_search", {})
+        self.assert_bad_response()
 
     def test_total_budget_includes_parsing(self):
         tick = [0]
-        client = transport.OpenSearchClient(
+        self.client = transport.OpenSearchClient(
             PEER, b"CA", PASSWORD, clock=lambda: tick[0]
         )
 
@@ -646,13 +626,10 @@ class OperatorTransportTests(unittest.TestCase):
             tick[0] = 600
             return {"ok": True}
 
-        with (
-            patch.object(
-                transport, "strict_json", side_effect=parse_until_budget_ends
-            ),
-            self.request_failure(),
+        with patch.object(
+            transport, "strict_json", side_effect=parse_until_budget_ends
         ):
-            client.request("POST", "/" + INDEX + "/_search", {})
+            self.assert_bad_response()
 
     def test_connection_uses_pinned_ip_and_fixed_sni(self):
         # Stop the constructor mock temporarily to exercise real connect code.

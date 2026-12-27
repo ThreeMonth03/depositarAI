@@ -136,9 +136,11 @@ def test_a_publisher_link_must_name_one_organization():
     assert not is_publisher_url(PUBLISHER_URL_PREFIX + "lab%252Fother")
 
 
-@pytest.mark.parametrize(
-    ("publisher", "link"),
-    [
+def test_a_card_says_what_the_table_says(
+    invented: Callable[[str], ModuleType], subtests: pytest.Subtests
+):
+    results = invented("depositarai.api.retrieval.results")
+    for publisher, link in (
         ("harbour", {"url": publisher_url("harbour")}),
         ("lab-2_a", {"url": publisher_url("lab-2_a")}),
         ("", {}),
@@ -147,23 +149,21 @@ def test_a_publisher_link_must_name_one_organization():
         ("lab%2Fother", {}),
         ("lab\\other", {}),
         ("a lab", {}),
-    ],
-)
-def test_a_card_says_what_the_table_says(
-    invented: Callable[[str], ModuleType], publisher: str, link: dict[str, str]
-):
-    results = invented("depositarai.api.retrieval.results")
-    row = {"organization_name": publisher}
-    for metadata, notes in (
-        ({"sensor": ("radar",)}, None),
-        ({}, None),
-        ({"sensor": ("radar", "sonar")}, [{"value": "sonar"} | link]),
-        ({"guessed_sensor": "sonar"}, [{"value": "sonar"} | link]),
     ):
-        card = {}
-        results.add_card_facts(card, row, metadata)
-        expected = notes and [{"condition": "sensor", **n} for n in notes]
-        assert card.get("notes") == expected
+        row = {"organization_name": publisher}
+        for metadata, notes in (
+            ({"sensor": ("radar",)}, None),
+            ({}, None),
+            ({"sensor": ("radar", "sonar")}, [{"value": "sonar"} | link]),
+            ({"guessed_sensor": "sonar"}, [{"value": "sonar"} | link]),
+        ):
+            with subtests.test(publisher=publisher, metadata=metadata):
+                card = {}
+                results.add_card_facts(card, row, metadata)
+                expected = notes and [
+                    {"condition": "sensor", **n} for n in notes
+                ]
+                assert card.get("notes") == expected
 
 
 @pytest.mark.parametrize(
@@ -246,39 +246,41 @@ def test_without_the_planner_a_phrase_does_nothing(
     assert {*roles.values()} == {"unsure"}
 
 
-@pytest.mark.parametrize("role", ["include", "exclude"])
-@pytest.mark.parametrize(
-    "allowed", [("include", "exclude"), ("include",), ("exclude",), ()]
-)
 def test_the_table_says_what_a_question_can_set(
-    invented: Callable[[str], ModuleType], allowed: tuple[str, ...], role: str
+    invented: Callable[[str], ModuleType], subtests: pytest.Subtests
 ):
     read = invented("depositarai.api.conversation.turn.mentions").read_mentions
     turn = invented("depositarai.api.conversation.turn.apply")
     wire = invented("depositarai.api.conversation.wire.types")
-    sensor = replace(turn._CHOICES["sensor"], from_question=allowed)
-    with mock.patch.dict(turn._CHOICES, sensor=sensor):
-        applied = turn.apply_roles(
-            wire.SearchState(),
-            read("雷達船隻"),
-            {"1": role},
-            "船隻",
-            "new_search",
-        )
-    group = applied.state.sensor
-    if role in allowed:
-        assert getattr(group, role) == ["radar"]
-        assert applied.notices == ()
-    else:
-        assert group is None
-        # It names the button, and doesn't say what the person meant.
-        name = "感測器(遙測)"
-        assert applied.notices == (
-            f"未套用的條件：「雷達」（要依{name}篩選，"
-            f"請用結果上方的「{name}」按鈕）。",
-        )
-        labels = [{"kind": "category", "value": "sensor 雷達"}]
-        assert applied.notices[0].items[0]["params"] == {"labels": labels}
+    sides = ("include", "exclude")
+    for allowed in (sides, ("include",), ("exclude",), ()):
+        sensor = replace(turn._CHOICES["sensor"], from_question=allowed)
+        with mock.patch.dict(turn._CHOICES, sensor=sensor):
+            for role in sides:
+                with subtests.test(allowed=allowed, role=role):
+                    applied = turn.apply_roles(
+                        wire.SearchState(),
+                        read("雷達船隻"),
+                        {"1": role},
+                        "船隻",
+                        "new_search",
+                    )
+                    group = applied.state.sensor
+                    if role in allowed:
+                        assert getattr(group, role) == ["radar"]
+                        assert applied.notices == ()
+                    else:
+                        assert group is None
+                        # Name the button without guessing the person's intent.
+                        name = "感測器(遙測)"
+                        assert applied.notices == (
+                            f"未套用的條件：「雷達」（要依{name}篩選，"
+                            f"請用結果上方的「{name}」按鈕）。",
+                        )
+                        labels = [{"kind": "category", "value": "sensor 雷達"}]
+                        assert applied.notices[0].items[0]["params"] == {
+                            "labels": labels
+                        }
 
 
 RADARS = {"a": ("radar", "active"), "b": ("lidar", "active"), "c": None}

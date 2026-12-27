@@ -544,6 +544,25 @@ def test_a_period_before_1900_becomes_the_time_condition(query, time):
 
 
 @pytest.mark.parametrize(
+    ("period", "roles"),
+    [
+        ("{}起、到 {}止", ["include", "include"]),
+        ("從 {}，到 {}", ["from", "until"]),
+        ("自 {}、至 {}", ["from", "until"]),
+        ("從 {}開始，到 {}為止", ["include", "include"]),
+    ],
+)
+def test_two_written_days_bound_one_period(period, roles):
+    start, end = "2022 年 1 月 1 日", "2023 年 12 月 31 日"
+    query = f"找 {period.format(start, end)}的河川水質資料"
+    applied = run(query, roles, "河川水質", "new_search")
+    assert applied.state.time.model_dump() == {
+        "start": "2022-01-01",
+        "end": "2023-12-31",
+    }
+
+
+@pytest.mark.parametrize(
     ("query", "roles", "expected"),
     [
         ("2004到2009年", ["include"], {"time": "2004/2009"}),
@@ -2145,6 +2164,7 @@ def test_the_last_restriction_replaces_the_earlier_formats(
     ("query", "roles", "formats"),
     [
         ("改成 CSV", ["also"], "CSV-PDF"),
+        ("改成 CSV檔", ["only"], "CSV-PDF"),
         ("改用 CSV", ["also"], "CSV-PDF"),
         ("格式換成 CSV 和 JSON", ["also", "also"], "CSV|JSON-PDF"),
         ("switch to CSV", ["also"], "CSV-PDF"),

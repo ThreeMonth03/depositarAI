@@ -96,6 +96,12 @@ def test_month_or_invalid_date(ending, sentence):
 @pytest.mark.parametrize(
     ("query", "phrase", "first", "last"),
     [
+        (
+            "找 2024 年《本年度績效》計畫的資料",
+            "2024 年",
+            "2024",
+            "2024",
+        ),
         ("去年冬季", "去年冬季", "2023-12", "2024-02"),
         ("去年四季的降水", "去年", "2023", "2023"),
         ("WEEK-TO-DATE", "WEEK-TO-DATE", "2024-02-26", "2024-02-29"),
