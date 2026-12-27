@@ -61,7 +61,7 @@ const notices: NoticeCatalog = {
   missing_topic: () =>
     "What kind of dataset are you looking for? For example, river water quality or climate observations.",
   conditions_omitted: ({ labels, explanation }) => {
-    const names = removedLimits(labels).join(", ");
+    const names = removedLimits({ labels, explanation }).join(", ");
     if (names)
       return (
         `Removed the limit to ${names}. ` +

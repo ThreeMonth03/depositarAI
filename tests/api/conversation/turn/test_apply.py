@@ -218,6 +218,10 @@ def test_rejected_limit_can_come_back(query, field, value, name):
     assert getattr(applied.state, field) is None
     assert applied.placed == {"1": "ended"}
     (notice,) = applied.notices
+    assert notice.items[0]["params"] == {
+        "labels": [{"kind": "excluded", "value": name}],
+        "explanation": "unsupported",
+    }
     assert f"已移除「{name}」的限制" in notice
     assert f"仍可能包含「{name}」" in notice
 

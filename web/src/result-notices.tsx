@@ -45,7 +45,7 @@ function otherOmissions(result: TurnResult): string[] {
   for (const notice of result.notices ?? []) {
     if (
       hasNoticeCode(notice, "conditions_omitted") &&
-      !removedLimits(notice.params.labels).length
+      !removedLimits(notice.params).length
     )
       for (const label of noticeLabels(notice.params.labels, m))
         names.add(label);
@@ -201,7 +201,7 @@ export function ResultNotices({
   const standaloneNotice = (notice: TurnResult["message"]) =>
     ("code" in notice && CONDITION_NOTICE_CODES.has(notice.code)) ||
     (hasNoticeCode(notice, "conditions_omitted") &&
-      removedLimits(notice.params.labels).length > 0) ||
+      removedLimits(notice.params).length > 0) ||
     (hasNoticeCode(notice, "calendar_converted") && notice.params.inferred);
   const visibleNotices = notices.filter(standaloneNotice);
 

@@ -145,10 +145,9 @@ def omitted_notice(values: Iterable[str], explanation: str | None = None):
         return coded(
             "conditions_omitted",
             f"已移除{names}的限制，結果仍可能包含{names}。",
-            labels=[
-                {"kind": "category", "value": f"removed_limit {name}"}
-                for name in values
-            ],
+            # Older pages can explain the unsupported exclusion.
+            labels=[{"kind": "excluded", "value": name} for name in values],
+            explanation="unsupported",
         )
     return coded(
         "conditions_omitted",

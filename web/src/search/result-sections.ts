@@ -3,7 +3,7 @@ import { catalogFields } from "../api/endpoints";
 import { getMessages } from "../locale";
 import { areaLabel, isAreaPreference, isMapArea } from "../map-area";
 import { wholeUnits } from "../result-conditions";
-import { hasNoticeCode } from "./notices";
+import { hasNoticeCode, removedLimits } from "./notices";
 
 type Search = NonNullable<TurnResult["search"]>;
 
@@ -27,7 +27,8 @@ function incompleteTurn(result?: TurnResult) {
     result?.search_words?.translation_unavailable ||
     result?.notices?.some(
       (notice) =>
-        hasNoticeCode(notice, "conditions_omitted") ||
+        (hasNoticeCode(notice, "conditions_omitted") &&
+          !removedLimits(notice.params).length) ||
         hasNoticeCode(notice, "place_exclusion_unapplied"),
     )
   );

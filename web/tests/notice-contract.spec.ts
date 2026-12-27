@@ -5,6 +5,7 @@ import type { PublicTurnResult } from "../src/generated/public-types";
 import { isPublicTurnReply } from "../src/generated/public-validators.mjs";
 import en from "../src/locale-en";
 import zhTW from "../src/locale-zh-tw";
+import { incompleteSearch } from "../src/search/result-sections";
 import { searchEnded, submitWithEnter } from "./ask";
 import { fixture, reply as answer, results } from "./english-fixture";
 import { sendTurn } from "./fixture-replies";
@@ -16,8 +17,17 @@ type Notice = Extract<PublicTurnResult["message"], { code: string }>;
 
 test("a lifted limit names what can still appear in both languages", () => {
   const limit = (value: string) => ({
-    labels: [{ kind: "category" as const, value: `removed_limit ${value}` }],
+    labels: [{ kind: "excluded" as const, value }],
+    explanation: "unsupported" as const,
   });
+  const result = results({ cards: [], applied_conditions: null });
+  result.notices = [{ code: "conditions_omitted", params: limit("Taipei") }];
+  expect(incompleteSearch(result.search!, result)).toBe(false);
+  result.notices.push({
+    code: "conditions_omitted",
+    params: { labels: limit("Taipei").labels },
+  });
+  expect(incompleteSearch(result.search!, result)).toBe(true);
   expect(en("", "").notices.conditions_omitted(limit("2020"))).toBe(
     "Removed the limit to 2020. Results may still include 2020.",
   );
