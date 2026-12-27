@@ -6,11 +6,11 @@ from dataclasses import KW_ONLY, dataclass, field
 from typing import TYPE_CHECKING, Any, Generic, Literal, TypeVar
 
 from depositarai.api.retrieval.engine import RetrievalEngine
-from depositarai.api.shared.admission import Busy, ScoreCacheSessionKey
-from depositarai.api.shared.backend import call_before
-from depositarai.api.shared.backend_contract import (
+from depositarai.api.shared.admission import (
     TURN_DEADLINE_S as TURN_DEADLINE_S,
 )
+from depositarai.api.shared.admission import Busy, ScoreCacheSessionKey
+from depositarai.api.shared.backend import call_before
 from depositarai.api.shared.backend_contract import parent_deadline
 from depositarai.extension import MAX_REPLY_CHARS, List, Table, Text
 

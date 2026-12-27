@@ -38,16 +38,14 @@ from depositarai.api.shared.admission import (
     CLIENT_HEADER,
     MAX_REPLAY_BYTES,
     NETWORK_HEADER,
+    OVERVIEW_DEADLINE_S,
     REMAINING_MS_HEADER,
     RERANK_REPLAY_FIELD,
     RERANK_REPLAY_HEADER,
     SESSION_EXPIRY_HEADER,
     SESSION_HEADER,
-    ScoreCacheSessionKey,
-)
-from depositarai.api.shared.backend_contract import (
-    OVERVIEW_DEADLINE_S,
     TURN_DEADLINE_S,
+    ScoreCacheSessionKey,
 )
 from depositarai.api.shared.stage_contract import OverviewStage, TurnStages
 from depositarai.api.shared.stages import (
@@ -512,11 +510,10 @@ class Upstream:
                     }
                     if path in {"/v1/turn", "/v1/overview"}:
                         remaining = end - monotonic() - READ_MARGIN_SECONDS
-                        if remaining <= 0:
+                        # The API refuses a zero, so whole ones count.
+                        if (milliseconds := int(remaining * 1000)) <= 0:
                             raise UpstreamError()
-                        headers[REMAINING_MS_HEADER] = str(
-                            int(remaining * 1000)
-                        )
+                        headers[REMAINING_MS_HEADER] = str(milliseconds)
                     async with client.stream(
                         "GET" if payload is None else "POST",
                         self.settings.upstream + path,

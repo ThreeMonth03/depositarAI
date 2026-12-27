@@ -14,6 +14,10 @@ from depositarai.limits import LIMITS
 SEARCH_CAPACITY = 1
 # Turns that may wait for a slot, at most one per client.
 SEARCH_WAITING = 4
+# The whole time of a turn or a summary in this API, in seconds. The website
+# waits a little longer.
+TURN_DEADLINE_S = 120
+OVERVIEW_DEADLINE_S = 30
 # Longest wait before a turn starts. It counts against the turn's own total
 # deadline, so the website and proxy deadlines need no extra room.
 SEARCH_WAIT_SECONDS = 30

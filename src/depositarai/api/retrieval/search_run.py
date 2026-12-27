@@ -4,9 +4,9 @@ import time
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 
+from depositarai.api.shared.admission import TURN_DEADLINE_S
 from depositarai.api.shared.backend import LocalBackend, call_before
 from depositarai.api.shared.backend_contract import (
-    TURN_DEADLINE_S,
     BackendFailure,
     parent_deadline,
 )

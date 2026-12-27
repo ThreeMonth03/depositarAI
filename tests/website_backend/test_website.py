@@ -2222,7 +2222,8 @@ class WebHTTPTests(unittest.TestCase):
         self.assertEqual(applied.formats, reply.state.formats)
         self.assertEqual(["eng"], reply.state.language.include)
         self.assertEqual(reply.state, self.store.get(self.token).state)
-        self.assertEqual("", "".join(reply.notices))
+        # The filter still asks for the publisher that the message refuses.
+        self.assertEqual(["未套用的條件：排除 海岸研究中心。"], reply.notices)
 
     def reference_turn(self, query: str, version: int, status: str = "ok"):
         response = self.client.post(

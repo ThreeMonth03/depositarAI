@@ -12,14 +12,14 @@ from depositarai.api.conversation.wire.public_replies import (
     OverviewResponse,
     sentence_counts,
 )
+from depositarai.api.shared.admission import (
+    OVERVIEW_DEADLINE_S as OVERVIEW_DEADLINE_S,
+)
 from depositarai.api.shared.admission import Busy, ConcurrencyLimit, FairQueue
 from depositarai.api.shared.backend import (
     BackendFailure,
     LocalBackend,
     call_before,
-)
-from depositarai.api.shared.backend_contract import (
-    OVERVIEW_DEADLINE_S as OVERVIEW_DEADLINE_S,
 )
 from depositarai.api.shared.config import Settings
 from depositarai.api.shared.model_service import server

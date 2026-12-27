@@ -965,6 +965,18 @@ class BusyOverviewTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(200, reply.status_code)
         self.assertEqual([(29, "29000")], sent)
 
+    async def test_less_than_a_millisecond_left_sends_nothing(self):
+        upstream = Upstream(SETTINGS)
+        with (
+            patch.object(private, "monotonic", return_value=0),
+            patch.object(private, "read_secret", return_value=KEY),
+            patch.object(httpx.AsyncClient, "stream") as sent,
+            self.assertRaises(UpstreamError),
+        ):
+            left = private.READ_MARGIN_SECONDS + 0.0005
+            await upstream._exchange("/v1/turn", {}, 1, left)
+        sent.assert_not_called()
+
     async def test_a_new_turn_while_waiting_stops_the_old_summary(self):
         for shared in (False, True):
             with self.subTest(shared=shared):

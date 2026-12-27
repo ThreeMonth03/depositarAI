@@ -14,8 +14,6 @@ current_deadline: ContextVar["CallDeadline | None"] = ContextVar(
 parent_deadline: ContextVar[float] = ContextVar(
     "parent_deadline", default=float("inf")
 )
-TURN_DEADLINE_S = 120
-OVERVIEW_DEADLINE_S = 30
 
 
 # Log events record this class name.
