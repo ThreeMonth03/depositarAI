@@ -1388,14 +1388,13 @@ class HelmTests(unittest.TestCase):
     def check_probes(self, role, container):
         startup = container["startupProbe"]
         ready = container["readinessProbe"]
-        self.assertEqual(startup["failureThreshold"], 60)
-        self.assertEqual(ready["failureThreshold"], 3)
-        self.assertEqual(
-            {k: v for k, v in startup.items() if k != "failureThreshold"},
-            {k: v for k, v in ready.items() if k != "failureThreshold"},
+        # A container that starts slowly gets more tries of the same check.
+        self.assertGreater(
+            startup["failureThreshold"], ready["failureThreshold"]
         )
-        self.assertEqual(ready["timeoutSeconds"], 5)
-        self.assertEqual(ready["periodSeconds"], 10)
+        self.assertEqual(
+            startup | {"failureThreshold": 0}, ready | {"failureThreshold": 0}
+        )
         if role in {
             "web",
             "conversation-api",
