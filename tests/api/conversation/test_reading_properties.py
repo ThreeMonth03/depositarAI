@@ -7,6 +7,7 @@ from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 from depositarai.api.conversation.dates.calendar import calendar_text
+from depositarai.api.conversation.turn import wording
 from depositarai.api.conversation.turn.apply import apply_roles
 from depositarai.api.conversation.turn.mentions import read_mentions
 from depositarai.api.conversation.wire.types import SearchState
@@ -29,6 +30,36 @@ def _overlap(start, end, first, last):
     public = public_conditions({**query, "formats": None, "extensions": None})
     assert public["time"]["relation"] == "overlaps"
     return classify_parts(record, executable_conditions(public))["time"]
+
+
+@given(
+    st.lists(
+        st.sampled_from(
+            (
+                "那麼",
+                "也",
+                "不要",
+                "想要",
+                "想",
+                "about",
+                "and",
+                "the",
+                "that",
+                "水",
+                "data",
+                "’s",
+                " ",
+                "，",
+                "no longer",
+                "only",
+                "限定",
+            )
+        )
+    ).map("".join)
+)
+def test_words_that_only_connect_leave_nothing(text):
+    rest = wording._CONNECTING.sub("", text)
+    assert wording.is_connecting(text) == (not rest)
 
 
 @settings(max_examples=36)

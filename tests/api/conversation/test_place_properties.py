@@ -7,6 +7,8 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+from depositarai.api.conversation.overview.evidence import _scoped_evidence
+from depositarai.api.conversation.places import names
 from depositarai.api.conversation.places.matching import (
     administrative_spans,
     resolve_area,
@@ -50,6 +52,61 @@ def test_a_record_can_name_a_town_without_its_suffix():
     assert list(administrative_spans("南竿", record=True)) == [
         (0, 2, "town", ("09007010",))
     ]
+
+
+def test_a_long_list_of_regions_is_read_once_for_foreign_names(monkeypatch):
+    read = []
+    foreign_areas = names.foreign_areas
+
+    def counted(text):
+        read.append(text)
+        return foreign_areas(text)
+
+    monkeypatch.setattr(names, "foreign_areas", counted)
+    text = "本島北部的" * 400 + "日本和南部，南部"
+    spans = administrative_spans(text, record=True)
+    regions = [codes for *_, kind, codes in spans if kind == "region"]
+    assert regions == [("北部",)] * 400 + [("南部",)]
+    assert sum(map(len, read)) <= 2 * len(text)
+
+
+@pytest.mark.parametrize(
+    ("notes", "expected"),
+    (
+        ("日本東部的南部", []),
+        ("日本東部大學的南部", ["南部"]),
+        ("花東Japan 南部", ["東部", "南部"]),
+        ("日本，南部", ["南部"]),
+    ),
+)
+def test_a_region_is_abroad_after_a_foreign_name(notes, expected):
+    spans = administrative_spans(notes, record=True)
+    assert [codes for *_, codes in spans] == [(name,) for name in expected]
+
+
+def test_a_place_needs_only_the_word_before_it(monkeypatch):
+    searched = []
+
+    class Prefix:
+        def search(self, text, start, end):
+            searched.append(text[start:end].rstrip())
+            return prefix.search(text, start, end)
+
+    prefix = names._LITERAL_NAME_PREFIX
+    monkeypatch.setattr(names, "_LITERAL_NAME_PREFIX", Prefix())
+    notes = "資料提到" + " " * 40
+    town = len(notes), len(notes) + 2
+    assert names.is_proper_name(f"{notes}板橋的水質", town)
+    notes = "板橋的水質，" * 40
+    town = len(notes), len(notes) + 2
+    assert not names.is_proper_name(f"{notes}板橋的水質", town)
+    assert max(map(len, searched)) <= 16
+
+
+def test_a_record_gives_a_repeated_place_once():
+    record = {"title": "北部水質", "description": "北部，板橋區，" * 40}
+    places = [place.name for place, _ in _scoped_evidence(record, ())]
+    assert places == ["北部", "北部", "板橋區"]
 
 
 def test_near_one_city_does_not_include_the_ambiguous_name():

@@ -4,6 +4,7 @@ import asyncio
 import json
 import logging
 import tracemalloc
+from contextvars import Context
 from types import SimpleNamespace
 
 import pytest
@@ -16,6 +17,7 @@ from depositarai.api.conversation.wire.agent_settings import (
     SettingsError,
     checked_settings,
 )
+from depositarai.api.shared.backend_contract import before_deadline
 from depositarai.extension import Table, ToolError
 from depositarai.operations.agents import mcp
 from depositarai.transport.http import UrllibTransport
@@ -88,6 +90,34 @@ def test_the_site_starts_without_asking_a_server(monkeypatch):
         "required": ["the-name", "kinds", "limit"],
         "additionalProperties": False,
     }
+
+
+@pytest.mark.parametrize(("end", "expected"), [(11, 11), (20, 12)])
+def test_a_late_worker_keeps_the_earlier_end(monkeypatch, end, expected):
+    extensions = load(checked_settings(SETTINGS))
+    turn = SimpleNamespace(request_id="r-1", timing={})
+    clock = SimpleNamespace(monotonic=lambda: 10)
+    deadlines = []
+
+    async def late(function, *args, seconds):
+        clock.monotonic = lambda: 10.5
+        return Context().run(function, *args)
+
+    def ask(self, method, **params):
+        deadlines.append(self.deadline)
+        return {"content": []}
+
+    agents = "depositarai.api.conversation.agents"
+    monkeypatch.setattr(f"{agents}.use_tool.time", clock)
+    monkeypatch.setattr(f"{agents}.remote_tool.time", clock)
+    monkeypatch.setattr(extensions.tools["find"].threads, "run", late)
+    monkeypatch.setattr(mcp.Server, "ask", ask)
+    with before_deadline(end):
+        step, _ = asyncio.run(
+            use_tool(turn, extensions, "find", {"the-name": "Pond"}, 500)
+        )
+    assert not step.error
+    assert deadlines == [expected]
 
 
 def test_an_argument_named_like_a_schema_keyword_is_still_a_field():

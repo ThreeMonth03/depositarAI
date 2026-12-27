@@ -17,6 +17,7 @@ from depositarai.catalog.names import read_names
 from depositarai.conditions.clock import normalize_context
 from depositarai.query_text import checked_query
 
+from .calendar_cache import _memoize_for_turn
 from .calendar_eras import FISCAL_YEAR, fiscal_year_offset, number
 from .calendar_masking import (
     without_quoted_titles,
@@ -96,7 +97,8 @@ _YEARS_AGO = re.compile(
     re.I,
 )
 _FISCAL_YEAR_QUALIFIER = re.compile(
-    rf"\s*(?:的\s*)?(?:[（(]\s*)?(?:{_YEAR_PART.pattern}|"
+    # Other periods in the message are spaces here, so each run is read once.
+    rf"\s*+(?:的\s*+)?(?:[（(]\s*+)?(?:{_YEAR_PART.pattern}|"
     rf"{_N}\s*月|截至|迄今)",
     re.IGNORECASE,
 )
@@ -118,6 +120,7 @@ def _count(match: re.Match[str]):
     return _EN_NUMBERS[value] if value in _EN_NUMBERS else int(value)
 
 
+@_memoize_for_turn
 def literal_spec(text: str):
     """Closed supported phrases, used only to check the model's typed claim."""
     text = checked_query(text)
@@ -151,13 +154,14 @@ _COMPARED = re.compile(
 )
 
 
+@_memoize_for_turn
 def relative_spans(query: str):
     """Read each relative period outside titles, in written order."""
     # Longest spans own their substrings: 今年截至今天 is not independent
     # 今年 + 今天.
     cue_text = without_titled_fiscal_years(query)
     unquoted = without_quoted_titles(query)
-    spans = []
+    spans, read = [], set()
     for pattern, source in (
         (_TO_DATE, cue_text),
         (_ROLLING, cue_text),
@@ -170,12 +174,11 @@ def relative_spans(query: str):
                 query, match
             ):
                 continue
-            if not any(
-                span.start() < match.end() and match.start() < span.end()
-                for span in spans
-            ):
+            characters = range(*match.span())
+            if read.isdisjoint(characters):
+                read.update(characters)
                 spans.append(match)
-    return sorted(spans, key=lambda match: match.start())
+    return tuple(sorted(spans, key=lambda match: match.start()))
 
 
 def _relative_matches(query: str):

@@ -288,6 +288,39 @@ class CatalogPresentationTests(unittest.TestCase):
             )
             self.assertNotIn("summary", public)
 
+    def test_declared_netcdf_beats_a_topic_match_in_another_format(self):
+        row = _record(1, "estuary")
+        row.update(title="Estuary", notes="")
+        row["resources"] = [
+            {
+                "id": "a",
+                "format": "PDF",
+                "name": "guide",
+                "description": "Salinity methods",
+            },
+            {
+                "id": "b",
+                "format": "application/x-netcdf",
+                "name": "grid",
+                "description": "Daily readings",
+            },
+        ]
+        fixture = SealedCatalogFixture([row])
+        self.addCleanup(fixture.close)
+        bundle = fixture.bundle
+        key = row["id"]
+        card = catalog_card(
+            bundle.by_id[key],
+            bundle.condition_metadata[key],
+            1,
+            display=catalog_display_metadata(
+                fixture.path, fixture.manifest_sha256
+            )[key],
+            wanted_formats={"NC"},
+        )
+        descriptions = card["presentation"]["file_descriptions"]
+        self.assertEqual(["grid", "guide"], [f["name"] for f in descriptions])
+
     def test_file_name_ranges_cover_2018(self):
         low, high, _ = date_bounds("2018")
         for name in ("2015~2020.csv", "2015至2020.csv"):

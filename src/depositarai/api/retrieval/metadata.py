@@ -424,6 +424,21 @@ def _file_descriptions(
     return list(shown.values())
 
 
+def publisher_remarks(
+    document: Mapping[str, Any], metadata: Mapping[str, Any]
+):
+    """Return the card's remarks, or None when the notes take precedence."""
+    title = document["title"]
+    if _independent_text(
+        document["notes"], DISPLAY_STRING_LIMITS["notes"], title
+    ):
+        return None
+    remarks = _independent_text(
+        metadata.get("remarks"), DISPLAY_STRING_LIMITS["remarks"], title
+    )
+    return _ellipsize(remarks, MAX_SUMMARY_CHARS)
+
+
 def fallback(
     document: Mapping[str, Any],
     metadata: Mapping[str, Any],
@@ -436,13 +451,9 @@ def fallback(
 ):
     """Choose the first source, keeping file names beside their text."""
     title = document["title"]
-    if _independent_text(
-        document["notes"], DISPLAY_STRING_LIMITS["notes"], title
-    ):
+    remarks = publisher_remarks(document, metadata)
+    if remarks is None:
         return {}
-    remarks = _independent_text(
-        metadata.get("remarks"), DISPLAY_STRING_LIMITS["remarks"], title
-    )
     if process is None:
         process = _process_step(document, metadata)
     if remarks:

@@ -62,6 +62,24 @@ def test_civil_period(query, phrase, first, last):
     check_period(query, phrase, (first, last))
 
 
+@pytest.mark.parametrize(
+    ("query", "first", "last"),
+    [
+        ("2021年4月到6月", "2021-04", "2021-06"),
+        ("2021-04至6月", "2021-04", "2021-06"),
+        ("2021年4月1日到6月3日", "2021-04-01", "2021-06-03"),
+        ("2021年4月2日到6月", "2021-04-02", "2021-06"),
+    ],
+)
+def test_shared_year_months_give_the_same_coverage_as_the_search(
+    query, first, last
+):
+    check_period(query, query, (first, last))
+    assert stated_civil_periods(query) == {
+        (date_bounds(first)[0], date_bounds(last)[1])
+    }
+
+
 @pytest.mark.parametrize("ending", range(1, 32))
 @pytest.mark.parametrize("sentence", ["{}的水質", "Water quality in {}"])
 def test_month_or_invalid_date(ending, sentence):

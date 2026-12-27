@@ -90,6 +90,7 @@ class IndexBoundaryTests(unittest.TestCase):
                 "total": {"value": 1, "relation": "eq"},
                 "hits": [
                     {
+                        "_id": IDS[0],
                         "_index": INDEX,
                         "_score": 1.0,
                         "_source": self.source,
@@ -462,6 +463,11 @@ class IndexBoundaryTests(unittest.TestCase):
             self.assertRaises(ValueError),
         ):
             client.exact_recall("water", {})
+
+    def test_ranked_hit_must_use_the_id_that_the_index_filters(self):
+        self.response["hits"]["hits"][0]["_id"] = IDS[1]
+        with self.assertRaises(ValueError):
+            self.check_hits(self.response)
 
     def test_hit_identity_projection_and_acl_drift_are_rejected(self):
         for field, value in (

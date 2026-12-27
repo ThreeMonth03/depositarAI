@@ -89,3 +89,16 @@ class CueTests(unittest.TestCase):
         ):
             with self.subTest(query=query):
                 self.assertEqual(expected, cues.asks_file_contents(query))
+
+    def test_a_request_for_code_can_name_two_languages(self):
+        for query, expected in (
+            ("寫程式", True),
+            ("寫Python爬蟲程式", True),
+            ("用 pandas 寫一個 Python pandas 程式", True),
+            ("寫 Python pandas numpy 程式", False),
+            ("寫水質報告", False),
+            # Splitting the word in every way needs minutes for this input.
+            (f"用{'寫a' * 2_000}", False),
+        ):
+            with self.subTest(query=query[:40]):
+                self.assertEqual(expected, cues.requests_code(query))

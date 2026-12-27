@@ -97,7 +97,6 @@ from .wording import (
     INFORMAL_REGION,
     OF_THAT_YEAR,
     OPEN_SYMBOL,
-    PERIOD,
     THAT_YEAR,
     YEAR_PART,
     YEARLESS,
@@ -112,6 +111,7 @@ from .wording import (
     latest_words,
     lifted_fields,
     lifts_value,
+    periods,
     plain_forms,
     refusal,
     replaces_others,
@@ -461,7 +461,7 @@ def _civil_forms(text: str, context: dict[str, str] | None, year: str | None):
     # Without a year in force, a quarter is one of this year.
     parts = YEARLESS if year else YEAR_PART
     unquoted = "" if dated else without_titles(text)
-    period = PERIOD.search(unquoted)
+    period = next(periods(unquoted), None)
     for part in parts.finditer(unquoted):
         if period and period.end() <= part.start():
             continue
@@ -554,11 +554,11 @@ def _times(
     unquoted = cues._without_quoted_text(text)
     # 3 到 6 月 names months, but 三五年內 is an approximate duration.
     months = [match.span() for match in YEARLESS.finditer(unquoted)]
-    periods = [m.span() for m in PERIOD.finditer(unquoted)]
-    vague = [at for at in periods if APPROXIMATE.search(text[slice(*at)])]
+    ranges = [m.span() for m in periods(unquoted)]
+    vague = [at for at in ranges if APPROXIMATE.search(text[slice(*at)])]
     # The dashes of a named period are part of its name.
     for pattern in (_TO_DATE, _NAMED_RE):
-        periods.extend(m.span() for m in pattern.finditer(unquoted))
+        ranges.extend(m.span() for m in pattern.finditer(unquoted))
     counted = [
         (item.span[0], count.end())
         for item in dates
@@ -577,7 +577,7 @@ def _times(
     spans = [item.span for item in dates[MAX_MENTIONS:]]
     if calendar_text(text).reason in {"ambiguous_era", "invalid_date"}:
         spans += (m.span() for m in _date_matches(without_titles(text)))
-    return found + _without_values([*spans, *months, *periods], found)
+    return found + _without_values([*spans, *months, *ranges], found)
 
 
 def _without_values(
@@ -615,12 +615,14 @@ def _relative_periods(text: str, context: dict[str, str] | None):
     """Resolve the periods that have no single civil literal."""
     spans = relative_spans(text)
     for index, match in enumerate(spans):
-        # The resolver rejects 近三年以前, so it needs the words around it.
-        alone = list(text if index < MAX_MENTIONS else "")
-        for other in spans if alone else ():
-            if other is not match:
-                alone[slice(*other.span())] = " " * len(other[0])
-        bounds = _relative_bounds(match[0], context, "".join(alone))
+        bounds = ()
+        if index < MAX_MENTIONS:
+            # The resolver rejects 近三年以前, so it needs the words around it.
+            alone = list(text)
+            for other in spans:
+                if other is not match:
+                    alone[slice(*other.span())] = " " * len(other[0])
+            bounds = _relative_bounds(match[0], context, "".join(alone))
         start, end = match.span()
         if now := _year_to_present(text, match):
             start, end = len(_FROM_YEAR.sub("", text[:start])), now.end()
@@ -852,6 +854,5 @@ def _lists(text: str, operands: Sequence[Operand]):
 
 
 def _suffixes_together(text: str):
-    for _, mode, operand in map(suffix_operation, split_clauses(text)):
-        if mode == "all" and operand and not operand[1]:
-            yield from (value.lstrip(".") for value in operand[0])
+    for clause in split_clauses(text):
+        yield from (value.lstrip(".") for value in suffix_operation(clause))

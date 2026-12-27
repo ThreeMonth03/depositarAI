@@ -11,6 +11,7 @@ from typing import Any, Callable
 from asgiref.typing import ASGIReceiveCallable, HTTPScope, Scope
 from django.http import JsonResponse
 
+from depositarai.http_server import responses
 from depositarai.http_server.app_events import AppEventSink
 from depositarai.http_server.body import (
     BodyError,
@@ -24,7 +25,6 @@ from depositarai.http_server.request_audit import (
     adopt_authenticated_id,
     mark_refusal,
 )
-from depositarai.http_server.responses import Send, json_response, with_headers
 from depositarai.secrets import read_secret
 
 from .admission import REMAINING_MS_HEADER
@@ -62,8 +62,7 @@ def error_details(status: int, request_id: str, retry_after: int = 2):
     headers = {REQUEST_ID_HEADER: request_id, "Cache-Control": "no-store"}
     if status == 401:
         headers["WWW-Authenticate"] = "Bearer"
-    if status in (429, 503):
-        headers["Retry-After"] = str(retry_after)
+    headers.update(responses.retry_headers(status, retry_after))
     return (
         {
             "error": {"code": code, "message": message},
@@ -99,7 +98,7 @@ class BoundaryMiddleware:
         )
 
     async def __call__(
-        self, scope: Scope, receive: ASGIReceiveCallable, send: Send
+        self, scope: Scope, receive: ASGIReceiveCallable, send: responses.Send
     ):
         await self.audit(scope, receive, send)
 
@@ -131,9 +130,9 @@ class BoundaryMiddleware:
         async def reject(status: int):
             state = scope.get("state", {})
             data, headers = error_details(status, state["request_id"])
-            await json_response(data, status=status, headers=headers)(
-                scope, receive, send
-            )
+            await responses.json_response(
+                data, status=status, headers=headers
+            )(scope, receive, send)
 
         if ambiguous or scope.get("query_string"):
             return await reject(400)
@@ -163,7 +162,7 @@ class BoundaryMiddleware:
             await self.app(
                 scope,
                 replay_body(body, receive),
-                with_headers(send, _RESPONSE_HEADERS),
+                responses.with_headers(send, _RESPONSE_HEADERS),
             )
         return None
 

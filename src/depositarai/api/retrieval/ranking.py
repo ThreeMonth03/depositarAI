@@ -31,6 +31,11 @@ def ranking_calls(texts: Sequence[str]):
     return calls
 
 
+def score_order(scores: Sequence[float]):
+    """Break equal scores by the original retrieval position."""
+    return sorted(range(len(scores)), key=lambda i: (-scores[i], i))
+
+
 def merged_ranking(
     parts: Sequence[
         tuple[Sequence[int], Sequence[int], Sequence[float] | None]
@@ -56,7 +61,7 @@ def merged_ranking(
             raise ValueError("rankings without scores cannot be merged")
         for index, value in zip(indices, values, strict=True):
             scores[index] = value
-    return sorted(range(count), key=lambda i: (-scores[i], i)), scores
+    return score_order(scores), scores
 
 
 def score_bands(scores: Mapping[Candidate, float]) -> dict[Candidate, int]:

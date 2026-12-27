@@ -59,6 +59,7 @@ from .roles import (
 from .topic_text import (
     NAMED_ROLES,
     copied_in,
+    copy_key,
     named_in,
     without_conditions,
     without_name,
@@ -210,10 +211,17 @@ def _settled_roles(
             usable_roles[key] = role
             if role == "topic":
                 texts.append(mention.text)
-    for key, mention in slots.items():
-        if mention.field in {"formats", "extensions"} and (
-            "topic" in allowed_roles(mention, state)
-            and any(copied_in(mention, topic, texts, state.topic, inside=True))
+    files = [
+        (key, mention)
+        for key, mention in slots.items()
+        if mention.field in {"formats", "extensions"}
+        and "topic" in allowed_roles(mention, state)
+    ]
+    # Every copy of a name counts for the first mention of it.
+    first = {copy_key(mention): key for key, mention in reversed(files)}
+    for key, mention in files:
+        if first[copy_key(mention)] == key and any(
+            copied_in(mention, topic, texts, state.topic, inside=True)
         ):
             agrees = usable_roles.get(key, "topic") == "topic"
             usable_roles[key] = "topic" if agrees else "unsure"

@@ -582,6 +582,7 @@ def validate_hits(
         context = validate_resource_context(source.get("resource_context"))
         if (
             hit["_index"] != index
+            or hit.get("_id") != identifier
             or identifier in seen
             or identifier in excluded
             or source.get("url") != document["url"]

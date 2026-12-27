@@ -33,7 +33,9 @@ from .wording import BACK_LINK, RANGE_LINK, refusal
 
 # Adjacent cues can rule out a bare date without proving either endpoint.
 _BOUND_CLAUSE = re.compile(rf"{DATE_CLAUSE.pattern}|\n|\bbut\b|但是?", re.I)
-_PERIOD_REPLACEMENT_PREFIX = re.compile(rf"^{PERIOD_REPLACEMENT}\b\s*", re.I)
+_PERIOD_REPLACEMENT_PREFIX = re.compile(
+    rf"^(?:{PERIOD_REPLACEMENT}|only|just)\b\s*", re.I
+)
 # In 改成2018年的資料就好, the words behind the date add nothing to it.
 _NOTHING_ELSE = re.compile(
     r"\s*的?\s*(?:[資资]料|[數数][據据])?\s*(?:就(?:[好行]|可以))?[了吧]?"

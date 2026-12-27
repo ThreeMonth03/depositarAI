@@ -4,13 +4,17 @@ import asyncio
 import time
 from collections import Counter
 from contextlib import nullcontext
+from types import SimpleNamespace
 from unittest.mock import patch
 
+from depositarai.api.conversation import catalog_answers
 from depositarai.api.conversation.wire.condition_edits import (
     ConditionEditRequest,
 )
 from depositarai.api.conversation.wire.types import SearchState, TurnRequest
 from depositarai.api.shared.admission import FairQueue, ScoreCacheSessionKey
+from depositarai.api.shared.catalog import clear, lookups, public_keys
+from depositarai.api.shared.catalog_limits import MAX_PUBLIC_KEYS
 from depositarai.catalog import embedding
 from tests.api.retrieval.test_choice_search import (
     MAP,
@@ -42,6 +46,175 @@ COLUMNS = (
 
 def ids(reply):
     return [card.dataset_id for card in reply.search.cards]
+
+
+class FileReferenceTests(SealedSearch):
+    def setUp(self):
+        super().setUp()
+        self.addCleanup(clear)
+        self.runner = self.enterContext(asyncio.Runner())
+        self.filename = "Tide_gauge_2019_v2.csv"
+        self.chinese = "施工檢查表_112年7月.pdf"
+        names = [
+            ["shared.csv", "shared.csv", "unknown.abc", "folder/a.csv"],
+            [self.filename, "SHARED.CSV", "臺南.csv", "pair.csv"],
+            [self.chinese, "shared.csv", "pair.csv"],
+            [],
+        ]
+        self.publish(
+            {
+                f"station-{n}": {
+                    "title": self.filename if n == 0 else f"Station {n}",
+                    "resources": [
+                        {"name": name, "format": "CSV"}
+                        for name in [*files, "common.csv"]
+                    ],
+                }
+                for n, files in enumerate(names)
+            }
+        )
+        self.owners = list(self.engine.search.facets.bundle.by_id)
+        public_keys(self.settings)
+
+    def reference(self, query):
+        return self.runner.run(catalog_answers.reference(self.settings, query))
+
+    def test_filename_wins_over_title_without_interpreting_dates(self):
+        for query, owner in (
+            (self.filename, self.owners[1]),
+            ('  "TIDE_GAUGE_2019_V2.CSV"  ', self.owners[1]),
+            (f"「{self.chinese}」", self.owners[2]),
+            ("台南．ＣＳＶ", self.owners[1]),
+        ):
+            with self.subTest(query):
+                self.backend.calls.clear()
+                reply = self.runner.run(
+                    self.engine.turn(TurnRequest(query=query), "test")
+                )
+                self.assertEqual("ok", reply.status)
+                self.assertEqual(owner, ids(reply)[0])
+                self.assertIsNone(reply.state.time)
+                self.assertIsNone(reply.state.formats)
+                self.assertNotIn(
+                    "conversation_plan", [op for op, *_ in self.backend.calls]
+                )
+
+    def test_count_follows_a_filename_to_its_new_owner(self):
+        self.backend.plan = {"kind": "count"}
+        question = TurnRequest(
+            query="How many of these are there?",
+            state=SearchState(topic=self.filename),
+        )
+        count = self.runner.run(self.engine.turn(question, "count"))
+        self.assertIn("1 dataset matches", count.message)
+        selection = count.count_selection
+        opening = ConditionEditRequest(
+            state=question.state,
+            edit={"op": "restore", "state": selection.scope},
+            count_selection=selection,
+        )
+        self.publish(
+            {
+                "station-0": {
+                    "resources": [{"name": self.filename, "format": "CSV"}],
+                },
+                "station-1": {},
+            }
+        )
+        page = self.runner.run(self.engine.turn(opening, "page"))
+        self.assertEqual([self.owners[0]], ids(page))
+        self.assertEqual(count.message, page.followup_notice)
+
+        self.publish({"station-0": {}, "station-1": {}})
+        missing = self.runner.run(self.engine.turn(opening, "missing"))
+        self.assertIsNone(missing.search)
+        self.assertEqual("clarification_required", missing.status)
+        self.assertIn("no longer in the catalog", missing.message)
+        chinese = selection.model_copy(update={"lang": 0})
+        retry = opening.model_copy(update={"count_selection": chinese})
+        missing = self.runner.run(self.engine.turn(retry, "missing"))
+        self.assertIsNone(missing.search)
+        self.assertIn("目錄裡已經沒有", missing.message)
+
+    def test_load_more_keeps_filename_owners_ahead_of_titles(self):
+        for query, owners in (
+            (self.filename, self.owners[1:2]),
+            ("pair.csv", self.owners[1:3]),
+        ):
+            with self.subTest(query=query):
+                first = self.runner.run(
+                    self.engine.turn(TurnRequest(query=query, top_k=1), "one")
+                )
+                self.assertIn(ids(first)[0], owners)
+                more = self.runner.run(
+                    self.engine.turn(
+                        ConditionEditRequest(
+                            edit={"op": "repeat"},
+                            state=first.state,
+                            retrieval_text=first.retrieval_text,
+                            previous_message=query,
+                            previous_dataset_ids=ids(first),
+                            top_k=4,
+                        ),
+                        "more",
+                    )
+                )
+                self.assertCountEqual(owners, ids(more)[: len(owners)])
+
+    def test_two_owners_lead_the_same_reply(self):
+        reply = self.runner.run(
+            self.engine.turn(TurnRequest(query="pair.csv"), "test")
+        )
+        self.assertEqual("ok", reply.status)
+        self.assertCountEqual(self.owners[1:3], ids(reply)[:2])
+
+    def test_shared_names_count_distinct_owners_before_withdrawals(self):
+        self.assertNotIn("common.csv", lookups(self.settings).files)
+        self.assertEqual(
+            tuple(self.owners[:MAX_PUBLIC_KEYS]), self.reference("shared.csv")
+        )
+        self.assertEqual((), self.reference("common.csv"))
+        with patch.object(
+            catalog_answers,
+            "withdrawals",
+            return_value=SimpleNamespace(ids={self.owners[1]}),
+        ):
+            self.assertEqual((), self.reference(self.filename))
+            self.assertEqual(
+                (self.owners[0], self.owners[2]), self.reference("shared.csv")
+            )
+            self.assertEqual((), self.reference("common.csv"))
+
+    def test_only_the_whole_known_name_resolves(self):
+        for query in (
+            "find " + self.filename,
+            self.filename + " please",
+            f"「{self.chinese}」 資料",
+            "unknown.abc",
+            "folder/a.csv",
+            "a.csv",
+            "missing.csv",
+            "station-0",
+        ):
+            with self.subTest(query):
+                self.assertEqual((), self.reference(query))
+
+    def test_full_queue_still_searches_plainly(self):
+        self.engine.slots = FairQueue(waiting=0)
+
+        async def search():
+            async with self.engine.slots.claim("holder"):
+                return await self.engine.turn(
+                    TurnRequest(query=self.filename), "test", "guest"
+                )
+
+        reply = self.runner.run(search())
+        self.assertEqual("degraded", reply.status)
+        self.assertEqual(self.filename, reply.state.topic)
+        self.assertEqual(
+            ["scope", "retrieve"], [op for op, *_ in self.backend.calls]
+        )
+        self.assertNotIn("exact_ids", self.backend.calls[-1][1])
 
 
 class SearchWorkTests(SealedSearch):

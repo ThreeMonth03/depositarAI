@@ -227,6 +227,18 @@ class ConditionTieTests(unittest.TestCase):
         self.assertEqual(result(3, 1.0)["dataset_id"], ids[1])
         self.assertEqual(exact, ids[2:])
 
+    def test_reserved_map_match_already_represents_the_other_group(self):
+        exact = [result(i, 1.0)["dataset_id"] for i in (3, 4)]
+        page, ids = _page(
+            [4.0, 2.0, -15.0],
+            size=2,
+            states=["unknown", "match", "match"],
+            place="county:63000",
+            exact=exact,
+        )
+        self.assertEqual([result(1, 1.0)["dataset_id"], exact[0]], ids)
+        self.assertEqual(1, page["condition_counts"]["unknown"])
+
     def test_a_map_keeps_both_groups_when_the_page_has_room(self):
         rows = [{"dataset_id": key} for key in "abc"]
         parts = {
@@ -1205,23 +1217,20 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(IDS[1::-1], [c.dataset_id for c in search.cards])
         self.assertEqual([1.0, -15.0], search.rerank_scores)
 
-    def fused_pool(
-        self, count: int, scores: Mapping[int, float], query: str = "氣候"
-    ):
-        """Retrieve up to *count* rows in fused order, as many as asked.
+    def fused_pool(self, scores: Mapping[int, float]):
+        """Return the requested prefix of 45 rows in fused order.
 
         :param scores: the reranker score of each row, by its 1-based rank
             in fused order; other rows score -9.
         """
         rows = []
-        for index in range(1, count + 1):
-            row = report(query, count=1)["results"][0]
+        for index in range(1, 46):
+            row = result(1, 1.0 / index)
             row.update(
                 dataset_id=f"00000000-0000-4000-8000-{index:012d}",
                 name=f"pool-{index}",
                 url=f"https://data.depositar.io/dataset/pool-{index}",
                 title=f"Fused rank {index}",
-                rank_fusion_score=1.0 / index,
             )
             rows.append(row)
         original = type(self.backend).call.__get__(self.backend)
@@ -1231,7 +1240,9 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
         ):
             if operation == "retrieve":
                 self.backend.calls.append((operation, payload, timeout))
-                retrieval = report(query, conditions=payload["conditions"])
+                retrieval = report(
+                    payload["query"], conditions=payload["conditions"]
+                )
                 retrieval["results"] = rows[: payload["top_k"]]
                 return copy.deepcopy(retrieval)
             value = await original(operation, payload, timeout)
@@ -1255,12 +1266,13 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
             self.backend,
             dataclasses.replace(self.settings, rerank_candidates=20),
         )
-        ids = self.fused_pool(45, {31: 4.0})
+        ids = self.fused_pool({31: 4.0})
         self.backend.states = {
             key: "unknown" if index < 5 else "match"
             for index, key in enumerate(ids[:40])
         }
         result = await self.search(top_k=5, conditions=CSV)
+        self.assertEqual("ok", result["status"], result["warnings"])
         retrieve, states = self.backend.calls[0], self.backend.calls[1]
         self.assertEqual(40, retrieve[1]["top_k"])
         self.assertEqual(ids[:40], states[1]["ids"])
@@ -1296,7 +1308,7 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
                     self.backend,
                     dataclasses.replace(self.settings, rerank_candidates=20),
                 )
-                ids = self.fused_pool(45, {})
+                ids = self.fused_pool({})
                 pooled = self.backend.call
                 clock, delays = [0.0], iter(durations)
 
@@ -1325,7 +1337,7 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
                     )
 
     async def test_without_ranking_the_fused_order_keeps_its_bound(self):
-        ids = self.fused_pool(45, {31: 4.0})
+        ids = self.fused_pool({31: 4.0})
         self.backend.rerank = BackendFailure("private")
         result = await self.search(top_k=5)
         self.assertEqual(20, self.backend.calls[0][1]["top_k"])

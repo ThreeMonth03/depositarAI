@@ -14,7 +14,10 @@ import httpx
 from depositarai.api.conversation import app as conversation_app
 from depositarai.api.conversation.app import create_app
 from depositarai.api.conversation.overview.reply import OverviewEngine
-from depositarai.api.conversation.wire.public_replies import OverviewRequest
+from depositarai.api.conversation.wire.public_replies import (
+    OverviewRequest,
+    OverviewResponse,
+)
 from depositarai.api.shared.admission import Busy, FairQueue
 from depositarai.api.shared.config import Settings
 from depositarai.api.shared.middleware import BoundaryMiddleware
@@ -26,6 +29,19 @@ from tests.support.dataset_fixtures import (
     ConversationFixture,
     ConversationHTTPFixture,
 )
+
+
+def test_unavailable_overview_keeps_reply_and_retry_hint():
+    reply = OverviewResponse(
+        status="unavailable",
+        sentences=[],
+        revision="a" * 40,
+        timing_ms={"total": 0},
+    )
+    response = conversation_app._respond(reply, {})
+    assert response.status_code == 503
+    assert response.data["status"] == "unavailable"
+    assert response.headers["Retry-After"] == "2"
 
 
 class ConversationBoundaryTests(unittest.TestCase):
@@ -207,6 +223,7 @@ class ConversationBoundaryTests(unittest.TestCase):
             ):
                 response = self.fixture.turn(state={"topic": "河川"})
             self.assertEqual(response.status_code, 503)
+            self.assertEqual(response.headers.get_list("retry-after"), ["2"])
             self.assertEqual(response.json()["state"]["topic"], "河川")
             self.assertNotIn("PRIVATE", response.text)
             self.assertEqual(
@@ -988,10 +1005,14 @@ class WorkflowAdmissionHTTPTests(unittest.IsolatedAsyncioTestCase):
         private = self.queued("f" * 64)
         await self.waiting(4)
         self.release.set()
+        # The first public waiter runs before the private one. Start
+        # checking the private reply only after its predecessors finish.
+        for request in (holder, waiting[0]):
+            self.assertEqual((await request).status_code, 200)
         response = await asyncio.wait_for(private, 2)
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["status"], "ok")
-        for request in (holder, *waiting):
+        for request in waiting[1:]:
             self.assertEqual(
                 (await asyncio.wait_for(request, 2)).status_code, 200
             )
@@ -1316,7 +1337,9 @@ class WorkflowAdmissionHTTPTests(unittest.IsolatedAsyncioTestCase):
     async def test_failed_turn_releases_capacity_for_readiness(self):
         self.backend.fail = "scope"
         with self.assertLogs("depositarai.api.conversation", level="WARNING"):
-            self.assertEqual((await self.turn()).status_code, 503)
+            failed = await self.turn()
+            self.assertEqual(failed.status_code, 503)
+            self.assertEqual(failed.headers.get_list("retry-after"), ["2"])
         self.backend.fail = None
         self.assertEqual((await self.client.get("/readyz")).status_code, 200)
 

@@ -7,7 +7,6 @@ For one record, rank its files by the question before offering evidence.
 import asyncio
 import contextlib
 import re
-import unicodedata
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
@@ -32,6 +31,8 @@ from depositarai.api.retrieval.schemas import (
 from depositarai.api.shared.answer_model import ReplyError, ask
 from depositarai.api.shared.catalog import (
     catalog_display_metadata,
+    filename,
+    lookups,
     public_keys,
     sealed_bundle,
     withdrawals,
@@ -64,6 +65,7 @@ from .dates.time import (
     relative_literals,
     resolve_relative,
 )
+from .file_versions import filename_version
 from .format_wording import stated_formats
 from .turn.wording import names_choice
 from .wire.notice_codes import coded
@@ -73,18 +75,6 @@ from .wire.types import SearchState, ShownRecord, TurnRequest
 MAX_EVIDENCE = 12
 MAX_CITATIONS = 8
 UNNAMED = "目錄未標示名稱"
-_DATE = re.compile(
-    r"(?<!\d)(?P<year>(?:19|20)\d{2})"
-    r"(?P<sep>[-_./年])?(?P<month>0?[1-9]|1[0-2])"
-    r"(?:(?(sep)[-_./月])(?P<day>0[1-9]|[12]\d|3[01])日?)?"
-    r"(?!\d|[-_./月]\d{1,2}(?!\d))",
-    re.I,
-)
-_TAG = re.compile(
-    r"(?<![a-z0-9])(?:v(?:er(?:sion)?)?|rev(?:ision)?|release)[-_ .]*"
-    r"(?P<tag>\d{1,3}(?:\.\d{1,4}){0,3}[a-z]?)(?![a-z0-9])",
-    re.I,
-)
 _LEADING_LABEL = re.compile(r"^(?:\[([^]\n]+)\]|\(([^)\n]+)\)|【([^】\n]+)】)")
 
 FieldName = Literal[
@@ -207,6 +197,15 @@ async def _public_keys(settings: Settings, message: str):
 
 async def reference(settings: Settings, message: str):
     """Resolve a complete reference before interpreting its metadata."""
+    if name := filename(message):
+        try:
+            index = await asyncio.to_thread(lookups, settings)
+            withdrawn = withdrawals(settings).ids
+        except (BundleError, EligibilityError, OSError):
+            return ()
+        return tuple(
+            key for key in index.files.get(name, ()) if key not in withdrawn
+        )
     if not (kind := reference_kind(message)):
         return ()
     keys = await _public_keys(settings, message)
@@ -231,9 +230,11 @@ async def named(settings: Settings, message: str):
 async def looked_up(
     settings: Settings, message: str | None, shown: Sequence[str]
 ):
-    """Return the shown datasets that the visitor asked for by their ID."""
+    """Repeat a complete filename or a public key that led the page."""
     if not message or not shown:
         return []
+    if filename(message):
+        return list(await reference(settings, message))
     keys = await _public_keys(settings, message)
     found = dict.fromkeys(key.dataset_id for key in keys)
     found = [key for key in found if key in shown]
@@ -244,31 +245,6 @@ async def looked_up(
 
 def _compact(value: object, limit: int):
     return " ".join(value.split())[:limit] if isinstance(value, str) else ""
-
-
-def _valid_date(match: re.Match[str]):
-    year, month, day = (
-        int(match[key] or 1) for key in ("year", "month", "day")
-    )
-    try:
-        value = date(year, month, day).isoformat()
-    except ValueError:
-        return None
-    return value if match["day"] else value[:7]
-
-
-def filename_version(name: str, legacy_date: str | None = None):
-    """Read filename labels separately from resource timestamps."""
-    normalized = unicodedata.normalize("NFKC", name)
-    dates = {
-        value for m in _DATE.finditer(normalized) if (value := _valid_date(m))
-    }
-    tag = _TAG.search(normalized)
-    version = next(iter(dates)) if len(dates) == 1 else None
-    if not dates:
-        version = legacy_date
-    family = catalog_comparison_key(_TAG.sub("", _DATE.sub("", normalized)))
-    return version, tag["tag"] if tag else None, family
 
 
 def _resource(

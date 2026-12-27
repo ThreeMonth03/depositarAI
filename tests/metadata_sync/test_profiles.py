@@ -6,7 +6,7 @@ from __future__ import annotations
 import json
 from copy import deepcopy
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from depositarai.operations.metadata_sync import (
     profiles,
@@ -44,14 +44,13 @@ class ProfilesTests(SyncFixture):
                 self.assertEqual([], list(self.cache.iterdir()))
                 self.assertEqual([], self.calls)
 
-    def test_twenty_files_reach_profile_validation_before_download(self):
-        files = [self.root / str(n) for n in range(21)]
-        with self.assertRaisesRegex(storage.SyncError, "profile_files"):
-            self.sync(selection=ProfileSelection(profile_files=files))
-        with self.assertRaisesRegex(
-            ValueError, "^document_enrichment_profile_invalid$"
+    def test_invalid_set_is_refused_before_reading_files(self):
+        with (
+            patch("depositarai.operations.documents.sets.read") as read,
+            self.assertRaisesRegex(storage.SyncError, "profile_set"),
         ):
-            self.sync(selection=ProfileSelection(profile_files=files[:20]))
+            self.sync(selection=ProfileSelection(profile_set=[self.root]))
+        read.assert_not_called()
         self.assertEqual([], self.calls)
         self.assertEqual([], list(self.cache.iterdir()))
 

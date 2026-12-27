@@ -6,12 +6,14 @@ from functools import lru_cache
 
 from depositarai.api.conversation import cues
 from depositarai.api.conversation.dates.calendar_eras import number
+from depositarai.api.conversation.dates.civil_dates import stated_years
 from depositarai.api.conversation.format_wording import (
     _exclusion_clauses,
     _mask_spans,
 )
 from depositarai.catalog import spatial
 from depositarai.catalog.formats import EXTENSION_FORMATS
+from depositarai.catalog.names import one_of
 from depositarai.catalog.regions import (
     lookup_query_place,
     shared_place_names,
@@ -50,6 +52,7 @@ _PREFIX = re.compile(
 )
 _CLAUSE_SEPARATOR = r",，。！？?!;；:"
 _CLAUSE_BREAK = re.compile(rf"[{_CLAUSE_SEPARATOR}]")
+_REREAD_REGIONS = 12
 _YEAR = re.compile(r"(?:民國\s*)?\d{2,4}\s*年\s*的?\s*")
 _FILE_FORMATS = frozenset((*FORMATS, *EXTENSION_FORMATS.values()))
 _AREA_PARENS = re.compile(r"[（(]([^）)]+)[）)]")
@@ -64,8 +67,10 @@ _NEAREST_FEATURE = re.compile(
     r"|[車车]站|公[園园]|[碼码][頭头])"
 )
 _DISTANCE_FROM = re.compile(r"^(?:距[離离]|[離离]|距)\s*")
+# A long quotation is a run of spaces here, so the run is read once.
 _EN_NEAR = re.compile(
-    r"\b(?:near|nearby|around)\s+([\w -]+?)(?=\s+(?:for|with|about)\b|$)",
+    r"\b(?:near|nearby|around)(?:\s++(?=\S)|\s)([\w -]+?)"
+    r"(?=\s+(?:for|with|about)\b|$)",
     re.I,
 )
 _EN_NEAR_PLACE = re.compile(
@@ -217,21 +222,15 @@ def _turn_place_names():
         name for code, (name, _) in spatial.areas().items() if len(code) == 8
     }
     towns |= {name.replace("臺", "台") for name in towns}
-    names = "|".join(map(re.escape, sorted(towns, key=lambda n: (-len(n), n))))
-    shared = "|".join(
-        map(
-            re.escape, sorted(shared_place_names(), key=lambda n: (-len(n), n))
-        )
-    )
     stems = _town_aliases().keys()
-    aliases = "|".join(sorted(stems | {s.replace("臺", "台") for s in stems}))
+    aliases = stems | {name.replace("臺", "台") for name in stems}
     return re.compile(
-        rf"(?P<town>(?:{cues._KNOWN_PLACE})?(?:{names}))(?!域|間|间|段)|"
+        rf"(?P<town>(?:{cues._KNOWN_PLACE})?{one_of(towns)})(?!域|間|间|段)|"
         rf"(?P<region>{english_regions.TAIWAN_REGION.pattern}|"
         rf"{cues.CHINESE_REGIONS})|"
         rf"(?P<english>{cues._ENGLISH_PLACE.pattern})|{cues._KNOWN_PLACE}|"
-        rf"(?:{shared})(?=的|{_NEAR})|"
-        rf"(?:{aliases})(?=$|[\s、的]|附近|一[帶带]|周[邊边]|"
+        rf"{one_of(shared_place_names())}(?=的|{_NEAR})|"
+        rf"{one_of(aliases)}(?=$|[\s、的]|附近|一[帶带]|周[邊边]|"
         rf"{place_names.HISTORICAL_SUFFIX})",
         re.I,
     )
@@ -345,18 +344,36 @@ _REGION_OR_COUNTY = re.compile(
 )
 
 
+def _regions_abroad(text: str, ends: Iterable[int]):
+    """Yield the end of each region with a foreign name in its clause."""
+    start = read = regions = 0
+    foreign = False
+    for end in ends:
+        *ended, clause = _CLAUSE_BREAK.split(text[read:end])
+        if ended:
+            start, regions = end - len(clause), 0
+        # The words after a foreign name can make it a part of another name.
+        # A long list of regions needs only the words after the last one.
+        if regions < _REREAD_REGIONS:
+            foreign, clause = False, text[start:end]
+        foreign = foreign or bool(place_names.foreign_areas(clause))
+        regions += 1
+        read = end
+        if foreign:
+            yield end
+
+
 def administrative_spans(text: str, *, record: bool):
     """Read known areas without treating a quoted name as a search filter."""
     # Full town names already come from the gazetteer trie. Avoid running
     # the turn's large pattern for every character of a publisher's notes.
-    for match in _REGION_OR_COUNTY.finditer(text):
+    found = [*_REGION_OR_COUNTY.finditer(text)]
+    abroad = {*_regions_abroad(text, (m.end() for m in found if m["region"]))}
+    for match in found:
         word = match[0]
         if match["region"]:
             name = english_regions.stated_region_name(word)
-            clause = _CLAUSE_BREAK.split(text[: match.end()])[-1]
-            if name in spatial.regions() and not place_names.foreign_areas(
-                clause
-            ):
+            if name in spatial.regions() and match.end() not in abroad:
                 yield *match.span(), "region", (name,)
         elif codes := _english_admin(word):
             kind = "county" if len(codes[0]) == 5 else "town"
@@ -393,8 +410,7 @@ def _nearest(text: str):
             yield cue, start, anchor + "附近"
     for cue in _EN_NEAREST.finditer(masked):
         nearby = "near" + masked[cue.end() :]
-        match = _EN_NEAR.match(nearby) or _EN_NEAR_PLACE.match(nearby)
-        if match and _english_admin(match[1]):
+        if (word := _near_place(nearby)) and _english_admin(word):
             yield cue, cue.start(), "near"
 
 
@@ -407,7 +423,7 @@ def _nearest_as_nearby(text: str):
 
 
 def _foreign_qualifies_place(tail: str):
-    tail = tail.lstrip(" ,，")
+    tail = re.sub(r"^(?:in\s+)?the\s+", "", tail.lstrip(" ,，"), flags=re.I)
     if qualifier := _AREA_PARENS.match(tail):
         return bool(cues.stated_foreign_places(qualifier[1]))
     return place_names.foreign_starts_at(tail)
@@ -416,14 +432,23 @@ def _foreign_qualifies_place(tail: str):
 def _near_place(text: str):
     if match := _NEAR_BEFORE.search(text):
         return _place_prefix(match["prefix"])
-    # Apply an English cue only when its full anchored location phrase agrees.
-    if match := _EN_NEAR.search(text):
-        return match[1]
-    if match := _EN_NEAR_PLACE.search(text):
-        if _foreign_qualifies_place(text[match.end() :]):
-            return text[match.start(1) :]
-        return match[1]
-    return None
+    phrase = _EN_NEAR.search(text)
+    named = _EN_NEAR_PLACE.search(text)
+    if not named or (phrase and phrase.start() < named.start()):
+        return phrase[1] if phrase else None
+    tail = text[named.end() :]
+    if _foreign_qualifies_place(tail):
+        return text[named.start(1) :]
+    # In "near Taipei in 2021" the year is a separate condition. Keep
+    # longer anchors such as Taipei Station and foreign qualifiers whole.
+    if phrase and phrase.end() > named.end():
+        rest = text[named.end() : phrase.end()]
+        rest = re.sub(r"^\s+in\s+", "", rest, flags=re.I)
+        if rest.upper() not in _FILE_FORMATS and not any(
+            match[0] == rest for match, _ in stated_years(rest)
+        ):
+            return phrase[1]
+    return named[1]
 
 
 def _query_area_codes(name: str) -> tuple[str, ...]:

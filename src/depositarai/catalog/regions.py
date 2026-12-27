@@ -480,7 +480,7 @@ def with_traditional_names(text: str) -> str:
 
     Every character keeps its position.
     """
-    if not any(ord(char) in _TRADITIONAL for char in text):
+    if _TRADITIONAL.keys().isdisjoint(map(ord, text)):
         return text
     return _names_in_both_scripts().sub(
         lambda match: match[0].translate(_TRADITIONAL), text

@@ -1,11 +1,16 @@
 """Keep a conversation's query data no longer than the conversation."""
 
+import asyncio
+import gc
+import time
+import weakref
 from types import SimpleNamespace
 
 import pytest
 
 from depositarai.api.shared import admission, session_cache
 from depositarai.api.shared.admission import ScoreCacheSessionKey
+from depositarai.api.shared.stages import StageTrace, current_trace
 
 A, B, C = (ScoreCacheSessionKey(key, 60_000) for key in "abc")
 
@@ -19,17 +24,20 @@ class Clock:
     def time(self):
         return self.now
 
-    def call_later(self, delay, call, *args):
+    def call_later(self, delay, call, *args, context=None):
         name, due = object(), self.now + delay
-        self.timers[name] = due, call, args
+        self.timers[name] = due, context, call, args
         return SimpleNamespace(cancel=lambda: self.timers.pop(name))
 
     def move(self, now):
         self.now = now
-        for name, (due, call, args) in list(self.timers.items()):
+        for name, (due, context, call, args) in list(self.timers.items()):
             if due <= now:
                 del self.timers[name]
-                call(*args)
+                if context is None:
+                    call(*args)
+                else:
+                    context.run(call, *args)
 
 
 @pytest.fixture
@@ -47,6 +55,23 @@ def clock(monkeypatch):
 def keep(cache, session, value, kind="score"):
     key = session and session.key
     cache.put(kind, session, {(key, 1): value})
+
+
+def test_expiry_does_not_keep_the_stage_trace():
+    async def check():
+        cache = session_cache.SessionCache()
+        session = ScoreCacheSessionKey("a", int(time.time() * 1000) + 60_000)
+        token = current_trace.set(StageTrace())
+        trace = weakref.ref(current_trace.get())
+        try:
+            keep(cache, session, "kept")
+        finally:
+            current_trace.reset(token)
+        gc.collect()
+        assert cache.get("score", ("a", 1)) == "kept"
+        assert trace() is None
+
+    asyncio.run(check())
 
 
 def test_a_value_ends_with_its_session(clock):

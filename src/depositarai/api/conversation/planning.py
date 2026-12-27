@@ -24,7 +24,7 @@ from depositarai.api.shared.backend_contract import before_deadline
 from depositarai.api.shared.dates import Interval
 from depositarai.api.shared.model_calls import planner_attempt
 from depositarai.api.shared.stages import Action, record_planning, stage_status
-from depositarai.catalog.choices import CHOICES, Choice
+from depositarai.catalog.choices import CATALOG_FIELDS, CHOICES, Choice
 from depositarai.catalog.policy import catalog_label
 from depositarai.catalog.search_terms import (
     _DATA_NOUN,
@@ -55,7 +55,7 @@ from .message import Judged, MessageReading, rejected
 from .notices import area_label, omitted_notice
 from .places.matching import stated_places
 from .translation import needs_translation
-from .turn.apply import apply_roles
+from .turn.apply import apply_roles, as_browse
 from .turn.ask import (
     PlannerRequest,
     Reading,
@@ -82,7 +82,13 @@ from .turn.roles import (
 from .turn.wording import refusal
 from .wire.public_replies import MESSAGES
 from .wire.turn_replies import TurnResponse
-from .wire.types import SearchState, ShownRecord, TurnRequest
+from .wire.types import (
+    PLACE_FIELDS,
+    CountSelection,
+    SearchState,
+    ShownRecord,
+    TurnRequest,
+)
 
 LOGGER = logging.getLogger(__name__)
 # One planner generation; well under the turn deadline.
@@ -484,7 +490,14 @@ def _missing_subject(query: str, read: MessageReading, topic: str):
         if all(item.cue == "together" for item in read.condition_mentions):
             return False
     words = _unquoted(own_words(query, read.condition_mentions))
-    words = cues.without_number_question(words.replace("幾筆", " "))
+    # Removing the condition can leave a gap before the dataset noun.
+    # Keep 個 in subjects such as 個人所得 and 個案研究.
+    words = re.sub(
+        r"幾筆|(?:有)?(?:幾|多少)\s*[個个筆笔](?=\s*(?:資料集?|是|\W|$))",
+        " ",
+        words,
+    )
+    words = cues.without_number_question(words)
     return says_more(_WHOLE_CATALOG.sub("", words), _unquoted(topic), ())
 
 
@@ -768,6 +781,21 @@ def _basis(
     return ("，", ", ")[lang].join(dict.fromkeys(parts))
 
 
+def _visible_scope(scope: SearchState, within: SearchState | None):
+    """An intersection can open only if every filter fits on the page."""
+    if within is None:
+        return scope
+    fields = ("time", "formats", "extensions", "place", *CATALOG_FIELDS)
+    if any(
+        getattr(scope, field) and getattr(within, field) for field in fields
+    ):
+        return None
+    inherited = within.model_dump(exclude_none=True, include=set(fields))
+    if within.place:
+        inherited.update(within.model_dump(include=set(PLACE_FIELDS)))
+    return scope.updated(inherited)
+
+
 class CountCatalog(MessagePiece[PlannerDecision, TurnRequest]):
     """Say how many datasets match."""
 
@@ -807,7 +835,9 @@ class CountCatalog(MessagePiece[PlannerDecision, TurnRequest]):
                 reason="catalog_count",
             )
         try:
-            answer = await self._answer(turn, read, reply, scope, lang)
+            answer, selection = await self._answer(
+                turn, read, reply, scope, lang
+            )
         except EligibilityError:
             return "answered", turn.response(
                 "unavailable", _COUNT_UNAVAILABLE[lang], reason="catalog_count"
@@ -825,7 +855,11 @@ class CountCatalog(MessagePiece[PlannerDecision, TurnRequest]):
         )
         notices = [omitted_notice(rejected)] if rejected else []
         return "answered", turn.response(
-            "ok", answer, reason="catalog_count", notices=notices
+            "ok",
+            answer,
+            reason="catalog_count",
+            notices=notices,
+            count_selection=selection,
         )
 
     async def _answer(
@@ -839,6 +873,8 @@ class CountCatalog(MessagePiece[PlannerDecision, TurnRequest]):
         fields = [item.field for item in read.condition_mentions]
         record_planning("Check", {"action": Action.COUNT, "fields": fields})
         scope = count.filters
+        if is_area_preference(scope.place):
+            scope = scope.with_place(as_browse(scope).place)
         reference_ids = await catalog_answers.reference(
             turn.settings, scope.topic
         )
@@ -850,14 +886,15 @@ class CountCatalog(MessagePiece[PlannerDecision, TurnRequest]):
         if within and is_area_preference(within.place):
             within = within.with_place(None)
         states = (within, scope) if within else (scope,)
-        answer = await asyncio.to_thread(
+        basis = _basis(states, subject, lang)
+        answer, confirmed = await asyncio.to_thread(
             count_catalog,
             turn.settings,
             scope,
             subject,
             reply.kind,
             lang,
-            _basis(states, subject, lang),
+            basis,
             within=within,
         )
         if failed:
@@ -866,7 +903,17 @@ class CountCatalog(MessagePiece[PlannerDecision, TurnRequest]):
                 " Your words couldn't be translated this time, so only they"
                 " were counted.",
             )[lang]
-        return answer
+        visible = _visible_scope(scope, within)
+        if not confirmed or visible is None:
+            return answer, None
+        return answer, CountSelection(
+            scope=visible if visible.topic else as_browse(visible),
+            forms=list(forms),
+            reference=bool(reference_ids),
+            quoted=list(count.quoted),
+            basis=basis,
+            lang=lang,
+        )
 
 
 class AnswerAboutDataset(MessagePiece[Question, TurnRequest]):

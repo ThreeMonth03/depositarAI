@@ -21,6 +21,7 @@ from .turn_plan import PlaceEdit, TurnPlan, executed_plan
 from .types import (
     MAX_CONDITION_YEAR,
     MIN_CONDITION_YEAR,
+    CountSelection,
     DatasetId,
     InterfaceLocale,
     MapArea,
@@ -220,6 +221,7 @@ class ConditionEditRequest(StrictModel):
     locale: InterfaceLocale | None = OMITTED
     edit: ConditionEdit
     state: SearchState
+    count_selection: CountSelection | None = OMITTED
     retrieval_text: RetrievalText | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
@@ -257,12 +259,13 @@ class ConditionEditRequest(StrictModel):
     @model_validator(mode="after")
     def applicable_edit(self):
         edit = self.edit
+        if self.count_selection:
+            if not isinstance(edit, (RestoreCondition, RepeatCondition)):
+                raise ValueError("count selection needs a saved search")
+            if self.plan().apply(self.state) != self.count_selection.scope:
+                raise ValueError("count selection needs its saved search")
         if isinstance(edit, RestoreCondition):
-            if not self.state.has_search or not edit.state.has_search:
-                raise ValueError("restore requires two searches")
-            if self.previous_message or self.previous_dataset_ids:
-                raise ValueError("restore needs only the saved search")
-            return self
+            return self._restore(edit)
         if isinstance(edit, RepeatCondition):
             self.plan().apply(self.state)
             return self
@@ -277,6 +280,15 @@ class ConditionEditRequest(StrictModel):
         if edit.op == "add" and group == "time" and exists:
             raise ValueError("time already exists")
         self.plan().apply(self.state)
+        return self
+
+    def _restore(self, edit: RestoreCondition):
+        if not self.state.has_search and not self.count_selection:
+            raise ValueError("restore requires two searches")
+        if not edit.state.has_search:
+            raise ValueError("restore requires a saved search")
+        if self.previous_message or self.previous_dataset_ids:
+            raise ValueError("restore needs only the saved search")
         return self
 
     def plan(self) -> TurnPlan:

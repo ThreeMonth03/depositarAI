@@ -10,16 +10,19 @@ from collections.abc import Mapping
 from functools import lru_cache
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any
+from typing import Any, NamedTuple
 
 from depositarai import eligibility
 from depositarai.api.shared import setup_errors
 from depositarai.api.shared.identifiers import public_key_index
 from depositarai.catalog.bundle import CatalogBundle
+from depositarai.catalog.formats import EXTENSION_FORMATS
 from depositarai.catalog.layout import RESOURCE_CONTEXT_NAME
 from depositarai.catalog.manifest import verified_rows
 from depositarai.catalog.presentation import public_key
+from depositarai.catalog.search_terms import literal_text
 
+from .catalog_limits import MAX_PUBLIC_KEYS
 from .config import Settings
 
 _bundle_lock = threading.Lock()
@@ -94,18 +97,64 @@ def _file_texts(path: Path, manifest_sha256: str):
     )
 
 
+def filename(text: str):
+    """Return a complete basename with a known extension, or an empty key."""
+    name = literal_text(text)
+    if name[:1] + name[-1:] in ('""', "''", "“”", "‘’", "「」", "『』"):
+        name = name[1:-1].strip()
+    stem, _, suffix = name.rpartition(".")
+    if (
+        stem.strip()
+        and suffix in EXTENSION_FORMATS
+        and "/" not in name
+        and "\\" not in name
+    ):
+        return name
+    return ""
+
+
+def _file_index(rows: Mapping[str, Mapping[str, Any]]):
+    owners: dict[str, tuple[str, ...]] = {}
+    overflow: set[str] = set()
+    for identifier, row in rows.items():
+        for name, _ in row["resource_names"]:
+            key = filename(name)
+            if not key or key in overflow:
+                continue
+            previous = owners.get(key, ())
+            if identifier in previous:
+                continue
+            if len(previous) == MAX_PUBLIC_KEYS:
+                overflow.add(key)
+                del owners[key]
+            else:
+                owners[key] = (*previous, identifier)
+    return MappingProxyType(owners)
+
+
+class CatalogLookups(NamedTuple):
+    keys: Mapping[str, tuple[str, str] | None]
+    files: Mapping[str, tuple[str, ...]]
+
+
 @lru_cache(maxsize=1)
-def _public_keys(settings: Settings):
+def _lookups(settings: Settings):
     bundle = sealed_bundle(settings)
-    return public_key_index(
-        bundle.documents, bundle.identifiers, bundle.display
+    return CatalogLookups(
+        public_key_index(bundle.documents, bundle.identifiers, bundle.display),
+        _file_index(bundle.condition_metadata),
     )
+
+
+def lookups(settings: Settings):
+    """Share both indexes for the same verified release binding."""
+    with _public_key_lock:
+        return _lookups(settings)
 
 
 def public_keys(settings: Settings):
     """Index verified catalog identifiers once per release binding."""
-    with _public_key_lock:
-        return _public_keys(settings)
+    return lookups(settings).keys
 
 
 def card_citation(
@@ -150,6 +199,6 @@ def clear():
     with _file_lock:
         _file_texts.cache_clear()
     with _public_key_lock:
-        _public_keys.cache_clear()
+        _lookups.cache_clear()
     with _withdrawal_lock:
         _readers.clear()

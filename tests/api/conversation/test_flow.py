@@ -889,6 +889,20 @@ def test_replaced_judge_supplies_evidence_for_agents_and_privacy(opinion):
         assert not reply.log_without_question
 
 
+def test_file_question_in_distress_gets_only_help(monkeypatch):
+    monkeypatch.setattr(asyncio, "to_thread", in_memory)
+    backend = ConversationFixture()
+    backend.opinion = {"asks_for": "distress"}
+    engine = ConversationEngine(SETTINGS, backend)
+    request = TurnRequest(
+        query="這份資料有哪些欄位？", state={"topic": "潮位"}
+    )
+    reply = asyncio.run(engine.turn(request, "test"))
+    assert reply.reason == "distress"
+    assert reply.followup_notice is None
+    assert not reply.notices
+
+
 def test_search_words_do_not_change_the_topic_or_plan(monkeypatch):
     monkeypatch.setattr(asyncio, "to_thread", in_memory)
     backend = ConversationFixture()

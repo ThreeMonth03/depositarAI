@@ -25,7 +25,6 @@ from depositarai.extension import ToolError as KnownError
 from tests.support.dataset_fixtures import IDS, ConversationFixture
 
 HERE = __name__
-RELEASED = threading.Event()
 SETTINGS = Settings("a" * 40, "b" * 64, Path("/"), Path("/"))
 SHOWN = {"topic": "ponds"}
 CHOOSE = "conversation_choose_agent"
@@ -68,8 +67,11 @@ class Hanging(Tool):
     purpose = "Never return."
     seconds = 0.02
 
+    def __init__(self):
+        self.release = threading.Event()
+
     def run(self, _request):
-        RELEASED.wait(60)
+        self.release.wait(60)
 
 
 class Threads(Tool):
@@ -448,7 +450,7 @@ def test_a_tool_that_hangs_stops_no_search():
         site.agent = "search"
         assert site.ask().search
     finally:
-        RELEASED.set()
+        site.extensions.tools["hanging"].code.release.set()
 
 
 def test_the_longest_waits_leave_time_for_the_agent_and_the_search():
@@ -469,11 +471,10 @@ def test_after_a_long_wait_the_agent_leaves_time_for_the_search(monkeypatch):
     monkeypatch.setattr(context, "TURN_DEADLINE_S", short)
     monkeypatch.setattr(Hanging, "seconds", 30)
     site = Site({"uses": [{"tool": "hanging", "input": {}}]}, DONE)
-    RELEASED.clear()
     try:
         reply = site.ask()
     finally:
-        RELEASED.set()
+        site.extensions.tools["hanging"].code.release.set()
     assert (reply.status, reply.answer) == ("ok", None)
     assert reply.search
 

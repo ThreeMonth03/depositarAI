@@ -109,6 +109,9 @@ def _chinese_publisher(
 def _chinese_name(
     phrase: str, begin: int, end: int, names: Mapping[str, tuple[str, ...]]
 ):
+    known = _known_names(phrase, names)
+    if not known:
+        return None
     # Try the full label first. A space can separate a place or a
     # format from the publisher, but can also occur inside its name.
     for offset in (0, *(space.end() for space in re.finditer(r"\s+", phrase))):
@@ -122,7 +125,7 @@ def _chinese_name(
             continue
         part = re.sub(r"^由\s+", "由", part)
         candidate = Found((begin + offset, end), "other")
-        resolved = _publisher(part, candidate, names)
+        resolved = _publisher(part, candidate, known)
         if resolved.values:
             if offset and refusal(prefix, ""):
                 return resolved._replace(cue="undecided")
@@ -166,7 +169,8 @@ def _english_publisher(
         if len(values) == 1:
             return item._replace(field="publisher", values=values)
         return item
-    return _publisher(name, Found((start, limit), "other"), labels)
+    known = _known_names(name, labels)
+    return _publisher(name, Found((start, limit), "other"), known)
 
 
 def _longest_label(
@@ -184,12 +188,19 @@ def _longest_label(
     return None
 
 
-def _publisher(phrase: str, item: Found, names: Mapping[str, tuple[str, ...]]):
+def _known_names(phrase: str, names: Mapping[str, tuple[str, ...]]):
+    """Find the catalog names at the end of the phrase, the longest first."""
+    name = publisher_key(phrase.rstrip())
+    ends = (name[start:] for start in range(len(name)))
+    return {end: names[end] for end in ends if end in names}
+
+
+def _publisher(phrase: str, item: Found, known: Mapping[str, tuple[str, ...]]):
     """Keep the notice unless a whole name identifies one catalog value."""
     name = publisher_key(phrase.rstrip())
-    for start in range(len(name)):
-        if (values := names.get(name[start:])) is not None:
-            prefix = name[:start].removesuffix("由")
+    for end, values in known.items():
+        if name.endswith(end):
+            prefix = name.removesuffix(end).removesuffix("由")
             if len(values) != 1 or not _publisher_lead(prefix):
                 return item
             # 不要臺南市政府發布 includes the refusal in the notice span.

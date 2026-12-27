@@ -16,7 +16,12 @@ import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from functools import partial
-from http.client import HTTPConnection, HTTPMessage, HTTPSConnection
+from http.client import (
+    HTTPConnection,
+    HTTPMessage,
+    HTTPSConnection,
+    IncompleteRead,
+)
 from http.client import HTTPResponse as ClientResponse
 from ipaddress import IPv4Address
 from typing import IO, TYPE_CHECKING, Optional, Protocol, TypedDict
@@ -292,6 +297,8 @@ class UrllibTransport:
                 and not reply.length_matches()
             ):
                 raise ResponseLengthError("inconsistent response length")
+        except IncompleteRead:
+            raise ResponseLengthError("inconsistent response length") from None
         except socket.timeout:
             raise TimeoutError("Ollama transport deadline expired") from None
         else:

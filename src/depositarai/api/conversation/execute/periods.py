@@ -20,11 +20,15 @@ from depositarai.api.conversation.dates.calendar_eras import (
 )
 from depositarai.api.conversation.dates.civil_dates import stated_civil_periods
 from depositarai.api.conversation.dates.time import month_shift
+from depositarai.api.conversation.file_versions import filename_version
 from depositarai.api.conversation.turn.apply import as_browse
 from depositarai.api.conversation.wire.condition_edits import (
     ConditionEditRequest,
 )
-from depositarai.api.conversation.wire.types import SearchState, TurnRequest
+from depositarai.api.conversation.wire.types import (
+    SearchState,
+    TurnRequest,
+)
 from depositarai.api.retrieval.conditions import (
     executable_conditions,
     public_conditions,
@@ -155,7 +159,7 @@ def _edition(row: Resource):
         return row.family, row.version_tag, "version_tag"
     if match := _EDITION.search(row.name):
         return (
-            catalog_answers.filename_version(_EDITION.sub("", row.name))[2],
+            filename_version(_EDITION.sub("", row.name))[2],
             match[1] or match[2],
             "name",
         )
@@ -564,9 +568,9 @@ def _total(count: int, unknown: int, basis: str, lang: int):
 class CountTopic:
     """A verified reference or alternative spellings of a subject."""
 
-    forms: tuple[str, ...] = ()
-    reference_ids: tuple[str, ...] = ()
-    quoted: tuple[str, ...] = ()
+    forms: Sequence[str] = ()
+    reference_ids: Sequence[str] = ()
+    quoted: Sequence[str] = ()
 
     @cached_property
     def patterns(self):
@@ -600,10 +604,10 @@ def count_catalog(
         answer = _total(count, 0, basis, lang)
     else:
         candidates = _candidates(bundle, excluded, groups, topic)
-        answer = _summarize_count(bundle, candidates, kind, lang, basis)
+        answer, count = _summarize_count(bundle, candidates, kind, lang, basis)
     if withdrawals(settings).ids != excluded:
         raise EligibilityError("withdrawals changed during count")
-    return answer
+    return answer, count
 
 
 def _summarize_count(
@@ -625,7 +629,7 @@ def _summarize_count(
         answer += ("", " ")[lang] + _publishers(rows, lang)
     elif rows and kind == "years":
         answer += ("", " ")[lang] + _years(rows, lang)
-    return answer
+    return answer, len(rows)
 
 
 def browse_search(
@@ -634,6 +638,8 @@ def browse_search(
     state: SearchState,
     request_id: str,
     context: dict[str, str] | None,
+    topic: CountTopic | None = None,
+    totals: Counter[bool] | None = None,
 ):
     """Select matches first, then unconfirmed rows, newest in each group."""
     selection = _browse_selection(settings, state)
@@ -642,20 +648,21 @@ def browse_search(
     bundle, filters, excluded, groups = selection
     # Never turn a failed only filter into a list of the entire catalog.
     failed = filters.missing and not groups
-    candidates = () if failed else _candidates(bundle, excluded, groups)
+    if topic and filters.missing:
+        return None
+    candidates = () if failed else _candidates(bundle, excluded, groups, topic)
+
+    if totals is not None:
+        candidates = _confirmed(candidates, totals)
 
     def priority(item: tuple[bool, Mapping[str, Any]]):
         matched, row = item
         updated = catalog_time(row["metadata_modified"]) or _OLDEST
         return matched, updated, row["dataset_id"]
 
-    newest = nlargest(
-        request.top_k,
-        candidates,
-        key=priority,
-    )
+    newest = nlargest(request.top_k, candidates, key=priority)
     identifiers = [row["dataset_id"] for _, row in newest]
-    return _selected_search(
+    page = _selected_search(
         settings,
         bundle,
         identifiers,
@@ -663,6 +670,19 @@ def browse_search(
         context,
         filters,
     )
+    if topic and withdrawals(settings).ids != excluded:
+        return None
+    return page
+
+
+def _confirmed(
+    candidates: Iterable[tuple[bool, Mapping[str, Any]]],
+    totals: Counter[bool],
+):
+    for match, row in candidates:
+        totals[match] += 1
+        if match:
+            yield match, row
 
 
 def _candidates(

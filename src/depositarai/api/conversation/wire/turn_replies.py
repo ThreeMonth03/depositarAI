@@ -47,7 +47,7 @@ from .agent_settings import AgentTitle, Name
 from .condition_edits import removable_conditions
 from .notice_codes import NoticeDetails, NoticeString
 from .turn_plan import CatalogTurnPlan, CommittedPlan
-from .types import ConditionChanges, DatasetId, SearchState
+from .types import ConditionChanges, CountSelection, DatasetId, SearchState
 
 
 class VersionResource(StrictModel):
@@ -189,6 +189,7 @@ class TurnResponse(StrictModel):
     ]
     message: NoticeString
     state: SearchState
+    count_selection: CountSelection | None = OMITTED
     # What the message did to the conditions, unless it was a first question.
     changes: ConditionChanges | None = Field(
         default=None, exclude_if=lambda value: value is None
@@ -367,6 +368,7 @@ OVERVIEW_PUBLISHER_HEADER = "X-Depositar-Overview-Publishers"
 
 # Private response fields the website removes before replying to the browser.
 TRACE_ONLY = {
+    "count_selection": True,
     "log_without_question": True,
     "plan": True,
     "catalog_record_id": True,

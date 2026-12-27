@@ -5,14 +5,24 @@ from itertools import permutations
 
 import pytest
 
+from depositarai.api.conversation.dates import time
+from depositarai.api.conversation.dates.calendar_eras import fiscal_year_offset
+from depositarai.api.conversation.dates.calendar_masking import (
+    without_quantities,
+)
+from depositarai.api.conversation.dates.civil_dates import stated_years
+from depositarai.api.conversation.places.matching import _near_place
 from depositarai.api.conversation.turn import time_cues
 from depositarai.api.conversation.turn.apply import apply_roles
+from depositarai.api.conversation.turn.file_polarity import file_polarity
+from depositarai.api.conversation.turn.mention_parts import Found, unread
 from depositarai.api.conversation.turn.mentions import (
     MAX_MENTIONS,
+    own_words,
     read_mentions,
 )
 from depositarai.api.conversation.turn.roles import allowed_roles
-from depositarai.api.conversation.turn.wording import lifted_fields
+from depositarai.api.conversation.turn.wording import lifted_fields, periods
 from depositarai.api.conversation.wire.types import SearchState
 from depositarai.catalog.publishers import names_from_labels
 from depositarai.catalog.query import MAX_QUERY_CHARS
@@ -1148,6 +1158,10 @@ def test_reads_conditions_that_the_state_cannot_hold(query, expected):
     [
         ("英文的資料", [("英文的資料", ("eng",), "")]),
         ("找中文的地圖", [("中文", ("zho",), "")]),
+        ("想找英文的地震資料", [("英文", ("eng",), "")]),
+        ("中文的公車站資料", [("中文", ("zho",), "")]),
+        ("英文的拼字", []),
+        ("請用英文回答地震資料的問題", []),
         ("datasets in English", [("datasets in English", ("eng",), "")]),
         # The catalog has no code for this one.
         ("日文資料", [("日文資料", (), "")]),
@@ -1283,6 +1297,83 @@ def test_reads_no_file_access_in_a_subject(query):
 @pytest.mark.parametrize("query", ["最新的蛙類", "最新蛙類資料"])
 def test_reads_a_wish_for_the_newest_data_as_an_order(query):
     assert read(query) == [("other", "最新", (), "latest")]
+
+
+@pytest.mark.parametrize(
+    ("query", "bounds"),
+    [
+        ("March 15, 2024", ("2024-03-15",) * 2),
+        ("June 1 2021", ("2021-06-01",) * 2),
+        ("15 March 2024", ("2024-03-15",) * 2),
+        ("the second quarter of 2018", ("2018-04", "2018-06")),
+        ("first half of 2020", ("2020-01", "2020-06")),
+        ("second half of 2019", ("2019-07", "2019-12")),
+        ("2018 to date", ("2018", "2025-06-18")),
+        ("2020 through today", ("2020", "2025-06-18")),
+    ],
+)
+def test_english_civil_period_is_one_condition(query, bounds):
+    assert read(f"Rainfall in {query}") == [("time", query, bounds, "")]
+
+
+@pytest.mark.parametrize(
+    "query", ["2020 to date of birth", "2020 TO DATE OF death"]
+)
+def test_to_date_of_keeps_the_subject_and_single_year(query):
+    (period,) = read_mentions(query, CLOCK)
+    assert period.values == ("2020", "2020")
+    assert own_words(query, (period,)) == query[5:]
+
+
+@pytest.mark.parametrize("query", ["Only 2016", "Just 2020 please"])
+def test_only_a_year_rules_out_excluding_it(query):
+    (period,) = read_mentions(query, CLOCK)
+    assert period.alone
+    assert "exclude" not in allowed_roles(period, SearchState())
+    (other,) = read_mentions(query + ", cancel it", CLOCK)
+    assert "exclude" in allowed_roles(other, SearchState())
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "Air quality near Taipei in 2021",
+        "Air quality near Taipei in 2021 for schools",
+        "Rainfall around Taipei City in CSV",
+        "Tides nearest to Taipei in PDF",
+    ],
+)
+def test_near_ends_at_the_place_before_another_filter(query):
+    place, other = read_mentions(query, CLOCK)
+    assert place.values == ("county:63000",)
+    assert place.cue == "nearby"
+    assert other.field in {"time", "formats"}
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "Tides near Taipei Station",
+        "Air quality near Taipei in Japan",
+        "rainfall near Taipei in the United States",
+        "rainfall near Taipei in the Netherlands",
+        "rainfall near Taipei in an unnamed country",
+        "rainfall near Taipei in the mountains",
+    ],
+)
+def test_near_cannot_shorten_a_different_anchor_to_the_city(query):
+    assert all(item.cue != "nearby" for item in read_mentions(query, CLOCK))
+
+
+@pytest.mark.parametrize("query", ["Newest road data", "Tides, newest first"])
+def test_newest_requests_the_same_order_as_latest(query):
+    [(field, text, values, cue)] = read(query)
+    assert (field, text.lower(), values, cue) == (
+        "other",
+        "newest",
+        (),
+        "latest",
+    )
 
 
 def test_phrases_read_together_as_they_read_alone():
@@ -1960,3 +2051,88 @@ def test_subject_between_publishing_verbs_does_not_select_the_first():
     (item,) = found
     assert item.field == "other"
     assert "臺北市政府" in item.text
+
+
+def test_a_run_of_limits_includes_every_name():
+    limits = "日期" * 60 + "不限"
+    (((start, end), field),) = lifted_fields(limits)
+    assert (end, field) == (len(limits), "time")
+    assert start == 0
+
+
+def test_a_long_run_of_pointing_words_finishes():
+    """Reading the whole run again from each word would take minutes."""
+    assert not list(periods("那" * 50_000))
+    assert next(periods("過去的這三年"))[0] == "過去的這三年"
+    assert next(periods("那" * 9 + "年"))[0] == "那" * 9 + "年"
+    (period,) = read_mentions("上" * 9 + "年", CLOCK)
+    assert period.span == (0, 10)
+
+
+def test_a_long_quotation_counts_as_one_space_in_a_run():
+    period = read(f"改查水獺，年份「{'水' * 40}」照舊")
+    assert [(item[0], item[3]) for item in period] == [("time", "keep")]
+
+
+def test_each_publishing_verb_looks_up_its_words_once():
+    class Names(dict):
+        lookups = 0
+
+        def __contains__(self, name):
+            Names.lookups += 1
+            return super().__contains__(name)
+
+        def get(self, name, default=None):
+            Names.lookups += 1
+            return super().get(name, default)
+
+    names = Names({"中央氣象署": ("中央氣象署",)})
+    query = "想要 發布 " * 80
+    assert all(
+        item.field != "publisher"
+        for item in read_mentions(query, publisher_names=names)
+    )
+    assert 0 < Names.lookups <= 80 * len(query)
+
+
+def test_a_repeated_period_is_read_once_in_a_turn(monkeypatch):
+    phrases = []
+
+    def counted(text):
+        phrases.append(text)
+        return fiscal_year_offset(text)
+
+    monkeypatch.setattr(time, "fiscal_year_offset", counted)
+    mentions = read_mentions("今天、去年、" * 40, CLOCK)
+    assert {item.field for item in mentions} == {"time"}
+    assert sorted(phrases) == ["今天", "去年"]
+
+
+def test_the_spaces_of_a_long_quotation_are_read_once():
+    # Splitting the spaces in every way needs minutes for these inputs.
+    spaces = " " * 4_000
+    assert file_polarity("", f"{spaces}x") is None
+    assert file_polarity("", f"{spaces}不需要") == "exclude"
+    assert _near_place(f"around{spaces}，水質") is None
+    assert _near_place(f"around{spaces}Taipei for rain") == "Taipei"
+    assert without_quantities(f"資料量{spaces}水 3 筆") == (
+        f"資料量{spaces}水    "
+    )
+    spaces = " " * 30_000
+    assert not stated_years(f"10月{spaces}水")
+    assert not [*lifted_fields(f"任何{spaces}水")]
+    assert [*lifted_fields(f"任何{spaces}條件")]
+
+
+def test_unread_items_look_at_each_found_span_once():
+    class Item:
+        reads = 0
+
+        @property
+        def span(self):
+            Item.reads += 1
+            return 0, 2
+
+    items = [Found((at, at + 2), "time") for at in range(1, 41)]
+    assert unread(items, [Item()] * 5) == items[1::2]
+    assert Item.reads == 5

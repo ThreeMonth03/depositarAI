@@ -14,6 +14,7 @@ import tempfile
 import threading
 import time
 import unittest
+from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -321,10 +322,7 @@ class OperatorTransportTests(unittest.TestCase):
                 )
                 with (
                     patch.object(transport, "MAX_RESPONSE_BYTES", 32),
-                    self.assertRaisesRegex(
-                        transport.TransportError,
-                        "^catalog_transport_request_failed$",
-                    ) as caught,
+                    self.request_failure() as caught,
                 ):
                     self.request()
                 self.assertEqual("too_large", caught.exception.transport)
@@ -398,7 +396,6 @@ class OperatorTransportTests(unittest.TestCase):
                     headers=headers,
                 )
                 self.response.read1 = Mock(wraps=self.response.read1)
-                self.connection.finish.reset_mock()
                 timers.clear()
                 with (
                     self.subTest(status=status, headers=headers),
@@ -406,16 +403,11 @@ class OperatorTransportTests(unittest.TestCase):
                     patch.object(
                         transport.threading, "Timer", side_effect=start_timer
                     ),
-                    self.assertRaisesRegex(
-                        transport.TransportError,
-                        "^catalog_transport_request_failed$",
-                    ) as caught,
+                    self.request_failure() as caught,
                 ):
                     self.request()
                 self.assertGreater(self.response.read1.call_count, 0)
                 self.assertTrue(self.response.closed)
-                self.assertEqual(1, self.response.close_count)
-                self.connection.finish.assert_called_once_with()
                 self.assertEqual(1, len(timers))
                 self.assertFalse(timers[0].is_alive())
                 self.assertNotIn("PRIVATE", str(caught.exception))
@@ -456,16 +448,8 @@ class OperatorTransportTests(unittest.TestCase):
             Response(b"not JSON"),
         ):
             self.response = response
-            with (
-                self.subTest(status=response.status),
-                self.assertRaisesRegex(
-                    ValueError,
-                    "request_failed",
-                ),
-            ):
+            with self.subTest(status=response.status), self.request_failure():
                 self.request()
-            self.assertEqual(1, response.close_count)
-        self.assertEqual(11, self.connection.finish.call_count)
 
     def test_output_and_request_caps_even_without_length(self):
         self.response = Response(b" " * 50)
@@ -492,13 +476,17 @@ class OperatorTransportTests(unittest.TestCase):
             self.request()
         self.connection.finish.assert_called_once()
 
+    @contextmanager
     def request_failure(self):
-        return self.assertRaisesRegex(
-            transport.TransportError, "catalog_transport_request_failed$"
-        )
+        self.connection.finish.reset_mock()
+        with self.assertRaisesRegex(
+            transport.TransportError, "^catalog_transport_request_failed$"
+        ) as failure:
+            yield failure
+        self.assert_closed_once()
 
     def assert_closed_once(self):
-        self.connection.finish.assert_called_once()
+        self.connection.finish.assert_called_once_with()
         self.assertEqual(1, self.response.close_count)
 
     def test_deep_response_json_has_only_fixed_error_code(self):
@@ -511,7 +499,6 @@ class OperatorTransportTests(unittest.TestCase):
         )
         with self.request_failure():
             self.request()
-        self.assert_closed_once()
 
     def test_depth_limit_does_not_depend_on_json_decoder_recursion_limit(self):
         value = {}
@@ -522,7 +509,6 @@ class OperatorTransportTests(unittest.TestCase):
             self.request_failure(),
         ):
             self.request()
-        self.assert_closed_once()
 
     def test_depth_boundary_accepts_reviewed_nested_response(self):
         with patch.object(transport, "MAX_JSON_DEPTH", 3):
@@ -538,7 +524,6 @@ class OperatorTransportTests(unittest.TestCase):
         ):
             self.request()
         decoder.assert_not_called()
-        self.connection.finish.assert_called_once()
 
     def test_giant_numeric_token_fails_before_python39_integer_decoding(self):
         self.assert_rejected_before_decoding(
@@ -573,8 +558,6 @@ class OperatorTransportTests(unittest.TestCase):
                 self.request_failure(),
             ):
                 self.request()
-            self.assertEqual(1, self.response.close_count)
-        self.assertEqual(2, self.connection.finish.call_count)
 
     def test_response_parser_overflow_is_sanitized_and_closed(self):
         with (
@@ -586,7 +569,6 @@ class OperatorTransportTests(unittest.TestCase):
             self.request_failure(),
         ):
             self.request()
-        self.assert_closed_once()
 
     def test_parser_finishing_after_watchdog_cannot_return_success(self):
         # The clock stands still, so only the watchdog can end this request.
@@ -613,7 +595,6 @@ class OperatorTransportTests(unittest.TestCase):
             client.request("POST", "/" + INDEX + "/_search", {})
         self.assertEqual("timeout", transport.failure_kind(failure.exception))
         self.connection.abort.assert_called_once()
-        self.assert_closed_once()
 
     def test_expired_or_backwards_clock_never_opens_connection(self):
         for clock in (iter((0, 600)).__next__, iter((1, 0)).__next__):
@@ -652,9 +633,8 @@ class OperatorTransportTests(unittest.TestCase):
         client = transport.OpenSearchClient(
             PEER, b"CA", PASSWORD, clock=ticks.__next__
         )
-        with self.assertRaisesRegex(ValueError, "request_failed"):
+        with self.request_failure():
             client.request("POST", "/" + INDEX + "/_search", {})
-        self.connection.finish.assert_called_once()
 
     def test_total_budget_includes_parsing(self):
         tick = [0]
@@ -670,10 +650,9 @@ class OperatorTransportTests(unittest.TestCase):
             patch.object(
                 transport, "strict_json", side_effect=parse_until_budget_ends
             ),
-            self.assertRaisesRegex(ValueError, "request_failed"),
+            self.request_failure(),
         ):
             client.request("POST", "/" + INDEX + "/_search", {})
-        self.connection.finish.assert_called_once()
 
     def test_connection_uses_pinned_ip_and_fixed_sni(self):
         # Stop the constructor mock temporarily to exercise real connect code.

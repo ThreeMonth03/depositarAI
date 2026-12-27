@@ -5,6 +5,7 @@ import unicodedata
 from collections.abc import Iterable, Sequence
 
 from depositarai.catalog.formats import EXTENSION_FORMATS, literal_extension
+from depositarai.catalog.names import one_of
 from depositarai.catalog.query import MAX_QUERY_CHARS
 from depositarai.conditions.query import FORMATS
 
@@ -47,24 +48,12 @@ _EXTENSION_LIST = re.compile(
 )
 
 
-def _format_tokens(names: Iterable[str]):
-    """Group the fixed format vocabulary by initial for repeated scans."""
-    groups = {}
-    for name in sorted(names, key=len, reverse=True):
-        groups.setdefault(re.escape(name[0]), []).append(re.escape(name[1:]))
-    alternatives = "|".join(
-        first + "(?:" + "|".join(suffixes) + ")"
-        for first, suffixes in groups.items()
-    )
-    return "(?=[" + "".join(groups) + "])(?:" + alternatives + ")"
-
-
 _FORMAT_NAMES = (*FORMATS, *FORMAT_WORDS["bare"])
-_BARE_FORMAT_WORDS = _format_tokens(_FORMAT_NAMES)
+_BARE_FORMAT_WORDS = one_of(_FORMAT_NAMES)
 _FORMAT_NAME = rf"(?<![a-z0-9]){_BARE_FORMAT_WORDS}(?![a-z0-9])"
-_FORMAT_WORDS = _format_tokens(
-    (*_FORMAT_NAMES, *FORMAT_WORDS["names"])
-).replace(r"\ ", r"[-\s]++")
+_FORMAT_WORDS = one_of((*_FORMAT_NAMES, *FORMAT_WORDS["names"])).replace(
+    r"\ ", r"[-\s]++"
+)
 _OR = re.compile(r"或(?:者是?|是)?(?![許许])|[還还]是|\bor\b", re.IGNORECASE)
 _AND = re.compile(r"[和與与及跟]|\band\b", re.IGNORECASE)
 _DOTTED_SUFFIX = r"\.[a-z0-9]+(?:\.[a-z0-9]+)*"
@@ -125,7 +114,7 @@ _OFFICE_WORD = (
 )
 _FORMAT_TOKEN = (
     rf"{_FORMAT_WORDS}s?+"
-    rf"|{_format_tokens(FORMAT_WORDS['literal'])}|{_OFFICE_WORD}"
+    rf"|{one_of(FORMAT_WORDS['literal'])}|{_OFFICE_WORD}"
 )
 _FORMAT_WORD = re.compile(
     rf"(?<![a-z0-9.])(?:{_FORMAT_TOKEN})(?![a-z0-9])", re.I

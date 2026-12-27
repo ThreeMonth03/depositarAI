@@ -60,9 +60,10 @@ _LEAD = re.compile(
 )
 # A format that is not necessary loses its limit, but no file is unwanted.
 UNNEEDED = r"(?:(?:isn|aren)[’']t|not)\s+(?:required|necessary)|unnecessary"
+# A long quotation is a run of spaces here, so the run is read once.
 _FILE_NOUN = (
-    r"^\s*(?:(?:files?|formats?|suffix|extension|filters?)\s+|"
-    r"[檔档]案?|文[件檔档]|格式|副[檔档]名)*\s*"
+    r"^\s*+(?:(?:files?|formats?|suffix|extension|filters?)\s++|"
+    r"[檔档]案?|文[件檔档]|格式|副[檔档]名)*\s*+"
 )
 _ENDED = re.compile(
     rf"{_FILE_NOUN}了\s*(?:[嗎吗呢吧]\s*)?(?:$|{DATE_CLAUSE.pattern})",
@@ -424,53 +425,18 @@ _SUFFIX_EDIT = re.compile(
 )
 
 
-_SUFFIX_MEMBER = re.compile(
-    r"把?\s*(?P<zh>\.[a-z0-9]+)\s*(?:從|从)(?:接受的|允許的|包含的)"
-    r"副[檔档]名(?:中)?(?:移除|拿掉)"
-    r"|(?:remove|drop)\s+(?P<en>\.[a-z0-9]+)\s+from\s+"
-    r"(?:the\s+)?(?:accepted|allowed|included)\s+(?:suffixes|extensions)",
-    re.I,
-)
-_SUFFIX_ADD_OPTION = re.compile(
-    r"副[檔档]名(?:可|可以)?(?:再)?(?:加|加入)\s*(\.[a-z0-9]+)"
-    r"(?:\s*作為選項)?",
-    re.I,
-)
-_SUFFIX_NOUN = re.compile(
-    r"\s+(?:file\s+)?(?:suffix|extension)$|(?:的)?副[檔档]名$", re.I
-)
-
-
-_SUFFIX_REMOVE = re.compile(
-    rf"(?:\b(?:remove|drop)\b|{_WITHDRAW_CHINESE})\s*", re.I
-)
-
-
-def _standalone_suffix_removal(clause: str):
-    match = _SUFFIX_REMOVE.match(clause)
-    return extension_filter_operand(clause[match.end() :]) if match else None
-
-
-def suffix_operation(clause: str, *, checked: bool = True):
+def suffix_operation(clause: str):
+    """Return only the suffixes required together by this clause."""
     clause = unicodedata.normalize("NFKC", clause).strip().rstrip(" .!?。")
     clause = re.sub(
         r"^file\s+(?=extensions?\b|suffix(?:es)?\b)", "", clause, flags=re.I
     )
-    if checked and (member := _SUFFIX_MEMBER.fullmatch(clause)):
-        return "remove", "any", ([member["zh"] or member["en"]], False)
-    if checked and (removed := _standalone_suffix_removal(clause)):
-        return "remove", "any", removed
-    if checked and (addition := _SUFFIX_ADD_OPTION.fullmatch(clause)):
-        return "add", "any", ([addition[1]], False)
-    if match := _SUFFIX_EDIT.match(clause):
-        payload = clause[match.end() :]
-        if checked and match.lastgroup == "withdraw":
-            payload = _SUFFIX_NOUN.sub("", payload)
-            payload = re.sub(
-                r"^(?:the\s+)?(?:files ending in\s+)?", "", payload, flags=re.I
-            )
-        return match.lastgroup, "any", extension_filter_operand(payload)
+    if _SUFFIX_EDIT.match(clause):
+        return ()
     stripped, count = _SUFFIX_ALL.subn("", clause)
     operand = extension_filter_operand(stripped)
-    conjunctive = operand and re.search(r"\band\b|和|與|与|及", clause)
-    return "set", "all" if count or conjunctive else "any", operand
+    if not operand or operand[1]:
+        return ()
+    if count or re.search(r"\band\b|和|與|与|及", clause):
+        return operand[0]
+    return ()

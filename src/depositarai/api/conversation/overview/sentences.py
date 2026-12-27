@@ -13,6 +13,7 @@ import unicodedata
 from bisect import bisect_right
 from collections import Counter
 from collections.abc import Iterator, Mapping, Sequence
+from itertools import combinations, pairwise
 from typing import Any
 
 from depositarai.api.conversation.dates.calendar_eras import (
@@ -35,7 +36,7 @@ from depositarai.api.retrieval.metadata import coverage_status
 from depositarai.api.shared.stage_contract import OverviewDecision
 from depositarai.api.shared.stages import current_trace
 from depositarai.catalog.formats import canonical_format
-from depositarai.catalog.search_terms import literal_text
+from depositarai.catalog.search_terms import _JOINING, literal_text
 
 from .evidence import (
     Evidence,
@@ -44,6 +45,7 @@ from .evidence import (
     Source,
     SummaryRecord,
     checked_places,
+    description_evidence,
 )
 from .publisher_text import clean_publisher_label, has_contact
 
@@ -302,7 +304,7 @@ def _checked(
 ) -> tuple[str, OverviewDecision | None, dict[str, str] | None]:
     """Keep evidence only for the part of the explanation that survives."""
     record = datasets[source - 1]
-    fields = list(_fields(_publisher_fields(record)))
+    fields = list(_fields(record))
     words = " ".join(field.text for field in fields)
     if english and not (
         EXPLAINS_CHINESE_RECORDS_IN_ENGLISH or _is_english(words)
@@ -412,7 +414,6 @@ def _is_english(text: str):
 _FIELD_NAMES: dict[str, SourceField] = {
     "title": "title",
     "organization": "publisher",
-    "description": "description",
     "coverage": "period",
     "formats": "format",
     "format": "format",
@@ -422,25 +423,43 @@ _FIELD_NAMES: dict[str, SourceField] = {
 }
 
 
-def _fields(
-    value: object,
-    field: SourceField | None = None,
-    resource_id: str | None = None,
-) -> Iterator[Evidence]:
+def _field_name(key: str, record: Mapping[str, Any]) -> SourceField | None:
+    if key == "coverage" and record[key].get("source") == "title":
+        return "title"
+    if (
+        key == "name"
+        and "description" in record
+        and not isinstance(record, Preview)
+    ):
+        return None
+    return _FIELD_NAMES.get(key)
+
+
+def _fields(record: Mapping[str, Any]) -> Iterator[Evidence]:
     """Keep the model input order, including text that has no card field."""
+    resource_id = record.resource_id if isinstance(record, Preview) else None
+    for key, item in _publisher_fields(record).items():
+        if key == "description":
+            yield description_evidence(record, _normal(item))
+        elif key == "resources":
+            for file in item:
+                yield from _fields(file)
+        else:
+            yield from _values_in_field(
+                item, _field_name(key, record), resource_id
+            )
+
+
+def _values_in_field(
+    value: object, field: SourceField | None, resource_id: str | None
+) -> Iterator[Evidence]:
     if isinstance(value, str):
         yield Evidence(field, _normal(value), resource_id)
     elif isinstance(value, dict):
-        if isinstance(value, Preview):
-            resource_id = value.resource_id
-        for key, item in value.items():
-            name = _FIELD_NAMES.get(key) or field
-            if key == "coverage" and item.get("source") == "title":
-                name = "title"
-            yield from _fields(item, name, resource_id)
+        yield from _values_in_field(list(value.values()), field, resource_id)
     elif isinstance(value, list):
         for item in value:
-            yield from _fields(item, field, resource_id)
+            yield from _values_in_field(item, field, resource_id)
 
 
 def _supported_part(
@@ -450,6 +469,8 @@ def _supported_part(
     english: bool,
 ):
     """End before the first unsupported clause, keeping only earlier hits."""
+    if not _supports_pair(text, fields):
+        return "", set()
     record = "\n".join(field.text for field in fields)
     numbers = _numbers(record, fields)
     # The rank is an integer too, but it is not a fact about the dataset.
@@ -460,7 +481,7 @@ def _supported_part(
         if not any(source.field == "filename" for source in sources):
             sources.setdefault(Source(None), set())
     formats = set(map(canonical_format, dataset["formats"]))
-    description = " ".join(_normal(dataset["description"]).casefold().split())
+    descriptions = [item for item in fields if item.is_description]
     supporting: set[Source] = set()
     start = 0
     for end in _CLAUSE_END.finditer(text):
@@ -469,7 +490,7 @@ def _supported_part(
         hits: set[Source] = set()
         if not (
             _supports_numbers(part, numbers, hits)
-            and _supports_formats(clause, formats, description, hits)
+            and _supports_formats(clause, formats, descriptions, hits)
             and _supports_names(part, record, fields, english, hits)
         ):
             return text[:start], supporting
@@ -536,13 +557,15 @@ def _numbers(text: str, fields: Sequence[Evidence] = ()):
         offset += len(item.text.casefold()) + 1
     found: dict[str, dict[Source, set[str]]] = {}
     for match in _NUMBER.finditer(_normal(text).casefold()):
-        unit = _UNIT.match(match.string, match.end())
-        end = unit.end() if unit else match.end()
+        end = len(match.string)
         source = Source(None)
         if starts:
             index = bisect_right(starts, match.start()) - 1
-            if end <= starts[index] + len(fields[index].text.casefold()):
+            # The newline between fields is not part of a measurement.
+            end = starts[index] + len(fields[index].text.casefold())
+            if match.end() <= end:
                 source = fields[index].source
+        unit = _UNIT.match(match.string, match.end(), end)
         *others, last = _values(match)
         for value in others:
             found.setdefault(value, {}).setdefault(source, set())
@@ -550,6 +573,76 @@ def _numbers(text: str, fields: Sequence[Evidence] = ()):
         if unit:
             units.add(unit[1])
     return found
+
+
+def _labels(text: str):
+    return set(_LATIN.findall(text)) | set(_HAN.findall(text))
+
+
+def _readings(text: str, years: dict[str, set[str]]):
+    """Collect year readings and yield adjacent pairs with distinct labels."""
+    text = text.casefold()
+    matches = list(_NUMBER.finditer(text))
+    for index, (first, second) in enumerate(pairwise(matches)):
+        left, right = _values(first), _values(second)
+        if len(left) != 1 or len(right) != 1 or _YEAR.fullmatch(right[0]):
+            continue
+        if _YEAR.fullmatch(left[0]):
+            years.setdefault(left[0], set()).add(right[0])
+            continue
+        if left == right:
+            continue
+        start = matches[index - 1].end() if index else 0
+        end = matches[index + 2].start() if index + 2 < len(matches) else None
+        middle = text[first.end() : second.start()]
+        before = _labels(text[start : first.start()])
+        after = _labels(text[second.end() : end])
+        a, b = _pair_labels(before, middle, after)
+        if a - b and b - a:
+            yield {left[0]: a - b, right[0]: b - a}
+
+
+def _pair_labels(before: set[str], middle: str, after: set[str]):
+    parts = _JOINING.split(middle)
+    if len(parts) > 1:
+        return before | _labels(parts[0]), after | _labels(parts[-1])
+    if before:
+        return before, _labels(middle)
+    return _labels(middle), after
+
+
+def _supports_pair(text: str, fields: Sequence[Evidence]):
+    """A pair can change order, but its labels must travel with its values."""
+    years: dict[str, set[str]] = {}
+    claims = list(_readings(text, years))
+    if not claims and len(years) < 2:
+        return True
+
+    record: dict[str, set[str]] = {}
+    pairs: dict[frozenset[str], list[dict[str, set[str]]]] = {}
+    for field in fields:
+        for pair in _readings(field.text, record):
+            pairs.setdefault(frozenset(pair), []).append(pair)
+    for a, b in combinations(years.keys() & record.keys(), 2):
+        if (
+            len(years[a]) == len(years[b]) == 1
+            and years[a] != years[b]
+            and years[a] == record[b]
+            and years[b] == record[a]
+        ):
+            return False
+    return all(_agrees(c, pairs.get(frozenset(c), ())) for c in claims)
+
+
+def _agrees(claim: dict[str, set[str]], pairs: Sequence[dict[str, set[str]]]):
+    a, b = claim
+    reversed_pair = False
+    for pair in pairs:
+        if claim[a] & pair[a] and claim[b] & pair[b]:
+            return True
+        if claim[a] & pair[b] and claim[b] & pair[a]:
+            reversed_pair = True
+    return not reversed_pair
 
 
 def _supports_numbers(
@@ -573,7 +666,7 @@ def _supports_numbers(
 def _supports_formats(
     clause: str,
     formats: set[str | None],
-    description: str,
+    descriptions: Sequence[Evidence],
     hits: set[Source],
 ):
     """An unlisted format needs its wording in the description itself."""
@@ -585,8 +678,14 @@ def _supports_formats(
             # The format alone gives no context for the claim.
             if clause.strip(".").casefold() == word.casefold():
                 return False
-            hits.add(Source("description"))
-            return clause.casefold() in description
+            matches = {
+                item.source
+                for item in descriptions
+                if clause.casefold()
+                in " ".join(_normal(item.text).casefold().split())
+            }
+            hits.update(matches)
+            return bool(matches)
         if fmt:
             hits.add(Source("format"))
     return True

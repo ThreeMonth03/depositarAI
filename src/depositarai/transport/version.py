@@ -88,6 +88,7 @@ CHANGES = (
     "A catalog filter can offer alternatives beyond the returned cards. "
     "Cards can describe their relation to a town. "
     "A summary request can carry the applied administrative area.",
+    "A count can offer its selection for a catalog search.",
 )
 CONVERSATION_CONTRACT_VERSION = 4 + len(CHANGES)
 # Remove after 2027-03-31: a site can go back to these versions, or update
@@ -103,6 +104,7 @@ RESULT_NOTE_VERSION = 38
 SEARCH_WORDS_VERSION = 38
 ALTERNATIVES_VERSION = 38
 PLACE_RELATION_VERSION = 38
+COUNT_SELECTION_VERSION = 39
 SUPPORTED_CONTRACTS = (
     OLDEST_VERSION,
     CITATION_VERSION,

@@ -3,6 +3,7 @@
 import asyncio
 from collections import OrderedDict
 from collections.abc import Mapping
+from contextvars import Context
 from typing import Any, TypeGuard
 
 from .admission import ScoreCacheSessionKey
@@ -56,7 +57,7 @@ class SessionCache:
             if key in kept:
                 kept.pop(key)[1].cancel()
             timer = asyncio.get_running_loop().call_later(
-                session.seconds_left(), kept.pop, key, None
+                session.seconds_left(), kept.pop, key, None, context=Context()
             )
             kept[key] = value, timer
             if len(kept) > SIZES[kind]:

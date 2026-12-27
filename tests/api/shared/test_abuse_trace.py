@@ -1,6 +1,7 @@
 """Exercise private abuse records at the BFF and API request boundaries."""
 
 import asyncio
+import gc
 import hmac
 import io
 import json
@@ -8,6 +9,7 @@ import logging
 import os
 import tempfile
 import unittest
+import weakref
 from contextlib import (
     ExitStack,
     asynccontextmanager,
@@ -29,6 +31,7 @@ from depositarai.api.conversation import app as conversation_api
 from depositarai.api.conversation.wire.public_replies import OverviewRequest
 from depositarai.api.shared.admission import Busy
 from depositarai.api.shared.config import Settings
+from depositarai.http_server import request_audit
 from depositarai.http_server.request_audit import (
     RequestAudit,
     SourcePseudonyms,
@@ -691,11 +694,11 @@ class AbuseTraceTests(unittest.IsolatedAsyncioTestCase):
             patch.object(self.backend, "call", hold_scope),
             self.assertLogs("depositarai.api.conversation"),
         ):
-            async with asyncio.timeout(5), asyncio.TaskGroup() as group:
+            async with asyncio.TaskGroup() as group:
                 first = group.create_task(turn("1" * 32, "a"))
-                await active.wait()
+                await asyncio.wait_for(active.wait(), 5)
                 second = group.create_task(turn("2" * 32, "b"))
-                await queued.wait()
+                await asyncio.wait_for(queued.wait(), 5)
                 degraded = await turn("3" * 32, "a")
                 with patch(
                     "depositarai.api.retrieval.engine.ConcurrencyLimit.claim",
@@ -735,6 +738,24 @@ class RequestCorrelationTests(unittest.TestCase):
 
 
 class SourcePseudonymTests(unittest.TestCase):
+    def test_key_expiry_does_not_keep_the_request(self):
+        async def check():
+            keys = SourcePseudonyms()
+            self.addCleanup(keys.clear)
+            request = None
+
+            async def app(scope, receive, send):
+                nonlocal request
+                keys.digest(NETWORK)
+                request = weakref.ref(request_audit._current.get())
+
+            audit = RequestAudit(app, {}, Mock())
+            await audit({"type": "http", "path": "/"}, Mock(), Mock())
+            gc.collect()
+            self.assertIsNone(request())
+
+        asyncio.run(check())
+
     def test_key_rotates_and_idle_expiry_drops_it(self):
         pseudonyms = SourcePseudonyms()
         loop = Mock()
