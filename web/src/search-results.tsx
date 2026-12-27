@@ -15,6 +15,7 @@ import type { ConditionChip, SubmitEdit } from "./condition-editor";
 import { ConditionToolbar, pickerFacets } from "./condition-editor";
 import { CoverageTimeline } from "./coverage-timeline";
 import type { RestoreAction } from "./earlier-results";
+import { FindableGroup } from "./findable-group";
 import { makeTopicHighlighter } from "./highlight-topic";
 import { useMessages } from "./locale";
 import { isAreaPreference } from "./map-area";
@@ -66,9 +67,15 @@ function MoreResults({
       >
         {label} <span aria-hidden="true">{open ? "▴" : "▾"}</span>
       </button>
-      <div id={region} hidden={!open}>
+      <FindableGroup
+        id={region}
+        open={open}
+        onFound={() => {
+          setOpen(true);
+        }}
+      >
         {children}
-      </div>
+      </FindableGroup>
     </div>
   );
 }

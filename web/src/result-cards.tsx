@@ -520,6 +520,9 @@ function CardDescription({
     const element = excerpt.current;
     if (!element || !clamped) return undefined;
     const measure = () => {
+      // A folded list has no visible lines to measure. The observer
+      // measures them when the list opens.
+      if ("checkVisibility" in element && !element.checkVisibility()) return;
       setPreview(
         matchTopic(card.snippet, ({ start, end }) =>
           visibleMatch(element, start, end),

@@ -4,7 +4,8 @@ type CardPosition = { id: string; top: number };
 export function visibleCard() {
   let position: CardPosition | undefined;
   let visible = 0;
-  for (const card of document.querySelectorAll(".result-card[id]")) {
+  const cards = ".result-card[id]:not([hidden] *, details:not([open]) *)";
+  for (const card of document.querySelectorAll(cards)) {
     const { top, bottom } = card.getBoundingClientRect();
     const height = Math.min(bottom, window.innerHeight) - Math.max(top, 0);
     if (height > visible) {
