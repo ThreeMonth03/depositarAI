@@ -77,7 +77,9 @@ class SummaryRecord(dict[str, Any]):
             self["area"] = _area(
                 conditions, self.counties, place, self.relation
             )
-        self.snippet = str(card_snippet(document["notes"])["snippet"])
+        self.snippet = str(
+            card_snippet(document["notes"], document["title"])["snippet"]
+        )
         self.place_fields = (
             Evidence("title", document["title"]),
             Evidence("description", document["notes"]),

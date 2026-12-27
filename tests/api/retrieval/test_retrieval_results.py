@@ -71,6 +71,33 @@ class RetrievalResultTests(unittest.TestCase):
             ),
         )
 
+    def test_flattened_headings_and_links_keep_only_their_text(self):
+        notes = (
+            "Site # 14. ## Samples [Map](https://example.test/a_(b)) "
+            '### Methods [Guide](https://example.test/guide "Read")'
+        )
+        self.assertEqual(
+            {"snippet": "Site # 14. Samples Map Methods Guide"},
+            results.card_snippet(notes),
+        )
+
+    def test_a_card_does_not_repeat_its_title_as_description(self):
+        source = report("water", count=1)
+        row = source["results"][0]
+        row.update(title="River levels", notes="**River levels**.")
+        found = ValidatedSearch.from_report(
+            "water", source, conditions={}, manifest_sha256="b" * 64
+        )
+        self.assertEqual("", found.cards()[0]["snippet"])
+        self.assertEqual("**River levels**.", found.rows[0]["notes"])
+
+    def test_a_cut_keeps_accented_words_whole(self):
+        prefix = "x" * (MAX_SNIPPET_CHARS - 5)
+        self.assertEqual(
+            {"snippet": prefix + "…", "snippet_truncated": True},
+            results.card_snippet(prefix + " prévisions"),
+        )
+
     def test_card_snippets_match_fixture_goldens(self):
         query = "氣候"
         source = report(query)

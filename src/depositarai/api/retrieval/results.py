@@ -68,8 +68,11 @@ _MAX_SNIPPET_SOURCE_CHARS = 4 * MAX_SNIPPET_CHARS
 
 _MARKDOWN_HEADING = re.compile(
     r"(?m)^\s{0,3}#{1,6}[ \t]*(?=(?:\*{1,3}|_{1,3})?\w)"
+    r"|(?<=\s)#{2,6}(?=\s)"
 )
-_MARKDOWN_LINK = re.compile(r"(?<!\\)!?\[([^\[\]\n]*)\]\([^()\n]+\)")
+_MARKDOWN_LINK = re.compile(
+    r"(?<!\\)!?\[([^\[\]\n]*)\]\((?:[^()\n]|\([^()\n]*\))+\)"
+)
 _MARKDOWN_EMPHASIS = re.compile(
     r"(?<!\w)(\*{1,3}|_{1,3}|~~|`)(?=\S)(.{1,256}?)(?<=\S)\1(?!\w)"
 )
@@ -283,7 +286,7 @@ def _validated_rows(
     return copied
 
 
-def card_snippet(notes: str) -> dict[str, str | bool]:
+def card_snippet(notes: str, title: str = "") -> dict[str, str | bool]:
     text = _MARKDOWN_HEADING.sub("", notes[:_MAX_SNIPPET_SOURCE_CHARS])
     text = _MARKDOWN_LINK.sub(r"\1", text)
     text = _MARKDOWN_EMPHASIS.sub(r"\2", text).strip()
@@ -292,10 +295,12 @@ def card_snippet(notes: str) -> dict[str, str | bool]:
         len(text) <= MAX_SNIPPET_CHARS
         and len(notes) <= _MAX_SNIPPET_SOURCE_CHARS
     ):
+        if title and text.rstrip(".。") == title.rstrip(".。"):
+            text = ""
         return {"snippet": text}
     cut = text[: MAX_SNIPPET_CHARS - 1]
-    if re.fullmatch(r"[a-zA-Z0-9]{2}", text[len(cut) - 1 : len(cut) + 1]):
-        cut = re.sub(r"(?<=\s)[a-zA-Z0-9]{1,32}$", "", cut)
+    if re.fullmatch(r"[^\W_]{2}", text[len(cut) - 1 : len(cut) + 1]):
+        cut = re.sub(r"(?<=\s)[^\W_]{1,32}$", "", cut)
     return {"snippet": cut.rstrip() + "…", "snippet_truncated": True}
 
 
@@ -305,7 +310,7 @@ def _card(row: Mapping[str, Any], rank: int) -> dict[str, Any]:
         "dataset_id": row["dataset_id"],
         "title": row["title"],
         "url": row["url"],
-        **card_snippet(row["notes"]),
+        **card_snippet(row["notes"], row["title"]),
         "organization_title": row["organization_title"],
         "licence": validate_card_licence(row["licence"]),
         "file_count": row["resource_count"],
