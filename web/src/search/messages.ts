@@ -10,7 +10,7 @@ import type { ResultExportSnapshot } from "./export";
 
 export type OverviewView =
   | { state: "offered" }
-  | { state: "loading"; manual?: "offer" | "retry" }
+  | { state: "loading"; manual?: "offer" | "retry"; stop?: () => void }
   | {
       state: "ready";
       locale: Locale;

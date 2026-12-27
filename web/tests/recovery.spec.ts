@@ -318,7 +318,7 @@ for (const end of ["the website", "the timer"] as const)
       if (sessions === 1 && query === "只要 CSV")
         return route.fulfill(
           queries.length === 2
-            ? { status: 429, json: { error: { code: "rate_limited" } } }
+            ? { status: 429, json: { error: { code: "quota_exceeded" } } }
             : { status: 410, json: { error: { code: "session_expired" } } },
         );
       return route.fulfill({ json: { ...reply, version: version + 1 } });
@@ -506,7 +506,7 @@ test("a failed reset replaces the retry offer for the previous turn", async ({
   await page.route("**/api/turn", (route) =>
     route.fulfill({
       status: 429,
-      json: { error: { code: "rate_limited" } },
+      json: { error: { code: "quota_exceeded" } },
     }),
   );
   await page.goto("/");

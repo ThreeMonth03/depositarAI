@@ -576,6 +576,13 @@ function SearchApp() {
     return (
       <SearchAccess
         status={access.status}
+        stop={
+          access.stop &&
+          (() => {
+            setSendWhenReady(undefined);
+            access.stop?.();
+          })
+        }
         sendWhenReady={!!sendWhenReady}
         maintenance={localize(access.maintenance, m)}
         phase={verification?.phase}

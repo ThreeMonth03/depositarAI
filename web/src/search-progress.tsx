@@ -14,6 +14,18 @@ export function progressPhase(waiting: TurnWait | null, m: Messages): string {
   return m.progressSearching;
 }
 
+export function BusyNotice({ stop }: { stop: () => void }) {
+  const m = useMessages();
+  return (
+    <>
+      {m.progressBusy}{" "}
+      <button type="button" onClick={stop}>
+        {m.progressStop}
+      </button>
+    </>
+  );
+}
+
 export function SearchProgress({
   visible,
   canDraft,

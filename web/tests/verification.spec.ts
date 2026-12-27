@@ -406,7 +406,7 @@ test("a second challenge offers same-tab verification and the automatic cooldown
   ).toBeNull();
 });
 
-for (const code of ["challenge_required", "busy"] as const) {
+for (const code of ["challenge_required", "busy", "rate_limited"] as const) {
   test(`verification replay sends one turn even when it gets ${code}`, async ({
     page,
   }) => {
@@ -433,16 +433,12 @@ for (const code of ["challenge_required", "busy"] as const) {
     });
     await page.goto("/");
     await search(page, "河川水質");
-    if (code === "challenge_required") {
-      await expect(
-        page.getByRole("button", { name: "重新驗證" }),
-      ).toBeVisible();
-    } else {
-      await expect(
-        page.getByRole("button", { name: "重試這次搜尋" }),
-      ).toBeVisible();
-      await expect(activeAlert(page)).toContainText("服務正在處理其他搜尋");
-    }
+    const name = code === "challenge_required" ? "重新驗證" : "重試這次搜尋";
+    await expect(page.getByRole("button", { name })).toBeVisible();
+    if (code !== "challenge_required")
+      await expect(activeAlert(page)).toContainText(
+        code === "busy" ? "服務正在處理其他搜尋" : "頻率較高",
+      );
     expect(visits).toEqual(["/verify"]);
     expect(turns).toBe(1);
     expect(

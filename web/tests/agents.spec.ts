@@ -244,7 +244,10 @@ test("retry sends the old question to its own destination", async ({
   await page.route(
     "**/api/turn",
     (route) =>
-      route.fulfill({ status: 429, json: { error: { code: "rate_limited" } } }),
+      route.fulfill({
+        status: 429,
+        json: { error: { code: "quota_exceeded" } },
+      }),
     { times: 1 },
   );
   await page.goto("/");

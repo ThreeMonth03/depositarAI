@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 
 import type { Card } from "../src/api/endpoints";
 import { expandedResults, selectTurns } from "../src/search/turn-views";
-import { privateAccess } from "./access-fixture";
+import { pauseClock, privateAccess } from "./access-fixture";
 import { ask, pressEnter, searchEnded, submitWithEnter } from "./ask";
 import { fixture, reply, results, sampleCards } from "./english-fixture";
 
@@ -152,6 +152,36 @@ for (const { name, count, relevant, visible } of [
     }
   });
 }
+
+test("the entry can refuse a repeat before the list grows", async ({
+  page,
+}) => {
+  await pauseClock(page);
+  await page.addInitScript(() => {
+    Math.random = () => 0;
+  });
+  const list = await showResults(page, "en", 10, 10, false);
+  const bodies: unknown[] = [];
+  const ids: string[] = [];
+  await page.route("**/api/turn", (route) => {
+    bodies.push(route.request().postDataJSON());
+    ids.push(route.request().headers()["x-search-turn"]);
+    return ids.length === 1
+      ? route.fulfill({
+          status: 429,
+          headers: { "Retry-After": "1" },
+          json: { error: { code: "rate_limited" } },
+        })
+      : reply(route, results({ cards: sampleCards(11), relevant_count: 11 }));
+  });
+  await pressEnter(list.getByRole("button", { name: labels.en.load }));
+  await expect(page.locator(".progress-hint")).toContainText("1 of 3");
+  await expect(list).toBeVisible();
+  await page.clock.runFor(1000);
+  await expect(page.locator(".result-card")).toHaveCount(11);
+  expect(bodies).toEqual([bodies[0], bodies[0]]);
+  expect(new Set(ids).size).toBe(2);
+});
 
 test("withdrawals update the list without claiming growth", async ({
   page,

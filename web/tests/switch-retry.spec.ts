@@ -647,7 +647,7 @@ test("a quota refusal waits for the last window to reset", async () => {
   const original = globalThis.fetch;
   globalThis.fetch = async () =>
     Response.json(
-      { error: { code: "rate_limited" } },
+      { error: { code: "quota_exceeded" } },
       {
         status: 429,
         headers: {
@@ -672,7 +672,7 @@ test("a quota refusal waits for the last window to reset", async () => {
     const failure: unknown = await result.catch((error: unknown) => error);
     expect(failure).toBeInstanceOf(ApiError);
     expect(failure).toMatchObject({
-      code: "rate_limited",
+      code: "quota_exceeded",
       retryAfterSeconds: 9,
     });
   } finally {

@@ -53,7 +53,7 @@ for (const [code, retryAfter, message] of [
     "本小時的搜尋次數已用完，請約 2 分鐘後再試。",
   ],
   ["guest_quota_exceeded", null, "本小時的搜尋次數已用完，請稍後再試。"],
-  ["rate_limited", "5", "送出搜尋的頻率較高。請約 5 秒後再試。"],
+  ["rate_limited", "60", "送出搜尋的頻率較高。請約 1 分鐘後再試。"],
   [
     "network_quota_exceeded",
     "120",

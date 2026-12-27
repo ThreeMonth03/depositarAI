@@ -2,9 +2,11 @@ import { useEffect, useId, useRef, useState } from "react";
 
 import type { SiteNotice } from "./api/endpoints";
 import { useLocale, useMessages } from "./locale";
+import { BusyNotice } from "./search-progress";
 
 export function SearchAccess({
   status,
+  stop,
   sendWhenReady,
   maintenance,
   phase,
@@ -16,6 +18,7 @@ export function SearchAccess({
   recheck,
 }: {
   status: "checking" | "ready" | "verify" | "unavailable" | "maintenance";
+  stop: (() => void) | null;
   sendWhenReady: boolean;
   maintenance: string;
   phase?: "automatic" | "required" | "storage-unavailable" | "leaving";
@@ -27,12 +30,16 @@ export function SearchAccess({
   recheck: () => void;
 }) {
   const messages = useMessages();
-  if (status === "checking")
+  if (status === "checking") {
+    const checking = sendWhenReady
+      ? messages.accessWillSend
+      : messages.accessChecking;
     return (
       <p className="access-status" role="status">
-        {sendWhenReady ? messages.accessWillSend : messages.accessChecking}
+        {stop ? <BusyNotice stop={stop} /> : checking}
       </p>
     );
+  }
   if (status === "unavailable" || status === "maintenance")
     return (
       <div

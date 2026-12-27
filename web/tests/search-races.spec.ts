@@ -569,7 +569,7 @@ test("new search clears both texts and the previous result actions", async ({
     await gate.wait;
     return route.fulfill({
       status: 429,
-      json: { error: { code: "rate_limited" } },
+      json: { error: { code: "quota_exceeded" } },
     });
   });
   await page.goto("/?lang=en");
@@ -629,7 +629,7 @@ for (const flow of [
       } else await gate.wait;
       return route.fulfill({
         status: 429,
-        json: { error: { code: "rate_limited" } },
+        json: { error: { code: "quota_exceeded" } },
       });
     });
     await page.goto("/?lang=en");
@@ -689,7 +689,7 @@ for (const outcome of ["stop", "failure", "missing reply"]) {
       if (outcome === "missing reply") return route.abort();
       return route.fulfill({
         status: 429,
-        json: { error: { code: "rate_limited" } },
+        json: { error: { code: "quota_exceeded" } },
       });
     });
     if (outcome === "missing reply") {

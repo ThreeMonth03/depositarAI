@@ -514,6 +514,10 @@ export function useSearchSession(
       const openedSession = await openSession(
         attempt.capture,
         controller.signal,
+        (waiting) => {
+          work.wait(turn, waiting);
+        },
+        attempt.replay ? 0 : undefined,
       );
       current = openedSession;
       if (!isCurrent(turn)) return;
