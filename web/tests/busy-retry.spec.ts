@@ -14,6 +14,7 @@ import {
   newSession,
   pauseClock,
   privateAccess,
+  rejectedReply,
 } from "./access-fixture";
 import { ask } from "./ask";
 
@@ -292,7 +293,7 @@ for (const stop of [true, false]) {
     );
     await page.route("**/api/turn", (route) => {
       posts++;
-      return route.continue();
+      return route.fulfill({ json: rejectedReply });
     });
     await page.goto("/");
     const box = page.getByRole("textbox", { name: "搜尋或追問" });
@@ -316,7 +317,7 @@ for (const stop of [true, false]) {
     await expect(page.locator(".progress-hint")).toContainText("1／3");
     expect(posts).toBe(0);
     await page.clock.runFor(1000);
-    await expect(page.locator(".results")).toHaveCount(1);
+    await expect(page.locator(".assistant")).toContainText("測試搜尋回覆");
     expect([checks, opens, posts]).toEqual([2, 2, 1]);
   });
 }

@@ -8,6 +8,7 @@ import type {
 import {
   activeAlert,
   anonymousAccess,
+  expireWhenDue,
   pauseClock,
   privateAccess,
 } from "./access-fixture";
@@ -323,6 +324,7 @@ test("expiry while waiting for verification saves a manual draft", async ({
     }),
   );
   await page.route("**/api/session", (route) => session(route, "guest"));
+  await expireWhenDue(page);
   await page.route("**/api/turn", (route) => {
     turns.push(route.request().postDataJSON().query);
     return turns.length === 2

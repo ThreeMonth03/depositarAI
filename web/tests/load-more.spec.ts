@@ -357,7 +357,7 @@ test("a failed stopped edit does not invite another question", async ({
   await page.getByRole("button", { name: "Stop waiting" }).click();
   await page.getByRole("button", { name: "Check for results" }).click();
   await expect(page.locator(".state-notice")).toHaveText(
-    "This search was stopped before it had results.",
+    "Your search started but didn’t finish.",
   );
 });
 

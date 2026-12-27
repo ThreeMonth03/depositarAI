@@ -61,7 +61,7 @@ test("a keyboard jump opens a folded duplicate at its original rank", async ({
   await page.emulateMedia({ colorScheme: "dark" });
   const cards = sampleCards(5);
   cards[0].temporal_coverage = missing;
-  cards[0].presentation = { filename_years: [1800] };
+  cards[0].presentation = { filename_years: [2099] };
   cards[1].temporal_coverage = {
     status: "partial",
     start: "2000",
@@ -149,7 +149,7 @@ test("load more recalculates the years and counts all loaded cards", async ({
   await ask(page, "River water quality");
   const timeline = page.locator(".coverage-timeline");
   const toggle = timeline.locator("summary");
-  await expect(toggle).toContainText("10 loaded datasets");
+  await expect(toggle).toContainText("10 datasets");
   await toggle.click();
   await expect(timeline).toContainText("2020 to 2025 (from title)");
   await page.route("**/api/turn", (route) =>
@@ -157,7 +157,7 @@ test("load more recalculates the years and counts all loaded cards", async ({
   );
   await pressEnter(page.getByRole("button", { name: "Load more results" }));
   await expect(page.locator(".turn-heading").last()).toBeFocused();
-  await expect(toggle).toContainText("20 loaded datasets");
+  await expect(toggle).toContainText("20 datasets");
   await toggle.click();
   await expect(timeline.getByRole("button")).toHaveCount(20);
   await expect(timeline.locator(".coverage-years")).toHaveText(/1900.*2025/);

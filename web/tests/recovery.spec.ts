@@ -5,7 +5,7 @@ import type {
   PublicSession,
   PublicTurnReply,
 } from "../src/generated/public-types";
-import { activeAlert, privateAccess } from "./access-fixture";
+import { activeAlert, expiredSession, privateAccess } from "./access-fixture";
 import { ask, searchEnded, submitWithEnter } from "./ask";
 import { observeLateReply } from "./late-reply";
 
@@ -306,6 +306,8 @@ for (const end of ["the website", "the timer"] as const)
       const request = route.request();
       const path = new URL(request.url()).pathname;
       if (path === "/api/access") return route.fulfill({ json: privateAccess });
+      if (path === "/api/session" && request.method() === "GET")
+        return route.fulfill(expiredSession);
       if (path === "/api/session")
         return route.fulfill({
           json:
@@ -585,7 +587,7 @@ test("a 204 without proof offers another read, never another POST", async ({
   await box.fill("氣候資料");
   await box.press("Enter");
   await expect(activeAlert(page)).toContainText(
-    "無法確認你的問題是否已獲得回答",
+    "無法確認網站是否已回覆這個問題",
   );
   const check = page.getByRole("button", { name: "查看搜尋結果" });
   await check.click();

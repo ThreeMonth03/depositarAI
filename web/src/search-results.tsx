@@ -668,7 +668,7 @@ function resultFilters(
     relaxChoices: suggestedChoices(chips, search, conditionEditor),
     showTopic: !conditionEditor && chips.length === 0,
     canRelax:
-      !sections.checkFailed &&
+      sections.canReword &&
       (Boolean(search.filter_suggestions?.length) ||
         zeroConfirmed ||
         sections.primary.length === 0),
@@ -943,7 +943,7 @@ export function Results({
       />
       {relax}
       <CoverageTimeline
-        key={anchor}
+        key={`${anchor}-years`}
         {...{ cards, anchor }}
         reveal={revealCard}
       />

@@ -94,6 +94,13 @@ function countUnknownPlaces(cards: Card[], groups: Map<number, number[]>) {
   ).length;
 }
 
+// A plain search takes the words as written, so other words can help.
+function canReword(search: Search, incomplete: boolean, result?: TurnResult) {
+  return (
+    search.cards.length > 0 || !incomplete || result?.status === "degraded"
+  );
+}
+
 export function resultSections(
   search: Search,
   comparisonVisibleCount = 0,
@@ -126,6 +133,7 @@ export function resultSections(
     keywordOnly: keywordOnly(search),
     incomplete,
     checkFailed: cards.length === 0 && incomplete,
+    canReword: canReword(search, incomplete, result),
     emptyMessage: emptyMessage(search, conditioned, incomplete),
     primary: shown,
     weaker: representatives(parts.weaker),

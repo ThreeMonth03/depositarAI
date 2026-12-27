@@ -4,6 +4,7 @@ import { expect, test } from "@playwright/test";
 import {
   activeAlert,
   anonymousAccess,
+  expiredSession,
   newSession,
   privateAccess,
   rejectedReply,
@@ -527,7 +528,9 @@ test("maintenance during a turn allows retry with the existing session and versi
   });
   await page.goto("/");
   await submitRivers(page);
-  await expect(activeAlert(page)).toContainText("搜尋服務暫時無法使用，請稍後再試。");
+  await expect(activeAlert(page)).toContainText(
+    "搜尋服務暫時無法使用，請稍後再試。",
+  );
   expect(turns).toEqual([0]);
   await page.getByRole("button", { name: "重試這次搜尋" }).click();
   await expect(page.locator(".assistant")).toContainText("測試搜尋回覆");
@@ -628,6 +631,8 @@ test.describe("office edge maintenance", () => {
       if (path === "/api/access")
         return route.fulfill({ json: anonymousAccess });
       if (path === "/api/session") {
+        if (route.request().method() === "GET")
+          return route.fulfill(expiredSession);
         sessions++;
         return route.fulfill({ json: { ...newSession, expires_in: 120 } });
       }

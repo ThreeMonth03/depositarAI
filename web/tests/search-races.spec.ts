@@ -4,6 +4,7 @@ import type { Locator, Page, Route } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import { questionTexts } from "../src/search/question-texts";
+import { expireWhenDue } from "./access-fixture";
 import { searchEnded, submitWithEnter } from "./ask";
 import {
   advance,
@@ -945,6 +946,7 @@ for (const scenario of ["timer", "wake", "unavailable", "too late"]) {
         }),
       ),
     );
+    await expireWhenDue(page);
     await page.goto("/?lang=zh-TW");
     const box = page.getByRole("search").getByRole("textbox");
     await box.fill("氣候");

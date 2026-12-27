@@ -235,7 +235,8 @@ for (const confirmed of [false, true]) {
         ? route.fulfill({ json: { status: "failed" } })
         : route.fulfill({ status: 204 });
     });
-    await ask(page, "Water quality");
+    await page.getByRole("search").getByRole("textbox").fill("Water quality");
+    await submitWithEnter(page);
     const links = notice(page).getByRole("link");
     if (!confirmed) {
       await expect(notice(page)).toContainText(

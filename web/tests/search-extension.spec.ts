@@ -186,8 +186,7 @@ for (const scenario of [
       await expect(warning).toContainText("無法確認是否已延長");
       await expect(keep).toBeFocused();
       await expect(keep).toBeEnabled();
-      // The privacy page names what the tab keeps until it has an answer.
-      expect(await stored(page)).toMatch(/:\+0$/);
+      expect(await stored(page)).toBeNull();
       await page.clock.fastForward(1000);
       await expect(page.locator(".result-card")).toHaveCount(0);
       return;
