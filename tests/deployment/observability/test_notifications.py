@@ -9,6 +9,7 @@ from pathlib import Path
 import yaml
 
 from depositarai.operations.shared import kubernetes_yaml
+from tests.deployment.observability.mounts import ALERTS, mounted_files
 from tests.deployment.observability.test_chart import (
     CHART,
     HELM,
@@ -39,20 +40,13 @@ class NotificationTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         return list(kubernetes_yaml.objects(result.stdout))
 
-    def provisioned(self, items):
+    def provisioned(self, items: list[dict]):
         """Return the alerting files that Grafana reads, by name."""
-        _, grafana = workload(items, "grafana")
-        folder = "/etc/grafana/provisioning/alerting/"
-        (files,) = (
-            item["data"]
-            for item in items
-            if item["kind"] == "ConfigMap"
-            and item["metadata"]["name"] == "fixture-obs-config"
-        )
+        files = mounted_files(items, *workload(items, "grafana"))
         return {
-            mount["subPath"]: yaml.safe_load(files[mount["subPath"]])
-            for mount in grafana["volumeMounts"]
-            if mount["mountPath"].startswith(folder)
+            path.name: yaml.safe_load(text)
+            for path, text in files.items()
+            if path.parent == ALERTS
         }
 
     def test_only_grafana_gets_one_more_way_out(self):

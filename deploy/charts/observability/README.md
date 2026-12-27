@@ -75,39 +75,12 @@ including passed challenges. One request can count in more than one part.
 
 ## Local volumes on one node
 
-k3s can run without a storage provisioner. For the default 58 GiB, mount four separate
-filesystems under `/srv/monitoring`, one per row above. Give user 65532 write access.
-Set `node` to the node's `kubernetes.io/hostname` label. With the names from step 5,
-this prints four PersistentVolumes. Check them and apply the YAML before installation.
-
-```bash
-for pair in metrics=16 qa=24 access=16 grafana=2; do
-  part=${pair%=*}
-  cat <<EOF
----
-apiVersion: v1
-kind: PersistentVolume
-metadata:
-  name: ${OBS_RELEASE:?}-obs-$part
-spec:
-  storageClassName: observability-quota
-  persistentVolumeReclaimPolicy: Retain
-  capacity: {storage: ${pair#*=}Gi}
-  accessModes: [ReadWriteOnce]
-  claimRef:
-    namespace: ${OBS_NAMESPACE:?}
-    name: data-$OBS_RELEASE-obs-$part-0
-  local: {path: /srv/monitoring/$part}
-  nodeAffinity:
-    required:
-      nodeSelectorTerms:
-        - matchExpressions:
-            - key: kubernetes.io/hostname
-              operator: In
-              values: ["${node:?}"]
-EOF
-done
-```
+k3s can run without a storage provisioner. The commands in [Monitor a small
+site](../../../docs/guide/operations/monitoring.md#3-give-each-program-a-disk-of-its-own) then make a
+file system of a fixed size and a PersistentVolume for each part. For the default 58 GiB, write
+`metrics=16 qa=24 access=16 grafana=2` into the line that begins with `for`. If you have file systems
+of your own, mount them under `/srv/monitoring` instead, and leave out the commands from `fallocate`
+to `mount`.
 
 Use a release name of at most 43 characters here. Check that all four claims are
 `Bound` with `kubectl --namespace "$OBS_NAMESPACE" get pvc`.

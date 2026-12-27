@@ -1233,6 +1233,10 @@ class HelmTests(unittest.TestCase):
             {"podSelector": {}, "policyTypes": ["Ingress", "Egress"]},
             policies["shadow-default-deny"],
         )
+        # The public guide's unlabelled Pod gets no service exceptions.
+        for policy in policies.values():
+            if selects(policy["podSelector"], {}):
+                self.assertFalse(policy.get("egress"))
         (index,) = (
             item["spec"]["template"]["metadata"]["labels"]
             for item in self.objects
@@ -1658,22 +1662,33 @@ class HelmTests(unittest.TestCase):
             self.assertNotIn("edge", self.containers)
 
     def test_log_drop_in_preserves_kubelet_arguments(self):
-        guide = ROOT / "docs/guide/operations/open-to-visitors.md"
-        block = guide.read_text().split("<<'YAML'\n", 1)[1]
+        block = commands_under(
+            "open-to-visitors.md", "Limit the logs of the machine", block=2
+        ).split("<<'YAML'\n", 1)[1]
         drop_in = yaml.safe_load(block.split("    YAML", 1)[0])
         host = yaml.safe_load(
             (DEPLOY / "k3s/host/k3s-config.yaml").read_text()
         )
-        original = [*host["kubelet-arg"], "seccomp-default=true"]
-        # k3s replaces a list unless the later key ends in '+'.
-        merged = drop_in.get(
-            "kubelet-arg", original + drop_in.get("kubelet-arg+", [])
+        host["kubelet-arg"].append("seccomp-default=true")
+        merged = deepcopy(host)
+        # k3s replaces a setting unless the later key ends in '+'.
+        for key, value in drop_in.items():
+            if key.endswith("+"):
+                merged[key[:-1]] += value
+            else:
+                merged[key] = value
+        host["kubelet-arg"].extend(
+            ["container-log-max-size=10Mi", "container-log-max-files=3"]
         )
-        self.assertEqual(
-            merged,
-            original
-            + ["container-log-max-size=10Mi", "container-log-max-files=3"],
+        self.assertEqual(merged, host)
+
+    def test_new_clusters_encrypt_secrets(self):
+        host = yaml.safe_load(
+            (DEPLOY / "k3s/host/k3s-config.yaml").read_text()
         )
+        install = commands_under("install.md", "Install Kubernetes")
+        self.assertIs(host.get("secrets-encryption"), True)
+        self.assertIn("--secrets-encryption", shlex.split(install))
 
     def test_container_logs_have_size_and_file_limits(self):
         host = yaml.safe_load(

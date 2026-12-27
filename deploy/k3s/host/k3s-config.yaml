@@ -1,3 +1,4 @@
+secrets-encryption: true
 disable:
   - servicelb
   - local-storage

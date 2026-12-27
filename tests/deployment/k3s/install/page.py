@@ -10,8 +10,8 @@ import sys
 from tests.support.handbook import commands_under
 
 
-def main(heading, page="install.md", block="1"):
-    print(commands_under(page, heading, block=int(block)), end="")
+def main(heading, page="install.md", block="1", language="(?:ba)?sh"):
+    print(commands_under(page, heading, language, block=int(block)), end="")
 
 
 if __name__ == "__main__":

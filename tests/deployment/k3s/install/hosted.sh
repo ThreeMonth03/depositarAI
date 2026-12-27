@@ -28,12 +28,15 @@ names() {
   follow 'Set the names'
   # As the page says, somebody with other names writes those.
   REFRESH_ROOT=$(sed -n 's/^  folder: //p' "$HOME/my-site/site.yaml")
+  export REFRESH_CONFIG=$REFRESH_ROOT/refresh-settings.json
   [[ ! -v other ]] || export SITE_NAMESPACE=$other HELM_RELEASE=$other
 }
 
-listeners() { # What others could reach, without the ports of k3s that the page names
-  sudo ss -Htuln | awk '{print $1, $5}' |
-    grep -vE '127\.|\[::1\]|:(6443|10250|8472)$' | sort -u
+listeners() { # Compare the guide's list before and after the site starts.
+  local command
+  command=$(ours page 'Check the listening ports' open-to-visitors.md)
+  bash -c "$command" | awk '{print $1, $5}' |
+    grep -vE '127\.|\[::1\]' | sort -u
 }
 
 objects() { # Everything that a second run must leave alone, with its version
@@ -58,10 +61,12 @@ source tests/deployment/k3s/install/certificates.sh
 source tests/deployment/k3s/install/changes.sh
 source tests/deployment/k3s/install/night.sh
 source tests/deployment/k3s/install/network.sh
+source tests/deployment/k3s/install/monitoring.sh
 
 trap '(($? == 0)) || show; pkill -f k3s.install.stand_ins || true' EXIT
 for step in machine stand_ins cut_install cut_vectors cut_upgrade go_on search again \
-  other_site outside by_hand too_late renew go_back lost_index from_nothing remove another_name; do
+  other_site outside by_hand too_late renew go_back lost_index from_nothing \
+  monitoring monitoring_off remove another_name; do
   echo "::group::$step"
   started=$SECONDS
   ("$step")
