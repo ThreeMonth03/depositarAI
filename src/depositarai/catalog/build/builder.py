@@ -1,5 +1,6 @@
 """Build and atomically publish an immutable public metadata bundle."""
 
+import contextlib
 import os
 from collections.abc import Mapping, Sequence
 from copy import deepcopy
@@ -241,7 +242,6 @@ def build_bundle(
                 )
             finally:
                 os.close(destination_descriptor)
-            os.fchmod(staging_descriptor, 0o700)
             storage._cleanup_directory_entry(
                 root_descriptor, staging_name, staging_descriptor
             )
@@ -266,13 +266,10 @@ def build_bundle(
         }
     finally:
         if staging_name is not None and staging_descriptor is not None:
-            try:
-                os.fchmod(staging_descriptor, 0o700)
+            with contextlib.suppress(OSError):
                 storage._cleanup_directory_entry(
                     root_descriptor, staging_name, staging_descriptor
                 )
-            except OSError:
-                pass
         if staging_descriptor is not None:
             os.close(staging_descriptor)
         if lock_descriptor is not None:

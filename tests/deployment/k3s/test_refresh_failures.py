@@ -1,6 +1,7 @@
 """Interrupt a real refresh at each operation of the offline cluster."""
 
 import os
+import shutil
 from collections.abc import Callable
 from contextlib import ExitStack
 from pathlib import Path
@@ -19,6 +20,7 @@ from depositarai.operations.catalog import (
     verify_projection,
     writer,
 )
+from depositarai.operations.catalog.verify_projection import verify_vectors
 from depositarai.operations.deployment.refresh import (
     candidate,
     cluster,
@@ -32,9 +34,16 @@ from depositarai.operations.deployment.refresh import (
     run,
     timing,
 )
-from depositarai.operations.deployment.refresh import export as refresh_export
+from depositarai.operations.deployment.refresh import (
+    export as refresh_export,
+)
+from depositarai.operations.deployment.refresh import visibility as watchdog
 from depositarai.operations.deployment.release import capacity
-from depositarai.operations.metadata_sync import snapshot
+from depositarai.operations.metadata_sync import (
+    scan_pair,
+    snapshot,
+    visibility,
+)
 from depositarai.operations.shared import source_identity
 from depositarai.transport.http import UrllibTransport
 from tests.deployment.k3s.test_refresh import RefreshFixture
@@ -50,9 +59,10 @@ def index_call(client: Any, method: str, path: str, *args: Any, **kw: Any):
 class Operations:
     """Count actual calls, including retries and cleanup after a failure."""
 
-    def __init__(self, fail: int = 0, persistent: bool = False):
+    def __init__(self, fail: int = 0, mode: str = "before"):
         self.fail = fail
-        self.persistent = persistent
+        self.mode = mode
+        self.not_found: set[int] = set()
         self.calls: list[str] = []
         self.failed: list[str] = []
         self.stack = ExitStack()
@@ -69,10 +79,20 @@ class Operations:
             label = describe(*args, **kwargs) if describe else name
             self.calls.append(label)
             number = len(self.calls)
-            if number == self.fail or (self.persistent and number > self.fail):
+            if (number == self.fail and self.mode != "lost") or (
+                self.mode == "persistent" and number > self.fail
+            ):
                 self.failed.append(label)
                 raise OSError("injected failure")
-            return original(*args, **kwargs)
+            try:
+                result = original(*args, **kwargs)
+            except FileNotFoundError:
+                self.not_found.add(number)
+                raise
+            if number == self.fail:
+                self.failed.append(label)
+                raise OSError("lost reply")
+            return result
 
         replacement = call if obj is Path else Mock(side_effect=call)
         self.stack.enter_context(patch.object(obj, name, replacement))
@@ -81,14 +101,25 @@ class Operations:
         # Keep the fixture, pytest and the rest of the process off this disk.
         disk = SimpleNamespace(**vars(os))
         self.stack.enter_context(patch.object(module, "os", disk))
-        for name in ("mkdir", "link", "replace", "unlink", "fsync"):
-            self.watch(
-                disk, name, lambda *a, op=name, **kw: f"{module.__name__} {op}"
-            )
+        return disk
 
     def install(self, site: RefreshFixture):
         for module in (private_io, artifacts, snapshot):
-            self.disk(module)
+            disk = self.disk(module)
+            for name in ("mkdir", "link", "replace", "unlink", "fsync"):
+                self.watch(
+                    disk,
+                    name,
+                    lambda *a, op=name, prefix=module.__name__, **kw: (
+                        f"{prefix} {op}"
+                    ),
+                )
+        disk = self.disk(watchdog)
+        self.watch(disk, "unlink", lambda *a, **kw: "remove download")
+        self.watch(disk, "fsync", lambda fd: "sync download folder")
+        disk = self.disk(refresh_export)
+        self.watch(disk, "fsync", lambda fd: "sync archive")
+        self.watch(visibility, "dataset_state")
         self.watch(artifacts, "rename_noreplace")
         self.watch(artifacts, "write_gzip_jsonl")
         self.watch(artifacts, "_write_plain")
@@ -158,6 +189,8 @@ class Operations:
 
 
 class Night(RefreshFixture):
+    published = False
+
     def prepare_site(self):
         self.setUp()
         self.use_candidate_rollout(ready_after=0)
@@ -173,13 +206,49 @@ class Night(RefreshFixture):
             self.cfg["cache_claim"],
             {**self.cfg["seed"], "slot": "seed"},
         )
-        self.hidden = self.rows[0]["id"]
-        self.withdrawn[self.hidden] = {
-            "evidence": "manual",
-            "observed_at": "2026-07-01T00:00:00Z",
-        }
         self.set_window()
+        self.time.time.side_effect = lambda: self.wall.timestamp()
+        self.use_patch(scan_pair, "operator_time", self.time.time)
+        self.use_patch(watchdog.withdrawals, "time", self.time)
+        self.use_patch(
+            visibility, "dataset_state", return_value=visibility.PRIVATE
+        )
+        self.hidden = self.rows.pop()["id"]
+        self.archive = refresh_export.offered(self.root)
+        self.old = self.archive.read_bytes()
+        assert self.hidden in self.downloaded()
+        assert not self.withdrawn
         self.previous = self.cfg["seed"]["manifest"]
+        replace = Path.replace
+
+        def publish(path, target):
+            result = replace(path, target)
+            if target == self.archive:
+                self.check_download()
+            return result
+
+        self.use_patch(Path, "replace", publish)
+
+    def withdrawal_map(self, verb, patch):
+        result = super().withdrawal_map(verb, patch)
+        if verb == "patch":
+            assert not self.archive.exists()
+            self.published = True
+        if self.published:
+            assert self.withdrawn[self.hidden]["evidence"] == "private"
+        return result
+
+    def patch_route(self, args):
+        super().patch_route(args)
+        assert self.published
+        self.verify()
+
+    def check_download(self):
+        assert self.published
+        assert self.archive.read_bytes() != self.old
+        ids = self.downloaded()
+        assert self.hidden not in ids
+        return ids
 
     def verify(self):
         state = (
@@ -212,7 +281,7 @@ class Night(RefreshFixture):
         assert actual == {key: active[key] for key in actual}
         # A pending record was written before the index was built. Read
         # back the actual projection even when it has no vector digest yet.
-        proof = verify_projection.verify_vectors(index, bundle, index.index)
+        proof = verify_vectors(index, bundle, index.index)
         if active is state["active"]:
             assert active["vectors_sha256"] == proof["vectors_sha256"]
         pod = spec["template"]["spec"]
@@ -221,76 +290,119 @@ class Night(RefreshFixture):
         listed = eligibility.parse(
             data["data"][eligibility.FILE_NAME].encode()
         )
-        assert listed.datasets[self.hidden]["evidence"] == "manual"
+        if self.published:
+            assert listed.datasets[self.hidden]["evidence"] == "private"
+        else:
+            assert self.hidden not in listed.ids
         return "pending" in state
 
-    def restart(self):
-        path = refresh_export.offered(self.root)
-        if path.exists():
-            assert self.hidden not in self.downloaded()
+    def restart(self, mode):
+        if self.published and self.archive.exists():
+            self.check_download()
         pending = self.verify()
         self.set_window(day=16)
-        code, result = self.run_cli()
-        if pending:
+        code, result = self.run_cli("--record-scheduled-result")
+        if pending and mode == "persistent":
             assert code == 1
             assert result["status"] == "failed"
             assert "finish-an-interrupted-refresh" in result["next_step"]
             assert self.run_cli("--rollback")[0] == 0
             assert not self.verify()
-        else:
-            assert code == 0, result
-            assert result["status"] in {"unchanged", "refreshed"}
-            assert not self.verify()
-            assert self.routed != "seed"
-            path = refresh_export.offered(self.root)
-            assert path.exists()
-            assert self.hidden not in self.downloaded()
+            return None
+        assert code == 0, result
+        assert result["status"] in {"unchanged", "refreshed"}
+        return self.final_state()
+
+    def final_state(self):
+        assert not self.verify()
+        assert self.routed != "seed"
+        ids = self.check_download()
+        state = self.state()
+        assert state["previous"]["manifest"] == self.previous
+        assert not state.get("previous_unserved")
+        assert "retiring" not in state
+        active = state["active"]
+        assert set(self.indexes) == {
+            self.seed.index,
+            preflight.catalog_index_name(active),
+        }
+        assert ids == self.bundle.by_id.keys()
+        return (
+            active["bundle_id"],
+            active["manifest"],
+            active["vectors_sha256"],
+            self.withdrawal_version,
+            self.withdrawn[self.hidden]["evidence"],
+            ids,
+        )
 
 
 @pytest.fixture(scope="module", autouse=True)
 def seed():
     with Night.shared_seed():
-        yield
+        site = Night()
+        try:
+            site.setUp()
+            site.set_window()
+            with private_io.locked_directory(site.root) as fd:
+                refresh_export._write(site.cfg, fd, keep_current=False)
+            template = Night.seed_template
+            shutil.copytree(
+                refresh_export.offered(site.root).parent,
+                refresh_export.offered(template.root).parent,
+            )
+        finally:
+            site.doCleanups()
+        baseline = Operations()
+        yield baseline, exercise(baseline)
 
 
 def exercise(operations: Operations):
     site = Night()
     try:
         site.prepare_site()
+        if operations.fail:
+            # The clean run checks the saved reader in two subprocesses.
+            # The injected runs still build and read the SQLite file.
+            site.use_patch(refresh_export, "_check_reader")
         with operations.stack:
             operations.install(site)
             code, result = site.run_cli("--record-scheduled-result")
         if not operations.fail:
             assert (code, result["status"]) == (0, "refreshed")
-            assert not site.verify()
-        else:
-            assert operations.failed
-            if result.get("stage") == "commit":
-                assert site.routed != "seed"
-                assert "finish-an-interrupted-refresh" in result["next_step"]
-            site.restart()
+            return site.final_state()
+        assert operations.failed
+        if result.get("stage") == "commit":
+            assert site.routed != "seed"
+            assert "finish-an-interrupted-refresh" in result["next_step"]
+        return site.restart(operations.mode)
     finally:
         site.doCleanups()
 
 
-@pytest.mark.parametrize("persistent", [False, True])
+@pytest.mark.parametrize("mode", ["before", "persistent", "lost"])
 @pytest.mark.parametrize("shard", range(4))
-def test_each_refresh_operation(persistent: bool, shard: int):
-    baseline = Operations()
-    exercise(baseline)
+def test_each_refresh_operation(seed, mode: str, shard: int):
+    baseline, expected = seed
     errors = []
     for number, label in enumerate(baseline.calls, 1):
         if number % 4 != shard:
             continue
-        operations = Operations(number, persistent)
+        # A missing journal or an already removed temporary file raised
+        # before it could return a successful reply.
+        if mode == "lost" and number in baseline.not_found:
+            continue
+        operations = Operations(number, mode)
         try:
-            exercise(operations)
+            actual = exercise(operations)
             assert operations.calls[:number] == baseline.calls[:number]
             assert operations.failed[:1] == [label]
-            if persistent:
+            if mode == "persistent":
                 assert operations.failed == operations.calls[number - 1 :]
             else:
                 assert operations.failed == [label]
+            if actual is not None:
+                assert actual == expected
         except (AssertionError, KeyError, ValueError, OSError) as error:
             errors.append((number, label, type(error).__name__, str(error)))
     assert not errors, "\n".join(str(e) for e in errors)

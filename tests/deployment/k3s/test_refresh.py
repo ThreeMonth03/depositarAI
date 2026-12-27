@@ -699,6 +699,8 @@ class RefreshFixture(unittest.TestCase):
                     raise subprocess.CalledProcessError(
                         1, command, stderr=b"fixture rollout error"
                     )
+            elif verb == "patch" and input is not None:
+                value = self.kube_call(verb, *args, body=json.loads(input))
             elif verb != "create":
                 value = self.kube_call(verb, *args)
             return subprocess.CompletedProcess(

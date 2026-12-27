@@ -2084,6 +2084,28 @@ class CatalogBundleTests(unittest.TestCase):
                 (Path(result_b["bundle_path"]) / name).read_bytes(), expected
             )
 
+    def test_lost_rename_reply_preserves_the_published_bundle(self):
+        source = self.write_jsonl([_dataset()])
+        rename = storage.rename_noreplace
+
+        def lose_reply(*args):
+            rename(*args)
+            raise OSError("lost reply")
+
+        with (
+            mock.patch.object(storage, "rename_noreplace", lose_reply),
+            self.assertRaises(OSError),
+        ):
+            builder.build_bundle(source, self.output)
+
+        [published] = self.output.glob("sha256-*")
+        self.assertEqual(0o500, stat.S_IMODE(published.stat().st_mode))
+        retry = builder.build_bundle(source, self.output)
+        self.assertFalse(retry["created"])
+        CatalogBundle.load(
+            published, expected_manifest_sha256=retry["manifest_sha256"]
+        )
+
     def test_ceph_compatible_publish_is_fail_closed_and_idempotent(self):
         source = self.write_jsonl([_dataset()], "ceph.jsonl")
         with mock.patch.object(
