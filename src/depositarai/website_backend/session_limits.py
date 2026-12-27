@@ -7,7 +7,7 @@ MAX_EXTENSIONS = LIMITS["searchExtensions"]
 WARNING_SECONDS = LIMITS["searchWarningSeconds"]
 MAX_QUESTIONS = LIMITS["searchQuestions"]
 SESSION_CAPACITY = 1000
-# The longest texts in four-byte characters take about 19 KiB.
+# A search whose texts would take more than this can't be saved.
 MAX_SESSION_STATE_BYTES = 20 * 1024
 # Each attempt needs 32 hex digits and a separator in the Redis record.
 MAX_TURN_ATTEMPTS = 64

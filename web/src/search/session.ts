@@ -44,7 +44,7 @@ import {
 } from "./resume-after-reload";
 import type { Turn } from "./running-request";
 import { useRunningRequest } from "./running-request";
-import { keepsLists, useDeletion } from "./shared-search";
+import { isOwnRecord, openCountVersion, useDeletion } from "./shared-search";
 import { useStoppedReply } from "./stopped";
 import { canReplay } from "./verification";
 
@@ -172,6 +172,7 @@ export function useSearchSession(
       const saved = returning ? storage.returning() : undefined;
       const sent = pendingQuestion() ?? restart;
       work.cancel();
+      recording.forgetDeletion();
       clearSession(saved);
       if (error) {
         setAlternate(null);
@@ -215,7 +216,7 @@ export function useSearchSession(
     checking.current = null;
     stopped.cancel();
     setFilterUntil(null);
-    history.clear(null);
+    history.clear();
     check.end();
     setSendWhenReady(undefined);
     setDraft(null);
@@ -296,7 +297,6 @@ export function useSearchSession(
 
   function reset(keepQuestion = false) {
     const withdrawal = recording.withdrawal();
-    const unsettled = trace.error ? recording.closing : undefined;
     const current = history.current();
     const target = current
       ? {
@@ -307,12 +307,8 @@ export function useSearchSession(
       : reload;
     const opening = work.retire();
     clearSession();
-    if (unsettled) {
-      // Its number and the button stay until somebody shares another search.
-      recording.retainForWithdrawal(unsettled);
-      recording.blockAfterReset(unsettled);
-    }
-    if (keepQuestion) keepText(restart);
+    // While the search has to load again, no other button keeps the question.
+    if (keepQuestion || reload) keepText(restart);
     else setAlternate(null);
     if (access.status === "verify") access.recheck();
     deletion.start(target, opening, withdrawal, recording);
@@ -922,7 +918,8 @@ export function useSearchSession(
     deletionWarning: deletion.warning,
     trace,
     hasSession: opened !== null || !!recording.closing,
-    canOpenCount: keepsLists(opened, trace.isWithdrawing),
+    isOwnRecord: isOwnRecord(recording.closing, opened, trace.status),
+    countVersion: openCountVersion(opened, trace.isWithdrawing),
     withdrawTrace: () => {
       if (recording.closing) {
         if (trace.error) void recording.withdraw(recording.closing);

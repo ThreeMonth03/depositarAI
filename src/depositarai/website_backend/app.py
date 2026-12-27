@@ -16,6 +16,7 @@ from rest_framework.response import Response
 from depositarai import site
 from depositarai.api.conversation.wire.public_replies import OverviewLanguage
 from depositarai.api.conversation.wire.turn_replies import TurnResponse
+from depositarai.api.conversation.wire.types import TurnRequest
 from depositarai.api.shared.admission import (
     CHARGED_HEADER,
     SEARCH_CAPACITY,
@@ -71,6 +72,7 @@ from .session_limits import MAX_QUESTIONS
 from .session_status import (
     add_turn_metadata,
     change_session,
+    has_catalog_total,
     read_attempt,
     session_status,
     session_token,
@@ -309,7 +311,8 @@ async def _turn(
                 # The turn uses the first reply for its contract too.
                 before = (
                     await upstream.catalog_snapshot()
-                    if attempt and isinstance(payload, UserTurn)
+                    if attempt
+                    and (isinstance(turn, TurnRequest) or turn.count_selection)
                     else None
                 )
                 response, upstream_result = await send_turn_and_update_session(
@@ -326,7 +329,7 @@ async def _turn(
                 count_snapshot = None
                 if (
                     before is not None
-                    and response.data.get("result", {}).get("catalog_count")
+                    and has_catalog_total(response.data.get("result", {}))
                     and before == await upstream.catalog_snapshot()
                 ):
                     count_snapshot = before
@@ -360,7 +363,11 @@ async def _observe_website_turn(
     try:
         payload = user_turn(data)
     except ValidationError:
-        mark_refusal(message_refusal(data))
+        reason = message_refusal(data)
+        mark_refusal(reason)
+        if reason == "query invisible characters":
+            # Nobody can find such a character without being told.
+            return problem(422, "invisible_characters")
         raise
     except SessionError as error:
         mark_refusal(error.code)
@@ -386,6 +393,9 @@ async def _observe_website_turn(
         except SessionError as error:
             response = problem(error.status, error.code)
         _event_result(event, response)
+        if event.session_id is None and event.reason is not None:
+            # The line of a turn needs its conversation.
+            mark_refusal(event.reason)
         return response
 
 

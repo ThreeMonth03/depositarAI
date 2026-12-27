@@ -22,7 +22,7 @@ export type Texts = {
   browser: Section;
   quotas: () => Section;
   accessLogs: Text;
-  abuse: Text;
+  abuse: Section;
   logFiles: Text;
   metrics: Text;
   countries: Text;
@@ -67,7 +67,7 @@ export function privacyPage(texts: Texts, facts: Facts): PageGroup[] {
         facts.features.public_entry ? texts.cookies : texts.browser,
         ...atEntry(facts, texts.quotas()),
         texts.accessLogs(facts),
-        ...atEntry(facts, texts.abuse(facts)),
+        ...atEntry(facts, texts.abuse),
         texts.logFiles(facts),
         ...counted(facts, texts.metrics(facts), texts.countries(facts)),
       ],

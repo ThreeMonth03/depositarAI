@@ -11,26 +11,29 @@ function keywordOnly(search: Search) {
   return search.warnings.includes("vector_recall_unavailable");
 }
 
-export function incompleteSearch(search: Search, result?: TurnResult) {
+/** Whether something broke. A filter that the site doesn't have is no failure. */
+function partFailed(search: Search, result?: TurnResult) {
   return (
     search.warnings.includes("file_browse_verification_unavailable") ||
     search.warnings.includes("condition_filter_unavailable") ||
     search.warnings.includes("rerank_fallback") ||
     keywordOnly(search) ||
-    Boolean(incompleteTurn(result))
+    (result && result.status !== "ok") ||
+    Boolean(result?.search_words?.translation_unavailable)
   );
 }
 
-function incompleteTurn(result?: TurnResult) {
+export function incompleteSearch(search: Search, result?: TurnResult) {
   return (
-    (result && result.status !== "ok") ||
-    result?.search_words?.translation_unavailable ||
-    result?.notices?.some(
-      (notice) =>
-        // Without an exclusion the list could only have been longer.
-        (hasNoticeCode(notice, "conditions_omitted") &&
-          notice.params.labels.some(({ kind }) => kind !== "excluded")) ||
-        hasNoticeCode(notice, "place_exclusion_unapplied"),
+    partFailed(search, result) ||
+    Boolean(
+      result?.notices?.some(
+        (notice) =>
+          // Without an exclusion the list could only have been longer.
+          (hasNoticeCode(notice, "conditions_omitted") &&
+            notice.params.labels.some(({ kind }) => kind !== "excluded")) ||
+          hasNoticeCode(notice, "place_exclusion_unapplied"),
+      ),
     )
   );
 }
@@ -150,6 +153,7 @@ export function resultSections(
     conditioned,
     keywordOnly: keywordOnly(search),
     incomplete,
+    partFailed: partFailed(search, result),
     checkFailed: cards.length === 0 && incomplete,
     canReword: canReword(search, incomplete, result),
     ...emptyState(search, conditioned, incomplete, hasRemoval, result),

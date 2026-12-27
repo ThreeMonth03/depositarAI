@@ -27,18 +27,16 @@ function captureMessage(status: CaptureStatus, m: Messages): string {
 
 function deletionMessage(
   trace: TraceStatus,
-  hasSession: boolean,
+  canAsk: boolean,
   m: Messages,
 ): string {
   switch (trace.deletion_status) {
     case "complete":
       return m.traceDeletionComplete;
     case "pending":
-      return hasSession
-        ? m.traceDeletionPending
-        : m.traceDeletionPendingContact;
+      return canAsk ? m.traceDeletionPending : m.traceDeletionPendingContact;
     case "unavailable":
-      return hasSession ? m.traceDeletionRetry : m.traceDeletionContact;
+      return canAsk ? m.traceDeletionRetry : m.traceDeletionContact;
     default:
       return captureMessage(trace.capture_status, m);
   }
@@ -51,6 +49,7 @@ export function TraceChoice({
   trace,
   error,
   hasSession,
+  isOwnRecord,
   locked,
   withdrawing,
   withdraw,
@@ -61,6 +60,8 @@ export function TraceChoice({
   trace: TraceStatus | null;
   error: string;
   hasSession: boolean;
+  /** The page can still ask about this record with the key of its search. */
+  isOwnRecord: boolean;
   locked: boolean;
   withdrawing: boolean;
   withdraw: () => void;
@@ -68,7 +69,7 @@ export function TraceChoice({
   const m = useMessages();
   const locale = useLocale();
   const canWithdraw =
-    hasSession &&
+    isOwnRecord &&
     !!trace?.shared_search_id &&
     (trace.enabled ||
       error ||
@@ -89,8 +90,10 @@ export function TraceChoice({
     siteFeaturesOf(policy).sharing &&
     !policy.available &&
     policy.unavailable_reason;
-  if ((!canShare || hasSession) && !hasTrace && !error && !unavailable)
-    return null;
+  // While a question runs, "New search" needs the room. An offer that nobody
+  // took would only come and go again, and move the page twice.
+  const canOffer = canShare && !hasSession && (selected || !locked);
+  if (!canOffer && !hasTrace && !error && !unavailable) return null;
   const showChoice = canShare || hasTrace || error;
   const label = error
     ? m.traceNeedsAttention
@@ -142,7 +145,7 @@ export function TraceChoice({
           ref={status}
           tabIndex={-1}
         >
-          <p>{deletionMessage(trace, hasSession, m)}</p>
+          <p>{deletionMessage(trace, isOwnRecord, m)}</p>
           <p className="trace-id">{m.traceId(trace.shared_search_id)}</p>
         </div>
       )}

@@ -1,9 +1,4 @@
 {
-  "acceptance/private-runtime.spec.ts": {
-    "complexity": {
-      "count": 1
-    }
-  },
   "src/api/errors.ts": {
     "complexity": {
       "count": 1

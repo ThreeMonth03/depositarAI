@@ -49,7 +49,7 @@ function topicOf(message?: SearchMessage) {
   return (message?.savedSearch ?? message?.result)?.state.topic;
 }
 
-/** A visitor can send this reference to ask why there was no search. */
+/** A visitor can send this reference to ask what went wrong. */
 function forOperator(
   text: string,
   { result, requestId }: SearchMessage,
@@ -68,12 +68,13 @@ function turnText(
 ) {
   const topic = topicOf(earlier);
   if (topic) return m.earlierSearchQuestion(topic);
-  if (view) return view.sections.emptyMessage;
+  if (view) {
+    const { checkFailed, emptyMessage } = view.sections;
+    return checkFailed ? forOperator(emptyMessage, source, m) : emptyMessage;
+  }
   if (!source.result) return localize(source.localizedText ?? source.text, m);
   const text = renderNotice(source.result.message, m.notices);
-  return source.result.status === "rejected"
-    ? forOperator(text, source, m)
-    : text;
+  return source.result.status === "ok" ? text : forOperator(text, source, m);
 }
 
 function ResultNavigation({ view }: { view: ResultView }) {
@@ -355,7 +356,7 @@ type TranscriptProps = Actions & {
   turns: ReturnType<typeof selectTurns>;
   setOpenResults: Dispatch<SetStateAction<Set<string>>>;
   versions: number[];
-  canOpenCount: boolean;
+  countVersion: number | undefined;
   progress: ReactNode;
   phase: string;
   helpReply?: SearchMessage;
@@ -374,7 +375,7 @@ export function Transcript({
   turns,
   setOpenResults,
   versions,
-  canOpenCount,
+  countVersion,
   progress,
   phase,
   helpReply,
@@ -460,8 +461,8 @@ export function Transcript({
 
   function countAction(source: SearchMessage) {
     const version = source.result?.count_version;
-    if (!canOpenCount || !version) return null;
-    if (source !== latest || source.superseded) return null;
+    // The server keeps a count until it has answered the next question.
+    if (!version || version !== countVersion) return null;
     return (
       <button
         type="button"

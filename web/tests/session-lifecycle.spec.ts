@@ -768,7 +768,8 @@ for (const cause of [
   }) => {
     let sessions = 0;
     let deletes = 0;
-    let storeUnavailable = cause === "Redis outage";
+    const outage = cause === "Redis outage";
+    let storeUnavailable = outage;
     const turns: { token: string; version: number; query: string }[] = [];
 
     function sessionResponse(route: Route) {
@@ -861,7 +862,9 @@ for (const cause of [
     await composerReady(page);
     await expect(page.locator(".message")).toHaveCount(2);
     expect(sessions).toBe(2);
-    expect(deletes).toBe(1);
+    // The page asks again for what the store couldn't delete.
+    await expect.poll(() => deletes).toBe(outage ? 2 : 1);
+    await expect(activeAlert(page)).toHaveCount(0);
     expect(turns).toHaveLength(3);
     expect(turns[2]).toEqual({
       token: "Bearer cutover-fixture-2",

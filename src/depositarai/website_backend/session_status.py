@@ -5,6 +5,7 @@ A page that lost the connection, or was loaded again, asks for both.
 
 import json
 import re
+from collections.abc import Mapping
 
 from rest_framework.request import Request
 from rest_framework.response import Response
@@ -94,9 +95,19 @@ def _lookup_attempts(header: str):
     return version, (first, *(attempt for _, attempt, _ in candidates))
 
 
+def has_catalog_total(result: Mapping[str, object]):
+    """A count page can include matches beyond the visible cards."""
+    search = result.get("search")
+    return result.get("catalog_count") is True or (
+        isinstance(search, dict)
+        and search.get("ranking") == "catalog-selection"
+        and bool(result.get("followup_notice"))
+    )
+
+
 async def _can_replay(reply: SavedReply, upstream: Upstream):
     try:
-        if reply.result.get("catalog_count") is True:
+        if has_catalog_total(reply.result):
             return (
                 reply.count_snapshot is not None
                 and reply.count_snapshot == await upstream.catalog_snapshot()

@@ -8,6 +8,8 @@ export const promisedWords = {
       "紀錄保存 1 年，期滿後自動刪除，只有網站維護者和系統管理人員可以查看。產生紀錄的服務另有一份紀錄檔，沒有固定的保存天數，詳見服務的紀錄檔。",
     "shared-record-deleted-when-over":
       "紀錄最多保存 3 天，從寫入第一筆紀錄時起算，期滿後自動刪除。",
+    "new-search-clears":
+      "為了讓你回到先前的結果，伺服器也會暫存最近幾次搜尋的主題、條件和譯文，最多五次。按「新搜尋」或刪除自願提供的紀錄時，這些內容會一併清除。如果你在刪除完成前關閉頁面，或當時無法連上網站，這些內容會保留到搜尋到期為止。",
     "search-expires":
       "從你第一次提問起，搜尋保留 30 分鐘。快到期時，你可以再保留 30 分鐘，最多延長 5 次。網站忙碌時可能無法延長。已完成的回覆最多保留 10 分鐘，並且不會超過搜尋的保存期間。",
     "deletion-on-request":
@@ -20,8 +22,12 @@ export const promisedWords = {
       "搜尋已過期，或頁面上已經沒有那次搜尋時，請將紀錄編號寄到 privacy@example.test，由我們刪除。編號顯示在同一個位置，請在第一次提問後記下。",
     "records-without-account":
       "我們會記錄你的提問、調整的條件、AI 摘要的處理情形、點選的資料集和回饋，用來改善搜尋品質。紀錄不包含帳號或 IP 位址。",
+    "masked-before-saving":
+      "符合常見格式的電子郵件、臺灣身分證字號和居留證號，以及以「0」開頭的臺灣電話號碼和以「+」開頭的電話號碼，會在儲存前遮蔽。其他電話號碼可能不會遮蔽，例如省略區碼的號碼。姓名和地址一律不會遮蔽，請避免輸入。",
+    "cookies-for-access":
+      "Cookie 用於排除自動程式、計算提問次數、防止他人開啟你的搜尋，以及記住你從哪一頁連到本網站，最長保留 24 小時。",
     "only-masked-kept":
-      "提問和條件中，符合電子郵件、電話號碼、臺灣身分證字號或居留證號格式的內容會先遮蔽，網站只保存遮蔽後的版本。其他內容不會遮蔽，仍可能讓人認出你。不保存的提問列於「重點摘要」。",
+      "提問和條件中，符合電子郵件、臺灣身分證字號或居留證號格式的內容，以及以「0」開頭的臺灣電話號碼和以「+」開頭的電話號碼，會先遮蔽，網站只保存遮蔽後的版本。其他內容不會遮蔽，仍可能讓人認出你。不保存的提問列於「重點摘要」。",
     "distress-left-out":
       "網站判斷你提到想傷害自己時，不會留下這次提問的搜尋紀錄。判斷可能有誤。無法判斷時，仍會留下紀錄，但不包含提問的內容。",
     "address-not-kept":
@@ -38,6 +44,8 @@ export const promisedWords = {
       "We keep the records for 1 year, and then they are deleted automatically. Only the people who maintain the site and its servers can read them. The services that write the records also keep a copy in their log files, which have no fixed age limit. See Log files of the services.",
     "shared-record-deleted-when-over":
       "We keep the record for up to 3 days from the moment when its first part is saved, and then it is deleted automatically.",
+    "new-search-clears":
+      "So that you can return to earlier results, it also holds the topics, filters and translations of your last searches, at most five. “New search” clears them, and so does deleting a shared record. If you close the page before this is done, or if the site can’t be reached, they stay until the search expires.",
     "search-expires":
       "Your search lasts 30 minutes from your first question. Shortly before it ends, you can keep it for 30 minutes more, up to 5 times. When the site is busy, this may not be possible. A finished reply is held for up to 10 minutes, and never longer than the search.",
     "deletion-on-request":
@@ -50,8 +58,12 @@ export const promisedWords = {
       "If the search has expired or is no longer on the page, email the record ID to privacy@example.test, and we will delete the record. The ID is shown in the same place, so please note it down after your first question.",
     "records-without-account":
       "We record your questions, the filters that you change, what happened to the AI summary, the datasets that you open and your feedback, in order to improve the search. These records contain no account and no IP address.",
+    "masked-before-saving":
+      "Before we save them, we mask the usual forms of email addresses, the numbers of Taiwanese IDs and residence permits, Taiwanese phone numbers that begin with “0”, and phone numbers that begin with “+”. Other phone numbers can stay readable, for example those without an area code. Names and street addresses are never masked, so please don’t enter them.",
+    "cookies-for-access":
+      "Cookies keep out automated programs, count your questions, make sure that nobody else can open your search, and remember which page led you here. They last for 24 hours at most.",
     "only-masked-kept":
-      "Text in a question or filter that looks like an email address, a phone number, or the number of a Taiwanese ID or residence permit is masked first, and only the masked version is kept. Other text isn’t masked and may still identify you. “Key points” says which questions are not kept.",
+      "Text in a question or filter is masked first if it looks like an email address, the number of a Taiwanese ID or residence permit, a Taiwanese phone number that begins with “0”, or a phone number that begins with “+”, and only the masked version is kept. Other text isn’t masked and may still identify you. “Key points” says which questions are not kept.",
     "distress-left-out":
       "When the site recognizes that you write about hurting yourself, it keeps no search record of that message. It can miss this. If it can’t tell, it still keeps a record, but without the words of your message.",
     "address-not-kept":
@@ -111,6 +123,8 @@ export const wordsWithService = {
     {
       answer: "Example Models",
       words: {
+        "masked-before-saving":
+          "符合常見格式的電子郵件、臺灣身分證字號和居留證號，以及以「0」開頭的臺灣電話號碼和以「+」開頭的電話號碼，會在儲存前遮蔽。其他電話號碼可能不會遮蔽，例如省略區碼的號碼。姓名和地址一律不會遮蔽，請避免輸入。傳送給外部服務的內容也不會遮蔽。",
         "outside-service": [
           "搜尋在我們管理的伺服器上執行。理解提問和撰寫 AI 摘要時，會使用 Example Models 的 AI 服務。對方會收到你的提問原文、搜尋的主題和條件，以及資料集的公開資訊。",
         ],
@@ -247,6 +261,8 @@ export const wordsWithService = {
     {
       answer: "Example Models",
       words: {
+        "masked-before-saving":
+          "Before we save them, we mask the usual forms of email addresses, the numbers of Taiwanese IDs and residence permits, Taiwanese phone numbers that begin with “0”, and phone numbers that begin with “+”. Other phone numbers can stay readable, for example those without an area code. Names and street addresses are never masked, so please don’t enter them. What an outside service gets isn’t masked either.",
         "outside-service": [
           "The search runs on servers that we manage. The site also uses the AI service of Example Models to understand your question and to write the AI summary. This service gets the original words of your question, the subject and the filters of your search, and public information about datasets.",
         ],

@@ -10,6 +10,7 @@ import type {
   SearchState,
   TurnResult,
 } from "./api/endpoints";
+import { withReference } from "./api/errors";
 import { CompareChoice, Comparison } from "./comparison";
 import type { ConditionChip, SubmitEdit } from "./condition-editor";
 import {
@@ -21,7 +22,7 @@ import { CoverageTimeline } from "./coverage-timeline";
 import type { RestoreAction } from "./earlier-results";
 import { FindableGroup } from "./findable-group";
 import { makeTopicHighlighter } from "./highlight-topic";
-import { useMessages } from "./locale";
+import { localize, useMessages } from "./locale";
 import { RelaxConditions } from "./relax-conditions";
 import { cardAnchor, ResultCard } from "./result-cards";
 import type { AppliedConditions } from "./result-conditions";
@@ -769,10 +770,18 @@ function ResultFeedback({ overview }: { overview?: OverviewView }) {
   return <AnswerFeedback />;
 }
 
-function MissingDataset({ view, email }: { view: ResultView; email?: string }) {
+/** Let a visitor ask the operator about this list. */
+function ListQuestion({ view, email }: { view: ResultView; email?: string }) {
   const m = useMessages();
-  if (view.sections.incomplete) return null;
-  const link = missingDatasetLink(view.result.search, email, view.requestId);
+  const { sections, requestId, result } = view;
+  if (sections.partFailed && requestId && result.search.cards.length > 0)
+    return (
+      <p className="result-context">
+        {localize(withReference(m.partFailed, requestId), m)}
+      </p>
+    );
+  if (sections.incomplete) return null;
+  const link = missingDatasetLink(result.search, email, requestId);
   return link ? (
     <p className="result-context">
       <a href={link}>{m.missingDataset}</a>
@@ -955,7 +964,7 @@ export function Results({
       >
         <ListEnd view={view} editor={conditionEditor} guarded={guarded} />
       </ResultList>
-      <MissingDataset view={view} email={operatorEmail} />
+      <ListQuestion view={view} email={operatorEmail} />
     </div>
   );
 }

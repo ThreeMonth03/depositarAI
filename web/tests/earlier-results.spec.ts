@@ -681,22 +681,22 @@ for (const outcome of ["expired", "empty", "abandon", "deadline", "identity"]) {
     await installClock(page, new Date("2026-12-24T12:00:00Z"));
     await earlier(page);
     let reads = 0;
-    await page.route("**/api/session", (route) => {
+    const held = Promise.withResolvers<void>();
+    await page.route("**/api/session", async (route) => {
       if (route.request().method() !== "GET") return route.fallback();
       reads++;
+      await held.promise;
       if (outcome === "empty") return route.fulfill({ json: { trace } });
-      return route.fulfill({
-        status: outcome === "expired" ? 410 : 503,
-        json: {
-          error: {
-            code: outcome === "expired" ? "session_expired" : "unavailable",
-          },
-        },
-      });
+      const [status, code] =
+        outcome === "expired" ? [410, "session_expired"] : [503, "unavailable"];
+      return route.fulfill({ status, json: { error: { code } } });
     });
     // The tab also keeps the last question until its summary is complete.
     await expect.poll(() => handle(page)).toBeNull();
     await page.reload();
+    const next = outcome === "abandon" ? "Which stations measure rain?" : "";
+    await advance(page).fill(next);
+    held.resolve();
     if (outcome === "empty" || outcome === "expired") {
       await expect(activeAlert(page)).toContainText("no longer kept");
     } else await expect(retry(page)).toBeVisible();
@@ -713,6 +713,7 @@ for (const outcome of ["expired", "empty", "abandon", "deadline", "identity"]) {
     if (outcome === "deadline")
       await expect(activeAlert(page)).toContainText("no longer kept");
     await expect(advance(page)).toBeEnabled();
+    await expect(advance(page)).toHaveValue(next);
     expect(await handle(page)).toBeNull();
     expect(reads).toBe(1);
     await page.reload();
@@ -971,9 +972,11 @@ for (const reason of ["stop", "restore"] as const)
       const stop = page.getByRole("button", { name: "Stop waiting" });
       await expect(stop).toBeVisible();
       if (reason === "stop") {
+        await advance(page).fill("Fresh search");
         await stop.press("Enter");
         await expect(retry(page)).toBeVisible();
         await page.getByRole("button", { name: "Start a new search" }).click();
+        await expect(advance(page)).toHaveValue("Fresh search");
       } else {
         await page.evaluate(() => {
           window.dispatchEvent(

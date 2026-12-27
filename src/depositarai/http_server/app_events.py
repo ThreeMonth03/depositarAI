@@ -48,8 +48,11 @@ _PHONE = re.compile(
     r"(?<![0-9])(?:"
     r"(?:\+886[ .-]*(?:\(0\)[ .-]*)?|0)"
     r"(?:9[0-9]{2}[ .-]*[0-9]{3}[ .-]*[0-9]{3}|"
-    r"(?:[2-8][0-9]?|800|900)[ .-]*[0-9]{3,4}[ .-]*[0-9]{3,4})|"
-    r"\(0[2-8][0-9]?\)[ .-]*[0-9]{3,4}[ .-]*[0-9]{3,4}|"
+    r"(?:[2-8][0-9]?|80[09]|900)[ .-]*[0-9]{3,4}[ .-]*[0-9]{3,4}|"
+    r"8[23]6[ .-]*[0-9]{5})|"
+    r"\(09[0-9]{2}\)[ .-]*[0-9]{3}[ .-]*[0-9]{3}|"
+    r"\(0(?:[2-8][0-9]?|80[09]|900)\)[ .-]*[0-9]{3,4}[ .-]*[0-9]{3,4}|"
+    r"\(08[23]6\)[ .-]*[0-9]{5}|"
     r"\+[1-9](?:[ .()-]*[0-9]){7,14}|"
     r"(?:\([2-9][0-9]{2}\)[ .-]*|[2-9][0-9]{2}[ .-])"
     r"[0-9]{3}[ .-][0-9]{4}"
@@ -169,6 +172,9 @@ class _TurnReply(Protocol):
     def search(self) -> _Search | None: ...
 
     @property
+    def warning_codes(self) -> list[str]: ...
+
+    @property
     def timing_ms(self) -> dict[str, float]: ...
 
 
@@ -186,10 +192,15 @@ class TurnEvent:
     http_status: int | None = 500
     status: str = "error"
     reason: str | None = None
-    # Only the API knows them: the model that judged the message, and the
-    # planner model that was asked before a refusal.
+    # Which parts of the search failed or were left out.
+    warnings: list[str] = field(default_factory=list)
+    # Only the API knows them: the model that judged the message, the
+    # planner model that was asked before a refusal, where the search
+    # stopped, and why it had no plan.
     scope_verdict: str | None = None
     second_opinion: str | None = None
+    stage: str | None = None
+    cause: str | None = None
     plan_action: str | None = None
     plan_reason: str | None = None
     applied_conditions: BaseModel | None = None
@@ -206,8 +217,9 @@ class TurnEvent:
         self.log_without_question = result.log_without_question
         # Even without its words, a request ID leads to the other searches.
         self.write_event = result.reason != "distress"
-        for name, verdict in getattr(result, "_verdicts", {}).items():
-            setattr(self, name, verdict)
+        self.warnings = result.warning_codes
+        for name, code in getattr(result, "_log_codes", {}).items():
+            setattr(self, name, code)
         if result.plan is not None:
             self.plan_action, self.plan_reason = (
                 result.plan.action,
@@ -242,6 +254,9 @@ class TurnEvent:
             "scope_outcome": self.scope_outcome(),
             "status": self.status,
             "reason": self.reason,
+            "warnings": self.warnings,
+            "stage": self.stage,
+            "cause": self.cause,
             "http_status": self.http_status,
             "plan_action": self.plan_action,
             "plan_reason": self.plan_reason,

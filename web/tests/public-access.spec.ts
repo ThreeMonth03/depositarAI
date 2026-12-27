@@ -489,22 +489,21 @@ test("a guest can retry invalid input and unavailable service with the same sess
   );
 });
 
-test("an unknown time zone keeps the question without a retry", async ({
-  page,
-}) => {
-  await page.route("**/api/turn", (route) =>
-    route.fulfill({
-      status: 422,
-      json: { error: { code: "invalid_timezone" } },
-    }),
-  );
-  await page.goto("/");
-  await submitRivers(page);
-  const alert = page.locator(".state-notice");
-  await expect(alert).toContainText("網站無法辨識瀏覽器的時區。");
-  await expect(alert.getByRole("button")).toHaveCount(0);
-  await expect(page.getByRole("textbox")).toHaveValue("河川水質");
-});
+for (const [code, message] of [
+  ["invalid_timezone", "網站無法辨識瀏覽器的時區。"],
+  ["invisible_characters", "你的問題含有看不見的字元"],
+])
+  test(`${code} keeps the question without a retry`, async ({ page }) => {
+    await page.route("**/api/turn", (route) =>
+      route.fulfill({ status: 422, json: { error: { code } } }),
+    );
+    await page.goto("/");
+    await submitRivers(page);
+    const alert = page.locator(".state-notice");
+    await expect(alert).toContainText(message);
+    await expect(alert.getByRole("button")).toHaveCount(0);
+    await expect(page.getByRole("textbox")).toHaveValue("河川水質");
+  });
 
 test("maintenance during a turn allows retry with the existing session and version", async ({
   page,

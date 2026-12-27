@@ -379,6 +379,7 @@ const en = (site: string, siteTitle: string): Messages => ({
     const area = box ? "the drawn area" : "the selected city or county";
     return `${visible} in ${town ?? area} · ${unknown} not clear`;
   },
+  partFailed: "Part of this search didn’t work.",
   missingDataset: "Is a dataset missing here?",
   missingDatasetSubject: "A dataset that the search doesn’t find",
   catalogVersion: (version: string) => `Catalog version: ${version}`,
@@ -657,6 +658,8 @@ const en = (site: string, siteTitle: string): Messages => ({
   invalidTimezone:
     "The site doesn’t know the time zone of your browser. Check the time zone of your device, and try again.",
   invalidQuery: "We couldn’t read that query. Edit it and try again.",
+  invisibleCharacters:
+    "Your question has an invisible character, which can come with pasted text. Type the question and try again.",
   sessionStoreUnavailable:
     "We couldn’t verify your search conversation. Start a new search when service returns. You can still see this conversation for now.",
   followUpUnavailable:

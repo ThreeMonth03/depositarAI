@@ -182,6 +182,8 @@ function invalidRequestPolicy(error: ApiError) {
     return retry((m) => m.earlierSearchUnavailable);
   if (error.code === "invalid_condition_edit")
     return retry((m) => m.invalidCondition);
+  if (error.code === "invisible_characters")
+    return retry((m) => m.invisibleCharacters);
   return retry((m) => m.invalidQuery);
 }
 

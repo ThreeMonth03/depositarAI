@@ -364,6 +364,7 @@ const zhTW = (site: string, siteTitle: string) => ({
     const area = box ? "框選範圍內" : "縣市範圍內";
     return `這次的結果 · ${town ? town + "內" : area} ${visible} 筆 · 無法確認 ${unknown} 筆`;
   },
+  partFailed: "這次搜尋有一部分沒有完成。",
   missingDataset: "這裡少了你要的資料集嗎？",
   missingDatasetSubject: "搜尋找不到的資料集",
   catalogVersion: (version: string) => `資料集目錄版本：${version}`,
@@ -599,6 +600,8 @@ const zhTW = (site: string, siteTitle: string) => ({
   invalidCondition: "無法套用這項條件。請檢查剛才修改的內容，再試一次。",
   invalidTimezone: "網站無法辨識瀏覽器的時區。請檢查裝置的時區設定，再試一次。",
   invalidQuery: "無法讀取這個問題，請修改後再試。",
+  invisibleCharacters:
+    "你的問題含有看不見的字元，可能是貼上文字時帶進來的。請直接輸入問題，再試一次。",
   sessionStoreUnavailable:
     "搜尋對話暫時無法確認。請在服務恢復後開始新搜尋。原有對話暫時保留。",
   followUpUnavailable: "無法更新這次搜尋，畫面上仍是先前的結果。",

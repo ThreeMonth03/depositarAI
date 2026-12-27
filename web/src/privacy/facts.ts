@@ -119,10 +119,7 @@ export function readFacts(policy: TracePolicy | null): Facts {
       metrics: monitoring.metrics_days,
     },
     accessKept: readAccess(policy),
-    // The monitoring also counts them from the logs with addresses.
-    countsCountries: monitoring
-      ? monitoring.countries || records.addresses
-      : undefined,
+    countsCountries: monitoring?.countries,
     ...readServices(policy),
     agents: agentsOf(policy).map(({ title }) => title),
     features: siteFeaturesOf(policy),

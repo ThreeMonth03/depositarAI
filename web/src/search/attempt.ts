@@ -120,6 +120,7 @@ export function isRefusedAsWritten(error: unknown): boolean {
       "invalid_condition_edit",
       "invalid_search_anyway",
       "invalid_timezone",
+      "invisible_characters",
       "earlier_search_unavailable",
     ].includes(error.code) ||
       (error.status === 422 && error.code === "invalid_request"))

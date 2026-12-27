@@ -18,6 +18,7 @@ from depositarai.api.conversation.wire.turn_plan import CatalogTurnPlan
 from depositarai.api.conversation.wire.turn_replies import TurnResponse
 from depositarai.api.conversation.wire.types import (
     CountSelection,
+    EligibilityReply,
     SearchState,
     TurnRequest,
 )
@@ -26,7 +27,8 @@ from depositarai.trace.contract import CaptureChoice
 from depositarai.transport.version import COUNT_SELECTION_VERSION
 from depositarai.website_backend.boundary import internal_error, problem
 from depositarai.website_backend.public_models import PublicConditionIds
-from depositarai.website_backend.public_reply import public_reply
+from depositarai.website_backend.public_reply import browser_turn, public_reply
+from depositarai.website_backend.session_status import session_status
 from depositarai.website_backend.sessions import (
     SavedReply,
     Session,
@@ -34,9 +36,11 @@ from depositarai.website_backend.sessions import (
 )
 from depositarai.website_backend.trace import SearchTrace
 from depositarai.website_backend.turn import _project_result, _settle
-from depositarai.website_backend.upstream import Upstream
+from depositarai.website_backend.upstream import Upstream, UpstreamError
 from depositarai.website_backend.visitor_data import read_features
+from tests.support.dataset_fixtures import IDS
 from tests.support.web_support import SETTINGS
+from tests.website_backend.test_shared_sessions import full_search_reply
 from tests.website_backend.test_website_trace import MemorySink
 
 
@@ -52,6 +56,108 @@ def _count():
 
 
 class PublicModelTests(unittest.TestCase):
+    def test_only_consented_judged_turns_reach_the_writer(self):
+        sink = MemorySink()
+        trace = SearchTrace(SETTINGS, sink)
+        context = {
+            "reference_time": "2026-01-01T00:00:00Z",
+            "timezone": "UTC",
+        }
+        data = {"query": "氣候", "top_k": 5, "context": context}
+        self.assertIsNone(trace.begin(Session(1), data))
+        session = Session(1, capture_enabled=True, shared_search_id="a" * 32)
+        session.consent_version = "search-trace-v3"
+        session.consented_at = context["reference_time"]
+        answer = full_search_reply()
+        snapshot = trace.begin(session, data)
+        trace.finish(session, snapshot, answer, 0)
+        answer.log_without_question = False
+        snapshot = trace.begin(session, data)
+        session.state = answer.state = answer.plan.apply(session.state)
+        session.advance_turn()
+        trace.withdraw(session)
+        trace.finish(session, snapshot, answer, 0)
+        self.assertIsNone(trace.begin(session, data))
+        self.assertEqual([], sink.gaps)
+        self.assertEqual([], sink.events)
+
+    def test_recovery_requires_every_source_to_be_public(self):
+        api = Upstream(SETTINGS)
+        trace = SearchTrace(SETTINGS, None)
+        session = Session(1, version=1)
+        store = SimpleNamespace(reconcile=AsyncMock())
+        request = SimpleNamespace(
+            headers={
+                "authorization": "Bearer " + "a" * 43,
+                "X-Search-Turn": "0:" + "b" * 32,
+            },
+            scope={"state": {"owner": None}},
+        )
+        cards = full_search_reply().model_dump()["search"]["cards"]
+        committed = {"status": "committed", "version": 1}
+        for result, record in (
+            ({"search": {"cards": cards}}, None),
+            ({"reason": "catalog_metadata"}, IDS[0]),
+            ({"quotes": [{"dataset_id": IDS[1]}]}, None),
+            ({"reason": "catalog_metadata"}, None),
+        ):
+            saved = SavedReply(revision="a", result=result, context_used={})
+            saved.catalog_record_id = record
+            store.reconcile.return_value = (session, "committed", saved)
+            for status in ("ineligible", "unavailable"):
+                outcome = EligibilityReply(status=status)
+                with patch.object(api, "_post", return_value=outcome):
+                    read = session_status(request, store, trace, api)
+                    self.assertEqual(committed, asyncio.run(read).data)
+
+        offers = [{"example": {"dataset_id": IDS[0]}}, {"group": "time"}]
+        saved.result = {"search": {"cards": [], "filter_suggestions": offers}}
+        with patch.object(api, "eligible", side_effect=UpstreamError):
+            reply = asyncio.run(session_status(request, store, trace, api))
+        shown = reply.data["result"]["search"]["filter_suggestions"]
+        self.assertEqual([offers[1]], shown)
+        self.assertEqual(offers, saved.result["search"]["filter_suggestions"])
+
+    def test_old_cards_keep_only_the_current_public_identity(self):
+        result = full_search_reply().model_dump()
+        search = result["search"]
+        search.pop("catalog_manifest_sha256")
+        search["data_version"] = "data-" + "c" * 24
+        search["warnings"] = ["unknown", "rerank_timeout"]
+        reply = browser_turn(
+            {
+                "version": 1,
+                "context_used": {
+                    "reference_date": "2026-01-01",
+                    "timezone": "UTC",
+                },
+                "result": result,
+            },
+            SETTINGS.key_file,
+        )
+        public = reply["result"]["search"]
+        self.assertNotIn("data_version", public)
+        self.assertEqual(["rerank_fallback"], public["warnings"])
+
+    def test_only_a_complete_catalog_identity_can_recover_a_count(self):
+        api = Upstream(SETTINGS)
+        info = {
+            "catalog_manifest_sha256": "a" * 64,
+            "eligibility": {"sha256": "b" * 65},
+        }
+        with (
+            patch.object(api, "_version", return_value=info),
+            patch.object(api, "_post") as post,
+        ):
+            self.assertIsNone(asyncio.run(api.catalog_snapshot()))
+            count = _count()
+            request = ConditionEditRequest(
+                state=count.scope, edit={"op": "repeat"}, count_selection=count
+            )
+            with self.assertRaises(UpstreamError):
+                asyncio.run(api.turn(request.model_dump()))
+        post.assert_not_awaited()
+
     def test_a_filter_change_cannot_reuse_the_old_count(self):
         count = _count()
         edit = {"op": "remove", "group": "formats_include"}
@@ -108,6 +214,9 @@ class PublicModelTests(unittest.TestCase):
             expires=1, state=SearchState(topic="Rain"), version=1
         )
         session.remember_search()
+        session.state = SearchState(topic="Snow")
+        session.advance_turn()
+        session.remember_search()
         session.state = SearchState(topic="Wind")
         reply = TurnResponse(
             status="ok",
@@ -117,12 +226,16 @@ class PublicModelTests(unittest.TestCase):
             revision="b" * 40,
             plan=CatalogTurnPlan(
                 action="ask_about_earlier_search",
-                earlier_search=1,
+                earlier_search=2,
                 record_rank=None,
             ),
         )
         self.assertEqual(
             1, _project_result(session, reply)["earlier_search_version"]
+        )
+        reply.plan.earlier_search = 1
+        self.assertEqual(
+            2, _project_result(session, reply)["earlier_search_version"]
         )
         session.history = ()
         self.assertNotIn(
@@ -159,6 +272,19 @@ class PublicModelTests(unittest.TestCase):
         with self.assertRaises(SessionError):
             session.saved_search(1)
         self.assertNotIn("count_version", session.saved_reply.result)
+
+    def test_withdrawal_removes_the_earlier_link_from_a_lost_reply(self):
+        session = Session(
+            expires=1,
+            shared_search_id="shared",
+            saved_reply=SavedReply(
+                revision="a" * 40,
+                result={"message": "Rain", "earlier_search_version": 1},
+                context_used={},
+            ),
+        )
+        SearchTrace(SETTINGS, MemorySink()).withdraw(session)
+        self.assertEqual({"message": "Rain"}, session.saved_reply.result)
 
     def test_literal_search_reaches_the_public_policy(self):
         policy = {

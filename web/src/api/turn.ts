@@ -466,7 +466,7 @@ async function retryInterruptedTurn(
   }
 }
 
-function recoveryDelay(error: unknown, fallback: number) {
+export function recoveryDelay(error: unknown, fallback: number) {
   return error instanceof ApiError
     ? error.retryAfterSeconds || fallback
     : fallback;
