@@ -148,8 +148,13 @@ relevant card that was visible, `visible_loss` is true, and the comparison repor
 order stays the same. A missing judgment that could change the verdict leaves it inconclusive.
 
 For example, `next_judgment` can point to rank 2 of turn 1 in the candidate capture.
-Judge that card, update `relevance_review` and compare again. The program asks first
-for the largest change in rank weight and stops asking once the verdict is certain.
+Judge that card, update `relevance_review` and compare again. The program tries both
+answers for each card and picks the one with the narrowest worst-case range. It stops
+when the verdict is certain. If no card can help, `reason` is `no_decisive_card`.
+
+In `judgments`, use `invalid_reply` for an unreadable answer, `timeout` for a timeout
+and `undetermined` when the judge can't tell. Each has its own count. None counts as
+irrelevant.
 
 Both lists still score against the same ideal order (nDCG@10). Each dataset counts
 once, with more weight near the top. The report shows how many of the first ten lack

@@ -268,7 +268,7 @@ class ComparisonTests(unittest.TestCase):
 
     def test_unjudged_folded_cards_exclude_both_versions(self):
         ids = [f"pond-{i}" for i in range(11)]
-        for verdict in (None, "undetermined"):
+        for verdict in (None, "undetermined", "invalid_reply", "timeout"):
             pool = dict.fromkeys(ids[:10], "irrelevant")
             if verdict:
                 pool[ids[-1]] = verdict
@@ -283,6 +283,20 @@ class ComparisonTests(unittest.TestCase):
             row = report["cases"][0]["turns"][0]
             self.assertEqual("unknown", row["baseline_strong"])
             self.assertEqual("unknown", row["candidate_strong"])
+
+    def test_comparison_counts_unresolved_reviews_without_scoring_misses(self):
+        pool = {
+            "reed": "invalid_reply",
+            "fern": "timeout",
+            "pond": "undetermined",
+        }
+        report = paired(["reed", "fern"], ["pond", "fern"], pool)
+        self.assertEqual("inconclusive", report["verdict"])
+        self.assertEqual(1, report["strong_matches"]["unknown"])
+        self.assertEqual(0, report["first_card"]["compared"])
+        row = report["cases"][0]["turns"][0]
+        for name in pool.values():
+            self.assertEqual(1, row[name + "_count"])
 
     def test_empty_lists_need_a_review_to_establish_no_answer(self):
         empty = capture(survey([], None))
@@ -425,6 +439,71 @@ class ComparisonTests(unittest.TestCase):
         self.assertEqual("win", report["verdict"])
         self.assertIsNone(report["next_judgment"])
         self.assertEqual(2, report["baseline_top10"]["unjudged"])
+
+    def test_unchanged_third_cards_can_decide_opposite_swaps(self):
+        first = ["reed", "moss", "fern"]
+        second = ["moss", "reed", "fern"]
+        one = {"reed": "relevant", "moss": "irrelevant"}
+        two = one.copy()
+        before = capture(survey(first, one), survey(second, two, 2))
+        after = capture(survey(second, None), survey(first, None, 2))
+        plan = plan_for(before)
+        report = compare(before, after, plan)
+        self.assertEqual("inconclusive", report["verdict"])
+        self.assertAlmostEqual(-0.0714, report["lower"], places=4)
+        self.assertAlmostEqual(0.0714, report["upper"], places=4)
+        self.assertEqual(
+            {"case": "climate", "turn": 1, "capture": "baseline", "rank": 3},
+            report["next_judgment"],
+        )
+        for verdict in ("relevant", "irrelevant"):
+            one["fern"] = verdict
+            two.pop("fern", None)
+            report = compare(before, after, plan)
+            self.assertEqual(2, report["next_judgment"]["turn"])
+            self.assertEqual(3, report["next_judgment"]["rank"])
+            two["fern"] = verdict
+            report = compare(before, after, plan)
+            self.assertEqual("tie", report["verdict"])
+            self.assertIsNone(report["next_judgment"])
+
+    def test_smallest_worst_interval_beats_largest_rank_change(self):
+        report = paired(
+            ["reed", "moss", "fern", "pond"],
+            ["fern", "pond", "moss", "reed"],
+            {"moss": "relevant", "pond": "irrelevant"},
+        )
+        # Asking about reed leaves up to 0.3572, fern only 0.3203.
+        self.assertEqual(3, report["next_judgment"]["rank"])
+
+    def test_question_uses_each_conversations_share_of_the_interval(self):
+        before = capture(survey(["reed"], {}), survey(["pond"], {}, 2))
+        after = capture(survey(["moss"], None), survey(["pond"], None, 2))
+        pool = {"reed": "relevant", "moss": "irrelevant", "pond": "irrelevant"}
+        for run, ids in (
+            (before, ["reed", "moss", "pond", "fern"]),
+            (after, ["fern", "moss", "pond", "reed"]),
+        ):
+            run["cases"].append({"id": "short", "turns": [survey(ids, pool)]})
+        # The long case can shrink by 1/2, the short one by 1 - 1/log2(5).
+        report = compare(before, after, plan_for(before))
+        self.assertEqual("short", report["next_judgment"]["case"])
+        self.assertEqual(4, report["next_judgment"]["rank"])
+
+    def test_only_off_list_judgments_can_leave_the_verdict_open(self):
+        first = ["reed", "moss"]
+        second = ["moss", "reed"]
+        pool = {
+            "reed": "relevant",
+            "moss": "irrelevant",
+            "fern": "undetermined",
+        }
+        before = capture(survey(first, pool), survey(second, pool, 2))
+        after = capture(survey(second, None), survey(first, None, 2))
+        report = compare(before, after, plan_for(before))
+        self.assertEqual("inconclusive", report["verdict"])
+        self.assertIsNone(report["next_judgment"])
+        self.assertEqual("no_decisive_card", report["reason"])
 
     def test_request_can_point_to_a_card_leaving_the_top_ten(self):
         ids = [f"pond-{i}" for i in range(11)]
