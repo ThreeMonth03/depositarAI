@@ -3,16 +3,12 @@
 import re
 import time
 from collections.abc import Callable, Mapping
-from pathlib import Path
 from typing import Any
 
 from depositarai.catalog import embedding
 from depositarai.catalog.codec import matches_catalog
 from depositarai.catalog.index_name import GENERATION
 from depositarai.operations.catalog import reuse
-from depositarai.operations.metadata_sync.storage import (
-    Baseline,
-)
 
 from . import preflight, recovery
 from . import status as refresh_status
@@ -49,7 +45,7 @@ def previous_target(
     check(
         previous.get("generation") == (None if slot in FIRST_SLOTS else slot)
     )
-    bundle = Baseline(Path(previous["bundle_path"]), previous["manifest"])
+    bundle = preflight.load_catalog(previous)
     check(bundle.catalog.bundle_id == previous["bundle_id"])
     check(
         matches_catalog(

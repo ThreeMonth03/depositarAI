@@ -25,7 +25,6 @@ from depositarai.operations.metadata_sync import (
     sync,
 )
 from depositarai.operations.metadata_sync.storage import (
-    Baseline,
     CatalogTarget,
 )
 from depositarai.operations.shared import source_identity
@@ -131,7 +130,7 @@ def prepare_catalog(
     if active["revision"] != revision:
         raise RefreshStateError("k3s_refresh_revision_mismatch")
     cluster.verify_route(active, state["service_uid"])
-    baseline = Baseline(Path(active["bundle_path"]), active["manifest"])
+    baseline = preflight.load_catalog(active)
     bundle = baseline.catalog
     current = chunks.embedding_identity(cfg["embedding"])
     if not chunks.matches_build(bundle.embedding_identity, current):

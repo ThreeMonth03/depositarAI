@@ -39,20 +39,19 @@ def offered(root: Path | str):
     return Path(root) / "cache/download/catalog.sqlite.gz"
 
 
-def write(config: Path, result: Mapping[str, Any]):
+def write(config: Path, result: Mapping[str, Any], *, scheduled: bool = True):
     """Check the download after a refresh, even on an unchanged night.
 
     The withdrawal list can have changed nevertheless. The result is recorded
     and printed before this.
     """
+    limit = LATEST_START if scheduled else None
     if result["status"] in {"refreshed", "unchanged"}:
-        _attempt(
-            config, LATEST_START, keep_current=result["status"] == "unchanged"
-        )
+        _attempt(config, limit, keep_current=result["status"] == "unchanged")
     elif result["status"] == "failed":
         # A restored archive may predate a withdrawal even if the night
         # stopped before reading the catalog.
-        _attempt(config, LATEST_START, keep_current=True, existing_only=True)
+        _attempt(config, limit, keep_current=True, existing_only=True)
 
 
 def replace_outdated(config: Path):

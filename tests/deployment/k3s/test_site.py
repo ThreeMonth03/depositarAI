@@ -36,6 +36,7 @@ class Site:
             "manifest": "c" * 64,
         }
         self.slot = "seed"
+        self.annotations = {}
         self.install = True
         self.enabled = True
         self.denied = False
@@ -154,7 +155,7 @@ class Site:
             }
         if "service" in words:
             return {
-                "metadata": {"uid": "route"},
+                "metadata": {"uid": "route", "annotations": self.annotations},
                 "spec": {
                     "selector": {
                         record.SLOT: self.slot,
@@ -580,6 +581,23 @@ def test_private_settings_need_the_refresh_account(site, capsys, monkeypatch):
     assert result["refresh_root"] == str(site.root)
     assert result["catalog_day"] is None
     assert "sudo -Hu" in result["hint"]
+
+
+@pytest.mark.parametrize("saved", [False, True])
+def test_a_return_to_seed_needs_the_latest_record(site, capsys, saved):
+    site.annotations[record.SWITCH] = "new"
+    if saved:
+        site.write(
+            site.root / record.STATE,
+            {
+                "active": site.seed,
+                "service_uid": "route",
+                "catalog_switch": {"slot": "seed", "id": "old"},
+            },
+        )
+    result = report(capsys)
+    assert result["catalog_day"] is None
+    assert "newest copy" in result["hint"]
 
 
 def test_wrong_manifest_does_not_supply_a_date(site, capsys):

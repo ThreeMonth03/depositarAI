@@ -446,7 +446,10 @@ class Machine:
                         "app.kubernetes.io/component": name,
                     }
                 )
-            self.objects["service", name] = {"spec": spec}
+            self.objects["service", name] = {
+                "metadata": {"uid": "service-1"},
+                "spec": spec,
+            }
         env = [{"name": "A", "value": "1"}]
         container = {"image": self.image, "env": env}
         spec = {"template": {"spec": {"containers": [container]}}}
@@ -1426,7 +1429,9 @@ def test_renewed_server_leaves_the_refresh_copy_expiring(
             patch.dict(os.environ, KUBECONFIG=str(server)),
         ):
             assert refresh.main([str(config), "--scheduled"]) == 0
-        publish.assert_called_once_with(config, unittest.mock.ANY)
+        publish.assert_called_once_with(
+            config, unittest.mock.ANY, scheduled=True
+        )
         output = capsys.readouterr()
         report = json.loads(output.out)
         assert report["status"] == "unchanged"
@@ -2599,6 +2604,7 @@ def test_the_refresh_starts_with_the_first_installation(
     settings = json.loads((folder / nightly.SETTINGS).read_text())
     assert state["active"] == {**settings["seed"], "slot": "first"}
     assert state["service_uid"] == "service-1"
+    assert state["catalog_switch"]["day"] is None
     assert settings["seed"]["revision"] == REVISION
     assert settings["seed"]["vectors_sha256"] == "3"
     # This volume of the chart is the folder `cache` in the root.
@@ -2891,7 +2897,8 @@ def test_it_never_moves_the_visitors_of_a_refreshed_site(
     status, _, err = invoke(refresh_config)
     assert status == 1 and not machine.releases
     assert "rollback" not in machine.changes
-    assert "the nightly refresh has lost its refresh.json" in err
+    assert "k3s_refresh_journal_missing" in err
+    assert "Put the newest copy back" in err
 
 
 @pytest.mark.parametrize("flags", [(), ("--check",)])

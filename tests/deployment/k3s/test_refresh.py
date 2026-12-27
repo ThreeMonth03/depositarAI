@@ -53,6 +53,8 @@ from depositarai.operations.catalog import (
 )
 from depositarai.operations.catalog import errors as catalog_errors
 from depositarai.operations.deployment import certificate_check
+from depositarai.operations.deployment.install import nightly
+from depositarai.operations.deployment.install import run as install
 from depositarai.operations.deployment.refresh import (
     candidate as refresh_candidate,
 )
@@ -997,6 +999,8 @@ class PreviousCatalogTests(RefreshFixture):
             "catalog_switch": {
                 "slot": self.current,
                 "id": self.annotations[record.SWITCH],
+                "day": self.before["day"],
+                "pending": False,
             },
         }
         self.assertEqual(expected, self.state())
@@ -2098,15 +2102,152 @@ class RefreshTests(RefreshFixture):
         self.assertNotIn("private-value", public + json.dumps(report))
         self.assertFalse(self.patches)
 
-    def test_rollback_needs_the_journal_even_with_a_seed(self):
+    def test_manual_recovery_before_the_first_night(self):
         self.set_window()
-        code, report = self.run_cli("--rollback")
-        self.assertEqual(1, code)
-        self.assertEqual("k3s_refresh_journal_missing", report["error_code"])
-        self.assertIn("refresh.json", report["next_step"])
-        self.assertIn("rollback", report["next_step"].lower())
+        for flag in ("--rollback", "--resume", "--use-previous"):
+            with self.subTest(flag=flag):
+                code, report = self.run_cli(flag)
+                self.assertEqual(1, code)
+                self.assertEqual("no_previous_catalog", report["reason"])
         self.assertFalse((self.root / record.STATE).exists())
         self.assertFalse(self.patches)
+
+    def test_install_and_hourly_check_after_a_lost_return(self):
+        self.run_window()
+        self.assertEqual(0, self.run_cli("--use-previous")[0])
+        self.assertEqual("seed", self.routed)
+        journal = self.root / record.STATE
+        journal.unlink()
+        self.set_window(day=16)
+        code, report = self.run_cli()
+        self.assertEqual(1, code)
+        missing = "k3s_refresh_journal_missing"
+        self.assertEqual(missing, report["error_code"])
+        service = self.cluster.get("service", record.API)
+        with self.subTest("recovery"):
+            with (
+                patch.object(install, "_get", return_value=service),
+                self.assertRaisesRegex(record.RefreshStateError, missing),
+            ):
+                install._recovery([{"status": "deployed"}], False)
+        with self.subTest("hourly"):
+            with self.assertRaisesRegex(
+                record.RefreshStateError, missing
+            ) as error:
+                self.check_public()
+            blocked = watchdog.blocked(error.exception, "verify_active")
+            self.assertEqual(missing, blocked["error_code"])
+            self.assertEqual(report["next_step"], blocked["next_step"])
+        seed = self.cfg["seed"]
+        image = self.cfg["embedding"]
+        with (
+            self.subTest("start"),
+            patch.object(nightly, "get", return_value=canonical_json(service)),
+            patch.object(
+                nightly.catalog, "read", return_value={"embedding": image}
+            ),
+            patch.object(nightly.inputs, "write"),
+            patch.object(nightly.units, "switch_timers"),
+            patch.object(
+                nightly.subprocess, "run", return_value=Mock(returncode=0)
+            ),
+            self.assertRaisesRegex(record.RefreshStateError, missing),
+        ):
+            nightly._start(self.root, "fixture", seed, {})
+        self.assertFalse(journal.exists())
+
+    def test_missing_program_is_not_a_missing_catalog(self):
+        self.set_window()
+        with (
+            patch.object(self.cluster, "call", self.cluster_call),
+            patch.object(
+                subprocess, "run", side_effect=FileNotFoundError("kubectl")
+            ),
+        ):
+            code, report = self.run_cli()
+        self.assertEqual(1, code)
+        self.assertEqual("get", report["kubectl_subcommand"])
+        self.assertNotEqual(
+            "k3s_refresh_catalog_unreadable", report.get("error_code")
+        )
+        with patch.object(
+            source_identity,
+            "require_clean_revision",
+            side_effect=FileNotFoundError("git"),
+        ):
+            code, report = self.run_cli()
+        self.assertEqual(1, code)
+        self.assertNotEqual(
+            "k3s_refresh_catalog_unreadable", report.get("error_code")
+        )
+
+    def test_failed_manual_rollback_keeps_a_current_download(self):
+        self.set_window()
+        self.assertEqual(0, self.run_cli()[0])
+        archive = refresh_export.offered(self.root)
+        saved = archive.read_bytes()
+        for hour in (10, 22):
+            self.wall = self.wall.replace(hour=hour)
+            self.assertEqual(1, self.run_cli("--rollback")[0])
+            self.assertEqual(saved, archive.read_bytes())
+
+    def test_a_different_service_cannot_inherit_the_journal(self):
+        self.run_window()
+        service = self.cluster.get("service", record.API)
+        service["metadata"]["uid"] = "replacement"
+        with patch.object(self.cluster, "get", return_value=service):
+            code, report = self.run_cli("--resume")
+        self.assertEqual(1, code)
+        self.assertEqual(
+            "k3s_refresh_journal_mismatch", report.get("error_code")
+        )
+
+    def test_old_program_recovered_on_the_same_slot(self):
+        self.extent(EXTENT_A)
+        self.run_window()
+        path = self.root / record.STATE
+        old = path.read_bytes()
+        self.extent(EXTENT_B)
+        # 11085166 saves the day and the recovered candidate but leaves
+        # the switch from the earlier night in place.
+        with patch.object(
+            self.cluster, "verify_route", wraps=self.cluster.verify_route
+        ) as verify:
+            verify.side_effect = [DEFAULT, TimeoutError, DEFAULT]
+            with self.assertRaises(TimeoutError):
+                self.run_window(day=16)
+        recovered = self.state()
+        self.assertEqual(json.loads(old)["active"], recovered["active"])
+        self.assertNotEqual(
+            json.loads(old)["catalog_switch"]["id"],
+            self.annotations[record.SWITCH],
+        )
+        path.write_bytes(old)
+        self.set_window(day=17)
+        code, report = self.run_cli()
+        self.assertEqual(1, code)
+        self.assertEqual("k3s_refresh_journal_mismatch", report["error_code"])
+        recovered["catalog_switch"] = json.loads(old)["catalog_switch"]
+        path.write_bytes(canonical_json(recovered))
+        self.assertEqual("checked", self.check_public()["status"])
+        self.assertEqual("refreshed", self.run_cli()[1]["status"])
+
+    def test_old_rollback_cleared_pending_on_the_same_day(self):
+        self.reject_routed = True
+        with (
+            patch.object(recovery, "recover", side_effect=InterruptedError),
+            self.assertRaises(InterruptedError),
+        ):
+            self.run_window()
+        pending = self.state()
+        self.assertEqual(
+            "rolled_back", self.run_window(rollback=True)["status"]
+        )
+        recovered = self.state()
+        self.assertEqual(pending["day"], recovered["day"])
+        recovered["catalog_switch"] = pending["catalog_switch"]
+        (self.root / record.STATE).write_bytes(canonical_json(recovered))
+        self.assertEqual("resumed", self.run_cli("--resume")[1]["status"])
 
     def test_lost_journal_after_return_cannot_forget_the_rejection(self):
         self.extent(EXTENT_A)

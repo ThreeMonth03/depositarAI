@@ -23,6 +23,7 @@ from typing import Any
 from depositarai import private_io
 from depositarai.catalog.embedding import CATALOG_MANIFEST, MODEL_DIGEST
 from depositarai.catalog.errors import CatalogError
+from depositarai.operations import refresh_policy
 from depositarai.operations.deployment import site
 from depositarai.operations.deployment.install import (
     agents,
@@ -36,10 +37,11 @@ from depositarai.operations.deployment.install import (
 from depositarai.operations.deployment.refresh import reader
 from depositarai.operations.deployment.refresh.record import (
     API,
-    FIRST_SLOTS,
     FOLDER_LABEL,
     SLOT,
     STATE,
+    RefreshStateError,
+    first_state,
 )
 from depositarai.operations.deployment.release import refresh_binding, settings
 from depositarai.operations.deployment.release.commands import (
@@ -603,10 +605,8 @@ def _recovery(last: Sequence[Mapping[str, Any]], has_refresh_journal: bool):
     api = _get("service", API)
     slot = api and api["spec"].get("selector", {}).get(SLOT)
     if not has_refresh_journal and api:
-        _require(
-            slot in FIRST_SLOTS,
-            "the nightly refresh has lost its refresh.json",
-        )
+        # The installer has yet to read the catalog. Check the route now.
+        first_state({"slot": slot}, api)
     if last and last[0]["status"] == "deployed":
         return True, ""
     history = _helm("history", RELEASE) if last else []
@@ -780,4 +780,8 @@ def _run_install(parser: argparse.ArgumentParser, support: Support):
         if options.check:
             print(e, file=sys.stderr)
             parser.exit(1)
-        parser.exit(1, f"The installation stopped: {e}\n{EXPLAINED}\n")
+        detail = str(e)
+        if isinstance(e, RefreshStateError):
+            advice = refresh_policy.next_step({"error_code": detail})
+            detail = f"{detail}. {advice['next_step']}"
+        parser.exit(1, f"The installation stopped: {detail}\n{EXPLAINED}\n")

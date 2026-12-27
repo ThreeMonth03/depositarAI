@@ -25,6 +25,7 @@ SWITCH = "depositar.ai/catalog-switch"
 # Its slot is "first" on new sites. Older selectors and journals use "seed".
 FIRST_SLOTS = ("first", "seed")
 STATE = "refresh.json"
+JOURNAL_MISSING = "k3s_refresh_journal_missing"
 SETTINGS = "refresh-settings.json"
 MAX_BYTES = 32768
 # The timer in deploy/systemd starts the refresh at this time, in UTC. The
@@ -80,7 +81,7 @@ def require_clear_journal(state: Mapping[str, Any]):
 def _last_switch(service: Mapping[str, Any]):
     annotations = service["metadata"].get("annotations") or {}
     return {
-        "slot": service["spec"]["selector"][SLOT],
+        "slot": service["spec"].get("selector", {}).get(SLOT),
         "id": annotations.get(SWITCH),
     }
 
@@ -93,10 +94,19 @@ def require_current(state: Mapping[str, Any], service: Mapping[str, Any]):
     """
     slot, uid = state["active"]["slot"], service["metadata"]["uid"]
     last, saved = _last_switch(service), state.get("catalog_switch", {})
+    if slot != last["slot"] or state.get("service_uid", uid) != uid:
+        raise RefreshStateError("k3s_refresh_journal_mismatch")
+    # 11085166 writes day before a night and clears pending on rollback.
+    # It preserves the switch untouched. A restored copy still agrees
+    # with its own day and pending flag, including after a failed night.
+    new_day = (
+        "day" in saved and "day" in state and saved["day"] != state["day"]
+    )
+    cleared = saved.get("pending") is True and "pending" not in state
     if (
-        slot != last["slot"]
-        or state.get("service_uid", uid) != uid
-        or (saved.get("slot") == slot and saved != last)
+        not (new_day or cleared)
+        and saved.get("slot") == slot
+        and saved.get("id") != last["id"]
     ):
         raise RefreshStateError("k3s_refresh_journal_mismatch")
     return last
@@ -104,13 +114,17 @@ def require_current(state: Mapping[str, Any], service: Mapping[str, Any]):
 
 def first_state(seed: Mapping[str, Any], service: Mapping[str, Any]):
     """Start a journal, unless the route shows that one was lost."""
-    active, last = initial_catalog(seed), _last_switch(service)
-    if last != {"slot": active["slot"], "id": None}:
-        raise RefreshStateError("k3s_refresh_journal_missing")
+    last = _last_switch(service)
+    if (
+        last["slot"] not in FIRST_SLOTS
+        or last["id"] is not None
+        or seed.get("slot", "seed") != last["slot"]
+    ):
+        raise RefreshStateError(JOURNAL_MISSING)
     return {
-        "active": active,
+        "active": initial_catalog(seed),
         "service_uid": service["metadata"]["uid"],
-        "catalog_switch": last,
+        "catalog_switch": {**last, "day": None},
     }
 
 
@@ -119,6 +133,13 @@ def read_record(fd: int):
     return strict_json(
         private_io.read_file(fd, STATE, mode=0o600, max_bytes=MAX_BYTES)
     )
+
+
+def save_record(fd: int, state: dict[str, Any]):
+    """Keep the switch bound to this write, even before a route change."""
+    if switch := state.get("catalog_switch"):
+        switch.update(day=state.get("day"), pending="pending" in state)
+    private_io.write_json(fd, STATE, state, replace=True, max_bytes=MAX_BYTES)
 
 
 def rejected(state: Mapping[str, Any], digest: str):

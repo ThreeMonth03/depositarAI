@@ -55,7 +55,9 @@ class Site:
         self.set_time(START + night * DAY + length)
         self.monkeypatch.setattr(refresh, "run", run)
         # These results name no catalog that could be written.
-        self.monkeypatch.setattr(refresh_export, "write", lambda *_: None)
+        self.monkeypatch.setattr(
+            refresh_export, "write", lambda *_, **kw: None
+        )
         return refresh.main([str(self.config), *options])
 
     def check(self, *, night=0, minutes=150):

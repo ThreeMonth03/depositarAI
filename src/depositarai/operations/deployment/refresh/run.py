@@ -25,7 +25,6 @@ from depositarai.operations.documents.pending_extraction import (
 from depositarai.operations.metadata_sync import (
     failures,
 )
-from depositarai.operations.metadata_sync.storage import Baseline
 from depositarai.serialization import strict_json
 
 from . import export as refresh_export
@@ -39,6 +38,7 @@ from .cluster import (
 )
 from .preflight import (
     catalog_index_name,
+    load_catalog,
     read_state,
     run_preflight,
 )
@@ -46,13 +46,12 @@ from .prepare import prepare
 from .previous import use_previous
 from .promotion import promote
 from .record import (
-    MAX_BYTES,
-    STATE,
     RefreshStateError,
     name,
     rejected,
     require_clear_journal,
     resume,
+    save_record,
 )
 from .recovery import (
     warm_rollback_target,
@@ -157,16 +156,16 @@ def run(
 
         def save():
             private_io.verify_directory(fd, root)
-            private_io.write_json(
-                fd, STATE, state, replace=True, max_bytes=MAX_BYTES
-            )
+            save_record(fd, state)
 
         cluster = Cluster(cfg, started + prepare_seconds)
         if (restore or restart) and "embedding" not in cfg:
             return {"status": "failed", "reason": "refresh_disabled"}
         progress.stage = "verify_active"
-        state = read_state(cluster, cfg, fd, rollback=manual)
+        state, first = read_state(cluster, cfg, fd)
         if manual:
+            if first:
+                return {"status": "failed", "reason": "no_previous_catalog"}
             return _manual(
                 cluster,
                 cfg,
@@ -273,7 +272,7 @@ def _manual(
     if rejected(state, active["bundle_id"]):
         return {"status": "paused", "reason": "catalog_rejected"}
     cluster.verify_route(active, state["service_uid"])
-    Baseline(Path(active["bundle_path"]), active["manifest"])
+    load_catalog(active)
     if "rejected" in state:
         resume(state)
         save()
@@ -323,8 +322,6 @@ def _failed(error: Exception, stage: str):
         missing = {
             "config": "k3s_refresh_settings_missing",
             "initialize": "k3s_refresh_input_missing",
-            "verify_active": "k3s_refresh_catalog_unreadable",
-            "verify_previous": "k3s_refresh_catalog_unreadable",
             "certificates": "k3s_refresh_input_missing",
         }
         if stage in missing:
@@ -416,7 +413,9 @@ def main(argv: Sequence[str] | None = None):
     if returning:
         report_return(result, args.config)
     elif not args.preflight and isinstance(config, dict) and "root" in config:
-        refresh_export.write(args.config, result)
+        refresh_export.write(
+            args.config, result, scheduled=args.record_scheduled_result
+        )
     return exit_code or int(result["status"] in {"failed", "paused"})
 
 

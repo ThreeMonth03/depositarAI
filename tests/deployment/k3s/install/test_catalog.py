@@ -760,7 +760,18 @@ def test_the_nightly_refresh_can_go_on_from_here(folder, record, server):
     done = subprocess.CompletedProcess([], 0)
     with (
         patch.dict(os.environ, KUBECONFIG="fixture"),
-        patch.object(nightly, "get", return_value=b"api-service"),
+        patch.object(
+            nightly,
+            "get",
+            return_value=json.dumps(
+                {
+                    "metadata": {"uid": "api-service"},
+                    "spec": {
+                        "selector": {"depositarai-catalog-slot": "first"}
+                    },
+                }
+            ).encode(),
+        ),
         patch.object(nightly.subprocess, "run", return_value=done),
         patch.object(nightly.units, "switch_timers"),
     ):
