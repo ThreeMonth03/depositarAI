@@ -13,9 +13,13 @@ from depositarai.api.conversation import translation
 from depositarai.api.conversation.conversation_backend import (
     ConversationBackend,
 )
+from depositarai.api.conversation.engine import ConversationEngine
 from depositarai.api.conversation.execute.search import (
     TRANSLATION_DEADLINE_S,
     topic_forms,
+)
+from depositarai.api.conversation.wire.condition_edits import (
+    ConditionEditRequest,
 )
 from depositarai.api.conversation.wire.types import SearchState
 from depositarai.api.shared.admission import (
@@ -33,6 +37,7 @@ from tests.support.conversation_http import ConversationHTTPCase
 from tests.support.dataset_fixtures import (
     IDS,
     PLAN,
+    ConversationFixture,
     ConversationHTTPFixture,
     report,
 )
@@ -515,6 +520,26 @@ class ChineseTopicTests(unittest.TestCase):
             ["coral reef", "mangrove", "sea temperature", "mangrove"],
             translated,
         )
+
+
+def test_expanding_an_untranslated_list_keeps_its_words():
+    async def in_memory(function, *args, **kwargs):
+        return function(*args, **kwargs)
+
+    backend = ConversationFixture()
+    backend.translation = {"topic_zh": "珊瑚礁調查"}
+    engine = ConversationEngine(backend.retrieval_settings, backend)
+    request = ConditionEditRequest(
+        state={"topic": "coral reef survey"},
+        retrieval_text={"query": "coral reef survey"},
+        previous_dataset_ids=[IDS[0]],
+        edit={"op": "repeat"},
+    )
+    with patch("asyncio.to_thread", in_memory):
+        reply = asyncio.run(engine.turn(request, "test"))
+    assert reply.status == "ok"
+    assert "conversation_translate" not in [op for op, *_ in backend.calls]
+    assert chinese_form(reply.model_dump()) is None
 
 
 def test_a_broken_query_checker_is_not_a_missing_translation():

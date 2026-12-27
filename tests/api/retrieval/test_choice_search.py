@@ -13,14 +13,19 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from depositarai.api.conversation import cues
 from depositarai.api.conversation.engine import ConversationEngine
 from depositarai.api.conversation.wire.condition_edits import (
     ConditionEditRequest,
 )
-from depositarai.api.retrieval import index
+from depositarai.api.retrieval import index, retrieval_backend
+from depositarai.api.retrieval.candidates import SearchHints
 from depositarai.api.retrieval.retrieval_backend import RetrievalBackend
 from depositarai.api.retrieval.schemas import RetrievalRequest
-from depositarai.api.shared.backend_contract import BackendFailure
+from depositarai.api.shared.backend_contract import (
+    BackendFailure,
+    CallDeadline,
+)
 from depositarai.api.shared.config import Settings
 from depositarai.catalog import embedding, steps
 from depositarai.catalog.build import identity
@@ -152,6 +157,32 @@ class SealedSearch(unittest.TestCase):
 
 
 class AlternativeTests(SealedSearch):
+    def test_excluded_versions_cannot_supply_alternatives(self):
+        def dataset(name, title):
+            return {
+                "title": title,
+                "organization": {"title": name, "id": name, "name": name},
+            }
+
+        self.publish(
+            {
+                "one": dataset("bay", "Nova 5.0 translations"),
+                "two": dataset("hill", "Nova 4.2 translations"),
+                "three": dataset("city", "Nova 5.0 translations"),
+            }
+        )
+        request = RetrievalRequest(
+            query="Nova translations",
+            conditions={"publisher": formats(["bay"])},
+        )
+        exclude = cues.version_exclusion("Find Nova 5.0 docs, not 4.x builds")
+        reply = asyncio.run(
+            self.engine.search.search(
+                request, "a" * 32, hints=SearchHints(exclude_version=exclude)
+            )
+        )
+        self.assertEqual(["city"], reply["alternatives"]["publisher"])
+
     def test_a_second_publisher_costs_no_further_index_request(self):
         def dataset(name, title):
             return {
@@ -925,6 +956,57 @@ class FilterSuggestionTests(SealedSearch):
         self.assertEqual("publisher_include", offer["group"])
         self.assertEqual(1, offer["count"])
         self.assertEqual("臺北", offer["example"]["title"])
+
+    def test_a_shown_dataset_cannot_illustrate_an_additional_match(self):
+        self.publish({"one": {"title": "Water"}})
+        bundle = self.engine.search.facets.bundle
+        reply = self.backend.worker.dispatch(
+            "filter_suggestions",
+            {
+                "topic": "water",
+                "translation": None,
+                "conditions": {"formats": formats(["PDF"])},
+                "withdrawn": [],
+                "shown": list(bundle.by_id),
+            },
+        )
+        self.assertEqual([], reply["suggestions"])
+
+    def test_short_list_ignores_unknown_years_in_the_gain(self):
+        self.publish(
+            {
+                "shown": {
+                    "title": "Water",
+                    "start_time": "2022",
+                    "end_time": "2022",
+                },
+                "unknown": {"title": "Water"},
+                "outside": {
+                    "title": "Water",
+                    "start_time": "2019",
+                    "end_time": "2019",
+                },
+            }
+        )
+        state = {"topic": "water", "time": {"start": "2022", "end": "2022"}}
+        (offer,) = self.search(state, top_k=1)["filter_suggestions"]
+        self.assertEqual(("time", 1), (offer["group"], offer["count"]))
+        self.assertTrue(offer["example"]["url"].endswith("/outside"))
+
+    def test_example_lookup_reserves_half_the_remaining_budget(self):
+        self.publish({"one": {"title": "Water"}})
+        with (
+            patch.object(CallDeadline, "remaining", return_value=8),
+            patch.object(retrieval_backend, "CallDeadline") as child,
+        ):
+            child.return_value.run.return_value = []
+            search = CallDeadline(10).run(
+                self.search, {"topic": "water", "formats": formats(["PDF"])}
+            )
+        child.assert_called_once_with(4)
+        (offer,) = search["filter_suggestions"]
+        self.assertEqual(1, offer["count"])
+        self.assertNotIn("example", offer)
 
     def test_short_lists_count_only_new_matches_across_the_catalog(self):
         self.publish(
