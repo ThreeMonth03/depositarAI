@@ -257,14 +257,7 @@ class TurnResponse(StrictModel):
             isinstance(self.plan, CatalogTurnPlan)
             or self.reason in WITHOUT_SEARCH
         ):
-            if self.search or self.followup_notice or self.notices:
-                raise ValueError("catalog replies do not run search")
-            if self.reason == "catalog_count" and self.plan is not None:
-                raise ValueError("catalog counts do not commit a plan")
-            if self.reason in {"catalog_metadata", "earlier_search"} and (
-                self.status != "ok"
-            ):
-                raise ValueError("catalog metadata reply needs ok status")
+            self._check_catalog_reply()
             return self
         if self.status == "ok" and (
             self.plan is None
@@ -272,6 +265,17 @@ class TurnResponse(StrictModel):
         ):
             raise ValueError("search result needs its executed plan")
         return self.suggestions_name_removable_groups()
+
+    def _check_catalog_reply(self):
+        count = self.reason == "catalog_count" and self.status == "ok"
+        if self.search or self.followup_notice or (self.notices and not count):
+            raise ValueError("catalog replies do not run search")
+        if self.reason == "catalog_count" and self.plan is not None:
+            raise ValueError("catalog counts do not commit a plan")
+        if self.reason in {"catalog_metadata", "earlier_search"} and (
+            self.status != "ok"
+        ):
+            raise ValueError("catalog metadata reply needs ok status")
 
     def suggestions_name_removable_groups(self):
         if not (search := self.search) or search.filter_suggestions is None:

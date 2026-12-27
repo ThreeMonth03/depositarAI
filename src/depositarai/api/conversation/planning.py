@@ -27,6 +27,7 @@ from depositarai.api.shared.stages import Action, record_planning, stage_status
 from depositarai.catalog.choices import CHOICES, Choice
 from depositarai.catalog.policy import catalog_label
 from depositarai.catalog.search_terms import (
+    _DATA_NOUN,
     TopicPart,
     count_subject,
     names_data,
@@ -38,6 +39,7 @@ from depositarai.eligibility import EligibilityError
 from depositarai.http_server.request_audit import log_diagnostic
 
 from . import catalog_answers, cues
+from .commit import unread_exclusions
 from .context import PLAIN_RESERVE_S, TurnContext
 from .dates.calendar_masking import QUOTED_TITLE
 from .execute.periods import CountTopic, count_catalog
@@ -50,7 +52,7 @@ from .execute.shown_record import (
 )
 from .flow import MessagePiece
 from .message import Judged, MessageReading, rejected
-from .notices import area_label
+from .notices import area_label, omitted_notice
 from .places.matching import stated_places
 from .translation import needs_translation
 from .turn.apply import apply_roles
@@ -810,7 +812,21 @@ class CountCatalog(MessagePiece[PlannerDecision, TurnRequest]):
             return "answered", turn.response(
                 "unavailable", _COUNT_UNAVAILABLE[lang], reason="catalog_count"
             )
-        return "answered", turn.response("ok", answer, reason="catalog_count")
+        # The count ends at the dataset noun. Keep offsets for the
+        # conditions in a following clause, as in "datasets except ...".
+        query = re.sub(
+            rf"({_DATA_NOUN})\s", r"\1,", turn.request.query, flags=re.I
+        )
+        rejected = unread_exclusions(
+            query,
+            read.condition_mentions,
+            scope.filters.topic,
+            read.state.topic,
+        )
+        notices = [omitted_notice(rejected)] if rejected else []
+        return "answered", turn.response(
+            "ok", answer, reason="catalog_count", notices=notices
+        )
 
     async def _answer(
         self,
