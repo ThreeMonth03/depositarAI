@@ -1,5 +1,6 @@
 """Generated contracts for administrative and coordinate place resolution."""
 
+import unicodedata
 from collections import defaultdict
 
 import pytest
@@ -8,6 +9,7 @@ from hypothesis import strategies as st
 
 from depositarai.api.conversation.places.matching import resolve_area
 from depositarai.api.conversation.places.romanizations import _CODES
+from depositarai.api.conversation.turn.apply import without_area
 from depositarai.api.conversation.turn.mentions import read_mentions
 from depositarai.api.conversation.wire.types import TurnRequest
 from depositarai.catalog import spatial
@@ -47,6 +49,11 @@ def test_a_short_island_name_with_one_town_needs_no_choice():
         ("Taibei", "63000"),
         ("New-Taipei", "65000"),
         ("T’ai-pei City", "63000"),
+        ("T‘ai-pei", "63000"),
+        ("Tʻai-pei", "63000"),
+        ("T'ai‐pei", "63000"),
+        ("T'ai‑pei", "63000"),
+        ("T'ai–pei", "63000"),
         ("T'aipei", "63000"),
         ("Gaoxiong", "64000"),
         ("Gaosyong City", "64000"),
@@ -67,7 +74,7 @@ def test_alternate_spelling_keeps_the_span_and_area(name, code):
     assert resolve_area(query)[0] == f"near:{code}"
     (place,) = read_mentions(query)
     assert (place.text, place.values, place.cue) == (
-        name,
+        unicodedata.normalize("NFKC", name),
         (f"county:{code}",),
         "nearby",
     )
@@ -93,6 +100,47 @@ def test_an_ambiguous_or_embedded_name_does_not_pin_an_area(query):
     assert not any(
         m.values for m in read_mentions(query) if m.field == "place"
     )
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "papers by Chung-li Wu",
+        "photos by Jin-men Lee",
+        "Chi-Lung Wang",
+        "Hsinchuang High School",
+        "Zuoying Naval Base",
+        "only Taibei University",
+        "water quality in Taibei University",
+        "water quality in Tamsui River",
+    ],
+)
+def test_a_longer_name_is_not_a_place_filter(query):
+    for text in (query, query.lower()):
+        assert resolve_area(text) == (None, None, ())
+        assert not read_mentions(text)
+        assert without_area(text, "county:63000") == text
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "not Taipei or Tainan",
+        "not Taipei and Tainan",
+        "neither Taipei nor Tainan",
+        "not Taibei or Tainan",
+        "not Taipei or Taibei",
+    ],
+)
+def test_an_exclusion_applies_to_both_places(query):
+    assert [m.cue for m in read_mentions(query)] == ["exclude", "exclude"]
+
+
+def test_an_alternate_place_can_still_qualify_a_topic():
+    assert resolve_area("Danshui water quality")[0] == "prefer:65000100"
+    (place,) = read_mentions("only Taibei")
+    assert place.cue == "only"
+    assert place.values == ("county:63000",)
 
 
 def test_alternative_names_keep_their_own_roles():

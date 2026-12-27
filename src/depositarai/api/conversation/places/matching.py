@@ -242,7 +242,40 @@ def _place_words(text: str):
     text = place_names.mask_historical_places(
         cues._without_quoted_text(text), names
     )
-    return place_names.mask_proper_names(text, names)
+    masked = list(text)
+    for match in names.finditer(text):
+        end = _name_end(text, match)
+        if end:
+            masked[match.start() : end] = " " * (end - match.start())
+    return "".join(masked)
+
+
+# Without an administrative suffix, a spelling can begin a person's name
+# or an institution. Keep a bare name, a locative or a measured subject.
+_LOCATIVE = re.compile(place_names.LOCATIVE + "$")
+_TOPIC = re.compile(rf"\s+(?:{cues._COMPARISON_METRIC})", re.I)
+_CONTINUATION = re.compile(r"\s+[a-z]", re.I)
+
+
+def _name_end(text: str, match: re.Match[str]):
+    start, end = match.span()
+    if not romanizations.codes(match[0]):
+        return end if place_names.is_proper_name(text, match.span()) else None
+    if suffix := place_names.feature_suffix(text, match.span()):
+        return suffix.end()
+    if institution := place_names._GENERIC_INSTITUTION.match(text, end):
+        return institution.end()
+    if place_names.is_proper_name(text, match.span()):
+        return end
+    if place_names._ADMINISTRATIVE_NAME.search(match[0]):
+        return None
+    if not _CONTINUATION.match(text, end):
+        return None
+    if _AREA_LIST_JOIN.match(text, end) or _TOPIC.match(text, end):
+        return None
+    if _LOCATIVE.search(text, 0, start):
+        return None
+    return end
 
 
 def stated_places(query: str):

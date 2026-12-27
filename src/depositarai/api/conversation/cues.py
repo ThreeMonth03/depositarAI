@@ -242,11 +242,11 @@ _PLACE = (
     + r"|[\u4e00-\u9fff]{2}(?:市|縣|县|鄉|乡|鎮|镇|區|区|島|岛|省|州)"
 )
 _ENGLISH_PLACE = re.compile(
-    r"\b(?:new\s+taipei|taipei|taoyuan|taichung|tainan|kaohsiung|keelung"
+    r"(?:\b(?:new\s+taipei|taipei|taoyuan|taichung|tainan|kaohsiung|keelung"
     r"|hsinchu|miaoli|changhua|nantou|yunlin|chiayi|pingtung|yilan|hualien"
     r"|taitung|penghu|kinmen|matsu|lienchiang|green\s+island|orchid\s+island"
     r"|taiwan)(?:\s+(?:city|county))?\b"
-    rf"|{ROMANIZATIONS}",
+    rf"|{ROMANIZATIONS})",
     re.IGNORECASE,
 )
 # 除了X以外 and 除X外: the excluded text lies between the markers.
@@ -274,7 +274,7 @@ _ENGLISH_EXCLUSION = re.compile(
     re.IGNORECASE,
 )
 _ENGLISH_NOT = re.compile(
-    rf"\bnot?\s+(?P<x>{_ENGLISH_PLACE.pattern}"
+    rf"\b(?P<place_list>not?|neither)\s+(?P<x>{_ENGLISH_PLACE.pattern}"
     rf"(?:\s*(?:,|\b(?:and|n?or)\b)\s*(?:{_ENGLISH_PLACE.pattern}))*)",
     re.IGNORECASE,
 )

@@ -24,11 +24,15 @@ PATTERN = (
     r"(?<![\w-])(?:"
     + "|".join(map(re.escape, _NAMES))
     .replace(r"\ ", r"\s+")
-    .replace("'", "['’]")
+    .replace("'", "['’‘ʻ]")
+    .replace(r"\-", "[-‐‑–]")
     + r")(?![\w-]|\s+(?:city|county|district|township)\b)"
 )
 
 
+_PUNCTUATION = str.maketrans("’‘ʻ‐‑–", "'''---")
+
+
 def codes(word: str) -> tuple[str, ...]:
-    key = " ".join(word.lower().replace("’", "'").split())
+    key = " ".join(word.lower().translate(_PUNCTUATION).split())
     return (_CODES[key],) if key in _CODES else ()

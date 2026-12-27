@@ -9,7 +9,6 @@ from depositarai.api.conversation.dates.calendar_masking import (
     mask_parenthetical_breaks,
 )
 
-from . import romanizations
 from .territory_names import TERRITORY_NAMES
 
 EXPLICIT_UNKNOWN_PLACE = re.compile(
@@ -52,7 +51,7 @@ _GENERIC_MODIFIER = re.compile(
 )
 _GENERIC_INSTITUTION = re.compile(
     r"\s*(?:大[學学]|[學学]校|研究所|[圖图][書书][館馆]|"
-    r"(?i:universities|colleges?|schools?|libraries|institutes?)\b)"
+    r"(?i:universit(?:y|ies)|colleges?|schools?|libraries|institutes?)\b)"
 )
 # Country labels also occur as temporal qualifiers.
 _ERA_SUFFIX = re.compile(
@@ -75,12 +74,13 @@ _FOREIGN_WORD = re.compile(
 
 # Capitalization is evidence for an otherwise unknown English toponym only
 # when it is the object of a locative or immediately qualifies a coast.
+LOCATIVE = r"(?i:\b(?:near|around|off|along|within|across|in)\s+(?:the\s+)?)"
 EXPLICIT_LOCATION = re.compile(
     r"(?i:\bfrom\s+(?:the\s+)?)"
     r"(?P<coastal>[A-Z][a-z-]+(?:\s+[A-Z][a-z-]+){0,2})"
     r"(?=\s+(?i:coasts?|shores?|beaches)\b)|"
-    r"(?i:\b(?:near|around|off|along|within|across|in)\s+(?:the\s+)?)"
-    r"(?P<name>[A-Z][a-z-]+(?:\s+[A-Z][a-z-]+){0,2})"
+    + LOCATIVE
+    + r"(?P<name>[A-Z][a-z-]+(?:\s+[A-Z][a-z-]+){0,2})"
     r"(?=\s*(?i:coasts?\b|shores?\b|beaches\b|[,.;!?]|$))"
 )
 
@@ -193,20 +193,6 @@ def feature_suffix(text: str, span: tuple[int, int]):
     if not _ADMINISTRATIVE_NAME.search(text, start, end):
         return _ENGLISH_FEATURE.match(text, end)
     return None
-
-
-def mask_proper_names(text: str, places: re.Pattern[str]) -> str:
-    """Blank guarded place words without changing the surrounding offsets."""
-
-    def mask(match: re.Match[str]):
-        span = match.span()
-        if is_proper_name(text, span) or (
-            romanizations.codes(match[0]) and names_feature(text, span)
-        ):
-            return " " * len(match[0])
-        return match[0]
-
-    return places.sub(mask, text)
 
 
 def foreign_areas(text: str) -> tuple[str, ...]:
