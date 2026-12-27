@@ -249,6 +249,13 @@ An empty list means no removal helps. With one to three cards, up to two
 suggestions count extra matches across the catalog. The examples leave
 out datasets already on the page.
 
+### Values to choose from
+
+`facets` counts the publishers, licences and similar values on the cards of this reply. For a
+second value in the same filter, `alternatives` lists values without a number, for example
+`{"publisher": ["East Lab"]}`. Datasets with these values match the topic and all other
+filters. They aren't on the cards, because the filter still leaves them out.
+
 ### Fields of a card
 
 - To cite a dataset, use `title`, the publisher in `organization_title` and the page of the
@@ -268,6 +275,9 @@ out datasets already on the page.
 - `time_relation` describes a confirmed overlap when the dates allow it.
   The listed period `covers` the requested one, lies `inside` it, or overlaps
   only part of it (`partial`).
+- `place_relation` is there if the search names a town or district. It says how the dataset fits:
+  `town` (its area includes the town), `nearby`, `county_only` (only the county is known),
+  `outside` or `unknown`.
 - `file_count` counts the listed resources, including those without a link.
   `file_access` gives the catalog's access value when known.
 - `notes` says what a visitor should know before opening the dataset. Each note has a
@@ -339,6 +349,7 @@ without duplicate keys.
 | `dataset_ids` | The first relevant cards, at most five, in their order. The website takes at most two of the same publisher. If the publishers of the cards are A, A, A, B and C, it sends cards 1, 2, 4 and 5. |
 | `confirmed_sources` | The places in this list, from 1, of the datasets that meet all conditions. Leave it out if there were no conditions. With an empty list, there is no summary. |
 | `output_language` | `zh-TW` or `en`. Without it, the language of the query decides. |
+| `place` | The place that the search used, such as `county:63000`, if the query doesn't name it. The model then also reads how each dataset fits this place. |
 
 The reply has a `status`: `ok` with `sentences`, `none` if no sentence passed the
 [checks](results.md#what-is-checked), or `unavailable` with the HTTP status 503. Each
