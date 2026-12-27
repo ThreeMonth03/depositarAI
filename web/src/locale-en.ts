@@ -52,10 +52,11 @@ function foldedGroups(unconfirmed: number, weaker: number, overlap = 0) {
 const texts = () => en("", "");
 
 const notices: NoticeCatalog = {
-  off_topic: () => texts().describePublicDataset,
+  off_topic: () =>
+    "We didn’t search, because this didn’t look like a question about data. If you need data, name its topic, such as “river water quality”.",
   distress: () => texts().distressMessage,
   unsafe: () =>
-    "I can’t process that request. Describe the public dataset you want to find.",
+    "We didn’t search, because the site can’t help with this request. If you need public data on the subject, name its topic, such as “traffic accidents”.",
   missing_topic: () =>
     "What kind of dataset are you looking for? For example, river water quality or climate observations.",
   conditions_omitted: ({ labels, explanation }) => {
@@ -94,7 +95,7 @@ const notices: NoticeCatalog = {
   plan_unavailable: () =>
     "This time, we searched for your message as you typed it. No filters from it were applied, and there is no AI summary. To filter, use the filter bar.",
   file_contents_unavailable: () =>
-    "I can’t read or calculate values from the files. Open the dataset to view the original files.",
+    "I can’t read or calculate values from the files. Open a dataset to view its original files.",
   preference_unapplied: () =>
     "Preferences weren’t applied as filters. Check them on the dataset page.",
   no_preferred_area_match: () =>
@@ -381,6 +382,8 @@ const en = (site: string, siteTitle: string): Messages => ({
   missingDataset: "Is a dataset missing here?",
   missingDatasetSubject: "A dataset that the search doesn’t find",
   catalogVersion: (version: string) => `Catalog version: ${version}`,
+  searchReference: (code: string) =>
+    `Reference of the search (while we keep our records, it lets us find your question and its results): ${code}`,
   loadMoreResults: "Load more results",
   timeline: {
     summary: (count: number) =>
@@ -638,15 +641,14 @@ const en = (site: string, siteTitle: string): Messages => ({
   searchCapacity:
     "Too many searches are open at the moment. Please try again later.",
   requestRefused:
-    "The site couldn’t accept this search. Change it and try again.",
+    "The site couldn’t accept this search. Reload the page and try again.",
   requestTooLarge: "Your question is too long. Shorten it and try again.",
   requestReference: (code: string) => ` (Reference ${code})`,
   searchesRunning:
     "Your earlier searches are still running. Try again when one of them has finished.",
   rateLimit: (seconds: number) =>
-    "You’re sending searches too quickly." + retryHint(seconds),
-  searchBusy:
-    "Search is busy. Your filters are still in place. Try again in a moment.",
+    "Too many searches in a short time." + retryHint(seconds),
+  searchBusy: "Search is busy, so nothing has changed. Try again in a moment.",
   searchAnywayExpired:
     "“Search anyway” has expired. Enter your question again.",
   conditionExpired: "Your filters changed or expired. Start a new search.",
@@ -659,8 +661,7 @@ const en = (site: string, siteTitle: string): Messages => ({
     "We couldn’t verify your search conversation. Start a new search when service returns. You can still see this conversation for now.",
   followUpUnavailable:
     "We couldn’t update your search. You still see your earlier results.",
-  searchUnavailable:
-    "We couldn’t complete your search. Your filters are still in place. Try again later.",
+  searchUnavailable: "We couldn’t complete your search. Try again later.",
   unreadableReply: "We couldn’t read the reply. Please start a new search.",
   searchDisconnected:
     "The connection dropped before we could confirm this search. Start a new search to reset your filters.",
@@ -814,7 +815,6 @@ const en = (site: string, siteTitle: string): Messages => ({
   moreResultsLoaded: "Loaded more results",
   yourSearch: "Your search",
   stoppedWaiting: "Stopped waiting",
-  describePublicDataset: "Tell us what public dataset you’re looking for.",
   editQuestion: "Edit your question",
   editThisQuestion: "Edit this question",
   emergency: "If you’re in danger, please call your local emergency number.",

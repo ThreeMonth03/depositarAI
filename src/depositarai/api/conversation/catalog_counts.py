@@ -503,10 +503,12 @@ class CountCatalog(MessagePiece[PlannerDecision, TurnRequest]):
 
     Input = PlannerDecision
     possible_models = ("answer",)
-    # Older site flows still connect this former fallback.
-    optional = ("search", "search_words")
+    # Remove after 2027-03-31: older flows of a site connect "search", or
+    # "search_words" for no_count.
+    optional = ("no_count", "search", "search_words")
     Output: ClassVar[dict[str, type]] = {
         "answered": TurnResponse,
+        "no_count": NoPlan,
         "search": PlannerDecision,
         "search_words": NoPlan,
     }
@@ -523,10 +525,9 @@ class CountCatalog(MessagePiece[PlannerDecision, TurnRequest]):
             else needs_translation(turn.request.query)
         )
         scope = _count_decision(turn.request, read, reply)
-        if scope == "search" and "search_words" in self.connected:
-            return "search_words", NoPlan(
-                "unusable count", _SEARCH_INSTEAD[lang]
-            )
+        port = "no_count" if "no_count" in self.connected else "search_words"
+        if scope == "search" and port in self.connected:
+            return port, NoPlan("unusable count", _SEARCH_INSTEAD[lang])
         if not isinstance(scope, _CountScope):
             record_planning("Check", {"action": Action.CLARIFY, "fields": []})
             return "answered", turn.response(

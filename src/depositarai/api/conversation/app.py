@@ -29,6 +29,7 @@ from depositarai.api.shared.admission import (
     NETWORK_HEADER,
     RERANK_REPLAY_FIELD,
     RERANK_REPLAY_HEADER,
+    SEARCH_PRIVATE_RESERVE,
     SESSION_EXPIRY_HEADER,
     SESSION_HEADER,
     SESSION_TTL_SECONDS,
@@ -750,7 +751,9 @@ def create_app(
         queue
         if queue is not None
         else FairQueue(
-            settings.turn_slots, private_reserve=1, observe=mark_event
+            settings.turn_slots,
+            private_reserve=SEARCH_PRIVATE_RESERVE,
+            observe=mark_event,
         )
     )
     engine = ConversationEngine(

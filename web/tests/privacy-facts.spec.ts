@@ -780,6 +780,26 @@ for (const locale of locales) {
     );
   });
 
+  test(`only a public entry keeps codes with a search in ${locale}`, async ({
+    page,
+  }) => {
+    const words =
+      locale === "en"
+        ? "It adds a visitor code and a network code"
+        : "另有訪客代碼和網路代碼";
+    for (const [state, count] of [
+      [{ features }, 1],
+      [withoutEntry, 0],
+    ] as const) {
+      await openPage(page, state, locale);
+      const stored = page.locator(
+        'section[aria-labelledby="sessions"] details',
+      );
+      await expect(stored).toContainText("Redis");
+      await expect(stored.filter({ hasText: words })).toHaveCount(count);
+    }
+  });
+
   test(`agents bring no words about what the site lacks in ${locale}`, async ({
     page,
   }) => {

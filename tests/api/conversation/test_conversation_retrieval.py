@@ -582,9 +582,9 @@ class ColleagueSearchTests(unittest.TestCase):
                 self.assertEqual(first["state"], reply["state"])
                 self.assertEqual("file_contents_unavailable", reply["reason"])
                 self.assertEqual(
-                    MESSAGES["file_contents_unavailable"],
-                    reply["followup_notice"],
+                    MESSAGES["file_contents_unavailable"], reply["message"]
                 )
+                self.assertNotIn("followup_notice", reply)
                 self.assertIsNone(reply["search"])
                 self.assertEqual(
                     ["scope"], [op for op, *_ in self.backend.calls]

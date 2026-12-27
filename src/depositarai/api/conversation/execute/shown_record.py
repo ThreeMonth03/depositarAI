@@ -86,12 +86,12 @@ async def answer_record_question(
             request.state.time,
         )
         if evidence is None:
-            return _ask_which(turn)
+            return _ask_another(turn)
         answered = await _adjacent_answer(
             turn, request, record, evidence, question
         )
     except (BundleError, EligibilityError, OSError):
-        return _ask_which(turn)
+        return _ask_another(turn)
     quoted = None
     if answered is None:
         answered, quoted = await _catalog_and_files(
@@ -99,7 +99,7 @@ async def answer_record_question(
         )
     status, text, links = answered
     if not catalog_answers.still_eligible(turn.settings, record.dataset_id):
-        return _ask_which(turn)
+        return _ask_another(turn)
     return quoted or _record_reply(
         turn, request, records, record, status, text, links
     )
@@ -169,10 +169,10 @@ async def _place_answer(turn: TurnContext, record: ShownRecord, question: str):
     key = record.dataset_id
     rows = await catalog_answers.condition_metadata(turn.settings, [key])
     if key not in rows:
-        return _ask_which(turn)
+        return _ask_another(turn)
     text = _area_text(rows[key], place, int(english))
     if not catalog_answers.still_eligible(turn.settings, key):
-        return _ask_which(turn)
+        return _ask_another(turn)
     return turn.response(
         "ok",
         f"《{record.title}》\n{text}",
@@ -234,8 +234,9 @@ async def _answer_from_any(
 ):
     """Look into the files of all datasets when the message names none."""
     if rank is not None:
-        # It names a dataset that is gone, so no other one can answer.
-        records = []
+        # The dataset with this number is gone, or there never was one.
+        shown = rank <= len(turn.request.previous_dataset_ids)
+        return _ask_another(turn) if shown else _ask_which(turn)
     if catalog_answers.asks_licence(question):
         # The catalog has it for each dataset, so no file answers instead.
         return _ask_which(turn)
@@ -261,11 +262,27 @@ def _unreadable_files(turn: TurnContext):
 
 
 def _ask_which(turn: TurnContext):
+    return _ask(
+        turn,
+        "你指的是哪一筆已顯示的資料集？請提供卡片序號或名稱。",
+        "Which displayed dataset do you mean? Please give its number or name.",
+    )
+
+
+def _ask_another(turn: TurnContext):
+    """The dataset is known, but was withdrawn or can't be read."""
+    return _ask(
+        turn,
+        "目前無法查詢這筆資料集，它可能已經撤下。請改問其他筆，或重新搜尋。",
+        "I can’t check this dataset now. It may have been withdrawn. "
+        "Please ask about another one, or search again.",
+    )
+
+
+def _ask(turn: TurnContext, chinese: str, english: str):
     return turn.response(
         "clarification_required",
-        "Which displayed dataset do you mean? Please give its number or name."
-        if needs_translation(turn.request.query)
-        else "你指的是哪一筆已顯示的資料集？請提供卡片序號或名稱。",
+        english if needs_translation(turn.request.query) else chinese,
         reason="catalog_reference",
         catalog_sources=[],
     )

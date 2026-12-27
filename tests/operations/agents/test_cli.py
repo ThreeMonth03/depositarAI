@@ -122,6 +122,31 @@ def test_check_distinguishes_missing_modules_and_imports(
     assert f"agents.counter: {expected}" in shown
 
 
+@pytest.mark.parametrize(
+    ("code", "expected"),
+    [
+        ("class Hours: pass", "site_steps.py has no class Ours"),
+        (
+            "from depositarai.extension import Ours",
+            "ImportError: cannot import name 'Ours'",
+        ),
+        ("Ours = 1 / 0", "ZeroDivisionError: division by zero"),
+        ("class Ours: pass", "site_steps.Ours is no subclass of Piece"),
+    ],
+)
+def test_check_says_why_a_step_has_no_class(folder, run, code, expected):
+    (folder / "site_steps.py").write_text(code)
+    (folder / "flow.yaml").write_text(
+        HOURS_FLOW.replace("hours.Hours", "site_steps.Ours")
+    )
+    try:
+        status, shown = run("check")
+    finally:
+        sys.modules.pop("site_steps", None)
+    assert status == 1
+    assert f"flow.yaml: message: row 2: class: {expected}" in shown
+
+
 def test_check_names_the_file_class_and_missing_argument(folder, run):
     broken = Path(__file__).parent / "broken/arguments.py"
     shutil.copy(broken, folder / "my_code.py")
@@ -192,7 +217,11 @@ def test_check_shows_what_the_file_adds(run):
         ("a length.", "one: a length.", "line 8: this is not YAML"),
         ("    prompt: You count.\n", "", "counter.prompt: Field req"),
         ("agents:\n", "tools: {}\nagents:\n", "line 5: tools stands twice"),
-        ("my_code.Today", "my_code.Tomorrow", "tools.today: ImportErr"),
+        (
+            "my_code.Today",
+            "my_code.Tomorrow",
+            "tools.today: my_code.py has no class Tomorrow",
+        ),
     ],
 )
 def test_a_mistake_in_the_file_is_one_line(folder, run, old, new, words):

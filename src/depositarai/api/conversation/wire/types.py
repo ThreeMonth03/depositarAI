@@ -15,7 +15,11 @@ from depositarai.api.retrieval.schemas import (
 from depositarai.api.retrieval.schemas import DatasetId as DatasetId
 from depositarai.api.shared.dates import Interval
 from depositarai.api.shared.schemas import OMITTED, StrictModel
-from depositarai.catalog.query import MAX_QUERY_CHARS, MAX_TOP_K
+from depositarai.catalog.query import (
+    DEFAULT_TOP_K,
+    MAX_QUERY_CHARS,
+    MAX_TOP_K,
+)
 from depositarai.conditions.query import (
     MAP_AREA,
     PLACE_KEY,
@@ -210,7 +214,7 @@ class TurnRequest(StrictModel):
     )
     state: SearchState = Field(default_factory=SearchState)
     context: QueryContext | None = None
-    top_k: int = Field(default=5, ge=1, le=MAX_TOP_K)
+    top_k: int = Field(default=DEFAULT_TOP_K, ge=1, le=MAX_TOP_K)
     previous_search: RetrievalText | None = Field(
         default=None, exclude_if=lambda value: value is None
     )

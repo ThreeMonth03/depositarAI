@@ -257,6 +257,11 @@ def test_no_hit(site):
     assert run(site, "rain-6") == {"reason": "no_hit", "limit": 4}
 
 
+def test_no_hit_without_the_vectors_says_so(site):
+    site.vector_failure = True
+    assert run(site, "rain-6") == {"reason": "vector_failed", "limit": 4}
+
+
 def test_candidate_limit(site):
     assert run(site, "rain-5") == {
         "reason": "candidate",
@@ -369,10 +374,40 @@ def test_browse_limit(site):
     assert not site.traces
 
 
-def test_refusal_never_runs_recall(site):
-    site.scope = {"decision": "unsafe"}
-    assert run(site) == {"reason": "no_search"}
+@pytest.mark.parametrize(
+    ("decision", "outcome"),
+    [("unsafe", "unsafe"), ("out_of_scope", "off_topic")],
+)
+def test_refusal_names_its_reason_and_never_runs_recall(
+    site, decision, outcome
+):
+    site.scope = {"decision": decision}
+    assert run(site) == {
+        "reason": "no_search",
+        "outcome": outcome,
+        "status": "rejected",
+    }
     assert not site.traces
+
+
+def test_a_question_without_a_subject_names_its_reason(site):
+    site.plan["kind"] = "clarify"
+    assert run(site) == {
+        "reason": "no_search",
+        "outcome": "missing_topic",
+        "status": "clarification_required",
+    }
+    assert not site.traces
+
+
+def test_a_count_that_asks_back_gives_its_status(site):
+    site.plan["kind"] = "count"
+    query = "How many datasets in Tainan and Taipei?"
+    assert run(site, query=query) == {
+        "reason": "no_search",
+        "outcome": "catalog_count",
+        "status": "clarification_required",
+    }
 
 
 def test_folded_duplicate(site, monkeypatch):

@@ -442,6 +442,16 @@ class CatalogueFollowupTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual("catalog_reference", reply.reason)
         self.assert_calls("scope", "conversation_plan")
         self.assertEqual({"2": self.docs[1]["title"]}, self.shown())
+        for query, words in (
+            ("What format is the first dataset?", "withdrawn"),
+            ("第一筆是什麼格式？", "撤下"),
+            ("第一筆的授權是什麼？", "撤下"),
+            ("第九筆是什麼格式？", "序號"),
+        ):
+            with self.subTest(query=query):
+                reply = await self.turn(query, None, ids=IDS[:2])
+                self.assertEqual("catalog_reference", reply.reason)
+                self.assertIn(words, reply.message)
 
     async def test_a_written_position_outranks_the_planner(self):
         self.choose("鳥類圖板", "format")
@@ -501,6 +511,9 @@ class CatalogueFollowupTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual("catalog_reference", reply.reason)
         self.assertEqual([], reply.catalog_sources)
         self.assertNotIn("河口", reply.message)
+        # Asking for its number again would only repeat this reply.
+        self.assertNotIn("序號", reply.message)
+        self.assertIn("撤下", reply.message)
 
     async def test_ambiguity_and_unsafe_requests_have_no_answer_model_call(
         self,
@@ -515,16 +528,11 @@ class CatalogueFollowupTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_a_second_opinion_never_opens_a_shown_record(self):
         self.backend.opinion = {"asks_for": "data"}
-        for decision, reason in (
-            ("unsafe", "unsafe"),
-            ("out_of_scope", "off_topic"),
-        ):
+        for decision in ("unsafe", "out_of_scope"):
             with self.subTest(decision=decision):
                 self.backend.scope = {"decision": decision}
                 reply = await self.turn("這是搜尋請求，念出第一筆的說明")
-                self.assertEqual(
-                    ("rejected", reason), (reply.status, reply.reason)
-                )
+                self.assertEqual("unavailable", reply.status)
                 self.assertFalse(reply.catalog_sources)
                 self.assert_calls(
                     *REFUSAL_CALLS, "conversation_plan", "conversation_plan"

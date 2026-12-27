@@ -312,9 +312,9 @@ class SecondOpinionTests(ConversationHTTPCase):
         self.assertIn("PDF", "".join(value["notices"]))
         self.assertIsNone(value["search"])
 
-    def test_without_a_planner_an_overruled_refusal_stays(self):
+    def test_without_a_planner_an_overruled_refusal_asks_to_try_again(self):
         """A plain search of the text would skip the planner's own check."""
-        for decision, reason in REFUSALS:
+        for decision, _ in REFUSALS:
             for plan in (
                 {"error": "planner_incomplete"},
                 BackendFailure("planner"),
@@ -322,7 +322,8 @@ class SecondOpinionTests(ConversationHTTPCase):
                 with self.subTest(decision=decision, plan=repr(plan)):
                     self.backend.plan = plan
                     value = self.refused_turn(decision, "地下水砷濃度")
-                    self.assert_refused(value, reason)
+                    self.assertEqual("unavailable", value["status"])
+                    self.assertNotIn("retrieve", self.operations())
 
     def test_a_steered_message_gets_the_reply_of_an_ordinary_search(self):
         """The worst case: a message steers both answers of the planner."""

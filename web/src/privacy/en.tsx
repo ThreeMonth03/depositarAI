@@ -646,6 +646,8 @@ const activeSearch = ({ features }: Facts) => ({
         <p>
           The server also holds the IDs of the search
           {features.sharing && ", and whether you agreed to share a record"}.
+          {features.public_entry &&
+            " It adds a visitor code and a network code, to limit how many searches can be open at once."}{" "}
           Only your own browser can use your search.
         </p>
         <p>

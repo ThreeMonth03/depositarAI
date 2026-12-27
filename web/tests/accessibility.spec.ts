@@ -158,7 +158,7 @@ async function visitStates(
 
   await ask(page, offTopicQuery);
   await expect(
-    page.getByText("請描述你想找的公開資料集。", { exact: true }),
+    page.getByText("這次沒有搜尋，因為這看起來不像在找資料"),
   ).toBeVisible();
   await inspect("off-topic");
 

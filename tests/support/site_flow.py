@@ -36,7 +36,9 @@ def site_engine(
     """Run a site's flow offline with extensions.json or its source YAML.
 
     Set engine.backend.plan for the question. The default topic is 氣候.
-    Inspect engine.backend.calls and opinion_calls for the actual requests.
+    In engine.backend.calls and opinion_calls, each request to a model or the
+    catalog is a tuple: its name, the payload and the seconds that it may
+    take. There is no reranker, so relevant_count is None.
     Pass pytest's monkeypatch for the five records of browse_bundle, including
     previous titles and counts. Use literal=True for a site without an LLM.
     """

@@ -1926,13 +1926,28 @@ class WebHTTPTests(unittest.TestCase):
         normal = self.turn(query=query, version=1)
         self.assertEqual(200, normal.status_code, normal.text)
         self.assertEqual("rejected", normal.json()["result"]["status"])
-        self.assertNotIn("search_anyway", normal.json()["result"])
+        self.assertNotEqual(token, normal.json()["result"]["search_anyway"])
         for version, status in ((1, 409), (2, 422)):
             reply = self.turn(
                 query=query, version=version, search_anyway=token
             )
             self.assertEqual(status, reply.status_code, reply.text)
         self.assertEqual(REFUSAL_CALLS * 2, [op for op, _, _ in backend.calls])
+
+    def test_search_anyway_stays_until_the_first_search(self):
+        backend = self.use_conversation_engine()
+        backend.plan = {**PLAN, "topic": "潮位觀測"}
+        backend.scope = {"decision": "out_of_scope"}
+        self.turn(query="潮位")
+        query = "潮位觀測"
+        refusal = self.turn(query=query, version=1).json()["result"]
+        forced = self.turn(
+            query=query, version=2, search_anyway=refusal["search_anyway"]
+        )
+        self.assertEqual("ok", forced.json()["result"]["status"])
+        later = self.turn(query="謝謝", version=3).json()["result"]
+        self.assertEqual("off_topic", later["message"]["code"])
+        self.assertNotIn("search_anyway", later)
 
     def test_search_anyway_cannot_retry_an_unsafe_refusal(self):
         backend = self.use_conversation_engine()

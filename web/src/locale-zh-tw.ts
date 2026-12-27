@@ -61,9 +61,11 @@ function foldedGroups(
 const texts = () => zhTW("", "");
 
 const notices: NoticeCatalog = {
-  off_topic: () => "請描述你想找的公開資料集。",
+  off_topic: () =>
+    "這次沒有搜尋，因為這看起來不像在找資料。如果你需要資料，請寫出主題，例如「河川水質」。",
   distress: () => texts().distressMessage,
-  unsafe: () => "無法處理這個要求。請描述你想找的公開資料集。",
+  unsafe: () =>
+    "這次沒有搜尋，因為網站無法處理這個要求。如果你需要這方面的公開資料，請寫出主題，例如「交通事故」。",
   missing_topic: () => "想找哪一類資料集？例如河川水質或氣候觀測。",
   conditions_omitted: ({ labels, explanation }) => {
     const names = removedLimits({ labels, explanation }).join("、");
@@ -365,6 +367,8 @@ const zhTW = (site: string, siteTitle: string) => ({
   missingDataset: "這裡少了你要的資料集嗎？",
   missingDatasetSubject: "搜尋找不到的資料集",
   catalogVersion: (version: string) => `資料集目錄版本：${version}`,
+  searchReference: (code: string) =>
+    `搜尋的參考編號（在紀錄保存期間，我們能憑它找到你的問題和這次的結果）：${code}`,
   loadMoreResults: "載入更多結果",
   timeline: {
     summary: (count: number) => `比較涵蓋期間 · ${String(count)} 筆資料集`,
@@ -584,11 +588,11 @@ const zhTW = (site: string, siteTitle: string) => ({
     retryHint(seconds) +
     `你仍可探索 ${site} 的公開資料。`,
   searchCapacity: "目前開啟的搜尋太多，請稍後再試。",
-  requestRefused: "網站無法接受這次搜尋，請修改後再試一次。",
+  requestRefused: "網站無法接受這次搜尋，請重新整理頁面後再試一次。",
   requestTooLarge: "你的問題太長，請縮短後再試一次。",
   requestReference: (code: string) => `（參考編號 ${code}）`,
   searchesRunning: "先前的搜尋還在進行。等其中一個完成後再試一次。",
-  rateLimit: (seconds: number) => "送出搜尋的頻率較高。" + retryHint(seconds),
+  rateLimit: (seconds: number) => "短時間內的搜尋太多，" + retryHint(seconds),
   searchBusy: "服務正在處理其他搜尋。這次沒有修改條件，請稍後再送出。",
   searchAnywayExpired: "「仍要搜尋」已失效，請重新輸入問題。",
   conditionExpired: "條件已變更或失效，請開始新搜尋。",
@@ -598,7 +602,7 @@ const zhTW = (site: string, siteTitle: string) => ({
   sessionStoreUnavailable:
     "搜尋對話暫時無法確認。請在服務恢復後開始新搜尋。原有對話暫時保留。",
   followUpUnavailable: "無法更新這次搜尋，畫面上仍是先前的結果。",
-  searchUnavailable: "暫時無法完成搜尋。條件未修改，請稍後再試。",
+  searchUnavailable: "暫時無法完成搜尋，請稍後再試。",
   unreadableReply: "無法讀取回覆，請開始新搜尋。",
   searchDisconnected:
     "連線中斷，無法確認這次搜尋是否完成。請開始新搜尋，以免沿用錯誤的條件。",
@@ -735,7 +739,6 @@ const zhTW = (site: string, siteTitle: string) => ({
   moreResultsLoaded: "已載入更多結果",
   yourSearch: "你的搜尋",
   stoppedWaiting: "已停止等待",
-  describePublicDataset: "請描述你想找的公開資料集。",
   editQuestion: "修改你的問題",
   editThisQuestion: "修改這個問題",
   emergency: "如果你現在有危險，請撥打當地的緊急電話。",

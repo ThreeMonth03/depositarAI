@@ -772,7 +772,7 @@ function ResultFeedback({ overview }: { overview?: OverviewView }) {
 function MissingDataset({ view, email }: { view: ResultView; email?: string }) {
   const m = useMessages();
   if (view.sections.incomplete) return null;
-  const link = missingDatasetLink(view.result.search, email);
+  const link = missingDatasetLink(view.result.search, email, view.requestId);
   return link ? (
     <p className="result-context">
       <a href={link}>{m.missingDataset}</a>

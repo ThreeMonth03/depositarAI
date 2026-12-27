@@ -20,7 +20,7 @@ from depositarai.api.shared.config import Settings
 from depositarai.api.shared.model_slots import ModelSlots
 from depositarai.api.shared.readiness import CACHE_SECONDS, BackendReadiness
 from depositarai.api.shared.setup_errors import SetupError
-from depositarai.catalog import embedding
+from depositarai.catalog import embedding, policy
 from depositarai.catalog.errors import BundleError
 from depositarai.model_policy import PLANNER_MODEL, PLANNER_MODEL_DIGEST
 from depositarai.reranker.contract import MODEL_REVISION
@@ -54,14 +54,16 @@ class ReadinessTests(unittest.IsolatedAsyncioTestCase):
         )
 
     async def test_positive_cache_expires_and_does_not_mutate(self):
-        self.backend.result["documents"] = 10000
+        self.backend.result["documents"] = policy.MAX_DOCUMENTS
         first = await self.readiness.check()
         first["documents"] = 1
         same_tick = await self.readiness.check()
-        self.assertEqual(10000, same_tick["documents"])
+        self.assertEqual(policy.MAX_DOCUMENTS, same_tick["documents"])
         same_tick["documents"] = 2
         self.tick = 29
-        self.assertEqual(10000, (await self.readiness.check())["documents"])
+        self.assertEqual(
+            policy.MAX_DOCUMENTS, (await self.readiness.check())["documents"]
+        )
         self.assertEqual([("ready", {}, 25)], self.backend.calls)
         self.tick = 30
         await self.readiness.check()
@@ -79,7 +81,6 @@ class ReadinessTests(unittest.IsolatedAsyncioTestCase):
             {"ready": False, "documents": 5},
             {"ready": True, "documents": True},
             {"ready": True, "documents": 0},
-            {"ready": True, "documents": 10001},
             {"ready": True, "documents": 5, "reranker_ready": 1},
             {"ready": True, "documents": 5, "secret": "do not echo"},
         ):
@@ -94,6 +95,16 @@ class ReadinessTests(unittest.IsolatedAsyncioTestCase):
                 await self.readiness.check()
         self.backend.result = {"ready": True, "documents": 5}
         self.assertEqual(self.backend.result, await self.readiness.check())
+
+    async def test_the_limit_is_that_of_the_catalog(self):
+        with patch.object(policy, "MAX_DOCUMENTS", 10001):
+            self.backend.result["documents"] = 10002
+            with self.assertRaisesRegex(
+                BackendFailure, "Catalog limit: 10001 datasets, found 10002"
+            ):
+                await self.readiness.check()
+            self.backend.result["documents"] = 10001
+            self.assertTrue((await self.readiness.check())["ready"])
 
     async def test_failure_releases_slot_and_next_call_can_succeed(self):
         self.backend.result = BackendFailure("internal failure")

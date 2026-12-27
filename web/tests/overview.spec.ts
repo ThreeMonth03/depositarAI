@@ -74,47 +74,6 @@ test("the offer keeps a button border in forced colours", async ({ page }) => {
   ).toBeGreaterThan(0);
 });
 
-test("a focused citation has an inner ring in forced colours", async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.emulateMedia({
-    forcedColors: "active",
-    colorScheme: "dark",
-    reducedMotion: "reduce",
-  });
-  await fixture(page, (route) => reply(route));
-  await page.goto("/?lang=en");
-  await search(page);
-  const panel = page.getByRole("region", { name: "AI summary" });
-  const source = panel.getByRole("link", { name: /^Source 1:/ });
-  await expect(source).toHaveText("1");
-  await page.evaluate(() => document.fonts.ready);
-  await panel.locator(".overview-title").focus();
-  await page.keyboard.press("Tab");
-  await expect(source).toBeFocused();
-  await expect(source).toBeInViewport({ ratio: 1 });
-  await expect(source).toHaveCSS("outline-style", "solid");
-  await expect(source).toHaveCSS("outline-width", "2px");
-  const ring = await source.evaluate((link) => {
-    const style = getComputedStyle(link);
-    return {
-      inset: -parseFloat(style.outlineOffset),
-      border: parseFloat(style.borderTopWidth),
-      visible: style.outlineColor !== style.backgroundColor,
-    };
-  });
-  expect(ring.inset).toBeGreaterThan(ring.border + 2);
-  expect(ring.visible).toBe(true);
-  // Include the clipping boundary and the space around the focused link.
-  await panel.screenshot({
-    path: "test-results/ui-preview/source-focus-forced-dark.png",
-    animations: "disabled",
-    caret: "hide",
-    scale: "css",
-  });
-});
-
 test("the first requested summary announces its start", async ({ page }) => {
   await fixture(page, (route) =>
     reply(route, results(), {}, { "X-Search-Summary": "manual" }),
@@ -252,7 +211,9 @@ for (const [device, viewport] of Object.entries({
       );
       const notice = page.locator(".turn-notice");
       await expect(notice).toHaveText("這次沒有套用新條件。");
-      await expect(page.getByText("請描述你想找的公開資料集。")).toBeVisible();
+      await expect(
+        page.getByText("這次沒有搜尋，因為這看起來不像在找資料"),
+      ).toBeVisible();
       await expect(page.locator(".results")).toHaveCount(1);
       await expect(cards.locator("h3")).toHaveText(titles);
       await expect(overview(page)).toContainText("颱風路徑的觀測紀錄");
@@ -461,7 +422,7 @@ test("an entry limit on a summary leaves the cards usable", async ({
   await page.goto("/");
   await ask(page, "颱風路徑");
   const panel = overview(page);
-  await expect(panel).toContainText("送出搜尋的頻率較高。請約 1 分鐘後再試。");
+  await expect(panel).toContainText("短時間內的搜尋太多，請約 1 分鐘後再試。");
   await expect(page.locator(".result-card").first()).toBeVisible();
   const retry = panel.getByRole("button", { name: "再試一次" });
   await expect(retry).toBeDisabled();

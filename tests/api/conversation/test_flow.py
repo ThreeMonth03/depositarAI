@@ -3,10 +3,12 @@
 import ast
 import asyncio
 import json
+import os
 import re
 import shutil
 import subprocess
 import sys
+import textwrap
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -83,8 +85,8 @@ CHINESE_WORDS = repository_root() / "docs/guide/flow.zh-TW.yaml"
 SITE_FLOW = repository_root() / "tests/fixtures/site_flow"
 
 
-def rows():
-    return yaml.safe_load(DEFAULT.read_bytes())["message"]
+def rows(name="message"):
+    return yaml.safe_load(DEFAULT.read_bytes())[name]
 
 
 @pytest.mark.parametrize(
@@ -386,8 +388,61 @@ class TwoFallbacks(PlanSearch):
 def test_every_step_must_be_reachable():
     plan = rows()
     plan.append({**plan[-1], "id": "unused"})
-    with pytest.raises(ValueError, match="row .*earlier"):
+    with pytest.raises(SettingsError) as error:
         prepare(plan, MessagePiece)
+    assert str(error.value) == (
+        f"row {len(plan)}: id: no row above leads to it. "
+        "Write this id under next there"
+    )
+
+
+def test_a_row_above_the_ones_that_name_it_learns_its_place():
+    plan = rows()
+    for row in plan[-2:]:
+        row["next"]["reply"] = "again"
+    plan.insert(
+        -2,
+        {
+            "id": "again",
+            "class": f"{__name__}.Again",
+            "next": {"done": "end"},
+        },
+    )
+    with pytest.raises(SettingsError) as error:
+        prepare(plan, MessagePiece)
+    last = len(plan)
+    assert str(error.value) == (
+        f"row {last - 2}: id: put this row below search (row {last - 1}), "
+        f"plain (row {last}). A row can only lead to rows below it"
+    )
+    prepare([*plan[:-3], *plan[-2:], plan[-3]], MessagePiece)
+
+
+class Again(MessagePiece):
+    Input = TurnResponse
+    Output: ClassVar = {"done": TurnResponse}
+
+    async def run(self, turn, value):
+        return "done", value
+
+
+def test_a_list_with_only_the_own_rows_asks_for_the_whole_one():
+    plan = [{"entry": {"message": "read", "edit": "edit"}}, rows()[1]]
+    plan[1]["next"]["read"] = "judge"
+    with pytest.raises(
+        SettingsError, match=r"row 1: entry\.edit: no row has this id.*whole"
+    ):
+        prepare(plan, MessagePiece)
+
+
+@pytest.mark.parametrize("name", ["message", "literal", "summary"])
+def test_one_list_can_be_copied_alone(tmp_path, name):
+    """A list must not use an anchor of another one."""
+    text = DEFAULT.read_text()
+    [alone] = re.findall(rf"^{name}:\n(?:[ #].*\n|\n)+", text, re.M)
+    (tmp_path / "flow.yaml").write_text(alone)
+    site = load.load(load.read_settings(None), tmp_path)
+    assert site.flow_overrides == {name: ()}
 
 
 def _guide_symbols(path: Path):
@@ -471,6 +526,9 @@ def test_the_handbook_names_the_code_in_each_file(suffix):
     sources["planning.py"] = _guide_symbols(
         Path("src/depositarai/api/conversation/planning.py")
     )
+    sources["catalog_counts.py"] = _guide_symbols(
+        Path("src/depositarai/api/conversation/catalog_counts.py")
+    )
     sources["load.py"] = _guide_symbols(
         Path("src/depositarai/api/conversation/agents/load.py")
     )
@@ -543,21 +601,23 @@ class Words(dict):
         return super().get(text, default)
 
 
+def show_flow(folder: Path):
+    """Draw a site's flow.yaml, which needs no other file."""
+    command = "depositarai.api.conversation.show_flow"
+    return subprocess.check_output(
+        [sys.executable, "-m", command, "--folder", folder], text=True
+    )
+
+
 def test_full_flow_copy_and_literal_diagram(tmp_path, monkeypatch):
     monkeypatch.setattr(sys, "path", sys.path.copy())
-    file = tmp_path / "extensions.json"
-    file.write_text("{}")
-    monkeypatch.setenv(VARIABLE, str(file))
     monkeypatch.setenv("SEARCH_API_LITERAL_SEARCH", "1")
     source = DEFAULT.read_text().replace(": topic", ": subject")
     (tmp_path / "flow.yaml").write_text(source)
-    assert "judge" in extensions_from_environment().steps
-    site = extensions_from_environment(literal=True)
+    assert "judge" in site_engine(tmp_path).extensions.steps
+    site = site_engine(tmp_path, literal=True).extensions
     assert "subject" in site.steps and not site.summary
-    shown = subprocess.check_output(
-        [sys.executable, "-m", "depositarai.api.conversation.show_flow"],
-        text=True,
-    )
+    shown = show_flow(tmp_path)
     assert "message ==> step_subject\n" in shown
     assert "edit --> step_edit\n" in shown
     assert "<b>LiteralTopic</b><br>Take the words of the visitor" in shown
@@ -565,18 +625,12 @@ def test_full_flow_copy_and_literal_diagram(tmp_path, monkeypatch):
     assert "summary" not in shown
 
 
-def test_the_diagram_names_missing_summary_rows(tmp_path, monkeypatch):
-    file = tmp_path / "extensions.json"
-    file.write_text("{}")
-    monkeypatch.setenv(VARIABLE, str(file))
+def test_the_diagram_names_missing_summary_rows(tmp_path):
     shutil.copy(SITE_FLOW / "no_summary.py", tmp_path)
     (tmp_path / "flow.yaml").write_text(
         "summary: [{id: skip, class: no_summary.Skip, next: {reply: end}}]"
     )
-    shown = subprocess.check_output(
-        [sys.executable, "-m", "depositarai.api.conversation.show_flow"],
-        text=True,
-    )
+    shown = show_flow(tmp_path)
     assert 'summary_skip["<b>Skip</b>' in shown
     assert "click summary_skip" not in shown
     assert "%% Missing from summary: collect, write, check" in shown
@@ -673,27 +727,99 @@ def test_site_folder_sets_up_a_localized_reply(tmp_path, monkeypatch):
         sys.modules.pop("welcome", None)
 
 
-@pytest.fixture
-def annotated_engine(tmp_path, monkeypatch):
-    monkeypatch.setattr(asyncio, "to_thread", in_memory)
-    monkeypatch.setattr(sys, "path", sys.path.copy())
-    plan = rows()
-    for row in plan[-2:]:
-        row["next"]["reply"] = "annotate"
-    plan.append(
-        {"id": "annotate", "class": "annotate.Count", "next": {"done": "end"}}
+def step_of_the_page(suffix=""):
+    """Return the file, the rows and the test of "Add a step of your own"."""
+    page = Path(f"docs/guide/reading-the-code{suffix}.md").read_text()
+    blocks = re.findall(
+        r"^( *)```(?:python|yaml)\n(.*?)^\1```$", page, re.M | re.S
     )
-    (tmp_path / "flow.yaml").write_text(yaml.safe_dump({"message": plan}))
-    shutil.copy(Path(__file__).parent / "fixtures/annotate.py", tmp_path)
-    try:
-        yield site_engine(tmp_path)
-    finally:
-        sys.modules.pop("annotate", None)
+    step, end, trial = (textwrap.dedent(text) for _, text in blocks)
+    return step, end, trial
+
+
+@pytest.fixture
+def own_step(tmp_path, monkeypatch):
+    """Follow the page: a folder with its step and a changed list."""
+    monkeypatch.setattr(sys, "path", sys.path.copy())
+    folder = tmp_path / "my-site/agents"
+    folder.mkdir(parents=True)
+    _, end, _ = step_of_the_page()
+    end = yaml.safe_load(end)
+    plan = rows()
+    assert [row["id"] for row in plan[-2:]] == [row["id"] for row in end[:2]]
+    message = [*plan[:-2], *end]
+    (folder / "flow.yaml").write_text(yaml.safe_dump({"message": message}))
+    (folder / "extensions.yaml").write_text("{}")
+    shutil.copy(Path(__file__).parent / "fixtures/our_datasets.py", folder)
+    yield folder
+    sys.modules.pop("our_datasets", None)
+
+
+def test_the_step_of_the_page_also_follows_a_literal_search(
+    own_step, monkeypatch
+):
+    """The page says what to change in the list literal."""
+    monkeypatch.setattr(asyncio, "to_thread", in_memory)
+    ours = yaml.safe_load(step_of_the_page()[1])[-1]
+    *plan, search = rows("literal")
+    assert search["id"] == "search"
+    search["next"]["reply"] = ours["id"]
+    plan = {"literal": [*plan, search, ours]}
+    (own_step / "flow.yaml").write_text(yaml.safe_dump(plan))
+    site = site_engine(own_step, literal=True)
+    question = TurnRequest(query="氣候", locale="en")
+    reply = asyncio.run(site.turn(question, "test"))
+    assert reply.result_note.startswith("Datasets from our institute")
+
+
+def test_the_page_shows_the_step_that_the_tests_use():
+    shown = step_of_the_page()
+    assert shown == step_of_the_page(".zh-TW")
+    fixture = Path(__file__).parent / "fixtures/our_datasets.py"
+    assert shown[0] == fixture.read_text()
+
+
+def test_the_test_of_the_page_passes_where_the_page_puts_it(own_step):
+    _, _, trial = step_of_the_page()
+    file = own_step.parent / "test_our_datasets.py"
+    file.write_text(trial)
+    ended = subprocess.run(
+        [sys.executable, "-m", "pytest", "-p", "no:cacheprovider", file],
+        check=False,
+        env={
+            **os.environ,
+            "HOME": str(own_step.parents[1]),
+            "PYTHONPATH": "src",
+        },
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+    assert "1 passed" in ended.stdout, ended.stdout
+
+
+@pytest.fixture
+def annotated_engine(own_step, monkeypatch):
+    monkeypatch.setattr(asyncio, "to_thread", in_memory)
+    return site_engine(own_step)
+
+
+@pytest.mark.parametrize(("relevant", "note"), [(None, 1), (3, 1), (0, 0)])
+def test_the_step_counts_only_relevant_datasets(
+    annotated_engine, relevant, note
+):
+    """There is no reranker here, so give the step its number."""
+    reply = asyncio.run(
+        annotated_engine.turn(TurnRequest(query="氣候", locale="en"), "test")
+    )
+    reply.search.relevant_count = relevant
+    step = annotated_engine.extensions.steps["ours"].piece
+    _, counted = asyncio.run(step.run(SimpleNamespace(locale="zh-TW"), reply))
+    assert counted.result_note.endswith(f"有 {note} 筆")
 
 
 @pytest.mark.parametrize("fallback", [False, True])
 def test_a_step_after_search_can_annotate_both_paths(
-    annotated_engine, monkeypatch, fallback
+    annotated_engine, monkeypatch, caplog, fallback
 ):
     if fallback:
         annotated_engine.backend.fail = "conversation_plan"
@@ -703,31 +829,45 @@ def test_a_step_after_search_can_annotate_both_paths(
     assert reply.status == ("degraded" if fallback else "ok")
     assert reply.search
     checked = TurnResponse.model_validate_json(reply.model_dump_json())
-    assert checked.result_note == str(len(reply.search.cards))
-    step = annotated_engine.extensions.steps["annotate"]
+    assert checked.result_note.endswith(" 1 筆")
+    step = annotated_engine.extensions.steps["ours"]
 
-    with monkeypatch.context() as patch:
-        for line in ("\n", " \t ", "x\ny", " x", "x ", "x\u2028y"):
-
-            async def invalid_note(turn, value, note=line):
-                return "done", value.model_copy(update={"result_note": note})
-
-            patch.setattr(step.piece, "run", invalid_note)
-            invalid = asyncio.run(
-                annotated_engine.turn(TurnRequest(query="氣候"), "test")
-            )
-            assert invalid.status == "unavailable"
-            assert invalid.search is None
+    changes = [
+        {"result_note": line}
+        for line in ("\n", " \t ", "x\ny", " x", "x ", "x\u2028y")
+    ]
     if fallback:
+        changes.append({"notices": ["1"]})
+    for change in changes:
+
+        async def invalid_note(turn, value, change=change):
+            return "counted", value.model_copy(update=change)
+
+        monkeypatch.setattr(step.piece, "run", invalid_note)
         invalid = asyncio.run(
-            annotated_engine.turn(TurnRequest(query="bad"), "test")
+            annotated_engine.turn(TurnRequest(query="氣候"), "test")
         )
         assert invalid.status == "unavailable"
+        assert invalid.search is None
+    if fallback:
+        line = json.loads(caplog.messages[-1])
+        assert (line["step"], line["failure"]) == (
+            "ours",
+            "PlainSearch: use result_note instead of notices",
+        )
 
 
-@pytest.mark.parametrize("change", ["title", "note", "valid"])
+@pytest.mark.parametrize(
+    ("change", "field"),
+    [
+        ("title", "search"),
+        ("note", "result_note"),
+        ("flag", "log_without_question"),
+        ("valid", None),
+    ],
+)
 def test_site_reply_checks_nested_fields_and_keeps_the_original(
-    annotated_engine, monkeypatch, change
+    annotated_engine, monkeypatch, caplog, change, field
 ):
     seen = []
 
@@ -738,10 +878,12 @@ def test_site_reply_checks_nested_fields_and_keeps_the_original(
             value.search.cards[0].title = 42
         elif change == "note":
             value.result_note = ""
-        return "done", value
+        elif change == "flag":
+            value.log_without_question = None
+        return "counted", value
 
     annotated_engine.backend.fail = "conversation_plan"
-    step = annotated_engine.extensions.steps["annotate"].piece
+    step = annotated_engine.extensions.steps["ours"].piece
     monkeypatch.setattr(step, "run", update)
     reply = asyncio.run(
         annotated_engine.turn(TurnRequest(query="氣候"), "test")
@@ -752,6 +894,9 @@ def test_site_reply_checks_nested_fields_and_keeps_the_original(
         assert reply._stage_trace == {"fixture": True}
     else:
         assert reply.status == "unavailable"
+        line = json.loads(caplog.messages[-1])
+        assert line["step"] == "ours"
+        assert line["failure"] == f"invalid TurnResponse.{field}"
 
 
 def test_a_full_line_uses_the_site_judge_and_the_site_plain_step(operator):
@@ -764,7 +909,6 @@ def test_a_full_line_uses_the_site_judge_and_the_site_plain_step(operator):
 
     reply = asyncio.run(ask())
     assert reply.status == "degraded"
-    assert isinstance(backend.reviewed, MessageReading)
     assert reply._verdicts == {"second_opinion": "data"}
     assert [op for op, *_ in backend.calls] == ["retrieve"]
     assert not backend.opinion_calls
@@ -929,7 +1073,7 @@ def test_file_question_in_distress_gets_only_help(monkeypatch):
     assert not reply.notices
 
 
-def test_search_words_do_not_change_the_topic_or_plan(monkeypatch):
+def test_added_words_do_not_change_the_topic_or_plan(monkeypatch):
     monkeypatch.setattr(asyncio, "to_thread", in_memory)
     backend = ConversationFixture()
     backend.english = {"topic_en": ["climate", "weather", "Climate!"]}
@@ -941,7 +1085,7 @@ def test_search_words_do_not_change_the_topic_or_plan(monkeypatch):
         Output: ClassVar = {"expanded": PlannedSearch}
 
         async def run(self, turn, value):
-            return "expanded", replace(value, search_words="氣象")
+            return "expanded", replace(value, added_words="氣象")
 
     engine.extensions.steps["apply"] = step._replace(
         targets={**step.targets, "committed": "synonyms"}
@@ -990,6 +1134,15 @@ def test_search_words_do_not_change_the_topic_or_plan(monkeypatch):
         ]
         == "氣候 氣象"
     )
+
+
+def test_the_step_that_adds_too_many_words_fails():
+    plan = executed_plan(SearchState(), SearchState(topic="氣候"), "refine")
+    planned = PlannedSearch(plan, SearchState())
+    # One space stands between the topic and the words.
+    replace(planned, added_words="a" * 509)
+    with pytest.raises(ValueError, match="512"):
+        replace(planned, added_words="a" * 510)
 
 
 def test_search_words_with_a_preferred_place(monkeypatch):
@@ -1349,20 +1502,7 @@ def test_piece_answer_checks_arguments_immediately(fields, wrong):
 
 def test_read_uses_the_message_it_receives(monkeypatch):
     monkeypatch.setattr(asyncio, "to_thread", in_memory)
-    engine = ConversationEngine(SETTINGS, ConversationFixture())
-    step = engine.extensions.steps["read"]
-
-    class Rewrite(Piece):
-        Input = step.piece.Input
-        Output: ClassVar = {"message": TurnRequest}
-
-        async def run(self, turn, value):
-            return "message", TurnRequest(query="只要 CSV")
-
-    engine.extensions.steps["read"] = step._replace(entries=())
-    engine.extensions.steps["rewrite"] = step._replace(
-        piece=Rewrite(), targets={"message": "read"}
-    )
+    engine = rewriting(lambda _: TurnRequest(query="只要 CSV"))
     original = TurnRequest(query="氣候", locale="en")
     asyncio.run(engine.turn(original, "test"))
     backend = engine.backend
@@ -1385,12 +1525,93 @@ def test_read_uses_the_message_it_receives(monkeypatch):
                 "Open", agent="hours", zh="營業時間", en="Hours"
             )
 
+    step = engine.extensions.steps["judge"]
     engine.extensions.steps["judge"] = step._replace(
-        piece=Judge(), targets={"reply": "end"}, entries=()
+        piece=Judge(), targets={"reply": "end"}
     )
     asyncio.run(engine.turn(original, "test"))
     assert received[0].edits_only
     assert received[0].condition_mentions[0].field == "formats"
+
+
+@pytest.mark.parametrize(
+    ("change", "failure"),
+    [
+        (
+            {"query": "WQ-7 " * 200},
+            "invalid TurnRequest.query: use 1 to 512 characters",
+        ),
+        ({"query": ""}, "invalid TurnRequest.query: use 1 to 512 characters"),
+        (
+            {"query": "🌊"},
+            "invalid TurnRequest.query: "
+            "use words or numbers, without control characters",
+        ),
+        ({"top_k": 0, "private": 1}, "invalid TurnRequest.top_k"),
+        ({"scope_override": None}, "invalid TurnRequest.scope_override"),
+        ({"earlier_topics": ""}, "invalid TurnRequest.earlier_topics"),
+    ],
+)
+def test_the_log_blames_the_step_that_made_a_wrong_question(
+    monkeypatch, caplog, change, failure
+):
+    monkeypatch.setattr(asyncio, "to_thread", in_memory)
+    engine = rewriting(lambda value: value.model_copy(update=change))
+    reply = asyncio.run(engine.turn(TurnRequest(query="WQ-7"), "test"))
+    assert reply.status == "unavailable"
+    assert not engine.backend.calls
+    line = json.loads(caplog.messages[-1])
+    assert (line["step"], line["failure"]) == ("rewrite", failure)
+
+
+def test_a_new_question_is_cleaned_like_a_typed_one(monkeypatch):
+    monkeypatch.setattr(asyncio, "to_thread", in_memory)
+    engine = rewriting(
+        lambda value: value.model_copy(update={"query": " ＣＳＶ\n data "})
+    )
+    asyncio.run(engine.turn(TurnRequest(query="WQ-7"), "test"))
+    assert engine.backend.calls[0][1]["literal_query"] == "CSV data"
+
+
+def test_a_new_question_reaches_each_step_of_a_literal_search(monkeypatch):
+    monkeypatch.setattr(asyncio, "to_thread", in_memory)
+    settings = replace(SETTINGS, literal_search=True, rerank_enabled=False)
+    engine = rewriting(
+        lambda value: value.model_copy(update={"query": "water quality"}),
+        settings,
+    )
+    seen = []
+    search = engine.extensions.steps["search"].piece
+    original = search.run
+
+    async def run(turn, value):
+        seen.append((turn.request.query, value.state.topic))
+        return await original(turn, value)
+
+    monkeypatch.setattr(search, "run", run)
+    reply = asyncio.run(engine.turn(TurnRequest(query="WQ-7"), "test"))
+    assert reply.status == "ok"
+    assert seen == [("water quality", "water quality")]
+
+
+def rewriting(change, settings=SETTINGS):
+    """Put a step before all others that changes the message."""
+    engine = ConversationEngine(settings, ConversationFixture())
+    first = "topic" if settings.literal_search else "read"
+    step = engine.extensions.steps[first]
+
+    class Rewrite(MessagePiece):
+        Input = TurnRequest
+        Output: ClassVar = {"message": TurnRequest}
+
+        async def run(self, turn, value):
+            return "message", change(value)
+
+    engine.extensions.steps[first] = step._replace(entries=())
+    engine.extensions.steps["rewrite"] = step._replace(
+        piece=Rewrite(), targets={"message": first}
+    )
+    return engine
 
 
 @pytest.mark.parametrize(

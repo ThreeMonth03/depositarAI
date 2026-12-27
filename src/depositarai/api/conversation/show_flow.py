@@ -4,20 +4,22 @@
 
 Each box says what its step does, in the first sentence of its class. A step
 stands in the frame of its file, and a click opens the file. WORDS.yaml gives
-the words of the picture in another language.
+the words of the picture in another language. --folder FOLDER draws the
+flow.yaml of a site, with the classes beside it.
 """
 
+import argparse
 import inspect
-import sys
 from collections.abc import Callable, Mapping
 from itertools import groupby
 from pathlib import Path
 
 from depositarai.api.shared.config import literal_search_enabled
 
-from .agents.load import extensions_from_environment
+from .agents.load import load
 from .agents.yaml_settings import read_yaml
 from .flow import MessagePiece, Piece, PlacedPiece, SummaryPiece, first_step
+from .wire.agent_settings import ExtensionSettings
 from .wire.types import TurnRequest
 
 _SOURCE = "https://github.com/ThreeMonth03/depositarAI/blob/main/src/"
@@ -199,8 +201,14 @@ def _sentence(thing: object):
 
 
 if __name__ == "__main__":
-    site = extensions_from_environment(literal=literal_search_enabled())
-    words = read_yaml(Path(sys.argv[1]), dict) if sys.argv[1:] else None
+    parser = argparse.ArgumentParser()
+    parser.add_argument("words", nargs="?", type=Path)
+    parser.add_argument("--folder", type=Path)
+    options = parser.parse_args()
+    site = load(
+        ExtensionSettings(), options.folder, literal=literal_search_enabled()
+    )
+    words = read_yaml(options.words, dict) if options.words else None
     print(picture(site.steps, site.summary, words))
     for line in site.missing_rows():
         print(f"%% {line}")

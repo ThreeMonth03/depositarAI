@@ -758,7 +758,12 @@ export function useSearchSession(
       history.missing(current, sent.committedVersion);
     else {
       const reply = decodeReply(sent.reply, current, sent.requestId);
-      history.applyReply(attempt, current, reply, sent.summaryOnRequest);
+      history.applyReply(
+        { ...attempt, requestId: sent.turnId },
+        current,
+        reply,
+        sent.summaryOnRequest,
+      );
       applied = reply.result.status === "ok" && !!reply.result.search;
     }
     if (current.version >= current.max_turns) setNotice(turnLimit(current));

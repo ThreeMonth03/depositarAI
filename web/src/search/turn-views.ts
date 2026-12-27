@@ -17,6 +17,7 @@ type Search = NonNullable<TurnResult["search"]>;
 
 export type ResultView = {
   result: TurnResult & { search: Search };
+  requestId?: string;
   sections: ResultSections;
   filters: ReturnType<typeof resultFilters>;
   canRelax: boolean;
@@ -164,6 +165,7 @@ function resultView(
   const wording = editWording(message, result);
   return {
     result,
+    requestId: message.requestId,
     ...resultDetails(result, current, conditionTurn, wording.editQuestion),
     ...wording,
     current,

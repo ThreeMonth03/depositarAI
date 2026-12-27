@@ -337,6 +337,7 @@ class ConversationFixture:
         self.calls = []
         self.plan = copy.deepcopy(PLAN)
         self.planner_choices: list[list[RoleChoice]] = []
+        # Or out_of_scope, or unsafe. Then the reply is "rejected".
         self.scope = {"decision": "search"}
         self.agent_choice = {"agent": "search"}
         self.subject = {"asks_for": "data"}

@@ -76,7 +76,9 @@ def _recall(trace: StageTrace, evidence: DatasetSearchExplanation):
             "rank": best,
             "limit": evidence.recall_limit,
         }
-    return {"reason": "no_hit", "limit": evidence.recall_limit}
+    # Without the vectors, a missing hit says nothing about the dataset.
+    reason = "no_hit" if evidence.vector_used else "vector_failed"
+    return {"reason": reason, "limit": evidence.recall_limit}
 
 
 def _page(reply: TurnResponse, target: str, limit: int):
@@ -113,7 +115,11 @@ def _loss(
     if evidence.withdrawn:
         return {"reason": "withdrawn"}
     if reply.search is None:
-        return {"reason": "no_search"}
+        return {
+            "reason": "no_search",
+            "outcome": reply.reason,
+            "status": reply.status,
+        }
     for field, state in evidence.parts.items():
         if state == "outside":
             return {"reason": "condition", "condition": field}

@@ -48,8 +48,7 @@ def check_call(
 ) -> None:
     """Check the actual positional call, including binding to the instance."""
     module, _, cls = path.rpartition(".")
-    source = getattr(sys.modules.get(module), "__file__", None)
-    file = Path(source).name if source else f"{module}.py"
+    file = _file(module)
     method = f".{name}" if name else ""
     call = f"{file}: {cls}{method}({', '.join(arguments)})"
     if not callable(function):
@@ -70,32 +69,42 @@ def check_call(
         raise SettingsError(f"{call}: {error}") from None
 
 
-def _missing_import(path: str, name: str | None, piece: bool) -> str:
-    # Only the operator's command can show values from flow.yaml.
-    if piece and not _diagnostics.get():
-        return "cannot import a Piece (ModuleNotFoundError). Use module.Class"
-    if not name or not all(part.isidentifier() for part in name.split(".")):
-        return "cannot import the class. A module is missing"
-    module = path.rpartition(".")[0]
-    if name == module or module.startswith(name + "."):
-        return f"missing module {name}"
-    return f"imports a missing dependency {name}"
+def _file(module: str) -> str:
+    source = getattr(sys.modules.get(module), "__file__", None)
+    return Path(source).name if source else f"{module}.py"
+
+
+def _import_failure(path: str, error: Exception) -> str:
+    """Say what is missing, or what the module raised."""
+    module, _, cls = path.rpartition(".")
+    if isinstance(error, ModuleNotFoundError):
+        name = error.name or ""
+        if not all(part.isidentifier() for part in name.split(".")):
+            return "cannot import the class. A module is missing"
+        if name == module or module.startswith(name + "."):
+            return f"missing module {name}"
+        return f"imports a missing dependency {name}"
+    # Python keeps a module only if all of it could run.
+    if isinstance(error, ImportError) and module in sys.modules:
+        return f"{_file(module)} has no class {cls}"
+    return f"{type(error).__name__}: {error}"
 
 
 def create(path: str, base: type[_Code]) -> _Code:
     """Create an object of a class in the code of the operator."""
-    piece = inspect.isabstract(base)
-    label = "the class" if piece else path
+    # Only the operator's command can show values from flow.yaml.
+    hidden = inspect.isabstract(base) and not _diagnostics.get()
+    label = "the class" if hidden else path
     try:
         found = import_string(path)
-    except ModuleNotFoundError as error:
-        raise SettingsError(_missing_import(path, error.name, piece)) from None
-    except SettingsError:
-        if not piece:
-            raise
-        raise SettingsError(
-            "cannot import a Piece. Use module.Class"
-        ) from None
+    # The module of an operator can raise anything.
+    except Exception as error:  # noqa: BLE001
+        if hidden:
+            kind = type(error).__name__
+            raise SettingsError(
+                f"cannot import the class ({kind}). agents check says why"
+            ) from None
+        raise SettingsError(_import_failure(path, error)) from None
     if isinstance(found, type) and issubclass(found, base):
         if inspect.isabstract(found):
             methods = vars(found)["__abstractmethods__"]

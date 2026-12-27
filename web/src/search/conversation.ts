@@ -49,6 +49,7 @@ type OpenSession = {
 type ReplySource = Pick<Attempt, "topK" | "traceGeneration"> &
   Partial<Pick<Attempt, "text" | "edit">> & {
     recovery?: "auto" | "manual";
+    requestId?: string;
   };
 
 type Conversation = {
@@ -242,6 +243,7 @@ export function useConversation() {
             })
           : undefined,
       ...repeatResult(conversation.messages, result, attempt.edit),
+      requestId: attempt.requestId,
       reportInteraction: interactionReport(current, reply),
       searchVersion: result.search ? reply.version : undefined,
       requestedTopK: attempt.topK,

@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from dataclasses import field as data_field
 from itertools import pairwise
 
+from depositarai.api.retrieval.schemas import RetrievalText
 from depositarai.api.shared.stages import (
     Action,
     ConditionOutcome,
@@ -43,9 +44,12 @@ class PlannedSearch:
 
     To replace the visitor's words, return a new TurnRequest before
     ReadMessage. To change just the planned topic, replace the topic in
-    PlannerDecision.plan before ApplyPlan. search_words only adds words
-    to retrieval, leaving the topic and the plan alone. The saved words
-    are replaced, never appended again, on a restore or repeat.
+    PlannerDecision.plan before ApplyPlan. To look for more words, such as
+    synonyms, set added_words. The topic and the plan stay as they are. The
+    saved words are replaced, never appended again, on a restore or repeat.
+
+    :raises ValueError: if the topic and added_words together have more than
+        512 characters.
     """
 
     plan: TurnPlan
@@ -55,13 +59,18 @@ class PlannedSearch:
     omitted: Sequence[str] = ()
     latest_first: bool = False
     exact_ids: Sequence[str] = ()
-    search_words: str = ""
+    added_words: str = ""
     reference: bool = False
 
     state: SearchState = data_field(init=False)
 
     def __post_init__(self):
         object.__setattr__(self, "state", self.plan.apply(self.previous))
+        if self.added_words and self.state.topic:
+            # Fail in the step that adds too many, not later in Search.
+            RetrievalText(
+                query=self.state.topic, search_words=self.added_words
+            ).expanded()
 
 
 def turn_notices(

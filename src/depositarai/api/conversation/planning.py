@@ -206,9 +206,8 @@ class PlanSearch(MessagePiece[Judged, TurnRequest]):
         ):
             return "refused", turn.response(
                 "rejected",
-                "",
+                MESSAGES["file_contents_unavailable"],
                 reason="file_contents_unavailable",
-                followup_notice=MESSAGES["file_contents_unavailable"],
             )
         if value.allowed_kinds == KINDS and "count" in self.connected:
             value = value._replace(
@@ -235,6 +234,9 @@ class PlanSearch(MessagePiece[Judged, TurnRequest]):
             reply = await self._reply(turn, value, records)
         except PlanUnavailableError as error:
             if value.refusal_if_no_plan:
+                # One check saw a question about data. So the site failed here.
+                if turn.verdicts.get("second_opinion") == "data":
+                    raise
                 return "refused", rejected(turn, value.refusal_if_no_plan)
             return "no_plan", NoPlan(str(error))
         if reply.kind == "unsafe":

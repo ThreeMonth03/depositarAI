@@ -9,6 +9,8 @@ from typing import TYPE_CHECKING, Any, ClassVar, Generic, NamedTuple, TypeVar
 from pydantic import ValidationError
 
 from depositarai.api.shared.model_slots import CHAT_ROLES
+from depositarai.catalog.query import MAX_QUERY_CHARS
+from depositarai.query_text import message_refusal
 
 from .agents.classes import check_call, collect_mistakes, create
 from .context import Request, TurnContext
@@ -26,16 +28,15 @@ _Request = TypeVar("_Request", bound=Request, default=Request)
 
 
 class Piece(ABC, Generic[_Turn, _Value]):
-    """Take Input and return an outcome and its Output value.
+    """One step of flow.yaml: take Input, return an outcome and its value.
 
-    In flow.yaml, give the step an id and class (module.Class). For each
-    key in Output, next names a later step with the exact Input type, or
+    In flow.yaml, give the step an id and its class (file.Class). For each
+    key in Output, next names a row below with exactly this Input type, or
     end for a reply. An optional outcome may be absent. See connected.
 
     At startup the loader calls __init__ once per step without arguments.
-    Read settings beside __file__ there. Concurrent requests share self.
-    Keep request data on turn. Test without models by passing your site
-    folder to tests.support.site_flow.site_engine.
+    Read a file beside your code there, with Path(__file__).with_name(...).
+    Requests at the same time share self, so keep nothing of a visitor in it.
     """
 
     Input: ClassVar[type | UnionType]
@@ -48,7 +49,7 @@ class Piece(ABC, Generic[_Turn, _Value]):
 
     @abstractmethod
     async def run(self, turn: _Turn, value: _Value) -> tuple[str, object]:
-        """Use the turn's services and return an outcome and its value.
+        """Return one of the outcomes and its value.
 
         This runs in the event loop. Put slow synchronous work in a thread.
         """
@@ -59,21 +60,33 @@ class MessagePiece(
 ):
     """Handle a message or a changed filter.
 
-    The turn is a TurnContext. Use turn.locale for the page language,
-    or None for older callers. See turn.answer for a standalone reply.
+    The turn is a TurnContext. turn.locale is the language of the page, or
+    None for older callers. turn.step_data keeps something for a later step,
+    and turn.answer() makes a reply that needs no search. For a type checker,
+    MessagePiece[Value, Request] names the types of value and turn.request.
 
-    To replace the question, point entry.message to a step with
-    Input = TurnRequest and Output = {"read": TurnRequest}. Return
-    "read", value.model_copy(update={"query": text}) and connect
-    next: {read: read} to ReadMessage. PlannedSearch.search_words
-    adds synonyms and keeps the topic.
+    A step of a site usually stands in one of these places:
 
-    To count all cards, send search.reply to a step taking TurnResponse.
-    Use value.search.cards if value.search is present. Return a TurnResponse
-    with result_note for a line below the summary. Ordinary notices appear
-    under About these results. PlainSearch can return a degraded reply,
-    which must leave notices empty. See
-    tests/api/conversation/fixtures/annotate.py.
+    - Before ReadMessage or LiteralTopic, to change the question. Take and
+      return a TurnRequest (wire/types.py), and lead entry.message to the
+      step. A question has at most 512 characters, so check the new one:
+
+        try:
+            changed = TurnRequest.model_validate(
+                {**value.model_dump(), "query": text}
+            )
+        except ValueError:
+            changed = value  # Too long: search for the words as typed.
+
+    - Before Search, to look for more words, such as synonyms. Take and
+      return a PlannedSearch (commit.py), and lead ApplyPlan and
+      EditConditions to the step. Return replace(value, added_words=text).
+    - After Search and PlainSearch, to say something about the results. Take
+      and return a TurnResponse (wire/turn_replies.py), and set result_note
+      for a line below the AI summary. The datasets are value.search.cards,
+      but value.search is None if no search was possible.
+
+    docs/guide/reading-the-code.md shows a whole step with its test.
     """
 
 
@@ -97,10 +110,13 @@ _ROLES = sorted(CHAT_ROLES | {"embedding", "reranker"})
 
 
 def _piece(path: object, base: type[Piece[_Turn]]) -> Piece[_Turn]:
-    if not isinstance(path, str) or not all(
-        part.isidentifier() for part in path.split(".")
+    parts = str(path).split(".")
+    if (
+        not isinstance(path, str)
+        or len(parts) < 2
+        or not all(part.isidentifier() for part in parts)
     ):
-        raise SettingsError("class: use module.Class for a Piece")
+        raise SettingsError("class: name the file and the class: file.Class")
     try:
         piece = create(path, Piece)
         if isinstance(piece, (MessagePiece, SummaryPiece)) and not isinstance(
@@ -111,12 +127,6 @@ def _piece(path: object, base: type[Piece[_Turn]]) -> Piece[_Turn]:
         _check_piece(piece)
     except SettingsError as error:
         raise SettingsError(f"class: {error}") from None
-    # The module of a site can fail in any way while Python imports it.
-    except Exception as error:  # noqa: BLE001
-        raise SettingsError(
-            f"class: cannot import a Piece ({type(error).__name__}). "
-            "Use module.Class"
-        ) from None
     return piece
 
 
@@ -230,11 +240,12 @@ def _entry_links(row: object):
 def _entries(steps: dict[str, PlacedPiece], links: Mapping[str, Any]):
     for port, kind in _ENTRIES.items():
         name = links[port]
-        if (
-            not isinstance(name, str)
-            or name not in steps
-            or steps[name].piece.Input not in (kind, Request)
-        ):
+        if not isinstance(name, str) or name not in steps:
+            raise SettingsError(
+                f"row 1: entry.{port}: no row has this id. Copy the whole "
+                "list from src/depositarai/flow.yaml, then change it"
+            )
+        if steps[name].piece.Input not in (kind, Request):
             raise SettingsError(
                 f"row 1: entry.{port} must name a step taking {kind.__name__}"
             )
@@ -271,7 +282,7 @@ def _check(steps: dict[str, PlacedPiece[_Turn]], finish: type, begin: int):
         place = f"row {index}: "
         del later[index]
         if name not in reached:
-            raise SettingsError(f"{place}id: connect an earlier outcome to it")
+            raise SettingsError(f"{place}id: {_unreached(name, steps, later)}")
         piece.connected = frozenset(targets)
         for port, target in targets.items():
             given = piece.Output[port]
@@ -289,6 +300,23 @@ def _check(steps: dict[str, PlacedPiece[_Turn]], finish: type, begin: int):
                     f"Allowed: {list(allowed.values())}"
                 )
             reached.add(target)
+
+
+def _unreached(
+    name: str, steps: Mapping[str, PlacedPiece], later: Mapping[int, str]
+):
+    """Tell a row in the wrong place from one that no row names."""
+    below = [
+        f"{key} (row {row})"
+        for row, key in later.items()
+        if name in steps[key].targets.values()
+    ]
+    if below:
+        return (
+            f"put this row below {', '.join(below)}. "
+            "A row can only lead to rows below it"
+        )
+    return "no row above leads to it. Write this id under next there"
 
 
 def first_step(steps: Mapping[str, PlacedPiece], kind: type) -> str:
@@ -324,23 +352,48 @@ async def run(
         if type(value) is not expected:
             turn.failure = f"{port} requires {expected.__name__}"
             raise TypeError(turn.failure)
+        value = _checked(turn, value)
         if expected is until:
             return value
         name = targets[port]
-    return _checked_reply(turn, value)
-
-
-def _checked_reply(turn: _Turn, value: object):
-    if isinstance(value, TurnResponse):
-        # model_copy and in-place edits bypass validation. Keep the original
-        # for its private trace and the display operands of its notices.
-        try:
-            TurnResponse.model_validate(value.model_dump(warnings=False))
-        except ValidationError as error:
-            turn.failure = "invalid TurnResponse"
-            if value.status == "degraded" and value.notices:
-                turn.failure = (
-                    "PlainSearch: use result_note instead of notices"
-                )
-            raise TypeError(turn.failure) from error
     return value
+
+
+def _checked(turn: _Turn, value: object) -> object:
+    """Blame the step that made a wrong request or reply, not a later one."""
+    if not isinstance(value, TurnRequest | TurnResponse):
+        return value
+    # model_copy and in-place edits bypass validation. The dump leaves out
+    # some fields that are empty, also when they have the wrong type.
+    given = {name: getattr(value, name) for name in value.model_fields_set}
+    given |= value.model_dump(warnings=False)
+    try:
+        checked = type(value).model_validate(given)
+    except ValidationError as error:
+        turn.failure = _failure(value, error)
+        raise TypeError(turn.failure) from error
+    # Keep the original reply for its private trace and the display operands
+    # of its notices.
+    return checked if isinstance(value, TurnRequest) else value
+
+
+def _failure(value: TurnRequest | TurnResponse, error: ValidationError):
+    """Name the fields. What they contain can be words of the visitor."""
+    if isinstance(value, TurnResponse) and (
+        value.status == "degraded" and value.notices
+    ):
+        return "PlainSearch: use result_note instead of notices"
+    wrong = {each["loc"][0] for each in error.errors() if each["loc"]}
+    kind = type(value)
+    names = [f"{kind.__name__}.{n}" for n in kind.model_fields if n in wrong]
+    failure = f"invalid {', '.join(names) or kind.__name__}"
+    if isinstance(value, TurnRequest) and names == ["TurnRequest.query"]:
+        wrong_length = (
+            message_refusal({"query": value.query}) == "query length"
+        )
+        failure += (
+            f": use 1 to {MAX_QUERY_CHARS} characters"
+            if wrong_length
+            else ": use words or numbers, without control characters"
+        )
+    return failure

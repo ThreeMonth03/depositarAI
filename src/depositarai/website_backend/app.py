@@ -171,6 +171,17 @@ class WebsiteView(APIView):
         raise exc
 
 
+def _may_search_anyway(
+    session: Session, payload: UserTurn, result: dict[str, Any]
+):
+    """The API searches a refused question only before the first search."""
+    if result["status"] != "rejected":
+        return False
+    if result["reason"] == "distress":
+        return payload.version == 0
+    return result["reason"] == "off_topic" and not session.state.has_search
+
+
 def _record_turn(
     response: WebsiteResponse,
     session: Session,
@@ -186,11 +197,8 @@ def _record_turn(
     if response.status_code != 200 or upstream_result is None:
         return
     result = response.data["result"]
-    if (
-        isinstance(payload, UserTurn)
-        and payload.version == 0
-        and result["status"] == "rejected"
-        and result["reason"] in {"off_topic", "distress"}
+    if isinstance(payload, UserTurn) and _may_search_anyway(
+        session, payload, result
     ):
         result["search_anyway"] = sessions.search_anyway_token(
             session,
