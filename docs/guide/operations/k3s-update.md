@@ -16,6 +16,22 @@ the nightly refresh stop working, and nothing replaces a Pod that fails.
 Plan an hour. [What runs when](../operations.md#what-runs-when) has the times in which you must not
 start. The Pods go on running while k3s is stopped, but visitors see the maintenance page.
 
+## Encrypt the Secrets of an existing cluster
+
+A new cluster encrypts the Secrets in its database from the start. **A cluster that exists already
+first needs the steps of k3s for this,** before you add `--secrets-encryption` or the line
+`secrets-encryption: true` to its settings. See how it is with yours:
+
+```sh
+sudo k3s secrets-encrypt status
+```
+
+If it says `Disabled`, follow [the steps for an existing
+cluster](https://docs.k3s.io/cli/secrets-encrypt#enable-secrets-encryption-on-an-existing-cluster).
+They restart k3s twice. You are done when the status is `Enabled` and the stage is
+`reencrypt_finished`: now the old Secrets are encrypted too. Do this on another day than an update,
+and delete the copies of the database from before, because they aren't encrypted.
+
 ## 1. Get the new version
 
 Stay in the same minor version and take its newest release, for example `v1.36.8+k3s1` after
@@ -44,12 +60,15 @@ sha256sum --check --ignore-missing sha256sum-amd64.txt
 
 ## 3. Change the version
 
-Work as root in the folder with the download. Set `K3S_BACKUP` to a path on this machine that
-doesn't exist yet. It gets the old program and a copy of k3s's database, which you need only to
-go back. It is no backup, because it is lost together with the disk. **The copy contains all
-Secrets of the site,** so only root may read it.
+Work as root in the folder with the download. These commands first copy the old program and the
+database of k3s into a new folder under `/var/backups`, and print its name. Write the name down: you
+need it to [go back](#go-back), and to delete the folder after a week. It is no backup, because it
+is lost together with the disk. **The copy contains all Secrets of the site,** so only root may read
+it.
 
 ```sh
+K3S_BACKUP=/var/backups/depositarai-k3s-$(date -u +%Y%m%dT%H%M%SZ)
+printf '%s\n' "$K3S_BACKUP"
 mkdir -m 0700 "$K3S_BACKUP" &&
 cp -a /usr/local/bin/k3s "$K3S_BACKUP" &&
 systemctl stop k3s &&
@@ -96,11 +115,11 @@ it worked](#4-see-that-it-worked).
    them](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/OUR_SITE.md#check-the-models-on-the-gpus).
    Then [finish as after a repair](recovery.md#when-you-are-done).
 6. Look at the refresh the next morning, because it is the first big job on the new version.
-   Delete `K3S_BACKUP` after a week without trouble.
+   After a week without trouble, delete the folder under `/var/backups`. Nothing else deletes it.
 
 ## Go back
 
-Work as root, with the same `K3S_BACKUP`.
+Work as root, and set `K3S_BACKUP` to the folder whose name you wrote down.
 
 **In the same minor version,** the old program is enough:
 

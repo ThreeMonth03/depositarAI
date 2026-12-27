@@ -52,9 +52,7 @@
 
 要統計整份清單，請在 `Search` 之後放一個 `MessagePiece`，並在回覆中設定 `result_note`，內容會顯示在摘要下方。`PlainSearch` 的回覆也可以使用，但簡易搜尋的 `notices` 必須是空的。摘要本身只包含附有來源的句子，而且只根據選出的資料集撰寫。
 
-`message` 和 `literal` 的第一列會指定兩個起點。`entry: {message: read, edit: edit}` 會將訊息交給 `ReadMessage`，將條件變更交給 `EditConditions`。每個步驟的 `next` 中，第一個是最常見的結果。
-
-下圖的粗線就是沿著這些最常見的結果，也就是一般的搜尋。每個色框代表一個檔案，按一下步驟就能開啟該檔案。
+`message` 和 `literal` 的第一列會指定兩個起點。`entry: {message: read, edit: edit}` 會將訊息交給 `ReadMessage`，將條件變更交給 `EditConditions`。每個步驟的 `next` 中，第一個是最常見的結果。以下是另外兩種情況：
 
 - **網站有代理：** `JudgeMessage` 會先將訊息交給 `AskAgents`。
 - **訪客詢問有幾筆資料集：** `CountCatalog` 會統計符合條件的資料集。若有條件無法核對，就會說明原因。
@@ -70,6 +68,21 @@ PYTHONPATH=src python -m depositarai.api.conversation.show_flow docs/guide/flow.
 ```
 
 若要畫出自己的 `flow.yaml`，由於沒有 `install` 代為產生 JSON 檔案，請在旁邊放一份內容為 `{}` 的 `extensions.json`，再將 `SEARCH_API_EXTENSIONS_FILE` 設為這個 JSON 檔案的路徑。要畫 `literal` 的流程，請設定 `SEARCH_API_LITERAL_SEARCH=1`。圖後的註解會列出你的清單沒有包含的內建步驟。
+
+流程圖畫出所有可能的路線，但一則訊息只會走其中一條。以下測試會印出兩則訊息實際經過的步驟：
+
+```sh
+make test TESTS=tests/api/conversation/test_flow.py::test_message_paths
+```
+
+```text
+read —read→ judge —judged→ plan —planned→ apply —committed→ search —reply→ ok
+read —read→ judge —refused→ unsafe
+```
+
+兩次的訊息都是「氣候」，模型和搜尋索引則由事先準備好的回覆代替。箭頭上的字是該步驟傳回的結果，也就是 `flow.yaml` 中 `next` 下的其中一項。第一則訊息最後得到資料集清單。第二則訊息則假設主題模型認為內容不安全，因此 `JudgeMessage` 拒絕回答，後面的步驟都不會執行。更改步驟之後，你可以再執行一次測試，看看訊息現在會走哪條路線。
+
+圖中的粗線沿著最常見的結果前進，也就是一般的搜尋。每個色框代表一個檔案，按一下步驟就能開啟該檔案。
 
 ```mermaid
 ---
@@ -91,23 +104,25 @@ flowchart TB
     subgraph steps["<b>處理訊息或條件變更</b> · MessagePiece"]
         subgraph file0["<b>理解訊息</b><br>message.py"]
             step_read["<b>ReadMessage</b><br>找出訊息中的日期、地點、格式等條件"]:::color0
-            step_judge["<b>JudgeMessage</b><br>判斷網站是否可以回答<br>可能在此結束：拒絕回答<br>模型：主題判斷、回答"]:::color0
+            step_judge["<b>JudgeMessage</b><br>判斷網站是否可以回答<br>可能在此結束：拒絕回答<br>模型：主題模型（scope）、回答"]:::color0
             step_agents["<b>AskAgents</b><br>如果有適合的代理，就交給它回答<br>可能在此結束：已回答<br>模型：回答、向量、重排"]:::color0
         end
         subgraph file1["<b>判斷訪客要什麼</b><br>planning.py"]
             step_plan["<b>PlanSearch</b><br>決定搜尋主題和每個條件的用途<br>可能在此結束：拒絕回答<br>模型：回答"]:::color1
             step_answer["<b>AnswerAboutDataset</b><br>回答關於頁面上資料集的問題<br>模型：回答"]:::color1
-            step_count["<b>CountCatalog</b><br>回答有幾筆資料集符合<br>可能在此結束：已回答<br>模型：回答"]:::color1
         end
-        subgraph file2["<b>設定主題與條件</b><br>actions.py"]
-            step_apply["<b>ApplyPlan</b><br>依照規劃更新搜尋<br>可能在此結束：缺少主題"]:::color2
-            step_edit["<b>EditConditions</b><br>檢查並套用變更的條件"]:::color2
+        subgraph file2["<b>統計符合你問題的資料集</b><br>catalog_counts.py"]
+            step_count["<b>CountCatalog</b><br>回答有幾筆資料集符合<br>可能在此結束：已回答<br>模型：回答"]:::color2
         end
-        subgraph file3["<b>搜尋資料集</b><br>execute/search.py"]
-            step_search["<b>Search</b><br>找出資料集、排序，並記住這次搜尋<br>模型：回答、向量、重排"]:::color3
+        subgraph file3["<b>設定主題與條件</b><br>actions.py"]
+            step_apply["<b>ApplyPlan</b><br>依照規劃更新搜尋<br>可能在此結束：缺少主題"]:::color3
+            step_edit["<b>EditConditions</b><br>檢查並套用變更的條件"]:::color3
         end
-        subgraph file4["<b>直接搜尋輸入的文字</b><br>execute/plain_search.py"]
-            step_plain["<b>PlainSearch</b><br>直接以訊息的文字搜尋<br>模型：向量"]:::color4
+        subgraph file4["<b>搜尋資料集</b><br>execute/search.py"]
+            step_search["<b>Search</b><br>找出資料集、排序，並記住這次搜尋<br>模型：回答、向量、重排"]:::color4
+        end
+        subgraph file5["<b>直接搜尋輸入的文字</b><br>execute/plain_search.py"]
+            step_plain["<b>PlainSearch</b><br>直接以訊息的文字搜尋<br>模型：向量"]:::color5
         end
     end
     step_read ==> step_judge
@@ -127,10 +142,10 @@ flowchart TB
     overview(["AI 摘要"]):::door
     reply ==> summary_collect
     subgraph summarys["<b>撰寫 AI 摘要</b> · SummaryPiece"]
-        subgraph file5["<b>逐句撰寫並核對</b><br>overview/ask.py"]
-            summary_collect["<b>CollectRecords</b><br>確認資料集仍然公開，並讀取內容"]:::color5
-            summary_write["<b>WriteDrafts</b><br>撰寫每一句的草稿<br>可能在此結束：無法完成<br>模型：摘要"]:::color5
-            summary_check["<b>CheckSentences</b><br>只保留有資料佐證的句子"]:::color5
+        subgraph file6["<b>逐句撰寫並核對</b><br>overview/ask.py"]
+            summary_collect["<b>CollectRecords</b><br>確認資料集仍然公開，並讀取內容"]:::color6
+            summary_write["<b>WriteDrafts</b><br>撰寫每一句的草稿<br>可能在此結束：無法完成<br>模型：摘要"]:::color6
+            summary_check["<b>CheckSentences</b><br>只保留有資料佐證的句子"]:::color6
         end
     end
     summary_collect ==> summary_write
@@ -146,25 +161,27 @@ flowchart TB
     style file0 fill:#eaf3fd,stroke:#eaf3fd,color:#0066cc
     click step_plan href "https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/planning.py" _blank
     click step_answer href "https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/planning.py" _blank
-    click step_count href "https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/planning.py" _blank
     classDef color1 stroke:#8944ab
     style file1 fill:#f6edfb,stroke:#f6edfb,color:#8944ab
-    click step_apply href "https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/actions.py" _blank
-    click step_edit href "https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/actions.py" _blank
+    click step_count href "https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/catalog_counts.py" _blank
     classDef color2 stroke:#b25000
     style file2 fill:#fdf1e6,stroke:#fdf1e6,color:#b25000
-    click step_search href "https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/execute/search.py" _blank
+    click step_apply href "https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/actions.py" _blank
+    click step_edit href "https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/actions.py" _blank
     classDef color3 stroke:#1a7f37
     style file3 fill:#e9f6ec,stroke:#e9f6ec,color:#1a7f37
-    click step_plain href "https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/execute/plain_search.py" _blank
+    click step_search href "https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/execute/search.py" _blank
     classDef color4 stroke:#0a7a83
     style file4 fill:#e5f5f6,stroke:#e5f5f6,color:#0a7a83
+    click step_plain href "https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/execute/plain_search.py" _blank
+    classDef color5 stroke:#a2004f
+    style file5 fill:#fdeaf2,stroke:#fdeaf2,color:#a2004f
     style steps fill:#fbfbfd,stroke:#d2d2d7,color:#1d1d1f
     click summary_collect href "https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/overview/ask.py" _blank
     click summary_write href "https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/overview/ask.py" _blank
     click summary_check href "https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/overview/ask.py" _blank
-    classDef color5 stroke:#a2004f
-    style file5 fill:#fdeaf2,stroke:#fdeaf2,color:#a2004f
+    classDef color6 stroke:#0066cc
+    style file6 fill:#eaf3fd,stroke:#eaf3fd,color:#0066cc
     style summarys fill:#fbfbfd,stroke:#d2d2d7,color:#1d1d1f
 ```
 
@@ -420,4 +437,4 @@ make test TESTS="tests/website_backend tests/deployment/public_entry \
 [promotion.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/operations/deployment/refresh/promotion.py
 [cluster.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/operations/deployment/refresh/cluster.py
 
-<!-- English: dafa03c79c5a -->
+<!-- English: ef4dffa1802a -->

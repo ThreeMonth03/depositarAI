@@ -10,6 +10,7 @@ AI summary: AI 摘要
 # Frames
 Handle a message or a changed filter: 處理訊息或條件變更
 Understand the message: 理解訊息
+Count datasets that match the visitor’s question: 統計符合你問題的資料集
 Decide what the visitor wants: 判斷訪客要什麼
 Set the subject and the filters: 設定主題與條件
 Search the catalog: 搜尋資料集
@@ -46,5 +47,5 @@ refused: 拒絕回答
 answer: 回答
 embedding: 向量
 reranker: 重排
-scope: 主題判斷
+scope: 主題模型（scope）
 summary: 摘要

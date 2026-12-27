@@ -74,10 +74,7 @@ must leave `notices` empty. The summary itself has only cited sentences about se
 
 The first row of `message` and `literal` names two entries. `entry: {message: read, edit: edit}`
 sends a message to `ReadMessage`, and a changed filter to `EditConditions`. In each step, the first
-result under `next` is the usual one.
-
-In the picture below, the thick line follows these usual results: this is an ordinary search. A
-frame stands for a file, and a click on a step opens it.
+result under `next` is the usual one. Two examples of the others:
 
 - **Your site has agents:** `JudgeMessage` first hands the message to `AskAgents`.
 - **Somebody asks how many datasets there are:** `CountCatalog` counts a supported request.
@@ -101,6 +98,27 @@ To draw your own flow, put `extensions.json` with `{}` beside `flow.yaml` and se
 `SEARCH_API_EXTENSIONS_FILE` to its path. For `literal`, set `SEARCH_API_LITERAL_SEARCH=1`.
 Comments below the picture name the steps of ours that your list leaves out.
 
+The picture shows every possible way. One message takes only one of them. This test prints the way
+of two messages:
+
+```sh
+make test TESTS=tests/api/conversation/test_flow.py::test_message_paths
+```
+
+```text
+read —read→ judge —judged→ plan —planned→ apply —committed→ search —reply→ ok
+read —read→ judge —refused→ unsafe
+```
+
+Both times, somebody asks for 「氣候」 (climate), and stand-ins answer for the models and the index.
+Each arrow carries the result that a step returned, one of those under `next` in `flow.yaml`. The
+first message ends with a list of datasets. For the second, the stand-in for the subject model
+says that the message is unsafe: `JudgeMessage` refuses it, and no later step runs. After you
+change a step, run the test again to see where a message goes now.
+
+In the picture, the thick line follows the usual results: this is an ordinary search. A frame
+stands for a file, and a click on a step opens it.
+
 ```mermaid
 ---
 config:
@@ -121,28 +139,30 @@ flowchart TB
     subgraph steps["<b>Handle a message or a changed filter</b> · MessagePiece"]
         subgraph file0["<b>Understand the message</b><br>message.py"]
             step_read["<b>ReadMessage</b><br>Find dates, places, formats and other filters in the message"]:::color0
-            step_judge["<b>JudgeMessage</b><br>Decide whether the site may answer<br>Can end here: refused<br>Models: scope, answer"]:::color0
+            step_judge["<b>JudgeMessage</b><br>Decide whether the site may answer<br>Can end here: refused<br>Models: subject model (scope), answer"]:::color0
             step_agents["<b>AskAgents</b><br>Let an agent of this site answer, if one fits the question<br>Can end here: answered<br>Models: answer, embedding, reranker"]:::color0
         end
         subgraph file1["<b>Decide what the visitor wants</b><br>planning.py"]
             step_plan["<b>PlanSearch</b><br>Choose the subject of the search and the role of each filter<br>Can end here: refused<br>Models: answer"]:::color1
             step_answer["<b>AnswerAboutDataset</b><br>Answer a question about a dataset on the page<br>Models: answer"]:::color1
-            step_count["<b>CountCatalog</b><br>Say how many datasets match<br>Can end here: answered<br>Models: answer"]:::color1
         end
-        subgraph file2["<b>Set the subject and the filters</b><br>actions.py"]
-            step_apply["<b>ApplyPlan</b><br>Turn the plan into the next search<br>Can end here: needs topic"]:::color2
-            step_edit["<b>EditConditions</b><br>Check and apply the changed filter"]:::color2
+        subgraph file2["<b>Count datasets that match the visitor’s question</b><br>catalog_counts.py"]
+            step_count["<b>CountCatalog</b><br>Say how many datasets match<br>Can end here: answered<br>Models: answer"]:::color2
         end
-        subgraph file3["<b>Search the catalog</b><br>execute/search.py"]
-            step_search["<b>Search</b><br>Find the datasets, sort them and remember this search<br>Models: answer, embedding, reranker"]:::color3
+        subgraph file3["<b>Set the subject and the filters</b><br>actions.py"]
+            step_apply["<b>ApplyPlan</b><br>Turn the plan into the next search<br>Can end here: needs topic"]:::color3
+            step_edit["<b>EditConditions</b><br>Check and apply the changed filter"]:::color3
         end
-        subgraph file4["<b>Search for the words as typed</b><br>execute/plain_search.py"]
-            step_plain["<b>PlainSearch</b><br>Search for the words of the message as they stand<br>Models: embedding"]:::color4
+        subgraph file4["<b>Search the catalog</b><br>execute/search.py"]
+            step_search["<b>Search</b><br>Find the datasets, sort them and remember this search<br>Models: answer, embedding, reranker"]:::color4
+        end
+        subgraph file5["<b>Search for the words as typed</b><br>execute/plain_search.py"]
+            step_plain["<b>PlainSearch</b><br>Search for the words of the message as they stand<br>Models: embedding"]:::color5
         end
     end
     step_read ==> step_judge
     step_judge ==> step_plan
-    step_judge -->|agents| step_agents
+    step_judge -->|site has agents| step_agents
     step_agents --> step_plan
     step_plan ==> step_apply
     step_plan -->|about a dataset| step_answer
@@ -157,10 +177,10 @@ flowchart TB
     overview(["AI summary"]):::door
     reply ==> summary_collect
     subgraph summarys["<b>Write the AI summary</b> · SummaryPiece"]
-        subgraph file5["<b>Draft each sentence and check it</b><br>overview/ask.py"]
-            summary_collect["<b>CollectRecords</b><br>Check that the datasets are still public, and read their records"]:::color5
-            summary_write["<b>WriteDrafts</b><br>Write a draft of each sentence<br>Can end here: incomplete<br>Models: summary"]:::color5
-            summary_check["<b>CheckSentences</b><br>Keep the sentences that the records support"]:::color5
+        subgraph file6["<b>Draft each sentence and check it</b><br>overview/ask.py"]
+            summary_collect["<b>CollectRecords</b><br>Check that the datasets are still public, and read their records"]:::color6
+            summary_write["<b>WriteDrafts</b><br>Write a draft of each sentence<br>Can end here: incomplete<br>Models: summary"]:::color6
+            summary_check["<b>CheckSentences</b><br>Keep the sentences that the records support"]:::color6
         end
     end
     summary_collect ==> summary_write
@@ -176,25 +196,27 @@ flowchart TB
     style file0 fill:#eaf3fd,stroke:#eaf3fd,color:#0066cc
     click step_plan href "https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/planning.py" _blank
     click step_answer href "https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/planning.py" _blank
-    click step_count href "https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/planning.py" _blank
     classDef color1 stroke:#8944ab
     style file1 fill:#f6edfb,stroke:#f6edfb,color:#8944ab
-    click step_apply href "https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/actions.py" _blank
-    click step_edit href "https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/actions.py" _blank
+    click step_count href "https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/catalog_counts.py" _blank
     classDef color2 stroke:#b25000
     style file2 fill:#fdf1e6,stroke:#fdf1e6,color:#b25000
-    click step_search href "https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/execute/search.py" _blank
+    click step_apply href "https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/actions.py" _blank
+    click step_edit href "https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/actions.py" _blank
     classDef color3 stroke:#1a7f37
     style file3 fill:#e9f6ec,stroke:#e9f6ec,color:#1a7f37
-    click step_plain href "https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/execute/plain_search.py" _blank
+    click step_search href "https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/execute/search.py" _blank
     classDef color4 stroke:#0a7a83
     style file4 fill:#e5f5f6,stroke:#e5f5f6,color:#0a7a83
+    click step_plain href "https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/execute/plain_search.py" _blank
+    classDef color5 stroke:#a2004f
+    style file5 fill:#fdeaf2,stroke:#fdeaf2,color:#a2004f
     style steps fill:#fbfbfd,stroke:#d2d2d7,color:#1d1d1f
     click summary_collect href "https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/overview/ask.py" _blank
     click summary_write href "https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/overview/ask.py" _blank
     click summary_check href "https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/overview/ask.py" _blank
-    classDef color5 stroke:#a2004f
-    style file5 fill:#fdeaf2,stroke:#fdeaf2,color:#a2004f
+    classDef color6 stroke:#0066cc
+    style file6 fill:#eaf3fd,stroke:#eaf3fd,color:#0066cc
     style summarys fill:#fbfbfd,stroke:#d2d2d7,color:#1d1d1f
 ```
 

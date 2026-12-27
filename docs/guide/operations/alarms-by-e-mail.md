@@ -22,6 +22,9 @@ The check stays up for `warning:refresh_token_expiry_unknown` and `warning:refre
 Set the [names in the commands](../operations.md#names-in-the-commands), and `OBS_SITE_VALUES` to
 the file with your settings of the monitoring.
 
+**Do you have the [small monitoring](monitoring.md)?** Then write `values-metrics.yaml` instead of
+`values-observability.yaml` in step 5. The other file also collects logs.
+
 **Already getting e-mails?** Keep the Secret and its name in your settings. Use the existing
 ping key. After step 2, go straight to step 5.
 
@@ -86,7 +89,8 @@ if they exist. Remove `imageFilesystem` from your settings if present.
     ```
 
     The last lines say where the alarms go. If you changed on Grafana's page who gets which alarm,
-    the chart replaces it.
+    the chart replaces it. If Grafana doesn't start, [go back to the version
+    before](monitoring.md#update-it).
 
 6. After some minutes, the check **Grafana** in Healthchecks is up. If it stays new, see
    [Grafana](alarms.md#grafana). Then send a test alarm.

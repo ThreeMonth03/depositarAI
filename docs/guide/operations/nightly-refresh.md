@@ -163,7 +163,8 @@ is too large for what is left of the night waits.
 one column, without clear column names or with an uncertain layout, files whose encoding was a guess,
 and PDF files with little text. The old text stays if the new one has fewer columns or is at least a
 tenth shorter, unless the new column names are clearly better. An older CSV file has no description of
-its layout until it is read again.
+its layout until it is read again. A version that changes only how CSV files are read leaves the PDF
+files alone.
 
 If the new catalog can't be built with the new texts, that night is lost, and the next one goes
 without files. Each file gets three tries at most. `files` in the log says what came out:

@@ -104,6 +104,9 @@ sudo ufw enable
 - The last line closes every other port, also after a restart. If it asks whether to go on, answer
   `y`.
 
+If you want to open the site to visitors later, [list the ports on which programs
+listen](open-to-visitors.md#check-the-listening-ports) now and keep the list to compare.
+
 ### Install the programs
 
 ```sh
@@ -130,15 +133,18 @@ bash scripts/operations/k3s-release-tools.sh ~/depositarai-tools
 ### Install Kubernetes
 
 k3s is a small Kubernetes for one machine. The first command downloads it and compares it with
-the checksum in this repository. The last five give your account the access to it, a folder
-for all data of the site and one for the result of each night, and let its timers run while you
-aren't logged in:
+the checksum in this repository. With `--secrets-encryption`, k3s encrypts the Secrets in its
+database. The last five commands give your account the access to Kubernetes, a folder for all data
+of the site and one for the result of each night, and let its timers run while you aren't logged in.
+
+**Does k3s already run on this machine?** Then first [encrypt the Secrets of that
+cluster](k3s-update.md#encrypt-the-secrets-of-an-existing-cluster).
 
 ```sh
 bash scripts/ci/install/install-tool.sh k3s ~/depositarai-tools/k3s
 sudo install ~/depositarai-tools/k3s/k3s /usr/local/bin/
 sudo INSTALL_K3S_SKIP_DOWNLOAD=true ~/depositarai-tools/k3s/install-k3s.sh \
-  --disable servicelb,local-storage,traefik
+  --disable servicelb,local-storage,traefik --secrets-encryption
 mkdir -p ~/.kube
 sudo install -m 0600 -o "$(id -un)" /etc/rancher/k3s/k3s.yaml ~/.kube/config
 sudo install -d -m 0700 -o "$(id -un)" -g "$(id -gn)" /srv/depositarai
@@ -173,7 +179,7 @@ REFRESH_CONFIG=$REFRESH_ROOT/refresh-settings.json
 export SITE_LEASE=/var/lib/depositarai-site.lock    # the lock file of the site lease
 [ -e "$SITE_LEASE" ] || sudo install -m 0644 /dev/null "$SITE_LEASE"
 as_refresh() { (cd ~/depositarAI && "$@"); }
-OBS_NAMESPACE= OBS_RELEASE=    # the monitoring, when you have installed it
+OBS_NAMESPACE= OBS_RELEASE=    # empty until you install the monitoring
 ```
 
 - If your site has another folder or [another
@@ -373,6 +379,9 @@ that page, [set the names](#set-the-names).
   [Make room](nightly-refresh.md#make-room-on-the-disk) before the disk is full.
 - Only one site on a machine can have the refresh, because the timers and the file with the result
   are for the whole machine. `install` refuses a second one.
+
+If you want an alarm when the hourly check or a model stops working, [monitor the
+site](monitoring.md).
 
 ## If something goes wrong
 

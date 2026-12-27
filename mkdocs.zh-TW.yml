@@ -46,6 +46,7 @@ nav:
       - 更新 k3s: operations/k3s-update.md
   - 架設網站:
       - 安裝: operations/install.md
+      - 監控小型網站: operations/monitoring.md
       - 更新、變更或移除網站: operations/update-the-site.md
       - 選擇模型: operations/models.md
       - 連接其他 CKAN 網站: operations/another-ckan-site.md
