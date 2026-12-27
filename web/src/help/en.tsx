@@ -1,5 +1,5 @@
 import { inUnit } from "../duration";
-import { Limit, Table, Value } from "../page-parts";
+import { Limit, SearchDuration, Table, Value } from "../page-parts";
 import { linkToSearch } from "../search/question-link";
 import type { HelpFacts } from "./facts";
 import { address, choiceTexts, wholeUnits } from "./facts";
@@ -155,9 +155,9 @@ export const summary = {
       </p>
       <p>
         An AI model writes the summary from the titles, descriptions, tags and
-        file names in the catalog. It doesn’t read the values in the files. The
-        number after each sentence leads to the dataset below, so that you can
-        check it.
+        file names in the catalog. For some files it also gets the column names
+        or a short passage, but never the whole file. The number after each
+        sentence leads to the dataset below, so that you can check it.
       </p>
       <p>
         Some sites write the summary only when you ask for it. If you want one,
@@ -200,11 +200,10 @@ export const searchLimits = (allowance: HelpFacts["allowance"]) => ({
   content: (
     <>
       <p>
-        A search is kept for <Limit name="searchMinutes" /> from its first
-        question. It can have up to <Limit name="searchQuestions" /> questions,
-        and each changed filter counts as one. After a reload, “Go back to this
-        search” brings the results back, and counts as a question too. Download
-        the list if you want to keep it.
+        <SearchDuration /> It can have up to <Limit name="searchQuestions" />{" "}
+        questions, and each changed filter counts as one. After a reload, you
+        can run an earlier search again, which also counts as a question.
+        Download the list if you want to keep it.
       </p>
       {allowance && (
         <p>

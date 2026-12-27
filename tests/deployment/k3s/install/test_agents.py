@@ -252,7 +252,7 @@ def test_preview_with_agents_does_not_need_their_keys(machine, file, agents):
     before = set(agents.iterdir())
     status, out, err = test_run.invoke(file, "--check")
     assert (status, err) == (0, "")
-    assert "looked only at the settings" in out
+    assert "also checks the cluster, disk and models" in out
     assert set(agents.iterdir()) == before
     assert not machine.asked and not machine.changes
 
@@ -414,7 +414,7 @@ def test_preview_warns_about_unused_yaml(machine, file, agents, folder_name):
     assert not machine.changes and not machine.asked
 
 
-def test_preview_names_the_source_of_each_list(machine, file, agents):
+def test_preview_names_the_source_of_each_flow(machine, file, agents):
     default = yaml.safe_load(load.DEFAULT.read_bytes())
     flow = {name: default[name] for name in ("literal", "summary")}
     (agents / "flow.yaml").write_text(yaml.safe_dump(flow))

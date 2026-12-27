@@ -187,6 +187,20 @@ def _run(
         raise ReleaseError(f"{tool} {action} failed") from None
 
 
+def get(namespace: str, *what: str, output: str):
+    """Return an object as kubectl prints it, or nothing if it is missing."""
+    arguments = (*what, "--ignore-not-found", "-o", output)
+    scope = ("--namespace", namespace)
+    return _run(
+        "kubectl",
+        scope,
+        "get",
+        arguments,
+        timeout=20,
+        log_stderr=what[0] != "secret",
+    )
+
+
 def _deployments(rows: Iterable[Mapping[str, Any]]):
     return {
         row["metadata"]["name"]: row

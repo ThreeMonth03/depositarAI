@@ -65,6 +65,14 @@ class CueTests(unittest.TestCase):
             1, cues.stated_rank("first dataset for station number 2")
         )
 
+    def test_two_spellings_of_one_place_are_no_comparison(self):
+        for text, names in (
+            ("臺北和台北哪個好", ()),
+            ("臺北和高雄哪個好", ("臺北", "高雄")),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(names, cues.comparison_entities(text))
+
     def test_file_contents_cues_distinguish_metadata_and_value_questions(self):
         for query, expected in (
             ("第二筆的格式是什麼", False),

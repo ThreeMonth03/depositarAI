@@ -71,6 +71,7 @@ class IndexBoundaryTests(unittest.TestCase):
             bundle_id="a" * 64,
             manifest_sha256="b" * 64,
             condition_metadata={IDS[0]: condition_document("2025", "2025")},
+            embedding_identity=None,
         )
         self.source = {
             **self.doc,

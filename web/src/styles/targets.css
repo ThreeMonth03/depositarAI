@@ -1,0 +1,96 @@
+@media (max-width: 40rem) {
+  .condition-tools .conditions {
+    column-gap: var(--space-1);
+  }
+
+  .condition-tools .condition-control {
+    padding-inline: var(--space-1);
+  }
+
+  .card-title a,
+  .condition-action,
+  .condition-tools .condition-chip,
+  .condition-control button,
+  .answer-feedback button,
+  .overview-toggle,
+  .overview-retry,
+  .card-feedback button,
+  .resource-contexts .resource-name a,
+  .result-export > summary {
+    min-height: var(--target);
+  }
+
+  .overview-retry {
+    min-width: var(--target);
+  }
+
+  .overview-header {
+    min-block-size: var(--target);
+  }
+
+  .card-title a {
+    align-content: center;
+  }
+
+  .resource-contexts .resource-name a {
+    /* Let the name use the whole line. Only the last line needs the arrow. */
+    align-content: center;
+  }
+
+  .resource-name a [aria-hidden="true"] {
+    margin-inline-start: var(--space-1);
+  }
+
+  .condition-control .condition-remove {
+    min-width: var(--target);
+  }
+
+  .result-overview {
+    min-height: var(--target);
+  }
+
+  .result-export > summary {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+  }
+
+  .overview-cite {
+    min-width: 2rem;
+    min-height: 2rem;
+  }
+
+  .overview-citations {
+    gap: var(--space-2);
+  }
+
+  .excerpt,
+  .card-note {
+    font-size: 0.9375rem;
+  }
+
+  .condition-tools .condition-action {
+    white-space: nowrap;
+  }
+
+  .filter-disclosure {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: var(--target);
+    margin-block-end: var(--space-2);
+  }
+
+  .filter-disclosure[aria-expanded="false"] + .filter-actions {
+    display: none;
+  }
+
+  /* The button above has already asked for more. */
+  .more-conditions {
+    display: none;
+  }
+
+  .condition-action.tucked {
+    display: revert;
+  }
+}

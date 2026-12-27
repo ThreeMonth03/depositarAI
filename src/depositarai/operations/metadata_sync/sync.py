@@ -57,6 +57,10 @@ def _ready_report(
         "bundle_id": catalog.bundle_id,
         "manifest_sha256": catalog.manifest_sha256,
         "document_count": len(catalog.documents),
+        "publisher_spellings": {
+            "with_second_spelling": catalog.publishers.with_second_spelling,
+            "collisions": catalog.publishers.collisions,
+        },
         "cache_hit": candidate.cache_used_at is not None,
         "bundle_created": built["created"],
         "unchanged": before is not None

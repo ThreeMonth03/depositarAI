@@ -58,7 +58,7 @@ test("reloading a running search shows the lost reply and earlier searches", asy
     expect((await (await lookup).json()).status).toBe("failed");
     await expect(activeAlert(page)).toContainText("Please ask it again");
     await expect(
-      page.getByRole("button", { name: /Go back to this search/ }),
+      page.getByRole("button", { name: /Search again · 1 question/ }),
     ).toBeVisible();
     await expect(advance(page)).toHaveValue("");
   } finally {

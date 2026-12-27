@@ -539,7 +539,7 @@ loki.process "defense_metrics" {
       metric.gauge {
         name = "defense_requests_count"
         prefix = "depositar_"
-        description = "Cumulative request counts published by the public edge and entry"
+        description = "Cumulative count by defense event, including passed challenges"
         source = "total"
         action = "set"
         max_idle_duration = "24h"
@@ -548,7 +548,7 @@ loki.process "defense_metrics" {
   }
 
   stage.match {
-    selector = "{job=~\"web|conversation-api|web-nginx\",route=~\"turn|overview|session|static|other\",event=~\"rate_limit|quota|session_capacity|busy|request|upstream_503\"}"
+    selector = "{job=~\"web|conversation-api|web-nginx\",route=~\"turn|overview|session|interaction|static|other\",event=~\"rate_limit|quota|session_capacity|busy|request|upstream_503\"}"
 
     stage.template {
       source = "defense"

@@ -7,6 +7,11 @@ import english from "../src/locale-en";
 import chinese from "../src/locale-zh-tw";
 import { consent } from "../src/privacy/consent";
 import { withNames } from "../src/privacy/names";
+import { newAttempt } from "../src/search/attempt";
+import {
+  startVerification,
+  takeVerificationText,
+} from "../src/search/verification";
 import versions from "./consent-versions.json" with { type: "json" };
 
 // People agree to these words, and each record names the version that they
@@ -57,4 +62,38 @@ test("a Chinese name of the operator has no spaces beside it", () => {
   expect(withNames`本網站由 ${"A 研究室"} 經營。`).toBe(
     "本網站由 A 研究室經營。",
   );
+});
+
+test("a replay keeps the original choice even after consent changes", () => {
+  const saved = new Map<string, string>();
+  const storage = {
+    getItem: (key: string) => saved.get(key) ?? null,
+    setItem: (key: string, value: string) => saved.set(key, value),
+    removeItem: (key: string) => saved.delete(key),
+  };
+  const globals = {
+    sessionStorage: storage,
+    localStorage: storage,
+    location: { pathname: "/", search: "", replace: () => {} },
+    window: { location: { replace: () => {} } },
+  };
+  const previous = Object.getOwnPropertyDescriptors(globalThis);
+  try {
+    for (const [key, value] of Object.entries(globals))
+      Object.defineProperty(globalThis, key, { value, configurable: true });
+    for (const capture of [false, true]) {
+      const question = { query: "water", capture };
+      expect(startVerification(false, question)).toBe("leaving");
+      const replay = takeVerificationText();
+      if (!replay || !("query" in replay)) throw new Error("missing replay");
+      expect(newAttempt(replay.query, [], { replay }, !capture)).toMatchObject({
+        capture,
+      });
+    }
+  } finally {
+    for (const key of Object.keys(globals)) {
+      if (previous[key]) Object.defineProperty(globalThis, key, previous[key]);
+      else Reflect.deleteProperty(globalThis, key);
+    }
+  }
 });

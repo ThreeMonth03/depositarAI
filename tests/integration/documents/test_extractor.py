@@ -1,10 +1,12 @@
-"""Exercise the pinned Java parsers with synthetic files in Docker."""
+"""Exercise the pinned Java parsers with synthetic files and test the image."""
 
 import csv
 import hashlib
 import http.client
 import io
 import os
+import shlex
+import shutil
 import socket
 import subprocess
 import tempfile
@@ -12,15 +14,18 @@ import time
 import unittest
 import zlib
 from pathlib import Path
-from unittest.mock import patch
 
 import yaml
 
+from depositarai.operations import dockerfile
 from depositarai.operations.documents import extractor
 from depositarai.operations.shared.paths import repository_root
 from depositarai.serialization import strict_json
+from tests.operations.documents.test_extractor import FakeDocker
 
 ROOT = repository_root()
+SOURCE = ROOT / "deploy/docker/extractor"
+JARS = Path("/opt/depositarai-extractor/lib")  # In the CI image
 
 
 def _stream(payload):
@@ -108,11 +113,7 @@ def csv_fixture(columns, values, encoding="utf-8"):
     return text.encode(encoding)
 
 
-def image():
-    # CI passes the ID of the image that the same job scans.
-    image_id = os.environ.get("DEPOSITAR_TEST_EXTRACTOR_IMAGE")
-    if image_id is None:
-        return extractor.build_image(ROOT)
+def identity(image_id):
     return {
         "image_id": image_id,
         "source_sha256": extractor.source_identity(ROOT),
@@ -120,20 +121,104 @@ def image():
     }
 
 
+def image():
+    # CI passes the ID of the image that the same job scans.
+    image_id = os.environ.get("DEPOSITAR_TEST_EXTRACTOR_IMAGE")
+    return (
+        extractor.build_image(ROOT) if image_id is None else identity(image_id)
+    )
+
+
+def compile_parser(directory):
+    javac = shutil.which("javac")
+    if not javac:
+        reason = "The extractor tests need javac from the CI image."
+        if os.getenv("CI") or os.getenv("CI_ENV"):
+            raise AssertionError(reason)
+        raise unittest.SkipTest(reason)
+
+    instructions = list(
+        dockerfile.instructions((SOURCE / "Dockerfile").read_text())
+    )
+    (compile_step,) = (
+        row
+        for row in instructions
+        if row.command == "RUN" and "javac " in row.arguments
+    )
+    arguments = shlex.split(compile_step.arguments)
+    release = arguments[arguments.index("--release") + 1]
+    version = subprocess.check_output([javac, "-version"], text=True)
+    if version.split()[1].split(".")[0] != release:
+        raise AssertionError(f"The extractor needs JDK {release}.")
+    classes = directory / "classes"
+    classes.mkdir()
+    subprocess.run(
+        [
+            javac,
+            *(
+                word.replace("/lib-jars/", f"{JARS}/")
+                .replace("/classes", str(classes))
+                .replace("/source/", f"{SOURCE}/")
+                for word in arguments[arguments.index("javac") + 1 :]
+            ),
+        ],
+        check=True,
+    )
+    return parser_command(instructions, javac, classes)
+
+
+def parser_command(instructions, javac, classes):
+    (entrypoint,) = (
+        strict_json(row.arguments.encode())
+        for row in instructions
+        if row.command == "ENTRYPOINT"
+    )
+    java = str(Path(javac).with_name("java"))
+    return [
+        word.replace("=/tmp", f"={classes.parent}")
+        .replace("/opt/java/openjdk/bin/java", java)
+        .replace(f"{JARS.parent}/classes", str(classes))
+        .replace(f"{JARS.parent}/log4j2.xml", f"{SOURCE}/log4j2.xml")
+        for word in entrypoint
+    ]
+
+
 class ExtractorRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.image = image()
+        if "DEPOSITAR_TEST_EXTRACTOR_IMAGE" in os.environ:
+            cls.image = image()
+            cls.parser = None
+        else:
+            cls.image = {
+                "image_id": "sha256:" + "0" * 64,
+                "source_sha256": "0" * 64,
+                "base_image": extractor.BASE_IMAGE,
+            }
+            temporary = tempfile.TemporaryDirectory(
+                prefix="extractor-classes-"
+            )
+            cls.addClassCleanup(temporary.cleanup)
+            cls.parser = compile_parser(Path(temporary.name))
 
     def setUp(self):
         temporary = tempfile.TemporaryDirectory(prefix="extractor-fixture-")
         self.addCleanup(temporary.cleanup)
         self.directory = Path(temporary.name)
         self.commands = []
-        self.native_run = extractor._run
+        self.docker = FakeDocker(self.image)
 
     def record_run(self, argv, **kwargs):
-        result = self.native_run(argv, **kwargs)
+        command = argv
+        if self.parser is not None:
+            if argv[5] != "run":
+                return self.docker(argv, **kwargs)
+            mount = argv[argv.index("--mount") + 1]
+            snapshot = mount.split("src=", 1)[1].split(",dst=", 1)[0]
+            command = [*self.parser, argv[-4], snapshot, *argv[-2:]]
+        result = extractor._run(
+            command, max_bytes=extractor.MAX_REPORT_BYTES, **kwargs
+        )
         self.commands.append((list(argv), dict(kwargs), result))
         return result
 
@@ -144,10 +229,20 @@ class ExtractorRuntimeTests(unittest.TestCase):
         path.write_bytes(raw)
         path.chmod(0o600)
         start = len(self.commands)
-        with patch.object(extractor, "_run", side_effect=self.record_run):
+        try:
             report = extractor.extract(
-                path, format, encoding, header_policy, image=self.image
+                path,
+                format,
+                encoding,
+                header_policy,
+                image=self.image,
+                runner=self.record_run,
             )
+        except extractor.ExtractorError as error:
+            # The product keeps the parser's own words to itself.
+            for _, _, result in self.commands[start:]:
+                error.add_note(result.stderr.decode(errors="replace"))
+            raise
         runs = [
             result
             for argv, _, result in self.commands[start:]
@@ -290,6 +385,23 @@ class ExtractorRuntimeTests(unittest.TestCase):
             'name score site\nA, B 7 East\nRoom "2"', absent["text"]
         )
 
+    def test_csv_wider_table_wins_even_after_a_comma_in_the_title(self):
+        for raw, separator, line in (
+            ("報表,臺北\n區;人口;戶數\n南;2;3\n北;4;5\n", ";", 2),
+            ("區\t人口\t戶數,合計\n南\t2\t3,4\n北\t4\t5,6\n", "\t", 1),
+            ("表,甲\n單位,人\n區,人口,戶數\n南,2,3\n北,4,5\n", ",", 3),
+        ):
+            with self.subTest(raw=raw):
+                report = self.extract_report(raw.encode(), "CSV")
+                self.assertEqual(
+                    raw.splitlines()[line - 1].split(separator),
+                    report["columns"],
+                )
+                layout = report["csv_read"]
+                self.assertEqual(separator, layout["separator"])
+                self.assertEqual(line, layout["header_line"])
+                self.assertFalse(layout["certain"])
+
     def test_csv_read_counts_physical_lines_and_original_columns(self):
         table = (
             'sep=;\r\n"Survey, 2024\r\nDraft"\r\n'
@@ -352,6 +464,37 @@ class ExtractorRuntimeTests(unittest.TestCase):
                     titles.splitlines()[0].strip('"'), absent["text"]
                 )
 
+    def test_csv_padded_title_rows(self):
+        for titles, sep, line in (
+            ("雨量統計表,,\n", ",", 2),
+            ('"雨量統計表";;\n初稿;;\n', ";", 3),
+            ("雨量統計表,,\n,,\n", ",", 3),
+        ):
+            with self.subTest(titles=titles):
+                raw = titles + sep.join(["日期", "測站", "雨量"]) + "\n"
+                raw += sep.join(["1", "甲", "2"]) + "\n"
+                raw += sep.join(["2", "乙", "3"]) + "\n"
+                report = self.extract_report(raw.encode(), "CSV")
+                self.assertEqual(["日期", "測站", "雨量"], report["columns"])
+                self.assertEqual(line, report["csv_read"]["header_line"])
+                self.assertTrue(report["csv_read"]["certain"])
+
+    def test_csv_recipe_requires_strict_sample(self):
+        for raw in (
+            "site,score\nA,1\n\nB,2\n",
+            '"site" ,score\nA,1\nB,2\n',
+            'site,score\n"A"\t,1\nB,2\n',
+            "site,score\nA,1\nB,2\n\n",
+            "site,score\nA,1\nB,2\n\nC,3\n",
+        ):
+            with self.subTest(raw=raw):
+                report = self.extract_report(raw.encode(), "CSV")
+                self.assertEqual(["site", "score"], report["columns"])
+                self.assertFalse(report["csv_read"]["certain"])
+        valid = 'site,score\r\n"A\n\nB",1\r\n"C""D",2\r\n'
+        report = self.extract_report(valid.encode(), "CSV")
+        self.assertTrue(report["csv_read"]["certain"])
+
     def test_csv_late_footer_changes_certainty_only(self):
         for notes, separator, rows, footer in (
             ("Survey\n", ",", 5, "Source"),
@@ -373,6 +516,43 @@ class ExtractorRuntimeTests(unittest.TestCase):
                 self.assertEqual(["site", "depth"], report["columns"])
                 self.assertFalse(report["csv_read"]["certain"])
 
+    def test_csv_early_footer_preserves_names_without_a_recipe(self):
+        raw = '"測量\n初稿"\n站名,潮位\n甲,2\n乙,3\n資料來源\n'
+        report = self.extract_report(raw.encode(), "CSV")
+        self.assertEqual(["站名", "潮位"], report["columns"])
+        self.assertEqual(3, report["csv_read"]["header_line"])
+        self.assertFalse(report["csv_read"]["certain"])
+
+    def test_csv_local_values_support_a_title_skip_without_conversion(self):
+        for values in (
+            ("112/02/28", "113/02/29"),
+            ("民國112年1月5日", "民國113年2月1日"),
+            ("-1,234.50", "2,345,678"),
+            ("3", "NA", "4"),
+        ):
+            with self.subTest(values=values):
+                data = "".join(f'A,"{x}"\n' for x in values)
+                raw = ("調查\n站,值\n" + data).encode()
+                report = self.extract_report(raw, "CSV")
+                self.assertEqual(["站", "值"], report["columns"])
+                self.assertEqual(2, report["csv_read"]["header_line"])
+                for value in values:
+                    self.assertIn(value, report["text"])
+
+    def test_csv_ambiguous_first_rows_never_give_a_certain_layout(self):
+        for raw in (
+            "調查,初稿\n站名,水位\n東,2\n西,3\n",
+            "站號,氣溫\nstation,temp\nA,22\nB,21\n",
+            "大甲,2\n大里,3\n西屯,4\n",
+            "甲,112/1/1\n乙,112/1/2\n丙,112/1/3\n",
+            "1\n站,值\nA,1\nB,2\n",
+        ):
+            with self.subTest(raw=raw):
+                report = self.extract_report(raw.encode(), "CSV")
+                self.assertFalse(report.get("csv_read", {}).get("certain"))
+                if raw.startswith("1\n"):
+                    self.assertEqual([], report["columns"])
+
     def test_csv_first_row_can_have_numbers_or_no_data(self):
         for raw, expected in (
             (b"site,2020,2021\nA,1,2\nB,3,4", ["site", "2020", "2021"]),
@@ -393,6 +573,9 @@ class ExtractorRuntimeTests(unittest.TestCase):
 
     def test_csv_unsafe_names_leave_the_records_as_data(self):
         for raw in (
+            b"Survey\nsite,date\nA,112/02/29\nB,113/02/29\n",
+            b'Survey\nsite,value\nA,"12,34"\nB,"1,23,456"\n',
+            b"Survey\nsite,value\nA,NA\nB,1\n",
             b"Survey\nAlice,Home\nCarol,Work\nBob,23",
             b"Survey\nsite,depth\nA,1\nB,2\nC,missing",
             b"Survey\nsite,depth\nA,1\n",

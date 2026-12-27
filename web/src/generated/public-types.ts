@@ -6,6 +6,7 @@ export type BrowserResponses =
   | PublicProblem
   | PublicSession
   | PublicSessionStatus
+  | PublicExtensionReply
   | PublicCommittedTurn
   | PublicTracePolicy
   | PublicTurnReply
@@ -105,10 +106,12 @@ export type CaptureStatus =
   | "shutdown"
   | "projection_invalid";
 export type DeletionStatus = "none" | "pending" | "complete" | "unavailable";
+export type Extensions = 0;
 export type Token = string;
 export type Version = 0;
 export type ExpiresIn = number;
 export type MaxTurns = number;
+export type Extensions1 = number;
 export type Version1 = number;
 export type ExpiresIn1 = number;
 export type MaxTurns1 = number;
@@ -143,6 +146,8 @@ export type Topic = string;
  */
 export type Searches = PublicSavedSearch[];
 export type Status1 = "failed" | "cleared";
+export type Extensions2 = number;
+export type ExpiresIn2 = number;
 export type Status2 = "committed";
 export type Version3 = number;
 export type Version4 = number;
@@ -313,7 +318,7 @@ export type ConditionStatus = "match" | "unknown" | "not_checked";
 export type Place2 = "match" | "unknown";
 export type Time = "match" | "unknown";
 export type Formats = "match" | "unknown";
-export type Extensions = "match" | "unknown";
+export type Extensions3 = "match" | "unknown";
 export type Publisher = "match" | "unknown";
 export type DataType = "match" | "unknown";
 export type Language1 = "match" | "unknown";
@@ -398,10 +403,26 @@ export type NotChecked = number;
 export type MoreRelevant = boolean;
 export type RelevantCount = number | null;
 export type DataVersion = string;
+export type YourWords = string;
+export type Translation = string | null;
+/**
+ * @maxItems 3
+ */
+export type AlsoLookedFor = string[];
+/**
+ * @maxItems 4
+ */
+export type PreferredPlace = string[];
+export type TranslationUnavailable = boolean;
+/**
+ * @maxItems 170
+ */
+export type MissingPhrases = string[];
 export type Total = number;
 export type Notices = (
   Coded | Coded1 | Coded2 | Coded3 | Coded4 | Coded5 | TextNotice
 )[];
+export type ResultNote = string;
 export type FollowupNotice =
   Coded | Coded1 | Coded2 | Coded3 | Coded4 | Coded5 | TextNotice;
 /**
@@ -490,6 +511,7 @@ export type Field1 =
   | "filename"
   | "column"
   | "excerpt";
+export type ResourceId2 = string;
 export type Text17 = string;
 /**
  * @minItems 1
@@ -620,6 +642,7 @@ export interface PublicTraceStatus {
   deletion_status: DeletionStatus;
 }
 export interface PublicSession {
+  extensions?: Extensions;
   token: Token;
   version: Version;
   expires_in: ExpiresIn;
@@ -632,6 +655,7 @@ export interface PublicSessionStatus {
   trace: PublicTraceStatus | null;
 }
 export interface PublicResume {
+  extensions?: Extensions1;
   version: Version1;
   expires_in: ExpiresIn1;
   max_turns: MaxTurns1;
@@ -672,6 +696,13 @@ export interface LunarText {
   calendar: Calendar;
   text: Text1;
 }
+export interface PublicExtensionReply {
+  extension: PublicExtension;
+}
+export interface PublicExtension {
+  extensions: Extensions2;
+  expires_in: ExpiresIn2;
+}
 export interface PublicCommittedTurn {
   status: Status2;
   version: Version3;
@@ -696,8 +727,10 @@ export interface PublicTurnResult {
   state: PublicState;
   changes?: PublicConditionChanges;
   search: PublicSearch | null;
+  search_words?: SearchWords;
   timing_ms: PublicTiming;
   notices?: Notices;
+  result_note?: ResultNote;
   followup_notice?: FollowupNotice;
   catalog_sources?: CatalogSources;
   quotes?: Quotes;
@@ -893,7 +926,7 @@ export interface PublicConditionParts {
   place?: Place2;
   time?: Time;
   formats?: Formats;
-  extensions?: Extensions;
+  extensions?: Extensions3;
   publisher?: Publisher;
   data_type?: DataType;
   language?: Language1;
@@ -976,6 +1009,17 @@ export interface PublicConditionCounts {
   unknown: Unknown;
   outside: Outside;
   not_checked: NotChecked;
+}
+/**
+ * Public parts of the forms used for candidate retrieval.
+ */
+export interface SearchWords {
+  your_words: YourWords;
+  translation: Translation;
+  also_looked_for: AlsoLookedFor;
+  preferred_place: PreferredPlace;
+  translation_unavailable: TranslationUnavailable;
+  missing_phrases: MissingPhrases;
 }
 export interface PublicTiming {
   total?: Total;
@@ -1072,6 +1116,7 @@ export interface PublicOverview {
 }
 export interface PublicOverviewSentence {
   field?: Field1;
+  resource_id?: ResourceId2;
   text: Text17;
   sources: Sources;
 }

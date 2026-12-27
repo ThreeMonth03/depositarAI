@@ -15,15 +15,15 @@
 
 ## 從外部進行的檢查
 
-前置機器每五分鐘開啟一次網站。主機每五分鐘查看最近一次每晚更新的結果，以及更新所用憑證的剩餘效期，並檢查磁碟空間。這四項結果都會回報給 Healthchecks。Grafana 也會定期回報自己仍在執行。
+前置機器每五分鐘開啟一次網站。主機每五分鐘查看最近一次每晚更新的結果，以及更新所用憑證或權杖的剩餘效期，並檢查磁碟空間。這四項結果都會回報給 Healthchecks。Grafana 也會定期回報自己仍在執行。
 
 ### depositar-office-vm
 
 這項檢查會透過前置機器開啟網站。名稱中雖然有 `vm`，但前置機器也可以是實體主機。
 
-**意思。** 前置機器無法開啟健康檢查頁、首頁，或首頁使用的程式和樣式。它與訪客使用相同的路徑。
+**意思。** 前置機器無法開啟健康檢查頁、首頁，或首頁使用的程式和樣式。也可能是憑證無法讀取、已到期或將在 7 天內到期。這項檢查與訪客使用相同的路徑。
 
-**是否緊急？** 是。訪客很可能也無法使用網站。
+**是否緊急？** 是。訪客可能無法使用網站。
 
 **首先，** 以具有 `sudo` 權限的帳號登入前置機器，查看最近幾次檢查的結果。每五分鐘會新增一行：
 
@@ -32,11 +32,20 @@ check=website
 sudo journalctl --no-pager -n 3 _SYSTEMD_USER_UNIT="depositarai-heartbeat@$check.service"
 ```
 
+憑證代碼的結尾可能有 `vm_client` 等名稱。請用這個名稱找出對應的檔案。
+
 | `code` | 處理方式 |
 | --- | --- |
 | 最後一行是 `ok` | 問題只短暫發生，`UP` 的信會自動寄出。 |
 | 最近十分鐘沒有新的一行 | 前置機器或檢查的排程曾經停止，網站本身可能正常。[重新啟用排程](open-to-visitors.md#set-up-the-checks-from-outside)。 |
 | `health_failed`、`homepage_failed` 或 `asset_failed` | 網站有回應，但頁面不正常。如果出現維護頁，先[查明原因](#why-is-the-maintenance-page-on)。如果最近 24 小時內發行過新版，就[退回舊版](release.md#go-back)。其他情形從下列第 2 步開始。 |
+| `warning:tls_certificate_expiring` | 指定的憑證效期剩下超過 7 天，最多 21 天。請[更新憑證](machine-in-front.md#renew-the-certificates)（英文）。 |
+| `tls_certificate_expiring`、`tls_certificate_expired` | 憑證效期剩下 7 天或更短。請[立即更新憑證](machine-in-front.md#renew-the-certificates)（英文）。 |
+| `tls_inventory_missing`、`tls_inventory_invalid`、`tls_inventory_unreadable` | 請確認 `EDGE_TLS_VM_DIR`、`current` 連結及排程帳號的讀取權限。 |
+| `tls_certificate_missing`、`tls_certificate_invalid`、`tls_certificate_unreadable` | 請確認[指定的檔案](machine-in-front.md#renew-the-certificates)（英文）、內容及權限。 |
+| `KeyError`、`ValueError`、`ImportError`、`ModuleNotFoundError`、`FileNotFoundError`、`PermissionError` | 請確認[設定及程式碼](open-to-visitors.md#set-up-the-checks-from-outside)（英文）。 |
+| `StalledError`、`TimeoutError`、`IncompleteRead`、`JSONDecodeError` | 請依下列步驟確認網站回應和連線。 |
+| `ConnectionRefusedError`、`gaierror`、`RemoteDisconnected`、`ConnectionResetError`、`SSLError` | 請依下列步驟確認網址和連線。 |
 | `SSLCertVerificationError` | [確認網址的憑證是否已經到期](certificates.md#see-what-expires)。 |
 | 其他錯誤名稱 | 網站沒有在時限內回應，或回應中斷。繼續下列步驟。 |
 
@@ -89,7 +98,7 @@ uptime --since                          # 在主機上：何時啟動
 | `refresh_space` | 磁碟空間不足，無法建立新的資料集目錄。結果中的 `next_step` 說明還差多少。請在下一次每晚更新之前[清出空間](nightly-refresh.md#make-room-on-the-disk)。 |
 | `refresh_failed` | 最近一次每晚更新失敗，或正在等待你確認。原因列在前述頁面的表格中。 |
 | `refresh_catalog_file_failed` | 每晚更新無法寫入[供下載的目錄檔案](nightly-refresh.md#offer-the-catalog-as-a-file)，之後每小時會再試一次。如果持續失敗，請檢查磁碟空間。執行 `depositarai site` 可以查看從何時開始失敗。 |
-| `files_` 開頭的原因 | 檔案讀取已連續三晚提前停止。`files_` 後面的文字是[最近一晚的原因](nightly-refresh.md#files-of-new-datasets)。執行 `depositarai site` 可以查看從何時開始。 |
+| `files_reader_failed`、`files_reader_not_started`、`files_source_refused`、`files_step_failed` | 檔案讀取已連續三晚提前停止。`files_` 後面的文字是[最近一晚的原因](nightly-refresh.md#files-of-new-datasets)。執行 `depositarai site` 可以查看從何時開始。 |
 | `refresh_overdue` | 已有 26 小時沒有任何每晚更新結束。如果你在前一晚停止了排程，屬於正常情形。否則用 `as_refresh systemctl --user list-timers --all` 檢查排程。如果下次執行的時間不是 19:30 UTC，也就是臺灣時間凌晨 3:30，就[重新安裝排程](release.md#finish)。 |
 | `refresh_stale` | 每晚更新已有 50 小時沒有成功。查看每晚紀錄中的 `reason`。 |
 | `refresh_unavailable` | 存放結果的檔案遺失或損壞。如果紀錄中有 `k3s_refresh_status_write_failed`，代表每晚更新無法寫入這個檔案。確認[該資料夾](nightly-refresh.md#the-folder-for-the-result)屬於執行每晚更新的帳號。 |
@@ -98,16 +107,20 @@ uptime --since                          # 在主機上：何時啟動
 
 ### depositar-refresh-certificate
 
-**意思。** 每晚更新的帳號用來連線到 k3s 的憑證即將到期，或最近一次更新無法讀取這份憑證。
+**意思。** 每晚更新帳號的憑證或權杖即將到期，或最近一次檢查的結果已過期或遺失。
 
-**是否緊急？** 請在當天處理，即使每晚更新仍然成功。憑證到期之後，每晚更新就無法開始。
+**是否緊急？** 請在當天處理，即使每晚更新仍然成功。憑證或權杖到期後，每晚更新就無法開始。
 
 **首先，** 查看代碼：
 
 | 代碼 | 處理方式 |
 | --- | --- |
-| `refresh_certificate_expiring` | 憑證的效期剩下不到 30 天。請[確認到期日並更新憑證](k3s-update.md#4-see-that-it-worked)（英文）。 |
-| `refresh_certificate_unavailable` | 每晚更新無法讀取憑證。請[確認每晚更新帳號的 kubeconfig 可以使用](k3s-update.md#4-see-that-it-worked)（英文）。 |
+| `ok` | 上次檢查時，效期還有超過 30 天。 |
+| `refresh_token_expiring` | 權杖效期剩下 30 天或更短。請[更新權杖](nightly-refresh.md#renew-a-token)（英文）。 |
+| `refresh_token_expiry_unknown`、`warning:refresh_token_expiry_unknown` | 請向發行者確認到期日，並及時[更新權杖](nightly-refresh.md#renew-a-token)（英文）。 |
+| `refresh_token_unsafe_mode`、`warning:refresh_token_unsafe_mode` | 其他帳號也能存取權杖檔案。請以檔案擁有者的身分將權限設為 0600，再執行預檢。 |
+| `refresh_certificate_expiring` | 憑證的效期剩下 30 天或更短。請[確認到期日並更新憑證](k3s-update.md#4-see-that-it-worked)（英文）。 |
+| `refresh_certificate_unavailable` | 如果上次更新已超過 26 小時，請確認排程。否則請[檢查 kubeconfig](nightly-refresh.md#check-it-without-running-it)（英文）。 |
 
 只有排定的每晚更新會記下到期日，因此告警要到下一晚更新之後才會解除。
 
@@ -123,14 +136,18 @@ uptime --since                          # 在主機上：何時啟動
 - `k3s`：k3s 資料庫所在的資料夾。
 - `images`：存放映像的資料夾。
 - `status`：存放每晚更新結果的資料夾。
+- `models`、`catalog`、`dictionary`、`build` 和 `private` 是網站的資料夾。
+  如果你將每晚更新放在別處，`cache` 就在 `REFRESH_ROOT` 下。
+
+| 代碼 | 處理方式 |
+| --- | --- |
+| `disk_config` | 請確認 `HEARTBEAT_STORAGE` 使用絕對路徑，且路徑中沒有符號連結。 |
+| `disk_<folder>_blocks`、`disk_<folder>_inodes` | 請清出磁碟空間或移除不需要的檔案。 |
+| `disk_images_blocks_warning`、`disk_images_inodes_warning` | 請在下次匯入前清出空間。 |
+| `disk_<folder>_readonly` | 請檢查磁碟和掛載狀態。 |
+| `disk_<folder>_timeout`、`disk_<folder>_unavailable` | 請確認掛載狀態和排程帳號的存取權限。 |
 
 **如果這個磁碟存放映像，** 請暫停匯入映像和發行，直到你[清出空間](recovery.zh-TW.md#the-disk-with-the-images)。如果代碼含有 `inodes`，請用 `df -i` 查看該資料夾所在的磁碟，找出存放大量小檔案的資料夾。
-
-**如果代碼以 `readonly` 結尾，** 請找出磁碟變成只能讀取的原因。常見的原因是磁碟損壞。
-
-**如果代碼以 `timeout` 或 `unavailable` 結尾，** 請確認磁碟已經掛載，而且執行檢查的帳號可以開啟這個資料夾。
-
-**如果代碼是 `disk_config`，** 表示 `HEARTBEAT_STORAGE` 的路徑不正確。請填寫資料夾的完整路徑，不要使用符號連結。
 
 請自行監看網路資料夾。檢查會略過這些資料夾，如果映像存放在其中，就會回報 `disk_images_unavailable`。主機重新開機後，如果有磁碟沒有掛載，留下的空資料夾看起來仍然正常。網站找不到索引就無法啟動，這時由 `check=website` 通知你。
 
@@ -144,7 +161,12 @@ uptime --since                          # 在主機上：何時啟動
 {"check": "website", "code": "ok", "delivery": "delivered"}
 ```
 
-其他的 `code` 和 `delivery` 詳見[訊息與代碼](messages.md#a-check-from-outside)（英文）。
+| `delivery` | 處理方式 |
+| --- | --- |
+| `delivered` | Healthchecks 已收到結果。請查看上方的 `code`。 |
+| `rejected` | 請確認 Ping URL 和 Healthchecks 的檢查項目名稱。 |
+| `KeyError`、`ValueError`、`FileNotFoundError`、`PermissionError` | 請確認網址檔案及權限。只有你能讀取這個檔案。 |
+| 其他錯誤名稱 | 請檢查到 Healthchecks 的連線和系統憑證。 |
 
 需要停用檢查或排程時，請先在 Healthchecks 暫停該項檢查。
 
@@ -199,6 +221,10 @@ kubectl --namespace "$SITE_NAMESPACE" describe pod "$pod"
 kubectl --namespace "$SITE_NAMESPACE" logs "$pod" --previous
 ```
 
+| `site` 的代碼 | 處理方式 |
+| --- | --- |
+| `catalog_embedding_mismatch` | 向量模型與索引不相符。請用目前的模型[重新建立資料集目錄](update-the-site.md#make-the-catalog-anew)（英文）。 |
+
 第二個指令的結尾會說明原因，例如資源不足、缺少映像或磁碟區，或健康檢查失敗。
 
 **臺灣時間 3:25 到 4:48，** 也就是 19:25 到 20:48 UTC，只能查看，不可變更。每晚更新在這段時間執行，新的 `conversation-api` Pod 可能只是正在啟動。如果訪客受到影響，請[顯示維護頁](release.md#show-the-maintenance-page)，直到每晚更新結束。
@@ -232,12 +258,18 @@ kubectl --namespace "$SITE_NAMESPACE" logs "$pod" --previous
 
 **是否緊急？** 是，須立即處理。訪客仍可看到結果，但品質較差。如果模型已經停止回應，情況不會自行恢復。
 
-**首先，** 查看信中的原因。`queue` 表示同時搜尋的人太多，等候的名額已滿或等候逾時。`planner` 表示回答模型沒有擬出搜尋計畫，請在主機上設定[指令中的名稱](../operations.zh-TW.md#names-in-the-commands)，再統計原因：
+**首先，** 查看信中的原因。`queue` 表示同時搜尋的人太多，等候的名額已滿或等候逾時。`planner` 表示回答模型沒有擬出搜尋計畫，請在主機上設定[指令中的名稱](../operations.zh-TW.md#names-in-the-commands)，再依請求編號統計已完成的簡易搜尋。被拒絕的嘗試不列入統計。
 
 ```sh
 kubectl --namespace "$SITE_NAMESPACE" logs --since 30m --tail=-1 \
   --selector app.kubernetes.io/component=conversation-api |
-  jq -Rr 'fromjson? | select(.event == "conversation_degraded") | .cause' | sort | uniq -c
+  jq -Rnr '
+    [inputs | fromjson? | select(.request_id and
+      (.event == "conversation_degraded" or (.event == "turn" and .source == "api")))]
+    | group_by(.request_id)[]
+    | select(any(.[]; .event == "turn" and .status == "degraded" and .has_search == true))
+    | first(.[] | select(.event == "conversation_degraded") | .cause)
+  ' | sort | uniq -c
 ```
 
 | 原因 | 意思和處理方式 |
@@ -338,7 +370,7 @@ as_refresh systemctl --user enable --now depositarai-k3s-visibility.timer
 
 **是否緊急？** 否。入口已將這位訪客封鎖 10 分鐘，同一個網路的其他人不受影響。
 
-**首先，** 觀察即可，不需要採取任何行動。只有告警整天反覆出現時，才需要進一步查看。
+**首先，** 觀察即可，通常不需要處理。如果有訪客回報錯誤 429，請在 **Access and abuse** 查看最近十分鐘內是否有 `rule=unsafe_refusal` 的 `abuse_block_started`。封鎖的時間可能比拒絕訊息更久。
 
 **如果沒有停止，** 請[限制入口](#close-or-limit-the-entry)。如果是你們自己的測試造成的，則將測試的位址範圍寫入 `entryPolicy` 的 `abuse_allowlist`。
 
@@ -390,22 +422,19 @@ python3 scripts/depositarai.py entry manual
 
 ## 追蹤一次請求
 
-每個回應都有 `X-Request-ID` 標頭，網站的各個部分都會將它寫入紀錄。搜尋失敗時，頁面會顯示這個編號的前 12 個字元，作為參考編號。請將 `request_id` 設為其中一種，並將 `from_utc` 設為請求之前的時間，例如 `2026-12-21T08:00:00Z`，再將各部分的紀錄送給指令：
+每個回應都有 `X-Request-ID` 標頭，網站的各個部分都會將它寫入紀錄。搜尋失敗時，頁面會顯示這個編號的前 12 個字元，作為參考編號。請將 `request_id` 設為其中一種，並將 `from_utc` 設為請求之前的時間，例如 `2026-12-21T08:00:00Z`，再執行下列指令：
 
 ```bash
-for part in office-origin/office-origin public-edge/{public-edge,antibot,public-entry} \
-  web-nginx/web-nginx web/web conversation-api/conversation-api; do
-  kubectl --namespace "$SITE_NAMESPACE" logs "deployment/${part%/*}" --container "${part#*/}" \
-    --since-time "$from_utc"
-done | python3 scripts/depositarai.py request "$request_id"
+python3 scripts/depositarai.py request "$request_id" \
+  --namespace "$SITE_NAMESPACE" --since-time "$from_utc"
 ```
 
-欄位內容如果不符合代碼格式，指令會顯示 `omitted`。各部分依請求經過的順序排列，因此請求通常停在最後一個有紀錄的部分。請比較 `event`、`status` 和 `duration_ms`，錯誤代碼的意思，詳見[訊息與代碼](messages.md#the-entry-answers-with-an-error)（英文）。如果紀錄中有 `upstream_request_id`，請用該編號再執行一次指令。
+欄位內容如果不符合代碼格式，指令會顯示 `omitted`。指令會讀取目前提供搜尋的 Pod。紀錄依讀取順序排列。如果略過了部分紀錄，指令會列出名稱並以狀態碼 1 結束。請比較 `event`、`status` 和 `duration_ms`，錯誤代碼的意思，詳見[訊息與代碼](messages.md#the-entry-answers-with-an-error)（英文）。如果紀錄中有 `upstream_request_id`，請用該編號再執行一次指令。
 
 - `ambiguous` 表示有兩筆請求的前 12 個字元相同，請改用完整的 32 個字元。
 - `unknown` 表示沒有任何 JSON 格式的紀錄包含這個編號。該部分仍可能收到過請求，因為 Nginx 的錯誤訊息是一般文字，因此也請查看它的紀錄。
-- 第一次每晚更新之後，最後一個名稱會變為 `conversation-api-<slot>/conversation-api`，而 `conversation-api` 不再有任何 Pod。`site` 指令會顯示目前的 slot。
-- `kubectl logs` 只讀取一個 Pod 最新的紀錄檔。需要查看其他 Pod 時，改寫為 `pod/<name>`。較舊的檔案在主機的 `/var/log/pods`。
+- 要查看舊版或已當機的容器，請將 `kubectl logs pod/<name>` 的輸出送給同一個指令，只傳入請求編號。加上 `--previous` 可查看上次當機的紀錄。
+- 如果你有主機上的舊紀錄，請逐一讀取 `/var/log/pods` 下的檔案。指令會接回同一筆紀錄的各個片段。
 - 在前置機器上，請將 `docker logs --since "$from_utc"` 加上容器 ID 的輸出，送給同一個指令。
 
 <a id="if-one-search-was-slow"></a>
@@ -415,15 +444,10 @@ done | python3 scripts/depositarai.py request "$request_id"
 如果搜尋成功但花費的時間太長，請在瀏覽器中開啟開發人員工具的 **Network**，再搜尋一次。將 `POST /api/turn` 的 `X-Request-ID` 設為 `request_id`，並依上方說明設定 `from_utc`。下列指令會查詢目前提供搜尋的 slot。如果你搜尋時用的是另一個 slot，請改看當時的 Pod 紀錄：
 
 ```bash
-slot=$(python3 scripts/depositarai.py site --json | jq -er .slot) &&
-  case "$slot" in
-    first|seed) api=conversation-api ;;
-    *) api="conversation-api-$slot" ;;
-  esac &&
-  kubectl --namespace "$SITE_NAMESPACE" logs "deployment/$api" \
-    --container conversation-api --since-time "$from_utc" |
-  python3 scripts/depositarai.py request "$request_id" |
-  jq '.events[]? | select(.event == "turn") | {timing_ms, model_calls}'
+set -o pipefail
+python3 scripts/depositarai.py request "$request_id" \
+  --namespace "$SITE_NAMESPACE" --since-time "$from_utc" |
+  jq '.events[]? | select(.event == "turn" and .source == "api") | {timing_ms, model_calls}'
 ```
 
 | 輸出的欄位 | 意思 |
@@ -445,4 +469,4 @@ AI 摘要使用另一個請求 `POST /api/overview`。這個請求的紀錄只�
 
 [完成設定](alarms-by-e-mail.zh-TW.md)之前，告警只會顯示在 Grafana 中。該頁也說明如何傳送測試告警，以及如何更換 ping key。
 
-<!-- English: 4cef48aef490 -->
+<!-- English: 4f49600368ca -->

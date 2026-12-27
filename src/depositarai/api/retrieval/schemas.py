@@ -92,6 +92,8 @@ def valid_relevance_prefix(
     """Check the score bands, allowing one evidence-backed first card."""
     if count is None or not 0 <= count <= len(scores):
         return False
+    # An exact lookup can put a low score first without changing it.
+    # With cutoff -6 and count 2, [-18, 2] passes but [2, -18] fails.
     relevant, weaker = scores[1:count], scores[count:]
     if count == 0 and cutoff is None:
         # Even the best score of the search was below the floor.
@@ -798,7 +800,11 @@ class RetrievalResponse(StrictModel):
         return self
 
     def reordered(self, order: Sequence[int]):
-        """Return this search with its cards at these indexes, in order."""
+        """Reorder cards and their scores, numbering cards from one.
+
+        model_copy skips validation. Pass every old index once and keep
+        relevant cards ahead of weaker ones.
+        """
         cards = [
             self.cards[index].model_copy(update={"rank": rank})
             for rank, index in enumerate(order, 1)

@@ -65,7 +65,7 @@ Dependabot can't change these, because each of them stands in more than one file
 | Ubuntu | The base of the CI image, the `[ci]` list, and in `tools.env` the address of Python and the Docker packages |
 | nginx | `deploy/docker/web-nginx/Dockerfile` and `deploy/edge-tls/vm.compose.json` |
 | Chromium | After an update of `@playwright/test`: Chromium in `tools.env`, and the Playwright image in `scripts/ci/web/test-search-web.sh`. The check `website-browser` names the new build. |
-| Java | The base image, only from one long-term release to the next |
+| Java | The Temurin pin in both the extractor and CI Dockerfiles. Change the major version only between long-term releases. |
 | Redis | The base image, after you have read the comment about old files |
 
 A new base image of OpenSearch also needs a [new version of the
@@ -190,9 +190,11 @@ run depends on the files that changed:
 `make ci-dev` uses the same rules. An entry with `hosted` runs only on GitHub, and the entry says
 why. An entry with `container = true` needs Docker.
 
-**The CI image** has every program that a check needs, but not the packages of the lock files,
-because those change more often. Your machine needs only Docker and Python 3.9 or newer, or 3.11
-for `LANES`. So the programs in `scripts/ci/runner/` that `make` starts must run with Python 3.9.
+**The CI image** has every program that a check needs. It includes the JARs from
+`deploy/docker/extractor/jars.lock` so you can test the PDF and CSV parsers offline.
+The other locked packages come separately. Your machine needs only Docker and Python 3.9 or
+newer, or 3.11 for `LANES`. So the programs in `scripts/ci/runner/` that `make` starts must run
+with Python 3.9.
 
 **The one difference.** On GitHub, root owns the files and another user runs the tests. On your
 machine, both are you. `private_files.py` refuses files of another user, so a test that gives it

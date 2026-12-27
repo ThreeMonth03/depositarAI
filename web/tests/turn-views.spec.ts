@@ -1,13 +1,126 @@
+import { readFile } from "node:fs/promises";
+
+import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import type { TurnResult } from "../src/api/endpoints";
-import { getMessages } from "../src/locale";
+import { decodeReply } from "../src/api/turn";
+import { getMessages, getSiteAddress } from "../src/locale";
+import { createResultExport } from "../src/search/export";
 import {
   questionForSearch,
   selectTurns,
+  undoTarget,
   withShownChanges,
 } from "../src/search/turn-views";
-import { results, sampleCards } from "./english-fixture";
+import { searchEnded } from "./ask";
+import {
+  advance,
+  fixture,
+  results,
+  sampleCards,
+  search,
+} from "./english-fixture";
+
+function listMessage(version: number) {
+  return {
+    id: String(version),
+    role: "assistant" as const,
+    text: "",
+    result: results(),
+    searchVersion: version,
+  };
+}
+
+test("viewing steps through openable messages, even after a version drops", () => {
+  const first = listMessage(1);
+  const expanded = { ...listMessage(2), expandedResults: "added" as const };
+  const empty = { ...listMessage(3), result: results({ cards: [] }) };
+  const saved = {
+    id: "4",
+    role: "assistant" as const,
+    text: "",
+    searchVersion: 4,
+    savedSearch: { state: first.result.state, version: 4 },
+  };
+  const messages = [
+    first,
+    expanded,
+    empty,
+    saved,
+    listMessage(5),
+    listMessage(6),
+  ];
+  const closed = selectTurns(messages);
+  expect(
+    selectTurns([empty, saved, listMessage(6)]).results.get("6")?.previousId,
+  ).toBeUndefined();
+  expect(closed.results.get("6")?.previousId).toBe("5");
+  expect(closed.results.get("5")?.previousId).toBeUndefined();
+  const opened = selectTurns(messages, new Set(["1", "2", "5"]));
+  expect(opened.results.get("5")).toMatchObject({
+    previousId: "2",
+    nextId: "6",
+  });
+  expect(opened.results.get("2")?.nextId).toBe("5");
+  expect(opened.results.get("2")?.previousId).toBeUndefined();
+  expect(opened.results.get("1")?.nextId).toBeUndefined();
+  expect(opened.latestResult).toBe(messages[5]);
+});
+
+test("undo uses only the preceding committed search across intervening replies", () => {
+  const first = listMessage(1);
+  const second = listMessage(2);
+  const answer = { ...listMessage(3), result: { ...results(), search: null } };
+  const changed = listMessage(4);
+  changed.result.changes = {
+    added: { time: null, formats: changed.result.state.formats },
+    removed: { time: null, formats: null },
+    kept: { time: null, formats: null },
+  };
+  const turns = selectTurns([first, second, answer, changed]);
+  expect(undoTarget(turns, [1, 2, 4])).toBe(second);
+  expect(undoTarget(turns, [1, 4])).toBeUndefined();
+  const saved = {
+    id: "saved",
+    role: "assistant" as const,
+    text: "",
+    searchVersion: 2,
+    savedSearch: { state: second.result.state, version: 2 },
+  };
+  expect(undoTarget(selectTurns([saved, changed]), [2, 4])).toBe(saved);
+  expect(
+    undoTarget(selectTurns([...turns.messages, answer]), [1, 2, 4]),
+  ).toBeUndefined();
+  const expanded = { ...changed, expandedResults: "updated" as const };
+  expect(undoTarget(selectTurns([second, expanded]), [2, 4])).toBeUndefined();
+  const unchanged = listMessage(5);
+  unchanged.result.changes = {
+    ...changed.result.changes,
+    added: changed.result.changes.removed,
+  };
+  expect(undoTarget(selectTurns([second, unchanged]), [2, 5])).toBeUndefined();
+});
+
+test("a count or a dataset answer never offers undo", () => {
+  const changed = listMessage(2);
+  changed.result.changes = {
+    added: { time: null, formats: changed.result.state.formats },
+    removed: { time: null, formats: null },
+    kept: { time: null, formats: null },
+  };
+  for (const reply of [
+    { catalog_count: true as const, search: null },
+    { search: null },
+    { comparison_visible_count: 2 },
+    { notices: [{ code: "value_not_answered" as const, params: {} }] },
+  ]) {
+    const message = { ...changed, result: { ...changed.result, ...reply } };
+    expect(
+      undoTarget(selectTurns([listMessage(1), message]), [1, 2]),
+    ).toBeUndefined();
+  }
+});
 
 test("only the newest typed question can be edited", () => {
   const first = { id: "1", role: "user" as const, text: "River" };
@@ -226,4 +339,163 @@ test("summary links belong to visible turns and only their cited ranks", () => {
   expect(
     selectTurns([waiting]).results.get("second")?.summaryLink,
   ).toBeUndefined();
+});
+
+const previous = "View previous results";
+const next = "View next results";
+
+function studyReply(version: number) {
+  const topic = ["Rivers", "Lakes", "Streams"][version];
+  const cards = sampleCards(3).map((card, index) => {
+    const id = `${topic}-${index}`;
+    return {
+      ...card,
+      rank: index + 1,
+      metadata_modified: "2025-01-01T00:00:00Z",
+      title: id,
+      dataset_id: id,
+      url: `${getSiteAddress()}/dataset/${id}`,
+    };
+  });
+  const result = results({ cards, relevant_count: 3 });
+  result.state.topic = topic;
+  result.search!.parsed_conditions = result.search!.applied_conditions!;
+  return {
+    version: version + 1,
+    search_versions: [1, 2, 3].slice(0, version + 1),
+    context_used: {
+      reference_date: "2026-12-25",
+      reference_time: "2026-12-25T08:00:00+00:00",
+      timezone: "UTC",
+    },
+    result,
+  };
+}
+
+test("the study lists retain the dataset order and version in the export", () => {
+  for (const version of [0, 1, 2]) {
+    const reply = decodeReply(studyReply(version), {
+      token: "english-fixture",
+      version,
+      expires_in: 1800,
+      max_turns: 20,
+    });
+    const snapshot = createResultExport(reply, 10, "2026-12-25T08:00:01Z");
+    expect(snapshot?.metadata.turn_version).toBe(version + 1);
+    const topic = reply.result.state.topic;
+    expect(snapshot?.items.map(({ dataset_id }) => dataset_id)).toEqual(
+      [0, 1, 2].map((index) => `${topic}-${index}`),
+    );
+  }
+});
+
+async function threeLists(page: Page, wait: Promise<void>) {
+  const turns: number[] = [];
+  const summaries: number[] = [];
+  await fixture(page, (route) => {
+    const { version } = route.request().postDataJSON();
+    turns.push(version);
+    return route.fulfill({ json: studyReply(version) });
+  });
+  await page.route("**/api/overview", async (route) => {
+    const { version } = route.request().postDataJSON();
+    summaries.push(version);
+    if (version === 3) await wait;
+    return route.fulfill({
+      json: {
+        version,
+        overview: {
+          status: "ok",
+          sentences: [{ text: `Summary ${version}.`, sources: [1, 2] }],
+        },
+      },
+    });
+  });
+  await page.goto("/?lang=en");
+  for (const [index, topic] of ["Rivers", "Lakes", "Streams"].entries()) {
+    await search(page, topic);
+    await expect(page.locator(".results")).toHaveCount(index + 1);
+    await searchEnded(page);
+    if (index < 2)
+      await expect(page.locator(".overview-cite:visible")).toHaveCount(2);
+  }
+  return { turns, summaries };
+}
+
+async function listSnapshot(page: Page, index: number) {
+  const list = page.locator(".results").nth(index);
+  const cards = list.locator(".result-card");
+  const links = cards.locator(".card-title a");
+  const urls = await links.evaluateAll((items) =>
+    items.map((item) => item.getAttribute("href")),
+  );
+  const topic = ["Rivers", "Lakes", "Streams"][index];
+  expect(urls).toEqual(
+    [0, 1, 2].map((rank) => `${getSiteAddress()}/dataset/${topic}-${rank}`),
+  );
+  const ids = await cards.evaluateAll((items) => items.map((item) => item.id));
+  const citations = list.locator(".overview-cite");
+  await expect(citations).toHaveText(["1", "2"]);
+  const targets = await citations.evaluateAll((items) =>
+    items.map((item) => item.getAttribute("href")),
+  );
+  expect(targets).toEqual(["#" + ids[0], "#" + ids[1]]);
+  return { urls, ids, targets };
+}
+
+test("view twice, copy a dataset link and return while C finishes", async ({
+  page,
+  context,
+}) => {
+  const hold = Promise.withResolvers<void>();
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const calls = await threeLists(page, hold.promise);
+  const replies = page.locator(".message.assistant");
+  const draft = "What does number 2 measure?";
+  await advance(page).fill(draft);
+  const move = async (from: number, name: string, to: number) => {
+    const button = replies.nth(from).getByRole("button", { name });
+    await button.press("Enter");
+    const target = replies.nth(to);
+    await expect(target.locator(".turn-heading")).toBeFocused();
+    await expect(target.locator(".result-card").first()).toBeVisible();
+    await expect(advance(page)).toHaveValue(draft);
+  };
+  await expect(page.getByRole("button", { name: previous })).toHaveCount(1);
+  await move(2, previous, 1);
+  const b = await listSnapshot(page, 1);
+  await move(1, previous, 0);
+  const a = await listSnapshot(page, 0);
+  const link = replies.first().locator(".card-title a").nth(1);
+  await link.evaluate((item: HTMLAnchorElement) =>
+    navigator.clipboard.writeText(item.href),
+  );
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+    `${getSiteAddress()}/dataset/Rivers-1`,
+  );
+  hold.resolve();
+  await expect(replies.last().locator(".overview-text")).toHaveText(
+    /Summary 3\./,
+  );
+  await expect(replies.first().locator(".turn-heading")).toBeFocused();
+  expect(await listSnapshot(page, 0)).toEqual(a);
+  const c = await listSnapshot(page, 2);
+  await move(0, next, 1);
+  expect(await listSnapshot(page, 1)).toEqual(b);
+  await move(1, next, 2);
+  expect(await listSnapshot(page, 2)).toEqual(c);
+  await page.locator(".result-export > summary").click();
+  const download = page.waitForEvent("download");
+  await page
+    .getByRole("button", { name: "Download results list as JSON" })
+    .click();
+  const saved = JSON.parse(
+    await readFile(await (await download).path(), "utf8"),
+  );
+  expect(saved.metadata.turn_version).toBe(3);
+  expect(
+    saved.items.map((item: { dataset_id: string }) => item.dataset_id),
+  ).toEqual(["Streams-0", "Streams-1", "Streams-2"]);
+  expect(calls).toEqual({ turns: [0, 1, 2], summaries: [1, 2, 3] });
+  await expect(advance(page)).toHaveValue(draft);
 });

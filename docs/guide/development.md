@@ -94,7 +94,18 @@ make test TESTS=web/tests/english-ui.spec.ts
 ```
 
 The first run downloads the container image and the packages, which takes some minutes.
-At the end stands how many tests have `passed`. These are the commands for more tests:
+At the end stands how many tests have `passed`. If some failed, the last lines have the command
+that runs only those again.
+
+You can also name one test yourself. A test of the page has the number of its first line, and a
+Python test has its name:
+
+```sh
+make test TESTS=web/tests/english-ui.spec.ts:41
+make test TESTS=tests/test_private_io.py::test_one_process_holds_a_directory
+```
+
+These are the commands for more tests:
 
 | Command | What it runs |
 | --- | --- |
@@ -104,8 +115,7 @@ At the end stands how many tests have `passed`. These are the commands for more 
 | `make ci-dev` | The checks that your last commit needs and that run on your machine. Commit everything first, or it stops. |
 
 GitHub runs all checks on your pull request, also those that start containers or need a service
-of GitHub. `make ci-dev` first lists the checks of `scripts/ci/jobs.toml` that it leaves out,
-and says why.
+of GitHub. `make ci-dev` first lists what it leaves to GitHub, and says why.
 
 Some tests also take pictures of the page. To get them, name a new folder. The last line then
 says where they are:
@@ -145,7 +155,7 @@ make test TESTS=web/tests/privacy.spec.ts SHOTS="$(mktemp -d)"
     I didn't know that "Report as not relevant" sends a report.
 
     ## Method
-    The English button now says "Report as not relevant", like the Chinese one.
+    The English button now says "Report that this isn't relevant".
 
     ## Results
     `make test TESTS=web/tests/english-ui.spec.ts` passes. I looked at the button in both
@@ -215,6 +225,7 @@ After a change of `tools.env`, `prepare-ci-image` is red in every pull request f
 | How a question is read | [How a question is read](reference/questions.md#change-something) | `make test TESTS=tests/api/conversation` |
 | Which results come first | [How results are ordered](reference/results.md#change-something) | `make test TESTS=tests/api/retrieval` |
 | Which fields a card has | [When the format changes](reference/api.md#when-the-format-changes) | `make test TESTS="tests/api/retrieval tests/website_backend"` |
+| The steps of a search or summary | [Follow one search](reading-the-code.md#how-the-search-api-handles-a-message) | `python -m pytest tests/api/conversation/test_flow.py -k test_a_step_after_search` |
 | Which other questions a site answers | [Your own agents and tools](operations/your-own-agents.md), without a change in our code | `agents check`, as that page says |
 | How the catalog is built | [The catalog](reference/catalog-build.md) | `make test TESTS=tests/catalog` |
 | What the website server does | `src/depositarai/website_backend/` | `make test TESTS=tests/website_backend` |
@@ -238,15 +249,15 @@ container. `make test` refuses it.
 
 ### Set up the Python checkout
 
-You need this only for a debugger, for completion in your editor, or for commands such as
-`python3 scripts/depositarai.py`. These run without the container, so your machine itself
-needs Python 3.13, the version of the site. Choose a folder outside the repository:
+For a debugger, your editor or an offline Python test, use Python 3.13.
+Choose a folder outside the repository:
 
 ```sh
 bash scripts/ci/install/packages.sh /absolute/private/depositarai dev
 . /absolute/private/depositarai/dev/bin/activate
 ```
 
+From the repository root, run `python -m pytest FILE` for one offline test file.
 Repeat the first command when `dependencies/uv.lock` changes.
 
 [CONTRIBUTING.md]: https://github.com/ThreeMonth03/depositarAI/blob/main/CONTRIBUTING.md

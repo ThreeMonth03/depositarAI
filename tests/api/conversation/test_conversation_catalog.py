@@ -3,7 +3,6 @@
 import asyncio
 import json
 from threading import Event
-from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
 
@@ -20,6 +19,7 @@ from depositarai.api.retrieval.facets import FacetLabels
 from depositarai.api.shared import catalog
 from depositarai.api.shared.config import Settings
 from depositarai.api.shared.stages import STAGE_TRACE_HEADER
+from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.choices import CATALOG_FIELDS
 from tests.support.conversation_http import CLOCK, ConversationHTTPCase
 from tests.support.dataset_fixtures import (
@@ -28,17 +28,43 @@ from tests.support.dataset_fixtures import (
     PLAN,
     REFUSAL_CALLS,
     ConversationFixture,
+    facet_bundle,
 )
 from tests.support.dataset_fixtures import formats as format_state
+
+
+def test_two_organizations_with_one_title_cannot_set_a_filter(tmp_path):
+    title = "青山研究所"
+    records = {
+        "one": {"publisher": (title,)},
+        "two": {"publisher": (title,)},
+    }
+    documents = tuple(
+        {"dataset_id": key, "organization_id": key} for key in records
+    )
+    bundle = CatalogBundle("a", "b", documents, {}, records)
+    settings = Settings("a" * 40, "b" * 64, tmp_path, tmp_path / "key")
+    retrieval = RetrievalEngine(None, settings)
+    retrieval.facets.bundle = bundle
+    request = TurnRequest(query="找青山研究所發布的資料")
+    turn = TurnContext(
+        settings, None, retrieval, request, "test", arrived=0, started=0
+    )
+    _, read = asyncio.run(ReadMessage().run(turn, request))
+    (item,) = read.condition_mentions
+    assert item.field == "other"
+    assert not item.values
 
 
 def test_publisher_from_facets_changes_only_the_publisher(tmp_path):
     settings = Settings("a" * 40, "b" * 64, tmp_path, tmp_path / "key")
     retrieval = RetrievalEngine(None, settings)
-    retrieval.facets.metadata = {
-        "one": {"publisher": ("Bay Lab",)},
-        "two": {"publisher": ("Bay Lab East",)},
-    }
+    retrieval.facets.bundle = facet_bundle(
+        {
+            "one": {"publisher": ("Bay Lab",)},
+            "two": {"publisher": ("Bay Lab East",)},
+        }
+    )
     state = SearchState(
         topic="tides",
         publisher=format_state(["Bay Lab"]),
@@ -76,7 +102,9 @@ def test_publisher_decision_reaches_retrieval(query, role, field, monkeypatch):
     monkeypatch.setattr(asyncio, "to_thread", in_memory)
     backend = ConversationFixture()
     engine = ConversationEngine(backend.retrieval_settings, backend)
-    engine.search.facets.metadata = {"one": {"publisher": ("Bay Lab",)}}
+    engine.search.facets.bundle = facet_bundle(
+        {"one": {"publisher": ("Bay Lab",)}}
+    )
     backend.plan = {
         "kind": "new_search",
         "topic": "tides",
@@ -240,8 +268,8 @@ class ConversationHTTPTests(ConversationHTTPCase):
             dataset_id: {"publisher": ("Bay Lab",)} for dataset_id in IDS
         }
         with patch(
-            "depositarai.api.shared.catalog.read_facet_metadata",
-            return_value=labels,
+            "depositarai.api.shared.catalog.read_facet_bundle",
+            return_value=facet_bundle(labels),
         ) as load:
             client = self.facet_test_client()
             # Readiness includes the read, so no search has to wait for it.
@@ -258,7 +286,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
         self,
     ):
         with patch(
-            "depositarai.api.shared.catalog.read_facet_metadata",
+            "depositarai.api.shared.catalog.read_facet_bundle",
             side_effect=RuntimeError,
         ) as load:
             client = self.facet_test_client()
@@ -280,7 +308,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
         def read_labels(settings: Settings):
             self.assertEqual(self.settings, settings)
             self.assertTrue(release.wait(2))
-            return labels
+            return facet_bundle(labels)
 
         async def preload():
             engine = FacetLabels(self.settings)
@@ -305,7 +333,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
                 "depositarai.api.retrieval.facets.FACET_PRELOAD_SECONDS", 0.01
             ),
             patch.object(
-                catalog, "read_facet_metadata", side_effect=read_labels
+                catalog, "read_facet_bundle", side_effect=read_labels
             ),
         ):
             asyncio.run(preload())
@@ -315,11 +343,8 @@ class ConversationHTTPTests(ConversationHTTPCase):
     ):
         entered, release, done = Event(), Event(), Event()
         self.addCleanup(release.set)
-        bundle = SimpleNamespace(
-            documents=(),
-            condition_metadata={
-                dataset_id: {"publisher": ("Bay Lab",)} for dataset_id in IDS
-            },
+        bundle = facet_bundle(
+            {dataset_id: {"publisher": ("Bay Lab",)} for dataset_id in IDS}
         )
 
         def read_bundle(*args: Any, **kwargs: Any):

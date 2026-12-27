@@ -38,6 +38,7 @@ type Verification = {
   condition: boolean;
   // The question to send after the check, and the agent it goes to.
   query?: string;
+  capture?: boolean;
   agent?: string;
 };
 
@@ -221,6 +222,7 @@ export function useAccess({
     const text = attempt.query
       ? {
           query: attempt.query,
+          capture: attempt.capture,
           agent: attempt.agent,
           followUp: draftForCheck(attempt.query),
         }

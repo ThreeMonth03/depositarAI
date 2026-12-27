@@ -212,6 +212,12 @@ def plan(
     checks = selection["checks"]
     local = {"network-probe": {}}
     results: dict[str, dict] = {}
+    for action in selection.get("platform", {}).values():
+        if action["role"] == "check":
+            print(
+                f"GitHub only — {action['name']}: {action['reason']}",
+                flush=True,
+            )
     if requested:
         return local | with_needs(checks, requested), results
     for name, check in checks.items():
@@ -234,7 +240,7 @@ def print_hosted(results: dict[str, dict]) -> None:
     if reasons:
         print(
             "This run leaves these checks of scripts/ci/jobs.toml to GitHub. "
-            "The workflows can skip some of them, and can have other checks."
+            "The workflows can skip some of them."
         )
     for reason, names in reasons.items():
         print(f"  {reason}: {' '.join(names)}", flush=True)
@@ -524,10 +530,21 @@ def dev_image(image_tag: str) -> str:
     return build(image_tag)
 
 
-def run_dev(source: Path, base: str, event: str, lanes: str = "") -> int:
+def run_dev(
+    source: Path,
+    base: str,
+    event: str,
+    lanes: str = "",
+    *,
+    expected_commit: str = "",
+) -> int:
     started = monotonic()
     names = requested_lanes(source, lanes)
     revision = clean_revision(source, base)
+    if expected_commit and revision["commit"] != expected_commit:
+        raise ValueError(
+            "the commit changed while waiting. Run make ci-dev again."
+        )
     identity = dev_image(tag(ROOT))
     remove_old_runs()
     directory = Path(mkdtemp(prefix="depositarai-ci-", dir=TEMP_ROOT))
@@ -555,6 +572,12 @@ def run_dev(source: Path, base: str, event: str, lanes: str = "") -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--preflight", action="store_true", help=argparse.SUPPRESS
+    )
+    parser.add_argument(
+        "--expected-commit", default="", help=argparse.SUPPRESS
+    )
     parser.add_argument("--base", default=os.environ.get("CI_DEV_BASE", ""))
     parser.add_argument(
         "--event", default=os.environ.get("CI_DEV_EVENT", "pull_request")
@@ -566,8 +589,20 @@ def main() -> int:
     stop_on_signals()
     try:
         source = Path(git(Path.cwd(), "rev-parse", "--show-toplevel"))
+        lanes = os.environ.get("LANES", "")
+        if args.preflight:
+            names = requested_lanes(source, lanes)
+            revision = clean_revision(source, args.base)
+            if names:
+                print(f"Selected lanes: {' '.join(names)}", file=sys.stderr)
+            print(revision["commit"])
+            return 0
         return run_dev(
-            source, args.base, args.event, os.environ.get("LANES", "")
+            source,
+            args.base,
+            args.event,
+            lanes,
+            expected_commit=args.expected_commit,
         )
     except LaneSelectionError as error:
         parser.error(str(error))

@@ -1,0 +1,43 @@
+.trace-opt-in {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  margin-block-start: var(--space-3);
+  padding-block: var(--space-2);
+  border-block-start: 1px solid var(--line);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.trace-opt-in input {
+  flex: none;
+  accent-color: var(--action);
+}
+
+.trace-details-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target);
+}
+
+.trace-state,
+.trace-error {
+  margin-top: var(--space-3);
+}
+
+.trace-id {
+  font-size: var(--text-xs);
+}
+
+.trace-error {
+  color: var(--error-ink);
+}
+
+.trace-withdraw {
+  min-height: var(--target);
+  padding-inline: var(--space-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  color: var(--ink);
+  background: var(--surface);
+}

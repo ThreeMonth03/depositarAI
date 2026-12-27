@@ -20,17 +20,18 @@ the site](../operations.md#an-alarm-came) lists them all by urgency.
 ## Checks from outside
 
 Every five minutes, the machine in front opens the website. The host looks at how the last nightly
-refresh ended, how long its certificate is valid and how much room is left on the disks.
+refresh ended, how long its certificate or token is valid and how much room is left on the disks.
 Healthchecks gets all four results and a sign of life from Grafana.
 
 ### depositar-office-vm
 
 This check opens the site through the machine in front. Its name says `vm`, but the machine doesn't have to be virtual.
 
-**What it means.** The machine in front couldn't open the health page, the home page, or a script or
-style on it. It takes the same way as a visitor.
+**What it means.** The machine in front couldn't open the health page, the home page,
+a script or a style. A certificate may be unreadable, expired or due within seven days.
+The check follows the same path as a visitor.
 
-**Is it urgent?** Yes. Visitors probably can't use the site either.
+**Is it urgent?** Yes. Visitors may be unable to use the site.
 
 **First,** log in to the machine in front with an account that may use `sudo`, and read what the
 last checks have found. There is a new line every five minutes:
@@ -40,11 +41,20 @@ check=website
 sudo journalctl --no-pager -n 3 _SYSTEMD_USER_UNIT="depositarai-heartbeat@$check.service"
 ```
 
+A certificate code can end in a role such as `vm_client`. Use it to find the file.
+
 | `code` | What to do |
 | --- | --- |
 | `ok` in the last line | It was short, and `UP` comes by itself. |
 | No line from the last ten minutes | The machine or the timer was off, and the website may be well. [Turn the timer on](open-to-visitors.md#set-up-the-checks-from-outside). |
 | `health_failed`, `homepage_failed` or `asset_failed` | The website answers, but not with a working page. If you see the maintenance page, first [find out why](#why-is-the-maintenance-page-on). If somebody has released in the last 24 hours, [go back](release.md#go-back). Otherwise, begin with step 2 below. |
+| `warning:tls_certificate_expiring` | The named certificate has more than 7 days and at most 21. [Renew it](machine-in-front.md#renew-the-certificates). |
+| `tls_certificate_expiring`, `tls_certificate_expired` | At most 7 days remain. [Renew it now](machine-in-front.md#renew-the-certificates). |
+| `tls_inventory_missing`, `tls_inventory_invalid`, `tls_inventory_unreadable` | Check `EDGE_TLS_VM_DIR`, the `current` link and the timer's access to the folder. |
+| `tls_certificate_missing`, `tls_certificate_invalid`, `tls_certificate_unreadable` | Check the named file, its contents and permissions. [See the file names](machine-in-front.md#renew-the-certificates). |
+| `KeyError`, `ValueError`, `ImportError`, `ModuleNotFoundError`, `FileNotFoundError`, `PermissionError` | Check the [settings and checkout](open-to-visitors.md#set-up-the-checks-from-outside). |
+| `StalledError`, `TimeoutError`, `IncompleteRead`, `JSONDecodeError` | Check the response of the site and the connection below. |
+| `ConnectionRefusedError`, `gaierror`, `RemoteDisconnected`, `ConnectionResetError`, `SSLError` | Check the address and connection below. |
 | `SSLCertVerificationError` | [See whether the certificate of the address has ended](certificates.md#see-what-expires). |
 | Another name of an error | Nothing answered in time, or the answer was cut off. Go on below. |
 
@@ -114,7 +124,7 @@ shows how to read the log.
 | `refresh_space` | The disk has no room for a new catalog. `next_step` in the result says how much is missing. [Make room](nightly-refresh.md#make-room-on-the-disk) before the next night. |
 | `refresh_failed` | The last run failed, or it waits for you. The table that you have just read has the reasons. |
 | `refresh_catalog_file_failed` | The refresh couldn't write the [file for downloads](nightly-refresh.md#offer-the-catalog-as-a-file). It tries again every hour. If it goes on, look at the space on the disk. `depositarai site` says since when. |
-| `files_` followed by a reason | The reading of files has stopped early for three nights. The word after `files_` is the [reason of the last night](nightly-refresh.md#files-of-new-datasets). `depositarai site` says since when. |
+| `files_reader_failed`, `files_reader_not_started`, `files_source_refused`, `files_step_failed` | The reading of files has stopped early for three nights. The word after `files_` is the [reason of the last night](nightly-refresh.md#files-of-new-datasets). `depositarai site` says since when. |
 | `refresh_overdue` | No run has ended for 26 hours. This is normal if you turned the timer off last night. Otherwise, look at the timer with `as_refresh systemctl --user list-timers --all`. If its next run isn't at 19:30 UTC, [install it again](release.md#finish). |
 | `refresh_stale` | No run has worked for 50 hours. Read `reason` of each night. |
 | `refresh_unavailable` | The file with the result is missing or damaged. If the log says `k3s_refresh_status_write_failed`, the refresh couldn't write it. See that [its folder](nightly-refresh.md#the-folder-for-the-result) belongs to the account of the refresh. |
@@ -123,18 +133,20 @@ A run by hand doesn't end this alarm. Only the next good night does.
 
 ### depositar-refresh-certificate
 
-**What it means.** The certificate with which the refresh account talks to k3s ends soon, or the
-refresh couldn't read it in the last night.
+**What it means.** The refresh account's certificate or token ends soon, or the last check is missing or too old.
 
-**Is it urgent?** Today, even if the refresh worked. After the end of the certificate, no refresh
-can start.
+**Is it urgent?** Today, even if the refresh worked. An expired credential stops the refresh.
 
 **First,** look up the code:
 
 | Code | What to do |
 | --- | --- |
+| `ok` | The last check found more than 30 days left. |
+| `refresh_token_expiring` | At most 30 days remain. [Renew the token](nightly-refresh.md#renew-a-token). |
+| `refresh_token_expiry_unknown`, `warning:refresh_token_expiry_unknown` | Ask the issuer for the date and [renew the token](nightly-refresh.md#renew-a-token) in time. |
+| `refresh_token_unsafe_mode`, `warning:refresh_token_unsafe_mode` | Other accounts can access the token file. As its owner, set its mode to 0600 and repeat the preflight. |
 | `refresh_certificate_expiring` | It has at most 30 days left. [See its date and renew it](k3s-update.md#4-see-that-it-worked). |
-| `refresh_certificate_unavailable` | The refresh couldn't read it. [See whether the kubeconfig of the refresh account works](k3s-update.md#4-see-that-it-worked). |
+| `refresh_certificate_unavailable` | Check the last run. If it ended over 26 hours ago, check the timer. Otherwise [check the kubeconfig](nightly-refresh.md#check-it-without-running-it). |
 
 The alarm ends after the next night, because only a scheduled refresh writes down the date.
 
@@ -150,23 +162,25 @@ with `disk_images_blocks_warning` or `disk_images_inodes_warning`. If a fault fo
 you get a recovery message and then a new alarm for the fault.
 
 **First,** run `depositarai site` on the host. The line `Disk` gives the same codes as the
-[check above](#depositar-office-vm) with `check=disk`. The code names the folder:
+[check above](#depositar-office-vm) with `check=disk`. The code names the folder. Read each code if there are several:
 
 - `site` is the folder in `HEARTBEAT_STORAGE`. `index`, `sessions`, `quota` and `cache` are in it.
 - `k3s` is the folder with the database of k3s.
 - `images` is the folder with the images.
 - `status` is the folder with the result of the nightly refresh.
+- `models`, `catalog`, `dictionary`, `build` and `private` name folders of the site.
+  A separate refresh keeps `cache` under `REFRESH_ROOT`.
+
+| Code | What to do |
+| --- | --- |
+| `disk_config` | Check the absolute path in `HEARTBEAT_STORAGE` and remove symbolic links from it. |
+| `disk_<folder>_blocks`, `disk_<folder>_inodes` | Free space or remove unneeded files on that disk. |
+| `disk_images_blocks_warning`, `disk_images_inodes_warning` | Make room before the next import. |
+| `disk_<folder>_readonly` | Check the disk and its mount. |
+| `disk_<folder>_timeout`, `disk_<folder>_unavailable` | Check the mount and the timer's access. |
 
 **If the disk holds images,** pause imports and releases until you [make room](recovery.md#the-disk-with-the-images).
 For `inodes`, use `df -i` on the folder and look for many small files.
-
-**If the code ends in `readonly`,** find out why the disk became read-only. Often it is damaged.
-
-**If it ends in `timeout` or `unavailable`,** look whether the disk is mounted and whether the
-account of the check may open the folder.
-
-**If it is `disk_config`,** the path in `HEARTBEAT_STORAGE` is wrong. It must be the full path of the
-real folder, without a symbolic link.
 
 Watch network folders yourself. The check skips them and reports `disk_images_unavailable`
 if the image store is on one. If a disk wasn't mounted after a restart, its empty folder
@@ -185,8 +199,12 @@ line that is newer than your work. It should end like this:
 {"check": "website", "code": "ok", "delivery": "delivered"}
 ```
 
-[Messages and codes](messages.md#a-check-from-outside) explains other values of `code` and
-`delivery`.
+| `delivery` | What to do |
+| --- | --- |
+| `delivered` | Healthchecks got the result. Read `code` above. |
+| `rejected` | Check the Ping URL and the check name in Healthchecks. |
+| `KeyError`, `ValueError`, `FileNotFoundError`, `PermissionError` | Check the URL file and its mode. Only you may read it. |
+| Another error name | Check the connection to Healthchecks and the system certificates. |
 
 Before you turn off a check or its timer on purpose, pause the check in Healthchecks.
 
@@ -224,8 +242,8 @@ or from one of the two Loki stores, which keep them. This is noticed even when n
 **Is it urgent?** Today. Until it is repaired, the alarms about server errors and plain results
 can't reach you.
 
-**First,** look at the Pods of the monitoring. The three with `-alloy-`, `-qa-` and `-access-` in
-their names should be ready:
+**First,** check the collector (`-alloy-`), the question log store (`-qa-`) and the access log
+store (`-access-`). All three Pods should be ready:
 
 ```sh
 kubectl --namespace "$OBS_NAMESPACE" get pods
@@ -253,6 +271,10 @@ pod=    # its name
 kubectl --namespace "$SITE_NAMESPACE" describe pod "$pod"
 kubectl --namespace "$SITE_NAMESPACE" logs "$pod" --previous
 ```
+
+| Code from `site` | What to do |
+| --- | --- |
+| `catalog_embedding_mismatch` | The embedding model and the index differ. [Make the catalog anew](update-the-site.md#make-the-catalog-anew) with the model in use. |
 
 The end of the second output has the reason: no room, a missing image or volume, or a check that
 fails.
@@ -298,20 +320,27 @@ it](#follow-one-request) to the part that failed.
 
 **What it means.** The answer model reads what a visitor wants, for example a year or a format. In
 the last 30 minutes, at least three searches, and at least half of those that need the model, had to
-do without it. They show results only for the words.
+do without it. The fallback uses words and meaning without planned filters.
 
 **Is it urgent?** Yes, act now. Visitors still get results, but worse ones, and it doesn't end by
 itself if the model hangs.
 
 **First,** read the reason in the e-mail. With `queue`, too many people searched at once: the line
 was full, or the wait too long. With `planner`, the answer model gave no plan for the search. Then
-count the causes, with the [names in the commands](../operations.md#names-in-the-commands) on the
-host:
+count completed fallbacks by cause. `conversation_degraded` records an attempt. The API may
+still refuse it before any search. With the [names in the commands](../operations.md#names-in-the-commands)
+on the host, match the attempt to its `turn` by request ID:
 
 ```sh
 kubectl --namespace "$SITE_NAMESPACE" logs --since 30m --tail=-1 \
   --selector app.kubernetes.io/component=conversation-api |
-  jq -Rr 'fromjson? | select(.event == "conversation_degraded") | .cause' | sort | uniq -c
+  jq -Rnr '
+    [inputs | fromjson? | select(.request_id and
+      (.event == "conversation_degraded" or (.event == "turn" and .source == "api")))]
+    | group_by(.request_id)[]
+    | select(any(.[]; .event == "turn" and .status == "degraded" and .has_search == true))
+    | first(.[] | select(.event == "conversation_degraded") | .cause)
+  ' | sort | uniq -c
 ```
 
 | Reason | What it means, and what to do |
@@ -341,9 +370,10 @@ couldn't confirm that two calls for the same role ended in five minutes.
 A visitor who leaves counts only if the call still holds a slot.
 Both model alarms use the [visibility check's metrics](withdraw-a-dataset.md#prepare-the-list).
 
-**First,** look at `role` in Grafana. Compare `depositar_model_age_seconds`
-with `depositar_model_limit_seconds` and check whether
-`depositar_model_unconfirmed_total` rose. Read the server's log for that role.
+**First,** look at the role in **Search quality and use**. For the call nearest its deadline,
+`depositar_model_age_seconds` is the time since it started. Compare it with the limit of the
+same call, `depositar_model_limit_seconds`. Check whether `depositar_model_unconfirmed_total`
+rose and read the server's log for that role.
 
 **If it persists,** check an outside service's status and quota. For a local
 model, [check its Pod](#search-workload-has-unready-or-missing-pods) and
@@ -439,7 +469,9 @@ e-mail says how:
 **Is it urgent?** No. The entry has blocked this one visitor for 10 minutes. Others in the same
 network can go on.
 
-**First,** do nothing. Look closer only if the alarm comes back all day.
+**First,** you don't have to do anything if it passes. If a visitor reports error 429, look in
+**Access and abuse** for `abuse_block_started` with `rule=unsafe_refusal` in the last ten minutes. The
+block can last longer than the refusal itself.
 
 **If it doesn't stop,** [limit the entry](#close-or-limit-the-entry). If your own tests cause it,
 write their address range into `abuse_allowlist` in `entryPolicy`.
@@ -451,8 +483,9 @@ came too fast or were too many at once. A class that opens the site together can
 
 **Is it urgent?** No, if it ends within some minutes.
 
-**First,** open the dashboard **Defenses by layer** in Grafana. It shows which limit was reached.
-The numbers are samples and not the total.
+**First,** open **Defenses by layer** in Grafana. Look at **Quota and rate denials by layer**.
+The dashboard shows changes in cumulative event counts, including passed challenges.
+Access logs can be samples.
 
 **If it doesn't stop,** and one source causes it, [limit the entry](#close-or-limit-the-entry). If
 they are real visitors, compare their number with the
@@ -500,52 +533,46 @@ For planned work, use the maintenance page instead, because it says that somebod
 
 ## Follow one request
 
-Every answer has the header `X-Request-ID`, and all parts of the site write it into their logs. If a
-search fails, the page shows its first 12 characters as the reference. Set `request_id` to either of
-them, and `from_utc` to a time before the request, for example `2026-12-21T08:00:00Z`. Then send the
-logs of all parts to the command:
+Use the 12 characters of the reference shown with an HTTP error. For a refusal or an empty
+list, copy the full `X-Request-ID` from the response headers of `POST /api/turn` under **Network**
+in the browser's developer tools.
+
+On the host, check the cluster and namespace with [site](../operations.md). Set `request_id` to
+the reference or full ID and `from_utc` to a time before the request, such as
+`2026-12-21T08:00:00Z`. Then run:
 
 ```bash
-for part in office-origin/office-origin public-edge/{public-edge,antibot,public-entry} \
-  web-nginx/web-nginx web/web conversation-api/conversation-api; do
-  kubectl --namespace "$SITE_NAMESPACE" logs "deployment/${part%/*}" --container "${part#*/}" \
-    --since-time "$from_utc"
-done | python3 scripts/depositarai.py request "$request_id"
+python3 scripts/depositarai.py request "$request_id" \
+  --namespace "$SITE_NAMESPACE" --since-time "$from_utc"
 ```
 
-The command shows `omitted` for text that has no code form. The parts stand in the order in which a request
-passes them, so it usually ended at the last part that has a line. Compare `event`, `status` and
-`duration_ms`, and look up the errors in [Messages and
-codes](messages.md#the-entry-answers-with-an-error). If a line has an `upstream_request_id`, run the
-command again with that number.
+The command reads the Pods selected by the `conversation-api` Service, also after a refresh.
+It needs permission to read that Service, list Pods and read their logs. It reports skipped
+parts on stderr and exits with 1 for incomplete logs. A private site can lack the public entry
+and the listener. Check the skipped parts before drawing a conclusion.
+
+Read `job`, `event`, `status` and `duration_ms` together. Lines follow the order of the log reads.
+If a line has an `upstream_request_id`, repeat the command with that ID. [Messages and
+codes](messages.md#the-entry-answers-with-an-error) explains the errors.
 
 - `ambiguous` means that two requests begin with these 12 characters. Use the full 32.
-- `unknown` means that no line in JSON has the number. The part may still have had the request:
-  Nginx writes its own errors as text, so read its log too.
-- After the first refresh, the last name is `conversation-api-<slot>/conversation-api`, and
-  `conversation-api` has no Pod any more. The command `site` shows the slot.
-- `kubectl logs` reads one Pod and its newest log file. For another Pod, write `pod/<name>`. Older
-  files are in `/var/log/pods` on the host.
-- On the machine in front, send the output of `docker logs --since "$from_utc"` with the ID of the
-  container to the same command.
+- `unknown` means that no JSON line matched. Nginx also writes text errors. Read its log too.
+- For a previous slot or a crashed container, pipe `kubectl logs pod/<name>` into the same
+  command with just the ID. Use `--previous` for the last crash. Older files are in
+  `/var/log/pods` on the host. Pipe one file at a time into `request`. It joins split entries.
+- On the machine in front, pipe `docker logs --since "$from_utc"` with the container ID into
+  the same command with just the request ID.
 
 ### If one search was slow
 
-The search worked, but took too long. In the browser, open the developer tools at **Network**, and
-search again. Copy the `X-Request-ID` of `POST /api/turn` into `request_id`. Then ask the search
-API where the time went. Set `from_utc` as above. The command uses the slot that serves now.
-If the search used another slot, use its Pod's log instead:
+Use the same command. In `events`, find the `turn` with `source=api`. If the search used
+another slot, read its Pod's log as above. To show just the times, run:
 
 ```bash
-slot=$(python3 scripts/depositarai.py site --json | jq -er .slot) &&
-  case "$slot" in
-    first|seed) api=conversation-api ;;
-    *) api="conversation-api-$slot" ;;
-  esac &&
-  kubectl --namespace "$SITE_NAMESPACE" logs "deployment/$api" \
-    --container conversation-api --since-time "$from_utc" |
-  python3 scripts/depositarai.py request "$request_id" |
-  jq '.events[]? | select(.event == "turn") | {timing_ms, model_calls}'
+set -o pipefail
+python3 scripts/depositarai.py request "$request_id" \
+  --namespace "$SITE_NAMESPACE" --since-time "$from_utc" |
+  jq '.events[]? | select(.event == "turn" and .source == "api") | {timing_ms, model_calls}'
 ```
 
 | In the output | What it means |

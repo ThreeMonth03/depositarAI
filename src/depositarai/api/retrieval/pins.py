@@ -1,7 +1,6 @@
 """Select verified first-card promotions after scoring."""
 
 import re
-import unicodedata
 from collections import Counter
 from collections.abc import Collection, Mapping, Sequence
 from datetime import UTC, datetime
@@ -9,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 from depositarai.api.shared.catalog_limits import MAX_PUBLIC_KEYS
 from depositarai.api.shared.title_matching import TITLE_TERM, distinctive_title
+from depositarai.catalog.search_terms import literal_text
 
 from .ranking import ordered_rows
 
@@ -34,10 +34,6 @@ _TITLE_WRAPPER = re.compile(
 )
 # One unmatched content term can accompany a title of four terms.
 _MIN_TITLE_COVERAGE = 0.8
-
-
-def _literal(text: str):
-    return " ".join(unicodedata.normalize("NFKC", text).casefold().split())
 
 
 def _bounded_identifier(query: str, value: str):
@@ -79,7 +75,7 @@ def _exact_identifier(
     if exact_ids is not None:
         return row["dataset_id"] in exact_ids
     return _bounded_identifier(query, row["dataset_id"]) or _exact_slug(
-        query, _literal(row["name"])
+        query, literal_text(row["name"])
     )
 
 
@@ -111,7 +107,7 @@ def catalog_time(value: str):
 def _title_tie(rows: Sequence[Mapping[str, Any]], relevant: Collection[str]):
     if len(rows) == 1:
         return rows[0]["dataset_id"]
-    if len({_literal(row["title"]) for row in rows}) != 1:
+    if len({literal_text(row["title"]) for row in rows}) != 1:
         return None
     # Stock CKAN discards submitted metadata_created on create and update.
     created = [
@@ -141,7 +137,7 @@ def _title_candidate(
     by_coverage = {}
     for row in rows:
         if _verified_conditions(result, row["dataset_id"]):
-            title = _literal(row["title"])
+            title = literal_text(row["title"])
             coverage = _title_coverage(query, title, terms, requested)
             if title == named and distinctive_title(title):
                 coverage = 1.0
@@ -151,7 +147,7 @@ def _title_candidate(
         return None
     best = by_coverage[max(by_coverage)]
     for wanted in (named, requested):
-        if literal := [r for r in best if _literal(r["title"]) == wanted]:
+        if literal := [r for r in best if literal_text(r["title"]) == wanted]:
             return _title_tie(literal, relevant)
     return _title_tie(best, relevant)
 
@@ -207,14 +203,14 @@ def _verified_subject(
         )
     ):
         return False
-    subject = _literal(request.query)
+    subject = literal_text(request.query)
     # The planned subject must be present in the user's wording. A translated
     # or narrowed topic alone cannot establish this kind of exact match.
     if literal_query and not _exact_title(literal_query, subject):
         return False
     matches = []
     for row in rows:
-        title = _literal(row["title"])
+        title = literal_text(row["title"])
         if title != subject and _exact_title(title, subject):
             matches.append(row["dataset_id"])
     return matches == [identifier]
@@ -241,9 +237,9 @@ def pin_first(
         }
     if result["rerank_status"] != "applied" and not exact_ids:
         return set()
-    literal = _literal(literal_query) if literal_query else None
+    literal = literal_text(literal_query) if literal_query else None
     pinned = _exact_pin(
-        rows, literal or _literal(request.query), exact_ids, result
+        rows, literal or literal_text(request.query), exact_ids, result
     )
     relevant = result.get("_relevant")
     if relevant is not None and not relevant and not pinned:

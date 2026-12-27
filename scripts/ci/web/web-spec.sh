@@ -18,7 +18,13 @@ trap 'rm -rf -- "$scratch"' EXIT
 export WEB_SPEC=1 DEPOSITAR_APP_EVENTS=0 DEPOSITAR_TEST_TRACE_RUNTIME=1 \
   WEB_TRACE_ROOT="$scratch/trace-fixture" WEB_TRACE_TTL_SECONDS=259200
 # Vite's default loader writes to node_modules, which is read-only in local runs.
+started=$SECONDS
 npm run build -- --configLoader native
+printf 'Build: %s s\n' "$((SECONDS - started))"
 # Named specs run one after the other, so no spec has to run before them.
 if (($#)); then set -- --workers 1 --no-deps "$@"; fi
-npm test -- "$@"
+started=$SECONDS
+status=0
+npm test -- "$@" || status=$?
+printf 'Browser tests: %s s\n' "$((SECONDS - started))"
+exit "$status"

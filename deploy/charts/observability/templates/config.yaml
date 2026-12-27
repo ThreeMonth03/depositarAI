@@ -96,7 +96,7 @@ data:
       {{- if include "observability.scrapeWithdrawals" . }}
       - job_name: conversation-eligibility
         static_configs:
-          - targets: [conversation-api.{{ default .Release.Namespace .Values.productNamespace }}.svc:8000]
+          - targets: [conversation-api.{{ .Values.productNamespace }}.svc:8000]
       {{- end }}
   {{- if .Values.collectLogs }}
   {{- $questions := include "observability.questionLogs" . | fromJson }}

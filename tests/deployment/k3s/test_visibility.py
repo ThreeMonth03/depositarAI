@@ -1,6 +1,7 @@
 """Exercise the k3s writer through its ConfigMap and source boundaries."""
 
 import json
+import os
 import re
 import runpy
 import subprocess
@@ -236,6 +237,92 @@ class VisibilityTests(unittest.TestCase):
                     checked, self.configmap["data"][eligibility.CHECKED_AT]
                 )
 
+    def test_withdrawal_syncs_the_download_folder_before_the_patch(self):
+        archive = refresh_export.offered(self.root)
+        archive.parent.mkdir(parents=True, mode=0o700)
+        archive.touch()
+        events = []
+        unlink, sync = os.unlink, os.fsync
+
+        def remove(name, *, dir_fd):
+            self.assertEqual(archive.name, name)
+            self.assertTrue(
+                os.path.samestat(os.fstat(dir_fd), archive.parent.stat())
+            )
+            events.append(("unlink", dir_fd))
+            unlink(name, dir_fd=dir_fd)
+
+        def flush(fd):
+            events.append(("sync", fd))
+            sync(fd)
+
+        with (
+            patch.object(os, "unlink", remove),
+            patch.object(os, "fsync", flush),
+            patch.object(self.cluster, "call") as commit,
+        ):
+            commit.side_effect = lambda *a, **kw: events.append(
+                ("patch", None)
+            )
+            watchdog.run({"root": self.root}, watchdog.WITHDRAW, IDS[0])
+
+        self.assertFalse(archive.exists())
+        self.assertEqual([op for op, _ in events], ["unlink", "sync", "patch"])
+        self.assertEqual(events[0][1], events[1][1])
+
+    def test_failed_directory_sync_blocks_patch_and_retry_syncs_again(self):
+        archive = refresh_export.offered(self.root)
+        archive.parent.mkdir(parents=True, mode=0o700)
+        archive.touch()
+        sync = os.fsync
+
+        def fail(fd):
+            self.assertFalse(archive.exists())
+            raise OSError("directory sync failed")
+
+        with patch.object(os, "fsync", fail), self.assertRaises(OSError):
+            watchdog.run({"root": self.root}, watchdog.WITHDRAW, IDS[0])
+        self.assertEqual([], self.calls)
+        self.assertFalse(archive.exists())
+
+        def retry(fd):
+            self.assertTrue(
+                os.path.samestat(os.fstat(fd), archive.parent.stat())
+            )
+            self.assertEqual([], self.calls)
+            sync(fd)
+
+        with patch.object(os, "fsync", side_effect=retry) as flush:
+            watchdog.run({"root": self.root}, watchdog.WITHDRAW, IDS[0])
+        flush.assert_called_once()
+        self.assertEqual(1, len(self.calls))
+
+    def test_nightly_withdrawal_retries_directory_sync_before_publishing(self):
+        archive = refresh_export.offered(self.root)
+        archive.parent.mkdir(parents=True, mode=0o700)
+        archive.touch()
+
+        def withdraw():
+            watchdog.publish_missing(
+                self.cluster,
+                self.root,
+                self.configmap,
+                eligibility.EMPTY,
+                {IDS[0]: visibility.PRIVATE},
+            )
+
+        with (
+            patch.object(watchdog, "publish") as publish,
+            patch.object(os, "fsync", side_effect=[OSError, None]) as sync,
+        ):
+            with self.assertRaises(OSError):
+                withdraw()
+            self.assertFalse(archive.exists())
+            publish.assert_not_called()
+            withdraw()
+            self.assertEqual(sync.call_count, 2)
+            publish.assert_called_once()
+
     def test_a_changed_list_replaces_the_file_for_download(self):
         root = self.enterContext(TemporaryDirectory())
         file = refresh_export.offered(root)
@@ -433,7 +520,7 @@ class VisibilityTests(unittest.TestCase):
         self.assertEqual({IDS[0]: visibility.PRIVATE}, self.listed())
 
     def test_manual_withdrawal_survives_check_until_restored(self):
-        config = {"root": "fixture"}
+        config = {"root": self.root}
         self.assertEqual(
             "withdrawn",
             watchdog.run(config, watchdog.WITHDRAW, IDS[0])["status"],
@@ -463,7 +550,7 @@ class VisibilityTests(unittest.TestCase):
     def test_public_again_restores_automatic_entries_but_never_manual(self):
         clock = self.enterContext(patch.object(withdrawals.time, "time"))
         clock.return_value = 100
-        watchdog.run({"root": "fixture"}, watchdog.WITHDRAW, IDS[0])
+        watchdog.run({"root": self.root}, watchdog.WITHDRAW, IDS[0])
         self.check(["third"], [visibility.PRIVATE])
         self.assertEqual(
             {IDS[0]: "manual", IDS[1]: visibility.PRIVATE}, self.listed()
@@ -676,7 +763,7 @@ class VisibilityTests(unittest.TestCase):
         self.configmap["data"][eligibility.FILE_NAME] = eligibility.encode(
             1, {gone: entry}
         ).decode()
-        watchdog.run({"root": "fixture"}, watchdog.WITHDRAW, IDS[0])
+        watchdog.run({"root": self.root}, watchdog.WITHDRAW, IDS[0])
         kept = {gone: visibility.NOT_FOUND, IDS[0]: "manual"}
         self.assertEqual("checked", self.check(CATALOG.values(), [])["status"])
         self.assertEqual(kept, self.listed())
@@ -738,7 +825,7 @@ class VisibilityTests(unittest.TestCase):
         )
 
     def test_invalid_manual_requests_change_nothing(self):
-        config = {"root": "fixture"}
+        config = {"root": self.root}
         watchdog.run(config, watchdog.WITHDRAW, IDS[0])
         self.calls.clear()
         for command, dataset_id, code in (

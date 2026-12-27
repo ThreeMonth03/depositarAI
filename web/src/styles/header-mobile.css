@@ -1,0 +1,82 @@
+@media (max-width: 640px) {
+  .site-header {
+    min-height: 4rem;
+    padding-block: var(--space-1);
+  }
+
+  .site-header,
+  .header-actions {
+    gap: var(--space-1);
+  }
+
+  .header-disclosure > summary {
+    gap: var(--space-1);
+  }
+
+  .header-disclosure > summary,
+  .help-link,
+  .locale-toggle,
+  .reset {
+    padding-inline: var(--space-2);
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .site-header .wordmark > span {
+    display: none;
+  }
+
+  .wordmark {
+    --brand-icon-size: 1.75rem;
+    min-width: var(--target);
+  }
+
+  .locale-error {
+    width: 100%;
+  }
+
+  .header-disclosure > summary {
+    line-height: 1.25;
+  }
+}
+
+@media (max-width: 28rem) {
+  /* Next to three other controls, the record status needs a row of its own. */
+  .header-actions:has(.reset) .trace-choice {
+    width: 100%;
+  }
+
+  .header-actions:has(.reset) .trace-choice > summary {
+    width: fit-content;
+    margin-inline-start: auto;
+  }
+}
+
+@media (max-width: 36rem) {
+  .home .site-notice-slot {
+    min-height: clamp(var(--space-8), 11.5dvh, 14rem);
+    margin-block-end: var(--space-1);
+  }
+
+  .site-notice {
+    padding-block: var(--space-1);
+    line-height: 1.25;
+  }
+
+  .site-notice-meta {
+    line-height: 1.2;
+  }
+
+  .has-conversation .viewport {
+    --conversation-inset: var(--space-4);
+  }
+
+  .result-card,
+  .overview {
+    padding: var(--space-4);
+  }
+
+  .card-title {
+    font-size: var(--text-lg);
+  }
+}

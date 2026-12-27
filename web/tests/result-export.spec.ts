@@ -708,6 +708,12 @@ test("zero-result browser files retain metadata and malformed export fields only
   await ask(page, defaultQuestion);
   expect(JSON.parse(await download(page, "JSON")).items).toEqual([]);
   expect(csvRows(await download(page, "CSV"))).toHaveLength(2);
+  await expect(
+    page.getByRole("button", {
+      name: "下載引用資料（RIS）",
+      includeHidden: true,
+    }),
+  ).toBeDisabled();
   await ask(page, "再搜尋");
   await expect(exportOption(page, "JSON")).toBeDisabled();
   await searchEnded(page);

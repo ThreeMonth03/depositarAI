@@ -12,7 +12,7 @@ from depositarai.api.retrieval.schemas import (
 )
 from depositarai.api.shared.schemas import StrictModel
 from depositarai.catalog.formats import MAX_EXTENSION_CHARS, literal_extension
-from depositarai.catalog.names import read_names
+from depositarai.catalog.names import format_names
 from depositarai.conditions.query import (
     FORMATS,
     FormatName,
@@ -20,18 +20,7 @@ from depositarai.conditions.query import (
 
 MAX_FORMAT_VALUES = 4
 
-FORMAT_WORDS = read_names(
-    "format",
-    FORMATS,
-    "bare",
-    "names",
-    "office",
-    "literal",
-    "spreadsheet",
-    "editable",
-    "mixed",
-    reserved=FORMATS,
-)
+FORMAT_WORDS = format_names(FORMATS)
 FORMAT_ALIASES = {
     word: values[0]
     for kind in ("bare", "names", "office", "literal")

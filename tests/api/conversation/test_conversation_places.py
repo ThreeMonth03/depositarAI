@@ -31,6 +31,7 @@ from tests.support.dataset_fixtures import (
     REFUSAL_CALLS,
     ConversationFixture,
     browse_bundle,
+    facet_bundle,
     searched_as_text,
 )
 from tests.support.dataset_fixtures import formats as format_state
@@ -94,8 +95,8 @@ class ConversationHTTPTests(ConversationHTTPCase):
 
     def cards_of(self, rows: Mapping[str, Mapping[str, Any]]):
         with patch(
-            "depositarai.api.shared.catalog.read_facet_metadata",
-            return_value=rows,
+            "depositarai.api.shared.catalog.read_facet_bundle",
+            return_value=facet_bundle(rows),
         ):
             client = self.facet_test_client()
             search = self.facet_search(client)

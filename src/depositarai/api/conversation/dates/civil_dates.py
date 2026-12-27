@@ -712,6 +712,8 @@ def _reversed_range(query: str) -> _ReversedRange | None:
         connector = " ".join(
             query[first.end() : second.start()].lower().split()
         )
+        # "2025 and 2020" can name two years for comparison.
+        # "Between 2025 and 2020" needs a correction notice.
         if connector == "and" and not re.search(
             r"\bbetween\s*$", query[: first.start()], re.I
         ):

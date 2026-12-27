@@ -10,6 +10,7 @@ import {
 import { currentPage, fetchApi } from "../api/http";
 import {
   BUSY_RETRY_ATTEMPTS,
+  busyRetryAfter,
   decodeOverview,
   manualRetryUntil,
   retryWhileBusy,
@@ -18,11 +19,34 @@ import type { LocalizedText } from "../locale";
 import { getLocale } from "../locale";
 import type { OverviewView } from "./messages";
 
-type OverviewTarget = { session: Session; version: number; cited: number };
+type OverviewTarget = {
+  session: Session;
+  version: number;
+  cited: number;
+  recovery?: "auto" | "manual";
+};
+const overviewBudgetMs = 55_000;
+
+function retryAfter(error: unknown) {
+  if (
+    error instanceof ApiError &&
+    error.status === 503 &&
+    !error.charged &&
+    !isPublicEntryMaintenance(error) &&
+    error.code !== "upstream_unavailable"
+  )
+    return error.retryAfterSeconds ?? 2;
+  return busyRetryAfter(error);
+}
+
 const empty = {
   state: "failed",
   message: (m) => m.overviewUnavailable,
   retry: false,
+} satisfies OverviewView;
+const lost = {
+  ...empty,
+  message: (m) => m.overviewLost,
 } satisfies OverviewView;
 
 function superseded(error: unknown) {
@@ -87,6 +111,7 @@ export function useOverviews(
     const manualRequest = manual ? true : undefined;
     const isCurrent = () => isOpen(target.session);
     show(id, { state: "loading", manual });
+    const deadline = performance.now() + overviewBudgetMs;
     try {
       const sent = await retryWhileBusy(
         () => {
@@ -101,12 +126,15 @@ export function useOverviews(
             },
             target.session.token,
             "POST",
-            55_000,
+            Math.max(1, Math.ceil(deadline - performance.now())),
             currentPage,
           ).then((response): Promise<unknown> => response.json());
         },
         isCurrent,
         BUSY_RETRY_ATTEMPTS,
+        undefined,
+        overviewBudgetMs,
+        retryAfter,
       );
       if (sent === null || !isCurrent()) return;
       const overview = decodeOverview(
@@ -136,7 +164,7 @@ export function useOverviews(
         return;
       }
       if (superseded(err)) {
-        show(id, manual ? empty : undefined);
+        show(id, target.recovery ? lost : manual ? empty : undefined);
         return;
       }
       const failure = failureOf(err);
@@ -147,12 +175,14 @@ export function useOverviews(
 
   return {
     request(id: string, target: OverviewTarget, onRequest: boolean) {
-      if (onRequest) {
+      if (target.recovery === "manual") {
+        void load(id, target, "offer");
+      } else if (onRequest) {
         offer.current = { id, target, action: "offer" };
         show(id, { state: "offered" });
-        return;
+      } else {
+        void load(id, target);
       }
-      void load(id, target);
     },
     retry: (id: string) => {
       const pending = offer.current;

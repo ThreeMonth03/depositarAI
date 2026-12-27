@@ -727,9 +727,10 @@ def _with_dates(
 
 
 def _joined_periods(periods: Collection[tuple[str | None, ...]]):
-    """Join 2019 and 2020, because no year lies between them.
+    """Join periods that fit one search interval.
 
-    :raises ValueError: when the search would also cover other dates.
+    :raises ValueError: for a gap. Joining 2018 and 2020 would also
+        search 2019.
     """
 
     def days(period: tuple[str | None, ...]):

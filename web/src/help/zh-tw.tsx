@@ -1,5 +1,5 @@
 import { inUnit } from "../duration";
-import { Limit, Table, Value } from "../page-parts";
+import { Limit, SearchDuration, Table, Value } from "../page-parts";
 import { linkToSearch } from "../search/question-link";
 import type { HelpFacts } from "./facts";
 import { address, choiceTexts, wholeUnits } from "./facts";
@@ -135,7 +135,7 @@ export const summary = {
       </p>
       <p>
         摘要由 AI
-        模型根據目錄中的標題、說明、標籤和檔名撰寫，沒有讀取檔案裡的數值。每句後面的編號對應下方的資料集，可以用來核對。
+        模型根據目錄中的標題、說明、標籤和檔名撰寫。部分檔案還會提供欄位名稱或一小段內容，但不會提供完整檔案。每句後面的編號對應下方的資料集，可以用來核對。
       </p>
       <p>
         有些網站在你提出要求後才產生摘要。需要時，請按搜尋結果上方的「產生 AI
@@ -172,9 +172,9 @@ export const searchLimits = (allowance: HelpFacts["allowance"]) => ({
   content: (
     <>
       <p>
-        每次搜尋從第一個問題起保留 <Limit name="searchMinutes" />
-        ，最多可以提問 <Limit name="searchQuestions" />{" "}
-        次，調整條件也計入次數。重新整理頁面後，可以按「回到這次搜尋」重新取得結果，這也算一次提問。要留存結果，請下載清單。
+        <SearchDuration />
+        最多可以提問 <Limit name="searchQuestions" />{" "}
+        次，調整條件也計入次數。重新整理頁面後，可以再執行一次先前的搜尋，這也算一次提問。要留存結果，請下載清單。
       </p>
       {allowance && (
         <p>

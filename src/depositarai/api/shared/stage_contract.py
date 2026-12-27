@@ -42,7 +42,7 @@ class Candidate(StrictModel):
     score: Score | None
 
 
-class Recall(StrictModel):
+class QueryFormCandidates(StrictModel):
     form: int = Field(ge=0, le=MAX_ALTERNATES)
     candidates: list[Candidate] = Field(max_length=MAX_BRANCH_HITS)
 
@@ -146,8 +146,8 @@ class TurnStages(StrictModel):
     supplemental_recall_failures: int = Field(
         default=0, ge=0, exclude_if=lambda count: count == 0
     )
-    bm25: list[Recall] = Field(max_length=MAX_FORMS)
-    vector: list[Recall] = Field(max_length=MAX_FORMS)
+    bm25: list[QueryFormCandidates] = Field(max_length=MAX_FORMS)
+    vector: list[QueryFormCandidates] = Field(max_length=MAX_FORMS)
     index_filter: dict[DatasetID, ConditionState] = Field(
         max_length=MAX_INDEX_CHECKS
     )

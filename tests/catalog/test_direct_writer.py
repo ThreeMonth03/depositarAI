@@ -14,11 +14,13 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from depositarai import private_io
-from depositarai.api.retrieval.index import IndexClient
+from depositarai.api.retrieval.index import IndexClient, load_binding
+from depositarai.api.shared.setup_errors import SetupError
 from depositarai.catalog import embedding, spatial
 from depositarai.catalog.index_name import catalog_index, valid_catalog_index
 from depositarai.conditions import index_fields as filters
 from depositarai.operations.catalog import (
+    access,
     build_index,
     build_records,
     chunks,
@@ -299,6 +301,98 @@ class WriterTests(unittest.TestCase):
                 self.assertEqual(
                     new, build_index._admit(bundle, donor, service)
                 )
+
+    def test_binding_checks_the_catalog_before_a_matching_service(self):
+        path = self.intents.parent / "binding.json"
+        path.write_text(
+            json.dumps(access._binding(self.bundle, self.index.index))
+        )
+        path.chmod(0o600)
+        original = chunks.embedding_identity({})
+        tuned = chunks.embedding_identity(
+            {embedding.CATALOG_MANIFEST: embedding.C1_MODEL_DIGEST}
+        )
+        with patch.dict(
+            os.environ, {embedding.API_MANIFEST: embedding.C1_MODEL_DIGEST}
+        ):
+            load_binding(path, replace(self.bundle, embedding_identity=tuned))
+            for identity in (
+                None,
+                original,
+                tuned._replace(model="other"),
+            ):
+                with (
+                    self.subTest(identity=identity),
+                    self.assertRaisesRegex(
+                        SetupError, "^catalog_embedding_mismatch$"
+                    ),
+                ):
+                    load_binding(
+                        path, replace(self.bundle, embedding_identity=identity)
+                    )
+
+    def test_query_profile_is_part_of_the_binding(self):
+        path = self.intents.parent / "binding.json"
+        path.write_text(
+            json.dumps(access._binding(self.bundle, self.index.index))
+        )
+        path.chmod(0o600)
+        identity = chunks.embedding_identity({})
+        for changed in (
+            identity._replace(dimensions=256),
+            identity._replace(query_prefix="other"),
+        ):
+            with self.assertRaisesRegex(
+                SetupError, "^catalog_embedding_mismatch$"
+            ):
+                load_binding(
+                    path, replace(self.bundle, embedding_identity=changed)
+                )
+
+    def build_with_encoder(self, digests):
+        """Build with an encoder that reports these digests in turn."""
+
+        def request(path, payload):
+            if path == "/api/tags":
+                model = {"name": embedding.MODEL, "digest": digests.pop(0)}
+                return {"models": [model]}
+            return {
+                "model": embedding.MODEL,
+                "embeddings": [VECTOR] * len(payload["input"]),
+            }
+
+        return writer.write_documents(
+            lambda: self.index,
+            self.bundle,
+            recipe="a" * 64,
+            intent_root=self.intents,
+            donor=lambda *_: None,
+            embed=writer.SlotEmbedding(request),
+            limit=1,
+            deadline=time.monotonic() + 300,
+        )
+
+    def test_vectors_of_a_changed_encoder_are_never_saved(self):
+        good, other = embedding.MODEL_DIGEST, embedding.C1_MODEL_DIGEST
+        with self.assertRaisesRegex(
+            CatalogBuildError, "^catalog_embedding_mismatch$"
+        ):
+            self.build_with_encoder([good, other])
+        self.assertEqual({}, self.index.documents)
+        self.assertEqual([], list(self.intents.iterdir()))
+        self.build_with_encoder([good, good])
+        self.assertEqual(1, len(self.index.documents))
+
+    def test_an_interrupted_build_goes_on_with_the_same_encoder(self):
+        good = embedding.MODEL_DIGEST
+        self.index.interrupted = True
+        with self.assertRaises(verify_projection.ProjectionError):
+            self.build_with_encoder([good, good])
+        self.index.interrupted = False
+        self.build_with_encoder([good, good])
+        result = self.build_with_encoder([good, good])
+        self.assertEqual(2, result.get("done_count", 2))
+        self.assertEqual(2, len(self.index.documents))
 
     def test_checkpoint_restarts_with_the_remaining_document(self):
         first = self.build(limit=1)
@@ -679,7 +773,8 @@ class ContractTests(unittest.TestCase):
         with patch.object(os, "cpu_count", return_value=64):
             for ask in (embed, client.embed):
                 self.assertEqual([vector], list(ask(["水質"])))
-                self.assertEqual(8, calls[-1][1]["options"]["num_thread"])
+                payload = [sent for path, sent in calls if "embed" in path][-1]
+                self.assertEqual(8, payload["options"]["num_thread"])
         properties = schema.index_definition()["mappings"]["properties"]
         vector_mapping = properties[filters.VECTOR_PATH]["properties"][
             "vector"

@@ -6,6 +6,8 @@ from collections.abc import Mapping
 from types import UnionType
 from typing import TYPE_CHECKING, Any, ClassVar, Generic, NamedTuple, TypeVar
 
+from pydantic import ValidationError
+
 from depositarai.api.shared.model_slots import CHAT_ROLES
 
 from .agents.classes import check_call, collect_mistakes, create
@@ -25,6 +27,10 @@ _Request = TypeVar("_Request", bound=Request, default=Request)
 
 class Piece(ABC, Generic[_Turn, _Value]):
     """Take Input and return an outcome and its Output value.
+
+    In flow.yaml, give the step an id and class (module.Class). For each
+    key in Output, next names a later step with the exact Input type, or
+    end for a reply. An optional outcome may be absent. See connected.
 
     At startup the loader calls __init__ once per step without arguments.
     Read settings beside __file__ there. Concurrent requests share self.
@@ -53,16 +59,30 @@ class MessagePiece(
 ):
     """Handle a message or a changed filter.
 
-    The turn is a TurnContext.
-    Use turn.locale for the page language, or None for older callers.
-    See turn.answer for a standalone reply and TurnResponse for searches.
+    The turn is a TurnContext. Use turn.locale for the page language,
+    or None for older callers. See turn.answer for a standalone reply.
+
+    To replace the question, point entry.message to a step with
+    Input = TurnRequest and Output = {"read": TurnRequest}. Return
+    "read", value.model_copy(update={"query": text}) and connect
+    next: {read: read} to ReadMessage. PlannedSearch.search_words
+    adds synonyms and keeps the topic.
+
+    To count all cards, send search.reply to a step taking TurnResponse.
+    Use value.search.cards if value.search is present. Return a TurnResponse
+    with result_note for a line below the summary. Ordinary notices appear
+    under About these results. PlainSearch can return a degraded reply,
+    which must leave notices empty. See
+    tests/api/conversation/fixtures/annotate.py.
     """
 
 
 class SummaryPiece(Piece["Summary", _Value]):
     """Write the AI summary.
 
-    The turn is a Summary. Return SummaryReply at the end.
+    The turn is a Summary. Its OverviewRequest names up to five datasets
+    chosen by the website, at most two per publisher. Return SummaryReply
+    with cited sentences. For a line about the whole list use MessagePiece.
     """
 
 
@@ -307,4 +327,20 @@ async def run(
         if expected is until:
             return value
         name = targets[port]
+    return _checked_reply(turn, value)
+
+
+def _checked_reply(turn: _Turn, value: object):
+    if isinstance(value, TurnResponse):
+        # model_copy and in-place edits bypass validation. Keep the original
+        # for its private trace and the display operands of its notices.
+        try:
+            TurnResponse.model_validate(value.model_dump(warnings=False))
+        except ValidationError as error:
+            turn.failure = "invalid TurnResponse"
+            if value.status == "degraded" and value.notices:
+                turn.failure = (
+                    "PlainSearch: use result_note instead of notices"
+                )
+            raise TypeError(turn.failure) from error
     return value

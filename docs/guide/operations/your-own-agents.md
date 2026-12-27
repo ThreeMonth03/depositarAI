@@ -27,7 +27,9 @@ instead.
    gives the message to the search instead.
 
 If an agent fails, the site goes on as if it had no agents: it searches, or it refuses a message that
-isn't about data. If only a tool fails, the model reads why and can still answer.
+isn't about data. If only a tool fails, the model reads why and can still answer. If a search step of
+your own raises an exception or returns an invalid reply, the visitor reads that the search is
+unavailable, and gets no results.
 
 ## The settings
 
@@ -139,10 +141,9 @@ agents() { python3 ~/depositarAI/scripts/depositarai.py agents "$@"; }
 | `agents ask extensions.yaml "3 feet in metres?"` | Answers a message with your model service |
 | `agents choose extensions.yaml messages.yaml` | Counts how often the model chooses the right agent. `messages.yaml` has a list of messages for each agent, and one for `search`. |
 
-Look at the rows `message` and `summary` first. They name the steps that run, in this order, and the
-file that each comes from. A line such as `Missing from message: count` names a step of ours that
-your list leaves out. If a class can't start, the terminal shows its file, its name and the error.
-The log of the site has only the name and the kind of the error.
+Read the lists `message`, `literal` and `summary`. Each names its source, the steps in order and
+their classes. `Missing from message: count` means your list leaves out our step `count`.
+If a class can't start, the terminal shows the error. The site logs only its kind and the name.
 
 Before you use `chooser: model`, and before you add an agent, count with at least 20 messages of each
 kind. An agent that takes searches away does more harm than one that misses a message.
@@ -206,8 +207,9 @@ use the name in `extensions.yaml`. Try the tool yourself, because `install` asks
 - **The site gets the files that lie directly in the folder,** together at most 500 KB. Only you may
   see them, so Kubernetes keeps them in a Secret. The folder can't have another folder in it. Files
   whose name starts with a dot stay on your machine.
-- **Your code can import Python's standard library, `pydantic` and `depositarai.extension`.** If a tool
-  needs more, run a program of your own that has it, and let the tool ask it as a service.
+- **Agents and tools can import Python's standard library, `pydantic` and `depositarai.extension`.**
+  For search steps, see [the flow](../reading-the-code.md#how-the-search-api-handles-a-message).
+  If a tool needs more, let it ask a service of your own.
 - **A tool finds a file of yours beside its code**, as in
   `Path(__file__).with_name("opening-hours.csv")`.
 

@@ -1,6 +1,7 @@
 {{- $name := include "observability.name" . -}}
 {{- $observer := include "observability.selector" .Release.Name -}}
 {{- $security := include "observability.security" . -}}
+# qa is the question log store (Questions and feedback in Grafana).
 {{- $ports := dict "alloy" 12345 "metrics" 9090 "qa" 3100 "access" 3100 "grafana" 3000 -}}
 {{- $health := dict "alloy" "/-/ready" "metrics" "/-/ready" "qa" "/ready" "access" "/ready" "grafana" "/api/health" -}}
 {{- $components := ternary (list "alloy" "metrics" "qa" "access" "grafana") (list "metrics" "grafana") .Values.collectLogs -}}
@@ -121,12 +122,7 @@ spec:
           args: [run, --disable-reporting, "--server.http.listen-addr=:12345", --storage.path=/data, {{ ternary "/etc/obs" "/etc/obs/config.alloy" $.Values.collectCountry }}]
           env:
             - name: PRODUCT_NAMESPACE
-              {{- if $.Values.productNamespace }}
               value: {{ $.Values.productNamespace | quote }}
-              {{- else }}
-              valueFrom:
-                fieldRef: {fieldPath: metadata.namespace}
-              {{- end }}
           {{- else }}
           env:
             - name: GF_SECURITY_ADMIN_PASSWORD

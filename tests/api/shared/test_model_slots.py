@@ -205,6 +205,15 @@ def test_each_server_has_one_slot(monkeypatch, addresses, shared):
     assert slots["summary"].capacity == slots["answer"].capacity == 2
 
 
+def test_scrape_describes_the_deadline_once():
+    samples = ModelSlots().metrics()
+    help_line = "# HELP depositar_model_age_seconds "
+    assert samples.count(help_line) == 1
+    assert (
+        "nearest its deadline" in samples.split(help_line)[1].splitlines()[0]
+    )
+
+
 def test_scrape_pairs_the_most_overdue_call_with_its_own_limit(monkeypatch):
     slots = ModelSlots(answer=2)
     request = HTTPRequest("POST", "https://example.test/api/chat", ())

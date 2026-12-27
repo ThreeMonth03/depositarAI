@@ -1,19 +1,137 @@
-import { useEffect, useEffectEvent, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 
-const warningMs = 2 * 60_000;
+import { ApiError } from "../api/errors";
+import { request } from "../api/http";
+import limits from "../generated/limits";
+import { isPublicExtensionReply } from "../generated/public-validators.mjs";
+import type { useConversation } from "./conversation";
+import { searchEnded, warningMs } from "./resume-after-reload";
 
-/** Share the first question's deadline across all its results and edits. */
+const waitMs = 10_000;
+type History = ReturnType<typeof useConversation>;
+type Opened = NonNullable<ReturnType<History["current"]>>;
+
+export type ExpiryWarning = {
+  keep?: () => void;
+  pending: boolean;
+  failed: boolean;
+  refused: boolean;
+  extended: boolean;
+};
+
+function atCapacity(error: unknown) {
+  return error instanceof ApiError && error.code === "session_capacity";
+}
+
+async function extend(opened: Opened, signal: AbortSignal) {
+  const { session, extensions } = opened;
+  if (extensions === undefined) throw new Error("invalid_session_response");
+  let started = Date.now();
+  const send = () =>
+    request<unknown>(
+      "/api/session",
+      { extensions },
+      session.token,
+      "PATCH",
+      waitMs,
+      signal,
+    );
+  const value = await send().catch((error: unknown) => {
+    // A lost response may follow a successful write. Replay the same count.
+    if (error instanceof ApiError || signal.aborted) throw error;
+    started = Date.now();
+    return send();
+  });
+  if (!isPublicExtensionReply(value))
+    throw new Error("invalid_session_response");
+  const { expires_in, extensions: count } = value.extension;
+  const remaining = Math.floor(expires_in * 1000);
+  if (
+    count !== extensions + 1 ||
+    remaining > limits.searchMinutes * 60_000 + warningMs
+  )
+    throw new Error("invalid_session_response");
+  const expiresAt = started + remaining;
+  if (expiresAt <= opened.expiresAt)
+    throw new Error("invalid_session_response");
+  return { expiresAt, count };
+}
+
+function canExtend(opened: Opened, allowed: boolean, waiting?: Opened) {
+  return (
+    allowed &&
+    waiting !== opened &&
+    opened.extensions !== undefined &&
+    opened.extensions < limits.searchExtensions
+  );
+}
+
+/** All turns share one deadline. Only an acknowledged extension changes it. */
 export function useSearchExpiry(
-  opened: { expiresAt: number } | null,
+  history: History,
   reloading: boolean,
+  allowed: boolean,
   expire: () => void,
-) {
+  extending: (count?: number) => void,
+): ExpiryWarning | undefined {
+  const { opened } = history.conversation;
+  const pending = useRef<{ opened: Opened; until: number } | null>(null);
+  const [waiting, setWaiting] = useState<Opened>();
+  const [failed, setFailed] = useState<Opened>();
+  const [refused, setRefused] = useState<Opened>();
+  const [extended, setExtended] = useState<Opened>();
   const deadline = reloading ? undefined : opened?.expiresAt;
   const [warnedAt, setWarnedAt] = useState<number>();
-  const onExpiry = useEffectEvent(expire);
+  const onExpiry = useEffectEvent((due: Opened) => {
+    if (history.current() === due) expire();
+  });
+
+  function start(current: Opened) {
+    if (history.current() !== current || pending.current?.opened === current)
+      return;
+
+    if (history.expired()) {
+      expire();
+      return;
+    }
+    void keep(current);
+  }
+
+  async function keep(current: Opened) {
+    const until = Date.now() + waitMs;
+    const signal = AbortSignal.timeout(waitMs);
+    const requestInFlight = { opened: current, until };
+    pending.current = requestInFlight;
+    extending(current.extensions);
+    setWaiting(current);
+    setFailed(undefined);
+    setRefused(undefined);
+    try {
+      const { expiresAt, count } = await extend(current, signal);
+      if (history.current() !== current) return;
+      if (Date.now() >= until) expire();
+      else {
+        history.extend(current, expiresAt, count);
+        extending();
+        setExtended(history.current() ?? undefined);
+      }
+    } catch (error) {
+      if (history.current() !== current) return;
+      if (searchEnded(error) || history.expired()) expire();
+      else if (atCapacity(error)) {
+        extending();
+        setRefused(current);
+      } else setFailed(current);
+    } finally {
+      if (pending.current === requestInFlight) {
+        pending.current = null;
+        setWaiting(undefined);
+      }
+    }
+  }
 
   useEffect(() => {
-    if (deadline === undefined) return undefined;
+    if (!opened || deadline === undefined) return undefined;
     let timer: ReturnType<typeof setTimeout>;
     let warned = false;
 
@@ -21,7 +139,14 @@ export function useSearchExpiry(
       clearTimeout(timer);
       const remaining = deadline - Date.now();
       if (remaining <= 0) {
-        onExpiry();
+        // A last-second click can be accepted before its reply gets back.
+        // Keep the original deadline for actions while waiting for proof.
+        const outstanding = pending.current;
+        if (outstanding?.opened === opened && outstanding.until > Date.now()) {
+          timer = setTimeout(schedule, outstanding.until - Date.now());
+          return;
+        }
+        onExpiry(opened);
         return;
       }
       if (!warned && remaining <= warningMs) {
@@ -48,7 +173,22 @@ export function useSearchExpiry(
       window.removeEventListener("pageshow", schedule);
       window.removeEventListener("focus", schedule);
     };
-  }, [deadline]);
+  }, [deadline, opened]);
 
-  return deadline !== undefined && warnedAt === deadline;
+  if (!opened || deadline === undefined) return undefined;
+  const success = warnedAt !== deadline && extended === opened;
+  if (warnedAt !== deadline && !success) return undefined;
+  const pendingAction = success || !canExtend(opened, allowed, waiting);
+  return {
+    keep:
+      opened.extensions !== undefined
+        ? () => {
+            if (!pendingAction) start(opened);
+          }
+        : undefined,
+    pending: pendingAction,
+    extended: success,
+    refused: refused === opened,
+    failed: failed === opened,
+  };
 }

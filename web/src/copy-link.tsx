@@ -14,10 +14,10 @@ export function topicLink(source: SearchMessage, reply?: SearchMessage) {
     bringsHelp(source, reply)
   )
     return null;
-  return <CopyLink question={source.text} />;
+  return <CopyButton question={source.text} />;
 }
 
-function selectAll(field: HTMLInputElement | null) {
+function selectAll(field: HTMLInputElement | HTMLTextAreaElement | null) {
   field?.focus();
   field?.select();
 }
@@ -49,33 +49,57 @@ function Preview({
       {omitted.length > 0 && (
         <p>{m.linkOmissions(omitted.join(m.listSeparator))}</p>
       )}
-      <button type="button" disabled={pending} onClick={() => void copy(text)}>
+      <button
+        type="button"
+        disabled={pending}
+        onClick={() => void copy(linkToSearch(text))}
+      >
         {m.copyDraft}
       </button>
     </div>
   );
 }
 
-/** Both links put a question into somebody else's search box. */
-export function CopyLink({
+function CopyFallback({
+  value,
+  multiline,
+}: {
+  value: string;
+  multiline: boolean;
+}) {
+  const m = useMessages();
+  return (
+    <label>
+      {multiline ? m.copySummaryByHand : m.copyLinkByHand}
+      {multiline ? (
+        <textarea ref={selectAll} readOnly value={value} rows={5} />
+      ) : (
+        <input ref={selectAll} readOnly value={value} />
+      )}
+    </label>
+  );
+}
+
+export function CopyButton({
   question,
   current,
+  summary,
 }: {
   question?: string;
   current?: TurnResult;
+  summary?: string;
 }) {
   const m = useMessages();
   const [preview, setPreview] = useState(false);
   const [outcome, setOutcome] = useState<"pending" | "copied" | "refused">();
-  const [link, setLink] = useState("");
+  const [value, setValue] = useState("");
   const pending = outcome === "pending";
 
   async function copy(text: string) {
-    const address = linkToSearch(text);
-    setLink(address);
+    setValue(text);
     setOutcome("pending");
     try {
-      await navigator.clipboard.writeText(address);
+      await navigator.clipboard.writeText(text);
       setOutcome("copied");
     } catch {
       // A browser can refuse, for example inside another app.
@@ -85,13 +109,13 @@ export function CopyLink({
 
   return (
     <div className="copy-link">
-      {question && (
+      {(question || summary) && (
         <button
           type="button"
           disabled={pending}
-          onClick={() => void copy(question)}
+          onClick={() => void copy(summary ?? linkToSearch(question ?? ""))}
         >
-          {m.copyLink}
+          {summary ? m.copySummary : m.copyLink}
         </button>
       )}
       {current && (
@@ -111,12 +135,11 @@ export function CopyLink({
         <Preview result={current} copy={copy} pending={pending} />
       )}
       {/* A screen reader reads what changes in it, so it comes empty first. */}
-      <span aria-live="polite">{outcome === "copied" && m.linkCopied}</span>
+      <span aria-live="polite">
+        {outcome === "copied" && (summary ? m.codeCopied : m.linkCopied)}
+      </span>
       {outcome === "refused" && (
-        <label>
-          {m.copyLinkByHand}
-          <input ref={selectAll} readOnly value={link} />
-        </label>
+        <CopyFallback value={value} multiline={Boolean(summary)} />
       )}
     </div>
   );

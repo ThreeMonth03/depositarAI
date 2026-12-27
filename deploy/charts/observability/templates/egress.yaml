@@ -131,7 +131,7 @@ spec:
     - to:
         - namespaceSelector:
             matchLabels:
-              kubernetes.io/metadata.name: {{ default .Release.Namespace .Values.productNamespace | quote }}
+              kubernetes.io/metadata.name: {{ .Values.productNamespace | quote }}
           podSelector:
             matchLabels:
               app.kubernetes.io/component: conversation-api

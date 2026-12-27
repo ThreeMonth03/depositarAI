@@ -208,8 +208,7 @@ class RuntimeDependencyTests(unittest.TestCase):
         self.assertNotIn("--mount", production)
         self.assertNotIn("--only-group api-test", runtime + production)
         self.assertIn("python -m pip uninstall -y pip", production)
-        # The image takes files from the stage "sources" alone, and this one
-        # takes only the package.
+        # Only the package enters the API.
         self.assertEqual(["src/depositarai/"], copy_sources(sources))
         self.assertEqual([], copy_sources(runtime))
         copies = re.findall(r"^COPY .*", runtime + production, re.M)

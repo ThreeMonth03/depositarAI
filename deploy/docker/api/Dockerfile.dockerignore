@@ -11,6 +11,7 @@
 !src/depositarai/words/en/language.toml
 !src/depositarai/words/en/licence.toml
 !src/depositarai/words/en/period.toml
+!src/depositarai/words/en/stopwords.txt
 !src/depositarai/words/zh-TW/file_access.toml
 !src/depositarai/words/zh-TW/format.toml
 !src/depositarai/words/zh-TW/language.toml

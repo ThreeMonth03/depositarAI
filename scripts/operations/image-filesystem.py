@@ -16,13 +16,36 @@ def _usage(path: Path) -> tuple[float, os.statvfs_result]:
     return 100 * (fs.f_blocks - fs.f_bavail) / fs.f_blocks, fs
 
 
+RESERVE = 12_000_000_000
+
+
+def _room(fs: os.statvfs_result):
+    # One release, with usage strictly below 80%.
+    return (fs.f_bavail - fs.f_blocks // 5) * fs.f_frsize
+
+
+def preview(path: Path):
+    print(
+        f"Uncached images need {RESERVE // 10**9} GB. "
+        "Keep the image disk below 80% used."
+    )
+    try:
+        percent, fs = _usage(path)
+    except (OSError, ValueError):
+        print("The image disk could not be measured.")
+        return
+    print(f"Image disk in use: {percent:.2f}%.")
+    missing = RESERVE + 1 - _room(fs)
+    if missing > 0:
+        print(f"Extra space needed before pulling images (bytes): {missing}")
+    else:
+        print("The image disk has room for the download.")
+
+
 def check(path: Path, *, reserve: bool = False) -> int:
     try:
         percent, fs = _usage(path)
-        # One release (release.md), with usage strictly below 80%.
-        blocks = fs.f_bavail - fs.f_blocks // 5
-        missing = (12_000_000_000 if reserve else 0) + 1
-        missing -= blocks * fs.f_frsize
+        missing = (RESERVE if reserve else 0) + 1 - _room(fs)
     except (OSError, ValueError) as error:
         print(f"Cannot measure image filesystem: {error}", file=sys.stderr)
         return 1
@@ -41,7 +64,9 @@ def check(path: Path, *, reserve: bool = False) -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("check", "guard", "reserve"))
+    parser.add_argument(
+        "action", choices=("check", "guard", "reserve", "preview")
+    )
     parser.add_argument("path", type=Path)
     parser.add_argument("command", nargs=argparse.REMAINDER)
     args = parser.parse_args()
@@ -57,6 +82,9 @@ def main() -> int:
             return 1
     if args.command:
         parser.error("only guard takes a release command")
+    if args.action == "preview":
+        preview(args.path)
+        return 0
     return check(args.path, reserve=args.action == "reserve")
 
 

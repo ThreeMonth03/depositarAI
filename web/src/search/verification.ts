@@ -1,3 +1,4 @@
+import { consentVersion } from "../api/endpoints";
 import limits from "../generated/limits";
 import { getLocale, getRequestedLocale } from "../locale";
 
@@ -7,8 +8,17 @@ const replayKeyPrefix = "depositar.verification.replay.";
 const cooldownMs = 10 * 60 * 1000;
 const replayWindowMs = limits.resendMinutes * 60 * 1000;
 
-type Search = { query: string; agent?: string; followUp?: string };
-export type PendingQuery = Search & { id: string; leftAt: number };
+type Search = {
+  query: string;
+  agent?: string;
+  followUp?: string;
+  capture?: boolean;
+};
+export type PendingQuery = Search & {
+  id: string;
+  leftAt: number;
+  capture: boolean;
+};
 type PendingDraft = { draft: string; agent?: string };
 
 function redirectedRecently() {
@@ -34,7 +44,13 @@ export function startVerification(
     const leftAt = Date.now();
     const pending =
       text && "query" in text
-        ? { ...text, id: crypto.randomUUID(), leftAt }
+        ? {
+            ...text,
+            capture: text.capture === true,
+            consentVersion: text.capture ? consentVersion : undefined,
+            id: crypto.randomUUID(),
+            leftAt,
+          }
         : text;
     if (pending) sessionStorage.setItem(textKey, JSON.stringify(pending));
     // Start the cooldown after saving any pending text.
@@ -68,7 +84,9 @@ export function takeVerificationText(): PendingQuery | PendingDraft | null {
     if (!stored) return null;
     sessionStorage.removeItem(textKey);
     try {
-      const pending: Partial<PendingQuery & PendingDraft> = JSON.parse(stored);
+      const pending: Partial<
+        PendingQuery & PendingDraft & { consentVersion: string }
+      > = JSON.parse(stored);
       if (typeof pending?.draft === "string")
         return { draft: pending.draft, agent: pending.agent };
       if (
@@ -79,6 +97,9 @@ export function takeVerificationText(): PendingQuery | PendingDraft | null {
       )
         return {
           query: pending.query,
+          capture:
+            pending.capture === true &&
+            pending.consentVersion === consentVersion,
           agent: pending.agent,
           followUp:
             typeof pending.followUp === "string" ? pending.followUp : undefined,

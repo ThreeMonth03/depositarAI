@@ -11,7 +11,7 @@ the conversation, so the browser sends only a token and a number:
 | `POST /api/turn` | Searches, or changes one condition |
 | `POST /api/overview` | Gets the summary of the last search |
 | `GET /api/session` | Asks what became of a search when the connection broke |
-| `PATCH /api/session` | Stops [sharing the search](logs.md#shared-searches) |
+| `PATCH /api/session` | Extends the search or stops [sharing it](logs.md#shared-searches) |
 | `DELETE /api/session` | Ends the conversation |
 
 To try it, start the example site. It prints its address:
@@ -36,6 +36,11 @@ with httpx.Client(base_url=site, headers={"Origin": site}, timeout=60) as page:
 For a shared search, send the `consent_version` of the words the visitor read. The
 policy lists the accepted `consent_versions`. The reply gives the `shared_search_id`
 for deletion. A `network_limit` stops sharing for this search.
+
+For extensions, send `Accept: application/json; depositar-session=2` when starting or
+resuming. If the reply or its `resume` includes `extensions`, send that count in a PATCH,
+for example `{"extensions": 0}`. The reply gives the new count and seconds left in
+`extension`. Repeat the same count after a lost reply. See [limits](limits.md#open-conversations).
 
 On a message or edit, send the page language in `locale` (`en` or `zh-TW`).
 
@@ -70,7 +75,7 @@ which is `v2:0:` and 32 random characters from 0–9 and a–f. The 0 is the `ve
 
 | Reply | Meaning |
 | --- | --- |
-| The reply of the search | It has ended. The site keeps the reply for ten minutes. |
+| The reply of the search | The turn ended. The site keeps the reply for up to ten minutes, at most until the search expires. |
 | `{"status": "committed", "version": 1}` | It has ended. The reply expired, a dataset was withdrawn, or the catalog or withdrawal list changed since a count. Go on with this `version`. |
 | `{"status": "failed"}` with `trace` | It has started and failed. |
 | 204 without a body | It never started. |

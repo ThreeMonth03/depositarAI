@@ -134,6 +134,9 @@ class MemorySink:
         self.reservations.add(test_id)
         return "ready"
 
+    def extend_reservation(self, test_id, _expires):
+        assert test_id in self.reservations
+
     def release_reservation(self, test_id):
         self.reservations.discard(test_id)
 
@@ -1037,7 +1040,10 @@ class ConsentedWebsiteTests(unittest.TestCase):
         identifier = value["trace"]["shared_search_id"]
         response = self.turn(client, headers, query=query)
         self.assertEqual(200, response.status_code)
-        self.assertNotIn(translation, response.text)
+        reply = response.json()
+        words = reply["result"].pop("search_words")
+        self.assertEqual(translation, words["translation"])
+        self.assertNotIn(translation, json.dumps(reply, ensure_ascii=False))
         self.assertNotIn(RERANK_REPLAY_FIELD, response.text)
         self._wait_trace_status(client, headers, "capture_status", "captured")
         self._assert_translation_trace(store, identifier, query, translation)

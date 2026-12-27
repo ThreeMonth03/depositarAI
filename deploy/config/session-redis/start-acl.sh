@@ -21,6 +21,6 @@ digest=${digest%% *}
 # A name from ZRANGE is enough to read or end a session. The website lists the
 # sessions of one visitor, and must never list those of all.
 printf 'user default off resetpass ~depositar:session:* -@all +set +del +zadd +zrem +zremrangebyscore +pexpireat +lpush +rpop
-user sessions on #%s ~depositar:session:* -@all +auth +ping +eval +get +set +del +time +zadd +zrem +zcard +zremrangebyscore +pexpireat +pttl +llen +lpush +rpop (%%R~depositar:session:owner:* +zrange)
+user sessions on #%s ~depositar:session:* -@all +auth +ping +eval +get +set +del +time +zadd +zrem +zcard +zcount +zscore +zremrangebyscore +pexpireat +pttl +llen +lpush +rpop (%%R~depositar:session:owner:* +zrange)
 ' "$digest" > /tmp/users.acl
 unset password digest

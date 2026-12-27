@@ -59,7 +59,7 @@ MODULES = {
     ),
     "request": (
         "depositarai.operations.deployment.request",
-        "find a request in JSON logs on stdin",
+        "find a request in JSON logs on stdin or in the site’s Pods",
     ),
     "visitor-data": (
         "depositarai.operations.deployment.release.visitor_data",

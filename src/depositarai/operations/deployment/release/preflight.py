@@ -490,7 +490,7 @@ def release_tls_preflight(
     if args.private_refusal is not None:
         parser.error("--release-tls does not take --private-refusal")
 
-    def get_resource(kind: str, name: str):
+    def get_resource(kind: str, name: str | None = None):
         result = subprocess.run(
             [
                 "kubectl",
@@ -500,7 +500,7 @@ def release_tls_preflight(
                 args.namespace,
                 "get",
                 kind,
-                name,
+                *([name] if name else []),
                 "-o",
                 "json",
             ],
@@ -519,7 +519,8 @@ def release_tls_preflight(
             report = _slot_refusal()
         else:
             report = certificate_check.inspect(
-                workloads, lambda name: get_resource("secret", name)
+                workloads,
+                lambda name: get_resource("secret", name),
             )
     except (OSError, TypeError, ValueError, KeyError, RecursionError):
         report = {"status": "blocked", "code": "k3s_tls_release_input_invalid"}

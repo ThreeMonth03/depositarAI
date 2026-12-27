@@ -3,7 +3,47 @@ import { expect, test } from "@playwright/test";
 
 import type { Reply } from "../src/api/endpoints";
 import { searchEnded } from "./ask";
-import { fixture, reply, results } from "./english-fixture";
+import {
+  fixture,
+  reply,
+  results,
+  search as askForData,
+} from "./english-fixture";
+
+test("search words open over the results without moving them", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await fixture(page, (route) =>
+    reply(route, {
+      ...results({ applied_conditions: null }),
+      search_words: {
+        your_words: "river study",
+        translation: "河川調查",
+        also_looked_for: ["stream survey"],
+        preferred_place: [],
+        translation_unavailable: false,
+        missing_phrases: ["river study"],
+      },
+    }),
+  );
+  await page.goto("/?lang=en");
+  await askForData(page, '"river study"');
+  await searchEnded(page);
+  const toggle = page.getByText("Search words", { exact: true });
+  const card = page.locator(".result-card").first();
+  const words = page.getByText("stream survey", { exact: true });
+  await expect(page.getByText(/No title or description/)).toBeVisible();
+  await expect(words).toBeHidden();
+  await toggle.scrollIntoViewIfNeeded();
+  const before = await card.boundingBox();
+  await toggle.press("Enter");
+  await expect(words).toBeVisible();
+  await expect(page.getByText("河川調查", { exact: true })).toBeVisible();
+  expect(await card.boundingBox()).toEqual(before);
+  await toggle.press("Escape");
+  await expect(words).toBeHidden();
+});
 
 for (const width of [360, 1280]) {
   for (const method of ["mouse", "keyboard"]) {

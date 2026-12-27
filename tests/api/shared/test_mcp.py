@@ -208,6 +208,14 @@ def test_a_refusal_without_our_number_gives_its_reason(exchange, number):
     assert len(sent) == 1
 
 
+def test_foreign_http_error_does_not_trigger_a_handshake(exchange):
+    said = {"code": -32020, "message": "other"}
+    address, sent = exchange(reply({"id": "2", "error": said}, 400))
+    with pytest.raises(mcp.McpError, match="HTTP 400"):
+        ask(address)
+    assert len(sent) == 1
+
+
 def test_a_result_without_our_number_is_no_result(exchange):
     address, _ = exchange(reply({"id": None, "result": DONE}))
     with pytest.raises(mcp.McpError, match="no MCP server"):
@@ -266,6 +274,79 @@ def test_a_cached_old_server_can_name_a_new_revision(exchange):
         "initialize",
         "tools/call",
     ]
+
+
+@pytest.mark.parametrize("old", [False, True])
+def test_reply_finishes_an_open_event_stream(monkeypatch, old):
+    address = "https://example.org/mcp"
+    if old:
+        mcp_2025.OLD.add(address)
+
+    def open_stream(self, request, timeout):
+        if request.method == "DELETE":
+            return response(204, [])
+        method = json.loads(request.data)["method"]
+        if method == "notifications/initialized":
+            return response(202, [b""])
+        number = 0 if method == "initialize" else 1
+        parts = [
+            b'data: {"id":9,"result":{}}\r\n\r\n',
+            b'data: {"id":' + str(number).encode() + b",\r",
+            b'\ndata: "result":{"tools":[]}}\r\n\r\n',
+        ]
+        return response(200, parts)
+
+    def response(status, parts):
+        def read(size):
+            if not parts:
+                raise TimeoutError
+            return parts.pop(0)
+
+        return SimpleNamespace(
+            code=status,
+            headers={"Content-Type": "text/event-stream; charset=utf-8"},
+            geturl=lambda: address,
+            read1=read,
+            close=lambda: None,
+        )
+
+    monkeypatch.setattr(mcp.UrllibTransport, "_open", open_stream)
+    monkeypatch.setattr(
+        "depositarai.transport.http._set_read_timeout", lambda *args: None
+    )
+    assert ask(address) == {"tools": []}
+
+
+def test_only_the_first_event_can_have_a_bom():
+    answer = b'data: {"id":1,"result":{}}\r\n\r\n'
+    prefix = b"\xef\xbb\xbf"
+    stream = mcp._EventStream(1)
+    for part in (prefix[:1], prefix[1:], answer[:-2]):
+        assert not stream.done(part)
+    assert stream.done(answer[-2:])
+    assert stream.reply.result == {}
+    assert mcp._find_reply(prefix + answer, 1).result == {}
+    stream = mcp._EventStream(1)
+    assert not stream.done(b": comment\n\n" + prefix + answer)
+
+
+@pytest.mark.parametrize("foreign", ["2", "1", True, 1.0, 2, "server-error"])
+def test_foreign_errors_do_not_stop_the_next_answer(foreign):
+    error = json.dumps({"id": foreign, "error": {"code": -32602}})
+    data = f"data: {error}\n\ndata: {result(DONE)['body']}\n\n".encode()
+    stream = mcp._EventStream(1)
+    assert stream.done(data)
+    assert stream.reply.result == DONE
+    assert mcp._find_reply(data, 1).result == DONE
+
+
+@pytest.mark.parametrize("fields", [{}, {"id": None}])
+def test_unnumbered_error_is_a_refusal(fields):
+    error = json.dumps({**fields, "error": {"code": -32700}})
+    data = f"data: {error}\n\n".encode()
+    stream = mcp._EventStream(1)
+    assert stream.done(data)
+    assert stream.reply.error.code == -32700
 
 
 def test_a_stream_skips_other_ids_including_errors(exchange):

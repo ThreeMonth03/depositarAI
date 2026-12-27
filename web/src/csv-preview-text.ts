@@ -26,14 +26,17 @@ export function firstNames(file: CsvResourceContext, m: Messages) {
 }
 
 export function columnPreview(file: CsvResourceContext, m: Messages) {
-  const { csv_layout: layout, columns } = file;
+  const { csv_layout: layout, columns, matching_columns = [] } = file;
   const shown = m.namesShown(columns.length);
-  if (!layout) return { count: shown, names: columns };
+  if (!layout)
+    return { count: shown, names: columns, matches: matching_columns };
 
   const { positions, column_count: total } = layout;
   const names: string[] = [];
+  const matches: number[] = [];
   columns.forEach((column, index) => {
     if (positions[index] > (positions[index - 1] ?? 0) + 1) names.push("…");
+    if (matching_columns.includes(index)) matches.push(names.length);
     names.push(column);
   });
   if (positions.at(-1) !== total) names.push("…");
@@ -41,6 +44,7 @@ export function columnPreview(file: CsvResourceContext, m: Messages) {
   return {
     count: total === columns.length ? count : count + " · " + shown,
     names,
+    matches,
   };
 }
 

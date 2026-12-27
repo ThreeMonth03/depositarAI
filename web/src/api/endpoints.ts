@@ -90,6 +90,24 @@ export async function reportInteraction(
   );
 }
 
+// A previous server ignores this preference and omits the extension count.
+export async function requestSession(
+  signal: AbortSignal,
+  choice: object | undefined,
+  token?: string,
+): Promise<unknown> {
+  const response = await fetchApi(
+    "/api/session",
+    choice,
+    token,
+    token ? "GET" : "POST",
+    10_000,
+    { Accept: "application/json; depositar-session=2" },
+    signal,
+  );
+  return response.json();
+}
+
 export async function requestAccess(): Promise<Access> {
   const response = await fetchApi(
     "/api/access",

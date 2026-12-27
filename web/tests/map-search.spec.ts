@@ -189,6 +189,89 @@ for (const state of ["complete", "interactive", "saving data"])
     expect(errors).toEqual([]);
   });
 
+for (const catalog of ["Taiwan", "world", "France"])
+  for (const step of ["opening", "resizing"])
+    test(`the first ${catalog} view shows the catalog after ${step}`, async ({
+      page,
+    }) => {
+      const resized = step === "resizing";
+      await page.setViewportSize({
+        width: resized ? 680 : 1280,
+        height: resized ? 900 : 620,
+      });
+      if (catalog !== "Taiwan") {
+        if (catalog === "France")
+          await page.route("**/?lang=zh-TW", async (route) => {
+            const response = await route.fetch();
+            const body = (await response.text()).replace(
+              "</head>",
+              '<meta name="site" data-key="map" ' +
+                'content="[-5.2,41.3,9.6,51.1]"></head>',
+            );
+            await route.fulfill({ response, body });
+          });
+        await fixture(page, (route) => reply(route, results({})));
+        await page.route("**/api/access", (route) =>
+          route.fulfill({
+            json: {
+              ...privateAccess,
+              site: {
+                address: "https://example.test",
+                name: { zh: "資料", en: "Data" },
+                title: "Search",
+              },
+            },
+          }),
+        );
+      }
+      await page.goto("/?lang=zh-TW");
+      await query(page, "地圖土壤樣本");
+      await showFilters(page);
+      await area(page).click();
+      const visible = panel(page).getByRole("button", {
+        name: "使用目前顯示的範圍",
+      });
+      await expect(visible).toBeEnabled();
+      if (resized) {
+        await page.setViewportSize({ width: 1280, height: 620 });
+        await expect(map(page)).toHaveCSS("height", "224px");
+        await page.evaluate(
+          () => new Promise((done) => requestAnimationFrame(() => done(null))),
+        );
+      }
+      if (catalog !== "Taiwan") {
+        const canvas = map(page);
+        await expect
+          .poll(() =>
+            canvas.locator(".map-land").evaluateAll((paths) => {
+              const box = paths[0]
+                ?.closest(".map-canvas")
+                ?.getBoundingClientRect();
+              if (!box) return 0;
+              return paths.filter((path) => {
+                const land = path.getBoundingClientRect();
+                return (
+                  land.width > 0 &&
+                  land.height > 0 &&
+                  land.left < box.right &&
+                  land.right > box.left &&
+                  land.top < box.bottom &&
+                  land.bottom > box.top
+                );
+              }).length;
+            }),
+          )
+          .toBeGreaterThan(catalog === "world" ? 20 : 0);
+        await visible.click();
+        await expect(panel(page).getByRole("alert")).toBeVisible();
+        return;
+      }
+      await visible.click();
+      await expect(panel(page).getByRole("alert")).toHaveCount(0);
+      await expect(map(page).locator(".map-selection")).toBeVisible();
+      await expect(apply(page)).toBeEnabled();
+    });
+
 test("the keyboard can preview the visible area and hear the counts", async ({
   page,
 }) => {

@@ -35,7 +35,7 @@ from depositarai.api.shared.admission import (
     Busy,
     ConcurrencyLimit,
     FairQueue,
-    ScoreSession,
+    ScoreCacheSessionKey,
 )
 from depositarai.api.shared.backend import BackendFailure, LocalBackend
 from depositarai.api.shared.catalog import public_keys, withdrawals
@@ -85,6 +85,8 @@ from depositarai.transport.version import (
     OVERVIEW_FIELDS_VERSION,
     PLACE_CHOICES_VERSION,
     REMOVAL_OFFERS_VERSION,
+    RESULT_NOTE_VERSION,
+    SEARCH_WORDS_VERSION,
     TURN_LOCALE_VERSION,
 )
 
@@ -132,6 +134,10 @@ def error_response(status: int, request_id: str, retry_after: int = 2):
 
 def _downgrade_turn(data: dict[str, Any], version: int):
     search = data.get("search") or {}
+    if version < RESULT_NOTE_VERSION:
+        data.pop("result_note", None)
+    if version < SEARCH_WORDS_VERSION:
+        data.pop("search_words", None)
     # Older readers only know the two short-list suggestions.
     if version < REMOVAL_OFFERS_VERSION and not search.get("cards"):
         search.pop("filter_suggestions", None)
@@ -278,13 +284,15 @@ def _fit_card_details(
     return available
 
 
-def score_session(request: Request, key: str | None) -> ScoreSession | None:
+def score_session(
+    request: Request, key: str | None
+) -> ScoreCacheSessionKey | None:
     expiry = request.headers.get(SESSION_EXPIRY_HEADER)
     if expiry is None:
         return None
     if key is None or re.fullmatch(r"[0-9]{1,13}", expiry) is None:
         raise ValueError("invalid session expiry")
-    session = ScoreSession(key, int(expiry))
+    session = ScoreCacheSessionKey(key, int(expiry))
     # A small wall-clock difference can exist across an authenticated hop.
     if 0 < session.seconds_left() <= SESSION_TTL_SECONDS + 5:
         return session
@@ -544,6 +552,7 @@ def _respond(
             data.pop("output_language", None)
             for sentence in data["sentences"]:
                 sentence.pop("field", None)
+                sentence.pop("resource_id", None)
     response = Response(
         data, status=503 if value.status == "unavailable" else 200
     )
@@ -601,7 +610,7 @@ class Turn(PrivateView):
         self,
         payload: TurnRequest | ConditionEditRequest,
         request_id: str,
-        keys: tuple[str | None, str | None, ScoreSession | None],
+        keys: tuple[str | None, str | None, ScoreCacheSessionKey | None],
     ):
         engine = self.engine
         assert engine is not None

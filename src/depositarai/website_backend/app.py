@@ -46,7 +46,6 @@ from depositarai.http_server.views import APIView
 from depositarai.query_text import message_refusal
 from depositarai.trace.contract import (
     CaptureChoice,
-    WithdrawChoice,
 )
 from depositarai.trace.limits import TraceLimits
 from depositarai.trace.worker import TraceSink
@@ -71,6 +70,7 @@ from .public_reply import (
 from .session_limits import MAX_QUESTIONS
 from .session_status import (
     add_turn_metadata,
+    change_session,
     read_attempt,
     session_status,
     session_token,
@@ -153,6 +153,8 @@ class WebsiteView(APIView):
             return "error"
         shape = self.public_reply[request.method]
         data: Any = response.data
+        if shape == "sessionStatus" and "extension" in data:
+            return "extension"
         if shape == "sessionStatus" and "result" in data:
             return "turn"
         if shape == "sessionStatus" and "version" in data:
@@ -533,6 +535,7 @@ def _session_view(
             reply = {
                 "token": token,
                 "version": 0,
+                "extensions": 0,
                 "expires_in": store.ttl,
                 "max_turns": store.max_turns,
                 "trace": trace.status(
@@ -546,11 +549,7 @@ def _session_view(
             return Response(reply)
 
         async def patch(self, request: Request):
-            WithdrawChoice.model_validate(request.data)
-            session = await backend(request).read(
-                session_token(request), request.scope["state"]["owner"]
-            )
-            return Response({"trace": trace.withdraw(session)})
+            return await change_session(request, backend(request), trace)
 
         async def delete(self, request: Request):
             return await _reset_session(request, backend(request), trace)

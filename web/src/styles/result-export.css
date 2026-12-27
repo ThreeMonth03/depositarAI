@@ -1,0 +1,60 @@
+.result-export {
+  position: relative;
+}
+
+.result-export > summary {
+  list-style: none;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  color: var(--ink);
+  background: var(--surface);
+}
+
+.result-export > summary::-webkit-details-marker {
+  display: none;
+}
+
+.result-export > summary:hover,
+.result-export[open] > summary {
+  background: var(--tint);
+}
+
+.export-actions {
+  position: absolute;
+  z-index: 1;
+  inset-inline-end: 0;
+  width: max-content;
+  max-width: calc(100vw - 2 * var(--gutter));
+  min-width: 8rem;
+  margin-block-start: var(--space-1);
+  padding: var(--space-1);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.export-actions button {
+  display: block;
+  width: 100%;
+  min-height: var(--target);
+  padding-inline: var(--space-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: var(--ink);
+  background: transparent;
+  text-align: start;
+}
+
+.export-actions button:hover:not(:disabled) {
+  background: var(--tint);
+}
+
+.result-export p {
+  width: 12rem;
+  margin: 0;
+  padding: var(--space-2);
+  color: var(--error-ink);
+  white-space: normal;
+}

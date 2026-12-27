@@ -5,9 +5,9 @@ from types import SimpleNamespace
 import pytest
 
 from depositarai.api.shared import admission, session_cache
-from depositarai.api.shared.admission import ScoreSession
+from depositarai.api.shared.admission import ScoreCacheSessionKey
 
-A, B, C = (ScoreSession(key, 60_000) for key in "abc")
+A, B, C = (ScoreCacheSessionKey(key, 60_000) for key in "abc")
 
 
 class Clock:
@@ -51,7 +51,7 @@ def keep(cache, session, value, kind="score"):
 
 def test_a_value_ends_with_its_session(clock):
     cache = session_cache.SessionCache()
-    late = ScoreSession("late", 90_000)
+    late = ScoreCacheSessionKey("late", 90_000)
     for session in (A, late):
         keep(cache, session, "kept")
         keep(cache, session, "translated", "translation")

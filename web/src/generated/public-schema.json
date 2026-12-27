@@ -1843,6 +1843,41 @@
       "title": "PublicErrorCode",
       "type": "object"
     },
+    "PublicExtension": {
+      "additionalProperties": false,
+      "properties": {
+        "extensions": {
+          "maximum": 5,
+          "minimum": 1,
+          "title": "Extensions",
+          "type": "integer"
+        },
+        "expires_in": {
+          "exclusiveMinimum": 0,
+          "title": "Expires In",
+          "type": "number"
+        }
+      },
+      "required": [
+        "extensions",
+        "expires_in"
+      ],
+      "title": "PublicExtension",
+      "type": "object"
+    },
+    "PublicExtensionReply": {
+      "additionalProperties": false,
+      "properties": {
+        "extension": {
+          "$ref": "#/$defs/PublicExtension"
+        }
+      },
+      "required": [
+        "extension"
+      ],
+      "title": "PublicExtensionReply",
+      "type": "object"
+    },
     "PublicFacet": {
       "additionalProperties": false,
       "properties": {
@@ -2353,6 +2388,11 @@
           "title": "Field",
           "type": "string"
         },
+        "resource_id": {
+          "pattern": "^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$",
+          "title": "Resource Id",
+          "type": "string"
+        },
         "text": {
           "maxLength": 400,
           "minLength": 1,
@@ -2501,6 +2541,12 @@
     "PublicResume": {
       "additionalProperties": false,
       "properties": {
+        "extensions": {
+          "maximum": 5,
+          "minimum": 0,
+          "title": "Extensions",
+          "type": "integer"
+        },
         "version": {
           "maximum": 20,
           "minimum": 1,
@@ -2692,6 +2738,11 @@
     "PublicSession": {
       "additionalProperties": false,
       "properties": {
+        "extensions": {
+          "const": 0,
+          "title": "Extensions",
+          "type": "integer"
+        },
         "token": {
           "pattern": "^[A-Za-z0-9_-]+$",
           "title": "Token",
@@ -3242,6 +3293,9 @@
             }
           ]
         },
+        "search_words": {
+          "$ref": "#/$defs/SearchWords"
+        },
         "timing_ms": {
           "$ref": "#/$defs/PublicTiming"
         },
@@ -3273,6 +3327,13 @@
           },
           "title": "Notices",
           "type": "array"
+        },
+        "result_note": {
+          "maxLength": 500,
+          "minLength": 1,
+          "pattern": "^\\S(?:[^\\r\\n\\x0b\\x0c\\x1c-\\x1e\\x85\\u2028\\u2029]*\\S)?$",
+          "title": "Result Note",
+          "type": "string"
         },
         "followup_notice": {
           "anyOf": [
@@ -3424,6 +3485,75 @@
         "endpoints"
       ],
       "title": "SearchTime",
+      "type": "object"
+    },
+    "SearchWords": {
+      "additionalProperties": false,
+      "description": "Public parts of the forms used for candidate retrieval.",
+      "properties": {
+        "your_words": {
+          "maxLength": 512,
+          "minLength": 1,
+          "title": "Your Words",
+          "type": "string"
+        },
+        "translation": {
+          "anyOf": [
+            {
+              "maxLength": 512,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Translation"
+        },
+        "also_looked_for": {
+          "items": {
+            "maxLength": 512,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 3,
+          "title": "Also Looked For",
+          "type": "array"
+        },
+        "preferred_place": {
+          "items": {
+            "maxLength": 512,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 4,
+          "title": "Preferred Place",
+          "type": "array"
+        },
+        "translation_unavailable": {
+          "title": "Translation Unavailable",
+          "type": "boolean"
+        },
+        "missing_phrases": {
+          "items": {
+            "maxLength": 512,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 170,
+          "title": "Missing Phrases",
+          "type": "array"
+        }
+      },
+      "required": [
+        "your_words",
+        "translation",
+        "also_looked_for",
+        "preferred_place",
+        "translation_unavailable",
+        "missing_phrases"
+      ],
+      "title": "SearchWords",
       "type": "object"
     },
     "Table": {
@@ -3613,6 +3743,9 @@
     },
     {
       "$ref": "#/$defs/PublicSessionStatus"
+    },
+    {
+      "$ref": "#/$defs/PublicExtensionReply"
     },
     {
       "$ref": "#/$defs/PublicCommittedTurn"

@@ -1,7 +1,7 @@
 {
   "uid": "depositarai-defenses",
   "title": "Defenses by layer",
-  "description": "Counts over the selected window ending at the dashboard time. Edge and entry aggregates update once per minute.",
+  "description": "Counts by defense event, including passed challenges. The edge and gateway report cumulative counts once a minute. Panels show changes over the selected window.",
   "schemaVersion": 41,
   "timezone": "utc",
   "time": {"from":"now-24h","to":"now"},
@@ -24,8 +24,8 @@
     {
       "id": 2,
       "type": "stat",
-      "title": "Quota and rate denials",
-      "description": "Entry quota scopes are individual visitor, network and global site. Nginx reports one combined count for its local address and site limits. Fair admission distinguishes visitor and network. Those denials are included in the busy outcomes when the BFF returns 429.",
+      "title": "Quota and rate denials by layer",
+      "description": "The website counts conversation limits. The gateway counts limits per visitor, network and site. Nginx reports one combined count for its local address and site limits. Fair admission distinguishes visitor and network. Those denials are included in the busy outcomes when the BFF returns 429.",
       "datasource": {"type":"prometheus","uid":"observability-metrics"},
       "gridPos": {"h":6,"w":12,"x":12,"y":0},
       "fieldConfig": {"defaults":{"unit":"suffix: requests","decimals":0},"overrides":[]},

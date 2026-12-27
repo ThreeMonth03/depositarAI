@@ -85,7 +85,7 @@ def workload(items, role):
     (pod,) = (
         item["spec"]["template"]["spec"]
         for item in items
-        if item["kind"] == "StatefulSet"
+        if item["kind"] in ("StatefulSet", "Deployment")
         and item["metadata"]["name"] == f"fixture-obs-{role}"
     )
     (container,) = (
@@ -330,6 +330,60 @@ def test_log_collection_follows_both_product_names():
     )
 
 
+def test_monitoring_requires_an_explicit_site_namespace():
+    result = render("--set-string", "productNamespace=")
+    assert result.returncode != 0
+    assert "productNamespace" in result.stderr
+    result = render("--set-string", "productNamespace=depositarai-shadow")
+    assert result.returncode == 0, result.stderr
+    [records] = [
+        row
+        for row in kubernetes_yaml.objects(result.stdout)
+        if row["metadata"]["name"] == "monitoring-records"
+    ]
+    assert records["metadata"]["namespace"] == "depositarai-shadow"
+
+
+def test_alarm_upgrade_keeps_the_product_namespace():
+    for suffix in ("", ".zh-TW"):
+        check_upgrade(
+            ROOT / f"docs/guide/operations/alarms-by-e-mail{suffix}.md"
+        )
+
+
+def check_upgrade(page):
+    example = next(
+        block.split("\n", 1)[1]
+        for block in page.read_text().split("```")[1::2]
+        if "helm upgrade" in block
+    )
+    script = example.replace("helm upgrade", "helm template")
+    result = command(
+        "bash",
+        "-eu",
+        "-c",
+        script,
+        cwd=ROOT,
+        env={
+            **os.environ,
+            "OBS_RELEASE": "fixture",
+            "OBS_NAMESPACE": "monitoring",
+            "SITE_NAMESPACE": "library",
+            "OBS_SITE_VALUES": str(FIXTURE_VALUES),
+        },
+    )
+    assert result.returncode == 0, result.stderr
+    items = list(kubernetes_yaml.objects(result.stdout))
+    (records,) = (
+        row for row in items if row["metadata"]["name"] == "monitoring-records"
+    )
+    assert records["metadata"]["namespace"] == "library"
+    _, collector = workload(items, "alloy")
+    assert collector["env"] == [
+        {"name": "PRODUCT_NAMESPACE", "value": "library"}
+    ]
+
+
 class ReleaseNameTests(unittest.TestCase):
     def test_instance_labels_keep_the_release_name_as_text(self):
         for name in ("on", "2027"):
@@ -564,7 +618,7 @@ class ChartTests(unittest.TestCase):
         for value, message in cases:
             with self.subTest(value=value):
                 opts = (
-                    []
+                    ["--set-string", "productNamespace="]
                     if message == "productNamespace"
                     else [
                         "--set",
@@ -852,6 +906,40 @@ class ChartTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("Skipped: 0", result.stdout)
 
+    def test_local_volumes_match_the_four_monitoring_claims(self):
+        guide = (CHART / "README.md").read_text()
+        block = guide.split("```bash\n", 1)[1].split("```", 1)[0]
+        result = command(
+            "bash",
+            "-c",
+            block,
+            env={
+                **os.environ,
+                "OBS_RELEASE": "fixture",
+                "OBS_NAMESPACE": "monitoring",
+                "node": "example",
+            },
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        volumes = {
+            row["spec"]["claimRef"]["name"]: row["spec"]
+            for row in yaml.safe_load_all(result.stdout)
+        }
+        self.assertEqual(len(volumes), 4)
+        for item in self.items:
+            if item["kind"] != "StatefulSet":
+                continue
+            (claim,) = item["spec"]["volumeClaimTemplates"]
+            name = item["metadata"]["name"]
+            volume = volumes[f"data-{name}-0"]
+            self.assertEqual(
+                volume["capacity"], claim["spec"]["resources"]["requests"]
+            )
+            self.assertEqual(
+                volume["storageClassName"], claim["spec"]["storageClassName"]
+            )
+            self.assertEqual(volume["claimRef"]["namespace"], "monitoring")
+
     def test_layers_retention_pins_and_volume_caps(self):
         claims = {}
         for item in self.items:
@@ -976,6 +1064,20 @@ class ChartTests(unittest.TestCase):
         ):
             with self.subTest(option=option):
                 self.assertNotEqual(render("--set", option).returncode, 0)
+
+    def test_defense_events_and_model_deadlines_are_visible(self):
+        collector = self.files["config.alloy"]
+        self.assertIn("Cumulative count by defense event", collector)
+        defenses = json.loads(self.files["defenses.json"])
+        self.assertIn("passed", defenses["description"])
+        product = json.loads(self.files["product.json"])
+        (calls,) = (
+            panel
+            for panel in product["panels"]
+            if "depositar_model_age_seconds" in str(panel["targets"])
+        )
+        self.assertIn("deadline", calls["title"])
+        self.assertIn("depositar_model_limit_seconds", str(calls["targets"]))
 
     def test_dashboard_json_and_private_data_paths(self):
         for file in ("product.json", "country.json", "defenses.json"):
@@ -1116,7 +1218,7 @@ class ChartTests(unittest.TestCase):
                 self.assertIn("[${window}]", target["expr"])
 
     def test_optional_offline_configuration_validators(self):
-        environ = {**os.environ, "PRODUCT_NAMESPACE": "depositarai-shadow"}
+        environ = {**os.environ, "PRODUCT_NAMESPACE": "fixture-product"}
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             for name, content in self.files.items():

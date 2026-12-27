@@ -6,7 +6,7 @@ from dataclasses import KW_ONLY, dataclass, field
 from typing import TYPE_CHECKING, Any, Generic, Literal, TypeVar
 
 from depositarai.api.retrieval.engine import RetrievalEngine
-from depositarai.api.shared.admission import Busy, ScoreSession
+from depositarai.api.shared.admission import Busy, ScoreCacheSessionKey
 from depositarai.extension import MAX_REPLY_CHARS, List, Table, Text
 
 if TYPE_CHECKING:
@@ -39,7 +39,7 @@ class TurnContext(Generic[_Request]):
     retrieval: RetrievalEngine
     _request: _Request
     request_id: str
-    session: ScoreSession | None = None
+    session: ScoreCacheSessionKey | None = None
     capture_replay: bool = False
     _: KW_ONLY
     arrived: float
@@ -189,8 +189,8 @@ class TurnContext(Generic[_Request]):
     ) -> TurnResponse:
         """Build a reply that keeps the committed state by default.
 
-        For a line beside agent replies use followup_notice. Use notices
-        for details under About these results. See TurnResponse for fields.
+        For a line beside agent replies use followup_notice. Use result_note
+        below the summary and notices under About these results.
         """
         self.timing["total"] = _elapsed_ms(self.started)
         before = self.request.state

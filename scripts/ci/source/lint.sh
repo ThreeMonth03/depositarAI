@@ -47,7 +47,7 @@ observability=(helm lint --strict deploy/charts/observability)
 "${observability[@]}" --namespace depositarai-shadow --kube-version 1.34.0 \
   -f "$fixtures/observability/values.yaml"
 "${observability[@]}" --namespace depositarai-metrics --kube-version "$k3s_schema_version" \
-  -f deploy/k3s/values-metrics.yaml
+  -f deploy/k3s/values-metrics.yaml --set-string productNamespace=fixture-product
 "${observability[@]}" --namespace fixture-observability --kube-version "$k3s_schema_version" \
   -f deploy/k3s/values-observability.yaml -f "$fixtures/observability/values.yaml" \
   --set-string productNamespace=fixture-product

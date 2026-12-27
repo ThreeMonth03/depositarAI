@@ -50,18 +50,18 @@ def _bound_bundle(path: Path, manifest: str):
         return bundle
 
 
-def read_facet_metadata(settings: Settings):
+def read_facet_bundle(settings: Settings):
     """Read verified facet labels independently of the shared bundle lock."""
     # Startup has already verified the binding for public keys. A miss must
     # still allow an independent read without blocking required readers.
     key = (settings.bundle_path, settings.manifest_sha256)
     if (bundle := _cached.get(key)) is not None:
-        return bundle.condition_metadata
+        return bundle
     return CatalogBundle.load(
         key[0],
         expected_manifest_sha256=key[1],
         verify_membership=False,
-    ).condition_metadata
+    )
 
 
 def catalog_display_metadata(path: Path, manifest_sha256: str):

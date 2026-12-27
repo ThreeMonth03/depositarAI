@@ -34,7 +34,10 @@ from depositarai.api.conversation.wire.condition_edits import (
     SetCondition,
 )
 from depositarai.api.conversation.wire.public_replies import UNAVAILABLE
-from depositarai.api.conversation.wire.turn_replies import TurnResponse
+from depositarai.api.conversation.wire.turn_replies import (
+    SearchWords,
+    TurnResponse,
+)
 from depositarai.api.conversation.wire.types import SearchState
 from depositarai.api.retrieval.candidates import SearchHints
 from depositarai.api.retrieval.conditions import (
@@ -61,7 +64,12 @@ from depositarai.conditions.clock import normalize_context
 from depositarai.http_server.request_audit import log_diagnostic
 
 from .periods import browse_search
-from .ranking_text import subject_text, with_preferred_area
+from .ranking_text import (
+    missing_phrases,
+    search_words,
+    subject_text,
+    with_preferred_area,
+)
 from .resources import link_resources
 
 LOGGER = logging.getLogger(__name__)
@@ -108,7 +116,10 @@ class Search(MessagePiece[PlannedSearch]):
 
 
 class LiteralSearch(Search):
-    """Find the datasets with the index and the embedding model alone."""
+    """Search without a language model.
+
+    Use words and meaning, with filters from the visitor.
+    """
 
     possible_models = ("embedding",)
 
@@ -139,7 +150,8 @@ async def _rank(
             {**text.model_dump(), "search_words": planned.search_words}
         )
     expanded = text.expanded()
-    ranked = with_preferred_area(expanded, state.place)
+    prefixes: dict[str, str] = {}
+    ranked = with_preferred_area(expanded, state.place, prefixes=prefixes)
     result = await turn.retrieval.search(
         RetrievalRequest(
             **ranked.model_dump(),
@@ -154,6 +166,9 @@ async def _rank(
         request_deadline=turn.deadline,
         hints=SearchHints(
             literal_query=message or request.query,
+            column_subject=text.model_copy(update={"query": state.topic})
+            if message and state.topic == planned.previous.topic
+            else None,
             exact_ids=planned.exact_ids,
             exclude_version=cues.version_exclusion(message)
             if message
@@ -169,7 +184,16 @@ async def _rank(
     turn.timing |= {"search_" + k: v for k, v in search.timing_ms.items()}
     if search.status != "ok":
         return retrieval_failure(turn, search)
-    return await _found(turn, planned, search, text, ranked.query)
+    words = search_words(
+        text,
+        ranked,
+        prefixes,
+        translate=not turn.settings.literal_search and not planned.reference,
+        missing=await missing_phrases(
+            turn.settings, message or state.topic, text.query
+        ),
+    )
+    return await _found(turn, planned, search, text, ranked.query, words)
 
 
 def retrieval_failure(turn: TurnContext, search: RetrievalResponse):
@@ -192,6 +216,7 @@ async def _found(
     search: RetrievalResponse,
     text: RetrievalText | None = None,
     ranking_query: str | None = None,
+    words: SearchWords | None = None,
 ):
     search = await link_resources(
         turn.settings, turn.request, search, planned.state
@@ -213,6 +238,7 @@ async def _found(
         search=search,
         notices=pack_notices(notices),
         retrieval_text=text,
+        search_words=words,
         ranking_query=ranking_query,
     )
 

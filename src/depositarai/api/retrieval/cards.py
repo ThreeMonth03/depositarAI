@@ -1,19 +1,31 @@
 """Select and label the displayed cards from the verified ranking."""
 
+import re
+import unicodedata
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from depositarai.api.shared.stages import current_trace, first_dataset_rank
-from depositarai.catalog.search_terms import column_terms
+from depositarai.catalog.query import HAN
+from depositarai.catalog.resources import split_column
+from depositarai.catalog.search_terms import (
+    column_terms,
+    column_words,
+    literal_text,
+)
 from depositarai.conditions.predicates import time_relation
 from depositarai.conditions.query import is_map_area
 
 from .candidates import SearchHints
 from .facets import FacetLabels
+from .languages import translated_forms
 from .metadata import separate_copies
 from .pins import pin_first
 from .ranking import ordered_rows
 from .results import ValidatedSearch, add_card_facts
+from .schemas import RetrievalText
 from .search_run import SearchRun
 
 
@@ -159,7 +171,11 @@ def render_cards(
         result,
         ValidatedSearch(tuple(page), found.query_sha256),
         facets,
-        column_terms(hints.literal_query or request.query),
+        ColumnQuery(
+            hints.literal_query or request.query,
+            request,
+            saved=hints.column_subject,
+        ),
     )
 
 
@@ -167,7 +183,7 @@ def _label_cards(
     result: dict[str, Any],
     found: ValidatedSearch,
     facets: FacetLabels,
-    terms: set[str],
+    query: "ColumnQuery",
 ):
     """Attach condition labels, scores and facets in final card order."""
     states = result.get("_condition_states", {})
@@ -184,7 +200,7 @@ def _label_cards(
         card["condition_parts"] = parts.get(identifier, {})
         add_card_facts(card, row, metadata.get(identifier, {}))
         for resource in card["resource_context"]:
-            _match_columns(resource, terms)
+            query.label(resource)
         if (
             asked
             and card["condition_parts"].get("time") == "match"
@@ -199,15 +215,129 @@ def _label_cards(
     facets.add_facets(result)
 
 
-def _match_columns(resource: dict[str, Any], terms: set[str]):
-    """Keep the best matching headers in their original order in this CSV."""
-    if resource["format"] != "CSV":
-        return
-    hits = [
-        (index, len(terms & column_terms(column)))
-        for index, column in enumerate(resource["columns"])
-    ]
-    matches = [index for index, score in hits if score]
-    if matches:
-        matches.sort(key=lambda index: hits[index][1], reverse=True)
-        resource["matching_columns"] = sorted(matches[:3])
+_CODE = re.compile(r"[A-Z]{2,3}")
+
+
+# The words that the index leaves out, too.
+_STOPWORDS = frozenset(
+    (Path(__file__).parents[2] / "words/en/stopwords.txt")
+    .read_text(encoding="utf-8")
+    .splitlines()
+)
+
+
+def _phrase(words: Sequence[str]):
+    return " ".join(map(literal_text, words))
+
+
+def _contains(phrase: str, text: str):
+    # Han text can continue on either side of the name without spaces.
+    left = "" if HAN.match(phrase) else " "
+    right = "" if HAN.fullmatch(phrase[-1]) else " "
+    return left + phrase + right in f" {text} "
+
+
+@dataclass(frozen=True)
+class _Form:
+    phrase: str
+    terms: set[str]
+
+    @classmethod
+    def read(cls, text: str):
+        words = column_words(text)
+        return cls(_phrase(words), column_terms(words) - _STOPWORDS)
+
+    def strongest(self, names: Sequence["_Form | None"]):
+        scores = [self.score(name) if name else (0, 0) for name in names]
+        top = max(scores, default=(0, 0))
+        if top[0]:
+            return [i for i, score in enumerate(scores) if score == top]
+        return []
+
+    def score(self, name: "_Form"):
+        shared = self.terms & name.terms
+        if not shared:
+            return (0, 0)
+        if self.phrase == name.phrase:
+            return (3, 0)
+        if _contains(name.phrase, self.phrase):
+            return (2, len(name.terms))
+        if _contains(self.phrase, name.phrase):
+            return (1, len(shared))
+        # A qualifier can distinguish two phrases, but a shared stem
+        # alone cannot establish that chlorophyll-a means chlorophyll b.
+        if any(len(word) == 1 for word in name.phrase.split()):
+            return (0, 0)
+        if len(shared) == 1 and len(self.terms) > 1 and " " in name.phrase:
+            return (0, 0)
+        return (1, len(shared))
+
+
+class ColumnQuery:
+    """Compare the visitor's spelling and the translation independently."""
+
+    def __init__(
+        self,
+        literal: str,
+        request: RetrievalText,
+        *,
+        saved: RetrievalText | None = None,
+    ):
+        self.literal = unicodedata.normalize("NFKC", literal)
+        self.written = set(column_words(self.literal))
+        original = _Form.read(self.literal)
+        self.forms = [original]
+        # The planner can remove asking words, but a topic with lost
+        # punctuation must never turn PM2.5 into a match for PM2.
+        subject = saved or request
+        topic = _Form.read(subject.query)
+        if topic.phrase and (
+            saved or _contains(topic.phrase, original.phrase)
+        ):
+            self.forms.append(topic)
+        if forms := translated_forms(subject):
+            self.forms.append(_Form.read(forms[0]))
+
+    def label(self, resource: dict[str, Any]):
+        if resource["format"] == "CSV":
+            matches = self.matches(resource["columns"])
+            if matches:
+                resource["matching_columns"] = matches
+
+    def matches(self, columns: Sequence[str]):
+        headers = [split_column(column) for column in columns]
+        units = {
+            unit
+            for name, unit in headers
+            if not _CODE.fullmatch(name.strip())
+            and unit
+            and re.search(rf"(?<!\w){re.escape(unit)}(?![\w/])", self.literal)
+        }
+        names = [
+            _Form.read(name) if self._eligible(name, unit, units) else None
+            for name, unit in headers
+        ]
+        # Reserve places in order of evidence, then return file indices.
+        # A stronger translation cannot displace the visitor's own words.
+        indices = dict.fromkeys(
+            i for form in self.forms for i in form.strongest(names)
+        )
+        return sorted(list(indices)[:3])
+
+    def _eligible(self, name: str, unit: str, units: set[str]):
+        code = name.strip()
+        if not _CODE.fullmatch(code):
+            return not units or not unit or unit in units
+        # A bare abbreviation can have several meanings even in one file.
+        # The written unit must belong to this occurrence of the code.
+        if not unit or code not in self.written:
+            return False
+        value = re.escape(unit)
+        return bool(
+            re.search(
+                rf"(?<![a-zA-Z0-9_]){code}"
+                rf"(?:\s*\(\s*{value}\s*\)|\s*\[\s*{value}\s*\]"
+                rf"|\s+(?:in\s+)?{value}(?![\w/·*^]))",
+                self.literal,
+            )
+        )

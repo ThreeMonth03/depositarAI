@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { type ToggleEvent, useState } from "react";
 
 import {
   columnPreview,
@@ -49,6 +49,19 @@ function OpenFile({ file }: { file: CsvResourceContext }) {
   );
 }
 
+function revealMatch({ currentTarget }: ToggleEvent<HTMLDetailsElement>) {
+  if (!currentTarget.open) return;
+  const panel = currentTarget.querySelector<HTMLElement>(".resource-columns");
+  const first = panel?.querySelector("mark");
+  if (!panel || !first) return;
+
+  // Move only the preview. The summary keeps keyboard and screen reader focus.
+  const box = panel.getBoundingClientRect();
+  const match = first.getBoundingClientRect();
+  if (match.top < box.top || match.bottom > box.bottom)
+    panel.scrollTop += match.top - box.top;
+}
+
 export function CsvPreview({
   file,
   descriptions,
@@ -59,16 +72,16 @@ export function CsvPreview({
   descriptions?: { name: string; text: string }[];
 }) {
   const m = useMessages();
-  const { count, names } = columnPreview(file, m);
+  const { count, names, matches } = columnPreview(file, m);
   const meaning = rowMeaning(file, descriptions, m);
-  const matches = file.matching_columns?.map((index) => file.columns[index]);
+  const headings = file.matching_columns?.map((index) => file.columns[index]);
   return (
     <>
-      <details>
+      <details onToggle={revealMatch}>
         <summary>
-          {matches ? (
+          {headings ? (
             <span className="matching-columns">
-              {matches.join(m.listSeparator)}
+              {headings.join(m.listSeparator)}
             </span>
           ) : (
             <span>{firstNames(file, m)}</span>
@@ -77,15 +90,23 @@ export function CsvPreview({
         </summary>
         <div
           className="resource-columns"
-          // Keyboard users must be able to scroll the columns sideways.
+          role="group"
+          // Keyboard users must be able to scroll back to earlier columns.
           // eslint-disable-next-line jsx-a11y-x/no-noninteractive-tabindex
           tabIndex={0}
           aria-label={m.csvExcerptLabel}
           {...source}
         >
-          {names.map((column, index) => (
-            <code key={index}>{column}</code>
-          ))}
+          {names.map((column, index) =>
+            matches.includes(index) ? (
+              <mark key={index}>
+                <span className="sr-only">{m.matchingColumn}</span>
+                <code>{column}</code>
+              </mark>
+            ) : (
+              <code key={index}>{column}</code>
+            ),
+          )}
         </div>
       </details>
       {meaning && <p>{meaning}</p>}

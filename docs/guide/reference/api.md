@@ -209,15 +209,17 @@ CSV?” adds CSV to the current filters. A preferred place affects only the orde
 A question with its own topic, place and year starts from the whole catalog,
 as does “How many datasets are in the whole catalog?”
 
-For “water quality rivers”, all three words must occur across the title and
-description. The main translation can match on its own. Quotes make no
-difference, and regular singular and plural forms count alike. Each dataset
-counts once. A full queue can give a plain search instead.
+For water quality rivers, all three words must occur across the title and
+description. Regular singular and plural forms count alike. For “water
+quality” rivers, the quoted phrase must occur in one field, in that order.
+The main translation can match on its own. Quoting the whole subject also
+requires the translation as a phrase. Each dataset counts once. A full queue
+can give a plain search instead.
 
 If `reason` is `earlier_search`, the question was about a dataset of an earlier search, and
 nothing was searched. Show `message`, and keep the current list. `plan.earlier_search` says
 which of the `earlier_topics` it was, counted from one. The website turns it into
-`result.earlier_search_version` for its page, which then offers **Go back to this search**.
+`result.earlier_search_version` and offers to run that search again.
 
 Show each entry of `notices` above the results. They name what the program understood
 but couldn't use, for example a date that doesn't exist.
@@ -236,7 +238,7 @@ the others are weaker:
 With no cards, `filter_suggestions` can name up to four filters to remove.
 `[{"group": "formats_include", "count": 6}]` means that six datasets match
 the topic and all the other filters. The count uses titles, descriptions
-and the main translation, just like a catalog count. Send the usual edit to
+and the main translation, with words counted across both fields. Send the usual edit to
 remove that filter. An `example` can show a dataset from the first three
 topic hits that missed just that filter.
 

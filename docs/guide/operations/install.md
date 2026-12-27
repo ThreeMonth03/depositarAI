@@ -29,15 +29,16 @@ Some things don't work yet, so this site is for trying and not for visitors:
 | Part | Amount |
 | --- | --- |
 | Machine | Linux on x86-64, with 4 cores and 16 GB of memory. This is enough if the language models run elsewhere or you leave them out. We test the steps on Ubuntu 24.04. Nothing else should run on it. |
-| Disk | 60 GB free on the disk of the site folder at the first `install`, which refuses less. The programs take about 15 GB of it. If the images of Kubernetes are on another disk, that one must be less than 80% full after 12 GB more. |
+| Disk | 60 GB free on the disk of the site folder at the first `install`, which refuses less. The programs take about 15 GB of it. Allow 12 GB for uncached images. Even on a shared disk, the image filesystem must stay below 80% used after the download. |
 | Rights | An ordinary account that may use `sudo` |
 | Language models | The address, the model name and the key of a service in the format of the OpenAI API. The search sends every question there, word for word. You can also run [models of your own](models.md#use-a-model-on-your-own-ollama), or [do without a language model](models.md#search-without-a-language-model). |
-| Catalog | A CKAN site with at most 10,000 public datasets, which this machine can reach over `https` |
+| Catalog | A CKAN site with at most 10,000 public datasets after filtering, reachable over `https` |
 
-For local models, see [the memory and disk space for two cards](models.md#use-two-cards-in-one-machine).
-You don't need a graphics card. With one from NVIDIA, your site can show an AI summary, after you
-have
-[set up the reranker on it](models.md#use-your-own-card-for-the-reranker).
+For [two cards](models.md#use-two-cards-in-one-machine), leave 74 GB free after you get the
+reranker. With the extra API and file reader, the Pods request 3.45 cores and 15,232 MiB.
+Leave room for k3s and the operating system as well. With
+[one card](models.md#use-your-own-card-for-the-reranker) you can run the reranker and show an
+AI summary.
 
 Your own work takes about an hour. Then one command does the rest. For about 100 datasets, it took 4
 to 10 minutes. Most of the time for a larger catalog goes into the vectors that find descriptions
@@ -112,8 +113,9 @@ sudo apt-get install --yes apache2-utils curl git jq openssl tmux
 
 ### Get the code and the tools
 
-These commands get the code and choose the newest release, for example `v0.1.0`. Until there is a
-first release, they take `main`. The last command downloads Python, Helm and the GitHub program:
+Choose a version with published, signed images. These commands take the newest release, for
+example `v0.1.0`, or `main` before the first release. The last command gets Python, Helm and the
+GitHub program:
 
 ```sh
 git clone https://github.com/ThreeMonth03/depositarAI.git ~/depositarAI
@@ -185,8 +187,8 @@ OBS_NAMESPACE= OBS_RELEASE=    # the monitoring, when you have installed it
 One file has all settings of your site:
 
 1. Copy the example, and open the copy in an editor. Each part of it says what it is for. It already
-    fits a machine without a graphics card, so you change only `site`, `page`, and `answer` under
-    `models`.
+    fits a machine without a graphics card. Edit `site`, `page` and `models.answer`. To show a
+    contact, fill in `operator`. For two cards, replace `models` and add two requests in step 3.
 
     ```sh
     cp -a ~/depositarAI/deploy/k3s/my-site ~/my-site
@@ -248,12 +250,13 @@ cd ~/depositarAI
 python3 scripts/depositarai.py install --check ~/my-site
 ```
 
-Give the folder or its `site.yaml`. The command checks your settings and your agent files on this
-machine. It needs Helm on your path, but no cluster, no keys and no model.
+Give the folder or its `site.yaml`. The command needs Helm on your path, but no cluster, keys or
+models. It checks the form of each field path. Compare the paths with your CKAN records and check
+the counts after the download.
 
-Then it says in a few lines what the site will do: which catalog it searches, who can open it, which
-models get each question, and whether it updates the catalog by itself. If a line surprises you,
-change the settings before you install.
+The preview shows who can open the site, where questions go and when the catalog changes. Compare
+the CPU and memory requests and the disk space with your machine. If a line surprises you, change
+the settings before you install.
 
 If it stops, correct the named settings and try again. [Messages and codes](messages.md)
 explains the errors. The installation repeats these checks before it changes the site.
@@ -305,7 +308,10 @@ To open it, keep this running:
 Then go to http://127.0.0.1:18083 on this machine.
 ```
 
-To see these three lines again later, run `python3 scripts/depositarai.py site`. [What works
+With two cards, look for `Search: words, meaning, reranker` and
+`Summary: on (models.reranker.enabled=true)` instead.
+
+To see the status again later, run `python3 scripts/depositarai.py site`. [What works
 now](messages.md#what-works-now) explains them.
 
 ## Open the site

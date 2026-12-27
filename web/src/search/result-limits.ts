@@ -4,7 +4,14 @@ import { isMapArea } from "../map-area";
 import type { SearchMessage } from "./messages";
 
 const DEFAULT_RESULT_LIMIT = 10;
-const EXPANDED_RESULT_LIMIT = 20;
+export const EXPANDED_RESULT_LIMIT = 20;
+
+export function isResultLimit(value: string) {
+  return (
+    value === String(DEFAULT_RESULT_LIMIT) ||
+    value === String(EXPANDED_RESULT_LIMIT)
+  );
+}
 
 export function resultLimit(
   messages: readonly SearchMessage[],

@@ -10,7 +10,10 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from depositarai.operations.deployment import tls
-from depositarai.operations.deployment.proxy_tls_config import html_value
+from depositarai.operations.deployment.proxy_tls_config import (
+    html_value,
+    with_audit_routes,
+)
 from depositarai.operations.deployment.public_entry import redis_disk
 from depositarai.operations.deployment.public_entry.identity import (
     identity_lua,
@@ -19,6 +22,7 @@ from depositarai.operations.deployment.public_entry.identity import (
 from depositarai.operations.deployment.public_entry.policy import (
     FILE_LIMIT,
     PAGE_LIMIT,
+    POST_ONLY_APIS,
 )
 from depositarai.operations.deployment.public_entry.quota import (
     lua_source,
@@ -495,13 +499,17 @@ def render_policy_routes(
         ("session-delete", "session", "DELETE"),
     ):
         route(name, f"/api/{uri}", [method], api=True, authenticated=True)
-    route(
-        "turn", "/api/turn", ["POST"], api=True, authenticated=True, turn=True
-    )
     # The website allows one overview per committed turn, so the turn quota
     # also bounds overviews.
-    for name in ("overview", "interactions"):
-        route(name, f"/api/{name}", ["POST"], api=True, authenticated=True)
+    for name in POST_ONLY_APIS:
+        route(
+            name,
+            f"/api/{name}",
+            ["POST"],
+            api=True,
+            authenticated=True,
+            turn=name == "turn",
+        )
     # Preserve the gateway response for unknown API and infrastructure URLs.
     # Browser navigations can only be forwarded to the fixed 404 handler.
     route("public-not-found", "/*", ["GET", "HEAD"])
@@ -534,15 +542,7 @@ map "$depositar_audit_event:$status" $audit_event {
     ~^:5 unavailable;
     ~^: request;
 }
-map $uri $audit_route {
-    default other;
-    /api/turn turn;
-    /api/overview overview;
-    /api/session session;
-    /api/access session;
-    /healthz health;
-    ~^/(?:$|assets/|favicon\.ico$|robots\.txt$|opensearch\.xml$) static;
-}
+@AUDIT_ROUTES@
 map $upstream_status $audit_tls_rejection {
     "" 1;
     default 0;
@@ -689,7 +689,8 @@ def render_apisix_config(
                 "uwsgi_temp_path /tmp/uwsgi;\n"
                 "scgi_temp_path /tmp/scgi;\n"
                 # A large answer for a slow visitor would fill /tmp.
-                "proxy_max_temp_file_size 0;" + APISIX_AUDIT_HTTP
+                "proxy_max_temp_file_size 0;"
+                + with_audit_routes(APISIX_AUDIT_HTTP)
             ),
             "http_server_configuration_snippet": APISIX_AUDIT_SERVER,
             "envs": [

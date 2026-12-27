@@ -51,7 +51,7 @@ from depositarai.secrets import read_secret
 from depositarai.website_backend import redis_sessions, sessions
 from depositarai.website_backend.app import _observe_website_turn, create_app
 from depositarai.website_backend.public_models import PublicSearch
-from depositarai.website_backend.public_reply import browser_turn
+from depositarai.website_backend.public_reply import browser_turn, public_reply
 from depositarai.website_backend.redis_sessions import (
     KEY_PREFIX,
     RedisSessions,
@@ -63,7 +63,10 @@ from depositarai.website_backend.session_limits import (
     SNAPSHOT_CAPACITY,
     SNAPSHOT_TTL_SECONDS,
 )
-from depositarai.website_backend.session_status import session_status
+from depositarai.website_backend.session_status import (
+    change_session,
+    session_status,
+)
 from depositarai.website_backend.sessions import (
     SavedReply,
     Session,
@@ -412,6 +415,15 @@ class SessionSchemaTests(unittest.TestCase):
         session.owner = "b" * 64
         self.assertEqual(session, _decode(_encode(session, shared=True)))
 
+    def test_extension_leaves_schema_five_readable_by_old_workers(self):
+        session = Session(0, version=1)
+        before = _encode(session, shared=True)
+        session.extensions = 1
+        after = _encode(session, shared=True)
+        self.assertEqual(before, after)
+        self.assertEqual(5, json.loads(after)["schema_version"])
+        self.assertEqual(1, _decode(after).version)
+
     def test_an_older_record_has_no_history(self):
         session = Session(1, version=3, state=SearchState(topic="水"))
         old = json.loads(_encode(session))
@@ -487,7 +499,7 @@ class ClaimTests(unittest.IsolatedAsyncioTestCase):
 
     async def script(self, script, keys, *args):
         if script == redis_sessions._READ_TURN:
-            return [self.raw, self.claim, self.ledger, 999999, 60000]
+            return [self.raw, self.claim, self.ledger, 999999, 60000, b"0"]
         if script == redis_sessions._CLAIM:
             return self.claim_turn(*args)
         if script == redis_sessions._UPDATE:
@@ -530,12 +542,21 @@ class ClaimTests(unittest.IsolatedAsyncioTestCase):
         self.claim = args[1].encode()
         return [0, 999999]
 
-    async def turn(self, upstream, name, *, attempt=None, store=None):
+    async def turn(
+        self,
+        upstream,
+        name,
+        *,
+        attempt=None,
+        store=None,
+        version=0,
+        query="水質",
+    ):
         headers = {"Authorization": "Bearer " + "a" * 43}
         if attempt:
-            headers["X-Search-Turn"] = "v2:0:" + attempt
+            headers["X-Search-Turn"] = f"v2:{version}:" + attempt
         request = SimpleNamespace(
-            data={"query": "水質", "version": 0},
+            data={"query": query, "version": version},
             headers=httpx.Headers(headers),
             scope={
                 "state": {
@@ -555,6 +576,59 @@ class ClaimTests(unittest.IsolatedAsyncioTestCase):
             "b" * 40,
             self.events,
         )
+
+    async def test_committed_without_a_reply_in_both_stores(self):
+        attempt = "a" * 32
+        token = "a" * 43
+        memory = sessions.Sessions()
+        record = Session(
+            expires=memory.clock() + memory.ttl,
+            version=1,
+            last_attempt=attempt,
+            state=SearchState(topic="水質"),
+        )
+        memory.items[token] = record
+        # Redis published the snapshot ID before the optional reply.
+        self.raw = _encode(replace(record, snapshot_id="c" * 32), shared=True)
+        lookup = SimpleNamespace(
+            headers=httpx.Headers(
+                {
+                    "Authorization": "Bearer " + token,
+                    "X-Search-Turn": "v2:0:" + attempt,
+                }
+            ),
+            scope={"state": {"owner": None}},
+        )
+        for store in (memory, self.other):
+            with self.subTest(store=type(store).__name__):
+                upstream = FakeUpstream()
+                found = await session_status(
+                    lookup, store, self.trace, upstream
+                )
+                self.assertEqual(
+                    {"status": "committed", "version": 1}, found.data
+                )
+                repeat = await self.turn(
+                    upstream, "repeat", attempt=attempt, store=store
+                )
+                self.assertEqual(409, repeat.status_code)
+                self.assertEqual(
+                    "session_changed", repeat.data["error"]["code"]
+                )
+                self.assertEqual([], upstream.calls)
+                following = await self.turn(
+                    upstream,
+                    "next",
+                    version=1,
+                    attempt="b" * 32,
+                    query="只要 CSV",
+                    store=store,
+                )
+                self.assertEqual(200, following.status_code)
+                self.assertEqual(2, following.data["version"])
+                (sent,) = upstream.calls
+                self.assertEqual("水質", sent["state"]["topic"])
+                self.assertEqual("只要 CSV", sent["query"])
 
     async def test_charged_busy_stays_fenced_across_workers(self):
         attempt = "a" * 32
@@ -833,6 +907,185 @@ class ClaimTests(unittest.IsolatedAsyncioTestCase):
 
 
 class RedisCommandTests(unittest.IsolatedAsyncioTestCase):
+    async def test_extension_at_expiry_keeps_the_search(self):
+        store = sessions.Sessions(clock=lambda: 0)
+        token, search = await store.open(None)
+        search.advance_turn()
+        store.clock = mock.Mock(side_effect=[1799.9999, 1800, 1801, 1802])
+        await store.extend(token, None, 0)
+        store.clock = lambda: 1802
+        self.assertIs(search, await store.read(token, None))
+        self.assertEqual(1, search.extensions)
+
+    async def test_extension_counts_only_live_searches_in_memory(self):
+        now = 0
+        store = sessions.Sessions(capacity=4, clock=lambda: now)
+        token, search = await store.open(None)
+        search.advance_turn()
+        now = 1700
+        await store.open(None)
+        third, _ = await store.open(None)
+        _, old = await store.open(None)
+        old.expires = now
+        before = _encode(search), search.expires, search.expires_at_ms
+        keys = set(store.items)
+        with self.assertRaisesRegex(SessionError, "session_capacity"):
+            await store.extend(token, None, 0)
+        self.assertEqual(
+            before, (_encode(search), search.expires, search.expires_at_ms)
+        )
+        self.assertEqual(keys, set(store.items))
+        store.items[third].expires = now
+        await store.extend(token, None, 0)
+        self.assertEqual(1, search.extensions)
+
+    async def test_redis_refuses_without_retrying_at_capacity(self):
+        store = RedisSessions("fixture", "fixture", capacity=4)
+        self.addAsyncCleanup(store.close)
+        raw = _encode(Session(expires=0, version=1), shared=True)
+        script = mock.AsyncMock(
+            side_effect=[[raw, None, None, 999999, 60000, b"0"], -3]
+        )
+        with (
+            mock.patch.object(store, "_script", script),
+            self.assertRaisesRegex(SessionError, "session_capacity"),
+        ):
+            await store.extend("a" * 43, None, 0)
+        self.assertEqual(2, script.await_count)
+        self.assertEqual(4, script.await_args.args[-1])
+
+    async def test_extension_is_once_per_warning_and_keeps_the_turn(self):
+        now = 0
+        store = sessions.Sessions(clock=lambda: now)
+        token, session = await store.open("owner")
+        session.state = SearchState(topic="水質")
+        session.advance_turn()
+        session.remember_search()
+        session.admitted_attempts.add("a" * 32)
+        session.reply_expires = 1799.5
+        session.saved_reply = SavedReply(
+            revision="a", result={}, context_used={}
+        )
+        with self.assertRaisesRegex(SessionError, "session_changed"):
+            await store.extend(token, "owner", 0)
+        for count in range(5):
+            now = session.expires - 1
+            expiry = session.expires_at_ms
+            for _ in range(2):
+                result = await store.extend(token, "owner", count)
+                self.assertEqual(count + 1, result.extensions)
+            self.assertEqual(expiry + 1800000, session.expires_at_ms)
+            scope = store.score_session(session)
+            assert scope is not None
+            self.assertEqual(session.expires_at_ms - 1000, scope.expires_at_ms)
+            self.assertEqual(now + 1801, session.expires)
+            self.assertEqual(1, session.version)
+            self.assertEqual({"a" * 32}, session.admitted_attempts)
+        self.assertIsNone(session.saved_reply)
+        self.assertEqual(3 * 3600, session.expires)
+        now = session.expires - 1
+        for count in (0, 5):
+            with self.assertRaisesRegex(SessionError, "session_changed"):
+                await store.extend(token, "owner", count)
+        now += 1
+        with self.assertRaisesRegex(SessionError, "session_expired"):
+            await store.extend(token, "owner", 4)
+
+    async def test_extension_requires_an_idle_owned_search(self):
+        store = sessions.Sessions(clock=lambda: 0)
+        token, session = await store.open("owner")
+        session.expires = 1
+        with self.assertRaisesRegex(SessionError, "session_changed"):
+            await store.extend(token, "owner", 0)
+        session.advance_turn()
+        with self.assertRaisesRegex(SessionError, "session_expired"):
+            await store.extend(token, "other", 0)
+        session.busy = True
+        with self.assertRaisesRegex(SessionError, "session_busy"):
+            await store.extend(token, "owner", 0)
+        session.busy = False
+        await store.clear(token, "owner", lambda _: {})
+        with self.assertRaisesRegex(SessionError, "session_expired"):
+            await store.extend(token, "owner", 0)
+
+    async def test_two_tabs_and_lost_reply_use_the_same_redis_extension(self):
+        store = RedisSessions("fixture", "fixture", clock=lambda: 100.0)
+        self.addAsyncCleanup(store.close)
+        token = "a" * 43
+        session = Session(expires=0, version=1)
+        raw = _encode(session, shared=True)
+        old = [raw, None, None, 999999, 500, b"0"]
+        session.extensions = 1
+        extended = [
+            _encode(session, shared=True),
+            None,
+            None,
+            2799999,
+            1800500,
+            b"1",
+        ]
+        script = mock.AsyncMock(side_effect=[old, 0, extended, extended])
+        with mock.patch.object(store, "_script", script):
+            for _ in range(2):
+                result = await store.extend(token, None, 0)
+                self.assertEqual(1, result.extensions)
+                self.assertEqual(1900.5, result.expires)
+        self.assertEqual(4, script.await_count)
+        command, keys, before, after, warning, added, capacity = (
+            script.await_args_list[1].args
+        )
+        self.assertEqual(redis_sessions._EXTEND, command)
+        self.assertEqual(6, len(keys))
+        self.assertEqual(raw, before)
+        self.assertEqual(raw, extended[0])
+        self.assertEqual(1, after)
+        self.assertEqual((120000, 1800000), (warning, added))
+        self.assertEqual(store.capacity, capacity)
+
+    async def test_reset_between_the_redis_read_and_the_write_wins(self):
+        store = RedisSessions("fixture", "fixture", clock=lambda: 100.0)
+        self.addAsyncCleanup(store.close)
+        raw = _encode(Session(expires=0, version=1), shared=True)
+        with (
+            mock.patch.object(
+                store,
+                "_script",
+                side_effect=[[raw, None, None, 999999, 1, b"0"], -1],
+            ),
+            self.assertRaisesRegex(SessionError, "session_expired"),
+        ):
+            await store.extend("a" * 43, None, 0)
+
+    async def test_extension_reply_and_reload_share_the_server_deadline(self):
+        store = sessions.Sessions(clock=lambda: 0)
+        token, session = await store.open(None)
+        session.state = SearchState(topic="水質")
+        session.advance_turn()
+        session.remember_search()
+        store.clock = lambda: 1799.5
+        request = SimpleNamespace(
+            data={"extensions": 0},
+            headers=httpx.Headers({"Authorization": "Bearer " + token}),
+            scope={"state": {"owner": None}},
+        )
+        trace = SearchTrace(SETTINGS, mock.Mock())
+        response = await change_session(request, store, trace)
+        self.assertEqual({"extension"}, response.data.keys())
+        self.assertEqual(
+            {"extensions": 1, "expires_in": 1800.5},
+            response.data["extension"],
+        )
+        status = await session_status(request, store, trace, Upstream())
+        resume = status.data["resume"]
+        self.assertEqual(1, resume["extensions"])
+        old = public_reply("sessionStatus", status.data, request=request)
+        self.assertNotIn("extensions", old["resume"])
+        request.headers["Accept"] = "application/json; depositar-session=2"
+        new = public_reply("sessionStatus", status.data, request=request)
+        self.assertEqual(1, new["resume"]["extensions"])
+        self.assertEqual(1800.5, resume["expires_in"])
+        self.assertEqual(1, resume["version"])
+
     async def test_reload_uses_the_memory_store_clock(self):
         store = sessions.Sessions(clock=lambda: 100.0)
         token, session = await store.open(None)
@@ -861,7 +1114,7 @@ class RedisCommandTests(unittest.IsolatedAsyncioTestCase):
             scope={"state": {"owner": None}},
         )
         expiry = 1_800_000_000_000
-        record = [raw, None, None, expiry, 12345]
+        record = [raw, None, None, expiry, 12345, b"0"]
         with mock.patch.object(store, "_script", return_value=record):
             for offset in (-3600, 3600):
                 with (
@@ -887,7 +1140,9 @@ class RedisCommandTests(unittest.IsolatedAsyncioTestCase):
             with (
                 self.subTest(ttl=ttl),
                 mock.patch.object(
-                    store, "_script", return_value=[raw, None, None, 0, ttl]
+                    store,
+                    "_script",
+                    return_value=[raw, None, None, 0, ttl, b"0"],
                 ),
                 self.assertRaisesRegex(SessionError, "session_expired"),
             ):
@@ -916,7 +1171,9 @@ class RedisCommandTests(unittest.IsolatedAsyncioTestCase):
         upstream = Upstream()
         with (
             mock.patch.object(
-                store, "_script", return_value=[raw, None, None, 999999, 60000]
+                store,
+                "_script",
+                return_value=[raw, None, None, 999999, 60000, b"0"],
             ),
             mock.patch.object(store, "_call", return_value=packed),
         ):
@@ -1026,7 +1283,9 @@ class RedisCommandTests(unittest.IsolatedAsyncioTestCase):
         )
         with (
             mock.patch.object(
-                store, "_script", return_value=[raw, None, None, 999999, 60000]
+                store,
+                "_script",
+                return_value=[raw, None, None, 999999, 60000, b"0"],
             ),
             mock.patch.object(
                 store,
@@ -1459,6 +1718,111 @@ class SharedSessionsFixture(unittest.IsolatedAsyncioTestCase):
 
 
 class SharedSessionsTests(SharedSessionsFixture):
+    async def test_extension_is_read_only_above_half_capacity(self):
+        store = self.backend(capacity=4)
+        token = await self.open_owned(store)
+        key, redis = store._key(token), store.redis
+        async with store.turn(token, 0, "owner:a") as active:
+            active.advance_turn()
+        async with store.turn(token, 1, "owner:a", attempt="a" * 32):
+            pass
+        await store.save_feedback(token, active, Feedback(1, None, "helpful"))
+        second = await self.open_owned(store, owner="owner:b")
+        third = await self.open_owned(store, owner="owner:c")
+        indexes = list(store._indexes(active))
+        deadline = active.expires_at_ms - (store.ttl - 60) * 1000
+        for suffix in ("", ":cache-generation", ":feedback", ":attempts"):
+            await redis.pexpireat(key + suffix, deadline)
+        for index in indexes:
+            await redis.zadd(index, {key: deadline})
+
+        async def snapshot():
+            return await redis.eval(
+                """
+local now = redis.call('TIME')
+local ms = now[1] * 1000 + math.floor(now[2] / 1000)
+local values = {}
+local function expiry(key)
+    local left = redis.call('PTTL', key)
+    return left < 0 and left or ms + left
+end
+for i, key in ipairs(KEYS) do
+    values[i] = {redis.call('GET', key), expiry(key)}
+end
+for i = 1, #ARGV do
+    local index = ARGV[i]
+    values[#values + 1] = {
+        redis.call('ZSCORE', index, KEYS[1]),
+        redis.call('ZCARD', index), expiry(index)
+    }
+end
+return values
+""",
+                5,
+                key,
+                key + ":cache-generation",
+                key + ":turn",
+                key + ":attempts",
+                key + ":feedback",
+                *indexes,
+            )
+
+        before = await snapshot()
+        with self.assertRaisesRegex(SessionError, "session_capacity"):
+            await store.extend(token, "owner:a", 0)
+        self.assertEqual(before, await snapshot())
+        await redis.zadd(indexes[0], {store._key(third): 1})
+        result = await store.extend(token, "owner:a", 0)
+        self.assertEqual(1, result.extensions)
+        self.assertEqual(3, await redis.zcard(indexes[0]))
+        self.assertIsNotNone(await store.read(second, "owner:b"))
+
+    async def test_two_workers_extend_only_the_live_search_and_its_fences(
+        self,
+    ):
+        store = self.store_a
+        token, session = await store.open("owner", network="network")
+        self.addAsyncCleanup(store.clear, token, "owner", bool)
+        key, redis = store._key(token), store.redis
+        async with store.turn(token, 0, "owner") as active:
+            active.advance_turn()
+            active.state = SearchState(topic="水質")
+            active.remember_search()
+        async with store.turn(token, 1, "owner", attempt="a" * 32):
+            pass
+        await store.save_feedback(token, session, Feedback(1, None, "helpful"))
+        old = session.expires_at_ms
+        deadline = old - (store.ttl - 60) * 1000
+        indexes = store._indexes(session)
+        for suffix in ("", ":cache-generation", ":feedback", ":attempts"):
+            await redis.pexpireat(key + suffix, deadline)
+        for index in indexes:
+            await redis.zadd(index, {key: deadline})
+        reply = key + ":reply:help"
+        await redis.set(reply, "reply", pxat=deadline)
+        extended = await asyncio.gather(
+            store.extend(token, "owner", 0),
+            self.store_b.extend(token, "owner", 0),
+        )
+        for result in extended:
+            self.assertEqual(1, result.extensions)
+            self.assertEqual(old + 60000, result.expires_at_ms)
+        count = key + ":extensions"
+        self.assertEqual(b"1", await redis.get(count))
+        self.assertAlmostEqual(
+            await redis.pttl(key), await redis.pttl(count), delta=1000
+        )
+        for index in indexes:
+            self.assertEqual(old + 60000, await redis.zscore(index, key))
+            self.assertGreater(await redis.pttl(index), 1800000)
+        self.assertLessEqual(await redis.pttl(reply), 60000)
+        for suffix in ("", ":cache-generation", ":feedback", ":attempts"):
+            self.assertGreater(await redis.pttl(key + suffix), 1800000)
+        await store.clear(token, "owner", bool)
+        self.assertIsNone(await redis.get(count))
+        with self.assertRaisesRegex(SessionError, "session_expired"):
+            await self.store_b.extend(token, "owner", 0)
+
     async def test_update_timeout_recovers_the_same_turn_across_bffs(self):
         redis = self.store_a.redis
         for after in (False, True):

@@ -30,10 +30,9 @@ Settle these things with whoever runs the network:
 2. The one address from which its requests arrive at the site. Other machines may share this
    address. They have no certificate, so the listener turns them away.
 3. A firewall that lets only this address reach the port of the listener.
-4. The networks of your visitors, such as `192.0.2.0/24`. The machine in front lets in only networks
-   on your list, and refuses `0.0.0.0/0`. It must see the real address of each visitor. If a router
-   in front of it forwards the port, it sees only the address of the router, and all visitors share
-   one quota.
+4. Start with test networks such as `192.0.2.0/24`. Check that a network outside the list
+   can't enter. For all IPv4 addresses, list `0.0.0.0/1` and `128.0.0.0/1`. The machine refuses
+   `0.0.0.0/0` and IPv6 ranges. If it sees only a router's address, all visitors share one quota.
 
 ## Make the certificates
 
@@ -355,6 +354,25 @@ running one as it is. HSTS makes browsers insist on HTTPS for one day, so the ce
 valid for that long, also if you go back.
 
 ## Renew the certificates
+
+For the five-minute website check, set these two lines in
+`~/.config/depositarai/heartbeat-website.env` on the machine in front:
+
+```sh
+HEARTBEAT_SCRIPT=/absolute/path/to/checkout/scripts/operations/heartbeat.py
+EDGE_TLS_VM_DIR=/absolute/path/to/running-proxy-folder
+```
+
+Use the checkout so the timer can read the inventory code. After switching the proxy, update
+`EDGE_TLS_VM_DIR` if the folder changed. The timer follows `current` inside it when present.
+It reads the files there, so check which folder the proxy uses after a restart.
+
+With 20 days left, `warning:tls_certificate_expiring:vm_client` appears in the ping and
+the log. The check stays up so that a website failure can still send an e-mail. With seven
+days or less left, an expired certificate or an unreadable file, the check goes down.
+The last part names the file. `vm_client` means `client.crt`, `vm_server` means `server.crt`,
+`vm_origin_ca` means `origin-ca.crt` and `vm_office_ca` means `office-ca.crt`.
+For example, `vm_client_chain_2` is the second certificate in `client.crt`.
 
 This shows how long the certificates on the machine in front are still valid. Run it there.
 `EDGE_TLS_VM_DIR` is the folder of the running proxy:

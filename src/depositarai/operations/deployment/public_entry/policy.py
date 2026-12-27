@@ -1,4 +1,4 @@
-"""Shared public-entry quota and mode settings."""
+"""Shared public-entry routes, quotas and mode settings."""
 
 from __future__ import annotations
 
@@ -10,6 +10,10 @@ MODE_OPEN_FILE = MODE_MOUNT + "/current/open"
 SUMMARY_MODE_FILE = MODE_MOUNT + "/current/summary"
 MAINTENANCE_CODE = "public_entry_maintenance"
 MAINTENANCE_MARKER = b'data-public-entry-mode="maintenance"'
+
+# These APIs require a challenge and advertise only POST on a local 405.
+# Starting a session also needs a challenge, but has other methods.
+POST_ONLY_APIS = ("turn", "overview", "interactions")
 
 # Requests per second and burst of one address, for each public page and for
 # the files of all pages. One page takes about ten files at once.

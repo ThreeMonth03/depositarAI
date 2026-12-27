@@ -232,11 +232,13 @@ async def answer(
     question: str,
     *,
     about_files: bool,
+    nothing: str | None = None,
 ):
     """Quote the files of the shown datasets, if they answer the question.
 
     :param about_files: whether the catalog has no answer. Then the reply
         also says that the files have none, and has no quotes.
+    :param nothing: the shorter notice after a partial catalog answer.
     :return: ``None`` if the caller has to answer without the files.
     """
     if cues.needs_file_rows(question):
@@ -272,18 +274,24 @@ async def answer(
         for quote in (quotes if found else offered)
         if catalog_answers.still_eligible(turn.settings, quote.dataset_id)
     ]
-    return _reply(turn, shown, found=found) if shown else None
+    return _reply(turn, shown, records, found, nothing) if shown else None
 
 
-def _reply(turn: TurnContext, passages: list[FileQuote], *, found: bool):
+def _reply(
+    turn: TurnContext,
+    passages: list[FileQuote],
+    records: Sequence[ShownRecord],
+    found: bool,
+    nothing: str | None,
+):
     titles = {quote.dataset_id: quote.dataset_title for quote in passages}
     identifier, title = titles.popitem()
     several = bool(titles)
-    text = _message(
-        None if several else title,
-        found,
-        needs_translation(turn.request.query),
-    )
+    english = needs_translation(turn.request.query)
+    text = _message(None if several else title, found, english)
+    if not found:
+        text = nothing or text
+        text += _searched(records, passages, several, english)
     files = {quote.file.url: quote.file for quote in passages}
     return turn.response(
         "ok" if found else "rejected",
@@ -294,6 +302,34 @@ def _reply(turn: TurnContext, passages: list[FileQuote], *, found: bool):
         catalog_record_id=None if several else identifier,
         quotes=passages if found else None,
     )
+
+
+def _searched(
+    records: Sequence[ShownRecord],
+    passages: Sequence[FileQuote],
+    several: bool,
+    english: bool,
+):
+    lines = []
+    for record in records:
+        files = {
+            quote.file.url
+            for quote in passages
+            if quote.dataset_id == record.dataset_id
+        }
+        total = record.file_count
+        if total is None or not 0 < len(files) <= total:
+            continue
+        if several:
+            lines.append(f"\n《{record.title}》")
+        lines.append(_file_count(len(files), total, english))
+    return "".join(lines)
+
+
+def _file_count(count: int, total: int, english: bool):
+    if english:
+        return f"\nFiles we looked in: {count} of {total}."
+    return f"\n查過的檔案：{count} 個（共 {total} 個）。"
 
 
 def _message(title: str | None, found: bool, english: bool):

@@ -9,7 +9,7 @@ export const promisedWords = {
     "shared-record-deleted-when-over":
       "紀錄最多保存 3 天，從寫入第一筆紀錄時起算，期滿後自動刪除。",
     "search-expires":
-      "保存期間從第一次提問起算，共 30 分鐘。已完成的回覆最多保留 10 分鐘，並且不會超過搜尋的保存期間。",
+      "從你第一次提問起，搜尋保留 30 分鐘。快到期時，你可以再保留 30 分鐘，最多延長 5 次。網站忙碌時可能無法延長。已完成的回覆最多保留 10 分鐘，並且不會超過搜尋的保存期間。",
     "deletion-on-request":
       "由於紀錄不包含帳號或 IP 位址，我們通常無法確認哪些紀錄屬於你，因此一般不提供個別刪除。如果你的提問包含可以辨識身分的內容，可以寄信到 privacy@example.test 申請刪除，並說明提問的內容和大約時間。我們會在 30 天內回覆是否刪除。",
     "shared-record-can-go":
@@ -39,7 +39,7 @@ export const promisedWords = {
     "shared-record-deleted-when-over":
       "We keep the record for up to 3 days from the moment when its first part is saved, and then it is deleted automatically.",
     "search-expires":
-      "It holds them for 30 minutes from your first question. A finished reply is held for up to 10 minutes, and never longer than the search.",
+      "Your search lasts 30 minutes from your first question. Shortly before it ends, you can keep it for 30 minutes more, up to 5 times. When the site is busy, this may not be possible. A finished reply is held for up to 10 minutes, and never longer than the search.",
     "deletion-on-request":
       "Because the records contain no account and no IP address, we usually can’t confirm which of them are yours. For this reason, we don’t normally delete single records. If your question contains something that identifies you, you can write to privacy@example.test and ask us to delete it. Please give the words of the question and the approximate time. We will tell you within 30 days whether we delete it.",
     "shared-record-can-go":

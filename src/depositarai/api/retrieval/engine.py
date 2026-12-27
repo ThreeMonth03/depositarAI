@@ -10,7 +10,7 @@ from depositarai.api.shared.admission import (
     Busy,
     ConcurrencyLimit,
     FairQueue,
-    ScoreSession,
+    ScoreCacheSessionKey,
 )
 from depositarai.api.shared.backend import LocalBackend, observe_stage
 from depositarai.api.shared.backend_contract import BackendFailure
@@ -110,7 +110,7 @@ class RetrievalEngine:
         self,
         request: "RetrievalRequest",
         request_id: str,
-        session: ScoreSession | None = None,
+        session: ScoreCacheSessionKey | None = None,
         *,
         capture_replay: bool = False,
         request_deadline: float = float("inf"),

@@ -43,7 +43,7 @@ class CatalogInclude(StrictModel):
 
 
 class CatalogEdit(StrictModel):
-    """Keep, clear, or replace each side of an exact catalog condition."""
+    """Keep, clear, or replace each side of a search filter."""
 
     include: Literal["keep", "clear"] | CatalogInclude
     exclude: Literal["keep", "clear"] | CatalogValues

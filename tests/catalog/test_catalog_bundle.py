@@ -2968,6 +2968,29 @@ class CatalogBundleTests(unittest.TestCase):
                 normalize.provenance.validate_enrichment_resources([entry])
             entry["csv_read"] = checked[0]["csv_read"].copy()
 
+    def test_shortened_columns_keep_their_own_bracketed_endings(self):
+        columns = [
+            "失業人數" + "甲" * 128 + "（千人）",
+            "失業率（%）",
+            "Flow " + "a" * 128 + " (m3/s)",
+            "Depth " + "b" * 128 + " [cm]",
+            "Station " + "c" * 128 + " (unclosed",
+        ]
+        info = normalize.resource_profile_content(
+            "CSV", name="sample", columns=columns, text="", counters={}
+        )
+        people, rate, flow, depth, station = info["columns"]
+        self.assertTrue(info["truncated"])
+        self.assertEqual([1, 2, 3, 4, 5], info["positions"])
+        self.assertEqual("失業率(%)", rate)
+        self.assertTrue(people.endswith("...[truncated](千人)"))
+        self.assertTrue(flow.endswith("...[truncated] (m3/s)"))
+        self.assertTrue(depth.endswith("...[truncated] [cm]"))
+        self.assertTrue(station.endswith("...[truncated]"))
+        self.assertTrue(
+            all(len(name) == 128 for name in info["columns"] if name != rate)
+        )
+
     def test_column_limits_keep_the_far_edge_and_original_positions(self):
         names = ["x" * 128] * 34 + ["", "east", "north", "height"]
         info = normalize.resource_profile_content(

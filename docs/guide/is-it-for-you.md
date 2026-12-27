@@ -54,7 +54,7 @@ do.
 ## What doesn't work yet with another catalog
 
 Your catalog must run on CKAN, the software behind many public data portals, and have at most
-10,000 datasets. You write [a short file](operations/another-ckan-site.md) with the address of
+10,000 datasets after filtering. You write [a short file](operations/another-ckan-site.md) with the address of
 your catalog and the names of its fields. For now, you then have to do without:
 
 - **Files at other addresses.** Each night, the site reads the contents of some CSV and PDF

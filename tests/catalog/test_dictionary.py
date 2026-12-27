@@ -24,3 +24,10 @@ def test_chemical_symbols_survive_lowercasing_and_stop_filter():
     stop = set((words / "en/stopwords.txt").read_text().splitlines())
     assert stop.isdisjoint({"as", "in", "no"})
     assert {"a", "the", "of", "and"} <= stop
+
+
+def test_the_cards_and_the_index_leave_out_the_same_words():
+    root = repository_root()
+    index = root / "deploy/config/opensearch/dictionary/en/stopwords.txt"
+    cards = root / "src/depositarai/words/en/stopwords.txt"
+    assert cards.read_bytes() == index.read_bytes()

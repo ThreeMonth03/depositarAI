@@ -6,8 +6,8 @@ for it, and about a week, because it takes two days to see that old logs are rea
 
 Three things that you should know:
 
-- [The refresh at night](install.md#the-refresh-at-night) must be on. Without it, the site would
-  still show a dataset that its owner has deleted.
+- Keep [the nightly refresh and hourly check](install.md#the-refresh-at-night) on. If you
+  remove withdrawn datasets by hand, set `refresh.withdrawals: manual` with `refresh.enabled: false`.
 - This setup has only been tried on a restricted network. It still needs a trial with visitors
   from the open internet and with a site from `install`.
 - If a service on the internet runs your language models, it gets every question of your visitors.
@@ -103,9 +103,9 @@ machine of the site itself may reach it, with certificates for a test:
     ```
 
 3. Add this part to your settings. In `~/my-site/site.yaml`, `publicEntry` is there already, so change
-   it instead of writing it twice. [Limits](../reference/limits.md#quotas) explains the quotas. With
-   `tightened_quotas`, you can later [limit the entry](alarms.md#close-or-limit-the-entry) to smaller
-   ones without a release:
+   it instead of writing it twice. The three search limits here override the
+   [defaults](../reference/limits.md#quotas). With `tightened_quotas`, you can later
+   [lower the limits](alarms.md#close-or-limit-the-entry) without a release:
 
     ```yaml
     operator:
@@ -202,7 +202,7 @@ Four checks at Healthchecks.io watch the site from outside the cluster. If one f
 | --- | --- | --- |
 | `depositar-office-vm` | Machine in front | Whether the website works through this machine: `/healthz`, the home page, and the scripts and styles on it |
 | `depositar-k3s-refresh` | Machine of the site | Whether the nightly refresh did its work |
-| `depositar-refresh-certificate` | Machine of the site | Whether the certificate of the refresh is valid for more than 30 days |
+| `depositar-refresh-certificate` | Machine of the site | Whether the refresh credential has more than 30 days left |
 | `depositar-disk` | Machine of the site | Whether the disks of the site have space left |
 
 Both machines run the same script, `scripts/operations/heartbeat.py`, from a systemd timer of an
@@ -239,13 +239,14 @@ ordinary account, every five minutes.
     HEARTBEAT_SCRIPT=/absolute/path/to/checkout/scripts/operations/heartbeat.py
     ```
 
-    On the machine in front, copy `scripts/operations/heartbeat.py` from the same version to a
-    private folder. The website check needs no other file from the checkout. Then write
-    `heartbeat-website.env`. Leave out `HEARTBEAT_CA` if the system already trusts the website's
-    certificate.
+    On the machine in front, use a checkout of the same version to watch the certificates.
+    The check reads `server.crt`, `client.crt` and `origin-ca.crt`. It also reads `office-ca.crt`
+    if present. Write `heartbeat-website.env` with the folder of the running proxy. Leave out
+    `HEARTBEAT_CA` if the system already trusts the website's certificate.
 
     ```sh
-    HEARTBEAT_SCRIPT=/absolute/path/to/heartbeat.py
+    HEARTBEAT_SCRIPT=/absolute/path/to/checkout/scripts/operations/heartbeat.py
+    EDGE_TLS_VM_DIR=/absolute/path/to/running-proxy-folder
     HEARTBEAT_SITE=<public_origin of the site, starting with https://>
     HEARTBEAT_CA=/absolute/path/to/office-ca.crt
     ```
@@ -276,6 +277,9 @@ ordinary account, every five minutes.
     HEARTBEAT_STORAGE=/absolute/path/to/site-folder
     ```
 
+    If an older installation keeps the refresh elsewhere, add `REFRESH_ROOT` here.
+    Use the absolute path of the folder that contains `cache`.
+
     The check looks in `agent/containerd` under the k3s data folder. For a different image
     store, set `K3S_IMAGE_STORE` in this file and for `depositarai site` to the same absolute
     path on the disk with the images. Use a folder that the account of the timer can open.
@@ -286,5 +290,6 @@ ordinary account, every five minutes.
    shows you that the message reaches you, and the message that it works again follows after that
    night.
 
-To use another Ping URL, write the file again. The next run uses it. To update the script on the
-machine in front, copy the new file over the old one.
+To change the Ping URL, write the file again. The next run uses it. To update the website
+check, update the checkout. For a copy of `heartbeat.py` on its own, replace just that file.
+The copy checks the website and reports `"tls": "not watched"` to Healthchecks.

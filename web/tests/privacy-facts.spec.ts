@@ -593,7 +593,7 @@ for (const locale of locales) {
             "24 hours at most",
             "Until you clear it",
             "Until you close the tab. The tab deletes the details of the " +
-              "request when it shows the results, when you start a new " +
+              "request when it shows the complete reply, when you start a new " +
               "search, when you give up loading, or when the search has " +
               "ended. It deletes the key and the time once you are back " +
               "and the search has loaded.",
@@ -606,7 +606,7 @@ for (const locale of locales) {
             "最長 1 分鐘",
             "最長 24 小時",
             "到你清除為止",
-            "到你關閉分頁為止。顯示結果、你開始新搜尋、你放棄載入，或搜尋到期時，" +
+            "到你關閉分頁為止。顯示完整的回覆、你開始新搜尋、你放棄載入，或搜尋到期時，" +
               "分頁會刪除請求的資料。你回到搜尋頁並載入搜尋後，也會刪除憑證和到期時間。",
             "返回搜尋頁時清除，或到你關閉分頁為止",
             "有效 2 分鐘，在使用後或下次建立標記時移除",
@@ -622,6 +622,9 @@ for (const locale of locales) {
       locale === "en" ? "result limit" : "結果筆數上限",
     );
     expect(browser[5].join(" ")).toContain(expired);
+    expect(browser[5].join(" ")).toContain(
+      locale === "en" ? "When you keep a search for longer" : "你延長搜尋時",
+    );
     await openPage(page, withoutEntry, locale);
     await expect(
       page.locator('[data-promise="kept-in-the-browser"]'),
@@ -647,14 +650,13 @@ for (const locale of locales) {
               "the website keeps it in memory until it expires or the website restarts.",
             redis: "Your search is in a private database, called Redis.",
             cache:
-              "The program that searches also keeps translations and scores in memory until your search expires.",
+              "The search API also keeps translations and scores in memory for a while.",
           }
         : {
             memory:
               "網站會將這次搜尋暫存在記憶體中，直到搜尋到期或網站重新啟動。",
             redis: "你的搜尋暫存在不對外開放的 Redis 資料庫中。",
-            cache:
-              "負責搜尋的程式也會在記憶體中暫存譯文和評分，直到你的搜尋到期。",
+            cache: "搜尋 API 也會在記憶體中暫存譯文和評分。",
           };
     await openPage(page, {}, locale);
     await expect(details).toContainText(words.memory);

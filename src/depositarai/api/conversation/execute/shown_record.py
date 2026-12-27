@@ -207,13 +207,16 @@ async def _catalog_and_files(
     if status not in OPEN_STATUSES:
         return answered, None
     described = status == "described"
-    quoted = await file_quotes.answer(
-        turn, [record], question, about_files=not described
+    nothing = (
+        NOTHING_IN_FILES[needs_translation(turn.request.query)]
+        if status in {"insufficient", "partial"}
+        else None
     )
-    if status in {"insufficient", "partial"} and quoted and not quoted.quotes:
-        # Neither the catalog nor the files have the answer.
-        nothing = NOTHING_IN_FILES[needs_translation(turn.request.query)]
-        return (status, f"{text}\n{nothing}", links), None
+    quoted = await file_quotes.answer(
+        turn, [record], question, about_files=not described, nothing=nothing
+    )
+    if nothing and quoted and not quoted.quotes:
+        return (status, f"{text}\n{quoted.message}", links), None
     if quoted and described:
         both = f"{text}\n{quoted.message}"
         update = {"message": both, "catalog_sources": links}

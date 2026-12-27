@@ -10,7 +10,7 @@ import {
 import { useMessages } from "./locale";
 import { DatasetLink, reportDatasetOpen } from "./result-cards";
 import { unknownFields, unknownLabel } from "./result-conditions";
-import { downloadFile } from "./search/export";
+import { downloadFile, serializeCitations } from "./search/export";
 
 export function CompareChoice({
   card,
@@ -118,14 +118,21 @@ export function Comparison({
         )
       : [];
 
-  function save() {
+  function save(format: "txt" | "ris") {
     try {
       const time = new Date().toISOString();
-      downloadFile({
-        content: comparisonNotes(chosen, rows, m, time),
-        mime: "text/plain;charset=utf-8",
-        filename: `comparison-${time.replaceAll(/[:.]/g, "-")}.txt`,
-      });
+      downloadFile(
+        format === "ris"
+          ? serializeCitations(
+              chosen.map((entry) => entry.card),
+              format,
+            )
+          : {
+              content: comparisonNotes(chosen, rows, m, time),
+              mime: "text/plain;charset=utf-8",
+              filename: `comparison-${time.replaceAll(/[:.]/g, "-")}.txt`,
+            },
+      );
       setFailed(false);
     } catch {
       setFailed(true);
@@ -202,9 +209,22 @@ export function Comparison({
               </tbody>
             </table>
           </div>
-          <div className="comparison-heading">
-            <button type="button" onClick={save}>
+          <div className="comparison-heading comparison-downloads">
+            <button
+              type="button"
+              onClick={() => {
+                save("txt");
+              }}
+            >
               {text.save}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                save("ris");
+              }}
+            >
+              {m.downloadCitations}
             </button>
             <span role="status">{failed && m.exportFailed}</span>
           </div>

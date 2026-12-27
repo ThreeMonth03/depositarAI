@@ -9,6 +9,8 @@ import type { NoticeCatalog } from "./search/notices";
 import { noticeLabels, unsetChoices } from "./search/notices";
 type ResultSuffix = (count: number) => string;
 
+const restoreSearch = "重新搜尋（算 1 次提問）";
+const undoChange = "復原（算 1 次提問）";
 const retrySearch = "重試這次搜尋";
 
 function civilDate(value: string) {
@@ -139,6 +141,7 @@ const zhTW = (site: string, siteTitle: string) => ({
   codeCopied: "已複製",
   copyCodeByHand: "無法自動複製，請選取程式碼後自行複製。",
   csvExcerptLabel: "CSV 欄位節錄",
+  matchingColumn: "符合搜尋的欄位：",
   moreColumns: (label: string, count: string) => `${label}（另有 ${count} 欄）`,
   columnNames: "欄位名稱：",
   noLicence: "沒有標示授權",
@@ -217,8 +220,15 @@ const zhTW = (site: string, siteTitle: string) => ({
   citeDataset: (title: string) => `引用「${title}」`,
   citationFailed: "無法下載引用資料，請再試一次。",
   download: "下載清單",
+  downloadCitations: "下載引用資料（RIS）",
+  keepSearch: `再保留 ${String(limits.searchMinutes)} 分鐘`,
+  extensionGranted: `你的搜尋已延長 ${String(limits.searchMinutes)} 分鐘。`,
+  extensionFull: "網站目前滿載，暫時無法延長。請稍後再試，或先下載清單。",
+  extensionFailed: "無法確認是否已延長，請再試一次。",
   resultsExpiring: "這次搜尋將在兩分鐘內到期，結果和條件也會一併消失。",
   copyLink: "複製連結",
+  copySummary: "複製摘要與來源",
+  copySummaryByHand: "無法自動複製，請自行選取摘要並複製。",
   copyCurrent: "複製目前搜尋",
   copyDraft: "複製這個連結",
   linkOmissions: (names: string) => `這個問題未包含${names}。`,
@@ -294,6 +304,7 @@ const zhTW = (site: string, siteTitle: string) => ({
   overview: "AI 摘要",
   overviewSource: (rank: number, title: string) =>
     `來源：第 ${rank} 筆「${title}」`,
+  checkedDetail: "顯示我們讀到的檔案內容",
   descriptionAction: (action: string, title: string) => `${action}：${title}`,
   filenameYears: (value: string) => `檔名年份：${value}`,
   unconfirmedFileYears: (value: string) => `檔名提到 ${value} 年（待確認）`,
@@ -434,6 +445,14 @@ const zhTW = (site: string, siteTitle: string) => ({
   ...choices.zh,
   adjustFilters: "調整搜尋條件",
   appliedFilters: "這次的搜尋條件",
+  searchWords: "搜尋詞",
+  yourWords: "你用的詞",
+  translation: "翻譯",
+  translationUnavailable: "無法取得翻譯",
+  alsoLookedFor: "也搜尋了",
+  searchPreferredPlace: "優先地點",
+  missingPhrase: (phrase: string) =>
+    `沒有資料集的標題或說明含有完整詞組「${phrase}」。`,
   topicLabel: "主題：",
   andFilter: "且",
   detailSeparator: "；",
@@ -485,6 +504,7 @@ const zhTW = (site: string, siteTitle: string) => ({
     "這次搜尋已完成，但結果已無法取回。你可以繼續追問，或再送出一次問題，取得目前的搜尋結果。",
   overviewBusy: "AI 摘要目前忙碌。",
   overviewUnavailable: "這次沒有 AI 摘要。",
+  overviewLost: "重新整理頁面後，無法復原 AI 摘要。",
   overviewFailed: "無法產生 AI 摘要。",
   retryTrackingExhausted: "自動重試已結束。你可以自己再試一次。",
   verificationRetryLater: "無法完成瀏覽器驗證，請稍後再試。",
@@ -511,6 +531,7 @@ const zhTW = (site: string, siteTitle: string) => ({
     "搜尋對話暫時無法確認。請在服務恢復後開始新搜尋。原有對話暫時保留。",
   followUpUnavailable: "無法更新這次搜尋，畫面上仍是先前的結果。",
   searchUnavailable: "暫時無法完成搜尋。條件未修改，請稍後再試。",
+  unreadableReply: "無法讀取回覆，請開始新搜尋。",
   searchDisconnected:
     "連線中斷，無法確認這次搜尋是否完成。請開始新搜尋，以免沿用錯誤的條件。",
   maintenance: "搜尋服務維護中，請稍後再試。",
@@ -605,9 +626,13 @@ const zhTW = (site: string, siteTitle: string) => ({
   searchAnyway: (query: string) => `仍要搜尋「${query}」`,
   earlierSearchQuestion: (topic: string) =>
     `這個問題看起來是指先前的搜尋「${topic}」。請先回到那次搜尋，再問一次。如果你指的是目前的清單，請在問題中加上「這一頁的」。`,
-  restoreSearch: "回到這次搜尋",
+  viewPrevious: "查看上一次的結果",
+  viewNext: "查看下一次的結果",
+  undoChange,
+  undoChangeLabel: (change: string) => `${undoChange}（${change}）`,
+  restoreSearch,
   restoreSearchLabel: (version: number, description: string) =>
-    `回到這次搜尋（第 ${String(version)} 次）：${description}`,
+    `${restoreSearch}（第 ${String(version)} 次）：${description}`,
   restoredSearch: (description: string) => `回到先前的搜尋：${description}`,
   earlierSearch: "先前的搜尋",
   resumedSearch: "頁面已重新整理。你可以接著提問，或回到先前的搜尋。",
@@ -619,9 +644,8 @@ const zhTW = (site: string, siteTitle: string) => ({
   replyRecovered: "這是重新整理前的搜尋結果。提問的文字沒有保留。",
   replyLost: "最後一個問題的結果已無法取回，請再問一次。",
   earlierSearchUnavailable: "這次搜尋已不再保留，請重新輸入。",
-  unchangedWithHistory:
-    "這則訊息沒有改變搜尋。如果要回到先前的結果，請按該次結果旁的「回到這次搜尋」。",
-  previousResults: (label: string) => `查看這次的結果（${label}）`,
+  unchangedWithHistory: `這則訊息沒有改變搜尋。若要套用先前的條件，請按旁邊的「${restoreSearch}」。`,
+  previousResults: (label: string) => `先前的結果（${label}）`,
   fillExample: (label: string) => `${label}：填入搜尋範例`,
   literal: {
     label: "搜尋資料集的標題和說明",

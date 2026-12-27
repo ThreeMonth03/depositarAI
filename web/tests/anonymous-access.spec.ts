@@ -3,6 +3,7 @@ import { expect, test } from "@playwright/test";
 
 import { ApiError, classifySearchError } from "../src/api/errors";
 import { fetchApi } from "../src/api/http";
+import { decodeReply, sendTurn } from "../src/api/turn";
 import { localize } from "../src/locale";
 import en from "../src/locale-en";
 import zhTW from "../src/locale-zh-tw";
@@ -142,6 +143,54 @@ test("the alert identifies the failed turn, not the open session", async ({
   ).toBeEnabled();
 });
 
+for (const body of ['{"version":1}', "{"]) {
+  test(`an unreadable successful reply keeps its check and reference (${body})`, async () => {
+    const original = globalThis.fetch;
+    const id = "0123456789abcdef".repeat(2);
+    globalThis.fetch = async () =>
+      new Response(body, { headers: { "X-Request-ID": id } });
+    try {
+      const sent = await sendTurn(
+        {
+          query: "climate",
+          version: 0,
+          timezone: "UTC",
+          top_k: 10,
+          attempt: "a".repeat(32),
+        },
+        "session",
+        () => true,
+        () => {},
+      );
+      if (!sent || !("reply" in sent)) throw new Error("expected reply");
+      const session = {
+        token: "session",
+        version: 0,
+        expires_in: 60,
+        max_turns: 20,
+      };
+      let failure: unknown;
+      try {
+        decodeReply(sent.reply, session, sent.requestId);
+      } catch (error) {
+        failure = error;
+      }
+      expect(failure).toMatchObject({
+        message: "invalid_turn_response",
+        requestId: id,
+      });
+      const { message, recovery } = classifySearchError(failure);
+      expect(recovery).toBe("reset");
+      for (const m of [en("", ""), zhTW("", "")]) {
+        expect(localize(message, m)).toBe(
+          m.unreadableReply + m.requestReference(id.slice(0, 12)),
+        );
+      }
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+}
 test("a refusal shows only a valid short request reference", async () => {
   const original = globalThis.fetch;
   const id = "0123456789abcdef".repeat(2);

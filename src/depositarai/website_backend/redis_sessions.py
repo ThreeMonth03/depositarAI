@@ -22,11 +22,13 @@ from depositarai.http_server.request_audit import mark_event
 from depositarai.serialization import strict_json
 from depositarai.website_backend.public_models import ErrorCode
 from depositarai.website_backend.session_limits import (
+    MAX_EXTENSIONS,
     MAX_SNAPSHOT_BYTES,
     MAX_TURN_ATTEMPTS,
     SESSION_CAPACITY,
     SNAPSHOT_CAPACITY,
     SNAPSHOT_TTL_SECONDS,
+    WARNING_SECONDS,
 )
 from depositarai.website_backend.sessions import (
     SESSION_FIELDS,
@@ -62,7 +64,7 @@ local function forget(record, generation, indexes)
     local saved = redis.call('GET', record)
     redis.call('DEL', record, record .. ':turn', record .. ':attempts',
         record .. ':cache-generation', record .. ':feedback',
-        record .. ':reply:help')
+        record .. ':reply:help', record .. ':extensions')
     for index in pairs(indexes) do
         redis.call('ZREM', index, record)
     end
@@ -173,6 +175,44 @@ return {redis.call('GET', KEYS[3]) or '0', expires_at(ttl)}
 """
 )
 
+# The record is the commit point. All other writes update existing keys
+# only. A partial failure can reserve a slot longer, never revive a search
+# or drop an attempt fence before its record expires.
+_EXTEND = (
+    _EXPIRY
+    + """
+local ttl = redis.call('PTTL', KEYS[1])
+if ttl <= 0 then return -1 end
+if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
+if redis.call('GET', KEYS[2]) then return -2 end
+local count = redis.call('GET', KEYS[1] .. ':extensions') or '0'
+if tonumber(count) + 1 ~= tonumber(ARGV[2]) then return 0 end
+if ttl > tonumber(ARGV[3]) then return 0 end
+local remaining = ttl + tonumber(ARGV[4])
+local expiry = expires_at(remaining)
+-- The site index can still contain expired entries. Count without pruning.
+local now = expiry - remaining
+local after = '(' .. string.format('%.0f', now)
+local live = redis.call('ZCOUNT', KEYS[6], after, '+inf')
+if 2 * live > tonumber(ARGV[5]) then return -3 end
+for i = 6, #KEYS do
+    if not redis.call('ZSCORE', KEYS[i], KEYS[1]) then return 0 end
+end
+for i = 6, #KEYS do
+    redis.call('ZADD', KEYS[i], 'XX', expiry, KEYS[1])
+    redis.call('PEXPIREAT', KEYS[i], expiry, 'GT')
+end
+-- The generation, attempt ledger and feedback follow the search.
+-- A turn lease or a saved reply must keep its own deadline.
+for i = 3, 5 do
+    redis.call('PEXPIREAT', KEYS[i], expiry)
+end
+redis.call('SET', KEYS[1] .. ':extensions', ARGV[2], 'PXAT', expiry)
+redis.call('PEXPIREAT', KEYS[1], expiry)
+return {expiry, remaining}
+"""
+)
+
 _UPDATE = """
 if ARGV[3] ~= '' and redis.call('GET', KEYS[2]) ~= ARGV[3] then
     return -1
@@ -210,7 +250,8 @@ return {
     redis.call('GET', KEYS[2]),
     redis.call('GET', KEYS[3]),
     expires_at(ttl),
-    ttl
+    ttl,
+    redis.call('GET', KEYS[1] .. ':extensions') or '0'
 }
 """
 )
@@ -462,6 +503,43 @@ class RedisSessions(Sessions):
     async def read(self, token: str, owner: str | None):
         return (await self._load_turn(self._key(token), owner))[1]
 
+    async def extend(self, token: str, owner: str | None, count: int):
+        key = self._key(token)
+        for _ in range(CAS_ATTEMPTS):
+            raw, session, claim, _ = await self._load_turn(key, owner)
+            session.busy = claim is not None
+            if not self.needs_extension(session, count, self.clock()):
+                return session
+            session.extensions += 1
+            started = self.clock()
+            result = await self._script(
+                _EXTEND,
+                [
+                    key,
+                    key + ":turn",
+                    key + ":cache-generation",
+                    key + ":attempts",
+                    key + ":feedback",
+                    *self._indexes(session),
+                ],
+                raw,
+                session.extensions,
+                WARNING_SECONDS * 1000,
+                self.ttl * 1000,
+                self.capacity,
+            )
+            if result == -1:
+                raise SessionError(410, "session_expired")
+            if result == -2:
+                raise SessionError(429, "session_busy")
+            if result == -3:
+                raise SessionError(429, "session_capacity")
+            if isinstance(result, list):
+                session.expires_at_ms, remaining = result
+                session.expires = started + remaining / 1000
+                return session
+        raise SessionError(409, "session_changed")
+
     async def save_feedback(
         self, token: str, session: Session, feedback: Feedback
     ):
@@ -479,18 +557,20 @@ class RedisSessions(Sessions):
         return previous.decode("ascii") or None
 
     async def _load_turn(self, key: str, owner: str | None):
-        # Charge the round trip against the lifetime. Only the API cache
-        # needs the absolute Redis time.
+        # Charge the round trip against the lifetime.
         started = self.clock()
         record = await self._script(
             _READ_TURN, [key, key + ":turn", key + ":attempts"]
         )
         if record is None:
             raise SessionError(503, "session_store_unavailable")
-        raw, claim, attempts, expiry, ttl = record
+        raw, claim, attempts, expiry, ttl, count = record
         if ttl <= 0:
             raise SessionError(410, "session_expired")
         session = self._owned(raw, owner)
+        if not count.isdigit() or int(count) > MAX_EXTENSIONS:
+            raise SessionError(410, "session_expired")
+        session.extensions = int(count)
         session.expires = started + ttl / 1000
         session.expires_at_ms = expiry
         return raw, session, claim, attempts

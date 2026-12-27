@@ -1,0 +1,154 @@
+.condition-fields :is(select, input) {
+  max-width: 100%;
+  padding: var(--space-1) var(--space-2);
+  color: var(--ink);
+}
+
+.condition-editor {
+  width: fit-content;
+  max-width: 100%;
+  padding: var(--space-3);
+  margin-block-end: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+
+.condition-error {
+  color: var(--error-ink);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.condition-fields,
+.condition-editor-actions,
+.condition-formats,
+.relax-conditions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.condition-fields label,
+.condition-formats label {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  font-size: var(--text-sm);
+}
+
+.condition-formats label {
+  min-width: var(--space-6);
+  min-height: var(--space-6);
+}
+
+.condition-fields label {
+  gap: var(--space-2);
+}
+
+.area-editor {
+  width: 100%;
+}
+
+.condition-editor-actions,
+.condition-formats {
+  margin-block-start: var(--space-3);
+}
+
+.condition-formats {
+  min-inline-size: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+
+.facet-search {
+  display: grid;
+  gap: var(--space-1);
+  margin-block-start: var(--space-3);
+  font-size: var(--text-sm);
+}
+
+.facet-search input {
+  min-width: 0;
+  width: 100%;
+  min-height: var(--space-8);
+  padding-inline: var(--space-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+}
+
+.facet-options {
+  display: grid;
+  grid-auto-rows: max-content;
+  min-width: min(18rem, 100%);
+  max-height: 14rem;
+  overflow-y: auto;
+}
+
+.facet-options label {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: var(--space-2);
+  min-height: var(--space-6);
+  overflow-wrap: anywhere;
+}
+
+.facet-options label:not(:focus-within) > span:not(.facet-count) {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.facet-count {
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.condition-budget-status:empty {
+  margin-block: 0;
+}
+
+.relax-conditions p {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--ink);
+  font-size: var(--text-sm);
+}
+
+.removal-choice {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.relax-conditions .removal-example {
+  margin-block-start: var(--space-1);
+  color: var(--muted);
+}
+
+.removal-example a {
+  display: inline-block;
+  min-width: var(--space-6);
+  min-height: var(--space-6);
+  max-width: 100%;
+  line-height: var(--space-6);
+}
+
+/* The look of every button that cannot be used now. It comes last to replace the
+   colors of the single buttons. A pressed or open button keeps its mark. */
+:is(
+  button:disabled,
+  .restore-search[aria-disabled="true"],
+  .trace-withdraw[aria-disabled="true"],
+  .answer-feedback button[aria-disabled="true"]:not([aria-pressed="true"])
+) {
+  cursor: not-allowed;
+  border-color: var(--line);
+  background: var(--tint);
+  color: var(--muted);
+}

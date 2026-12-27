@@ -80,6 +80,8 @@ it goes on where it was. If it stops with the same message, look here:
 | --- | --- |
 | `Unknown setting`, `invalid setting` | Check the name or value at the place shown. For `refresh`, write `enabled: true` or `enabled: false`. For a blank `models.answer`, write `null` to disable it or remove the line for the default. |
 | `site changed` | You have changed the part `site` of your settings, but the folder still has the catalog from before. [Make the catalog anew](update-the-site.md#make-the-catalog-anew). |
+| `For publicEntry.enabled` | To test the listener, set `entry.proxy.precheck: true`. To open its port, set `entry.proxy.enabled: true` instead. For a private site, set `publicEntry.enabled: false`. |
+| `For entry.proxy.enabled` | Turn on `refresh.enabled` for the nightly update and the hourly check. If you remove withdrawn datasets by hand, set `refresh.withdrawals: manual` instead. |
 | `Check refresh-settings.json` | Somebody deleted this file from the folder of the site. Put it back from a copy. If there is none, [make the catalog anew](update-the-site.md#make-the-catalog-anew). |
 | `site file: …` | The message names the key under `site` that is wrong, and what it should be. [Use another CKAN site](another-ckan-site.md) explains the keys. |
 | `site.fields.title removed the title of more than half the datasets` | Add the original title as the last path, for example `title: [title_translated.en, title]`. [Check the fields](another-ckan-site.md#the-fields-of-your-site) and start again. |
@@ -100,7 +102,7 @@ it goes on where it was. If it stops with the same message, look here:
 | `helm … failed`, `kubectl … failed` | The line above it says why. After `certificate has expired` or `You must be logged in to the server`, [renew the certificates](update-the-site.md#renew-the-certificates). After `connection refused`, start Kubernetes with `sudo systemctl start k3s`. For `Check the Kubernetes certificate`, check the certificate and its issuer. For `timed out waiting` or `context deadline exceeded`, check the Pods. If Helm gives no cause, check the cluster and the settings. |
 | `returned non-zero exit status` | A download or another program failed. The lines above it say why. |
 | `No such file or directory` | The message names a file or a program. If it is a program such as `helm`, [set the names](install.md#set-the-names) in this shell. If it is the folder of the site, [create it](install.md#install-kubernetes). |
-| `Permission denied`, `private_io_…` | Your account must own the folder of the site and everything in it. Nobody else may read it, so folders have the mode 0700, and files 0600. |
+| `Permission denied`, `private_io_…`, `Cannot open the site folder …` | Your account must own the folder of the site and everything in it. Nobody else may read it, so folders have the mode 0700, and files 0600. |
 | `Need … bytes more for install` | The first start needs 60 GB free on the disk of `storage.folder`, and 74 GB if it [downloads the answer model](models.md#use-two-cards-in-one-machine) too. [Make room](recovery.md#the-data-of-the-site) there, or name a folder on another disk. |
 | `No space left on device` | [Make room](recovery.md#full-storage). |
 | `start this as yourself, not as root` | Start it without `sudo`, because your account must own the files. |
@@ -200,7 +202,7 @@ error page. A program gets JSON with `error.code`:
 | 404 `not_found` | Any | There is no page at this address. Nothing is broken. |
 | 429 `guest_quota_exceeded`, `pool_quota_exceeded`, `global_quota_exceeded` | Quotas | Too many searches in this hour. See [which limit it was](#a-quota-is-used-up). |
 | 429 `quota_exceeded` | Quotas | Too many new conversations [in this hour](#a-quota-is-used-up). |
-| 429 `session_capacity` | Website server | Too many open conversations. Wait for one to expire. |
+| 429 `session_capacity` | Website server | Too many open conversations to start or extend a search. |
 | 500 | Any | Something broke inside this part. The entry usually shows it as 503. Look at the log of the part. |
 | 502 `bad_gateway`, 504 `gateway_timeout` | Listener, or the machine in front | The next part doesn't answer, or not in time. If the site works on the host itself, look at the network between the two machines. |
 | 503 `service_unavailable`, or the page "We can’t verify your browser at the moment" | Browser check | The next part doesn't answer, or the browser check itself doesn't. See which [Pod isn't ready](../operations.md#is-the-site-well). |
@@ -219,12 +221,11 @@ reference](../reference/api.md#when-it-fails).
 | `pool_quota_exceeded` (later `network_quota_exceeded`) | Everybody in the same network, for example a school | 60 | `quota_per_network` |
 | `global_quota_exceeded` | All visitors together | 300 | `quota_global` |
 
-**The limit ends at the next full hour,** for everybody at the same time. `retry_after_seconds` in
-the answer says how long that is. If your site has set `quota_window_seconds`, the time is as long
-as it says.
+Use `retry_after_seconds` in the answer. Each counter resets at the end of its own window.
+For example, a visitor's searches can reset every half hour and the network's every hour.
 
-**New conversations have hourly limits of their own.** The code is `quota_exceeded`, whichever
-of the three limits it was. Their time is `session_window_seconds`. [Limits and
+**New conversations have their own limits.** The code is `quota_exceeded` for all three.
+Their window is `session_window_seconds`. [Limits and
 capacity](../reference/limits.md#limits-that-you-can-change) has all limits, and says how to change
 one.
 

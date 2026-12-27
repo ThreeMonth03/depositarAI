@@ -127,6 +127,7 @@ def scope(checkout: Path, base: str, head: str, event: str) -> dict:
             check["hosted_env"] = hosted_env(checkout, check)
     return {
         "checks": checks,
+        "platform": manifest(checkout, "platform"),
         "cpu_affinity": sorted(os.sched_getaffinity(0)),
     }
 

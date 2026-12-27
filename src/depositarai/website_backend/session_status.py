@@ -16,9 +16,10 @@ from depositarai.api.conversation.wire.condition_edits import (
 from depositarai.api.conversation.wire.file_edits import MAX_FORMAT_VALUES
 from depositarai.conditions.predicates import MAX_CATALOG_VALUES
 from depositarai.conditions.query import FORMATS
+from depositarai.trace.contract import WithdrawChoice
 
 from .interactions import interaction_proofs
-from .sessions import SavedReply, Session, SessionError, Sessions
+from .sessions import ExtendChoice, SavedReply, Session, SessionError, Sessions
 from .trace import SearchTrace
 from .turn import WebsiteResponse
 from .upstream import Upstream, UpstreamError
@@ -129,6 +130,35 @@ async def _eligible_offers(reply: SavedReply, upstream: Upstream):
     return reply.model_copy(update={"result": result})
 
 
+async def change_session(
+    request: Request, sessions: Sessions, trace: SearchTrace
+):
+    if not isinstance(request.data, dict) or "extensions" not in request.data:
+        WithdrawChoice.model_validate(request.data)
+        session = await sessions.read(
+            session_token(request), request.scope["state"]["owner"]
+        )
+        return Response({"trace": trace.withdraw(session)})
+    choice = ExtendChoice.model_validate(request.data)
+    session = await sessions.extend(
+        session_token(request),
+        request.scope["state"]["owner"],
+        choice.extensions,
+    )
+    trace.extend_reservation(session)
+    remaining = session.expires - sessions.clock()
+    if remaining <= 0:
+        raise SessionError(410, "session_expired")
+    return Response(
+        {
+            "extension": {
+                "extensions": session.extensions,
+                "expires_in": remaining,
+            },
+        }
+    )
+
+
 async def session_status(
     request: Request,
     sessions: Sessions,
@@ -143,6 +173,7 @@ async def session_status(
         remaining = session.expires - sessions.clock()
         if session.history and remaining > 0:
             data["resume"] = {
+                "extensions": session.extensions,
                 "version": session.version,
                 "expires_in": remaining,
                 "max_turns": sessions.max_turns,

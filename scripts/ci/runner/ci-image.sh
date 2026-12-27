@@ -32,6 +32,9 @@ if [[ ${1:-} == dev ]]; then
     fi
   fi
 
+  commit=$("$python" -B -m scripts.ci.runner.ci_image_dev --preflight "$@")
+  hint='No slot needed: make test TESTS=tests/test_private_io.py'
+  hint+='::test_one_process_holds_a_directory'
   # Share the slots across worktrees on this host, including with a networked home.
   slot_dir=${CI_DEV_SLOT_DIR:-"/var/tmp/depositarai-ci-slots-$UID"}
   (umask 077 && mkdir -p -- "$slot_dir")
@@ -45,7 +48,8 @@ if [[ ${1:-} == dev ]]; then
     # These checks share image names, so one run at a time locks the machine.
     exec {docker_fd}< /var/tmp
     if ! flock --nonblock "$docker_fd"; then
-      printf '%s\n' 'ci-dev: waiting for another run with CI_DEV_DOCKER=1' >&2
+      printf 'ci-dev: waiting for another run with CI_DEV_DOCKER=1. %s\n' \
+        "$hint" >&2
       flock "$docker_fd"
     fi
   fi
@@ -61,7 +65,8 @@ if [[ ${1:-} == dev ]]; then
         printf 'pid=%s worktree=%q\n' "$$" "$PWD" > "$slot_file"
         # The controller retains the descriptor across exec. Keep the lock file
         # in place so the kernel can release the same lock when the run exits.
-        exec "$python" -B -m scripts.ci.runner.ci_image_dev "$@"
+        exec "$python" -B -m scripts.ci.runner.ci_image_dev \
+          --expected-commit "$commit" "$@"
       else
         status=$?
       fi
@@ -73,8 +78,8 @@ if [[ ${1:-} == dev ]]; then
       holders+=("slot $slot ($holder)")
     done
     if ((SECONDS >= next_report)); then
-      printf 'ci-dev: waited %s s for a local CI slot. Holders: %s\n' \
-        "$SECONDS" "${holders[*]}" >&2
+      printf 'ci-dev: waited %s s for a local CI slot. Holders: %s. %s\n' \
+        "$SECONDS" "${holders[*]}" "$hint" >&2
       next_report=$((SECONDS + 5))
     fi
     sleep 1

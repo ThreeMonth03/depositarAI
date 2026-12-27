@@ -13,8 +13,9 @@ const changed = Object.fromEntries(
 ) as Record<Limit, number>;
 
 const shown: Record<string, Limit[]> = {
-  "/help": ["searchMinutes", "searchQuestions"],
+  "/help": ["searchMinutes", "searchExtensions", "searchQuestions"],
   "/privacy": [
+    "searchExtensions",
     "searchMinutes",
     "replyMinutes",
     "resendMinutes",

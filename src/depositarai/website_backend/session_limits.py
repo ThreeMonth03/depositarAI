@@ -2,6 +2,9 @@
 
 from depositarai.limits import LIMITS
 
+# A few visitors must not hold the same places indefinitely.
+MAX_EXTENSIONS = LIMITS["searchExtensions"]
+WARNING_SECONDS = LIMITS["searchWarningSeconds"]
 MAX_QUESTIONS = LIMITS["searchQuestions"]
 SESSION_CAPACITY = 1000
 # The longest texts in four-byte characters take about 19 KiB.

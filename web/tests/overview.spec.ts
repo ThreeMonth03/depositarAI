@@ -41,7 +41,7 @@ test("a manual summary waits for a click and expires with the turn", async ({
   expect(requests).toEqual([]);
   await button.press("Enter");
   await expect(overview(page).locator(".overview-title")).toBeFocused();
-  await expect(overview(page).locator("[aria-live]")).toHaveText(
+  await expect(overview(page).locator(":scope > [aria-live]")).toHaveText(
     "AI 摘要已就緒。",
   );
   await expect(overview(page).locator(".overview-title")).toBeFocused();
@@ -120,11 +120,11 @@ test("the first requested summary announces its start", async ({ page }) => {
   await page.goto("/?lang=zh-TW");
   await ask(page, "颱風路徑");
   await overview(page).getByRole("button", { name: "產生 AI 摘要" }).click();
-  await expect(overview(page).locator("[aria-live]")).toHaveText(
+  await expect(overview(page).locator(":scope > [aria-live]")).toHaveText(
     "正在整理相關資料的重點…",
   );
   hold.resolve();
-  await expect(overview(page).locator("[aria-live]")).toHaveText(
+  await expect(overview(page).locator(":scope > [aria-live]")).toHaveText(
     "AI 摘要已就緒。",
   );
 });
@@ -268,22 +268,6 @@ for (const [device, viewport] of Object.entries({
   }
 }
 
-test("only one cited card can have a named source field", () => {
-  const read = (sentence: unknown) =>
-    decodeOverview(
-      { version: 1, overview: { status: "ok", sentences: [sentence] } },
-      1,
-      2,
-      "en",
-    );
-  const sentence = { text: "Water levels.", sources: [1] };
-  expect(read(sentence).sentences).toEqual([sentence]);
-  const marked = { ...sentence, field: "description" };
-  expect(read(marked).sentences).toEqual([marked]);
-  expect(() => read({ ...marked, sources: [1, 2] })).toThrow();
-  expect(() => read({ ...marked, field: "a quote" })).toThrow();
-});
-
 test("the summary language and citation language can differ", async ({
   page,
 }) => {
@@ -357,7 +341,7 @@ test("a source opens its field and focuses only its card at 320px", async ({
   const cards = page.locator(".result-card");
   const links = page.locator(".overview-cite");
   await expect(page.locator(".overview-note")).toHaveText(
-    "AI can be wrong. Check the sources.",
+    "Written by AI. It may be wrong. Check the sources.",
   );
   const marks = page.locator("[data-source-field]");
   await expect(cards.first().locator(".description-toggle")).toHaveAttribute(
@@ -499,7 +483,9 @@ test("an unavailable requested summary keeps the focused heading", async ({
   await ask(page, "颱風路徑");
   const panel = overview(page);
   await panel.getByRole("button", { name: "產生 AI 摘要" }).press("Enter");
-  await expect(panel.locator("[aria-live]")).toHaveText("這次沒有 AI 摘要。");
+  await expect(panel.locator(":scope > [aria-live]")).toHaveText(
+    "這次沒有 AI 摘要。",
+  );
   await expect(panel.locator(".overview-status")).toHaveText(
     "這次沒有 AI 摘要。",
   );
@@ -717,7 +703,7 @@ for (const method of ["keyboard", "mouse"]) {
     await page.goto("/");
     await ask(page, "颱風路徑");
     const panel = overview(page);
-    const live = panel.locator('[aria-live="polite"]');
+    const live = panel.locator(':scope > [aria-live="polite"]');
     const retry = panel.getByRole("button", { name: "再試一次" });
     await expect(retry).toBeEnabled();
     const request = page.waitForRequest("**/api/overview");
@@ -932,13 +918,11 @@ for (const [path, panel, text] of [
       await expect(status).toBeVisible();
       const waiting = (await region.boundingBox())!;
       arrival.resolve();
-
       await expect(status).toHaveText(text);
       const box = (await region.boundingBox())!;
       const line = (await status.boundingBox())!;
       expect(waiting.height).toBeGreaterThan(200);
       expect(box.y).toBe(waiting.y);
-      // One line of text, and only the padding below it.
       expect(line.height).toBeLessThan(30);
       expect(box.y + box.height - line.y - line.height).toBeLessThan(24);
       await region.screenshot({

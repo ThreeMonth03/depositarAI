@@ -13,6 +13,7 @@ import type {
 import { CompareChoice, Comparison } from "./comparison";
 import type { ConditionChip, SubmitEdit } from "./condition-editor";
 import { ConditionToolbar } from "./condition-editor";
+import type { RestoreAction } from "./earlier-results";
 import { makeTopicHighlighter } from "./highlight-topic";
 import { useMessages } from "./locale";
 import { isAreaPreference } from "./map-area";
@@ -22,10 +23,12 @@ import type { AppliedConditions } from "./result-conditions";
 import { gaps, resultChips } from "./result-conditions";
 import { ConditionChanges, ResultNotices } from "./result-notices";
 import { OverviewPanel, WhereToLook } from "./result-overview";
+import type { ExpiryWarning } from "./search/expiry";
 import type { ResultExportSnapshot } from "./search/export";
 import {
   downloadFile,
   ResultExportError,
+  serializeCitations,
   serializeResultExport,
 } from "./search/export";
 import type { OverviewView } from "./search/messages";
@@ -89,13 +92,49 @@ function MoreResultSection({
   );
 }
 
+export function ExpiryNotice({
+  expiring,
+  children,
+}: {
+  expiring?: ExpiryWarning;
+  children?: ReactNode;
+}) {
+  const m = useMessages();
+  if (!expiring) return null;
+  return (
+    <div
+      className={expiring.extended ? "result-extended" : "result-expiry"}
+      role="status"
+    >
+      {expiring.extended ? m.extensionGranted : m.resultsExpiring}
+      {expiring.keep && (
+        <>
+          {" "}
+          <button
+            type="button"
+            aria-disabled={expiring.pending}
+            onClick={expiring.keep}
+          >
+            {m.keepSearch}
+          </button>
+        </>
+      )}
+      {expiring.failed && <p>{m.extensionFailed}</p>}
+      {expiring.refused && <p>{m.extensionFull}</p>}
+      {!expiring.extended && children}
+    </div>
+  );
+}
+
 function ExportControls({
+  cards,
   snapshot,
   canExport,
   expiring,
 }: {
+  cards: Card[];
   snapshot: ResultExportSnapshot | null;
-  expiring?: boolean;
+  expiring?: ExpiryWarning;
   canExport?: (snapshot: ResultExportSnapshot) => boolean;
 }) {
   const m = useMessages();
@@ -112,13 +151,16 @@ function ExportControls({
     if (disclosure.current) disclosure.current.open = false;
   }
 
-  function download(format: "csv" | "json") {
+  function download(format: "csv" | "json" | "ris") {
     if (!snapshot || !canExport?.(snapshot)) {
       setError("exportUnavailable");
       return;
     }
     try {
-      const file = serializeResultExport(snapshot, format);
+      const file =
+        format === "ris"
+          ? serializeCitations(cards.slice(0, snapshot.items.length), format)
+          : serializeResultExport(snapshot, format);
       if (!canExport(snapshot)) {
         setError("exportUnavailable");
         return;
@@ -175,12 +217,20 @@ function ExportControls({
               {format.toUpperCase()}
             </button>
           ))}
+          <button
+            type="button"
+            disabled={!available || !cards.length}
+            onClick={() => {
+              download("ris");
+            }}
+          >
+            {m.downloadCitations}
+          </button>
           {error && <p role="alert">{m[error]}</p>}
         </div>
       </details>
       {expiring && (
-        <div className="result-expiry" role="status">
-          {m.resultsExpiring}
+        <ExpiryNotice expiring={expiring}>
           {available && (
             <>
               {" "}
@@ -196,7 +246,7 @@ function ExportControls({
               </a>
             </>
           )}
-        </div>
+        </ExpiryNotice>
       )}
     </>
   );
@@ -249,7 +299,25 @@ function ListEnd({
 
 const MAX_COMPARED_DATASETS = 3;
 
-type Source = { id: string; field: OverviewSentence["field"] };
+type Source = Pick<OverviewSentence, "field" | "resource_id"> & {
+  id: string;
+  citation: string;
+};
+
+function sourceForCard(
+  id: string | undefined,
+  rank: number,
+  source: Source | undefined,
+  link: ResultView["summaryLink"],
+) {
+  if (!link?.ranks.has(rank)) return {};
+  if (!source || source.id !== id) return { summaryHref: link.href };
+  return {
+    summaryHref: "#" + source.citation,
+    field: source.field,
+    resource_id: source.resource_id,
+  };
+}
 
 function ResultList({
   source,
@@ -301,42 +369,38 @@ function ResultList({
     index: number,
     heading: "h3" | "h4",
     duplicates?: ReactNode,
-  ) => (
-    <ResultCard
-      key={cards[index].dataset_id}
-      card={cards[index]}
-      matchTopic={matchTopic}
-      report={report}
-      rank={index + 1}
-      summaryHref={
-        summaryLink?.ranks.has(index + 1) ? summaryLink.href : undefined
-      }
-      id={anchor && cardAnchor(anchor, index + 1)}
-      field={
-        anchor && source?.id === cardAnchor(anchor, index + 1)
-          ? source.field
-          : undefined
-      }
-      applied={applied}
-      weak={relevant !== null && index >= relevant}
-      duplicates={duplicates}
-      heading={heading}
-      selection={
-        selectable && (
-          <CompareChoice
-            card={cards[index]}
-            selected={selected.includes(index)}
-            canSelect={selected.length < MAX_COMPARED_DATASETS}
-            count={selected.length}
-            onChange={() => {
-              toggle(index);
-            }}
-            dialog={dialog}
-          />
-        )
-      }
-    />
-  );
+  ) => {
+    const id = anchor && cardAnchor(anchor, index + 1);
+    return (
+      <ResultCard
+        key={cards[index].dataset_id}
+        card={cards[index]}
+        matchTopic={matchTopic}
+        report={report}
+        rank={index + 1}
+        {...sourceForCard(id, index + 1, source, summaryLink)}
+        id={id}
+        applied={applied}
+        weak={relevant !== null && index >= relevant}
+        duplicates={duplicates}
+        heading={heading}
+        selection={
+          selectable && (
+            <CompareChoice
+              card={cards[index]}
+              selected={selected.includes(index)}
+              canSelect={selected.length < MAX_COMPARED_DATASETS}
+              count={selected.length}
+              onChange={() => {
+                toggle(index);
+              }}
+              dialog={dialog}
+            />
+          )
+        }
+      />
+    );
+  };
   const renderSection = (indexes: number[], heading: "h3" | "h4") =>
     indexes.map((index) => {
       const duplicates = sections.duplicates.get(index) ?? [];
@@ -406,8 +470,7 @@ class KeepCardInPlace extends Component<SummarySpace> {
   getSnapshotBeforeUpdate(previous: SummarySpace) {
     const { overview } = this.props;
     if (!previous.overview || previous.overview === overview) return null;
-    if (!overview || (overview.state === "failed" && !overview.retry))
-      return visibleCard() ?? null;
+    if (!overview) return visibleCard() ?? null;
     return null;
   }
 
@@ -443,14 +506,18 @@ function ResultHeader({
   anchor?: string;
   overview?: OverviewView;
   onRetryOverview?: () => void;
-  onRevealCard: (id: string, field: Source["field"]) => void;
+  onRevealCard: (
+    id: string,
+    sentence?: OverviewSentence,
+    cite?: string,
+  ) => void;
   view: ResultView;
   primary: number;
   countLabel: string;
   duration?: number;
   topic: string | null;
   exportSnapshot?: ResultExportSnapshot | null;
-  expiring?: boolean;
+  expiring?: ExpiryWarning;
   canExportSnapshot?: (snapshot: ResultExportSnapshot) => boolean;
 }) {
   const m = useMessages();
@@ -469,6 +536,9 @@ function ResultHeader({
           announce={view.announce}
           showNote={view.showNote}
         />
+      )}
+      {view.result.result_note && (
+        <p className="result-context">{view.result.result_note}</p>
       )}
       <div className="result-note">
         <div className="result-overview">
@@ -489,6 +559,7 @@ function ResultHeader({
         </div>
         {exportSnapshot !== undefined && (
           <ExportControls
+            cards={cards}
             snapshot={exportSnapshot}
             canExport={canExportSnapshot}
             expiring={expiring}
@@ -592,8 +663,67 @@ function resultFilters(
   };
 }
 
+function SearchWords({
+  words,
+}: {
+  words: NonNullable<TurnResult["search_words"]>;
+}) {
+  const m = useMessages();
+  const groups = [
+    [m.yourWords, [words.your_words]],
+    [m.translation, words.translation ? [words.translation] : []],
+    [m.alsoLookedFor, words.also_looked_for],
+    [m.searchPreferredPlace, words.preferred_place],
+  ] as const;
+  return (
+    <>
+      <details
+        className="search-words"
+        onBlur={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget))
+            event.currentTarget.open = false;
+        }}
+      >
+        <summary
+          onKeyDown={(event) => {
+            if (event.key === "Escape") {
+              const details = event.currentTarget.closest("details");
+              if (details) details.open = false;
+            }
+          }}
+        >
+          {m.searchWords}
+        </summary>
+        <div className="result-details">
+          <dl>
+            {groups.map(([label, forms]) =>
+              forms.length ? (
+                <div key={label}>
+                  <dt>{label}</dt>
+                  {forms.map((form) => (
+                    <dd key={form} dir="auto">
+                      {form}
+                    </dd>
+                  ))}
+                </div>
+              ) : null,
+            )}
+          </dl>
+          {words.translation_unavailable && m.translationUnavailable}
+        </div>
+      </details>
+      {words.missing_phrases.map((phrase) => (
+        <p className="result-context" key={phrase}>
+          {m.missingPhrase(phrase)}
+        </p>
+      ))}
+    </>
+  );
+}
+
 function ResultFilters({
   search,
+  words,
   sections,
   filters,
   topic,
@@ -602,6 +732,7 @@ function ResultFilters({
   onJump,
 }: {
   search: Search;
+  words: TurnResult["search_words"];
   sections: ResultSections;
   filters: ReturnType<typeof resultFilters>;
   topic: string | null;
@@ -631,6 +762,7 @@ function ResultFilters({
           appliedCount={appliedCount}
         />
       )}
+      {words && <SearchWords words={words} />}
       {conditionEditor?.notice}
       {keywordOnly && search.cards.length > 0 && (
         <p className="result-context">{m.keywordSearchNotice}</p>
@@ -666,6 +798,7 @@ export function Results({
   onRetryOverview,
   view,
   canRestore,
+  undo,
   conditionEditor,
   onRelax,
   disabled,
@@ -673,13 +806,14 @@ export function Results({
   operatorEmail?: string;
   report?: ReportInteraction;
   exportSnapshot?: ResultExportSnapshot | null;
-  expiring?: boolean;
+  expiring?: ExpiryWarning;
   canExportSnapshot?: (snapshot: ResultExportSnapshot) => boolean;
   anchor?: string;
   overview?: OverviewView;
   onRetryOverview?: () => void;
   view: ResultView;
   canRestore?: boolean;
+  undo?: RestoreAction;
   onRelax?: () => void;
   disabled?: boolean;
   conditionEditor?: ConditionEditor;
@@ -702,14 +836,19 @@ export function Results({
   }, [source]);
 
   // Reveal the group before native fragment navigation so Back still works.
-  function revealCard(id: string, field: Source["field"]) {
+  function revealCard(
+    id: string,
+    sentence?: OverviewSentence,
+    citation?: string,
+  ) {
     const card = document.getElementById(id);
     if (!card || !panel.current?.contains(card)) return;
     const group = card.closest<HTMLDetailsElement>(".result-card details");
     if (group) group.open = true;
     flushSync(() => {
       if (!moreOpen && card.closest(".more-results")) setMoreOpen(true);
-      setSource({ id, field });
+      const { field, resource_id } = sentence ?? {};
+      setSource(citation ? { id, field, resource_id, citation } : undefined);
       if (field === "description")
         card
           .querySelector<HTMLButtonElement>(
@@ -717,11 +856,14 @@ export function Results({
           )
           ?.click();
     });
-    for (const details of card.querySelectorAll<HTMLDetailsElement>(
-      ".resource-context details:has([data-source-field])",
-    ))
+    const preview =
+      sentence?.resource_id && sentence.field === "filename"
+        ? ".resource-context:has([data-source-field=filename]) > details:first-of-type"
+        : ".resource-context details:has([data-source-field])";
+    for (const details of card.querySelectorAll<HTMLDetailsElement>(preview))
       details.open = true;
     card.focus({ preventScroll: true });
+    if (!citation) card.scrollIntoView({ block: "start" });
   }
 
   function jumpToFirstCard() {
@@ -777,9 +919,14 @@ export function Results({
         unconfirmed={filters.unconfirmed}
         canRestore={Boolean(canRestore)}
       />
-      <ConditionChanges result={result} className="result-context" />
+      <ConditionChanges
+        result={result}
+        className="result-context"
+        undo={undo}
+      />
       <ResultFilters
         search={result.search}
+        words={result.search_words}
         sections={sections}
         filters={filters}
         topic={topic}

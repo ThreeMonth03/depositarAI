@@ -5,14 +5,16 @@ from collections import OrderedDict
 from collections.abc import Mapping
 from typing import Any, TypeGuard
 
-from .admission import ScoreSession
+from .admission import ScoreCacheSessionKey
 
 # The most values that one process keeps of each kind.
 CacheKey = tuple[str | None, str | int] | tuple[str, str, str, str, bytes]
 SIZES = {"score": 2048, "translation": 256}
 
 
-def has_time_left(session: ScoreSession | None) -> TypeGuard[ScoreSession]:
+def has_time_left(
+    session: ScoreCacheSessionKey | None,
+) -> TypeGuard[ScoreCacheSessionKey]:
     return session is not None and session.seconds_left() > 0
 
 
@@ -33,7 +35,7 @@ class SessionCache:
         kept.move_to_end(key)
         return kept[key][0]
 
-    def discard_scores(self, session: ScoreSession):
+    def discard_scores(self, session: ScoreCacheSessionKey):
         """Forget all scores of one conversation and cancel their expiry."""
         kept = self.kinds["score"]
         for key in tuple(kept):
@@ -43,7 +45,7 @@ class SessionCache:
     def put(
         self,
         kind: str,
-        session: ScoreSession | None,
+        session: ScoreCacheSessionKey | None,
         values: Mapping[CacheKey, Any],
     ):
         """Keep values; the least recently used ones of the kind give way."""

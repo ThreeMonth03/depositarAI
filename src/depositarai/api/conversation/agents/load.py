@@ -81,6 +81,8 @@ class Extensions:
     # Gets what failed, and why. Only the command of the operator prints it.
     explain: Callable[[str, BaseException], None] = _tell_nobody
 
+    literal: dict[str, PlacedPiece[TurnContext]] = field(default_factory=dict)
+
     def missing_rows(self):
         for name, ids in self.flow_overrides.items():
             if ids:
@@ -91,21 +93,25 @@ def extensions_from_environment(*, literal: bool = False) -> Extensions:
     """:raises SettingsError: naming what is wrong in the file."""
     path = os.environ.get(VARIABLE)
     folder = Path(path).parent if path else None
-    if literal:
-        _add_folder(folder)
-        steps, summary, overrides = _load_flow(folder, literal=True)
-        return Extensions("", {}, {}, steps, summary, overrides)
-    return load(read_settings(path), folder)
+    return load(
+        read_settings(None if literal else path), folder, literal=literal
+    )
 
 
 def load(
-    settings: ExtensionSettings, folder: Path | None = None
+    settings: ExtensionSettings,
+    folder: Path | None = None,
+    *,
+    literal: bool = False,
 ) -> Extensions:
     """:param folder: has the Python files of the operator, if any.
 
     :raises SettingsError: naming each class that can't be used.
     """
     _add_folder(folder)
+    if literal:
+        lists, overrides = _load_flow(folder, literal=True)
+        return Extensions("", {}, {}, lists["literal"], {}, overrides)
     services, mistakes = {}, []
     for name, service in settings.services.items():
         with collect_mistakes(f"services.{name}", mistakes):
@@ -141,15 +147,21 @@ def load(
             _check_offer(
                 [tools[tool] for tool in agent.tools if tool in tools]
             )
-    steps, summary, overrides = {}, {}, {}
+    lists, overrides = {}, {}
     try:
-        steps, summary, overrides = _load_flow(folder)
+        lists, overrides = _load_flow(folder)
     except SettingsError as error:
         mistakes.extend(error.mistakes)
     if mistakes:
         raise SettingsError(*mistakes)
     return Extensions(
-        settings.chooser, agents, tools, steps, summary, overrides
+        settings.chooser,
+        agents,
+        tools,
+        lists["message"],
+        lists["summary"],
+        overrides,
+        literal=lists["literal"],
     )
 
 
@@ -181,10 +193,7 @@ def _load_flow(folder: Path | None, *, literal: bool = False):
     # A site only writes down the list that it changes.
     overrides = plan.keys() if path != DEFAULT else ()
     plan = ours | plan
-    name = "literal" if literal else "message"
-    if not literal and "literal" in overrides:
-        _prepare(path, "literal", plan["literal"])
-    lists = (name,) if literal else (name, "summary")
+    lists = ("literal",) if literal else ("message", "literal", "summary")
     effective = {
         key: _prepare(path if key in overrides else DEFAULT, key, plan[key])
         for key in lists
@@ -198,13 +207,13 @@ def _load_flow(folder: Path | None, *, literal: bool = False):
         for name in overrides
         if name in effective
     }
-    return effective[name], effective.get("summary", {}), missing
+    return effective, missing
 
 
 @cache
 def default_summary():
     """Use the installed steps for standalone worker calls."""
-    return _load_flow(None)[1]
+    return _load_flow(None)[0]["summary"]
 
 
 def _prepare(path: Path, name: str, rows: Any):

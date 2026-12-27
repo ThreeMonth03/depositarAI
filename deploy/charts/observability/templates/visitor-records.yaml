@@ -5,9 +5,7 @@ apiVersion: v1
 kind: ConfigMap
 metadata:
   name: monitoring-records
-  {{- with .Values.productNamespace }}
-  namespace: {{ . | quote }}
-  {{- end }}
+  namespace: {{ .Values.productNamespace | quote }}
 data:
   {{- $questions := include "observability.questionLogs" . | fromJson }}
   records.json: {{ dict "questions_days" (int $questions.retentionDays) "access_days" (int .Values.access.retentionDays) "metrics_days" (int .Values.metrics.retentionDays) "countries" .Values.collectCountry | toJson | quote }}

@@ -1,5 +1,7 @@
 {
   "searchMinutes": 30,
+  "searchExtensions": 5,
+  "searchWarningSeconds": 120,
   "searchQuestions": 20,
   "questionCharacters": 512,
   "resendMinutes": 2,

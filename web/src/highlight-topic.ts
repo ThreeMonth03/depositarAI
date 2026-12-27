@@ -1,4 +1,5 @@
 import { graphemes } from "./graphemes";
+import { literalText } from "./literal-text";
 
 const han = /\p{Script=Han}/u;
 const wordChar = "[\\p{Script=Latin}\\p{M}\\p{N}_]";
@@ -37,17 +38,28 @@ function wholeTerm(term: string) {
 
 /** Prepare the topic once for all cards. Return UTF-16 slice offsets. */
 export function makeTopicHighlighter(topic: string | null) {
-  const phrase = topic?.trim() ?? "";
+  const phrase = literalText(topic?.trim() ?? "");
   const patterns = candidates(phrase)
     .filter((term) => worthMarking(term, term === phrase))
     .map(wholeTerm);
   return (text: string) => {
+    const parts = graphemes(text);
+    if (!parts) return null;
+    // Compatibility forms can expand. Keep the original cluster for each
+    // UTF-16 unit so the page underlines the publisher's spelling.
+    const offsets: number[] = [];
+    let folded = "";
+    for (const { segment, index } of parts) {
+      folded += literalText(segment);
+      while (offsets.length < folded.length) offsets.push(index);
+    }
     for (const pattern of patterns) {
-      const match = pattern.exec(text);
+      const match = pattern.exec(folded);
       if (match) {
-        const parts = graphemes(text);
-        const first = parts?.containing(match.index);
-        const last = parts?.containing(match.index + match[0].length - 1);
+        const first = parts.containing(offsets[match.index]);
+        const last = parts.containing(
+          offsets[match.index + match[0].length - 1],
+        );
         if (!first || !last) return null;
         return { start: first.index, end: last.index + last.segment.length };
       }

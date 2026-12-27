@@ -79,7 +79,13 @@ def routed_lookup(
         Path(active["bundle_path"]),
         expected_manifest_sha256=active["manifest"],
     )
-    if bundle.embedding_identity not in (None, current_identity):
+    recorded = bundle.embedding_identity
+    # A query-only change does not change the stored document vectors.
+    if isinstance(recorded, EmbeddingIdentity):
+        recorded = recorded._replace(
+            query_prefix=current_identity.query_prefix
+        )
+    if not chunks.matches_build(recorded, current_identity):
         return (lambda *_: None), 0
     index = catalog_index(bundle.bundle_id, active.get("generation"))
     _require_write_block(client, index)

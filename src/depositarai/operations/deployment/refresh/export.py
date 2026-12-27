@@ -3,6 +3,7 @@
 import gzip
 import hashlib
 import json
+import os
 import shutil
 import sqlite3
 import subprocess
@@ -136,7 +137,12 @@ def _write(config: Mapping[str, Any], fd: int, *, keep_current: bool):
     # In this order, a crash never leaves a file with a wrong record.
     target.unlink(missing_ok=True)
     record.write_bytes(_receipt(inputs, part))
-    part.replace(target)
+    folder = private_io.open_directory_path(target.parent)
+    try:
+        part.replace(target)
+        os.fsync(folder)
+    finally:
+        os.close(folder)
 
 
 def _receipt(inputs: str, archive: Path):
@@ -177,10 +183,12 @@ def _compress(plain: Path, target: Path):
     timestamp = int(datetime.fromisoformat(built).timestamp())
     target.parent.mkdir(mode=0o700, exist_ok=True)
     part = target.with_suffix(".part")
-    with (
-        plain.open("rb") as source,
-        part.open("wb") as output,
-        gzip.GzipFile(plain.name, "wb", 6, output, mtime=timestamp) as packed,
-    ):
-        shutil.copyfileobj(source, packed, 1 << 20)
+    with plain.open("rb") as source, part.open("wb") as output:
+        with gzip.GzipFile(
+            plain.name, "wb", 6, output, mtime=timestamp
+        ) as packed:
+            shutil.copyfileobj(source, packed, 1 << 20)
+        # Closing gzip writes the trailer. Sync it with the rest of the file.
+        output.flush()
+        os.fsync(output.fileno())
     return part

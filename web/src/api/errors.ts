@@ -35,6 +35,12 @@ export type ErrorCode =
   | "rate_limited"
   | "service_unavailable";
 
+export class InvalidTurnResponse extends Error {
+  constructor(public requestId?: string) {
+    super("invalid_turn_response");
+  }
+}
+
 export class ApiError extends Error {
   constructor(
     public status: number,
@@ -108,7 +114,11 @@ export function classifySearchError(
   hasResults = false,
 ): SearchErrorPolicy {
   const policy = searchPolicy(error, access, hasResults);
-  if (!(error instanceof ApiError) || !error.requestId) return policy;
+  if (
+    !(error instanceof ApiError || error instanceof InvalidTurnResponse) ||
+    !error.requestId
+  )
+    return policy;
   return {
     ...policy,
     message: withReference(policy.message, error.requestId),
@@ -182,6 +192,8 @@ function searchPolicy(
   access: Access | null,
   hasResults: boolean,
 ): SearchErrorPolicy {
+  if (error instanceof InvalidTurnResponse)
+    return reset((m) => m.unreadableReply);
   if (!(error instanceof ApiError)) return reset((m) => m.searchDisconnected);
   if (isAttemptCapacity(error)) return retry((m) => m.retryTrackingExhausted);
   if (isVerificationRequired(error))

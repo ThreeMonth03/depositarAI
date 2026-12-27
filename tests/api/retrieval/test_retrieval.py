@@ -22,8 +22,8 @@ from depositarai.api import backend_operations
 from depositarai.api.retrieval import candidates
 from depositarai.api.retrieval.candidates import SearchHints
 from depositarai.api.retrieval.cards import (
+    ColumnQuery,
     _keep_map_candidates,
-    _match_columns,
     render_cards,
 )
 from depositarai.api.retrieval.engine import RetrievalEngine
@@ -40,7 +40,7 @@ from depositarai.api.retrieval.schemas import (
     relevance_cutoff,
 )
 from depositarai.api.retrieval.search_run import SearchRun
-from depositarai.api.shared.admission import ScoreSession
+from depositarai.api.shared.admission import ScoreCacheSessionKey
 from depositarai.api.shared.backend import (
     BackendBusy,
     BackendFailure,
@@ -49,7 +49,7 @@ from depositarai.api.shared.backend import (
 )
 from depositarai.api.shared.config import Settings
 from depositarai.api.shared.session_cache import SIZES
-from depositarai.catalog.search_terms import column_terms
+from depositarai.catalog.search_terms import column_words
 from depositarai.reranker.contract import (
     DEADLINE_HEADER,
     LOCK_WAIT_S,
@@ -74,7 +74,9 @@ from tests.support.dataset_fixtures import (
 
 CSV = {"formats": {"include": ["CSV"]}}
 # All tests share this session, so it must outlast a slow run of the suite.
-SESSION = ScoreSession("d" * 64, int(time.time() * 1000) + 24 * 3_600_000)
+SESSION = ScoreCacheSessionKey(
+    "d" * 64, int(time.time() * 1000) + 24 * 3_600_000
+)
 
 
 @contextlib.contextmanager
@@ -572,24 +574,159 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
 
     def test_column_matches_keep_letters_and_marks(self):
         columns = ["cafè", "cafe\u0301", "हिन्दी", "हिंदी", "Ελληνικά"]
-        self.assertEqual(column_terms("हिन्दी"), {"हिन्दी"})
-        self.assertEqual(column_terms("水溫PM2.5"), {"水溫", "pm2.5"})
+        self.assertEqual(column_words("हिन्दी"), ("हिन्दी",))
+        self.assertEqual(column_words("水溫PM2.5"), ("水溫", "PM2.5"))
         for query, index in (("café", 1), ("हिन्दी", 2), ("ΕΛΛΗΝΙΚΆ", 4)):
-            resource = {"format": "CSV", "columns": columns}
-            _match_columns(resource, column_terms(query))
-            self.assertEqual(resource["matching_columns"], [index])
+            match = ColumnQuery(query, RetrievalRequest(query=query))
+            self.assertEqual(match.matches(columns), [index])
 
     def test_column_words_preserve_codes_and_original_headers(self):
         columns = ["waterTempC", "pH", "PM2.5", "PM10", "水溫"]
-        resource = {"format": "CSV", "columns": columns.copy()}
-        _match_columns(resource, column_terms("water temperature 水溫"))
-        self.assertEqual([0, 4], resource["matching_columns"])
-        self.assertEqual(columns, resource["columns"])
-        _match_columns(resource, column_terms("pH PM2.5"))
-        self.assertEqual([1, 2], resource["matching_columns"])
-        resource.pop("matching_columns")
-        _match_columns(resource, {"p", "h", "pm", "2", "5"})
-        self.assertNotIn("matching_columns", resource)
+        for query, expected in (
+            ("water temperature", [0]),
+            ("water temperature 水溫", [4]),
+            ("pH PM2.5", [1, 2]),
+            ("p h pm 2 5", []),
+        ):
+            match = ColumnQuery(query, RetrievalRequest(query=query))
+            self.assertEqual(expected, match.matches(columns))
+
+    def test_current_words_reserve_places_before_the_topic(self):
+        topic = RetrievalRequest(query="water temperature", query_zh="水溫")
+        columns = ["水溫", "waterTempC", "station", "station [id]", "depth"]
+        for literal, expected in (
+            ("station", [1, 2, 3]),
+            ("station depth", [2, 3, 4]),
+            ("depth", [0, 1, 4]),
+            ("CSV only", [0, 1]),
+        ):
+            with self.subTest(literal=literal):
+                self.assertEqual(
+                    expected,
+                    ColumnQuery(literal, topic, saved=topic).matches(columns),
+                )
+
+    async def test_column_phrases_use_the_search_translation(self):
+        for request, literal, headers, expected in (
+            (
+                RetrievalRequest(
+                    query="溶氧", query_en=["dissolved oxygen", "DO"]
+                ),
+                "找溶氧資料",
+                ["oxygen", "DO", "溶氧 (mg/L)", "Dissolved oxygen [mg/L]"],
+                [2, 3],
+            ),
+            (
+                RetrievalRequest(query="water level", query_zh="水位"),
+                "Which files have water level?",
+                ["level", "水位(公尺)", "Water_Level [m]"],
+                [1, 2],
+            ),
+            (
+                RetrievalRequest(query="細懸浮微粒", query_en=["PM2.5"]),
+                "找細懸浮微粒",
+                ["PM2", "PM2.5_flag", "PM2.5 [μg/m3]"],
+                [2],
+            ),
+            (
+                RetrievalRequest(query="PM2 5"),
+                "找ＰＭ２．５測量值",
+                ["PM2", "PM2.5_flag", "PM2.5 [μg/m3]"],
+                [2],
+            ),
+        ):
+            with self.subTest(literal=literal):
+                self.backend.calls.clear()
+                self.backend.retrieval = report(request.query)
+                row = self.backend.retrieval["results"][4]
+                row["resource_context"] = [
+                    {
+                        "resource_id": IDS[6],
+                        "name": "sample.csv",
+                        "format": "CSV",
+                        "url": row["url"] + "/resource/" + IDS[6],
+                        "columns": headers,
+                        "excerpt": "",
+                    }
+                ]
+                result = await self.engine.search(
+                    request, "test", hints=SearchHints(literal_query=literal)
+                )
+                self.assertEqual("ok", result["status"], result["warnings"])
+                card = PublicCard.model_validate(result["cards"][0])
+                (file,) = card.resource_context
+                self.assertEqual(expected, file.matching_columns)
+                self.assertEqual(headers, file.columns)
+
+    def test_longer_chinese_header_beats_its_parts(self):
+        for query, headers in (
+            ("各縣市人口密度資料", ["縣市", "人口", "密度", "人口密度"]),
+            ("找地下水位資料", ["地下", "水位", "下水", "地下水位"]),
+        ):
+            match = ColumnQuery(query, RetrievalRequest(query=query))
+            self.assertEqual([3], match.matches(headers))
+
+    def test_units_belong_to_their_written_codes(self):
+        for query in ("DO in mg/L", "找DO（mg/L）資料", "DO [mg/L]"):
+            match = ColumnQuery(query, RetrievalRequest(query=query))
+            headers = ["DO (mg)", "DO (mg/L)", "DO (L)"]
+            self.assertEqual([1], match.matches(headers))
+            self.assertEqual([], match.matches([headers[0], headers[2]]))
+
+        query = "DO in mg/L and TP in mg"
+        match = ColumnQuery(query, RetrievalRequest(query=query))
+        self.assertEqual(
+            [1, 2],
+            match.matches(["DO (mg)", "DO (mg/L)", "TP (mg)", "TP (mg/L)"]),
+        )
+        self.assertEqual([], match.matches(["DO (mg)", "TP (mg/L)"]))
+        self.assertEqual([], match.matches(["DO (mg/L/s)", "TP (mg/m)"]))
+
+    def test_column_evidence_excludes_units_and_weak_words(self):
+        for query, headers, expected in (
+            ("Do you have a file?", ["DO", "chlorophyll-a", "file"], None),
+            ("a and the", ["A", "and", "the"], None),
+            ("if there will be", ["if", "there", "will", "be"], None),
+            ("Do you have DO?", ["DO (%)", "DO (mg/L)"], None),
+            ("TP [mg/L]", ["TP (mg/L)", "TP [%]"], [0]),
+            ("WS [cm]", ["WS (m)", "WS (cm)"], [1]),
+            ("DO (mg/L)", ["DO (mg/l)", "DO (mg/L)"], [1]),
+            ("chlorophyll b", ["chlorophyll-a"], None),
+            (
+                "When was water level recorded?",
+                ["recorded", "water level"],
+                [1],
+            ),
+            ("Where is it?", ["SST [s]", "it", "is"], None),
+            (
+                "leaf area index",
+                [
+                    "index",
+                    "leaf area",
+                    "Leaf Area Index",
+                    "leaf_area_index [m2]",
+                ],
+                [2, 3],
+            ),
+            (
+                "water temperature",
+                ["temperature", "water_temperature", "Water Temperature [°C]"],
+                [1, 2],
+            ),
+            ("pH", ["pH", "pH (1)", "pH [1]", "pH [2]"], [0, 1, 2]),
+            ("mg/L", ["oxygen [mg/L]", "depth (mg/L)"], None),
+            ("DO in mg/L", ["DO (%)", "DO [mg/L]"], [1]),
+            ("chlorophyll a", ["chlorophyll-b", "chlorophyll-a"], [1]),
+            (
+                "peak wind speed",
+                ["speed", "wind", "wind speed", "Peak_wind_speed (km/h)"],
+                [3],
+            ),
+            ("water quality", ["water", "water_depth", "water quality"], [2]),
+        ):
+            with self.subTest(query=query):
+                match = ColumnQuery(query, RetrievalRequest(query=query))
+                self.assertEqual(expected or [], match.matches(headers))
 
     async def test_matching_columns_stay_with_their_csv(self):
         query = "河川水質 Station Temperature depth"
@@ -632,7 +769,7 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
         )
         card = RetrievalResponse.model_validate(result).cards[0]
         self.assertEqual(
-            [[0, 1, 2], [0, 1], None],
+            [[1, 2], [1], None],
             [entry.matching_columns for entry in card.resource_context],
         )
         self.assertEqual(
@@ -886,6 +1023,7 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
         for title, query in (
             ("Coastal Habitat Atlas", "Find Coastal Habitat Atlas"),
             ("沿岸潮間帶生態圖冊", "請找沿岸潮間帶生態圖冊"),
+            ("臺灣空氣品質", "請找台灣空氣品質"),
         ):
             with self.subTest(query=query):
                 self.backend.retrieval = report(query, count=2)
@@ -1700,7 +1838,7 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
         self.backend.retrieval = report("氣候", count=1)
         self.backend.rerank = rank_scores([2.0])
         await self.search()
-        expires = ScoreSession("a" * 64, SESSION.expires_at_ms - 1000)
+        expires = ScoreCacheSessionKey("a" * 64, SESSION.expires_at_ms - 1000)
         request = RetrievalRequest(query="氣候")
         loop = asyncio.get_running_loop()
         now = loop.time()

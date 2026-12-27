@@ -4,6 +4,7 @@ import copy
 import gzip
 import hashlib
 import json
+import math
 import os
 import shutil
 import sqlite3
@@ -11,11 +12,15 @@ import subprocess
 import sys
 import time
 import unittest
-from contextlib import closing, redirect_stderr, redirect_stdout
+from contextlib import (
+    closing,
+    contextmanager,
+    redirect_stderr,
+    redirect_stdout,
+)
 from dataclasses import replace
 from datetime import date, datetime, timedelta
 from io import StringIO
-from itertools import chain, repeat
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -118,15 +123,31 @@ class RefreshFixture(unittest.TestCase):
     seed_producer = policy.recipe_source_identity(identity.RECIPE_VERSION)
     record_seed_embedding = True
 
-    def setUp(self):
-        directory = TemporaryDirectory()
-        self.addCleanup(directory.cleanup)
-        self.root = Path(directory.name)
-        cache = self.root / "cache"
-        cache.mkdir(mode=0o700)
+    seed_template = None
+
+    @classmethod
+    @contextmanager
+    def shared_seed(cls):
+        """Build the starting catalog once, before any failure is armed."""
+        with TemporaryDirectory() as directory:
+            site = cls()
+            site.root = Path(directory)
+            site.prepare_rows()
+            site.build_seed()
+            cls.seed_template = site
+            try:
+                yield
+            finally:
+                cls.seed_template = None
+
+    def prepare_rows(self):
         self.rows = [dataset(i) for i in range(1, self.document_count + 1)]
         self.extent(EXTENT_A)
         self.sync = sync.sync
+
+    def build_seed(self):
+        cache = self.root / "cache"
+        cache.mkdir(mode=0o700)
         target = storage.CatalogTarget(
             cache,
             embedding_identity=chunks.embedding_identity({})
@@ -145,12 +166,36 @@ class RefreshFixture(unittest.TestCase):
             recipe="b" * 64,
             intent_root=self.root / "seed-intents",
             donor=lambda *_: None,
-            embed=lambda inputs: [VECTOR] * len(inputs),
+            embed=self.seed_vectors,
             limit=len(self.rows),
             deadline=time.monotonic() + 600,
         )
         self.seed.request("PUT", f"/{self.seed.index}/_block/write", None)
         self.seed.calls.clear()
+        self.seed_path = Path(seed["bundle_path"]).relative_to(self.root)
+        self.vector_digest = proof["vectors_sha256"]
+
+    def copy_seed(self, template):
+        # Keep the sealed files, locks and index private to this exercise.
+        shutil.copytree(template.root, self.root, dirs_exist_ok=True)
+        self.seed_path = template.seed_path
+        self.vector_digest = template.vector_digest
+        self.seed = copy.deepcopy(template.seed)
+        self.bundle = CatalogBundle.load(
+            self.root / self.seed_path,
+            expected_manifest_sha256=template.bundle.manifest_sha256,
+        )
+
+    def setUp(self):
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.prepare_rows()
+        if self.seed_template is None:
+            self.build_seed()
+        else:
+            self.copy_seed(self.seed_template)
+        bundle = self.bundle
         key = self.root / "key"
         key.write_text(KEY)
         key.chmod(0o600)
@@ -173,11 +218,11 @@ class RefreshFixture(unittest.TestCase):
             },
             "seed": {
                 "bundle_id": bundle.bundle_id,
-                "bundle_path": seed["bundle_path"],
+                "bundle_path": str(self.root / self.seed_path),
                 "manifest": bundle.manifest_sha256,
                 "documents": len(self.rows),
                 "revision": REVISION,
-                "vectors_sha256": proof["vectors_sha256"],
+                "vectors_sha256": self.vector_digest,
             },
         }
         self.routed = "seed"
@@ -270,6 +315,9 @@ class RefreshFixture(unittest.TestCase):
         self.use_patch(
             refresh_cluster, "read_routed_version", self.routed_version
         )
+
+    def seed_vectors(self, inputs):
+        return [VECTOR] * len(inputs)
 
     def index_read(self, method, path, payload=None):
         if not path.endswith(("/_mapping", "/_stats/store")):
@@ -748,7 +796,7 @@ class RefreshFixture(unittest.TestCase):
         self.set_window(day, minute)
         return refresh.run(self.cfg, rollback=rollback)
 
-    def run_cli(self, *args, client=b"token"):
+    def run_cli(self, *args, client=b"token:opaque"):
         path = self.root / "config.json"
         path.write_text(json.dumps(self.cfg))
         output = StringIO()
@@ -811,6 +859,115 @@ class RefreshFixture(unittest.TestCase):
         self.assertEqual("seed", state["active"]["slot"])
         self.assertNotIn("pending", state)
         self.assertEqual((SERVICE_IP, "seed", "/readyz"), self.probes[-1])
+
+
+class VectorSwitchTests(RefreshFixture):
+    document_count = 2
+
+    def axes(self, inputs, *, swapped):
+        vectors = []
+        for text in inputs:
+            vector = [0.0] * embedding.DIMENSIONS
+            first = text.startswith("title: Dataset 1 |")
+            vector[int(first == swapped)] = 1.0
+            vectors.append(vector)
+        return vectors
+
+    def seed_vectors(self, inputs):
+        return self.axes(inputs, swapped=False)
+
+    def send(self, request, *, timeout, **options):
+        if not request.url.endswith("/api/embed"):
+            return super().send(request, timeout=timeout, **options)
+        texts = json.loads(request.body)["input"]
+        self.embedding_inputs.extend(texts)
+        data = {
+            "model": embedding.MODEL,
+            "embeddings": self.axes(texts, swapped=True),
+        }
+        return HTTPResponse(200, (), json.dumps(data).encode(), request.url)
+
+    def search(self, *, swapped):
+        active = self.state()["active"]
+        self.assertEqual(self.routed, active["slot"])
+        bundle = CatalogBundle.load(
+            Path(active["bundle_path"]),
+            expected_manifest_sha256=active["manifest"],
+        )
+        store = self.indexes[refresh_preflight.catalog_index_name(active)]
+        binding = self.root / self.routed / access.BINDING_NAME
+        if self.routed == "seed":
+            binding.parent.mkdir(exist_ok=True)
+            binding.write_text(
+                json.dumps(access._binding(bundle, store.index))
+            )
+            binding.chmod(0o600)
+        client = index.IndexClient.__new__(index.IndexClient)
+        client.binding = load_binding(binding, bundle)
+        client.bundle, client.excluded = bundle, set()
+        client.embedding_transport = object()
+
+        def model(_transport, url, payload=None):
+            if url.endswith("/api/tags"):
+                return {
+                    "models": [
+                        {
+                            "name": embedding.MODEL,
+                            "digest": embedding.MODEL_DIGEST,
+                        }
+                    ]
+                }
+            self.assertEqual(
+                [embedding.QUERY_PREFIX + "water"], payload["input"]
+            )
+            vector = [0.0] * embedding.DIMENSIONS
+            vector[int(swapped)] = 1.0
+            return {"model": embedding.MODEL, "embeddings": [vector]}
+
+        with (
+            patch.object(
+                index, "service_address", return_value="http://embedding.test"
+            ),
+            patch.object(client, "json_request", model),
+            patch.object(
+                client, "_search", lambda body: self.hits(store, body)
+            ),
+        ):
+            (vector,) = client.embed(["water"])
+            return client.retrieve("water", {}, "vector", vector)
+
+    def hits(self, store, body):
+        nested = body["query"]["bool"]["must"][0]["nested"]
+        query = nested["query"]["knn"][index.filters.VECTOR_FIELD]["vector"]
+        hits = []
+        for key, doc in store.documents.items():
+            vector = doc["content_chunk_vector"][0]["vector"]
+            score = sum(a * b for a, b in zip(vector, query, strict=True))
+            score /= math.hypot(*vector) * math.hypot(*query)
+            source = {field: doc[field] for field in body["_source"]}
+            hits.append({**store.row(key), "_score": score, "_source": source})
+        hits.sort(key=lambda hit: hit["_score"], reverse=True)
+        return {
+            "timed_out": False,
+            "_shards": {"total": 1, "successful": 1, "failed": 0},
+            "hits": {"hits": hits},
+        }
+
+    def test_swapped_axes_keep_scores_through_promotion_and_return(self):
+        for row in self.rows:
+            row["notes"] = "Revised description"
+        result = self.run_window()
+        self.assertEqual("refreshed", result["status"])
+        self.assertEqual(0, result["reused_documents"])
+        first, second = (row["id"] for row in self.rows)
+        expected = [(first, 1.0), (second, 0.0)]
+        self.assertEqual(expected, self.search(swapped=True))
+        self.assertEqual(
+            [(second, 1.0), (first, 0.0)], self.search(swapped=False)
+        )
+        code, report = self.run_cli("--use-previous")
+        self.assertEqual((0, "restored"), (code, report["status"]))
+        self.assertEqual(expected, self.search(swapped=False))
 
 
 class PreviousCatalogTests(RefreshFixture):
@@ -969,6 +1126,46 @@ class PreviousCatalogTests(RefreshFixture):
         self.assert_unchanged()
         self.assertEqual([], self.patches)
 
+    def test_delayed_switch_between_pending_and_committed_journals(self):
+        # Lose the reply and stop before the usual cleanup can run.
+        self.race = True
+        with (
+            patch.object(recovery, "recover", side_effect=KeyboardInterrupt),
+            self.assertRaises(KeyboardInterrupt),
+        ):
+            self.leave()
+        pending = self.state()
+        previous = pending["pending"]
+        self.assertEqual(self.before["previous"], previous)
+        self.assertEqual(self.current, self.routed)
+        self.assertEqual(previous["slot"], self.delayed)
+
+        # The queued patch lands between recovery's read and its first patch.
+        self.assertEqual(0, self.run_cli("--rollback")[0])
+        self.assertEqual([previous["slot"], self.current], self.patches)
+        self.assert_unchanged()
+        self.cluster.verify_route(
+            self.before["active"], pending["service_uid"]
+        )
+        eligible = record.rollback_catalog(self.state())
+        self.assertEqual(
+            self.seed.index, refresh_preflight.catalog_index_name(eligible)
+        )
+
+        self.race = False
+        self.assertEqual("restored", self.leave()[1]["status"])
+        committed = self.state()
+        self.assertEqual(previous, committed["active"])
+        self.cluster.verify_route(previous, pending["service_uid"])
+        self.assertEqual(self.before["active"], committed["previous"])
+        rejected = committed["previous"]["bundle_id"]
+        self.assertTrue(record.rejected(committed, rejected))
+        self.assertIsNone(record.rollback_catalog(committed))
+        self.assertEqual("resumed", self.run_cli("--resume")[1]["status"])
+        self.assertTrue(record.rejected(self.state(), rejected))
+        self.assertEqual("no_previous_catalog", self.leave()[1]["reason"])
+        self.assertEqual(previous["slot"], self.routed)
+
     def test_interrupted_return_is_recoverable_with_rollback(self):
         self.standbys[record.API]["spec"]["replicas"] = 0
         with (
@@ -1096,6 +1293,15 @@ class PreviousCatalogTests(RefreshFixture):
         self.assertEqual("seed", self.routed)
         self.assertIn((SEED_POD_IP, "seed", "/readyz"), self.probes)
         self.assertIn((SERVICE_IP, "seed", "/readyz"), self.probes)
+
+    def test_previous_catalog_must_match_the_shared_encoder(self):
+        self.cfg["embedding"][embedding.CATALOG_MANIFEST] = (
+            embedding.C1_MODEL_DIGEST
+        )
+        code, _ = self.leave()
+        self.assertEqual(1, code)
+        self.assert_unchanged()
+        self.assertEqual([], self.patches)
 
     def test_a_hole_in_the_previous_index_prevents_return(self):
         self.seed.documents.pop(self.rows[-1]["id"])
@@ -1924,7 +2130,7 @@ class RefreshTests(RefreshFixture):
         )
         self.assertIsNone(report["last_refresh"])
         self.assertEqual(
-            report["kubeconfig"], {"code": "refresh_token_no_expiry"}
+            report["kubeconfig"], {"code": "refresh_token_expiry_unknown"}
         )
         self.assertFalse((self.root / record.STATE).exists())
         self.assertEqual([], self.patches)
@@ -2065,7 +2271,7 @@ class RefreshTests(RefreshFixture):
                             **(
                                 {
                                     "kubeconfig": {
-                                        "code": "refresh_token_no_expiry"
+                                        "code": "refresh_token_expiry_unknown"
                                     }
                                 }
                                 if args
@@ -2098,7 +2304,7 @@ class RefreshTests(RefreshFixture):
                 {
                     **result,
                     "status": "failed",
-                    "kubeconfig": {"code": "refresh_token_no_expiry"},
+                    "kubeconfig": {"code": "refresh_token_expiry_unknown"},
                 },
             ),
             scheduled,
@@ -2644,6 +2850,67 @@ class RefreshTests(RefreshFixture):
         [file] = item["files"]
         self.assertEqual("data.csv", file["name"])
         self.assertEqual(["station", "rainfall"], file["columns_seen"])
+
+    def test_download_is_synced_after_the_trailer_and_before_publication(self):
+        self.set_window()
+        self.run_cli()
+        file = refresh_export.offered(self.root)
+        events = []
+        sync, replace_file = os.fsync, Path.replace
+
+        def flush(fd):
+            info = os.fstat(fd)
+            if os.path.samestat(info, file.parent.stat()):
+                self.assertTrue(file.exists())
+                events.append("folder")
+            elif os.path.samestat(info, file.with_suffix(".part").stat()):
+                gzip.decompress(file.with_suffix(".part").read_bytes())
+                events.append("archive")
+            sync(fd)
+
+        def publish(path, target):
+            if target == file:
+                events.append("rename")
+            return replace_file(path, target)
+
+        with (
+            private_io.locked_directory(self.root) as fd,
+            patch.object(os, "fsync", flush),
+            patch.object(Path, "replace", publish),
+        ):
+            refresh_export._write(self.cfg, fd, keep_current=False)
+        self.assertEqual(["archive", "rename", "folder"], events)
+
+    def test_failed_gzip_trailer_keeps_the_old_download(self):
+        self.set_window()
+        self.run_cli()
+        file = refresh_export.offered(self.root)
+        before = file.read_bytes()
+        close = gzip.GzipFile.close
+
+        def fail_at_end(packed):
+            output = packed.fileobj
+            if output is None or output.name != str(file.with_suffix(".part")):
+                close(packed)
+                return
+            write = output.write
+            size = packed.size.to_bytes(4, "little")
+
+            def write_trailer(data):
+                if data == size:
+                    raise OSError("trailer write failed")
+                return write(data)
+
+            with patch.object(output, "write", write_trailer):
+                close(packed)
+
+        with (
+            private_io.locked_directory(self.root) as fd,
+            patch.object(gzip.GzipFile, "close", fail_at_end),
+            self.assertRaisesRegex(OSError, "trailer write failed"),
+        ):
+            refresh_export._write(self.cfg, fd, keep_current=False)
+        self.assertEqual(before, file.read_bytes())
 
     def test_old_download_is_gone_before_the_new_record_is_written(self):
         self.set_window()
@@ -3875,19 +4142,26 @@ class EmbeddingIdentityRefreshTests(RefreshFixture):
         self.assertEqual([], self.embedding_inputs)
         self.assertEqual({self.seed.index}, self.indexes.keys())
 
-        # Exercise the writer after proving the production guard rejects it.
+        # Bypass just the preflight. The donor still has its real identity.
         with (
+            patch.dict(
+                os.environ,
+                {
+                    embedding.API_MANIFEST: embedding.catalog_manifest(
+                        self.cfg["embedding"]
+                    )
+                },
+            ),
             patch.object(
-                CatalogBundle, "load", wraps=CatalogBundle.load
-            ) as load,
+                chunks,
+                "matches_build",
+                wraps=chunks.matches_build,
+                side_effect=[True, DEFAULT, DEFAULT],
+            ),
             patch.object(
                 build_index, "_admit", return_value=self.document_count
             ),
         ):
-            load.side_effect = chain(
-                [replace(self.bundle, embedding_identity=None)],
-                repeat(DEFAULT),
-            )
             result = self.run_window(day=16)
         self.assertEqual("refreshed", result["status"])
         self.assertEqual(0, result["reused_documents"])

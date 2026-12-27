@@ -283,3 +283,12 @@ def lists(namespace: str, installed: Mapping[str, Any]):
         for key, name in names.items()
         if not get(namespace, "configmap", name, output="name")
     }
+
+
+def first_install_bytes(folder: Path, roles: Mapping[str, Mapping[str, Any]]):
+    """Include the answer download if it has not started yet."""
+    from . import models
+
+    if models.local_answer(roles) and not (folder / "models/api").exists():
+        return 74_000_000_000
+    return 60_000_000_000

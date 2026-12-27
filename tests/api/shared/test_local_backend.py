@@ -296,14 +296,10 @@ class SealedBundleTests(unittest.TestCase):
         ) as load:
             settings = self.settings()
             catalog.sealed_bundle(settings)
-            self.assertIs(
-                first.condition_metadata, catalog.read_facet_metadata(settings)
-            )
+            self.assertIs(first, catalog.read_facet_bundle(settings))
             load.assert_called_once()
             other = self.settings(manifest="b" * 64)
-            self.assertIs(
-                second.condition_metadata, catalog.read_facet_metadata(other)
-            )
+            self.assertIs(second, catalog.read_facet_bundle(other))
             self.assertIs(first, catalog.sealed_bundle(settings))
 
     def test_a_new_binding_replaces_the_cached_copy(self):

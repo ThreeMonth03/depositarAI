@@ -5,14 +5,26 @@ text. A preferred area only orders the results, and its name in the metadata
 is the only evidence for a dataset without structured coverage.
 """
 
+import asyncio
 from collections.abc import Sequence
 
+from depositarai.api.conversation.dates.calendar_masking import QUOTED_TITLE
 from depositarai.api.conversation.translation import needs_translation
+from depositarai.api.conversation.wire.turn_replies import SearchWords
 from depositarai.api.conversation.wire.types import SearchState
+from depositarai.api.retrieval.languages import (
+    alternate_queries,
+    translated_forms,
+)
 from depositarai.api.retrieval.schemas import RetrievalText
+from depositarai.api.shared import catalog
+from depositarai.api.shared.config import Settings
 from depositarai.catalog import spatial
-from depositarai.catalog.query import MAX_QUERY_CHARS
+from depositarai.catalog.errors import BundleError
+from depositarai.catalog.query import MAX_QUERY_CHARS, normalize_query
+from depositarai.catalog.search_terms import literal_text, phrase_pattern
 from depositarai.conditions.query import is_area_preference
+from depositarai.eligibility import EligibilityError
 
 # English metadata names counties; a town has no settled English name.
 _ENGLISH_NAMES = {
@@ -54,7 +66,10 @@ def subject_text(
 
 
 def with_preferred_area(
-    text: RetrievalText, place: str | None
+    text: RetrievalText,
+    place: str | None,
+    *,
+    prefixes: dict[str, str] | None = None,
 ) -> RetrievalText:
     """Put the name of a preferred area before each form of the subject."""
     if place is None or not is_area_preference(place):
@@ -63,15 +78,102 @@ def with_preferred_area(
 
     def named(form: str):
         name = english if needs_translation(form) else chinese
-        if not name or name.casefold() in form.casefold():
+        if not name or literal_text(name) in literal_text(form):
             return form
-        return f"{name} {form}"[:MAX_QUERY_CHARS]
+        ranked = f"{name} {form}"[:MAX_QUERY_CHARS]
+        if prefixes is not None:
+            prefixes[normalize_query(ranked)] = normalize_query(name)
+        return ranked
 
     return RetrievalText(
         query=named(text.query),
         query_zh=text.query_zh and named(text.query_zh),
         query_en=[named(form) for form in text.query_en],
     )
+
+
+def search_words(
+    text: RetrievalText,
+    ranked: RetrievalText,
+    prefixes: dict[str, str],
+    *,
+    translate: bool,
+    missing: list[str],
+):
+    """Show only the distinct forms that actually reach both index branches."""
+    places: dict[str, None] = {}
+
+    def subject(form: str):
+        if name := prefixes.get(form):
+            places[name] = None
+            return form.removeprefix(name + " ")
+        return form
+
+    primary = subject(normalize_query(ranked.query))
+    original = normalize_query(text.query)
+    extra = primary.removeprefix(original + " ")
+    others = []
+    if extra != primary:
+        primary = original
+        others.append(extra)
+    forms = translated_forms(ranked)
+    first = normalize_query(forms[0]) if forms else None
+    translation = None
+    for form in alternate_queries(ranked):
+        if form == first:
+            translation = subject(form)
+        else:
+            others.append(subject(form))
+    return SearchWords(
+        your_words=primary,
+        translation=translation,
+        also_looked_for=others,
+        preferred_place=list(places),
+        translation_unavailable=translate and not forms,
+        missing_phrases=missing,
+    )
+
+
+def _missing(settings: Settings, phrases: list[str]):
+    bundle = catalog.sealed_bundle(settings)
+    excluded = catalog.withdrawals(settings).ids
+    patterns = {phrase: phrase_pattern(phrase) for phrase in phrases}
+    for doc in bundle.documents:
+        if doc["dataset_id"] in excluded:
+            continue
+        for field in ("title", "notes"):
+            text = literal_text(doc[field])
+            for phrase, pattern in tuple(patterns.items()):
+                if pattern.search(text):
+                    del patterns[phrase]
+        if not patterns:
+            return []
+    if excluded != catalog.withdrawals(settings).ids:
+        return []
+    return list(patterns)
+
+
+def quoted_phrases(message: str, subject: str):
+    """Keep only quotations that belong to the subject."""
+    # A quoted format or publisher may have become a filter.
+    topic = literal_text(subject)
+    phrases = []
+    for match in QUOTED_TITLE.finditer(message):
+        phrase = match[0][1:-1].strip()
+        if phrase and phrase_pattern(phrase).search(topic):
+            phrases.append(phrase)
+    return phrases
+
+
+async def missing_phrases(settings: Settings, message: str, subject: str):
+    """Only report absence when the whole catalog could be checked."""
+    phrases = quoted_phrases(message, subject)
+    if not phrases:
+        return []
+    try:
+        return await asyncio.to_thread(_missing, settings, phrases)
+    except (BundleError, OSError, EligibilityError):
+        return []
 
 
 def area_names(code: str):

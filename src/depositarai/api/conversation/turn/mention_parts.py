@@ -1,8 +1,9 @@
 """What all readers of conditions share: a mention, and its clause."""
 
 import dataclasses
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from typing import Literal, NamedTuple
+from typing import Literal, NamedTuple, TypeVar
 
 from depositarai.api.conversation.dates.calendar_masking import (
     DATE_CLAUSE,
@@ -12,8 +13,10 @@ from depositarai.catalog.choices import CatalogField
 from .file_polarity import (
     refused_twice,
 )
+from .operands import Operand
 from .wording import (
     keeps_value,
+    refusal,
 )
 
 # "all" lifts every limit; "other" has no field in the committed state.
@@ -95,6 +98,9 @@ class Found(NamedTuple):
     signed: bool = False
 
 
+Item = TypeVar("Item", Operand, Found)
+
+
 def same_clause(text: str, span: tuple[int, int]):
     """Return the words of the clause on both sides of a mention."""
     before, after = text[: span[0]], text[span[1] :]
@@ -112,3 +118,21 @@ def kept_or(cue: Cue, before: str, after: str) -> Cue:
         return "keep"
     twice = cue in refused and refused_twice(before, after)
     return "refused_twice" if twice else cue
+
+
+def unread(items: Iterable[Item], found: Sequence[Operand | Found]):
+    """Read the words of each item once; repeated readings are dropped."""
+    fresh = []
+    for item in items:
+        start, end = item.span
+        used = (other.span for other in (*found, *fresh))
+        if not any(start < last and first < end for first, last in used):
+            fresh.append(item)
+    return fresh
+
+
+def choice_refusal(before: str, after: str):
+    # The planner still decides whether to exclude, lift a limit or
+    # keep the phrase in the topic. A refusal rules out a request.
+    cue = "undecided" if refusal(before, after) else ""
+    return kept_or(cue, before, after)

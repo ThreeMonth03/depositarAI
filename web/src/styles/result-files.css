@@ -1,0 +1,155 @@
+.end-of-list {
+  margin: var(--space-3) 0 0;
+  color: var(--muted);
+  text-align: center;
+}
+
+.resource-contexts {
+  display: grid;
+  gap: var(--space-2);
+  margin-block-start: var(--space-3);
+}
+
+.resource-context {
+  border-inline-start: 2px solid var(--line);
+  padding-inline-start: var(--space-3);
+  color: var(--ink);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+figure.resource-context,
+.resource-context blockquote {
+  margin: 0;
+}
+
+.resource-context figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-3);
+  margin-block-start: var(--space-1);
+  color: var(--muted);
+}
+
+.tool-table {
+  display: block;
+  overflow-x: auto;
+  border-collapse: collapse;
+}
+
+.tool-table :is(th, td) {
+  padding: var(--space-1) var(--space-3);
+  border-block-end: 1px solid var(--line);
+  overflow-wrap: break-word;
+  text-align: start;
+}
+
+.resource-name {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+
+.resource-name > span,
+.resource-context summary {
+  color: var(--muted);
+}
+
+.resource-name > span {
+  font-size: var(--text-xs);
+}
+
+/* An unlinked file is a span too. Only the format keeps its width. */
+.resource-name > span:first-child:not(:last-child) {
+  flex: none;
+}
+
+.resource-context a {
+  display: inline-block;
+  min-width: var(--space-6);
+  min-height: var(--space-6);
+  max-width: 100%;
+}
+
+.resource-columns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  padding: var(--space-2);
+  max-height: 12rem;
+  overflow: auto;
+}
+
+.resource-columns code {
+  padding-inline: var(--space-1);
+  border-radius: var(--radius-sm);
+  background: var(--subtle);
+  white-space: pre-wrap;
+}
+
+.resource-columns mark code {
+  background: transparent;
+}
+
+.csv-example {
+  margin-block: var(--space-2);
+}
+
+.csv-example button {
+  min-height: var(--space-6);
+  margin-inline-end: var(--space-2);
+}
+
+.csv-example pre {
+  padding: var(--space-2);
+  overflow: auto;
+  background: var(--subtle);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.resource-context p {
+  margin: var(--space-1) 0 0;
+  white-space: pre-wrap;
+}
+
+.process-step {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.process-step > summary {
+  width: fit-content;
+}
+
+.matching-columns {
+  white-space: pre-wrap;
+}
+
+.format-tags {
+  margin-block-start: var(--space-4);
+}
+
+.chip-details {
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+
+.chip-details > summary {
+  width: fit-content;
+}
+
+.chip-details p {
+  margin: var(--space-1) 0 0;
+}
+
+.unknown {
+  color: var(--warning-ink);
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
+}
+
+.unknown p,
+.result-details p {
+  margin: var(--space-1) 0;
+}

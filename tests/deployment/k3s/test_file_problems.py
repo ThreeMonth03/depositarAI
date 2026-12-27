@@ -101,6 +101,8 @@ class FileProblems(SyncFixture):
             ("refused", 403),
             ("refused", 429),
             ("http", 503),
+            ("redirect", 302),
+            ("invalid-url", None),
             ("timeout", None),
             ("connection", None),
             ("headers", None),
@@ -165,6 +167,15 @@ class FileProblems(SyncFixture):
         self.assertIn("429", text)
         self.assertNotIn("broken", text.lower())
         self.assertNotIn("File 0", text)
+
+    def test_an_older_http_observation_can_still_show_a_redirect(self):
+        file = file_entry(1)
+        self.catalog(dataset(resources=[file]))
+        old = attempt(file, reason="http", http_status=302)
+        save(self.memory, {"tried": {file["id"]: old}})
+        report = self.report("--cause", "redirect", "--json")
+        row = report["publishers"][0]["files"][0]
+        self.assertEqual(302, row["http_status"])
 
     def test_only_partly_read_pdfs_are_listed_as_partial(self):
         cover, full, scan, old = files = [file_entry(i) for i in range(4)]

@@ -11,6 +11,7 @@ from unittest.mock import Mock
 
 import pytest
 
+from depositarai.catalog.query import MAX_TOP_K
 from depositarai.limits import LIMITS
 from depositarai.operations.image_recipes import ANUBIS_IMAGE
 from depositarai.reranker.contract import validate_request
@@ -22,6 +23,8 @@ from depositarai.scope_classifier import (
 ROOT = Path(__file__).parents[1]
 CHANGED = {
     "searchMinutes": 41,
+    "searchExtensions": 3,
+    "searchWarningSeconds": 90,
     "searchQuestions": 23,
     "questionCharacters": 800,
     "replyMinutes": 12,
@@ -37,24 +40,44 @@ MONITORING = "deploy/charts/observability/templates/workloads.yaml"
 EXPIRY = "deploy/systemd/depositarai-k3s-expiry.service"
 
 
+def test_changed_package_keeps_the_offline_guard(tmp_path):
+    result = _run_changed_package(
+        tmp_path,
+        ["-c", "import sys; sys.audit('socket.getaddrinfo', 'site.invalid')"],
+    )
+    assert "A test tried to reach site.invalid." in result.stderr
+    assert result.returncode != 0
+
+
 def test_the_server_uses_a_changed_file(tmp_path):
+    started = _run_changed_package(
+        tmp_path, ["-m", "tests.support.limits_report"]
+    )
+    assert started.returncode == 0, started.stderr
+    # The lines before are the events that the website logs.
+    assert json.loads(started.stdout.splitlines()[-1]) == CHANGED
+
+
+def _run_changed_package(tmp_path: Path, arguments: list[str]):
     package = shutil.copytree(
         ROOT / "src/depositarai",
         tmp_path / "depositarai",
         ignore=shutil.ignore_patterns("__pycache__"),
     )
     (package / "limits.json").write_text(json.dumps({**LIMITS, **CHANGED}))
-    started = subprocess.run(
-        [sys.executable, "-m", "tests.support.limits_report"],
+    return subprocess.run(
+        [sys.executable, *arguments],
         cwd=ROOT,
-        env={**os.environ, "PYTHONPATH": str(tmp_path)},
+        env={
+            **os.environ,
+            "PYTHONPATH": os.pathsep.join(
+                (str(tmp_path), os.environ["PYTHONPATH"])
+            ),
+        },
         capture_output=True,
         text=True,
         timeout=60,
     )
-    assert started.returncode == 0, started.stderr
-    # The lines before are the events that the website logs.
-    assert json.loads(started.stdout.splitlines()[-1]) == CHANGED
 
 
 # These files can't read the limits, so they repeat them. Each row finds one
@@ -188,9 +211,51 @@ def test_the_table_for_operators_has_the_same_numbers():
     rows = re.findall(r"^\|[^|]+\| (\d+) ?(.*) \| `(\w+)` \|$", table, re.M)
     assert {name: int(value) for value, _, name in rows} == LIMITS
     units = {"": "", "character": "Characters", "MiB": "Mebibytes"}
-    units |= {unit: f"{unit.title()}s" for unit in ("minute", "hour", "day")}
+    units |= {
+        unit: f"{unit.title()}s"
+        for unit in ("second", "minute", "hour", "day")
+    }
     for _, unit, name in rows:
         assert name.endswith(units[unit.removesuffix("s")])
+
+
+def test_the_public_limits_table_matches_the_entry_defaults():
+    from depositarai.operations.deployment.public_entry.policy import (
+        QUOTA_DEFAULTS,
+    )
+
+    page = (ROOT / "docs/guide/reference/limits.md").read_text()
+    pattern = r"^\|[^|]+\| (\d+) \| `entryPolicy\.(\w+)` \|$"
+    rows = re.findall(pattern, page, re.M)
+    assert {key: int(number) for number, key in rows} == {
+        key: value
+        for key, value in QUOTA_DEFAULTS.items()
+        if not key.endswith("_seconds")
+    }
+    assert QUOTA_DEFAULTS["quota_window_seconds"] == 3600
+    assert QUOTA_DEFAULTS["session_window_seconds"] == 3600
+
+
+def test_the_visitor_guide_uses_the_search_limits():
+    guide = (ROOT / "docs/guide/using-search.md").read_text()
+    match = re.search(
+        r"search lasts (\d+) minutes from your first question\.\*\*.{0,300}"
+        r"You can ask up to (\d+) questions",
+        " ".join(guide.split()),
+    )
+    assert match
+    minutes, questions = match.groups()
+    assert int(minutes) == LIMITS["searchMinutes"]
+    assert int(questions) == LIMITS["searchQuestions"]
+
+
+def test_the_page_can_request_both_list_sizes():
+    source = (ROOT / "web/src/search/result-limits.ts").read_text()
+    sizes = re.findall(
+        r"const (?:DEFAULT|EXPANDED)_RESULT_LIMIT = (\d+);", source
+    )
+    small, large = map(int, sizes)
+    assert 0 < small < large <= MAX_TOP_K
 
 
 def test_the_session_capacity_reference_leads_to_its_definition():

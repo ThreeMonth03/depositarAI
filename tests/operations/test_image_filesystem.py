@@ -59,6 +59,20 @@ class ImageFilesystemGuardTests(unittest.TestCase):
                     self.assertIn("1 byte", error.getvalue())
                     self.assertIn("Make room", error.getvalue())
 
+    def test_preview_uses_the_same_space_as_the_release(self):
+        for free in (212, 213):
+            with (
+                patch.object(
+                    image_filesystem.os, "statvfs", return_value=reading(free)
+                ),
+                patch("sys.argv", ["image-filesystem.py", "preview", "."]),
+                redirect_stdout(StringIO()) as output,
+            ):
+                self.assertEqual(image_filesystem.main(), 0)
+            self.assertIn("12 GB", output.getvalue())
+            self.assertIn("80%", output.getvalue())
+            assert output.getvalue().endswith(": 1\n") == (free == 212)
+
     def test_measurement_failure_blocks_the_release(self):
         with (
             patch.object(image_filesystem.os, "statvfs", side_effect=OSError),

@@ -6,6 +6,10 @@ Grafana 將告警回報給 Healthchecks，再由 Healthchecks 寄信給你。Hea
 
 每個告警都有自己的檢查項目，因為 Healthchecks 只在狀態改變時寄信。如果所有告警共用一個項目，30 天後才到期的憑證就會遮蓋後續的其他告警。免費帳號可以建立 20 個項目。14 個告警、Grafana 的定期回報和測試告警各占一個，共 16 個。外部檢查占 4 個。
 
+如果你使用完整的程式碼並設定 `EDGE_TLS_VM_DIR`，網站檢查也會查看[前置機器上的憑證](machine-in-front.md#renew-the-certificates)（英文）是否即將到期，警告會寫在回報紀錄中。若這個項目已經是 `DOWN`，之後再發生其他故障時不會另外寄信。
+
+每晚更新帳號的權杖剩下 30 天或更短時，會回報 `refresh_token_expiring`。如果回報紀錄出現 `warning:refresh_token_expiry_unknown` 或 `warning:refresh_token_unsafe_mode`，檢查項目仍為正常。請[確認到期日或檔案權限](alarms.zh-TW.md#depositar-refresh-certificate)。
+
 <a id="set-it-up"></a>
 
 ## 設定步驟
@@ -61,7 +65,8 @@ Grafana 將告警回報給 Healthchecks，再由 Healthchecks 寄信給你。Hea
 
     ```sh
     helm upgrade "$OBS_RELEASE" deploy/charts/observability --namespace "$OBS_NAMESPACE" \
-      -f deploy/k3s/values-observability.yaml -f "$OBS_SITE_VALUES"
+      -f deploy/k3s/values-observability.yaml -f "$OBS_SITE_VALUES" \
+      --set-string "productNamespace=$SITE_NAMESPACE"
     ```
 
     最後幾行會說明告警的傳送對象。如果你曾在 Grafana 的頁面上變更傳送對象，這個步驟會以 chart 的設定取代。
@@ -90,6 +95,8 @@ Grafana 將告警回報給 Healthchecks，再由 Healthchecks 寄信給你。Hea
 
 回報的內容包括告警名稱、告警是否仍在發生、[告警](alarms.zh-TW.md)頁面中對應段落的連結，以及名稱為 `edge`、`key`、`rule`、`secret` 或 `workload` 的標籤。若無法讀取憑證，信中也會列出 Secret 或入口的名稱。模型告警會列出模型的用途（`role`）。如果是只顯示字面結果的告警，還有原因 `queue` 或 `planner`。其中不包含訪客的提問或位址。
 
+k3s 的告警會列出最早到期的憑證主體、用途和更新方式。
+
 NetworkPolicy 無法指定網域名稱。因此 chart 只允許 Grafana 的 Pod 連線到 `hc-ping.com` 的四個位址的 443 連接埠。如果這些位址上還有其他網站，Grafana 的 Pod 也能連線到那些網站。如果 Healthchecks 更換位址，回報會中斷，並由 [Grafana](alarms.zh-TW.md#grafana) 這項檢查通知你。
 
 <a id="change-the-ping-key"></a>
@@ -108,4 +115,4 @@ kubectl --namespace "$OBS_NAMESPACE" delete pod --selector \
 
 如果要停止寄信，請清空 `grafana.healthchecks.secret`，更新監控，撤銷 ping key，再暫停檢查項目。
 
-<!-- English: 7e30ffc64146 -->
+<!-- English: b21eb2812445 -->

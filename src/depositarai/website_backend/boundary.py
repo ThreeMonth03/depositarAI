@@ -47,6 +47,7 @@ from .sessions import (
 from .settings import WebSettings
 from .turn import WebsiteResponse
 
+MAX_BODY_BYTES = 4096
 _OPERATOR_ROUTES = {"/api/session", "/api/turn", "/api/overview"}
 _PROBLEM_EVENTS = {
     "session_capacity": "session_capacity",
@@ -323,7 +324,7 @@ class WebBoundary:
             await _boundary_error(status, code)(scope, receive, send)
 
         scope.setdefault("state", {})["key_file"] = self.key_file
-        limit = 4096 if scope["method"] in {"POST", "PATCH"} else 0
+        limit = MAX_BODY_BYTES if scope["method"] in {"POST", "PATCH"} else 0
         try:
             body = await json_body(receive, headers, limit=limit)
         except BodyError as error:

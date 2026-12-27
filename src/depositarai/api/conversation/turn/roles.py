@@ -94,6 +94,8 @@ def allowed_roles(mention: Mention, state: SearchState) -> tuple[str, ...]:
     ruled_out = set() if holds(state, mention) else {"remove"}
     if mention.cue not in {"unclear_bound", "from", "until", "start", "end"}:
         ruled_out |= {"from", "until"}
+    # "Change it to 2018" leaves no room to exclude 2018.
+    # "Change it to 2018, no, drop it" still needs that choice.
     if mention.alone:
         ruled_out.add("exclude")
     if ROLES[mention.field] is _FILES:

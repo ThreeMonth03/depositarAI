@@ -66,8 +66,14 @@ def test_check_names_the_effective_steps_and_agents(folder, run, name):
     assert "extensions.yaml" in shown
     assert "No agents configured" in shown
     assert "summary (built-in)" in shown
+    assert "literal (built-in): topic, edit, search" in shown
+    assert (
+        "search: depositarai.api.conversation.execute.search.LiteralSearch"
+        in shown
+    )
     if name == "flow.yaml":
         assert "message (flow.yaml): hours" in shown
+        assert "hours: hours.Hours" in shown
         assert "Missing from message: read, judge, agents" in shown
         assert "Missing from summary" not in shown
     else:

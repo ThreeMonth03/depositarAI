@@ -19,6 +19,7 @@ from .document import freeze_document
 from .errors import BundleError
 from .manifest import read_bundle_files
 from .presentation import repeated_descriptions
+from .publishers import PublisherNames, publisher_names
 from .rows import verify_row
 
 
@@ -67,6 +68,15 @@ class CatalogBundle:
     identifiers: Mapping[str, tuple[tuple[str, str], ...]] = data_field(
         default_factory=dict
     )
+
+    publishers: PublisherNames = data_field(init=False)
+
+    def __post_init__(self):
+        object.__setattr__(
+            self,
+            "publishers",
+            publisher_names(self.documents, self.condition_metadata),
+        )
 
     @cached_property
     def by_id(self) -> Mapping[str, Mapping[str, Any]]:

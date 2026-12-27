@@ -447,6 +447,58 @@ def current_place_code(code: str):
     return _current_town_codes().get(code, code)
 
 
+_TRADITIONAL = str.maketrans(
+    "县乡镇区云义东兰莲园门连马绿岛屿湾", "縣鄉鎮區雲義東蘭蓮園門連馬綠島嶼灣"
+)
+
+
+_ISLAND_NAMES = {"臺灣", "馬祖", "綠島", "蘭嶼"}
+
+
+@lru_cache(maxsize=1)
+def _names_in_both_scripts():
+    from .spatial import areas
+
+    names = set(_ISLAND_NAMES)
+    for code, (name, _) in areas().items():
+        names |= {name, name[:-1]} if len(code) == 5 else {name}
+    scripts = {
+        chr(char): f"[{chr(char)}{chr(simplified)}]"
+        for simplified, char in _TRADITIONAL.items()
+    }
+    scripts["臺"] = "[臺台]"
+    return re.compile(
+        "|".join(
+            "".join(scripts.get(char, char) for char in name)
+            for name in sorted(names, key=lambda name: (-len(name), name))
+        )
+    )
+
+
+def with_traditional_names(text: str) -> str:
+    """Write 云林县 as 雲林縣, so that one set of rules reads both scripts.
+
+    Every character keeps its position.
+    """
+    if not any(ord(char) in _TRADITIONAL for char in text):
+        return text
+    return _names_in_both_scripts().sub(
+        lambda match: match[0].translate(_TRADITIONAL), text
+    )
+
+
+def is_place_name(word: str):
+    from .spatial import regions
+
+    name = word.replace("台", "臺")
+    base = re.sub(r"\s+(?:city|county)$", "", name, flags=re.I)
+    return (
+        name in _ISLAND_NAMES
+        or name in regions()
+        or bool(lookup_query_place(base))
+    )
+
+
 def lookup_query_place(word: str):
     """Resolve a complete location phrase and preserve ambiguous candidates."""
     word = "".join(word.casefold().replace("台", "臺").split())

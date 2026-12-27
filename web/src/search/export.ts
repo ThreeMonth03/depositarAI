@@ -2,6 +2,7 @@ import type {
   Card,
   CatalogField,
   FormatCondition,
+  OverviewSentence,
   Reply,
   SearchConditions,
   SearchState,
@@ -13,11 +14,30 @@ import {
   isPlaceKey,
   safeDatasetUrl,
 } from "../api/endpoints";
-import { countyNames } from "../card-facts";
+import { countyNames, datasetTitle } from "../card-facts";
 import limits from "../generated/limits";
 import { PUBLIC_WARNINGS } from "../generated/public-types";
 import { getMessages } from "../locale";
 import { isAreaPreference } from "../map-area";
+import { EXPANDED_RESULT_LIMIT } from "./result-limits";
+
+/** Use the checked ranks from this turn, including cards inside a group. */
+export function summaryText(sentences: OverviewSentence[], cards: Card[]) {
+  const m = getMessages();
+  const ranks = new Set<number>();
+  const lines = sentences.map(({ text: sentence, sources }) => {
+    for (const rank of sources) ranks.add(rank);
+    const references = sources.map((rank) => `[${String(rank)}]`).join(" ");
+    return `${sentence.trimEnd()} ${references}`;
+  });
+  const sources = [...ranks].map((rank) => {
+    const card = cards[rank - 1];
+    const url = safeDatasetUrl(card.url);
+    const title = `[${String(rank)}] ${datasetTitle(card.title, url, m)}`;
+    return url ? `${title}\n${url}` : title;
+  });
+  return [...lines, "", ...sources, "", m.overviewNote].join("\n");
+}
 
 export const MAX_EXPORT_BYTES = 1024 * 1024;
 
@@ -255,7 +275,7 @@ export function createResultExport(
     if (
       !Number.isInteger(requestedTopK) ||
       requestedTopK < 1 ||
-      requestedTopK > 20 ||
+      requestedTopK > EXPANDED_RESULT_LIMIT ||
       !Number.isInteger(reply.version) ||
       reply.version < 1 ||
       reply.version > limits.searchQuestions ||
@@ -397,26 +417,82 @@ export function downloadFile(file: {
   }
 }
 
-export function downloadCitation(card: Card, url: string) {
+function citationItem(card: Card, date: number[]) {
   const { author, doi, version } = card.citation ?? {};
-  const day = new Date();
-  const date = [day.getFullYear(), day.getMonth() + 1, day.getDate()];
-  const item = {
+  return {
     id: card.dataset_id,
     type: "dataset",
     title: card.title.trim(),
-    URL: url,
+    URL: safeDatasetUrl(card.url),
     author: author ? [{ literal: author }] : undefined,
     publisher: card.organization_title.trim() || undefined,
     DOI: doi,
     version,
     accessed: { "date-parts": [date] },
   };
-  downloadFile({
-    content: JSON.stringify([item], null, 2),
-    mime: "application/json",
-    filename: "citation.json",
-  });
+}
+
+// Each RIS field occupies one line. A title must never start another record.
+function risField(tag: string, value: string | undefined) {
+  return value
+    ? tag + "  - " + value.replace(/[\r\n\u0085\u2028\u2029]+/gu, " ")
+    : "";
+}
+
+// A comma in an RIS name follows the family name. Our source also puts it
+// between people, so only “Lin, Ming” stays one name.
+function risAuthors(author = "") {
+  return author
+    .split(/[;；、，]/u)
+    .flatMap((part) =>
+      /^\s*[^\s,\p{Script=Han}]+,[^,\p{Script=Han}]+$/u.test(part)
+        ? part
+        : part.split(","),
+    )
+    .map((name) => risField("AU", name.trim()));
+}
+
+function risRecord(item: ReturnType<typeof citationItem>) {
+  const [year, month, day] = item.accessed["date-parts"][0];
+  const date = [year, month, day].map((n) => String(n).padStart(2, "0"));
+  const lines = [
+    "TY  - DATA",
+    risField("ID", item.id),
+    risField("TI", item.title),
+    risField("UR", item.URL),
+    ...risAuthors(item.author?.[0].literal),
+    risField("PB", item.publisher),
+    risField("DO", item.DOI),
+    risField("Y2", date.join("/") + "/"),
+    item.version &&
+      risField("N1", getMessages().comparison.version + " " + item.version),
+    "ER  - ",
+  ];
+  return lines.filter(Boolean).join("\r\n") + "\r\n";
+}
+
+export function serializeCitations(
+  cards: readonly Card[],
+  format: "csl" | "ris",
+) {
+  const day = new Date();
+  const date = [day.getFullYear(), day.getMonth() + 1, day.getDate()];
+  const items = cards.map((card) => citationItem(card, date));
+  if (format === "csl")
+    return {
+      content: JSON.stringify(items, null, 2),
+      mime: "application/json",
+      filename: "citation.json",
+    };
+  return {
+    content: items.map(risRecord).join(""),
+    mime: "application/x-research-info-systems;charset=utf-8",
+    filename: "citations.ris",
+  };
+}
+
+export function downloadCitation(card: Card, url: string) {
+  downloadFile(serializeCitations([{ ...card, url }], "csl"));
 }
 
 /** Serialize one bounded file; exported_at is distinct from source observation. */
@@ -426,7 +502,7 @@ export function serializeResultExport(
   exportedAt = new Date().toISOString(),
 ): { content: string; mime: string; filename: string } {
   if (
-    snapshot.items.length > 20 ||
+    snapshot.items.length > EXPANDED_RESULT_LIMIT ||
     snapshot.items.length > snapshot.metadata.requested_top_k ||
     snapshot.items.length !== snapshot.metadata.result_count
   )

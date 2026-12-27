@@ -21,7 +21,7 @@ NAME = "fixture-obs-k3s-certificates"
 DAY = 24 * 60 * 60
 
 
-@unittest.skipUnless(HELM and PROMTOOL, "local Helm and promtool required")
+@unittest.skipUnless(HELM, "local Helm required")
 class K3sCertificateAlertTests(unittest.TestCase):
     def render(self):
         result = render("--set", "scrapeK3sCertificates=true")
@@ -91,6 +91,23 @@ class K3sCertificateAlertTests(unittest.TestCase):
             folder, [mount["mountPath"] for mount in metrics["volumeMounts"]]
         )
 
+    def test_alarms_identify_the_certificate_and_distinguish_the_ca(self):
+        (group,) = self.config(self.render(), "k3s-certificate-alerts.yaml")[
+            "groups"
+        ]
+        for rule in group["rules"]:
+            expr = rule["data"][0]["model"]["expr"]
+            self.assertIn("bottomk(1, min by (subject, usage)", expr)
+            message = rule["annotations"]["summary"]
+            self.assertIn("$labels.subject", message)
+            self.assertIn("$labels.usage", message)
+            self.assertIn("{{ if match", message)
+            ca, leaf = message.split("{{ else }}")
+            self.assertIn("rotate-ca", ca)
+            self.assertNotIn("restart", ca)
+            self.assertIn("restart", leaf)
+
+    @unittest.skipUnless(PROMTOOL, "local promtool required")
     def test_alarms_follow_the_certificate_that_ends_first(self):
         items = self.render()
         _, grafana = workload(items, "grafana")
@@ -113,7 +130,12 @@ class K3sCertificateAlertTests(unittest.TestCase):
                 {
                     "expr": expr,
                     "eval_time": f"{minute}m",
-                    "exp_samples": [{"labels": "{}", "value": value}],
+                    "exp_samples": [
+                        {
+                            "labels": '{subject="CN=api", usage="ServerAuth"}',
+                            "value": value,
+                        }
+                    ],
                 }
                 for minute, value in enumerate(values)
             ]
@@ -128,11 +150,13 @@ class K3sCertificateAlertTests(unittest.TestCase):
                             "interval": "1m",
                             "input_series": [
                                 {
-                                    "series": f'{METRIC}{{subject="CN=ca"}}',
+                                    "series": METRIC
+                                    + '{subject="CN=ca",usage="CertSign"}',
                                     "values": f"{3650 * DAY}x3 stale",
                                 },
                                 {
-                                    "series": f'{METRIC}{{subject="CN=api"}}',
+                                    "series": METRIC
+                                    + '{subject="CN=api",usage="ServerAuth"}',
                                     "values": f"{91 * DAY} {90 * DAY} "
                                     f"{15 * DAY} {14 * DAY} stale",
                                 },

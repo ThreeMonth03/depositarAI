@@ -51,7 +51,7 @@ class PublicModelTests(unittest.TestCase):
             },
         }
         reply = public_reply(
-            "session", session, request=SimpleNamespace(data=old)
+            "session", session, request=SimpleNamespace(data=old, headers={})
         )
         self.assertEqual(reply["trace"]["capture_status"], "visitor_limit")
         self.assertEqual(

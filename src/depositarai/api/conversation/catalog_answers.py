@@ -48,6 +48,7 @@ from depositarai.catalog.formats import file_urls
 from depositarai.catalog.resources import MAX_RESOURCE_NAME_CHARS, resource_url
 from depositarai.catalog.search_terms import (
     catalog_comparison_key,
+    literal_text,
     search_terms,
 )
 from depositarai.conditions.predicates import resource_formats
@@ -160,13 +161,20 @@ class Selection(StrictModel):
 
 def shown_records(settings: Settings, request: TurnRequest):
     """Use eligibility and snapshot titles while keeping displayed ranks."""
+    if not request.previous_dataset_ids:
+        return []
     try:
         bundle = sealed_bundle(settings)
         excluded = withdrawals(settings).ids
     except (BundleError, EligibilityError, OSError):
         return []
     return [
-        ShownRecord(rank=rank, dataset_id=key, title=row["title"][:250])
+        ShownRecord(
+            rank=rank,
+            dataset_id=key,
+            title=row["title"][:250],
+            file_count=bundle.by_id.get(key, {}).get("resource_count"),
+        )
         for rank, key in enumerate(request.previous_dataset_ids, 1)
         if key not in excluded and (row := bundle.condition_metadata.get(key))
     ]
@@ -611,7 +619,7 @@ def render_period_answer(
 
 
 def _labels(name: str):
-    name = unicodedata.normalize("NFKC", name).casefold()
+    name = literal_text(name)
     label = _LEADING_LABEL.match(name)
     return (
         (name, next(value for value in label.groups() if value))
@@ -621,7 +629,7 @@ def _labels(name: str):
 
 
 def _named_resource(question: str, resources: Sequence[Resource]):
-    text = unicodedata.normalize("NFKC", question).casefold()
+    text = literal_text(question)
     matches = [
         row
         for row in resources
@@ -903,6 +911,8 @@ def _pick_version(
         and fmt not in excluded
         and (month is None or day.isoformat()[:7] == month)
     }
+    # A newer PDF cannot answer "latest CSV". Without a format choice,
+    # the dates alone cannot tell us which file the visitor wants.
     if len({entry[1] for entry in matches}) != 1:
         return None
     newest = max(entry[0] for entry in matches)

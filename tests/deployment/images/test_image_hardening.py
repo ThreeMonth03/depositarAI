@@ -36,7 +36,7 @@ class SearchImageHardeningTests(unittest.TestCase):
     def test_nginx_discovery_files_use_exact_static_locations(self) -> None:
         config = ROOT / "deploy/config/web-nginx"
         locations = (config / "website-static.conf").read_text()
-        audit = (config / "http.conf").read_text()
+        audit = (config / "audit-route.conf").read_text()
         for path in ("/robots.txt", "/.well-known/security.txt"):
             with self.subTest(path=path):
                 block = locations.split(f"location = {path} {{", 1)[1]

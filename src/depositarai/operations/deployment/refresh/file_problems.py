@@ -22,6 +22,8 @@ from . import record
 _CAUSES = {
     "not-found": "Server reported missing (404 or 410)",
     "refused": "Server refused access (401, 403 or 429)",
+    "redirect": "Server returned a redirect (3xx)",
+    "invalid-url": "The client could not send this address",
     "http": "Other HTTP response",
     "timeout": "Download timed out",
     "connection": "Connection failed",
@@ -63,6 +65,8 @@ def _observation(entry: Mapping[str, Any]):
 
     status = entry["status"]
     cause = entry.get("reason", status)
+    if "http_status" in entry:
+        cause = pending_extraction.http_reason(entry["http_status"])
     if cause == "read" and entry.get("may_require_ocr") is True:
         cause = "partial"
     return cause, {

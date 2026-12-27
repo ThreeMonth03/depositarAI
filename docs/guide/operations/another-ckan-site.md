@@ -16,10 +16,10 @@ site:
 
 | Key | Meaning |
 | --- | --- |
-| `address` | Everything before `/dataset/` in the site's links. Only `https` with a host name, and a path if the site has one |
+| `address` | Everything before `/dataset/` in the site's links. Use `https` with a host name and an optional path. Install accepts capital letters in the host and a final slash |
 | `name` | The name of the catalog on the Chinese and the English page, for example in **Explore Open Data**. Texts for the models use the English one. If your catalog has only one name, write it twice |
-| `filter` | A CKAN filter with one field and one value, for a part of the site. `""` takes everything. A larger site than 10,000 datasets [needs one](#the-size-of-your-site) |
-| `types` | Other values of the site's `type` field that count as a dataset, besides `dataset` itself. `[]` for none |
+| `filter` | One field and one value, as in `organization:parks`. Use lowercase letters and underscores in the field. The value can also use capitals, digits and hyphens. Leave it out to take everything. A larger site [needs a filter](#the-size-of-your-site) |
+| `types` | Other values of the site's `type` field that count as a dataset, besides `dataset` itself. Leave it out for none |
 | `fields` | Our field, and the path to the site's field with the same meaning, or a list of such paths. A path can go through objects, lists and `extras` |
 
 If a key is wrong, `install` stops before it changes anything. The message names the
@@ -85,8 +85,10 @@ first. A browser keeps the part of an address after `#` to itself, so no server 
 
 ## The size of your site
 
-The catalog takes at most 10,000 datasets. To see how many your site has, open this address in a
-browser, with your own address at the beginning, and look at `count`:
+The copy waits ten seconds between requests, as for depositar. Check that your site allows this rate.
+
+The catalog takes at most 10,000 datasets after filtering. To count them, open this address with
+your own address at the beginning and look at `count`:
 
 ```text
 https://ckan.example.org/data/api/3/action/package_search?rows=0
@@ -128,8 +130,8 @@ into `types`, because the copy skips all others:
 jq -r '.result.results[].type' datasets.json | sort | uniq -c
 ```
 
-The search reads these ten fields. Without a setting, it takes the field with the
-same name, and only if it stands directly in the dataset, not in `extras`:
+Only these ten names work in `fields`. A new search condition needs code. Leave out `fields`
+to read the same names directly from the dataset. For a value in `extras`, give its path.
 
 | Our field | What it holds |
 | --- | --- |

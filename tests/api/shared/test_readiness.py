@@ -20,6 +20,7 @@ from depositarai.api.shared.config import Settings
 from depositarai.api.shared.model_slots import ModelSlots
 from depositarai.api.shared.readiness import CACHE_SECONDS, BackendReadiness
 from depositarai.api.shared.setup_errors import SetupError
+from depositarai.catalog import embedding
 from depositarai.catalog.errors import BundleError
 from depositarai.model_policy import PLANNER_MODEL, PLANNER_MODEL_DIGEST
 from depositarai.reranker.contract import MODEL_REVISION
@@ -555,6 +556,30 @@ class WorkerReadinessTests(unittest.TestCase):
             result = backend_operations.run("ready", {}, settings)
             self.assertTrue(result["ready"])
             self.assertEqual(4, hits.call_count)
+
+    def test_catalog_mismatch_stops_readiness_before_any_probe(self):
+        from depositarai.operations.catalog import chunks
+
+        with patch.object(catalog.CatalogBundle, "load", self.load):
+            built = language_bundle()
+        self.addCleanup(built.close)
+        self.bundle.return_value = replace(
+            built.bundle, embedding_identity=chunks.embedding_identity({})
+        )
+        self.query.side_effect = self.retrieve
+        with (
+            patch.dict(
+                os.environ, {embedding.API_MANIFEST: embedding.C1_MODEL_DIGEST}
+            ),
+            self.assertLogs(setup_errors.LOGGER, "WARNING") as log,
+            self.assertRaisesRegex(SetupError, "^catalog_embedding_mismatch$"),
+        ):
+            backend_operations.run("ready", {}, self.settings)
+        self.assertEqual(
+            ["not ready: catalog_embedding_mismatch"],
+            [row.getMessage() for row in log.records],
+        )
+        self.models.assert_not_called()
 
     def test_keyword_fallback_cannot_become_ready(self):
         self.query.side_effect = [{"vector_fallback": True}]

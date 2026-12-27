@@ -11,10 +11,12 @@ from typing import Any
 from depositarai.serialization import strict_json
 from depositarai.transport.http import HTTPRequest, HTTPTransport
 
-MODEL = "embeddinggemma-2:270m-q8-local"
-MODEL_DIGEST = (
+ORIGINAL_MODEL = "embeddinggemma-2:270m-q8-local"
+ORIGINAL_DIGEST = (
     "3b190e632ef8093f7118dff7c98d8575e1a8fa70e133e86bf74e77b666f2df31"
 )
+MODEL = ORIGINAL_MODEL
+MODEL_DIGEST = ORIGINAL_DIGEST
 WEIGHTS_DIGEST = (
     "2188ac1deca4b77dffefd603c2776a9d76d9d74ec01841392982ebb840b09135"
 )
@@ -30,6 +32,9 @@ DIMENSIONS = 768
 MAX_THREADS = 8
 QUERY_PREFIX = "task: search result | query: "
 DOCUMENT_TEMPLATE = "title: {title} | text: {content}"
+
+
+CATALOG_MISMATCH = "catalog_embedding_mismatch"
 
 
 def catalog_manifest(compose: Mapping[str, str]):

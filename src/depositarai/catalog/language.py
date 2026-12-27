@@ -22,7 +22,7 @@ def _language_token(match: re.Match[str]):
 _LANGUAGE_ORDINAL = re.compile(r"第\s*\d+\s*[号號巻卷]")
 _WORDS = re.compile(r"[a-z]+", re.I | re.ASCII)
 # Distinct function words give stronger evidence than names or loanwords.
-_ENGLISH_WORDS = frozenset(
+ENGLISH_WORDS = frozenset(
     (
         *("the", "and", "of", "to", "in", "for", "with", "from", "by", "as"),
         *("is", "are", "was", "were", "has", "have", "this", "these"),
@@ -33,7 +33,7 @@ _ENGLISH_WORDS = frozenset(
 
 def _english(text: str) -> bool:
     words = _WORDS.findall(text.lower())
-    clues = [word for word in words if word in _ENGLISH_WORDS]
+    clues = [word for word in words if word in ENGLISH_WORDS]
     return (
         len(words) >= 8
         and len(set(clues)) >= 4

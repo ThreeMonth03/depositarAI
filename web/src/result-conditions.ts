@@ -467,6 +467,15 @@ export function shortConditionList(names: string[]) {
   return more > 0 ? m.andMore(label, more) : label;
 }
 
+export function hasChangedConditions(changes: TurnResult["changes"]) {
+  return (
+    !!changes &&
+    [changes.added, changes.removed].some((conditions) =>
+      Object.values(conditions).some(Boolean),
+    )
+  );
+}
+
 /** Say what a follow-up did to the conditions, also when it did nothing. */
 export function conditionChanges(result: TurnResult): string {
   const { changes } = result;
@@ -482,10 +491,9 @@ export function conditionChanges(result: TurnResult): string {
   // The condition row has every condition, except for the removed ones.
   if (!added.length && !removed.length) {
     // A newer site can have a condition that this page has no name for.
-    const unnamed = [changes.added, changes.removed].some((conditions) =>
-      Object.values(conditions).some(Boolean),
-    );
-    return unnamed ? "" : m.conditionsUnchanged(shortConditionList(kept));
+    return hasChangedConditions(changes)
+      ? ""
+      : m.conditionsUnchanged(shortConditionList(kept));
   }
   return [
     added.length ? m.conditionsAdded(shortConditionList(added)) : "",

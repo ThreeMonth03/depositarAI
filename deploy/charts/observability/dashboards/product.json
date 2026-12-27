@@ -453,7 +453,7 @@
         {
           "refId": "A",
           "expr": "sum(increase(depositar_defense_requests_count{defense=\"quota_network\"}[1h]))",
-          "legendFormat": "Network quota",
+          "legendFormat": "Gateway network quota",
           "datasource": {
             "type": "prometheus",
             "uid": "observability-metrics"
@@ -462,7 +462,7 @@
         {
           "refId": "B",
           "expr": "sum(increase(depositar_defense_requests_count{defense=\"quota_global\"}[1h]))",
-          "legendFormat": "Site quota",
+          "legendFormat": "Gateway site quota",
           "datasource": {
             "type": "prometheus",
             "uid": "observability-metrics"
@@ -487,7 +487,33 @@
           }
         }
       ],
-      "description": "Counts over the last hour. Quotas count requests. Busy replies include queue and slot refusals and can count retries. Plain searches returned results without the full search."
+      "description": "Counts over the last hour. Gateway quotas count denials by scope. Busy replies include queue and slot refusals and can count retries. Plain searches returned results without the full search."
+    },
+    {
+      "id": 13,
+      "type": "timeseries",
+      "title": "Call nearest its deadline by model role",
+      "description": "The API reports elapsed time and the limit of the same call. Both are zero when idle. Enable scrapeWithdrawals to see these times.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "observability-metrics"
+      },
+      "gridPos": {"h": 8, "w": 24, "x": 0, "y": 48},
+      "fieldConfig": {"defaults": {"unit": "s"}, "overrides": []},
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "depositar_model_age_seconds",
+          "legendFormat": "{{role}} elapsed",
+          "datasource": {"type": "prometheus", "uid": "observability-metrics"}
+        },
+        {
+          "refId": "B",
+          "expr": "depositar_model_limit_seconds",
+          "legendFormat": "{{role}} limit",
+          "datasource": {"type": "prometheus", "uid": "observability-metrics"}
+        }
+      ]
     }
   ]
 }

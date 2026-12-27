@@ -24,6 +24,7 @@ export type NewAttempt = Omit<RetryQuery, "freshSession" | "submission"> & {
   searchAnyway?: string;
   retry?: RetryQuery;
   replay?: PendingQuery;
+  capture: boolean;
 };
 
 export type AttemptOptions = Pick<
@@ -44,16 +45,19 @@ export function newAttempt(
   text: string,
   messages: readonly SearchMessage[],
   { retry, edit = retry?.edit, replay, searchAnyway, agent }: AttemptOptions,
+  capture = false,
 ): NewAttempt {
+  const selection = replay ?? { agent, capture };
   return {
     text,
     topK: retry?.topK ?? resultLimit(messages, edit),
-    agent: retry ? retry.agent : replay ? replay.agent : agent,
+    agent: (retry ?? selection).agent,
     edit,
     searchAnyway,
     recoveryAttempts: retry?.recoveryAttempts ?? [],
     retry,
     replay,
+    capture: selection.capture,
   };
 }
 

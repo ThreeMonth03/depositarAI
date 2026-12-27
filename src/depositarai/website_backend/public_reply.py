@@ -13,6 +13,7 @@ from depositarai.secrets import read_secret
 from depositarai.website_backend.public_models import (
     PublicAccess,
     PublicCommittedTurn,
+    PublicExtensionReply,
     PublicHealth,
     PublicModel,
     PublicOverviewReply,
@@ -30,6 +31,7 @@ PUBLIC_RESPONSES: dict[str, type[PublicModel]] = {
     "error": PublicProblem,
     "session": PublicSession,
     "sessionStatus": PublicSessionStatus,
+    "extension": PublicExtensionReply,
     "committed": PublicCommittedTurn,
     "tracePolicy": PublicTracePolicy,
     "turn": PublicTurnReply,
@@ -58,6 +60,16 @@ _WARNINGS = dict.fromkeys(
 ) | {code: code for code in get_args(PublicWarning)}
 
 
+def _session_fields(reply: dict[str, Any], request: Request | None):
+    if request is None or request.headers.get("Accept") == (
+        "application/json; depositar-session=2"
+    ):
+        return
+    reply.pop("extensions", None)
+    if "resume" in reply:
+        reply["resume"].pop("extensions", None)
+
+
 def public_reply(
     name: str, value: Mapping[str, Any], *, request: Request | None = None
 ):
@@ -68,6 +80,8 @@ def public_reply(
         .model_dump(mode="json", exclude_unset=True)
     )
     # Remove after 2027-03-31: open pages require the old reply fields.
+    if name in {"session", "sessionStatus"}:
+        _session_fields(reply, request)
     if name == "access":
         reply["can_search"] = reply["access_verified"]
     if "condition_editor" in reply:

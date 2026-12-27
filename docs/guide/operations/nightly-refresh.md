@@ -145,25 +145,25 @@ reach the copy from the first changed night. It can no longer reach the first ca
 ## Files of new datasets
 
 The search also finds words that are only in a file: the column names of a CSV file, and the
-beginning of a PDF file. So each night, the refresh downloads up to 30 files whose text isn't in the
-catalog yet. Each dataset gets one file before any gets its second, and the files that changed last
-come first. A file that is too large for the rest of the night waits, and a smaller one goes first.
-A new site has none of these texts on its first day, and needs about half a year for 5,000 files.
+beginning of a PDF file. The refresh reads up to 30 files a night and keeps the text of up to three
+files for each dataset. For 5,000 files, this takes about half a year.
 
-A new version of the program that reads the files can sometimes read more. So the refresh reads some
-old files once again after the new ones: CSV files with a single column, files whose encoding was
-only a guess, and PDF files with little text. If the new text has fewer columns or is at least a tenth
-shorter, the old one stays.
+**Which files it reads.** Only files at the address of the CKAN site itself, and only if CKAN knows
+their size and the time of their last change. A file at another address stays unread.
 
-A CSV file that was read before keeps its column names, and gets no description of its layout until
-its source changes or a second reading finds more.
+**In which order.** Every dataset gets a first file before any gets a second. If there are more files
+than places, the night begins with the file that has waited longest, then the oldest retry and the
+oldest file to read again. The other places go to new files, those that changed last first. A file that
+is too large for what is left of the night waits.
 
-It reads only files on the address of the CKAN site itself, and only if CKAN knows their size and
-the time of their last change. A file at another address stays unread.
+**When it reads a file again.** A new version of the reader can find more in some files: CSV files with
+one column, without clear column names or with an uncertain layout, files whose encoding was a guess,
+and PDF files with little text. The old text stays if the new one has fewer columns or is at least a
+tenth shorter, unless the new column names are clearly better. An older CSV file has no description of
+its layout until it is read again.
 
-A problem with one file doesn't change the rest of the night. If the new catalog can't be built with
-the new texts, that night is lost, and the next one goes without files. The same file gets three
-tries at most. `files` in the log says what came out:
+If the new catalog can't be built with the new texts, that night is lost, and the next one goes
+without files. Each file gets three tries at most. `files` in the log says what came out:
 
 | In `files` | What it counts |
 | --- | --- |
@@ -174,8 +174,9 @@ tries at most. `files` in the log says what came out:
 | `empty` | Files without any text, such as scans |
 | `unknown_columns` | CSV files with data in which the column names can't be told |
 | `unreadable` | Files that aren't what their format says, or that have a mistake inside |
-| `failed` | Files that couldn't be downloaded or read. They get a second try the next night and a third one a week later. |
-| `waiting` | Files for later nights |
+| `failed` | Files that couldn't be downloaded or read. They get a second try after a day, and a third one after a week. |
+| `causes` | Why they failed, for example `{"not-found": 3}`. A problem with `robots.txt` gives `{"robots": 1}` before any file gets a try. |
+| `waiting` | Files left for later nights. The number can grow when a retry is due. |
 
 If it ended early, `stopped_by` says why. The last four also stand as `reason` in `last-run.json`,
 with `files_` before them:
@@ -184,10 +185,11 @@ with `files_` before them:
 | --- | --- | --- |
 | `time_up` | The minutes for the files were over. | Nothing. The rest comes in the next nights. |
 | `many_changes` | So many datasets have changed at the source that there was no room for files. | Nothing |
+| `many_failures` | Six files failed in one night, even if others were read in between. | Look at `causes` below. The other files wait for the next night. |
 | `last_night_unused` | The night before read files, but its catalog didn't get to the site. This night goes without files, in case they were the reason. | Find out why that night failed. |
 | `reader_not_started` | The Pod that reads the files wasn't ready within a minute. | Look at `kubectl --namespace "$SITE_NAMESPACE" describe deployment resource-extractor` and at the newest events. The Pod needs its image and 512 MiB of free memory. |
 | `reader_failed` | Three files in a row broke the reader, or it didn't come back after one. | Nothing in the first two nights, because the same files get a second try. If it stays, the reader is broken, so open an Issue. |
-| `source_refused` | Three downloads in a row failed. Or the `robots.txt` of the source forbids files, or can't be read. | Open its `robots.txt` and one of the new files in a browser. If the source doesn't want this, [turn it off](#how-much-a-night-may-read). |
+| `source_refused` | Three source failures in a row, or `robots.txt` forbids files or can't be read. | Check `causes` below. If the source forbids file reading, [turn it off](#how-much-a-night-may-read). |
 | `step_failed` | The program made a mistake. The log says `k3s_refresh_files_failed` and the kind of error. | If it stays, open an Issue. |
 
 The refresh asks for a file without a text again only if its entry at the source changes, or if a new
@@ -196,15 +198,31 @@ ask for all of them again, for example after three nights that failed for anothe
 If the refresh can't read it, the log says `k3s_refresh_files_list_damaged`. The refresh then renames it to
 `files.json.damaged` and starts a new list.
 
-Some files fail for a reason that only their publisher can repair. This lists them by publisher:
+If a file is gone from the source, you don't have to do anything. For other failures, `next_step` in
+the log names a first step. This command lists the missing files by publisher:
 
 ```sh
 as_refresh python3 -I -B scripts/depositarai.py file-problems "$REFRESH_CONFIG" --cause not-found
 ```
 
-For each file you see the page of the dataset, the address, what the server said, the day of the
-last try and the number of tries. Without `--cause not-found`, you get the number of files for each
-cause, also for addresses that can't be right. With `--json`, a program can read the list.
+For each file you see the dataset page, the HTTP status if known, the day and the number of tries.
+Without `--cause not-found`, you see all counts. With `--json`, a program can read the list.
+
+| Cause | What you can do |
+| --- | --- |
+| `not-found` (404 or 410) | Nothing if the file is gone. |
+| `redirect` (3xx) | Ask the publisher for a direct link. The refresh stops at the redirect. |
+| `invalid-url` | Ask the publisher to correct the link. The client refused it before sending a request. |
+| `http` | Check the status with `file-problems --cause http`. For 400 or 414, ask the publisher to check the link. For 5xx, check the source. |
+| `size`, `headers` | Ask the publisher to check the size or response headers. |
+| `refused` (401, 403 or 429) | Check access and rate limits. A refusal may apply to every request from your site. |
+| `connection`, `timeout`, `download` | Check the connection and whether the source answers in time. |
+| `robots` | Check the source's `robots.txt`. |
+| `reader`, `reader-timeout` | Check the reader as for `reader_failed` above. |
+
+Only a failed connection or download, a timeout, a refusal or a 5xx counts towards the three
+failures in a row that end the night. A missing file doesn't. If `address` shows an escape within an
+escape, such as `%2520`, the link is probably wrong at the source.
 
 The command reads only what the refresh has saved and asks no server. So a file that was missing
 that night may be back. If the reading of files is off, the list has only the earlier tries and the
@@ -260,11 +278,33 @@ as_refresh python3 -I -B scripts/depositarai.py k3s-refresh "$REFRESH_CONFIG" --
 
 Before that, set the [names in the commands](../operations.md#names-in-the-commands).
 
-The output also says how long the refresh may still use the cluster. `days_left` under `kubeconfig`
-counts the days until its certificate ends. At 30 days, [renew
-it](k3s-update.md#4-see-that-it-worked). If it can't be read, `code` is
-`refresh_certificate_unavailable`, so compare the path in [the settings](#the-settings). With a token
-in place of a certificate, `code` is `refresh_token_no_expiry`.
+Under `kubeconfig`, `days_left` counts whole days until the certificate or token expires.
+[Look up the code](alarms.md#depositar-refresh-certificate). The scheduled check needs
+a result from the last 26 hours.
+
+### Renew a token
+
+`install` uses your kubeconfig. If you gave the refresh a token, renew it with the same
+issuer and for the same user. Set `REFRESH_KUBECONFIG` to the path in [the settings](#the-settings).
+[Check the user](#rights-in-the-cluster) before the token expires.
+
+1. For a Kubernetes service account, the user is `system:serviceaccount:namespace:name`.
+   Set `account_namespace` and `account` to those last two parts. As the administrator,
+   ask for a new token. Keep the file private. The cluster decides how long it lasts:
+
+    ```bash
+    umask 077
+    token=$(mktemp) &&
+      kubectl --namespace "${account_namespace:?}" create token \
+        "${account:?}" > "$token"
+    ```
+
+2. Give the refresh account the file privately. As that account, replace the current user’s
+   `token` field or the file named by `tokenFile`. A relative path starts beside
+   the kubeconfig.
+   Keep the file at mode 0600. Remove the temporary copy.
+3. [Check the user and its rights](#rights-in-the-cluster) again and repeat `--preflight`.
+   The user must be the same. Read `days_left` to see when to renew again.
 
 If the refresh is off, this check fails, because its settings are missing. Then [see what is
 running](recovery.md#see-what-is-running), and search on the site instead.

@@ -2,11 +2,13 @@
 
 import json
 import re
+from itertools import product
 from unittest.mock import Mock
 
 import pytest
 
-from depositarai.api.conversation.planning import catalog_kinds
+from depositarai.api.conversation.message import MessageReading
+from depositarai.api.conversation.planning import catalog_kinds, count_scope
 from depositarai.api.conversation.turn.apply import apply_roles
 from depositarai.api.conversation.turn.ask import (
     COUNTS,
@@ -40,7 +42,7 @@ from depositarai.api.conversation.turn.roles import (
     SEARCH_KINDS,
     allowed_roles,
 )
-from depositarai.api.conversation.wire.types import SearchState
+from depositarai.api.conversation.wire.types import SearchState, TurnRequest
 from depositarai.api.retrieval.conditions import public_conditions
 from depositarai.api.retrieval.schemas import RetrievalRequest
 from depositarai.catalog.choices import CHOICES
@@ -62,6 +64,47 @@ IBIS = SearchState.model_validate(
         "place": f"prefer:{YILAN}",
     }
 )
+
+
+@pytest.mark.parametrize(
+    ("query", "code"),
+    [
+        ("how many of these are from Pingtung County?", "10013"),
+        ("how many are from Taichung City?", "66000"),
+        ("其中有幾筆來自屏東縣？", "10013"),
+    ],
+)
+@pytest.mark.parametrize("shown", [{}, {1: "River discharge"}])
+def test_count_place_roles_and_record_choices(query, code, shown):
+    state = SearchState.model_validate(
+        {
+            "topic": "river discharge",
+            "time": {"start": "2015", "end": "2015"},
+        }
+    )
+    request = TurnRequest(query=query, state=state)
+    mentions = read_mentions(query, CLOCK, "2015")
+    (place,) = mentions
+    assert place.values == (f"county:{code}",)
+    reading = MessageReading(state, mentions, False)
+    allowed = catalog_kinds(state, shown)
+    schema = reply_schema(state, mentions, shown, allowed=allowed, query=query)
+    fields = schema["properties"]
+    roles = fields["roles"]["properties"]["1"]["enum"]
+    assert set(roles) == {"include", "near", "exclude", "unsure"}
+    topics = (None, state.topic, place.text, place.text.split()[0])
+    for role, topic, record in product(roles, topics, (None, *shown)):
+        raw = {"kind": "count", "topic": topic, "roles": {"1": role}}
+        if shown:
+            raw["record"] = record
+        reply = read_reply(
+            json.dumps(raw), query, state, mentions, shown, Reading(allowed)
+        )
+        counted = None
+        if not record and role in {"include", "near"}:
+            kind = "near" if role == "near" else "prefer"
+            counted = SearchState(topic=state.topic, place=f"{kind}:{code}")
+        assert count_scope(request, reading, reply) == counted
 
 
 def enums(schema):

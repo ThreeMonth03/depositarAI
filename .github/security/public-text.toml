@@ -87,6 +87,10 @@ regexes = [
 ]
 
 [[rules.allowlists]]
+description = "A line of a source file, such as one test for `make test`."
+regexes = ['''\.(?:py|tsx?):\d+$''']
+
+[[rules.allowlists]]
 description = "Services inside the cluster, which the charts name."
 regexes = ['''^(?:antibot|anubis-observer|conversation-api|opensearch-search|public-edge|public-entry|web|web-nginx):''']
 

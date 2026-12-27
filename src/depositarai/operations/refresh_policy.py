@@ -83,6 +83,21 @@ _FILES = (
     "The refresh worked, but it couldn't read the files of new datasets. If "
     f"this stays for several nights, see {_PAGE}#files-of-new-datasets"
 )
+_FILE_ACTIONS = {
+    "not-found": "If the file is gone, you need do nothing.",
+    "redirect": "Ask the publisher for a direct link.",
+    "invalid-url": "Ask the publisher to correct the link.",
+    "refused": "Check whether the source allows access.",
+    "robots": "Check the source's robots.txt.",
+    "http": "Check the HTTP status with file-problems.",
+    "headers": "Ask the publisher to check the response headers.",
+    "size": "Ask the publisher to check the file size.",
+    "connection": "Check the source and the connection.",
+    "timeout": "Check whether the source responds in time.",
+    "download": "Check the download with file-problems.",
+    "reader": "Check the file reader.",
+    "reader-timeout": "Check the file reader.",
+}
 _NEXT_STEPS = {
     "source_connection_failed": "Check the source and the connection.",
     "source_http_5xx": "Check the source. Its server returned an error.",
@@ -154,6 +169,23 @@ def failure_reason(result: Mapping[str, Any]):
     return code
 
 
+def _file_advice(files: Mapping[str, Any], code: str | None):
+    if code is None:
+        stopped = files.get("stopped_by")
+        if f"files_{stopped}" in FILE_REASONS:
+            code = f"files_{stopped}"
+    causes = files.get("causes") or {}
+    actions = dict.fromkeys(
+        action for cause, action in _FILE_ACTIONS.items() if cause in causes
+    )
+    action = " ".join(actions)
+    if code is None:
+        return {"next_step": action} if action else {}
+    if action:
+        action = f"{action} See {_PAGE}#files-of-new-datasets"
+    return {"reason": code, "next_step": action or _NEXT_STEPS[code]}
+
+
 def next_step(result: Mapping[str, Any]):
     """Return what to do about the limit in this result.
 
@@ -174,15 +206,11 @@ def next_step(result: Mapping[str, Any]):
                     "site settings and run install again."
                 )
             }
-    stopped_by = (result.get("files") or {}).get("stopped_by")
-    if code is None and f"files_{stopped_by}" in FILE_REASONS:
-        code = f"files_{stopped_by}"
+    if code is None or code in FILE_REASONS:
+        return _file_advice(result.get("files") or {}, code)
     if code not in _NEXT_STEPS:
         return {}
-    advice = {"next_step": _NEXT_STEPS[code]}
-    if code in FILE_REASONS:
-        advice["reason"] = code
-    return advice
+    return {"next_step": _NEXT_STEPS[code]}
 
 
 def review(

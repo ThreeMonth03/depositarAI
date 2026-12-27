@@ -171,7 +171,9 @@ def _sorted_keys(keys: set[str | None]):
     return sorted("*" if key is None else key for key in keys)
 
 
-def _report(findings: Sequence[Mapping[str, Any]]):
+def _report(
+    findings: Sequence[Mapping[str, Any]],
+):
     blocked = any(row["code"] != "certificate_warning" for row in findings)
     return {
         "status": "blocked" if blocked else "ready",
@@ -237,9 +239,7 @@ def inspect(
     for name in refs:
         if not re.fullmatch(r"[a-z0-9][a-z0-9.-]{0,252}", name):
             raise ValueError("k3s_tls_reference_invalid")
-    findings = [
-        row
-        for name, keys in sorted(refs.items())
-        for row in _secret_findings(name, keys, get_secret, now)
-    ]
+    findings = []
+    for name, keys in sorted(refs.items()):
+        findings.extend(_secret_findings(name, keys, get_secret, now))
     return _report(findings)

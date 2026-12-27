@@ -18,6 +18,7 @@ from xml.etree import ElementTree
 import pytest
 
 from depositarai import private_io
+from depositarai.catalog import embedding
 from depositarai.operations import cli
 from depositarai.operations.deployment import front_proxy_config
 from depositarai.operations.deployment.public_entry import mode
@@ -27,6 +28,7 @@ from depositarai.operations.deployment.release import (
 from depositarai.operations.deployment.release import helm_errors, settings
 from depositarai.operations.deployment.release.slot import stored_slot
 from depositarai.operations.shared import openssl
+from scripts.ci.source.catalog_recipe_output import build_sample
 from tests.deployment.k3s.test_my_site import render
 
 VALUES = {
@@ -112,7 +114,7 @@ def site(monkeypatch, folder):
         data = objects.get(name[0])
         return json.dumps({"data": data}).encode() if data else b""
 
-    monkeypatch.setattr(settings, "_run", kubectl)
+    monkeypatch.setattr(release_commands, "_run", kubectl)
 
     def render(capsys, *options, missing=None, files=(), **changes):
         empty["output"] = missing
@@ -194,7 +196,7 @@ def entry_switch(monkeypatch, tmp_path, start):
             subprocess.run(shell, check=True, timeout=5)
         return b""
 
-    monkeypatch.setattr(settings, "_run", run)
+    monkeypatch.setattr(release_commands, "_run", run)
     monkeypatch.setattr(mode, "MODE_OPEN_FILE", str(mounted))
     monkeypatch.setattr(mode, "SUMMARY_MODE_FILE", str(tmp_path / "summary"))
     monkeypatch.setenv("WEB_SUMMARY_MODE_FILE", str(tmp_path / "summary"))
@@ -431,6 +433,39 @@ def _png(size, pixels):
     )
 
 
+def test_catalog_normalization_preserves_path_case_and_rejects_bad_paths(
+    tmp_path,
+):
+    given = tmp_path / "site.yaml"
+    given.write_text(
+        'site: {address: "https://CKAN.Example.ORG/Data/", '
+        "name: {zh: 館藏, en: Library}}\n"
+        "storage: {folder: /site/}\n"
+        "sharedSearches: {hostPath: /shared/, directory: /records/}\n"
+    )
+    values = settings.site_overrides("site", ["-f", given], install=True)
+    assert values["site"]["address"] == "https://ckan.example.org/Data"
+    assert values["storage"]["folder"] == "/site"
+    assert values["sharedSearches"]["hostPath"] == "/shared"
+    assert values["sharedSearches"]["directory"] == "/records"
+    original = given.read_text()
+    for path in ("//", "/../", "/./", "?query", "/%2f/"):
+        given.write_text(original.replace("Data/", "Data" + path))
+        with pytest.raises(ValueError, match="address"):
+            settings.site_overrides("site", ["-f", given], install=True)
+
+
+def test_empty_policy_renders_the_same_limits_as_defaults(site, capsys):
+    from depositarai.operations.deployment.public_entry.policy import (
+        QUOTA_DEFAULTS,
+    )
+
+    render_settings = site[0]
+    empty = render_settings(capsys, entryPolicy={})[1]
+    explicit = render_settings(capsys, entryPolicy=QUOTA_DEFAULTS)[1]
+    assert empty == explicit
+
+
 def test_release_cannot_change_the_catalog_source(folder):
     installed = folder / "values.json"
     installed.write_text('{"sourceRevision":"a","site":null}')
@@ -442,6 +477,53 @@ def test_release_cannot_change_the_catalog_source(folder):
     with pytest.raises(ValueError, match="make-the-catalog-anew"):
         settings.main("site", folder, "-f", installed, "-f", values)
     assert not (folder / "settings.json").exists()
+
+
+@pytest.mark.parametrize("slot", [None, "first", "a" * 16])
+def test_embedding_change_stops_before_settings_are_stored(
+    site, folder, capsys, slot
+):
+    (folder / "catalog").mkdir()
+    built = build_sample(folder / "catalog")
+    identity = {
+        "bundle": built["bundle_id"],
+        "manifest": built["manifest_sha256"],
+        "embeddingManifest": embedding.C1_MODEL_DIGEST,
+    }
+    storage = {
+        "folder": str(folder),
+        "bundle": str(
+            Path(built["bundle_path"]).relative_to(folder / "catalog")
+        ),
+    }
+    files = ()
+    if slot:
+        active = {
+            "slot": slot,
+            "bundle_id": built["bundle_id"],
+            "manifest": built["manifest_sha256"],
+            "bundle_path": built["bundle_path"],
+        }
+        journal = folder / "refresh.json"
+        journal.write_text(json.dumps({"active": active}))
+        journal.chmod(0o600)
+        files = ("--refresh-root", str(folder))
+    if slot and slot != "first":
+        # The chart still names the seed. Only the promoted catalog is mounted.
+        identity.update(bundle="b" * 64, manifest="c" * 64)
+        storage = {}
+    with pytest.raises(
+        ValueError, match="catalog_embedding_mismatch.*make-the-catalog-anew"
+    ):
+        site[0](
+            capsys,
+            files=files,
+            identity=identity,
+            storage=storage,
+            refresh={"slot": slot},
+        )
+    assert site[1] == []
+    assert not (folder / "objects.json").exists()
 
 
 def test_dictionary_mismatch(folder):
@@ -548,7 +630,7 @@ def test_older_entry(entry_switch, capsys):
 
 @pytest.mark.parametrize("start", ["normal"])
 def test_gone_pod(entry_switch, monkeypatch):
-    run = settings._run
+    run = release_commands._run
 
     def gone(*args, **options):
         if args[2] == "annotate" and args[3][1] == "old":
@@ -557,21 +639,21 @@ def test_gone_pod(entry_switch, monkeypatch):
             return b""
         return run(*args, **options)
 
-    monkeypatch.setattr(settings, "_run", gone)
+    monkeypatch.setattr(release_commands, "_run", gone)
     with patch("sys.argv", ["entry", "close"]):
         assert mode.main() == 0
 
 
 @pytest.mark.parametrize("start", ["normal"])
 def test_entry_lost_reply(entry_switch, monkeypatch, capsys):
-    run = settings._run
+    run = release_commands._run
 
     def lost(*args, **options):
         if args[2] == "annotate":
             raise release_commands.ReleaseError("kubectl annotate failed")
         return run(*args, **options)
 
-    monkeypatch.setattr(settings, "_run", lost)
+    monkeypatch.setattr(release_commands, "_run", lost)
     with (
         patch("sys.argv", ["entry", "close"]),
         pytest.raises(SystemExit) as error,
@@ -606,7 +688,7 @@ def test_entry_retries_and_mistakes(entry_switch, capsys):
 
 @pytest.mark.parametrize("start", ["tightened"])
 def test_entry_interrupt_and_retry(entry_switch, monkeypatch, capsys):
-    run = settings._run
+    run = release_commands._run
 
     def interrupt(*args, **options):
         result = run(*args, **options)
@@ -616,10 +698,10 @@ def test_entry_interrupt_and_retry(entry_switch, monkeypatch, capsys):
 
     for action in ("close", "open", "normal", "limit"):
         with patch("sys.argv", ["entry", action]):
-            monkeypatch.setattr(settings, "_run", interrupt)
+            monkeypatch.setattr(release_commands, "_run", interrupt)
             with pytest.raises(KeyboardInterrupt):
                 mode.main()
-            monkeypatch.setattr(settings, "_run", run)
+            monkeypatch.setattr(release_commands, "_run", run)
             assert mode.main() == 0
             assert mode.main() == 0
             assert capsys.readouterr().out
@@ -827,7 +909,7 @@ def test_the_program_prints_which_value_is_wrong(
 
 def failure(folder, monkeypatch, values):
     """Run the program with these values, and return its last line."""
-    fake = settings._run
+    fake = release_commands._run
 
     def run(tool, *arguments, **options):
         if tool == "helm":
@@ -891,7 +973,6 @@ def test_a_typing_error_in_the_listener_is_named(
 @pytest.mark.parametrize(
     ("policy", "message"),
     [
-        ({}, "^set entryPolicy$"),
         ({"quota_per_visitor": 1}, "public_entry_fields"),
         ({"quota_per_guest": 500}, "public_entry_network_limits_invalid"),
         ({"abuse_allowlist": ["0.0.0.0/0"]}, "public_entry_abuse_allowlist"),
@@ -1274,7 +1355,9 @@ def test_release_checks_each_file_before_helm(tmp_path, monkeypatch, flag):
     options = (
         [flag, str(given)] if flag != "--values=" else [flag + str(given)]
     )
-    monkeypatch.setattr(settings, "_run", lambda *a, **kw: pytest.fail("Helm"))
+    monkeypatch.setattr(
+        release_commands, "_run", lambda *a, **kw: pytest.fail("Helm")
+    )
     with pytest.raises(ValueError, match=r"site.yaml.*line 1.*api"):
         settings.main("--check-site", "site", *options)
 

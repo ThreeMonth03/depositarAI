@@ -1,4 +1,9 @@
 **
+!deploy/
+!deploy/docker/
+!deploy/docker/extractor/
+!deploy/docker/extractor/install-jars.sh
+!deploy/docker/extractor/jars.lock
 !scripts/
 !scripts/ci/
 !scripts/ci/install/install-os-packages.sh

@@ -11,7 +11,7 @@ from typing import Any
 from depositarai.api.shared.admission import (
     Busy,
     ConcurrencyLimit,
-    ScoreSession,
+    ScoreCacheSessionKey,
 )
 from depositarai.api.shared.backend_contract import (
     BackendBusy,
@@ -112,7 +112,7 @@ class Reranker:
     def _check_versions(
         self,
         versions: Collection[tuple[str, ...] | None],
-        session: ScoreSession | None,
+        session: ScoreCacheSessionKey | None,
     ):
         # A missing digest can only agree with another missing one.
         if len(versions) > 1:
@@ -184,7 +184,7 @@ class Reranker:
         passages: Sequence[str],
         call: Callable[[str, dict[str, Any], float], Awaitable[Any]],
         deadline: float,
-        cache_scope: tuple[ScoreSession, str] | None = None,
+        cache_scope: tuple[ScoreCacheSessionKey, str] | None = None,
         record: Callable[
             [
                 Sequence[int],
@@ -255,7 +255,7 @@ class Reranker:
         self,
         run: SearchRun,
         found: ValidatedSearch,
-        session: ScoreSession | None,
+        session: ScoreCacheSessionKey | None,
     ):
         """Rerank verified candidates, retaining their order on failure.
 

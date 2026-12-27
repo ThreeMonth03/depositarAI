@@ -249,3 +249,4 @@ class ShownRecord(StrictModel):
     rank: int = Field(ge=1, le=MAX_TOP_K)
     dataset_id: DatasetId
     title: str = Field(max_length=250)
+    file_count: int | None = Field(default=None, ge=0)

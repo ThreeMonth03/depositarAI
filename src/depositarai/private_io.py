@@ -3,8 +3,8 @@ plans.
 
 File modes are caller policy. All paths are opened without following links;
 regular-file reads are bounded/nonblocking, and publication fsyncs the
-directory. This module does not interpret receipts, delete data or operate
-Docker.
+directory. Recovery preserves the published record and can remove its
+temporary name.
 """
 
 from __future__ import annotations
@@ -117,6 +117,10 @@ def read_recoverable_json(
     return strict_json(raw)
 
 
+# A crash between link and unlink leaves two names for one record.
+# Ordinary reads require one link. Here both names must identify the same
+# file and yield the same bytes. Only a successful verifier lets us remove
+# the temporary name.
 def _recover_json(
     parent_fd: int,
     name: str,

@@ -6,6 +6,12 @@ set -euo pipefail
 python3() {
   if [[ $2 == site ]]; then
     printf '{"slot":"%s"}' "${slot:?}"
+  elif [[ $2 == request && ${4:-} == --namespace ]]; then
+    [[ $3 == "${request_id:?}" && $5 == "${SITE_NAMESPACE:?}" &&
+      $6 == --since-time && $7 == "${from_utc:?}" ]] || return 1
+    printf '{"events":[{"source":"bff","event":"turn"},'
+    printf '{"source":"api","event":"turn","timing_ms":{"queue":1},'
+    printf '"model_calls":{"planner":{"attempts":2}}}]}\n'
   else
     "${python:?}" "$@"
   fi

@@ -16,6 +16,7 @@ from depositarai.api.retrieval.index import retrieve_from_index
 from depositarai.api.retrieval.results import RANKING, TOP_K
 from depositarai.api.shared.backend import BackendFailure
 from depositarai.api.shared.config import Settings
+from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.formats import format_evidence
 from depositarai.catalog.query import normalize_query
 from depositarai.conditions.predicates import combine
@@ -149,6 +150,15 @@ def without_first_dataset(payload: Mapping[str, Any], settings: Settings):
     return found
 
 
+def facet_bundle(metadata: Mapping[str, Mapping[str, Any]]):
+    documents = tuple(
+        {"dataset_id": key, "organization_id": row["publisher"][0]}
+        for key, row in metadata.items()
+        if row.get("publisher")
+    )
+    return CatalogBundle("a" * 64, "b" * 64, documents, {}, metadata)
+
+
 def browse_bundle():
     documents, metadata = [], {}
     rows = (
@@ -163,15 +173,10 @@ def browse_bundle():
         row.update(metadata_modified=updated, resource_formats=[fmt])
         documents.append(row)
         meta = condition_document("2020", "2020", formats=[fmt])
+        meta["title"] = row["title"]
         meta["extent"] = {"provenance": "inferred_region", "codes": [place]}
         metadata[row["dataset_id"]] = meta
-    return SimpleNamespace(
-        documents=documents,
-        by_id={row["dataset_id"]: row for row in documents},
-        display={},
-        condition_metadata=metadata,
-        manifest_sha256="b" * 64,
-    )
+    return CatalogBundle("a" * 64, "b" * 64, tuple(documents), {}, metadata)
 
 
 def searched_as_text(*words):
@@ -320,6 +325,7 @@ class ConversationFixture:
         self.plan = copy.deepcopy(PLAN)
         self.planner_choices: list[list[RoleChoice]] = []
         self.scope = {"decision": "search"}
+        self.agent_choice = {"agent": "search"}
         self.subject = {"asks_for": "data"}
         # Agrees with every refusal of the scope model. Every typed message
         # asks for it at the same time as the scope, so it is listed apart.
@@ -349,6 +355,7 @@ class ConversationFixture:
     # Model operations answer a copy of the attribute a test sets.
     MODEL_REPLIES: ClassVar[dict[str, str]] = {
         "scope": "scope",
+        "conversation_choose_agent": "agent_choice",
         "conversation_second_opinion": "opinion",
         "conversation_translate": "translation",
         "conversation_overview": "overview",

@@ -1,5 +1,8 @@
 """Compare what the servers on the way of a request have to agree on."""
 
+import asyncio
+import json
+import logging
 import math
 import re
 import unittest
@@ -10,10 +13,13 @@ from types import SimpleNamespace
 from typing import get_args
 from unittest.mock import patch
 
+import httpx
+
 from depositarai.api.conversation.context import TURN_DEADLINE_S
 from depositarai.api.conversation.overview.reply import OVERVIEW_DEADLINE_S
 from depositarai.api.shared import readiness
 from depositarai.api.shared.admission import SEARCH_WAIT_SECONDS
+from depositarai.http_server.responses import json_response
 from depositarai.operations.deployment import (
     entry_settings,
     front_proxy_config,
@@ -24,7 +30,8 @@ from depositarai.operations.deployment.refresh import (
     cluster as refresh_cluster,
 )
 from depositarai.operations.shared.paths import repository_root
-from depositarai.website_backend.app import OVERVIEW_WAIT_SECONDS
+from depositarai.website_backend.app import OVERVIEW_WAIT_SECONDS, create_app
+from depositarai.website_backend.boundary import MAX_BODY_BYTES
 from depositarai.website_backend.public_models import ErrorCode
 from depositarai.website_backend.redis_sessions import TURN_LEASE_SECONDS
 from depositarai.website_backend.upstream import (
@@ -32,6 +39,8 @@ from depositarai.website_backend.upstream import (
     READ_MARGIN_SECONDS,
     TURN_TIMEOUT,
 )
+from tests.http_server.test_routes import django_methods
+from tests.support.web_support import SETTINGS, FakeUpstream
 
 ROOT = repository_root()
 ORIGIN = "https://office.example.test"
@@ -76,6 +85,10 @@ def servers():
     return {
         # The website's own nginx, with what its public listener includes.
         "website": assets["gatewaySettings"]["active.conf"]
+        + read("deploy/config/web-nginx/http.conf").replace(
+            "include /etc/nginx/audit-route.conf;",
+            read("deploy/config/web-nginx/audit-route.conf"),
+        )
         + read("deploy/config/web-nginx/public-website.conf")
         + read("deploy/config/web-nginx/website-server.conf")
         + read("deploy/config/web-nginx/website-static.conf"),
@@ -85,6 +98,159 @@ def servers():
         "origin": assets["officeOriginSettings"]["nginx.conf"],
         "office": vm.decode(),
     }
+
+
+def nginx_map(text, key, variable):
+    header = f"map {key} ${variable} {{"
+    _, block = text.split(header)
+    rows = (
+        re.split(r"^\s*}", block, maxsplit=1, flags=re.M)[0]
+        .strip()
+        .splitlines()
+    )
+    rules = {}
+    for row in rows:
+        match, value = row.strip().removesuffix(";").rsplit(maxsplit=1)
+        match = match.strip('"')
+        if not match.startswith("~"):
+            match = match.lower()
+        assert match not in rules
+        rules[match] = value
+    return rules
+
+
+def mapped(rules, key):
+    """nginx tries literal strings first, then regular expressions in order."""
+    if key.lower() in rules:
+        return rules[key.lower()]
+    for pattern, value in rules.items():
+        if pattern.startswith("~") and re.match(pattern[1:], key):
+            return value
+    return rules["default"]
+
+
+def test_route_labels():
+    web = create_app(SETTINGS, FakeUpstream())
+    labels = {path: web.audit.routes[path] for path in django_methods(web)}
+    assert "other" not in labels.values()
+
+    # The audit fallback must also cover unknown API requests.
+    async def unknown():
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(web), base_url=ORIGIN
+        ) as client:
+            await client.get("/api/unknown")
+
+    with patch.object(logging.getLogger("depositar.abuse"), "log") as log:
+        asyncio.run(unknown())
+    assert json.loads(log.call_args.args[1])["route"] == "other"
+
+    configs = servers()
+    gateway = json.loads(configs["gateway"])["nginx_config"]
+    proxies = {
+        "website": configs["website"],
+        "gateway": gateway["http_configuration_snippet"],
+        "entry": configs["entry"],
+        "origin": configs["origin"],
+        "office": configs["office"],
+    }
+    # The gateway also serves pages and files without Django. Its fallback
+    # rewrites unknown navigations to /404, which must stay "other".
+    routes = json.loads(configs["routes"].removesuffix("#END\n"))["routes"]
+    for route in routes:
+        path = route["uri"]
+        if path not in labels and path != "/*":
+            labels[path.replace("*", "file")] = "static"
+    # Native nginx rewrites /help and /privacy. The edge serves the
+    # verification page, its assets and its own health probe.
+    labels.update(
+        {
+            "/index.html": "static",
+            "/verify": "static",
+            "/.within.website/file": "static",
+            "/_edge_healthz": "health",
+        }
+    )
+    for name, text in proxies.items():
+        rules = nginx_map(text, "$uri", "audit_route")
+        assert '"route":"$audit_route"' in text, name
+        assert rules["default"] == "other", name
+        assert mapped(rules, "/api/unknown") == "other", name
+        assert mapped(rules, "/404") == "other", name
+        assert {path: mapped(rules, path) for path in labels} == labels, name
+        assert set(rules.values()) == set(labels.values()) | {"other"}, name
+
+    alloy = read("deploy/charts/observability/files/collector.alloy")
+    (allowed,) = re.findall(r'route=~\\"([^"]+)\\"', alloy)
+    # Health probes and private API diagnostics are outside defense counts.
+    # Unknown requests still contribute when they trigger a defense.
+    expected = set(labels.values()) - {"health"} | {"other"}
+    assert set(allowed.split("|")) == expected
+
+
+def test_body_limits():
+    configs = servers()
+    gateway = json.loads(configs["gateway"])["nginx_config"]
+    limits = [gateway["http"]["client_max_body_size"]]
+    for name in ("website", "entry", "origin", "office"):
+        (limit,) = re.findall(r"\bclient_max_body_size (\w+);", configs[name])
+        limits.append(limit)
+    # nginx's k suffix stands for 1024 bytes. The website also rejects
+    # any body on methods that take no JSON.
+    for limit in limits:
+        assert limit.endswith("k")
+        assert int(limit.removesuffix("k")) * 1024 == MAX_BODY_BYTES
+
+    async def check_boundary():
+        web = create_app(SETTINGS, FakeUpstream())
+        # Stop after body validation, before Django handles a session.
+        web.app = json_response({})
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(web),
+            base_url=ORIGIN,
+            headers={
+                "Origin": SETTINGS.origin,
+                "Content-Type": "application/json",
+            },
+        ) as client:
+            body = b"{}".ljust(MAX_BODY_BYTES)
+            for method in ("POST", "PATCH"):
+                ok = await client.request(method, "/api/session", content=body)
+                assert ok.status_code == 200
+                large = await client.request(
+                    method, "/api/session", content=body + b" "
+                )
+                assert large.status_code == 413
+            read_only = await client.request(
+                "GET", "/api/session", content=b"{}"
+            )
+            assert read_only.status_code == 400
+
+    asyncio.run(check_boundary())
+
+
+def test_challenge_methods():
+    methods = django_methods(create_app(SETTINGS, FakeUpstream()))
+    entry = servers()["entry"]
+    routes = nginx_map(entry, '"$request_method:$uri"', "entry_route")
+    allow = nginx_map(entry, '"$status:$uri:$upstream_status"', "entry_allow")
+    # POST needs a challenge. Access can use an existing guest cookie,
+    # and the gateway handles other session methods and refusals.
+    for path, allowed in methods.items():
+        if not path.startswith("/api/"):
+            continue
+        for method in ("GET", "HEAD", "POST", "PATCH", "DELETE", "PUT"):
+            destination = mapped(routes, method + ":" + path)
+            if method == "POST" and method in allowed:
+                assert destination == "@search", path
+            elif path == "/api/access":
+                assert destination == "@access"
+            elif allowed == {"POST"}:
+                assert destination == "@method_not_allowed", path
+                assert mapped(allow, f"405:{path}:") == "POST"
+            else:
+                assert destination == "@gateway", path
+            assert mapped(allow, f"405:{path}:405") == '""'
 
 
 class TimeoutTests(unittest.TestCase):
@@ -124,7 +290,7 @@ class TimeoutTests(unittest.TestCase):
 
     def test_an_overview(self):
         browser = values(
-            r'"/api/overview",[^}]+},[^}]+?(\d+)_000,',
+            r"overviewBudgetMs = (\d+)_000;",
             read("web/src/search/overview.ts"),
         )
         self.assert_ordered(

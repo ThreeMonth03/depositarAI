@@ -135,18 +135,26 @@ def _turn(message: str, models: Models | None = None):
     )
 
 
-def check(file: Path, settings: ExtensionSettings, extensions: Extensions):
-    print(f"Settings: {file.name}")
+def _show_steps(extensions: Extensions):
     for name, steps in (
         ("message", extensions.steps),
+        ("literal", extensions.literal),
         ("summary", extensions.summary),
     ):
         source = (
             "flow.yaml" if name in extensions.flow_overrides else "built-in"
         )
         print(f"{name} ({source}): {', '.join(steps)}")
+        for step, placed in steps.items():
+            cls = type(placed.piece)
+            print(f"   {step}: {cls.__module__}.{cls.__name__}")
     for line in extensions.missing_rows():
         print(line)
+
+
+def check(file: Path, settings: ExtensionSettings, extensions: Extensions):
+    print(f"Settings: {file.name}")
+    _show_steps(extensions)
     for name, tool in extensions.tools.items():
         fields = ", ".join(tool.form["properties"])
         print(f"tool {name}: {tool.code.purpose}")

@@ -21,6 +21,24 @@ export function Value({
   return <span data-value={name}>{children}</span>;
 }
 
+/** The same retention period in the help and the privacy notice. */
+export function SearchDuration() {
+  return use(PageLanguage) === "en" ? (
+    <>
+      Your search lasts <Limit name="searchMinutes" /> from your first question.
+      Shortly before it ends, you can keep it for <Limit name="searchMinutes" />{" "}
+      more, up to <Limit name="searchExtensions" /> times. When the site is
+      busy, this may not be possible.
+    </>
+  ) : (
+    <>
+      從你第一次提問起，搜尋保留 <Limit name="searchMinutes" />
+      。快到期時，你可以再保留 <Limit name="searchMinutes" />
+      ，最多延長 <Limit name="searchExtensions" /> 次。網站忙碌時可能無法延長。
+    </>
+  );
+}
+
 /** One of the limits in src/depositarai/limits.json, with its unit. */
 export function Limit({ name }: { name: keyof typeof limits }) {
   const locale = use(PageLanguage);

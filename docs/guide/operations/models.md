@@ -98,8 +98,8 @@ no reranker. Its running Pods request 5,504 MiB and have 19,200 MiB in limits. T
 was measured on the whole machine with a stand-in for the models.
 
 For two cards, leave room for k3s, the operating system and the refresh too. With one extra API
-and the reader, the requests alone reach 15,232 MiB. The limits say how much the Pods may use,
-and their sum gives no measurement of the peak.
+and the reader, the requests alone reach 15,232 MiB. Without the example requests, the running Pods ask for
+7 cores and 56,064 MiB. Run `install --check` to see the requests for your settings.
 
 ## Use a service on the internet
 
@@ -257,7 +257,7 @@ two](#choose-the-card-or-the-cpu). We have tried the `/v1` of Ollama only with a
 With the reranker, your site shows an AI summary. A service or your own Ollama still answers the
 questions. The reranker needs one card from NVIDIA with 5.1 GB of free memory. We haven't tried
 these steps on a machine that was set up with `install`, because our own site hands out its cards in
-another way.
+another way. We have no tested pair of driver and toolkit versions for Ubuntu.
 
 1. Install the driver from NVIDIA and its
    [container toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html).
@@ -362,7 +362,7 @@ again before that.
 
 | `device` | Meaning |
 |---|---|
-| empty | For the embedding, the CPU. For the others, whole cards that a [plug-in of Kubernetes](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/OUR_SITE.md#hand-out-the-graphics-cards) chooses: two for the answer model, one for each of the others. |
+| empty | For the embedding, the CPU. For the others, the [GPU plug-in](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/OUR_SITE.md#hand-out-the-graphics-cards) chooses two cards for the answer model and one for each of the others. This needs the `depositarai-nvidia` RuntimeClass and both node labels `depositarai-gpu-handoff` and `depositarai-gpu-product` set to `approved`. |
 | `"0"`, `"1,2"`, `GPU-…` | The cards with these numbers or names, as `nvidia-smi -L` lists them. Several models can share one. |
 | `all` | All cards. For the reranker, this works only on a machine with one card. |
 | `cpu` | No card. The present image of the reranker can't do this. |

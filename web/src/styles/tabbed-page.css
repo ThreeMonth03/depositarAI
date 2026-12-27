@@ -1,0 +1,238 @@
+.tabbed-page {
+  width: 100%;
+  max-width: 46rem;
+  margin-inline: auto;
+  padding-block: clamp(var(--space-5), 4vw, var(--space-10));
+}
+
+.tabbed-page h1 {
+  margin: 0 0 var(--space-5);
+  font-size: clamp(1.625rem, 4vw, 2.25rem);
+  line-height: 1.25;
+}
+
+/* A page or group opens at the top, with its title and tabs in view. */
+.tabbed-page :is(h1, section:first-of-type > h2) {
+  scroll-margin-block-start: 75vh;
+}
+
+.page-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-block-end: var(--space-4);
+}
+
+/* One tab leaves nothing to choose. */
+.page-tabs:not(:has(a + a)) {
+  display: none;
+}
+
+.page-tabs a {
+  display: flex;
+  align-items: center;
+  min-height: var(--target);
+  padding-inline: var(--space-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-pill);
+  color: var(--ink);
+  background: var(--surface);
+  font-size: var(--text-sm);
+  font-weight: 650;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.page-tabs a:hover,
+.page-tabs a[aria-current="location"] {
+  color: var(--accent);
+  background: var(--tint);
+}
+
+.page-tabs a[aria-current="location"] {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+/* Forced colors drop the shadow and the tint. */
+@media (forced-colors: active) {
+  .page-tabs a[aria-current="location"] {
+    padding-inline: calc(var(--space-3) - 2px);
+    border: 3px solid Highlight;
+  }
+}
+
+.page-card {
+  padding: var(--space-5) clamp(var(--space-4), 3vw, var(--space-6));
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
+.page-card section + section {
+  margin-block-start: var(--space-8);
+  padding-block-start: var(--space-6);
+  border-block-start: 1px solid var(--line);
+}
+
+.page-card h2 {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-xl);
+  scroll-margin-block-start: var(--space-6);
+}
+
+.page-card h3 {
+  margin: var(--space-4) 0 var(--space-1);
+  font-size: var(--text-base);
+  font-weight: 650;
+}
+
+.page-card p {
+  margin: 0;
+}
+
+/* Give mixed prose a gap without changing the text someone copies. */
+.page-card p:lang(zh),
+.card-title,
+.message-text,
+.excerpt,
+.overview-text,
+.resource-context blockquote {
+  text-autospace: normal;
+}
+
+.page-card p + :is(p, ul) {
+  margin-block-start: var(--space-2);
+}
+
+.page-card ul {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding-inline-start: var(--space-5);
+}
+
+.page-card ul + p {
+  margin-block-start: var(--space-3);
+}
+
+.page-card :is(.page-table, .page-details) + p,
+.page-card p + :is(.page-table, .page-details) {
+  margin-block-start: var(--space-3);
+}
+
+/* A number stays on one line with its unit. */
+.page-card :is([data-value^="limits."], [data-value^="days."]) {
+  white-space: nowrap;
+}
+
+.page-example {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  align-items: center;
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius-sm);
+  background: var(--subtle);
+}
+
+.page-example a {
+  display: inline-flex;
+  min-height: var(--target);
+  align-items: center;
+}
+
+.page-details > summary {
+  width: fit-content;
+  padding-block: calc((var(--target) - 1lh) / 2);
+  color: var(--accent);
+  font-weight: 650;
+}
+
+.page-details > summary:hover {
+  text-decoration: underline;
+}
+
+.page-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.page-table :is(th, td) {
+  padding: var(--space-2) var(--space-3);
+  border-block-end: 1px solid var(--line);
+  text-align: start;
+  vertical-align: baseline;
+}
+
+.page-table thead th {
+  background: var(--subtle);
+}
+
+.page-table th {
+  font-weight: 650;
+  /* Let the table reserve a word's width before breaking long text. */
+  overflow-wrap: break-word;
+}
+
+@media (max-width: 42rem) {
+  /* Three columns are too narrow here, so each row becomes a block. */
+  .page-table,
+  .page-table :is(tbody, tr, th, td) {
+    display: block;
+  }
+
+  .page-table thead {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .page-table tr {
+    padding-block: var(--space-3);
+    border-block-end: 1px solid var(--line);
+  }
+
+  .page-table tbody :is(th, td) {
+    padding: 0;
+    border: 0;
+  }
+
+  .page-table td::before {
+    content: attr(data-label) "：";
+    color: var(--muted);
+  }
+
+  .page-table td:lang(en)::before {
+    content: attr(data-label) ": ";
+  }
+}
+
+@media print {
+  .skip-search {
+    display: none;
+  }
+
+  .app-shell:has(> .tabbed-page)
+    :is(.header-actions, .page-tabs, .site-footer) {
+    display: none;
+  }
+
+  .page-card > [hidden] {
+    display: block;
+    content-visibility: visible;
+  }
+
+  .page-card > * + * {
+    margin-block-start: var(--space-8);
+  }
+
+  .page-details::details-content {
+    content-visibility: visible;
+    block-size: auto;
+  }
+}

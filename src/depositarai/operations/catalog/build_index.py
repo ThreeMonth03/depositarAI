@@ -157,7 +157,7 @@ def _donor(
 ):
     bundle = context["bundle"]
     current = chunks.embedding_identity(context["compose"])
-    if bundle.embedding_identity not in (None, current):
+    if not chunks.matches_build(bundle.embedding_identity, current):
         raise CatalogBuildError("catalog_vector_inputs_changed")
     if context["service"]["active"] is None:
         return (lambda *_: None), 0

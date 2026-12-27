@@ -139,7 +139,7 @@ def ask(catalog: SimpleNamespace):
         "a" * 40, catalog.manifest_sha256, Path("catalog"), Path("key")
     )
     engine = ConversationEngine(settings, backend)
-    engine.search.facets.metadata = catalog.condition_metadata
+    engine.search.facets.bundle = catalog
 
     def turn(query: str, plan: dict, *, zh: str, en: str):
         backend.plan = plan
@@ -211,13 +211,14 @@ def test_example_searches_find_the_expected_datasets(
         (
             "en",
             "water quality",
-            "3 datasets match: title or description contains "
-            "“water quality” or “水質”.",
+            "3 datasets match: title and description together contain both "
+            "“water” and “quality” or, in Chinese, “水質”.",
         ),
         (
             "zh-tw",
             "水質",
-            "有 3 筆資料集符合：標題或描述包含「水質」或「water quality」。",
+            "有 3 筆資料集符合：標題和描述合起來包含「水質」，"
+            "或英文「water」和「quality」。",
         ),
     ],
 )

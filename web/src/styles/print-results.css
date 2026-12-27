@@ -1,0 +1,45 @@
+@media print {
+  .app-shell:has(.results)
+    :is(
+      button:not(:where(.condition-control > :first-child)),
+      .condition-remove,
+      .condition-editor,
+      .header-actions,
+      .composer-area,
+      .copy-link,
+      .result-export,
+      .compare-choice,
+      .answer-feedback,
+      .card-feedback
+    ) {
+    display: none;
+  }
+
+  /* Keep the count of omitted results without the button or arrow. */
+  .app-shell:has(.results) .more-results-toggle[aria-expanded="false"] {
+    display: contents;
+    color: var(--ink);
+  }
+
+  .more-results-toggle > span {
+    display: none;
+  }
+
+  .card-title {
+    break-inside: avoid;
+    break-after: avoid;
+    text-wrap: wrap;
+  }
+
+  .card-title a {
+    display: block;
+  }
+
+  .card-title a::after {
+    display: block;
+    content: attr(href);
+    overflow-wrap: anywhere;
+    font-size: var(--text-sm);
+    font-weight: normal;
+  }
+}

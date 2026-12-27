@@ -15,13 +15,16 @@ from typing import (
 
 from depositarai.serialization import compact_json, strict_json
 
+from . import embedding
 from .errors import BundleError, ProtocolError
 from .policy import SHA256_RE
 
 # RFC 1952 extra subfield in the sealed source artifact. Older gzip readers
 # skip it, and the manifest's compressed artifact digest covers its bytes.
 _EMBEDDING_EXTRA = b"DI"
-_EMBEDDING_VERSION = 1
+_EMBEDDING_VERSION = 2
+_V1_DIMENSIONS = 768
+_V1_QUERY_PREFIX = "task: search result | query: "
 _MAX_EMBEDDING_BYTES = 512
 _MAX_MANIFEST_LINE_BYTES = 16 * 1024
 
@@ -30,6 +33,8 @@ class EmbeddingIdentity(NamedTuple):
     model: str
     model_digest: str
     input_sha256: str
+    dimensions: int
+    query_prefix: str
 
 
 class UnsupportedEmbeddingIdentity(Enum):
@@ -37,6 +42,32 @@ class UnsupportedEmbeddingIdentity(Enum):
 
 
 RecordedEmbeddingIdentity = EmbeddingIdentity | UnsupportedEmbeddingIdentity
+
+
+def matches_catalog(
+    recorded: RecordedEmbeddingIdentity | None, digest: str | None
+):
+    """Match the query encoder and input format to the sealed catalog."""
+    expected = (
+        embedding.MODEL,
+        embedding.MODEL_DIGEST if digest is None else digest,
+        embedding.DIMENSIONS,
+        embedding.QUERY_PREFIX,
+    )
+    if recorded is None:
+        # Unmarked catalogs can only use the original default profile.
+        return expected == (
+            embedding.ORIGINAL_MODEL,
+            embedding.ORIGINAL_DIGEST,
+            _V1_DIMENSIONS,
+            _V1_QUERY_PREFIX,
+        )
+    return isinstance(recorded, EmbeddingIdentity) and expected == (
+        recorded.model,
+        recorded.model_digest,
+        recorded.dimensions,
+        recorded.query_prefix,
+    )
 
 
 def manifest_line(raw: bytes) -> bytes:
@@ -101,14 +132,22 @@ def _embedding_identity(payload: bytes) -> RecordedEmbeddingIdentity:
         raise BundleError("catalog embedding identity is invalid") from None
     if not isinstance(value, dict):
         raise BundleError("catalog embedding identity is invalid")
-    # The initial writer recorded these same fields without a version.
-    version = value.pop("version", _EMBEDDING_VERSION)
+    # The initial writer recorded the version 1 fields without a version.
+    version = value.pop("version", 1)
     if not _exact_int(version, minimum=1):
         raise BundleError("catalog embedding identity is invalid")
-    if version != _EMBEDDING_VERSION:
+    if version not in (1, _EMBEDDING_VERSION):
         return UnsupportedEmbeddingIdentity.PAYLOAD
+    fields = set(EmbeddingIdentity._fields)
+    if version == 1:
+        fields -= {"dimensions", "query_prefix"}
+    if not fields <= value.keys():
+        raise BundleError("catalog embedding identity is invalid")
+    extra = value.keys() - fields
+    if version == 1:
+        value.update(dimensions=_V1_DIMENSIONS, query_prefix=_V1_QUERY_PREFIX)
     identity = _known_embedding_identity(value)
-    if set(value) != set(EmbeddingIdentity._fields):
+    if extra:
         return UnsupportedEmbeddingIdentity.PAYLOAD
     if len(payload) > _MAX_EMBEDDING_BYTES:
         raise BundleError("catalog embedding identity is invalid")
@@ -129,7 +168,15 @@ def _known_embedding_identity(value: dict[str, Any]) -> EmbeddingIdentity:
         or SHA256_RE.fullmatch(inputs) is None
     ):
         raise BundleError("catalog embedding identity is invalid")
-    return EmbeddingIdentity(model, digest, inputs)
+    dimensions = value["dimensions"]
+    prefix = value["query_prefix"]
+    if (
+        not _exact_int(dimensions, minimum=1)
+        or not isinstance(prefix, str)
+        or not prefix.isprintable()
+    ):
+        raise BundleError("catalog embedding identity is invalid")
+    return EmbeddingIdentity(model, digest, inputs, dimensions, prefix)
 
 
 def _strict_json(raw: bytes) -> Any:

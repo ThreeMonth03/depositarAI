@@ -13,6 +13,7 @@ import {
   cardPeriod,
   countyNames,
   datasetLanguage,
+  datasetTitle,
   lacksFiles,
   licenceText,
   noteText,
@@ -29,12 +30,15 @@ import { downloadCitation } from "./search/export";
 import { CardFeedback } from "./search-feedback";
 
 type SourceField = OverviewSentence["field"];
-const Source = createContext<SourceField>(undefined);
+const Source = createContext<Pick<OverviewSentence, "field" | "resource_id">>(
+  {},
+);
 
-function useSourceField(field: NonNullable<SourceField>) {
+function useSourceField(field: NonNullable<SourceField>, resourceId?: string) {
   const selected = useContext(Source);
   const m = useMessages();
-  return selected === field
+  return selected.field === field &&
+    (!selected.resource_id || selected.resource_id === resourceId)
     ? {
         "data-source-field": field,
         "aria-description": m.sourceField[field],
@@ -123,9 +127,9 @@ function ResourcePreview({
 }) {
   const m = useMessages();
   const url = safeDatasetUrl(resource.url);
-  const filename = useSourceField("filename");
-  const column = useSourceField("column");
-  const excerpt = useSourceField("excerpt");
+  const filename = useSourceField("filename", resource.resource_id);
+  const column = useSourceField("column", resource.resource_id);
+  const excerpt = useSourceField("excerpt", resource.resource_id);
   const format = useSourceField("format");
   return (
     <div className="resource-context">
@@ -246,7 +250,7 @@ function DatasetChip({
   const m = useMessages();
   const description = field && m.sourceField[field];
   const mark =
-    field && selected === field
+    field && selected.field === field
       ? { "data-source-field": field, "aria-description": description }
       : undefined;
   if (explanation) {
@@ -344,13 +348,14 @@ function MarkedText({
 
 function CardTitle({
   card,
-  fallback,
+  url,
   matchTopic,
 }: {
   card: DatasetTitle;
-  fallback: string;
+  url?: string;
   matchTopic?: TopicHighlighter;
 }) {
+  const m = useMessages();
   const title = card.title.trim();
   const source = useSourceField("title");
   return title ? (
@@ -358,7 +363,7 @@ function CardTitle({
       <MarkedText {...{ matchTopic }} text={title} />
     </span>
   ) : (
-    fallback
+    datasetTitle(card.title, url, m)
   );
 }
 
@@ -371,10 +376,8 @@ export function DatasetLink({
   matchTopic?: TopicHighlighter;
   onOpen?: () => void;
 }) {
-  const m = useMessages();
   const url = safeDatasetUrl(card.url);
-  if (!url)
-    return <CardTitle {...{ card, matchTopic }} fallback={m.untitledDataset} />;
+  if (!url) return <CardTitle {...{ card, matchTopic }} />;
   return (
     <a
       href={url}
@@ -385,7 +388,7 @@ export function DatasetLink({
         if (event.button === 1) onOpen?.();
       }}
     >
-      <CardTitle {...{ card, matchTopic }} fallback={m.viewDataset} />
+      <CardTitle {...{ card, matchTopic, url }} />
       <span aria-hidden="true">↗</span>
     </a>
   );
@@ -639,6 +642,7 @@ export function ResultCard({
   heading: Heading,
   summaryHref,
   field,
+  resource_id,
 }: {
   card: Card;
   matchTopic: TopicHighlighter;
@@ -652,6 +656,7 @@ export function ResultCard({
   heading: "h3" | "h4";
   summaryHref?: string;
   field?: SourceField;
+  resource_id?: OverviewSentence["resource_id"];
 }) {
   const m = useMessages();
   const target = { dataset_id: card.dataset_id, rank };
@@ -662,7 +667,7 @@ export function ResultCard({
     reportDatasetOpen(report, card, rank);
   };
   return (
-    <Source value={field}>
+    <Source value={{ field, resource_id }}>
       <article
         className="result-card"
         id={id}

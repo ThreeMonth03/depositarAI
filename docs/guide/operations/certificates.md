@@ -43,9 +43,22 @@ helm get manifest "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" > "$manifest" &&
 rm -- "$manifest"
 ```
 
-If `code` is `ok`, every certificate that the site uses is valid for more than 30 days. Otherwise,
-`findings` names the Secret, the file in it and the date. `status` is `blocked` if a certificate has
-14 days or less left, or if the check itself didn't work.
+The release checks the mounted certificates. In `findings`, look for the Secret, the file
+and, when known, the date.
+
+| Code | What to do |
+| --- | --- |
+| `ok` | Every checked certificate has more than 30 days left. |
+| `k3s_certificate_preflight_warning`, `certificate_warning` | You have more than 14 days and at most 30. [Renew the certificate](#renew-a-certificate). |
+| `k3s_certificate_preflight_blocked`, `certificate_refused` | With 14 days or less, renew before releasing. For another cause, read `findings`. |
+| `secret_unavailable` | Check the Secret name and your right to read it. |
+| `certificate_input_invalid` | Check the certificate in the named file or CA bundle. |
+| `certificate_chain_unavailable` | Check the connection to the index and the chain it sends. |
+| `k3s_tls_mounts_missing`, `k3s_tls_release_input_invalid` | Check the namespace, the manifest and the certificate mounts. |
+| `k3s_release_refresh_slot_mismatch` | [Check which slot serves the searches](recovery.md#see-what-is-running). |
+
+If you use monitoring, compare the names yourself with `productHealth.secretNames` after
+a change. Update the monitoring when a Secret changes its name.
 
 For the address of the site, set `site_host` to its host name, and use a computer that can open it:
 

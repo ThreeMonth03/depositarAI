@@ -66,6 +66,26 @@ def _journal(root: Path):
         os.close(fd)
 
 
+# Remove after 2027-03-31: the original installer left the refresh
+# outside storage.folder and the first release drops refresh.root.
+def separate_refresh(
+    folder: Path, config: Path | None, installed: str | None, namespace: str
+) -> Path | None:
+    """Recognize the old layout before and after the Helm values move."""
+    if installed:
+        return Path(installed)
+    if (folder / record.SETTINGS).exists():
+        return None
+    try:
+        path = _config_from_unit()
+        if path.name != "settings.json" or (config and path != config):
+            return None
+        named, root, _ = settings_file(path)
+    except ERRORS:
+        return None
+    return root if named == namespace and root == path.parent else None
+
+
 def _serving_catalog_day(
     state: Mapping[str, Any], uid: str, slot: str, manifest: str | None
 ):

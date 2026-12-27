@@ -36,7 +36,7 @@ from depositarai.api.retrieval.search_run import SearchRun
 from depositarai.api.shared import catalog
 from depositarai.api.shared.admission import (
     SESSION_EXPIRY_HEADER,
-    ScoreSession,
+    ScoreCacheSessionKey,
 )
 from depositarai.api.shared.backend import BackendFailure, BackendTimeout
 from depositarai.api.shared.config import Settings
@@ -66,6 +66,7 @@ from tests.support.dataset_fixtures import (
     ConversationFixture,
     ConversationHTTPFixture,
     condition_document,
+    facet_bundle,
     formats,
     ranked_with_digests,
     report,
@@ -968,7 +969,7 @@ class ColleagueSearchTests(unittest.TestCase):
         class SearchWithExtents(RetrievalEngine):
             def __init__(self, *args: Any):
                 super().__init__(*args)
-                self.facets.metadata = metadata
+                self.facets.bundle = facet_bundle(metadata)
 
         with patch(
             "depositarai.api.conversation.engine.RetrievalEngine",
@@ -1044,7 +1045,7 @@ class ColleagueSearchTests(unittest.TestCase):
             )
         }
         with patch.object(
-            catalog, "read_facet_metadata", return_value=metadata
+            catalog, "read_facet_bundle", return_value=facet_bundle(metadata)
         ):
             self.fixture = ConversationHTTPFixture(self)
             self.backend = self.fixture.backend
@@ -1125,7 +1126,7 @@ class ColleagueSearchTests(unittest.TestCase):
 
         with (
             patch(
-                "depositarai.api.shared.catalog.read_facet_metadata",
+                "depositarai.api.shared.catalog.read_facet_bundle",
                 side_effect=unavailable_facets,
             ),
             patch(
@@ -1507,7 +1508,7 @@ class ConversationColdRerankTests(unittest.IsolatedAsyncioTestCase):
         async def capture(
             run: SearchRun,
             found: ValidatedSearch,
-            session: ScoreSession | None,
+            session: ScoreCacheSessionKey | None,
         ):
             ranked = await rank_candidates(run, found, session)
             scores = run.result.get("_scores")
@@ -1683,7 +1684,7 @@ class ConversationRankingLatencyTests(unittest.IsolatedAsyncioTestCase):
             first = await engine.turn(
                 TurnRequest(query="找氣候資料", top_k=6),
                 "first",
-                session=ScoreSession("d" * 64, expiry),
+                session=ScoreCacheSessionKey("d" * 64, expiry),
             )
             self.assertEqual(
                 60,
@@ -1713,7 +1714,7 @@ class ConversationRankingLatencyTests(unittest.IsolatedAsyncioTestCase):
                     top_k=6,
                 ),
                 "refined",
-                session=ScoreSession("d" * 64, expiry),
+                session=ScoreCacheSessionKey("d" * 64, expiry),
                 capture_replay=True,
             )
         return first, refined, backend.calls
@@ -1815,6 +1816,71 @@ class RecordingIndex:
 
 
 class ConversationTranslatedRecallTests(unittest.IsolatedAsyncioTestCase):
+    async def test_csv_only_keeps_the_columns_of_the_current_topic(self):
+        async def in_memory(function, *args, **kwargs):
+            return function(*args, **kwargs)
+
+        self.enterContext(patch("asyncio.to_thread", in_memory))
+        backend = ConversationFixture()
+        engine = ConversationEngine(backend.retrieval_settings, backend)
+        session = ScoreCacheSessionKey(
+            "a" * 64, int(time.time() * 1000) + 60_000
+        )
+        topic = "water temperature"
+        backend.plan = {**PLAN, "topic": topic}
+        backend.translation = {"topic_zh": "水溫"}
+        backend.retrieval = report(topic, count=1)
+        row = backend.retrieval["results"][0]
+        row["resource_context"] = [
+            {
+                "resource_id": IDS[0],
+                "name": "readings.csv",
+                "format": "CSV",
+                "url": row["url"] + "/resource/" + IDS[0],
+                "columns": ["station", "waterTempC", "水溫", "Flow (m3/s)"],
+                "excerpt": "",
+            }
+        ]
+        first = await engine.turn(
+            TurnRequest(query=topic), "first", session=session
+        )
+        self.assertEqual("ok", first.status)
+        file = first.search.cards[0].resource_context[0]
+        self.assertEqual([1, 2], file.matching_columns)
+        backend.plan.update(
+            kind="refine", topic=None, roles={"CSV": "include"}
+        )
+        backend.retrieval["conditions"] = {"formats": formats(["CSV"])}
+        backend.calls.clear()
+        filtered = await engine.turn(
+            TurnRequest(query="CSV only", state=first.state),
+            "filtered",
+            session=session,
+        )
+        self.assertEqual("ok", filtered.status)
+        self.assertEqual(topic, filtered.state.topic)
+        self.assertIsNotNone(filtered.state.formats)
+        operations = [c[0] for c in backend.calls]
+        self.assertNotIn("conversation_translate", operations)
+        file = filtered.search.cards[0].resource_context[0]
+        self.assertEqual([1, 2], file.matching_columns)
+
+        backend.plan = {**PLAN, "kind": "replace", "topic": "Flow"}
+        backend.translation = {"topic_zh": "流量"}
+        backend.retrieval = report("Flow", count=1)
+        backend.retrieval["results"][0]["resource_context"] = row[
+            "resource_context"
+        ]
+        changed = await engine.turn(
+            TurnRequest(query="Switch to Flow", state=filtered.state),
+            "changed",
+            session=session,
+        )
+        self.assertEqual("ok", changed.status)
+        self.assertEqual("Flow", changed.state.topic)
+        file = changed.search.cards[0].resource_context[0]
+        self.assertEqual([3], file.matching_columns)
+
     async def first_turn(self, *, error: BackendFailure | None = None):
         backend = ConversationFixture()
         backend.english = {"topic_en": ["climate", "climatology"]}

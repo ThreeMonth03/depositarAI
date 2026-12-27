@@ -61,6 +61,9 @@ class HTTPRequest:
     # A header can hold the key of a service, so no message shows them.
     headers: tuple[tuple[str, str], ...] = field(repr=False)
     body: Optional[bytes] = None
+    event_stream_done: Callable[[bytes], bool] | None = field(
+        default=None, repr=False, compare=False
+    )
 
 
 @dataclass(frozen=True)
@@ -209,7 +212,8 @@ class UrllibTransport:
         *,
         deadline: float,
         max_bytes: int,
-    ) -> bytes:
+        done: Callable[[bytes], bool] | None = None,
+    ) -> tuple[bytes, bool]:
         """Read one body under its absolute deadline and byte cap."""
         # HTTPError wraps HTTPResponse; only its body reader is one level
         # deeper. Keep error metadata and closure on the outer response.
@@ -239,10 +243,13 @@ class UrllibTransport:
                 break
             parts.append(part)
             body_size += len(part)
+            if done and body_size <= max_bytes and done(part):
+                _remaining(deadline)
+                return b"".join(parts), True
         body = b"".join(parts)
         if len(body) > max_bytes:
             raise OSError("Ollama response exceeded its cap")
-        return body
+        return body, False
 
     def send(
         self, request: HTTPRequest, *, timeout: float, max_bytes: int
@@ -258,8 +265,16 @@ class UrllibTransport:
         deadline = time.monotonic() + timeout
         response = self._open(raw_request, timeout)
         try:
-            body = self._read_bounded_body(
-                response, deadline=deadline, max_bytes=max_bytes
+            done = request.event_stream_done
+            if done:
+                content_type = response.headers.get("Content-Type", "")
+                if (
+                    content_type.partition(";")[0].strip().lower()
+                    != "text/event-stream"
+                ):
+                    done = None
+            body, completed_event = self._read_bounded_body(
+                response, deadline=deadline, max_bytes=max_bytes, done=done
             )
             reply = HTTPResponse(
                 status=int(response.code),
@@ -271,7 +286,8 @@ class UrllibTransport:
                 url=str(response.geturl()),
             )
             if (
-                request.method != "HEAD"
+                not completed_event
+                and request.method != "HEAD"
                 and reply.status not in {204, 304}
                 and not reply.length_matches()
             ):

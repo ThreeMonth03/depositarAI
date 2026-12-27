@@ -21,6 +21,7 @@ import shutil
 import sys
 from base64 import b64decode, b64encode
 from collections.abc import Iterator, Mapping, Sequence
+from contextlib import nullcontext
 from difflib import unified_diff
 from functools import partial
 from hashlib import sha256
@@ -41,11 +42,19 @@ from depositarai.operations.deployment.public_entry.profile import (
     PublicEntryError,
     validate_entry_policy,
 )
-from depositarai.operations.deployment.release import helm_errors
+from depositarai.operations.deployment.refresh.record import (
+    FIRST_SLOTS,
+    as_owner,
+)
+from depositarai.operations.deployment.release import (
+    commands,
+    helm_errors,
+    refresh_binding,
+)
 from depositarai.operations.deployment.release.commands import (
     ReleaseError,
     _require,
-    _run,
+    get,
 )
 from depositarai.operations.deployment.release.retired_settings import migrate
 from depositarai.operations.shared.paths import repository_root
@@ -86,20 +95,6 @@ FORMS = {
         "0-9 and a-f and without colons",
     ),
 }
-
-
-def get(namespace: str, *what: str, output: str):
-    """Return an object as kubectl prints it, or nothing if it is missing."""
-    arguments = (*what, "--ignore-not-found", "-o", output)
-    scope = ("--namespace", namespace)
-    return _run(
-        "kubectl",
-        scope,
-        "get",
-        arguments,
-        timeout=20,
-        log_stderr=what[0] != "secret",
-    )
 
 
 def secret_key(namespace: str, name: str, key: str, *, service: bool = False):
@@ -157,7 +152,7 @@ def merged_values(
         Path(folder, "Chart.yaml").write_text(json.dumps(chart))
         template.write_text("{{ toJson .Values }}")
         scope, arguments = ("--namespace", namespace), ("options", folder)
-        text = _run(
+        text = commands._run(
             "helm",
             scope,
             "template",
@@ -258,7 +253,7 @@ def site_overrides(
             for path in paths
         ]
         raise ReleaseError("\n".join(lines))
-    _folders(given, options)
+    _normalize_site(given, options)
     _logo_path(given, options)
     # The release may supply only a few overrides. Use chart defaults for
     # schema validation, without writing them into the installed values.
@@ -276,13 +271,50 @@ def site_overrides(
     return values
 
 
+def _catalog(values: dict[str, Any]):
+    site = values.get("site")
+    if not isinstance(site, dict):
+        return
+    site.setdefault("filter", "")
+    site.setdefault("types", [])
+    site.setdefault("fields", {})
+    address = site.get("address")
+    if isinstance(address, str) and address.startswith("https://"):
+        host, slash, path = address[8:].partition("/")
+        if host.isascii():
+            site["address"] = (
+                f"https://{host.lower()}{slash}{path}".removesuffix("/")
+            )
+
+
+def _normalize_site(values: dict[str, Any], options: Sequence[str | Path]):
+    """Use the same catalog and folder names for preview and release."""
+    _catalog(values)
+    shared = values.get("sharedSearches")
+    if isinstance(shared, dict):
+        for key in ("hostPath", "directory"):
+            if isinstance(shared.get(key), str):
+                shared[key] = _folder_name(shared[key])
+    _folders(values, options)
+
+
+def _folder_name(name: str):
+    if name == "/" or name.endswith("//"):
+        return name
+    return name.removesuffix("/")
+
+
 def _folders(values: dict[str, Any], options: Sequence[str | Path]):
     for section in ("agents", "storage"):
         table = values.get(section)
         if not isinstance(table, dict):
             continue
         name = table.get("folder")
-        if isinstance(name, str) and name and not Path(name).is_absolute():
+        if not isinstance(name, str) or not name:
+            continue
+        if Path(name).is_absolute():
+            table["folder"] = _folder_name(name)
+        else:
             try:
                 table["folder"] = str(
                     page.site_path(options, section, "folder", name)
@@ -363,7 +395,6 @@ def require_listener(values: Mapping[str, Any]):
     entry, proxy = values["entry"], values["entry"]["proxy"]
     given = {
         "inputs.entryTLS": (values.get("inputs") or {}).get("entryTLS"),
-        "entryPolicy": values.get("entryPolicy"),
         "entry.origin": entry.get("origin"),
         "entry.proxy.frontMachineCIDR": proxy.get("frontMachineCIDR"),
         "entry.proxy.clientFingerprints": proxy.get("clientFingerprints"),
@@ -416,7 +447,8 @@ def render(namespace: str, values: Mapping[str, Any], title: str):
     require_listener(values)
     inputs, proxy = values["inputs"], values["entry"]["proxy"]
     switch = entry_mode(namespace, inputs.get("entryMode", ""))
-    if not values["entryPolicy"].get("tightened_quotas"):
+    policy = values.get("entryPolicy", {})
+    if not policy.get("tightened_quotas"):
         _require(
             switch["data"].get("open", switch["data"].get("previous"))
             != "tightened",
@@ -441,7 +473,7 @@ def render(namespace: str, values: Mapping[str, Any], title: str):
                 values["entry"]["origin"],
                 Path(folder),
                 title=title,
-                **validate_entry_policy(values["entryPolicy"]),
+                **validate_entry_policy(policy),
             ),
             dns_service_ip=dns,
             internal_cidrs=get(
@@ -536,6 +568,7 @@ def _release_values(
         installed = migrate(strict_json(stored.read_bytes()))
         stored.write_bytes(canonical_json(installed))
     values = migrate(merged_values(namespace, options), installed)
+    _normalize_site(values, options)
     if values.get("sourceRevision"):
         values.setdefault("nameOverride", "")
     if installed and "nameOverride" in installed:
@@ -553,7 +586,6 @@ def _release_values(
         refresh = values.setdefault("refresh", {})
         first = "seed" if refresh.get("slot") == "seed" else "first"
         refresh.setdefault("firstSlot", first)
-    _folders(values, options)
     logo = (values.get("page") or {}).get("logo")
     if isinstance(logo, str):
         if not Path(logo).is_absolute():
@@ -620,6 +652,40 @@ def _settings_objects(
     return objects, bindings
 
 
+def _check_embedding(
+    namespace: str, values: Mapping[str, Any], refresh_root: str
+):
+    """Check the catalog that the API will serve before writing any objects."""
+    identity = values.get("identity", {})
+    if values.get("onlyIndex") or not identity.get("bundle"):
+        return
+    digest = identity["embeddingManifest"]
+    if refresh_root:
+        with as_owner(refresh_root):
+            active = refresh_binding.served_by_refresh(refresh_root)
+            _require(
+                active["slot"] == values["refresh"]["slot"],
+                "refresh journal active slot",
+            )
+            if active["slot"] not in FIRST_SLOTS:
+                refresh_binding.require_embedding(active, digest)
+                return
+    storage = values.get("storage", {})
+    if folder := storage.get("folder"):
+        root = Path(folder, "catalog")
+    else:
+        root = volume_folder(namespace, values["inputs"]["catalogBundle"])
+    path = root / storage.get("bundle", "")
+    _require(
+        path.is_relative_to(root) and ".." not in path.parts, "storage.bundle"
+    )
+    with as_owner(refresh_root) if refresh_root else nullcontext():
+        refresh_binding.require_embedding(
+            {**identity, "bundle_path": path, "bundle_id": identity["bundle"]},
+            digest,
+        )
+
+
 def _dictionary_folder(namespace: str, values: Mapping[str, Any]):
     if folder := values.get("storage", {}).get("folder"):
         return Path(folder, "dictionary")
@@ -668,8 +734,13 @@ def main(*arguments: str):
         return
     pull_only = arguments[0] == "--pull-only"
     namespace, folder, *options = arguments[pull_only:]
+    refresh_root = ""
+    if options[:1] == ["--refresh-root"]:
+        _, refresh_root, *options = options
     show_images(folder)
     values = _release_values(namespace, folder, options)
+    if not pull_only:
+        _check_embedding(namespace, values, refresh_root)
     if values.get("storage", {}).get("folder") or values.get("inputs", {}).get(
         "catalogDictionary"
     ):
@@ -691,7 +762,9 @@ def main(*arguments: str):
     items = {"apiVersion": "v1", "kind": "List", "items": objects}
     store.write_text(json.dumps(items))
     scope, arguments = ("--namespace", namespace), ("--server-side", "-f")
-    applied = _run("kubectl", scope, "apply", (*arguments, store), timeout=60)
+    applied = commands._run(
+        "kubectl", scope, "apply", (*arguments, store), timeout=60
+    )
     print(applied.decode(), end="")
 
 

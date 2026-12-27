@@ -61,6 +61,20 @@ class WorkerTests(unittest.TestCase):
         self.sink = TraceSink(self.root)
         self.addCleanup(self.sink.close)
 
+    def test_extending_a_reservation_preserves_the_capture_fence(self):
+        sink = TraceSink(Path("fixture"))
+        identifier = "a" * 32
+        self.assertEqual("ready", sink.reserve(identifier, 1))
+        session = sink._sessions[identifier]
+        session.accepted = 2
+        sink.extend_reservation(identifier, 1801)
+        self.assertEqual(1801, session.expires)
+        self.assertEqual(2, session.accepted)
+        session.deletion_status = "pending"
+        sink.extend_reservation(identifier, 3601)
+        self.assertEqual(1801, session.expires)
+        self.assertEqual("pending", session.deletion_status)
+
     def test_no_sink_has_no_payload_or_disk_side_effect(self):
         disabled = TraceSink(None)
         disabled.start()

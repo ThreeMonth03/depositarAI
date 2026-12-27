@@ -204,6 +204,10 @@ def continues_list(between: str):
     return separates_values(between) and not re.search("[,，]", between)
 
 
+def starts_list(text: str):
+    return bool(_LIST.match(text))
+
+
 def separates_values(between: str):
     return bool(_LIST.fullmatch(between))
 

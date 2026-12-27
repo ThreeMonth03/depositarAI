@@ -188,6 +188,11 @@ def _problems(paths: dict[str, Path], mounts: dict[Path, Mount]):
             yield f"disk_{name}_{reason}"
 
 
+def cache_volume(refresh: Path | None):
+    """The first installation could keep its cache outside the site."""
+    return {"cache": refresh / "cache"} if refresh else {}
+
+
 def check(
     folder: str | None, *, volumes: dict[str, Path] | None = None
 ) -> str:

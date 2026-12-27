@@ -410,7 +410,7 @@ test("keyboard order, focus, disclosures and citations at 390px", async ({
   await tabTo(page, back);
   await expectFocusMark(back);
   await page.keyboard.press("Enter");
-  await expect(titleOfSummary).toBeFocused();
+  await expectFocusMark(citation);
 
   const exportTrigger = page.locator(".result-export > summary");
   await tabTo(page, exportTrigger);

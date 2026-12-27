@@ -7,6 +7,7 @@ from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
+from functools import cached_property
 from heapq import nlargest
 from typing import Any
 
@@ -552,15 +553,18 @@ class CountTopic:
 
     forms: tuple[str, ...] = ()
     reference_ids: tuple[str, ...] = ()
+    quoted: tuple[str, ...] = ()
 
-    def matches(
-        self,
-        doc: Mapping[str, Any],
-        patterns: tuple[tuple[re.Pattern[str], ...], ...],
-    ):
+    @cached_property
+    def patterns(self):
+        return topic_patterns(self.forms, quoted=self.quoted)
+
+    def matches(self, doc: Mapping[str, Any]):
         if self.reference_ids:
             return doc["dataset_id"] in self.reference_ids
-        return not self.forms or mentions_topic(doc, patterns)
+        # The answer names the title and description as its basis.
+        # "Water" in extracted file text alone cannot count toward it.
+        return not self.forms or mentions_topic(doc, self.patterns)
 
 
 def count_catalog(
@@ -578,11 +582,10 @@ def count_catalog(
     if selection is None or selection[1].missing:
         raise EligibilityError("count conditions unavailable")
     bundle, _, excluded, candidates = selection
-    patterns = topic_patterns(topic.forms)
     rows = []
     unknown = 0
     for match, doc in candidates:
-        if not topic.matches(doc, patterns):
+        if not topic.matches(doc):
             continue
         if match:
             rows.append(bundle.condition_metadata[doc["dataset_id"]])

@@ -643,7 +643,7 @@ test("a stale reply is a protocol error and never restores the old session", asy
   await expect(question).toContainText("「最近」指多久？");
 
   await submit(page, "最近一年");
-  await expect(activeAlert(page)).toContainText("連線中斷");
+  await expect(activeAlert(page)).toContainText("無法讀取回覆");
   // The failed turn adds its question only; no assistant reply is committed.
   await expect(page.locator(".message")).toHaveCount(5);
   await expect(page.locator(".message.assistant")).toHaveCount(2);

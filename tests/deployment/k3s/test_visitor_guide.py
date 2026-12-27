@@ -37,30 +37,23 @@ def run(script, **env):
     )
 
 
-def test_a_rollback_links_either_id_to_the_other(tmp_path):
-    log = tmp_path / "events"
-    rows = [
-        {"request_id": BROWSER, "upstream_request_id": UPSTREAM},
-        {"request_id": UPSTREAM, "question": "private"},
-        {"request_id": "d" * 32, "upstream_request_id": "e" * 32},
-    ]
-    log.write_text("\n".join(map(json.dumps, rows)))
-    for known in (BROWSER, UPSTREAM):
-        result = run(example("jq -r --arg id"), known=known, lines=str(log))
-        assert result.returncode == 0
-        assert result.stdout == f"{BROWSER}\t{UPSTREAM}\n"
-
-
 def test_both_ids_find_current_and_rotated_source_files(tmp_path):
     folder = tmp_path / "site_web"
     folder.mkdir()
-    (folder / "0.log").write_text(f'{{"request_id":"{BROWSER}"}}')
+    stamp = "2026-12-26T00:00:00Z"
+    (folder / "0.log").write_text(
+        f'{stamp} stderr F {{"request_id":"{BROWSER}"}}\n'
+    )
     rotated = folder / "0.log.1.gz"
     with gzip.open(rotated, "wt") as stream:
-        print(json.dumps({"upstream_request_id": UPSTREAM}), file=stream)
+        print(
+            f'{stamp} stdout P {{"upstream_request_id":"{UPSTREAM[:12]}',
+            file=stream,
+        )
+        print(f'{stamp} stdout F {UPSTREAM[12:]}"}}', file=stream)
     (folder / "1.log").write_text("unrelated")
     script = (
-        example("zgrep")
+        example("join='/")
         .replace("sudo find", "find")
         .replace("/var/log/pods", ".")
     )
@@ -74,6 +67,35 @@ def test_both_ids_find_current_and_rotated_source_files(tmp_path):
     }
     assert run(script, ids=".*", **options).returncode != 0
     assert run(script, ids="d" * 32, **options).stdout == ""
+
+
+def test_a_gateway_link_missing_from_loki_is_visible_on_the_host(tmp_path):
+    log = tmp_path / "0.log.1.gz"
+    with gzip.open(log, "wt") as stream:
+        stamp = "2026-12-26T00:00:00Z"
+        print(f'{stamp} stdout P {{"request_id":"{BROWSER}",', file=stream)
+        print(f"{stamp} stderr F unrelated", file=stream)
+        print(
+            f'{stamp} stdout F "upstream_request_id":"{UPSTREAM}"}}',
+            file=stream,
+        )
+        print(
+            f'{stamp} stderr F {{"request_id":"{BROWSER}",'
+            f'"upstream_request_id":"{SESSION}"}}',
+            file=stream,
+        )
+        print(
+            json.dumps({"request_id": "d" * 32, "question": "private"}),
+            file=stream,
+        )
+    join = example("join='/").split("[[", 1)[0]
+    script = join + example("sudo gzip").replace("sudo gzip", "gzip")
+    result = run(script, ids=BROWSER, file=str(log))
+    assert result.returncode == 0
+    assert result.stdout.splitlines() == [
+        f"{BROWSER}\t{UPSTREAM}",
+        f"{BROWSER}\t{SESSION}",
+    ]
 
 
 def test_the_front_machine_includes_stopped_containers_and_both_streams():
@@ -90,7 +112,7 @@ def test_the_front_machine_includes_stopped_containers_and_both_streams():
 
 
 def test_both_loki_requests_keep_the_complete_range_and_ids():
-    script = re.sub(r"\bcurl\b", "http_fixture", example("for port in"))
+    script = re.sub(r"\bcurl\b", "http_fixture", example("write-out"))
     start = "2027-01-20T08:00:00Z"
     end = "2027-01-20T12:00:00Z"
     result = run(
@@ -109,6 +131,53 @@ def test_both_loki_requests_keep_the_complete_range_and_ids():
         assert args.count(field) == 2
 
 
+def test_only_the_own_deletion_can_prove_processing():
+    script = re.sub(r"\bcurl\b", "http_reply", example("map(select(.query"))
+    own = {
+        "query": f'{{job=~".+"}} |~ "{IDS}"',
+        "status": "received",
+        "start_time": 0,
+        "end_time": 21600,
+    }
+    other = {"query": '{job=~".+"} |~ "other"', "status": "processed"}
+
+    def check(*jobs, second='echo "$jobs"', script=script):
+        return run(
+            STUBS.read_text() + script,
+            ids=IDS,
+            jobs=json.dumps(jobs),
+            second=second,
+            from_utc="1970-01-01T00:00:00Z",
+            to_utc="1970-01-01T06:00:00Z",
+        )
+
+    def printed(*jobs):
+        return check(*jobs).stdout.split()
+
+    assert printed(other) == []
+    assert printed(own, other) == []
+    own["status"] = "processed"
+    other["status"] = "received"
+    assert printed(own, other) == ["processed", "processed"]
+    for second in ("return 1", "return 0", 'echo "$jobs"; return 1'):
+        result = check(own, second=second)
+        assert result.returncode == 1
+        assert result.stdout.split() == ["processed"]
+    # Pasted into a terminal, a deletion that isn't processed must not end
+    # the shell with the names set before.
+    open_shell = f"{script}\necho open"
+    result = check(own | {"status": "received"}, script=open_shell)
+    assert result.stdout.split() == ["open"]
+    for change in (
+        {"start_time": 1},
+        {"end_time": 21599},
+        {"query": own["query"] + " | json"},
+    ):
+        result = check(own | change)
+        assert result.returncode == 1
+        assert not result.stdout
+
+
 def test_loki_ports_and_processing_logs_are_paired():
     names = {"OBS_NAMESPACE": "metrics", "OBS_RELEASE": "sample"}
     for layer, port in (("qa", "3100"), ("access", "3101:3100")):
@@ -118,13 +187,8 @@ def test_loki_ports_and_processing_logs_are_paired():
             f"--namespace metrics port-forward service/sample-obs-{layer} "
             f"{port}"
         )
-    logs = example("marked as processed").replace("kubectl ", "fixture ")
-    fixture = """fixture() {
-        echo "$* marked as processed"
-        echo unrelated
-    }
-    """
-    result = run(fixture + logs, **names)
+    logs = example("marked as processed").replace("kubectl ", "log_fixture ")
+    result = run(STUBS.read_text() + logs, **names)
     assert result.returncode == 0
     assert result.stdout.splitlines() == [
         f"--namespace metrics logs statefulset/sample-obs-{layer} "

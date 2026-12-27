@@ -392,7 +392,12 @@ class SlotEmbedding:
         expected: str | None = None,
     ):
         self.request = request
-        embedding.verify_model(self.request("/api/tags", None), expected)
+        self.expected = expected
+        self.verify()
+
+    def verify(self):
+        tags = self.request("/api/tags", None)
+        embedding.verify_model(tags, self.expected)
 
     def __call__(self, inputs: Sequence[str]):
         for group in batched(inputs, INPUTS_PER_REQUEST):
@@ -403,6 +408,10 @@ class SlotEmbedding:
                 ),
                 len(group),
             )
+        try:
+            self.verify()
+        except ValueError:
+            raise CatalogBuildError(embedding.CATALOG_MISMATCH) from None
 
 
 def document_writes(
@@ -465,10 +474,9 @@ def _batch(
             _expect_document(previous["pending"], fields, content)
             retry.append(previous["pending"])
 
-    intended = retry + [
-        intents.intend(document)
-        for document in document_writes(pending, donor, embed)
-    ]
+    # The encoder is checked after the last vector, and before one is saved.
+    computed = list(document_writes(pending, donor, embed))
+    intended = retry + [intents.intend(document) for document in computed]
     _write(client, index, intended)
     written = [document["dataset_id"] for document in intended]
     if written:

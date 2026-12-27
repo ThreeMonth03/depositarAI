@@ -5,7 +5,7 @@ storageClassName: observability-quota
 # Select the site's Pods by their application label. New sites use depositarai.
 # Older sites keep depositarai-shadow so their Services still select them.
 productPodSelector: app.kubernetes.io/name in (depositarai,depositarai-shadow)
-# Read product logs in this namespace. Empty uses the release namespace.
+# Set the site namespace on every upgrade, also for metrics alone.
 productNamespace: ""
 scrapeWithdrawals: null
 # Read when the certificates of k3s end, and raise an alarm before.

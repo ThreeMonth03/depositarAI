@@ -7,6 +7,7 @@ from pydantic import Field, PrivateAttr, field_validator, model_validator
 from depositarai.api.shared.schemas import OMITTED, StrictModel
 from depositarai.api.shared.stage_contract import OverviewDecision
 from depositarai.api.shared.stages import MAX_OVERVIEW_INPUTS
+from depositarai.ckan_ids import UUID_PATTERN
 from depositarai.site import BUILT_IN, SITE
 
 from .notice_codes import FixedCode, coded
@@ -94,11 +95,22 @@ class OverviewSentence(StrictModel):
     field: SourceField | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
+    resource_id: str | None = Field(
+        default=None,
+        pattern=rf"^{UUID_PATTERN}$",
+        exclude_if=lambda value: value is None,
+    )
 
     @model_validator(mode="after")
     def field_needs_one_source(self):
         if self.field is not None and len(self.sources) != 1:
             raise ValueError("a field needs one source")
+        if self.resource_id is not None and self.field not in {
+            "filename",
+            "column",
+            "excerpt",
+        }:
+            raise ValueError("a resource needs a preview field")
         return self
 
     @field_validator("sources")

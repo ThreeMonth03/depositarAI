@@ -63,6 +63,7 @@ searches for both names as ordinary words instead.
 The site looks for words from your topic in the title and the beginning of
 the description. It underlines up to one word or phrase in each. Some results
 use other words or another language, so they may have no underlining.
+When you search for 「台北」, the site also matches 「臺北」.
 
 ## Why a result is "unconfirmed"
 
@@ -96,7 +97,7 @@ three passages from its files, word for word, with links to the files. If your q
 right, select **Edit this question** next to it.
 
 The page can only describe the datasets of the current list. If you ask about one of an earlier
-search, it says so and shows **Go back to this search**. Select it, then ask again.
+search, it says so and shows **Search again · 1 question**. Select it, then ask again.
 
 We have read only the beginning of some PDF files and the names of the columns in some CSV
 files. If nothing fits, the page says so, but the answer can still be in the file. To look
@@ -122,10 +123,14 @@ three files with a column that fits.
 
 ## Keep and share your results
 
-**You can go on with a search for 30 minutes from its first question.** You can ask up to 20
-questions in it, and each changed filter counts as one. In this time,
-**Go back to this search** brings earlier results back, also after you load the page again. It counts
-as a question too, and searches the catalog as it is now. Save what you want to keep:
+**Your search lasts 30 minutes from your first question.** Shortly before it ends, the page shows
+**Keep for 30 more minutes**. You can use it up to five times. When the site is busy, it may not be
+possible, so download the list in time if you need it.
+
+You can ask up to 20 questions in one search, and each changed filter counts as one. **View previous
+results** opens the earlier list and costs no question, but your next question is still about the
+latest list. **Search again · 1 question** runs an earlier search again with its filters, also after
+you load the page again. Save what you want to keep:
 
 - **Download results list** saves the list as a CSV or JSON file, with a link to each dataset.
 - **Download comparison** saves the table of the two or three datasets that you compare, with

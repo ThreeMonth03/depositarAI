@@ -142,7 +142,7 @@ def site(monkeypatch, built, tmp_path):
     backend.queue = FairQueue(waiting=0)
     backend.app = create_app(settings, backend, backend.queue)
     backend.engine = ConversationEngine(settings, backend, slots=backend.queue)
-    backend.engine.search.facets.metadata = built.bundle.condition_metadata
+    backend.engine.search.facets.bundle = built.bundle
     return backend
 
 

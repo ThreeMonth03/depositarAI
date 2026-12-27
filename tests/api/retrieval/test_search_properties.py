@@ -137,7 +137,7 @@ def test_the_same_value_cannot_be_required_and_forbidden(choice):
 def _search(conditions, withdrawn):
     request = RetrievalRequest(query=CATALOG_TOPIC, conditions=conditions)
     engine = RetrievalEngine(Backend(), SETTINGS)
-    engine.facets.metadata = ROWS
+    engine.facets.bundle = BUNDLE
     with patch(
         "depositarai.api.retrieval.candidates.withdrawals",
         return_value=SimpleNamespace(ids=withdrawn),

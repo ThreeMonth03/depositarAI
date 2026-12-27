@@ -41,7 +41,7 @@ MAX_REPLAY_BYTES = 8 * 1024
 
 
 @dataclass(frozen=True)
-class ScoreSession:
+class ScoreCacheSessionKey:
     """A conversation generation's opaque key and Unix expiry in ms."""
 
     key: str
