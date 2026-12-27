@@ -76,8 +76,7 @@ def read_places(text: str):
             continue
         nearby = kind == "near" and nearby_keys.issuperset(keys) and bool(keys)
         first = occurrences[name][0]
-        end = _list_end(text, first, spans)
-        cue = _place_cue(text, occurrences[name], end, nearby)
+        cue = _place_cue(text, occurrences[name], spans, nearby)
         found.append(
             Found(first, "place", keys, cue, anchor=features.get(name))
         )
@@ -119,30 +118,48 @@ def _list_end(
 
 
 def _place_cue(
-    text: str, occurrences: Sequence[tuple[int, int]], end: int, nearby: bool
+    text: str,
+    occurrences: Sequence[tuple[int, int]],
+    spans: Sequence[tuple[int, int]],
+    nearby: bool,
 ) -> Cue:
     span = occurrences[0]
     name = text[slice(*span)]
     if lifts_value(" ".join(same_clause(text, span))):
         return "remove"
     start = span[0]
+    end = _list_end(text, span, spans)
     exclusions = exclusion_spans(text)
     if listed := _holding(exclusions.place_lists, occurrences):
         # In "neither A nor B" count refusals around the whole list.
         start, end = listed
     exclusion = _holding(exclusions.rejected, occurrences)
     around = text[:start], text[end:]
-    if exclusion or excludes_period("", around[1]):
+    if exclusion:
         return kept_or("exclude", *around)
-    # A refusal with a separate operand can precede the location.
-    # "without injuries in Taipei" still names Taipei.
-    before = re.sub(r"\b(?:without|not)\s+(?=\S)", " ", around[0], flags=re.I)
-    if rejected := refusal(before, around[1]):
-        return kept_or(rejected, *around)
+    # A repeated name gets one number, but the refusal can follow its
+    # last occurrence, as in 臺北，臺北和花蓮都不要.
+    for later in occurrences[1:]:
+        tail = _list_end(text, later, spans)
+        cue = _place_refusal(text[: later[0]], text[tail:])
+        if cue == "exclude":
+            return cue
+    if rejected := _place_refusal(*around):
+        return rejected
     if nearby:
         return "nearby"
-    cue: Cue = "only" if places.restricts_place(text, (name,)) else ""
+    cue = "only" if places.restricts_place(text, (name,)) else ""
     return kept_or(cue, *around)
+
+
+def _place_refusal(before: str, after: str) -> Cue:
+    if excludes_period("", after):
+        return kept_or("exclude", before, after)
+    # "without injuries in Taipei" still names Taipei.
+    lead = re.sub(r"\b(?:without|not)\s+(?=\S)", " ", before, flags=re.I)
+    if rejected := refusal(lead, after):
+        return kept_or(rejected, before, after)
+    return ""
 
 
 def _holding(

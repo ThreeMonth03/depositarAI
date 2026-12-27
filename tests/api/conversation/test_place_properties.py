@@ -287,3 +287,18 @@ def test_unsupported_directional_regions_are_reported_as_omitted(
     request = TurnRequest(query=f"{left}找{location}的{topic}{right}")
     omitted = "西部" if location == "臺灣西部" else "地區篩選"
     assert resolve_area(request.query) == (None, omitted, ())
+
+
+@pytest.mark.parametrize(
+    ("query", "cues"),
+    [
+        ("臺北，臺北不要", ["exclude"]),
+        ("Taipei, Taipei not wanted", ["exclude"]),
+        ("臺北，臺北和花蓮都不要", ["exclude", "exclude"]),
+        ("Taipei, Taipei and Hualien not wanted", ["exclude", "exclude"]),
+        ("臺北，臺北市政府的不要", [""]),
+        ("Taipei, not Taipei City Government", [""]),
+    ],
+)
+def test_a_later_refusal_of_a_repeated_place_counts(query, cues):
+    assert [m.cue for m in read_mentions(query)] == cues
