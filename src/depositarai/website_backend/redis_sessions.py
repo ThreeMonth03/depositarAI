@@ -43,10 +43,12 @@ from depositarai.website_backend.sessions import (
 )
 
 KEY_PREFIX = "depositar:session:"
+# Evict the oldest saved reply first when the replay queue fills.
 SNAPSHOT_QUEUE = KEY_PREFIX + "snapshots"
 # A single durable allocator keeps reset and session creation ordered. Each
 # live session's generation has the same expiry as its session record.
 CACHE_GENERATION = KEY_PREFIX + "cache-generation"
+# Limit shared recordings to one per source network every 24 hours.
 TRACE_VISITORS = KEY_PREFIX + "trace-visitors"
 # The turn client caps upstream JSON at 1 MiB. Leave room for the website
 # server's envelope and limit the size of a decompressed snapshot.
@@ -55,6 +57,7 @@ MAX_SNAPSHOT_JSON_BYTES = 2 * 1024**2
 # its claim after this interval, and only the current claimant can commit.
 TURN_LEASE_SECONDS = 150
 RELEASE_TIMEOUT_SECONDS = 4
+# Retry compare-and-set when another worker changes the session first.
 CAS_ATTEMPTS = 4
 
 _FORGET = """

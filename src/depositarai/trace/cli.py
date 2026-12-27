@@ -39,6 +39,7 @@ def _parser():
     commands = parser.add_subparsers(dest="command", required=True)
     # Remove after 2027-03-31: older scripts use --session.
     identifier = ("--shared-search-id", "--session")
+    # Prune shared searches at their recorded expiry, normally seven days.
     for name in ("inspect", "export", "delete", "prune", "quality"):
         command = commands.add_parser(name)
         command.add_argument("--root", type=Path, required=True)

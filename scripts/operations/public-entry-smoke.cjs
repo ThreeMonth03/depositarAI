@@ -245,6 +245,7 @@ async function search(page, entry, query, report) {
 }
 
 async function useResults(page, entry, report) {
+  // The click on a result sends this request to /api/interactions.
   report.interaction_request_id = await named(
     "result_link_failed",
     openResult(page, entry),

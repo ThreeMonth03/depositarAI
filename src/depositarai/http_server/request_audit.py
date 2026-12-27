@@ -47,6 +47,7 @@ _EVENTS = frozenset(
         "queue",
         "busy",
         "degraded",
+        # A request could not reach the session store.
         "redis_health",
         "cancel",
         "upstream_503",

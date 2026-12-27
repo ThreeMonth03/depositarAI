@@ -223,7 +223,8 @@ def _downgrade_oldest_turn(data: dict[str, Any], search: dict[str, Any]):
 
 
 def _downgrade_search(search: dict[str, Any], version: int):
-    # Both readers of 35 accept the first one's fields.
+    # Version 35 readers differ on citations and filter suggestions.
+    # Omit both so either reader can validate the reply.
     search.pop("filter_suggestions", None)
     for card in search.get("cards", ()):
         card.pop("citation", None)
@@ -281,7 +282,7 @@ def _fit_turn_facets(data: dict[str, Any]):
             search["facets"] = choices
         return
 
-    # Even with facets omitted, this reply exceeds the BFF's limit.
+    # Even without facets, this reply exceeds the website server limit.
     reserve = min(16 * 1024, len(renderer.render(facets)))
     available = _fit_card_details(search["cards"], available, reserve)
     search["facets"] = bounded_facets(facets, applied, available)

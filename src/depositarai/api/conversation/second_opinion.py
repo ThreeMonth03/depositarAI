@@ -1,7 +1,7 @@
 """Ask the planner model what a message asks for.
 
 The small scope model refuses some ordinary requests for data. A search only
-reads public records, so the planner model may turn such a refusal into a
+reads public records, so the answer model may turn such a refusal into a
 search. The scope model also takes some people who write about hurting
 themselves for a search. So every typed message is asked about, and the site
 then shows where to get help. Nothing else here can refuse a search, and
@@ -26,6 +26,7 @@ from depositarai.serialization import strict_json
 
 from .wire.types import TurnRequest
 
+# Ask the answer model whether the visitor is looking for data.
 OPERATION = "conversation_second_opinion"
 # A refusal does not wait long for a busy model.
 SECOND_OPINION_TIMEOUT_S = 10

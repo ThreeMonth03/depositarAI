@@ -1,4 +1,5 @@
 [Unit]
+# Remove expired shared searches even if the website is down.
 Description=Expire consented product trace sessions independently of the writer
 
 [Service]

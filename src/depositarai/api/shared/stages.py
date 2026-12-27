@@ -11,8 +11,11 @@ from typing import Any, Literal, Protocol, get_args
 
 from depositarai.catalog.query import MAX_BRANCH_HITS
 
+# Request the search decisions for replay. The metrics flag adds timings.
 STAGE_TRACE_HEADER = "X-Search-Stages-V1"
 STAGE_METRICS_HEADER = "X-Search-Stage-Metrics-V1"
+# The answer model checks the subject, plans the search and writes summaries.
+# Planning calls appear under model_calls.planner in turn events.
 ModelStage = Literal[
     "conversation_second_opinion",
     "conversation_plan",

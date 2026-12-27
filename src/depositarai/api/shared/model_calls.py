@@ -14,6 +14,8 @@ class _Totals:
     queue_ms: float = 0
     service_ms: float = 0
 
+    # Sum every attempt in the turn. A missing measurement leaves that
+    # total unset, including service time when a call never got a slot.
     def fields(self):
         return {
             "attempts": self.attempts,

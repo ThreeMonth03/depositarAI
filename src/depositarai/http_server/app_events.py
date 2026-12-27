@@ -199,15 +199,15 @@ class TurnEvent:
     log_without_question: bool = True
     # False once a reply shows a person in distress, whatever happens next.
     write_event: bool = True
+    # Sequence number within this session, independent of the API contract.
     turn_version: int | None = None
     http_status: int | None = 500
     status: str = "error"
     reason: str | None = None
     # Which parts of the search failed or were left out.
     warnings: list[str] = field(default_factory=list)
-    # Only the API knows them: the model that judged the message, the
-    # planner model that was asked before a refusal, where the search
-    # stopped, and why it had no plan.
+    # The subject check gives the verdict. The answer model can reconsider it.
+    # Only the API knows where the search stopped and why it had no plan.
     scope_verdict: str | None = None
     second_opinion: str | None = None
     stage: str | None = None
@@ -254,6 +254,7 @@ class TurnEvent:
             "input_kind": "condition_edit"
             if self.question is None
             else "text",
+            # Mask private details even when the site also keeps raw text.
             "question_analysis": (
                 None
                 if self.question is None or self.log_without_question
@@ -291,6 +292,7 @@ class TurnEvent:
             )
         return value
 
+    # The final decision after any advice from the answer model.
     def scope_outcome(self):
         if self.question is None:
             return None
@@ -335,6 +337,7 @@ class OverviewEvent:
     request_id: str
     session_id: str
     turn_version: int
+    # The website requested an AI summary of the results.
     outcome: OverviewOutcome = "unavailable"
     sentence_counts: dict[str, int] | None = None
 
@@ -470,6 +473,7 @@ class AppEventSink:
                 self._write(
                     time.time(),
                     {
+                        # The totals start over when this process restarts.
                         "event": "app_event_drops",
                         "app_events_dropped_total": sum(current),
                         "queue_drops_total": current[0],

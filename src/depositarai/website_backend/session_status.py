@@ -27,6 +27,7 @@ from .upstream import Upstream, UpstreamError
 
 TURN_ATTEMPT = re.compile(r"(v2:)?(0|[1-9][0-9]{0,2}):([0-9a-f]{32})")
 MAX_LOOKUP_ATTEMPTS = 4
+# The website server commit. The search API reports its own revision.
 BFF_REVISION = "X-BFF-Revision"
 CONDITION_EDITOR = "X-Search-Condition-Editor"
 
