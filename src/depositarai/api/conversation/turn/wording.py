@@ -517,7 +517,7 @@ class Exclusions(NamedTuple):
 
 @_memoize_for_turn
 def exclusion_spans(text: str) -> Exclusions:
-    """Read refusals once for the place reader and the omission notice.
+    """Read refusals and additions for the place and period readers.
 
     Keep the visitor's offsets. In 除了 X 以外，也要 Y the next clause
     adds to X. In "not X but Y" the visitor replaces X.
@@ -538,11 +538,46 @@ def exclusion_spans(text: str) -> Exclusions:
     )
 
 
+# A subject refusal must begin a clause. Keep a quoted title opaque,
+# including punctuation inside it and a refusal immediately before it.
+_CLAUSE_START = rf"(?:^|{DATE_CLAUSE.pattern}|[但也而]|\b(?:but|and)\b)"
+_SUBJECT_REFUSAL = re.compile(
+    rf"{_CLAUSE_START}\s*(?P<phrase>"
+    rf"(?:(?P<between>除了)|{cues._REJECT}|{cues._REJECT_EN})\s*"
+    rf"(?P<x>(?:(?!{_CLAUSE_START}|{cues._REJECT})[^()的]|、){{1,40}})"
+    rf"(?(between)(?:以外|之外)|(?=$|{_CLAUSE_START}|的|{cues._REJECT})))",
+    re.I,
+)
+
+
+def subject_refusals(text: str):
+    masked = cues._TITLE_OR_QUOTE.sub(lambda m: "(" * len(m[0]), text)
+    for match in _SUBJECT_REFUSAL.finditer(masked):
+        phrase = match["phrase"].strip()
+        if _adds_on(match) or phrase.endswith("了"):
+            continue
+        tail = masked[match.end() :]
+        if tail.startswith("的") and not is_connecting(tail[1:]):
+            continue
+        if not match["x"].strip():
+            continue
+        if phrase.casefold().startswith("not ") and (
+            _CONTRAST.match(tail) or is_connecting(match["x"].split()[0])
+        ):
+            continue
+        yield match.span("x"), phrase
+
+
 def _adds_on(match: re.Match[str]):
     """Only an exception can introduce an addition. 不要 X，也要 Y
     still refuses X.
     """
-    if not (match[0].endswith("外") or re.match(cues._APART, match[0], re.I)):
+    if not (
+        match[0].endswith("外")
+        or re.match(
+            cues._APART, match.groupdict().get("phrase", match[0]), re.I
+        )
+    ):
         return False
     tail = match.string[match.end() :].lstrip(" ,，")
     if addition := _ADDS_ON.match(tail):

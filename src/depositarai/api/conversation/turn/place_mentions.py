@@ -134,7 +134,10 @@ def _place_cue(
     around = text[:start], text[end:]
     if exclusion or excludes_period("", around[1]):
         return kept_or("exclude", *around)
-    if rejected := refusal(*around):
+    # A refusal with a separate operand can precede the location.
+    # "without injuries in Taipei" still names Taipei.
+    before = re.sub(r"\b(?:without|not)\s+(?=\S)", " ", around[0], flags=re.I)
+    if rejected := refusal(before, around[1]):
         return kept_or(rejected, *around)
     if nearby:
         return "nearby"

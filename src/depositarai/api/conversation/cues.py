@@ -16,7 +16,6 @@ from depositarai.api.conversation.dates.calendar_ranges import (
     _NOT as _ENGLISH_NOT_WORD,
 )
 from depositarai.api.conversation.dates.calendar_ranges import (
-    _RANGE_TAIL_JOIN,
     english_month_text,
 )
 from depositarai.catalog.formats import EXTENSION_FORMATS
@@ -277,11 +276,11 @@ _NOT = re.compile(
 _APART = r"apart\s+from"
 _REJECT_EN = (
     rf"\b(?:except(?:\s+for)?|excluding|exclude|other\s+than|{_APART}"
-    rf"|outside(?:\s+of)?|without|{_ENGLISH_NOT_WORD}(?:\s+in)?)\s+"
+    rf"|without|{_ENGLISH_NOT_WORD}(?:\s+in)?)\s+"
 )
 _ENGLISH_EXCLUSION = re.compile(
-    rf"{_REJECT_EN}(?P<x>(?:(?!{_REJECT_EN}|"
-    rf"(?:{_RANGE_TAIL_JOIN.pattern})\s+{_REJECT_EN})[^,.;!?()]){{1,40}})",
+    r"\b(?:except(?:\s+for)?|excluding|exclude|other\s+than|apart\s+from"
+    r"|outside(?:\s+of)?|not\s+in)\s+(?P<x>[^,.;!?]{1,40})",
     re.IGNORECASE,
 )
 _ENGLISH_NOT = re.compile(

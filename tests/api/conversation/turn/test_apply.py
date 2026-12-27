@@ -104,15 +104,43 @@ def test_dropped_topic_signs_share_one_notice(query, topic, signs):
             [],
             ["groundwater"],
         ),
+        ("綜合所得稅扣除額", "所得稅", [], []),
+        ("故障排除紀錄", "故障", [], []),
+        ("除夕外出人次", "人次", [], []),
+        ("除濕機外銷統計", "外銷", [], []),
+        ("要不要戴口罩民調", "口罩", [], []),
+        ("不含農藥的蔬菜", "蔬菜", [], []),
+        (
+            "not Taipei City Government",
+            "reports",
+            [],
+            ["Taipei City Government"],
+        ),
+        ("鳥類，除了海鷗以外", "鳥類", [], ["海鷗"]),
+        ("outside air temperature", "air temperature", [], []),
+        (
+            "not for profit organizations",
+            "organizations",
+            [],
+            [],
+        ),
+        ("whether or not it rained", "rain", [], []),
+        ("I am not sure, something about birds", "birds", [], []),
+        ("birds, but do not leave out gulls", "birds", [], []),
+        ("Accidents Without Injuries", "accidents without injuries", [], []),
+        ("birds, not 'Do not feed gulls'", "birds", [], []),
+        ("不要《海洋，不要漁業》", "海洋", [], []),
+        ("birds, not gulls", "birds NOT GULLS", [], []),
+        ("birds, without PDF and gulls", "birds", ["exclude"], []),
         ("颱風資料，不要降雨", "颱風", [], ["降雨"]),
         ("鳥類，不要燕子、麻雀", "鳥類", [], ["燕子、麻雀"]),
-        ("tides not from Bay Lab", "tides", [], ["from Bay Lab"]),
+        ("tides not from Bay Lab", "tides", [], []),
         ("潮位，不要中央研究院的", "潮位", [], ["中央研究院"]),
         ("fish without PDF, excluding eels", "fish", ["exclude"], ["eels"]),
         ("魚類，不要 PDF，也不要鰻魚", "魚類", ["exclude"], ["鰻魚"]),
-        ("birds except gulls, not ducks", "birds", [], ["gulls", "ducks"]),
-        ("birds but not gulls", "birds but not gulls", [], ["gulls"]),
-        ("accidents without injuries", "accidents", [], ["injuries"]),
+        ("birds except gulls, not ducks", "birds", [], ["ducks"]),
+        ("birds but not gulls", "birds but not gulls", [], []),
+        ("accidents without injuries", "accidents", [], []),
         (
             "accidents without injuries",
             "accidents without injuries",
@@ -125,7 +153,7 @@ def test_dropped_topic_signs_share_one_notice(query, topic, signs):
         ("apart from rain also wind", "rain wind", [], []),
         ("not rain but wind", "wind", [], []),
         (
-            "birds except sparrows but including finches",
+            "birds, except sparrows but including finches",
             "birds",
             [],
             ["sparrows"],
@@ -135,7 +163,7 @@ def test_dropped_topic_signs_share_one_notice(query, topic, signs):
         ("birds, don't exclude gulls", "birds", [], []),
         ("鳥類，不要排除麻雀", "鳥類", [], []),
         ("鳥類，不要燕子也不要麻雀", "鳥類", [], ["燕子", "麻雀"]),
-        ("birds not gulls, also ducks", "birds", [], ["gulls"]),
+        ("birds not gulls, also ducks", "birds", [], []),
         ("鳥類，不要燕子了", "鳥類", [], []),
         ("tides, not Taipei", "tides", ["exclude"], []),
         ("潮位，不要 2020 年", "潮位", ["exclude"], ["excluded_period 2020"]),
@@ -192,6 +220,55 @@ def test_rejected_limit_can_come_back(query, field, value, name):
     (notice,) = applied.notices
     assert f"已移除「{name}」的限制" in notice
     assert f"仍可能包含「{name}」" in notice
+
+
+def test_a_correction_replaces_the_refused_topic():
+    query = "I meant butterflies, not waterbirds"
+    state = SearchState(topic="waterbirds")
+    applied = apply_roles(state, (), {}, "butterflies", "new_search")
+    assert not turn_notices(query, state, (), applied)
+
+
+def test_a_refusal_before_a_location_keeps_the_location():
+    applied = run(
+        "rainfall without PDF in Taipei",
+        ["exclude", "include"],
+        "rainfall",
+        "new_search",
+    )
+    assert applied.state.place == "prefer:63000"
+    assert not applied.notices
+    for query in (
+        "not PDF in Taipei",
+        "not about Taipei",
+        "without rain Taipei",
+    ):
+        assert read_mentions(query)[-1].cue != "exclude"
+    for query in ("not Taipei", "without Taipei"):
+        assert read_mentions(query)[0].cue == "exclude"
+    state = {"topic": "accidents", "place": "county:63000"}
+    applied = run(
+        "accidents without injuries in Taipei",
+        ["include"],
+        "accidents",
+        state=state,
+    )
+    assert applied.state.place == "county:63000"
+    assert not applied.notices
+
+
+def test_a_replacement_can_still_show_the_refused_place():
+    applied = run(
+        "不要台北，改成台南",
+        ["exclude", "include"],
+        state={"topic": "潮位", "place": "county:63000"},
+    )
+    assert applied.state.place == "prefer:67000"
+    assert applied.placed == {"1": "ended", "2": "state"}
+    assert "仍可能包含「台北」" in applied.notices[0]
+    applied = run("不要宜蘭，改看花蓮", ["exclude", "include"], state=IBIS)
+    assert applied.state.place == f"prefer:{HUALIEN}"
+    assert "仍可能包含「宜蘭」" in applied.notices[0]
 
 
 def run(query, roles, topic=None, kind="refine", state=None):
@@ -533,11 +610,6 @@ def test_first_search_commits_expressible_roles(query, roles, expected, topic):
         ("any format will do", ["remove"], {"formats": None}),
         ("不限格式，但不要 CSV", ["remove", "exclude"], {"formats": "-CSV"}),
         ("改看花蓮", ["include"], {"place": f"prefer:{HUALIEN}"}),
-        (
-            "不要宜蘭，改看花蓮",
-            ["exclude", "include"],
-            {"place": f"prefer:{HUALIEN}"},
-        ),
         ("不限地區", ["remove"], {"place": None}),
         # A value after the lifted limit replaces it.
         ("不限時間，2016年", ["remove", "include"], {"time": "2016/2016"}),
@@ -1593,7 +1665,9 @@ def check_place(place, mention, state):
     if place == "text":
         assert state.place is None
     if place == "ended":
-        assert getattr(state, mention.field) is None
+        assert getattr(state, mention.field) is None or (
+            mention.field == "place" and state.place.startswith("prefer:")
+        )
 
 
 @example(

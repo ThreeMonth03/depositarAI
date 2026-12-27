@@ -49,6 +49,7 @@ from depositarai.api.shared.dates import Interval
 from depositarai.catalog.choices import CATALOG_FIELDS, CHOICES
 from depositarai.catalog.query import MAX_QUERY_CHARS
 from depositarai.conditions.predicates import date_bounds
+from depositarai.conditions.query import is_area_preference
 
 from .mentions import (
     Mention,
@@ -381,7 +382,11 @@ def _edited_placements(
         key: "ended"
         if roles.get(key) == "exclude"
         and slots[key].field in _NOT_EXCLUDED
-        and not getattr(draft, slots[key].field)
+        and (
+            not getattr(draft, slots[key].field)
+            or slots[key].field == "place"
+            and is_area_preference(draft.place)
+        )
         else "state"
         for key in edited
     }
@@ -843,7 +848,14 @@ def _edit_place(state: SearchState, edits: Sequence[Edit]):
     # so it comes last.
     for kind in ("near:", "county:"):
         areas = {area for area in areas if area.startswith(kind)} or areas
-    placed = state.with_place(areas.pop() if areas else None)
+    area = areas.pop() if areas else None
+    if (
+        area
+        and is_area_preference(area)
+        and state.place == area.replace("prefer:", "county:")
+    ):
+        area = state.place
+    placed = state.with_place(area)
     return {field: getattr(placed, field) for field in PLACE_FIELDS}
 
 
