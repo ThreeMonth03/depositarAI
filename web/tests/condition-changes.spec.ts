@@ -8,7 +8,7 @@ import type {
 import { isPublicTurnReply } from "../src/generated/public-validators.mjs";
 import { getLocale, setLocale } from "../src/locale";
 import { conditionChanges } from "../src/result-conditions";
-import { searchEnded } from "./ask";
+import { askForError, searchEnded } from "./ask";
 import {
   fixture,
   reply as sendReply,
@@ -294,7 +294,7 @@ for (const [locale, words] of Object.entries({
         }),
       { times: 1 },
     );
-    await ask(page, words.change);
+    await askForError(page, words.change);
     const alert = page.locator(".state-notice");
     await expect(alert).toContainText(words.failed);
     // The search in force stays.
