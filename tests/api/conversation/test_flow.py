@@ -300,6 +300,35 @@ def test_main_wiring_cannot_send_ordinary_plans_to_count(tmp_path):
         site_engine(tmp_path)
 
 
+class CustomCount(MessagePiece[PlannerDecision]):
+    Input = PlannerDecision
+    Output: ClassVar[dict[str, type]] = {"search_words": TurnResponse}
+
+    async def run(self, turn, value):
+        return "search_words", turn.response(
+            "ok", "Custom", reason="catalog_count"
+        )
+
+
+def test_a_sites_own_count_keeps_its_answer(monkeypatch):
+    monkeypatch.setattr(asyncio, "to_thread", in_memory)
+    plan = rows()
+    row = next(row for row in plan if row.get("id") == "count")
+    row.update(
+        {"class": f"{__name__}.CustomCount", "next": {"search_words": "end"}}
+    )
+    backend = ConversationFixture()
+    engine = ConversationEngine(SETTINGS, backend)
+    engine.extensions = replace(
+        engine.extensions, steps=prepare(plan, MessagePiece)
+    )
+    backend.plan = {"kind": "count", "topic": "people"}
+    request = TurnRequest(query="How many people in 2020?")
+    result = asyncio.run(engine.turn(request, "test"))
+    assert result.message == "Custom"
+    assert [op for op, *_ in backend.calls].count("conversation_plan") == 1
+
+
 def test_previous_site_keeps_counting_after_its_rewrite(monkeypatch):
     monkeypatch.setattr(asyncio, "to_thread", in_memory)
     monkeypatch.setattr(sys, "path", sys.path.copy())
@@ -313,6 +342,15 @@ def test_previous_site_keeps_counting_after_its_rewrite(monkeypatch):
         calls = {op: payload for op, payload, *_ in engine.backend.calls}
         assert "conversation_choose_agent" in calls
         assert calls["scope"]["literal_query"] == "How many datasets?"
+        engine.backend.calls.clear()
+        engine.search.facets.bundle = browse_bundle()
+        query = "How many herons did the survey find in Tainan in 2020?"
+        result = asyncio.run(engine.turn(TurnRequest(query=query), "test"))
+        assert result.status == "clarification_required"
+        assert result.reason == "catalog_count"
+        assert [op for op, *_ in engine.backend.calls].count(
+            "conversation_plan"
+        ) == 1
     finally:
         sys.modules.pop("old_step", None)
         sys.modules.pop("old_agent", None)

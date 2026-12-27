@@ -259,6 +259,12 @@ def _check_message(steps: dict[str, PlacedPiece]):
     from .planning import CountCatalog, NoPlan, PlanSearch
 
     for index, step in enumerate(steps.values(), 2):
+        if isinstance(step.piece, PlanSearch) and "count" in step.targets:
+            target = steps[step.targets["count"]]
+            step.piece.retry_counts = any(
+                port in target.targets and target.piece.Output[port] is NoPlan
+                for port in ("no_count", "search_words")
+            )
         if isinstance(step.piece, PlanSearch) and "planned" in step.targets:
             target = steps[step.targets["planned"]]
             if isinstance(target.piece, CountCatalog):

@@ -349,6 +349,7 @@ kubectl --namespace "$SITE_NAMESPACE" logs --since 30m --tail=-1 \
 | `waiting line full`, `waited too long`, `BackendBusy` | Too many people search at once. It ends by itself. |
 | `client already admitted`, `network already waiting` | One visitor or one network sent several searches at once. It ends by itself. |
 | `unreadable reply`, `refinement without a change`, `topic from elsewhere`, `refused beside titles` | The model answers, but the search can't use its plan. If you have just changed the model or its settings, go back to the ones before. |
+| `unusable count` | The site searched the question as written because it had no usable search plan after a count. |
 | Any other | Read the whole lines, and don't restart anything yet. |
 
 **Before you restart a model, see whether its calls still end.** Search for something yourself. Then

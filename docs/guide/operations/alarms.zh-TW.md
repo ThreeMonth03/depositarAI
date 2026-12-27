@@ -277,6 +277,7 @@ kubectl --namespace "$SITE_NAMESPACE" logs --since 30m --tail=-1 \
 | `BackendTimeout`、`BackendFailure`、`TimeoutError` | 模型沒有回應，或搜尋等候模型的時間過長。請依下方的說明判斷是哪一種。 |
 | `waiting line full`、`waited too long`、`BackendBusy` | 同時搜尋的人數過多，稍後會自行恢復。 |
 | `client already admitted`、`network already waiting` | 同一位訪客或同一個網路同時送出多次搜尋，稍後會自行恢復。 |
+| `unusable count` | 模型先提出統計計畫，接著也沒給出可用的搜尋計畫，所以網站直接用訪客輸入的文字搜尋。 |
 | `unreadable reply`、`refinement without a change`、`topic from elsewhere`、`refused beside titles` | 模型有回應，但搜尋無法使用它的計畫。如果剛更換模型或修改它的設定，請改回原本的設定。 |
 | 其他原因 | 請閱讀完整的紀錄，先不要重新啟動任何程式。 |
 
@@ -492,4 +493,4 @@ AI 摘要使用另一個請求 `POST /api/overview`。它的 `overview` 紀錄�
 
 [完成設定](alarms-by-e-mail.zh-TW.md)之前，告警只會顯示在 Grafana 中。該頁也說明如何傳送測試告警，以及如何更換 ping key。
 
-<!-- English: f1138fd16389 -->
+<!-- English: 9de55a779bfe -->

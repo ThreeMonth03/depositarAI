@@ -1291,6 +1291,94 @@ class CatalogQuestions(unittest.TestCase):
         )
         self.assertIn("None of them names a publisher.", reply.message)
 
+    def test_total_of_catalog(self):
+        for query in (
+            "目錄裡總共有幾筆資料集？",
+            "整個資料集目錄有幾筆資料集？",
+            "資料庫裡有多少資料集？",
+            "你們有幾筆資料集？",
+            "這個網站有多少資料集？",
+            "這裡一共有多少個資料集？",
+            "目前有幾筆資料集？",
+            "How many datasets are in the catalog?",
+            "How many datasets are in the whole catalog?",
+            "How many datasets does this site have in total?",
+            "What is the total number of datasets?",
+            "How many datasets can I search here?",
+            "How many datasets are there?",
+        ):
+            for topic in (None, "目錄", "資料集", "datasets", "catalog"):
+                with self.subTest(query=query, topic=topic):
+                    self.backend.plan = {"kind": "count", "topic": topic}
+                    self.backend.calls.clear()
+                    reply = self.run_turn(query=query)
+                    self.assertEqual("catalog_count", reply.reason)
+                    self.assertEqual("ok", reply.status)
+                    self.assertIsNotNone(reply.count_selection)
+                    self.assertEqual("", reply.count_selection.scope.topic)
+                    self.assertIn("5", reply.message)
+                    self.assertEqual(
+                        ["scope", "conversation_plan"],
+                        [op for op, *_ in self.backend.calls],
+                    )
+
+    def test_total_of_catalog_needs_no_other_subject(self):
+        for query in (
+            "目錄裡有幾筆水質資料集？",
+            "How many datasets about the city hall's catalog?",
+            "How many datasets about total nitrogen?",
+            "How many datasets have total nitrogen in the catalog?",
+            "How many datasets in the city catalog?",
+            'How many datasets in the catalog about "catalog"?',
+            'How many datasets about "total"?',
+            "How many people live here?",
+        ):
+            for topic in (None, "catalog"):
+                with self.subTest(query=query, topic=topic):
+                    self.backend.plan = {"kind": "count", "topic": topic}
+                    reply = self.run_turn(query=query)
+                    self.assertIsNotNone(reply.search)
+                    self.assertTrue(reply.search.cards)
+                    self.assertEqual(SearchState(topic=query), reply.state)
+        self.backend.plan = {"kind": "count"}
+        reply = self.run_turn(query="How many in the catalog?")
+        self.assertIsNotNone(reply.search)
+        reply = self.ask(
+            "How many datasets about total nitrogen?", topic="total nitrogen"
+        )
+        self.assertIn("nitrogen", reply.message)
+
+    def test_total_of_catalog_keeps_the_list_and_filters(self):
+        state = SearchState(topic="water")
+        reply = self.ask(
+            "How many here are CSV?", state=state, roles={"CSV": "include"}
+        )
+        self.assertEqual(state, reply.state)
+        self.assertIn("water", reply.message)
+        self.assertIn("CSV", reply.message)
+        reply = self.ask(
+            "How many datasets in the catalog are CSV?",
+            roles={"CSV": "include"},
+        )
+        self.assertIn("CSV", reply.message)
+        reply = self.ask("How many datasets are there?", state=state)
+        self.assertEqual(state, reply.state)
+        self.assertIn("water", reply.message)
+        self.backend.plan = {"kind": "count", "topic": "catalog"}
+        reply = self.run_turn(
+            query="How many datasets in the catalog?", state=state
+        )
+        self.assertIsNotNone(reply.search)
+        self.assertEqual(
+            "How many datasets in the catalog?", reply.state.topic
+        )
+        self.backend.plan = {"kind": "count"}
+        browse = SearchState(browse=True, place="county:67000")
+        reply = self.run_turn(
+            query="How many datasets in the catalog?", state=browse
+        )
+        self.assertIsNotNone(reply.search)
+
     def test_count_menu_includes_searches_in_force(self):
         key = self.bundle.documents[0]["dataset_id"]
         self.backend.plan = {"kind": "new_search", "topic": "water"}
@@ -1713,6 +1801,92 @@ class CatalogQuestions(unittest.TestCase):
                     for phrase in (*subject.split(), "2015", area):
                         self.assertIn(phrase, reply.message)
 
+    def test_counts_in_the_reviews_stay_counts(self):
+        for query, topic in (
+            ("How many surveys?", "surveys"),
+            ("How many surveys do we have?", "surveys"),
+            ("How many surveys mention eels?", "eels"),
+            ("How many studies mention eels?", "eels"),
+            ("How many maps are available?", "maps"),
+            ("How many surveys can I download?", "surveys"),
+            ("How many reports are available?", "reports"),
+            ("How many photos are available?", "photos"),
+            ("How many projects are available?", "projects"),
+            ("How many articles are available?", "articles"),
+            ("How many surveys about eels?", "eels"),
+            ("How many counties have rainfall data?", "rainfall"),
+            ("How many lakes are there in Taiwan?", "lakes"),
+            ("How many “herons” are there?", "herons"),
+            ("How many surveys titled “Bird Watch”?", "Bird Watch"),
+            ("How many herons are there?", "herons"),
+            ("How much rain fell?", "rain"),
+            ("How many fish are caught?", "fish"),
+            ("How many owls did volunteers record?", "owls"),
+            ("有多少人口普查？", "人口普查"),
+            ("有幾次調查提到白鷺鷥？", "白鷺鷥"),
+            ("幾個機關發布水質", "水質"),
+            ("有幾隻水鳥的調查？", "水鳥的調查"),
+            ("有幾筆「幾隻水鳥」的資料集？", "幾隻水鳥"),
+        ):
+            with self.subTest(query=query):
+                self.assertEqual("ok", self.ask(query, topic=topic).status)
+
+    def test_place_spellings_in_a_follow_up_keep_the_count(self):
+        state = SearchState(topic="水鳥")
+        for place in ("臺南", "台南", "臺南市", "臺北"):
+            with self.subTest(place=place):
+                reply = self.ask(f"有幾{place}的", state=state)
+                self.assertEqual("ok", reply.status)
+                self.assertEqual(state, reply.state)
+
+    def test_two_places_still_refuse_a_count_of_surveys(self):
+        reply = self.ask(
+            "How many surveys in Tainan and Taipei?", topic="surveys"
+        )
+        self.assertEqual("clarification_required", reply.status)
+
+    def test_follow_ups_keep_the_page_and_record_refusals(self):
+        state = SearchState.model_validate(
+            {
+                "topic": "水鳥",
+                "time": {"start": "2011", "end": "2013"},
+                "formats": {"include": ["CSV"]},
+            }
+        )
+        for query in ("How many mention eels?", "有幾隻白鷺鷥？"):
+            with self.subTest(query=query):
+                self.backend.calls.clear()
+                self.backend.plan = {"kind": "count", "topic": "eels"}
+                reply = self.run_turn(query=query, state=state)
+                self.assertEqual(reply.state.updated({"topic": "水鳥"}), state)
+                self.assertTrue(reply.search.cards)
+                self.assertEqual(
+                    1,
+                    sum(
+                        op == "conversation_plan"
+                        for op, *_ in self.backend.calls
+                    ),
+                )
+        reply = self.ask(
+            "How many surveys?",
+            state=SearchState(topic="surveys"),
+            topic="surveys",
+        )
+        self.assertEqual("ok", reply.status)
+        reply = self.ask(
+            "How many herons did the second one find?",
+            state=state,
+            topic="herons",
+        )
+        self.assertEqual("clarification_required", reply.status)
+        self.assertEqual(state, reply.state)
+        reply = self.ask(
+            "How many herons did the survey find in Tainan in 2020?",
+            record_question="Which one?",
+            topic="herons",
+        )
+        self.assertEqual("clarification_required", reply.status)
+
     def test_a_number_without_a_count_subject_searches_the_question(self):
         for query, locale in (
             ("How many people live in Tainan", "en"),
@@ -1730,7 +1904,7 @@ class CatalogQuestions(unittest.TestCase):
                 self.assertEqual(SearchState(topic=query), reply.state)
                 self.assertTrue(reply.search.cards)
                 self.assertEqual(
-                    normalize_query(query), self.backend.calls[2][1]["query"]
+                    normalize_query(query), self.backend.calls[3][1]["query"]
                 )
                 self.assertIn(
                     "search" if locale == "en" else "搜尋", reply.message
@@ -1739,7 +1913,12 @@ class CatalogQuestions(unittest.TestCase):
                     "count" if locale == "en" else "統計", reply.message
                 )
                 self.assertEqual(
-                    ["scope", "conversation_plan", "retrieve"],
+                    [
+                        "scope",
+                        "conversation_plan",
+                        "conversation_plan",
+                        "retrieve",
+                    ],
                     [op for op, *_ in self.backend.calls],
                 )
 
@@ -1877,9 +2056,14 @@ class CatalogQuestions(unittest.TestCase):
         ):
             with self.subTest(query=query):
                 numbered = {str(n): role for n, role in enumerate(roles, 1)}
-                reply = self.ask(query, roles=numbered)
+                self.backend.plan = {"kind": "count", "roles": numbered}
+                self.backend.calls.clear()
+                reply = self.run_turn(query=query)
                 self.assertEqual("clarification_required", reply.status)
+                self.assertEqual("catalog_count", reply.reason)
                 self.assertTrue(reply.message)
+                calls = [op for op, *_ in self.backend.calls]
+                self.assertEqual(2, calls.count("conversation_plan"))
 
     def test_count_requires_both_formats_with_or_without_labels(self):
         for query in (
