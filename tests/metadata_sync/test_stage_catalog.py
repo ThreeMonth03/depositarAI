@@ -172,7 +172,7 @@ class ProductLifecycleTests(unittest.TestCase):
             (self.state_root / "candidate.json").read_bytes(),
         )
 
-    def test_a_folder_of_an_older_version_stays_usable(self):
+    def test_product_marker_preserves_the_staged_baseline(self):
         first = self.sync()
         marker = self.state_root / "product.json"
         marker.write_text('{"configuration_sha256": "of the old settings"}')

@@ -461,7 +461,7 @@ def test_challenge_methods():
     assert mapped(routes, "GET:/dataset/1") == "@gateway"
 
 
-def test_only_public_assets_can_enter_the_office_cache():
+def test_only_public_assets_can_enter_the_listener_cache():
     layers = servers()
     website = layers["website"]
     cache_policy = nginx_map(

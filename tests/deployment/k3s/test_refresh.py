@@ -2295,19 +2295,19 @@ class RefreshTests(RefreshFixture):
                 self.assertEqual("seed", self.routed)
                 self.assertEqual(saved is not None, journal.exists())
 
-    def test_a_journal_of_an_older_version_goes_on(self):
+    def test_refresh_accepts_a_journal_without_a_current_switch(self):
         self.extent(EXTENT_A)
         self.run_window()
         prior_switch = {"slot": "seed", "id": "an-earlier-switch"}
-        for day, extent, older in (
+        for day, extent, switch_fields in (
             (16, EXTENT_B, {}),
             (17, EXTENT_A, {"catalog_switch": prior_switch}),
         ):
-            with self.subTest(older=older):
+            with self.subTest(switch_fields=switch_fields):
                 state = self.state()
                 del state["catalog_switch"]
                 (self.root / record.STATE).write_bytes(
-                    canonical_json({**state, **older})
+                    canonical_json({**state, **switch_fields})
                 )
                 self.extent(extent)
                 self.run_window(day=day)
@@ -4278,12 +4278,12 @@ class RefreshTests(RefreshFixture):
         self.assertNotIn("pending", state)
 
 
-class LegacyRecipeRefreshTests(RefreshFixture):
+class UnversionedRecipeRefreshTests(RefreshFixture):
     document_count = 20
     seed_producer = "c" * 64
     record_seed_embedding = False
 
-    def test_legacy_recipe_stages_new_slot_with_full_vector_reuse(self):
+    def test_unversioned_recipe_reuses_every_vector_in_the_candidate(self):
         self.assertIsNone(self.bundle.recipe_version)
         self.extent(EXTENT_A)
         result = self.run_window()
@@ -4316,7 +4316,7 @@ class LegacyRecipeRefreshTests(RefreshFixture):
         )
 
     @patch.object(build_index, "ALWAYS_ALLOWED", 0)
-    def test_legacy_recipe_refuses_recomputation_above_five_percent(self):
+    def test_unversioned_recipe_refuses_recomputation_above_five_percent(self):
         self.extent(EXTENT_A)
         self.rows[0]["title"] = "Revised first title"
         self.rows[1]["notes"] = "Revised second dataset notes"

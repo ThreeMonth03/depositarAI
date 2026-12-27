@@ -33,7 +33,7 @@ CLI_PROBE = FIXTURES / "cli_startup.py"
 SLOW_SEARCH_PROGRAMS = FIXTURES / "slow_search_programs.sh"
 
 
-def test_an_old_python_is_named_instead_of_a_traceback(monkeypatch):
+def test_python_below_3_12_gets_a_version_error(monkeypatch):
     # Python 3.9 fails in the first line that it can't evaluate.
     monkeypatch.setattr(cli, "import_module", Mock(side_effect=TypeError))
     with pytest.raises(TypeError):

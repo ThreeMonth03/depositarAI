@@ -152,9 +152,9 @@ def _slot(release: Mapping[str, Any]):
 def stored_slot(config: Mapping[str, Any]):
     refresh = config.get("refresh") or {}
     # Remove after 2027-03-31: rollback restores the old chart and values.
-    old = config.get("cutover") or {}
-    if "refreshSlot" in old:
-        slot = old["refreshSlot"]
+    cutover = config.get("cutover") or {}
+    if "refreshSlot" in cutover:
+        slot = cutover["refreshSlot"]
         _require(
             refresh.get("slot", slot) == slot,
             "cutover.refreshSlot and refresh.slot disagree",

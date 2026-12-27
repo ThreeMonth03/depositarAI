@@ -559,11 +559,12 @@ def _check_models(
     }
     if not roles.get("answer"):
         return
-    old = models.active(installed.get("models", {}))
+    installed_roles = models.active(installed.get("models", {}))
     selected = {
         role: model
         for role, model in roles.items()
-        if model != old.get(role) or model.get("keySecret") in changed
+        if model != installed_roles.get(role)
+        or model.get("keySecret") in changed
     }
     if any(model.get("api") == "openai" for model in selected.values()):
         with network.probe(SCOPE, probe_rows()) as pod:
@@ -630,12 +631,12 @@ def _claim(folder: Path, label: str, found: str | None, text: str):
     # The word `new` stays until the namespace has the label.
     inputs.write(mark, text or label)
     if not found:
-        new = {
+        namespace = {
             "metadata": {"name": NAMESPACE, "labels": {FOLDER_LABEL: label}}
         }
-        new = {"apiVersion": "v1", "kind": "Namespace", **new}
+        namespace = {"apiVersion": "v1", "kind": "Namespace", **namespace}
         # Kubernetes refuses the second one of two folders with this conflict.
-        _store(folder, {"namespace": new}, f"depositarai-{label}")
+        _store(folder, {"namespace": namespace}, f"depositarai-{label}")
     inputs.write(mark, label)
 
 

@@ -35,16 +35,16 @@ def _compare(
     variant: dict[str, Any],
     name: str,
 ):
-    old = set(baseline["failures"])
-    new = set(variant["failures"])
+    baseline_errors = set(baseline["failures"])
+    variant_errors = set(variant["failures"])
     return {
         "case": case,
         "language": language,
         "different_dates": baseline["capture_date"] != variant["capture_date"],
         "baseline": baseline,
         name: variant,
-        "gains": sorted(old - new),
-        "losses": sorted(new - old),
+        "gains": sorted(baseline_errors - variant_errors),
+        "losses": sorted(variant_errors - baseline_errors),
     }
 
 

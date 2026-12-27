@@ -13,7 +13,7 @@ from typing import Any
 
 from depositarai.operations.deployment.opensearch_tls import read_bounded
 from depositarai.operations.deployment.refresh.record import (
-    LEGACY_NAMESPACE,
+    FALLBACK_NAMESPACE,
     MAX_BYTES,
     START,
     as_owner,
@@ -406,7 +406,7 @@ def confirm_and_record_embedding_digest(
     namespace = (
         binding["environment"]["SITE_NAMESPACE"]
         if "environment" in binding
-        else LEGACY_NAMESPACE
+        else FALLBACK_NAMESPACE
     )
     scope = ("--kubeconfig", binding["kubeconfig"], "--namespace", namespace)
     args = ("deployment", "filtered-embedding", "-o", "json")

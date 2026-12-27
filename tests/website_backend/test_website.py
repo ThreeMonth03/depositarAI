@@ -285,7 +285,7 @@ class PublicReplyTests(unittest.TestCase):
         )
         return value
 
-    def test_live_and_legacy_recovery_use_the_same_projection(self):
+    def test_recovery_hides_internal_fields_like_a_live_reply(self):
         live = self.assert_public_turn(self.post_turn())
         session = self.store.get(self.token)
         stored = session.saved_reply
@@ -302,7 +302,7 @@ class PublicReplyTests(unittest.TestCase):
         self.assertIn("X-Search-Condition-Editor", response.headers)
         self.assertNotIn("condition_editor", response.json())
 
-    def test_recovered_legacy_warning_and_missing_catalog_identity(self):
+    def test_recovery_maps_rerank_timeout_and_hides_incomplete_identity(self):
         self.post_turn().raise_for_status()
         search = self.store.get(self.token).saved_reply.result["search"]
         search.pop("catalog_manifest_sha256")

@@ -44,7 +44,7 @@ WITHDRAW = "add"
 RESTORE = "remove"
 # Remove after 2027-03-31: old launchers and the reader of differences.json
 # use this spelling. Keep one entry per program across a rollback.
-OLD_ACTIONS = {
+COMMAND_ALIASES = {
     CHECK: "check-visibility",
     WITHDRAW: "withdraw-dataset",
     RESTORE: "restore-dataset",
@@ -536,7 +536,7 @@ def run(
                 "reason": reason,
                 "difference": difference.stop(
                     config["root"],
-                    OLD_ACTIONS[command],
+                    COMMAND_ALIASES[command],
                     reason,
                     states,
                     {key: catalog[key].name for key in states},
@@ -626,8 +626,8 @@ def _arguments():
     actions.add_parser(
         LIST, help="list the withdrawn datasets and what they wait for"
     )
-    for command, old in OLD_ACTIONS.items():
-        action = actions.add_parser(command, aliases=[old])
+    for command, alias in COMMAND_ALIASES.items():
+        action = actions.add_parser(command, aliases=[alias])
         action.set_defaults(command=command)
         if command == WITHDRAW:
             dataset = action.add_mutually_exclusive_group(required=True)

@@ -703,7 +703,7 @@ class PendingExtraction:
         # Even a successful read spends a try when its catalog fails. A new
         # version gives only one more try to a file that was too slow.
         retry = same and (
-            file_turns.has_newest_try(before, file_format)
+            file_turns.used_current_reader_for_format(before, file_format)
             or (before.get("status") == "failed" and not reread)
             or file_turns.extra_try(before, file_format)
         )

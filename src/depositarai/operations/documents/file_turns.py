@@ -87,7 +87,7 @@ def _suspicious(text: Mapping[str, Any], tried: Mapping[str, Any]):
     )
 
 
-def has_newest_try(tried: Mapping[str, Any], file_format: str):
+def used_current_reader_for_format(tried: Mapping[str, Any], file_format: str):
     """Whether the last try used the newest reader for this format."""
     return tried.get("reader_version", 1) >= NEWEST[file_format]
 
@@ -105,7 +105,7 @@ def _priority(
     version = tried.get("reader_version", 1)
     if version < READER_VERSION and extra_try(tried, file_format):
         return True
-    if not has_newest_try(tried, file_format):
+    if not used_current_reader_for_format(tried, file_format):
         if text is not None:
             if _suspicious(text, tried):
                 return True
@@ -230,7 +230,7 @@ def waiting(
     return _order(found, tried)
 
 
-def _first(files: Sequence[Turn], today: date, most: int):
+def _early_turns(files: Sequence[Turn], today: date, most: int):
     # Give the oldest new file, retry and reread an early turn so a full
     # night or a failure cutoff can't crowd them out. Rotate on tiny limits.
     heads: dict[tuple[bool, bool], Turn] = {}
@@ -241,11 +241,11 @@ def _first(files: Sequence[Turn], today: date, most: int):
         head = heads.setdefault(priority, item)
         if not any(priority) and head[1] == turn:
             heads[priority] = item
-    first = list(heads.values())
-    if len(first) > most:
-        start = today.toordinal() % len(first)
-        first = first[start:] + first[:start]
-    return first
+    early = list(heads.values())
+    if len(early) > most:
+        start = today.toordinal() % len(early)
+        early = early[start:] + early[:start]
+    return early
 
 
 def night_order(
@@ -265,8 +265,8 @@ def night_order(
             later.append(item)
 
     if len(eligible) > most:
-        first = _first(eligible, today, most)
-        eligible = first + [item for item in eligible if item not in first]
+        early = _early_turns(eligible, today, most)
+        eligible = early + [item for item in eligible if item not in early]
 
     # Keep the order within each round, even when the whole list fits.
     turns: Counter[str] = Counter()

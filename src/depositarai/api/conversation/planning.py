@@ -310,17 +310,17 @@ class PlanSearch(MessagePiece[Judged, TurnRequest]):
         spare = _spare(reply, doubt, first)
         spent = time.monotonic() - begun
         if _left(turn) >= max(MIN_RETRY_S, spent):
-            second = _retry_options(doubt, titles, state)
+            retry = _retry_options(doubt, titles, state)
             try:
                 with planner_attempt(doubt):
-                    reply, doubt = await ask(second)
+                    reply, doubt = await ask(retry)
             except PlanUnavailableError:
                 if not spare:
                     raise
                 return spare
             if reply and (not doubt or doubt == PlannerRetry.POSSIBLE_SEARCH):
                 return reply
-            spare = spare or _spare(reply, doubt, second)
+            spare = spare or _spare(reply, doubt, retry)
         if spare:
             return spare
         raise PlanUnavailableError(doubt)

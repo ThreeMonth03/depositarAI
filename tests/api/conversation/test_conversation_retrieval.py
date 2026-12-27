@@ -200,7 +200,7 @@ class ColleagueSearchTests(unittest.TestCase):
             assess = factory.return_value.assess
             self.assertEqual(assess.call_args.kwargs["public_keys"], ())
 
-    def test_office_wording_grounds_the_new_search(self):
+    def test_document_and_spreadsheet_words_select_formats(self):
         previous = {"topic": "橋梁巡查照片", "formats": formats(["PDF"])}
         for query, topic, expected in (
             ("改查河堤材料清冊，Excel 的", "河堤材料清冊", ["XLSX"]),
@@ -221,7 +221,7 @@ class ColleagueSearchTests(unittest.TestCase):
                 self.assertEqual(formats(expected), reply["state"]["formats"])
                 self.assertEqual([], reply["notices"])
 
-    def test_office_preference_keeps_search_available(self):
+    def test_word_preference_keeps_search_available(self):
         self.backend.plan = {
             **PLAN,
             "topic": "渠溝採樣指引",

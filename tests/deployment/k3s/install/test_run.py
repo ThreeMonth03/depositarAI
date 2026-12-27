@@ -825,8 +825,11 @@ def visitor_settings(file, step):
     for heading in ("Turn on the entry", step):
         text = commands_under("open-to-visitors.md", heading, "yaml")
         visitors |= yaml.safe_load(text)
-    office = visitors["entry"]["proxy"]
-    office |= {"clientFingerprints": ["a" * 64], "tls": "office-tls"}
+    listener_settings = visitors["entry"]["proxy"]
+    listener_settings |= {
+        "clientFingerprints": ["a" * 64],
+        "tls": "office-tls",
+    }
     visitors["images"]["frontMachineListener"] = RELEASE["images"][
         "frontMachineListener"
     ]
@@ -841,7 +844,7 @@ def test_visitors_need_only_the_settings_of_their_page(
 ):
     file = refresh_config
     values = visitor_settings(file, step)
-    office = values["entry"]["proxy"]
+    listener_settings = values["entry"]["proxy"]
     file.write_text(yaml.safe_dump(values))
     status, out, err = invoke(file, "--check")
     assert (status, err) == (0, "")
@@ -850,7 +853,9 @@ def test_visitors_need_only_the_settings_of_their_page(
     installed(file)
     # The release writes these two for the check and for visitors.
     _, made, _ = machine.releases[-1]
-    made["inputs"]["entrySettings"] = office["settings"] = "settings"
+    made["inputs"]["entrySettings"] = listener_settings["settings"] = (
+        "settings"
+    )
     file.write_text(yaml.safe_dump(values))
     text = render(tmp_path, made, file)
     assert {"public-edge", "quota-redis", "office-origin"} <= set(pods(text))
@@ -1257,7 +1262,7 @@ def test_a_stopped_rotation_names_the_way_on(machine, file):
 def test_resume_rotation(machine, folder, file, stop):
     installed(file)
     key = folder / "private/site/native-gateway.key"
-    old = key.read_bytes()
+    original_key = key.read_bytes()
     replace = os.replace
 
     def interrupt(source, target, **options):
@@ -1273,7 +1278,7 @@ def test_resume_rotation(machine, folder, file, stop):
     assert status == (1 if machine.fails else 137)
     assert "now uses" not in out
     saved = key.read_bytes()
-    assert (saved == old) == (stop == "before")
+    assert (saved == original_key) == (stop == "before")
     machine.fails = False
     installed(file)
     ref = machine.values["inputs"]["gatewayTLS"]

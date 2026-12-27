@@ -97,19 +97,19 @@ def deploy(
     *,
     spec: dict[str, Any] | None = None,
 ):
-    new = name(candidate["slot"])
+    deployment_name = name(candidate["slot"])
     if spec is None:
         template = cluster.get("deployment", name(active["slot"]))["spec"]
         spec = candidate_spec(template, claim, candidate)
     cluster.create(
         "ConfigMap",
-        new,
+        deployment_name,
         immutable=True,
         data={"binding.json": json.dumps(binding)},
     )
     cluster.create(
         "Secret",
-        new,
+        deployment_name,
         immutable=True,
         type="Opaque",
         data={
@@ -120,7 +120,7 @@ def deploy(
             }.items()
         },
     )
-    cluster.create("Deployment", new, spec=spec)
+    cluster.create("Deployment", deployment_name, spec=spec)
 
 
 def candidate_release(

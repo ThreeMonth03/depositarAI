@@ -122,7 +122,7 @@ def test_the_pages_lead_to_every_alarm(follow, installed, settings):
     assert len(shipped) == 14
 
 
-def test_an_update_turns_on_what_the_new_version_brings(
+def test_monitoring_upgrade_enables_all_alarms(
     follow, installed, settings, tmp_path
 ):
     """Helm keeps the settings of the version that somebody installed."""
