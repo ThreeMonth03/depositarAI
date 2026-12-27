@@ -489,7 +489,8 @@ export function useSearchSession(
     try {
       return await deliver(turn);
     } catch (err) {
-      if (await canApply(turn)) applyFailure(turn.attempt, err, onReject);
+      if ((await deadlineHolds(turn)) && work.owns(turn))
+        applyFailure(turn.attempt, err, onReject);
       return false;
     } finally {
       work.finish(turn);
@@ -522,7 +523,8 @@ export function useSearchSession(
       return false;
     }
     const sent = await sendAttempt(turn, current);
-    if (!sent || !(await canApply(turn))) return false;
+    // The search can also end while this check returns.
+    if (!sent || !(await deadlineHolds(turn)) || !work.owns(turn)) return false;
     return applySent(attempt, current, sent);
   }
 
@@ -545,11 +547,9 @@ export function useSearchSession(
     return turn;
   }
 
-  // The POST and the deadline read can finish in either order.
-  async function canApply(turn: Turn) {
-    if (!work.owns(turn)) return false;
-    if (history.expired() && !(await checkDeadline())) return false;
-    return work.owns(turn);
+  /** The POST and the deadline read can finish in either order. */
+  async function deadlineHolds(turn: Turn) {
+    return work.owns(turn) && (!history.expired() || (await checkDeadline()));
   }
 
   function prepareBox(message: NewAttempt, fromBox = false, waiting?: Draft) {

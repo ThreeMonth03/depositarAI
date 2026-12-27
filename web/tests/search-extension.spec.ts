@@ -328,11 +328,13 @@ test("a hidden tab keeps a follow-up whose answer arrives after expiry", async (
   await page.goto("/?lang=en");
   await search(page);
   await searchEnded(page);
+  // The page gives up on a question long before a search ends.
+  await page.clock.fastForward(1790_000);
   const sent = page.waitForRequest("**/api/turn");
   await search(page, "What about lakes?");
   await sent;
   await visibility(page, true);
-  await page.clock.fastForward(1800_000);
+  await page.clock.fastForward(10_000);
   const checked = page.waitForResponse(
     (response) =>
       response.url().endsWith("/api/session") && response.status() === 410,
@@ -405,6 +407,7 @@ for (const order of [
     await page.goto("/?lang=en");
     await search(page);
     await searchEnded(page);
+    await page.clock.fastForward(1790_000);
     const bar = page.getByRole("group", { name: "Edit search filters" });
     const pdf = bar.getByRole("checkbox", { name: "PDF" });
     if (order !== "question") {
@@ -417,7 +420,7 @@ for (const order of [
       (request) =>
         request.url().endsWith("/api/session") && request.method() === "GET",
     );
-    await page.clock.fastForward(1800_000);
+    await page.clock.fastForward(10_000);
     await reading;
     if (order === "question") {
       await search(page, "What about lakes?");
