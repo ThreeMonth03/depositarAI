@@ -114,7 +114,7 @@ const labels = {
   "zh-TW": {
     query: "河川水質",
     input: "搜尋或追問",
-    lessRelevant: "查看其他 2 筆可能相關的結果",
+    lessRelevant: "查看 2 筆與主題較不相關、條件也待確認的資料集",
     unconfirmed: "查看 2 筆條件待確認的資料集",
     load: "載入更多結果",
     end: "清單到這裡結束。",
@@ -122,7 +122,7 @@ const labels = {
   en: {
     query: "River water quality",
     input: "Search or ask a follow-up",
-    lessRelevant: "Show 2 more possible matches",
+    lessRelevant: "Show 2 less relevant datasets with unconfirmed conditions",
     unconfirmed: "Show 2 datasets with unconfirmed conditions",
     load: "Load more results",
     end: "That’s the end of the list.",

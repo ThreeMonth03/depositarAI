@@ -752,7 +752,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
         ).toBeVisible();
         await latest(page)
           .getByRole("button", {
-            name: "Show 3 more possible matches",
+            name: "Show 3 less relevant datasets, 1 with unconfirmed conditions",
             exact: true,
           })
           .click();

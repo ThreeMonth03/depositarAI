@@ -38,14 +38,16 @@ function noticePeriod(value: string) {
 
 function foldedGroups(unconfirmed: number, weaker: number, overlap = 0) {
   const others = unconfirmed - overlap;
-  const waiting = others === 1 ? "dataset" : "datasets";
-  const pending = `${String(others)} ${waiting} with unconfirmed conditions`;
-  const topic = weaker === 1 ? "dataset" : "datasets";
-  const group =
-    `${String(weaker)} less relevant ${topic}` +
-    (overlap ? `, ${String(overlap)} with unconfirmed conditions` : "");
-  if (!others) return group;
-  return weaker ? `${pending} and ${group}` : pending;
+  const noun = (count: number) => (count === 1 ? "dataset" : "datasets");
+  const unsure = "with unconfirmed conditions";
+  const group = `${String(weaker)} less relevant ${noun(weaker)}`;
+  if (others) {
+    const pending = `${String(others)} ${noun(others)} ${unsure}`;
+    return weaker ? `${pending} and ${group}` : pending;
+  }
+  return overlap === weaker
+    ? `${group} ${unsure}`
+    : `${group}, ${String(overlap)} ${unsure}`;
 }
 
 // A notice never names the site.

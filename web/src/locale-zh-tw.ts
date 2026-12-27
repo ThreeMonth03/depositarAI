@@ -43,13 +43,19 @@ function noticePeriod(value: string) {
   return civilRange(start, end);
 }
 
-function foldedGroups(unconfirmed: number, weaker: number, overlap = 0) {
+function foldedGroups(
+  unconfirmed: number,
+  weaker: number,
+  overlap: number,
+  noun = "",
+) {
   const others = unconfirmed - overlap;
-  const pending = `${String(others)} 筆條件待確認`;
   const group = `${String(weaker)} 筆與主題較不相關`;
-  if (!overlap) return weaker ? `${pending}、${group}` : pending;
-  const both = `${group}的資料集，其中 ${String(overlap)} 筆條件待確認`;
-  return others ? `${pending}的資料集、${both}` : both;
+  if (others)
+    return `${String(others)} 筆條件待確認${weaker ? `、${group}` : ""}${noun}`;
+  return overlap === weaker
+    ? `${group}、條件也待確認${noun}`
+    : `${group}的資料集，其中 ${String(overlap)} 筆條件待確認`;
 }
 
 // A notice never names the site.
@@ -325,7 +331,7 @@ const zhTW = (site: string, siteTitle: string) => ({
   inferredLanguage: (label: string) => `推測：${label}`,
   showPossibleMatches: (count: number, unconfirmed?: number, overlap = 0) =>
     unconfirmed
-      ? `查看 ${foldedGroups(unconfirmed, count, overlap)}${overlap ? "" : "的資料集"}`
+      ? `查看 ${foldedGroups(unconfirmed, count, overlap, "的資料集")}`
       : `查看其他 ${count} 筆可能相關的結果`,
   showUnconfirmedYears: (count: number) =>
     `查看 ${String(count)} 筆年份待確認的資料集`,

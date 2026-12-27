@@ -776,7 +776,7 @@ test("unconfirmed cards below the relevance band stay in the counted disclosure"
   await page.goto("/");
   await ask(page, "none");
   await expect(latest(page).locator(".result-total")).toContainText(
-    "0 筆較相關",
+    "0 筆確認符合，另有 4 筆與主題較不相關、條件也待確認",
   );
   await expect(notice(page)).toHaveCount(1);
   const ranks = latest(page).locator(".result-card:visible .card-rank");
