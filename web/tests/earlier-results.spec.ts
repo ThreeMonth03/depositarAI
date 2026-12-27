@@ -705,7 +705,7 @@ for (const outcome of ["expired", "empty", "abandon", "deadline", "identity"]) {
     } else await expect(retry(page)).toBeVisible();
     if (outcome === "abandon")
       await page.getByRole("button", { name: "Start a new search" }).click();
-    if (outcome === "deadline") await page.clock.fastForward(3_600_000);
+    if (outcome === "deadline") await page.clock.fastForward(10_800_000);
     if (outcome === "identity") {
       await page.route("**/api/access", (route) =>
         route.fulfill({ json: anonymousAccess }),
@@ -812,14 +812,13 @@ test("a reload during a question keeps the earlier searches", async ({
   await expect(action(page, 2)).toBeVisible();
 });
 
-test("a reload beyond the read window drops the handle", async ({ page }) => {
+test("reload checks after two extensions", async ({ page }) => {
   await installClock(page, new Date("2026-12-24T12:00:00Z"));
   await earlier(page);
-  // The clock of the computer goes on while it sleeps. A timer doesn't.
   await page.clock.setSystemTime(new Date("2026-12-24T13:01:00Z"));
   await page.reload();
+  await expect(action(page, 1)).toBeVisible();
   await searchEnded(page);
-  await expect(advance(page)).toBeEnabled();
   expect(await handle(page)).toBeNull();
 });
 

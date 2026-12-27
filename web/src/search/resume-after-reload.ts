@@ -22,13 +22,13 @@ type Handle = {
 
 const lifetime = limits.searchMinutes * 60_000;
 
-// A copy of this tab may have extended the search. Only a read is
-// allowed during that extra period.
+// Bound local retention, including all extensions by another tab.
 export function checkUntil(expiresAt: number) {
-  return expiresAt + lifetime;
+  return expiresAt + lifetime * limits.searchExtensions;
 }
 
 function isReload() {
+  if (typeof document === "undefined") return false;
   if ("wasDiscarded" in document && document.wasDiscarded === true) return true;
   const navigation = performance.getEntriesByType("navigation")[0];
   return (
@@ -96,7 +96,7 @@ function parseAttempt(
 }
 
 /** The two-field format still restores searches saved by an older page. */
-function takeStored(): Handle | undefined {
+function takeStored(resuming: boolean): Handle | undefined {
   const stored = sessionStorage.getItem(key);
   if (!stored) return undefined;
   const [expires, token, ...parts] = stored.split(":");
@@ -105,20 +105,25 @@ function takeStored(): Handle | undefined {
   const remaining = expiresAt - now;
   const attempt = parseAttempt(parts);
   const saved = { token, expiresAt, ...attempt };
-  const isOurs =
-    token &&
+  const valid =
+    /^[A-Za-z0-9_-]+$/.test(token) &&
+    /^[0-9]+$/.test(expires) &&
     Number.isSafeInteger(expiresAt) &&
-    remaining <= lifetime + warningMs &&
-    checkUntil(expiresAt) > now &&
     attempt;
-  if (!isOurs || remaining <= 0) sessionStorage.removeItem(key);
-  return isOurs ? saved : undefined;
+  if (!valid || remaining <= 0 || remaining > lifetime + warningMs)
+    sessionStorage.removeItem(key);
+  // A clock change can make either local bound wrong. Only the server
+  // can authorize reuse, even when the tab has already discarded the key.
+  return valid && resuming ? saved : undefined;
 }
 
 export function readReload(returning = false): Handle | undefined {
   try {
-    const saved = takeStored();
-    if (location.pathname === "/" && (returning || isReload())) return saved;
+    return takeStored(
+      typeof location !== "undefined" &&
+        location.pathname === "/" &&
+        (returning || isReload()),
+    );
   } catch {
     // No session can be resumed without the tab's handle.
   }
@@ -139,7 +144,7 @@ async function recoverReply(saved: Handle, signal: AbortSignal) {
     return await readTurnReply(
       saved.token,
       saved.lookup,
-      () => !signal.aborted && Date.now() < checkUntil(saved.expiresAt),
+      () => !signal.aborted,
       signal,
     );
   } catch (error) {
@@ -236,18 +241,13 @@ function restoreSession(
 }
 
 export async function resumeSearch(saved: Handle, signal: AbortSignal) {
-  const until = checkUntil(saved.expiresAt);
-  if (until <= Date.now()) return null;
+  signal.throwIfAborted();
   const sent = await recoverReply(saved, signal);
   signal.throwIfAborted();
-  if (sent === null || until <= Date.now()) return null;
+  if (sent === null) return null;
   // A turn or an extension can commit during the lookup.
   const status = await readStatus(saved.token, signal);
   signal.throwIfAborted();
-  if (
-    until <= Date.now() ||
-    (status.expiresAt ?? saved.expiresAt) <= Date.now()
-  )
-    return null;
+  if ((status.expiresAt ?? saved.expiresAt) <= Date.now()) return null;
   return restoreSession(saved, sent, status);
 }

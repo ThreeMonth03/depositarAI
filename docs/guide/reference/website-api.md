@@ -37,7 +37,7 @@ For a shared search, send the `consent_version` of the words the visitor read. T
 policy lists the accepted `consent_versions`. The reply gives the `shared_search_id`
 for deletion. A `network_limit` stops sharing for this search.
 
-For extensions, send `Accept: application/json; depositar-session=2` when starting or
+For extensions, send `Accept: application/json; depositar-session=3` when starting or
 resuming. After an answer, a GET without `X-Search-Turn` gives the seconds
 left in `resume.expires_in`, even if `resume.searches` is empty. An expired
 search gets 410.

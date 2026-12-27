@@ -97,7 +97,7 @@ export type SubmitEdit = (
   edit: ConditionEdit,
   label: LocalizedText,
   onReject?: Reject,
-) => Promise<false | void>;
+) => Promise<boolean>;
 
 type Draft = ConditionValue | "remove" | null;
 
@@ -618,6 +618,13 @@ function canEdit(group: ConditionGroup, box?: boolean) {
   );
 }
 
+/** Focus the pending choice before a different action can discard it. */
+export function finishFirst(root: HTMLElement | null) {
+  const prompt = root?.querySelector<HTMLElement>(".condition-pending");
+  prompt?.focus();
+  return !!prompt;
+}
+
 export function ConditionToolbar({
   tools,
   state,
@@ -662,16 +669,8 @@ export function ConditionToolbar({
     )?.focus();
   }, [editor]);
 
-  /** Another control of the row must not drop a choice without a word. */
-  function finishFirst() {
-    const prompt =
-      form.current?.querySelector<HTMLElement>(".condition-pending");
-    prompt?.focus();
-    return !!prompt;
-  }
-
   function open(button: HTMLButtonElement, target: Editor) {
-    if (finishFirst()) return;
+    if (finishFirst(form.current)) return;
     if (trigger.current === button && editor) {
       close();
       return;
@@ -701,7 +700,7 @@ export function ConditionToolbar({
     if (!edit) return;
     const label = submissionLabel(editor, value);
     const applied = await onEdit(edit, label, reject);
-    if (applied !== false && form.current === submittedForm) close();
+    if (applied && form.current === submittedForm) close();
   }
 
   function submissionLabel(target: Editor, value: Draft): LocalizedText {
@@ -904,7 +903,7 @@ export function ConditionToolbar({
                       aria-label={m.removeCondition(label())}
                       disabled={disabled}
                       onClick={() => {
-                        if (!openChip && finishFirst()) return;
+                        if (!openChip && finishFirst(form.current)) return;
                         void onEdit({ op: "remove", id: key }, (messages) =>
                           messages.removeCondition(label()),
                         );
@@ -926,7 +925,7 @@ export function ConditionToolbar({
           aria-controls={filtersId}
           onClick={() => {
             if (filtersOpen && trigger.current?.closest(".filter-actions")) {
-              if (finishFirst()) return;
+              if (finishFirst(form.current)) return;
               setEditor(null);
             }
             setFiltersOpen(!filtersOpen);
@@ -960,7 +959,7 @@ export function ConditionToolbar({
                       field &&
                       !staysVisible(field)
                     ) {
-                      if (finishFirst()) return;
+                      if (finishFirst(form.current)) return;
                       setEditor(null);
                     }
                     setMoreOpen(!moreOpen);

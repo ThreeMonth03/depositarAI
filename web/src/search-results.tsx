@@ -12,7 +12,11 @@ import type {
 } from "./api/endpoints";
 import { CompareChoice, Comparison } from "./comparison";
 import type { ConditionChip, SubmitEdit } from "./condition-editor";
-import { ConditionToolbar, pickerFacets } from "./condition-editor";
+import {
+  ConditionToolbar,
+  finishFirst,
+  pickerFacets,
+} from "./condition-editor";
 import { CoverageTimeline } from "./coverage-timeline";
 import type { RestoreAction } from "./earlier-results";
 import { FindableGroup } from "./findable-group";
@@ -274,29 +278,26 @@ type ConditionEditor = {
 };
 
 function ListEnd({
-  hasCards,
-  showMore,
-  retryCheck,
-  isSettled,
-  incomplete,
-  conditionEditor,
+  view,
+  editor,
+  guarded,
 }: {
-  hasCards: boolean;
-  showMore: boolean;
-  retryCheck: boolean;
-  isSettled: boolean;
-  incomplete: boolean;
-  conditionEditor?: ConditionEditor;
+  view: ResultView;
+  editor?: ConditionEditor;
+  guarded: SubmitEdit;
 }) {
   const m = useMessages();
-  if ((showMore || retryCheck) && conditionEditor)
+  const { showMore, isSettled, sections } = view;
+  const retryCheck = sections.checkFailed && view.canChoosePlace;
+  if ((showMore || retryCheck) && editor) {
+    const onEdit = retryCheck ? editor.onEdit : guarded;
     return (
       <button
         type="button"
         className="show-more-results"
-        disabled={conditionEditor.disabled}
+        disabled={editor.disabled}
         onClick={() =>
-          void conditionEditor.onEdit({ op: "repeat" }, (messages) =>
+          void onEdit({ op: "repeat" }, (messages) =>
             retryCheck ? messages.retrySearch : messages.loadMoreResults,
           )
         }
@@ -304,7 +305,9 @@ function ListEnd({
         {retryCheck ? m.retrySearch : m.loadMoreResults}
       </button>
     );
-  if (!isSettled || incomplete || !hasCards) return null;
+  }
+  if (!isSettled || sections.incomplete || !view.result.search.cards.length)
+    return null;
   return <p className="end-of-list">{m.endOfList}</p>;
 }
 
@@ -656,12 +659,9 @@ function suggestedChoices(
   return { choices, topicOnlyOffer };
 }
 
-function resultFilters(
-  result: TurnResult,
-  search: Search,
-  sections: ResultSections,
-  conditionEditor?: ConditionEditor,
-) {
+function resultFilters(view: ResultView, conditionEditor?: ConditionEditor) {
+  const { result, sections } = view;
+  const { search } = result;
   const hasConfirmed = search.cards.some(
     (item) => item.condition_status === "match",
   );
@@ -901,20 +901,20 @@ export function Results({
     panel.current?.querySelector<HTMLElement>(".result-card")?.focus();
   }
 
-  const filters = resultFilters(
-    result,
-    result.search,
-    sections,
-    conditionEditor,
-  );
+  const filters = resultFilters(view, conditionEditor);
   const topic = result.status === "ok" ? result.state.topic : null;
+  const guarded: SubmitEdit = async (edit, label) => {
+    if (!conditionEditor) return false;
+    if (edit.op !== "topic_only" && finishFirst(panel.current)) return false;
+    return conditionEditor.onEdit(edit, label);
+  };
   const relax = filters.canRelax && (
     <RelaxConditions
       {...filters.relaxChoices}
       sections={sections}
       topic={topic}
       disabled={conditionEditor?.disabled ?? disabled}
-      onEdit={conditionEditor?.onEdit}
+      onEdit={conditionEditor && guarded}
       onRelax={onRelax}
     />
   );
@@ -976,14 +976,7 @@ export function Results({
         setMoreOpen={setMoreOpen}
         feedback={<ResultFeedback overview={overview} />}
       >
-        <ListEnd
-          hasCards={cards.length > 0}
-          showMore={view.showMore}
-          retryCheck={sections.checkFailed && view.canChoosePlace}
-          isSettled={view.isSettled}
-          incomplete={sections.incomplete}
-          conditionEditor={conditionEditor}
-        />
+        <ListEnd view={view} editor={conditionEditor} guarded={guarded} />
       </ResultList>
       <MissingDataset view={view} email={operatorEmail} />
     </div>

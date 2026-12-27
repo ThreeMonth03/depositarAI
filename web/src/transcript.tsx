@@ -171,8 +171,8 @@ function headingLabel(source: SearchMessage, m: Messages) {
 type Actions = {
   disabled: boolean;
   fillQuery: (text: string) => void;
-  searchInstead: (text: string) => Promise<false | undefined>;
-  searchAnyway: (text: string, token: string) => Promise<false | undefined>;
+  searchInstead: (text: string) => Promise<boolean>;
+  searchAnyway: (text: string, token: string) => Promise<boolean>;
 };
 
 function EditQuestion({

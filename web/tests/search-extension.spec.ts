@@ -1,9 +1,21 @@
 import { expect, type Page, type Route, test } from "@playwright/test";
 
 import type { PublicSession } from "../src/generated/public-types";
-import { activeAlert, privateAccess } from "./access-fixture";
+import {
+  activeAlert,
+  expireWhenDue,
+  pauseClock,
+  privateAccess,
+} from "./access-fixture";
 import { searchEnded } from "./ask";
-import { reply, results, sampleCards } from "./english-fixture";
+import {
+  advance,
+  fixture,
+  reply,
+  results,
+  sampleCards,
+  search,
+} from "./english-fixture";
 
 async function mockSearch(
   page: Page,
@@ -27,7 +39,7 @@ async function mockSearch(
     if (request.method() === "DELETE") return route.fulfill({ status: 204 });
     if (request.method() === "POST") {
       expect(request.headers().accept).toBe(
-        "application/json; depositar-session=2",
+        "application/json; depositar-session=3",
       );
       return route.fulfill({
         json: {
@@ -271,7 +283,8 @@ for (const scenario of ["timer", "wake", "hidden", "reset", "expired"]) {
     if (scenario === "hidden") await visibility(page, true);
     if (scenario === "wake")
       await page.clock.setSystemTime(start.getTime() + 2400_000);
-    else await page.clock.fastForward(1800_000);
+    else
+      await page.clock.fastForward(scenario === "hidden" ? 7200_000 : 1800_000);
     if (scenario === "hidden") {
       await page.evaluate(() => window.dispatchEvent(new Event("focus")));
       expect(reads).toEqual([]);
@@ -299,6 +312,145 @@ for (const scenario of ["timer", "wake", "hidden", "reset", "expired"]) {
     await expect(box).toHaveValue("更新的草稿");
     expect(reads).toEqual(["Bearer reading"]);
     expect(posts).toEqual(["POST"]);
+  });
+}
+
+test("a hidden tab keeps a follow-up whose answer arrives after expiry", async ({
+  page,
+}) => {
+  await pauseClock(page);
+  const gate = Promise.withResolvers<void>();
+  await fixture(page, async (route) => {
+    if (route.request().postDataJSON().version) await gate.promise;
+    await reply(route);
+  });
+  await expireWhenDue(page);
+  await page.goto("/?lang=en");
+  await search(page);
+  await searchEnded(page);
+  const sent = page.waitForRequest("**/api/turn");
+  await search(page, "What about lakes?");
+  await sent;
+  await visibility(page, true);
+  await page.clock.fastForward(1800_000);
+  const checked = page.waitForResponse(
+    (response) =>
+      response.url().endsWith("/api/session") && response.status() === 410,
+  );
+  gate.resolve();
+  await checked;
+  await expect(page.locator(".search-progress")).toHaveCount(0);
+  await visibility(page, false);
+  await expect(activeAlert(page)).toContainText("expired");
+  await expect(advance(page)).toHaveValue("What about lakes?");
+});
+
+for (const order of [
+  "edit first",
+  "status first",
+  "success first",
+  "question",
+]) {
+  test(`a deadline check preserves the visitor's action: ${order}`, async ({
+    page,
+  }) => {
+    await pauseClock(page);
+    const turn = Promise.withResolvers<void>();
+    const status = Promise.withResolvers<void>();
+    const posts: unknown[] = [];
+    await fixture(page, async (route) => {
+      posts.push(route.request().postDataJSON());
+      if (posts.length === 1) return reply(route);
+      await turn.promise;
+      if (order === "question") return reply(route);
+      if (order === "success first")
+        return reply(
+          route,
+          results({
+            applied_conditions: {
+              place: null,
+              time: null,
+              formats: { mode: "any", include: ["PDF"], exclude: [] },
+            },
+          }),
+        );
+      return route.fulfill({
+        status: 503,
+        json: { error: { code: "unavailable" } },
+      });
+    });
+    await page.route("**/api/session", async (route) => {
+      if (route.request().method() !== "GET") return route.fallback();
+      await status.promise;
+      return route.fulfill({
+        json: {
+          trace: {
+            enabled: false,
+            shared_search_id: null,
+            consent_version: "search-trace-v4",
+            retention_days: 3,
+            capture_status: "disabled",
+            deletion_status: "none",
+          },
+          resume: {
+            version: 1,
+            extensions: 1,
+            expires_in: 900,
+            max_turns: 20,
+            searches: [{ version: 1, state: results().state }],
+          },
+        },
+      });
+    });
+    await page.goto("/?lang=en");
+    await search(page);
+    await searchEnded(page);
+    const bar = page.getByRole("group", { name: "Edit search filters" });
+    const pdf = bar.getByRole("checkbox", { name: "PDF" });
+    if (order !== "question") {
+      await bar.getByRole("button", { name: "Format", exact: true }).click();
+      await pdf.check();
+      await bar.getByRole("button", { name: "Apply and search" }).click();
+      await expect.poll(() => posts.length).toBe(2);
+    }
+    const reading = page.waitForRequest(
+      (request) =>
+        request.url().endsWith("/api/session") && request.method() === "GET",
+    );
+    await page.clock.fastForward(1800_000);
+    await reading;
+    if (order === "question") {
+      await search(page, "What about lakes?");
+      turn.resolve();
+      status.resolve();
+      await expect.poll(() => posts.length).toBe(2);
+      expect(posts[1]).toMatchObject({
+        query: "What about lakes?",
+        version: 1,
+      });
+      await searchEnded(page);
+      return;
+    }
+    if (order === "status first") {
+      status.resolve();
+      await expect(page.locator(".result-expiry")).toHaveCount(0);
+    }
+    const answered = page.waitForResponse("**/api/turn");
+    turn.resolve();
+    await answered;
+    if (order !== "status first") {
+      await expect(pdf).toBeChecked();
+      status.resolve();
+    }
+    await searchEnded(page);
+    if (order === "success first") {
+      await expect(bar.getByRole("form")).toHaveCount(0);
+      await expect(page.locator(".message.assistant")).toHaveCount(2);
+    } else {
+      await expect(pdf).toBeChecked();
+      await expect(bar.getByRole("alert")).toBeVisible();
+      await expect(page.locator(".message.user")).toHaveCount(1);
+    }
   });
 }
 

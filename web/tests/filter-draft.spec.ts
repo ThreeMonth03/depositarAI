@@ -44,6 +44,40 @@ test("a pending choice survives its row, and a new question ends it", async ({
   expect(turns[1]).toMatchObject({ query: "What about lakes?" });
 });
 
+test("loading more and removing an offer require a filter decision", async ({
+  page,
+}) => {
+  const turns: unknown[] = [];
+  await fixture(page, (route) => {
+    turns.push(route.request().postDataJSON());
+    return reply(
+      route,
+      results({
+        cards: sampleCards(10),
+        relevant_count: 10,
+        filter_suggestions: [{ group: "time", count: 2 }],
+      }),
+    );
+  });
+  await page.goto("/?lang=en");
+  await search(page);
+  const bar = page.getByRole("group", { name: "Edit search filters" });
+  await bar.getByRole("button", { name: "Format", exact: true }).click();
+  const pdf = bar.getByRole("checkbox", { name: "PDF" });
+  await pdf.check();
+  for (const name of ["Load more results", /^Remove “2020/]) {
+    await page.getByRole("button", { name }).click();
+    await expect(
+      bar.getByText("Apply or cancel your filter changes first."),
+    ).toBeFocused();
+    await expect(pdf).toBeChecked();
+    expect(turns).toHaveLength(1);
+  }
+  await bar.getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("button", { name: "Load more results" }).click();
+  await expect.poll(() => turns.length).toBe(2);
+});
+
 test("an empty chip edit still needs a decision", async ({ page }) => {
   await fixture(page, (route) => reply(route));
   await page.goto("/?lang=en");

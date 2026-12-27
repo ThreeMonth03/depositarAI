@@ -192,7 +192,9 @@ for (const [outcome, expected] of [
   });
 }
 
-for (const age of [0, 120_000, 600_000, 1_800_000]) {
+for (const age of [
+  0, 120_000, 600_000, 1_799_000, 1_800_000, 7_200_000, -3_600_000,
+]) {
   test(`a copied handle after ${String(age)} ms`, async () => {
     const original = globalThis.fetch;
     const clock = Date.now;
@@ -220,10 +222,6 @@ for (const age of [0, 120_000, 600_000, 1_800_000]) {
       rememberForReload(handle);
       const saved = readReload(true);
       expect(stored.size).toBe(0);
-      if (age === 1_800_000) {
-        expect(saved).toBeUndefined();
-        return;
-      }
       expect(saved).toEqual(handle);
       const restored = await resumeSearch(saved!, new AbortController().signal);
       expect(calls).toEqual(["GET"]);

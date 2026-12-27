@@ -150,8 +150,13 @@ export function useSearchSession(
     (Draft & { isDraft: boolean }) | null
   >(null);
   const [agent, setAgent] = useState<string>();
-  const checking = useRef<AbortController | null>(null);
-  useEffect(() => () => checking.current?.abort(), [opened, reload]);
+  const checking = useRef<{
+    submitting?: boolean;
+    controller: AbortController;
+    done: Promise<boolean>;
+    question?: Draft;
+  } | null>(null);
+  useEffect(() => () => checking.current?.controller.abort(), [opened, reload]);
   const work = useRunningRequest();
   const { runningRequest, isRunning, isResetting } = work;
 
@@ -266,14 +271,14 @@ export function useSearchSession(
       setNotice(turnLimit(saved.session, outcome));
     } catch (err) {
       if (!work.owns(operation)) return;
-      resumeFailed(err, checkUntil(handle.expiresAt));
+      resumeFailed(err);
     } finally {
       work.finish(operation);
     }
   }
 
-  function resumeFailed(err: unknown, expiresAt: number) {
-    if (searchEnded(err) || expiresAt <= Date.now()) endReload();
+  function resumeFailed(err: unknown) {
+    if (searchEnded(err)) endReload();
     else {
       const failure = reloadFailed();
       const reference =
@@ -287,15 +292,14 @@ export function useSearchSession(
     }
   }
 
-  const expireReload = useEffectEvent(endReload);
+  const expireReload = useEffectEvent(() => {
+    if (work.current()?.kind !== "resume") endReload();
+  });
   useEffect(() => {
     if (!reload) return undefined;
-    const timer = setTimeout(
-      () => {
-        expireReload();
-      },
-      checkUntil(reload.expiresAt) - Date.now(),
-    );
+    // A clock jump cannot cancel the first read. Its own timeout bounds it.
+    const remaining = checkUntil(reload.expiresAt) - Date.now();
+    const timer = setTimeout(expireReload, Math.max(remaining, 10_000));
     return () => {
       clearTimeout(timer);
     };
@@ -315,7 +319,7 @@ export function useSearchSession(
   async function reset() {
     if (isBusy()) return;
     const checkingDeadline = !!checking.current;
-    checking.current?.abort();
+    checking.current?.controller.abort();
     const operation = {
       kind: "reset" as const,
       controller: new AbortController(),
@@ -446,7 +450,6 @@ export function useSearchSession(
   }
 
   function canSend(message: NewAttempt) {
-    if (endIfDue(message.edit ? undefined : message)) return false;
     // An edit sends its ID or values. Its label stays in the transcript.
     if (!message.edit && queryTooLong(message.text)) {
       setError((m) => m.queryLength(MAX_QUERY_LENGTH));
@@ -460,26 +463,37 @@ export function useSearchSession(
     return !isBusy() && !disabled;
   }
 
+  function submission(text: string, options: AttemptOptions) {
+    if (!text || !canSubmit() || (options.edit && filterWaiting)) return null;
+    if (checking.current?.submitting) {
+      if (!options.edit) keepText({ text, agent });
+      return null;
+    }
+    const message = newAttempt(text, messages, options, trace.isChosen);
+    return canSend(message) ? message : null;
+  }
+
   async function submit(
     query: LocalizedText,
     options: AttemptOptions & { fromBox?: boolean } = { agent, fromBox: true },
     onReject?: (message: LocalizedText, until?: number | null) => boolean,
-  ): Promise<false | undefined> {
-    const text = localize(query);
-    if (!text || !canSubmit()) return undefined;
-    if (options.edit && filterWaiting) return false;
-    const message = newAttempt(text, messages, options, trace.isChosen);
-    if (!canSend(message)) return undefined;
-    prepareBox(message, options.fromBox, check.dismiss());
+  ): Promise<boolean> {
+    const message = submission(localize(query), options);
+    if (!message) return false;
+    const delayed = history.expired();
+    if (delayed) {
+      if (!(await checkDeadline(message)) || !canSubmit()) return false;
+    }
+    prepareBox(message, options.fromBox && !delayed, check.dismiss());
     const turn = beginAttempt(query, message);
     try {
-      await deliver(turn);
+      return await deliver(turn);
     } catch (err) {
-      if (isCurrent(turn)) return applyFailure(turn.attempt, err, onReject);
+      if (await canApply(turn)) applyFailure(turn.attempt, err, onReject);
+      return false;
     } finally {
       work.finish(turn);
     }
-    return undefined;
   }
 
   /** The session can end during each await, so check it before each step. */
@@ -496,7 +510,7 @@ export function useSearchSession(
         attempt.replay ? 0 : undefined,
       );
       current = openedSession;
-      if (!isCurrent(turn)) return;
+      if (!work.owns(turn)) return false;
       attempt.session = current;
       const refusal = history.start(openedSession, attempt.capture);
       if (refusal) setNotice({ message: refusal, tone: "info" });
@@ -505,11 +519,11 @@ export function useSearchSession(
     if (attempt.replay && !canReplay(attempt.replay)) {
       changeMessages((prev) => prev.filter(({ id }) => id !== attempt.id));
       keepText(attempt);
-      return;
+      return false;
     }
     const sent = await sendAttempt(turn, current);
-    if (sent === null || !isCurrent(turn)) return;
-    applySent(attempt, current, sent);
+    if (!sent || !(await canApply(turn))) return false;
+    return applySent(attempt, current, sent);
   }
 
   /** Show the message, and note what makes this attempt the newest one. */
@@ -531,8 +545,11 @@ export function useSearchSession(
     return turn;
   }
 
-  function isCurrent(turn: Turn) {
-    return work.owns(turn) && !endIfDue();
+  // The POST and the deadline read can finish in either order.
+  async function canApply(turn: Turn) {
+    if (!work.owns(turn)) return false;
+    if (history.expired() && !(await checkDeadline())) return false;
+    return work.owns(turn);
   }
 
   function prepareBox(message: NewAttempt, fromBox = false, waiting?: Draft) {
@@ -547,70 +564,77 @@ export function useSearchSession(
   }
 
   /** A background tab or a sleeping computer can hold the timer back. */
-  function endIfDue(question?: Draft) {
+  function endIfDue() {
     if (!history.expired()) return false;
-    checkDeadline(question);
+    void checkDeadline();
     return true;
   }
 
-  function checkDeadline(question?: Draft) {
+  async function checkDeadline(message?: NewAttempt) {
+    const question = message?.edit ? undefined : message;
     const current = history.current();
-    if (!current || reload || work.current()?.kind === "reset") return;
-    if (checking.current || document.hidden) {
-      if (question) keepText(question);
-      return;
+    if (!current || reload || work.current()?.kind === "reset") return false;
+    if (checking.current) {
+      if (message) {
+        checking.current.submitting = true;
+        checking.current.question = question;
+      }
+      return checking.current.done;
     }
-    const retained = question ?? pendingQuestion();
+    const controller = new AbortController();
+    const done = confirmDeadline(current, controller).finally(() => {
+      if (checking.current?.controller === controller) checking.current = null;
+    });
+    checking.current = { controller, done, question, submitting: !!message };
+    return done;
+  }
+
+  async function confirmDeadline(
+    current: NonNullable<typeof opened>,
+    controller: AbortController,
+  ) {
     const { session, expiresAt } = current;
     const handle = { token: session.token, expiresAt };
-    const controller = new AbortController();
-    checking.current = controller;
     const owns = () =>
       history.current() === current && !controller.signal.aborted;
+    try {
+      const saved = await resumeSearch(handle, controller.signal);
+      if (!owns()) return false;
+      if (!saved) {
+        expireSession();
+        return false;
+      }
+      if (saved.session.version === session.version) {
+        history.extend(current, saved.expiresAt, saved.extensions);
+        recording.update(session, saved.session.trace, recording.generation());
+        return true;
+      }
+      retainInterrupted();
+      history.restore(saved);
+      storage.clear();
+      setNotice(
+        turnLimit(saved.session, {
+          message: (m) => m.searchUpdated,
+          tone: "info",
+        }),
+      );
+    } catch (err) {
+      if (!owns()) return false;
+      if (searchEnded(err)) expireSession();
+      else {
+        retainInterrupted();
+        storage.clear(handle);
+        setReload(handle);
+        resumeFailed(err);
+      }
+    }
+    return false;
+  }
 
-    void resumeSearch(handle, controller.signal)
-      .then((saved) => {
-        if (!owns()) return;
-        if (!saved) {
-          expireSession(retained);
-          return;
-        }
-        if (saved.session.version === session.version) {
-          if (retained && !work.current()) keepText(retained);
-          history.extend(current, saved.expiresAt, saved.extensions);
-          recording.update(
-            session,
-            saved.session.trace,
-            recording.generation(),
-          );
-        } else {
-          work.cancel();
-          if (retained) keepText(retained);
-          history.restore(saved);
-          storage.clear();
-          setNotice(
-            turnLimit(saved.session, {
-              message: (m) => m.searchUpdated,
-              tone: "info",
-            }),
-          );
-        }
-      })
-      .catch((err: unknown) => {
-        if (!owns()) return;
-        if (searchEnded(err) || checkUntil(expiresAt) <= Date.now())
-          expireSession(retained);
-        else {
-          work.cancel();
-          if (retained) keepText(retained);
-          storage.clear(handle);
-          setReload(handle);
-          resumeFailed(err, checkUntil(expiresAt));
-        }
-      })
-      .finally(() => {
-        if (checking.current === controller) checking.current = null;
-      });
+  function retainInterrupted() {
+    const question = pendingQuestion();
+    work.cancel();
+    if (question) keepText(question);
   }
 
   /** A session change remounts the box. Keep both texts if they differ. */
@@ -640,6 +664,7 @@ export function useSearchSession(
   }
 
   function pendingQuestion() {
+    if (checking.current?.question) return checking.current.question;
     const pending = work.current();
     if (pending?.kind === "turn" && !pending.attempt.edit)
       return pending.attempt;
@@ -675,7 +700,9 @@ export function useSearchSession(
     !!reload,
     !disabled,
     expireSession,
-    checkDeadline,
+    () => {
+      void checkDeadline();
+    },
   );
 
   function sendAttempt(turn: Turn, current: Session) {
@@ -688,7 +715,7 @@ export function useSearchSession(
     return sendTurn(
       attempt.submission,
       current.token,
-      () => isCurrent(turn),
+      () => work.owns(turn),
       (waiting) => {
         work.wait(turn, waiting);
       },
@@ -765,35 +792,34 @@ export function useSearchSession(
               retry: retryFor(messages, attempt, undefined, sent),
             },
       );
-      return;
+      return false;
     }
+    let applied = false;
     if ("committedVersion" in sent)
       history.missing(current, sent.committedVersion);
-    else
-      history.applyReply(
-        attempt,
-        current,
-        decodeReply(sent.reply, current, sent.requestId),
-        sent.summaryOnRequest,
-      );
+    else {
+      const reply = decodeReply(sent.reply, current, sent.requestId);
+      history.applyReply(attempt, current, reply, sent.summaryOnRequest);
+      applied = reply.result.status === "ok" && !!reply.result.search;
+    }
     if (current.version >= current.max_turns) setNotice(turnLimit(current));
+    return applied;
   }
 
-  /** Return false to keep the editor open for verification or correction. */
   function applyFailure(
     attempt: Attempt,
     err: unknown,
     onReject?: (message: LocalizedText, until?: number | null) => boolean,
-  ): false | undefined {
+  ) {
     const current = attempt.session;
     if (current)
       recording.update(current, traceOf(err), attempt.traceGeneration);
     if (isVerificationRequired(err) && access.info?.mode === "anonymous") {
       holdForVerification(attempt);
-      return false;
+      return;
     }
     forgetUnavailable(attempt, err);
-    if (offerRefresh(attempt, err)) return undefined;
+    if (offerRefresh(attempt, err)) return;
     const { recovery, message } = classifySearchError(
       err,
       access.info,
@@ -802,10 +828,9 @@ export function useSearchSession(
     const action = offerRecovery(attempt, err, recovery);
     if (err instanceof ApiError && onReject?.(message, action.retry?.until)) {
       removeRefusedEdit(attempt, action, message);
-      return false;
+      return;
     }
     showFailure(attempt, err, message, action);
-    return undefined;
   }
 
   function removeRefusedEdit(

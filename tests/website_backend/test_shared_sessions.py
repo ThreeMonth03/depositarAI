@@ -1102,6 +1102,9 @@ class RedisCommandTests(unittest.IsolatedAsyncioTestCase):
         old = public_reply("sessionStatus", status.data, request=request)
         self.assertNotIn("resume", old)
         request.headers["Accept"] = "application/json; depositar-session=2"
+        previous = public_reply("sessionStatus", status.data, request=request)
+        self.assertEqual(old, previous)
+        request.headers["Accept"] = "application/json; depositar-session=3"
         new = public_reply("sessionStatus", status.data, request=request)
         self.assertEqual(
             {
