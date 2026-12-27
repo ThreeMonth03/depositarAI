@@ -3,6 +3,7 @@
 import re
 
 from depositarai.catalog import spatial
+from depositarai.catalog.names import one_of
 from depositarai.conditions.query import REGION_ALIASES, REGION_NAMES
 
 from . import names as place_names
@@ -25,9 +26,7 @@ def _forms(direction: str):
     )
 
 
-_ISLANDS = r"(?:%s)\s+islands" % (
-    "|".join(map(re.escape, REGION_NAMES["island"])) or "(?!)"
-)
+_ISLANDS = rf"{one_of(REGION_NAMES['island'])}\s+islands"
 _ALIASES = {
     region: _forms("|".join(names)) for region, names in _DIRECTIONS.items()
 }
@@ -50,14 +49,11 @@ TAIWAN_REGION = re.compile(
     re.I,
 )
 
-_DIRECTIONAL = (
-    "|".join(
-        re.escape(word)
-        for word, (region,) in REGION_NAMES["direction"].items()
-        if region in {"北部", "中部", "南部", "東部"}
-        and (word.endswith("ern") or word == "central")
-    )
-    or "(?!)"
+_DIRECTIONAL = one_of(
+    word
+    for word, (region,) in REGION_NAMES["direction"].items()
+    if region in {"北部", "中部", "南部", "東部"}
+    and (word.endswith("ern") or word == "central")
 )
 _DIRECTIONAL_PLACE = re.compile(rf"\b(?:{_DIRECTIONAL})\s+([\w-]+)", re.I)
 _LOCATION_PREFIX = re.compile(

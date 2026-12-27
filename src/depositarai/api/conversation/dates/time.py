@@ -13,7 +13,7 @@ from typing import Literal
 from pydantic import Field, field_validator, model_validator
 
 from depositarai.api.shared.schemas import StrictModel
-from depositarai.catalog.names import read_names
+from depositarai.catalog.names import one_of, read_names, word_key
 from depositarai.conditions.clock import normalize_context
 from depositarai.query_text import checked_query
 
@@ -54,13 +54,14 @@ class RelativeTime(StrictModel):
 
 _N = r"(?:[0-9]{1,4}|[零〇一二三四五六七八九十百千兩两]{1,7})"
 _EN_NUMBERS = {
-    word.casefold(): int(value)
+    word_key(word): int(value)
     for word, (value,) in read_names(
-        "number", {str(n) for n in range(1, 21)}, optional=True
+        "number",
+        {str(n) for n in range(1, 21)},
     )["names"].items()
     if int(value) <= 10
 }
-_E = rf"(?:[0-9]{{1,4}}|{'|'.join(map(re.escape, _EN_NUMBERS)) or '(?!)'})"
+_E = rf"(?:[0-9]{{1,4}}|{one_of(_EN_NUMBERS)})"
 _ROLLING = re.compile(
     rf"(?:最近|近期|過去|过去|(?<!附)近)\s*(?P<zh>{_N})\s*(?:個|个)?\s*(?P<zu>年|月|週|周|天|日)"
     rf"|(?<![A-Za-z0-9_])(?:past|last|recent)\s+(?P<en>{_E})\s+(?P<eu>years?|months?|weeks?|days?)(?![A-Za-z0-9_])",
@@ -72,30 +73,31 @@ _OFFSETS = {
     for offset in (0, -1)
 }
 _OFFSETS.update({"year_-2": ("year", -2), "day_-2": ("day", -2)})
-_PERIODS = read_names(
-    "period",
-    _OFFSETS,
-    "names",
-    "anchored",
-    "to_date",
-    "year_part",
-    optional=True,
-)
+_PERIODS = {
+    kind: {word_key(word): values for word, values in names.items()}
+    for kind, names in read_names(
+        "period",
+        _OFFSETS,
+        "names",
+        "anchored",
+        "to_date",
+        "year_part",
+    ).items()
+}
 _CALENDAR = {
     word: _OFFSETS[value]
     for names in _PERIODS.values()
     for word, (value,) in names.items()
 }
-_TO_DATE_NAMES = "|".join(map(re.escape, _PERIODS["to_date"])) or "(?!)"
 _TO_DATE = re.compile(
-    rf"(?P<zh>{_TO_DATE_NAMES})(?:截至今天|至今)"
+    rf"(?P<zh>{one_of(_PERIODS['to_date'])})(?:截至今天|至今)"
     r"|(?<![A-Za-z0-9_])(?P<en>year|month|week)[ -]to[ -]date(?![A-Za-z0-9_])",
     re.I,
 )
 _NAMED_RE = re.compile(
     "|".join(
         r"(?<![A-Za-z0-9_])" + re.escape(k) + r"(?![A-Za-z0-9_])"
-        if k.isascii()
+        if k[0].isascii()
         else re.escape(k)
         for k in sorted(_CALENDAR, key=len, reverse=True)
     )
@@ -128,7 +130,7 @@ _UNITS = {
 def _count(match: re.Match[str]):
     if match["zh"]:
         return number(match["zh"])
-    value = match["en"].lower()
+    value = word_key(match["en"])
     return _EN_NUMBERS[value] if value in _EN_NUMBERS else int(value)
 
 
@@ -144,16 +146,20 @@ def literal_spec(text: str):
         )
         return "rolling", unit, _count(match)
     if match := _TO_DATE.fullmatch(text):
-        unit = (
-            _CALENDAR[match["zh"]][0] if match["zh"] else match["en"].lower()
-        )
+        if match["zh"]:
+            pair = _CALENDAR.get(word_key(match["zh"]))
+            if pair is None:
+                raise ValueError("unsupported relative phrase")
+            unit = pair[0]
+        else:
+            unit = match["en"].lower()
         return "to_date", unit, 0
     if match := _YEARS_AGO.fullmatch(text):
         return "calendar", "year", -_count(match)
     offset = fiscal_year_offset(text)
     if offset is not None:
         return "calendar", "year", offset
-    pair = _CALENDAR.get(text.lower())
+    pair = _CALENDAR.get(word_key(text))
     if pair:
         return "calendar", *pair
     raise ValueError("unsupported relative phrase")
@@ -182,9 +188,9 @@ def relative_spans(query: str):
         (_NAMED_RE, unquoted),
     ):
         for match in _coverage_matches(pattern, source):
-            if match[0] in _PERIODS["anchored"] and _has_civil_anchor(
-                query, match
-            ):
+            if word_key(match[0]) in _PERIODS[
+                "anchored"
+            ] and _has_civil_anchor(query, match):
                 continue
             characters = range(*match.span())
             if read.isdisjoint(characters):

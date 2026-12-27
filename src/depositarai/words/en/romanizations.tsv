@@ -1,3 +1,7 @@
+# Place spellings for searches. Separate the area code, suffix and names
+# with tabs. Use - for no suffix and | between names. Without this file,
+# these spellings identify no area.
+
 # Reviewed query spellings. Area codes and Chinese names from the Ministry
 # of the Interior, Department of Land Administration, Taiwan place names
 # (administrative areas, 2026), Open Government Data License 1.0.

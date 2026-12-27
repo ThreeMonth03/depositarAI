@@ -1,3 +1,5 @@
+# An archive request under [notice] leaves the format open.
+# Without this file, these phrases give no archive notice.
 [notice]
 names = ["archive file"]
 match = "Find archive files"

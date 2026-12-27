@@ -143,8 +143,10 @@ def _format_mentions(query: str, suffix_spans: Sequence[tuple[int, int]]):
         active = stated_formats(clause) if quoted else stated
         for match in FORMAT_WORD.finditer(clause):
             values = format_word_values(match[0])
-            if set(values) <= active and _stands_alone(
-                match.start(), match[0], quoted
+            if (
+                values
+                and set(values) <= active
+                and _stands_alone(match.start(), match[0], quoted)
             ):
                 yield (
                     (offset + match.start(), offset + match.end()),

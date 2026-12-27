@@ -4,10 +4,10 @@ import re
 import unicodedata
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any
 
 from depositarai.api.shared.stages import current_trace, first_dataset_rank
+from depositarai.catalog.names import WORDS, word_lines
 from depositarai.catalog.query import HAN
 from depositarai.catalog.resources import split_column
 from depositarai.catalog.search_terms import (
@@ -230,9 +230,9 @@ _CODE = re.compile(r"[A-Z]{2,3}")
 
 # The words that the index leaves out, too.
 _STOPWORDS = frozenset(
-    (Path(__file__).parents[2] / "words/en/stopwords.txt")
-    .read_text(encoding="utf-8")
-    .splitlines()
+    word
+    for path in WORDS.glob("en/stopwords.txt")
+    for _, word in word_lines(path)
 )
 
 

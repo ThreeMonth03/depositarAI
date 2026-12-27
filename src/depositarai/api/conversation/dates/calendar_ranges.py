@@ -3,7 +3,7 @@
 import re
 from collections.abc import Sequence
 
-from depositarai.catalog.names import read_names
+from depositarai.catalog.names import one_of, read_names, word_key
 from depositarai.conditions.predicates import date_bounds
 
 from .calendar_cache import _memoize_for_turn
@@ -188,16 +188,13 @@ def coverage_bound(before: str, after: str):
 
 
 _ENGLISH_MONTHS = {
-    name.casefold(): int(value)
+    word_key(name): int(value)
     for name, (value,) in read_names(
-        "month", {str(n) for n in range(1, 13)}, optional=True
+        "month",
+        {str(n) for n in range(1, 13)},
     )["names"].items()
 }
-_MONTH_WORD = (
-    r"(?<![a-z])(?:"
-    + ("|".join(map(re.escape, _ENGLISH_MONTHS)) or "(?!)")
-    + r")(?![a-z])"
-)
+_MONTH_WORD = rf"(?<![a-z]){one_of(_ENGLISH_MONTHS)}(?![a-z])"
 _MONTH_YEAR = r"[0-9]{4}(?![0-9])"
 _ENGLISH_MONTH_RANGE = re.compile(
     rf"(?P<first>{_MONTH_WORD})(?:\s+(?P<first_year>{_MONTH_YEAR}))?\s*"
@@ -206,6 +203,8 @@ _ENGLISH_MONTH_RANGE = re.compile(
     r"(?!\s+[0-9])",
     re.I,
 )
+# Without an installed name, "January 2020" reads like "Foobar 2020".
+# A topic word beside a year cannot tell us that a month file is missing.
 _ENGLISH_MONTH_DATE = re.compile(
     rf"(?P<month>{_MONTH_WORD})\s+(?P<year>{_MONTH_YEAR})", re.I
 )
@@ -233,8 +232,18 @@ _OPEN_ENGLISH_MONTH = re.compile(
 )
 
 
+def _month_matches(pattern: re.Pattern[str], query: str):
+    for match in pattern.finditer(query):
+        if all(
+            word_key(word) in _ENGLISH_MONTHS
+            for word in match.groups()
+            if word and not word.rstrip(",").isdecimal()
+        ):
+            yield match
+
+
 def _english_month_value(month: str, year: str):
-    return f"{year}-{_ENGLISH_MONTHS[month.lower()]:02d}"
+    return f"{year}-{_ENGLISH_MONTHS[word_key(month)]:02d}"
 
 
 def _english_day_value(match: re.Match[str]):
@@ -248,13 +257,13 @@ def _english_day_value(match: re.Match[str]):
 def english_date_mentions(query: str):
     """Read English month/day dates without replacing their written spans."""
     used = []
-    for match in _ENGLISH_DAY_DATE.finditer(query):
+    for match in _month_matches(_ENGLISH_DAY_DATE, query):
         yield match.span(), _english_day_value(match)
         used.append(match.span())
-    for match in _ENGLISH_MONTH_RANGE.finditer(query):
+    for match in _month_matches(_ENGLISH_MONTH_RANGE, query):
         yield from _english_range_mentions(match, used)
         used.append(match.span())
-    for match in _ENGLISH_MONTH_DATE.finditer(query):
+    for match in _month_matches(_ENGLISH_MONTH_DATE, query):
         if not _within_any(match.start(), used):
             yield match.span(), _english_month_value(*match.groups())
 
@@ -281,7 +290,11 @@ def _within_any(position: int, spans: Sequence[tuple[int, int]]):
 
 def _english_mixed_endpoint(text: str):
     parts = text.split()
-    return _english_month_value(*parts) if len(parts) == 2 else f"{text}年"
+    if len(parts) == 1:
+        return f"{text}年"
+    if word_key(parts[0]) in _ENGLISH_MONTHS:
+        return _english_month_value(*parts)
+    return None
 
 
 @_memoize_for_turn
@@ -290,13 +303,13 @@ def english_month_text(query: str) -> tuple[str, tuple[str, str] | None]:
     unquoted = _ENGLISH_DATE_QUOTES.sub(
         lambda match: " " * len(match[0]), without_titles(query)
     )
-    if days := list(_ENGLISH_DAY_DATE.finditer(unquoted)):
+    if days := list(_month_matches(_ENGLISH_DAY_DATE, unquoted)):
         for match in reversed(days):
             literal = _english_day_value(match)
             query = query[: match.start()] + literal + query[match.end() :]
         return english_month_text(query)
     edits, ranges = [], []
-    for match in _ENGLISH_MONTH_RANGE.finditer(unquoted):
+    for match in _month_matches(_ENGLISH_MONTH_RANGE, unquoted):
         first = match["first_year"] or match["last_year"]
         last = match["last_year"] or first
         if first:
@@ -305,7 +318,7 @@ def english_month_text(query: str) -> tuple[str, tuple[str, str] | None]:
             edits.append((*match.span(), f"{low} 到 {high}"))
             ranges.append((low, high))
     edits.extend(_english_mixed_edits(unquoted))
-    for match in _ENGLISH_MONTH_DATE.finditer(unquoted):
+    for match in _month_matches(_ENGLISH_MONTH_DATE, unquoted):
         if not any(start <= match.start() < end for start, end, _ in edits):
             edits.append(
                 (*match.span(), _english_month_value(*match.groups()))
@@ -330,6 +343,8 @@ def _english_mixed_edits(text: str):
     for match in _ENGLISH_MIXED_RANGE.finditer(text):
         first, last = match.groups()
         low, high = map(_english_mixed_endpoint, (first, last))
+        if not low or not high:
+            continue
         mixed = first.isdigit() != last.isdigit()
         before, after = text[: match.start()], text[match.end() :]
         if (

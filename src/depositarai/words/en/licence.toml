@@ -1,3 +1,6 @@
+# A key names a licence or a quoted group of acceptable licences.
+# [notice] marks a request without a filter. Without this file,
+# these phrases set no licence filter or notice.
 [open]
 names = [
     "use commercially",

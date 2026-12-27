@@ -1,6 +1,7 @@
 """Infer administrative areas from evidence in public catalog text."""
 
 import re
+import unicodedata
 from collections.abc import Iterable, Mapping, Sequence
 from functools import lru_cache
 from itertools import chain, takewhile
@@ -374,17 +375,35 @@ def infer_county(title: str, notes: str, labels: Iterable[str]):
 
 
 PLACE_NAMES = read_names(
-    "place", {"notice"}, "names", "island", "mainland", optional=True
+    "place",
+    {"places"},
+    "names",
+    "island",
+    "main_island",
 )
-COUNTY_NAMES = read_names(
-    "county",
-    {"notice", *(code for code in areas() if len(code) == 5)},
-    optional=True,
-)["names"]
+
+
+def county_key(word: str):
+    word = unicodedata.normalize("NFKC", word)
+    return "".join(word.casefold().replace("台", "臺").split())
+
+
+COUNTY_SOURCES: dict[str, tuple[tuple[str, ...], str]] = {}
+
+
+def _county_names_from(pattern: str):
+    return read_names(
+        pattern,
+        {"notice", *(code for code in areas() if len(code) == 5)},
+        key=county_key,
+        seen=COUNTY_SOURCES if pattern == "county" else None,
+    )["names"]
+
+
+COUNTY_NAMES = _county_names_from("county")
+ENGLISH_COUNTIES = _county_names_from("en/county")
 _COUNTIES = {
-    "".join(name.casefold().split()): codes
-    for name, codes in COUNTY_NAMES.items()
-    if codes
+    county_key(name): codes for name, codes in COUNTY_NAMES.items() if codes
 }
 
 
@@ -491,7 +510,7 @@ def is_place_name(word: str):
 
 def lookup_query_place(word: str):
     """Resolve a complete location phrase and preserve ambiguous candidates."""
-    word = "".join(word.casefold().replace("台", "臺").split())
+    word = county_key(word)
     if word.startswith("臺灣") and len(word) > 2:
         word = word[2:]
     return tuple(

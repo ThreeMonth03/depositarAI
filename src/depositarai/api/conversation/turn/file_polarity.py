@@ -15,7 +15,6 @@ from depositarai.api.conversation.format_wording import (
     split_clauses,
 )
 from depositarai.api.conversation.wire.file_edits import format_word_values
-from depositarai.catalog.names import one_of, read_names
 
 from .wording import (
     ALL_OF_IT,
@@ -25,17 +24,6 @@ from .wording import (
     same_clause,
 )
 
-# A folder can give a literal marker directly beside a file value.
-# The existing grammar still owns lists, concessions and withdrawals.
-_MARKERS = read_names(
-    "exclusion", {"exclude"}, "prefix", "suffix", optional=True
-)
-_PREFIX = one_of(_MARKERS["prefix"]) + "|" if _MARKERS["prefix"] else ""
-_SUFFIX = (
-    rf"{one_of(_MARKERS['suffix'])}(?=\s*(?:$|{DATE_CLAUSE.pattern}))|"
-    if _MARKERS["suffix"]
-    else ""
-)
 _NEGATIVE = (
     r"\b(?:except(?:\s+for)?|other\s+than|rather\s+than|minus|without|"
     r"excluding|exclude|omit|skip|no|neither|nor|anything but|leave out|"
@@ -63,7 +51,7 @@ _WITHDRAW = (
     r"(?:不(?:要|用|必)|別|别)\s*再?\s*排除|免排除|別再限制[為为]|[刪删](?:除|掉)"
 )
 _LEAD = re.compile(
-    rf"(?:(?P<withdraw>{_WITHDRAW})|(?P<negative>{_PREFIX}{_NEGATIVE})|"
+    rf"(?:(?P<withdraw>{_WITHDRAW})|(?P<negative>{_NEGATIVE})|"
     r"(?P<ambiguous>\b(?:trade|clear)\b))"
     r"\s*(?:(?:the|my|any|all|of|against|on|for|to|only|files?|formats?|"
     rf"extensions?|suffixes?|{_RESTRICTION_EN})\s+|"
@@ -94,7 +82,7 @@ _TAIL = re.compile(
     rf"(?:的\s*)?(?:(?:[檔档]案|文件)?格式\s*)?"
     rf"(?:[篩筛][選选]|{_RESTRICTION_ZH})?\s*(?:[請请]\s*)?"
     rf"(?:{_WITHDRAW_CHINESE}|不要了|不用了))|"
-    rf"(?P<negative>{_SUFFIX}"
+    r"(?P<negative>"
     r"\b(?:(?:is|are|to\s+be)\s+)?"
     r"(?:not\s+(?:needed|wanted|included)|excluded|left\s+out|omitted|out)\b|"
     r"(?:isn|aren)[’']t\s+(?:needed|wanted)\b|"
@@ -144,7 +132,7 @@ _REJECTS = (
 )
 # Any word that could reject a value, also where no rule above reads it.
 _REFUSAL = re.compile(
-    rf"{_PREFIX}{_SUFFIX}{_REJECTS}"
+    rf"{_REJECTS}"
     r"|[不別别非無无沒没毋免棄弃除排略跳避扣少外厭厌討讨]|n[’']t\b"
     r"|\b(?:no[nrt]?|never|none|nothing|neither|without|except|minus|\w*less"
     r"|outside|instead|rather|other|apart|(?:hat|stop|dislik|unwant)\w*)\b",

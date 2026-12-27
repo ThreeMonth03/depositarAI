@@ -1,3 +1,5 @@
+# Keys 1 to 5 name result positions. The first four also name quarters
+# and the first two name halves. Without this file, these words give no rank.
 [1]
 names = ["first"]
 match = "Show the first result"

@@ -1,3 +1,6 @@
+# A key gives the unit and offset from the current period, such as year_-1.
+# year_part takes a month or quarter. anchored needs a date. to_date can
+# end today. Without this file, these phrases give no relative period.
 [year_0]
 year_part = ["this year"]
 names = ["this calendar year"]

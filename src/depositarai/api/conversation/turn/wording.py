@@ -31,6 +31,7 @@ from depositarai.api.conversation.format_wording import (
     _FORMAT_SCOPE,
     _KEEP_FILE_GROUP,
     _PREVIOUS_GROUP,
+    _PROGRAMS,
     _TIME_SCOPE,
     FORMAT_WORD,
     _mask_spans,
@@ -45,12 +46,14 @@ from depositarai.api.conversation.wire.file_edits import (
 from depositarai.catalog.choices import CHOICES, CatalogField
 from depositarai.catalog.names import language_names, one_of, read_names
 from depositarai.catalog.policy import INFERRED_LANGUAGES
+from depositarai.catalog.search_terms import word_edges
 
 from .operands import Operand
 
 _MONTH_NUMBER = r"(?:1[0-2]|[1-9]|十[一二]?|[一二三四五六七八九])"
 THAT_YEAR = r"(?:同一?|那一?|[該该當当])年度?\s*的?\s*"
 OF_THAT_YEAR = r"\s+of\s+(?:that|the(?:\s+same)?)\s+year\b"
+_HALVES = one_of(word for word, rank in cues._ORDINALS.items() if rank <= 2)
 # A part of a year that takes its year from the search in force.
 YEARLESS = re.compile(
     rf"(?:{THAT_YEAR}|(?<![\d年]))"
@@ -58,14 +61,11 @@ YEARLESS = re.compile(
     rf"{_MONTH_NUMBER}\s*月"
     rf"|(?:{THAT_YEAR})?{YEAR_PART.pattern}(?:{OF_THAT_YEAR})?"
     rf"|(?!may\s+(?!to\b|through\b|until\b|of\b)\w){_MONTH_WORD}(?:{OF_THAT_YEAR})?"
-    rf"|(?:the\s+)?(?P<english_half>first|second)\s+half{OF_THAT_YEAR}",
+    rf"|(?:the\s+)?(?P<english_half>{_HALVES})\s+half{OF_THAT_YEAR}",
     re.I,
 )
 _WITHIN = r"\s*(?:以?[內内]|[間间]?以?[來来])"
-_YEAR_NAMES = (
-    "|".join(map(re.escape, _PERIODS["year_part"])).replace(r"\ ", r"\s+")
-    or "(?!)"
-)
+_YEAR_NAMES = one_of(_PERIODS["year_part"]).replace(r"\ ", r"\s+")
 _NAMED_YEAR = rf"(?:{_YEAR_NAMES}|(?:1[6-9]|20)\d\d)"
 _PAST = (
     r"\b(?:past|last|previous|preceding|prior|trailing|within)\s+(?:the\s+)?"
@@ -241,51 +241,37 @@ BACK_LINK = re.compile(
     r"|\bback(?:wards?)?\s+(?:to|through|until)\b)[^\d.;。；]{0,8}",
     re.I,
 )
-_EXCEL = (
-    "|".join(
-        re.escape(word)
-        for word, values in FORMAT_WORDS["office"].items()
-        if values == ("XLSX",)
-    )
-    or "(?!)"
+_EXCEL = one_of(
+    word
+    for word, values in FORMAT_WORDS["office"].items()
+    if values == ("XLSX",)
 )
-_SHEETS = (
-    "|".join(
-        re.escape(word)
-        for word in FORMAT_WORDS["spreadsheet"]
-        if not word.isascii()
-    )
-    or "(?!)"
+_SHEETS = one_of(
+    word for word in FORMAT_WORDS["spreadsheet"] if not word.isascii()
 )
-_PROGRAMS = read_names("program", {"notice"}, optional=True)["names"]
-_PROGRAM = "|".join(map(re.escape, _PROGRAMS)).replace(r"\ ", r"\s+") or "(?!)"
+_PROGRAM = one_of(_PROGRAMS).replace(r"\ ", r"\s+")
 _TOOL = re.compile(
     rf"(?<![a-z0-9.])(?:(?P<excel>{_EXCEL})"
     rf"(?:\s*的?\s*(?:{_SHEETS}))?|{_PROGRAM})(?![a-z0-9])",
     re.I,
 )
 # Names for several counties that match no catalog region.
-_INFORMAL = read_names(
-    "informal", {"notice"}, "names", "english", optional=True
-)
-_INFORMAL_EN = (
+_INFORMAL = (
     "|".join(
-        re.escape(name).replace(
-            r"\ ", r"[-\s]+" if name.startswith("mid") else r"\s+"
+        word_edges(name, re.escape(name).replace(r"\ ", r"[-\s]+"))
+        for name in sorted(
+            read_names("informal", {"notice"})["names"], key=len, reverse=True
         )
-        for name in _INFORMAL["english"]
     )
     or "(?!)"
 )
 INFORMAL_REGION = re.compile(
-    rf"{one_of(_INFORMAL['names'])}"
+    rf"(?:{_INFORMAL})"
     r"(?!溪|大[圳橋桥學学]|[藥药縱纵])(?:地[區区]|平原|生活圈)?"
-    rf"|\b(?:{_INFORMAL_EN})\b"
     r"|\b(?:north|south|east|west|central|mid)(?:ern)?[-\s]+"
     r"(?:region|area|part|side|coast|half|counties|cities)\b(?!\s+of\b)",
     re.I,
 )
-
 
 _CANCEL = r"取消|清除|移除|解除|去掉|拿掉"
 _LIMIT = (
@@ -466,31 +452,20 @@ _LANGUAGE_NAMES = {
 }
 _LANGUAGE_CODES = {
     code: re.compile(
-        "|".join(
-            re.escape(word)
-            for word, values in _LANGUAGE_NAMES.items()
-            if values == (code,)
-        )
-        or "(?!)",
+        one_of(w for w, codes in _LANGUAGE_NAMES.items() if codes == (code,)),
         re.I,
     )
     for code in INFERRED_LANGUAGES
 }
-_PREFIX = "|".join(map(re.escape, LANGUAGES["prefix"])) or "(?!)"
-_WRITING = "|".join(map(re.escape, LANGUAGES["writing"])) or "(?!)"
-_LABEL = "|".join(map(re.escape, LANGUAGES["label"])) or "(?!)"
-_HAN_LANGUAGES = (
-    "|".join(
-        re.escape(word)
-        for word in _LANGUAGE_NAMES
-        if not word.isascii() and word not in LANGUAGES["standalone"]
-    )
-    or "(?!)"
+_PREFIX = one_of(LANGUAGES["prefix"])
+_WRITING = one_of(LANGUAGES["writing"])
+_LABEL = one_of(LANGUAGES["label"])
+_HAN_LANGUAGES = one_of(
+    word
+    for word in _LANGUAGE_NAMES
+    if not word.isascii() and word not in LANGUAGES["standalone"]
 )
-_EN_LANGUAGES = (
-    "|".join(re.escape(word) for word in _LANGUAGE_NAMES if word.isascii())
-    or "(?!)"
-)
+_EN_LANGUAGES = one_of(filter(str.isascii, _LANGUAGE_NAMES))
 _LANGUAGE_CONDITION = re.compile(
     rf"({_HAN_LANGUAGES})(?:版本?)?的?\s*"
     r"(?:資料集|资料集|資料|资料|數據|数据)"

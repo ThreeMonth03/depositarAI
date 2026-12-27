@@ -19,7 +19,7 @@ from depositarai.api.conversation.dates.calendar_ranges import (
     english_month_text,
 )
 from depositarai.catalog.formats import EXTENSION_FORMATS
-from depositarai.catalog.names import one_of, read_names
+from depositarai.catalog.names import one_of, read_names, word_key
 from depositarai.catalog.regions import COUNTY_NAMES, PLACE_NAMES
 from depositarai.catalog.search_terms import literal_text
 from depositarai.conditions.query import CHINESE_REGIONS, FORMATS
@@ -123,24 +123,25 @@ _FILE_ROWS = re.compile(
 _EXTENSION = "(?:" + "|".join(EXTENSION_FORMATS) + ")(?![a-z0-9])"
 # One result by position (第二筆, 前三筆, 第2個結果, the second result) or one
 # file by name. 這份 or this data alone can still name a searchable subject.
+_ORDINALS = {
+    word_key(word): int(value)
+    for word, (value,) in read_names(
+        "ordinal",
+        {"1", "2", "3", "4", "5"},
+    )["names"].items()
+}
+_ORDINAL_WORD = one_of(_ORDINALS)
 _SHOWN_RESULT = re.compile(
     rf"(?:第|前)\s*{NUMBER_WORD}\s*筆"
     rf"|第\s*{NUMBER_WORD}\s*(?:個|个|份|項|项)\s*"
     rf"(?:結果|结果|資料集|资料集|資料|资料|檔案|档案|資源|资源|{_EXTENSION})"
-    r"|\b(?:first|second|third|fourth|fifth|last|[1-9](?:st|nd|rd|th))\s+"
+    rf"|\b(?:{_ORDINAL_WORD}|last|[1-9](?:st|nd|rd|th))\s+"
     r"(?:result|dataset|file|record|csv|json)s?\b"
     r"|\b(?:result|dataset|record)\s*(?:#|no\.)?\s*[1-9]\b"
     rf"|[\w-]+\.{_EXTENSION}",
     re.IGNORECASE,
 )
 _RESULT = r"(?:result|dataset|record|card)\b"
-_ORDINALS = {
-    word.casefold(): int(value)
-    for word, (value,) in read_names(
-        "ordinal", {"1", "2", "3", "4", "5"}, optional=True
-    )["names"].items()
-}
-_ORDINAL_WORD = "|".join(map(re.escape, _ORDINALS)) or "(?!)"
 # The position of one dataset. 第一個檔案 is a file of a dataset instead.
 _RESULT_RANK = re.compile(
     rf"第\s*(?P<han>{NUMBER_WORD})\s*"
@@ -251,21 +252,16 @@ _DOMESTIC = (
     *(word.replace("臺", "台") for word in PLACE_NAMES["island"]),
 )
 _KNOWN_PLACE = (
-    rf"{CHINESE_REGIONS}|{one_of(PLACE_NAMES['mainland'])}|"
+    rf"{CHINESE_REGIONS}|{one_of(PLACE_NAMES['main_island'])}|"
     rf"{one_of(_DOMESTIC)}(?:市|縣|县)?"
 )
 _PLACE = (
     _KNOWN_PLACE
     + r"|[\u4e00-\u9fff]{2}(?:市|縣|县|鄉|乡|鎮|镇|區|区|島|岛|省|州)"
 )
-_COUNTY_WORDS = (
-    "|".join(
-        re.escape(name).replace(r"\ ", r"\s+")
-        for name in COUNTY_NAMES
-        if not name.endswith((" City", " County"))
-    )
-    or "(?!)"
-)
+_COUNTY_WORDS = one_of(
+    name for name in COUNTY_NAMES if not name.endswith((" City", " County"))
+).replace(r"\ ", r"\s+")
 _ENGLISH_PLACE = re.compile(
     rf"(?:\b(?:{_COUNTY_WORDS})(?:\s+(?:city|county))?\b"
     rf"|{ROMANIZATIONS})",
@@ -617,12 +613,12 @@ def stated_rank(text: str):
     text = _without_quoted_text(text)
     try:
         ranks = {
-            _ORDINALS[match["word"].casefold()]
+            _ORDINALS[word_key(match["word"])]
             if match["word"]
             else number(match["han"] or match["nth"] or match["number"])
             for match in _RESULT_RANK.finditer(text)
         }
-    except ValueError:  # 第二十十筆 is no number.
+    except (KeyError, ValueError):  # Unknown word or invalid numeral.
         return None
     plain = list(_PLAIN_RANK.finditer(text))
     if ranks:

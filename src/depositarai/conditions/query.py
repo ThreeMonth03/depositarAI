@@ -9,7 +9,7 @@ from collections.abc import Collection, Mapping
 from functools import partial
 from typing import Any, Literal, get_args
 
-from depositarai.catalog.names import one_of, read_names
+from depositarai.catalog.names import one_of, read_names, word_key
 from depositarai.conditions.predicates import FORMATS as INDEX_FORMATS
 from depositarai.conditions.predicates import FormatName as IndexFormatName
 from depositarai.conditions.predicates import (
@@ -92,6 +92,18 @@ MAP_AREA = (
     r"(?:county:[0-9]{5}(?:[0-9]{3})?"
     rf"|bbox:{_BOX_COORD}(?:,{_BOX_COORD}){{3}})"
 )
+_SIMPLIFIED_REGION = str.maketrans("灣東離島兩縣馬區", "湾东离岛两县马区")
+
+
+def _region_key(word: str):
+    return (
+        word_key(word)
+        .replace(" ", "")
+        .replace("臺", "台")
+        .translate(_SIMPLIFIED_REGION)
+    )
+
+
 REGION_NAMES = read_names(
     "region",
     {
@@ -110,9 +122,8 @@ REGION_NAMES = read_names(
     "names",
     "direction",
     "island",
-    optional=True,
+    key=_region_key,
 )
-_SIMPLIFIED_REGION = str.maketrans("灣東離島兩縣馬區", "湾东离岛两县马区")
 REGION_ALIASES = {
     spelling: region
     for name, (region,) in REGION_NAMES["names"].items()

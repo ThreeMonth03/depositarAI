@@ -30,4 +30,12 @@ def test_the_cards_and_the_index_leave_out_the_same_words():
     root = repository_root()
     index = root / "deploy/config/opensearch/dictionary/en/stopwords.txt"
     cards = root / "src/depositarai/words/en/stopwords.txt"
-    assert cards.read_bytes() == index.read_bytes()
+
+    def words(path):
+        return [
+            line
+            for line in path.read_text().splitlines()
+            if line and not line.startswith("#")
+        ]
+
+    assert words(cards) == words(index)

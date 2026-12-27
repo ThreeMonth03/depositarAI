@@ -6,11 +6,9 @@
 !src/depositarai/limits.json
 !src/depositarai/flow.yaml
 !src/depositarai/site.json
-!src/depositarai/words/en/*.toml
-!src/depositarai/words/en/*.txt
-!src/depositarai/words/en/*.tsv
-!src/depositarai/words/zh-TW/*.toml
-!src/depositarai/words/zh-TW/*.txt
+!src/depositarai/words/*/*.toml
+!src/depositarai/words/*/*.txt
+!src/depositarai/words/*/*.tsv
 !src/depositarai/api/*.py
 !src/depositarai/api/conversation/*.py
 !src/depositarai/api/conversation/agents/*.py

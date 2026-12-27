@@ -89,13 +89,17 @@ def _topic_pattern(topic: str, *, exact: bool = False):
     elif re.fullmatch("[a-z]+", topic):
         pattern = _number(topic)
     pattern = re.sub("['’]", "['’]", pattern)
-    # A Han character can sit directly beside a Latin word.
+    return re.compile(word_edges(topic, pattern))
+
+
+def word_edges(topic: str, pattern: str):
+    """A Han character can sit directly beside a Latin word."""
     word = rf"[^\W{HAN.pattern[1:-1]}]"
     if re.match(word, topic):
         pattern = f"(?<!{word})" + pattern
     if re.search(f"{word}$", topic):
         pattern += f"(?!{word})"
-    return re.compile(pattern)
+    return pattern
 
 
 def phrase_pattern(phrase: str):

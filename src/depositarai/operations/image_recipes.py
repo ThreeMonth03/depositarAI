@@ -30,7 +30,7 @@ ANUBIS_IMAGE = (
 # One named file, or "*.type" for the files of one type in one directory. Only
 # the exclusion of test files covers every directory.
 CONTEXT_RULE = re.compile(
-    r"!?(?:(?!\.\.?/)[.a-zA-Z0-9_-]+/)+"
+    r"!?(?:src/depositarai/words/\*/|(?:(?!\.\.?/)[.a-zA-Z0-9_-]+/)+)"
     r"(?:(?!\.\.?$)[.a-zA-Z0-9_-]+|\*(?:\.[a-zA-Z0-9_-]+)+)"
     r"|\*\*/(?:test_\*\.py|\*\.(?:spec|test)\.\*)"
 )
@@ -163,7 +163,15 @@ def _context_files(rules: Sequence[tuple[bool, str]], tracked: Sequence[str]):
     selected = set()
     for admitted, pattern in rules:
         directory, _, name = pattern.rpartition("/")
-        directories = names if directory == "**" else (directory,)
+        directories = (directory,)
+        if directory == "**":
+            directories = names
+        elif directory == "src/depositarai/words/*":
+            directories = (
+                parent
+                for parent in names
+                if parent.rpartition("/")[0] == "src/depositarai/words"
+            )
         matched = {
             parent + "/" + candidate
             for parent in directories

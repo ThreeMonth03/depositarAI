@@ -12,7 +12,7 @@ from depositarai.api.retrieval.schemas import (
 )
 from depositarai.api.shared.schemas import StrictModel
 from depositarai.catalog.formats import MAX_EXTENSION_CHARS, literal_extension
-from depositarai.catalog.names import format_names
+from depositarai.catalog.names import format_key, format_names
 from depositarai.conditions.query import (
     FORMATS,
     FormatName,
@@ -20,9 +20,12 @@ from depositarai.conditions.query import (
 
 MAX_FORMAT_VALUES = 4
 
-FORMAT_WORDS = format_names(FORMATS)
+FORMAT_WORDS = {
+    kind: {format_key(word): values for word, values in names.items()}
+    for kind, names in format_names(FORMATS).items()
+}
 FORMAT_ALIASES = {
-    word.upper(): values[0]
+    word: values[0]
     for kind in ("bare", "names", "office", "literal")
     for word, values in FORMAT_WORDS[kind].items()
 }
@@ -32,25 +35,27 @@ FORMAT_SPECIFIER = re.compile(
     r"[\s,:：]*",
     re.I,
 )
-_FORMAT_NAME_SPACING = re.compile(r"[-\s]+")
 
 
 def format_word_values(word: str) -> tuple[str, ...]:
     """Map a matched format word to its canonical values."""
-    word = _FORMAT_NAME_SPACING.sub(" ", word.upper())
+    word = format_key(word)
     singular = word.removesuffix("S")
     if singular in FORMAT_WORDS["spreadsheet"]:
         return FORMAT_WORDS["spreadsheet"][singular]
-    editable = singular.replace(" 文件", "文件")
-    if editable in FORMAT_WORDS["editable"]:
-        return FORMAT_WORDS["editable"][editable]
+    if singular in FORMAT_WORDS["editable"]:
+        return FORMAT_WORDS["editable"][singular]
     if (
         word.endswith("S")
         and word not in FORMATS
         and (word[:-1] in FORMATS or word[:-1] in FORMAT_ALIASES)
     ):
         word = word[:-1]
-    return (FORMAT_ALIASES.get(word, word),)
+    if word in FORMAT_ALIASES:
+        return (FORMAT_ALIASES[word],)
+    if word in FORMATS or word in FORMAT_WORDS["mixed"]:
+        return (word,)
+    return ()
 
 
 def specifies_spreadsheet(family: set[str], member: set[str]):

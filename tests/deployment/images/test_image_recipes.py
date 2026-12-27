@@ -264,3 +264,21 @@ def test_a_base_can_change_its_digest_but_not_its_repository(changed_web):
                 digest, "fixture" + digest[digest.index(":") :]
             )
         )
+
+
+def test_word_files_reach_their_readers(monkeypatch):
+    root = "src/depositarai/words/"
+    _track(monkeypatch, root + "ja/format.toml", root + "ja/month.toml")
+    words = {
+        path for path in image_recipes.tracked_files() if path.startswith(root)
+    }
+    recipes = image_recipes.reviewed_recipes()
+    assert words <= recipes["conversation-api"]["inputs"], (
+        "deploy/docker/api/Dockerfile.dockerignore"
+    )
+    assert words & recipes["web"]["inputs"] == {
+        path
+        for path in words
+        if path.rsplit("/", 1)[1]
+        in {"file_access.toml", "format.toml", "licence.toml"}
+    }, "deploy/docker/web/Dockerfile.dockerignore"

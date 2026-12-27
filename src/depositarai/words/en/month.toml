@@ -1,3 +1,5 @@
+# Keys 1 to 12 name months beside a year. Without this file, the year
+# can stand alone, as in Foobar 2020, unless another folder names the month.
 [1]
 names = ["january"]
 match = "Find water data for January 2020"

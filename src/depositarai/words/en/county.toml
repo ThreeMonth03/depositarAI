@@ -1,3 +1,6 @@
+# A name selects a county or city by its five-digit area code.
+# Quote several codes for ambiguity. [notice] names a place without a filter.
+# Without this file, these names and English ranking labels are unavailable.
 [09007]
 names = ["Matsu", "Lienchiang"]
 match = "Find data in Matsu"

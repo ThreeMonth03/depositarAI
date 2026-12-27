@@ -22,7 +22,7 @@ from depositarai.api.shared.config import Settings
 from depositarai.catalog import spatial
 from depositarai.catalog.errors import BundleError
 from depositarai.catalog.query import MAX_QUERY_CHARS, normalize_query
-from depositarai.catalog.regions import COUNTY_NAMES
+from depositarai.catalog.regions import ENGLISH_COUNTIES
 from depositarai.catalog.search_terms import literal_text, phrase_pattern
 from depositarai.conditions.query import is_area_preference
 from depositarai.eligibility import EligibilityError
@@ -30,7 +30,7 @@ from depositarai.eligibility import EligibilityError
 # English metadata names counties; a town has no settled English name.
 _ENGLISH_NAMES = {
     codes[0]: name
-    for name, codes in reversed(COUNTY_NAMES.items())
+    for name, codes in reversed(ENGLISH_COUNTIES.items())
     if len(codes) == 1
 }
 

@@ -5,18 +5,13 @@ from collections.abc import Mapping
 from datetime import date
 from typing import Any
 
-from depositarai.catalog.names import read_names
+from depositarai.catalog.names import one_of, read_names, word_key
 from depositarai.conditions.predicates import date_bounds
 
 _DIGITS = {c: i for i, c in enumerate("零一二三四五六七八九")}
 _DIGITS.update({"〇": 0, "○": 0, "兩": 2, "两": 2})
 _NUMBER = r"(?:[0-9]{1,4}|[零〇○一二三四五六七八九十百千兩两元]{1,7})"
 NUMBER_WORD = r"[0-9一二兩两三四五六七八九十]+"
-_SERIES_TITLE = re.compile(
-    r"(?P<series>.+?)(?:[\s:：–—-]+|(?<=[\u3400-\u9fff]))"
-    r"(?:(?P<era>民國|民国|西元|公元)\s*)?"
-    r"(?P<year>[0-9]{2,4})\s*年(?:\s*(?P<month>[0-9]{1,2})\s*月)?"
-)
 # Inclusive civil bounds. Year precision intentionally accepts both era
 # names in a transition year.
 _JAPANESE_ERAS = {
@@ -26,40 +21,55 @@ _JAPANESE_ERAS = {
     "平成": (date(1989, 1, 8), date(2019, 4, 30)),
     "令和": (date(2019, 5, 1), date.max),
 }
-_ERAS = read_names("era", {"roc", "ce", *_JAPANESE_ERAS}, optional=True)
-_ERA_NAMES = {
-    word.casefold(): value for word, (value,) in _ERAS["names"].items()
-}
+
+
+def era_key(word: str):
+    return word_key(word).replace(".", "")
+
+
+_ERA_WORDS = read_names(
+    "era",
+    {"roc", "ce", *_JAPANESE_ERAS},
+    key=era_key,
+)["names"]
+_ERA_NAMES = {era_key(word): value for word, (value,) in _ERA_WORDS.items()}
 
 
 def _era_names(values: set[str]):
-    return (
-        "|".join(
-            re.escape(word).replace(r"\.", r"\.?")
-            for word, value in _ERA_NAMES.items()
-            if value in values
-        )
-        or "(?!)"
-    )
+    names = (word for word, (era,) in _ERA_WORDS.items() if era in values)
+    return one_of(names).replace(r"\.", r"\.?")
 
 
 _ROC = rf"(?:{_era_names({'roc'})})"
 _CE = rf"(?:{_era_names({'ce'})})"
 _JAPANESE = _era_names(set(_JAPANESE_ERAS))
 _ERA = rf"(?:{_ROC}|{_CE}|{_JAPANESE})"
+_SERIES_TITLE = re.compile(
+    r"(?P<series>.+?)(?:[\s:：–—-]+|(?<=[\u3400-\u9fff]))"
+    rf"(?:(?P<era>{_ROC}|{_CE})\s*)?"
+    r"(?P<year>[0-9]{2,4})\s*年(?:\s*(?P<month>[0-9]{1,2})\s*月)?",
+    re.I,
+)
+
+
+def _fiscal_key(word: str):
+    return word_key(word).replace(" ", "")
 
 
 _FISCAL_YEAR_OFFSETS = {
-    name: int(value)
+    _fiscal_key(name): int(value)
     for name, (value,) in read_names(
-        "fiscal", {"-1", "0", "1"}, optional=True
+        "fiscal",
+        {"-1", "0", "1"},
+        key=_fiscal_key,
     )["names"].items()
 }
 FISCAL_YEAR = re.compile(
     "|".join(
         r"\s*".join(map(re.escape, text)) for text in _FISCAL_YEAR_OFFSETS
     )
-    or "(?!)"
+    or "(?!)",
+    re.I,
 )
 
 
@@ -97,7 +107,7 @@ def _unit_number(value: str):
 
 def fiscal_year_offset(text: str):
     """Return the calendar-year offset of a whole fiscal-year phrase."""
-    return _FISCAL_YEAR_OFFSETS.get("".join(text.split()))
+    return _FISCAL_YEAR_OFFSETS.get(_fiscal_key(text))
 
 
 def _gregorian_year(year: int, era: str | None):
@@ -119,7 +129,7 @@ def series_title_period(title: str, roc_coverage: Mapping[str, Any] | None):
         return None
     year = int(match["year"])
     era = "roc" if len(match["year"]) < 4 else "ce"
-    if match["era"] and (match["era"] in {"民國", "民国"}) != (era == "roc"):
+    if match["era"] and _ERA_NAMES.get(era_key(match["era"])) != era:
         return None
     try:
         day = date(

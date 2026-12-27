@@ -1,4 +1,4 @@
-[notice]
+[places]
 names = [
     "臺北",
     "台北",
@@ -27,6 +27,6 @@ names = [
     "小琉球",
 ]
 island = ["臺灣", "馬祖", "綠島", "蘭嶼"]
-mainland = ["本島", "本岛"]
+main_island = ["本島", "本岛"]
 match = "找臺灣資料"
 miss = "找河川資料"

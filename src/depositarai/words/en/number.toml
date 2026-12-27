@@ -1,3 +1,5 @@
+# Keys 1 to 20 spell out numbers. Periods use 1 to 10 and summaries
+# use 2 to 20. Without this file, these words give no number.
 [1]
 names = ["one"]
 match = "Find data from the past one years"

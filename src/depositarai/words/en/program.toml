@@ -1,13 +1,16 @@
+# [notice] names programs without a format filter. file also recognizes
+# requests for that program's files. Without this file, these names
+# give no program notice.
 [notice]
 names = [
     "powerpoint",
     "spss",
     "stata",
-    "matlab",
     "arcgis",
     "qgis",
     "autocad",
     "google earth",
 ]
+file = ["matlab"]
 match = "Find Google Earth data"
 miss = "Find CSV data"

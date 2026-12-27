@@ -1,3 +1,6 @@
+# Keys are Taiwan region names. direction goes with Taiwan and island
+# with islands. names stand alone. Without this file, these names
+# give no region filter or notice.
 ["北部"]
 direction = ["north", "northern"]
 match = "Find rivers in northern Taiwan"

@@ -170,9 +170,7 @@ CHOICES = (
         from_question=("include",),
         aliases=("授權條款", "授权", "license"),
         examples=Text("可以商用、CC BY", "for commercial use, CC BY"),
-        words=read_names(
-            "licence", {*_LICENCE_LABELS, "notice"}, optional=True
-        )["names"],
+        words=read_names("licence", {*_LICENCE_LABELS, "notice"})["names"],
     ),
     Choice(
         "file_access",
@@ -194,9 +192,7 @@ CHOICES = (
         meaning="whether people can download its files",
         from_question=("include",),
         examples=Text("可以下載", "that I can download"),
-        words=read_names("file_access", _FILE_ACCESS_LABELS, optional=True)[
-            "names"
-        ],
+        words=read_names("file_access", _FILE_ACCESS_LABELS)["names"],
     ),
 )
 CATALOG_FIELDS = tuple(choice.name for choice in CHOICES)

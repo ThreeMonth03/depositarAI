@@ -1,3 +1,6 @@
+# An era before a year selects its calendar. Use [roc], [ce] or a Japanese
+# era name. Dots in an abbreviation are optional. Without this file,
+# these spellings give no era.
 [roc]
 names = ["R.O.C."]
 match = "Find R.O.C. 109年 data"

@@ -1,3 +1,6 @@
+# One word per line to omit when matching card labels to the search.
+# Without this file, the cards keep every word.
+
 # https://github.com/apache/lucene-solr/blob/master/lucene/analysis/common/src/java/org/apache/lucene/analysis/en/EnglishAnalyzer.java
 a
 an
