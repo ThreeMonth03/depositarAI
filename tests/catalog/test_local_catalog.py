@@ -9,6 +9,7 @@ import sqlite3
 import subprocess
 import sys
 from contextlib import closing
+from datetime import datetime
 from email.message import Message
 from http.client import IncompleteRead
 from io import BytesIO
@@ -803,7 +804,31 @@ def test_validator_failure_keeps_a_successful_download(
     assert not requests[1].has_header("If-none-match")
 
 
-def test_download_is_atomic_and_conditional(catalog, monkeypatch, tmp_path):
+@pytest.mark.parametrize(
+    ("status", "hint"),
+    [(403, "Stop.*operator"), (404, "Keep your copy.* /catalog tomorrow")],
+)
+def test_download_stops_on_refusal_or_missing_file(
+    catalog, monkeypatch, tmp_path, status, hint
+):
+    path = tmp_path / "catalog.sqlite"
+    old = path.read_bytes()
+    headers = Message()
+    headers["Retry-After"] = "30"
+
+    def refused(request, timeout):
+        raise HTTPError(request.full_url, status, "", headers, None)
+
+    monkeypatch.setattr(catalog["urllib"].request, "urlopen", refused)
+    with pytest.raises(ValueError, match=hint):
+        catalog["download"](SITE)
+    assert path.read_bytes() == old
+
+
+@pytest.mark.parametrize("retry_status", [429, 503])
+def test_download_is_atomic_and_conditional(
+    catalog, monkeypatch, tmp_path, retry_status
+):
     path = tmp_path / "catalog.sqlite"
     old = path.read_bytes()
     new = write(tmp_path, package(1)).read_bytes()
@@ -838,8 +863,8 @@ def test_download_is_atomic_and_conditional(catalog, monkeypatch, tmp_path):
     status = 304
     download(SITE)
     assert requests[-1].get_header("If-none-match") == '"new"'
-    status = 429
     headers["Retry-After"] = "30"
+    status = retry_status
     with pytest.raises(ValueError, match="30"):
         download(SITE)
     assert path.read_bytes() == new
@@ -908,6 +933,9 @@ def test_mcp_pipes(catalog, legacy):
         "search_datasets",
         "inspect_dataset",
     ]
+    description = listing["tools"][0]["description"]
+    assert "without.year" in description and "12" in description
+    assert "uncertain" in description
     for result in (found, detail, empty):
         assert not result["isError"]
         assert (
@@ -922,6 +950,74 @@ def test_mcp_pipes(catalog, legacy):
     assert bad["isError"] and "2024" in bad["content"][0]["text"]
     assert sql["isError"]
     assert empty["structuredContent"]["matched"] == 0
+
+
+def test_mcp_limits_files_after_ranking(catalog, tmp_path):
+    files = [file(f"river-{i:04d}") for i in range(999)]
+    files[-1]["name"] = "river-flow"
+    files.append(file("summary", "PDF"))
+    write(
+        tmp_path,
+        package(1, resources=[file("river")]),
+        package(2, resources=files),
+    )
+    args = {"terms": ["river", "flow"], "format": "CSV", "limit": 1}
+    full = catalog["search_datasets"](**args)
+    [first] = full["items"]
+    assert len(first["files"]) == 999
+    assert first["files"][-1]["hits"] == {"name": ["flow", "river"]}
+
+    def ask(name, **arguments):
+        params = {"name": name, "arguments": arguments}
+        reply = catalog["respond"]("tools/call", params)
+        data = reply["structuredContent"]
+        assert json.loads(reply["content"][0]["text"]) == data
+        return data
+
+    result = ask("search_datasets", **args)
+    [item] = result["items"]
+    assert item["files"] == first["files"][:3]
+    assert item["files_total"] == 1000
+    assert item["files_matched"] == 999
+    assert item["files_truncated"] is True
+    assert result["by_evidence"] == full["by_evidence"]
+    assert result["next"] == full["next"]
+    [second] = ask("search_datasets", **args, cursor=result["next"])["items"]
+    assert second["files_matched"] == second["files_total"] == 1
+    assert second["files_truncated"] is False
+    detail = ask("inspect_dataset", ref=item["ref"])
+    assert len(detail["files"]) == 1000
+    assert detail["files"][-1]["name"] == "summary"
+
+
+@pytest.mark.parametrize(
+    ("built", "expected"),
+    [
+        ("2026-01-02T00:00:00+00:00", None),
+        ("2026-01-01T23:59:59+00:00", 7),
+        ("2026-01-01T08:00:00+08:00", 8),
+        ("2026-01-10T00:00:00+00:00", None),
+        ("bad", None),
+        (None, None),
+    ],
+)
+def test_mcp_copy_age(catalog, monkeypatch, built, expected):
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 1, 9, tzinfo=tz)
+
+    monkeypatch.setitem(catalog["call"].__globals__, "datetime", Clock)
+
+    def read():
+        return built, "snapshot", []
+
+    result = catalog["call"]({"name": "search_datasets"}, read)
+    assert result["built"] == built
+    if expected is None:
+        assert "age_days" not in result
+    else:
+        assert result["age_days"] == expected
 
 
 def test_server_reuses_unchanged_data_and_reopens_replacements(

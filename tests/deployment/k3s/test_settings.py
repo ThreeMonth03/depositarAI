@@ -277,8 +277,7 @@ def test_locations_with_substitutions_include_page_settings():
             assert "include /etc/nginx/k3s/page-*.conf;" in location
     assert "location = /help { rewrite ^ /index.html last; }" in config
     assert "location = /privacy { rewrite ^ /index.html last; }" in config
-    assert "$catalog_label</a>" in config
-    assert config.index("set $catalog_label") < config.index(
+    assert config.index('set $catalog_link "";') < config.index(
         "if (-f /download"
     )
 
@@ -386,7 +385,6 @@ def test_local_settings_reach_the_first_html_and_security_file(site, capsys):
             == 2
         )
         text = data["page-settings.conf"]
-        assert "set $catalog_label 'Catalog';" in text
         for word in (
             "Collections",
             "Books",

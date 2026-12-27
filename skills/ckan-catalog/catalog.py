@@ -14,6 +14,7 @@ import urllib.request
 import zlib
 from collections import Counter, defaultdict
 from contextlib import closing, suppress
+from datetime import datetime, timedelta, timezone
 from http.client import HTTPException
 from pathlib import Path
 from urllib.error import HTTPError, URLError
@@ -102,6 +103,17 @@ def validate(path):
             raise ValueError(BROKEN)
 
 
+def download_advice(error):
+    if error.code == 403:
+        return "Access denied. Stop and ask the operator."
+    if error.code == 404:
+        return "Keep your copy. Check /catalog tomorrow."
+    wait = error.headers.get("Retry-After")
+    if wait:
+        return f"Retry after {wait} (seconds or HTTP date)."
+    return "Check SITE and retry the download."
+
+
 def download(site):
     url = site.rstrip("/") + "/catalog.sqlite.gz"
     address = urlsplit(url)
@@ -136,12 +148,7 @@ def download(site):
     except HTTPError as error:
         if error.code == 304 and request.has_header("If-none-match"):
             return "Catalog unchanged."
-        wait = error.headers.get("Retry-After")
-        if wait:
-            raise ValueError(
-                f"Retry after {wait} (seconds or HTTP date)."
-            ) from None
-        raise ValueError("Check SITE and retry the download.") from None
+        raise ValueError(download_advice(error)) from None
     except URLError:
         raise ValueError("Check your connection and retry.") from None
     except (HTTPException, ConnectionError, TimeoutError):
@@ -282,7 +289,7 @@ def inspect_dataset(ref, read=read_catalog, *, allow_id=False):
                 {k: v for k, v in file.items() if k != "text"}
                 for file in item["files"]
             ]
-            return item
+            return with_age(item)
     if allow_id:
         if ":" in ref:
             check_handle(ref, snapshot, REF)
@@ -382,7 +389,15 @@ def match(item, query):
     elif not matches and terms and not parent:
         return None
     summary = {k: item[k] for k in SUMMARY}
-    return dict(summary, hits=parent, files=matches, unknown=sorted(missing))
+    return dict(
+        summary,
+        hits=parent,
+        files=matches,
+        files_total=len(item["files"]),
+        files_matched=len(matches),
+        files_truncated=False,
+        unknown=sorted(missing),
+    )
 
 
 def rank(item, phrase):
@@ -504,7 +519,7 @@ def search(read, /, limit=5, cursor=None, include_uncertain=False, **filters):
     scope = [query, include_uncertain]
     items, more = page(results, snapshot, cursor, limit, scope)
     without, alone = alternatives(rows, query) if not matches else ({}, {})
-    return {
+    result = {
         "matched": len(matches),
         "by_evidence": dict(counts),
         "uncertain": len(uncertain),
@@ -516,6 +531,7 @@ def search(read, /, limit=5, cursor=None, include_uncertain=False, **filters):
         "without": without,
         "alone": alone,
     }
+    return with_age(result)
 
 
 STRING = {"type": "string"}
@@ -558,7 +574,14 @@ def tool(name, description, properties, required):
 
 
 TOOLS = [
-    tool("search_datasets", "Count datasets and find files.", PROPERTIES, []),
+    tool(
+        "search_datasets",
+        "Count datasets and find up to three matching files per dataset. "
+        "If without.year is 12, ask whether to drop the year filter. "
+        "Report uncertain matches separately.",
+        PROPERTIES,
+        [],
+    ),
     tool(
         "inspect_dataset",
         "Read file descriptions, sizes, last changes and saved columns.",
@@ -573,12 +596,30 @@ METHODS = {"initialize", "server/discover", "tools/list", "tools/call", "ping"}
 SESSION_VERSIONS = ("2025-11-25", "2025-06-18")
 
 
+def with_age(result):
+    """Report whole days only when the copy is older than a week."""
+    try:
+        built = datetime.fromisoformat(result["built"])
+    except (TypeError, ValueError):
+        return result
+    if built.tzinfo is None:
+        return result
+    age = datetime.now(timezone.utc) - built
+    if age > timedelta(days=7):
+        result["age_days"] = age.days
+    return result
+
+
 def call(params, read=read_catalog):
     args = params.get("arguments", {})
     if not isinstance(args, dict):
         raise ValueError("Supply an object of tool arguments.")
     if params.get("name") == "search_datasets":
-        return search(read, **args)
+        result = search(read, **args)
+        for item in result["items"]:
+            item["files_truncated"] = item["files_matched"] > 3
+            item["files"] = item["files"][:3]
+        return result
     if params.get("name") == "inspect_dataset" and args.keys() == {"ref"}:
         return inspect_dataset(read=read, **args)
     raise ValueError("Use search_datasets or inspect_dataset with a ref.")

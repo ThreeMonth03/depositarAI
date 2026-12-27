@@ -188,8 +188,6 @@ def add_page(gateway: dict[str, str], page: Mapping[str, Any]):
         f"        sub_filter '{key}' '{value}';\n"
         for key, value in filters.items()
     )
-    if language == "en":
-        gateway["page-settings.conf"] += "set $catalog_label 'Catalog';\n"
     rules = "        include /etc/nginx/k3s/page-*.conf;\n"
     rules += logo
     nginx = gateway["active.conf"]
