@@ -43,44 +43,7 @@ OTHER_CLIENT = "127.0.0.4"
 ORIGIN_POD_IP = "127.0.0.2"
 LOOPBACK = "127.0.0.1"
 REQUEST_BUDGET = 16
-ECHO = """
-import fs from "fs";
-
-function headers(request) {
-    const fields = {};
-    const raw = request.rawHeadersIn;
-    for (let i = 0; i < raw.length; i++) {
-        const key = raw[i][0].toLowerCase();
-        if (["x-real-ip", "x-forwarded-for", "forwarded"].includes(key)) {
-            fields[key] = raw[i][1];
-        }
-    }
-    request.return(200, JSON.stringify(fields));
-}
-
-function asset(request) {
-    const marker = request.variables.cookie_visitor;
-    if (request.args.set) {
-        request.headersOut["Cache-Control"] =
-            "public, max-age=31536000, immutable";
-        request.headersOut["Set-Cookie"] = "visitor=" + marker;
-    } else {
-        request.headersOut["Cache-Control"] = "private, no-store";
-    }
-    request.return(200, marker);
-}
-
-async function hold(request) {
-    const directory = request.variables.echo_dir;
-    fs.appendFileSync(directory + "arrivals", ".");
-    while (!fs.readFileSync(directory + "release", "utf8")) {
-        await new Promise(resolve => setTimeout(resolve, 10));
-    }
-    request.return(200, "released");
-}
-
-export default { headers, asset, hold };
-"""
+ECHO = Path(__file__).with_name("fixtures") / "echo.js"
 
 
 def local_config(directory, config, port):
@@ -160,7 +123,7 @@ def render_edge(certs, edge_dir, edge_port, hop_port, gateway_port):
     for name in ("antibot-errors.conf", "antibot-request.js", "abuse.js"):
         (edge_dir / name).write_text(entry[name])
     (edge_dir / "open").touch()
-    (edge_dir / "echo.js").write_text(ECHO)
+    copyfile(ECHO, edge_dir / "echo.js")
     # Terminate the real edge's authenticated gateway hop at a test echo.
     material = Path("..") / certs.name
     echo = f"""
