@@ -10,6 +10,7 @@ from depositarai.api.conversation.dates.calendar import calendar_text
 from depositarai.api.conversation.turn import wording
 from depositarai.api.conversation.turn.apply import apply_roles
 from depositarai.api.conversation.turn.mentions import read_mentions
+from depositarai.api.conversation.turn.roles import narrowed
 from depositarai.api.conversation.wire.types import SearchState
 from depositarai.api.retrieval import index
 from depositarai.api.retrieval.conditions import (
@@ -431,3 +432,40 @@ def test_place_preferences_and_exceptions_keep_the_file(kind, words):
     assert results[0] == results[1]
     assert "place" not in results[0]
     assert results[0]["formats"]["include"] == [kind]
+
+
+def _refine(query, roles, **conditions):
+    state = SearchState.model_validate({"topic": "tides", **conditions})
+    return apply_roles(state, read_mentions(query), roles, None, "refine")
+
+
+@pytest.mark.parametrize("query", ["非商用", "non-commercial use"])
+def test_adding_licences_can_extend_a_partial_match(query):
+    result = _refine(query, {"1": "also"}, licence={"include": ["open"]})
+    assert result.state.licence.include == ["open", "cc-by-nc-sa"]
+    assert not result.notices
+
+
+@pytest.mark.parametrize(
+    "query", ["可商用的 GFDL 潮位", "commercial use GFDL tides"]
+)
+def test_an_empty_licence_cannot_narrow_a_group(query):
+    roles = {"1": "include", "2": "include"}
+    labels = {"one": {"licence": ("open", "cc-by")}}
+    mentions = narrowed(read_mentions(query), roles, labels)
+    result = apply_roles(SearchState(), mentions, roles, "tides", "new_search")
+    assert "open" in result.state.licence.include
+
+
+def test_a_lunar_date_cannot_replace_half_of_a_mixed_request():
+    result = _refine("農曆正月初一或2020年", {"1": "include", "2": "include"})
+    assert result.state == SearchState(topic="tides")
+    assert "2020" in result.notices[0]
+    assert "正月初一" in result.notices[0]
+
+
+@pytest.mark.parametrize("query", ["不要 CC BY", "no CC BY"])
+def test_refusing_the_licence_in_force_changes_nothing_and_says_so(query):
+    result = _refine(query, {"1": "exclude"}, licence={"include": ["cc-by"]})
+    assert result.state.licence.include == ["cc-by"]
+    assert "CC BY" in result.notices[0]

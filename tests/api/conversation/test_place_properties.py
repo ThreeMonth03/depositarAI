@@ -180,6 +180,10 @@ def test_alternate_spelling_keeps_the_span_and_area(name, code):
         "Daan District",
         "Taipei County",
         "Taibei County",
+        "near Taibei Township",
+        "near Danshui Township",
+        "Taipei, Japan",
+        "臺北，日本",
         "Tamsui River",
         "Taibei City Government",
         '"Gaoxiong"',
@@ -294,6 +298,7 @@ def test_unsupported_directional_regions_are_reported_as_omitted(
     [
         ("臺北，臺北不要", ["exclude"]),
         ("Taipei, Taipei not wanted", ["exclude"]),
+        ("Taipei, neither Taipei nor Yilan", ["exclude", "exclude"]),
         ("臺北，臺北和花蓮都不要", ["exclude", "exclude"]),
         ("Taipei, Taipei and Hualien not wanted", ["exclude", "exclude"]),
         ("臺北，臺北市政府的不要", [""]),
@@ -302,3 +307,14 @@ def test_unsupported_directional_regions_are_reported_as_omitted(
 )
 def test_a_later_refusal_of_a_repeated_place_counts(query, cues):
     assert [m.cue for m in read_mentions(query)] == cues
+
+
+@pytest.mark.parametrize("query", ["只要臺北市附近", "only Taipei nearby"])
+def test_nearby_with_only_still_includes_neighbours(query):
+    (place,) = read_mentions(query)
+    assert place.cue == "nearby"
+
+
+def test_a_district_is_not_a_county_qualifying_a_landmark():
+    assert resolve_area("板橋區大漢溪附近")[0] is None
+    assert resolve_area("near Zhongshan Park in Tamsui District")[0] is None

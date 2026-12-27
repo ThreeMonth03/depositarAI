@@ -4,8 +4,10 @@ import pytest
 from hypothesis import example, given
 from hypothesis import strategies as st
 
+from depositarai.api.conversation.overview.evidence import dataset_input
 from depositarai.api.conversation.overview.sentences import checked_sentences
-from tests.api.conversation.test_overview import text
+from tests.api.conversation.test_overview import shown, text
+from tests.support.overview_fixtures import conditions, document, draft
 
 
 def _kept(source: str, claim: str):
@@ -118,6 +120,7 @@ def test_file_years_are_evidence_but_the_source_rank_is_not():
 def test_a_bare_number_cannot_supply_a_measurement():
     assert not _kept("5", "5公里")
     assert not _kept("2019", "2019%")
+    assert not _kept("5公里", "5公里與5公尺")
 
 
 def test_a_unit_cannot_come_from_the_next_field():
@@ -206,6 +209,10 @@ def test_measurements_stay_with_their_stations(
         ("比例尺1/5000的道路長度", "提供比例尺1/5000的道路長度"),
         ("Over 300 stations.", "covers more than 300 stations"),
         (
+            "North 12 stations, south 30 stations",
+            "reports 12 and 30 stations in the north and south",
+        ),
+        (
             "Rainfall was higher in 2021 than in 2020",
             "shows 2021 rainfall was higher than 2020",
         ),
@@ -223,3 +230,64 @@ def test_only_an_unambiguous_reversal_costs_the_explanation():
         "2020 and 2021 rainfall readings of 12 mm and 30 mm",
     ):
         assert claim in text(claim, True, description=description)
+
+
+@pytest.mark.parametrize(
+    "claim", ["reports rainfall in pdfs", "收錄 PDFs 的雨量", "收錄 swat 模擬"]
+)
+def test_unlisted_formats_and_changed_spellings_are_dropped(claim):
+    result = text(
+        claim, claim.isascii(), description="SWAT and PDFs", formats=["CSV"]
+    )
+    assert claim not in result
+
+
+def test_the_first_clause_can_add_information_to_a_short_title():
+    claim = "列出平均值，說明採樣方法"
+    assert claim in text(claim, title="雨量平均值")
+
+
+@pytest.mark.parametrize("query", ["找淡水區潮位", "tides in Tamsui District"])
+def test_an_unknown_town_cannot_be_a_full_match(query):
+    record = dataset_input(
+        1, document("a"), conditions(None, None), place="county:65000100"
+    )
+    [item] = shown(
+        draft(1, "records tides" if query.isascii() else "收錄潮位"),
+        datasets=[record],
+        request=query,
+        english=query.isascii(),
+    )
+    assert ("partly" if query.isascii() else "部分") in item["text"]
+
+
+@pytest.mark.parametrize(
+    "query", ["2021年與2022年潮位", "tides in 2021 and 2022"]
+)
+def test_file_years_at_both_ends_are_already_covered(query):
+    result = text(
+        "records tides" if query.isascii() else "收錄潮位",
+        query.isascii(),
+        query,
+        coverage={"start": "2021", "end": "2022"},
+        file_years=[2021, 2022],
+    )
+    assert "2021–2022" in result
+    assert "file names" not in result and "檔名" not in result
+
+
+@pytest.mark.parametrize(
+    ("description", "claim"),
+    [
+        ("大安區", "記錄臺灣北部的雨量"),
+        ("大安區", "records rainfall in northern Taiwan"),
+        ("臺北市、臺中市、大安區", "記錄臺北市大安區雨量"),
+        ("臺北市、宜蘭縣、大安區", "記錄臺北市大安區雨量"),
+        ("臺北市、基隆市、中山區", "記錄臺北市中山區雨量"),
+    ],
+)
+def test_a_shared_district_needs_unambiguous_evidence(description, claim):
+    result = text(
+        claim, claim.isascii(), claim, title="Tides", description=description
+    )
+    assert claim not in result

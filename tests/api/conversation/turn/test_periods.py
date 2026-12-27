@@ -69,6 +69,7 @@ def test_civil_period(query, phrase, first, last):
         ("2021-04至6月", "2021-04", "2021-06"),
         ("2021年4月1日到6月3日", "2021-04-01", "2021-06-03"),
         ("2021年4月2日到6月", "2021-04-02", "2021-06"),
+        ("2021年4月30日到4月30日", "2021-04-30", "2021-04-30"),
     ],
 )
 def test_shared_year_months_give_the_same_coverage_as_the_search(
