@@ -44,7 +44,8 @@ _EXCLUDE = {
     "Q11084208",  # The lake has disappeared.
     "Q10936565",  # 大溪川 and 大溪溪
     "Q11064256",  # 廍子溪 and 朴子溪 have overlapping romanizations.
-    "Q16929341",  # Guanyin Creek and Guanyin River name different streams.
+    # Guanyin Creek and Guanyin River are two streams, both 觀音溪.
+    "Q16929341",
     "Q17059245",
 }
 # In this extract these simplified characters occur in labels and aliases.

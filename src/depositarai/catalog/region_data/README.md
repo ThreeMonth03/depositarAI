@@ -48,7 +48,9 @@ name, other Chinese spellings and other English spellings. `|` separates the spe
 | [Wikidata](https://www.wikidata.org/): features in Taiwan with a Chinese and an English label ([CC0](https://creativecommons.org/publicdomain/zero/1.0/)) | `wd2.csv` | `c05a02eeb166ae31d3416a87ca2853072ea2c8aae062efed0d430ff5b134cf5a` |
 | Ministry of the Interior: [spellings of place names](https://data.gov.tw/dataset/7064) ([Open Government Data License 1.0](https://data.gov.tw/license)) | `names.csv` | `6e352eaf6a6f2204975a5156d957f9b5803eb95dabce3aba137d53c8a9af4ba4` |
 
-Both were downloaded on 2026-12-27. To build the table again, put them into one folder and run:
+Both were downloaded on 2026-12-27. `wd2.csv` is the answer of the
+[Wikidata Query Service](https://query.wikidata.org/) to `scripts/data/feature_names.rq`, as CSV, and
+`names.csv` is the file of the Ministry. To build the table again, put them into one folder and run:
 
 ```sh
 python3 -I scripts/data/build_feature_names.py /path/to/csvs \
@@ -63,6 +65,9 @@ The program follows these rules:
 - The Ministry's English spelling is used if there is exactly one. Otherwise the label of Wikidata
   is used.
 - A river whose name ends in 溪 is found with River, Creek and Xi.
+- Another Chinese name must share a character with the main name, apart from the ending. 帝王之山 for
+  南湖大山 is left out.
+- English names count only with these capitals, so that a "lotus pond" stays a pond.
 
 The exceptions stand in the program, each with its reason. After a new download, read the changed
 rows and those exceptions again.

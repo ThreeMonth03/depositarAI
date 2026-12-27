@@ -25,7 +25,7 @@ test("a lifted limit names what can still appear in both languages", () => {
   expect(incompleteSearch(result.search!, result)).toBe(false);
   result.notices.push({
     code: "conditions_omitted",
-    params: { labels: limit("Taipei").labels },
+    params: { labels: [{ kind: "literal", value: "soon" }] },
   });
   expect(incompleteSearch(result.search!, result)).toBe(true);
   expect(en("", "").notices.conditions_omitted(limit("2020"))).toBe(
