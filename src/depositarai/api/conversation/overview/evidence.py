@@ -216,7 +216,11 @@ def _places(text: str, *, record: bool = False) -> Iterable[_Place]:
     ):
         if start < last:
             continue
-        if kind == "town" and start == last and parent:
+        if (
+            kind == "town"
+            and parent
+            and re.fullmatch(r"\s*的?\s*", text[last:start])
+        ):
             codes = tuple(code for code in codes if code[:5] in parent)
         parent = codes if kind == "county" else ()
         last = end
@@ -232,9 +236,12 @@ def _feature(text: str, place: _Place):
     """The river named for a town can support its name, not the town."""
     if suffix := names.feature_suffix(text, (place.start, place.end)):
         end = suffix.end()
-        return _Place(
-            place.start, end, text[place.start : end].casefold(), "feature", ()
-        )
+        # A river's name shares a stem with a town. Its code identifies
+        # the stem only, and never supplies evidence for the town itself.
+        name = text[place.start : end].casefold()
+        if suffix[0].strip().casefold() in {"河", "river"}:
+            name = "river"
+        return _Place(place.start, end, name, "feature", place.codes)
     return None
 
 
@@ -277,7 +284,12 @@ def _place_fields(record: Mapping[str, Any]) -> Iterable[Evidence]:
 
 def _covers(claim: _Place, source: _Place) -> bool:
     if claim.kind == "feature" or source.kind == "feature":
-        return claim.kind == source.kind and claim.name == source.name
+        return (
+            claim.kind == source.kind
+            and claim.name == source.name
+            and bool(claim.codes)
+            and set(claim.codes) == set(source.codes)
+        )
     if claim.name == source.name and claim.codes == source.codes:
         return bool(source.codes)
     if not source.codes or not claim.codes:
@@ -318,6 +330,23 @@ def _record_places(record: Mapping[str, Any]):
             yield place, evidence.source if shown else Source(None)
 
 
+def _scoped_evidence(record: Mapping[str, Any], counties: Sequence[str]):
+    """Use a single record county to resolve an otherwise ambiguous town."""
+    evidence = list(_record_places(record))
+    parents = set(counties)
+    for place, _ in evidence:
+        if place.kind == "county":
+            parents.update(place.codes)
+    if len(parents) != 1:
+        return evidence
+    for i, (place, source) in enumerate(evidence):
+        if place.kind == "town" and len(place.codes) > 1:
+            codes = tuple(code for code in place.codes if code[:5] in parents)
+            if codes:
+                evidence[i] = place._replace(codes=codes), source
+    return evidence
+
+
 def checked_places(text: str, record: Mapping[str, Any]):
     """Return the supported name spans, or None for an unsupported place."""
     if site.SITE.address != site.BUILT_IN.address:
@@ -329,9 +358,9 @@ def checked_places(text: str, record: Mapping[str, Any]):
     ]
     if not claims:
         return []
-    evidence = list(_record_places(record))
-    supported: list[FieldHit] = []
     counties = record.counties if isinstance(record, SummaryRecord) else ()
+    evidence = _scoped_evidence(record, counties)
+    supported: list[FieldHit] = []
     for claim in claims:
         if claim.kind == "county" and set(claim.codes).intersection(counties):
             sources = {Source("place")}

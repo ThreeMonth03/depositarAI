@@ -83,6 +83,20 @@ def text(explanation, english=False, request="找水質資料", **values):
     return item["text"]
 
 
+def test_a_requested_place_is_not_a_word_of_the_publisher():
+    record = dataset_input(
+        1,
+        document(IDS[0], title="水質", notes=""),
+        conditions(None, None),
+        place="county:65000100",
+    )
+    assert "淡水" in sentences.absent_words("淡水", record)
+    [item] = shown(
+        draft(1, "記錄淡水區水質"), datasets=[record], request="淡水區"
+    )
+    assert "記錄淡水區" not in item["text"]
+
+
 def test_source_fields_follow_only_the_kept_checks():
     files = [{"name": "river 81", "format": "CSV", "columns": ["Kappa"]}]
     county = dataset_input(
@@ -395,10 +409,58 @@ class ComposedSentenceTests(unittest.TestCase):
             with self.subTest(words=words):
                 self.assertIn(words, text(words, words.isascii(), query))
 
+    def test_the_river_name_keeps_its_source_in_both_languages(self):
+        for title, words in (
+            ("淡水河水質監測", "records dissolved oxygen in the Tamsui River"),
+            ("Tamsui River monitoring", "記錄淡水河的水質"),
+            ("Danshui River monitoring", "記錄淡水河的水質"),
+        ):
+            with self.subTest(title=title):
+                [item] = shown(
+                    draft(1, words),
+                    datasets=[dataset(title, description="")],
+                    english=words.isascii(),
+                )
+                self.assertIn(words, item["text"])
+                self.assertEqual("title", item["field"])
+
+    def test_a_single_county_can_disambiguate_a_district_across_fields(self):
+        for title, description in (
+            ("中山區行道樹", "臺北市"),
+            ("臺北市行道樹", "中山區"),
+        ):
+            for join in ("", " ", "的", " 的 "):
+                words = f"記錄臺北市{join}中山區的行道樹種"
+                with self.subTest(title=title, join=join):
+                    [item] = shown(
+                        draft(1, words),
+                        datasets=[dataset(title, description=description)],
+                    )
+                    self.assertIn(words, item["text"])
+                    self.assertNotIn("field", item)
+
+    def test_a_city_qualifies_only_its_own_district(self):
+        for other, city in (("臺北市", "臺中市"), ("臺中市", "臺北市")):
+            for join in ("", " ", "的", " 的 "):
+                for source_join in ("", " ", "的"):
+                    title = f"{other}和{city}{source_join}大安區"
+                    words = f"記錄{other}{join}大安區的水質"
+                    with self.subTest(title=title, words=words):
+                        self.assertNotIn(
+                            words, text(words, title=title, description="")
+                        )
+                        right = f"記錄{city}{join}大安區的水質"
+                        self.assertIn(
+                            right, text(right, title=title, description="")
+                        )
+
     def test_a_feature_or_a_different_district_cannot_locate_a_town(self):
         for title, words in (
             ("新北市淡水河水質", "記錄淡水區的水質"),
             ("Tamsui River", "records water in Tamsui District"),
+            ("淡水河水質", "records water in Tamsui Creek"),
+            ("淡水河水質", "records water in Xindian River"),
+            ("淡水區水質", "records water in Tamsui River"),
             ("臺北市和臺中市大安區", "記錄臺北市大安區的水質"),
             ("新北市水質", "records water in Tamsui"),
             ("新北市水質", "記錄新北市淡水區的水質"),
