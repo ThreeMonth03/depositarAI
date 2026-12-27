@@ -9,9 +9,9 @@ more (TF-IDF). The structure alone misses a rule that is written in another
 way, and the words alone miss a copy with other names. A copy that shares no
 word at all stays below the limit.
 
-On the source of #838, 27 functions with a known duplicate were judged by
-hand, and this finds a real partner for each. They were first found by their
-structure, so nobody knows how many differently written duplicates it misses.
+A manual review of 27 functions with known duplicates found a real partner
+for each. The sample was selected by structure, so nobody knows how many
+differently written duplicates the check misses.
 """
 
 from __future__ import annotations
@@ -30,7 +30,8 @@ from pathlib import Path
 
 ROOTS = ("src", "scripts", "tests", "deploy")
 MIN_LINES = 5
-# With equal weights, the example of #1206 would just reach the limit below.
+# The two dataset URL checks share words but differ in structure.
+# Equal weights would put this pair just at the threshold.
 WORDS, STRUCTURE = 0.6, 0.4
 # In ten merged pull requests, 14 of the 21 pairs above this limit were worth a
 # look. A limit of 0.45 would add 15 pairs, and only four of those were.

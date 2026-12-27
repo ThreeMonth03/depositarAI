@@ -547,7 +547,7 @@ def test_invalid_alternatives_cannot_replace_counted_choices(labels):
         TurnResponse.model_validate(data)
 
 
-def test_four_offers_reach_only_the_new_page():
+def test_only_pages_with_removal_offers_show_four_suggestions():
     result = next(
         item.model_dump()
         for item in _replies()
@@ -657,7 +657,7 @@ def test_result_note_reaches_only_readers_that_know_it():
             assert _page(sent)["result_note"] == note
 
 
-def test_search_words_only_reach_the_new_page():
+def test_search_words_require_contract_38_or_later():
     data = full_search_reply().model_dump()
     words = {
         "your_words": "Rain",

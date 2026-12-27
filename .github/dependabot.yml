@@ -58,7 +58,7 @@ updates:
       - /deploy/docker/web
       - /deploy/docker/web-nginx
     ignore:
-      # Move the JDK only between LTS releases, by hand (#897 review).
+      # Move the JDK only between LTS releases, by hand.
       - dependency-name: eclipse-temurin
         update-types: ["version-update:semver-major"]
       # scripts/ci/install/tools.env owns these versions, and test_versions.py

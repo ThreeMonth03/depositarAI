@@ -217,7 +217,7 @@ class PublicReplyTests(unittest.TestCase):
         )
         self.assertNotIn("X-BFF-Revision", self.opened_session.headers)
 
-    def test_only_new_pages_receive_extension_counts(self):
+    def test_extension_counts_require_session_format_two(self):
         accept = {"Accept": "application/json; depositar-session=2"}
         opened = self.client.post(
             "/api/session", json={}, headers={**self.origin, **accept}

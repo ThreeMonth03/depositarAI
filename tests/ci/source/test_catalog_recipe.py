@@ -483,7 +483,7 @@ def test_newer_embedding_payload_loads_but_cannot_reuse_vectors(
 
 
 @pytest.mark.parametrize("version", [None, 1])
-def test_old_embedding_payload_keeps_its_identity(
+def test_embedding_without_dimensions_or_prefix_keeps_its_identity(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, version: int | None
 ):
     current = chunks.embedding_identity(

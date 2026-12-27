@@ -1509,7 +1509,7 @@ def test_newest_instant_goes_first(older, newer, renamed):
         assert names(due) == ["File 2", "File 1"]
 
 
-def test_only_suspicious_old_results_wait_for_the_new_reader():
+def test_only_suspicious_column_names_need_another_read():
     today = date(2026, 12, 15)
     files = entries(
         [file_entry(n, format="CSV") for n in range(1, 4)],
@@ -1607,7 +1607,7 @@ def test_an_unreadable_pdf_waits_for_a_reader_of_pdfs(reason):
         assert len(due) == count
 
 
-def test_new_reader_retries_unknown_columns_once():
+def test_unknown_columns_from_reader_two_get_one_retry():
     table = file_entry(1, format="CSV")
     files = entries([table])
     attempt = {
@@ -1677,7 +1677,7 @@ def test_download_observations_and_source_failures(error, cause, source):
     assert "private" not in json.dumps(entry)
 
 
-def test_new_files_come_before_retries_in_older_memory(tmp_path):
+def test_unread_files_precede_retries_without_reader_versions(tmp_path):
     old, newer, fresh, other = map(file_entry, (8, 9, 1, 2))
     files = entries([old, newer, fresh], [other])
     tried = {

@@ -366,7 +366,7 @@ class SessionSchemaTests(unittest.TestCase):
         session.owner = "b" * 64
         self.assertEqual(session, _decode(_encode(session, shared=True)))
 
-    def test_extension_leaves_schema_five_readable_by_old_workers(self):
+    def test_extension_count_stays_out_of_schema_five(self):
         session = Session(0, version=1)
         before = _encode(session, shared=True)
         session.extensions = 1

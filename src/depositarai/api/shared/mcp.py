@@ -261,8 +261,10 @@ def _find_reply(
             continue
         numbered = type(reply.id) is int
         # The recorded 2025 server uses this sentinel for an HTTP refusal.
-        legacy = refused and text is body and reply.id == "server-error"
-        if reply.error and (expected_id is None or reply.id is None or legacy):
+        server_error = refused and text is body and reply.id == "server-error"
+        if reply.error and (
+            expected_id is None or reply.id is None or server_error
+        ):
             # A server that can't read a request refuses it without its
             # number, and a notice has none.
             reply.result = None

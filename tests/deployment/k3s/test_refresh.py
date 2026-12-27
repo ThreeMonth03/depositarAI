@@ -1081,7 +1081,7 @@ class PreviousCatalogTests(RefreshFixture):
         )
         self.assertEqual("seed", self.routed)
 
-    def test_old_program_left_a_stale_hold(self):
+    def test_a_hold_for_another_slot_does_not_stop_refresh(self):
         self.assertEqual(0, self.leave()[0])
         state = self.state()
         state["active"]["slot"] = "a" * 16
@@ -1114,7 +1114,7 @@ class PreviousCatalogTests(RefreshFixture):
         self.assertEqual("resumed", self.run_cli("--resume")[1]["status"])
         self.assertEqual("no_previous_catalog", self.leave()[1]["reason"])
 
-    def test_old_program_swapped_the_slots(self):
+    def test_return_repairs_a_journal_with_reversed_slots(self):
         self.assertEqual(0, self.leave()[0])
         state = self.state()
         state.update(active=state["previous"], previous=state["active"])
