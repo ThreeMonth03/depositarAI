@@ -323,8 +323,9 @@ def _download_failure():
     try:
         marker = STATUS_FILE.with_name("download-failed")
         since = datetime.fromisoformat(marker.read_text(encoding="ascii"))
-        if since.tzinfo is not None:
-            return since.isoformat()
+        if since.tzinfo is None:
+            raise ValueError(DOWNLOAD_FAILED)
+        return since.isoformat()
     except FileNotFoundError:
         pass
     return None

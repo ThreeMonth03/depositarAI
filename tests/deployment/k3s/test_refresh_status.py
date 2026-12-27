@@ -210,6 +210,13 @@ def test_unreadable_record_alerts(site):
     assert site.check() == "refresh_unavailable"
 
 
+def test_download_marker_without_a_zone_cannot_report_a_healthy_site(site):
+    site.refresh({"status": "refreshed"})
+    marker = site.status_file.with_name("download-failed")
+    marker.write_text("2026-01-01T20:00:00")
+    assert site.check() == "refresh_unavailable"
+
+
 def test_preflight_reads_only_the_scheduled_status_and_times(site):
     site.refresh({"status": "refreshed"})
     record = json.loads(site.status_file.read_bytes())
