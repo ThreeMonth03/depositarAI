@@ -13,6 +13,7 @@ from depositarai.api.retrieval.metadata import separate_copies
 from depositarai.api.retrieval.schemas import relevance_cutoff
 
 from .contract import (
+    UNRESOLVED,
     plan_digest,
     question_index,
     review_judgments,
@@ -153,13 +154,20 @@ class Pool:
     verdicts: dict[str, str]
     relevant: set[str]
     unknown: list[str]
+    unresolved: Counter[str]
 
 
 def _pool(before: Ranking, after: Ranking) -> Pool:
     pool = before.judgments.copy()
     for key, verdict in after.judgments.items():
-        if pool.setdefault(key, verdict) != verdict:
+        previous = pool.setdefault(key, verdict)
+        if verdict in UNRESOLVED:
+            continue
+        if previous != verdict and previous not in UNRESOLVED:
             raise ValueError("conflicting judgments")
+        pool[key] = verdict
+    # A retry can settle relevance without erasing the earlier failure.
+    reviews = before.judgments.items() | after.judgments.items()
     ids = dict.fromkeys([*before.cards, *after.cards, *pool])
     return Pool(
         pool,
@@ -169,6 +177,7 @@ def _pool(before: Ranking, after: Ranking) -> Pool:
             for key in ids
             if pool.get(key) not in {"relevant", "irrelevant"}
         ],
+        Counter(label for _, label in reviews if label in UNRESOLVED),
     )
 
 
@@ -514,7 +523,7 @@ def _conversation(
             {
                 "turn": number,
                 **asdict(score),
-                **unresolved_counts(Counter(pool.verdicts.values())),
+                **unresolved_counts(pool.unresolved),
                 **_strong_outcomes(before, after, pool),
                 "baseline_first_loss": {
                     key: _first_loss(before, key)

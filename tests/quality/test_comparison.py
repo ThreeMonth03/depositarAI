@@ -284,6 +284,44 @@ class ComparisonTests(unittest.TestCase):
             self.assertEqual("unknown", row["baseline_strong"])
             self.assertEqual("unknown", row["candidate_strong"])
 
+    def test_a_retry_can_resolve_a_failed_or_uncertain_judgment(self):
+        for label in ("timeout", "invalid_reply", "undetermined"):
+            for first, second in ((label, "relevant"), ("relevant", label)):
+                with self.subTest(first=first, second=second):
+                    before = capture(survey(["reed", "fern"], {"reed": first}))
+                    after = capture(
+                        survey(
+                            ["fern", "reed"],
+                            {"reed": second, "fern": "irrelevant"},
+                        )
+                    )
+                    report = compare(before, after, plan_for(before))
+                    row = report["cases"][0]["turns"][0]
+                    self.assertEqual(1, row[label + "_count"])
+                    self.assertIsNone(report["next_judgment"])
+                    self.assertEqual(1, row["baseline_ndcg"])
+                    self.assertLess(row["candidate_ndcg"], 1)
+
+    def test_two_unresolved_judgments_still_allow_a_follow_up(self):
+        before = capture(survey(["reed", "fern"], {"reed": "timeout"}))
+        after = capture(
+            survey(
+                ["fern", "reed"],
+                {"reed": "invalid_reply", "fern": "irrelevant"},
+            )
+        )
+        report = compare(before, after, plan_for(before))
+        row = report["cases"][0]["turns"][0]
+        self.assertEqual(1, row["timeout_count"])
+        self.assertEqual(1, row["invalid_reply_count"])
+        self.assertEqual(1, report["next_judgment"]["rank"])
+
+    def test_two_definite_judgments_must_agree(self):
+        before = capture(survey(["reed"], {"reed": "relevant"}))
+        after = capture(survey(["reed"], {"reed": "irrelevant"}))
+        with self.assertRaisesRegex(ValueError, "conflicting judgments"):
+            compare(before, after, plan_for(before))
+
     def test_comparison_counts_unresolved_reviews_without_scoring_misses(self):
         pool = {
             "reed": "invalid_reply",
