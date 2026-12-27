@@ -4,7 +4,7 @@ import asyncio
 import json
 import tempfile
 import unittest
-from contextlib import ExitStack, asynccontextmanager
+from contextlib import AsyncExitStack, ExitStack, asynccontextmanager
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -393,7 +393,8 @@ class OverviewUpstream(FakeUpstream):
         await super().turn(*request, **options)
         return self.result
 
-    async def overview(self, payload, **options):
+    async def overview(self, payload, *, on_dispatch, **options):
+        on_dispatch()
         self.overviews.append(payload)
         self.options.append(options)
         if self.gate is not None:
@@ -1082,69 +1083,170 @@ class BusyOverviewTests(unittest.IsolatedAsyncioTestCase):
         await pending
         self.assertEqual([{}], upstream.options)
 
-    async def test_cancelled_wait_returns_only_the_current_offer(self):
-        for shared in (False, True):
-            for newer in (False, True):
-                with self.subTest(shared=shared, newer=newer):
-                    await self.cancel_wait(shared, newer)
-
-    async def cancel_wait(self, shared, newer):
+    async def test_cancelled_local_queue_preserves_only_current_offer(self):
         request = OverviewRequest(
             query="Coastal surveys",
             catalog_manifest_sha256="b" * 64,
             dataset_ids=IDS[:2],
         )
-        session = self.pending(request)
-        token = "a" * 43
-        store = (
-            RedisSessions("example.test", "fixture") if shared else Sessions()
-        )
-        self.addAsyncCleanup(store.close)
-        latest = replace(session, overview=None) if shared else session
-        if shared:
+        for newer in (False, True):
+            with self.subTest(order=("queue", "cancel"), newer=newer):
+                session = self.pending(request)
+                upstream = OverviewUpstream(None)
+                event = OverviewEvent("r", "s", 1)
 
-            async def load(key, owner):
-                if session.overview is not None and task.cancelling():
-                    # Cancel again while the store reads the current version.
+                def cancel(point):
+                    self.assertEqual("queue", point)
+                    if newer:
+                        session.advance_turn()
+                        session.overview_version = 2
                     task.cancel()
-                    await asyncio.sleep(0)
-                    return b"current", latest
-                return b"old", session
 
-            async def update(key, raw, value):
-                latest.overview = value.overview
-                return True
+                line = FairQueue(1, observe=cancel)
+                async with line.claim("other"):
+                    task = asyncio.create_task(
+                        queue_overview(
+                            session, 1, upstream, line, problem, event
+                        )
+                    )
+                    with self.assertRaises(asyncio.CancelledError):
+                        await task
+                self.assertEqual([], upstream.overviews)
+                self.assertEqual("cancelled", event.outcome)
+                self.assertIs(None if newer else request, session.overview)
 
-            self.enterContext(patch.object(store, "_load", load))
-            self.enterContext(patch.object(store, "_update", update))
-        else:
-            session.expires = store.clock() + 60
-            store.items[token] = session
+    async def test_cancelled_wait_returns_only_the_current_offer(self):
+        for wait in (
+            "load",
+            "take",
+            "queue",
+            "latest",
+            "version",
+            "request",
+            "body",
+            "close",
+        ):
+            for newer in (False, True):
+                for cleanup in ("restore load", "restore write", None):
+                    if cleanup and (
+                        wait in {"load", "request", "body", "close"}
+                        or (newer and cleanup == "restore write")
+                    ):
+                        continue
+                    with self.subTest(order=(wait, cleanup), newer=newer):
+                        await self.cancel_wait(wait, newer, cleanup)
 
-        waiting = asyncio.Event()
-        line = FairQueue(1, observe=lambda _: waiting.set())
-        upstream = OverviewUpstream(None)
+    def summary_transport(self, cancel, sent):
+        class Reply(httpx.AsyncByteStream):
+            async def __aiter__(self):
+                cancel("body")
+                await asyncio.sleep(0)
+                yield (
+                    b'{"status":"none","sentences":[],"revision":"'
+                    + b"b" * 40
+                    + b'"}'
+                )
+
+            async def aclose(self):
+                cancel("close")
+                await asyncio.sleep(0)
+
+        async def exchange(outgoing):
+            if outgoing.method == "GET":
+                cancel("version")
+                await asyncio.sleep(0)
+                return httpx.Response(
+                    200, json={"conversation_contract_version": 999}
+                )
+            sent.append(outgoing.url.path)
+            cancel("request")
+            await asyncio.sleep(0)
+            return httpx.Response(200, stream=Reply())
+
+        return httpx.MockTransport(exchange)
+
+    def stand_in_for_redis(self, store, stored, cancel, reached):
+        async def load(key, owner):
+            cancel("restore load" if reached else "load")
+            await asyncio.sleep(0)
+            return b"record", replace(stored)
+
+        async def update(key, raw, value):
+            stored.overview = value.overview
+            cancel("take" if value.overview is None else "restore write")
+            await asyncio.sleep(0)
+            return True
+
+        self.enterContext(patch.object(store, "_load", load))
+        self.enterContext(patch.object(store, "_update", update))
+
+    async def cancel_wait(self, wait, newer, cleanup):
+        request = OverviewRequest(
+            query="Coastal surveys",
+            place="near:65000100",
+            catalog_manifest_sha256="b" * 64,
+            dataset_ids=IDS[:2],
+        )
+        stored = self.pending(request)
+        store = RedisSessions("example.test", "fixture")
+        self.addAsyncCleanup(store.close)
+        token = "a" * 43
+        reached, sent = [], []
         event = OverviewEvent("r", "s", 1)
+        line = FairQueue(1, observe=lambda _: cancel("queue"))
+        upstream = Upstream(SETTINGS)
+
+        def cancel(point):
+            if point not in (wait, cleanup):
+                return
+            reached.append(point)
+            if point == wait and newer:
+                stored.advance_turn()
+                stored.overview_version = 2
+            task.cancel()
+
+        self.stand_in_for_redis(store, stored, cancel, reached)
+
+        async def latest():
+            cancel("latest")
+            await asyncio.sleep(0)
+            return stored
 
         async def ask():
             async with store.overview(token, None, 1) as held:
-                await queue_overview(held, 1, upstream, line, problem, event)
+                await queue_overview(
+                    held, 1, upstream, line, problem, event, latest=latest
+                )
 
-        async with line.claim("other"):
-            task = asyncio.create_task(ask())
-            await waiting.wait()
-            self.assertIsNone(latest.overview)
-            if newer:
-                latest.advance_turn()
-                latest.overview_version = 2
-            task.cancel()
-            with self.assertRaises(asyncio.CancelledError):
-                await task
-        self.assertEqual([], upstream.overviews)
-        self.assertEqual("cancelled", event.outcome)
-        self.assertIs(latest.overview, None if newer else request)
-        if shared:
-            self.assertEqual(task.cancelling(), 2)
+        factory = httpx.AsyncClient
+        with (
+            patch.object(private, "read_secret", return_value=KEY),
+            patch.object(
+                httpx,
+                "AsyncClient",
+                side_effect=lambda **options: factory(
+                    transport=self.summary_transport(cancel, sent),
+                    **options,
+                ),
+            ),
+        ):
+            async with AsyncExitStack() as stack:
+                if wait == "queue":
+                    await stack.enter_async_context(line.claim("other"))
+                task = asyncio.create_task(ask())
+                with self.assertRaises(asyncio.CancelledError):
+                    await task
+        self.assertEqual([wait, cleanup] if cleanup else [wait], reached)
+        self.assertEqual(len(reached), task.cancelling())
+        dispatched = wait in {"request", "body", "close"}
+        self.assertEqual(["/v1/overview"] if dispatched else [], sent)
+        self.assertEqual(0, line.used)
+        self.assertEqual(2 if newer else 1, stored.version)
+        self.assertIs(
+            None if newer or dispatched else request, stored.overview
+        )
+        if wait not in {"load", "take"}:
+            self.assertEqual("cancelled", event.outcome)
 
     async def test_cancellation_is_recorded_and_propagated(self):
         request = OverviewRequest(
