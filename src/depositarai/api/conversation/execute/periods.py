@@ -641,9 +641,8 @@ def browse_search(
         return None
     bundle, filters, excluded, groups = selection
     # Never turn a failed only filter into a list of the entire catalog.
-    if filters.missing and not groups:
-        return None
-    candidates = _candidates(bundle, excluded, groups)
+    failed = filters.missing and not groups
+    candidates = () if failed else _candidates(bundle, excluded, groups)
 
     def priority(item: tuple[bool, Mapping[str, Any]]):
         matched, row = item

@@ -396,7 +396,7 @@ class PlainSearchTests(unittest.IsolatedAsyncioTestCase):
         self.backend.call = hang
         async with engine.slots.claim("owner"):
             with (
-                patch.object(message, "CROWDED_CHECK_SECONDS", 0),
+                patch.object(message, "CROWDED_CHECK_SECONDS", 0.05),
                 self.assertRaises(Busy) as busy,
             ):
                 await engine.turn(self.request(), "test", "visitor")
