@@ -9,5 +9,6 @@
   "crossFormats": "typescript,tsx",
   "mode": "mild",
   "minTokens": 50,
-  "minLines": 8
+  "minLines": 8,
+  "ignorePattern": ["(?m)^FROM .*@sha256:[0-9a-f]{64}"]
 }
