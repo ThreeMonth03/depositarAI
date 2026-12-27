@@ -172,11 +172,11 @@ stand beside the data.
 | 「不要 CC BY-SA」 (no CC BY-SA) | None. A notice points to the **Licence** button. |
 | `CC BY-ND` | None, because no dataset has it. A notice says so. |
 
-The table in [choices.py] lists these words and the licences that each of them means. Its
-`from_question` says that a question can't leave out a licence. If the model took "no
-licence that forbids commercial use" for "no commercial use", people would get data that they
-may not use. So the notice names only the phrase, and not what the model took it for. The
-**Licence** button can still leave out a licence.
+The file `licence.toml` of each language in [words] lists these phrases and the licences that
+each of them means. The entry in [choices.py] says that a question can't leave out a licence. If
+the model took "no licence that forbids commercial use" for "no commercial use", people would
+get data that they may not use. So the notice names only the phrase, and not what the model took
+it for. The **Licence** button can still leave out a licence.
 
 「可以商用的 CC BY 資料」 (CC BY data for commercial use) has two such phrases. Together they
 would find every open licence. So the narrower one counts, which is the one whose datasets are
@@ -328,7 +328,8 @@ and only what is surely refused is left out of the results.
 | --- | --- | --- |
 | Read a phrase that isn't found | The readers in [turn] and [dates]. Don't add a list of words for one sentence, because a notice is enough for it. | `make test TESTS=tests/api/conversation/turn` |
 | Correct a role that the model gets wrong | The description of this role in [ask.py], not `apply_roles` | The replay below |
-| Name another licence, or another word for one | The table in [choices.py] | `make test TESTS=tests/api/conversation/turn/test_mentions.py` |
+| Add another word for a licence, a format, a period or another value | The file with its name in [words], in the folder of the language. Comments in `words/en` say what each file does. | `make test TESTS=tests/api/conversation/turn` |
+| Name a licence that isn't there yet | `_LICENCE_LABELS` in [choices.py], then its words as above | The same |
 | Change what a role does | `apply_roles` in [apply.py] | `make test TESTS=tests/api/conversation` |
 
 The tests replace the model. After a change of the prompt, replay recorded messages
@@ -339,6 +340,7 @@ with the real one, and compare how many end with the right search:
 [dates]: https://github.com/ThreeMonth03/depositarAI/tree/main/src/depositarai/api/conversation/dates
 [ask.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/turn/ask.py
 [apply.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/turn/apply.py
+[words]: https://github.com/ThreeMonth03/depositarAI/tree/main/src/depositarai/words
 [choices.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/catalog/choices.py
 [file_quotes.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/file_quotes.py
 [turn_roles.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/operations/evaluation/turn_roles.py

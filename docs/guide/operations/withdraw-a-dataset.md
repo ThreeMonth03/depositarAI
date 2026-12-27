@@ -13,18 +13,18 @@ refresh](nightly-refresh.md) is off, and it needs neither the site lease nor the
     as_refresh python3 -I -B scripts/depositarai.py withdrawals "$REFRESH_CONFIG" add --dataset-name roadside-trees
     ```
 
-3. It must print `"status": "withdrawn"`. After a minute, [ask the
-   site](messages.md#a-dataset-doesnt-appear) for this dataset. **It is gone if** the answer says
-   `Withdrawn`. With `skipped`,
-   another program has the lock of the refresh, so try again when it has ended. The hourly check
-   needs up to 21 minutes, and the nightly refresh ends by 20:48 UTC. If you hold this lock
-   yourself for a repair, let go of it. If the dataset can't stay visible that long, [show the
-   maintenance page](release.md#show-the-maintenance-page) meanwhile. With `failed`, [find the
-   cause](#if-it-cant-be-taken-out).
+3. It must print `"status": "withdrawn"` with the name and the ID. Write down both and your reason.
+   After a minute, [ask the site](messages.md#a-dataset-doesnt-appear) for this dataset. **It is
+   gone if** the answer says `Withdrawn`. With `failed`, [find the cause](#if-it-cant-be-taken-out).
+
+With `skipped`, another program has the lock of the refresh, so try again when it has ended. The
+hourly check needs up to 21 minutes, and the nightly refresh ends by 20:48 UTC. If you hold this lock
+yourself for a repair, let go of it. If the dataset can't stay visible that long, [show the
+maintenance page](release.md#show-the-maintenance-page) meanwhile, and open the public address to see
+that it is on. `entry close` can need the same lock.
 
 The dataset stays out until you bring it back, with `remove --dataset-id` and its ID in place of
-`add --dataset-name` and its name. That doesn't ask the source, so look there first. Write down what
-you take out by hand, because the list is gone if the disk is gone.
+`add --dataset-name` and its name. That doesn't ask the source, so look there first.
 
 A dataset that the hourly check has taken out comes back by itself once it is public again, but not at
 once. A catalog can still hold its old text. So it stays hidden until the catalog in use has read it
@@ -42,7 +42,7 @@ page](release.md#show-the-maintenance-page) until it is repaired.**
 | `withdrawal_already_manual` | Nothing. An earlier command has taken the dataset out. |
 | `withdrawal_dataset_unknown`, `withdrawal_dataset_invalid` | The catalog has no dataset with this name or ID. Compare it with the address at the source. |
 | `withdrawal_dataset_ambiguous` | Several datasets in the catalog have this name. Write `--dataset-id` and the ID in place of `--dataset-name` and the name. At the source, `/api/3/action/package_show?id=` with the name shows it as `id`. |
-| `withdrawal_list_full` | The list already holds 10,000 datasets. Use `remove` for one that the source shows again, and run the command again. |
+| `withdrawal_list_full` | The list already holds 10,000 datasets. `list` in place of `add` and the name shows them. Look for one that the source shows again, whose old text may be shown and whose `reason` isn't `manual`. Bring it back with `remove`, and run the command again. |
 | `k3s_visibility_blocked` | Something stopped the command. Repair what `cause` says, and run the command again. |
 
 | `cause` | What it means | What to do |

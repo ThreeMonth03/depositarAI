@@ -83,15 +83,17 @@ A certificate code can end in a role such as `vm_client`. Use it to find the fil
     proxy and the tunnel at any time, also during the refresh.
 
 3. **The programs on the host.** If the machine in front shows its own error page with 502 or 504,
-   the host doesn't answer. If it was off, do [After a restart of the
-   machine](recovery.md#after-a-restart-of-the-machine). Otherwise, find [the Pod that isn't
-   ready](#search-workload-has-unready-or-missing-pods), above all `office-origin`, `public-edge` or
-   `web-nginx`.
+   the host doesn't answer. That page says **Service temporarily unavailable**. If the host was off,
+   do [After a restart of the machine](recovery.md#after-a-restart-of-the-machine). Otherwise, find
+   [the Pod that isn't ready](#search-workload-has-unready-or-missing-pods), above all
+   `office-origin`, `public-edge` or `web-nginx`.
 
 #### Why is the maintenance page on?
 
-Leave it on until you know. Compare the release time from [`site`](../operations.md) with
-the start of maintenance and the last restart:
+Leave it on until you know. Look at `Public entry` in [`site`](../operations.md) first. If it is
+`closed`, somebody has typed `entry close`. Ask why, and then [open it
+again](#close-or-limit-the-entry). Otherwise, a file on the machine in front shows the page. Compare
+its time with the release time from `site` and with the last restart:
 
 ```sh
 ls -l "$EDGE_TLS_VM_DIR/maintenance"    # on the machine in front: who has put it there, and when
@@ -125,7 +127,7 @@ shows how to read the log.
 | `refresh_failed` | The last run failed, or it waits for you. [These tables](nightly-refresh.md#see-whether-it-worked) have the reasons. |
 | `refresh_catalog_file_failed` | The refresh couldn't write the [file for downloads](nightly-refresh.md#offer-the-catalog-as-a-file). It tries again every hour. If it goes on, look at the space on the disk. [`site`](../operations.md) says since when. |
 | `files_reader_failed`, `files_reader_not_started`, `files_source_refused`, `files_step_failed` | The reading of files has stopped early for three nights. The word after `files_` is the [reason of the last night](nightly-refresh.md#files-of-new-datasets). [`site`](../operations.md) says since when. |
-| `refresh_overdue` | No run has ended for 26 hours. If `site` shows `interrupted`, the last one was cut off, so [see whether a slot is `pending`](recovery.md#finish-an-interrupted-refresh). An overdue run is normal if you turned the timer off last night, and also [after a way back](#dataset-visibility-check-stale) to an older version. Otherwise, look at the timer with `as_refresh systemctl --user list-timers --all`. If its next run isn't at 19:30 UTC, [install it again](release.md#finish). If `install` made your site, start `install` again instead. |
+| `refresh_overdue` | No run has ended for 26 hours. If `site` shows `interrupted`, the last one was cut off, so [see whether a slot is `pending`](recovery.md#finish-an-interrupted-refresh). An overdue run is normal if you turned the timer off last night, and also [after a way back](#dataset-visibility-check-stale) to an older version. Otherwise, look at the timer with `as_refresh systemctl --user --timestamp=utc list-timers --all`. If its next run isn't at 19:30 UTC, [install it again](release.md#finish). If `install` made your site, start `install` again instead. |
 | `refresh_stale` | No run has worked for 50 hours. Read `reason` of each night. |
 | `refresh_unavailable` | The file with the result is missing or damaged. If the log says `k3s_refresh_status_write_failed`, the refresh couldn't write it. See that [its folder](nightly-refresh.md#the-folder-for-the-result) belongs to the account of the refresh. |
 
@@ -159,7 +161,8 @@ take few more files. For each shortage on a shared disk, the code names the firs
 **Is it urgent?** Act today. A full disk can stop searches or the next refresh. If all codes
 end in `_warning`, act in the next few days. On the image disk, the check warns at 75% used
 with `disk_images_blocks_warning` or `disk_images_inodes_warning`. If a fault follows a warning,
-you get a recovery message and then a new alarm for the fault.
+you get a recovery message and then a new alarm for the fault. The alarm ends below 75% used on the
+image disk, and below 80% on every other one.
 
 **First,** run `python3 scripts/depositarai.py site` on the host. The line `Disk` gives the same codes as the
 [check above](#depositar-office-vm) with `check=disk`. The code names the folder. Read each code if there are several:
@@ -327,20 +330,13 @@ itself if the model hangs.
 
 **First,** read the reason in the e-mail. With `queue`, too many people searched at once: the line
 was full, or the wait too long. With `planner`, the answer model gave no plan for the search. Then
-count completed fallbacks by cause. `conversation_degraded` records an attempt. The API may
-still refuse it before any search. With the [names in the commands](../operations.md#names-in-the-commands)
-on the host, match the attempt to its `turn` by request ID:
+count the plain results by cause. Run this on the host, with the [names in the
+commands](../operations.md#names-in-the-commands):
 
 ```sh
 kubectl --namespace "$SITE_NAMESPACE" logs --since 30m --tail=-1 \
   --selector app.kubernetes.io/component=conversation-api |
-  jq -Rnr '
-    [inputs | fromjson? | select(.request_id and
-      (.event == "conversation_degraded" or (.event == "turn" and .source == "api")))]
-    | group_by(.request_id)[]
-    | select(any(.[]; .event == "turn" and .status == "degraded" and .has_search == true))
-    | first(.[] | select(.event == "conversation_degraded") | .cause)
-  ' | sort | uniq -c
+  jq -Rr 'fromjson? | select(.event == "turn" and .status == "degraded") | .cause' | sort | uniq -c
 ```
 
 | Reason | What it means, and what to do |
@@ -419,8 +415,9 @@ message names its Secret or its entry. The dates of the other certificates are s
 
 **Is it urgent?** Today. Until this is repaired, nothing warns you before this certificate ends.
 
-**First,** check the name in `productHealth.secretNames` or `productHealth.edgeTargets`.
-For a Secret, check that it still holds a certificate. For an entry, check the address and port.
+**First,** check the name in `productHealth.secretNames` or `productHealth.edgeTargets`. For a Secret,
+[this command](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/charts/observability/README.md#alarms-about-certificates-and-searches)
+prints the right names. Check that it still holds a certificate. For an entry, check the address and port.
 Then [see what expires](certificates.md#see-what-expires).
 
 ### Product certificate expires within 30 days
@@ -437,7 +434,7 @@ today.
 it](certificates.md#renew-a-certificate).
 
 **If that doesn't help,** and the alarm stays after you have renewed it, the monitoring still looks
-at the old Secret. Write the new name into `productHealth.secretNames`.
+at the old Secret. [Give it the new name](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/charts/observability/README.md#alarms-about-certificates-and-searches).
 
 ### Dataset visibility check stale
 
@@ -563,11 +560,12 @@ For planned work, use the maintenance page instead. It can say when you expect t
 
 ## Follow one request
 
-An error and a refusal show a reference, such as `(Reference 5f0c9a4be1d2)`. These are the first 12
-characters of the ID of the request. Under an empty list, **Is a dataset missing here?** writes it
-into the mail. It leads to the question only while [the records are
-kept](visitor-data.md#what-is-kept-and-for-how-long). If you have only the words of the question and
-the time, [find the question](visitor-data.md#find-it) and take its `request_id`.
+The page shows a reference such as `(Reference 5f0c9a4be1d2)` with an error, a refusal or a question
+of its own, and below a search of which a part failed. These are the first 12 characters of the ID
+of the request. **Is a dataset missing here?** writes them into the mail. The reference leads to the
+question only while [the records are kept](visitor-data.md#what-is-kept-and-for-how-long). If you
+have only the words of the question and the time, [find the question](visitor-data.md#find-it) and
+take its `request_id`.
 
 On the host, check the cluster and namespace with [site](../operations.md). Set `request_id` to
 the reference or the full ID and `from_utc` to a time before the request, such as
@@ -584,7 +582,9 @@ parts on stderr and exits with 1 for incomplete logs. A private site can lack th
 and the listener. Check the skipped parts before drawing a conclusion.
 
 Read `job`, `event`, `status` and `duration_ms` together. Lines follow the order of the log reads.
-A value that could contain words of a visitor shows as `hidden, see the log`.
+A value that could contain words of a visitor shows as `hidden, see the log`, and the filters and
+the results are only names and a count. The [`turn` line](../reference/logs.md#fields-of-turn) itself
+has them.
 If a line has an `upstream_request_id`, repeat the command with that ID. [Messages and
 codes](messages.md#the-entry-answers-with-an-error) explains the errors.
 

@@ -7,11 +7,12 @@ in [Visitor data](../operations/visitor-data.md).
 
 ## Follow one request
 
-An error, a refusal and a mail about a missing dataset show the first 12 characters of the
-`request_id`. [Follow one request](../operations/alarms.md#follow-one-request) has the command that
-finds its lines while they are kept. Without the reference, [the words and the
-time](../operations/visitor-data.md#find-it) lead to the question. If a line has an
-`upstream_request_id`, another part gave the request a new ID, so follow both.
+An error, a refusal, a question of the site, a search of which a part failed, and a mail about a
+missing dataset show the first 12 characters of the `request_id`. [Follow one
+request](../operations/alarms.md#follow-one-request) has the command that finds its lines while they
+are kept. Without the reference, [the words and the time](../operations/visitor-data.md#find-it)
+lead to the question. If a line has an `upstream_request_id`, another part gave the request a new
+ID, so follow both.
 
 Each program writes these kinds of lines:
 
@@ -63,17 +64,18 @@ The code is in [request_audit.py].
 The visitor gets the same general reply for every reason. The search API writes a warning that says
 more, with the same `request_id`, for example
 `{"event":"conversation_failed","stage":"eligibility_unavailable","request_id":"…"}`.
-A warning never has the question. The monitoring doesn't collect warnings. They are only in the
-log of the Pod, so read them before the next refresh or release replaces it.
+A warning never has the question. It is only in the log of the Pod, until the next refresh or
+release replaces it. The monitoring keeps its codes in the [`turn` line](#fields-of-turn) of the API,
+under `warnings`, `stage` and `cause`.
 
 | `event` | What happened |
 | --- | --- |
 | `conversation_failed` | There was no search. `stage` says where it stopped. |
-| `conversation_degraded` | The site tried a plain search. [`cause`](../operations/alarms.md#many-searches-show-only-plain-results) says why. |
+| `conversation_degraded` | The site had no plan, and [`cause`](../operations/alarms.md#many-searches-show-only-plain-results) says why. A first question then gets a plain search if there is room, and a follow-up no search. |
 | `conversation_unplanned` | The answer model gave no usable plan, so the program applied the filters of the message itself. |
 | `conversation_second_opinion_failed` | The answer model didn't judge the message, so the subject check decided alone. |
 | `conversation_translation_failed` | The site went on with the words as they were typed, in a search, a count or the files of a dataset. |
-| `retrieval_degraded` | The embedding model didn't answer, so the search used only the words. |
+| `retrieval_degraded` | With `vector` as the `stage`, the search by meaning failed, so only the words counted. The embedding model or the index gave no usable answer in time, or had no place left. With `rerank`, the reranker failed, so the two searches chose the order. |
 | `conversation_file_quotes_failed` | A step in the files of a dataset failed. If `stage` is `rerank` or `translate`, the words of the question chose the passages. Otherwise the answer came without quotes. |
 | `conversation_agent_failed`, `conversation_tool_failed` | [Your own agent](../operations/your-own-agents.md) or its tool failed. |
 | `overview_failed` | There was no AI summary. |
@@ -121,10 +123,11 @@ here without some of its fields:
 }
 ```
 
-With events enabled,
-each program writes a `turn` for the searches it handles. A request refused before
-that point can give `turn_refused` with the HTTP status and reason, without the question. Only the website server knows what the visitor
-did afterwards, and writes `result_click` and `feedback`.
+With events enabled, each program writes a `turn` for the searches it handles. A request refused
+before that point gives `turn_refused` without the question. Its `reason` is the code of the error,
+such as `session_expired`, or says what was wrong with the text: `query length`, `query characters`
+for one without words, or `query invisible characters`. Only the website server knows what the
+visitor did afterwards, and writes `result_click` and `feedback`.
 
 ### Fields of `turn`
 
@@ -136,6 +139,8 @@ did afterwards, and writes `result_click` and `feedback`.
 | `question_analysis` | The question, masked |
 | `question_raw` | The question as it was typed, only if you turned it on |
 | `status`, `reason` | As in the [API](api.md#what-comes-back). Also `error`, with the code as the reason, and `cancelled`. |
+| `warnings` | Which parts of the search failed: `vector_recall_unavailable`, `rerank_busy`, `rerank_timeout`, `rerank_unavailable`, `translation_unavailable` or `condition_filter_unavailable`. With `conditions_omitted` or `place_exclusion_unapplied`, a filter was left out. Without any of these, an empty list means that nothing was found. `unknown_condition_results_retained` isn't a failure: some descriptions don't say whether they meet a filter. |
+| `stage`, `cause` | Only from the API: [where a search stopped](#why-a-search-failed), and why it had no plan |
 | `scope_outcome` | `search`, `out_of_scope` or `unsafe`. For an answer without a new search, it is the `reason`, such as `catalog_metadata`. It is `null` for other replies. |
 | `scope_verdict`, `second_opinion` | Only from the API: what the [subject check](questions.md#when-a-message-is-refused) and the answer model said, or `failed` if the answer model didn't answer. If the answer model does the subject check too, the first one follows from the second. |
 | `scope_override` | The visitor searched in spite of a refusal. |
@@ -226,8 +231,7 @@ The code is in [app_events.py].
 ## Count with them
 
 - **Searches of visitors:** count `source=bff` turns with `has_search=true`.
-  For completed fallbacks, also require `status=degraded`. A `conversation_degraded`
-  line records an attempt before the API knows if it can run the search.
+  For completed fallbacks, also require `status=degraded`.
   Grafana groups searches as `text`, `condition_edit` or `plain`.
   For older lines without the flag, Grafana counts `scope_outcome=search`,
   successful condition edits and degraded replies. The quality shares

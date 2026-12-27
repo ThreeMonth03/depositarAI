@@ -129,9 +129,10 @@ or which years they cover.
    to ten more results.
 
 If you see **Is a dataset missing here?** after an empty or weak list, the link
-opens a draft email with the catalog version and the reference of your search. Your question isn't in
-it, so add what you were looking for before sending. While the site keeps its records, the reference
-lets the operator find your question. If you don't want that, delete the line.
+opens a draft email with the catalog version and, if the search has one, its reference.
+Your question isn't in it, so add what you were looking for before sending. While the site
+keeps its records, the reference lets the operator find your question. If you don't want
+that, delete the line.
 
 The site searches descriptions, not values. It can find out who measures the temperature of a
 river, but not how warm it was yesterday. After such a question, **Where to look** can name up to
@@ -178,10 +179,11 @@ open. Its monitoring keeps them for one year at most. The programs of the site a
 log files. A full file is deleted within two days, but the newest one stays until it is full or its
 program is replaced, so it has no fixed limit.
 
-Before the site keeps your question, it masks e-mail addresses, telephone numbers, and the numbers
-of Taiwanese IDs and residence permits in their usual forms, unless its operator has chosen to keep
-your own words. It can't recognize names and postal addresses, so please leave them out. Only the
-people who maintain the site and its server can read these records.
+Before the site keeps your question, it masks the usual forms of e-mail addresses, the numbers of
+Taiwanese IDs and residence permits, Taiwanese telephone numbers that begin with “0”, and those that
+begin with “+”, unless its operator has chosen to keep your own words. It can't recognize names,
+postal addresses and other telephone numbers, so please leave them out. Only the people who maintain
+the site and its server can read these records.
 
 If you turn on **Help improve search**, the site also records your whole next search in your own
 words, without masking anything. It deletes this record after seven days, or earlier if you ask for

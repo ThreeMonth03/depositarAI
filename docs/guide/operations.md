@@ -59,8 +59,9 @@ kubectl --namespace "$SITE_NAMESPACE" get pods
 - The second one lists all Pods. `STATUS` should be `Running`, and the two numbers under
   `READY` should be the same. `Completed` is normal for a job that has ended.
 
-If the search works but takes long, [find out where the time
-goes](operations/alarms.md#if-one-search-was-slow).
+If the search fails although all Pods are ready, [follow one
+request](operations/alarms.md#follow-one-request). If it works but takes long, [find out where the
+time goes](operations/alarms.md#if-one-search-was-slow).
 
 If nothing else is said, run the commands on this page on the host with your own account,
 in a checkout of the code. [Names in the commands](#names-in-the-commands) says what
@@ -132,9 +133,13 @@ again when the check has ended.
 
 ### Names in the commands
 
-Many commands on the pages for operators use the same names. Set them in each new shell on the
-host. Keep this first block filled in, in a file of your own, so that you only have to paste it.
-[`site`](#look-after-the-site) prints most of the values:
+Many commands on the pages for operators use the same names. If the first line of
+[`site`](#look-after-the-site) names `install`, take [its own
+block](operations/install.md#set-the-names) instead of the two blocks here, and read [what is
+different there](#on-a-site-from-install).
+
+Otherwise, set them in each new shell on the host. Keep this first block filled in, in a file of
+your own, so that you only have to paste it. `site` prints most of the values:
 
 ```sh
 export PATH=/var/lib/depositarai-release/tools/bin:$PATH    # finds Helm and Python
@@ -148,13 +153,10 @@ OBS_NAMESPACE=   # where the monitoring runs, as in: helm list --all-namespaces
 OBS_RELEASE=     # its name in the same list
 ```
 
-If the first line of `site` names `install`, take [its own block](operations/install.md#set-the-names)
-instead of these two, and read [what is different there](#on-a-site-from-install).
-
 If you have agreed on another file for `SITE_LEASE`, write that one, because with two files two people
-could each have a lease. If there is none yet, make it with
-`sudo install -m 0644 /dev/null "$SITE_LEASE"`. Type `REFRESH_ROOT` yourself. Don't copy it from the
-settings of the refresh, because your shell would run what is in that file.
+could each have a lease. This makes the file, and does nothing if there is one:
+`[ -e "$SITE_LEASE" ] || sudo install -m 0644 /dev/null "$SITE_LEASE"`. Type `REFRESH_ROOT` yourself.
+Don't copy it from the settings of the refresh, because your shell would run what is in that file.
 
 The second block is always the same. `COMMIT` is the version that the site runs now. `as_refresh`
 runs a command in the checkout of this version, with the account of the refresh:
@@ -199,8 +201,9 @@ sudo install -m 600 -o "$(id -un)" /etc/rancher/k3s/k3s.yaml ~/.kube/depositarai
 - **No maintenance page without a machine in front.** Where a page says that you show it, tell the
   people who use the site, and press Ctrl+C where `kubectl port-forward` [opens the way to
   it](operations/install.md#open-a-way-to-the-site). `pgrep -af port-forward` prints nothing when all
-  of them have ended. Where it says that you take the page off, start this command again. Leave out
-  the check of the machine in front. The site lease and all other steps stay the same.
+  of them have ended. If a colleague has left one running, `kill` with the number in front of it ends
+  it. Where it says that you take the page off, start this command again. Leave out the check of the
+  machine in front. The site lease and all other steps stay the same.
 - **The refresh runs from `~/depositarAI`,** with your own account. It does nothing if this code
   isn't the version of the site. So finish an [update](operations/update-the-site.md#get-a-new-version)
   on the day that you begin it. If `install` stops, start it again, or the next night has no refresh.
@@ -241,18 +244,19 @@ to do about each result. In short:
     echo unknown >"${EDGE_TLS_VM_DIR:?}/maintenance"
     ```
 
-    Open the website in a browser. Go on only when you see the maintenance page.
+    Open the website in a browser. Go on only when you see **Search is temporarily unavailable**.
+    **Service temporarily unavailable** is another page: the site didn't answer.
 
-4. **Turn off the timer of the refresh, and release.** `release_receipt` at the end means
-    that the new version runs:
+4. **Turn off the timer of the refresh, and release.** The last line that begins with `Result:`
+    says how it ended:
 
     ```sh
     as_refresh systemctl --user disable --now depositarai-k3s-refresh.timer
     make release ARGS="$SITE"
     ```
 
-    If it fails, it usually goes back to the old version by itself. Read its last line, and
-    look it up in [How it ended](operations/release.md#how-it-ended).
+    If it isn't `the new version runs`, look it up in [How it
+    ended](operations/release.md#how-it-ended).
 
 5. **Only if the image of a model has changed:** ask the new model the same questions, and
    compare the answers.
@@ -263,26 +267,20 @@ to do about each result. In short:
     rm -- "$EDGE_TLS_VM_DIR/maintenance"
     ```
 
-7. **Finish.** This turns the nightly refresh on again:
-
-    ```sh
-    as_refresh python3 -B -m depositarai.operations.deployment.release.run --refresh-units
-    ```
-
-    Then give back the site lease with `exec 8<&-`, and write down the release as in
-    [Finish](operations/release.md#finish).
+7. **Turn the nightly refresh on again, and give back the site lease.**
+   [Finish](operations/release.md#finish) has the commands.
 
 ## Go back
 
-If visitors see something wrong, show the maintenance page first. From 19:25 to 20:48 UTC, which
-is 3:25 to 4:48 in Taiwan, leave it on and wait until the nightly refresh has ended.
+If visitors see something wrong, show the maintenance page first. If only the summaries are wrong,
+type `python3 scripts/depositarai.py entry manual` instead, and the search stays open. From 19:25 to
+20:48 UTC, which is 3:25 to 4:48 in Taiwan, wait until the nightly refresh has ended.
 
 For install, [go back with
 `install`](operations/update-the-site.md#go-back-to-the-version-before). Otherwise, follow [Go
-back](operations/release.md#go-back) from the start. Both begin with [what to save and
-check](operations/release.md#before-you-go-back), and show how you find the commit that ran before.
-You put that one on the site again. Don't begin with the steps above, because they take the newest
-`main`.
+back](operations/release.md#go-back) from the start. Both show how you find the commit that ran
+before, and you put that one on the site again. Don't begin with the steps above, because they take
+the newest `main`.
 
 ## A dataset must disappear now
 
@@ -399,7 +397,7 @@ may have stopped before it made one.
 | Name | What it is | What else happens |
 | --- | --- | --- |
 | `session_redis_password` | The password of the store with the current searches | Visitors who came through the public entry lose their searches. |
-| `api_key` | The key of the search API | With the nightly refresh, you can't change it. |
+| `api_key` | The key of the search API | You can't change it once the nightly refresh has worked here. |
 | `native-gateway` | A certificate inside the site | |
 | `edge-key` | The proof that a request came through the entry | |
 | `redis-password` | The password of the store with the quotas | |

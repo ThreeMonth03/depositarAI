@@ -9,7 +9,8 @@ e-mails. Until you set this up, the alarms show only in Grafana.
 
 Each alarm gets its own check, because Healthchecks writes only when a check changes. With one check
 for all, a certificate that ends in 30 days would hide everything after it. A free account has 20
-checks. The 14 alarms, Grafana's sign of life and the test take 16. The checks from outside take 4.
+checks. The 14 alarms of the full monitoring, Grafana's sign of life and the test take 16. The checks
+from outside take 4.
 
 With a checkout and `EDGE_TLS_VM_DIR`, the website check reads the [certificates on the machine in front](machine-in-front.md#renew-the-certificates).
 Read warnings in the ping history. While the check is down, a second failure sends no new e-mail.
@@ -22,16 +23,8 @@ The check stays up for `warning:refresh_token_expiry_unknown` and `warning:refre
 Set the [names in the commands](../operations.md#names-in-the-commands), and `OBS_SITE_VALUES` to
 the file with your settings of the monitoring.
 
-**Do you have the [small monitoring](monitoring.md)?** Then write `values-metrics.yaml` instead of
-`values-observability.yaml` in step 5. The other file also collects logs.
-
-**Already getting e-mails?** Keep the Secret and its name in your settings. Use the existing
-ping key. After step 2, go straight to step 5.
-
-Before you create the model checks, check that `depositar-disk` reports from the host. If needed,
-[set up the disk timer](open-to-visitors.md#set-up-the-checks-from-outside). Delete the two old
-checks `depositar-image-filesystem-warning` and `depositar-image-filesystem-critical` in Healthchecks
-if they exist. Remove `imageFilesystem` from your settings if present.
+**Already getting e-mails?** If more alarms are on after an update of the monitoring, do only steps 1
+and 2 again, with the existing ping key.
 
 1. In Healthchecks, open the project with the four checks, and then **Settings**. Under **API
    Access**, create the **API key** and, for a new site, the **ping key**. The API key can change every check, and
@@ -43,7 +36,7 @@ if they exist. Remove `imageFilesystem` from your settings if present.
     read -rs api_key && export api_key
     ```
 
-    Then run this in a checkout of the version that you install:
+    Then run this. It asks the monitoring which alarms are on:
 
     ```bash
     make_check() {
@@ -52,17 +45,20 @@ if they exist. Remove `imageFilesystem` from your settings if present.
         curl --fail --silent --show-error --max-time 20 --output /dev/null \
           --write-out "%{http_code} $4\n" --data @- https://healthchecks.io/api/v3/checks/
     }
-    awk '$2 == "uid:" {slug = $3} $1 == "title:" {sub(/^ *title: /, ""); print slug, $0}' \
-      deploy/charts/observability/files/*alert*.yaml |
+    helm get manifest "$OBS_RELEASE" --namespace "$OBS_NAMESPACE" |
+      awk '$2 == "uid:" {slug = $3} $1 == "title:" {sub(/^ *title: /, ""); print slug, $0}' |
+      grep -v '^depositar-grafana ' |
       while read -r slug name; do make_check "$slug" 31536000 3600 "$name"; done
     make_check depositar-grafana 300 600 Grafana
     make_check depositar-test 31536000 3600 "Test alarm"
     unset api_key
     ```
 
-    You should see 16 lines with 201, or with 200 for a check that was there already. The numbers
-    are the time in seconds that a check may stay silent: a year for an alarm, and 5 minutes for the
-    sign of life, with 10 more as grace. Now revoke the API key in Healthchecks.
+    Each line begins with 201, or with 200 for a check that was there already. **You should see 16
+    lines,** or 5 with the [small monitoring](monitoring.md). With fewer, some alarms are off. [Turn
+    them on](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/charts/observability/README.md#alarms-about-certificates-and-searches),
+    and do this step again. A check of an alarm may stay silent for a year, and the sign of life for 5
+    minutes, with 10 more as grace. Now revoke the API key in Healthchecks.
 
 3. Put the ping key into a Secret. Run the command, paste the key, press Enter and then Ctrl+D:
 
@@ -71,7 +67,8 @@ if they exist. Remove `imageFilesystem` from your settings if present.
       --from-file=ping-key=/dev/stdin
     ```
 
-4. Write the name of the Secret into your settings file:
+4. Write the name of the Secret into your settings file. If it has `grafana` already, add the other
+    two lines there:
 
     ```yaml
     grafana:
@@ -84,8 +81,7 @@ if they exist. Remove `imageFilesystem` from your settings if present.
 
     ```sh
     helm upgrade "$OBS_RELEASE" deploy/charts/observability --namespace "$OBS_NAMESPACE" \
-      -f deploy/k3s/values-observability.yaml -f "$OBS_SITE_VALUES" \
-      --set-string "productNamespace=$SITE_NAMESPACE"
+      --reset-then-reuse-values -f "$OBS_SITE_VALUES"
     ```
 
     The last lines say where the alarms go. If you changed on Grafana's page who gets which alarm,
@@ -95,8 +91,8 @@ if they exist. Remove `imageFilesystem` from your settings if present.
 6. After some minutes, the check **Grafana** in Healthchecks is up. If it stays new, see
    [Grafana](alarms.md#grafana). Then send a test alarm.
 
-If a later version brings a new alarm, do step 2 again. If you forget it, the first alarm creates
-its check, but a day after its end you get one more `DOWN` for no reason.
+If you forget step 2 for a new alarm, its first message creates the check, but a day after its end you
+get one more `DOWN` for no reason.
 
 ## Send a test alarm
 

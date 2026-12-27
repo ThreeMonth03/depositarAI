@@ -16,7 +16,7 @@ so set `scope: {use: answer}` or give it a service of its own.
 ## Search without a language model
 
 If you have neither a graphics card nor a model service, your site can still search. Replace the
-whole `models` section of `site.yaml` with this, and remove `agents`:
+whole `models` section of `site.yaml` with this:
 
 ```yaml
 models: {answer: null}
@@ -29,6 +29,7 @@ A site like this doesn't have:
 
 - translation of the topic, or conditions that a visitor writes into the sentence
 - answers about datasets, and the AI summary
+- agents, but your own [search steps](../reading-the-code.md#add-a-step-of-your-own) can stay
 - searches that visitors share with you to improve the site
 - the check for messages of people who want to hurt themselves. They get a search like any other.
 

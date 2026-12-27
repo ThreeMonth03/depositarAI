@@ -22,6 +22,7 @@ Three things that you should know:
 | An address with a certificate | The browsers of your visitors must trust the certificate. |
 | A name and an e-mail address | The website shows both to everybody, for questions about visitor data. |
 | 6 CPU cores in all, and 1 GB of memory more | The entry has a protection against bots and counts the searches of each visitor. Kubernetes keeps about 3 cores free for it. |
+| 58 GiB of disk space and 1.3 GB of memory more | The [full monitoring](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/charts/observability/README.md) raises the alarms. It also keeps the logs, and deletes them in time. |
 
 Settle this before you start, because it can take longer than the rest:
 
@@ -33,7 +34,7 @@ Settle this before you start, because it can take longer than the rest:
 - **Whoever runs your network.** [Prepare the network](machine-in-front.md#prepare-the-network) has
   the list for them.
 - **The bill,** if a service on the internet runs your language models. A public site needs [a paid
-  account with a limit for the cost](models.md#use-a-service-on-the-internet).
+  account with a limit for the cost](models.md#how-much-quota-a-search-needs).
 - **Who gets the alarms,** and closes the site if necessary, also at night and at weekends.
 
 The commands here use the names from [Names in the commands](../operations.md#names-in-the-commands).
@@ -97,8 +98,15 @@ these files have to stay small, and a full one has to be gone after two days:
     sudo systemctl daemon-reload
     ```
 
-5. Try the limits. Let a Pod in a namespace for tests write more than 30 MB, and look into
-   `/var/log/pods`. There may be three files at most. Then delete the Pod.
+5. Try the limits. For two minutes, a Pod writes more than three files can hold. Then it is deleted:
+
+    ```sh
+    bash scripts/operations/check-pod-limits.sh logs
+    ```
+
+    **Go on only if** this prints `Limited:`. If it prints five files instead, Kubernetes still uses
+    its own limit.
+
 6. Try the service of the timer. This puts a new empty file that looks two days old beside the logs
     of your site:
 
@@ -134,9 +142,16 @@ API can reach more than that:
   IPv4 address at that port, usually 443. Kubernetes can't allow a service by its name.
 - If the language model runs in another namespace, the API can reach every Pod there, at every port.
 
-Everything else has to stay inside. Check on your machine that Kubernetes obeys this: a new Pod
-without labels in the namespace of the site must not reach an address on the internet. This Pod shows
-only the rule for everything else, not what the search API can reach.
+Everything else has to stay inside. Check on your machine that Kubernetes obeys this. A new Pod
+asks for a connection to an address on the internet, first in the namespace `default` and then in
+the one of the site:
+
+```sh
+bash scripts/operations/check-pod-limits.sh internet
+```
+
+**Go on only if** this prints `Closed:`. It shows only the rule for everything else, not what the
+search API can reach.
 
 ### Check the listening ports
 
@@ -163,16 +178,18 @@ machine of the site itself may reach it, with certificates for a test:
    [certificates for the test](machine-in-front.md#check-the-listener-without-visitors) and a second
    Secret.
 2. Find the image of the listener for your version of the code. A release never changes this image
-   by itself, because the entry is closed while it changes:
+    by itself, because the entry is closed while it changes:
 
     ```sh
     PYTHONPATH=src python3 -B -m depositarai.operations.image_registry | jq -r '.images["public-edge"]'
     ```
 
 3. Add this part to your settings. In `~/my-site/site.yaml`, `publicEntry` is there already, so change
-   it instead of writing it twice. The three search limits here override the
-   [defaults](../reference/limits.md#quotas). With `tightened_quotas`, you can later
-   [lower the limits](alarms.md#close-or-limit-the-entry) without a release:
+    it instead of writing it twice. The first three search limits are [the
+    defaults](../reference/limits.md#quotas), and you can change them here. They don't make the site
+    faster: the same page says [how many searches run at the same
+    time](../reference/limits.md#when-many-people-search), and who waits. With `tightened_quotas`,
+    you can later [lower the limits](alarms.md#close-or-limit-the-entry) without a release:
 
     ```yaml
     operator:
@@ -255,15 +272,16 @@ first, because this works at once, even while another program holds the site:
 echo unknown > "${EDGE_TLS_VM_DIR:?}/maintenance"
 ```
 
-Then check the public address from the computer of a visitor. **The site is closed only if** this
-prints `503`. A search that is already under way can still finish:
+Then ask the public address from the computer of a visitor. **The site is closed only if** the
+answer is `503` and has the line `X-DepositAR-Maintenance: planned`. A search that is already under
+way can still finish:
 
 ```sh
-curl --silent --output /dev/null --write-out '%{http_code}\n' https://search.example.org/
+curl --silent --show-error --output /dev/null --dump-header - https://search.example.org/
 ```
 
-Then find the cause. If you can't reach the machine in front, or the answer isn't `503`, [close the
-entry](alarms.md#close-or-limit-the-entry) on the machine of the site.
+Then find the cause. If you can't reach the machine in front, or the answer is another one, [close
+the entry](alarms.md#close-or-limit-the-entry) on the machine of the site.
 
 From now on, visitors notice when you change something. [A new version, and the way
 back](release.md) says how you show them a maintenance page meanwhile.
@@ -272,10 +290,13 @@ back](release.md) says how you show them a maintenance page meanwhile.
 
 The [nightly refresh and the hourly check](install.md#the-refresh-at-night) run since the
 installation, and the monitoring since the [test of the deletion](#see-that-old-data-is-deleted).
-Two things are left:
+Three things are left:
 
 1. [The four checks from outside](#set-up-the-checks-from-outside)
-2. [The alarms of the monitoring by e-mail](alarms-by-e-mail.md)
+2. [The alarms about certificates and
+   searches](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/charts/observability/README.md#alarms-about-certificates-and-searches).
+   Then all **14 alarms** are on.
+3. [The alarms by e-mail](alarms-by-e-mail.md)
 
 ### Set up the checks from outside
 
@@ -324,9 +345,9 @@ ordinary account, every five minutes.
     ```
 
     On the machine in front, use a checkout of the same version to watch the certificates.
-    The check reads `server.crt`, `client.crt` and `origin-ca.crt`. It also reads `office-ca.crt`
-    if present. Write `heartbeat-website.env` with the folder of the running proxy. Leave out
-    `HEARTBEAT_CA` if the system already trusts the website's certificate.
+    The check reads the certificates in the folder of the running proxy, so write this folder into
+    `heartbeat-website.env`. Leave out `HEARTBEAT_CA` if the system already trusts the website's
+    certificate.
 
     ```sh
     HEARTBEAT_SCRIPT=/absolute/path/to/checkout/scripts/operations/heartbeat.py
@@ -393,8 +414,9 @@ and the refresh worked in its first two nights.
 
 2. [Load the new settings](machine-in-front.md#change-the-settings-of-the-machine-in-front).
 3. Open the site with the computer that was outside before, and search. It must work now.
-4. [Check again](machine-in-front.md#check-the-machine-in-front) that searches from two networks get
-   two names. Otherwise all visitors share one quota.
+4. Before you tell anybody the address, [check
+   again](machine-in-front.md#check-the-machine-in-front) that searches from two networks get two
+   names. Otherwise all visitors share one quota.
 
 **Stop if** one of these fails, as [above](#let-a-few-visitors-in). In the first days, look at the
 alarms and at the mail to your address every day. If the site gets too many searches, [limit the

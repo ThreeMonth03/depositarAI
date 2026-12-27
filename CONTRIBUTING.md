@@ -17,7 +17,8 @@ are both fine, also in every Issue. 中文和英文都可以。
 Use the [same form](https://github.com/ThreeMonth03/depositarAI/issues/new?template=bug.yml),
 and say in a few sentences what is missing and for whom. For a small repair, you can start at
 once. For anything bigger, wait for an answer, so that you don't work on something that we
-can't take.
+can't take. We keep no list of tasks for newcomers. If an open
+[Issue](https://github.com/ThreeMonth03/depositarAI/issues) interests you, ask in it first.
 
 There is no licence yet, and it is still open which one it will be, so please keep that in
 mind before you put a lot of work into a change.

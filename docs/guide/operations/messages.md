@@ -10,26 +10,41 @@ that has ended, [The nightly refresh](nightly-refresh.md#see-whether-it-worked) 
 
 ## A visitor asks about a message
 
-A refusal and most errors end with a reference, such as `(Reference 5f0c9a4be1d2)`. Under an empty
-list, **Is a dataset missing here?** writes it into the mail. The reference [leads to the log
-lines](alarms.md#follow-one-request) while they are kept, and so do [the words and the
-time](visitor-data.md#find-it) of the question.
+An error, a refusal, a question of the site, and a search of which a part failed show a reference,
+such as `(Reference 5f0c9a4be1d2)`. If the page had to fetch the reply again, there is none. The
+reference [leads to the log lines](alarms.md#follow-one-request) while they are kept, and so do [the
+words and the time](visitor-data.md#find-it) of the question. Most codes in this table are in the
+line [`turn`](../reference/logs.md#fields-of-turn).
 
 | The page says | Why | What to look at |
 | --- | --- | --- |
 | We didn’t search, because this didn’t look like a question about data.<br>這次沒有搜尋，因為這看起來不像在找資料。 | The [subject check](../reference/questions.md#when-a-message-is-refused) saw no question about data. The log has `off_topic`. | It is sometimes wrong. The button below the message searches anyway. After a list, there is no button, so choose **New search** first. |
 | We didn’t search, because the site can’t help with this request.<br>這次沒有搜尋，因為網站無法處理這個要求。 | The check found a private person, harm or a secret. The log has `unsafe`. | Other words can help. Five such refusals in three minutes [block the browser](alarms.md#public-entry-abuse-signal) for ten minutes. |
-| I can’t read or calculate values from the files.<br>我無法讀取檔案內容或計算檔案中的數值。 | The question was about rows or a calculation. | Nothing is broken. The visitor opens the file. |
-| No results<br>沒有找到資料 | Nothing fits the words and the filters. | `applied_conditions` in the log names the filters. If one dataset is missing, [ask the site](#a-dataset-doesnt-appear). |
-| Only the search for words worked this time<br>這次只能比對你輸入的字詞 | The embedding model didn't answer. The log has `retrieval_degraded`. | See whether [its Pod is ready](../operations.md#is-the-site-well). |
-| Part of the search didn’t work<br>這次搜尋有一部分沒有完成 | A filter wasn't applied, or a model didn't answer. | A line below the question names the filter. If there is none, look at the Pods. |
-| we searched for your message as you typed it<br>這次直接以你輸入的文字搜尋 | The site was busy, or the answer model gave no usable plan. | `cause` of `conversation_degraded` in the log. If it happens often, see [When many people search](../reference/limits.md#when-many-people-search). |
+| No results<br>沒有找到資料<br>No confirmed matches.<br>沒有確認符合條件的資料集 | Nothing fits the words and the filters, or the descriptions don't say whether it does. | `applied_conditions` has the filters. If one dataset is missing, [ask the site](#a-dataset-doesnt-appear). |
+| Only the search for words worked this time<br>這次只能比對你輸入的字詞<br>Only the words you typed were compared.<br>這次只比對了你輸入的詞 | The search by meaning failed, so `warnings` has `vector_recall_unavailable`. | See whether the Pods of the embedding model and the index [are ready](../operations.md#is-the-site-well). If they are, they were only busy. |
+| No model sorted these results<br>這次沒有使用模型排序 | The reranker failed or was busy, so `warnings` has a code with `rerank_`. | The same for the Pod of the reranker. During a release, [this is normal](../reference/limits.md#when-two-versions-share-the-reranker). |
+| Your words couldn’t be translated this time.<br>這次無法翻譯你的搜尋詞 | The answer model gave no translation in time. | The same for the Pod of the answer model |
+| Part of the search didn’t work<br>Part of this search didn’t work<br>這次搜尋有一部分沒有完成<br>We can’t apply this filter right now<br>目前無法套用這項條件 | A filter wasn't applied, or a model didn't answer. | `warnings` says which part it was. |
+| we searched for your message as you typed it<br>這次直接以你輸入的文字搜尋 | The site was busy, or the answer model gave no usable plan. | `cause` in the line of the API. If it happens often, see [When many people search](../reference/limits.md#when-many-people-search). |
 | Search is busy, so nothing has changed.<br>服務正在處理其他搜尋。 | There was no place left in the queue. | The same page |
-| We couldn’t complete your search.<br>暫時無法完成搜尋<br>We couldn’t update your search.<br>無法更新這次搜尋 | A part of the search failed. | [`stage`](../reference/logs.md#why-a-search-failed) of `conversation_failed` in the log says which. |
-| Too many searches in a short time.<br>短時間內的搜尋太多 | More than one search at a time, or the browser is blocked for ten minutes. | A block has [`abuse_block_started`](alarms.md#public-entry-abuse-signal) in the log of the entry. |
-| You’ve reached the search limit<br>的搜尋次數已用完<br>has reached its shared search limit.<br>The limit for new searches has been reached.<br>新搜尋的次數已達上限 | A quota of the last hour is used up. | [Which one it was](#a-quota-is-used-up) |
+| We couldn’t complete your search.<br>暫時無法完成搜尋<br>We couldn’t update your search.<br>無法更新這次搜尋 | A part of the search failed, or the answer model gave no plan for a follow-up. | [`stage`](../reference/logs.md#why-a-search-failed) or `cause` in the line of the API |
+| Too many searches in a short time.<br>短時間內的搜尋太多 | Too many requests at once came from one address, or the browser is blocked for ten minutes. | A block has [`abuse_block_started`](alarms.md#public-entry-abuse-signal) in the log of the entry. |
+| You’ve reached the search limit<br>的搜尋次數已用完<br>has reached its shared search limit.<br>The limit for new searches has been reached.<br>新搜尋的次數已達上限 | A quota for searches is used up. It starts again when its own window ends. | [Which one it was](#a-quota-is-used-up) |
+| Too many searches are open at the moment.<br>目前開啟的搜尋太多 | The store of the conversations has no room for a new one. | [How long they stay open](../reference/limits.md#open-conversations) |
+| We couldn’t verify your search conversation.<br>搜尋對話暫時無法確認 | The website can't reach this store. | The Pod `session-redis-0` |
 | Search is unavailable for now.<br>搜尋服務暫時無法使用<br>Search is down for maintenance.<br>搜尋服務維護中 | The entry is closed. | [Why it is closed](alarms.md#why-is-the-maintenance-page-on) |
-| The site couldn’t accept this search.<br>網站無法接受這次搜尋 | The visitor came by an address that isn't in `entry.origin`, or not through the machine in front. | The codes 403 and 421 [below](#the-entry-answers-with-an-error) |
+| Browser verification couldn’t finish.<br>無法完成瀏覽器驗證<br>The site is being updated, or it isn’t set up correctly.<br>網站正在更新，或設定有誤<br>The site couldn’t accept this search.<br>網站無法接受這次搜尋 | A part in front of the website refused the request. For the last one, the visitor came by an address that isn't in `entry.origin`, or not through the machine in front. | The code [below](#the-entry-answers-with-an-error) |
+
+After these messages, visitors can go on without you:
+
+| The page says | Why |
+| --- | --- |
+| What kind of dataset are you looking for?<br>想找哪一類資料集 | The message had no subject, but for example only a year. |
+| I can’t read or calculate values from the files.<br>我無法讀取檔案內容或計算檔案中的數值。 | The question was about rows or a calculation. The visitor opens the file. |
+| Your question is too long.<br>你的問題太長<br>Your question has an invisible character<br>你的問題含有看不見的字元<br>We couldn’t read that query.<br>無法讀取這個問題<br>This filter couldn’t be applied.<br>無法套用這項條件<br>The site doesn’t know the time zone of your browser.<br>網站無法辨識瀏覽器的時區 | Something in the message has to change. A question needs at least one word or number. The log has the reason in `turn_refused`. |
+| Your earlier searches are still running.<br>先前的搜尋還在進行<br>Automatic retries have ended.<br>自動重試已結束 | The visitor has a search in another tab, or the page has sent this one too often. |
+| This search expired<br>本次搜尋已到期<br>搜尋已到期或狀態不同步<br>Your filters changed or expired.<br>條件已變更或失效<br>This search is no longer kept.<br>這次搜尋已不再保留<br>“Search anyway” has expired.<br>「仍要搜尋」已失效<br>question limit. Start a new search.<br>次提問的上限 | A conversation ends after [some time or many questions](../reference/limits.md#fixed-limits), or went on in another tab. |
+| The connection dropped<br>連線中斷<br>We don’t know whether your question was answered.<br>無法確認網站是否已回覆這個問題<br>We couldn’t read the reply.<br>無法讀取回覆<br>The site didn’t get your question.<br>網站沒有收到你的問題 | The connection broke on the way. If several visitors see this, look at the machine in front. |
 
 ## A dataset doesn't appear
 
@@ -44,9 +59,6 @@ as_refresh python3 -I -B scripts/depositarai.py explain-search "$REFRESH_CONFIG"
 
 Then type the question on one line and press Enter, so that it doesn't get into the history of the
 shell. `--dataset` takes the name in the address of the dataset, its ID or its exact title.
-
-The site takes the question for the first one of a conversation. If the visitor had filters from
-earlier messages, write them into the question.
 
 | Answer | What to do |
 | --- | --- |
@@ -107,6 +119,11 @@ Summary: off (models.reranker.enabled=false)
 outside the cluster. The command itself asks no model, so [look at the
 Pods](../operations.md#is-the-site-well) and try a search.
 
+With `Cannot read the cluster`, k3s doesn't run, or your account may not ask it. `sudo systemctl
+status k3s` shows which. If it is off, start it with `sudo systemctl start k3s`, and do [the checks
+after a restart](recovery.md#after-a-restart-of-the-machine). If it runs, use the second command of
+the message. `No site found` comes from a cluster that answers: check `KUBECONFIG`.
+
 ## The installation stops
 
 The last lines of [`install`](install.md) say why it stopped. You can always start it again, because
@@ -131,12 +148,13 @@ it goes on where it was. If it stops with the same message, look here:
 | `Check the published conversation-api image` | Check that the workflow on main published and signed the image of your checkout. Then start again. |
 | `every account of this machine may change …` | Your account runs the files of the agents. Take this right away from the others: `chmod o-w` with the path in the message. |
 | `agents check found the mistakes above` | Each line that starts with `wrong:` names one. Correct it in the folder of your agents, and [try the files](your-own-agents.md#try-it) before you start again. |
+| `With models.answer: null, no agent can answer` | Do what the message says, or [choose an answer model](models.md). |
 | `… can't go to the site with the agents` | The folder of the agents may have only files, and their names only the letters A to Z, digits, `.`, `_` and `-`. Move everything else to another place. |
 | `the files of the agents have more than … bytes` | Keep large data in a program of your own, and let the tool [ask it as a service](your-own-agents.md#other-services). |
 | `Kubernetes didn't store the …` | The line above it says why. For a Secret there is no such line, because the answer of Kubernetes can contain the passwords. `kubectl auth can-i create secrets --namespace "$SITE_NAMESPACE"` must say `yes`, and `kubectl get --raw /readyz` must say `ok`. Then start again. |
 | `the metadata couldn't be copied` | The word after it is a code. [The catalog](../reference/catalog.md#if-the-download-fails) says what to do. |
 | `no good Helm revision for the refreshed site` | Helm has no state of this site that worked. [Make the catalog anew](update-the-site.md#make-the-catalog-anew). |
-| `the release failed` | The lines above it say why. Look for them [in the next table](#a-release-refuses-to-start). If Helm had already begun, [How it ended](release.md#how-it-ended) explains the result. With `refresh binding update failed`, the new version already runs, so start `install` again to finish. |
+| `the release failed` | The lines above it say why. Look for them [in the next table](#a-release-refuses-to-start). Repair the cause, and start `install` again. |
 | `Run install without --rotate first` | An installation hasn't finished. Finish it, and then [change the key](../operations.md#change-a-key). |
 | `The site needs the public entry for this key`, `The nightly refresh needs the same API key` | This site can't change this key. [The table](../operations.md#change-a-key) says which ones it can. |
 | `Choose a key made by install for this site` | The site uses a Secret that `install` didn't make, or the key isn't in the folder `private`. Replace the key where you made it. |
@@ -198,8 +216,8 @@ printf new > "${REFRESH_ROOT:?}/mark"
 
 ## A release refuses to start
 
-With these messages, the version from before runs on. If the output also has `refresh binding update
-failed`, the new version already runs. Then follow [How it ended](release.md#how-it-ended).
+After `make release`, first look up the line that begins with `Result:` in [How it
+ended](release.md#how-it-ended). This table explains the error above it.
 
 | The output names | What it means | What to do |
 | --- | --- | --- |
@@ -242,11 +260,12 @@ error page. A program gets JSON with `error.code`:
 | 403 `challenge_required` | Browser check | The browser hasn't passed the check yet. The page does this by itself, but a program can't. |
 | 403 `forbidden` | Listener on the host | It doesn't accept the [machine in front of the site](machine-in-front.md). Compare its certificate and its address with `clientFingerprints` and `frontMachineCIDR` in `entry.proxy`. |
 | 408 `request_timeout` | Website server | The question arrived too slowly. Send it again. |
+| 409 `public_entry_contract_changed` | Website server | The website and the entry are of different versions, which ends with the release, or the website lacks its public address. Compare `entry.origin`, and [release](release.md#the-steps) again. |
 | 421 `misdirected_request` | Any | Somebody asked for another host name than the one in `entry.origin`. |
 | 429 `rate_limited`, or 429 without a code | Browser check, or the machine in front | Too many requests at once from one address, or a [block of ten minutes](alarms.md#public-entry-abuse-signal). The `Retry-After` header says how long to wait. |
 | 404 `not_found` | Any | There is no page at this address. Nothing is broken. |
-| 429 `guest_quota_exceeded`, `pool_quota_exceeded`, `global_quota_exceeded` | Quotas | Too many searches in this hour. See [which limit it was](#a-quota-is-used-up). |
-| 429 `quota_exceeded` | Quotas | Too many new conversations [in this hour](#a-quota-is-used-up). |
+| 429 `guest_quota_exceeded`, `pool_quota_exceeded`, `global_quota_exceeded` | Quotas | Too many searches within the window of the quota. See [which limit it was](#a-quota-is-used-up). |
+| 429 `quota_exceeded` | Quotas | Too many new conversations [within the window of the quota](#a-quota-is-used-up). |
 | 429 `session_capacity` | Website server | Too many open conversations to start or extend a search. |
 | 500 | Any | Something broke inside this part. The entry usually shows it as 503. Look at the log of the part. |
 | 502 `bad_gateway`, 504 `gateway_timeout` | Listener, or the machine in front | The next part doesn't answer, or not in time. If the site works on the host itself, look at the network between the two machines. |
@@ -279,7 +298,7 @@ one.
 | `session_redis_empty_volume` | `session-redis-0` | The volume is empty. This is normal on a new site. On any other, see whether it is the right volume. If it is, the open conversations are lost, and visitors start again. |
 | `session_redis_log_missing` | `session-redis-0` | The volume has files, but not the ones that Redis needs, so it doesn't start. See whether it is the right volume. If the files can't be found, give it an empty one. |
 | `redis_aof_rewrite_unconfirmed` | `session-redis-0`, `quota-redis-0` | Redis couldn't write its new file, and tries again after a minute. If this goes on for two hours, the Pod isn't ready any more. See whether the [disk is full](recovery.md#the-data-of-the-site). |
-| `quota_redis_disk_capacity` | `quota-redis-0` | There isn't enough room on the volume, so Redis doesn't start. [The data of the site](recovery.md#the-data-of-the-site) has two ways out. |
+| `quota_redis_disk_capacity` | `quota-redis-0` | Its own files are too large or damaged, so Redis doesn't start. More room on the disk doesn't help. [Delete these files](recovery.md#the-data-of-the-site). |
 | `Can't handle RDB format version` | Both | An older Redis can't read the files of a newer one. Go back to the newer image. |
 | `trace_prune_skipped` | `depositarai-trace-expiry.service` | The folder with the shared searches has something in it that doesn't belong there. [Look at it today](visitor-data.md#let-visitors-share-a-search). |
 | `refresh_index_mismatch` | Nightly refresh | The active index doesn't match the catalog. Check both, and [recover the index](recovery.md#the-index-is-gone-or-damaged) if it is damaged. |

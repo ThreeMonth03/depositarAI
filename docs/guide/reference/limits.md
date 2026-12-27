@@ -62,7 +62,8 @@ table, with that file. After a change, it names each copy that you have to chang
 (`reranker/contract.py`). The model for the [subject check](questions.md#when-a-message-is-refused)
 has room for about 519 Chinese characters, and a longer message ends with `unavailable`
 (`SCOPE_NUM_CTX` in `model_policy.py`). A request has room for about 1,300 of them (4 KiB in
-`website_backend/boundary.py`, in each nginx and in APISIX, which counts the quotas).
+`website_backend/boundary.py`, in each nginx and in APISIX, which counts the quotas). The search
+looks only for the first 64 words of a topic.
 
 | Limit | Value | Name in `limits.json` |
 | --- | --- | --- |
@@ -112,10 +113,7 @@ the same time:
 | Browser check, the catalog file | 2 per minute, 2 more at once, 1 at the same time | 4 at the same time |
 | Quotas (APISIX), requests to the API | 10 per second, 40 at once, from one network | |
 
-The website server works on 32 requests at a time. The proxy right in front of it waits
-127 seconds for a reply. Each proxy further out waits a little longer, the outermost
-140 seconds, so that a visitor sees the error of the part that failed. The page itself waits
-145 seconds. A request may have 4 KiB, and its headers two places of 8 KiB.
+`tests/deployment/test_request_layers.py` compares this table with the settings of the servers.
 
 ## Limits that you can change
 
@@ -143,19 +141,23 @@ in the same way. When a quota for searches is used up, the reply has the error c
 `guest_quota_exceeded`, `pool_quota_exceeded` or `global_quota_exceeded`. For a new
 conversation it is `quota_exceeded`, whichever quota it was.
 
-To change them, write the fields into the Helm values and
-[release](../operations/release.md#the-steps):
+This doubles the searches of one visitor. [Change a
+setting](../operations/release.md#change-a-setting) says how the site gets it:
 
 ```yaml
 entryPolicy:
   quota_per_guest: 40
   quota_per_network: 150
   quota_global: 600
+  session_per_guest: 20
+  session_per_network: 80
 ```
 
-The numbers must fit together: a visitor may not have more than the network, and a
-network not more than a quarter of everybody. If they don't fit, the release stops and
-names the field.
+Each click on **New search** opens a new conversation, so the example doubles these too.
+
+The numbers must fit together. In the same time, a visitor may not have more than the
+network, and a network not more than a quarter of everybody. So 80 searches of a visitor in
+two hours fit 60 of the network in one hour. If they don't fit, the message names the field.
 
 - The windows are `quota_window_seconds` and `session_window_seconds`.
   For searches, `quota_guest_window_seconds`, `quota_network_window_seconds` and
@@ -193,7 +195,7 @@ nothing.
 
 A visitor is a browser that has solved a small puzzle.
 
-1. The browser check, a program named Anubis, gives the browser a pass that is valid for a day.
+1. The browser check, a program named Anubis, gives the browser a pass.
 2. APISIX makes an identity from the pass and puts it into an encrypted cookie. If the
    cookie is deleted, the same pass gives the same identity again.
 3. The website server ties each conversation to this identity. So nobody can read a
@@ -226,7 +228,7 @@ These limits protect the machine. A change of them needs a new release. The file
 | `TURN_TIMEOUT` | How long the website server waits for the search API | `website_backend/upstream.py` |
 | `OVERVIEW_WAITING`, `OVERVIEW_WAIT_SECONDS` | The line for the summary | `website_backend/app.py` |
 | `REQUEST_DEADLINE_S` | The reranker, with all its attempts | `reranker/contract.py` |
-| `MAX_INPUT_BYTES` | A PDF or CSV file that the [nightly refresh](../operations/nightly-refresh.md#files-of-new-datasets) reads: 64 MiB | `operations/documents/extractor.py` |
+| `MAX_INPUT_BYTES` | A PDF or CSV file that the [nightly refresh](../operations/nightly-refresh.md#files-of-new-datasets) reads: 64 MiB. `profile-resources` takes up to 16 MiB | `operations/documents/extractor.py` |
 
 The time limits lie inside each other, so that the inner program always gives up first
 and can still answer. `tests/deployment/test_request_layers.py` checks this for the

@@ -390,6 +390,7 @@ The workflow keeps:
 | What | When it goes away |
 | --- | --- |
 | `~/releases` and `~/release-tools` in the home of the refresh account. Releases ran from there until December 2026. | When no unit uses them any more. The command below shows it. |
+| `imageFilesystem` in the settings of our monitoring, its claim, volume and folder, and the two checks `depositar-image-filesystem-…` in Healthchecks. | At the next update of the monitoring, with `imageFilesystem: null` and the name of our Secret as `grafana.credentialsSecret` in its settings. |
 
 This prints the units, and then the real path of the Python that each one starts. `as_refresh` is
 one of the [names in the commands](../guide/operations.md#names-in-the-commands). If the unit for
@@ -403,7 +404,7 @@ the shared searches is a user unit, read it with `systemctl --user cat` as its a
 ```
 
 There must be three units and three paths. If none of them has `/releases/` or `/release-tools/` in
-it, delete both folders and this section.
+it, delete both folders and what this section says about them.
 
 ### The search user of the first installation
 
@@ -457,6 +458,7 @@ that name and `depositarai` in the product namespace.
 - [Look at the date of the refresh
   certificate](../guide/operations/k3s-update.md#4-see-that-it-worked) yourself. The earlier version
   doesn't warn you.
+- The earlier version may print no `Result:`. `release_receipt` at the end then means that it runs.
 - If the commit has no `scripts/operations/k3s-release-tools.sh`, this host can't release it any
   more. Undo the change on `main` and release that. Until then, you can [go back by
   hand](../guide/operations/release-by-hand.md#go-back-by-hand).

@@ -207,7 +207,8 @@ use the name in `extensions.yaml`. Try the tool yourself, because `install` asks
   see them, so Kubernetes keeps them in a Secret. The folder can't have another folder in it. Files
   whose name starts with a dot stay on your machine.
 - **Agents and tools can import Python's standard library, `pydantic` and `depositarai.extension`.**
-  If a tool needs more, let it ask a service of your own.
+  If a tool needs more, let it ask a service of your own. A search step can import all of
+  `depositarai`.
 - **A tool finds a file of yours beside its code**, as in
   `Path(__file__).with_name("opening-hours.csv")`.
 

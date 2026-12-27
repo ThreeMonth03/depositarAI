@@ -4,7 +4,7 @@
 
 Grafana 將告警回報給 Healthchecks，再由 Healthchecks 寄信給你。Healthchecks 已有[四項從外部進行的檢查](open-to-visitors.md#set-up-the-checks-from-outside)。完成下列設定之前，告警只會顯示在 Grafana 中。
 
-每個告警都有自己的檢查項目，因為 Healthchecks 只在狀態改變時寄信。如果所有告警共用一個項目，30 天後才到期的憑證就會遮蓋後續的其他告警。免費帳號可以建立 20 個項目。14 個告警、Grafana 的定期回報和測試告警各占一個，共 16 個。外部檢查占 4 個。
+每個告警都有自己的檢查項目，因為 Healthchecks 只在狀態改變時寄信。如果所有告警共用一個項目，30 天後才到期的憑證就會遮蓋後續的其他告警。免費帳號可以建立 20 個項目。完整監控的 14 個告警、Grafana 的定期回報和測試告警各占一個，共 16 個。外部檢查占 4 個。
 
 如果你使用完整的程式碼並設定 `EDGE_TLS_VM_DIR`，網站檢查也會查看[前置機器上的憑證](machine-in-front.md#renew-the-certificates)（英文）是否即將到期，警告會寫在回報紀錄中。若這個項目已經是 `DOWN`，之後再發生其他故障時不會另外寄信。
 
@@ -16,11 +16,7 @@ Grafana 將告警回報給 Healthchecks，再由 Healthchecks 寄信給你。Hea
 
 請先設定[指令中的名稱](../operations.zh-TW.md#names-in-the-commands)，並將 `OBS_SITE_VALUES` 設為監控設定檔的路徑。
 
-**你使用的是[小型監控](monitoring.zh-TW.md)嗎？** 請將第 5 步的 `values-observability.yaml` 改成 `values-metrics.yaml`，因為前者還會收集紀錄。
-
-**你已經會收到告警信了嗎？** 請保留原本的 Secret 和設定檔中的名稱，繼續使用現有的 ping key。完成步驟 2 後，直接跳到步驟 5。
-
-建立模型告警的項目之前，請確認主機上的 `depositar-disk` 已經回報。必要時請先[設定磁碟檢查的排程](open-to-visitors.md#set-up-the-checks-from-outside)（英文）。如果 Healthchecks 中還有 `depositar-image-filesystem-warning` 和 `depositar-image-filesystem-critical`，請刪除這兩個項目。設定檔中若有 `imageFilesystem`，也請移除。
+**你已經會收到告警信了嗎？** 更新監控之後，如果開啟的告警變多，只需要重做步驟 1 和 2，並繼續使用現有的 ping key。
 
 1. 在 Healthchecks 開啟包含上述四項檢查的專案，再開啟 **Settings**，並在 **API Access** 建立 **API key**。如果是新網站，也請建立 **ping key**。API key 可以變更所有檢查項目，只有下一步需要使用。ping key 只能用來回報狀態。
 2. 建立檢查項目。先單獨輸入下列一行，貼上 API key，再按 Enter。貼上的內容不會顯示：
@@ -29,7 +25,7 @@ Grafana 將告警回報給 Healthchecks，再由 Healthchecks 寄信給你。Hea
     read -rs api_key && export api_key
     ```
 
-    接著在準備安裝的版本的程式碼資料夾中執行：
+    接著執行下列指令。它會向監控查詢已經開啟的告警：
 
     ```bash
     make_check() {
@@ -38,15 +34,16 @@ Grafana 將告警回報給 Healthchecks，再由 Healthchecks 寄信給你。Hea
         curl --fail --silent --show-error --max-time 20 --output /dev/null \
           --write-out "%{http_code} $4\n" --data @- https://healthchecks.io/api/v3/checks/
     }
-    awk '$2 == "uid:" {slug = $3} $1 == "title:" {sub(/^ *title: /, ""); print slug, $0}' \
-      deploy/charts/observability/files/*alert*.yaml |
+    helm get manifest "$OBS_RELEASE" --namespace "$OBS_NAMESPACE" |
+      awk '$2 == "uid:" {slug = $3} $1 == "title:" {sub(/^ *title: /, ""); print slug, $0}' |
+      grep -v '^depositar-grafana ' |
       while read -r slug name; do make_check "$slug" 31536000 3600 "$name"; done
     make_check depositar-grafana 300 600 Grafana
     make_check depositar-test 31536000 3600 "Test alarm"
     unset api_key
     ```
 
-    畫面應顯示 16 行 201。已經存在的項目會顯示 200。指令中的數字是檢查項目可以沒有回報的秒數：告警為一年，Grafana 的定期回報為 5 分鐘，另有 10 分鐘的寬限。完成後，在 Healthchecks 撤銷 API key。
+    每一行的開頭是 201。已經存在的項目會顯示 200。**畫面應有 16 行**，[小型監控](monitoring.zh-TW.md)則是 5 行。如果不足，表示有些告警還沒開啟。請先[開啟這些告警](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/charts/observability/README.md#alarms-about-certificates-and-searches)（英文），再重做這一步。告警的項目可以一年沒有回報，Grafana 的定期回報則是 5 分鐘，另有 10 分鐘的寬限。完成後，在 Healthchecks 撤銷 API key。
 
 3. 將 ping key 存入 Secret。執行指令後，貼上 ping key，按 Enter，再按 Ctrl+D：
 
@@ -55,7 +52,7 @@ Grafana 將告警回報給 Healthchecks，再由 Healthchecks 寄信給你。Hea
       --from-file=ping-key=/dev/stdin
     ```
 
-4. 將 Secret 的名稱寫入設定檔：
+4. 將 Secret 的名稱寫入設定檔。如果檔案中已經有 `grafana`，請將另外兩行加在它底下：
 
     ```yaml
     grafana:
@@ -67,15 +64,14 @@ Grafana 將告警回報給 Healthchecks，再由 Healthchecks 寄信給你。Hea
 
     ```sh
     helm upgrade "$OBS_RELEASE" deploy/charts/observability --namespace "$OBS_NAMESPACE" \
-      -f deploy/k3s/values-observability.yaml -f "$OBS_SITE_VALUES" \
-      --set-string "productNamespace=$SITE_NAMESPACE"
+      --reset-then-reuse-values -f "$OBS_SITE_VALUES"
     ```
 
     最後幾行會說明告警的傳送對象。如果你曾在 Grafana 的頁面上變更傳送對象，這個步驟會以 chart 的設定取代。如果 Grafana 無法啟動，請[退回前一個版本](monitoring.zh-TW.md#update-it)。
 
 6. 幾分鐘後，Healthchecks 的 **Grafana** 項目應顯示為正常。如果一直顯示為新項目，處理方式見 [Grafana](alarms.zh-TW.md#grafana)。接著傳送測試告警。
 
-如果日後的版本新增告警，請再執行一次第 2 步。如果省略，第一次告警會自動建立項目，但告警解除一天後，會多收到一封不必要的 `DOWN`。
+如果新的告警沒有做第 2 步，第一次告警會自動建立項目，但告警解除一天後，會多收到一封不必要的 `DOWN`。
 
 <a id="send-a-test-alarm"></a>
 
@@ -117,4 +113,4 @@ kubectl --namespace "$OBS_NAMESPACE" delete pod --selector \
 
 如果要停止寄信，請清空 `grafana.healthchecks.secret`，更新監控，撤銷 ping key，再暫停檢查項目。
 
-<!-- English: 7e5eb9ebd90a -->
+<!-- English: aa2ea9cd6e29 -->

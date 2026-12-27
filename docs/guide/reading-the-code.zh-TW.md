@@ -53,7 +53,7 @@
 
 **並非每則訊息都會經過這些步驟。** 如果 `JudgeMessage` 拒絕訊息，或判斷訪客可能想傷害自己，後面的步驟就不會收到這則訊息。排隊名額已滿時，第一個問題只會執行到 `Judged`，而且只詢問獨立的主題模型。模型允許時，就和規劃失敗時一樣，由接收 `NoPlan` 的步驟做簡易搜尋，也就是比對文字和意思，但不套用條件。適用於所有訊息的規則，應寫在網站伺服器的 [website turn.py] 中的 `send_turn_and_update_session`。
 
-以下指令會依照 `flow.yaml` 和每個類別說明的第一句話畫出流程圖。最後的檔案提供中文譯文，省略時則顯示英文：
+在 [Python 環境](development.md#set-up-the-python-checkout)（英文）中，以下指令會依照 `flow.yaml` 和每個類別說明的第一句話畫出流程圖。最後的檔案提供中文譯文，省略時則顯示英文：
 
 ```sh
 PYTHONPATH=src python -m depositarai.api.conversation.show_flow docs/guide/flow.zh-TW.yaml
@@ -72,7 +72,7 @@ read —read→ judge —judged→ plan —planned→ apply —committed→ sear
 read —read→ judge —refused→ unsafe
 ```
 
-兩次的訊息都是「氣候」，模型和搜尋索引則由事先準備好的回覆代替。箭頭上的字是該步驟傳回的結果，也就是 `flow.yaml` 中 `next` 下的其中一項。第一則訊息最後得到資料集清單。第二則訊息則假設主題模型認為內容不安全，因此 `JudgeMessage` 拒絕回答，後面的步驟都不會執行。更改步驟之後，你可以再執行一次測試，看看訊息現在會走哪條路線。
+兩次的訊息都是「氣候」，模型和搜尋索引則由事先準備好的回覆代替。箭頭上的字是該步驟傳回的結果，也就是 `flow.yaml` 中 `next` 下的其中一項。第一則訊息最後得到資料集清單。第二則訊息則假設主題模型認為內容不安全，因此 `JudgeMessage` 拒絕回答，後面的步驟都不會執行。更改本專案的步驟之後，你可以再執行一次測試，看看訊息現在會走哪條路線。
 
 圖中的粗線沿著最常見的結果前進，也就是一般的搜尋。每個色框代表一個檔案，按一下步驟就能開啟該檔案。
 
@@ -202,6 +202,7 @@ class CountOurs(MessagePiece):
     async def run(self, turn, value):
         if value.search is None:
             return "counted", value
+        # The page shows these at once, and the others after a click.
         relevant = value.search.cards[: value.search.relevant_count]
         count = sum(card.organization_id == OURS for card in relevant)
         note = (
@@ -212,7 +213,7 @@ class CountOurs(MessagePiece):
         return "counted", value.model_copy(update={"result_note": note})
 ```
 
-`org-1` 是測試資料中的發布者。你自己的 `id` 可以向 CKAN 的 `/api/3/action/organization_show?id=NAME` 查詢。
+請將 `org-1` 換成你的機構的 `id`。向 CKAN 查詢 `/api/3/action/organization_show?id=NAME`，回覆中就有這個 `id`。
 
 1. 將 [flow.yaml] 的 `message` 清單複製到同一個資料夾的 `flow.yaml`。沒有語言模型的網站，請複製 `literal`。你的清單會取代整份內建清單。
 2. 修改清單的結尾，讓兩種搜尋的結果都經過你的步驟。`literal` 清單只需要修改 `search` 那一列的 `next`，再加上 `ours` 這一列：
@@ -229,31 +230,30 @@ class CountOurs(MessagePiece):
         next: {counted: end}
     ```
 
-3. 以 [`agents` 指令](operations/your-own-agents.zh-TW.md#try-it)檢查資料夾。資料夾裡也要有 `extensions.yaml`，網站沒有代理時，內容只要寫 `{}`。你應該會在 `message (flow.yaml)` 清單中看到 `ours: our_datasets.CountOurs`：
+3. 進入 [Python 環境](development.md#set-up-the-python-checkout)（英文），從專案的根目錄檢查資料夾。資料夾裡也要有 `extensions.yaml`，網站沒有代理時，內容只要寫 `{}`。你應該會在 `message (flow.yaml)` 清單中看到 `ours: our_datasets.CountOurs`：
 
     ```sh
-    agents check ~/my-site/agents/extensions.yaml
+    python scripts/depositarai.py agents check ~/my-site/agents/extensions.yaml
     ```
 
-4. 將測試寫入 `~/my-site/test_our_datasets.py`。[site_flow.py] 會以你的資料夾執行真正的步驟，只有模型和資料集目錄是替身：
+4. 將測試寫入 `~/my-site/test_our_datasets.py`。[site_flow.py] 會以你的資料夾執行真正的步驟，只有模型和資料集目錄是替身。使用 `literal` 清單時，請寫成 `site_engine(…, literal=True)`：
 
     ```python
-    import asyncio
     from pathlib import Path
 
-    from depositarai.api.conversation.wire.types import TurnRequest
-    from tests.support.site_flow import site_engine
+    from tests.support.site_flow import search, site_engine
 
 
-    def test_the_line_counts_our_datasets():
+    def test_the_line_counts_our_datasets(monkeypatch):
         site = site_engine(Path.home() / "my-site/agents")
-        question = TurnRequest(query="氣候", locale="en")
-        reply = asyncio.run(site.turn(question, "test"))
+        # The invented datasets are from org-1 to org-5.
+        monkeypatch.setattr("our_datasets.OURS", "org-1")
+        _, reply = search(site, "氣候", locale="en")
         note = "Datasets from our institute in this list: 1"
         assert reply.result_note == note
     ```
 
-5. 進入 [Python 環境](development.md#set-up-the-python-checkout)（英文），從專案的根目錄執行測試：
+5. 在同一個位置執行測試：
 
     ```sh
     python -m pytest ~/my-site/test_our_datasets.py
@@ -261,9 +261,45 @@ class CountOurs(MessagePiece):
 
 最後，[將檔案交給網站](operations/your-own-agents.zh-TW.md#give-the-files-to-the-site)。搜尋的類別和 `depositarai.extension` 不同，每次改版都可能改變，因此更新網站前，請再執行一次測試。
 
-步驟還可以放在其他位置，例如用來改寫問題，或一併搜尋同義詞。[flow.py] 中的 `MessagePiece` 有完整的說明。
+步驟還可以放在其他位置，例如用來一併搜尋同義詞。[flow.py] 中的 `MessagePiece` 有完整的說明。
 
 **步驟無法向你的其他服務查詢。** 網站只會為代理的工具開放連線。請將資料存成檔案，放在程式碼旁邊，每次更新後重新執行 `install`。
+
+<a id="change-the-question"></a>
+#### 改寫問題
+
+[short_names.py] 會將計畫的簡稱換成全名，因此訪客輸入「WQ-7」時，網站會搜尋「water quality monitoring」。檔案中有兩個步驟。`ForSearch` 放在 `ReadMessage` 之前。新搜尋的 AI 摘要取得的仍是訪客原本輸入的文字，所以要由 `ForSummary` 在 `CollectRecords` 之前再換一次。請將檔案複製到你的資料夾，在 `NAMES` 填入你的簡稱和全名，並將 `flow.yaml` 中兩份清單的開頭改成這樣：
+
+```yaml
+message:
+  - entry: {message: names, edit: edit}
+  - id: names
+    class: short_names.ForSearch
+    next: {written_out: read}
+  # Then all rows of message, from read on
+
+summary:
+  - id: names
+    class: short_names.ForSummary
+    next: {written_out: collect}
+  # Then all rows of summary
+```
+
+在 `literal` 清單中，`ForSearch` 的下一步是 `topic`，而且沒有摘要。將以下測試寫入 `~/my-site/test_short_names.py`，就能檢查內建步驟和摘要取得的問題：
+
+```python
+from pathlib import Path
+
+from tests.support.site_flow import search, site_engine, summarize
+
+
+def test_both_read_the_long_name(monkeypatch):
+    site = site_engine(Path.home() / "my-site/agents")
+    monkeypatch.setattr("short_names.NAMES", {"WQ-7": "water quality"})
+    for ask in (search, summarize):
+        question, _ = ask(site, "WQ-7")
+        assert question == "water quality"
+```
 
 ### 從句子到條件
 
@@ -306,7 +342,7 @@ class CountOurs(MessagePiece):
 
 ### AI 摘要
 
-只要有一筆相關的資料集，網頁通常會在顯示清單後送出 `POST /api/overview`。如果回覆的標頭有 `X-Search-Summary: manual`，網頁就會等你按下「產生 AI 摘要」才送出 `manual: true`。網站伺服器會在使用這次摘要機會前再次檢查設定。舊頁面會收到 409，靜默略過摘要，這次機會仍保留。
+在程式碼中，AI 摘要稱為 overview。只要有一筆相關的資料集，網頁通常會在顯示清單後送出 `POST /api/overview`。如果回覆的標頭有 `X-Search-Summary: manual`，網頁就會等你按下「產生 AI 摘要」才送出 `manual: true`。網站伺服器會在使用這次摘要機會前再次檢查設定。舊頁面會收到 409，靜默略過摘要，這次機會仍保留。
 
 | 做什麼 | 函式 | 檔案 |
 | --- | --- | --- |
@@ -518,5 +554,6 @@ make test TESTS="tests/website_backend tests/deployment/public_entry \
 [promotion.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/operations/deployment/refresh/promotion.py
 [cluster.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/operations/deployment/refresh/cluster.py
 [site_flow.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/support/site_flow.py
+[short_names.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/api/conversation/fixtures/short_names.py
 
-<!-- English: 4815dfe4ece6 -->
+<!-- English: 5a0d847327b5 -->

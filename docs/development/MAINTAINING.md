@@ -1,27 +1,15 @@
 # How we maintain this repository
 
-This page is for the maintainer and for the coding agents that work on the repository. It
-explains how a piece of work goes from an idea to the site. If you only want to send a
+This page is for the maintainer and for the coding agents that work on the repository. The rules for
+a piece of work, from the plan to the cleaning up after the merge, are in
+[AGENTS.md](../../AGENTS.md). Here are the examples and commands for them. If you only want to send a
 change, [CONTRIBUTING.md](../../CONTRIBUTING.md) is enough.
-
-## Plan
-
-One Issue is one result that somebody can check on its own. Small steps are checkboxes in
-it. If a part has another owner, it gets its own sub-issue, with a link to its parent.
-
-Before you start, look for open Issues and pull requests that touch the same thing. Two
-changes can collide without sharing a file, for example when one writes a format that the
-other one reads. Then agree who changes the shared part.
-
-If a plan doesn't work out, change it. Write a comment that says what was planned, why it
-changed, and what replaces it, and correct the Issues that depend on it. Don't make the goal
-smaller only because the code doesn't reach it yet.
 
 ## Issues
 
-Use the form [Planned work](../../.github/ISSUE_TEMPLATE/work.yml). If you create the Issue with
-the API or `gh`, keep the same headings. Show what you mean, because a short example says
-more than a long text:
+One Issue is one result that somebody can check on its own. Use the form
+[Planned work](../../.github/ISSUE_TEMPLATE/work.yml). If you create the Issue with the API or `gh`,
+keep the same headings. Show what you mean, because a short example says more than a long text:
 
 ````markdown
 ### Work type
@@ -92,11 +80,10 @@ Whoever changes the year of a search wants to keep the topic and the format.
 | The real model | Not run yet, because it needs the GPUs | Open |
 ````
 
-**Which words close an Issue.** Write `Closes #123` on a line of its own under **Issue**,
-and only if the merge really completes that Issue. Otherwise write `Related to #123`. GitHub
-also reads "doesn't close #123" as a request to close it, so don't use these words in other
-sentences. If you repair something that an earlier pull request broke, add
-`Fixes regression from #123` on a line of its own, with the number of that pull request.
+**Which words close an Issue.** `Closes #123` stands on a line of its own under **Issue**, and only if
+the merge really completes that Issue. GitHub also reads "doesn't close #123" as a request to close
+it, so don't use these words in other sentences. If you repair something that an earlier pull request
+broke, add `Fixes regression from #123` on a line of its own, with the number of that pull request.
 
 **Check the text before you publish it.** Install [Gitleaks][gitleaks], and run both commands:
 
@@ -116,22 +103,11 @@ history. If the value is fine, allow it in
 
 [gitleaks]: https://github.com/gitleaks/gitleaks#installing
 
-### Before the merge
-
-- Go through the plan in the Issue. Each point is done and checked, or the Issue says what
-  happened to it. Moving a point to another Issue doesn't make it done.
-- If a step had to come first and somebody forgot it, do it now, and write that it came
-  late.
-- Put small repairs into the commit that they belong to. The checks must pass on the last
-  commit, because an earlier green run says nothing about a new one.
-- Look at the list of Issues that GitHub will close (`closingIssuesReferences`, or
-  "Development" on the page). It must be the same as in your text.
-- Force-push only to your own branch, before it is merged, and with `--force-with-lease`.
-
 ### Merge a pull request
 
-We merge with a script and not with the button. It needs Python 3.11 or newer and the
-GitHub CLI. `COMMIT` is the full SHA that you reviewed:
+[AGENTS.md](../../AGENTS.md#verify-and-deliver) lists what you check before and after a merge. We merge
+with a script and not with the button. It needs Python 3.11 or newer and the GitHub CLI. `COMMIT` is
+the full SHA that you reviewed:
 
 ```sh
 python3 scripts/ci/github/merge_pr.py NUMBER@COMMIT [NUMBER@COMMIT ...]
@@ -161,31 +137,28 @@ have to start the script again.
 | 3 | The rebase has a conflict. The branch is as it was. |
 | 5 | `main_red`: a workflow fails on `main`. `runs` has the links. |
 
-## After the merge
-
-- Look at the checks of `main`, and at whether the right Issues are closed. A merge makes a
-  new commit, so a check of the branch isn't a check of `main`. Build and release from the
-  new one.
-- Close an Issue when its own criteria are met, and its parent when all required sub-issues
-  are done. A merge doesn't mean that the site has the change.
-- Delete your branch and your worktree. Keep the source, data and records that a running site
-  uses.
+A merge makes a new commit, so look at the checks of `main` too, and build and release from this
+commit.
 
 ## Publish a version
 
 There is no version yet. Until then, a site follows `main`. A version is a tag such as `v0.1.0`:
 
-1. Choose a commit of `main` that has passed all checks, also "Container image security", and that
+1. Before the first version, search for `Remove after 2027`. Delete what only our own site needed,
+   with its tests and its paragraphs in the guide, even if the date hasn't come: whoever installs a
+   version never had the older names. First see that our site runs without it. Keep what a page that
+   is still open may read.
+2. Choose a commit of `main` that has passed all checks, also "Container image security", and that
    our site has run for at least one night.
-2. Write the notes. Begin with what an operator has to do: settings that are gone, a nightly
+3. Write the notes. Begin with what an operator has to do: settings that are gone, a nightly
    refresh that [waits for approval](../guide/operations/nightly-refresh.md#it-has-paused), and
    from which versions an update works. Then say what visitors notice.
-3. Push the tag. It starts the trial installation on an empty machine
+4. Push the tag. It starts the trial installation on an empty machine
    ([install.yml](../../.github/workflows/install.yml)), with the images that `main` has published.
    Publish the notes on GitHub only after this trial has passed.
-4. Take the words about `main` out of [SECURITY.md](../../SECURITY.md#supported-versions) when the
+5. Take the words about `main` out of [SECURITY.md](../../SECURITY.md#supported-versions) when the
    first version is out.
-5. Save what the next version must still understand. Replace
+6. Save what the next version must still understand. Replace
    `skills/ckan-catalog/previous/catalog.py` with the reader of this version, and its SHA-256 in
    `tests/catalog/test_export.py`. From the first version on, never change
    `tests/fixtures/previous_site`: it stands for the steps and agents that others have written.
@@ -338,17 +311,11 @@ have groups of their own, because they wait for a release or for work by hand. F
    [#894](https://github.com/ThreeMonth03/depositarAI/issues/894).
 3. Squash and merge it on GitHub when the checks pass. [The script](#merge-a-pull-request) refuses
    it, because it merges only pull requests of the maintainer.
-4. Accept an image on the site after the merge, because the site runs only images that `main`
-   has signed:
+4. Accept a new image on the site after the merge, because the site runs only images that `main` has
+   signed. [AGENTS.md](../../AGENTS.md#start-and-claim-work) says with which release an image goes,
+   and what to do if it fails.
 
-| Image | Release | Accepted when |
-| --- | --- | --- |
-| General: nginx, Redis, OpenSearch, API | The next one | The checks of the release pass |
-| Model: Ollama, reranker, embedding | One of its own | The model also gives the same answers as before |
-
-Until then, the pull request says that it waits. If it fails, [go
-back](../guide/operations/release.md#go-back) and revert the update on `main`. Which versions
-Dependabot can't move is in [BUILD.md](BUILD.md#update-a-version).
+Which versions Dependabot can't move is in [BUILD.md](BUILD.md#update-a-version).
 
 **Findings of a scan.** A finding rated HIGH or CRITICAL stops CI if a repair exists. First look
 for a newer image, or another build of the same version. Only if there is none, write an

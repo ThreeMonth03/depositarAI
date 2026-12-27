@@ -48,7 +48,7 @@ kubectl --namespace "$SITE_NAMESPACE" get pods
 - 第一個指令顯示最近一次每晚更新的結果，說明見下一節。
 - 第二個指令列出所有 Pod。`STATUS` 應為 `Running`，`READY` 的兩個數字應相同。已經結束的工作會顯示 `Completed`，屬於正常情形。
 
-如果可以搜尋但花費的時間太長，請[找出時間花在哪裡](operations/alarms.zh-TW.md#if-one-search-was-slow)。
+如果所有 Pod 都已就緒，搜尋卻仍然失敗，請[追蹤那一次請求](operations/alarms.zh-TW.md#follow-one-request)。如果可以搜尋但花費的時間太長，請[找出時間花在哪裡](operations/alarms.zh-TW.md#if-one-search-was-slow)。
 
 除非另有說明，本頁的指令都在主機上執行。請使用你自己的帳號，並先切換到程式碼的資料夾。`SITE_NAMESPACE` 的意思見[指令中的名稱](#names-in-the-commands)。
 
@@ -112,7 +112,9 @@ sudo journalctl --since "3 days ago" _SYSTEMD_USER_UNIT=$unit + USER_UNIT=$unit
 
 ### 指令中的名稱
 
-維運頁面的指令使用相同的名稱。每次在主機上開啟新的 shell 時，請先設定這些名稱。第一段指令可以填好後存放在你們自己的維運筆記中，需要時直接貼上。大部分的值都可以從 `site` 的輸出取得：
+維運頁面的指令使用相同的名稱。如果 `site` 的第一行寫著 `install`，請略過這裡的兩段指令，改用[安裝頁的指令](operations/install.md#set-the-names)（英文），並閱讀[這類網站的差異](#on-a-site-from-install)。
+
+其他網站每次在主機上開啟新的 shell 時，請先設定這些名稱。第一段指令可以填好後存放在你們自己的維運筆記中，需要時直接貼上。大部分的值都可以從 `site` 的輸出取得：
 
 ```sh
 export PATH=/var/lib/depositarai-release/tools/bin:$PATH    # Helm 和 Python 的位置
@@ -126,9 +128,7 @@ OBS_NAMESPACE=   # 監控所在的命名空間，查詢指令為 helm list --all
 OBS_RELEASE=     # 監控的發行名稱，使用相同的指令查詢
 ```
 
-如果 `site` 的第一行寫著 `install`，請略過這兩段指令，改用[安裝頁的指令](operations/install.md#set-the-names)（英文），並閱讀[這類網站的差異](#on-a-site-from-install)。
-
-如果你們的站台鎖是另一個檔案，請將 `SITE_LEASE` 改為該檔案。使用不同的檔案時，兩個人可能同時取得站台鎖。如果還沒有這個檔案，請執行 `sudo install -m 0644 /dev/null "$SITE_LEASE"` 建立。`REFRESH_ROOT` 須自行輸入，不要從每晚更新的設定檔複製，否則 shell 會執行該檔案中的內容。
+如果你們的站台鎖是另一個檔案，請將 `SITE_LEASE` 改為該檔案。使用不同的檔案時，兩個人可能同時取得站台鎖。下列指令會建立這個檔案，如果檔案已經存在則不做任何事：`[ -e "$SITE_LEASE" ] || sudo install -m 0644 /dev/null "$SITE_LEASE"`。`REFRESH_ROOT` 須自行輸入，不要從每晚更新的設定檔複製，否則 shell 會執行該檔案中的內容。
 
 第二段指令不需要修改。`COMMIT` 是網站目前執行的版本。`as_refresh` 會以執行每晚更新的帳號，在這個版本的資料夾中執行指令：
 
@@ -165,7 +165,7 @@ sudo install -m 600 -o "$(id -un)" /etc/rancher/k3s/k3s.yaml ~/.kube/depositarai
 以 [`install`](operations/install.md)（英文）安裝的網站，請使用[安裝頁的指令](operations/install.md#set-the-names)（英文）設定名稱。這類網站有三項差異：
 
 - **以 `install` 取代 `make release`。** 文件中寫 `make release` 的地方，請改為[執行 `install`](operations/install.md#start-the-installation)（英文）。執行期間不會開始每晚更新，因此不必先停用排程。
-- **沒有前置機器，就沒有維護頁。** 文件要求顯示維護頁時，請改為通知使用網站的人，並在執行 `kubectl port-forward` [連線到網站](operations/install.md#open-a-way-to-the-site)（英文）的視窗按 Ctrl+C。全部結束之後，`pgrep -af port-forward` 不會顯示任何內容。文件要求關閉維護頁時，再重新執行該指令。前置機器的檢查可以略過。站台鎖和其他步驟都不變。
+- **沒有前置機器，就沒有維護頁。** 文件要求顯示維護頁時，請改為通知使用網站的人，並在執行 `kubectl port-forward` [連線到網站](operations/install.md#open-a-way-to-the-site)（英文）的視窗按 Ctrl+C。全部結束之後，`pgrep -af port-forward` 不會顯示任何內容。如果是同事留下的連線，請以 `kill` 加上該行開頭的數字結束它。文件要求關閉維護頁時，再重新執行該指令。前置機器的檢查可以略過。站台鎖和其他步驟都不變。
 - **每晚更新以你自己的帳號，在 `~/depositarAI` 中執行。** 這裡的程式碼必須與網站的版本相同，否則當晚不會執行每晚更新。因此[更新網站](operations/update-the-site.md#get-a-new-version)（英文）時，請在開始的當天完成。如果 `install` 中途停止，請再執行一次，否則當晚也不會執行。
 
 ## 發行新版
@@ -194,16 +194,16 @@ sudo install -m 600 -o "$(id -un)" /etc/rancher/k3s/k3s.yaml ~/.kube/depositarai
     echo unknown >"${EDGE_TLS_VM_DIR:?}/maintenance"
     ```
 
-    用瀏覽器開啟網站，確認出現維護頁後再繼續。
+    用瀏覽器開啟網站，看到「搜尋服務暫時無法使用」後再繼續。「服務暫時無法使用」是另一個頁面，代表網站沒有回應。
 
-4. **停用每晚更新的排程，然後發行。** 最後出現 `release_receipt` 即代表成功：
+4. **停用每晚更新的排程，然後發行。** 最後以 `Result:` 開頭的那一行，會說明發行的結果：
 
     ```sh
     as_refresh systemctl --user disable --now depositarai-k3s-refresh.timer
     make release ARGS="$SITE"
     ```
 
-    發行失敗時，程式通常會自動退回舊版。此時須查看最後一行訊息，並依照 [How it ended](operations/release.md#how-it-ended) 處理。
+    如果結果不是 `the new version runs`，請在 [How it ended](operations/release.md#how-it-ended) 查詢處理方式。
 
 5. **比較模型的回答。** 只有更換模型的映像時，才需要這個步驟。以相同的問題詢問新的模型，並與舊模型的回答比較。
 6. **關閉維護頁，並立即搜尋一次。** 如果沒有結果，就重新顯示維護頁，並[退回舊版](#go-back)。關閉維護頁的指令同樣在前置機器上執行：
@@ -212,21 +212,15 @@ sudo install -m 600 -o "$(id -un)" /etc/rancher/k3s/k3s.yaml ~/.kube/depositarai
     rm -- "$EDGE_TLS_VM_DIR/maintenance"
     ```
 
-7. **完成發行。** 下列指令會重新啟用每晚更新的排程：
-
-    ```sh
-    as_refresh python3 -B -m depositarai.operations.deployment.release.run --refresh-units
-    ```
-
-    最後以 `exec 8<&-` 歸還站台鎖，並依照 [Finish](operations/release.md#finish) 記錄這次發行。
+7. **重新啟用每晚更新，並歸還站台鎖。** 指令見 [Finish](operations/release.md#finish) 一節。
 
 <a id="go-back"></a>
 
 ## 退回舊版
 
-如果訪客看到的內容有誤，請先顯示維護頁。臺灣時間 3:25 到 4:48，也就是 19:25 到 20:48 UTC 之間，則須保留維護頁，並等到每晚更新結束。
+如果訪客看到的內容有誤，請先顯示維護頁。如果只有摘要有誤，請改為執行 `python3 scripts/depositarai.py entry manual`，搜尋就能繼續使用。臺灣時間 3:25 到 4:48，也就是 19:25 到 20:48 UTC 之間，則須等到每晚更新結束。
 
-如果網站是以 `install` 安裝的，請[以 `install` 退回舊版](operations/update-the-site.md#go-back-to-the-version-before)（英文）。其他網站則從頭依照[發行與退回](operations/release.md#go-back)的 Go back 一節（英文）進行。兩者都先列出[退回之前需要備份和確認的項目](operations/release.md#before-you-go-back)（英文），再說明如何查出前一個版本的 commit，並重新安裝該版本。不要從上一節的步驟開始，因為那些步驟會取得最新的 `main`。
+如果網站是以 `install` 安裝的，請[以 `install` 退回舊版](operations/update-the-site.md#go-back-to-the-version-before)（英文）。其他網站則從頭依照[發行與退回](operations/release.md#go-back)的 Go back 一節（英文）進行。兩者都會說明如何查出前一個版本的 commit，並重新安裝該版本。不要從上一節的步驟開始，因為那些步驟會取得最新的 `main`。
 
 ## 立即移除某個資料集
 
@@ -312,7 +306,7 @@ Grafana 的告警信在結尾的 **Last Ping Body** 下方，另有一行文字�
 | 名稱 | 用途 | 其他影響 |
 | --- | --- | --- |
 | `session_redis_password` | 儲存目前搜尋的資料庫的密碼 | 從公開入口進入的訪客會失去目前的搜尋。 |
-| `api_key` | 搜尋 API 的金鑰 | 使用每晚更新的網站無法更換。 |
+| `api_key` | 搜尋 API 的金鑰 | 每晚更新執行過之後就無法更換。 |
 | `native-gateway` | 網站內部使用的憑證 | |
 | `edge-key` | 證明請求來自公開入口 | |
 | `redis-password` | 儲存額度的資料庫的密碼 | |
@@ -334,4 +328,4 @@ Grafana 的告警信在結尾的 **Last Ping Body** 下方，另有一行文字�
 4. **[修改](operations/release.md#change-a-setting) `operator.email`。** 只有在原本填寫對方的信箱時才需要。
 5. **確認你能獨自操作。** 執行 `site`，再取得並歸還站台鎖。隔天早上[查看四項檢查](operations/alarms.zh-TW.md#read-both-checks)。
 
-<!-- English: fc953c9a0bc3 -->
+<!-- English: b62d70afd88e -->

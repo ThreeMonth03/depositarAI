@@ -10,6 +10,8 @@ Change `~/my-site/site.yaml`. What comes next depends on the setting:
 
 - **Your catalog**, which is everything below the key `site`, such as the address or the name of a
   field: [make the catalog anew](#make-the-catalog-anew).
+- **`storage`**: leave it as it is. The folder and the sizes can't change later, and the sizes don't
+  limit the disk.
 - **Everything else**, such as the title below `page` or a language model: [start `install`
   again](install.md#start-the-installation). It keeps the catalog, and the site may stop answering
   for a minute.
@@ -59,12 +61,18 @@ python3 scripts/depositarai.py install --check ~/my-site &&
 python3 scripts/depositarai.py install ~/my-site/site.yaml
 ```
 
-If visitors use your site, then [write down the settings](visitor-data.md#what-was-in-force).
+**The site can stop answering for some minutes,** because a new version may restart every program,
+and the language models take the longest to load.
 
-If you already get alarms by e-mail, [replace the two old checks](alarms-by-e-mail.md#set-it-up),
-keep the existing Secret and go straight from step 2 to the monitoring upgrade in step 5.
-If you used `imageFilesystem`, delete only the old probe's claim, retained volume and empty
-folder by hand after the upgrade.
+If visitors use your site, then [write down the settings](visitor-data.md#what-was-in-force). If a
+[machine in front](machine-in-front.md) leads to it, `install` doesn't change that machine. [Make its
+settings again](machine-in-front.md#change-the-settings-of-the-machine-in-front), and look at what is
+different.
+
+If you have the monitoring, update [the small one](monitoring.md#update-it) or [the full
+one](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/charts/observability/README.md#change-a-setting)
+too. If more alarms are on then, each of them needs [its check](alarms-by-e-mail.md#set-it-up) for
+the e-mails.
 
 The timer that deletes old logs covers only the namespace of your site. [Limit the
 logs](open-to-visitors.md#limit-the-logs-of-the-machine) shows how you add the monitoring, and
@@ -85,8 +93,8 @@ change many datasets at once, and then the refresh can stop and keep the old cat
 
 ## Go back to the version before
 
-First [check what to save](release.md#before-you-go-back). Then find the copy that you made [before
-the new version](#keep-what-runs-now). This shows the commit of each copy, the newest first:
+Find the copy that you made [before the new version](#keep-what-runs-now). This shows the commit of
+each copy, the newest first:
 
 ```sh
 ls -t ~/my-site-before.*/commit | xargs grep -H .
@@ -211,7 +219,7 @@ one](certificates.md#replace-an-ended-certificate-of-the-index) first.
 
 ```sh
 sudo systemctl stop k3s &&
-sudo k3s certificate rotate &&
+sudo "$(command -v k3s)" certificate rotate &&
 sudo systemctl start k3s &&
 sudo install -m 0600 -o "$(id -un)" /etc/rancher/k3s/k3s.yaml ~/.kube/config &&
 cd ~/depositarAI &&

@@ -55,7 +55,7 @@ The [handbook](https://www.threemonth03.com/depositarAI/) is in English and Chin
 | Try it with your own CKAN catalog | [Install the site](docs/guide/operations/install.md) |
 | Know what happens to a question, and which models read it | [How it works](docs/guide/architecture.md) |
 | Look after a site | [The work of an operator](docs/guide/operations.md) |
-| Let your site answer other questions, with tools of your own | [Your own agents and tools](docs/guide/operations/your-own-agents.md) |
+| Let your site answer other questions, or add a step to its search | [Your own agents, tools and search steps](docs/guide/operations/your-own-agents.md) |
 | Change the code | [Make your first change](docs/guide/development.md), [contributing](CONTRIBUTING.md) |
 | Look up an interface, a rule or a setting | [The API](docs/guide/reference/api.md) and the pages beside it, [settings](docs/REFERENCE.md) |
 

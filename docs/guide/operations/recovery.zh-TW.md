@@ -46,7 +46,7 @@
 
 ### 修復完成後
 
-1. [比較網站的執行狀態](#see-what-is-running)與修復之前的紀錄。
+1. [比較網站的執行狀態](#see-what-is-running)與修復之前的紀錄。如果你刻意將搜尋切換到另一份資料集目錄，或重新建立了網站，請略過這一步，由下一步的檢查確認。
 2. 釋放每晚更新的鎖，再[檢查每晚更新](nightly-refresh.md#check-it-without-running-it)。只有在搜尋使用正確的資料集目錄，而且只由一個 API 回應時，這項檢查才會通過。
 3. 關閉維護頁，並立即搜尋一次。如果沒有結果，就重新顯示維護頁。
 4. [查看前置機器的檢查結果](alarms.zh-TW.md#read-both-checks)，結果應為 `ok`。
@@ -100,7 +100,7 @@ test -s "${SAVED_API:-}" &&
   echo "The same API gets the searches."
 ```
 
-**如果沒有出現最後一行，請停止。** 只有刻意將搜尋切換到另一個 slot 時，slot 的名稱才可以不同。如果重新建立了網站，就沒有可以比較的紀錄。
+**如果沒有出現最後一行，請停止。**
 
 <a id="after-a-restart-of-the-machine"></a>
 
@@ -132,7 +132,7 @@ sudo jq '{active: .active.slot, previous: .previous.slot, retiring: .retiring.sl
 
 如果 `retiring` 列出一個 slot，下次更新會完成移除作業。你已經無法換回這份資料集目錄。
 
-如果 `pending` 不是 `null`，請完成[修復之前的步驟](#before-you-repair-something)，但不要持有每晚更新的鎖，因為下一個指令會自行取得。`REFRESH_CONFIG` 是[每晚更新的設定檔](nightly-refresh.md#check-it-without-running-it)。舊的資料集目錄可能還有已經不公開的資料集，因此請先移除這些資料集：
+如果 `pending` 不是 `null`，請完成[修復之前的步驟](#before-you-repair-something)。即使網站正常也要這樣做，因為搜尋會切換到另一份資料集目錄。不過，請不要持有每晚更新的鎖，因為下一個指令會自行取得。`REFRESH_CONFIG` 是[每晚更新的設定檔](nightly-refresh.md#check-it-without-running-it)。舊的資料集目錄可能還有已經不公開的資料集，因此請先移除這些資料集：
 
 ```sh
 as_refresh python3 -I -B scripts/depositarai.py withdrawals "$REFRESH_CONFIG" check
@@ -154,7 +154,7 @@ as_refresh python3 -I -B scripts/depositarai.py withdrawals "$REFRESH_CONFIG" ch
 as_refresh python3 -I -B scripts/depositarai.py k3s-refresh "$REFRESH_CONFIG" --rollback
 ```
 
-這個指令會將搜尋切換回舊的資料集目錄，並確認它能正常回應。如果沒有顯示 `rolled_back`，請查看 `stage` 和 `exception`，排除原因後再執行一次。**顯示 `rolled_back` 之後，** 請依情況繼續：
+這個指令會將搜尋切換回舊的資料集目錄，並確認它能正常回應。**顯示 `rolled_back` 就代表成功，** 再執行一次則會顯示 `nothing_pending`。如果是其他結果，請查看 `stage` 和 `exception`，排除原因後再執行一次。成功之後，請依情況繼續：
 
 - **主機曾經重新啟動：** 不要關閉維護頁，請繼續[主機重新啟動之後](#after-a-restart-of-the-machine)的第 5 步。
 - **其他情形：** 請依照[修復完成後](#when-you-are-done)的步驟結束。
@@ -220,41 +220,30 @@ as_refresh python3 -I -B scripts/depositarai.py k3s-refresh "$REFRESH_CONFIG" --
 
 發行新版需要空間存放映像：再加入 12 GB 之後，磁碟的使用量仍須低於 80%。使用量達到 85% 時，Kubernetes 會自行刪除沒有 Pod 使用的映像，直到降回 80%。退回舊版時需要這些映像，屆時就必須重新下載。可用空間低於 5% 時，Kubernetes 還會停止 Pod。因此請先清出空間。在那之前，不要發行、退回舊版、[查看變更的內容](release.md#see-what-would-change)或匯入映像，因為這些工作都會占用這個磁碟。
 
-1. 這個指令顯示磁碟的使用量，以及還差多少位元組。如果主機上已有該版本的所有映像，請將 `reserve` 改為 `check`，就不會計入這 12 GB。如果映像存放在另一個磁碟，請將 `K3S_IMAGE_STORE` 改為該磁碟上的資料夾：
+1. 這個指令顯示磁碟的使用量，以及還差多少位元組。如果主機上已有該版本的所有映像，請將 `reserve` 改為 `check`，就不會計入這 12 GB。如果映像存放在另一個磁碟，請先將 `K3S_IMAGE_STORE` 設為該磁碟上的資料夾：
 
     ```sh
-    K3S_IMAGE_STORE=/var/lib/rancher/k3s
+    K3S_IMAGE_STORE=${K3S_IMAGE_STORE:-/var/lib/rancher/k3s}
     python3 -I -B scripts/operations/image-filesystem.py reserve "$K3S_IMAGE_STORE"
     ```
 
-2. 這個指令列出可以刪除的映像，也就是沒有 Pod 使用，目前版本和前一個版本也都不需要的映像。沒有名稱的映像不會列出。這兩個版本的 revision 可以依照[退回舊版的第 3 步](release.md#go-back)（英文）查詢。如果沒有前一個版本，請填入相同的數字：
+2. 這個指令列出可能可以刪除的映像，也就是沒有 Pod 使用，目前版本和前一個版本也都不需要的映像。沒有名稱的映像不會列出。這兩個版本的 revision 可以依照[退回舊版的第 3 步](release.md#go-back)（英文）查詢。如果沒有前一個版本，請填入相同的數字：
 
-    ```bash
+    ```sh
     RUNNING=    # 目前版本的 Helm revision
     BEFORE=     # 前一個版本的 Helm revision
-    needed=$(mktemp) &&
-      helm get manifest "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" \
-        --revision "${RUNNING:?}" >"$needed" &&
-      helm get manifest "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" \
-        --revision "${BEFORE:?}" >>"$needed" &&
-      kubectl get pods,deployments,statefulsets,daemonsets,jobs,cronjobs \
-        --all-namespaces --output json >>"$needed" &&
-      sudo k3s crictl images --output json | jq -r --rawfile needed "$needed" '
-        .images[] | select(.pinned | not)
-        | ([.repoDigests[]? | split("@")[1]] +
-           [.repoTags[]? | ltrimstr("docker.io/") | ltrimstr("library/")]) as $names
-        | select($names != [])
-        | select(any(.id, $names[]; . as $name | $needed | contains($name)) | not)
-        | "\(.id)  \(.size | tonumber / 1e6 | floor) MB  \(.repoTags[0] // .repoDigests[0])"'
+    bash scripts/operations/unused-images.sh "$RUNNING" "$BEFORE"
     ```
+
+    主機上的其他程式也可能需要某個映像，因此只刪除你確定用途的映像。
 
 3. 逐一刪除這些映像，`id` 是每一行開頭的代碼，包含 `sha256:`。**絕對不要自行刪除 `/var/lib/rancher` 之下的檔案，** 否則 k3s 會找不到它的映像：
 
     ```sh
-    sudo k3s crictl --timeout 5m rmi "${id:?}"
+    sudo "$(command -v k3s)" crictl --timeout 5m rmi "${id:?}"
     ```
 
-    各個映像共用部分檔案，因此實際騰出的空間會比清單上的小。刪除第一個映像之後，請先確認網站正常，再繼續刪除。
+    各個映像共用部分檔案，因此實際騰出的空間會比清單上的小。刪除第一個映像之後，請先確認網站正常，再繼續刪除。使用量低於 75% 時，這個磁碟的告警就會解除。
 
 4. 如果空間仍然不足，請用 `findmnt --target "$K3S_IMAGE_STORE"` 查詢映像位於哪一個磁碟。接著將 `CHECK_ROOT` 設為該磁碟上的資料夾，逐層查看：
 
@@ -262,7 +251,7 @@ as_refresh python3 -I -B scripts/depositarai.py k3s-refresh "$REFRESH_CONFIG" --
     sudo du -x -h -d 1 -- "$CHECK_ROOT"
     ```
 
-    尋找建置和測試留下的快取、紀錄檔、模型，以及先前每晚更新留下的資料集目錄。只能刪除可以重新產生的內容，並且必須保留目前版本和前一個版本的模型。刪除資料集目錄之前，須確認[哪些仍在使用](nightly-refresh.md#make-room-on-the-disk)。
+    尋找紀錄檔、模型，以及先前每晚更新留下的資料集目錄。只能刪除可以重新產生的內容，並且必須保留目前版本和前一個版本的模型。刪除資料集目錄之前，須確認[哪些仍在使用](nightly-refresh.md#make-room-on-the-disk)。
 
 <a id="the-data-of-the-site"></a>
 
@@ -279,13 +268,24 @@ df -h "$data_path"
 |---|---:|---|
 | 搜尋額度（`quota-redis`） | 啟動和重寫檔案時為 512 MiB，單一檔案為 112 MiB | Redis 無法啟動，或入口拒絕新的搜尋。 |
 | 進行中的搜尋（`session-redis`） | 512 MiB，但系統不會強制限制 | 磁碟已滿時，新的搜尋會失敗。 |
-| 模型檔案 | 64 GiB | 超過 80% 時，[檢查程式](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/OUR_SITE.md#check-a-shared-host)會提出警告。超過 95% 時，會拒絕再複製一份。 |
+| 模型檔案 | 64 GiB，但系統不會強制限制 | 無法再複製其他模型。 |
 | `stage-catalog` 的資料夾（`--state-root`） | 16 MiB 和 128 份收據 | `stage-catalog` 會停止，並顯示 `product_operation_failed` 和 `ValueError`。 |
 | 訪客提供的搜尋紀錄 | 100 MiB | 不再儲存新的紀錄，搜尋不受影響。 |
 
 **如果 Redis 使用的空間持續增加，** 代表它無法將資料重新寫入較小的檔案。Redis 每小時重寫一次，失敗的原因會寫在它的紀錄中。Redis 執行時，不要刪除它的檔案。
 
-**如果 `quota-redis` 無法啟動，** 請改用空的磁碟區。所有訪客的額度會重新計算，其他資料不受影響。
+**如果 `quota-redis` 無法啟動，** 請刪除它的檔案。所有訪客的額度會重新計算，其他資料不受影響。如果某個指令失敗，後面的指令不會執行。請排除原因，再重新執行全部指令：
+
+```sh
+kubectl --namespace "$SITE_NAMESPACE" scale statefulset/quota-redis --replicas=0 &&
+  kubectl --namespace "$SITE_NAMESPACE" wait --for=delete pod/quota-redis-0 --timeout=5m &&
+  volume=$(kubectl --namespace "$SITE_NAMESPACE" get pvc/data-quota-quota-redis-0 \
+    --output 'jsonpath={.spec.volumeName}') &&
+  quota=$(kubectl get "pv/${volume:?}" \
+    --output 'jsonpath={.spec.local.path}{.spec.hostPath.path}') &&
+  sudo rm -rf -- "${quota:?}/appendonlydir" &&
+  kubectl --namespace "$SITE_NAMESPACE" scale statefulset/quota-redis --replicas=1
+```
 
 **如果 `session-redis` 的資料遺失，** 請先確認它使用正確的磁碟區。紀錄中各行訊息的意思，詳見[訊息與代碼](messages.md#a-line-in-a-log)（英文）。
 
@@ -355,4 +355,4 @@ df -h "$data_path"
 7. 磁碟區已經更換，因此須確認[過期的資料仍會刪除](visitor-data.md#set-up-the-deletion)。
 8. 關閉維護頁，並立即搜尋一次。如果沒有結果，就重新顯示維護頁。
 
-<!-- English: 4203ce5ebaf4 -->
+<!-- English: ec496a0076c1 -->

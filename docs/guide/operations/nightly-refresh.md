@@ -20,7 +20,7 @@ same list. You can still [take out a dataset](withdraw-a-dataset.md) yourself.
 | until 20:35 | It reads the source twice, builds the new slot and checks it. |
 | 20:40 | It checks the new slot again, and moves the searches to it. |
 | 20:45 | The last moment for going back to the old slot |
-| 20:46 | systemd stops a refresh that still runs. |
+| 20:46–20:48 | systemd stops a refresh that still runs, 76 minutes after its start. |
 
 Don't release, repair or test during this time. [What runs when](../operations.md#what-runs-when)
 has the exact limits, also in Taiwanese time.
@@ -184,7 +184,7 @@ what came out:
 | `unreadable` | Files that aren't what their format says, or that have a mistake inside |
 | `failed` | Files that couldn't be downloaded or read. They get a second try after a day, and a third one after a week. |
 | `causes` | Why they failed, for example `{"not-found": 3}`. A problem with `robots.txt` gives `{"robots": 1}` before any file gets a try. |
-| `waiting` | Files left for later nights. The number can grow when a retry is due. |
+| `waiting` | Files that a later night may read. The number can grow when a retry is due. When a dataset has the text of three files, its other files no longer wait. |
 
 If it ended early, `stopped_by` says why. The last four also stand as `reason` in `last-run.json`,
 with `files_` before them:

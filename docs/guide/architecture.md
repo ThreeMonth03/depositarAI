@@ -14,7 +14,8 @@ Suppose that somebody writes:
 
 1. **The site checks that this is a search for data.** Two models read the sentence. The answer
    model can overrule an uncertain refusal, but the plan must then confirm the search. If the
-   plan fails, the refusal stands. The planner can also refuse a search on its own.
+   plan fails, the refusal stands, unless the answer model had seen a question about data. Then the
+   page asks to try again. The planner can also refuse a search on its own.
    A smaller site leaves the first check to one model.
 2. **It takes the sentence apart.** A program finds the parts that can be a filter: years, places,
    formats, and names of publishers in the catalog. Here these are "2024", "Taipei City" and "CSV".
@@ -31,8 +32,9 @@ Suppose that somebody writes:
    search before, but too slow for the whole catalog. A site without a graphics card can leave this
    step out. Then it has no summary either, because only datasets that fit well get into one.
 6. **It shows the list,** which has up to ten datasets, and up to twenty after **Load more
-   results**. Those that clearly fit come first, and the weaker ones are behind a button. If a
-   dataset doesn't say which years it covers, it stays in the list with the mark "Unconfirmed".
+   results** or if you choose a place under **Area**. Those that clearly fit come first, and the
+   weaker ones are behind a button. If a dataset doesn't say which years it covers, it stays in the
+   list with the mark "Unconfirmed".
 
 A follow-up such as "change the year to 2022" goes the same way, but changes only one filter.
 
