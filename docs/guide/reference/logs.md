@@ -72,9 +72,9 @@ log of the Pod, so read them before the next refresh or release replaces it.
 | `conversation_degraded` | The site tried a plain search. [`cause`](../operations/alarms.md#many-searches-show-only-plain-results) says why. |
 | `conversation_unplanned` | The answer model gave no usable plan, so the program applied the filters of the message itself. |
 | `conversation_second_opinion_failed` | The answer model didn't judge the message, so the subject check decided alone. |
-| `conversation_translation_failed` | The search used only the words as they were typed, without a translation. |
+| `conversation_translation_failed` | The site went on with the words as they were typed, in a search, a count or the files of a dataset. |
 | `retrieval_degraded` | The embedding model didn't answer, so the search used only the words. |
-| `conversation_file_quotes_failed` | An answer about a dataset came without quotes from its files. |
+| `conversation_file_quotes_failed` | A step in the files of a dataset failed. If `stage` is `rerank` or `translate`, the words of the question chose the passages. Otherwise the answer came without quotes. |
 | `conversation_agent_failed`, `conversation_tool_failed` | [Your own agent](../operations/your-own-agents.md) or its tool failed. |
 | `overview_failed` | There was no AI summary. |
 | `model_reply_failed` | A model's reply was empty (`empty_stop`), too long (`length_stop`) or in the wrong form (`invalid_output`). The site may have asked again. |
@@ -164,6 +164,7 @@ API stopped after the first reply.
 | --- | --- |
 | `place and period without a subject` | The message named a place and a period. The first reply left open whether the visitor wanted a new search. |
 | `filters without a topic` | The plan had only filters, but the message had other words too. |
+| `unusable count` | The first plan asked for a count, so the API asked for a search instead. |
 | `unreadable reply` | The program couldn't read the plan. |
 | `topic from elsewhere` | The topic may have come from a title. |
 | `refused beside titles` | A title may have led to a refusal. |

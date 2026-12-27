@@ -377,30 +377,22 @@ async def _subject_text(
     return text, forms is None
 
 
-async def topic_forms(turn: TurnContext, topic: str):
+async def topic_forms(
+    turn: TurnContext, topic: str, timeout: float = TRANSLATION_DEADLINE_S
+):
     """Return checked forms, reusing only this session's translations.
 
     A failed or late call leaves this turn to search with the original
     topic. Return None on failure, distinct from a model that supplied
     no translation. Later turns can try again.
     """
-    session = turn.session
-    # Case can change the direction, e.g. GIS圖 and gis圖.
-    direction = "zh" if needs_translation(topic) else "en"
-    key = (session.key if session else None, f"{direction}:{topic.casefold()}")
-    cache = turn.retrieval.session_cache
-    if (
-        has_time_left(session)
-        and (forms := cache.get("translation", key)) is not None
-    ):
+    if forms := kept_forms(turn, topic):
         return forms
     # Translation can fail and still leave a full recall attempt.
     end = turn.deadline - RETRIEVAL_TIMEOUT_S
     try:
         with before_deadline(end):
-            output = await call_adapter(
-                turn.call, {"topic": topic}, TRANSLATION_DEADLINE_S
-            )
+            output = await call_adapter(turn.call, {"topic": topic}, timeout)
         value = checked_forms(topic, output)
     except (BackendFailure, TimeoutError, TranslationReplyError) as error:
         log_diagnostic(
@@ -411,5 +403,23 @@ async def topic_forms(turn: TurnContext, topic: str):
         )
         return None
     if value:
-        cache.put("translation", session, {key: value})
+        turn.retrieval.session_cache.put(
+            "translation", turn.session, {_forms_key(turn, topic): value}
+        )
     return value
+
+
+def kept_forms(turn: TurnContext, topic: str):
+    """Return the translation that this session already has, if any."""
+    if not has_time_left(turn.session):
+        return None
+    return turn.retrieval.session_cache.get(
+        "translation", _forms_key(turn, topic)
+    )
+
+
+def _forms_key(turn: TurnContext, topic: str):
+    session = turn.session
+    # Case can change the direction, e.g. GIS圖 and gis圖.
+    direction = "zh" if needs_translation(topic) else "en"
+    return session.key if session else None, f"{direction}:{topic.casefold()}"

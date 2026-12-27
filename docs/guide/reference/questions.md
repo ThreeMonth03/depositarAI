@@ -224,9 +224,12 @@ from the entry of the dataset, and [file_quotes.py] also looks into the
 [texts of its files](catalog.md#contents-of-csv-and-pdf-files):
 
 1. A program cuts the texts into passages of up to 240 characters. The column names of a CSV
-   file are one passage. The 80 that share the most words with the question go on.
-2. The reranker takes the 12 that fit the question best. It reads both languages. If it is
-   off, busy or too slow, the shared words decide.
+   file are one passage. The 80 that share the most words with the question go on. If there
+   are more, and some are in the other language, the site also translates the question.
+   Passages with a word of the translation then get every second place. If there is no time
+   to translate, only the original words count.
+2. The reranker takes the 12 that fit the original question best. It reads both languages.
+   If it is off, busy or too slow, the shared words decide.
 3. The answer model gets them with numbers, and returns up to three numbers.
 4. The page shows these passages as quotes, each with a link to its file. If the entry has an
    answer too, they stand below it.
@@ -294,8 +297,10 @@ about keeping the words still applies.
 
 ## Without a usable answer
 
-The answer model is asked once more in two cases:
+The site can ask the answer model once more:
 
+- If the site would search your first question as written after an unusable count, it asks
+  once for a search plan and uses it only with a subject or filter from your question.
 - **Its reply breaks the rules.** If only the topic is wrong the second time, because its words
   aren't from the message, the roles still count, and the visitor's own words become the topic.
 - **Its reply changes nothing, although the message has words of its own.** After a search for
