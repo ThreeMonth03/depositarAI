@@ -367,7 +367,10 @@ def place_relation(
         return None
     extent = metadata.get("extent", spatial.UNKNOWN)
     if extent["provenance"] == "unknown":
-        return "county_only" if metadata.get("inferred_county") else "unknown"
+        county = metadata.get("inferred_county")
+        if not county:
+            return "unknown"
+        return "county_only" if county == code[:5] else "outside"
     codes = extent["codes"]
     if code in codes:
         return "town"

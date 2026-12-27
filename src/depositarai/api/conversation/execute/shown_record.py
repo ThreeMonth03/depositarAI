@@ -1,6 +1,7 @@
 """Answer a question about one of the displayed datasets."""
 
 import asyncio
+import re
 from collections.abc import Mapping
 from typing import Any
 
@@ -9,7 +10,7 @@ from depositarai.api.conversation.catalog_answers import Evidence
 from depositarai.api.conversation.context import TurnContext
 from depositarai.api.conversation.translation import needs_translation
 from depositarai.api.conversation.turn.mentions import (
-    only_conditions,
+    Mention,
     read_mentions,
 )
 from depositarai.api.conversation.wire.public_replies import MESSAGES
@@ -127,6 +128,28 @@ def _record_reply(
     )
 
 
+# A place can also qualify a file, a licence or a publisher. Match the
+# question around the place, including a reference to the displayed card.
+_COVERAGE = re.compile(
+    r"(?:(?:[這这那]筆|[這这那]份)?(?:資料集?)?\s*"
+    r"(?:有|是否)?\s*(?:涵[蓋盖]|覆[蓋盖])"
+    r"|(?:does\s+)?(?:it|(?:the|this|that)\s+"
+    rf"(?:{cues._RESULT}|one\b))\s+covers?)\s*$",
+    re.I,
+)
+
+
+def _asks_coverage(question: str, place: Mention):
+    start, end = place.span
+    before = cues._RESULT_RANK.sub(
+        lambda match: "" if match["han"] else "record", question[:start]
+    )
+    return bool(
+        _COVERAGE.fullmatch(before.strip())
+        and re.fullmatch(r"\s*[嗎吗]?\s*[?？]?", question[end:])
+    )
+
+
 async def _place_answer(turn: TurnContext, record: ShownRecord, question: str):
     """Use the catalog for a place question about the selected record."""
     if SITE.address != BUILT_IN.address or cues.asks_file_contents(question):
@@ -138,7 +161,7 @@ async def _place_answer(turn: TurnContext, record: ShownRecord, question: str):
     if len(mention.values) != 1 or mention.cue not in {"", "only"}:
         return None
     english = needs_translation(question)
-    if english and not only_conditions(question, mentions):
+    if not _asks_coverage(question, mention):
         return None
     place = mention.values[0]
     if not place.startswith("county:"):

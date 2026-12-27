@@ -144,6 +144,49 @@ class CatalogueFollowupTests(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(mock.stop)
         return mock.start()
 
+    async def test_a_place_in_a_record_question_keeps_the_catalog_answer(
+        self,
+    ):
+        self.enterContext(patch("asyncio.to_thread", in_memory))
+        self.bundle.condition_metadata[IDS[0]]["extent"] = {
+            "provenance": "inferred_region",
+            "codes": ["65000100"],
+        }
+        for question in (
+            "這筆臺北市的資料是什麼授權？",
+            "淡水區的下載連結呢？",
+            "這筆是淡水區發布的嗎？",
+            "What format is the file for Tamsui District?",
+            "Is it published by Tamsui District?",
+            "What format is the file covering Tamsui District?",
+        ):
+            with self.subTest(question=question):
+                reply = await self.turn(question)
+                self.assertEqual("catalog_metadata", reply.reason)
+                self.assertEqual(
+                    ["測站點位"], [link.name for link in reply.catalog_sources]
+                )
+                self.assertIn("CSV", reply.message)
+                if "授權" in question:
+                    self.assertIn("授權", reply.message)
+
+    async def test_only_a_coverage_question_gets_the_area_answer(self):
+        self.enterContext(patch("asyncio.to_thread", in_memory))
+        row = self.bundle.condition_metadata[IDS[0]]
+        row["inferred_county"] = "63000"
+        for question in (
+            "第一筆有涵蓋臺北市嗎？",
+            "Does the first dataset cover Taipei City?",
+        ):
+            with self.subTest(question=question):
+                reply = await self.turn(question)
+                self.assertIn("臺北市", reply.message)
+                self.assertEqual([], reply.catalog_sources)
+                self.assert_calls("scope", "conversation_plan")
+        row["inferred_county"] = "64000"
+        reply = await self.turn("Does it cover Tamsui District?")
+        self.assertIn("it doesn’t cover 新北市淡水區", reply.message)
+
     async def test_a_record_question_checks_the_town_before_selecting_files(
         self,
     ):
