@@ -818,6 +818,20 @@ class ChartTests(unittest.TestCase):
         test = command("promtool", "test", "rules", str(path))
         self.assertEqual(test.returncode, 0, test.stdout + test.stderr)
 
+    def test_grafana_accepts_the_interval_of_each_rule_group(self):
+        # Grafana doesn't start with an interval that isn't a multiple of
+        # 10 seconds.
+        intervals = {
+            group["name"]: group["interval"]
+            for path in (CHART / "files").glob("*.yaml")
+            if path.name != "loki.yaml"
+            for group in yaml.safe_load(path.read_text())["groups"]
+        }
+        self.assertIn("depositar-models", intervals)
+        for name, interval in intervals.items():
+            with self.subTest(name):
+                self.assertRegex(interval, r"\A[1-9]\d*(?:0s|m)\Z")
+
     def test_old_image_claim_is_refused(self):
         for claim in ("fixture-imagefs", ""):
             result = render("--set", f"imageFilesystem.claimName={claim}")

@@ -3,7 +3,7 @@ groups:
   - orgId: 1
     name: depositar-models
     folder: DepositarAI
-    interval: 15s
+    interval: 20s
     rules:
       - uid: depositar-model-stalled
         title: Model call overdue or completion uncertain
