@@ -12,7 +12,7 @@ shell+="/chromium_headless_shell-${expected##* }"
 shell+=/chrome-headless-shell-linux64/chrome-headless-shell
 if [[ ! $expected =~ ^[0-9.]+\ [0-9]+$ || ! -x $shell ]] ||
   ! reported=$("$shell" --version) ||
-  [[ ${reported##* } != "${expected% *}" ]]; then
+  [[ ${reported% } != *" ${expected% *}" ]]; then
   echo 'Playwright expects Chromium from the matching CI image.' >&2
   exit 1
 fi

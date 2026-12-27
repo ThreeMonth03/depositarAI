@@ -175,6 +175,7 @@ def test_pictures_are_copied_with_their_folders(tmp_path, monkeypatch):
     ("revision", "version", "success"),
     [
         ("123", "1.2.3.4", True),
+        ("123", "1.2.3.4 ", True),
         ("456", "1.2.3.4", False),
         ("123", "1.2.3.5", False),
     ],
@@ -197,7 +198,7 @@ def test_browser_specs_use_the_build_playwright_expects(
         / "chrome-headless-shell-linux64/chrome-headless-shell"
     )
     shell.parent.mkdir(parents=True)
-    shell.write_text(f"#!/bin/sh\necho Chromium {version}\n")
+    shell.write_text(f"#!/bin/sh\necho 'Chromium {version}'\n")
     shell.chmod(0o755)
     npm = tmp_path / "npm"
     npm.write_text('#!/bin/sh\necho "$1"\n')
