@@ -9,7 +9,6 @@ from functools import partial
 from itertools import pairwise
 from typing import Literal
 
-from depositarai.api.conversation import cues
 from depositarai.api.conversation.format_wording import (
     _OR,
 )
@@ -61,6 +60,7 @@ from .topic_text import (
     copied_in,
     copy_key,
     named_in,
+    trimmed,
     without_conditions,
     without_name,
     without_place_name,
@@ -328,10 +328,11 @@ def without_area(
     A search without an area can have a place that no filter holds in its
     topic. 台中公廁 becomes 公廁, but 台北港 stays, because 港 is no subject.
     """
+    left = topic
     for mention in read_mentions(topic) if topic else ():
         if mention.text not in given and _ends_with(mention, area):
-            topic = without_name(topic, mention.text)
-    return cues._EDGE_FILLER.sub("", " ".join(topic.split()))
+            left = without_name(left, mention.text)
+    return trimmed(left, topic)
 
 
 def _with_new_place(

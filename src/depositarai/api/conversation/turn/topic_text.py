@@ -60,7 +60,19 @@ def without_conditions(
     while copied := _last_copy(topic, others.values(), named, subject):
         before, after = _around(topic, *copied)
         topic = f"{before} {after}"
-    return cues._EDGE_FILLER.sub("", " ".join(topic.split()))
+    return trimmed(topic, original, named)
+
+
+def trimmed(topic: str, original: str, named: Sequence[str] = ()):
+    """Drop the connecting words that a removed condition leaves behind.
+
+    和平公園 and 及格率 begin with such a character. It stays if the topic or
+    a name in it began with that character before.
+    """
+    topic = " ".join(topic.split())
+    whole = topic.startswith((*named, original.lstrip()[:1]))
+    filler = cues._OUTER_FILLER if whole else cues._EDGE_FILLER
+    return filler.sub("", topic)
 
 
 def copy_key(mention: Mention):
@@ -110,11 +122,14 @@ def without_place_name(topic: str, name: str):
 
 
 def without_name(topic: str, name: str):
-    for match in reversed([*_occurrences(name, topic)]):
+    # The words before a copy can leave with it, so look for the rest again.
+    kept = 0
+    while (copies := [*_occurrences(name, topic)])[kept:]:
+        match = copies[-1 - kept]
         before, after = _around(topic, match, "place")
-        if not (
-            names_feature(topic, match.span()) or re.match(r"\w(?!\w)", after)
-        ):
+        if names_feature(topic, match.span()) or re.match(r"\w(?!\w)", after):
+            kept += 1
+        else:
             topic = f"{before} {after}"
     return topic
 
