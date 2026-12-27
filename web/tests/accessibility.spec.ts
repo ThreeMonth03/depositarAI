@@ -162,7 +162,8 @@ async function visitStates(
   ).toBeVisible();
   await inspect("off-topic");
 
-  await ask(page, errorQuery);
+  await startSearch(page, errorQuery);
+  await composerReady(page);
   await expect(
     page.getByRole("button", { name: "重試這次搜尋" }),
   ).toBeVisible();
@@ -516,7 +517,8 @@ test("new results, condition omissions and errors update live semantics once per
   ).toBeFocused();
   await ask(page, offTopicQuery);
   await expect(page.getByRole("heading", { name: "回覆" })).toBeFocused();
-  await ask(page, errorQuery);
+  await startSearch(page, errorQuery);
+  await composerReady(page);
   await expectFocusMark(page.getByRole("button", { name: "重試這次搜尋" }));
 
   await expect(alert).toHaveText("搜尋服務暫時無法使用，請稍後再試。");

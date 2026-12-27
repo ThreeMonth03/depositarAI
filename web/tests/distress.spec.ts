@@ -8,7 +8,7 @@ import type { SearchMessage } from "../src/search/messages";
 import { renderNotice } from "../src/search/notices";
 import { searchNeedsHelp } from "../src/search/turn-views";
 import { activeAlert } from "./access-fixture";
-import { ask } from "./ask";
+import { ask, askForError } from "./ask";
 import { results as sampleResults } from "./english-fixture";
 
 const languages = {
@@ -328,7 +328,7 @@ test("shows the line above an error", async ({ page }) => {
       json: { error: { code: "upstream_unavailable" } },
     }),
   );
-  await ask(page, "自殺防治", 15_000);
+  await askForError(page, "自殺防治");
   await expect(activeAlert(page)).toBeVisible();
   await expect(numbers(page)).toHaveText(NUMBERS);
   await expect(page.locator(".turn-announcement")).toContainText("1925");

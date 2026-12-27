@@ -932,8 +932,10 @@ test("private mode: busy retries a bounded number of times, then leaves reset av
       body: '{"error":{"code":"busy"}}',
     });
   });
-  await ask(page, "氣候");
+  await page.locator("#search-input").fill("氣候");
+  await submitWithEnter(page);
   await expect(activeAlert(page)).toContainText("服務正在處理其他搜尋");
+  await composerReady(page);
   // The first attempt plus three automatic retries.
   expect(calls).toBe(4);
   await expect(page.locator(".retry-countdown")).toBeVisible();

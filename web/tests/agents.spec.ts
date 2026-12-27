@@ -5,7 +5,7 @@ import { expect, test } from "@playwright/test";
 import type { Access } from "../src/api/endpoints";
 import type { AgentAnswer, PublicSession } from "../src/generated/public-types";
 import { activeAlert, anonymousAccess, privateAccess } from "./access-fixture";
-import { ask, composerReady } from "./ask";
+import { ask, askForError, composerReady } from "./ask";
 
 const attack = "<img src=x onerror=alert(1)>";
 const title = { zh: "單位換算", en: "Unit converter" };
@@ -223,7 +223,7 @@ test("an invalid question comes back for editing without a retry", async ({
   const question = "river\u200bwater";
   const button = page.getByRole("button", { name: title.zh, exact: true });
   await button.click();
-  await ask(page, question);
+  await askForError(page, question);
   await expect(activeAlert(page)).toContainText("請修改後再試");
   await expect(page.getByRole("textbox")).toHaveValue(question);
   await expect(page.getByRole("button", { name: "重試這次搜尋" })).toHaveCount(
@@ -251,7 +251,7 @@ test("retry sends the old question to its own destination", async ({
     { times: 1 },
   );
   await page.goto("/");
-  await ask(page, "水質");
+  await askForError(page, "水質");
   const retry = page.getByRole("button", { name: "重試這次搜尋" });
   await expect(retry).toBeVisible();
   const button = page.getByRole("button", { name: title.zh, exact: true });

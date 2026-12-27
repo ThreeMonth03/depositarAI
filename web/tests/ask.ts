@@ -17,9 +17,10 @@ export async function searchEnded(
   question: number,
   timeout?: number,
 ) {
-  await expect(page.locator(".message.user")).toHaveCount(question, {
-    timeout,
-  });
+  const last = page.locator(".message").last();
+  const users = page.locator(".message.user");
+  await expect(users).toHaveCount(question, { timeout });
+  await expect(last).toHaveClass(/\bassistant\b/, { timeout });
   await composerReady(page, timeout);
 }
 
@@ -30,10 +31,20 @@ export async function composerReady(page: Page, timeout?: number) {
   await expect(page.locator(".access-status")).toHaveCount(0, { timeout });
 }
 
-export async function ask(page: Page, question: string, timeout?: number) {
+async function submit(page: Page, question: string) {
   const form = page.getByRole("search");
   await form.getByRole("textbox").fill(question);
   const previous = await page.locator(".message.user").count();
   await form.getByRole("button").click();
-  await searchEnded(page, previous + 1, timeout);
+  return previous + 1;
+}
+
+export async function ask(page: Page, question: string, timeout?: number) {
+  await searchEnded(page, await submit(page, question), timeout);
+}
+
+export async function askForError(page: Page, question: string) {
+  const count = await submit(page, question);
+  await expect(page.locator(".message.user")).toHaveCount(count);
+  await composerReady(page);
 }

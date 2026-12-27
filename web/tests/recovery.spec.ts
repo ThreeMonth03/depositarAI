@@ -6,7 +6,7 @@ import type {
   PublicTurnReply,
 } from "../src/generated/public-types";
 import { activeAlert, expiredSession, privateAccess } from "./access-fixture";
-import { ask, composerReady, submitWithEnter } from "./ask";
+import { ask, askForError, composerReady, submitWithEnter } from "./ask";
 import { observeLateReply } from "./late-reply";
 
 const session = {
@@ -331,7 +331,7 @@ for (const end of ["the website", "the timer"] as const)
     await ask(page, "河川水質");
     await expect(page.locator(".result-card")).toHaveCount(1);
     if (end === "the website") {
-      await ask(page, "只要 CSV");
+      await askForError(page, "只要 CSV");
       const retry = page.getByRole("button", { name: "重試這次搜尋" });
       await expect(retry).toBeVisible();
       await input.fill("宜蘭的空氣品質");

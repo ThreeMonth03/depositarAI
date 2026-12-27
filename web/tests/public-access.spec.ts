@@ -467,7 +467,7 @@ test("a guest can retry invalid input and unavailable service with the same sess
   await page.goto("/");
   await submitRivers(page);
   await expect(activeAlert(page)).toContainText("無法讀取這個問題");
-  await searchEnded(page, 1);
+  await composerReady(page);
   expect(turns).toHaveLength(1);
   await submitRivers(page);
   await expect(activeAlert(page)).toContainText("暫時無法完成搜尋");
@@ -475,7 +475,7 @@ test("a guest can retry invalid input and unavailable service with the same sess
     "border-left-color",
     "rgb(138, 48, 39)",
   );
-  await searchEnded(page, 2);
+  await composerReady(page);
   expect(turns).toHaveLength(2);
   await submitRivers(page);
   await expect(page.locator(".assistant")).toContainText("測試搜尋回覆");

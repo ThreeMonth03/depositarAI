@@ -4,7 +4,7 @@ import { expect, test } from "@playwright/test";
 import type { Reply } from "../src/api/endpoints";
 import { decodeReply } from "../src/api/turn";
 import { newSession } from "./access-fixture";
-import { ask } from "./ask";
+import { searchEnded } from "./ask";
 import { fixture, reply as sendReply, results } from "./english-fixture";
 import { proofs, sendTurn } from "./fixture-replies";
 
@@ -159,38 +159,11 @@ test("the fixture refuses impossible turns before sending them", async () => {
   expect(sent).toBe(false);
 });
 
-test("ask waits for a new question on an idle page", async () => {
-  const pending = Promise.withResolvers<void>();
-  let count = 1;
-  class Locator {
-    readonly _apiName = "Locator";
-    fill() {}
-    click() {}
-    async _expect() {
-      return { matches: true };
-    }
-  }
-  const questions = Object.assign(new Locator(), {
-    count: () => count,
-    _expect: async (_name: string, options: { expectedNumber: number }) => {
-      expect(options.expectedNumber).toBe(2);
-      await pending.promise;
-      return { matches: true, received: count };
-    },
-  });
-  const ready = new Locator();
-  const page = {
-    locator: (selector: string) =>
-      selector === ".message.user" ? questions : ready,
-    getByRole: () => ({ getByRole: () => ready }),
-  } as unknown as Page;
-  let early = false;
-  const asked = ask(page, "Rivers").then(() => {
-    early = count === 1;
-  });
-  await new Promise<void>((resolve) => setImmediate(resolve));
-  count++;
-  pending.resolve();
-  await asked;
-  expect(early).toBe(false);
+test("an earlier reply cannot finish the next search", async ({ page }) => {
+  await page.setContent(`
+    <div class="message user"></div><div class="message assistant"></div>
+    <div class="message user"></div>
+    <form role="search"><input /></form>
+  `);
+  await expect(searchEnded(page, 2, 100)).rejects.toThrow(/assistant/);
 });
