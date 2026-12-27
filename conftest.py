@@ -243,7 +243,13 @@ def check_files(session, config, items):
     """Require a test from every test file in the folders of a CI job."""
     root = config.rootpath
     folders = [root / folder for folder in config.args]
-    other_jobs = [root / folder for folder in config.getoption("ignore") or ()]
+    # Only the launcher names folders owned by other jobs. An ignore from
+    # PYTEST_ADDOPTS or pytest's configuration must not hide a missing file.
+    other_jobs = [
+        root / option.removeprefix("--ignore=")
+        for option in config.invocation_params.args
+        if option.startswith("--ignore=")
+    ]
     files = {file for folder in folders for file in folder.rglob("test_*.py")}
     empty = [
         str(file.relative_to(root))

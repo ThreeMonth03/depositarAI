@@ -134,6 +134,10 @@ def test_a_release_pulls_the_images_before_it_changes_the_site(run, tmp_path):
             f"-f {work}/normalized.json -f {work}/settings.json"
         )
         assert "--set" not in command
+    pull = json.loads((tmp_path / "commands.log.pod").read_text())
+    assert pull["spec"]["securityContext"]["supplementalGroupsPolicy"] == (
+        "Strict"
+    )
     values = json.loads((tmp_path / "commands.log.values").read_text())
     assert values["images"] == {"office-origin": "own@sha256:pin"}
     assert values["nameOverride"] == "depositarai-shadow"

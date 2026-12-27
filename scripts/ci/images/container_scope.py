@@ -74,7 +74,13 @@ def image_changed(image, paths, old_pins, recipes):
 
 def extractor_test_paths():
     """Return the tests, the chart they read and the modules they import."""
-    return {str(container_inventory.CHART), *imported_files(EXTRACTOR_TESTS)}
+    return {
+        str(container_inventory.CHART),
+        "scripts/ci/images/collect-extractor-jars.sh",
+        *imported_files(
+            EXTRACTOR_TESTS, "scripts/ci/runner/unittest_proof.py"
+        ),
+    }
 
 
 def required_images(images, paths, old_pins=None):

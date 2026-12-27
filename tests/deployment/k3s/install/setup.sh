@@ -21,7 +21,11 @@ machine() { # As the page says, on a machine that has nothing of the site yet
     (cd "$HOME/base" &&
       PYTHONPATH=src python3 -B -m depositarai.operations.image_registry) > "$HOME/images.json"
     stand_in_registry
+    # The API in these images answers with the contract of the base.
+    git checkout --quiet "$base" -- src/depositarai/transport/version.py
     git commit --quiet --all --message 'Use the images of main'
+    # The programs of the tests run from this checkout, with its own version.
+    git checkout --quiet HEAD~1 -- src/depositarai/transport/version.py
   fi
   new=$(git rev-parse HEAD)
   # Start with the previous commit and expose only the test release tag.
@@ -71,7 +75,13 @@ stand_ins() {
   sudo sysctl --write net.ipv4.ip_unprivileged_port_start=443
   address=$(ip -4 -json route get 1.1.1.1 | jq -r '.[0].prefsrc')
   (ours stand_ins "$folder" "$address" > "$folder/log" 2>&1) &
-  until grep -q 'stand-ins listen' "$folder/log"; do sleep 1; done
+  until grep -q 'stand-ins listen' "$folder/log"; do
+    kill -0 "$!" || {
+      cat "$folder/log"
+      return 1
+    }
+    sleep 1
+  done
   listeners > "$HOME/listeners"
   settings origin/main
   install -m 0600 "$folder/model-key.txt" "$HOME/model-key.txt"

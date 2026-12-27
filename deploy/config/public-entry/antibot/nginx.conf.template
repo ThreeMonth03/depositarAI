@@ -105,6 +105,7 @@ http {
         volatile;
         default '';
         "429:" 5;
+        "503:" 60;
     }
 
     # Only the local method refusals need a header. Keep upstream Allow.
@@ -195,6 +196,9 @@ http {
         error_page 418 = @abuse_blocked;
         proxy_hide_header X-Depositar-Turn-Signal;
         proxy_hide_header X-Depositar-Admission;
+        # Local gateway errors can bypass the quota response filter.
+        proxy_hide_header X-Global-RateLimit-Remaining;
+        proxy_hide_header X-Network-RateLimit-Remaining;
         set $entry_open '@@MODE_OPEN@@';
         if ($http_host != '@@AUTHORITY@@') {
             return 421 '{"error":{"code":"misdirected_request"}}';
@@ -309,12 +313,16 @@ http {
         location @verify {
             set $entry_anubis_call 1;
             proxy_intercept_errors on;
+            error_page 408 = @request_timeout;
+            error_page 413 = @body_limit;
             error_page 500 502 503 504 = @verification_unavailable;
             proxy_pass $antibot/?redir=$entry_verify_target;
         }
         location @anubis {
             set $entry_anubis_call $entry_anubis_endpoint;
             proxy_intercept_errors on;
+            error_page 408 = @request_timeout;
+            error_page 413 = @body_limit;
             error_page 500 502 503 504 = @verification_unavailable;
             proxy_pass $antibot$uri$is_args$args;
         }
@@ -371,6 +379,8 @@ http {
         }
         location @not_found { return 404 '{"error":{"code":"not_found"}}'; }
         location @invalid_request { return 400 '{"error":{"code":"invalid_request"}}'; }
+        location @request_timeout { return 408 '{"error":{"code":"request_timeout"}}'; }
+        location @body_limit { return 413 '{"error":{"code":"body_limit"}}'; }
         location @unavailable {
             set $entry_retry_after 2;
             return 503 '{"error":{"code":"service_unavailable"}}';

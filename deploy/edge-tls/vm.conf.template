@@ -46,6 +46,11 @@ http {
     map $vm_outage_status $vm_outage_page {
         default '@VM_OUTAGE_HTML@';
     }
+    map "$status:$upstream_http_retry_after" $vm_retry_after {
+        default "";
+        "429:" 5;
+    }
+    add_header Retry-After $vm_retry_after always;
     @HTTP@
     proxy_hide_header @VM_MAINTENANCE_HEADER@;
     server {
@@ -65,9 +70,19 @@ http {
         if ($http_host != "@AUTHORITY@") {
             return 421 '{"error":{"code":"misdirected_request"}}';
         }
+        error_page 408 = @request_timeout;
+        error_page 413 = @body_limit;
+        error_page 429 = @rate_limited;
         error_page 502 = @bad_gateway;
         error_page 418 = @maintenance;
         error_page 504 = @gateway_timeout;
+        location @request_timeout {
+            return 408 '{"error":{"code":"request_timeout"}}';
+        }
+        location @body_limit { return 413 '{"error":{"code":"body_limit"}}'; }
+        location @rate_limited {
+            return 429 '{"error":{"code":"rate_limited","retry_after_seconds":$vm_retry_after}}';
+        }
         location @bad_gateway {
             if ($vm_outage_navigation = 0) {
                 return 502 '{"error":{"code":"bad_gateway"}}';

@@ -37,11 +37,17 @@ http {
             return 421 '{"error":{"code":"misdirected_request"}}';
         }
         error_page 403 = @forbidden;
+        error_page 408 = @request_timeout;
+        error_page 413 = @body_limit;
         error_page 502 = @bad_gateway;
         error_page 504 = @gateway_timeout;
         location @forbidden {
             return 403 '{"error":{"code":"forbidden"}}';
         }
+        location @request_timeout {
+            return 408 '{"error":{"code":"request_timeout"}}';
+        }
+        location @body_limit { return 413 '{"error":{"code":"body_limit"}}'; }
         location @bad_gateway {
             return 502 '{"error":{"code":"bad_gateway"}}';
         }

@@ -315,5 +315,18 @@
         "message": "Container qa in statefulset fixture-obs-qa (namespace: fixture-observability) uses an image from an untrusted registry."
       }
     ]
+  },
+  {
+    "owner": "ThreeMonth03",
+    "reviewed": "2026-12-27",
+    "expires": "2027-01-22",
+    "reason": "The log collector asks Kubernetes which Pods the site has, and reads their logs from it. The chart turns the automatic token off and gives this one container a token that ends after an hour, at the only path where its Kubernetes client looks for it. The rule reports every mount at this path. The Role of the collector can only list Pods and read their logs. The chart tests check this mount, and that every workload turns the automatic token off.",
+    "findings": [
+      {
+        "id": "KSV-0036",
+        "profiles": ["obs-country", "obs-default", "obs-eligibility", "obs-product"],
+        "message": "Container of Deployment 'fixture-obs-alloy' should set 'spec.automountServiceAccountToken' to false"
+      }
+    ]
   }
 ]

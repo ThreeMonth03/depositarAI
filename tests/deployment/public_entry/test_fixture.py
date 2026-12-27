@@ -268,8 +268,13 @@ class FixtureTests(unittest.TestCase):
                 response = Response(raw, 429 if len(outgoing) == 1 else 200)
                 responses.append(response)
                 if response.status == 429:
+                    response.headers["Retry-After"] = "5"
                     raise fixture.HTTPError(
-                        request.full_url, 429, "fixture", {}, response
+                        request.full_url,
+                        429,
+                        "fixture",
+                        response.headers,
+                        response,
                     )
                 return response
 

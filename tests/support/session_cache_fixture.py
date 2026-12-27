@@ -67,7 +67,7 @@ async def open_session(store, identity):
         return token, store.score_session(session)
 
 
-async def cache_turn(api, scope, topic="coral reef"):
+async def cache_turn(api, scope, topic):
     return await api.turn(
         TurnRequest(query=topic), "cache-fixture", scope.key, session=scope
     )

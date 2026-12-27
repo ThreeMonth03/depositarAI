@@ -1,4 +1,4 @@
-"""Ask from the API image with the chart's egress, outside the route."""
+"""Ask from the API image with the chart's network rules, outside the route."""
 
 import subprocess
 from collections.abc import Iterator, Mapping, Sequence
@@ -87,7 +87,7 @@ def _resources(rows: Sequence[Mapping[str, Any]], name: str, image: str):
     for row in rows:
         policy = row["metadata"]["name"]
         if row["kind"] != "NetworkPolicy" or not (
-            policy == "shadow-dns"
+            policy in {"shadow-default-deny", "shadow-dns"}
             or policy.startswith("conversation-api-to-")
             and policy.endswith("-address")
         ):
@@ -177,7 +177,7 @@ def probe(
                     "-B",
                     str(guard),
                     "guard",
-                    "/var/lib/rancher/k3s",
+                    inputs.image_store(),
                     *create,
                 )
             delete = (

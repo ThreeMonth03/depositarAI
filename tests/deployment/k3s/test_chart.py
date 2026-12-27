@@ -37,6 +37,7 @@ from depositarai.operations.shared.paths import repository_root
 from depositarai.secrets import read_secret
 from depositarai.website_backend import site_notice
 from depositarai.website_backend.origin import validate_origin
+from tests.support.handbook import commands_under
 
 ROOT = repository_root()
 DEPLOY = ROOT / "deploy"
@@ -235,6 +236,36 @@ def rights(role):
     return found
 
 
+DENIED = [
+    "create secrets --all-namespaces",
+    "get configmaps",
+    "get secrets",
+    "patch configmaps",
+    "patch secrets",
+]
+
+
+def refresh_questions(missing=""):
+    commands = commands_under(
+        "nightly-refresh.md", "Rights in the cluster", block=2
+    )
+    fake = Path(__file__).with_name("fixtures") / "rights_questions.sh"
+    names = (
+        "SITE_NAMESPACE=2027 REFRESH_KUBECONFIG=fixture "
+        "list_name=test-withdrawals notice_name=test-notice\n"
+    )
+    return subprocess.run(
+        [
+            *("bash", "-c", fake.read_text() + names + commands),
+            *("rights", missing, *DENIED),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=5,
+        check=False,
+    )
+
+
 def helm(
     *args, namespace=NAMESPACE, fixture=True, kube_version=KUBERNETES_VERSION
 ):
@@ -293,6 +324,9 @@ def cluster_policy():
 
 def assert_restricted(case, pod):
     """Refuse root and extra privileges in every container of the Pod."""
+    case.assertEqual(
+        "Strict", pod["securityContext"]["supplementalGroupsPolicy"]
+    )
     case.assertTrue(pod["securityContext"]["runAsNonRoot"])
     case.assertGreater(pod["securityContext"]["runAsUser"], 0)
     case.assertGreater(pod["securityContext"]["runAsGroup"], 0)
@@ -478,8 +512,8 @@ class AssetsTests(unittest.TestCase):
         self.assertIn("ssl_verify_client on;", gateway)
         self.assertIn("if ($ssl_client_serial != AA)", gateway)
         self.assertIn("server web:8000;", gateway)
-        self.assertIn("listen 127.0.0.1:8080;", gateway)
-        self.assertIn("location = /healthz { return 200; }", gateway)
+        self.assertEqual(gateway.count("listen 127.0.0.1:8080;"), 1)
+        self.assertIn("include /etc/nginx/website-private.conf;", gateway)
         self.assertEqual(
             session_redis_config.START, data["sessionsSettings"]["start.sh"]
         )
@@ -1007,6 +1041,35 @@ class HelmTests(unittest.TestCase):
                 ],
                 binding["subjects"],
             )
+
+        self.check_refresh_questions(roles)
+
+    def check_refresh_questions(self, roles):
+        grants = []
+        for kind in REFRESH_RIGHTS:
+            for resource, verbs in rights(roles[kind]).items():
+                resource = resource.replace("services/", "service/")
+                resource = resource.replace("configmaps/", "configmap/")
+                if resource == "pods":
+                    resource += " --all-namespaces"
+                grants.extend(f"{verb} {resource}" for verb in verbs)
+        result = refresh_questions()
+        self.assertEqual(0, result.returncode)
+        before, after = result.stdout.split("These must be no:\n")
+        self.assertCountEqual(
+            [f"{call}: yes" for call in grants], before.splitlines()
+        )
+        self.assertCountEqual(
+            [f"{call}: no" for call in DENIED], after.splitlines()
+        )
+        self.assertCountEqual(grants + DENIED, result.stderr.splitlines())
+
+    def test_missing_refresh_answer_stands_out(self):
+        for question in ("get deployments.apps", "get secrets"):
+            with self.subTest(question=question):
+                result = refresh_questions(question)
+                self.assertIn(f"{question}: ?", result.stdout.splitlines())
+                self.assertEqual(24, len(result.stdout.splitlines()) - 1)
 
     def test_no_older_name_gives_an_account_the_rights_of_the_refresh(self):
         for name in (
@@ -1593,6 +1656,24 @@ class HelmTests(unittest.TestCase):
                 {"edge"}, {key.value for key, _ in fields["services"].value}
             )
             self.assertNotIn("edge", self.containers)
+
+    def test_log_drop_in_preserves_kubelet_arguments(self):
+        guide = ROOT / "docs/guide/operations/open-to-visitors.md"
+        block = guide.read_text().split("<<'YAML'\n", 1)[1]
+        drop_in = yaml.safe_load(block.split("    YAML", 1)[0])
+        host = yaml.safe_load(
+            (DEPLOY / "k3s/host/k3s-config.yaml").read_text()
+        )
+        original = [*host["kubelet-arg"], "seccomp-default=true"]
+        # k3s replaces a list unless the later key ends in '+'.
+        merged = drop_in.get(
+            "kubelet-arg", original + drop_in.get("kubelet-arg+", [])
+        )
+        self.assertEqual(
+            merged,
+            original
+            + ["container-log-max-size=10Mi", "container-log-max-files=3"],
+        )
 
     def test_container_logs_have_size_and_file_limits(self):
         host = yaml.safe_load(

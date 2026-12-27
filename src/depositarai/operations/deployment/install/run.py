@@ -385,6 +385,7 @@ def _prepare(
         )
     # A lost connection can leave the model check in this namespace.
     _claim(folder, *owner)
+    _disable_default_token()
     network.remove_old(SCOPE)
     node = nodes[0]["metadata"]["name"]
 
@@ -564,6 +565,34 @@ def _claim(folder: Path, label: str, found: str | None, text: str):
     inputs.write(mark, label)
 
 
+def _disable_default_token():
+    # Kubernetes owns this account and creates it after the namespace.
+    account = _get("serviceaccount", "default")
+    if account is None:
+        _run(
+            "kubectl",
+            SCOPE,
+            "wait",
+            ("--for=create", "serviceaccount/default", "--timeout=30s"),
+            timeout=60,
+        )
+    elif account.get("automountServiceAccountToken") is False:
+        return
+    _run(
+        "kubectl",
+        SCOPE,
+        "patch",
+        (
+            "serviceaccount",
+            "default",
+            "--type=merge",
+            "--patch",
+            '{"automountServiceAccountToken":false}',
+        ),
+        timeout=60,
+    )
+
+
 def _others(keys: set[str]):
     """Name each object in the namespace, except for these Secrets."""
     which = ("--namespaced", "--verbs=list,create", "--output=name")
@@ -678,8 +707,11 @@ def _release(
         [*script, RELEASE, NAMESPACE, refresh, "-f", values, "-f", file],
         cwd=inputs.ROOT,
         check=False,
-        env={"K3S_IMAGE_STORE": "/var/lib/rancher/k3s", **os.environ}
-        | {"SITE_LOCK": str(lock)},
+        env={
+            **os.environ,
+            "K3S_IMAGE_STORE": inputs.image_store(),
+            "SITE_LOCK": str(lock),
+        },
         # The folder stays locked until the release ends, also without us.
         pass_fds=(lock,),
     )

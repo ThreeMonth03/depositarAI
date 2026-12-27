@@ -195,6 +195,30 @@ def test_the_private_list_is_read_and_never_printed(repository, tmp_path):
     assert scan(old, "HEAD").returncode == 0
 
 
+def test_a_failed_diff_filter_stops_the_scan(repository, tmp_path):
+    private = tmp_path / "list"
+    private.write_text("fixture-only\n")
+    repository.commit("b.txt", "fixture-only\n")
+    grep = tmp_path / "grep"
+    grep.write_text(
+        '#!/bin/sh\nif [ "$1" = "^+" ]; then exit 2; fi\n'
+        'exec /usr/bin/grep "$@"\n'
+    )
+    grep.chmod(0o700)
+    result = script(
+        "public-text.sh",
+        repository.base,
+        "HEAD",
+        cwd=repository.folder,
+        env={
+            **os.environ,
+            "PATH": f"{tmp_path}:{os.environ['PATH']}",
+            "DEPOSITAR_PUBLIC_TEXT_DENY_LIST": str(private),
+        },
+    )
+    assert result.returncode == 2
+
+
 def test_every_exception_of_a_file_is_still_in_use():
     files = subprocess.check_output(
         ["git", "ls-files", "-z"], cwd=ROOT, text=True

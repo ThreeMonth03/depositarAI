@@ -5,7 +5,7 @@ set -euo pipefail
 declare REFRESH_ROOT SSL_CERT_FILE
 unit() { # Start a service of the refresh, and print what it says.
   systemctl --user start "$1" || true
-  follow 'See whether it worked' nightly-refresh.md
+  follow 'Did the nightly refresh work?' ../operations.md
   sudo journalctl _SYSTEMD_USER_UNIT="$1" --output cat
 }
 

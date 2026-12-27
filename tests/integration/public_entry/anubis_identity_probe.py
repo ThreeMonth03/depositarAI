@@ -556,6 +556,8 @@ def _office_policy():
 
 
 def _office_local_denial_and_limit():
+    with _request("POST", "/api/turn", payload={"query": "a" * 4096}) as big:
+        assert_local_error(big, 413, {"code": "body_limit"}, hsts=True)
     with _request("POST", "/api/turn") as response:
         assert_local_error(
             response,
@@ -585,6 +587,8 @@ def _audit_request(method, path, expected, *, extra=None, **options):
     }
     with _request(method, path, extra=headers, **options) as response:
         assert response.status == expected, ("audit status", response.status)
+        for scope in ("Global", "Network"):
+            assert f"X-{scope}-RateLimit-Remaining" not in response.headers
         return _audit_id(response), response.read()
 
 
@@ -781,7 +785,8 @@ def _office_audit():
     gated, _ = _audit_request("POST", "/api/turn", 403)
     turn, api_overload = _audit_turns()
     with _held_connections("release-a", 32):
-        overload, _ = _audit_request("GET", "/healthz", 502)
+        overload, body = _audit_request("GET", "/healthz", 502)
+        assert json.loads(body) == {"error": {"code": "bad_gateway"}}
     print(
         json.dumps(
             {
@@ -817,6 +822,7 @@ def _office_maintenance_limit():
     source = "client-b"
     with _request("GET", "/verify", source=source) as response:
         assert response.status == 503, response.status
+        assert response.headers.get_all("Retry-After") == ["60"]
         assert_response_policy(response.headers, hsts=True, challenge=True)
         assert response.headers.get_all("Content-Type") == [
             "text/html; charset=utf-8"
@@ -982,7 +988,9 @@ def _expect_protocol_mismatch(path, cookie, deadline):
             ) as response:
                 last = response.status
                 if last == 409:
-                    assert b"Public entry protocol mismatch" in response.read()
+                    assert json.load(response) == {
+                        "error": {"code": "public_entry_contract_changed"}
+                    }
                     return
                 assert last in (200, 502, 503, 504), (path, last)
         except (ConnectionError, TimeoutError) as error:

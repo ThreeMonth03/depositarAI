@@ -355,6 +355,12 @@ class Machine:
     def api_resources(self, _words):
         return b"configmaps\nevents\npersistentvolumeclaims\npods\nsecrets\n"
 
+    def patch(self, words):
+        kind, name, merge, flag, data = words
+        assert (merge, flag) == ("--type=merge", "--patch")
+        self.objects[kind, name].update(json.loads(data))
+        return b""
+
     def apply(self, words):
         owner = words[1].partition("=")[2]
         assert words[0] == "--server-side"
@@ -643,6 +649,7 @@ def test_the_guides_choose_the_latest_release(tmp_path):
     def follow(commands: str, home: Path = tmp_path):
         env["HOME"] = str(home)
         lines = commands.split("bash scripts/operations/", 1)[0]
+        lines = lines.rstrip().removesuffix("&&")
         lines = re.sub(r"https://[^ ]+\.git", str(source), lines)
         subprocess.run(["bash", "-eu", "-c", lines], env=env, check=True)
         return git("-C", str(home / "depositarAI"), "rev-parse", "HEAD")
@@ -3007,6 +3014,13 @@ def test_unusable_plan_stops_before_rollback_or_catalog(machine, file):
     assert not machine.probe_objects
 
 
+def test_install_disables_default_account_tokens(machine, file):
+    account = machine.objects["serviceaccount", "default"]
+    account["automountServiceAccountToken"] = True
+    installed(file)
+    assert account["automountServiceAccountToken"] is False
+
+
 def test_install_reports_the_checked_site(machine, file):
     out = installed(file)
     assert "Site: reachable" in out
@@ -3015,7 +3029,12 @@ def test_install_reports_the_checked_site(machine, file):
     assert len(machine.questions) == 1
 
 
-def test_api_network_check_is_isolated_and_removed(machine, file):
+@pytest.mark.parametrize("upgrade", [False, True])
+def test_api_network_check_is_isolated_and_removed(machine, file, upgrade):
+    if upgrade:
+        installed(file)
+        machine.probe_history.clear()
+        machine.asked.clear()
     file.write_text(
         file.read_text().replace(
             "https://models.example/v1", "http://ollama.models.svc:11434/v1"
@@ -3043,7 +3062,12 @@ def test_api_network_check_is_isolated_and_removed(machine, file):
         if row["kind"] == "NetworkPolicy"
     ]
     assert all(p["podSelector"]["matchLabels"] == labels for p in policies)
-    assert len(policies) == 2
+    assert machine.probe_history[-1] == pod
+    assert len(policies) == 3
+    [deny] = [p for p in policies if "Ingress" in p["policyTypes"]]
+    assert not deny.get("ingress")
+    assert not deny.get("egress")
+    assert all(p["policyTypes"] == ["Egress"] for p in policies if p != deny)
     assert "models" in str(policies)
     assert machine.asked == [
         "http://ollama.models.svc:11434/v1/chat/completions"
@@ -3138,6 +3162,19 @@ def test_restart_clears_only_the_previous_check(machine, file, monkeypatch):
     installed(file)
     assert list(old) == ["other"]
     assert len(machine.asked) == 2
+
+
+def test_model_image_guard_uses_the_site_image_disk(
+    machine, file, monkeypatch, tmp_path
+):
+    disk = str(tmp_path / "images")
+    monkeypatch.setenv("K3S_IMAGE_STORE", disk)
+    installed(file)
+    assert [
+        words[5]
+        for words in machine.programs
+        if len(words) > 4 and words[4] == "guard"
+    ] == [disk]
 
 
 def test_model_image_has_the_release_pull_window(machine, file, monkeypatch):

@@ -50,9 +50,10 @@ run_browser_fixture() {
 
 remove_browser_containers() {
   local ci_name=$1
-  if [[ "$browser_fixture_started" == 1 ]] &&
-    ! { docker rm --force "$ci_name-gpu" "$ci_name-web" "$ci_name-nginx" &&
-      docker network rm --force "$ci_name"; } > /dev/null; then
-    ((status |= 1)) # The caller's cleanup exits with this value.
+  if [[ "$browser_fixture_started" == 1 ]]; then
+    # A partial fixture can have a network but no containers.
+    docker rm --force "$ci_name-gpu" "$ci_name-web" "$ci_name-nginx" \
+      > /dev/null || ((status |= 1))
+    docker network rm --force "$ci_name" > /dev/null || ((status |= 1))
   fi
 }

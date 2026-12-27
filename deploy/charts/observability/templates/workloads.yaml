@@ -64,7 +64,7 @@ spec:
         checksum/geoip: {{ $.Values.geoip.sha256 }}
         {{- end }}
     spec:
-      automountServiceAccountToken: {{ eq $component "alloy" }}
+      automountServiceAccountToken: false
       {{- if eq $component "alloy" }}
       serviceAccountName: {{ $name }}-collector
       {{- else if and (eq $component "metrics") $.Values.scrapeK3sCertificates }}
@@ -75,6 +75,7 @@ spec:
         runAsUser: 65532
         runAsGroup: 65532
         fsGroup: 65532
+        {{- include "observability.groupPolicy" $ | nindent 8 }}
         seccompProfile: {type: RuntimeDefault}
       initContainers:
         - name: verify-input
@@ -194,6 +195,9 @@ spec:
             {{- end }}
             {{- if eq $component "alloy" }}
             - {name: geoip, mountPath: /geoip, readOnly: true}
+            - name: identity
+              mountPath: /var/run/secrets/kubernetes.io/serviceaccount
+              readOnly: true
             {{- end }}
         {{- if $loki }}
         - name: retention-pressure
@@ -225,6 +229,14 @@ spec:
         {{- if eq $component "alloy" }}
         - name: data
           emptyDir: {sizeLimit: 128Mi}
+        - name: identity
+          projected:
+            sources:
+              {{- include "observability.apiIdentity" $ | nindent 14 }}
+              - downwardAPI:
+                  items:
+                    - path: namespace
+                      fieldRef: {fieldPath: metadata.namespace}
         - name: geoip
           persistentVolumeClaim:
             claimName: {{ $.Values.geoip.claimName | quote }}
@@ -234,10 +246,7 @@ spec:
         - name: k3s-certificates
           projected:
             sources:
-              - serviceAccountToken: {path: token, expirationSeconds: 3600}
-              - configMap:
-                  name: kube-root-ca.crt
-                  items: [{key: ca.crt, path: ca.crt}]
+              {{- include "observability.apiIdentity" $ | nindent 14 }}
         {{- end }}
         {{- if and (eq $component "grafana") $.Values.grafana.alertRulesConfigMap }}
         - name: alerts

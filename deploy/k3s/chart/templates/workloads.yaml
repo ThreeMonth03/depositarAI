@@ -154,6 +154,7 @@ spec:
       automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
+        supplementalGroupsPolicy: Strict
         runAsUser: {{ $primary.uid | default $.Values.identity.uid }}
         runAsGroup: {{ $primary.uid | default $.Values.identity.gid }}
         fsGroup: {{ $primary.uid | default $.Values.identity.gid }}

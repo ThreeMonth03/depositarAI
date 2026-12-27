@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -25,7 +25,6 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class ProfileSelection:
-    profile_files: Sequence[str | Path] = ()
     profile_set: str | Path | None = None
     profile_baseline_bundle: str | Path | None = None
     carry_profiles: bool = False
@@ -36,21 +35,13 @@ def check_profile_selection(
     profiles: ProfileSelection,
     baseline: storage.Baseline | tuple[str | Path, str] | None = None,
 ):
-    profile_files = profiles.profile_files
     profile_set = profiles.profile_set
     profile_baseline_bundle = profiles.profile_baseline_bundle
     carry_profiles = profiles.carry_profiles
     paths = (str, Path)
-    chosen = profile_files or profile_set is not None
     for rule, passed in {
-        "profile_files: expected a list of at most 20": (
-            isinstance(profile_files, (list, tuple))
-            and len(profile_files) <= 20
-        ),
-        "profile_set: expected a path, and no profile_files": (
-            profile_set is None
-            or isinstance(profile_set, paths)
-            and not profile_files
+        "profile_set: expected a path": (
+            profile_set is None or isinstance(profile_set, paths)
         ),
         "profile_baseline_bundle: expected a path, and a profile_set": (
             profile_baseline_bundle is None
@@ -59,7 +50,11 @@ def check_profile_selection(
         ),
         "carry_profiles: expected a baseline, and no other profiles": (
             carry_profiles is False
-            or (carry_profiles is True and baseline is not None and not chosen)
+            or (
+                carry_profiles is True
+                and baseline is not None
+                and profile_set is None
+            )
         ),
         "read_files requires carry_profiles=True": (
             profiles.read_files is None or carry_profiles is True
@@ -67,13 +62,11 @@ def check_profile_selection(
     }.items():
         if not passed:
             raise storage.SyncError(rule)
-    if chosen:
+    if profile_set is not None:
         # A wrong file must not be noticed only after the download.
         from depositarai.operations.documents import enrichment
 
-        enrichment.check_files(
-            profile_files, profile_set, profile_baseline_bundle
-        )
+        enrichment.check_files(profile_set, profile_baseline_bundle)
 
 
 def _profile_baseline_content(
@@ -96,9 +89,9 @@ def _profile_baseline(
     built: Mapping[str, Any],
     catalog: CatalogBundle,
     captured_bundle: str | Path | None,
-    profile_set: str | Path | None,
+    profile_set: str | Path,
 ):
-    if captured_bundle is None or profile_set is None:
+    if captured_bundle is None:
         yield Path(built["bundle_path"]), built["manifest_sha256"], {}
         return
     from depositarai.operations.documents import enrichment, sets
@@ -151,9 +144,7 @@ def apply_profiles(
     built, catalog = candidate.built, candidate.catalog
     snapshot_path = candidate.snapshot_path
     routed_bundle = (baseline.path, baseline.catalog) if baseline else None
-    if routed_bundle is None and not (
-        profiles.profile_files or profiles.profile_set is not None
-    ):
+    if routed_bundle is None and profiles.profile_set is None:
         return {
             "selected_count": 0,
             "included_count": 0,
@@ -188,6 +179,7 @@ def apply_profiles(
             else built
         )
     else:
+        assert profiles.profile_set is not None
         # Explicit admission is per request, including metadata TTL hits.
         with _profile_baseline(
             built,
@@ -196,7 +188,6 @@ def apply_profiles(
             profiles.profile_set,
         ) as (profile_bundle, profile_manifest, baseline_report):
             context, report = enrichment.load_profiles(
-                profiles.profile_files,
                 profile_bundle,
                 profile_manifest,
                 snapshot_path,

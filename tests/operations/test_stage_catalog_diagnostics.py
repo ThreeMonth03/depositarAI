@@ -47,14 +47,14 @@ class ClosedCodeInventoryTests(unittest.TestCase):
 
 
 class FailureReportTests(unittest.TestCase):
-    def run_error(self, command, error):
+    def run_error(self, error):
         output, errors = io.StringIO(), io.StringIO()
         with (
             patch.object(cli, "_sync_report", side_effect=error),
             redirect_stdout(output),
             redirect_stderr(errors),
         ):
-            result = cli.main([command, "--state-root", "/unused"])
+            result = cli.main(["stage-catalog", "--state-root", "/unused"])
         self.assertEqual(1, result)
         self.assertEqual("", output.getvalue())
         return json.loads(errors.getvalue())
@@ -65,10 +65,7 @@ class FailureReportTests(unittest.TestCase):
             "product_candidate_invalid",
         ):
             with self.subTest(code=code):
-                report = self.run_error(
-                    "stage-catalog",
-                    errors.ProductLifecycleError(code),
-                )
+                report = self.run_error(errors.ProductLifecycleError(code))
                 self.assertEqual(code, report["error_code"])
                 self.assertEqual("ProductLifecycleError", report["error_type"])
 
@@ -82,6 +79,6 @@ class FailureReportTests(unittest.TestCase):
             ValueError("product_candidate_invalid"),
         ):
             with self.subTest(error=type(error).__name__):
-                report = self.run_error("stage-catalog", error)
+                report = self.run_error(error)
                 self.assertNotIn("error_code", report)
                 self.assertNotIn("/private/path", json.dumps(report))

@@ -17,6 +17,7 @@ data:
 ---
 apiVersion: v1
 kind: ServiceAccount
+automountServiceAccountToken: false
 metadata:
   name: {{ $name }}
 ---
@@ -90,6 +91,7 @@ spec:
         runAsUser: 65532
         runAsGroup: 65532
         fsGroup: 65532
+        {{- include "observability.groupPolicy" $ | nindent 8 }}
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: product-health
@@ -115,8 +117,5 @@ spec:
         - name: identity
           projected:
             sources:
-              - serviceAccountToken: {path: token, expirationSeconds: 3600}
-              - configMap:
-                  name: kube-root-ca.crt
-                  items: [{key: ca.crt, path: ca.crt}]
+              {{- include "observability.apiIdentity" $ | nindent 14 }}
 {{- end }}

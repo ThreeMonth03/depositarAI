@@ -199,6 +199,9 @@ def with_needs(checks: dict, requested: list[str]) -> dict:
         if not names:
             raise ValueError(f"no check in this commit for {lane!r}")
         for name in names:
+            # Keep the edges for the scheduler to reject a cycle.
+            if name in found:
+                continue
             if reason := checks[name].get("reason"):
                 raise ValueError(f"nothing to do for {name}: {reason}")
             found[name] = checks[name]

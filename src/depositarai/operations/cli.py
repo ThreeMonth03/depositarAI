@@ -88,82 +88,41 @@ SITE_NAMES = {
     "SITE_NAMESPACE": r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?",
     "DEPOSITAR_SITE": r"(\{[^\x00-\x1f]*\})?",
 }
-# Only exact operator-owned exception classes and fixed literals may add a
-# diagnostic. Error owners are loaded only when their failure is encountered.
-
-
-def _lifecycle_error_policy(_owner: str):
-    from depositarai.operations.metadata_sync import errors
-
-    return errors.ProductLifecycleError, errors.ERROR_CODES
-
-
-def _state_error_policy(_owner: str):
-    from depositarai.operations.metadata_sync import receipts
-
-    return receipts.ProductStateError, receipts.ERROR_CODES
-
-
-def _document_error_policy(owner: str):
-    if owner == "depositarai.operations.documents.extractor":
-        from depositarai.operations.documents import extractor
-
-        return extractor.ExtractorError, extractor.ERROR_CODES
-    if owner == "depositarai.operations.documents.controller":
-        from depositarai.operations.documents import controller
-
-        return controller.ProfileError, controller.ERROR_CODES
-    if owner == "depositarai.operations.documents.batches":
-        from depositarai.operations.documents import batches
-
-        return batches.BatchError, batches.ERROR_CODES
-    if owner == "depositarai.operations.documents.derivation":
-        from depositarai.operations.documents import derivation
-
-        return derivation.DerivationError, derivation.ERROR_CODES
-    if owner == "depositarai.operations.documents.sets":
-        from depositarai.operations.documents import sets
-
-        return sets.ProfileSetError, sets.ERROR_CODES
-    from depositarai.operations.documents import enrichment
-
-    return enrichment.EnrichmentError, enrichment.ERROR_CODES
-
-
-# The literal registry is authority for both owners and commands. Resolvers use
-# static imports; an exception's metadata can never select another module.
+# Only these owners may supply a diagnostic. Check the exact module name
+# and command against the literal registry before loading the owner.
+_PROFILE_COMMANDS = frozenset({"profile-resources"})
 _ERROR_POLICIES = {
     "depositarai.operations.metadata_sync.errors": (
         None,
-        _lifecycle_error_policy,
+        "ProductLifecycleError",
     ),
     "depositarai.operations.metadata_sync.receipts": (
         None,
-        _state_error_policy,
+        "ProductStateError",
     ),
     "depositarai.operations.documents.extractor": (
-        frozenset({"profile-resources"}),
-        _document_error_policy,
+        _PROFILE_COMMANDS,
+        "ExtractorError",
     ),
     "depositarai.operations.documents.controller": (
-        frozenset({"profile-resources"}),
-        _document_error_policy,
+        _PROFILE_COMMANDS,
+        "ProfileError",
     ),
     "depositarai.operations.documents.batches": (
-        frozenset({"profile-resources"}),
-        _document_error_policy,
+        _PROFILE_COMMANDS,
+        "BatchError",
     ),
     "depositarai.operations.documents.derivation": (
-        frozenset({"profile-resources"}),
-        _document_error_policy,
+        _PROFILE_COMMANDS,
+        "DerivationError",
     ),
     "depositarai.operations.documents.sets": (
         frozenset({"profile-resources", "stage-catalog"}),
-        _document_error_policy,
+        "ProfileSetError",
     ),
     "depositarai.operations.documents.enrichment": (
         frozenset({"stage-catalog"}),
-        _document_error_policy,
+        "EnrichmentError",
     ),
 }
 
@@ -181,14 +140,14 @@ def _operator_error_code(error: Exception, command: str):
     owner = error_type.__module__
     if type(owner) is not str or owner not in _ERROR_POLICIES:
         return None
-    commands, resolver = _ERROR_POLICIES[owner]
+    commands, class_name = _ERROR_POLICIES[owner]
     if commands is not None and command not in commands:
         return None
-    canonical_type, codes = resolver(owner)
-    if error_type is not canonical_type:
+    module = import_module(owner)
+    if error_type is not getattr(module, class_name):
         return None
     candidate = _diagnostic_argument(error)
-    return candidate if candidate in codes else None
+    return candidate if candidate in module.ERROR_CODES else None
 
 
 def _real_path(text: str):
@@ -223,15 +182,7 @@ def _ttl(text: str):
 
 
 def _profile_selection(arguments: argparse.ArgumentParser):
-    selection = arguments.add_mutually_exclusive_group()
-    selection.add_argument(
-        "--profile-file",
-        type=_existing,
-        action="append",
-        default=[],
-        help="explicit private SHA256.json resource profile; repeat up to 20",
-    )
-    selection.add_argument(
+    arguments.add_argument(
         "--profile-set",
         type=_existing,
         help="frozen private resource batch profile set",
@@ -384,7 +335,6 @@ def _sync_report(options: argparse.Namespace):
         snapshot=options.snapshot,
         baseline=baseline,
         selection=profiles.ProfileSelection(
-            profile_files=options.profile_file,
             profile_set=options.profile_set,
             profile_baseline_bundle=options.profile_baseline_bundle,
         ),

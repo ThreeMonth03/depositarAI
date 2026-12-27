@@ -12,7 +12,11 @@ class SearchImageHardeningTests(unittest.TestCase):
         config = ROOT / "deploy/config/web-nginx/public-website.conf"
         public = config.read_text()
         self.assertIn("404|409|426", public)
-        self.assertIn('return 409 "Public entry protocol mismatch.', public)
+        self.assertIn(
+            """return 409 '{"error":"""
+            """{"code":"public_entry_contract_changed"}}';""",
+            public,
+        )
 
     def test_only_local_static_refusals_add_the_static_methods(self):
         config = ROOT / "deploy/config/web-nginx"

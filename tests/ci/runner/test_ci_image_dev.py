@@ -498,6 +498,21 @@ def test_a_requested_lane_brings_the_lanes_it_needs():
         ci_image_dev.plan({"checks": checks}, ["report"])
 
 
+def test_a_cycle_reaches_the_scheduler_without_repeating_the_walk():
+    # Stop a broken walk on its second trip around the cycle.
+    needs = Mock()
+    needs.__iter__ = Mock(
+        side_effect=[iter(["report"]), AssertionError("repeated dependency")]
+    )
+    checks = {"report": {"needs": ["tests"]}, "tests": {"needs": needs}}
+    local, _ = ci_image_dev.plan({"checks": checks}, ["report"])
+    assert local.keys() == {"network-probe", "report", "tests"}
+    local["tests"]["needs"] = ["report"]
+    graph = ci_image_dev.lane_graph(ROOT, local)
+    with pytest.raises(ValueError, match="cycle"):
+        ci_image_graph.run_graph(graph, pytest.fail, pytest.fail)
+
+
 def test_an_image_check_without_a_changed_image_is_refused(checkout):
     root, base = checkout
     (root / "README.md").write_text("change\n")

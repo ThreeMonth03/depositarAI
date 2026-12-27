@@ -176,16 +176,28 @@ end
 assert(headers["x-depositar-pool-period"] == nil)
 test_ngx.time = real_ngx.time
 
+-- Shared counts never reach the browser; its own count and resets do.
+local function check_headers(prefix, reset)
+    assert(ngx.header["Retry-After"] == tostring(math.ceil(reset)))
+    for _, shared in ipairs({"Global", "Network"}) do
+        assert(ngx.header["X-" .. shared .. "-RateLimit-Remaining"] == nil, shared)
+    end
+    assert(ngx.header["X-" .. prefix .. "-RateLimit-Reset"] == reset)
+end
 local function filtered(prefix, kind, body, reset, chunk_size, others, conf)
     conf = conf or {translate = true}
+    reset = reset or 12.2
     ngx.status, ngx.header = 429, {
         ["X-" .. prefix .. "-RateLimit-Remaining"] = 0,
-        ["X-" .. prefix .. "-RateLimit-Reset"] = reset or 12.2,
+        ["X-" .. prefix .. "-RateLimit-Reset"] = reset,
         ["Retry-After"] = "2", ["Content-Length"] = #body,
     }
     for name, value in pairs(others or {}) do ngx.header[name] = value end
     headers = {["x-depositar-principal-kind"] = kind}
-    local ctx = {}
+    local ctx = {
+        depositar_admission_rejection = "quota",
+        depositar_quota_scope = prefix:lower(),
+    }
     response.header_filter(conf, ctx)
     local output = {}
     chunk_size = chunk_size or #body
@@ -194,12 +206,7 @@ local function filtered(prefix, kind, body, reset, chunk_size, others, conf)
         response.body_filter(conf, ctx)
         output[#output + 1] = ngx.arg[1] or ""
     end
-    assert(ngx.header["Retry-After"] == "2")
-    -- Shared counts never reach the browser; its own count and resets do.
-    for _, shared in ipairs({"Global", "Network"}) do
-        assert(ngx.header["X-" .. shared .. "-RateLimit-Remaining"] == nil, shared)
-    end
-    assert(ngx.header["X-" .. prefix .. "-RateLimit-Reset"] == (reset or 12.2))
+    check_headers(prefix, reset)
     return table.concat(output)
 end
 local native = '{"error":{"code":"quota_exceeded"}}'
@@ -223,6 +230,18 @@ assert(filtered("Individual", "invalid", native) == native)
 assert(ngx.header["X-Individual-RateLimit-Remaining"] == 0)
 -- Session creation keeps the native body.
 assert(filtered("Global", "guest", native, 10, 7, nil, {translate = false}) == native)
+-- A request can spend the last place and then get a website busy reply.
+-- Keep its framing and delay, even if the counter now reads zero.
+ngx.status, ngx.header = 429, {
+    ["X-Global-RateLimit-Remaining"] = 0,
+    ["X-Global-RateLimit-Reset"] = 30,
+    ["Content-Length"] = 25, ["Retry-After"] = "2",
+}
+local busy = {}
+response.header_filter({translate = true}, busy)
+assert(busy.depositar_quota_response == nil)
+assert(ngx.header["Content-Length"] == 25 and ngx.header["Retry-After"] == "2")
+assert(ngx.header["X-Global-RateLimit-Remaining"] == nil)
 -- An admitted request hides shared counts too.
 ngx.status, ngx.header = 200, {["X-Global-RateLimit-Remaining"] = 41,
     ["X-Network-RateLimit-Remaining"] = 7, ["X-Individual-RateLimit-Remaining"] = 3}
@@ -267,19 +286,23 @@ ngx.status, ngx.var, ngx.header = 429, {}, {
 }
 admission.header_filter(nil, peer)
 assert(ngx.var.depositar_audit_sample == "1")
+-- The refusal named no counter, so no reset time is known to be its own.
 response.header_filter({translate = false}, peer)
-assert(ngx.header["Retry-After"] == "13")
+assert(ngx.header["Retry-After"] == "2")
 
 for _, scope in ipairs({"Individual", "Network", "Global"}) do
     local client = {depositar_audit_peer = true, var = {remote_addr = "unix:"}}
     ngx.var, ngx.header = {}, {
         ["X-Individual-RateLimit-Remaining"] = 0,
         ["X-" .. scope .. "-RateLimit-Remaining"] = 0,
+        ["X-" .. scope .. "-RateLimit-Reset"] = 12.2,
     }
     assert(limit(client) == 429)
     assert(ngx.shared.depositar_defense_counts:get("quota_" .. scope:lower()) == 1)
     admission.header_filter(nil, client)
     assert(ngx.header["X-Depositar-Admission"] == scope:lower() .. "_quota")
+    response.header_filter({translate = false}, client)
+    assert(ngx.header["Retry-After"] == "13")
 end
 
 for _, rate in ipairs({

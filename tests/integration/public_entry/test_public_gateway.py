@@ -1432,9 +1432,13 @@ class NativePublicGatewaySwitchTests(OfficeGatewayFixture):
                 self.assertLess(
                     monitor.result(), 15, "office health probe gap"
                 )
-        self.assertTrue(
-            self.office_available(int(port)), "office probe failed"
-        )
+        # The machine in front may need a moment to find the new route.
+        for _ in range(30):
+            if self.office_available(int(port)):
+                break
+            time.sleep(0.5)
+        else:
+            self.fail("office probe failed")
 
     def office_available(self, port):
         try:

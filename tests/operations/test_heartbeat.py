@@ -14,6 +14,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
@@ -431,13 +432,12 @@ def test_network_parent_is_never_probed(disk, monkeypatch):
         + mount(4, root / "k3s/server/db", "8:4")
     )
 
-    def measure(point):
-        assert point.path != root / "cache"
-        assert point.path != root / "k3s/server/db"
-        return []
-
+    measure = Mock(return_value=[])
     monkeypatch.setattr(storage, "measure", measure)
     assert heartbeat.CHECKS["disk"]() == "ok"
+    paths = {call.args[0].path for call in measure.call_args_list}
+    assert root in paths
+    assert paths.isdisjoint({root / "cache", root / "k3s/server/db"})
 
 
 def test_missing_or_linked_site_is_not_healthy(disk, monkeypatch):

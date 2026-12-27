@@ -226,12 +226,8 @@ class ProductLifecycleTests(unittest.TestCase):
         for option, message in (
             ({"cache_ttl_seconds": -1}, "TTL: expected 0 to 604800"),
             (
-                {
-                    "selection": ProfileSelection(
-                        profile_files=["profile.json"] * 21
-                    )
-                },
-                "profile_files: expected a list of at most 20",
+                {"selection": ProfileSelection(profile_set=[])},
+                "profile_set: expected a path",
             ),
         ):
             with (
@@ -645,7 +641,7 @@ class ProductLifecycleTests(unittest.TestCase):
             (["--cache-ttl-seconds", "geheim"], "0 to 604800, found text"),
             (["--snapshot", "/none.jsonl"], "--snapshot: can't read"),
             (["--snapshot", "/" + "a" * 300], "File name too long"),
-            (["--profile-file", "/none.json"], "--profile-file: can't"),
+            (["--profile-set", "/none.json"], "--profile-set: can't"),
             (["--baseline-bundle", existing], "belong together"),
             (["--baseline-manifest-sha256", "a" * 64], "belong together"),
         ):
@@ -664,16 +660,16 @@ class ProductLifecycleTests(unittest.TestCase):
     def test_a_wrong_profile_is_refused_before_a_request(self):
         fetch = Mock()
         for name in ("b" * 64, hashlib.sha256(b"{}").hexdigest()):
-            wrong = self.root.resolve() / (name + ".json")
+            wrong = self.root.resolve() / ("profile-set-" + name + ".json")
             wrong.write_bytes(b"{}")
             wrong.chmod(0o600)
             with (
                 self.subTest(name=name),
-                self.assertRaisesRegex(ValueError, "_profile_invalid"),
+                self.assertRaisesRegex(ValueError, "_profile_set_invalid"),
             ):
                 stage_catalog.sync_metadata(
                     self.state_root,
-                    selection=ProfileSelection(profile_files=[wrong]),
+                    selection=ProfileSelection(profile_set=wrong),
                     fetch=fetch,
                 )
         fetch.assert_not_called()

@@ -2,6 +2,7 @@
 {{- if .Values.collectLogs }}
 apiVersion: v1
 kind: ServiceAccount
+automountServiceAccountToken: false
 metadata:
   name: {{ $name }}-collector
 ---

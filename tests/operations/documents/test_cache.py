@@ -81,12 +81,15 @@ class DocumentCacheTests(unittest.TestCase):
         )
 
     def test_replaced_lock_is_reported_even_if_the_work_failed(self):
+        entered = False
         with (
             self.assertRaisesRegex(cache.CacheError, "lock_invalid"),
             cache.locked(self.root),
         ):
             (self.root / ".lock").unlink()
+            entered = True
             raise ValueError("the work failed")
+        self.assertTrue(entered)
 
     def test_replaced_lock_is_reported_even_if_the_work_never_starts(self):
         def lose_the_lock(_verify):

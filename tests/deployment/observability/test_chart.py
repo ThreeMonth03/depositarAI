@@ -201,7 +201,12 @@ def assert_egress(test, items, expected):
     }
     test.assertEqual(
         policies.pop("default-deny-egress"),
-        {"podSelector": {}, "policyTypes": ["Egress"], "egress": []},
+        {
+            "podSelector": {},
+            "policyTypes": ["Ingress", "Egress"],
+            "ingress": [],
+            "egress": [],
+        },
     )
     test.assertEqual(policies.keys(), expected.keys())
     for item in items:
@@ -433,6 +438,13 @@ class PolicyTests(unittest.TestCase):
 
 @unittest.skipUnless(HELM and KUBECONFORM, "offline Helm tools required")
 class ChartTests(unittest.TestCase):
+    ALL_ALERTS = (
+        "--set",
+        "productHealth.secretNames={fixture-tls},scrapeWithdrawals=true,"
+        "scrapeK3sCertificates=true,grafana.provisionAbuseAlerts=true,"
+        "grafana.healthchecks.secret=fixture-key",
+    )
+
     def test_external_rules_share_the_mount_with_the_log_alarm(self):
         result = render("--set", "grafana.alertRulesConfigMap=external")
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -453,6 +465,24 @@ class ChartTests(unittest.TestCase):
         self.assertEqual(
             config["items"][0]["key"], "log-collection-alerts.yaml"
         )
+
+    def test_stable_group_policy_covers_all_monitoring_pods(self):
+        for version in ("1.35.0", "v1.36.7+k3s1"):
+            result = render(
+                "--set",
+                "productNamespace=fixture-product,"
+                "productHealth.secretNames={fixture-tls}",
+                namespace="fixture-observability",
+                kube_version=version,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            for item in kubernetes_yaml.objects(result.stdout):
+                if item["kind"] in {"Deployment", "StatefulSet"}:
+                    pod = item["spec"]["template"]["spec"]
+                    self.assertEqual(
+                        pod["securityContext"]["supplementalGroupsPolicy"],
+                        "Strict",
+                    )
 
     def test_full_egress_is_limited_to_required_destinations(self):
         api_address, api_port = "203.0.113.10", 6443
@@ -839,7 +869,7 @@ class ChartTests(unittest.TestCase):
             self.assertIn("imageFilesystem", result.stderr)
 
     def test_grafana_deletes_the_old_rules_from_its_database(self):
-        result = render()
+        result = render(*self.ALL_ALERTS)
         self.assertEqual(result.returncode, 0, result.stderr)
         items = list(kubernetes_yaml.objects(result.stdout))
         _, grafana = workload(items, "grafana")
@@ -859,6 +889,31 @@ class ChartTests(unittest.TestCase):
         )
         self.assertNotIn("k3s-image-filesystem", result.stdout)
         self.assertNotIn("image-filesystem.py", result.stdout)
+
+    def test_disabled_rules_leave_the_persistent_grafana_database(self):
+        def rules(*options):
+            result = render(*options)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            items = list(kubernetes_yaml.objects(result.stdout))
+            files = chart_files(items)
+            _, grafana = workload(items, "grafana")
+            active = set()
+            for mount in grafana["volumeMounts"]:
+                key = mount.get("subPath")
+                if key in files and key.endswith(".yaml"):
+                    groups = yaml.safe_load(files[key]).get("groups", [])
+                    for group in groups:
+                        active.update(rule["uid"] for rule in group["rules"])
+            retired = yaml.safe_load(files["retired-rules.yaml"])
+            deleted = {rule["uid"] for rule in retired["deleteRules"]}
+            self.assertFalse(active & deleted)
+            return active, deleted
+
+        previous, _ = rules(*self.ALL_ALERTS)
+        for options in ((), ("--set", "collectLogs=false")):
+            active, deleted = rules(*options)
+            self.assertTrue(previous - active)
+            self.assertLessEqual(previous - active, deleted)
 
     def test_country_collection_restarts_only_the_collector(self):
         def items(*options):
@@ -926,7 +981,7 @@ class ChartTests(unittest.TestCase):
         (policy,) = (
             item["spec"]
             for item in self.items
-            if item["kind"] == "NetworkPolicy" and "ingress" in item["spec"]
+            if item["kind"] == "NetworkPolicy" and item["spec"].get("ingress")
         )
         selector = {"matchLabels": observer_selector("alloy")["matchLabels"]}
         del selector["matchLabels"][COMPONENT]
@@ -936,7 +991,60 @@ class ChartTests(unittest.TestCase):
             policy["ingress"], [{"from": [{"podSelector": selector}]}]
         )
 
-    def test_only_the_collector_auto_mounts_a_token(self):
+    def test_only_the_collector_mounts_its_projected_token(self):
+        pod, collector = workload(self.items, "alloy")
+        [identity] = [
+            volume
+            for volume in pod["volumes"]
+            if any(
+                "serviceAccountToken" in source
+                for source in volume.get("projected", {}).get("sources", [])
+            )
+        ]
+        self.assertEqual(
+            identity["projected"]["sources"],
+            [
+                {
+                    "serviceAccountToken": {
+                        "path": "token",
+                        "expirationSeconds": 3600,
+                    }
+                },
+                {
+                    "configMap": {
+                        "name": "kube-root-ca.crt",
+                        "items": [{"key": "ca.crt", "path": "ca.crt"}],
+                    }
+                },
+                {
+                    "downwardAPI": {
+                        "items": [
+                            {
+                                "path": "namespace",
+                                "fieldRef": {
+                                    "fieldPath": "metadata.namespace"
+                                },
+                            }
+                        ]
+                    }
+                },
+            ],
+        )
+        mount = {
+            "name": identity["name"],
+            "mountPath": "/var/run/secrets/kubernetes.io/serviceaccount",
+            "readOnly": True,
+        }
+        self.assertIn(mount, collector["volumeMounts"])
+        for init in pod["initContainers"]:
+            self.assertNotIn(
+                identity["name"], {m["name"] for m in init["volumeMounts"]}
+            )
+        for account in self.items:
+            if account["kind"] == "ServiceAccount":
+                self.assertIs(account["automountServiceAccountToken"], False)
+
+    def test_workloads_disable_automatic_tokens(self):
         for role, path in (
             ("alloy", "/-/ready"),
             ("metrics", "/-/ready"),
@@ -947,9 +1055,7 @@ class ChartTests(unittest.TestCase):
             with self.subTest(role=role):
                 pod, container = workload(self.items, role)
                 assert_restricted(self, pod)
-                self.assertEqual(
-                    pod["automountServiceAccountToken"], role == "alloy"
-                )
+                self.assertIs(pod["automountServiceAccountToken"], False)
                 self.assertEqual(
                     container["readinessProbe"],
                     {

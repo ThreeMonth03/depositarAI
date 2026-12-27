@@ -13,23 +13,11 @@ local _M = {
 }
 local MAX_BODY = 4096
 -- Counts every visitor shares; a browser sees only its own remaining count.
--- Reset times stay: they follow from the window alone and the screen reads
--- them as a retry hint.
+-- Reset times stay for older pages. Only a refusal sets the wait from them.
 local SHARED = {"Global", "Network"}
 
 function _M.check_schema(conf)
     return core.schema.check(_M.schema, conf)
-end
-
-local function rejected_counter()
-    for _, prefix in ipairs({"Global", "Network", "Individual"}) do
-        local remaining = ngx.header["X-" .. prefix .. "-RateLimit-Remaining"]
-        if remaining ~= nil then
-            -- Later rules have no headers when an earlier counter rejects.
-            if tonumber(remaining) ~= 0 then return end
-            return prefix, tonumber(ngx.header["X-" .. prefix .. "-RateLimit-Reset"])
-        end
-    end
 end
 
 local function retry_seconds(reset)
@@ -39,13 +27,16 @@ local function retry_seconds(reset)
 end
 
 function _M.header_filter(conf, ctx)
-    if ngx.status == 429 then
-        local prefix, reset = rejected_counter()
-        local retry = retry_seconds(reset)
-        if retry and ctx.depositar_admission_rejection == "quota" then
+    local scope = ctx.depositar_quota_scope
+    if ngx.status == 429 and ctx.depositar_admission_rejection == "quota"
+        and scope then
+        local prefix = scope:gsub("^%l", string.upper)
+        local reset = ngx.header["X-" .. prefix .. "-RateLimit-Reset"]
+        local retry = retry_seconds(tonumber(reset))
+        if retry then
             ngx.header["Retry-After"] = tostring(retry)
         end
-        if prefix and conf.translate ~= false then
+        if conf.translate ~= false then
             ctx.depositar_quota_response = {
                 prefix = prefix,
                 kind = core.request.header(ctx, "X-Depositar-Principal-Kind"),

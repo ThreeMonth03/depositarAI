@@ -382,6 +382,7 @@ def _manual(
     data: Mapping[str, str],
 ):
     waiting = withdrawal_status.waiting_ids(previous, data) - {dataset_id}
+    previous = _last_observations(previous, data)
     if command == WITHDRAW:
         if dataset_id not in catalog:
             raise withdrawals.WithdrawalError("withdrawal_dataset_unknown")

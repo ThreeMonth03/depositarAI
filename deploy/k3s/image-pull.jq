@@ -10,6 +10,7 @@
     securityContext: {
       runAsNonRoot: true,
       runAsUser: 65534,
+      supplementalGroupsPolicy: "Strict",
       seccompProfile: {type: "RuntimeDefault"}
     },
     containers: [

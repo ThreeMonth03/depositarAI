@@ -112,7 +112,9 @@ class EdgeTransportTests(unittest.TestCase):
             "192.0.2.10",
             8080,
         )
-        self.assertIn(b"error_page 502 = @bad_gateway;", origin)
+        directives = set(map(bytes.strip, origin.splitlines()))
+        self.assertIn(b"error_page 502 = @bad_gateway;", directives)
+        self.assertIn(b"error_page 408 = @request_timeout;", directives)
         self.assertIn(b"default_type application/json;", origin)
         self.assertIn(
             b"""return 502 '{"error":{"code":"bad_gateway"}}';""", origin
@@ -130,7 +132,10 @@ class EdgeTransportTests(unittest.TestCase):
         self.assertIn(
             b'if ($vm_maintenance_state != "") { return 418; }', rendered
         )
-        self.assertIn(b"error_page 418 = @maintenance;", rendered)
+        directives = set(map(bytes.strip, rendered.splitlines()))
+        self.assertIn(b"error_page 418 = @maintenance;", directives)
+        self.assertIn(b"error_page 408 = @request_timeout;", directives)
+        self.assertIn(b"error_page 429 = @rate_limited;", directives)
         self.assertIn(b"js_content maintenance.respond;", rendered)
         self.assertIn(b'data-public-entry-mode="maintenance"', rendered)
         self.assertIn(b"<h1>$vm_maintenance_zh_title</h1>", rendered)
@@ -166,7 +171,8 @@ class EdgeTransportTests(unittest.TestCase):
 
         for status, code in ((502, "bad_gateway"), (504, "gateway_timeout")):
             with self.subTest(status=status):
-                self.assertIn(f"error_page {status} = @{code};", rendered)
+                directive = f"error_page {status} = @{code};"
+                self.assertIn(directive, map(str.strip, rendered.splitlines()))
                 handler = rendered.split(f"location @{code} {{", 1)[1]
                 handler = handler.split("\n        }", 1)[0]
                 self.assertIn("if ($vm_outage_navigation = 0)", handler)
@@ -327,6 +333,9 @@ class EdgeTransportTests(unittest.TestCase):
                 b" zone=vm_http_rate:1m rate=30r/s;",
                 b"limit_req zone=vm_http_rate burst=90 nodelay;",
                 b"limit_req_status 429;",
+                b'map "$status:$upstream_http_retry_after" $vm_retry_after {',
+                b'"429:" 5;',
+                b"add_header Retry-After $vm_retry_after always;",
                 b"http2 on;",
                 b"limit_conn_zone $binary_remote_addr zone=vm_requests:1m;",
                 b"limit_conn vm_requests 16;",

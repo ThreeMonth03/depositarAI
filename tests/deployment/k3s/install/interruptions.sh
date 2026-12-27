@@ -27,6 +27,7 @@ release_is() {
 
 cut_install() { # Like a cut of the power while Helm installs the index
   names
+  follow 'Check the settings first'
   begin cut_install
   reach release_is pending-install
   kill -KILL -- "-$group"

@@ -31,7 +31,7 @@ from depositarai.operations.deployment.refresh import record as journal
 from depositarai.operations.deployment.refresh import visibility as watchdog
 from depositarai.operations.metadata_sync import visibility
 from depositarai.operations.shared.paths import repository_root
-from tests.support.handbook import PAGES
+from tests.support.handbook import PAGES, refresh_options
 
 IDS = [f"00000000-0000-4000-8000-{n:012d}" for n in range(3)]
 CATALOG = dict(zip(IDS, ("first", "second", "third"), strict=True))
@@ -166,7 +166,17 @@ class VisibilityTests(unittest.TestCase):
         )
 
     def test_name_withdraws_exactly_one_id_and_repeats_safely(self):
-        code, output, message = self.run_cli("add", "--dataset-name", "second")
+        options = refresh_options(
+            "withdraw-a-dataset.md", "Withdraw a dataset", "withdrawals"
+        )
+        catalog = {**CATALOG, IDS[1]: "roadside-trees"}
+        with patch.object(
+            watchdog, "catalog_datasets", return_value=datasets(catalog)
+        ):
+            self.check_name_withdrawal(options)
+
+    def check_name_withdrawal(self, options):
+        code, output, message = self.run_cli(*options)
         self.assertEqual(0, code)
         self.assertEqual("withdrawn", json.loads(output)["status"])
         self.assertEqual(1, len(message.splitlines()))
@@ -174,7 +184,7 @@ class VisibilityTests(unittest.TestCase):
         listed = self.configmap["data"][eligibility.FILE_NAME]
         self.assertEqual({IDS[1]}, eligibility.parse(listed.encode()).ids)
 
-        code, _, errors = self.run_cli("add", "--dataset-name", "second")
+        code, _, errors = self.run_cli(*options)
         self.assertEqual(1, code)
         self.assertIn("withdrawal_already_manual", errors)
         self.assertEqual(1, len(self.calls))
@@ -601,6 +611,24 @@ class VisibilityTests(unittest.TestCase):
         self.active["fetched_at"] = clock.return_value
         restored = self.check(CATALOG.values(), [visibility.PUBLIC])
         self.assertEqual(0, restored["waiting_for_refresh"])
+        self.assertEqual({}, self.listed())
+
+    def test_manual_edits_preserve_other_datasets_latest_withdrawals(self):
+        clock = self.enterContext(patch.object(withdrawals.time, "time"))
+        clock.return_value = 100
+        self.check(["second", "third"], [visibility.PRIVATE])
+        self.active["fetched_at"] = 200
+        clock.return_value = 300
+        self.check(CATALOG.values(), [visibility.PRIVATE])
+        config = {"root": self.root}
+        clock.return_value = 400
+        for action in (watchdog.WITHDRAW, watchdog.RESTORE):
+            watchdog.run(config, action, IDS[1])
+            report = self.check(CATALOG.values(), [visibility.PUBLIC])
+            self.assertEqual(1, report["waiting_for_refresh"])
+            self.assertEqual(visibility.PRIVATE, self.listed()[IDS[0]])
+        self.active["fetched_at"] = 350
+        self.check(CATALOG.values(), [visibility.PUBLIC])
         self.assertEqual({}, self.listed())
 
     def test_manual_decision_clears_the_waiting_report(self):
