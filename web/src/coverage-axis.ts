@@ -1,6 +1,6 @@
 import type { TemporalCoverage } from "./api/endpoints";
 
-export function coverageYears({ start, end, status }: TemporalCoverage) {
+function coverageYears({ start, end, status }: TemporalCoverage) {
   const first = start ?? end;
   const last = end ?? start;
   if (status === "absent" || status === "invalid" || !first || !last)

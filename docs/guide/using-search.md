@@ -134,10 +134,11 @@ you load the page again. Save what you want to keep:
 
 - **Download results list** saves the list as a CSV or JSON file, with a link to each dataset.
 - **Download comparison** saves the table of the two or three datasets that you compare, with
-  their links and room for your notes. **Years in common** are the years that all of their periods
-  reach. The periods may still share no day, for example if one ends in January 2019 and another
-  starts in December 2019. If two CSV files have a column with the same name, check the units and
-  what a row stands for before you join them.
+  their links and room for your notes. **Days in common** includes both ends: a period that ends
+  on March 14 and one that starts on March 1 share March 1 to 14. The table uses only the dates
+  that the publishers declared. If one of them gives only a month or a year, it names the months
+  or years in common instead, and the periods may still share no day. If two CSV files have a
+  column with the same name, check the units and what a row stands for before you join them.
 - **Cite** beside a dataset saves a file for programs that manage references, such as Zotero. Look
   up the year of publication on the dataset's page. The catalog knows only the date of the last
   change.

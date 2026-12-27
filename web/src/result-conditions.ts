@@ -45,8 +45,8 @@ function lastDay(year: number, month: number): number {
   return new Date(Date.UTC(year, month, 0)).getUTCDate();
 }
 
-function timeBound(value: string | null, end: boolean): string | null {
-  if (!value) return value;
+/** The first or last day of a year, a month or a day. */
+export function boundaryDay(value: string, end: boolean): string {
   const parts = value.split("-");
   const [year, month] = parts;
   if (!month) return `${year}-${end ? "12-31" : "01-01"}`;
@@ -54,6 +54,9 @@ function timeBound(value: string | null, end: boolean): string | null {
     parts.at(2) ?? (end ? String(lastDay(Number(year), Number(month))) : "1");
   return `${year}-${month.padStart(2, "0")}-${date.padStart(2, "0")}`;
 }
+
+const timeBound = (value: string | null, end: boolean) =>
+  value && boundaryDay(value, end);
 
 // Write an interval in the coarsest whole unit it covers: 2035-01-01 to
 // 2035-12-31 is "2035", 2024-03-01 to 2024-03-31 is "2024-03".
