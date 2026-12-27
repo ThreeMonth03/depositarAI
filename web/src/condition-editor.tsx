@@ -1,4 +1,4 @@
-import type { ReactNode, RefObject } from "react";
+import type { ChangeEvent, ReactNode, RefObject } from "react";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
 import type {
@@ -100,6 +100,7 @@ export type SubmitEdit = (
 ) => Promise<false | void>;
 
 type Draft = ConditionValue | "remove" | null;
+
 type FormProps = {
   id: string;
   form: RefObject<HTMLFormElement | null>;
@@ -128,6 +129,7 @@ function EditorForm({
   }>();
   const left = useRetryCountdown(error?.until);
   const [sending, setSending] = useState(false);
+  const [changed, setChanged] = useState(false);
   const alert = useRef<HTMLParagraphElement>(null);
 
   useLayoutEffect(() => {
@@ -137,6 +139,16 @@ function EditorForm({
 
   const blocked = disabled || left > 0;
   const canSubmit = !blocked && !sending && !!value;
+  function change(event: ChangeEvent) {
+    if (
+      event.target instanceof HTMLInputElement &&
+      event.target.type === "search"
+    )
+      return;
+    setChanged(true);
+    setError(undefined);
+  }
+
   async function send(choice: ConditionValue | "remove") {
     const submitted = form.current;
     setSending(true);
@@ -169,31 +181,14 @@ function EditorForm({
     );
   }
 
-  return (
-    <form
-      id={id}
-      ref={form}
-      className={area ? "condition-editor area-editor" : "condition-editor"}
-      tabIndex={area ? -1 : undefined}
-      noValidate={area}
-      aria-label={label}
-      onChange={() => {
-        setError(undefined);
-      }}
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (canSubmit) void send(value);
-      }}
-    >
-      {children}
-      {error && (
-        <p className="condition-error" role="alert" ref={alert} tabIndex={-1}>
-          {localize(error.message, m)}
-        </p>
-      )}
-
-      {retryButton()}
+  function actions() {
+    return (
       <div className="condition-editor-actions">
+        {(changed || (area && value !== null)) && (
+          <p className="condition-pending" tabIndex={-1}>
+            {m.finishFilter}
+          </p>
+        )}
         <button
           className="condition-action condition-apply"
           type="submit"
@@ -210,6 +205,32 @@ function EditorForm({
           {m.cancel}
         </button>
       </div>
+    );
+  }
+
+  return (
+    <form
+      id={id}
+      ref={form}
+      className={area ? "condition-editor area-editor" : "condition-editor"}
+      tabIndex={area ? -1 : undefined}
+      noValidate={area}
+      aria-label={label}
+      onChange={change}
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (canSubmit) void send(value);
+      }}
+    >
+      {children}
+      {error && (
+        <p className="condition-error" role="alert" ref={alert} tabIndex={-1}>
+          {localize(error.message, m)}
+        </p>
+      )}
+
+      {retryButton()}
+      {actions()}
     </form>
   );
 }
@@ -559,23 +580,17 @@ function ValueEditor({ state, tools, initial, facets, props }: PickerProps) {
           disabled={disabled}
         >
           <legend>{m.conditionOptions(name, exclude)}</legend>
-          {limit <= 0 ? (
-            <span>{m.selectionLimit}</span>
-          ) : options.length === 0 ? (
+          {limit <= 0 ? null : options.length === 0 ? (
             <span>{field ? m.noFacetOptions : m.allFormatsSelected}</span>
           ) : (
             options.map(({ value, count }) => checkbox(value, count))
           )}
         </fieldset>
-        {field && (
-          <p
-            className="condition-budget-status"
-            role="status"
-            aria-atomic="true"
-          >
-            {overBudget && m.filterBudget}
-          </p>
-        )}
+        <p className="condition-limit" role="status" aria-atomic="true">
+          {overBudget
+            ? m.filterBudget
+            : values.length >= limit && m.selectionLimit}
+        </p>
       </>
     );
   }
@@ -633,6 +648,7 @@ export function ConditionToolbar({
   const filtersTrigger = useRef<HTMLButtonElement>(null);
   const moreId = useId();
   const moreTrigger = useRef<HTMLButtonElement>(null);
+  const placeBox = state.place?.startsWith("bbox:");
 
   useEffect(() => {
     if (editor?.group === "place") {
@@ -646,7 +662,16 @@ export function ConditionToolbar({
     )?.focus();
   }, [editor]);
 
+  /** Another control of the row must not drop a choice without a word. */
+  function finishFirst() {
+    const prompt =
+      form.current?.querySelector<HTMLElement>(".condition-pending");
+    prompt?.focus();
+    return !!prompt;
+  }
+
   function open(button: HTMLButtonElement, target: Editor) {
+    if (finishFirst()) return;
     if (trigger.current === button && editor) {
       close();
       return;
@@ -657,7 +682,9 @@ export function ConditionToolbar({
 
   function close() {
     setEditor(null);
-    trigger.current?.focus();
+    const button = trigger.current;
+    if (button?.getClientRects().length) button.focus();
+    else filtersTrigger.current?.focus();
   }
 
   async function apply(value: Draft, reject: Reject) {
@@ -749,13 +776,12 @@ export function ConditionToolbar({
   }
 
   function jumpButton() {
-    if (!onJump || !(editor || filtersOpen || moreOpen)) return null;
+    if (!onJump || editor || !(filtersOpen || moreOpen)) return null;
     return (
       <button
         type="button"
         className="condition-action"
         onClick={() => {
-          setEditor(null);
           setFiltersOpen(false);
           setMoreOpen(false);
           onJump();
@@ -833,7 +859,7 @@ export function ConditionToolbar({
           </span>
         )}
         {chips.map(({ group, label, descriptions, id: key }, index) => {
-          const box = group === "place" && state.place?.startsWith("bbox:");
+          const box = group === "place" && placeBox;
           const editable = key && canEdit(group, box);
           const openChip = editor?.source === "chip" && editor.id === key;
           return (
@@ -876,11 +902,12 @@ export function ConditionToolbar({
                     type="button"
                     aria-label={m.removeCondition(label())}
                     disabled={disabled}
-                    onClick={() =>
+                    onClick={() => {
+                      if (!openChip && finishFirst()) return;
                       void onEdit({ op: "remove", id: key }, (messages) =>
                         messages.removeCondition(label()),
-                      )
-                    }
+                      );
+                    }}
                   >
                     ×
                   </button>
@@ -897,12 +924,14 @@ export function ConditionToolbar({
         aria-expanded={filtersOpen}
         aria-controls={filtersId}
         onClick={() => {
-          if (filtersOpen && trigger.current?.closest(".filter-actions"))
+          if (filtersOpen && trigger.current?.closest(".filter-actions")) {
+            if (finishFirst()) return;
             setEditor(null);
+          }
           setFiltersOpen(!filtersOpen);
         }}
       >
-        {m.moreFilters}
+        {m.filters}
         {appliedCount > 0 && <span>{m.appliedCount(appliedCount)}</span>}
         <span className="disclosure-caret" aria-hidden="true">
           ▾
@@ -929,8 +958,10 @@ export function ConditionToolbar({
                     editor?.source === "filter" &&
                     field &&
                     !staysVisible(field)
-                  )
+                  ) {
+                    if (finishFirst()) return;
                     setEditor(null);
+                  }
                   setMoreOpen(!moreOpen);
                 }}
               >

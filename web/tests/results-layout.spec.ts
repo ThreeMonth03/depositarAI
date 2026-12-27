@@ -271,13 +271,18 @@ for (const [viewport, size] of Object.entries({
 
       await composer.fill("颱風路徑");
       await measure("first_search", () => activate(submit));
-      const filters = toolbar.getByRole("button", { name: /^More filters/ });
+      const filters = toolbar.getByRole("button", { name: /^Filters/ });
       if (await filters.isVisible()) await activate(filters);
       const time = toolbar.getByRole("button", { name: /Time/ });
       await activate(time);
       await toolbar.getByLabel("Start year").selectOption("2023");
       await measure("condition_edit", () =>
-        activate(toolbar.getByRole("button", { name: "Apply", exact: true })),
+        activate(
+          toolbar.getByRole("button", {
+            name: "Apply and search",
+            exact: true,
+          }),
+        ),
       );
     });
 
@@ -395,7 +400,7 @@ for (const [viewport, size] of Object.entries({
       await activate(page.getByRole("button", { name: "Search", exact: true }));
       await expect(page.locator(".overview-text")).toBeVisible();
       const toolbar = page.getByRole("group", { name: "Edit search filters" });
-      const filters = toolbar.getByRole("button", { name: /^More filters/ });
+      const filters = toolbar.getByRole("button", { name: /^Filters/ });
       if (await filters.isVisible()) await activate(filters);
 
       // Exercise both the lazy library and later basemap response.

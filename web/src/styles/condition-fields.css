@@ -56,8 +56,22 @@
   margin-block-start: var(--space-3);
 }
 
+.condition-editor-actions {
+  position: sticky;
+  inset-block-end: 0;
+  background: var(--surface);
+}
+
+.condition-pending {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
 .condition-formats {
   min-inline-size: 0;
+  max-block-size: min(14rem, 35dvh);
+  overflow-y: auto;
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
 }
@@ -85,8 +99,6 @@
   display: grid;
   grid-auto-rows: max-content;
   min-width: min(18rem, 100%);
-  max-height: 14rem;
-  overflow-y: auto;
 }
 
 .facet-options label {
@@ -109,7 +121,7 @@
   white-space: nowrap;
 }
 
-.condition-budget-status:empty {
+.condition-limit:empty {
   margin-block: 0;
 }
 

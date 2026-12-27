@@ -422,7 +422,7 @@ test("keyboard order, focus, disclosures and citations at 390px", async ({
   await expectFocusMark(exportTrigger);
   await expect(page.locator(".result-export")).toHaveJSProperty("open", false);
 
-  const more = page.getByRole("button", { name: /^更多篩選/ });
+  const more = page.getByRole("button", { name: /^篩選/ });
   await tabTo(page, more);
   await expect(more).toHaveAttribute("aria-expanded", "false");
   await page.keyboard.press("Enter");

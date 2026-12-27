@@ -2,6 +2,7 @@ import type { Card, TurnResult } from "../api/endpoints";
 import { catalogFields } from "../api/endpoints";
 import { getMessages } from "../locale";
 import { areaLabel, isAreaPreference, isMapArea } from "../map-area";
+import { wholeUnits } from "../result-conditions";
 import { hasNoticeCode } from "./notices";
 
 type Search = NonNullable<TurnResult["search"]>;
@@ -101,6 +102,17 @@ function canReword(search: Search, incomplete: boolean, result?: TurnResult) {
   );
 }
 
+function onlyUnconfirmedYears(search: Search) {
+  const time = search.applied_conditions?.time;
+  if (!time || search.condition_counts?.match !== 0) return false;
+  const [start, end] = wholeUnits(time.start, time.end);
+  return (
+    start?.length === 4 &&
+    start === end &&
+    search.cards.every((card) => card.condition_parts.time === "unknown")
+  );
+}
+
 export function resultSections(
   search: Search,
   comparisonVisibleCount = 0,
@@ -140,6 +152,7 @@ export function resultSections(
     pending: representatives(parts.pending),
     noLocation: representatives(parts.noLocation),
     moreCount,
+    onlyUnconfirmedYears: onlyUnconfirmedYears(search),
     duplicates,
     label,
     shortCount: `${String(shown.length)} ${suffix}`,

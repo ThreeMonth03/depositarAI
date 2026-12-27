@@ -487,7 +487,9 @@ test("a long new field doesn't use up the budget of the filters", async ({
     await filters.getByRole("button", { name: field, exact: true }).click();
     const editor = filters.getByRole("form");
     await editor.getByRole("checkbox").first().check();
-    await editor.getByRole("button", { name: "套用", exact: true }).click();
+    await editor
+      .getByRole("button", { name: "套用並搜尋", exact: true })
+      .click();
     await expect(
       filters.getByRole("button", { name: /^移除條件：/ }),
     ).toHaveCount(index + 1);

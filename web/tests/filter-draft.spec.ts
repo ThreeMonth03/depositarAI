@@ -1,0 +1,191 @@
+import { expect, test } from "@playwright/test";
+
+import { resultSections } from "../src/search/result-sections";
+import { submitWithEnter } from "./ask";
+import {
+  advance,
+  conditions,
+  fixture,
+  reply,
+  results,
+  sampleCards,
+  search,
+} from "./english-fixture";
+
+test("a pending choice survives its row, and a new question ends it", async ({
+  page,
+}) => {
+  const turns: unknown[] = [];
+  await fixture(page, (route) => {
+    turns.push(route.request().postDataJSON());
+    return reply(route);
+  });
+  await page.goto("/?lang=en");
+  await search(page);
+  const bar = page.getByRole("group", { name: "Edit search filters" });
+  const format = bar.getByRole("button", { name: "Format", exact: true });
+  await format.click();
+  const pdf = bar.getByRole("checkbox", { name: "PDF" });
+  await pdf.check();
+  const prompt = bar.getByText("Apply or cancel your filter changes first.");
+  for (const button of [
+    format,
+    bar.getByRole("button", { name: "Remove filter: CSV" }),
+  ]) {
+    await button.click();
+    await expect(prompt).toBeFocused();
+    await expect(pdf).toBeChecked();
+  }
+  const box = advance(page);
+  await box.fill("What about lakes?");
+  await submitWithEnter(page);
+  await expect(bar.getByRole("form")).toHaveCount(0);
+  await expect.poll(() => turns.length).toBe(2);
+  expect(turns[1]).toMatchObject({ query: "What about lakes?" });
+});
+
+test("an empty chip edit still needs a decision", async ({ page }) => {
+  await fixture(page, (route) => reply(route));
+  await page.goto("/?lang=en");
+  await search(page);
+  const bar = page.getByRole("group", { name: "Edit search filters" });
+  await bar.getByRole("button", { name: "Edit filter: CSV" }).click();
+  const csv = bar.getByRole("checkbox", { name: "CSV" });
+  await csv.uncheck();
+  await expect(
+    bar.getByRole("button", { name: "Apply and search" }),
+  ).toBeDisabled();
+  await bar.getByRole("button", { name: "Time", exact: true }).click();
+  await expect(csv).not.toBeChecked();
+  await expect(bar.getByRole("button", { name: "Go to results" })).toHaveCount(
+    0,
+  );
+  await page.keyboard.press("Escape");
+  await expect(
+    bar.getByRole("button", { name: "Edit filter: CSV" }),
+  ).toBeFocused();
+});
+
+test("a resize preserves the edit and Escape focuses the visible trigger", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await fixture(page, (route) => reply(route));
+  await page.goto("/?lang=en");
+  await search(page);
+  const bar = page.getByRole("group", { name: "Edit search filters" });
+  await bar.getByRole("button", { name: "Format", exact: true }).click();
+  const pdf = bar.getByRole("checkbox", { name: "PDF" });
+  await pdf.check();
+  await page.setViewportSize({ width: 360, height: 640 });
+  await expect(pdf).toBeChecked();
+  await pdf.press("Escape");
+  await expect(bar.getByRole("form")).toHaveCount(0);
+  await expect(bar.getByRole("button", { name: /^Filters/ })).toBeFocused();
+});
+
+test("the last slot announces the limit and leaves both actions in view", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 640 });
+  await fixture(page, (route) =>
+    reply(route, results(), {
+      formats: ["CSV", "PDF", "JSON", "ZIP", "XML", "TXT", "XLS", "XLSX"],
+    }),
+  );
+  await page.goto("/?lang=en");
+  await search(page);
+  const bar = page.getByRole("group", { name: "Edit search filters" });
+  await bar.getByRole("button", { name: /^Filters/ }).click();
+  await bar.getByRole("button", { name: "Format", exact: true }).click();
+  const editor = bar.getByRole("form");
+  const status = editor.getByRole("status");
+  const pdf = editor.getByRole("checkbox", { name: "PDF" });
+  const json = editor.getByRole("checkbox", { name: "JSON" });
+  const zip = editor.getByRole("checkbox", { name: "ZIP" });
+  await pdf.check();
+  await expect(status).toHaveText("");
+  await json.check();
+  await expect(status).toHaveText(
+    "You’ve reached the limit. Remove one first.",
+  );
+  await expect(status).toBeVisible();
+  await expect(status).toHaveAttribute("aria-atomic", "true");
+  await expect(zip).toBeDisabled();
+  for (const name of ["Apply and search", "Cancel"])
+    await expect(editor.getByRole("button", { name })).toBeInViewport();
+  await pdf.uncheck();
+  await expect(status).toHaveText("");
+  await expect(zip).toBeEnabled();
+});
+
+test("switching pickers requires a decision and Apply uses the last change", async ({
+  page,
+}) => {
+  const edits: unknown[] = [];
+  await fixture(page, (route) => {
+    edits.push(route.request().postDataJSON().edit);
+    return reply(route);
+  });
+  await page.goto("/?lang=en");
+  await search(page);
+  const toolbar = page.locator(".condition-tools");
+  const time = toolbar.getByRole("button", { name: "Time", exact: true });
+  const format = toolbar.getByRole("button", { name: "Format", exact: true });
+  const apply = toolbar.getByRole("button", { name: "Apply and search" });
+  await time.click();
+  await toolbar.getByLabel("End year").selectOption("2022");
+  await format.click();
+  await expect(toolbar.getByLabel("End year")).toHaveValue("2022");
+  await expect(
+    toolbar.getByText("Apply or cancel your filter changes first."),
+  ).toBeFocused();
+  await toolbar.getByRole("button", { name: "Cancel" }).click();
+  await expect(time).toBeFocused();
+  await format.click();
+  await expect(apply).toBeDisabled();
+  await toolbar.getByRole("checkbox", { name: "PDF" }).check();
+  await expect(apply).toBeEnabled();
+  await time.click();
+  await expect(toolbar.getByRole("checkbox", { name: "PDF" })).toBeChecked();
+  await page.keyboard.press("Escape");
+  await expect(format).toBeFocused();
+  await time.click();
+  await expect(toolbar.getByLabel("End year")).toHaveValue("2025");
+  await toolbar.getByLabel("End year").selectOption("2023");
+  await expect(apply).toBeEnabled();
+  await apply.press("Enter");
+  await expect(toolbar.locator("form")).toHaveCount(0);
+  expect(edits.at(-1)).toMatchObject({
+    op: "update",
+    value: { group: "time", start_year: 2020, end_year: 2023 },
+  });
+});
+
+test("a folded copy with a confirmed year rules out the year label", () => {
+  const [first, second] = sampleCards(2);
+  first.presentation = second.presentation = { duplicate_key: "a".repeat(64) };
+  first.condition_parts.time = "unknown";
+  second.condition_parts.formats = "unknown";
+  first.condition_status = second.condition_status = "unknown";
+  const replySearch = {
+    applied_conditions: {
+      ...conditions,
+      time: { ...conditions.time!, start: "2035-01-01", end: "2035-12-31" },
+    },
+    condition_counts: { match: 0, unknown: 2, outside: 0, not_checked: 0 },
+    relevant_count: 1,
+    warnings: [],
+    cards: [first, second],
+  };
+  expect(resultSections(replySearch).onlyUnconfirmedYears).toBe(false);
+  const one = { ...replySearch, cards: [first] };
+  expect(resultSections(one).onlyUnconfirmedYears).toBe(true);
+  const month = {
+    ...conditions,
+    time: { ...conditions.time!, start: "2035-01-01", end: "2035-01-31" },
+  };
+  expect(
+    resultSections({ ...one, applied_conditions: month }).onlyUnconfirmedYears,
+  ).toBe(false);
+});

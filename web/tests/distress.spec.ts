@@ -180,7 +180,9 @@ test("help stays through edits until the next question", async ({ page }) => {
   const filters = page.getByRole("group", { name: "調整搜尋條件" });
   await filters.getByRole("button", { name: "時間", exact: true }).click();
   await filters.getByLabel("起始年份").selectOption("2023");
-  await filters.getByRole("button", { name: "套用", exact: true }).click();
+  await filters
+    .getByRole("button", { name: "套用並搜尋", exact: true })
+    .click();
   await expect(page.locator(".message.assistant")).toHaveCount(3);
   await checkHelp();
   await page.getByRole("button", { name: "載入更多結果" }).click();
@@ -263,7 +265,9 @@ test("one line follows the last typed message", async ({ page }) => {
   const filters = page.getByRole("group", { name: "調整搜尋條件" });
   await filters.getByRole("button", { name: "時間", exact: true }).click();
   await filters.getByLabel("起始年份").selectOption("2023");
-  await filters.getByRole("button", { name: "套用", exact: true }).click();
+  await filters
+    .getByRole("button", { name: "套用並搜尋", exact: true })
+    .click();
   await expect(page.locator(".message.assistant")).toHaveCount(4);
   await expect(line).toHaveCount(1);
   await expect(lastReply(page).locator(".help-note + .results")).toHaveCount(1);

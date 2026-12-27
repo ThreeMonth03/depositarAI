@@ -24,7 +24,7 @@ const panel = (page: Page) => latest(page).getByRole("form", { name: "地區" })
 const boxButton = (page: Page) =>
   panel(page).getByRole("button", { name: "框選範圍", exact: true });
 const apply = (page: Page) =>
-  panel(page).getByRole("button", { name: "套用", exact: true });
+  panel(page).getByRole("button", { name: "套用並搜尋", exact: true });
 
 async function query(page: Page, text: string) {
   await input(page).fill(text);

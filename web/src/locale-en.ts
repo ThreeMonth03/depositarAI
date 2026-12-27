@@ -320,6 +320,9 @@ const en = (site: string, siteTitle: string): Messages => ({
   inferredLanguage: (label: string) => `Inferred language: ${label}`,
   showPossibleMatches: (count: number) =>
     `Show ${count} more possible ${count === 1 ? "match" : "matches"}`,
+  showUnconfirmedYears: (count: number) =>
+    `Show ${String(count)} ${count === 1 ? "dataset" : "datasets"}` +
+    " with no confirmed year",
   conditionsNotConfirmed: "Conditions not confirmed",
   areaNotConfirmed: "Not clear whether they cover this area",
   weakerReason: "These datasets are a looser match for your search.",
@@ -473,12 +476,13 @@ const en = (site: string, siteTitle: string): Messages => ({
     `${count === 1 ? "option" : "options"}. ${String(chosen)} selected.`,
   searchOptions: (name: string) => `Search ${name.toLowerCase()} options`,
   selectionLimit: "You’ve reached the limit. Remove one first.",
-  moreFilters: "More filters",
+  filters: "Filters",
   moreConditions: "More",
   timeFilter: "Time",
   formatFilter: "Format",
   goToResults: "Go to results",
-  applyFilters: "Apply",
+  applyFilters: "Apply and search",
+  finishFilter: "Apply or cancel your filter changes first.",
   relaxHint: "Try fewer filters:",
   removalExample: (label: string) => `Matches everything except “${label}”: `,
   topicOnly: (topic: string) => `Remove all filters and search for “${topic}”`,

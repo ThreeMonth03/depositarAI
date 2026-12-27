@@ -69,7 +69,7 @@ test("the result count clears Download with spaced text at 320px", async ({
 
 async function showFilters(page: Page) {
   await expect(toolbar(page)).toBeVisible();
-  for (const name of [/^More filters/, /^More$/]) {
+  for (const name of [/^Filters/, /^More$/]) {
     const toggle = toolbar(page).getByRole("button", { name });
     if (
       (await toggle.isVisible()) &&
@@ -492,7 +492,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
         await expect(page.getByText(/Area selected:/)).toBeVisible();
         await capture("area-panel", editor);
         await editor
-          .getByRole("button", { name: "Apply", exact: true })
+          .getByRole("button", { name: "Apply and search", exact: true })
           .click();
         await expect(
           latest(page).getByRole("button", {
@@ -643,7 +643,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
         const time = await openFilter(page, "Time");
         await time.getByLabel("End year").selectOption("2090");
         await time.getByLabel("Start year").selectOption("2090");
-        const apply = time.getByRole("button", { name: "Apply" });
+        const apply = time.getByRole("button", { name: "Apply and search" });
         await expect(apply).toBeEnabled();
         await apply.press("Enter");
         await expect(latest(page).locator(".result-total")).toContainText(
@@ -665,7 +665,9 @@ for (const [device, viewport] of Object.entries(viewports)) {
         await capture("conditions-empty");
         refuseEdit = true;
         await toolbar(page).getByLabel("Start year").selectOption("2089");
-        await toolbar(page).getByRole("button", { name: "Apply" }).click();
+        await toolbar(page)
+          .getByRole("button", { name: "Apply and search" })
+          .click();
         await expect(
           page.getByRole("button", { name: "Verify again" }),
         ).toBeVisible();
@@ -778,9 +780,10 @@ for (const [device, viewport] of Object.entries(viewports)) {
               "too many filters",
             );
             await expect(
-              editor.getByRole("button", { name: "Apply" }),
+              editor.getByRole("button", { name: "Apply and search" }),
             ).toBeDisabled();
             await capture("conditions-over-budget", editor);
+            await editor.getByRole("button", { name: "Cancel" }).click();
           }
         }
       });

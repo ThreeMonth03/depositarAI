@@ -42,12 +42,12 @@ import { AnswerFeedback } from "./search-feedback";
 import { restoreCard, visibleCard } from "./search-position";
 
 function MoreResults({
-  count,
+  sections,
   children,
   open,
   setOpen,
 }: {
-  count: number;
+  sections: ResultSections;
   children: ReactNode;
   open: boolean;
   setOpen: (open: boolean) => void;
@@ -65,7 +65,9 @@ function MoreResults({
           setOpen(!open);
         }}
       >
-        {m.showPossibleMatches(count)}{" "}
+        {sections.onlyUnconfirmedYears
+          ? m.showUnconfirmedYears(sections.moreCount)
+          : m.showPossibleMatches(sections.moreCount)}{" "}
         <span aria-hidden="true">{open ? "▴" : "▾"}</span>
       </button>
       <div id={region} hidden={!open}>
@@ -432,7 +434,7 @@ function ResultList({
     <>
       {renderSection(primary, "h3")}
       {moreCount > 0 && (
-        <MoreResults count={moreCount} open={moreOpen} setOpen={setMoreOpen}>
+        <MoreResults sections={sections} open={moreOpen} setOpen={setMoreOpen}>
           {pending.length > 0 && (
             <MoreResultSection
               title={m.conditionsNotConfirmed}

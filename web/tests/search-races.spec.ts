@@ -831,40 +831,8 @@ test("two Help visits keep their own card across a summary", async ({
   await first();
 });
 
-test("switching pickers resets the draft and Apply uses the last change", async ({
-  page,
-}) => {
-  const edits: unknown[] = [];
-  await fixture(page, (route) => {
-    edits.push(route.request().postDataJSON().edit);
-    return reply(route);
-  });
-  await page.goto("/?lang=en");
-  await search(page);
-  const toolbar = page.locator(".condition-tools");
-  const time = toolbar.getByRole("button", { name: "Time", exact: true });
-  const format = toolbar.getByRole("button", { name: "Format", exact: true });
-  const apply = toolbar.getByRole("button", { name: "Apply" });
-  await time.click();
-  await toolbar.getByLabel("End year").selectOption("2022");
-  await format.click();
-  await expect(apply).toBeDisabled();
-  await toolbar.getByRole("checkbox", { name: "PDF" }).check();
-  await expect(apply).toBeEnabled();
-  await time.click();
-  await expect(toolbar.getByLabel("End year")).toHaveValue("2025");
-  await toolbar.getByLabel("End year").selectOption("2023");
-  await expect(apply).toBeEnabled();
-  await apply.press("Enter");
-  await expect(toolbar.locator("form")).toHaveCount(0);
-  expect(edits.at(-1)).toMatchObject({
-    op: "update",
-    value: { group: "time", start_year: 2020, end_year: 2023 },
-  });
-});
-
 for (const relevant_count of [2, 0]) {
-  test(`the filter jump discards only the preview (strong: ${String(relevant_count)})`, async ({
+  test(`the filter jump waits for cancellation (strong: ${String(relevant_count)})`, async ({
     page,
   }) => {
     await page.setViewportSize({ width: 360, height: 640 });
@@ -876,10 +844,17 @@ for (const relevant_count of [2, 0]) {
     await page.goto("/?lang=en");
     await search(page);
     const bar = page.locator(".condition-tools");
-    await bar.locator(".filter-disclosure").click();
+    const filters = bar.getByRole("button", { name: /^Filters/ });
+    await filters.click();
     await bar.getByRole("button", { name: "Format", exact: true }).click();
     await bar.getByRole("checkbox", { name: "PDF" }).check();
     await advance(page).fill("Next question");
+    const jump = bar.getByRole("button", { name: "Go to results" });
+    await expect(jump).toHaveCount(0);
+    await filters.click();
+    await expect(filters).toHaveAttribute("aria-expanded", "true");
+    await expect(bar.getByRole("checkbox", { name: "PDF" })).toBeChecked();
+    await bar.getByRole("button", { name: "Cancel" }).click();
     await bar.getByRole("button", { name: "Go to results" }).press("Enter");
     await expect(bar.locator("form")).toHaveCount(0);
     await expect(bar.locator(".filter-disclosure")).toHaveAttribute(
@@ -911,7 +886,7 @@ test("a click in the box as a filter closes gets the next key", async ({
   await tools.getByRole("button", { name: "Format", exact: true }).click();
   await tools.getByRole("checkbox", { name: "PDF" }).check();
   const sent = page.waitForRequest("**/api/turn");
-  await tools.getByRole("button", { name: "Apply" }).click();
+  await tools.getByRole("button", { name: "Apply and search" }).click();
   await sent;
   await tools.getByRole("button", { name: "Cancel" }).click();
   await expect(tools.locator(".condition-editor")).toHaveCount(0);

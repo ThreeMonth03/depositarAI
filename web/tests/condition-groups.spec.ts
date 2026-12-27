@@ -702,7 +702,7 @@ test("says plainly when nothing can be confirmed, and why", async ({
     "0 筆較相關",
   );
   await expect(
-    latest(page).getByText("查看其他 2 筆可能相關的結果"),
+    latest(page).getByText("查看 2 筆年份待確認的資料集"),
   ).toBeVisible();
   // The notice comes before the results it explains.
   const order = await latest(page)
@@ -781,9 +781,42 @@ test("unconfirmed cards below the relevance band stay in the counted disclosure"
   await expect(notice(page)).toHaveCount(1);
   const ranks = latest(page).locator(".result-card:visible .card-rank");
   await expect(ranks).toHaveCount(0);
-  await latest(page).getByText("查看其他 4 筆可能相關的結果").click();
+  await latest(page).getByText("查看 4 筆年份待確認的資料集").click();
   await expect(ranks).toHaveText(["01", "02", "03", "04"]);
   await expect(latest(page).locator(".weak-label:visible")).toHaveCount(4);
+});
+
+test("the year label counts visible groups and requires every year to be uncertain", async ({
+  page,
+}) => {
+  const unknown = { time: "unknown" as const };
+  const first = card("a", unknown, { coverage: "absent" });
+  const second = card("b", unknown, { coverage: "absent" });
+  const search = {
+    applied_conditions: applied("2035-01-01", "2035-12-31"),
+    condition_counts: { match: 0, unknown: 20, outside: 0, not_checked: 0 },
+    relevant_count: 1,
+  };
+  await mockTurns(page, {
+    years: { ...search, cards: [first, second, card("c", unknown)] },
+    mixed: {
+      ...search,
+      applied_conditions: applied("2035-01-01", "2035-12-31", true),
+      cards: [first, card("d", { time: "match", formats: "unknown" })],
+    },
+  });
+  await page.goto("/?lang=en");
+  await ask(page, "years");
+  await latest(page)
+    .getByRole("button", {
+      name: "Show 3 datasets with no confirmed year",
+    })
+    .click();
+  await expect(latest(page).locator(".result-card:visible")).toHaveCount(3);
+  await ask(page, "mixed");
+  await expect(
+    latest(page).locator(".more-results-toggle"),
+  ).toHaveAccessibleName("Show 2 more possible matches");
 });
 
 test("unscored results are visible without weaker labels", async ({ page }) => {
