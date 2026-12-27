@@ -1,40 +1,58 @@
+# With false, there are only measurements: no logs, no dashboards, and only the
+# alarms of scrapeWithdrawals. If you collect logs, also set
+# monitoringKeepsLogs in the settings of the site, for its privacy page.
 collectLogs: true
-# Count ephemeral country observations from the product entry.
+# Count visits by country, without storing an address. Needs collectLogs, and
+# countryCollector in the settings of the site.
 collectCountry: false
+# Its volumes need a real size limit. README.md shows how to make them.
 storageClassName: observability-quota
 # Select the site's Pods by their application label. New sites use depositarai.
 # Older sites keep depositarai-shadow so their Services still select them.
 productPodSelector: app.kubernetes.io/name in (depositarai,depositarai-shadow)
 # Set the site namespace on every upgrade, also for metrics alone.
 productNamespace: ""
+# With true, there are alarms when the site stops checking for withdrawn
+# datasets, and when a model hangs. Needs withdrawals.metricsNamespace and
+# withdrawals.metricsRelease in the settings of the site.
 scrapeWithdrawals: null
-# Read when the certificates of k3s end, and raise an alarm before.
+# Raise an alarm before the certificates of k3s end. Needs collectLogs.
 scrapeK3sCertificates: false
-# With collectLogs, set these from the private k3s Kubernetes Service EndpointSlice.
+# Needed for collectLogs: where k3s itself answers. This prints both:
+# kubectl get endpointslices -n default -l kubernetes.io/service-name=kubernetes
 apiServer:
   address: ""
   port: 0
 
+# How long each store keeps its data, and how large its volume is. If a volume
+# fills up, the oldest data goes earlier.
 metrics:
   retentionDays: 395
   quotaGiB: 16
 # Questions, answers and feedback. Set only the fields you want to change.
+# A store refuses new entries above its rate. One day at that rate may fill at
+# most 40 percent of the volume.
 questionLogs: {}
 #   retentionDays: 365
 #   quotaGiB: 24
 #   ingestionMiBPerSecond: 0.1
+# Requests and signs of abuse.
 access:
   retentionDays: 180
   quotaGiB: 16
   ingestionMiBPerSecond: 0.05
 
+# Needed for collectLogs: the volume with country.mmdb, the month of its
+# release and the SHA-256 of the file.
 geoip:
   claimName: depositarai-observability-country
   edition: "2026-12"
   sha256: 83d74f5ddede7aa8a842e4025318f5428e06db969593a9210b92c80b17c09c1d
 
 grafana:
+  # Secret with the entry admin-password.
   credentialsSecret: depositarai-observability-grafana
+  # Alarms about abuse. Need collectLogs.
   provisionAbuseAlerts: false
   # Optional external rules. The log collection alarm always comes with it.
   alertRulesConfigMap: ""
@@ -54,8 +72,10 @@ images:
   prometheus: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
   python: python:3.13.18-slim-bookworm@sha256:e7eb637a371cde6969075753238611dfda78dc9eeea4b5790708ebf4f1addee7
 
-# Explicit product Secret inventory. An empty list disables product health.
+# Raise an alarm before a certificate of the site ends. Needs collectLogs.
 productHealth:
+  # The Secrets of the site that hold a certificate. Empty checks none.
   secretNames: []
-  # Optional external TLS endpoints. Each has a name, IPv4 address, port and SNI.
+  # Certificates of the machine in front, if you have one. Each entry has a
+  # name, an IPv4 address, a port and the serverName of the certificate.
   edgeTargets: []
