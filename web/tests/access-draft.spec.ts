@@ -98,3 +98,34 @@ test("the next draft can start before the first session opens", async ({
   await composerReady(page);
   await expect(advance(page)).toHaveValue("Next");
 });
+
+test("the last answer keeps the next draft for a new search", async ({
+  page,
+}) => {
+  const gate = Promise.withResolvers<void>();
+  const turns: unknown[] = [];
+  await fixture(page, async (route) => {
+    turns.push(route.request().postDataJSON());
+    await gate.promise;
+    return reply(route);
+  });
+  await page.route("**/api/session", (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    return route.fulfill({
+      json: { token: "last", version: 0, expires_in: 1800, max_turns: 1 },
+    });
+  });
+  await page.goto("/?lang=en");
+  await search(page);
+  await expect(page.locator(".search-progress")).toBeVisible();
+  const box = advance(page);
+  await box.fill("What about lake levels?");
+  gate.resolve();
+  await expect(box).toBeDisabled();
+  await expect(page.locator(".results")).toBeVisible();
+  const name = "Start a new search and keep your question";
+  await page.getByRole("button", { name }).click();
+  await expect(box).toBeEnabled();
+  await expect(box).toHaveValue("What about lake levels?");
+  expect(turns).toHaveLength(1);
+});

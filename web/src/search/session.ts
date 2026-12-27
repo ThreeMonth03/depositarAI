@@ -359,19 +359,19 @@ export function useSearchSession(
       recording.blockAfterReset();
   }
 
-  function turnLimit(
-    current: Session,
-    outcome: Notice | null = null,
-  ): Notice | null {
+  function turnLimit(current: Session, outcome: Notice | null = null) {
     if (current.version < current.max_turns) return outcome;
+    const text = boxText();
+    const answered = requiredReset?.lookup?.text;
+    const nextDraft = text && text !== answered ? { text, agent } : undefined;
     return {
       message: (m) =>
         outcome
           ? `${localize(outcome.message, m)} ${m.turnLimit}`
           : m.turnLimit,
       tone: "error",
-      reset: {},
-    };
+      reset: { restart: nextDraft },
+    } satisfies Notice;
   }
 
   function stopRecovery() {
