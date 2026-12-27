@@ -137,7 +137,10 @@ class RuntimeDependencyTests(unittest.TestCase):
         self.assertIn("WORKDIR /app", source.splitlines())
         self.assertNotRegex(source, r"(?m)^ENTRYPOINT ")
         self.assertNotIn("depositarai.api.planned.app", source)
-        self.assertIn("USER 1000:1000", source)
+        runtime = source.split("FROM runtime AS tests", 1)[0]
+        self.assertEqual(
+            re.findall(r"(?m)^USER (.+)$", runtime), ["1000:1000"]
+        )
         self.assertIn(
             "org.opencontainers.image.revision=$SOURCE_REVISION", source
         )
