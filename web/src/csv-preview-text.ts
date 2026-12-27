@@ -136,7 +136,7 @@ export function importExamples(
       `column = ${String(match.position - 1)}`,
       `expected = ${expected}`,
       "heading = header[column]",
-      "if heading != expected:",
+      'if "".join(heading.split()) != "".join(expected.split()):',
       `    print(${check}, [expected, heading])`,
       "print(heading, [row[column] for row in rows])",
     );
@@ -144,7 +144,8 @@ export function importExamples(
       `column <- ${String(match.position)}`,
       `expected <- ${expected}`,
       "heading <- names(rows)[column]",
-      "if (heading != expected)",
+      'clean <- function(x) gsub("[[:space:]]", "", x)',
+      "if (clean(heading) != clean(expected))",
       `    cat(${check}, expected, heading, "\\n")`,
       "print(heading)",
       "print(rows[[column]])",

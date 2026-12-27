@@ -153,7 +153,7 @@ test("swapped headings prompt a check and keep the original position", () => {
     expect(check).toContain("測站");
     expect(check).toContain("日期");
     expect(values).toBe("日期 ['1', '2']");
-    expect(code.r).toContain("if (heading != expected)");
+    expect(code.r).toContain("if (clean(heading) != clean(expected))");
     expect(code.r).toContain(warning);
     expect(code.r).toContain("測站");
   }
@@ -274,14 +274,19 @@ test("Python counts two rows after notes and a quoted header", () => {
   }
 });
 
-test("Python accepts CSV headings with spaces trimmed by the catalog", () => {
-  const code = importExamples(checked, english)!.python;
-  const file = "縣市代碼,日期, 水溫   \n001,1,18\n002,2,19";
-  const result = runPython(code, file);
-  expect(result.status, result.stderr).toBe(0);
-  expect(result.stdout).toContain(
-    "First 2 rows, with the expected number of columns:",
-  );
+test("both imports ignore whitespace in the matched heading", () => {
+  for (const m of [english, chinese]) {
+    const fields = { csv_layout: checked, matching_columns: [2] };
+    const code = preview(fields, m)!.examples!;
+    for (const heading of [" 水溫   ", '"水\r\n溫"']) {
+      const file = "縣市代碼,日期," + heading + "\n001,1,18\n002,2,19";
+      const result = runPython(code.python, file);
+      expect(result.status, result.stderr).toBe(0);
+      expect(result.stdout).not.toContain(m.csvHeadingCheck);
+      expect(result.stdout).toContain("['18', '19']");
+    }
+    expect(code.r).toContain('gsub("[[:space:]]", "", x)');
+  }
 });
 
 test("Both recipes explain invalid widths and short files", () => {
