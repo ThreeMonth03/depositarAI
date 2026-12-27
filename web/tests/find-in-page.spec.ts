@@ -10,9 +10,7 @@ import {
   search,
 } from "./english-fixture";
 
-test("a match opens the cards and allows refolding", async ({
-  page,
-}) => {
+test("a match opens the cards and allows refolding", async ({ page }) => {
   const cards = sampleCards(5);
   cards[2].url = site.address + "/dataset/water-2";
   await fixture(page, (route) => reply(route, results({ cards })));
