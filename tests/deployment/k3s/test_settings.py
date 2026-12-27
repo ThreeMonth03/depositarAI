@@ -885,11 +885,24 @@ def test_private_upgrade_refreshes_the_session_store_with_the_logo(
     assert "logo.png" in items[names["gatewaySettings"]]["binaryData"]
 
 
-def test_private_release_keeps_an_operator_session_store(site, capsys):
-    inputs = {"entryTLS": "entry-tls", "sessionsSettings": "own"}
+@pytest.mark.parametrize("name", ["own", "sessions-settings-custom"])
+def test_private_release_keeps_an_operator_session_store(site, capsys, name):
+    inputs = {"entryTLS": "entry-tls", "sessionsSettings": name}
     items, values, _ = site[0](capsys, inputs=inputs, entry={})
     assert set(values["inputs"]) == {"gatewaySettings"}
     assert set(items) == {values["inputs"]["gatewaySettings"]}
+
+
+def test_an_own_gateway_does_not_keep_our_old_session_store(site, capsys):
+    inputs = {
+        "entryTLS": "entry-tls",
+        "gatewaySettings": "gateway-settings-custom",
+        "sessionsSettings": f"sessions-settings-{'0' * 16}",
+    }
+    items, values, _ = site[0](capsys, inputs=inputs, entry={})
+    assert set(values["inputs"]) == {"sessionsSettings"}
+    sessions = items[values["inputs"]["sessionsSettings"]]["data"]
+    assert " +zcount +zscore" in sessions["start.sh"]
 
 
 def test_named_settings_of_a_site_without_visitors_stay(site, capsys):
