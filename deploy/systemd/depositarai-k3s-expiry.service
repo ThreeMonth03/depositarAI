@@ -3,4 +3,5 @@ Description=Expire archived k3s logs in the site namespace
 
 [Service]
 Type=oneshot
+# The underscore separates the namespace from the Pod name.
 ExecStart=/usr/bin/find /var/log/pods -ignore_readdir_race -mindepth 3 -maxdepth 3 -type f -name "[0-9]*.log.[0-9]*" -mmin +1440 -path "/var/log/pods/depositarai_*/*/*" -delete

@@ -77,7 +77,7 @@ these files have to stay small, and a full one has to be gone after two days:
     limits are `10Mi` and `3`.
 
 4. Turn on the timer that deletes the older files. The line with `sed` writes the namespace of your
-    site into it:
+    site into it. In `depositarai_*`, the underscore separates the namespace from the Pod name:
 
     ```sh
     cd ~/depositarAI

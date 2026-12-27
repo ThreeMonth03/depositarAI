@@ -53,6 +53,7 @@ PAUSE_REASONS = (
     | _NEEDS_NEW_INDEX
     | {
         "catalog_rejected",
+        "refresh_baseline_missing",
         "refresh_recipe_changed",
     }
 )
@@ -151,9 +152,15 @@ _NEXT_STEPS = {
         "(see docs/guide/operations/recovery.md"
         "#finish-an-interrupted-refresh)"
     ),
+    "refresh_baseline_missing": (
+        "Check the serving catalog with site. Restore the matching catalog "
+        "before retrying the refresh "
+        f"(see {_PAGE}#it-has-paused)."
+    ),
     "refresh_recipe_changed": (
-        "The previous catalog has an older or unknown recipe. Check both "
-        "catalogs with k3s-difference before you let the refresh delete it "
+        "The rules for building the previous catalog are older or unknown. "
+        "Check both catalogs with k3s-difference before you let the refresh "
+        "delete the previous one "
         f"(see {_PAGE}#it-has-paused)."
     ),
     "k3s_visibility_blocked": _LOOK_UP,

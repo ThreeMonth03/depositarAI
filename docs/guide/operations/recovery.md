@@ -189,6 +189,21 @@ It moves the searches back to the old catalog and checks that it answers. **It w
   machine](#after-a-restart-of-the-machine).
 - **Otherwise,** [finish the repair](#when-you-are-done).
 
+## Check the deletion contact
+
+Before you go back to a release without `operator`, check the Secret `site-notice`. If visitors
+can share searches, the website needs `trace-deletion-contact` to start. This is the address
+where visitors can ask you to delete a shared search.
+
+```sh
+kubectl --namespace "$SITE_NAMESPACE" get secret site-notice \
+  --output jsonpath='{.data.trace-deletion-contact}' | grep -q . && echo "has the entry"
+```
+
+If this prints nothing, restore the entry before you go back.
+
+<!-- Remove after 2027-03-31: every site that needs this step has done it. -->
+
 ## The record is lost or old
 
 The refresh keeps its record in `refresh.json`: which catalog answers the searches, which one came

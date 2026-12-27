@@ -9,7 +9,8 @@
   then .nameOverride = "depositarai-shadow" else . end
 # Remove after 2027-03-31: installed values may still name a staging folder,
 # challenge store or refresh folder. Install supplies the folders and store.
-# The refresh.user account now reads capacity and writes withdrawals.
+# Set refresh.user for capacity checks and withdrawal writes. See the
+# retired settings in docs/guide/operations/release.md.
 | del(.catalogStaging, .inputs.antibotStore, .refresh.capacityReader, .refresh.root)
 | del(.eligibility.writer, .notice)
 # The old chart called its first copy seed even after a promotion.

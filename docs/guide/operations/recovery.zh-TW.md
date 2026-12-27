@@ -159,6 +159,22 @@ as_refresh python3 -I -B scripts/depositarai.py k3s-refresh "$REFRESH_CONFIG" --
 - **主機曾經重新啟動：** 不要關閉維護頁，請繼續[主機重新啟動之後](#after-a-restart-of-the-machine)的第 5 步。
 - **其他情形：** 請依照[修復完成後](#when-you-are-done)的步驟結束。
 
+<a id="check-the-deletion-contact"></a>
+
+## 確認刪除申請的聯絡信箱
+
+如果你要退回沒有 `operator` 設定的版本，請先檢查 Secret `site-notice`。如果訪客可以分享搜尋結果，
+網站啟動時需要 `trace-deletion-contact`。訪客可以寫信到這個信箱，請你刪除已分享的搜尋結果。
+
+```sh
+kubectl --namespace "$SITE_NAMESPACE" get secret site-notice \
+  --output jsonpath='{.data.trace-deletion-contact}' | grep -q . && echo "has the entry"
+```
+
+如果指令沒有輸出，請先補回這個欄位，再退回舊版。
+
+<!-- Remove after 2027-03-31: every site that needs this step has done it. -->
+
 <a id="the-record-is-lost-or-old"></a>
 
 ## 更新紀錄遺失或過舊
@@ -355,4 +371,4 @@ kubectl --namespace "$SITE_NAMESPACE" scale statefulset/quota-redis --replicas=0
 7. 磁碟區已經更換，因此須確認[過期的資料仍會刪除](visitor-data.md#set-up-the-deletion)。
 8. 關閉維護頁，並立即搜尋一次。如果沒有結果，就重新顯示維護頁。
 
-<!-- English: 3f0996ae8bbe -->
+<!-- English: e853ab6c2ce8 -->

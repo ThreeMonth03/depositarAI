@@ -51,6 +51,9 @@ first read [When the image of a model changes](#when-the-image-of-a-model-change
 also restart programs whose image stays the same. If this includes the language models, the release
 takes some minutes longer.
 
+If the report shows `office_origin_template_changed: true`, the listener for the machine in
+front has changed. Its restart can briefly interrupt access.
+
 ### Show the maintenance page
 
 Take the site lease in this shell. It is a lock on a file, and only whoever holds it may change the
@@ -343,6 +346,8 @@ names](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/REFERENCE.md#t
 now. The old names still work until March 31, 2027, and the release stores the new ones. If your
 settings have both names, their values must be the same.
 
+Before upgrading, [check for retired settings](#retired-settings).
+
 To change one, add a Helm option to `ARGS` in both commands with `make release`: `--set` for one
 value, or a file:
 
@@ -369,6 +374,20 @@ and `office-origin` if they read it. The switch in `inputs.entryMode` works with
 
 You can delete old ConfigMaps of the entry when no revision in `helm history` needs them.
 
+## Retired settings
+
+Remove these settings from your file before upgrading. The release discards them from the
+installed values.
+
+| Setting | What to do |
+| --- | --- |
+| `cutover.enabled`, `cutover.gpuEnabled`, `cutover.redisEnabled` | Delete the switches. They have no effect. |
+| `storage.className`, `route.enabled` | Delete both settings. |
+| `refresh.root` | Delete the chart setting. Install supplies the folder. For a release by hand, keep `REFRESH_ROOT` in the [commands](../operations.md#names-in-the-commands). |
+| `refresh.capacityReader`, `eligibility.writer`, `notice.writer` | Set [`refresh.user`](nightly-refresh.md#rights-in-the-cluster) to the Kubernetes user of the nightly refresh. This account reads capacity and writes withdrawals. |
+
+<!-- Remove after 2027-03-31: the release no longer reads these settings. -->
+
 ## Once: say who runs the site
 
 This is only for a site that was installed before `operator` was a setting of the chart.
@@ -382,14 +401,7 @@ This is only for a site that was installed before `operator` was a setting of th
    start if visitors can share searches there. So delete this entry only after the release that
    follows.
 
-Before you go back to a commit without `operator`, see that the Secret still has the old entry:
-
-```sh
-kubectl --namespace "$SITE_NAMESPACE" get secret site-notice \
-  --output jsonpath='{.data.trace-deletion-contact}' | grep -q . && echo "has the entry"
-```
-
-If this prints nothing, put the entry back first.
+Before going back, [check the deletion contact](recovery.md#check-the-deletion-contact).
 
 <!-- Remove after 2027-03-31: every site that needs this step has done it. -->
 

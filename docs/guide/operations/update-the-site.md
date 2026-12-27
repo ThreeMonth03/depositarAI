@@ -52,7 +52,8 @@ there as `site.yaml`, together with the files that it names.
 ## Get a new version
 
 Only the newest release gets security fixes. First [keep what runs now](#keep-what-runs-now). Then
-this takes the newest release, or `main` until there is a first one, and installs it:
+[check for retired settings](release.md#retired-settings). These commands take the newest
+release, or `main` until there is a first one, and install it:
 
 ```sh
 cd ~/depositarAI &&

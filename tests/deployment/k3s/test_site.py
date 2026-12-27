@@ -770,6 +770,7 @@ def test_paused_retirement_reports_the_serving_copy(site, capsys, slot):
             "catalog_embedding_identity_changed",
         ),
         ("refresh_count_anomaly", "refresh_count_anomaly"),
+        ("refresh_baseline_missing", "refresh_baseline_missing"),
         (SECRET, None),
     ],
 )

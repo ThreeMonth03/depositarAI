@@ -190,7 +190,9 @@ commit that the site runs, and a new folder for each set of files. Set these nam
 | `front_machine_ca` | The path of `office-ca.crt` |
 | `front_machine_client_cidrs_file` | A file with the networks that may come in, one in each line, such as `192.0.2.0/24` |
 
-`depositar-office-edge` is the proxy's Compose project. The second file adds the reverse SSH tunnel.
+The proxy runs as the Compose project `depositar-office-edge`. Its `vm.compose.json` mounts
+`vm-maintenance.js` so nginx can show a maintenance page or report an outage. The file
+`vm.ssh-reverse.compose.yaml` adds the reverse SSH tunnel.
 
 First define these functions. The last one puts up the maintenance page, starts the container, and
 checks that its log stays small:
@@ -250,6 +252,13 @@ python3 scripts/depositarai.py edge-tls render-front-machine --public-origin "$p
 front_machine_direct_compose pull &&
 front_machine_start_closed front_machine_direct_compose
 ```
+
+If `render-front-machine` stops, correct the settings and run it again.
+
+| Code | What to correct |
+| --- | --- |
+| `edge_tls_vm_client_allowlist_invalid` | Give at least one IPv4 network with `--allow-client-cidr`. Use the network address, for example `192.0.2.0/24`, and a prefix from 1 to 32. |
+| `edge_tls_vm_bind_requires_ssh_reverse` | For a direct connection, omit `--front-machine-bind-address`. Use it only with `--transport ssh-reverse`. |
 
 ### Use your own reverse proxy
 
