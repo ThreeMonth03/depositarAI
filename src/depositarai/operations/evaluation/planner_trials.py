@@ -24,6 +24,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, BinaryIO, cast
 
+from depositarai.api.conversation.turn.ask import COUNTS, PROMPT
 from depositarai.api.conversation.wire.types import SearchState
 from depositarai.api.shared.model_transport import ModelTransport
 from depositarai.conditions.query import is_area_preference
@@ -317,7 +318,9 @@ def main(
         planner = AnswerModelClient(transport)
     elif recording:
         parser.error("expected a pinned model")
-    key = [service, args.format_hints, [_trial_input(t) for t in trials]]
+    inputs = [_trial_input(t) for t in trials]
+    # Other instructions make another run, so its scores never mix.
+    key = [service, PROMPT + COUNTS, args.format_hints, inputs]
     identity = canonical_json_sha256(key)
     with args.output.open("xb" if recording else "a+b") as stream:
         fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
