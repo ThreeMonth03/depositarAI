@@ -958,6 +958,15 @@ def test_one_unused_condition_does_not_hold_back_the_others():
         ("ibis since 2016", ["include"], "ibis since 2016", "ibis"),
         ("ibis in Hualien", ["include"], "ibis in Hualien", "ibis"),
         ("CSV files, ibis", ["include"], "CSV files ibis", "ibis"),
+        (
+            "ibis, 2016, CSV only",
+            ["include"] * 2,
+            "ibis, 2016, CSV only",
+            "ibis",
+        ),
+        ("ibis, CSV files only", ["only"], "ibis, CSV files only", "ibis"),
+        ("ibis, Hualien only", ["include"], "ibis, Hualien only", "ibis"),
+        ("ibis, 2016 only", ["include"], "ibis, 2016 only", "ibis"),
         # The place is a condition and also begins a longer name.
         ("宜蘭河的朱鷺", ["include"], "宜蘭河的朱鷺", "宜蘭河的朱鷺"),
         ("Hualien River ibis", ["include"], *["Hualien River ibis"] * 2),
