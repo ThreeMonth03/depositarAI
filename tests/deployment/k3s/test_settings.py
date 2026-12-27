@@ -765,7 +765,7 @@ def test_the_first_html_and_outages_name_the_same_search(site, capsys):
     description = {"zh": "找 <資料>", "en": "Find & read"}
     page = {"title": title, "description": description}
     items, names, _ = site[0](capsys, page=page)
-    vm = front_proxy_config.render_front_proxy(
+    proxy_config = front_proxy_config.render_front_proxy(
         "https://search.example.org",
         "origin.example.org",
         "192.0.2.1",
@@ -773,7 +773,7 @@ def test_the_first_html_and_outages_name_the_same_search(site, capsys):
         client_cidrs=["192.0.2.1/32"],
         title=title,
     )
-    items["vm"] = {"data": {"nginx": vm.decode()}}
+    items["vm"] = {"data": {"nginx": proxy_config.decode()}}
     for name in items:
         if name.startswith(("sessions-", "office-")):
             continue
@@ -806,14 +806,14 @@ def test_a_release_names_the_settings_after_their_content(site, capsys):
     render, reads = site
     items, values, _ = render(capsys)
     entry = values["inputs"]["entrySettings"]
-    office = values["entry"]["proxy"]["settings"]
+    listener_settings = values["entry"]["proxy"]["settings"]
     assert values["countryCollector"] == {"entrySettings": entry}
-    assert {*values["inputs"].values(), office} == set(items)
+    assert {*values["inputs"].values(), listener_settings} == set(items)
     assert all(item["immutable"] for item in items.values())
     nginx = items[entry]["data"]["antibot-nginx.conf"]
     assert "metrics-obs-country.monitoring.svc" in nginx
     assert "set_real_ip_from 198.51.100.0/24;" in nginx
-    assert "192.0.2.7/32" in items[office]["data"]["nginx.conf"]
+    assert "192.0.2.7/32" in items[listener_settings]["data"]["nginx.conf"]
     assert render(capsys)[1] == values
     # A new quota changes only the settings of the public entry.
     changed = render(capsys, entryPolicy={"quota_per_guest": 40})[1]
@@ -867,8 +867,8 @@ def test_a_site_without_visitors_gets_the_inner_settings(site, capsys):
 
 def test_the_check_without_visitors_needs_the_whole_entry(site, capsys):
     open_to_all = site[0](capsys)
-    office = VALUES["entry"]["proxy"] | {"enabled": False, "precheck": True}
-    entry = VALUES["entry"] | {"proxy": office}
+    proxy = VALUES["entry"]["proxy"] | {"enabled": False, "precheck": True}
+    entry = VALUES["entry"] | {"proxy": proxy}
     assert site[0](capsys, entry=entry)[:2] == open_to_all[:2]
 
 
@@ -998,12 +998,14 @@ def failure(folder, monkeypatch, values):
 
 
 ORIGIN = "entry.origin: expected https:// and the name of the site"
-VM = "entry.proxy.frontMachineCIDR: expected one IPv4 address with /32"
+SOURCE_CIDR = (
+    "entry.proxy.frontMachineCIDR: expected one IPv4 address with /32"
+)
 FINGERPRINTS = "entry.proxy.clientFingerprints: expected a list of one or"
 
 
 @pytest.mark.parametrize(
-    ("origin", "office", "message"),
+    ("origin", "proxy", "message"),
     [
         ("https://office.example.test/", {}, ORIGIN),
         ("https://Office.example.test", {}, ORIGIN),
@@ -1011,13 +1013,17 @@ FINGERPRINTS = "entry.proxy.clientFingerprints: expected a list of one or"
         (
             "https://office.example.test",
             {"frontMachineCIDR": "192.0.2.0/24"},
-            VM,
+            SOURCE_CIDR,
         ),
-        ("https://office.example.test", {"frontMachineCIDR": "192.0.2.7"}, VM),
+        (
+            "https://office.example.test",
+            {"frontMachineCIDR": "192.0.2.7"},
+            SOURCE_CIDR,
+        ),
         (
             "https://office.example.test",
             {"frontMachineCIDR": "vm.example.test/32"},
-            VM,
+            SOURCE_CIDR,
         ),
         *(
             (
@@ -1036,10 +1042,10 @@ FINGERPRINTS = "entry.proxy.clientFingerprints: expected a list of one or"
     ],
 )
 def test_a_typing_error_in_the_listener_is_named(
-    site, folder, monkeypatch, origin, office, message
+    site, folder, monkeypatch, origin, proxy, message
 ):
-    office = VALUES["entry"]["proxy"] | office
-    entry = {"origin": origin, "proxy": office}
+    proxy = VALUES["entry"]["proxy"] | proxy
+    entry = {"origin": origin, "proxy": proxy}
     printed = failure(folder, monkeypatch, VALUES | {"entry": entry})
     assert printed.startswith(f"k3s_settings_failed ({message}")
 
@@ -1066,15 +1072,17 @@ def test_listener_reports_all_bad_fields_before_reading_secrets(
     }
     values = VALUES | {"entry": {"origin": "private", "proxy": proxy}}
     message = failure(folder, monkeypatch, values)
-    assert all(field in message for field in (ORIGIN, VM, FINGERPRINTS))
+    assert all(
+        field in message for field in (ORIGIN, SOURCE_CIDR, FINGERPRINTS)
+    )
     assert "private" not in message
     assert not site[1]
 
 
 def test_a_missing_value_stops_the_release_and_is_named(site, capsys):
-    office = VALUES["entry"]["proxy"] | {"clientFingerprints": []}
+    proxy = VALUES["entry"]["proxy"] | {"clientFingerprints": []}
     with pytest.raises(ValueError, match="clientFingerprints"):
-        site[0](capsys, entry=VALUES["entry"] | {"proxy": office})
+        site[0](capsys, entry=VALUES["entry"] | {"proxy": proxy})
     for output, message in (
         (r"jsonpath={.data.public-edge\.pem}", "entry-tls has no public-edge"),
         ("jsonpath={.spec.clusterIP}", "kube-dns has no IPv4 address"),

@@ -122,7 +122,7 @@ class EdgeTransportTests(unittest.TestCase):
             b"""return 502 '{"error":{"code":"bad_gateway"}}';""", origin
         )
 
-    def test_vm_keeps_transient_statuses_out_of_maintenance(self):
+    def test_proxy_keeps_transient_statuses_out_of_maintenance(self):
         rendered = front_proxy_config.render_front_proxy(
             self.entry.public_origin,
             "origin.example.test",
@@ -145,7 +145,7 @@ class EdgeTransportTests(unittest.TestCase):
         self.assertIn(b"<p>$vm_maintenance_zh</p>", rendered)
         self.assertIn(b"<p>$vm_maintenance_en</p>", rendered)
 
-    def test_vm_renders_bilingual_html_and_keeps_local_gateway_json(self):
+    def test_proxy_renders_bilingual_html_and_keeps_local_gateway_json(self):
         rendered = front_proxy_config.render_front_proxy(
             self.entry.public_origin,
             "origin.example.test",
@@ -183,7 +183,7 @@ class EdgeTransportTests(unittest.TestCase):
                 self.assertIn(f"set $vm_outage_status {status};", handler)
                 self.assertIn("js_content maintenance.outage;", handler)
 
-    def test_render_vm_cli_keeps_mtls_and_uses_only_reverse_loopback(self):
+    def test_render_proxy_cli_keeps_mtls_and_uses_only_reverse_loopback(self):
         python = [sys.executable, "-I", "-S", "-B"]
         cli = [
             str(edge.ASSETS.parents[1] / "scripts/depositarai.py"),
@@ -288,7 +288,7 @@ class EdgeTransportTests(unittest.TestCase):
         self.assertNotEqual(rejected.returncode, 0)
         self.assertEqual(rejected.stdout, b"")
 
-    def test_vm_limits_and_allowlist_apply_to_both_transports(self):
+    def test_proxy_limits_and_allowlist_apply_to_both_transports(self):
         cidrs = (f"{edge.LOOPBACK}/32", "192.0.2.0/24")
         for config in (
             front_proxy_config.render_front_proxy(
@@ -347,7 +347,7 @@ class EdgeTransportTests(unittest.TestCase):
             ):
                 self.assertIn(directive, config)
 
-    def test_render_vm_refuses_invalid_or_empty_client_allowlists(self):
+    def test_render_proxy_refuses_invalid_or_empty_client_allowlists(self):
         for cidrs in (
             (),
             ("0.0.0.0/0",),
@@ -374,7 +374,7 @@ class EdgeTransportTests(unittest.TestCase):
 
 
 class VmRunbookTests(unittest.TestCase):
-    def test_vm_deployments_share_retention_gate(self):
+    def test_proxy_deployments_share_retention_gate(self):
         docs = repository_root() / "docs"
 
         def blocks(page, heading):
@@ -399,9 +399,9 @@ class VmRunbookTests(unittest.TestCase):
             with self.subTest(path=path):
                 then = f'EDGE_TLS_VM_DIR="$FIXTURE_VM_DIR"\n{open_vm}'
                 recipe = f"{recipe.rstrip()} && {{ {then}}}"
-                self.assert_vm_start_gate(setup, recipe, generation)
+                self.assert_proxy_start_gate(setup, recipe, generation)
 
-    def assert_vm_start_gate(self, setup, recipe, generation):
+    def assert_proxy_start_gate(self, setup, recipe, generation):
         fixture_path = (
             Path(__file__).with_name("fixtures") / "edge_tls_runbook.sh"
         )
