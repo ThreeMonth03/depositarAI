@@ -532,16 +532,15 @@ const en = (site: string, siteTitle: string): Messages => ({
   turnLimit: `You’ve reached the ${String(limits.searchQuestions)}-question limit. Start a new search.`,
   stoppedSent: "Stopped waiting. Your question may have reached the server.",
   checkReply: "Check for results",
-  stoppedEditFailed: "This search was stopped before it had results.",
-  stoppedFailed:
-    "This search was stopped before it had results. You can send your question again.",
   stoppedUnsent: "Stopped waiting.",
   previousSearchExpired:
     "Your previous search expired. You can send your saved question again.",
   sessionExpired: "This search expired. Start a new search.",
-  turnUnavailable: "This search didn’t finish. You can try it again.",
+  turnUnavailable: "Your search started but didn’t finish.",
+  turnNotAdmitted: "The site didn’t accept your question.",
+  replyUnknown: "We couldn’t confirm whether your question was answered.",
   turnResultMissing:
-    "The search finished, but its original results are unavailable. You can ask a follow-up, or send your question again for current results.",
+    "Your question was answered, but the answer is no longer available.",
   overviewBusy: "AI summaries are busy.",
   overviewUnavailable: "No AI summary for this search.",
   overviewLost: "The AI summary was lost when you reloaded the page.",
@@ -709,9 +708,7 @@ const en = (site: string, siteTitle: string): Messages => ({
     "This search has changed since you opened it here. Try again to load the latest version.",
   searchUpdated: "This is the latest version of your search.",
   replyRecovered:
-    "These are the results from before the reload. The text of your question isn’t kept.",
-  replyLost:
-    "We couldn’t get back the answer to your last question. Please ask it again.",
+    "We recovered your answer. The text of your question isn’t kept.",
   earlierSearchUnavailable:
     "This search is no longer kept. Please enter it again.",
   unchangedWithHistory: `This message didn’t change the search. To use earlier filters, select “${restoreSearch}” beside them.`,
@@ -720,7 +717,6 @@ const en = (site: string, siteTitle: string): Messages => ({
   literal: {
     label: "Search dataset titles and descriptions",
     resumedSearch: "You can return to an earlier search.",
-    turnResultMissing: "The results are no longer here. Please search again.",
     siteDescription: `Search ${site} datasets.`,
     linkCopied: "Link copied. It contains the words you searched for.",
     examples: ["water quality"],

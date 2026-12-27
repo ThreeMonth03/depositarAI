@@ -160,7 +160,7 @@ export function useConversation() {
   function extend(
     previous: OpenSession,
     expiresAt: number,
-    extensions: number,
+    extensions?: number,
   ) {
     if (open.current !== previous) return;
     setOpened({ ...previous, expiresAt, extensions });

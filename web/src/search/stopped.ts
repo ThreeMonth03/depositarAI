@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 
 import type { Session } from "../api/endpoints";
 import type { TurnReconciliation } from "../api/turn";
-import { readTurnReply, turnLookup } from "../api/turn";
+import { readTurnReply } from "../api/turn";
 import type { Attempt } from "./attempt";
 
 /** A read can run beside a reset. The reset wins as soon as it begins. */
@@ -49,7 +49,7 @@ export function useStoppedReply(
 
   async function check() {
     const session = current();
-    if (!attempt?.submission || !session || pending.current) return;
+    if (!attempt?.lookup || !session || pending.current) return;
     const controller = new AbortController();
     pending.current = controller;
     setChecking(attempt);
@@ -58,7 +58,7 @@ export function useStoppedReply(
     try {
       const reply = await readTurnReply(
         session.token,
-        turnLookup(attempt.submission, attempt.recoveryAttempts),
+        attempt.lookup,
         isCurrent,
         controller.signal,
       );

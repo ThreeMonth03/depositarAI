@@ -67,7 +67,11 @@ def _session_fields(reply: dict[str, Any], request: Request | None):
         return
     reply.pop("extensions", None)
     if "resume" in reply:
-        reply["resume"].pop("extensions", None)
+        # Older pages require a saved search in every resume.
+        if not reply["resume"]["searches"]:
+            del reply["resume"]
+        else:
+            reply["resume"].pop("extensions", None)
 
 
 def public_reply(

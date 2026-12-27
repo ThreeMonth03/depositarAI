@@ -2631,7 +2631,6 @@
             "$ref": "#/$defs/PublicSavedSearch"
           },
           "maxItems": 5,
-          "minItems": 1,
           "title": "Searches",
           "type": "array"
         }

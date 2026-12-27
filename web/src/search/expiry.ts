@@ -66,13 +66,13 @@ function canExtend(opened: Opened, allowed: boolean, waiting?: Opened) {
   );
 }
 
-/** All turns share one deadline. Only an acknowledged extension changes it. */
+/** All turns share one deadline. A visible tab checks it once when due. */
 export function useSearchExpiry(
   history: History,
   reloading: boolean,
   allowed: boolean,
   expire: () => void,
-  extending: (count?: number) => void,
+  check: () => void,
 ): ExpiryWarning | undefined {
   const { opened } = history.conversation;
   const pending = useRef<{ opened: Opened; until: number } | null>(null);
@@ -83,7 +83,7 @@ export function useSearchExpiry(
   const deadline = reloading ? undefined : opened?.expiresAt;
   const [warnedAt, setWarnedAt] = useState<number>();
   const onExpiry = useEffectEvent((due: Opened) => {
-    if (history.current() === due) expire();
+    if (history.current() === due) check();
   });
 
   function start(current: Opened) {
@@ -91,7 +91,7 @@ export function useSearchExpiry(
       return;
 
     if (history.expired()) {
-      expire();
+      check();
       return;
     }
     void keep(current);
@@ -102,24 +102,22 @@ export function useSearchExpiry(
     const signal = AbortSignal.timeout(waitMs);
     const requestInFlight = { opened: current, until };
     pending.current = requestInFlight;
-    extending(current.extensions);
     setWaiting(current);
     setFailed(undefined);
     setRefused(undefined);
     try {
       const { expiresAt, count } = await extend(current, signal);
       if (history.current() !== current) return;
-      if (Date.now() >= until) expire();
+      if (Date.now() >= until) check();
       else {
         history.extend(current, expiresAt, count);
-        extending();
         setExtended(history.current() ?? undefined);
       }
     } catch (error) {
       if (history.current() !== current) return;
-      if (searchEnded(error) || history.expired()) expire();
+      if (searchEnded(error)) expire();
+      else if (history.expired()) check();
       else if (atCapacity(error)) {
-        extending();
         setRefused(current);
       } else setFailed(current);
     } finally {
@@ -137,6 +135,7 @@ export function useSearchExpiry(
 
     const schedule = () => {
       clearTimeout(timer);
+      if (document.hidden) return;
       const remaining = deadline - Date.now();
       if (remaining <= 0) {
         // A last-second click can be accepted before its reply gets back.
@@ -156,20 +155,14 @@ export function useSearchExpiry(
       timer = setTimeout(schedule, warned ? remaining : remaining - warningMs);
     };
 
-    // A page that is being left keeps its search, so that a reload can say
-    // why it has ended.
-    const onVisibility = () => {
-      if (!document.hidden) schedule();
-    };
-
     // A sleeping computer advances the wall clock without running timers.
     schedule();
-    document.addEventListener("visibilitychange", onVisibility);
+    document.addEventListener("visibilitychange", schedule);
     window.addEventListener("pageshow", schedule);
     window.addEventListener("focus", schedule);
     return () => {
       clearTimeout(timer);
-      document.removeEventListener("visibilitychange", onVisibility);
+      document.removeEventListener("visibilitychange", schedule);
       window.removeEventListener("pageshow", schedule);
       window.removeEventListener("focus", schedule);
     };

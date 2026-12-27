@@ -5019,15 +5019,6 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 														message: "must NOT have more than 5 items"
 													}];
 													return false;
-												} else if (data4.length < 1) {
-													validate102.errors = [{
-														instancePath: instancePath + "/searches",
-														schemaPath: "#/properties/searches/minItems",
-														keyword: "minItems",
-														params: { limit: 1 },
-														message: "must NOT have fewer than 1 items"
-													}];
-													return false;
 												} else {
 													const len0 = data4.length;
 													for (let i0 = 0; i0 < len0; i0++) {

@@ -16,18 +16,16 @@ const key = "depositar.search";
 type Handle = {
   token: string;
   expiresAt: number;
-  extending?: number;
   lookup?: TurnLookup;
   summary?: "auto" | "manual" | "offered";
 };
 
-// A PATCH may have committed just before the tab left. Allow a read
-// through the possible extra period, never extra time for a new turn.
-export function reloadUntil(saved: Handle) {
-  return (
-    saved.expiresAt +
-    (saved.extending === undefined ? 0 : limits.searchMinutes * 60_000)
-  );
+const lifetime = limits.searchMinutes * 60_000;
+
+// A copy of this tab may have extended the search. Only a read is
+// allowed during that extra period.
+export function checkUntil(expiresAt: number) {
+  return expiresAt + lifetime;
 }
 
 function isReload() {
@@ -50,9 +48,8 @@ export function rememberForReload(saved?: Handle) {
     const fields = lookup
       ? [handle, lookup.version, lookup.topK, lookup.ids.join(",")]
       : [handle];
+    if (lookup?.protectedAttempt) fields.push("v2");
     if (lookup && summary) fields.push(summary);
-    if (saved.extending !== undefined)
-      fields.push("+" + String(saved.extending));
     sessionStorage.setItem(key, fields.join(":"));
   } catch {
     // The search still works in memory when the browser blocks storage.
@@ -60,6 +57,8 @@ export function rememberForReload(saved?: Handle) {
 }
 
 function parseLookup(parts: string[]): TurnLookup | undefined {
+  const protectedAttempt = parts.at(-1) === "v2";
+  if (protectedAttempt) parts.pop();
   if (parts.length !== 3) return undefined;
   const [version, topK, attempts] = parts;
   const ids = attempts.split(",");
@@ -67,26 +66,33 @@ function parseLookup(parts: string[]): TurnLookup | undefined {
   if (!isResultLimit(topK)) return undefined;
   if (ids.length > limits.lookupAttempts) return undefined;
   if (!ids.every((id) => /^[0-9a-f]{32}$/.test(id))) return undefined;
-  return { version: Number(version), topK: Number(topK), ids };
+  return {
+    version: Number(version),
+    topK: Number(topK),
+    ids,
+    ...(protectedAttempt ? { protectedAttempt } : {}),
+  };
 }
 
 function parseAttempt(
   parts: string[],
-): Pick<Handle, "summary" | "lookup" | "extending"> | undefined {
-  const extending = /^\+[0-9]+$/.test(String(parts.at(-1)))
+): Pick<Handle, "summary" | "lookup"> | undefined {
+  // Remove after 2027-03-31: older tabs saved an outstanding PATCH count.
+  const oldCount = /^\+[0-9]+$/.test(String(parts.at(-1)))
     ? Number(parts.pop())
     : undefined;
-  if (extending !== undefined && extending >= limits.searchExtensions)
+  if (oldCount !== undefined && oldCount >= limits.searchExtensions)
     return undefined;
-  if (!parts.length) return { extending };
-  const flag = parts[3];
+  if (!parts.length) return {};
+  const flag = parts.at(-1);
   const summary =
     flag === "auto" || flag === "manual" || flag === "offered"
       ? flag
       : undefined;
-  const lookup = parseLookup(summary ? parts.slice(0, -1) : parts);
+  if (summary) parts.pop();
+  const lookup = parseLookup(parts);
   if (!lookup) return undefined;
-  return { lookup, summary, extending };
+  return { lookup, summary };
 }
 
 /** The two-field format still restores searches saved by an older page. */
@@ -95,23 +101,23 @@ function takeStored(): Handle | undefined {
   if (!stored) return undefined;
   const [expires, token, ...parts] = stored.split(":");
   const expiresAt = Number(expires);
-  const remaining = expiresAt - Date.now();
+  const now = Date.now();
+  const remaining = expiresAt - now;
   const attempt = parseAttempt(parts);
   const saved = { token, expiresAt, ...attempt };
   const isOurs =
     token &&
     Number.isSafeInteger(expiresAt) &&
-    remaining <= limits.searchMinutes * 60_000 + warningMs &&
+    remaining <= lifetime + warningMs &&
+    checkUntil(expiresAt) > now &&
     attempt;
-  if (!isOurs || reloadUntil(saved) <= Date.now())
-    sessionStorage.removeItem(key);
+  if (!isOurs || remaining <= 0) sessionStorage.removeItem(key);
   return isOurs ? saved : undefined;
 }
 
 export function readReload(returning = false): Handle | undefined {
   try {
     const saved = takeStored();
-    // The page says that an expired search is no longer kept.
     if (location.pathname === "/" && (returning || isReload())) return saved;
   } catch {
     // No session can be resumed without the tab's handle.
@@ -133,7 +139,7 @@ async function recoverReply(saved: Handle, signal: AbortSignal) {
     return await readTurnReply(
       saved.token,
       saved.lookup,
-      () => !signal.aborted && Date.now() < saved.expiresAt,
+      () => !signal.aborted && Date.now() < checkUntil(saved.expiresAt),
       signal,
     );
   } catch (error) {
@@ -163,10 +169,17 @@ function restoredReply(
 }
 
 async function readStatus(token: string, signal: AbortSignal) {
+  const started = Date.now();
   const value = await requestSession(signal, undefined, token);
   if (!isPublicSessionStatus(value) || !value.trace || value.status)
     throw new Error("invalid_session_response");
-  return { resume: value.resume, trace: value.trace };
+  const { resume, trace } = value;
+  if (!resume) return { trace };
+  checkVersions(resume);
+  const remaining = Math.floor(resume.expires_in * 1000);
+  if (remaining > lifetime + warningMs)
+    throw new Error("invalid_session_response");
+  return { resume, trace, expiresAt: started + remaining };
 }
 
 function checkVersions({ searches, version, max_turns }: PublicResume) {
@@ -184,28 +197,29 @@ function checkVersions({ searches, version, max_turns }: PublicResume) {
 function restoreSession(
   { token, expiresAt, lookup, summary }: Handle,
   sent: TurnReconciliation | undefined,
-  started: number,
-  { resume, trace }: Awaited<ReturnType<typeof readStatus>>,
+  {
+    resume,
+    trace,
+    expiresAt: deadline,
+  }: Awaited<ReturnType<typeof readStatus>>,
 ) {
-  // A first text reply can advance the session without creating a search.
+  // An older server sends only trace for a first text reply.
+  // It cannot grant time beyond the original deadline.
   const status = resume ?? {
     searches: [],
     version: lookup?.version ?? 0,
     max_turns: limits.searchQuestions,
-    expires_in: (expiresAt - started) / 1000,
+    expires_in: (expiresAt - Date.now()) / 1000,
   };
-  checkVersions(status);
   const { searches, extensions, ...settings } = status;
   const session: Session = { ...settings, token, trace };
   const recovered = restoredReply(lookup, sent, session, !!resume) ?? {
     reply: undefined,
     summaryOnRequest: false,
   };
+
   if (!resume && !recovered.reply) return null;
   if (recovered.reply) session.version = recovered.reply.version;
-  const deadline = resume
-    ? started + Math.floor(session.expires_in * 1000)
-    : expiresAt;
   const earlier = searches.filter(
     (item) => item.version !== recovered.reply?.version,
   );
@@ -213,7 +227,8 @@ function restoreSession(
     session,
     searches: earlier,
     extensions,
-    expiresAt: deadline,
+    expiresAt: deadline ?? expiresAt,
+    sent,
     topK: lookup?.topK,
     summary,
     ...recovered,
@@ -221,19 +236,18 @@ function restoreSession(
 }
 
 export async function resumeSearch(saved: Handle, signal: AbortSignal) {
-  let { expiresAt } = saved;
-  if (saved.extending !== undefined) {
-    const started = Date.now();
-    const { resume } = await readStatus(saved.token, signal);
-    if (resume && (resume.extensions ?? 0) > saved.extending)
-      expiresAt = started + Math.floor(resume.expires_in * 1000);
-    if (expiresAt <= Date.now()) return null;
-  }
-  const sent = await recoverReply({ ...saved, expiresAt }, signal);
+  const until = checkUntil(saved.expiresAt);
+  if (until <= Date.now()) return null;
+  const sent = await recoverReply(saved, signal);
   signal.throwIfAborted();
-  if (sent === null || expiresAt <= Date.now()) return null;
-  const started = Date.now();
-  // The question may have been answered since the first look.
+  if (sent === null || until <= Date.now()) return null;
+  // A turn or an extension can commit during the lookup.
   const status = await readStatus(saved.token, signal);
-  return restoreSession({ ...saved, expiresAt }, sent, started, status);
+  signal.throwIfAborted();
+  if (
+    until <= Date.now() ||
+    (status.expiresAt ?? saved.expiresAt) <= Date.now()
+  )
+    return null;
+  return restoreSession(saved, sent, status);
 }

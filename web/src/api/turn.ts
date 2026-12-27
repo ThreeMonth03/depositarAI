@@ -28,6 +28,7 @@ import {
   isPublicEntryMaintenance,
   isRecord,
   isSessionChanged,
+  UnconfirmedTurn,
 } from "./errors";
 import { currentPage, fetchApi, REQUEST_TIMEOUT_MS, requestId } from "./http";
 
@@ -74,7 +75,7 @@ type UncommittedTurn = {
   uncommitted: true;
   requestId?: string;
   neverAdmitted?: boolean;
-  recoveryAttempt?: string;
+  unknown?: true;
   trace?: TraceStatus;
 };
 export type TurnReconciliation =
@@ -217,7 +218,6 @@ function failedLookup(reply: unknown): UncommittedTurn | undefined {
 async function readReconciliation(
   response: Response,
   version: number,
-  attempt: string,
   protectedAttempt: boolean,
 ): Promise<TurnReconciliation> {
   if (response.status === 204) {
@@ -228,12 +228,12 @@ async function readReconciliation(
     return {
       uncommitted: true,
       neverAdmitted,
-      recoveryAttempt: neverAdmitted ? undefined : attempt,
+      ...(neverAdmitted ? {} : { unknown: true }),
     };
   }
   const turn = await readTurn(response);
   const failed = failedLookup(turn.reply);
-  if (failed) return failed;
+  if (failed) return { ...failed, requestId: turn.requestId };
   if (isPublicCommittedTurn(turn.reply)) {
     if (turn.reply.version !== version + 1)
       throw new InvalidTurnResponse(turn.requestId);
@@ -289,7 +289,7 @@ function throwLookupFailure(error: unknown, cause: unknown): never {
       error.code === "session_store_unavailable")
   )
     throw error;
-  throw new Error("turn_reconciliation_failed", { cause });
+  throw new UnconfirmedTurn(cause);
 }
 
 const SWITCH_RETRY_BUDGET_MS = 10_000;
@@ -298,7 +298,7 @@ const SWITCH_RETRY_MAX_MS = 2_000;
 const TURN_LOOKUP_TIMEOUT_MS = 10_000;
 const REPLY_WAIT_BUDGET_MS = limits.replyMinutes * 60_000;
 const REPLY_WAIT_MAX_SECONDS = 5;
-export const MAX_LOOKUP_ATTEMPTS = limits.lookupAttempts;
+const MAX_LOOKUP_ATTEMPTS = limits.lookupAttempts;
 
 async function reconcileWhileBusy(
   reconcile: ReconcileTurn,
@@ -499,7 +499,6 @@ async function lookupTurn(
       signal,
     ),
     version,
-    ids[0],
     protectedAttempt,
   );
 }
@@ -508,27 +507,37 @@ export type TurnLookup = {
   version: number;
   ids: string[];
   topK: number;
+  protectedAttempt?: boolean;
 };
 
-export function turnLookup(
+function turnLookup(
   submission: TurnSubmission,
   prior: readonly string[],
+  protectedAttempt: boolean,
 ): TurnLookup {
   const { version, attempt, top_k: topK } = submission;
   const earlier = prior.slice(1 - MAX_LOOKUP_ATTEMPTS);
   const ids = [...new Set([attempt, ...earlier])];
-  return { version, ids, topK };
+  return { version, ids, topK, protectedAttempt };
 }
 
 /** A stopped or reloaded turn can only read its reply. */
 export function readTurnReply(
   token: string,
-  { version, ids }: TurnLookup,
+  { version, ids, protectedAttempt }: TurnLookup,
   isCurrent: () => boolean,
   signal: AbortSignal,
 ) {
   return awaitReply(
-    (timeout) => lookupTurn(token, version, ids, timeout, false, signal),
+    (timeout) =>
+      lookupTurn(
+        token,
+        version,
+        ids,
+        timeout,
+        !!protectedAttempt && ids.length === 1,
+        signal,
+      ),
     isCurrent,
     () => {},
     undefined,
@@ -557,7 +566,7 @@ export async function sendTurn(
   // The website can prove for a protected attempt that it never arrived.
   let protectedAttempt = mayResend;
   const send = async (protect: boolean) => {
-    beforePost?.(turnLookup(submission, recoveryAttempts));
+    beforePost?.(turnLookup(submission, recoveryAttempts, protect));
     return readTurn(
       await fetchApi(
         "/api/turn",

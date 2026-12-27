@@ -159,6 +159,22 @@ async def change_session(
     )
 
 
+def _resume(session: Session, sessions: Sessions):
+    remaining = session.expires - sessions.clock()
+    if remaining <= 0:
+        raise SessionError(410, "session_expired")
+    return {
+        "extensions": session.extensions,
+        "version": session.version,
+        "expires_in": remaining,
+        "max_turns": sessions.max_turns,
+        "searches": [
+            {"version": saved.version, "state": saved.state.model_dump()}
+            for saved in session.history
+        ],
+    }
+
+
 async def session_status(
     request: Request,
     sessions: Sessions,
@@ -170,21 +186,8 @@ async def session_status(
     if header is None:
         session = await sessions.read(token, owner)
         data = {"trace": trace.status(session)}
-        remaining = session.expires - sessions.clock()
-        if session.history and remaining > 0:
-            data["resume"] = {
-                "extensions": session.extensions,
-                "version": session.version,
-                "expires_in": remaining,
-                "max_turns": sessions.max_turns,
-                "searches": [
-                    {
-                        "version": saved.version,
-                        "state": saved.state.model_dump(),
-                    }
-                    for saved in session.history
-                ],
-            }
+        if session.version:
+            data["resume"] = _resume(session, sessions)
         return Response(data)
     version, attempts = _lookup_attempts(header)
     session, status, reply = await sessions.reconcile(

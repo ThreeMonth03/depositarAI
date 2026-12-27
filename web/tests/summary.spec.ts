@@ -352,7 +352,7 @@ for (const manual of [false, true]) {
     const handle = await page.evaluate(() =>
       sessionStorage.getItem("depositar.search"),
     );
-    expect(handle).toContain(manual ? ":offered:+0" : ":offered");
+    expect(handle).toMatch(/:offered$/);
     if (!manual)
       expect(Number(handle?.split(":")[0])).toBeGreaterThan(
         time.getTime() + 3000_000,

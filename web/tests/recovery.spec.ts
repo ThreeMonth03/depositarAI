@@ -565,3 +565,31 @@ test("a restored page can search before the old turn finishes", async ({
     release();
   }
 });
+
+test("a 204 without proof offers another read, never another POST", async ({
+  page,
+}) => {
+  const calls: string[] = [];
+  await page.route("**/api/session", (route) => {
+    if (route.request().method() !== "GET") return route.continue();
+    calls.push("GET");
+    return route.fulfill({ status: 204 });
+  });
+  await page.route("**/api/turn", (route) => {
+    calls.push("POST");
+    expect(route.request().headers()["x-search-turn"]).toMatch(/^v2:/);
+    return route.abort("connectionreset");
+  });
+  await page.goto("/");
+  const box = page.getByRole("textbox", { name: "搜尋或追問" });
+  await box.fill("氣候資料");
+  await box.press("Enter");
+  await expect(activeAlert(page)).toContainText(
+    "無法確認你的問題是否已獲得回答",
+  );
+  const check = page.getByRole("button", { name: "查看搜尋結果" });
+  await check.click();
+  await expect(check).toBeEnabled();
+  await expect(box).toHaveValue("氣候資料");
+  expect(calls).toEqual(["POST", "GET", "GET"]);
+});

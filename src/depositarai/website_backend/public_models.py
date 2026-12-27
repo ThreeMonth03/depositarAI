@@ -626,9 +626,7 @@ class PublicResume(PublicModel):
     version: int = Field(ge=1, le=MAX_QUESTIONS)
     expires_in: float = Field(gt=0)
     max_turns: int = Field(ge=1, le=MAX_QUESTIONS)
-    searches: list[PublicSavedSearch] = Field(
-        min_length=1, max_length=MAX_SAVED_SEARCHES
-    )
+    searches: list[PublicSavedSearch] = Field(max_length=MAX_SAVED_SEARCHES)
 
 
 class PublicExtensionReply(PublicModel):

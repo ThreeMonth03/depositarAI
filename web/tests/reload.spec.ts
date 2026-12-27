@@ -75,6 +75,7 @@ test("each POST saves only the current lookup before fetch", async () => {
       lookup: {
         version: 0,
         topK: 10,
+        protectedAttempt: true,
         ids: [header.split(":").at(-1), "b".repeat(32)],
       },
     });
@@ -112,7 +113,7 @@ test("each POST saves only the current lookup before fetch", async () => {
   }
 });
 
-for (const outcome of ["reply", "missing", "failed", "absent"]) {
+for (const outcome of ["reply", "missing", "failed", "absent", "unadmitted"]) {
   test(`reload reads the first attempt by GET: ${outcome}`, async () => {
     const original = globalThis.fetch;
     const calls: string[] = [];
@@ -138,7 +139,11 @@ for (const outcome of ["reply", "missing", "failed", "absent"]) {
             searches: [{ version: 1, state: answer.result.state }],
           },
         });
-      if (outcome === "absent") return new Response(null, { status: 204 });
+      if (outcome === "absent" || outcome === "unadmitted")
+        return new Response(null, {
+          status: 204,
+          headers: { "X-Search-Turn-Status": "not_admitted" },
+        });
       if (outcome === "failed") return Response.json({ status: "failed" });
       if (outcome === "missing")
         return Response.json({ status: "committed", version: 1 });
@@ -149,12 +154,21 @@ for (const outcome of ["reply", "missing", "failed", "absent"]) {
         {
           token: "session",
           expiresAt: Date.now() + 60000,
-          lookup: { version: 0, ids: [id], topK: 10 },
+          lookup: {
+            version: 0,
+            ids: [id],
+            topK: 10,
+            protectedAttempt: outcome === "unadmitted",
+          },
         },
         new AbortController().signal,
       );
       expect(calls).toEqual([`GET 0:${id}`, "GET status"]);
       expect(saved?.session.version).toBe(1);
+      if (outcome === "unadmitted" || outcome === "absent")
+        expect(saved?.sent).toMatchObject({
+          neverAdmitted: outcome === "unadmitted",
+        });
       expect(saved?.extensions).toBe(outcome === "reply" ? 3 : undefined);
       expect(saved?.reply?.result).toEqual(
         outcome === "reply" ? answer.result : undefined,
@@ -165,8 +179,8 @@ for (const outcome of ["reply", "missing", "failed", "absent"]) {
   });
 }
 
-for (const source of ["another tab", "lost reply", "refusal"]) {
-  test(`the server settles a saved extension after ${source}`, async () => {
+for (const age of [0, 120_000, 600_000, 1_800_000]) {
+  test(`a copied handle after ${String(age)} ms`, async () => {
     const original = globalThis.fetch;
     const clock = Date.now;
     const now = clock();
@@ -183,40 +197,85 @@ for (const source of ["another tab", "lost reply", "refusal"]) {
       configurable: true,
       value: { pathname: "/" },
     });
-    const granted = source !== "refusal";
-    const expiresAt = now + (source === "another tab" ? 1000 : -1000);
-    const handle = {
-      token: "session",
-      expiresAt,
-      extending: source === "another tab" ? undefined : 0,
-    };
+    const calls: string[] = [];
     Date.now = () => now;
-    globalThis.fetch = async () => {
-      const expires_in = (now + 1799_000 - Date.now()) / 1000;
+    globalThis.fetch = async (_url, init) => {
+      calls.push(init!.method!);
       Date.now = () => now + 3500;
       return Response.json({
         trace,
         resume: {
           version: 1,
-          extensions: granted ? 1 : 0,
-          expires_in,
+          extensions: 1,
+          expires_in: 1700,
           max_turns: 20,
           searches: [{ version: 1, state: results().state }],
         },
       });
     };
     try {
+      const handle = { token: "session", expiresAt: now - age };
       rememberForReload(handle);
       const saved = readReload(true);
+      expect(stored.size).toBe(0);
+      if (age === 1_800_000) {
+        expect(saved).toBeUndefined();
+        return;
+      }
       expect(saved).toEqual(handle);
       const restored = await resumeSearch(saved!, new AbortController().signal);
-      expect(restored?.expiresAt).toBe(granted ? now + 1799_000 : undefined);
-      expect(restored?.extensions).toBe(granted ? 1 : undefined);
+      expect(calls).toEqual(["GET"]);
+      expect(restored?.expiresAt).toBe(now + 1700_000);
+      expect(restored?.extensions).toBe(1);
     } finally {
       Date.now = clock;
       globalThis.fetch = original;
       Reflect.deleteProperty(globalThis, "sessionStorage");
       Reflect.deleteProperty(globalThis, "location");
+    }
+  });
+}
+
+for (const outcome of ["expired", "invalid", "elapsed"]) {
+  test(`a stale handle gets no time from an ${outcome} status`, async () => {
+    const original = globalThis.fetch;
+    const clock = Date.now;
+    const now = clock();
+    const calls: string[] = [];
+    Date.now = () => now;
+    globalThis.fetch = async (_url, init) => {
+      calls.push(init!.method!);
+      if (outcome === "expired")
+        return Response.json(
+          { error: { code: "session_expired" } },
+          { status: 410 },
+        );
+      Date.now = () => now + 2000;
+      return Response.json({
+        trace,
+        resume: {
+          version: 1,
+          extensions: 1,
+          max_turns: 20,
+          searches: [],
+          expires_in: outcome === "invalid" ? 2000 : 1,
+        },
+      });
+    };
+    try {
+      const read = resumeSearch(
+        { token: "session", expiresAt: now - 1000 },
+        new AbortController().signal,
+      );
+      if (outcome === "expired")
+        await expect(read).rejects.toMatchObject({ status: 410 });
+      else if (outcome === "invalid")
+        await expect(read).rejects.toThrow("invalid_session_response");
+      else expect(await read).toBeNull();
+      expect(calls).toEqual(["GET"]);
+    } finally {
+      Date.now = clock;
+      globalThis.fetch = original;
     }
   });
 }
@@ -325,40 +384,38 @@ test("a busy worker gets only reads until it returns the reply", async () => {
   }
 });
 
-for (const extending of [undefined, 0])
-  test(`a first text reply needs no saved search (${String(extending)})`, async () => {
-    const original = globalThis.fetch;
-    const answer = {
-      version: 1,
-      context_used: { reference_date: "2026-12-25", timezone: "UTC" },
-      result: { ...results(), search: null, message: { text: "No data" } },
-      trace,
-    };
-    const expiresAt = Date.now() + 60000;
-    globalThis.fetch = async (_url, init) => {
-      expect(init?.method).toBe("GET");
-      return Response.json(
-        new Headers(init?.headers).has("X-Search-Turn") ? answer : { trace },
-      );
-    };
-    try {
-      const saved = await resumeSearch(
-        {
-          token: "session",
-          expiresAt,
-          extending,
-          lookup: { version: 0, ids: ["a".repeat(32)], topK: 10 },
-        },
-        new AbortController().signal,
-      );
-      expect(saved?.reply?.result.message).toEqual(answer.result.message);
-      expect(saved?.searches).toEqual([]);
-      expect(saved?.session.version).toBe(1);
-      expect(saved?.expiresAt).toBe(expiresAt);
-    } finally {
-      globalThis.fetch = original;
-    }
-  });
+test("an older server returns a first text reply", async () => {
+  const original = globalThis.fetch;
+  const answer = {
+    version: 1,
+    context_used: { reference_date: "2026-12-25", timezone: "UTC" },
+    result: { ...results(), search: null, message: { text: "No data" } },
+    trace,
+  };
+  const expiresAt = Date.now() + 60000;
+  globalThis.fetch = async (_url, init) => {
+    expect(init?.method).toBe("GET");
+    return Response.json(
+      new Headers(init?.headers).has("X-Search-Turn") ? answer : { trace },
+    );
+  };
+  try {
+    const saved = await resumeSearch(
+      {
+        token: "session",
+        expiresAt,
+        lookup: { version: 0, ids: ["a".repeat(32)], topK: 10 },
+      },
+      new AbortController().signal,
+    );
+    expect(saved?.reply?.result.message).toEqual(answer.result.message);
+    expect(saved?.searches).toEqual([]);
+    expect(saved?.session.version).toBe(1);
+    expect(saved?.expiresAt).toBe(expiresAt);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
 
 test("a later reply replaces just its own saved search", async () => {
   const original = globalThis.fetch;
@@ -398,36 +455,68 @@ test("a later reply replaces just its own saved search", async () => {
   }
 });
 
-test("a turn that ends between two looks counts as the newest", async () => {
-  const original = globalThis.fetch;
-  const { state } = results();
-  let version = 1;
-  globalThis.fetch = async (_url, init) => {
-    if (new Headers(init?.headers).has("X-Search-Turn")) {
-      version = 2;
-      return Response.json({ status: "committed", version });
-    }
-    const searches = [{ version: 1, state }];
-    return Response.json({
-      trace,
-      resume: { version, expires_in: 1200, max_turns: 20, searches },
+for (const order of ["before", "between", "after"]) {
+  for (const suffix of ["", ":+0"]) {
+    test(`commit ${order} the reads with suffix "${suffix}"`, async () => {
+      const original = globalThis.fetch;
+      const now = Date.now();
+      const { state } = results();
+      const id = "a".repeat(32);
+      const key = "depositar.search";
+      const stored = new Map([
+        [key, `${now - 1000}:session:1:10:${id}${suffix}`],
+      ]);
+      Object.defineProperty(globalThis, "sessionStorage", {
+        configurable: true,
+        value: {
+          getItem: () => stored.get(key),
+          removeItem: () => stored.delete(key),
+        },
+      });
+      Object.defineProperty(globalThis, "location", {
+        configurable: true,
+        value: { pathname: "/" },
+      });
+      const calls: string[] = [];
+      let version = order === "before" ? 2 : 1;
+      globalThis.fetch = async (_url, init) => {
+        expect(init?.method).toBe("GET");
+        if (new Headers(init?.headers).has("X-Search-Turn")) {
+          calls.push("lookup");
+          if (version === 2)
+            return Response.json({ status: "committed", version });
+          if (order === "between") version++;
+          return new Response(null, { status: 204 });
+        }
+        calls.push("status");
+        const searches = [{ version: 1, state }];
+        const resume = {
+          version,
+          extensions: 1,
+          expires_in: 1200,
+          max_turns: 20,
+          searches,
+        };
+        version = 2;
+        return Response.json({ trace, resume });
+      };
+      try {
+        const handle = readReload(true);
+        expect(handle?.lookup?.ids).toEqual([id]);
+        const { signal } = new AbortController();
+        const saved = await resumeSearch(handle!, signal);
+        expect(calls).toEqual(["lookup", "status"]);
+        expect(saved?.session.version).toBe(order === "after" ? 1 : 2);
+        expect(saved?.extensions).toBe(1);
+        expect(saved?.searches).toEqual([{ version: 1, state }]);
+      } finally {
+        globalThis.fetch = original;
+        Reflect.deleteProperty(globalThis, "sessionStorage");
+        Reflect.deleteProperty(globalThis, "location");
+      }
     });
-  };
-  try {
-    const saved = await resumeSearch(
-      {
-        token: "session",
-        expiresAt: Date.now() + 60000,
-        extending: 0,
-        lookup: { version: 1, ids: ["a".repeat(32)], topK: 10 },
-      },
-      new AbortController().signal,
-    );
-    expect(saved?.session.version).toBe(2);
-  } finally {
-    globalThis.fetch = original;
   }
-});
+}
 
 for (const flag of ["manual", "auto", "offered"] as const) {
   test(`reload retains the ${flag} summary flag with the turn lookup`, () => {
@@ -542,6 +631,48 @@ async function reloadHistory(page: Page, lookup: string) {
   }, lookup);
   await page.reload();
 }
+
+test("a stale copy asks once and keeps the draft typed during reload", async ({
+  page,
+}) => {
+  await fixture(page, (route) => route.abort());
+  const gate = Promise.withResolvers<void>();
+  const reads: string[] = [];
+  await page.route("**/api/session", async (route) => {
+    reads.push(route.request().method());
+    await gate.promise;
+    return route.fulfill({
+      json: {
+        trace,
+        resume: {
+          version: 1,
+          expires_in: 1700,
+          extensions: 1,
+          max_turns: 20,
+          searches: [{ version: 1, state: results().state }],
+        },
+      },
+    });
+  });
+  await page.goto("/?lang=en");
+  await page.evaluate(() => {
+    const expires = String(Date.now() - 120_000);
+    sessionStorage.setItem("depositar.search", expires + ":session");
+  });
+  await page.reload();
+  await expect.poll(() => reads.length).toBe(1);
+  const box = page.getByRole("search").getByRole("textbox");
+  await box.fill("Birds in 2024");
+  gate.resolve();
+  await expect(
+    page.getByRole("button", { name: /Search again/ }),
+  ).toBeVisible();
+  await expect(box).toHaveValue("Birds in 2024");
+  expect(
+    await page.evaluate(() => sessionStorage.getItem("depositar.search")),
+  ).toBeNull();
+  expect(reads).toEqual(["GET"]);
+});
 
 test("earlier searches alone can be extended after reload", async ({
   page,

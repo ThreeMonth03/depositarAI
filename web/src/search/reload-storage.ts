@@ -32,22 +32,6 @@ export function useReloadStorage(
     saveHandle({ ...handle, lookup });
   }
 
-  function extending(count?: number) {
-    const current = history.current();
-    if (!current) return;
-    const { session, expiresAt } = current;
-    saveHandle({
-      ...pending.current,
-      token: session.token,
-      expiresAt,
-      extending: count,
-    });
-  }
-
-  function restored() {
-    if (pending.current?.extending !== undefined) extending();
-  }
-
   function returning() {
     const saved = leaving.current ? readReload(true) : undefined;
     leaving.current = false;
@@ -86,9 +70,9 @@ export function useReloadStorage(
 
   const save = useEffectEvent((away: boolean) => {
     if (leaving.current && work.current()?.kind === "resume") work.cancel();
-    if (!away && !keepLookup && pending.current?.extending === undefined)
-      pending.current = undefined;
-    if (pending.current) saveLookup(pending.current);
+    if (!away && !keepLookup) pending.current = undefined;
+    if (!away && reload && reload.expiresAt <= Date.now()) rememberForReload();
+    else if (pending.current) saveLookup(pending.current);
     else saveHistory(away);
   });
 
@@ -116,5 +100,5 @@ export function useReloadStorage(
     };
   }, []);
 
-  return { clear: saveHandle, beforePost, returning, extending, restored };
+  return { clear: saveHandle, beforePost, returning };
 }
