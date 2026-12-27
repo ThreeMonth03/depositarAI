@@ -120,8 +120,9 @@ test("a text link reveals a file inside a folded duplicate", async ({
     "hidden",
     "until-found",
   );
+  // A hyphen has a meaning of its own in a text fragment.
   await page.evaluate(() => {
-    location.hash = "#:~:text=reservoir-readings.csv";
+    location.hash = "#:~:text=reservoir%2Dreadings.csv";
   });
   await expect(file).toBeInViewport();
   await expect(list.locator(".more-results-toggle")).toHaveAttribute(
@@ -156,7 +157,7 @@ test("a file match opens an earlier list and restores its navigation", async ({
   await expect(file).toHaveCount(1);
   await expect(earlier).not.toHaveAttribute("open");
   await page.evaluate(() => {
-    location.hash = "#:~:text=historical-samples.csv";
+    location.hash = "#:~:text=historical%2Dsamples.csv";
   });
   await expect(file).toBeInViewport();
   await expect(earlier).toHaveAttribute("open", "");

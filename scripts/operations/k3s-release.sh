@@ -11,11 +11,6 @@ guard() { # Refuse to fill a disk from which the kubelet would delete images.
     guard "$K3S_IMAGE_STORE" "$@"
 }
 
-explain() { # Stop with advice from what Helm says, without printing a setting.
-  python3 -B -m depositarai.operations.deployment.release.helm_errors "$@" < "$work/error"
-  exit 1
-}
-
 preflight=(python3 -B -m depositarai.operations.deployment.release.preflight)
 transaction=(python3 -B -m depositarai.operations.deployment.release.run)
 settings=(python3 -B -m depositarai.operations.deployment.release.settings)

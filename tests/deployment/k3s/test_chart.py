@@ -1044,31 +1044,35 @@ class HelmTests(unittest.TestCase):
                     output,
                 )
 
+    def check_owners(self, definitions, field, default, path):
+        children = schema_properties(field, definitions)
+        # A value without an owner is for the operator of the site.
+        self.assertIn(
+            field.get("x-owner", "install"),
+            {"install", "release", "frontMachine", "command", "retired"},
+            path,
+        )
+        for child in field.get("patternProperties", {}).values():
+            self.check_owners(definitions, child, {}, path)
+        if not children:
+            return
+        if default is None and "anyOf" in field:
+            default = {}
+        self.assertLessEqual(set(default), set(children), path)
+        for name, child in children.items():
+            if child is not False:
+                self.check_owners(
+                    definitions, child, default.get(name, {}), f"{path}.{name}"
+                )
+
     def test_the_schema_names_every_value_and_known_owners(self):
         schema = json.loads((CHART / "values.schema.json").read_text())
         values = yaml.safe_load((CHART / "values.yaml").read_text())
-        # A value without an owner is for the operator of the site.
-        owners = {"install", "release", "frontMachine", "command", "retired"}
-
-        def check(field, default, path):
-            children = schema_properties(field, schema["definitions"])
-            if "x-owner" in field:
-                self.assertIn(field["x-owner"], owners, path)
-            for child in field.get("patternProperties", {}).values():
-                check(child, {}, path)
-            if not children:
-                return
-            if default is None and "anyOf" in field:
-                default = {}
-            self.assertLessEqual(set(default), set(children), path)
-            for name, child in children.items():
-                if child is not False:
-                    check(child, default.get(name, {}), f"{path}.{name}")
-
-        check(schema, values, "")
-        for name, field in schema["definitions"].items():
+        definitions = schema["definitions"]
+        self.check_owners(definitions, schema, values, "")
+        for name, field in definitions.items():
             if "properties" in field:
-                check(field, {}, name)
+                self.check_owners(definitions, field, {}, name)
 
     def test_generated_values_name_the_command_that_fills_them(self):
         schema = json.loads((CHART / "values.schema.json").read_text())

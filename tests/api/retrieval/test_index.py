@@ -1094,6 +1094,16 @@ class WithdrawnRecallTests(unittest.TestCase):
             hits = client.retrieve("氣候", conditions or area, branch, vector)
         return [identifier for identifier, _ in hits]
 
+    def give_metadata(self, position, date, file):
+        meta = condition_document(date, date, formats=[file])
+        self.bundle.condition_metadata[self.ids[position]] = meta
+        fields = index_fields.metadata(meta, self.bundle.bundle_id)
+        flat, source = self.indexed[position]
+        source[index_fields.FIELD] = fields
+        flat.update(
+            {f"{index_fields.FIELD}.{k}": v for k, v in fields.items()}
+        )
+
     def test_filters_run_before_the_hundred_nearest_neighbours(self):
         self.build_index(101)
         year = CONDITIONS
@@ -1104,25 +1114,16 @@ class WithdrawnRecallTests(unittest.TestCase):
             (year, False, True),
             (both, False, False),
         ):
-            for i, (flat, source) in enumerate(self.indexed):
-                last = i == 100
-                match = last or (withdrawn and i == 0)
-                date = (
-                    "2025"
-                    if match or (i % 2 and conditions == both)
-                    else "2020"
-                )
-                if last and unknown:
-                    date = None
-                file = "CSV" if last or i % 2 == 0 else "PDF"
-                meta = condition_document(date, date, formats=[file])
-                self.bundle.condition_metadata[self.ids[i]] = meta
-                fields = index_fields.metadata(meta, self.bundle.bundle_id)
-                source[index_fields.FIELD] = fields
-                flat.update(
-                    {f"{index_fields.FIELD}.{k}": v for k, v in fields.items()}
-                )
-            excluded = self.ids[:1] if withdrawn else ()
+            # With two conditions, each earlier dataset meets only one.
+            pdf = "2025" if conditions == both else "2020"
+            for i in range(0, 100, 2):
+                self.give_metadata(i, "2020", "CSV")
+                self.give_metadata(i + 1, pdf, "PDF")
+            excluded = ()
+            if withdrawn:
+                excluded = self.ids[:1]
+                self.give_metadata(0, "2025", "CSV")
+            self.give_metadata(100, None if unknown else "2025", "CSV")
             for branch in ("lexical", "vector"):
                 with self.subTest(conditions=conditions, branch=branch):
                     self.assertEqual(

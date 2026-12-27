@@ -669,6 +669,17 @@ class RefreshFixture(unittest.TestCase):
         self.standbys[record.name(slot)] = self.deployment(slot)
         self.standbys[record.name(slot)]["spec"] = spec
 
+    def create_candidate(self, row, budget):
+        row["metadata"]["uid"] = "fixture-candidate"
+        row["metadata"]["resourceVersion"] = "1"
+        self.standbys[row["metadata"]["name"]] = row
+        candidate = self.state()["pending"]
+        self.deployed_candidate = candidate
+        self.manifests[candidate["slot"]] = candidate["manifest"]
+        if budget is not None:
+            prepare_end = start_on(self.wall) + timing.PREPARE_BUDGET
+            self.advance((prepare_end - self.wall).total_seconds() - budget)
+
     def use_candidate_rollout(self, *, ready_after, budget=None):
         self.use_patch(refresh_candidate, "deploy", self.deploy_candidate)
         self.use_patch(self.cluster, "call", self.cluster_call)
@@ -677,18 +688,7 @@ class RefreshFixture(unittest.TestCase):
             verb, *args = command[5:]
             value = {}
             if verb == "create" and json.loads(input)["kind"] == "Deployment":
-                row = json.loads(input)
-                row["metadata"]["uid"] = "fixture-candidate"
-                row["metadata"]["resourceVersion"] = "1"
-                self.standbys[row["metadata"]["name"]] = row
-                candidate = self.state()["pending"]
-                self.deployed_candidate = candidate
-                self.manifests[candidate["slot"]] = candidate["manifest"]
-                if budget is not None:
-                    prepare_end = start_on(self.wall) + timing.PREPARE_BUDGET
-                    self.advance(
-                        (prepare_end - self.wall).total_seconds() - budget
-                    )
+                self.create_candidate(json.loads(input), budget)
             if verb == "rollout":
                 wait = int(
                     args[-1].removeprefix("--timeout=").removesuffix("s")

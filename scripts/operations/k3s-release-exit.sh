@@ -8,6 +8,11 @@ stop() {
   exit 1
 }
 
+explain() { # Stop with advice from what Helm says, without printing a setting.
+  python3 -B -m depositarai.operations.deployment.release.helm_errors "$@" < "$work/error"
+  exit 1
+}
+
 cleanup() {
   local status=$?
   set +e
