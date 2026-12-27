@@ -10,7 +10,7 @@ from unittest.mock import patch
 import pytest
 
 from depositarai.operations.deployment import entry_settings, tls
-from tests.integration.public_entry.test_k3s_office import (
+from tests.integration.public_entry.test_front_proxy_path import (
     PUBLIC_ORIGIN,
     local_config,
     render_front_proxy,
@@ -20,12 +20,14 @@ WEBSITE = Path("deploy/config/web-nginx")
 HEADERS = ("add_header", "proxy_set_header")
 
 
-def test_vm_config_references_files_inside_the_mount(tmp_path):
-    vm_dir = tmp_path.resolve() / "tls" / "vm"
-    vm_dir.mkdir(parents=True)
-    config = local_config(vm_dir, render_front_proxy(vm_dir, 29443), 18443)
+def test_proxy_config_references_files_inside_the_mount(tmp_path):
+    proxy_dir = tmp_path.resolve() / "tls" / "vm"
+    proxy_dir.mkdir(parents=True)
+    config = local_config(
+        proxy_dir, render_front_proxy(proxy_dir, 29443), 18443
+    )
 
-    _check_mount(vm_dir, config)
+    _check_mount(proxy_dir, config)
 
 
 def _directives(config: str) -> Iterator[list[str]]:

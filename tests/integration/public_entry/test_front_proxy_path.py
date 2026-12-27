@@ -1,4 +1,4 @@
-"""Exercise the rendered k3s office hops with native nginx and njs."""
+"""Check the k3s front proxy and origin with native nginx and njs."""
 
 import gzip
 import http.client
@@ -33,9 +33,9 @@ from tests.support.public_entry_images import front_proxy_service
 pytestmark = pytest.mark.docker(job="entry-policy-runtime")
 
 ROOT = Path(__file__).resolve().parents[3]
-OFFICE_HOST = "office.example.test"
+PROXY_HOST = "office.example.test"
 ORIGIN_HOST = "origin.example.test"
-PUBLIC_ORIGIN = f"https://{OFFICE_HOST}"
+PUBLIC_ORIGIN = f"https://{PROXY_HOST}"
 BROWSERS = 10
 PAGE = ["/", *(f"/assets/{number}.js" for number in range(9))]
 CLIENT_IP = "127.0.0.3"
@@ -109,14 +109,14 @@ def render_edge(certs, edge_dir, edge_port, hop_port, gateway_port):
         "office-hop-ca.pem": certs / "hop/ca.pem",
     }.items():
         (edge_dir / key).symlink_to(source)
-    vm_cert = (certs / "vm/client.crt").read_text()
+    proxy_cert = (certs / "vm/client.crt").read_text()
     assets = entry_settings.render(
         entry_settings.K3sEntryPolicy(PUBLIC_ORIGIN, edge_dir),
         dns_service_ip=LOOPBACK,
         internal_cidrs=[f"{ORIGIN_POD_IP}/32"],
         front_machine_peer=LOOPBACK,
         client_fingerprints=[
-            sha256(ssl.PEM_cert_to_DER_cert(vm_cert)).hexdigest()
+            sha256(ssl.PEM_cert_to_DER_cert(proxy_cert)).hexdigest()
         ],
     )
     entry = assets["entrySettings"]
@@ -152,7 +152,7 @@ def render_edge(certs, edge_dir, edge_port, hop_port, gateway_port):
 """
     config = (
         entry["antibot-nginx.conf"]
-        # Let the VM alone decide admission for the held requests.
+        # Let the front proxy alone decide admission for the held requests.
         .replace(
             "location = /healthz",
             "location = /_hold { limit_conn connections_ip 32; "
@@ -187,7 +187,7 @@ def render_front_proxy(directory: Path, origin_port: int) -> str:
         client_cidrs=(f"{CLIENT_IP}/32", f"{OTHER_CLIENT}/32"),
     )
     # The container mounts only the fixture tree. Use the same files that the
-    # office VM mounts, with their contents available inside the fixture.
+    # front proxy mounts, with their contents available inside the fixture.
     for name in ("vm-maintenance.js", proxy_tls_config.ABUSE_SCRIPT):
         copyfile(proxy_tls_config.ASSETS / name, directory / name)
     return config.decode()
@@ -199,7 +199,7 @@ def send_request(connection, expected=200):
             "GET",
             "/healthz",
             headers={
-                "Host": OFFICE_HOST,
+                "Host": PROXY_HOST,
                 "X-Real-IP": "192.0.2.9",
                 "X-Forwarded-For": "192.0.2.8",
                 "Forwarded": "for=192.0.2.7",
@@ -256,7 +256,7 @@ def assert_cached_file_fits_each_client(connect):
     path = "/assets/encoded.js"
     for encoding in ("gzip", "identity", "gzip"):
         with closing(connect()) as connection:
-            headers = {"Host": OFFICE_HOST, "Accept-Encoding": encoding}
+            headers = {"Host": PROXY_HOST, "Accept-Encoding": encoding}
             connection.request("GET", path, headers=headers)
             response = connection.getresponse()
             body = response.read()
@@ -275,7 +275,7 @@ def assert_private_assets_stay_separate(connect, origin):
         for marker in ("alice", "bob"):
             with closing(connect()) as connection:
                 cookie = f"visitor={marker}"
-                headers = {"Host": OFFICE_HOST, "Cookie": cookie}
+                headers = {"Host": PROXY_HOST, "Cookie": cookie}
                 connection.request("GET", path, headers=headers)
                 response = connection.getresponse()
                 body = response.read()
@@ -346,7 +346,7 @@ def issue_certificates(certs):
             "bash",
             str(ROOT / "tests/support/generate-edge-tls-test-certs.sh"),
             str(certs),
-            OFFICE_HOST,
+            PROXY_HOST,
             ORIGIN_HOST,
         ],
         check=True,
@@ -362,15 +362,15 @@ def issue_certificates(certs):
 
 def start_proxies(stack, tmp_path, certs, edge_dir):
     reservations = [stack.enter_context(reserve_port()) for _ in range(5)]
-    vm_port, origin_port, edge_port, hop_port, gateway_port = (
+    proxy_port, origin_port, edge_port, hop_port, gateway_port = (
         listener.getsockname()[1] for listener in reservations
     )
 
     edge, origin = render_edge(
         certs, edge_dir, edge_port, hop_port, gateway_port
     )
-    vm_dir = certs / "vm"
-    vm = render_front_proxy(vm_dir, origin_port)
+    proxy_dir = certs / "vm"
+    proxy = render_front_proxy(proxy_dir, origin_port)
     # Use loopback only for transport in the fixture, with a distinct source
     # address for the origin Pod and the origin's Service hop.
     service = (
@@ -387,9 +387,9 @@ def start_proxies(stack, tmp_path, certs, edge_dir):
         (NGINX_BASE, certs / "origin", origin, origin_port, reservations[1:2]),
         (
             front_proxy_service()["image"],
-            vm_dir,
-            vm,
-            vm_port,
+            proxy_dir,
+            proxy,
+            proxy_port,
             reservations[:1],
         ),
     ):
@@ -402,20 +402,20 @@ def start_proxies(stack, tmp_path, certs, edge_dir):
                 listeners,
             )
         )
-    return vm_port, edge_port, hop_port
+    return proxy_port, edge_port, hop_port
 
 
-def test_k3s_office_preserves_client_address(tmp_path):
+def test_front_proxy_path_preserves_client_address(tmp_path):
     certs = tmp_path / "tls"
     issue_certificates(certs)
-    vm_dir = certs / "vm"
+    proxy_dir = certs / "vm"
     context = ssl.create_default_context(cafile=str(certs / "ca/office.crt"))
     context.check_hostname = False
 
     def connect(client=CLIENT_IP):
         return http.client.HTTPSConnection(
             LOOPBACK,
-            vm_port,
+            proxy_port,
             context=context,
             timeout=5,
             source_address=(client, 0),
@@ -425,7 +425,7 @@ def test_k3s_office_preserves_client_address(tmp_path):
         for attempt in range(4):
             try:
                 edge_dir = tmp_path / f"edge-{attempt}"
-                vm_port, edge_port, hop_port = start_proxies(
+                proxy_port, edge_port, hop_port = start_proxies(
                     stack, tmp_path, certs, edge_dir
                 )
                 break
@@ -434,12 +434,14 @@ def test_k3s_office_preserves_client_address(tmp_path):
                     raise
                 stack.close()
         assert send_request(connect()) == {"x-real-ip": CLIENT_IP}
-        (vm_dir / "access.log").write_text("")
-        assert_many_browsers_open_the_page(certs, vm_port)
+        (proxy_dir / "access.log").write_text("")
+        assert_many_browsers_open_the_page(certs, proxy_port)
         assert_cached_file_fits_each_client(connect)
         assert_private_assets_stay_separate(connect, certs / "origin")
-        assert_request_budgets_are_separate(certs, vm_port, edge_dir, connect)
-        assert_requests_at_a_time_are_limited(certs, vm_port)
+        assert_request_budgets_are_separate(
+            certs, proxy_port, edge_dir, connect
+        )
+        assert_requests_at_a_time_are_limited(certs, proxy_port)
         assert_hop_boundary(certs, edge_port, hop_port)
 
 

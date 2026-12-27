@@ -1,4 +1,4 @@
-"""Run the shipped TLS origin and VM proxy on an isolated public entry."""
+"""Run the shipped TLS origin and front proxy on an isolated public entry."""
 
 import json
 import os
@@ -23,7 +23,7 @@ from depositarai.operations.deployment import (
 )
 from depositarai.operations.shared.container_logging import logging_config
 from depositarai.operations.shared.paths import repository_root
-from tests.integration.public_entry.office_edge_probe import (
+from tests.integration.public_entry.front_proxy_probe import (
     TLSConnection,
     assert_maintenance,
     assert_response_policy,
@@ -124,7 +124,7 @@ def tls_upstream(certs, *, status=None, body=b""):
             worker.join()
 
 
-class OfficeEdgeFixture:
+class FrontProxyFixture:
     def __init__(self, fixture, directory, subnet, public_origin):
         self.fixture = fixture
         self.root = directory
@@ -303,7 +303,7 @@ class OfficeEdgeFixture:
 
     def install(self, services, clients):
         self.start_origin(transport=proxy_tls_config.DIRECT)
-        vm = self.certs / "vm"
+        proxy = self.certs / "vm"
         config = front_proxy_config.render_front_proxy(
             self.public_origin,
             ORIGIN_NAME,
@@ -313,9 +313,9 @@ class OfficeEdgeFixture:
         )
         # Serve a bounded fixture at the outer HTTPS writer. The production
         # socket admission and timeout directives still apply to this path.
-        with (vm / "download.bin").open("wb") as artifact:
+        with (proxy / "download.bin").open("wb") as artifact:
             artifact.truncate(DOWNLOAD_BYTES)
-        (vm / "nginx.conf").write_bytes(
+        (proxy / "nginx.conf").write_bytes(
             config.replace(
                 b"        location / {",
                 (
@@ -328,7 +328,7 @@ class OfficeEdgeFixture:
         service = front_proxy_service()
         service["ports"] = ["127.0.0.1::8443"]
         service["user"] = f"{os.geteuid()}:{os.getegid()}"
-        service["volumes"][0]["source"] = str(vm)
+        service["volumes"][0]["source"] = str(proxy)
         service["volumes"][1]["source"] = str(
             proxy_tls_config.ASSETS / proxy_tls_config.ABUSE_SCRIPT
         )
@@ -355,9 +355,9 @@ class OfficeEdgeFixture:
         headers["X-Fixture-Public-Entry"] = "apisix"
         path.write_text(json.dumps(routes) + "\n#END\n")
 
-    def reverse_vm_command(self, forward_port):
+    def reverse_proxy_command(self, forward_port):
         assets = proxy_tls_config.ASSETS
-        vm_dir = self.certs / "vm"
+        proxy_dir = self.certs / "vm"
         port = urlsplit(self.public_origin).port
         config = front_proxy_config.render_front_proxy(
             self.public_origin,
@@ -368,8 +368,8 @@ class OfficeEdgeFixture:
             front_bind_address="127.0.0.1",
             client_cidrs=(f"{proxy_tls_config.LOOPBACK}/32",),
         )
-        (vm_dir / "nginx-rendered.conf").write_bytes(config)
-        (vm_dir / "nginx.conf").write_bytes(
+        (proxy_dir / "nginx-rendered.conf").write_bytes(config)
+        (proxy_dir / "nginx.conf").write_bytes(
             config.replace(
                 b"proxy_read_timeout 140s;", b"proxy_read_timeout 2s;"
             )
@@ -377,7 +377,7 @@ class OfficeEdgeFixture:
         environment = self.root / "edge-reverse.env"
         environment.write_text(
             f"EDGE_TLS_UID={os.geteuid()}\nEDGE_TLS_GID={os.getegid()}\n"
-            f"EDGE_TLS_VM_DIR={vm_dir}\nEDGE_TLS_VM_BIND=127.0.0.1\n"
+            f"EDGE_TLS_VM_DIR={proxy_dir}\nEDGE_TLS_VM_BIND=127.0.0.1\n"
             f"EDGE_TLS_PUBLIC_PORT={port}\n"
         )
         return [
@@ -394,23 +394,23 @@ class OfficeEdgeFixture:
         ]
 
     def published_health(self, port):
-        status, backend, payload = self.vm_health(port)
+        status, backend, payload = self.proxy_health(port)
         return (
             status == 200
             and backend == "apisix"
             and payload == {"status": "ok"}
         )
 
-    def vm_health(self, port, *, timeout=2):
+    def proxy_health(self, port, *, timeout=2):
         return self._health(
             port,
             urlsplit(self.public_origin).hostname,
-            self._office_context(),
+            self._proxy_context(),
             timeout=timeout,
         )
 
     @contextmanager
-    def _vm_request(self, port, method, path, *, accept, close=False):
+    def _proxy_request(self, port, method, path, *, accept, close=False):
         origin = urlsplit(self.public_origin)
         headers = {"Host": origin.netloc}
         if accept is not None:
@@ -422,7 +422,7 @@ class OfficeEdgeFixture:
                 "127.0.0.1",
                 port,
                 name=origin.hostname,
-                context=self._office_context(),
+                context=self._proxy_context(),
                 timeout=8,
             )
         ) as connection:
@@ -430,15 +430,17 @@ class OfficeEdgeFixture:
             yield connection
 
     @contextmanager
-    def vm_response(self, port, method, path, *, accept=None):
+    def proxy_response(self, port, method, path, *, accept=None):
         with (
-            self._vm_request(port, method, path, accept=accept) as connection,
+            self._proxy_request(
+                port, method, path, accept=accept
+            ) as connection,
             connection.getresponse() as response,
         ):
             yield response
 
-    def vm_head_response(self, port, path, *, accept):
-        with self._vm_request(
+    def proxy_head_response(self, port, path, *, accept):
+        with self._proxy_request(
             port, "HEAD", path, accept=accept, close=True
         ) as connection:
             # HTTPResponse.read() hides any bytes sent after HEAD headers.
@@ -450,19 +452,21 @@ class OfficeEdgeFixture:
             _, status, _ = fields.readline().split(b" ", 2)
             return int(status), parse_headers(fields), body
 
-    def assert_vm_maintenance(
+    def assert_proxy_maintenance(
         self, port, *, path="/", accept=None, **expected
     ):
         api = path.startswith("/api/")
-        with self.vm_response(
+        with self.proxy_response(
             port, "POST" if api else "GET", path, accept=accept
         ) as response:
             assert_maintenance(response, hsts=self.hsts, api=api, **expected)
 
-    def assert_vm_json_failure(
+    def assert_proxy_json_failure(
         self, port, method, path, status, body, *, accept
     ):
-        with self.vm_response(port, method, path, accept=accept) as response:
+        with self.proxy_response(
+            port, method, path, accept=accept
+        ) as response:
             assert response.status == status, response.status
             assert_response_policy(response.headers, hsts=self.hsts)
             assert response.headers.get_all("Content-Type") == [
@@ -472,17 +476,17 @@ class OfficeEdgeFixture:
             assert response.getheader("X-DepositAR-Maintenance") is None
             assert response.read() == body
 
-    def _office_context(self):
+    def _proxy_context(self):
         return ssl.create_default_context(
             cafile=self.certs / "probe/office-ca.crt",
         )
 
-    def vm_connection(self, *, receive_buffer=None):
+    def proxy_connection(self, *, receive_buffer=None):
         return TLSConnection(
             str(self.subnet[4]),
             proxy_tls_config.PORT,
             name=urlsplit(self.public_origin).hostname,
-            context=self._office_context(),
+            context=self._proxy_context(),
             timeout=2,
             receive_buffer=receive_buffer,
         )
@@ -584,7 +588,7 @@ class OfficeEdgeFixture:
             or "NVIDIA_VISIBLE_DEVICES=void" not in row["Config"]["Env"]
         ):
             raise AssertionError(
-                "office origin is not a read-only CPU fixture"
+                "fixture origin is not a read-only CPU fixture"
             )
         mounts = {
             mount["Destination"]: mount["Source"]
@@ -601,14 +605,14 @@ class OfficeEdgeFixture:
             mount["Type"] != "tmpfs" and mount["Destination"] not in expected
             for mount in row["Mounts"]
         ):
-            raise AssertionError("office origin mounts changed")
+            raise AssertionError("fixture origin mounts changed")
         return row["Image"], mounts
 
     def probe_origin(self, image, *, network, client, expected):
         certificate = self.certs / client if client else None
         mounts = [
             (self.certs / "probe/origin-ca.crt", "/origin-ca.crt"),
-            (Path(__file__).with_name("office_edge_probe.py"), "/office.py"),
+            (Path(__file__).with_name("front_proxy_probe.py"), "/office.py"),
         ]
         if certificate is not None:
             mounts.extend(
