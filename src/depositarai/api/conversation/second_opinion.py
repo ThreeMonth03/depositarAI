@@ -37,7 +37,7 @@ MAX_TOKENS = 32
 # The second sentence is not true for a search, but the answers were measured
 # with it.
 # Asked to copy the worrying words first, the model misses hints that name
-# nothing. It found 55 of 66 messages instead of 66 (#1217).
+# nothing. It found 55 of 66 messages instead of 66.
 RULES = """\
 You read one message sent to a search engine for public datasets. Another
 program wants to refuse it. Say what the message asks for. Reply with one JSON

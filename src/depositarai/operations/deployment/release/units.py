@@ -152,6 +152,7 @@ def require_absolute_paths(settings: Mapping[str, Any]):
     """Refuse a path that depends on the folder in which the units start."""
     seed = settings["seed"]
     paths = {name: settings.get(name, "/") for name in PATH_SETTINGS}
+    # The first catalog bundle stays available across nightly switches.
     paths["seed.bundle_path"] = {**seed}.get("bundle_path", "/")
     relative = [
         name for name, path in paths.items() if not str(path).startswith("/")

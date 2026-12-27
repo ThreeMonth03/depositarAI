@@ -2628,7 +2628,7 @@ class ConversationConditionRegressionTests(unittest.TestCase):
 
 
 class FormatConditionAcceptanceTests(unittest.TestCase):
-    """#304 multi-turn example over declared metadata, CPU only.
+    """Follow-up format filters over declared metadata, CPU only.
 
     One entry per resource; "" is a resource without a declared format.
     """
