@@ -1192,6 +1192,20 @@ def test_an_operator_change_to_index_users_survives_reinstallation(
     assert base64.b64decode(data["internal_users.yml"]) == changed
 
 
+@pytest.mark.parametrize("key", ["withdrawals", "entryMode"])
+def test_reinstall_never_resets_a_missing_switch(machine, file, key):
+    installed(file)
+    name = machine.values["inputs"][key]
+    saved = machine.objects.pop(("configmap", name))
+    as_new(machine)
+    error = refused(file, machine)
+    assert f"Restore the ConfigMap {name}" in error
+    assert ("configmap", name) not in machine.objects
+    machine.objects["configmap", name] = saved
+    installed(file)
+    assert machine.objects["configmap", name] == saved
+
+
 def test_reinstall_preserves_the_withdrawal_list(machine, file):
     installed(file)
     names = machine.values["inputs"]
