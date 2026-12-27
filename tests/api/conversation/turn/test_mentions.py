@@ -1618,6 +1618,8 @@ def test_numbers_follow_the_written_order():
         ("雨量，花蓮要、台中不要", ["", "exclude"]),
         ("花蓮和台中不需要，台南需要", ["exclude", "exclude", ""]),
         ("不要台中、花蓮", ["exclude", "exclude"]),
+        ("台北市、台北市都不要", ["exclude"]),
+        ("台中、花蓮、台中都不要", ["exclude", "exclude"]),
         ("rainfall in Hualien, not Taichung", ["", "exclude"]),
         ("rainfall, Taichung not needed, Tainan needed", ["exclude", ""]),
         ("rainfall for Tainan but not Taichung", ["", "exclude"]),

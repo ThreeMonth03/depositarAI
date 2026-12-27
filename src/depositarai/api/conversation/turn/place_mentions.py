@@ -68,15 +68,17 @@ def _place_mentions(
     # In 花蓮的日本旅客, the country belongs to the subject.
     named = {**beside, **named}
     occurrences = _place_occurrences(text, words, tokens, named)
-    spans = {name: matches[0] for name, matches in occurrences.items()}
+    # A repeated name has one mention but can still end a list.
+    spans = sorted(span for matches in occurrences.values() for span in matches)
     for name, keys in named.items():
         # "In English" can look like an unknown place.
         if not keys and is_language_name(name):
             continue
         nearby = kind == "near" and nearby_keys.issuperset(keys) and bool(keys)
-        end = _list_end(text, spans[name], sorted(spans.values()))
+        first = occurrences[name][0]
+        end = _list_end(text, first, spans)
         cue = _place_cue(text, occurrences[name], end, nearby)
-        yield Found(spans[name], "place", keys, cue)
+        yield Found(first, "place", keys, cue)
     yield from _distances(text, named, area, omission)
 
 
