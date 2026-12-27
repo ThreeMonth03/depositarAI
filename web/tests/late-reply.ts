@@ -1,6 +1,53 @@
 import type { Page } from "@playwright/test";
 import { expect } from "@playwright/test";
 
+/** Count sends in the page, before Playwright sees the request. */
+export async function observeRequests(
+  page: Page,
+  verb: string,
+  endpoint: string,
+) {
+  await page.addInitScript(
+    ({ method, path }) => {
+      const original = window.fetch;
+      let started = 0;
+      let finished = 0;
+      // A task after the body settles lets the page schedule its next
+      // timer in a microtask, even when the test has paused the clock.
+      const tasks = new MessageChannel();
+      tasks.port1.onmessage = () => {
+        document.documentElement.dataset.finished = String(++finished);
+      };
+      const done = () => {
+        tasks.port2.postMessage(null);
+      };
+      window.fetch = async (input, init) => {
+        if (input !== path || init?.method !== method)
+          return original(input, init);
+        document.documentElement.dataset.started = String(++started);
+        try {
+          const response = await original(input, init);
+          const read = response.json.bind(response);
+          response.json = () => read().finally(done);
+          return response;
+        } catch (error) {
+          done();
+          throw error;
+        }
+      };
+    },
+    { method: verb, path: endpoint },
+  );
+  const root = page.locator("html");
+  return {
+    finished: (count: number) =>
+      expect(root).toHaveAttribute("data-finished", String(count)),
+    async expectStarted(count: number) {
+      expect(await root.getAttribute("data-started")).toBe(String(count));
+    },
+  };
+}
+
 /** Let the first matching response reach the page even after cancellation. */
 export async function observeLateReply(
   page: Page,

@@ -10,6 +10,7 @@ import {
   ask,
   askForError,
   composerReady,
+  earlierSearch,
   pressEnter,
   submitWithEnter,
 } from "./ask";
@@ -207,9 +208,7 @@ test("after reload a new question has its own retry chain", async ({
   await askForError(page, "Only CSV");
   await expect(retry(page)).toBeEnabled();
   await page.reload();
-  const earlier = page.getByRole("button", {
-    name: /Search again · 1 question/,
-  });
+  const earlier = earlierSearch(page, 1);
   await expect(earlier).toBeEnabled();
   await askForError(page, "Only CSV");
   await expect(retry(page)).toBeEnabled();

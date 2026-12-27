@@ -3,10 +3,16 @@ import { expect, test } from "@playwright/test";
 
 import { decodeOverview } from "../src/api/turn";
 import { getLocale, setLocale } from "../src/locale";
-import { anonymousAccess, privateAccess } from "./access-fixture";
-import { ask } from "./ask";
+import {
+  anonymousAccess,
+  passTimeToAskAgain,
+  pauseClock,
+  privateAccess,
+} from "./access-fixture";
+import { ask, newSearch } from "./ask";
 import { fixture, reply, results, search } from "./english-fixture";
 import { sendOverview } from "./fixture-replies";
+import { observeRequests } from "./late-reply";
 
 // The CI fixture scores the first two "颱風路徑" results as relevant and returns
 // one overview sentence citing both; "摘要失敗" makes the overview model fail.
@@ -440,7 +446,8 @@ test("asks for no overview when nothing is clearly relevant", async ({
 test("an entry limit on a summary leaves the cards usable", async ({
   page,
 }) => {
-  await page.clock.install();
+  await pauseClock(page);
+  const requests = await observeRequests(page, "POST", "/api/overview");
   let calls = 0;
   await page.route("**/api/overview", (route) =>
     ++calls === 1
@@ -460,6 +467,7 @@ test("an entry limit on a summary leaves the cards usable", async ({
   await expect(retry).toBeDisabled();
   await page.clock.fastForward(60_000);
   await expect(retry).toBeEnabled();
+  await requests.expectStarted(1);
   expect(calls).toBe(1);
   await retry.click();
   await expect(panel.locator(".overview-cite")).toHaveCount(2);
@@ -562,47 +570,46 @@ test("a busy overview ends when a newer message is answered", async ({
   page,
 }) => {
   const versions: number[] = [];
-  let refuse = () => {};
-  const answered = new Promise<void>((resolve) => {
-    refuse = resolve;
-  });
+  const refused = Promise.withResolvers<void>();
   await page.route("**/api/overview", async (route) => {
     versions.push(route.request().postDataJSON().version);
-    await answered;
+    await refused.promise;
     await busyOverview(route);
   });
+  await pauseClock(page);
+  const requests = await observeRequests(page, "POST", "/api/overview");
   await page.goto("/");
   await ask(page, "颱風路徑");
   await expect.poll(() => versions).toEqual([1]);
   await ask(page, "請用目前的主題幫我想一個咖啡店名");
   await expect(page.locator(".turn-notice")).toBeVisible();
-  refuse();
+  refused.resolve();
+  await requests.finished(1);
   await expect(overview(page)).toHaveCount(0);
+  await passTimeToAskAgain(page);
+  await requests.expectStarted(1);
   expect(versions).toEqual([1]);
 });
 
 test("a busy overview ends with its search", async ({ page }) => {
   let calls = 0;
-  let refuse = () => {};
-  const left = new Promise<void>((resolve) => {
-    refuse = resolve;
-  });
+  const refused = Promise.withResolvers<void>();
   await page.route("**/api/overview", async (route) => {
     calls++;
-    await left;
+    await refused.promise;
     await busyOverview(route);
   });
-  await page.clock.install();
+  await pauseClock(page);
+  const requests = await observeRequests(page, "POST", "/api/overview");
   await page.goto("/");
   await ask(page, "颱風路徑");
   await expect.poll(() => calls).toBe(1);
-  await page.getByRole("button", { name: /新搜尋/ }).click();
+  await newSearch(page).click();
   await expect(overview(page)).toHaveCount(0);
-  const refused = page.waitForResponse("**/api/overview");
-  refuse();
-  await (await refused).finished();
-  // The page would ask again after about a second.
-  for (let second = 0; second < 5; second++) await page.clock.runFor(1000);
+  refused.resolve();
+  await requests.finished(1);
+  await passTimeToAskAgain(page);
+  await requests.expectStarted(1);
   expect(calls).toBe(1);
 });
 
@@ -768,14 +775,23 @@ test("a public overview that stays busy can be retried by hand", async ({
   await page.route("**/api/overview", (route) =>
     ++calls > 4 ? route.continue() : busyOverview(route),
   );
+  await pauseClock(page);
+  const requests = await observeRequests(page, "POST", "/api/overview");
   await page.goto("/?lang=en");
   await page
     .getByRole("textbox", { name: "Search or ask a follow-up" })
     .fill("颱風路徑");
   await page.getByRole("button", { name: "Search", exact: true }).click();
   const panel = page.getByRole("region", { name: "AI summary" });
+  for (let sent = 1; sent <= 3; sent++) {
+    await requests.finished(sent);
+    // The page waits for one to two seconds and asks again.
+    await page.clock.runFor(2000);
+  }
   await expect(panel).toContainText("AI summaries are busy.");
+  await requests.expectStarted(4);
   expect(calls).toBe(4);
+  await page.clock.resume();
   // A summary can still arrive, so its place stays.
   expect((await panel.boundingBox())!.height).toBeGreaterThan(200);
   const retry = panel.getByRole("button", { name: "Try again" });

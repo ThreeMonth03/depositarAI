@@ -334,7 +334,9 @@ test("both pages and the record panel keep Chinese text together", async ({
   await page.emulateMedia({ media: "print" });
   for (const path of ["/help", "/privacy"]) {
     await page.goto(path);
-    for (const section of await page.locator(".page-card section").all())
+    const sections = page.locator(".page-card section");
+    await expect(sections.first()).toBeVisible();
+    for (const section of await sections.all())
       expect.soft(await section.innerText()).not.toMatch(unwantedSpace);
   }
   await page.emulateMedia({ media: "screen" });

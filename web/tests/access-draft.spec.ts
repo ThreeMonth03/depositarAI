@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import { anonymousAccess, newSession, rejectedReply } from "./access-fixture";
-import { composerReady, searchEnded } from "./ask";
+import { composerReady, newSearch, searchEnded } from "./ask";
 import { advance, fixture, reply, search } from "./english-fixture";
 
 for (const action of ["send", "replace", "draft"] as const)
@@ -181,7 +181,7 @@ test("New search forgets a question queued for access", async ({ page }) => {
     const box = advance(page);
     await box.fill("Private draft");
     await box.press("Enter");
-    await page.getByRole("button", { name: "New search" }).click();
+    await newSearch(page, "en").click();
     await expect(box).toHaveValue("");
     gate.resolve();
     await composerReady(page);

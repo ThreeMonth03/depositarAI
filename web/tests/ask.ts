@@ -1,6 +1,19 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect } from "@playwright/test";
 
+export function newSearch(page: Page, locale: "en" | "zh-TW" = "zh-TW") {
+  return page.getByRole("button", {
+    name: locale === "en" ? "+ New search" : "＋ 新搜尋",
+    exact: true,
+  });
+}
+
+export function earlierSearch(page: Page, version: number) {
+  return page.getByRole("button", {
+    name: new RegExp(`^Search again · 1 question \\(number ${version}\\):`),
+  });
+}
+
 export async function pressEnter(button: Locator) {
   await expect(button).toBeEnabled();
   await button.press("Enter");

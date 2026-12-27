@@ -3,7 +3,7 @@ import { readdir, readFile } from "node:fs/promises";
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
-import { searchEnded } from "./ask";
+import { newSearch, searchEnded } from "./ask";
 
 // Enable this flow only against the deterministic CPU HTTP fixture.
 test.skip(
@@ -68,7 +68,7 @@ test("real BFF consent captures two turns, polls status, withdraws and resets to
   expect(ordinaryTrace.shared_search_id).toBeNull();
   if (root) expect(await ids()).toEqual([]);
 
-  await page.getByRole("button", { name: "新搜尋" }).click();
+  await newSearch(page).click();
   await openChoice();
   await expect(choice).toBeEnabled();
   await choice.check();
@@ -177,7 +177,9 @@ test("real BFF consent captures two turns, polls status, withdraws and resets to
     expect(JSON.stringify([one, two])).not.toContain(session.token);
   }
 
-  const restore = page.getByRole("button", { name: /重新搜尋（算 1 次提問）/ });
+  const restore = page.getByRole("button", {
+    name: /^重新搜尋（算 1 次提問）（第 1 次）：/,
+  });
   await expect(restore).toHaveCount(1);
   const withdrawal = page.waitForResponse(
     (response) =>
@@ -196,7 +198,9 @@ test("real BFF consent captures two turns, polls status, withdraws and resets to
     .poll(async () => (await readStatus()).trace.deletion_status)
     .toBe("complete");
   await expect(page.locator(".trace-state")).toContainText("紀錄已刪除");
-  await expect(restore).toHaveCount(0);
+  await expect(page.locator(".restore-search:not(.undo-change)")).toHaveCount(
+    0,
+  );
   expect(statuses.some((value) => value.deletion_status === "complete")).toBe(
     true,
   );
@@ -205,9 +209,9 @@ test("real BFF consent captures two turns, polls status, withdraws and resets to
   await ask(page, "改成 2024 年");
   if (root) expect(await ids()).not.toContain(identifier);
 
-  const reset = page.getByRole("button", { name: "新搜尋" });
+  const reset = newSearch(page);
   await reset.click();
-  await expect(reset).toHaveCount(0);
+  await expect(page.locator("button.reset")).toHaveCount(0);
   await openChoice();
   await expect(choice).not.toBeChecked();
   await trigger.click();

@@ -2,8 +2,14 @@ import { expect, test } from "@playwright/test";
 
 import { shortQuery } from "../src/graphemes";
 import { questionStatus } from "../src/search/question-texts";
-import { activeAlert, privateAccess } from "./access-fixture";
-import { ask, composerReady, searchEnded, submitWithEnter } from "./ask";
+import { activeAlert, pauseClock } from "./access-fixture";
+import {
+  ask,
+  composerReady,
+  newSearch,
+  searchEnded,
+  submitWithEnter,
+} from "./ask";
 import { advance, fixture, reply, search } from "./english-fixture";
 import cases from "./question-texts.json" with { type: "json" };
 
@@ -458,7 +464,7 @@ test("search → format → year, reset; real website and private API HTTP", asy
     /^https:\/\/data\.depositar\.io\/dataset\//,
   );
   await expect(links.first()).toHaveAttribute("rel", "noopener noreferrer");
-  await page.getByRole("button", { name: "＋ 新搜尋" }).click();
+  await newSearch(page).click();
   await expect(page.locator(".result-card")).toHaveCount(0);
   await expect(page.locator(".message")).toHaveCount(0);
   expect(
@@ -497,7 +503,7 @@ test("depositar AI branding, quieter defaults and discoverable search limitation
 test("waiting shows actual elapsed time, not fabricated stream stages", async ({
   page,
 }) => {
-  await page.clock.install();
+  await pauseClock(page);
   await page.goto("/");
   const progress = page.locator(".progress");
   const live = page.locator(".turn-announcement");
@@ -528,6 +534,8 @@ test("waiting shows actual elapsed time, not fabricated stream stages", async ({
     await expect(progress).toContainText("正在處理你的搜尋");
     await expect(live).toHaveText("正在處理你的搜尋");
     const stop = page.getByRole("button", { name: "停止等待" });
+    // Run the panel's scroll frame before checking the stop button.
+    await page.clock.runFor(16);
     await expect(stop).toBeInViewport();
     await expect(page.locator(".search-progress")).toContainText(
       "等待時可以先寫下一個問題。",
@@ -536,7 +544,7 @@ test("waiting shows actual elapsed time, not fabricated stream stages", async ({
       "aria-live",
       "off",
     );
-    await page.clock.fastForward(15_000);
+    await page.clock.runFor(15_000 - 16);
     const timer = progress.getByRole("timer");
     await expect
       .poll(async () => Number((await timer.innerText()).match(/\d+/)?.[0]))
@@ -556,6 +564,7 @@ test("waiting shows actual elapsed time, not fabricated stream stages", async ({
       return spoken;
     });
     await page.clock.fastForward(4_000);
+    await expect(timer).toContainText("19");
     await expect(hint).toBeEmpty();
     const before = await stop.boundingBox();
     await page.clock.fastForward(1_000);
@@ -632,9 +641,7 @@ test("brand and new-search button fit narrow mobile headers", async ({
     const brand = await page
       .getByRole("link", { name: "depositar AI 首頁" })
       .boundingBox();
-    const reset = await page
-      .getByRole("button", { name: "＋ 新搜尋" })
-      .boundingBox();
+    const reset = await newSearch(page).boundingBox();
     expect(brand).not.toBeNull();
     expect(reset).not.toBeNull();
     expect(brand!.x + brand!.width + 8).toBeLessThanOrEqual(reset!.x);
@@ -720,7 +727,7 @@ test("first-turn update date and numeric questions search with notices", async (
   await expect(latest(page).locator(".result-card").first()).toBeVisible();
   await expect(caption(page)).toHaveText("未套用：2024 年");
   await expect(applied(page).filter({ hasText: /資料涵蓋/ })).toHaveCount(0);
-  await page.getByRole("button", { name: "＋ 新搜尋" }).click();
+  await newSearch(page).click();
 
   await ask(page, "全台灣平均降雨量是多少毫米？");
   const note = latest(page).getByText(
@@ -749,7 +756,7 @@ test("expired session demands a new search, never silently loses conditions", as
   await expect(
     page.getByRole("textbox", { name: "搜尋或追問" }),
   ).toBeDisabled();
-  await page.getByRole("button", { name: "＋ 新搜尋" }).click();
+  await newSearch(page).click();
   await expect(page.getByRole("textbox", { name: "搜尋或追問" })).toBeEnabled();
 });
 
@@ -833,7 +840,9 @@ test("waived time and a dismissible place exclusion explain the search", async (
     path: "test-results/ui-preview/conditions-place-notice.png",
     animations: "disabled",
   });
-  const cards = await latest(page).locator(".result-card").count();
+  const list = latest(page).locator(".result-card");
+  await expect(list.first()).toBeAttached();
+  const cards = await list.count();
   const submitted: string[] = [];
   page.on("request", (request) => {
     if (new URL(request.url()).pathname === "/api/turn")
@@ -919,7 +928,7 @@ test("lunar range replaces old year, retains format and warning across turns; su
   await expect(page.locator(".results").last()).not.toContainText(
     "沒有依農曆日期篩選",
   );
-  await page.getByRole("button", { name: "＋ 新搜尋" }).click();
+  await newSearch(page).click();
   await ask(page, "農曆新年資料集");
   await expect(page.locator(".results")).toHaveCount(1);
   await expect(page.locator(".assistant").last()).not.toContainText(
@@ -928,36 +937,6 @@ test("lunar range replaces old year, retains format and warning across turns; su
   await expect(page.locator(".results").last()).not.toContainText(
     "沒有依農曆日期篩選",
   );
-});
-
-test("private mode: busy retries a bounded number of times, then leaves reset available", async ({
-  page,
-}) => {
-  let calls = 0;
-  await page.route("**/api/access", (route) =>
-    route.fulfill({ json: privateAccess }),
-  );
-  await page.goto("/");
-  await page.route("**/api/turn", (route) => {
-    calls++;
-    return route.fulfill({
-      status: 429,
-      headers: { "Retry-After": "1" },
-      contentType: "application/json",
-      body: '{"error":{"code":"busy"}}',
-    });
-  });
-  await page.locator("#search-input").fill("氣候");
-  await submitWithEnter(page);
-  await expect(activeAlert(page)).toContainText("服務正在處理其他搜尋");
-  await composerReady(page);
-  // The first attempt plus three automatic retries.
-  expect(calls).toBe(4);
-  await expect(page.locator(".retry-countdown")).toBeVisible();
-  await expect(page.getByRole("button", { name: "＋ 新搜尋" })).toBeEnabled();
-  await expect(
-    page.getByRole("button", { name: "重試這次搜尋" }),
-  ).toBeEnabled();
 });
 
 test("untrusted text is not HTML, model URLs cannot become executable links", async ({

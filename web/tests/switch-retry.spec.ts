@@ -7,9 +7,9 @@ import {
   isVerificationRequired,
 } from "../src/api/errors";
 import { manualRetryUntil, sendTurn } from "../src/api/turn";
-import { activeAlert, anonymousAccess } from "./access-fixture";
+import { activeAlert, anonymousAccess, pauseClock } from "./access-fixture";
 import { composerReady } from "./ask";
-import { observeLateReply } from "./late-reply";
+import { observeLateReply, observeRequests } from "./late-reply";
 
 test("maintenance honors the full manual retry deadline", () => {
   const now = Date.now();
@@ -22,6 +22,9 @@ test("maintenance honors the full manual retry deadline", () => {
     manualRetryUntil(new ApiError(503, "public_entry_maintenance")),
   ).toBeNull();
 });
+
+const restart = (page: Page) =>
+  page.getByRole("button", { name: "開始新搜尋並保留問題", exact: true });
 
 const input = (page: Page) => page.getByRole("textbox", { name: "搜尋或追問" });
 
@@ -266,46 +269,49 @@ test("a slow lookup after busy recovers the turn beyond the resend window", asyn
 }) => {
   const posts: ReturnType<typeof identity>[] = [];
   const lookups: ReturnType<typeof identity>[] = [];
-  let lostAt = 0;
-  let release = () => {};
-  const hold = new Promise<void>((resolve) => {
-    release = resolve;
-  });
+  const replies = [
+    Promise.withResolvers<void>(),
+    Promise.withResolvers<void>(),
+  ];
+  await pauseClock(page);
+  const reads = await observeRequests(page, "GET", "/api/session");
   await page.route("**/api/turn", async (route) => {
     posts.push(identity(route.request()));
     expect((await route.fetch()).status()).toBe(200);
-    lostAt = performance.now();
     await route.abort("connectionreset");
   });
   await page.route("**/api/session", async (route) => {
     if (route.request().method() !== "GET") return route.continue();
-    lookups.push(identity(route.request()));
-    if (lookups.length === 1) {
-      await new Promise((resolve) => setTimeout(resolve, 6_500));
-      return route.fulfill({
-        status: 429,
-        headers: { "Retry-After": "1" },
-        json: { error: { code: "busy" } },
-      });
-    }
-    await new Promise((resolve) => setTimeout(resolve, 3_500));
-    await hold;
-    return route.continue();
+    const sent = lookups.push(identity(route.request()));
+    await replies[sent - 1]?.promise;
+    return sent === 1
+      ? route.fulfill({
+          status: 429,
+          headers: { "Retry-After": "1" },
+          json: { error: { code: "busy" } },
+        })
+      : route.continue();
   });
 
   await submit(page);
-  try {
-    await expect.poll(() => lookups.length, { timeout: 10_000 }).toBe(2);
-    await new Promise((resolve) =>
-      setTimeout(resolve, Math.max(0, 10_400 - (performance.now() - lostAt))),
-    );
-    await expect(input(page)).toBeEditable();
-    await expect(page.locator(".composer button")).toBeDisabled();
-    await expect(activeAlert(page)).toHaveCount(0);
-  } finally {
-    release();
-  }
-  await expect(page.locator(".results")).toHaveCount(1, { timeout: 7_000 });
+  await expect(page.locator(".turn-announcement")).toContainText(
+    "正在重新連線",
+  );
+  // The page asks about the lost reply after half a second, at most 625 ms.
+  await page.clock.runFor(625);
+  await expect.poll(() => lookups.length).toBe(1);
+  await page.clock.runFor(6_500);
+  replies[0].resolve();
+  await reads.finished(1);
+  await page.clock.runFor(1_250);
+  await expect.poll(() => lookups.length).toBe(2);
+  // Sending the search again was possible for ten seconds after the loss.
+  await page.clock.runFor(3_500);
+  await expect(input(page)).toBeEditable();
+  await expect(page.locator(".composer button")).toBeDisabled();
+  await expect(activeAlert(page)).toHaveCount(0);
+  replies[1].resolve();
+  await expect(page.locator(".results")).toHaveCount(1);
   await composerReady(page);
   expect(posts).toHaveLength(1);
   expect(lookups).toEqual([posts[0], posts[0]]);
@@ -745,20 +751,35 @@ for (const failure of ["connection", "entry"] as const)
     ]);
   });
 
-test("a guest who is away for nine minutes still gets the reply", async ({
-  page,
-}) => {
-  await page.clock.install();
-  let isAway = true;
+async function stayAway(page: Page, isAway: () => boolean) {
+  await pauseClock(page);
+  const lookups = await observeRequests(page, "GET", "/api/session");
   const exchanges = await searchAsGuest(page, {
     reply: loseReply,
     lookup: (route) =>
-      isAway ? route.abort("internetdisconnected") : route.continue(),
+      isAway() ? route.abort("internetdisconnected") : route.continue(),
   });
-  await expect(page.locator(".turn-announcement")).toContainText("連線中斷");
-  for (let minute = 0; minute < 9; minute++) await page.clock.runFor(60_000);
-  await expect(page.locator(".turn-announcement")).toContainText("連線中斷");
-  isAway = false;
+  const notice = page.locator(".turn-announcement");
+  await expect(notice).toContainText("連線中斷");
+  // The first wait is at most 625 ms. Each failed read schedules
+  // another after 1, 2, 3, 4, then 5 seconds, plus up to 500 ms.
+  let count = 0;
+  for (const seconds of [1, 2, 3, 4, 5, 6, 519]) {
+    await page.clock.fastForward(seconds * 1000);
+    count++;
+    await lookups.finished(count);
+    await lookups.expectStarted(count);
+  }
+  await expect(notice).toContainText("連線中斷");
+  return { exchanges, lookups };
+}
+
+test("a guest who is away for nine minutes still gets the reply", async ({
+  page,
+}) => {
+  let away = true;
+  const { exchanges } = await stayAway(page, () => away);
+  away = false;
   await page.clock.runFor(10_000);
   await expect(page.locator(".results")).toHaveCount(1);
   expect(exchanges.filter((name) => name.startsWith("POST"))).toHaveLength(1);
@@ -767,19 +788,15 @@ test("a guest who is away for nine minutes still gets the reply", async ({
 test("a guest who stays away gets the question back in a new search", async ({
   page,
 }) => {
-  await page.clock.install();
-  const exchanges = await searchAsGuest(page, {
-    reply: loseReply,
-    lookup: (route) => route.abort("internetdisconnected"),
-  });
-  await expect(page.locator(".turn-announcement")).toContainText("連線中斷");
-  for (let minute = 0; minute < 11; minute++) await page.clock.runFor(60_000);
+  const { exchanges, lookups } = await stayAway(page, () => true);
+  await page.clock.fastForward(120_000);
   await expect(activeAlert(page)).toContainText(
     "無法確認網站是否已回覆這個問題",
   );
+  await lookups.expectStarted(7);
   await expect(input(page)).toBeDisabled();
   await expect(input(page)).toHaveValue("氣候資料");
-  await page.getByRole("button", { name: "開始新搜尋並保留問題" }).click();
+  await restart(page).click();
   await expect(input(page)).toBeEnabled();
   await expect(input(page)).toHaveValue("氣候資料");
   expect(exchanges.filter((name) => name.startsWith("POST"))).toHaveLength(1);
@@ -813,7 +830,7 @@ test("a guest sends a search that never arrived again by hand", async ({
   await expect(input(page)).toBeDisabled();
   expect(exchanges).toHaveLength(2);
   isLost = false;
-  await page.getByRole("button", { name: "開始新搜尋並保留問題" }).click();
+  await restart(page).click();
   await expect(input(page)).toHaveValue("氣候資料");
   await page.getByRole("button", { name: "送出搜尋" }).click();
   await expect(page.locator(".results")).toHaveCount(1);
@@ -833,7 +850,7 @@ test("a guest whose search has ended keeps the question", async ({ page }) => {
   });
   await expect(activeAlert(page)).toContainText("請開始新搜尋");
   await expect(input(page)).toBeDisabled();
-  await page.getByRole("button", { name: "開始新搜尋並保留問題" }).click();
+  await restart(page).click();
   await expect(input(page)).toBeEnabled();
   await expect(input(page)).toHaveValue("氣候資料");
 });
@@ -886,9 +903,7 @@ test("a stopped conflict without history offers reset alone", async ({
   const check = page.getByRole("button", { name: "查看搜尋結果" });
   await check.click();
   await expect(check).toHaveCount(0);
-  await expect(
-    page.getByRole("button", { name: "開始新搜尋並保留問題" }),
-  ).toBeVisible();
+  await expect(restart(page)).toBeVisible();
   await expect(input(page)).toBeDisabled();
 });
 
@@ -940,7 +955,7 @@ for (const outcome of outcomes) {
         if (outcome === "reset refused") return route.abort();
         return route.continue();
       });
-      await page.getByRole("button", { name: "開始新搜尋並保留問題" }).click();
+      await restart(page).click();
       await deleting.promise;
       await expect(check).toHaveCount(0);
       await expect(page.getByText("正在確認這次搜尋")).toHaveCount(0);

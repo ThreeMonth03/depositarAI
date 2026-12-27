@@ -2,7 +2,7 @@ import type { APIRequestContext, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import { activeAlert } from "./access-fixture";
-import { ask } from "./ask";
+import { ask, earlierSearch } from "./ask";
 import { advance, search } from "./english-fixture";
 
 async function submit(page: Page, query: string) {
@@ -57,9 +57,7 @@ test("reloading a running search shows the lost reply and earlier searches", asy
     await page.reload();
     expect((await (await lookup).json()).status).toBe("failed");
     await expect(activeAlert(page)).toContainText("started but didn’t finish");
-    await expect(
-      page.getByRole("button", { name: /Search again · 1 question/ }),
-    ).toBeVisible();
+    await expect(earlierSearch(page, 1)).toBeVisible();
     await expect(advance(page)).toHaveValue("");
   } finally {
     await request.post("/__fixture/slot/release");

@@ -20,7 +20,7 @@ import {
   expireWhenDue,
   privateAccess,
 } from "./access-fixture";
-import { ask, composerReady } from "./ask";
+import { ask, composerReady, newSearch } from "./ask";
 import {
   DATA_A,
   DATA_B,
@@ -789,7 +789,7 @@ test("failed reset removes the old session’s exports", async ({ page }) => {
   await mockWebsite(page, { failReset: true });
   await page.goto("/");
   await ask(page, defaultQuestion);
-  await page.getByRole("button", { name: "新搜尋" }).click();
+  await newSearch(page).click();
   await expect(
     page.getByText("無法確認網站是否已刪除上一次的搜尋。"),
   ).toBeVisible();

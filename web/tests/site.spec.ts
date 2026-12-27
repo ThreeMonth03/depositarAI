@@ -75,6 +75,8 @@ test("the first HTML names the catalog before access", async ({ page }) => {
       "description.zh": "搜尋資料",
       "description.en": "Find data",
       logo: "/assets/site-12345678.png",
+      "examples.0.zh": "近五年的借閱統計",
+      "examples.0.en": "Loans in the last five years",
     };
     let body = await response.text();
     for (const [key, value] of Object.entries(fields)) {
@@ -97,6 +99,10 @@ test("the first HTML names the catalog before access", async ({ page }) => {
     "content",
     "Find data",
   );
+  const examples = page.locator(".examples").getByRole("button");
+  await expect(examples).toHaveText(["Loans in the last five years"]);
+  await page.getByRole("button", { name: "Switch to Chinese, 中文" }).click();
+  await expect(examples).toHaveText(["近五年的借閱統計"]);
 });
 
 test("Zebra Library names every page before access", async ({

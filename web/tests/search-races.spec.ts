@@ -4,8 +4,8 @@ import type { Locator, Page, Route } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import { questionTexts } from "../src/search/question-texts";
-import { expireWhenDue } from "./access-fixture";
-import { composerReady, searchEnded, submitWithEnter } from "./ask";
+import { expireWhenDue, pauseClock } from "./access-fixture";
+import { composerReady, newSearch, searchEnded, submitWithEnter } from "./ask";
 import {
   advance,
   conditions,
@@ -607,7 +607,7 @@ test("new search clears both texts and the previous result actions", async ({
   await advance(page).fill("Only in 2024");
   gate.release();
   await expect(page.locator(".switch-question")).toContainText("Find stations");
-  await page.getByRole("button", { name: "New search" }).click();
+  await newSearch(page, "en").click();
   await expect(advance(page)).toBeFocused();
   await expect(advance(page)).toHaveValue("");
   await expect(
@@ -930,7 +930,7 @@ for (const scenario of ["timer", "wake", "unavailable", "too late"]) {
   test(`the results use the first deadline after ${scenario}`, async ({
     page,
   }) => {
-    await page.clock.install();
+    await pauseClock(page);
     const cards = sampleCards(2).map((card, index) => ({
       ...card,
       rank: index + 1,

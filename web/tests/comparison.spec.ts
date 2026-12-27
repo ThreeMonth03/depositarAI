@@ -256,6 +256,7 @@ test("row meaning follows each CSV and is omitted without a statement", () => {
     {
       ...file,
       resource_id: "22222222-2222-4222-8222-222222222222",
+      url: cards[0].url + "/days",
       name: "days.csv",
       one_row: "Each row represents one day.",
     },
@@ -322,7 +323,10 @@ test("shared names use datasets, not duplicate files or preview gaps", () => {
     excerpt: "" as const,
     one_row: "One station per day.",
   };
-  cards[0].resource_context = [file, { ...file, name: "other.csv" }];
+  cards[0].resource_context = [
+    file,
+    { ...file, name: "other.csv", url: file.url + "/2" },
+  ];
   cards[1].resource_context = [{ ...file, columns: ["date"] }];
   cards[0].presentation = { process_step: "Daily averages" };
   for (const language of [en, zhTW]) {
@@ -332,6 +336,9 @@ test("shared names use datasets, not duplicate files or preview gaps", () => {
     expect(shared(comparisonRows(cards, m))).toBeUndefined();
     cards[1].resource_context = [{ ...file, columns: ["date", "Station"] }];
     const rows = comparisonRows(cards, m);
+    const made = rows.find(({ label }) => label === m.processStep);
+    const { unknown } = m.comparison;
+    expect(made?.values).toEqual(["Daily averages", unknown, unknown]);
     expect(shared(rows)?.values).toEqual([
       "readings.csv\nStation\n\nother.csv\nStation",
       "readings.csv\nStation",
