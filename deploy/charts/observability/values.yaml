@@ -54,7 +54,9 @@ grafana:
   credentialsSecret: depositarai-observability-grafana
   # Alarms about abuse. Need collectLogs.
   provisionAbuseAlerts: false
-  # Optional external rules. The log collection alarm always comes with it.
+  # Your own alarm rules instead of ours. Only the log collection alarm stays.
+  # Leave out scrapeWithdrawals, scrapeK3sCertificates, productHealth,
+  # provisionAbuseAlerts and healthchecks.secret then.
   alertRulesConfigMap: ""
   # Where the alarms go. Empty shows them only in Grafana.
   healthchecks:
@@ -78,4 +80,5 @@ productHealth:
   secretNames: []
   # Certificates of the machine in front, if you have one. Each entry has a
   # name, an IPv4 address, a port and the serverName of the certificate.
+  # Needs secretNames.
   edgeTargets: []
