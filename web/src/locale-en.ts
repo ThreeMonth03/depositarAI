@@ -159,7 +159,7 @@ const en = (site: string, siteTitle: string): Messages => ({
     incomplete: (fields) => `Missing information: ${fields}.`,
     allSame: "All displayed values match.",
     period: "Time coverage",
-    commonYears: "Years with data in every dataset",
+    commonYears: "Years touched by every listed period",
     noCommonYear: "No year in common",
     missingPeriod: (names) => `No confirmed period for ${names}`,
     rowMeaning: "What one row means",
@@ -346,6 +346,14 @@ const en = (site: string, siteTitle: string): Messages => ({
   missingDatasetSubject: "A dataset that the search doesn’t find",
   catalogVersion: (version: string) => `Catalog version: ${version}`,
   loadMoreResults: "Load more results",
+  timeline: {
+    summary: (count: number) => {
+      const noun = count === 1 ? "dataset" : "datasets";
+      return `Compare coverage · ${String(count)} loaded ${noun}`;
+    },
+    missing: (count: number) => `No usable coverage dates · ${String(count)}`,
+    range: (start: string, end: string) => `${start} to ${end}`,
+  },
   endOfList: "That’s the end of the list.",
   noConfirmedConditions: "No results could be confirmed against the filters",
   unconfirmedConditions: "These results may match your filters",

@@ -13,6 +13,7 @@ import type {
 import { CompareChoice, Comparison } from "./comparison";
 import type { ConditionChip, SubmitEdit } from "./condition-editor";
 import { ConditionToolbar, pickerFacets } from "./condition-editor";
+import { CoverageTimeline } from "./coverage-timeline";
 import type { RestoreAction } from "./earlier-results";
 import { makeTopicHighlighter } from "./highlight-topic";
 import { useMessages } from "./locale";
@@ -845,14 +846,19 @@ export function Results({
   }, [source]);
 
   // Reveal the group before native fragment navigation so Back still works.
-  const revealCard: RevealCard = (id, { field, resource_id }, citation) => {
+  function revealCard(
+    id: string,
+    sentence?: OverviewSentence,
+    citation?: string,
+  ) {
+    const { field, resource_id } = sentence ?? {};
     const card = document.getElementById(id);
     if (!card || !panel.current?.contains(card)) return;
     const group = card.closest<HTMLDetailsElement>(".result-card details");
     if (group) group.open = true;
     flushSync(() => {
       if (!moreOpen && card.closest(".more-results")) setMoreOpen(true);
-      setSource({ id, field, resource_id, citation });
+      setSource(citation ? { id, field, resource_id, citation } : undefined);
       if (field === "description")
         card
           .querySelector<HTMLButtonElement>(
@@ -860,6 +866,10 @@ export function Results({
           )
           ?.click();
     });
+    if (!citation) {
+      card.focus();
+      return;
+    }
     const preview =
       resource_id && field === "filename"
         ? ".resource-context:has([data-source-field=filename]) > details:first-of-type"
@@ -867,7 +877,7 @@ export function Results({
     for (const details of card.querySelectorAll<HTMLDetailsElement>(preview))
       details.open = true;
     card.focus({ preventScroll: true });
-  };
+  }
 
   function jumpToFirstCard() {
     // Commit the closed editor before scrolling to the card. If every
@@ -932,6 +942,11 @@ export function Results({
         onJump={cards.length ? jumpToFirstCard : undefined}
       />
       {relax}
+      <CoverageTimeline
+        key={anchor}
+        {...{ cards, anchor }}
+        reveal={revealCard}
+      />
       <ResultList
         key={anchor}
         cards={cards}

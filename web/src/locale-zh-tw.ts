@@ -164,7 +164,7 @@ const zhTW = (site: string, siteTitle: string) => ({
     incomplete: (fields: string) => `資料不全：${fields}。`,
     allSame: "顯示的資料都相同。",
     period: "涵蓋期間",
-    commonYears: "各資料集都有資料的年份",
+    commonYears: "各資料集的涵蓋期間都涉及的年份",
     noCommonYear: "沒有共同年份",
     missingPeriod: (names: string) => `無法確認涵蓋期間：${names}`,
     rowMeaning: "每列代表什麼",
@@ -336,6 +336,12 @@ const zhTW = (site: string, siteTitle: string) => ({
   missingDatasetSubject: "搜尋找不到的資料集",
   catalogVersion: (version: string) => `資料集目錄版本：${version}`,
   loadMoreResults: "載入更多結果",
+  timeline: {
+    summary: (count: number) =>
+      `比較涵蓋期間 · 已載入 ${String(count)} 筆資料集`,
+    missing: (count: number) => `沒有可用的涵蓋日期 · ${String(count)} 筆`,
+    range: (start: string, end: string) => `${start}至${end}`,
+  },
   endOfList: "清單到這裡結束。",
   noConfirmedConditions: "沒有結果能確認符合條件",
   unconfirmedConditions: "列出的資料仍待確認是否符合條件",

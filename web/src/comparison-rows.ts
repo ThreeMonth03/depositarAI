@@ -8,6 +8,7 @@ import {
   noteText,
   processingSteps,
 } from "./card-facts";
+import { coverageYears } from "./coverage-axis";
 import { columnPreview } from "./csv-preview-text";
 import type { Messages } from "./locale-zh-tw";
 import { byCodeUnit, unknownFields, unknownLabel } from "./result-conditions";
@@ -121,7 +122,7 @@ function declaredYears(card: Card) {
   const { status, source, start, end } = card.temporal_coverage;
   if (source === "title" || status !== "complete" || !start || !end)
     return undefined;
-  return { start: start.slice(0, 4), end: end.slice(0, 4) };
+  return coverageYears(card.temporal_coverage);
 }
 
 function commonYears(cards: Card[], m: Messages) {

@@ -306,7 +306,7 @@ type DatasetTitle = Pick<
  * A title and its description can be in different languages. Check the
  * letters of each passage against the languages of the data.
  */
-function textLanguage(
+export function textLanguage(
   { language, inferred_language }: DatasetTitle,
   text: string,
 ) {

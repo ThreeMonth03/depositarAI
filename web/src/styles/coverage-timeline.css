@@ -1,0 +1,48 @@
+.coverage-timeline summary {
+  min-height: var(--target);
+  padding-block: var(--space-2);
+  color: var(--accent);
+  font-weight: 650;
+}
+
+.coverage-timeline button,
+.coverage-years {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  column-gap: var(--space-3);
+  padding: var(--space-2);
+}
+
+.coverage-timeline button {
+  width: 100%;
+  border: 0;
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+  color: inherit;
+  text-align: start;
+}
+
+.coverage-timeline button:hover {
+  background: var(--tint);
+}
+
+.coverage-track {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: var(--space-4);
+  background: var(--subtle);
+  color: var(--accent);
+}
+
+.coverage-track > span {
+  border-top: var(--space-2) solid;
+  min-width: 2px;
+}
+
+.coverage-track .tick {
+  border: 0;
+  border-left: 2px solid;
+  height: 100%;
+}
