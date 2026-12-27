@@ -401,6 +401,26 @@ class ConversationASGITests(unittest.IsolatedAsyncioTestCase):
             result = self.response(await self.exchange(scope, receive))
             self.assertEqual(status, result[0])
 
+    async def test_expired_body_budget_stops_dispatch(self):
+        now = 100.0
+
+        async def receive():
+            nonlocal now
+            now += 1
+            return {"type": "http.request", "body": self.body}
+
+        async def downstream(scope, receive, send):
+            self.fail("Dispatched after expiry")
+
+        self.app = BoundaryMiddleware(
+            downstream, self.settings.key_file, routes={"/v1/turn": "turn"}
+        )
+        scope = self.scope()
+        scope["headers"].append((b"x-depositar-remaining-ms", b"50"))
+        with patch("time.monotonic", side_effect=lambda: now):
+            result = await self.exchange(scope, receive)
+        self.assertEqual(503, self.response(result)[0])
+
     async def test_summary_worker_gets_only_the_remaining_milliseconds(self):
         async def downstream(scope, receive, send):
             engine = OverviewEngine(self.settings, self.backend)
@@ -503,6 +523,11 @@ class ConversationASGITests(unittest.IsolatedAsyncioTestCase):
             ([(b"content-type", b"text/plain")], 401),
             ([(b"authorization", b"wrong")] * 2, 400),
             (self.scope()["headers"] + [(b"Content-Length", b"999")], 400),
+            (
+                self.scope()["headers"]
+                + [(b"x-depositar-remaining-ms", b"50")] * 2,
+                400,
+            ),
             (
                 self.scope()["headers"] + [(b"Content-Type", b"text/plain")],
                 400,

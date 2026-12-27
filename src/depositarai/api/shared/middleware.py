@@ -1,5 +1,6 @@
 """Authenticate before parsing; cap body bytes and never echo invalid input."""
 
+import asyncio
 import hmac
 import re
 import time
@@ -152,7 +153,7 @@ class BoundaryMiddleware:
             end = time.monotonic() + int(remaining) / 1000
         limit = self.max_body_bytes if scope["method"] == "POST" else 0
         try:
-            body = await json_body(receive, headers, limit=limit)
+            body = await _read_body(receive, headers, limit, end)
         except BodyError as error:
             mark_refusal(
                 "body_limit" if error.status == 413 else "invalid_body"
@@ -165,3 +166,19 @@ class BoundaryMiddleware:
                 with_headers(send, _RESPONSE_HEADERS),
             )
         return None
+
+
+async def _read_body(
+    receive: ASGIReceiveCallable,
+    headers: Mapping[bytes, str],
+    limit: int,
+    end: float,
+):
+    try:
+        async with asyncio.timeout(end - time.monotonic()):
+            body = await json_body(receive, headers, limit=limit)
+    except TimeoutError:
+        raise BodyError(503) from None
+    if time.monotonic() >= end:
+        raise BodyError(503)
+    return body

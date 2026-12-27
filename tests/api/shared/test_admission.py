@@ -302,6 +302,12 @@ class FairQueueTests(unittest.IsolatedAsyncioTestCase):
             async with self.queue.claim("third", "n"):
                 self.fail("Two clients waited for one network")
 
+    async def test_caller_budget_can_end_before_the_queue_limit(self):
+        with self.assertRaises(Busy):
+            async with self.queue.claim("late", wait_seconds=0):
+                self.fail("An expired request started")
+        self.assertEqual(0, self.queue.used)
+
     async def test_wait_deadline_rejects_and_leaves_the_line(self):
         self.queue.wait_seconds = 0.01
         holder = self.start("a")

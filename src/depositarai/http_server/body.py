@@ -16,6 +16,7 @@ _SINGLE_HEADERS = frozenset(
         b"content-type",
         b"host",
         b"origin",
+        b"x-depositar-remaining-ms",
         b"x-search-turn",
     }
 )
