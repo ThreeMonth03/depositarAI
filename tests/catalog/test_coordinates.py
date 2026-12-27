@@ -314,7 +314,7 @@ def test_recipe_five_survives_repeated_descriptions(build, monkeypatch):
         not row["repeated_descriptions"] for row in old.display.values()
     )
     _, current = build(*records)
-    assert current.recipe_version == 6
+    assert current.recipe_version == identity.RECIPE_VERSION
     assert all(
         row["repeated_descriptions"] == (0,)
         for row in current.display.values()

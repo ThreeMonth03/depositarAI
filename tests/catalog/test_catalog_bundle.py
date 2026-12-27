@@ -50,7 +50,7 @@ from depositarai.catalog.layout import DOCUMENTS_NAME
 from depositarai.catalog.policy import recipe_source_identity
 from depositarai.conditions import index_fields
 from depositarai.conditions.predicates import project
-from depositarai.conditions.query import classify_parts
+from depositarai.conditions.query import classify_parts, supplemental_formats
 
 UUID_1 = "00000000-0000-4000-8000-000000000001"
 UUID_2 = "00000000-0000-4000-8000-000000000002"
@@ -1581,6 +1581,32 @@ class CatalogBundleTests(unittest.TestCase):
         projected = project({**metadata, "resource_evidence": evidence[:4]})
         self.assertTrue(projected["format_PDF"])
         self.assertFalse(projected["format_TIFF"])
+
+    def test_declared_media_type_and_workbook_reach_the_format_filter(self):
+        package = _dataset()
+        package["resources"] = [
+            {"format": "application/x-netcdf; version=4"},
+            {"format": "Excel XLSX"},
+        ]
+        built = builder.build_bundle(self.write_jsonl([package]), self.output)
+        bundle = CatalogBundle.load(
+            built["bundle_path"],
+            expected_manifest_sha256=built["manifest_sha256"],
+        )
+        self.assertEqual(
+            ("NC", "XLSX"), bundle.documents[0]["resource_formats"]
+        )
+        metadata = bundle.condition_metadata[UUID_1]
+        for fmt in ("NC", "XLSX"):
+            group = {"mode": "any", "include": [fmt], "exclude": []}
+            self.assertEqual(
+                {"formats": "match"},
+                classify_parts(
+                    project(metadata),
+                    {"formats": group},
+                    declared=supplemental_formats(metadata),
+                ),
+            )
 
     def test_file_years_come_only_from_resource_names(self):
         package = _dataset()
@@ -3171,6 +3197,9 @@ class TitleCoverageTests(unittest.TestCase):
                 ("Station A2020", None),
                 ("Station 12-2020", None),
                 ("Station 2020-12-A", None),
+                ("Price index (2015 = 100)", None),
+                ("Survey map 1:2000", None),
+                ("Water levels (2015-03-04)", ("2015-03-04", "2015-03-04")),
             ):
                 with self.subTest(title=title):
                     self.assertEqual(expected, self.coverage(title))
