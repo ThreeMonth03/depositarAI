@@ -126,7 +126,7 @@ class Consent(StrictModel):
 
 
 class TraceInput(StrictModel):
-    # A condition edit uses the previous topic, empty for a catalog browse.
+    # An edit uses the previous topic, or the restored one for a restore.
     query: str = Field(max_length=MAX_QUERY_CHARS)
     top_k: int = Field(ge=1, le=MAX_TOP_K)
 
@@ -305,11 +305,7 @@ class TraceEvent(TraceRecord):
         """A committed turn equals its plan applied to the prior state;
         any other turn leaves the state unchanged."""
         plan = self.execution.plan
-        if not self.input.query and not (
-            self.state_before.browse
-            and isinstance(plan, TurnPlan)
-            and plan.action == "refine"
-        ):
+        if not self.input.query and not self._browse_edit(plan):
             raise ValueError("trace_query_missing")
         no_search = self.output.reason in WITHOUT_SEARCH
         if no_search and (
@@ -330,6 +326,19 @@ class TraceEvent(TraceRecord):
         if expected != self.state_after or expected != self.output.state:
             raise ValueError("trace_replay_mismatch")
         return self
+
+    def _browse_edit(self, plan: CommittedPlan | None):
+        """A restore can open a topicless count from any prior state."""
+        if not isinstance(plan, TurnPlan):
+            return False
+        if plan.action == "refine":
+            return self.state_before.browse
+        search = self.output.search
+        return plan.browse and (
+            self.output.status != "ok"
+            if search is None
+            else search.ranking == "catalog-selection"
+        )
 
     @model_validator(mode="after")
     def overview_matches_cards(self):

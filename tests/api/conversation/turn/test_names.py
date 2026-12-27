@@ -21,6 +21,7 @@ from depositarai.api.conversation.dates.time import (
     literal_spec,
     relative_literals,
 )
+from depositarai.api.conversation.overview.evidence import Evidence
 from depositarai.api.conversation.overview.sentences import _numbers
 from depositarai.api.conversation.places.english_regions import (
     stated_region_name,
@@ -63,7 +64,7 @@ def _relative(field: str, query: str):
         _, unit, offset = literal_spec(text)
         yield f"{unit}_{offset}" if field == "period" else str(offset)
     if field == "number" and not periods:
-        yield from _numbers(query)
+        yield from _numbers([Evidence(None, query)])
 
 
 def _places(field: str, query: str):

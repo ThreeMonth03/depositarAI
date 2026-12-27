@@ -369,6 +369,13 @@ def assert_choice(result, name, areas):
         ),
         ("那臺中車站附近的步道", "臺中車站", "步道", "prefer:66000"),
         ("新竹市和平公園附近的樹木", "和平公園", "樹木", "prefer:10018"),
+        # The table knows only a 森林公園 in Taichung.
+        (
+            "臺北市大安森林公園附近的樹木",
+            "大安森林公園",
+            "樹木",
+            "prefer:63000",
+        ),
     ],
 )
 def test_nearby_with_a_short_planner_topic(query, name, subject, area):
@@ -385,6 +392,17 @@ def test_nearby_with_a_short_planner_topic(query, name, subject, area):
         assert result.notices == (searched_as_text(name),)
     else:
         assert result.notices == ()
+
+
+def test_a_city_after_a_comma_stays_beside_an_unknown_place():
+    mentions = read_mentions("water quality near Dahan River, New Taipei City")
+    river, city = numbered(mentions)
+    roles = {river: "near", city: "include"}
+    result = apply_roles(
+        SearchState(), mentions, roles, "water quality", "new_search"
+    )
+    assert result.state.place == "prefer:65000"
+    assert result.state.topic == "Dahan River water quality"
 
 
 def test_a_quotation_inside_the_name_leaves_the_words_unread():

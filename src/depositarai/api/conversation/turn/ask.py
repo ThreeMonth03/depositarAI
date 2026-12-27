@@ -550,12 +550,20 @@ def _next_search(
 ) -> tuple[str, str | None]:
     """Return the kind and the subject of a search that follows another."""
     corrected = corrected_words(query)
-    if kind == "refine" and not corrected:
-        return kind, _joined(state.topic, topic)
     subject = topic
     if topic and topic == checked_query(query):
-        # The planner copied the message, together with its conditions.
+        # The planner copied the message. Leave dates and place names for
+        # apply_roles, which reads their bounds and keeps named features.
         subject = _own_topic(roles, query, mentions)
+        keep = {
+            key
+            for key, item in numbered(mentions).items()
+            if item.field not in {"formats", "extensions"}
+            or roles.get(key) == "topic"
+        }
+        topic = own_words(query, mentions, keep=keep) or None
+    if kind == "refine" and not corrected:
+        return kind, _joined(state.topic, topic)
     topic, subject = linked_subject(topic), linked_subject(subject)
     if corrected:
         return _after_correction(corrected, subject), topic

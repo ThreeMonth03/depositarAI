@@ -2,18 +2,31 @@
 
 import asyncio
 import json
+import time
+from dataclasses import replace
 from threading import Event
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
 
 import pytest
 
+from depositarai.api.conversation import catalog_answers, file_quotes
 from depositarai.api.conversation.context import TurnContext
 from depositarai.api.conversation.engine import ConversationEngine
+from depositarai.api.conversation.execute import periods, search
 from depositarai.api.conversation.message import ReadMessage
 from depositarai.api.conversation.turn.apply import apply_roles
 from depositarai.api.conversation.turn.roles import allowed_roles
-from depositarai.api.conversation.wire.types import SearchState, TurnRequest
+from depositarai.api.conversation.wire.condition_edits import (
+    ConditionEditRequest,
+)
+from depositarai.api.conversation.wire.types import (
+    CountSelection,
+    SearchState,
+    ShownRecord,
+    TurnRequest,
+)
 from depositarai.api.retrieval.engine import RetrievalEngine
 from depositarai.api.retrieval.facets import FacetLabels
 from depositarai.api.shared import catalog
@@ -21,6 +34,7 @@ from depositarai.api.shared.config import Settings
 from depositarai.api.shared.stages import STAGE_TRACE_HEADER
 from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.choices import CATALOG_FIELDS
+from tests.api.conversation.test_file_quotes import entry
 from tests.support.conversation_http import CLOCK, ConversationHTTPCase
 from tests.support.dataset_fixtures import (
     IDS,
@@ -32,6 +46,103 @@ from tests.support.dataset_fixtures import (
     facet_bundle,
 )
 from tests.support.dataset_fixtures import formats as format_state
+
+
+def _file_turn(question):
+    backend = ConversationFixture()
+    settings = backend.retrieval_settings
+    now = time.monotonic()
+    return TurnContext(
+        settings,
+        backend,
+        RetrievalEngine(backend, settings),
+        TurnRequest(query=question),
+        "test",
+        arrived=now,
+        started=now,
+    )
+
+
+def test_a_passage_and_an_absence_cannot_both_be_the_answer(monkeypatch):
+    question = "How was the water sampled?"
+    turn = _file_turn(question)
+    record = ShownRecord(rank=1, dataset_id=IDS[0], title="Ponds")
+    item = entry("ponds", 1, "water.pdf", "PDF", "Samples taken at dawn.")
+    files = {IDS[0]: [(item["context"], item["index_text"])]}
+    monkeypatch.setattr(file_quotes, "file_texts", lambda *_: files)
+    for passages in ([1], []):
+        turn.backend.file_quotes = {
+            "status": "not_found",
+            "passages": passages,
+        }
+        reply = asyncio.run(
+            file_quotes.answer(turn, [record], question, about_files=True)
+        )
+        assert (reply is None) == bool(passages)
+
+
+def test_quotes_and_file_counts_keep_card_order(monkeypatch):
+    question = "How was the water sampled?"
+    turn = _file_turn(question)
+    records = [
+        ShownRecord(rank=i, dataset_id=key, title=name, file_count=i)
+        for i, (key, name) in enumerate(zip(IDS, ("Ponds", "Rivers")), 1)
+    ]
+    files = {}
+    for row in records:
+        file = entry(row.title, row.rank, "water.pdf", "PDF", row.title)
+        files[row.dataset_id] = [(file["context"], row.title)]
+    monkeypatch.setattr(file_quotes, "file_texts", lambda *_: files)
+    turn.backend.file_quotes = {"status": "found", "passages": [2, 1, 1]}
+    reply = asyncio.run(
+        file_quotes.answer(turn, records, question, about_files=True)
+    )
+    assert [q.text for q in reply.quotes] == ["Ponds", "Rivers"]
+    turn.backend.file_quotes = {"status": "not_found", "passages": []}
+    reply = asyncio.run(
+        file_quotes.answer(turn, records, question, about_files=True)
+    )
+    assert reply.message.index("Ponds") < reply.message.index("Rivers")
+
+
+def test_only_passages_in_the_other_language_use_the_translation(monkeypatch):
+    turn = _file_turn("How deep?")
+    turn.backend.translation = {"topic_zh": "水深"}
+    record = ShownRecord(rank=1, dataset_id=IDS[0], title="Ponds")
+    file = entry("ponds", 1, "notes.pdf", "PDF", "")
+    texts = ["Survey", *["Notes"] * 78, "Depth at station 水深", "水深"]
+    files = {IDS[0]: [(file["context"], text) for text in texts]}
+    monkeypatch.setattr(file_quotes, "file_texts", lambda *_: files)
+    monkeypatch.setattr(
+        file_quotes, "time", SimpleNamespace(monotonic=lambda: 0)
+    )
+    passages = asyncio.run(
+        file_quotes.best_passages(turn, [record], "How deep?", 19)
+    )
+    expected = ["Survey", *["Notes"] * 10, "水深"]
+    assert [p.quote.text for p in passages] == expected
+
+
+def test_file_questions_use_only_needed_models(monkeypatch):
+    turn = _file_turn("水深")
+    turn.settings = replace(turn.settings, rerank_enabled=True)
+    record = ShownRecord(rank=1, dataset_id=IDS[0], title="Ponds")
+    file = entry("ponds", 1, "notes.pdf", "PDF", "")
+    for question, word, count in (
+        ("水深", "2024", 81),
+        ("水深" * 1000, "Depth", 81),
+        ("水深", "水深", 12),
+    ):
+        files = {IDS[0]: [(file["context"], word)] * count}
+        monkeypatch.setattr(file_quotes, "file_texts", lambda *_: files)
+        turn.backend.calls.clear()
+        passages = asyncio.run(
+            file_quotes.best_passages(turn, [record], question, turn.deadline)
+        )
+        assert len(passages) == 12
+        assert {op for op, *_ in turn.backend.calls} == (
+            {"rerank"} if count > 12 else set()
+        )
 
 
 def test_two_organizations_with_one_title_cannot_set_a_filter(tmp_path):
@@ -423,3 +534,45 @@ class ConversationHTTPTests(ConversationHTTPCase):
                 [{"value": "Bay Lab", "count": len(search["cards"])}],
                 search["facets"]["publisher"],
             )
+
+
+def test_a_later_withdrawal_during_link_lookup_blocks_the_reply(monkeypatch):
+    backend = ConversationFixture()
+    engine = ConversationEngine(backend.retrieval_settings, backend)
+    request = ConditionEditRequest(
+        edit={"op": "repeat"},
+        state={"topic": "rain", "formats": format_state(["CSV"])},
+    )
+    hidden = set()
+    monkeypatch.setattr(
+        search, "withdrawals", lambda _: SimpleNamespace(ids=hidden)
+    )
+
+    def links(settings, cards, *args):
+        hidden.add(cards[1].dataset_id)
+        return {}
+
+    monkeypatch.setattr(catalog_answers, "resource_links", links)
+    reply = asyncio.run(engine.turn(request, "test"))
+    assert hidden and reply.status == "unavailable" and reply.search is None
+
+
+def test_a_reopened_empty_count_reports_the_current_total(monkeypatch):
+    backend = ConversationFixture()
+    engine = ConversationEngine(backend.retrieval_settings, backend)
+    monkeypatch.setattr(periods, "sealed_bundle", lambda _: browse_bundle())
+    state = SearchState(browse=True, formats=format_state(["CSV"]))
+    selection = CountSelection(
+        scope=state,
+        forms=["ponds"],
+        reference=False,
+        quoted=[],
+        basis="ponds",
+        lang=1,
+    )
+    request = ConditionEditRequest(
+        state=state, edit={"op": "repeat"}, count_selection=selection
+    )
+    reply = asyncio.run(engine.turn(request, "test"))
+    assert reply.search and not reply.search.cards
+    assert reply.followup_notice == "No dataset matches: ponds."

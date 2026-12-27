@@ -237,7 +237,8 @@ async def _answer_from_any(
         # The dataset with this number is gone, or there never was one.
         shown = rank <= len(turn.request.previous_dataset_ids)
         return _ask_another(turn) if shown else _ask_which(turn)
-    if catalog_answers.asks_licence(question):
+    count = cues.file_count_format(question)
+    if count is not None or catalog_answers.asks_licence(question):
         # The catalog has it for each dataset, so no file answers instead.
         return _ask_which(turn)
     message = turn.request.query
@@ -327,6 +328,15 @@ async def _catalog_and_files(
     question: str,
 ):
     """Answer from the catalog, and quote the files if they may say more."""
+    fmt = cues.file_count_format(question)
+    if fmt is not None and record.file_count is not None:
+        text = catalog_answers.file_count_answer(
+            turn.settings,
+            record,
+            fmt.upper(),
+            needs_translation(turn.request.query),
+        )
+        return ("answer", f"《{record.title}》\n{text}", []), None
     answered = await _model_answer(turn, evidence, question)
     status, text, links = answered
     if status not in OPEN_STATUSES:

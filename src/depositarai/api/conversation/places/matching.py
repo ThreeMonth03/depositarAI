@@ -77,8 +77,8 @@ _NEAREST_FEATURE = re.compile(
 _DISTANCE_FROM = re.compile(r"^(?:距[離离]|[離离]|距)\s*")
 # A long quotation is a run of spaces here, so the run is read once.
 _EN_NEAR = re.compile(
-    r"\b(?:near|nearby|around)(?:\s++(?=\S)|\s)([\w -]+?)"
-    r"(?=\s+(?:in|for|with|about)\b|$)",
+    r"\b(?:near|nearby|around)\s++(\w[\w -]*?)"
+    r"(?=\s+(?:in|for|with|about)\b|[,，。！？?!;；.]|$)",
     re.I,
 )
 _EN_NEAR_PLACE = re.compile(
@@ -453,7 +453,9 @@ def _near_place(text: str):
         return phrase[1] if phrase else None
     tail = text[named.end() :]
     inside = re.match(
-        r"\s+in\s+(.+?)(?=\s+(?:for|with|about)\b|$)", tail, re.I
+        r"\s+in\s+(.+?)(?=\s+(?:for|with|about)\b|[,，。！？?!;；.]|$)",
+        tail,
+        re.I,
     )
     if _foreign_qualifies_place(inside[1] if inside else tail) or (
         # In "near Taipei in 2021" the year is a separate condition, but
@@ -565,16 +567,53 @@ def _nearby(word: str, *, short_town: bool):
 
 def _known_feature(word: str):
     """Find the name at the end of the words, as in 只看日月潭附近."""
+    name, found = _table_name(word)
+    if not name or word.isascii():
+        return Anchor(name, found, name) if name else None
+    # The words before the name can say which one: 新北市板橋區大漢溪.
+    area, codes, rest = _named_before(word.removesuffix(name))
+    if not codes:
+        return Anchor(name, found, name)
+    inside = tuple(code for code in found if code.startswith(codes))
+    if inside and not rest:
+        return Anchor(name, inside, name)
+    if found and area in _town_aliases():
+        # 大安森林公園 is not the 森林公園 of the table.
+        rest = area + rest
+    return Anchor(area, codes, rest + name, area)
+
+
+def _table_name(word: str) -> tuple[str, tuple[str, ...]]:
     names = features.feature_names(word, to_chinese=word.isascii())
     name = next((name for name in names if word.endswith(name)), "")
     local = names[name] if name and word.isascii() else name or word
     for start, end, kind, codes in place_spans(local):
         if end == len(local) and kind not in {"county", "town"}:
-            name = name if word.isascii() else local[start:]
             # A registered point cannot locate a whole river.
-            codes = () if kind == "linear" else tuple(sorted(codes))
-            return Anchor(name, codes, name)
-    return Anchor(name, (), name) if name else None
+            found = () if kind == "linear" else tuple(sorted(codes))
+            return name if word.isascii() else local[start:], found
+    return name, ()
+
+
+def _named_before(words: str) -> tuple[str, tuple[str, ...], str]:
+    """Split 水質在臺北市大安區大安 into the last area, its codes and the
+    words that follow it."""
+    spans = [
+        (start, end)
+        for start, end, kind, _ in place_spans(words)
+        if kind in {"county", "town"}
+    ]
+    if spans:
+        start, end = spans[-1]
+        if len(spans) > 1 and spans[-2][1] == start:
+            start = spans[-2][0]
+        area, rest = words[start:end], words[end:].removeprefix("的")
+        return area, _query_area_codes(area), rest
+    for size in (3, 2):
+        if codes := _town_aliases().get(words[-size:]):
+            return words[-size:], tuple(sorted(codes)), ""
+    area = words.removesuffix("的")
+    return area, _query_area_codes(area), ""
 
 
 def _query_area_codes(name: str) -> tuple[str, ...]:

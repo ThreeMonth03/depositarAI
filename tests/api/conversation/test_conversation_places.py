@@ -792,6 +792,7 @@ class FilterFailureTests(unittest.TestCase):
         ):
             with (
                 self.subTest(area=area),
+                self.assertLogs(level="WARNING") as logs,
                 patch(
                     _AREA_MEMBERS,
                     side_effect=OSError,
@@ -802,6 +803,9 @@ class FilterFailureTests(unittest.TestCase):
                 self.assertEqual("unavailable", value["status"])
                 self.assertIsNone(value["search"])
                 self.assertEqual(area, value["state"]["place"])
+                self.assertIn(
+                    "browse_unavailable", logs.records[0].getMessage()
+                )
 
     def test_failed_county_browse_still_filters_by_format(self):
         self.backend.plan = {

@@ -3,7 +3,7 @@
 import asyncio
 import time
 
-from depositarai.api.conversation import catalog_answers, cues
+from depositarai.api.conversation import cues
 from depositarai.api.conversation.commit import pack_notices
 from depositarai.api.conversation.context import TurnContext
 from depositarai.api.conversation.wire.notice_codes import coded
@@ -15,6 +15,7 @@ from depositarai.api.retrieval.schemas import RetrievalResponse
 from depositarai.conditions.query import is_area_preference
 
 from . import card_order
+from .version_file import version_answer
 
 FIRST_PAGE_CARDS = 10
 
@@ -24,7 +25,7 @@ async def finish_reply(turn: TurnContext, reply: TurnResponse) -> TurnResponse:
         reply = _with_file_notice(turn.request, reply)
         try:
             async with asyncio.timeout(turn.deadline - time.monotonic()):
-                reply = await catalog_answers.version_answer(
+                reply = await version_answer(
                     turn.request, reply, turn.settings
                 )
         except TimeoutError:

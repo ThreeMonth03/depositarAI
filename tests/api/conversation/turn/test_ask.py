@@ -941,6 +941,33 @@ def test_a_copied_message_leaves_only_the_subject(query, topic, kind):
     assert (reply.kind, reply.topic) == (kind, topic)
 
 
+@pytest.mark.parametrize(
+    ("query", "subject"),
+    [
+        ("I meant snowfall, only CSV", "snowfall"),
+        ("我說的是降雪，只有 CSV", "降雪"),
+        ("What about snowfall, only CSV?", "snowfall"),
+        ("那降雪呢，只有 CSV", "降雪"),
+    ],
+)
+def test_a_copied_follow_up_keeps_the_filter_out_of_the_subject(
+    query, subject
+):
+    state = SearchState.model_validate(
+        {"topic": "rain", "time": {"start": "2018", "end": "2018"}}
+    )
+    for planned in (subject, query):
+        reply = replied(
+            query, state, {}, kind=REPLACE, roles=["only"], topic=planned
+        )
+        applied = apply_roles(
+            state, read_mentions(query), reply.roles, reply.topic, reply.kind
+        )
+        assert applied.state.topic == subject
+        assert applied.state.time == state.time
+        assert applied.state.formats.include == ["CSV"]
+
+
 @pytest.mark.parametrize("kind", ["refine", REPLACE, "new_search"])
 @pytest.mark.parametrize(
     ("query", "subject"),

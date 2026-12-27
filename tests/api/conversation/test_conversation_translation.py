@@ -89,14 +89,14 @@ class ConversationHTTPTests(ConversationHTTPCase):
             with self.subTest(query=query, error="validation"):
                 with patch(
                     "depositarai.api.conversation.execute.search.checked_forms",
-                    side_effect=AttributeError("fixture programming error"),
+                    side_effect=ValueError("fixture programming error"),
                 ):
                     with self.assertLogs(level="WARNING") as logs:
                         reply = self.send(query=query)
                 self.assertEqual(503, reply.status_code)
                 self.assertEqual(
                     json.loads(logs.records[0].getMessage())["kind"],
-                    "AttributeError",
+                    "ValueError",
                 )
 
     def test_english_topic_ranks_chinese_metadata_with_its_chinese_topic(
@@ -493,7 +493,7 @@ class ChineseTopicTests(unittest.TestCase):
                 self.assertEqual("coral reef survey", value["state"]["topic"])
 
     def test_recent_topics_are_kept_by_case_folded_text(self):
-        replies = iter(["珊瑚礁", "紅樹林", "海溫", "紅樹林"])
+        replies = iter(["珊瑚礁", "紅樹林", None, "海溫", "紅樹林"])
         fixture = self.backend.call
 
         async def call(operation, payload, timeout):
@@ -508,6 +508,8 @@ class ChineseTopicTests(unittest.TestCase):
                 "coral reef",
                 "Coral  Reef",
                 "mangrove",
+                "tides",
+                "mangrove",
                 "coral reef",
                 "sea temperature",
                 "mangrove",
@@ -515,9 +517,10 @@ class ChineseTopicTests(unittest.TestCase):
                 self.backend.plan = {**PLAN, "topic": topic}
                 self.turn(query=topic)
                 translated += self.translated()
-        # The oldest of two kept topics, mangrove, gave way to the third.
+        # An empty translation leaves both topics in place. After the
+        # next successful translation, the less recent mangrove gives way.
         self.assertEqual(
-            ["coral reef", "mangrove", "sea temperature", "mangrove"],
+            ["coral reef", "mangrove", "tides", "sea temperature", "mangrove"],
             translated,
         )
 

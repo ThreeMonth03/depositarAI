@@ -245,7 +245,7 @@ def retrieval_failure(turn: TurnContext, search: RetrievalResponse):
 
 
 def _refusal(turn: TurnContext, stage: str):
-    log_diagnostic(LOGGER, "conversation_failed", turn.request_id, stage=stage)
+    turn.log_failure("conversation_failed", stage=stage)
     return turn.response("unavailable", UNAVAILABLE)
 
 

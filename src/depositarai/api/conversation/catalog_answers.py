@@ -1,4 +1,4 @@
-"""Find named datasets, answer card questions and identify file versions.
+"""Find named datasets, and answer questions about their catalog records.
 
 Keep page ranks for shown cards and catalog order for groups of records.
 For one record, rank its files by the question before offering evidence.
@@ -9,7 +9,6 @@ import contextlib
 import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import date
 from itertools import zip_longest
 from typing import Any, Literal
 
@@ -26,7 +25,6 @@ from depositarai.api.retrieval.metadata import (
 from depositarai.api.retrieval.schemas import (
     Card,
     ResourceLink,
-    RetrievalResponse,
 )
 from depositarai.api.shared.answer_model import ReplyError, ask
 from depositarai.api.shared.catalog import (
@@ -44,7 +42,7 @@ from depositarai.api.shared.identifiers import (
     verified_public_keys,
 )
 from depositarai.api.shared.schemas import StrictModel
-from depositarai.catalog.choices import Text
+from depositarai.catalog.choices import CHOICES, Text
 from depositarai.catalog.coverage import dated_versions
 from depositarai.catalog.errors import BundleError
 from depositarai.catalog.formats import file_urls
@@ -58,19 +56,10 @@ from depositarai.conditions.predicates import resource_formats
 from depositarai.eligibility import EligibilityError
 
 from . import cues
-from .dates.calendar import calendar_text
-from .dates.time import (
-    RelativeTime,
-    literal_spec,
-    relative_literals,
-    resolve_relative,
-)
 from .file_versions import filename_version
 from .format_wording import stated_formats
 from .turn.wording import names_choice
-from .wire.notice_codes import coded
-from .wire.turn_replies import TurnResponse, VersionResource
-from .wire.types import SearchState, ShownRecord, TurnRequest
+from .wire.types import ShownRecord, TurnRequest
 
 MAX_EVIDENCE = 12
 MAX_CITATIONS = 8
@@ -381,28 +370,6 @@ def _licence(settings: Settings, document: Mapping[str, Any]):
 
 def still_eligible(settings: Settings, identifier: str):
     return identifier not in withdrawals(settings).ids
-
-
-def version_file_available(settings: Settings, identifier: str, url: str):
-    """Check the file behind a catalog version's resource landing page."""
-    try:
-        metadata = catalog_display_metadata(
-            settings.bundle_path, settings.manifest_sha256
-        )
-    except (BundleError, OSError):
-        return None
-    resource_id = url.rsplit("/", 1)[-1]
-    for entry in metadata.get(identifier, {}).get("resources", ()):
-        if str(entry["id"]).casefold() == resource_id:
-            return bool(file_urls(entry))
-    return None
-
-
-def unlinked_version_notice(version: VersionResource):
-    text = f"檔案版本 {version.date} · {version.name}。{MISSING_LINK}。"
-    return coded(
-        "version_unlinked", text, value=version.name, date=version.date
-    )
 
 
 def _relevance(row: Resource, terms: set[str]):
@@ -774,6 +741,39 @@ def _render_selection(
     return rows, links
 
 
+def file_count_answer(
+    settings: Settings, record: ShownRecord, fmt: str, english: bool
+):
+    """Use the card total and all format evidence, beyond the citations."""
+    metadata = sealed_bundle(settings).condition_metadata[record.dataset_id]
+    access = next(choice for choice in CHOICES if choice.name == "file_access")
+    if note := access.on_card.get(metadata.get("inferred_file_access", "")):
+        return note[int(english)]
+    total = record.file_count
+    text = (
+        f"This dataset has {total} {'file' if total == 1 else 'files'}"
+        if english
+        else f"這筆資料集有 {total} 個檔案"
+    )
+    if not fmt:
+        return text + ("." if english else "。")
+    rows = metadata.get("resource_evidence", ())
+    formats = stated_formats(fmt)
+    matches = [resource_formats(row) for row in rows]
+    if len(rows) != total or not all(known for _, known in matches):
+        return text + (
+            f". We can’t tell how many are {fmt}."
+            if english
+            else f"，但無法確認其中有幾個是 {fmt}。"
+        )
+    count = sum(bool(names & formats) for names, _ in matches)
+    if english:
+        return f"{text}. {fmt} files: {count or 'none'}."
+    return text + (
+        f"，其中 {count} 個是 {fmt}。" if count else f"，沒有 {fmt}。"
+    )
+
+
 def render_answer(
     output: Mapping[str, Any], evidence: Evidence, question: str, english: bool
 ):
@@ -868,108 +868,3 @@ def resource_links(
         if links:
             matches[document["dataset_id"]] = links[:3]
     return matches
-
-
-def _resource_month(text: str, request: TurnRequest):
-    try:
-        if text in relative_literals(text):
-            mode, unit, value = literal_spec(text)
-            spec = RelativeTime.model_validate(
-                {
-                    "kind": "relative",
-                    "mode": mode,
-                    "unit": unit,
-                    "value": value,
-                    "text": text,
-                }
-            )
-            context = request.context.model_dump() if request.context else None
-            return resolve_relative(spec, context, text)["start"][:7]
-        return calendar_text(text).exact
-    except ValueError:
-        return None
-
-
-def _known_version_dataset(
-    request: TurnRequest, search: RetrievalResponse, operand: str
-):
-    if request.previous_search and cues.resource_version_followup(
-        request.query
-    ):
-        if len(request.previous_dataset_ids) != 1:
-            return None
-        identifier = request.previous_dataset_ids[0]
-        if any(card.dataset_id == identifier for card in search.cards):
-            return identifier
-        return None
-    if operand == "latest" and search.relevant_count == 1:
-        return search.cards[0].dataset_id
-    return None
-
-
-def _pick_version(
-    versions: Iterable[tuple[date, str, str, str]],
-    request: TurnRequest,
-    state: SearchState,
-    month: str | None,
-):
-    explicit = stated_formats(request.query)
-    group = state.formats
-    allowed = explicit or (set(group.include) if group else set())
-    excluded = set(group.exclude) if group else set()
-    matches = {
-        (day, fmt, name, url)
-        for day, fmt, name, url in versions
-        if fmt
-        and (not allowed or fmt in allowed)
-        and fmt not in excluded
-        and (month is None or day.isoformat()[:7] == month)
-    }
-    # A newer PDF cannot answer "latest CSV". Without a format choice,
-    # the dates alone cannot tell us which file the visitor wants.
-    if len({entry[1] for entry in matches}) != 1:
-        return None
-    newest = max(entry[0] for entry in matches)
-    newest_matches = [entry for entry in matches if entry[0] == newest]
-    if len(newest_matches) != 1:
-        return None
-    day, _, name, url = newest_matches[0]
-    return VersionResource(name=name, date=day.isoformat(), url=url)
-
-
-async def version_answer(
-    request: TurnRequest, result: TurnResponse, settings: Settings
-):
-    if result.status != "ok" or result.search is None:
-        return result
-    operand = cues.resource_version(request.query)
-    if not operand or not (
-        identifier := _known_version_dataset(request, result.search, operand)
-    ):
-        return result
-    month = None if operand == "latest" else _resource_month(operand, request)
-    if operand != "latest" and not month:
-        return result
-    metadata = await condition_metadata(settings, [identifier])
-    versions = metadata.get(identifier, {}).get("dated_versions", ())
-    version = _pick_version(versions, request, result.state, month)
-    notice = coded(
-        "version_unconfirmed",
-        "無法從目錄確認哪個檔案是你要的版本，可開啟資料集查看檔案。",
-    )
-    if version:
-        available = await asyncio.to_thread(
-            version_file_available,
-            settings,
-            identifier,
-            version.url,
-        )
-        if available:
-            notice = "已找到符合條件的檔案版本。"
-        else:
-            if available is False:
-                notice = unlinked_version_notice(version)
-            version = None
-    return result.model_copy(
-        update={"version_resource": version, "followup_notice": notice}
-    )

@@ -1,6 +1,5 @@
 """Search for the words as typed."""
 
-import logging
 from typing import ClassVar, Literal
 
 from depositarai.api.conversation.changes import conditions
@@ -25,7 +24,6 @@ from depositarai.api.retrieval.schemas import (
 from depositarai.api.shared.backend import observe_stage
 from depositarai.api.shared.stages import Action
 from depositarai.conditions.clock import normalize_context
-from depositarai.http_server.request_audit import log_diagnostic
 
 from .ranking_text import (
     missing_phrases,
@@ -33,8 +31,6 @@ from .ranking_text import (
     with_preferred_area,
 )
 from .search import retrieval_failure
-
-LOGGER = logging.getLogger(__name__)
 
 
 class PlainSearch(MessagePiece[NoPlan]):
@@ -47,12 +43,7 @@ class PlainSearch(MessagePiece[NoPlan]):
     async def run(self, turn: TurnContext, value: NoPlan):
         reason: Literal["none", "plan_unavailable"] = "none"
         if value.cause is not None:
-            log_diagnostic(
-                LOGGER,
-                "conversation_degraded",
-                turn.request_id,
-                cause=value.cause,
-            )
+            turn.log_failure("conversation_degraded", cause=value.cause)
             if turn.request.state.has_search and not value.count_notice:
                 return "reply", turn.response("unavailable", UNAVAILABLE)
             reason = "plan_unavailable"

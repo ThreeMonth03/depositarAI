@@ -77,7 +77,8 @@ from .metadata import (
 # in SHA-256 pool-ID order. On each training split, minimize grade 1/2 misses
 # plus grade-0 promotions subject to the baseline grade-0 rate, visible
 # anchor coverage and notice constraints. Refit on all development pools
-# for serving. A different model revision needs its own calibration.
+# for serving. All pools come from depositar's catalog. Another catalog or
+# another revision of the model needs its own calibration.
 CALIBRATED_RELEVANCE_FLOOR = -10.0
 RELEVANCE_MARGIN = 8.0
 

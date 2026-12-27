@@ -78,6 +78,8 @@ class MessagePiece(
         except ValueError:
             changed = value  # Too long: search for the words as typed.
 
+      The AI summary needs a step of its own. See SummaryPiece.
+
     - Before Search, to look for more words, such as synonyms. Take and
       return a PlannedSearch (commit.py), and lead ApplyPlan and
       EditConditions to the step. Return replace(value, added_words=text).
@@ -96,6 +98,9 @@ class SummaryPiece(Piece["Summary", _Value]):
     The turn is a Summary. Its OverviewRequest names up to five datasets
     chosen by the website, at most two per publisher. Return SummaryReply
     with cited sentences. For a line about the whole list use MessagePiece.
+
+    For a new search, OverviewRequest.query has the words as typed. To change
+    them, take and return an OverviewRequest before CollectRecords.
     """
 
 

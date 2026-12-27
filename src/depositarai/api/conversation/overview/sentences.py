@@ -10,7 +10,6 @@ import calendar
 import json
 import re
 import unicodedata
-from bisect import bisect_right
 from collections import Counter
 from collections.abc import Iterator, Mapping, Sequence
 from itertools import combinations, pairwise
@@ -478,7 +477,7 @@ def _supported_part(
     if not _supports_pair(text, fields):
         return "", set()
     record = "\n".join(field.text for field in fields)
-    numbers = _numbers(record, fields)
+    numbers = _numbers(fields)
     # The rank is an integer too, but it is not a fact about the dataset.
     for year in dataset["file_years"]:
         sources = numbers.setdefault(str(year), {})
@@ -554,30 +553,20 @@ def _values(match: re.Match[str]):
     return [sign + _decimal(first), *map(_decimal, rest)]
 
 
-def _numbers(text: str, fields: Sequence[Evidence] = ()):
+def _numbers(fields: Sequence[Evidence]):
     """Keep each number's units and the field where it was read."""
-    starts: list[int] = []
-    offset = 0
-    for item in fields:
-        starts.append(offset)
-        offset += len(item.text.casefold()) + 1
     found: dict[str, dict[Source, set[str]]] = {}
-    for match in _NUMBER.finditer(_normal(text).casefold()):
-        end = len(match.string)
-        source = Source(None)
-        if starts:
-            index = bisect_right(starts, match.start()) - 1
-            # The newline between fields is not part of a measurement.
-            end = starts[index] + len(fields[index].text.casefold())
-            if match.end() <= end:
-                source = fields[index].source
-        unit = _UNIT.match(match.string, match.end(), end)
-        *others, last = _values(match)
-        for value in others:
-            found.setdefault(value, {}).setdefault(source, set())
-        units = found.setdefault(last, {}).setdefault(source, set())
-        if unit:
-            units.add(unit[1])
+    # A calendar era or a unit in one field cannot qualify another field.
+    for item in fields:
+        source = item.source
+        for match in _NUMBER.finditer(_normal(item.text).casefold()):
+            unit = _UNIT.match(match.string, match.end())
+            *others, last = _values(match)
+            for value in others:
+                found.setdefault(value, {}).setdefault(source, set())
+            units = found.setdefault(last, {}).setdefault(source, set())
+            if unit:
+                units.add(unit[1])
     return found
 
 
@@ -656,7 +645,7 @@ def _supports_numbers(
     record: Mapping[str, dict[Source, set[str]]],
     hits: set[Source],
 ):
-    for value, claim in _numbers(text).items():
+    for value, claim in _numbers([Evidence(None, text)]).items():
         sources = record.get(value)
         required = claim[Source(None)]
         if not sources or not required <= set().union(*sources.values()):

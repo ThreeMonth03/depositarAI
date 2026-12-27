@@ -2,6 +2,7 @@
 
 import ast
 import asyncio
+import copy
 import json
 import os
 import re
@@ -65,6 +66,7 @@ from depositarai.api.conversation.wire.types import (
 )
 from depositarai.api.shared.backend import BackendFailure
 from depositarai.operations.shared.paths import repository_root
+from depositarai.website_backend.turn import _overview_query
 from tests.api.conversation import test_conversation_retrieval as retrieval
 from tests.api.conversation import test_overview as overview
 from tests.api.conversation.agents.test_answer import SETTINGS, Site
@@ -77,7 +79,7 @@ from tests.support.dataset_fixtures import (
     report,
 )
 from tests.support.handbook import commands_under
-from tests.support.site_flow import site_engine
+from tests.support.site_flow import search, site_engine, summarize
 
 from .test_catalog_counts import in_memory
 
@@ -766,13 +768,15 @@ def test_site_folder_sets_up_a_localized_reply(tmp_path, monkeypatch):
 
 
 def step_of_the_page(suffix=""):
-    """Return the file, the rows and the test of "Add a step of your own"."""
+    """Return the code of "Add a step of your own": file, rows and tests."""
     page = Path(f"docs/guide/reading-the-code{suffix}.md").read_text()
     blocks = re.findall(
         r"^( *)```(?:python|yaml)\n(.*?)^\1```$", page, re.M | re.S
     )
-    step, end, trial = (textwrap.dedent(text) for _, text in blocks)
-    return step, end, trial
+    step, end, trial, start, both = (
+        textwrap.dedent(text) for _, text in blocks
+    )
+    return step, end, trial, start, both
 
 
 @pytest.fixture
@@ -781,7 +785,7 @@ def own_step(tmp_path, monkeypatch):
     monkeypatch.setattr(sys, "path", sys.path.copy())
     folder = tmp_path / "my-site/agents"
     folder.mkdir(parents=True)
-    _, end, _ = step_of_the_page()
+    _, end, *_ = step_of_the_page()
     end = yaml.safe_load(end)
     plan = rows()
     assert [row["id"] for row in plan[-2:]] == [row["id"] for row in end[:2]]
@@ -817,22 +821,94 @@ def test_the_page_shows_the_step_that_the_tests_use():
     assert shown[0] == fixture.read_text()
 
 
-def test_the_test_of_the_page_passes_where_the_page_puts_it(own_step):
-    _, _, trial = step_of_the_page()
-    file = own_step.parent / "test_our_datasets.py"
-    file.write_text(trial)
-    ended = subprocess.run(
-        [sys.executable, "-m", "pytest", "-p", "no:cacheprovider", file],
-        check=False,
-        env={
-            **os.environ,
-            "HOME": str(own_step.parents[1]),
-            "PYTHONPATH": "src",
-        },
-        stdout=subprocess.PIPE,
-        text=True,
+@pytest.fixture
+def new_question(own_step):
+    """Go on with the page, to the section that changes the question."""
+    *_, start, _ = step_of_the_page()
+    first = yaml.safe_load(start)
+    file = own_step / "flow.yaml"
+    message = yaml.safe_load(file.read_text())["message"]
+    topic = copy.deepcopy(first["message"])
+    topic[1]["next"] = {"written_out": "topic"}
+    plan = {
+        "message": [*first["message"], *message[1:]],
+        "literal": [*topic, *rows("literal")[1:]],
+        "summary": [*first["summary"], *rows("summary")],
+    }
+    file.write_text(yaml.safe_dump(plan, sort_keys=False))
+    shutil.copy(Path(__file__).parent / "fixtures/short_names.py", own_step)
+    yield own_step
+    sys.modules.pop("short_names", None)
+
+
+def test_what_the_page_shows_works_where_a_reader_puts_it(new_question):
+    """Also after the reader has entered an ID and names of their own."""
+    site = new_question.parent
+    for name, old, new in (
+        ("our_datasets", '"org-1"', '"3f0c7a52-1b7e-4a55-9a0e-5d1c2b3a4f60"'),
+        ("short_names", '"WQ-7": "water', '"RN-2": "rain'),
+    ):
+        file = new_question / f"{name}.py"
+        text = file.read_text()
+        assert old in text
+        file.write_text(text.replace(old, new))
+    _, _, trial, _, second = step_of_the_page()
+    (site / "test_our_datasets.py").write_text(trial)
+    (site / "test_short_names.py").write_text(second)
+    page, heading = "../reading-the-code.md", "Add a step of your own"
+    check, test = (
+        commands_under(page, heading, block=block).strip().split(" ", 1)
+        for block in (1, 2)
     )
-    assert "1 passed" in ended.stdout, ended.stdout
+    assert check[0] == test[0] == "python"
+    # Both files in one run, because each start of Python takes seconds.
+    both = test[1].removesuffix("/test_our_datasets.py")
+    printed = []
+    for words in (check[1], both):
+        ended = subprocess.run(
+            ["bash", "-c", f'"{sys.executable}" {words}'],
+            check=False,
+            env={
+                **os.environ,
+                "HOME": str(site.parent),
+                "PYTHONPATH": "src",
+                "PYTEST_ADDOPTS": "-p no:cacheprovider",
+            },
+            stdout=subprocess.PIPE,
+            text=True,
+        )
+        assert not ended.returncode, ended.stdout
+        printed.append(ended.stdout)
+    assert "ours: our_datasets.CountOurs" in printed[0]
+    assert "Missing from" not in printed[0]
+    assert "2 passed" in printed[1]
+
+
+@pytest.mark.parametrize(
+    ("typed", "read"),
+    [
+        ("WQ-7", "water quality monitoring"),
+        ("找WQ-7的資料", "找water quality monitoring的資料"),
+        ("WQ-70 and AWQ-7", "WQ-70 and AWQ-7"),
+        ("WQ-7 " + "a" * 507, "WQ-7 " + "a" * 507),
+    ],
+)
+def test_the_search_and_the_summary_get_the_new_question(
+    new_question, typed, read
+):
+    site = site_engine(new_question)
+    assert (search(site, typed)[0], summarize(site, typed)[0]) == (read, read)
+    question, reply = search(site_engine(new_question, literal=True), typed)
+    assert (question, reply.status) == (read, "ok")
+
+
+def test_the_website_gives_the_typed_question_to_the_summary(new_question):
+    """That is why the page has a step for the summary too."""
+    site = site_engine(new_question)
+    site.backend.plan = {"kind": "new_search", "topic": "water quality"}
+    question, reply = search(site, "WQ-7")
+    assert (question, reply.status) == ("water quality monitoring", "ok")
+    assert _overview_query(reply, "WQ-7") == "WQ-7"
 
 
 @pytest.fixture
@@ -947,7 +1023,10 @@ def test_a_full_line_uses_the_site_judge_and_the_site_plain_step(operator):
 
     reply = asyncio.run(ask())
     assert reply.status == "degraded"
-    assert reply._verdicts == {"second_opinion": "data"}
+    assert reply._log_codes == {
+        "second_opinion": "data",
+        "cause": "client already admitted",
+    }
     assert [op for op, *_ in backend.calls] == ["retrieve"]
     assert not backend.opinion_calls
 
@@ -1087,7 +1166,7 @@ def test_replaced_judge_supplies_evidence_for_agents_and_privacy(opinion):
 
     site.extensions.steps["judge"] = step._replace(piece=Judge())
     reply = site.ask()
-    assert reply._verdicts == {"second_opinion": opinion}
+    assert reply._log_codes == {"second_opinion": opinion}
     if opinion == "distress":
         assert reply.reason == "distress"
         assert reply.log_without_question

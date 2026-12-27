@@ -756,11 +756,112 @@ class CatalogQuestions(unittest.TestCase):
     def test_failed_area_lookup_never_counts_the_whole_catalog(self):
         with patch(f"{BROWSE}.area_members", side_effect=ValueError):
             self.backend.plan = {"kind": "count", "roles": {"台南": "include"}}
-            reply = self.run_turn(query="台南有幾筆資料集？")
+            with self.assertLogs("depositarai.api.conversation") as logs:
+                reply = self.run_turn(query="台南有幾筆資料集？")
         self.assertEqual("unavailable", reply.status)
+        (failure,) = (json.loads(row.getMessage()) for row in logs.records)
+        self.assertEqual("conversation_failed", failure["event"])
+        self.assertEqual("eligibility_unavailable", failure["stage"])
         self.assertIsNone(reply.search)
         self.assertIn("統計", reply.message)
         self.assertIn("稍後再試", reply.message)
+
+    def test_count_and_restore_keep_the_place_and_subject(self):
+        for query, topic, subject, area, code, label in (
+            (
+                "How many water quality datasets near Sun Moon Lake?",
+                "water quality",
+                "Sun Moon Lake water quality",
+                "near:10008090",
+                "10008090",
+                "魚池鄉",
+            ),
+            (
+                "日月潭附近的水質有幾筆資料集？",
+                "水質",
+                "日月潭 水質",
+                "near:10008090",
+                "10008090",
+                "魚池鄉",
+            ),
+            (
+                "How many water quality datasets near Nantou County?",
+                "water quality",
+                "water quality",
+                "near:10008",
+                "10008090",
+                "南投縣",
+            ),
+            (
+                "How many noise datasets near Kaohsiung Station in 2020, CSV?",
+                "noise",
+                "Kaohsiung Station noise",
+                "county:64000",
+                "64000010",
+                "Kaohsiung",
+            ),
+            (
+                "基隆市中正公園的步道有幾筆資料集？",
+                "步道",
+                "中正公園 步道",
+                "county:10017",
+                "10017010",
+                "基隆市",
+            ),
+        ):
+            with self.subTest(query=query):
+                for doc in self.bundle.documents:
+                    doc["title"] = subject
+                self.rows[2]["extent"]["codes"] = [code]
+                roles = {"1": "include"}
+                if "CSV" in query:
+                    roles.update({"2": "include", "3": "include"})
+                reply = self.ask(query, topic=topic, roles=roles)
+                self.assertEqual("ok", reply.status, reply.message)
+                self.assertIn(label, reply.message)
+                for word in subject.split():
+                    self.assertIn(word, reply.message)
+                if "CSV" in query:
+                    self.assertIn("2020", reply.message)
+                    self.assertIn("CSV", reply.message)
+                page = self.open_count(reply)
+                self.assertEqual(subject, page.state.topic)
+                self.assertEqual(area, page.state.place)
+                self.assertEqual(reply.message, page.followup_notice)
+                self.assertEqual(1, len(page.search.cards))
+                self.assertEqual(
+                    self.bundle.documents[2]["dataset_id"],
+                    page.search.cards[0].dataset_id,
+                )
+
+    def test_a_nearby_count_adds_the_place_to_the_saved_subject(self):
+        state = SearchState(topic="water quality")
+        self.bundle.documents[0]["title"] = "Sun Moon Lake water quality"
+        self.rows[0]["extent"]["codes"] = ["10008090"]
+        reply = self.ask(
+            "How many of them are near Sun Moon Lake?",
+            state=state,
+            roles={"1": "include"},
+        )
+        self.assertEqual(state, reply.state)
+        self.assertIn("魚池鄉", reply.message)
+        self.assertIn("Lake", reply.message)
+        page = self.open_count(reply)
+        self.assertEqual("Sun Moon Lake water quality", page.state.topic)
+        self.assertEqual("near:10008090", page.state.place)
+
+    def test_a_place_does_not_license_an_invented_subject(self):
+        self.backend.plan = {
+            "kind": "count",
+            "topic": "invented",
+            "roles": {"1": "include"},
+        }
+        reply = self.run_turn(
+            query="How many water quality datasets near Sun Moon Lake?"
+        )
+        self.assertNotEqual("catalog_count", reply.reason)
+        self.assertIsNone(reply.count_selection)
+        self.assertNotIn("invented", reply.state.topic)
 
     def test_topic_does_not_drop_the_county_filter(self):
         for doc in self.bundle.documents:
@@ -2146,6 +2247,14 @@ class CatalogQuestions(unittest.TestCase):
         self.assertIsNone(reply.search)
         self.assertIn("verify", reply.message)
         self.assertIn("try again", reply.message)
+
+    def test_new_questions_keep_their_catalog_scope(self):
+        reply = self.ask("How many datasets are about rivers?", topic="rivers")
+        self.assertEqual("ok", reply.status)
+        self.backend.plan = {"kind": "new_search", "topic": "rivers"}
+        reply = self.run_turn(query="How many files do you have about rivers?")
+        self.assertIsNotNone(reply.search)
+        self.assertEqual("new_search", reply.plan.action)
 
     def test_search_and_question_about_values_stay_searches(self):
         for query, topic in (

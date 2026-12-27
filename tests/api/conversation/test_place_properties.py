@@ -315,6 +315,31 @@ def test_nearby_with_only_still_includes_neighbours(query):
     assert place.cue == "nearby"
 
 
+@pytest.mark.parametrize(
+    ("text", "area"),
+    [
+        ("大漢溪附近", None),
+        ("板橋區大漢溪附近", "prefer:65000010"),
+        ("新北市板橋區大漢溪附近", "prefer:65000010"),
+        ("板橋區的大漢溪附近", "prefer:65000010"),
+        ("新北市大漢溪附近", "prefer:65000"),
+        ("花蓮縣秀林鄉立霧溪附近", "prefer:10015110"),
+        ("士林區基隆河附近", "prefer:63000110"),
+        ("左營區蓮池潭附近", "prefer:64000030"),
+        ("魚池鄉日月潭附近", "near:10008090"),
+        # The known parks of this name are in other towns.
+        ("板橋區中正公園附近", "prefer:65000010"),
+        ("水質在士林區基隆河附近", "prefer:63000110"),
+        ("臺北市大安區大安森林公園附近", "prefer:63000030"),
+        ("板橋火車站附近", "prefer:65000010"),
+        ("埔里鯉魚潭附近", "near:10008020"),
+        ("near Taipei in 2020, CSV", "near:63000"),
+        ("near Taipei in 2020?", "near:63000"),
+    ],
+)
+def test_words_beside_a_nearby_place_keep_its_area(text, area):
+    assert resolve_area(text)[0] == area
+
+
 def test_a_district_is_not_a_county_qualifying_a_landmark():
-    assert resolve_area("板橋區大漢溪附近")[0] is None
     assert resolve_area("near Zhongshan Park in Tamsui District")[0] is None

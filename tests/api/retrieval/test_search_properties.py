@@ -26,7 +26,12 @@ from depositarai.conditions import index_fields
 from depositarai.conditions.predicates import combine
 from depositarai.conditions.query import validate_conditions
 from depositarai.query_text import checked_message
-from tests.support.dataset_fixtures import formats, result
+from tests.support.dataset_fixtures import (
+    RetrievalFixture,
+    formats,
+    report,
+    result,
+)
 from tests.support.sealed_catalog_fixture import evaluate
 from tests.support.web_fixture import (
     CATALOG_METADATA,
@@ -315,6 +320,10 @@ def test_cards_and_option_counts_follow_the_visible_rows(
     parts = _verdicts(conditions)
     for card in cards:
         expected = parts[card["dataset_id"]]
+        assert (
+            card["organization_id"]
+            == f"org-{IDS.index(card['dataset_id']) + 1}"
+        )
         assert card["condition_parts"] == expected
         assert card["condition_status"] == (
             combine(expected.values()) if conditions else "not_checked"
@@ -430,3 +439,28 @@ def test_a_recalled_unique_title_beats_a_stronger_distractor(
     }
     pin_first(RetrievalRequest(query=title), report, rows, title, ())
     assert ordered_rows(rows, report)[0]["dataset_id"] == key
+
+
+def test_copies_keep_their_place_group_and_verified_period():
+    conditions = {
+        "place": "county:63000",
+        "time": {"start": "2021", "end": "2022"},
+        "formats": formats(["CSV"]),
+    }
+    backend = RetrievalFixture()
+    backend.retrieval = report("rain", 3, conditions=conditions)
+    for row in backend.retrieval["results"][:2]:
+        row["presentation"] = {"duplicate_key": "a" * 64}
+    keys = [row["dataset_id"] for row in backend.retrieval["results"]]
+    backend.states = dict.fromkeys(keys, "unknown")
+    backend.parts = {
+        key: {"place": place, "time": "match", "formats": "unknown"}
+        for key, place in zip(
+            keys, ("match", "unknown", "unknown"), strict=True
+        )
+    }
+    engine = RetrievalEngine(backend, SETTINGS)
+    request = RetrievalRequest(query="rain", conditions=conditions)
+    cards = asyncio.run(engine.search(request, "test"))["cards"]
+    assert [c["dataset_id"] for c in cards] == keys
+    assert cards[0]["time_relation"] == "covers"

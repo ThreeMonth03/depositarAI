@@ -126,19 +126,18 @@ def apply_roles(
         if draft.has_map_area
         else _loose_places(slots, usable_roles, edited)
     )
-    anchors = [
-        item.anchor
-        for item in slots.values()
-        if item.anchor and item.cue not in {"exclude", "remove"}
-    ]
+    anchors = topic_anchors(slots.values())
     subject = _subject(topic, slots, usable_roles, loose, state.topic, anchors)
-    if loose or any(slots[key].field == "place" for key in edited):
+    has_new_area = any(slots[key].field == "place" for key in edited)
+    if loose or has_new_area:
         given = [item.text for item in slots.values() if item.field == "place"]
         subject = without_area(subject, state.place, given)
         draft, subject = _with_new_place(draft, subject, state.place, loose)
+        if loose and not has_new_area:
+            draft = draft.with_place(None)
     if anchors:
-        names = [item.feature for item in anchors]
-        subject = _with_place_names(subject or draft.topic, names)
+        subject = with_anchor_names(subject or draft.topic, anchors)
+        subject = subject[:MAX_QUERY_CHARS]
     draft = _with_subject(draft, subject)
     if draft is None:
         return _applied(state, slots, requested_roles, {}, needs_topic=True)
@@ -362,7 +361,8 @@ def _with_new_place(
     if not loose:
         return draft, subject
     subject = _with_place_names(subject or draft.topic, loose.values())
-    return draft.with_place(None), subject
+    subject = subject[:MAX_QUERY_CHARS]
+    return draft, subject
 
 
 def _with_subject(draft: SearchState, subject: str):
@@ -567,9 +567,22 @@ def _ends_with(mention: Mention, area: str | None):
     return ends and names_place(mention)
 
 
+def topic_anchors(mentions: Iterable[Mention]):
+    return [
+        item.anchor
+        for item in mentions
+        if item.anchor and item.cue not in {"exclude", "remove"}
+    ]
+
+
+def with_anchor_names(subject: str, anchors: Sequence[Anchor]):
+    """Keep the feature itself, apart from the area that locates it."""
+    return _with_place_names(subject, (item.feature for item in anchors))
+
+
 def _with_place_names(subject: str, names: Iterable[str]):
     missing = [name for name in names if not named_in(name, subject)]
-    return " ".join([*missing, subject]).strip()[:MAX_QUERY_CHARS]
+    return " ".join([*missing, subject]).strip()
 
 
 def _without_superseded(chosen: Mapping[str, Edit]):
