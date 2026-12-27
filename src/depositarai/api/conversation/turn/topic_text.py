@@ -21,6 +21,31 @@ from depositarai.api.conversation.places.names import names_feature
 
 from .mentions import Mention
 
+# The words around a subject that answers the last search: "I meant otters",
+# 那水獺呢 or 改找水獺. "And Quiet Flows the Don" has no question mark, so it
+# is a title, and 那瑪夏區呢 names a place.
+_LINKED_SUBJECT = re.compile(
+    r"(?:(?:no|sorry|不[是對对]|打[錯错]了)\s*[,，]\s*)?"
+    r"(?:i\s+meant?\s|我[說说指]的是)\s*(?P<meant>.+?)"
+    r"(?:\s*[,，]\s*(?:not\s|而?不是).+)?"
+    r"|(?:no|sorry|不[是對对]|打[錯错]了)\s*[,，]\s*(?P<corrected>.+)"
+    r"|(?:and\s+)?(?:(?:search|look)\s+for\s+|find\s+)?"
+    r"(?P<instead>.+?)\s+instead\s*[?？]*"
+    r"|(?:改[找查看成]|[換换]成)\s*(?P<switched>.+)"
+    r"|(?:what|how)\s+about\s+(?P<about>.+?)\s*[?？]*"
+    r"|(?:and|also)\s+(?P<also>.+?)\s*[?？]"
+    r"|(?P<too>.+?),?\s+(?-i:too)\s*[?？]*"
+    r"|(?:那(?!瑪夏|玛夏|[些個个座種种時时邊边裡里])[麼么]?)?(?P<then>.+?)呢\s*[?？]*",
+    re.I,
+)
+
+
+def linked_subject(text: str | None):
+    """Return the subject of a correction or of a link to the last search."""
+    match = _LINKED_SUBJECT.fullmatch(text) if text else None
+    return match[match.lastgroup] if match and match.lastgroup else text
+
+
 _PREPOSITION = re.compile(r"\b(?:around|as|at|for|from|in|of)\s+$", re.I)
 # The words that exclude a place leave the topic with it.
 _EXCEPT = re.compile(

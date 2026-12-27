@@ -40,6 +40,7 @@ from .roles import (
     allowed_roles,
     keeps,
 )
+from .topic_text import linked_subject
 from .wording import (
     count_refusals,
     is_connecting,
@@ -449,8 +450,13 @@ def read_reply(
     if kind == "refine":
         topic = _joined(state.topic, topic)
     elif state.has_search:
+        subject = topic
+        if topic and topic == checked_query(query):
+            # The planner copied the message, together with its conditions.
+            subject = _own_topic(roles, query, mentions)
+        topic, subject = linked_subject(topic), linked_subject(subject)
         kind = _subject_change(
-            kind, topic, state.topic, query, mentions, roles
+            kind, subject, state.topic, query, mentions, roles
         )
     return Reply(kind, topic, roles, raw.get("record"), foreign, reread)
 

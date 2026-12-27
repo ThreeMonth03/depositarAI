@@ -30,6 +30,7 @@ from depositarai.api.conversation.turn.ask import (
     turn_message,
 )
 from depositarai.api.conversation.turn.mentions import (
+    numbered,
     only_conditions,
     own_words,
     read_mentions,
@@ -42,6 +43,7 @@ from depositarai.api.conversation.turn.roles import (
     SEARCH_KINDS,
     allowed_roles,
 )
+from depositarai.api.conversation.turn.topic_text import linked_subject
 from depositarai.api.conversation.wire.types import SearchState, TurnRequest
 from depositarai.api.retrieval.conditions import public_conditions
 from depositarai.api.retrieval.schemas import RetrievalRequest
@@ -746,7 +748,7 @@ def test_a_shown_title_is_no_topic_for_a_similar_subject():
         ("不是朱鷺，是黑面琵鷺", REPLACE, [], "不是朱鷺，是黑面琵鷺"),
         ("再找找看", "new_search", [], None),
         # A clause that says nothing without its condition goes too.
-        ("改找水獺，只要 CSV", "new_search", ["only"], "改找水獺"),
+        ("改找水獺，只要 CSV", "new_search", ["only"], "水獺"),
         ("find otters, but only CSV", "new_search", ["only"], "find otters"),
     ],
 )
@@ -821,6 +823,7 @@ def test_many_refinements_stop_at_the_longest_search():
     [
         # The message drops the subject in force without naming it.
         ("改找石虎", "石虎", "new_search"),
+        ("換成石虎", "石虎", "new_search"),
         ("any otters?", "otters", "new_search"),
         ("otters", "otters", "new_search"),
         ("先不找水位了，改看溪流昆蟲", "溪流昆蟲", "new_search"),
@@ -839,6 +842,9 @@ def test_another_subject_starts_a_new_search(query, topic, kind):
     state = SearchState(topic="白頭翁")
     reply = replied(query, state, {}, kind=REPLACE, roles={}, topic=topic)
     assert (reply.kind, reply.topic) == (kind, topic)
+    # The planner sometimes copies the message instead.
+    copied = replied(query, state, {}, kind=REPLACE, roles={}, topic=query)
+    assert copied.kind == kind
 
 
 @pytest.mark.parametrize(
@@ -876,15 +882,67 @@ def test_a_filter_beside_a_switch_or_correction(query, topic, roles, kind):
         ("降雨", "那風速呢", "風速"),
         ("rainfall", "and wind speed?", "wind speed"),
         ("rainfall", "What about wind speed?", "wind speed"),
+        ("rainfall", "lightning strikes too", "lightning strikes"),
+        ("降雨", "用電量呢？", "用電量"),
     ],
 )
 @pytest.mark.parametrize("kind", [REPLACE, "new_search"])
 def test_a_linked_subject_keeps_the_limits(old, query, topic, kind):
     state = IBIS.updated({"topic": old})
-    reply = replied(query, state, {}, kind=kind, roles={}, topic=topic)
-    applied = apply_roles(state, (), reply.roles, reply.topic, reply.kind)
-    assert reply.kind == "refine"
-    assert applied.state == state.updated({"topic": topic})
+    for planned in (topic, query):
+        reply = replied(query, state, {}, kind=kind, roles={}, topic=planned)
+        applied = apply_roles(state, (), reply.roles, reply.topic, reply.kind)
+        assert reply.kind == "refine"
+        assert applied.state == state.updated({"topic": topic})
+
+
+@pytest.mark.parametrize(
+    ("query", "topic", "kind"),
+    [
+        ("I meant snowfall", "snowfall", "refine"),
+        ("No, snowfall", "snowfall", "refine"),
+        ("I meant snowfall, not hail", "snowfall", "refine"),
+        ("What about hail since 2020?", "hail since 2020", "refine"),
+        ("我說的是降雪", "降雪", "refine"),
+        ("不是，降雪", "降雪", "refine"),
+        ("那日月潭附近的水質呢", "日月潭附近的水質", "refine"),
+        ("換成 2020 年的水獺", "2020 年的水獺", "new_search"),
+        ("search for otters instead", "otters", "new_search"),
+    ],
+)
+def test_a_copied_message_leaves_only_the_subject(query, topic, kind):
+    mentions = read_mentions(query)
+    roles = dict.fromkeys(numbered(mentions), "include")
+    raw = {"kind": REPLACE, "topic": query, "roles": roles}
+    reply = read_reply(json.dumps(raw), query, IBIS, mentions, {})
+    assert (reply.kind, reply.topic) == (kind, topic)
+
+
+@pytest.mark.parametrize(
+    "subject",
+    [
+        "And Quiet Flows the Don",
+        "And the Band Played On",
+        "Not PM2.5 but ozone",
+        "data centres",
+        "time series of rainfall",
+        "change detection",
+        "那瑪夏區",
+        "再生水",
+        "還我河山",
+        "也門",
+        "能源",
+        "用電量",
+        "都市計畫",
+    ],
+)
+def test_a_subject_keeps_its_first_word(subject):
+    assert linked_subject(subject) == subject
+
+
+@pytest.mark.parametrize("subject", ["那瑪夏區", "那些步道", "水獺"])
+def test_only_a_linking_word_leaves_a_question(subject):
+    assert linked_subject(f"{subject}呢") == subject
 
 
 @pytest.mark.parametrize(
