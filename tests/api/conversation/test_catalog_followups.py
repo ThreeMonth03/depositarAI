@@ -150,9 +150,9 @@ class CatalogueFollowupTests(unittest.IsolatedAsyncioTestCase):
         self.enterContext(patch("asyncio.to_thread", in_memory))
         row = self.bundle.condition_metadata[IDS[0]]
         for code, answer in (
-            (None, "Only the county is known"),
-            ("65000230", "Outside"),
-            ("65000100", "Intersects"),
+            (None, "The catalog only says"),
+            ("65000230", "it doesn’t cover"),
+            ("65000100", "it covers at least part"),
         ):
             with self.subTest(code=code):
                 row["extent"] = (

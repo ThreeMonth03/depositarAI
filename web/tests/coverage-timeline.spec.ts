@@ -117,7 +117,7 @@ test("a keyboard jump opens a folded duplicate at its original rank", async ({
   await expect(timeline.locator(".tick")).toHaveCount(2);
   await expect(timeline).toContainText("From 2000 (end unspecified)");
   await expect(timeline).toContainText("Through 2005 (start unspecified)");
-  await expect(timeline).toContainText("No usable coverage dates · 2");
+  await expect(timeline).toContainText("Dates missing or unclear · 2");
   await expect(timeline).toContainText("Coverage dates are missing");
   await expect(timeline).toContainText("Coverage dates couldn’t be read");
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
@@ -174,7 +174,7 @@ test("all undated cards stay reachable in Chinese", async ({ page }) => {
   await ask(page, "河川水質");
   const timeline = page.locator(".coverage-timeline");
   await timeline.locator("summary").click();
-  await expect(timeline).toContainText("沒有可用的涵蓋日期 · 2 筆");
+  await expect(timeline).toContainText("日期不明 · 2 筆");
   await expect(timeline.locator(".coverage-years")).toHaveCount(0);
   await expect(timeline.getByRole("button")).toHaveCount(2);
   await timeline.getByRole("button").first().click();

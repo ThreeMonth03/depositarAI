@@ -166,23 +166,23 @@ def _area_text(metadata: Mapping[str, Any], place: str, lang: int):
     if relation == "county_only":
         county = spatial.area_name(metadata["inferred_county"])
         return (
-            f"只知道縣市為{county}，無法確認是否涵蓋{name}。",
-            f"Only the county is known ({county}). "
-            f"Coverage of {name} is unclear.",
+            f"目錄只記載{county}，無法確認是否涵蓋{name}。",
+            f"The catalog only says {county}. "
+            f"We can’t tell whether that includes {name}.",
         )[lang]
     if relation == "unknown" or counties is None:
         return (
-            f"目錄無法確認是否涵蓋{name}。",
-            f"The catalog can’t confirm coverage of {name}.",
+            f"目錄沒有說明是否涵蓋{name}。",
+            f"The catalog doesn’t say whether it covers {name}.",
         )[lang]
     if relation == "town" or relation is None and code in counties:
         return (
-            f"目錄記載的範圍與{name}有重疊。",
-            f"Intersects {name} according to the catalog.",
+            f"依目錄的記載，它至少涵蓋一部分的{name}。",
+            f"According to the catalog, it covers at least part of {name}.",
         )[lang]
     return (
-        f"{name}在目錄記載的範圍之外。",
-        f"Outside the recorded area: {name}.",
+        f"依目錄的記載，它不涵蓋{name}。",
+        f"According to the catalog, it doesn’t cover {name}.",
     )[lang]
 
 

@@ -787,7 +787,9 @@ for (const recovered of [true, false]) {
     });
     await page.reload();
     await expect(activeAlert(page)).toContainText(
-      recovered ? "We recovered your answer" : "started but didn’t finish",
+      recovered
+        ? "This is the answer from before the reload"
+        : "started but didn’t finish",
     );
     await expect(activeAlert(page)).toContainText("20-question limit");
     await expect(advance(page)).toBeDisabled();

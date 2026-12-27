@@ -54,7 +54,7 @@ test("the same county can have different relations to a district", () => {
     [
       zhTW,
       "新北市",
-      ["只知道縣市", "地區待確認", "僅鄰近地區", "與指定地區重疊"],
+      ["只知道縣市", "地區待確認", "在指定地區附近", "與指定地區重疊"],
     ],
     [
       en,
@@ -62,8 +62,8 @@ test("the same county can have different relations to a district", () => {
       [
         "County only",
         "Area not confirmed",
-        "Nearby only",
-        "Intersects selected area",
+        "Near your area",
+        "Overlaps your area",
       ],
     ],
   ] as const) {
@@ -96,20 +96,8 @@ test("common years intersect all declared periods once in the download", () => {
     status: "complete",
   };
   for (const [locale, label, range, year, none] of [
-    [
-      en,
-      "Years touched by every listed period",
-      "2015–2019",
-      "2019",
-      "No year in common",
-    ],
-    [
-      zhTW,
-      "各資料集的涵蓋期間都涉及的年份",
-      "2015～2019 年",
-      "2019 年",
-      "沒有共同年份",
-    ],
+    [en, "Years in common", "2015–2019", "2019", "No year in common"],
+    [zhTW, "共同年份", "2015～2019 年", "2019 年", "沒有共同年份"],
   ] as const) {
     const m = locale("Example", "Example");
     const rows = comparisonRows(cards, m);
@@ -137,9 +125,7 @@ test("missing, open, title and split periods cannot supply common years", () => 
   const m = en("Example", "Example");
   const zh = zhTW("Example", "Example");
   const years = () =>
-    comparisonRows(cards, m).find(
-      ({ label }) => label === "Years touched by every listed period",
-    );
+    comparisonRows(cards, m).find(({ label }) => label === "Years in common");
   expect(years()).toBeUndefined();
   cards[0].temporal_coverage.source = "metadata";
   cards[1].title = "Survey 2020";
@@ -156,9 +142,8 @@ test("missing, open, title and split periods cannot supply common years", () => 
       "No confirmed period for Survey 2020, Returns",
     ]);
     expect(
-      comparisonRows(cards, zh).find(
-        ({ label }) => label === "各資料集的涵蓋期間都涉及的年份",
-      )?.values,
+      comparisonRows(cards, zh).find(({ label }) => label === "共同年份")
+        ?.values,
     ).toEqual(["無法確認涵蓋期間：Survey 2020、Returns"]);
   }
   cards[0].temporal_coverage = cards[2].temporal_coverage;
@@ -437,10 +422,7 @@ for (const width of [360, 768, 1280]) {
           const table = dialog.getByRole("table", { name: text.title });
           await expect(table.getByRole("columnheader")).toHaveCount(3);
           const years = table.getByRole("rowheader", {
-            name:
-              language === "en"
-                ? "Years touched by every listed period"
-                : "各資料集的涵蓋期間都涉及的年份",
+            name: language === "en" ? "Years in common" : "共同年份",
           });
           await expect(years).toHaveAttribute("scope", "row");
           const answer = years.locator("..").getByRole("cell");
@@ -563,7 +545,7 @@ test("different reasons for blank cells are visible by keyboard", async ({
     "No column preview",
   ]);
   await expect(cells("Licence")).toHaveCount(0);
-  await expect(cells("Years touched by every listed period")).toHaveCount(0);
+  await expect(cells("Years in common")).toHaveCount(0);
 });
 
 test("three columns scroll on a phone and a fourth choice is blocked", async ({
@@ -583,9 +565,7 @@ test("three columns scroll on a phone and a fourth choice is blocked", async ({
   await view.last().press("Enter");
   const table = page.getByRole("table", { name: "Compare datasets" });
   await expect(table.getByRole("columnheader")).toHaveCount(4);
-  const years = table
-    .getByRole("row")
-    .filter({ hasText: "Years touched by every listed period" });
+  const years = table.getByRole("row").filter({ hasText: "Years in common" });
   await expect(years.getByRole("cell")).toHaveAttribute("colspan", "3");
   await expect(years.getByRole("cell")).toHaveText(
     "No confirmed period for " + "Water".repeat(20),

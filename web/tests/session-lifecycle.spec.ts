@@ -973,7 +973,7 @@ for (const failure of [
       await expect(page.locator(".result-card:visible")).toHaveCount(1);
     } else if (failure === "after snapshot expiry") {
       await expect(page.locator(".message").last()).toContainText(
-        "你的問題已獲得回答，但回覆已無法取回",
+        "這個問題已經有回覆，但網站沒有保留",
       );
       await expect(page.locator(".result-card:visible")).toHaveCount(1);
       await expect(retry).toHaveCount(0);

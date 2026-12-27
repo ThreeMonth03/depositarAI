@@ -159,7 +159,7 @@ const en = (site: string, siteTitle: string): Messages => ({
     incomplete: (fields) => `Missing information: ${fields}.`,
     allSame: "All displayed values match.",
     period: "Time coverage",
-    commonYears: "Years touched by every listed period",
+    commonYears: "Years in common",
     noCommonYear: "No year in common",
     missingPeriod: (names) => `No confirmed period for ${names}`,
     rowMeaning: "What one row means",
@@ -229,7 +229,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   copyQuestion: "Copy question",
   copyQuestionByHand:
     "Copying didn’t work. Please select your question and copy it yourself.",
-  openSourceCatalog: "Open the source catalog",
+  openSourceCatalog: "Go to the original catalog",
   copySummary: "Copy summary with sources",
   copySummaryByHand:
     "Copying didn’t work. Please select the summary and copy it yourself.",
@@ -349,9 +349,9 @@ const en = (site: string, siteTitle: string): Messages => ({
   timeline: {
     summary: (count: number) => {
       const noun = count === 1 ? "dataset" : "datasets";
-      return `Compare coverage · ${String(count)} loaded ${noun}`;
+      return `Compare time periods · ${String(count)} ${noun}`;
     },
-    missing: (count: number) => `No usable coverage dates · ${String(count)}`,
+    missing: (count: number) => `Dates missing or unclear · ${String(count)}`,
     range: (start: string, end: string) => `${start} to ${end}`,
   },
   endOfList: "That’s the end of the list.",
@@ -380,11 +380,11 @@ const en = (site: string, siteTitle: string): Messages => ({
   countiesTouched: "Counties touched",
   coverageUnavailable: "The map couldn’t load.",
   placeRelation: {
-    town: "Intersects selected area",
-    nearby: "Nearby only",
+    town: "Overlaps your area",
+    nearby: "Near your area",
     county_only: "County only",
     unknown: "Area not confirmed",
-    outside: "Outside selected area",
+    outside: "Outside your area",
   },
   areaSource: {
     files: "The area comes from coordinates in the files.",
@@ -562,10 +562,10 @@ const en = (site: string, siteTitle: string): Messages => ({
     "Your previous search expired. You can send your saved question again.",
   sessionExpired: "This search expired. Start a new search.",
   turnUnavailable: "Your search started but didn’t finish.",
-  turnNotAdmitted: "The site didn’t accept your question.",
-  replyUnknown: "We couldn’t confirm whether your question was answered.",
+  turnNotAdmitted: "The site didn’t get your question. You can send it again.",
+  replyUnknown: "We don’t know whether your question was answered.",
   turnResultMissing:
-    "Your question was answered, but the answer is no longer available.",
+    "Your question was answered, but the site no longer has the answer.",
   overviewBusy: "AI summaries are busy.",
   overviewUnavailable: "No AI summary for this search.",
   overviewLost: "The AI summary was lost when you reloaded the page.",
@@ -733,7 +733,7 @@ const en = (site: string, siteTitle: string): Messages => ({
     "This search has changed since you opened it here. Try again to load the latest version.",
   searchUpdated: "This is the latest version of your search.",
   replyRecovered:
-    "We recovered your answer. The text of your question isn’t kept.",
+    "This is the answer from before the reload. The text of your question isn’t kept.",
   earlierSearchUnavailable:
     "This search is no longer kept. Please enter it again.",
   unchangedWithHistory: `This message didn’t change the search. To use earlier filters, select “${restoreSearch}” beside them.`,

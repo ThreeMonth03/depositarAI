@@ -175,7 +175,7 @@ test("repeated gateway failures back off with jitter and stop within the recover
 
   recovered = true;
   await page.getByRole("button", { name: "查看搜尋結果" }).click();
-  await expect(activeAlert(page)).toContainText("網站沒有受理你的問題");
+  await expect(activeAlert(page)).toContainText("網站沒有收到你的問題");
   await expect(input(page)).toHaveValue("氣候資料");
   await page.getByRole("button", { name: "新搜尋" }).click();
   await expect(input(page)).toBeEnabled();
@@ -977,7 +977,7 @@ for (const outcome of outcomes) {
         );
       } else {
         await expect(activeAlert(page)).toContainText(
-          "你的搜尋已開始，但沒有完成",
+          "搜尋已經開始，但沒有完成",
         );
       }
       await expect(input(page)).toHaveValue("只看去年");

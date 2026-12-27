@@ -18,9 +18,7 @@ export const searchStorage = {
     "如果你重新整理頁面，網站會停止還在進行的搜尋。" +
     "如果網站已經存下結果，分頁就能取回。" +
     "你離開、重新整理搜尋頁，或切換到其他畫面時，" +
-    "分頁也會存放憑證和到期時間。" +
-    "你延長搜尋時，分頁會存放這兩項和已延長的次數，" +
-    "到網站確認延長或搜尋結束為止。",
+    "分頁也會存放憑證和到期時間。",
   en:
     "When you send a question, the tab saves the key to your search and " +
     "the time when it ends, together with details of the request: the " +
@@ -28,9 +26,7 @@ export const searchStorage = {
     "still to come. If you reload the page, the site stops a search that " +
     "is still running. If it has already saved the results, the tab can " +
     "get them. When you leave or reload the search page, or switch away " +
-    "from it, the tab also saves the key and the time. When you keep a " +
-    "search for longer, the tab saves them with the number of times that " +
-    "you have done so, until the site confirms it or the search ends.",
+    "from it, the tab also saves the key and the time.",
 };
 
 export const clearSearchStorage = {

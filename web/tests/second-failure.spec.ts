@@ -49,14 +49,14 @@ for (const [language, words] of Object.entries({
     question: "Water quality & rain #1?",
     retry: "Try this search again",
     copy: "Copy question",
-    catalog: "Open the source catalog",
+    catalog: "Go to the original catalog",
     copied: "Copied",
   },
   "zh-TW": {
     question: "宜蘭的水質 & 雨量？",
     retry: "重試這次搜尋",
     copy: "複製問題",
-    catalog: "開啟原始資料集目錄",
+    catalog: "前往原始的資料集目錄",
     copied: "已複製",
   },
 })) {
@@ -239,7 +239,7 @@ for (const confirmed of [false, true]) {
     const links = notice(page).getByRole("link");
     if (!confirmed) {
       await expect(notice(page)).toContainText(
-        "We couldn’t confirm whether your question was answered.",
+        "We don’t know whether your question was answered.",
       );
       await expect(retry(page)).toHaveCount(0);
       await expect(links).toHaveCount(0);
