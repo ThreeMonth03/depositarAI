@@ -241,6 +241,10 @@ First, more and more visitors search without a break. Then one visitor floods th
 while another one searches normally. The command says beforehand how long this can
 take, and stops after too many unexpected errors.
 
+Use `--arrivals 2,3` instead for two visitors at the start and three evenly spaced
+through the run, each asking once, with list and summary times measured from each
+visitor's planned arrival.
+
 | In the report | What it tells you |
 | --- | --- |
 | `non_degraded_replies_per_minute` | Valid turn replies per minute, including refusals. Both this rate and `completed` exclude degraded replies. |

@@ -1,9 +1,9 @@
 """Measure website search capacity with a few bounded, concurrent clients.
 
-Run it only against a test site you may load, inside an agreed window. Each
-client opens its own search session and sends searches back to back for a
-fixed time. A client that receives busy waits its Retry-After, as the
-website does; the flood client in the fairness scenario does not. The JSON
+Run it only against a test site you may load, inside an agreed window.
+By default each client opens a session and searches repeatedly. A busy
+client waits its Retry-After, except in the flood. With --arrivals each
+visitor asks once and the clock starts at the planned arrival. The JSON
 report holds counts, rates and latency, never the target address, session
 tokens, cookies or queries. Use --private-diagnostics for stage timings.
 
@@ -42,8 +42,15 @@ QUERIES = (
     "找土地利用的 CSV 資料",
     "找空氣品質監測資料",
 )
+ARRIVAL_QUERIES = (
+    QUERIES[0],
+    "Find climate data from 2020 to 2025",
+    QUERIES[2],
+    "Find air quality monitoring data",
+)
 MAX_CLIENTS = 16
 MAX_LEVELS = 6
+MIN_DURATION_SECONDS = 10
 MAX_DURATION_SECONDS = 600
 # Longer than the website's 125-second upstream deadline.
 REQUEST_SECONDS = 140
@@ -115,6 +122,7 @@ class Sample:
     status: int
     code: str
     stages: dict = field(default_factory=dict)
+    has_list: bool = False
 
     @property
     def answered(self):
@@ -209,7 +217,7 @@ _SiteRequest = Callable[
 
 
 class Client:
-    """One person who searches until ``stop_at``, in one session at a time."""
+    """Search until ``stop_at``, or once at a scheduled arrival."""
 
     def __init__(
         self,
@@ -224,6 +232,7 @@ class Client:
         private_diagnostics: bool = False,
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], None] = time.sleep,
+        planned_at: float | None = None,
     ):
         self.site, self.stop_at = site, stop_at
         self.budget, self.offset, self.think = budget, offset, think
@@ -231,7 +240,8 @@ class Client:
         self.private_diagnostics = private_diagnostics
         self.api_prefix = OPERATOR_PREFIX if private_diagnostics else ""
         self.clock, self.sleep = clock, sleep
-        self.samples = []
+        self.planned_at = planned_at
+        self.samples: list[Sample] = []
         self.token, self.version, self.max_turns = None, 0, 0
 
     def _running(self):
@@ -239,18 +249,38 @@ class Client:
 
     def run(self):
         searches = 0
+        questions = QUERIES if self.planned_at is None else ARRIVAL_QUERIES
         try:
+            if self.planned_at is not None:
+                self._wait_for_arrival(self.planned_at)
             while self._running():
                 if self.token is None and not self._open():
+                    if self.planned_at is not None:
+                        break
                     self._wait(ERROR_PAUSE_SECONDS)
                     continue
                 if not self._running():
                     break
-                query = QUERIES[(self.offset + searches) % len(QUERIES)]
-                self._pause(self._turn(query))
+                query = questions[(self.offset + searches) % len(questions)]
+                outcome = self._turn(query)
+                if self.planned_at is not None:
+                    break
+                self._pause(outcome)
                 searches += 1
         finally:
             self._close()
+
+    def _wait_for_arrival(self, planned_at: float):
+        # Each visitor has its own clock deadline. A slow reply cannot
+        # move the next visitor's deadline or occupy its worker.
+        while self._running():
+            delay = planned_at - self.clock()
+            if delay <= 0:
+                break
+            if self.sleep is time.sleep:
+                self.budget.halt.wait(delay)
+            else:
+                self.sleep(delay)
 
     def _request(
         self,
@@ -272,8 +302,11 @@ class Client:
     def _open(self):
         self.token = None
         sample, _, value = self._request("session", "POST", "/api/session", {})
+        if self.planned_at is not None:
+            self.samples.append(sample)
         token = value.get("token") if value is not None else None
         if value is None or sample.status != 200 or not isinstance(token, str):
+            sample.code = _code(sample.status, value, sample.kind)
             self.budget.fail()
             return False
         turns = value.get("max_turns")
@@ -294,6 +327,7 @@ class Client:
         sample.code = _code(sample.status, value, sample.kind)
         self.samples.append(sample)
         if sample.answered and value is not None:
+            sample.has_list = isinstance(value["result"].get("search"), dict)
             sample.stages = _stages(
                 value, private_diagnostics=self.private_diagnostics
             )
@@ -310,6 +344,8 @@ class Client:
         elif sample.status in (200, 401, 409, 410):
             # The session state is unknown or gone: start a new one.
             self._close()
+        if sample.failed:
+            self.budget.fail()
         return sample, retry
 
     def _overview(self):
@@ -333,12 +369,10 @@ class Client:
             self._wait(
                 _retry_seconds(retry) if self.patient else FLOOD_PAUSE_SECONDS
             )
-        elif not sample.failed:
-            if self.think:
-                self._wait(self.think)
-        else:
-            self.budget.fail()
+        elif sample.failed:
             self._wait(ERROR_PAUSE_SECONDS)
+        elif self.think:
+            self._wait(self.think)
 
 
 def _relevant(value: Mapping[str, Any]):
@@ -440,6 +474,111 @@ def run_clients(clients: Sequence[Client], budget: Budget):
     return not budget.halt.is_set()
 
 
+def _outcome(sample: Sample):
+    if sample.status == 429:
+        if sample.code in ("busy", "session_capacity", "session_busy"):
+            return "busy"
+        return "refusal"
+    if sample.failed:
+        return "error"
+    return {"ok": "full", "degraded": "plain"}.get(sample.code, "refusal")
+
+
+def _arrival_row(client: Client, started: float, planned: float):
+    row = {
+        "planned_seconds": _rounded(planned - started, 3),
+        "start_lag_seconds": None,
+        "outcome": "skipped",
+        "reply_seconds": None,
+        "list_seconds": None,
+        "summary_seconds": None,
+    }
+    if not client.samples:
+        return row
+    session, *replies = client.samples
+    row["start_lag_seconds"] = _rounded(session.started - planned, 3)
+    if not replies and not session.code:
+        return row
+    reply = replies[0] if replies else session
+    row["outcome"] = _outcome(reply)
+    row["reply_seconds"] = _rounded(reply.started - planned + reply.seconds, 3)
+    if reply.has_list and row["outcome"] in ("full", "plain"):
+        row["list_seconds"] = row["reply_seconds"]
+    if client.private_diagnostics and replies:
+        row["server_stage_ms"] = reply.stages
+    if len(replies) == 2 and replies[1].code == "ok":
+        overview = replies[1]
+        row["summary_seconds"] = _rounded(
+            overview.started - planned + overview.seconds, 3
+        )
+    return row
+
+
+def _arrival_times(rows: Sequence[Mapping[str, Any]], key: str):
+    times = [row[key] for row in rows if row[key] is not None]
+    return {
+        "median": _rounded(statistics.median(times), 3) if times else None,
+        "max": max(times, default=None),
+    }
+
+
+def measure_arrivals(
+    site: _SiteRequest,
+    options: Mapping[str, Any],
+    budget: Budget,
+    clock: Callable[[], float],
+    sleep: Callable[[float], None],
+):
+    burst, steady = _arrival_counts(*options["arrivals"])
+    duration = options["duration"]
+    if type(duration) is not int or not (
+        MIN_DURATION_SECONDS <= duration <= MAX_DURATION_SECONDS
+    ):
+        raise ValueError(
+            f"expected duration from {MIN_DURATION_SECONDS} "
+            f"to {MAX_DURATION_SECONDS} seconds"
+        )
+    started = clock()
+    plans = [started] * burst
+    plans.extend(
+        started + duration * index / (steady + 1)
+        for index in range(1, steady + 1)
+    )
+    clients = [
+        Client(
+            site,
+            stop_at=started + duration,
+            budget=budget,
+            offset=index,
+            overview=options["overview"],
+            private_diagnostics=options["private_diagnostics"],
+            clock=clock,
+            sleep=sleep,
+            planned_at=planned,
+        )
+        for index, planned in enumerate(plans)
+    ]
+    run_clients(clients, budget)
+    rows = [
+        _arrival_row(client, started, planned)
+        for client, planned in zip(clients, plans, strict=True)
+    ]
+    counts = Counter(row["outcome"] for row in rows)
+    return {
+        "arrivals": rows,
+        "outcomes": dict(counts),
+        "reply_seconds_by_outcome": {
+            outcome: _arrival_times(
+                [row for row in rows if row["outcome"] == outcome],
+                "reply_seconds",
+            )
+            for outcome in counts
+        },
+        "list_seconds": _arrival_times(rows, "list_seconds"),
+        "summary_seconds": _arrival_times(rows, "summary_seconds"),
+    }
+
+
 def measure_levels(
     site: _SiteRequest,
     options: Mapping[str, Any],
@@ -512,6 +651,9 @@ def measure(
 ):
     """Run the selected scenarios and return a report without secrets."""
     budget = Budget(options["max_errors"])
+    scheduled = options.get("arrivals") is not None
+    keys = ["scenario", "duration", "overview", "max_errors"]
+    keys.extend(["arrivals"] if scheduled else ["levels", "think"])
     report = {
         "tool": "measure_search_capacity",
         "started_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -520,22 +662,20 @@ def measure(
             if options["private_diagnostics"]
             else "not_measured"
         ),
-        "parameters": {
-            key: options[key]
-            for key in (
-                "scenario",
-                "levels",
-                "duration",
-                "think",
-                "overview",
-                "max_errors",
-            )
-        },
+        "parameters": {key: options[key] for key in keys},
     }
-    if options["scenario"] in ("levels", "all"):
-        report["levels"] = measure_levels(site, options, budget, clock, sleep)
-    if options["scenario"] in ("flood", "all") and not budget.halt.is_set():
-        report["flood"] = measure_flood(site, options, budget, clock, sleep)
+    if scheduled:
+        report.update(measure_arrivals(site, options, budget, clock, sleep))
+    else:
+        scenario = options["scenario"]
+        if scenario in ("levels", "all"):
+            report["levels"] = measure_levels(
+                site, options, budget, clock, sleep
+            )
+        if scenario in ("flood", "all") and not budget.halt.is_set():
+            report["flood"] = measure_flood(
+                site, options, budget, clock, sleep
+            )
     report["stopped_by_error_limit"] = budget.halt.is_set()
     return report
 
@@ -552,6 +692,24 @@ def _levels(value: str):
             f"up to {MAX_LEVELS} levels of 1 to {MAX_CLIENTS} clients"
         )
     return levels
+
+
+def _arrival_counts(burst: int, steady: int):
+    if any(type(n) is not int or n < 0 for n in (burst, steady)):
+        raise ValueError("expected nonnegative BURST,STEADY counts")
+    if not 1 <= burst + steady <= MAX_CLIENTS:
+        raise ValueError(f"expected 1 to {MAX_CLIENTS} visitors in total")
+    return burst, steady
+
+
+def _arrivals(value: str):
+    if not re.fullmatch(r"[0-9]+,[0-9]+", value):
+        raise argparse.ArgumentTypeError("expected BURST,STEADY counts")
+    burst, steady = value.split(",")
+    try:
+        return _arrival_counts(int(burst), int(steady))
+    except ValueError as error:
+        raise argparse.ArgumentTypeError(str(error)) from None
 
 
 def _origin(value: str):
@@ -578,20 +736,23 @@ def parse_arguments(argv: Sequence[str] | None = None):
     parser.add_argument(
         "--url", type=_origin, help="base URL, when it differs from --origin"
     )
+    parser.add_argument("--scenario", choices=("levels", "flood", "all"))
+    parser.add_argument("--levels", type=_levels)
     parser.add_argument(
-        "--scenario", choices=("levels", "flood", "all"), default="all"
+        "--arrivals",
+        type=_arrivals,
+        metavar="BURST,STEADY",
+        help="one search each, BURST at the start and STEADY evenly spaced",
     )
-    parser.add_argument("--levels", type=_levels, default=[1, 2, 4, 8])
     parser.add_argument(
         "--duration",
-        type=_bounded(int, 10, MAX_DURATION_SECONDS),
+        type=_bounded(int, MIN_DURATION_SECONDS, MAX_DURATION_SECONDS),
         default=60,
-        help="seconds per level and for the flood scenario",
+        help="seconds per level, flood or arrival schedule",
     )
     parser.add_argument(
         "--think",
         type=_bounded(float, 0, 60),
-        default=5.0,
         help="pause between the probe client's searches",
     )
     parser.add_argument(
@@ -612,19 +773,40 @@ def parse_arguments(argv: Sequence[str] | None = None):
     )
     parser.add_argument("--ca-file", type=Path)
     parser.add_argument("--output", type=Path, help="new file for the report")
-    return parser.parse_args(argv)
+    args = parser.parse_args(argv)
+    if args.arrivals is not None:
+        if any(
+            value is not None
+            for value in (args.scenario, args.levels, args.think)
+        ):
+            parser.error(
+                "--arrivals replaces --scenario, --levels and --think"
+            )
+        args.scenario = "arrivals"
+    else:
+        args.scenario = args.scenario or "all"
+        args.levels = args.levels or [1, 2, 4, 8]
+        if args.think is None:
+            args.think = 5.0
+    return args
 
 
 def main(argv: Sequence[str] | None = None):
     args = parse_arguments(argv)
     options = vars(args)
-    runs = len(args.levels) if args.scenario != "flood" else 0
-    runs += args.scenario != "levels"
+    if args.arrivals is None:
+        runs = len(args.levels) if args.scenario != "flood" else 0
+        runs += args.scenario != "levels"
+        description = f"{args.scenario}: levels {args.levels}"
+    else:
+        runs = 1
+        burst, steady = args.arrivals
+        description = f"arrivals with {burst} together and {steady} spaced"
     # Allow one in-flight request and session cleanup. Socket timeouts
     # don't bound the total time of a response.
     estimate = runs * (args.duration + 2 * REQUEST_SECONDS + SETTLE_SECONDS)
     print(
-        f"measuring {args.scenario}: levels {args.levels}, "
+        f"measuring {description}, "
         f"{args.duration} s each, estimated {estimate} s",
         file=sys.stderr,
     )

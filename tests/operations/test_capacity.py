@@ -360,6 +360,328 @@ class MeasureTests(unittest.TestCase):
         options.update(overrides)
         return options
 
+    def arrivals(self, schedule, *flags):
+        return vars(
+            capacity.parse_arguments(
+                [
+                    "--origin",
+                    ORIGIN,
+                    "--duration",
+                    "12",
+                    "--arrivals",
+                    schedule,
+                    *flags,
+                ]
+            )
+        )
+
+    def test_steady_arrivals_queue_behind_a_single_server(self):
+        # Each worker advances its own virtual time. The server holds
+        # replies until all three requests are in its line.
+        local = threading.local()
+        line = threading.Barrier(3)
+        starts = []
+
+        def clock():
+            if not hasattr(local, "clock"):
+                local.clock = FakeClock()
+            return local.clock()
+
+        def sleep(seconds):
+            local.clock.advance(seconds)
+
+        site = FakeSite(FakeClock(), seconds=0)
+
+        def serial(method, path, body=None, token=None):
+            if path == "/api/turn":
+                starts.append(clock())
+                line.wait()
+                free = 0
+                for start in sorted(starts):
+                    free = max(free, start) + 5
+                    if start == clock():
+                        break
+                sleep(free - clock())
+            return site(method, path, body, token)
+
+        report = capacity.measure(
+            serial, self.arrivals("1,2"), clock=clock, sleep=sleep
+        )
+        self.assertEqual([0, 4, 8], sorted(starts))
+        rows = report["arrivals"]
+        self.assertEqual([0, 4, 8], [r["planned_seconds"] for r in rows])
+        self.assertEqual([5, 6, 7], [r["list_seconds"] for r in rows])
+        self.assertEqual([None] * 3, [r["summary_seconds"] for r in rows])
+        self.assertEqual(3, site.sessions)
+        turns = [c for c in site.calls if c[1] == "/api/turn"]
+        self.assertEqual(3, len({c[3] for c in turns}))
+        self.assertCountEqual(
+            capacity.ARRIVAL_QUERIES[:3], [c[2]["query"] for c in turns]
+        )
+        self.assertEqual(3, sum(c[0] == "DELETE" for c in site.calls))
+        self.assertEqual({"median": 6, "max": 7}, report["list_seconds"])
+        self.assertEqual(
+            {"median": 6, "max": 7}, report["reply_seconds_by_outcome"]["full"]
+        )
+        self.assertEqual(3, report["outcomes"]["full"])
+        self.assertEqual("arrivals", report["parameters"]["scenario"])
+        self.assertNotIn("flood", report)
+        self.assertNotIn("levels", report)
+
+    def test_burst_counts_late_starts_and_summary_from_the_plan(self):
+        clock = FakeClock()
+        site = FakeSite(
+            clock,
+            [turn_reply(1, relevant=1)],
+            seconds=2,
+            prefix=capacity.OPERATOR_PREFIX,
+        )
+
+        def delayed(method, path, body=None, token=None):
+            if method == "POST" and path.endswith("/api/session"):
+                clock.advance(1)
+            if path.endswith("/api/overview"):
+                clock.advance(3)
+            return site(method, path, body, token)
+
+        def start_late(clients, budget):
+            clock.advance(2)
+            return run_clients(clients, budget)
+
+        run_clients = capacity.run_clients
+        with patch.object(capacity, "run_clients", start_late):
+            report = capacity.measure(
+                delayed,
+                self.arrivals("1,0", "--overview", "--private-diagnostics"),
+                clock=clock,
+                sleep=clock.advance,
+            )
+        row = report["arrivals"][0]
+        self.assertEqual(0, row["planned_seconds"])
+        self.assertEqual(2, row["start_lag_seconds"])
+        self.assertEqual(5, row["list_seconds"])
+        self.assertEqual(8, row["summary_seconds"])
+        self.assertEqual(5, row["server_stage_ms"]["queue"])
+        self.assertEqual({"median": 8, "max": 8}, report["summary_seconds"])
+
+    def test_arrivals_keep_the_list_when_a_summary_is_missing(self):
+        for status, value, stopped in (
+            (200, {"overview": {"status": "none"}}, False),
+            (429, {"error": {"code": "busy"}}, False),
+            (503, {}, True),
+        ):
+            with self.subTest(status=status):
+                clock = FakeClock()
+                site = FakeSite(clock, [turn_reply(1, relevant=1)])
+
+                def answer(method, path, body=None, token=None):
+                    if path == "/api/overview":
+                        return reply(status, value)
+                    return site(method, path, body, token)
+
+                report = capacity.measure(
+                    answer,
+                    self.arrivals("1,0", "--overview", "--max-errors", "1"),
+                    clock=clock,
+                    sleep=clock.advance,
+                )
+                row = report["arrivals"][0]
+                self.assertEqual("full", row["outcome"])
+                self.assertEqual(7, row["list_seconds"])
+                self.assertIsNone(row["summary_seconds"])
+                self.assertEqual(stopped, report["stopped_by_error_limit"])
+                self.assertEqual("DELETE", site.calls[-1][0])
+
+    def test_arrival_deadline_only_allows_cleanup_after_expiry(self):
+        for slow in ("/api/session", "/api/turn"):
+            with self.subTest(slow=slow):
+                clock = FakeClock()
+                site = FakeSite(clock, [turn_reply(1, relevant=1)])
+
+                def delayed(method, path, body=None, token=None):
+                    if path == slow:
+                        clock.advance(12)
+                    return site(method, path, body, token)
+
+                report = capacity.measure(
+                    delayed,
+                    self.arrivals("0,1", "--overview"),
+                    clock=clock,
+                    sleep=clock.advance,
+                )
+                row = report["arrivals"][0]
+                self.assertEqual(6, row["planned_seconds"])
+                self.assertEqual("DELETE", site.calls[-1][0])
+                self.assertIsNone(row["summary_seconds"])
+                if slow == "/api/session":
+                    self.assertEqual("skipped", row["outcome"])
+                    self.assertEqual(2, len(site.calls))
+                else:
+                    self.assertEqual(19, row["list_seconds"])
+                    self.assertEqual(3, len(site.calls))
+
+    def test_arrivals_enforce_bounds_before_allocating_workers(self):
+        options = self.arrivals("1,0")
+        for changes in (
+            {"arrivals": (capacity.MAX_CLIENTS, 1)},
+            {"arrivals": (-1, 2)},
+            {"duration": capacity.MAX_DURATION_SECONDS + 1},
+        ):
+            with (
+                self.subTest(changes=changes),
+                patch.object(capacity, "run_clients") as run,
+            ):
+                with self.assertRaises(ValueError):
+                    capacity.measure(FakeSite(FakeClock()), options | changes)
+                run.assert_not_called()
+
+    def test_each_burst_reply_counts_once_without_disclosing_input(self):
+        clock = FakeClock()
+        turns = [
+            turn_reply(1, relevant=1),
+            reply(
+                200,
+                {
+                    "version": 1,
+                    "result": {"status": "degraded", "search": {"cards": []}},
+                },
+            ),
+            reply(429, {"error": {"code": "busy"}}, "9"),
+            reply(429, {"error": {"code": "quota_exceeded"}}),
+            reply(200, {"version": 0, "result": {"status": "rejected"}}),
+            reply(
+                200,
+                {"version": 0, "result": {"status": "clarification_required"}},
+            ),
+        ]
+        site = FakeSite(clock, turns, seconds=1)
+        report = capacity.measure(
+            site, self.arrivals("6,0"), clock=clock, sleep=clock.advance
+        )
+        rows = report["arrivals"]
+        self.assertEqual([0] * 6, [r["planned_seconds"] for r in rows])
+        self.assertEqual(
+            {"full": 1, "plain": 1, "busy": 1, "refusal": 3},
+            report["outcomes"],
+        )
+        self.assertEqual(2, sum(r["list_seconds"] is not None for r in rows))
+        self.assertTrue(all(r["summary_seconds"] is None for r in rows))
+        self.assertEqual(
+            {"median": None, "max": None}, report["summary_seconds"]
+        )
+        self.assertEqual(6, site.sessions)
+        self.assertEqual(6, sum(c[1] == "/api/turn" for c in site.calls))
+        self.assertEqual(6, sum(c[0] == "DELETE" for c in site.calls))
+        self.assertFalse(report["stopped_by_error_limit"])
+        for secret in (TOKEN, ORIGIN, *capacity.ARRIVAL_QUERIES):
+            self.assertNotIn(secret, json.dumps(report))
+
+    def test_arrivals_stop_on_errors_and_keep_unstarted_visitors(self):
+        clock = FakeClock()
+        site = FakeSite(clock, [reply(503, {})])
+
+        def run_in_order(clients, budget):
+            for client in clients:
+                client.run()
+            return not budget.halt.is_set()
+
+        with patch.object(capacity, "run_clients", run_in_order):
+            report = capacity.measure(
+                site,
+                self.arrivals("1,2", "--max-errors", "1"),
+                clock=clock,
+                sleep=clock.advance,
+            )
+        self.assertTrue(report["stopped_by_error_limit"])
+        self.assertEqual({"error": 1, "skipped": 2}, report["outcomes"])
+        self.assertEqual(1, site.sessions)
+        self.assertEqual("DELETE", site.calls[-1][0])
+
+    def test_arrivals_count_a_failed_session_before_any_turn(self):
+        clock = FakeClock()
+
+        def refuse(*_args):
+            clock.advance(2)
+            return reply(429, {"error": {"code": "session_capacity"}})
+
+        report = capacity.measure(
+            refuse,
+            self.arrivals("1,0", "--max-errors", "1"),
+            clock=clock,
+            sleep=clock.advance,
+        )
+        self.assertTrue(report["stopped_by_error_limit"])
+        self.assertEqual({"busy": 1}, report["outcomes"])
+        row = report["arrivals"][0]
+        self.assertEqual(2, row["reply_seconds"])
+        self.assertIsNone(row["list_seconds"])
+
+    def test_arrivals_use_one_window_and_report_an_error_stop(self):
+        stderr = io.StringIO()
+        with (
+            patch.object(capacity, "Site"),
+            patch.object(
+                capacity,
+                "measure",
+                return_value={"stopped_by_error_limit": True},
+            ),
+            contextlib.redirect_stdout(io.StringIO()),
+            contextlib.redirect_stderr(stderr),
+        ):
+            status = capacity.main(["--origin", ORIGIN, "--arrivals", "2,3"])
+        self.assertEqual(1, status)
+        estimate = 60 + 2 * capacity.REQUEST_SECONDS + capacity.SETTLE_SECONDS
+        self.assertIn(f"estimated {estimate} s", stderr.getvalue())
+
+    def test_arrivals_refuse_oversized_or_ambiguous_schedules(self):
+        for duration in ("0", str(capacity.MAX_DURATION_SECONDS + 1)):
+            with (
+                contextlib.redirect_stderr(io.StringIO()),
+                self.assertRaises(SystemExit),
+            ):
+                self.arrivals("1,1", "--duration", duration)
+        for schedule in (
+            "0,0",
+            "-1,1",
+            "1,-1",
+            "1.5,2",
+            "1",
+            "1,2,3",
+            f"{capacity.MAX_CLIENTS},1",
+            f"0,{capacity.MAX_CLIENTS + 1}",
+        ):
+            with (
+                self.subTest(schedule=schedule),
+                contextlib.redirect_stderr(io.StringIO()),
+                self.assertRaises(SystemExit),
+            ):
+                self.arrivals(schedule)
+        for flag in ("--scenario", "--levels", "--think"):
+            with (
+                contextlib.redirect_stderr(io.StringIO()),
+                self.assertRaises(SystemExit),
+            ):
+                self.arrivals(
+                    "1,1", flag, "1" if flag != "--scenario" else "all"
+                )
+
+    def test_default_level_keeps_the_original_numbers(self):
+        clock = FakeClock()
+        report = capacity.measure(
+            FakeSite(clock),
+            self.options(scenario="levels", levels=[1]),
+            clock=clock,
+            sleep=clock.advance,
+        )
+        level = report["levels"]["1"]
+        self.assertEqual(5, level["completed"])
+        self.assertEqual(8.57, level["non_degraded_replies_per_minute"])
+        self.assertEqual(
+            {"p50": 7, "p95": 7, "max": 7}, level["latency_seconds"]
+        )
+        self.assertEqual({"200 ok": 5}, level["outcomes"])
+        self.assertNotIn("arrivals", report)
+
     def test_report_runs_levels_and_flood_without_secrets(self):
         clock = FakeClock()
         site = FakeSite(clock)
