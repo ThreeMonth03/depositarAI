@@ -140,7 +140,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   },
   csvRows: (count: string) =>
     `First ${count} rows, with the expected number of columns:`,
-  csvHeadingCheck: "Check the column names (card, file)",
+  csvHeadingCheck: "The column name differs from the card (card, file):",
   csvReadError:
     "The file can’t be read this way. Check that it is the file from the catalog.",
   csvWidthError:

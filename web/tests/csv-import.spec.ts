@@ -146,7 +146,7 @@ test("swapped headings prompt a check and keep the original position", () => {
     const file = "測站,日期,水溫\n09007,1,18\n001,2,19";
     const result = runPython(code.python, file);
     expect(result.status, result.stderr).toBe(0);
-    const warning = m === english ? "Check the column names" : "請你確認欄名";
+    const warning = m === english ? "The column name differs" : "欄名和卡片不同";
     const [, check, values] = result.stdout.split("\n");
     expect(check).toContain(warning);
     expect(check).toContain("測站");
