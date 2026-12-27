@@ -53,6 +53,42 @@ test("a district selection counts only confirmed intersections", async () => {
   }
 });
 
+test("reranking alone can leave an empty search incomplete", () => {
+  const search = results({
+    cards: [],
+    warnings: ["rerank_fallback"],
+    relevant_count: null,
+  }).search!;
+  expect(resultSections(search).checkFailed).toBe(true);
+  expect(resultSections(search).emptyMessage).toBe(
+    getMessages().incompleteSearch,
+  );
+});
+
+test("a weaker dataset can also have unconfirmed conditions", async () => {
+  const cards = sampleCards(3);
+  cards[1].condition_status = "unknown";
+  cards[1].condition_parts.time = "unknown";
+  const search = results({ cards, relevant_count: 1 }).search!;
+  const previous = getLocale();
+  try {
+    await setLocale("en");
+    const sections = resultSections(search);
+    expect(sections.moreCount).toBe(2);
+    expect(sections.moreLabel).toBe(
+      "Show 2 less relevant datasets, 1 with unconfirmed conditions",
+    );
+    expect(sections.countLabel).toContain("1 with unconfirmed conditions");
+    await setLocale("zh-TW");
+    expect(resultSections(search).moreLabel).toBe(
+      "查看 2 筆與主題較不相關的資料集，其中 1 筆條件待確認",
+    );
+    expect(resultSections(search).countLabel).toContain("其中 1 筆條件待確認");
+  } finally {
+    await setLocale(previous);
+  }
+});
+
 test("an empty unscored list makes no claim about relevance", () => {
   const search = results({
     cards: [],

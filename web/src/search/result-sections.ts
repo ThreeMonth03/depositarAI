@@ -135,7 +135,10 @@ export function resultSections(
   const pending = representatives(parts.pending);
   const noLocation = representatives(parts.noLocation);
   const weaker = representatives(parts.weaker);
-  const unconfirmed = pending.length + noLocation.length;
+  const overlap = conditioned
+    ? weaker.filter((index) => cards[index].condition_status !== "match").length
+    : 0;
+  const unconfirmed = pending.length + noLocation.length + overlap;
   const unknownLocationCount = mapArea
     ? countUnknownPlaces(cards, duplicates)
     : 0;
@@ -152,8 +155,15 @@ export function resultSections(
     pending,
     noLocation,
     duplicates,
-    ...resultCounts(shown, relevant, conditioned, unconfirmed, weaker.length),
-    moreLabel: moreLabel(search, unconfirmed, weaker.length),
+    ...resultCounts(
+      shown,
+      relevant,
+      conditioned,
+      unconfirmed,
+      weaker.length,
+      overlap,
+    ),
+    moreLabel: moreLabel(search, unconfirmed, weaker.length, overlap),
     mapArea,
     locationCount: mapArea ? duplicates.size - unknownLocationCount : 0,
     unknownLocationCount,
@@ -161,11 +171,16 @@ export function resultSections(
   };
 }
 
-function moreLabel(search: Search, unconfirmed: number, weaker: number) {
+function moreLabel(
+  search: Search,
+  unconfirmed: number,
+  weaker: number,
+  overlap: number,
+) {
   const m = getMessages();
   return onlyUnconfirmedYears(search)
-    ? m.showUnconfirmedYears(unconfirmed + weaker)
-    : m.showPossibleMatches(weaker, unconfirmed);
+    ? m.showUnconfirmedYears(unconfirmed + weaker - overlap)
+    : m.showPossibleMatches(weaker, unconfirmed, overlap);
 }
 
 function resultCounts(
@@ -174,12 +189,13 @@ function resultCounts(
   conditioned: boolean,
   unconfirmed: number,
   weaker: number,
+  overlap: number,
 ) {
   const m = getMessages();
   const suffix = resultLabel(shown, relevant, conditioned, unconfirmed);
-  const moreCount = unconfirmed + weaker;
+  const moreCount = unconfirmed + weaker - overlap;
   const label = moreCount
-    ? m.resultWithMore(suffix, weaker, shown.length > 0, unconfirmed)
+    ? m.resultWithMore(suffix, weaker, shown.length > 0, unconfirmed, overlap)
     : suffix;
   return {
     moreCount,

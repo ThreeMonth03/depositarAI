@@ -36,13 +36,16 @@ function noticePeriod(value: string) {
   return start === end ? start : `${start}–${end}`;
 }
 
-function foldedGroups(unconfirmed: number, weaker: number) {
-  const waiting = unconfirmed === 1 ? "dataset" : "datasets";
-  const pending = `${String(unconfirmed)} ${waiting} with unconfirmed conditions`;
+function foldedGroups(unconfirmed: number, weaker: number, overlap = 0) {
+  const others = unconfirmed - overlap;
+  const waiting = others === 1 ? "dataset" : "datasets";
+  const pending = `${String(others)} ${waiting} with unconfirmed conditions`;
   const topic = weaker === 1 ? "dataset" : "datasets";
-  return weaker
-    ? `${pending} and ${String(weaker)} less relevant ${topic}`
-    : pending;
+  const group =
+    `${String(weaker)} less relevant ${topic}` +
+    (overlap ? `, ${String(overlap)} with unconfirmed conditions` : "");
+  if (!others) return group;
+  return weaker ? `${pending} and ${group}` : pending;
 }
 
 // A notice never names the site.
@@ -329,9 +332,13 @@ const en = (site: string, siteTitle: string): Messages => ({
   unconfirmedFileYears: (value: string) =>
     `File name mentions ${value} (unconfirmed)`,
   inferredLanguage: (label: string) => `Inferred language: ${label}`,
-  showPossibleMatches: (count: number, unconfirmed?: number) =>
+  showPossibleMatches: (
+    count: number,
+    unconfirmed?: number,
+    overlap?: number,
+  ) =>
     unconfirmed
-      ? `Show ${foldedGroups(unconfirmed, count)}`
+      ? `Show ${foldedGroups(unconfirmed, count, overlap)}`
       : `Show ${count} more possible ${count === 1 ? "match" : "matches"}`,
   showUnconfirmedYears: (count: number) =>
     `Show ${String(count)} ${count === 1 ? "dataset" : "datasets"}` +
@@ -551,9 +558,10 @@ const en = (site: string, siteTitle: string): Messages => ({
     count: number,
     hasPrimary: boolean,
     unconfirmed: number,
+    overlap?: number,
   ) => {
     if (unconfirmed)
-      return `${label}, plus ${foldedGroups(unconfirmed, count)}`;
+      return `${label}, plus ${foldedGroups(unconfirmed, count, overlap)}`;
     const noun = count === 1 ? "match" : "matches";
     const possible = `${String(count)} possible ${noun}`;
     return hasPrimary
