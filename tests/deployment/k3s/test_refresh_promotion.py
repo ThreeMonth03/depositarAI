@@ -180,6 +180,6 @@ class PromotionTests(unittest.TestCase):
         self.state["previous"] = self.active
         self.assertIsNone(recovery.retired_slot(self.cfg, self.state))
 
-    def test_the_seed_index_is_never_retired(self):
+    def test_the_first_catalog_index_is_never_retired(self):
         self.state["previous"] = {**self.active, "slot": "other"}
         self.assertIsNone(recovery.retired_slot(self.cfg, self.state))

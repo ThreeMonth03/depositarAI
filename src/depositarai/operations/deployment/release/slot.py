@@ -1,4 +1,4 @@
-"""Sync the incumbent Helm revision to the active refresh slot."""
+"""Match Helm to the API Service selector before upgrading the site."""
 
 import json
 import os
@@ -29,7 +29,7 @@ SYNC_SECONDS = 2 * RENDER_SECONDS + HELM_COMMAND_SECONDS + 80
 
 
 class SlotSync(ReleaseCommands):
-    """Move the incumbent Helm revision to the refresh slot first."""
+    """Record the catalog that answers searches in a Helm revision."""
 
     def incumbent(self, latest: Mapping[str, Any]):
         if _status(latest) == "deployed":

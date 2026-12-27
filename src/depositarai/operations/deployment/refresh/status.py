@@ -41,6 +41,7 @@ UNAVAILABLE = "refresh_certificate_unavailable"
 TOKEN = "refresh_token_expiry_unknown"
 TOKEN_EXPIRING = "refresh_token_expiring"
 TOKEN_MODE = "refresh_token_unsafe_mode"
+# The downloadable file failed. The search can still serve the catalog.
 DOWNLOAD_FAILED = "refresh_catalog_file_failed"
 _INVALID = (OSError, ValueError, TypeError, KeyError, RecursionError)
 
@@ -148,6 +149,7 @@ def _credential(report: Mapping[str, Any]):
         code = value.get("code")
         if code == TOKEN_MODE:
             return {"code": TOKEN_MODE}
+        # A token without a known expiry raises a warning, not an outage.
         if code in (TOKEN, "refresh_token_no_expiry"):
             return {"code": TOKEN}
         days = value.get("days_left")

@@ -26,8 +26,10 @@ def file_limit_message(name: str):
 
 # The limits that an operator can accept.
 ACCEPTABLE = {
+    # Count missing and changed datasets after approved exceptions.
     "refresh_missing_limit",
     "refresh_changed_limit",
+    # The next refresh retries missing datasets the source still lists.
     "refresh_unconfirmed_missing",
     "withdrawal_missing_limit",
 }
@@ -39,6 +41,7 @@ _ACCEPT = (
 _NEEDS_NEW_INDEX = {
     "refresh_count_anomaly",
     "catalog_embedding_identity_changed",
+    # Too many datasets in this build need new vectors.
     "catalog_datasets_to_embed_limit",
     # Remove after 2027-03-31: older reports count the datasets that
     # needed new vectors under the following name.
@@ -275,6 +278,7 @@ def review(
     missing = set(diff["missing"]) - waived
     changed = {item["dataset_id"] for item in diff["changed"]} - waived
     checks = (
+        # No usable comparison with the catalog that serves searches.
         (diff["status"] == "review_required", "refresh_baseline_missing"),
         (
             "dataset_count_more_than_doubled" not in diff["review_reasons"],

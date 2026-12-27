@@ -82,9 +82,13 @@ class RoutedVerification(ReleaseCommands):
                 "endpointslices", "-l", selector, timeout=remaining()
             )
             ready = _ready_uids(slices)
-            new = [p["metadata"]["uid"] for p in active if _new(p, current)]
+            matching = [
+                p["metadata"]["uid"]
+                for p in active
+                if _ready_for_template(p, current)
+            ]
             wait = remaining()
-            if len(active) == 1 and new and ready == new:
+            if len(active) == 1 and matching and ready == matching:
                 return str(IPv4Address(service["spec"]["clusterIP"]))
             time.sleep(min(0.5, wait))
 
@@ -110,7 +114,7 @@ class RoutedVerification(ReleaseCommands):
         return VersionPlan(key, expected, incumbent)
 
 
-def _new(pod: Mapping[str, Any], template_hash: str):
+def _ready_for_template(pod: Mapping[str, Any], template_hash: str):
     return pod["metadata"]["labels"].get(
         "pod-template-hash"
     ) == template_hash and any(
@@ -144,6 +148,7 @@ def _labels(selector: Mapping[str, str]):
 def _version_plan(
     row: Mapping[str, Any], expected_manifest: str | None, refresh_root: Path
 ):
+    # Compare the serving API commit, catalog manifest and wire version.
     revision = os.environ.get("K3S_RELEASE_REVISION", "")
     _require(re.fullmatch(r"[0-9a-f]{40}", revision), "routed API revision")
     [manifest] = [

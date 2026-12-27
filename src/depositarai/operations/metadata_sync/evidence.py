@@ -59,6 +59,7 @@ def _timestamp(value: Any) -> float:
 def validate_observation(
     value: Any, latest: Mapping[str, Any], checked_at: float
 ):
+    # Older receipts lack the time and result of the source observation.
     fields = set(observation("unknown_legacy", "", ""))
     if (
         type(value) is not dict

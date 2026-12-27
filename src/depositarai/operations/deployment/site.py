@@ -477,6 +477,7 @@ def _report(namespace: str, release: str, method: str, config: Path | None):
             if config is None:
                 config = root / "settings.json"
     report["disk"] = _disk(namespace, values, folder, method, separate)
+    # Operators share this lock for maintenance. Refresh locks its folder.
     lease = os.environ.get("SITE_LEASE")
     default = Path("/var/lib/depositarai-site.lock")
     if not lease and default.is_file():

@@ -49,7 +49,9 @@ OLD_ACTIONS = {
     WITHDRAW: "withdraw-dataset",
     RESTORE: "restore-dataset",
 }
+# Where to resume when the hourly check hits its time or request limit.
 RESUME = "visibility_resume"
+# Latest confirmations that withdrawn datasets are still missing or private.
 OBSERVED = "visibility_observed"
 # What stopped the command, by the step that it reached. The section
 # "If it can't be taken out" of withdraw-a-dataset.md has an answer for each.

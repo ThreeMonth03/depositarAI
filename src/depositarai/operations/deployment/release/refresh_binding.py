@@ -102,6 +102,7 @@ def warn_before_refresh(active: Mapping[str, Any]):
 
 
 def target_revision(active: Mapping[str, Any]):
+    # The running site commit before the requested release.
     incumbent = os.environ.get("K3S_INCUMBENT_REVISION", "")
     target = source_identity.require_clean_revision(Path.cwd())
     _require(
