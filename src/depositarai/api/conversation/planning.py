@@ -20,6 +20,7 @@ from depositarai.api.shared.backend import (
     BackendFailure,
     observe_stage,
 )
+from depositarai.api.shared.backend_contract import before_deadline
 from depositarai.api.shared.dates import Interval
 from depositarai.api.shared.model_calls import planner_attempt
 from depositarai.api.shared.stages import Action, record_planning, stage_status
@@ -37,7 +38,7 @@ from depositarai.eligibility import EligibilityError
 from depositarai.http_server.request_audit import log_diagnostic
 
 from . import catalog_answers, cues
-from .context import TurnContext
+from .context import PLAIN_RESERVE_S, TurnContext
 from .dates.calendar_masking import QUOTED_TITLE
 from .execute.periods import CountTopic, count_catalog
 from .execute.ranking_text import area_names, quoted_phrases
@@ -86,8 +87,6 @@ LOGGER = logging.getLogger(__name__)
 PLAN_TIMEOUT_S = 60
 LIST_TIMEOUT_S = 15
 MIN_RETRY_S = 5
-# Kept back for a plain search.
-PLAIN_RESERVE_S = 10
 _ACTIONS = {
     **dict.fromkeys(COUNT_KINDS, Action.COUNT),
     "clarify": Action.CLARIFY,
@@ -351,11 +350,12 @@ class PlanSearch(MessagePiece[Judged, TurnRequest]):
             open_question=turn.request.record_question if titles else None,
             allowed=judged.allowed_kinds,
         )
-        output = await _ask(
-            turn,
-            question.model_copy(update={"second_try": asked.note}),
-            min(PLAN_TIMEOUT_S, max(MIN_RETRY_S, _left(turn))),
-        )
+        with before_deadline(turn.deadline - PLAIN_RESERVE_S):
+            output = await _ask(
+                turn,
+                question.model_copy(update={"second_try": asked.note}),
+                PLAN_TIMEOUT_S,
+            )
         try:
             reply = read_reply(
                 output["reply"],

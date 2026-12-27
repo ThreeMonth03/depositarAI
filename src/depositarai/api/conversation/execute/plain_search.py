@@ -77,6 +77,7 @@ class PlainSearch(MessagePiece[NoPlan]):
             turn.request_id,
             admitted=turn.crowded,
             network=turn.network,
+            request_deadline=turn.deadline,
         )
         result["context_used"] = normalize_context(turn.clock)
         search = RetrievalResponse.model_validate(result)

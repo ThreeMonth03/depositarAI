@@ -22,6 +22,7 @@ from depositarai.api.shared.backend import (
 )
 from depositarai.api.shared.backend_contract import (
     CallDeadline,
+    before_deadline,
     current_deadline,
 )
 from depositarai.api.shared.catalog_limits import MAX_RETRIEVED
@@ -42,6 +43,33 @@ class StubBackend(LocalBackend):
 
 
 class LocalBackendTests(unittest.IsolatedAsyncioTestCase):
+    async def test_dispatch_cannot_restart_a_short_parent_deadline(self):
+        loop = asyncio.get_running_loop()
+        clock = SimpleNamespace(monotonic=lambda: 100.0)
+        ends = []
+
+        def adapter(operation, payload):
+            ends.append(current_deadline.get().expires)
+            return {}
+
+        def inline(executor, run, *args):
+            result = loop.create_future()
+            result.set_result(run(*args))
+            return result
+
+        backend = StubBackend(adapter)
+        with (
+            patch("depositarai.api.shared.backend_contract.time", clock),
+            patch.object(loop, "run_in_executor", inline),
+            before_deadline(102),
+        ):
+            await backend.call("scope", {}, 10)
+            with before_deadline(110):
+                await backend.call("scope", {}, 1)
+            with before_deadline(100), self.assertRaises(BackendTimeout):
+                await backend.call("scope", {}, 10)
+        self.assertEqual([102, 101], ends)
+
     async def test_unknown_operation_never_reaches_adapter(self):
         adapter = Mock()
         with self.assertRaises(ValueError):

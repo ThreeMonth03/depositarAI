@@ -11,9 +11,11 @@ from typing import Any
 current_deadline: ContextVar["CallDeadline | None"] = ContextVar(
     "backend_deadline", default=None
 )
-rerank_deadline: ContextVar[float | None] = ContextVar(
-    "rerank_deadline", default=None
+parent_deadline: ContextVar[float] = ContextVar(
+    "parent_deadline", default=float("inf")
 )
+TURN_DEADLINE_S = 120
+OVERVIEW_DEADLINE_S = 30
 
 
 # Log events record this class name.
@@ -30,22 +32,22 @@ class BackendBusy(BackendFailure):
 
 
 @contextmanager
-def before_rerank_deadline(expires: float):
-    """Carry the ranking deadline into an adapter call and its retries."""
-    token = rerank_deadline.set(expires)
+def before_deadline(expires: float):
+    """Keep the earliest monotonic end across nested calls and retries."""
+    end = min(parent_deadline.get(), expires)
+    token = parent_deadline.set(end)
     try:
-        yield
+        yield end
     finally:
-        rerank_deadline.reset(token)
+        parent_deadline.reset(token)
 
 
 class CallDeadline:
     """Carry one backend call's deadline and cancellation across threads."""
 
     def __init__(self, timeout: float, *, expires: float | None = None):
-        self.expires = (
-            time.monotonic() + timeout if expires is None else expires
-        )
+        end = time.monotonic() + timeout if expires is None else expires
+        self.expires = min(end, parent_deadline.get())
         self.stopped = Event()
         self._socket_lock = Lock()
         self._socket = None

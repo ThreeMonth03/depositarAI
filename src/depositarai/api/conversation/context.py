@@ -7,6 +7,11 @@ from typing import TYPE_CHECKING, Any, Generic, Literal, TypeVar
 
 from depositarai.api.retrieval.engine import RetrievalEngine
 from depositarai.api.shared.admission import Busy, ScoreCacheSessionKey
+from depositarai.api.shared.backend import call_before
+from depositarai.api.shared.backend_contract import (
+    TURN_DEADLINE_S as TURN_DEADLINE_S,
+)
+from depositarai.api.shared.backend_contract import parent_deadline
 from depositarai.extension import MAX_REPLY_CHARS, List, Table, Text
 
 if TYPE_CHECKING:
@@ -20,9 +25,8 @@ from .wire.types import InterfaceLocale, TurnRequest
 
 Request = TurnRequest | ConditionEditRequest
 
-# From arrival, including any wait for a slot; below the website's deadline.
-TURN_DEADLINE_S = 120
-
+# Keep time for a plain search if planning fails.
+PLAIN_RESERVE_S = 10
 
 _Request = TypeVar(
     "_Request",
@@ -104,7 +108,7 @@ class TurnContext(Generic[_Request]):
 
     @property
     def deadline(self) -> float:
-        return self.arrived + TURN_DEADLINE_S
+        return min(self.arrived + TURN_DEADLINE_S, parent_deadline.get())
 
     @property
     def clock(self) -> dict[str, str] | None:
@@ -124,7 +128,14 @@ class TurnContext(Generic[_Request]):
             self.scope_started = True
         started = time.monotonic()
         try:
-            return await self.backend.call(operation, payload, timeout)
+            return await call_before(
+                self.backend,
+                operation,
+                payload,
+                timeout,
+                now=started,
+                deadline=self.deadline,
+            )
         finally:
             before = self.timing.get(operation, 0)
             self.timing[operation] = before + _elapsed_ms(started)

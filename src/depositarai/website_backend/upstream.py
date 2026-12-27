@@ -38,11 +38,16 @@ from depositarai.api.shared.admission import (
     CLIENT_HEADER,
     MAX_REPLAY_BYTES,
     NETWORK_HEADER,
+    REMAINING_MS_HEADER,
     RERANK_REPLAY_FIELD,
     RERANK_REPLAY_HEADER,
     SESSION_EXPIRY_HEADER,
     SESSION_HEADER,
     ScoreCacheSessionKey,
+)
+from depositarai.api.shared.backend_contract import (
+    OVERVIEW_DEADLINE_S,
+    TURN_DEADLINE_S,
 )
 from depositarai.api.shared.stage_contract import OverviewStage, TurnStages
 from depositarai.api.shared.stages import (
@@ -73,8 +78,10 @@ from .settings import WebSettings
 _Reply = TypeVar(
     "_Reply", bound=TurnResponse | OverviewResponse | EligibilityReply
 )
-TURN_TIMEOUT = 125
-OVERVIEW_TIMEOUT = 35
+_REPLY_MARGIN_S = 5
+TURN_TIMEOUT = TURN_DEADLINE_S + _REPLY_MARGIN_S
+OVERVIEW_TIMEOUT = OVERVIEW_DEADLINE_S + _REPLY_MARGIN_S
+OVERVIEW_BUDGET = 55
 READ_MARGIN_SECONDS = 3
 
 
@@ -91,21 +98,27 @@ def _timeouts(path: str, deadline: float):
     # The turn's margin belongs to its original allowance. A late snapshot
     # still needs its own margin within the time left.
     read_limit = deadline - READ_MARGIN_SECONDS
+    now = monotonic()
+    end = now + deadline
     if (budget := _budget.get()) is not None:
-        deadline = min(deadline, budget.end - monotonic())
+        end = min(end, budget.end)
+    deadline = end - now
     if deadline <= READ_MARGIN_SECONDS:
         raise UpstreamError()
     if path != "/v1/turn":
         read_limit = deadline - READ_MARGIN_SECONDS
-    return deadline, httpx.Timeout(
+    return end, httpx.Timeout(
         min(read_limit, deadline), connect=min(5, deadline)
     )
 
 
 @asynccontextmanager
-async def turn_budget() -> AsyncIterator[None]:
+async def turn_budget(seconds: float = TURN_TIMEOUT) -> AsyncIterator[None]:
     """Give all private requests of one website turn the same deadline."""
-    token = _budget.set(_TurnBudget(monotonic() + TURN_TIMEOUT))
+    if _budget.get() is not None:
+        yield
+        return
+    token = _budget.set(_TurnBudget(monotonic() + seconds))
     try:
         yield
     finally:
@@ -293,6 +306,7 @@ class Upstream:
                 cafile=settings.upstream_ca_file
             )
 
+    @turn_budget()
     async def turn(
         self,
         payload: Mapping[str, Any],
@@ -346,6 +360,7 @@ class Upstream:
         )
         return reply.status == "eligible"
 
+    @turn_budget(OVERVIEW_TIMEOUT)
     async def overview(
         self,
         payload: Mapping[str, Any],
@@ -480,9 +495,9 @@ class Upstream:
         deadline: float,
         admission: Mapping[str, str] | None = None,
     ):
-        deadline, timeout = _timeouts(path, deadline)
+        end, timeout = _timeouts(path, deadline)
         try:
-            async with asyncio.timeout(deadline):
+            async with asyncio.timeout(end - monotonic()):
                 async with httpx.AsyncClient(
                     verify=self.tls_context,
                     trust_env=False,
@@ -495,6 +510,13 @@ class Upstream:
                         "Authorization": "Bearer "
                         + read_secret(self.settings.key_file),
                     }
+                    if path in {"/v1/turn", "/v1/overview"}:
+                        remaining = end - monotonic() - READ_MARGIN_SECONDS
+                        if remaining <= 0:
+                            raise UpstreamError()
+                        headers[REMAINING_MS_HEADER] = str(
+                            int(remaining * 1000)
+                        )
                     async with client.stream(
                         "GET" if payload is None else "POST",
                         self.settings.upstream + path,

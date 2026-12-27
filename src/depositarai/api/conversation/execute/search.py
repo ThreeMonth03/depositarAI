@@ -51,7 +51,8 @@ from depositarai.api.retrieval.schemas import (
     RetrievalText,
 )
 from depositarai.api.retrieval.search_run import RetrievalFailure
-from depositarai.api.shared.backend import BackendFailure
+from depositarai.api.shared.backend import RETRIEVAL_TIMEOUT_S, BackendFailure
+from depositarai.api.shared.backend_contract import before_deadline
 from depositarai.api.shared.catalog import withdrawals
 from depositarai.api.shared.session_cache import has_time_left
 from depositarai.conditions.clock import normalize_context
@@ -260,26 +261,27 @@ async def _suggest_removals(
         or "filter_suggestions" not in getattr(turn.backend, "operations", ())
     ):
         return
-    remaining = turn.deadline - time.monotonic() - 1
-    if remaining <= 0:
+    end = turn.deadline - 1
+    if end <= time.monotonic():
         return
     conditions = executable_conditions(search.applied_conditions.model_dump())
     if not conditions or not topic:
         return
     withdrawn = frozenset(withdrawals(turn.settings).ids)
     try:
-        result = await turn.call(
-            "filter_suggestions",
-            {
-                "topic": topic,
-                "translation": text.query_zh
-                or next(iter(text.query_en), None),
-                "shown": [card.dataset_id for card in search.cards],
-                "conditions": conditions,
-                "withdrawn": sorted(withdrawn),
-            },
-            min(0.5, remaining),
-        )
+        with before_deadline(end):
+            result = await turn.call(
+                "filter_suggestions",
+                {
+                    "topic": topic,
+                    "translation": text.query_zh
+                    or next(iter(text.query_en), None),
+                    "shown": [card.dataset_id for card in search.cards],
+                    "conditions": conditions,
+                    "withdrawn": sorted(withdrawn),
+                },
+                0.5,
+            )
         if result["manifest_sha256"] != search.catalog_manifest_sha256:
             return
         if withdrawn == withdrawals(turn.settings).ids:
@@ -359,13 +361,14 @@ async def topic_forms(turn: TurnContext, topic: str):
         and (forms := cache.get("translation", key)) is not None
     ):
         return forms
+    # Translation can fail and still leave a full recall attempt.
+    end = turn.deadline - RETRIEVAL_TIMEOUT_S
     try:
-        value = checked_forms(
-            topic,
-            await call_adapter(
+        with before_deadline(end):
+            output = await call_adapter(
                 turn.call, {"topic": topic}, TRANSLATION_DEADLINE_S
-            ),
-        )
+            )
+        value = checked_forms(topic, output)
     except (BackendFailure, TimeoutError, TranslationReplyError) as error:
         log_diagnostic(
             LOGGER,

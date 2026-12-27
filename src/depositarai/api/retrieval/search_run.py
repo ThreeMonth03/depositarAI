@@ -4,10 +4,11 @@ import time
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 
-from depositarai.api.shared.backend import LocalBackend
+from depositarai.api.shared.backend import LocalBackend, call_before
 from depositarai.api.shared.backend_contract import (
+    TURN_DEADLINE_S,
     BackendFailure,
-    BackendTimeout,
+    parent_deadline,
 )
 from depositarai.api.shared.config import Settings
 
@@ -41,7 +42,11 @@ class SearchRun:
         self.request = request
         self.facet_rows: dict[str, str | None] = {}
         self.start = time.monotonic()
-        self.deadline = min(self.start + 120, request_deadline)
+        self.deadline = min(
+            self.start + TURN_DEADLINE_S,
+            request_deadline,
+            parent_deadline.get(),
+        )
         self.result: dict[str, Any] = {
             "api_version": "1",
             "request_id": request_id,
@@ -76,14 +81,16 @@ class SearchRun:
     async def call(self, stage: str, payload: dict[str, Any], timeout: float):
         clock = time.monotonic()
         try:
-            remaining = self.deadline - clock
-            if remaining <= 0:
-                raise BackendTimeout("request deadline exhausted")
             # The offline agent tool runner has no backend.
             if self.backend is None:
                 raise BackendFailure("No retrieval backend is available.")
-            return await self.backend.call(
-                stage, payload, min(timeout, remaining)
+            return await call_before(
+                self.backend,
+                stage,
+                payload,
+                timeout,
+                now=clock,
+                deadline=self.deadline,
             )
         finally:
             self.result["timing_ms"][stage] = round(

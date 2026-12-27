@@ -124,7 +124,13 @@ class ConversationEngine:
         A refused turn raises Busy before the planner can change its state.
         """
         try:
-            await stack.enter_async_context(self.slots.claim(client, network))
+            await stack.enter_async_context(
+                self.slots.claim(
+                    client,
+                    network,
+                    wait_seconds=turn.deadline - time.monotonic(),
+                )
+            )
         except Busy as busy:
             request = turn.request
             if (
@@ -145,7 +151,11 @@ class ConversationEngine:
                 cause=str(busy) if str(busy) in _QUEUE_CAUSES else "busy",
             )
             await stack.enter_async_context(
-                self.search.plain_capacity(network, wait=True)
+                self.search.plain_capacity(
+                    network,
+                    wait=True,
+                    wait_seconds=turn.deadline - time.monotonic(),
+                )
             )
             if network is None and client is not None:
                 if client in self.plain_keys:

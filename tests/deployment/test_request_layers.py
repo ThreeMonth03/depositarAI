@@ -35,6 +35,7 @@ from depositarai.website_backend.boundary import MAX_BODY_BYTES
 from depositarai.website_backend.public_models import ErrorCode
 from depositarai.website_backend.redis_sessions import TURN_LEASE_SECONDS
 from depositarai.website_backend.upstream import (
+    OVERVIEW_BUDGET,
     OVERVIEW_TIMEOUT,
     READ_MARGIN_SECONDS,
     TURN_TIMEOUT,
@@ -320,6 +321,7 @@ class TimeoutTests(unittest.TestCase):
             *browser,
             min(values(PROXY_READ, servers()["website"])),
         )
+        self.assertEqual((OVERVIEW_BUDGET,), tuple(browser))
 
     def test_readiness(self):
         cluster = SimpleNamespace(key="fixture", deadline=math.inf)

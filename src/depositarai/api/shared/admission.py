@@ -27,6 +27,7 @@ DIRECT_CLIENT = ""
 # HMACs: of the session or owner, and of the source network the public
 # entrance reports under the same network header name.
 CLIENT_HEADER = "X-Depositar-Client"
+REMAINING_MS_HEADER = "X-Depositar-Remaining-Ms"
 NETWORK_HEADER = "X-Depositar-Client-Network"
 SESSION_HEADER = "X-Depositar-Session"
 SESSION_EXPIRY_HEADER = "X-Depositar-Session-Expiry"
@@ -151,6 +152,7 @@ class FairQueue:
         network: str | None = None,
         *,
         wait: bool = True,
+        wait_seconds: float = math.inf,
     ):
         """Wait in line for a slot; raise ``Busy`` beyond the bounds.
 
@@ -170,7 +172,10 @@ class FairQueue:
         line = self._waiting_line(network)
         self._clients.add(key)
         try:
-            await self._acquire(line, self.wait_seconds, network)
+            seconds = min(self.wait_seconds, wait_seconds)
+            if wait_seconds <= 0:
+                raise Busy("waited too long", self.retry_after())
+            await self._acquire(line, seconds, network)
             started = self.clock()
             try:
                 yield

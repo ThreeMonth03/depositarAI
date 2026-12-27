@@ -143,6 +143,60 @@ class PlainSearchTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(payload["query"], normalize_query(request.query))
         self.assertEqual(payload["conditions"], {})
 
+    async def test_late_translation_leaves_time_for_retrieval(self):
+        from .test_catalog_counts import in_memory
+
+        self.backend = ConversationFixture()
+        with (
+            patch("asyncio.to_thread", in_memory),
+            patch("depositarai.api.conversation.context.TURN_DEADLINE_S", 27),
+            patch("time.monotonic", return_value=100.0),
+        ):
+            reply = await self.engine().turn(self.request(), "test")
+        self.assertEqual("ok", reply.status)
+        limits = {op: seconds for op, _, seconds in self.backend.calls}
+        self.assertEqual(2, limits["conversation_translate"])
+        self.assertEqual(25, limits["retrieve"])
+
+    async def test_planner_minimum_cannot_spend_the_plain_search_reserve(self):
+        from .test_catalog_counts import in_memory
+
+        self.backend = ConversationFixture()
+        self.backend.fail = "conversation_plan"
+        with (
+            patch("asyncio.to_thread", in_memory),
+            patch("depositarai.api.conversation.context.TURN_DEADLINE_S", 12),
+            patch("time.monotonic", return_value=100.0),
+        ):
+            reply = await self.engine().turn(self.request(), "test")
+        self.assertEqual("degraded", reply.status)
+        limits = {op: seconds for op, _, seconds in self.backend.calls}
+        self.assertEqual(2, limits["conversation_plan"])
+        self.assertEqual(12, limits["retrieve"])
+
+    async def test_plain_search_inherits_the_local_turn_without_a_header(self):
+        from .test_catalog_counts import in_memory
+
+        self.backend = ConversationFixture()
+        self.backend.fail = "conversation_plan"
+        clock = [100.0]
+        call = self.backend.call
+
+        async def spend(operation, payload, timeout):
+            if operation == "conversation_plan":
+                clock[0] += timeout
+            return await call(operation, payload, timeout)
+
+        with (
+            patch.object(self.backend, "call", spend),
+            patch("asyncio.to_thread", in_memory),
+            patch("depositarai.api.conversation.context.TURN_DEADLINE_S", 14),
+            patch("time.monotonic", lambda: clock[0]),
+        ):
+            reply = await self.engine().turn(self.request(), "test")
+        self.assertEqual("degraded", reply.status)
+        self.assertEqual(10, self.backend.calls[-1][2])
+
     async def test_the_turn_keeps_its_request_after_admission(self):
         engine, request = self.engine(waiting=0), self.request()
         async with engine.slots.claim("a" * 64):

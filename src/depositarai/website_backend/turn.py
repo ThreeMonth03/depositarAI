@@ -40,7 +40,7 @@ from depositarai.website_backend.upstream import UpstreamError
 
 from .sessions import Session, SessionError
 from .trace import SearchTrace
-from .upstream import Upstream
+from .upstream import OVERVIEW_BUDGET, Upstream, turn_budget
 
 _MAX_SOURCES_PER_ORGANIZATION = 2
 
@@ -433,7 +433,7 @@ async def queue_overview(
         return problem(409, "overview_unavailable")
     link = _overview_link(trace, session)
     try:
-        async with line.claim(client, network):
+        async with turn_budget(OVERVIEW_BUDGET), line.claim(client, network):
             if not await _still_current(session, version, latest):
                 event.outcome = "cancelled"
                 _finish_overview(trace, session, link, request, None)

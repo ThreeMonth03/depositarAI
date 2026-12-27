@@ -940,6 +940,43 @@ def test_a_switched_off_reranker_is_not_called(
     assert offered == by_shared_words(ask.settings)
 
 
+@pytest.mark.parametrize(
+    ("turn_seconds", "ranking", "choice"), [(120, 2, 10), (24, 1, 9)]
+)
+def test_passages_and_choice_share_the_files_deadline(
+    ask: Callable[..., TurnResponse],
+    ask_with: Callable[..., tuple[TurnResponse, list[str]]],
+    monkeypatch: pytest.MonkeyPatch,
+    turn_seconds: int,
+    ranking: int,
+    choice: int,
+):
+    from .test_catalog_counts import in_memory
+
+    monkeypatch.setattr(asyncio, "to_thread", in_memory)
+    clock = SimpleNamespace(now=0.0, monotonic=lambda: clock.now)
+    monkeypatch.setattr(file_quotes, "time", clock)
+    monkeypatch.setattr(
+        "depositarai.api.conversation.context.TURN_DEADLINE_S", turn_seconds
+    )
+    for module in ("context", "engine", "planning"):
+        monkeypatch.setattr(
+            f"depositarai.api.conversation.{module}.time", clock
+        )
+    monkeypatch.setattr("depositarai.api.retrieval.rerank.time", clock)
+    passages = file_quotes.passages
+
+    def read(*args):
+        clock.now += 10
+        return passages(*args)
+
+    monkeypatch.setattr(file_quotes, "passages", read)
+    ask_with(fails(BackendBusy))
+    limits = {op: seconds for op, _, seconds in ask.backend.calls}
+    assert limits["rerank"] == ranking
+    assert limits[file_quotes.OPERATION] == choice
+
+
 def test_a_slow_reranker_leaves_time_for_the_choice(
     ask: Callable[..., TurnResponse],
     ask_with: Callable[..., tuple[TurnResponse, list[str]]],
