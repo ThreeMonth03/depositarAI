@@ -114,14 +114,16 @@ const labels = {
   "zh-TW": {
     query: "河川水質",
     input: "搜尋或追問",
-    disclosure: "查看 2 筆條件待確認的資料集",
+    lessRelevant: "查看其他 2 筆可能相關的結果",
+    unconfirmed: "查看 2 筆條件待確認的資料集",
     load: "載入更多結果",
     end: "清單到這裡結束。",
   },
   en: {
     query: "River water quality",
     input: "Search or ask a follow-up",
-    disclosure: "Show 2 datasets with unconfirmed conditions",
+    lessRelevant: "Show 2 more possible matches",
+    unconfirmed: "Show 2 datasets with unconfirmed conditions",
     load: "Load more results",
     end: "That’s the end of the list.",
   },
@@ -275,7 +277,9 @@ for (const locale of ["zh-TW", "en"] as const) {
         for (const relevant of [8, 10]) {
           const searchResults = await showResults(page, locale, 10, relevant);
           const disclosure = searchResults.getByRole("button", {
-            name: labels[locale].disclosure,
+            name: labels[locale][
+              relevant === 8 ? "lessRelevant" : "unconfirmed"
+            ],
             exact: true,
           });
           await expect(disclosure).toHaveAttribute("aria-expanded", "false");
