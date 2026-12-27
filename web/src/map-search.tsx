@@ -84,6 +84,7 @@ export function CoverageMap({
         : m.mapLoading;
   return (
     <details
+      className="card-coverage"
       name="dataset-coverage"
       onToggle={(event) => {
         setOpen(event.currentTarget.open);

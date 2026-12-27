@@ -84,3 +84,14 @@ body:has(.catalog-download):has(.home:not([hidden])) {
 body:has(.catalog-download) .home {
   min-height: 100%;
 }
+
+/* In line with the footer above it, which belongs to the page. */
+body > .catalog-download {
+  width: 100%;
+  max-width: var(--page-width);
+  margin: 0 auto;
+  padding: 0 var(--gutter) var(--space-5);
+  color: var(--muted);
+  font-family: inherit;
+  text-align: start;
+}

@@ -60,9 +60,9 @@ separate periods, or write only "recent". To exclude a licence, use the **Licenc
 the results. If you name two places, such as "soil data in Hualien or Taitung", the site
 searches for both names as ordinary words instead.
 
-The site underlines up to one word or phrase in the title and one in the
-visible description. In each, it looks first for your words, then for the
-translation used in this search. A result may have no underlining.
+The site underlines one matching word or phrase in the title and one in the description. It
+looks for your words first, then for the translation that this search used. If neither appears,
+nothing is underlined.
 When you search for 「台北」, the site also matches 「臺北」.
 
 ## Why a result is "unconfirmed"

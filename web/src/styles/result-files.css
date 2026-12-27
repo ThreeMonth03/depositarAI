@@ -113,12 +113,18 @@ figure.resource-context,
   white-space: pre-wrap;
 }
 
-.process-step {
+.process-step,
+.card-coverage {
   color: var(--muted);
   font-size: var(--text-sm);
 }
 
-.process-step > summary {
+.card-coverage {
+  margin-block-start: var(--space-2);
+}
+
+.process-step > summary,
+.card-coverage > summary {
   width: fit-content;
 }
 
