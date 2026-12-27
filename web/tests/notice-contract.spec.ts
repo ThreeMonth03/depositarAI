@@ -246,7 +246,7 @@ test("a carried county preference has no omission in the public turn", async ({
   expect((await submit(page, "Find Yilan County coastal erosion")).ok()).toBe(
     true,
   );
-  await searchEnded(page);
+  await searchEnded(page, 1);
   const response = await submit(page, "For these results, CSV only");
   expect(response.ok()).toBe(true);
   const reply: unknown = await response.json();

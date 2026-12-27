@@ -10,7 +10,7 @@ import {
   rejectedReply,
   submitRivers,
 } from "./access-fixture";
-import { searchEnded } from "./ask";
+import { composerReady, searchEnded } from "./ask";
 import { advance, fixture, reply } from "./english-fixture";
 
 for (const change of ["none", "link", "new text", "composition"]) {
@@ -42,10 +42,10 @@ for (const change of ["none", "link", "new text", "composition"]) {
     if (change === "new text") await box.fill("Lakes");
     if (change === "composition") await box.dispatchEvent("compositionstart");
     gate.resolve();
-    await searchEnded(page);
+    await composerReady(page);
     if (change === "none") {
       await expect(page.locator(".message.user")).toHaveCount(1);
-      await searchEnded(page);
+      await searchEnded(page, 1);
       expect(sent).toEqual(["Rivers"]);
     } else {
       await expect(box).toHaveValue(
@@ -162,7 +162,7 @@ for (const edited of [false, true]) {
         "正在確認使用狀態…",
       );
       recheck.resolve();
-      await searchEnded(page);
+      await composerReady(page);
       await input.fill("下一題");
       await expect(submit).toBeEnabled();
       await expect(input).toHaveValue("下一題");
@@ -264,7 +264,7 @@ test("public guest requests send the same-origin guest cookie and keep the searc
     });
   });
   await page.goto("/");
-  await searchEnded(page);
+  await composerReady(page);
   expect(calls.map((call) => call.path)).toEqual(["/api/access"]);
   await submitRivers(page);
   await expect(page.locator(".assistant")).toContainText("測試搜尋回覆");
@@ -302,7 +302,7 @@ test("private mode keeps the existing search flow without login or eager session
     });
   });
   await page.goto("/");
-  await searchEnded(page);
+  await composerReady(page);
   await expect(
     page.getByRole("link", { name: "免費登入", exact: true }),
   ).toHaveCount(0);
@@ -323,7 +323,7 @@ for (const access of [privateAccess, anonymousAccess]) {
       return route.fulfill({ json: access });
     });
     await page.goto("/");
-    await searchEnded(page);
+    await composerReady(page);
     const rechecked = page.waitForResponse("**/api/access");
     await page.evaluate(() => {
       window.dispatchEvent(
@@ -331,7 +331,7 @@ for (const access of [privateAccess, anonymousAccess]) {
       );
     });
     await rechecked;
-    await searchEnded(page);
+    await composerReady(page);
     await expect(activeAlert(page)).toHaveCount(0);
     expect(versions).toEqual(["3", "3"]);
   });
@@ -361,7 +361,7 @@ test("a lost search session requires reset without offering a login route in pri
     page.getByRole("textbox", { name: "搜尋或追問" }),
   ).toBeDisabled();
   await page.getByRole("button", { name: "＋ 新搜尋" }).click();
-  await searchEnded(page);
+  await composerReady(page);
 });
 
 for (const [code, message] of [
@@ -433,7 +433,7 @@ test("maintenance on access offers a manual recheck before enabling search", asy
   await expect(input).toBeDisabled();
   expect(checks).toBe(1);
   await page.getByRole("button", { name: "重新確認" }).click();
-  await searchEnded(page);
+  await composerReady(page);
 });
 
 test("a guest can retry invalid input and unavailable service with the same session and version", async ({
@@ -467,7 +467,7 @@ test("a guest can retry invalid input and unavailable service with the same sess
   await page.goto("/");
   await submitRivers(page);
   await expect(activeAlert(page)).toContainText("無法讀取這個問題");
-  await searchEnded(page);
+  await searchEnded(page, 1);
   expect(turns).toHaveLength(1);
   await submitRivers(page);
   await expect(activeAlert(page)).toContainText("暫時無法完成搜尋");
@@ -475,7 +475,7 @@ test("a guest can retry invalid input and unavailable service with the same sess
     "border-left-color",
     "rgb(138, 48, 39)",
   );
-  await searchEnded(page);
+  await searchEnded(page, 2);
   expect(turns).toHaveLength(2);
   await submitRivers(page);
   await expect(page.locator(".assistant")).toContainText("測試搜尋回覆");
@@ -751,7 +751,7 @@ test("guest mode lets visitors search immediately with a compact mobile layout",
   });
   await page.setViewportSize({ width: 320, height: 780 });
   await page.goto("/");
-  await searchEnded(page);
+  await composerReady(page);
   await expect(page.locator('[data-value="allowance"]')).toHaveCount(0);
   await expect(
     page.getByRole("link", { name: "免費登入，取得較多額度" }),

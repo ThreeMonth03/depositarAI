@@ -505,7 +505,7 @@ async function threeLists(page: Page, wait: Promise<void>) {
   for (const [index, topic] of ["Rivers", "Lakes", "Streams"].entries()) {
     await search(page, topic);
     await expect(page.locator(".results")).toHaveCount(index + 1);
-    await searchEnded(page);
+    await searchEnded(page, index + 1);
     if (index < 2)
       await expect(page.locator(".overview-cite:visible")).toHaveCount(2);
   }

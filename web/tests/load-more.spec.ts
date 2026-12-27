@@ -6,7 +6,7 @@ import { ApiError } from "../src/api/errors";
 import { newAttempt, retryFor } from "../src/search/attempt";
 import { expandedResults, selectTurns } from "../src/search/turn-views";
 import { pauseClock, privateAccess } from "./access-fixture";
-import { ask, pressEnter, searchEnded, submitWithEnter } from "./ask";
+import { ask, composerReady, pressEnter, submitWithEnter } from "./ask";
 import { fixture, reply, results, sampleCards } from "./english-fixture";
 
 test("a retry keeps the limit chosen before the map changed", () => {
@@ -317,7 +317,7 @@ test("only the last list says that it has ended", async ({ page }) => {
   await showResults(page, "en", 3, 3);
   const end = page.getByText(labels.en.end);
   await expect(end).toHaveCount(1);
-  await searchEnded(page);
+  await composerReady(page);
   const input = page.getByRole("textbox", { name: labels.en.input });
   await input.fill("Air quality");
   await input.press("Enter");
@@ -369,7 +369,7 @@ for (const { name, answer, stop, cards } of [
     const end = page.getByText(labels.en.end);
     await expect(end).toBeVisible();
     await page.route("**/api/turn", answer);
-    await searchEnded(page);
+    await composerReady(page);
     const input = page.getByRole("textbox", { name: labels.en.input });
     await input.fill("Air quality");
     await input.press("Enter");

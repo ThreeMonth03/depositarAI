@@ -3,7 +3,7 @@ import type { Locator, Page, Route, TestInfo } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import { privateAccess } from "./access-fixture";
-import { searchEnded } from "./ask";
+import { composerReady, searchEnded } from "./ask";
 
 test.use({ launchOptions: { args: ["--disable-gpu"] } });
 
@@ -25,8 +25,9 @@ async function startSearch(page: Page, text: string) {
 
 // The browser marks the focus only after a key, not after a click.
 async function ask(page: Page, text: string) {
+  const previous = await page.locator(".message.user").count();
   await startSearch(page, text);
-  await searchEnded(page);
+  await searchEnded(page, previous + 1);
 }
 
 function holdResponse(page: Page, path: string) {
@@ -646,7 +647,7 @@ test("reduced motion stops the loading pulse and map animation", async ({
   } finally {
     turn.release();
   }
-  await searchEnded(page);
+  await composerReady(page);
   await mapTrigger(page).press("Enter");
   const zoom = findMap(page).getByRole("button", { name: "放大地圖" });
   const ready = findMap(page).getByRole("button", { name: "框選範圍" });

@@ -12,7 +12,18 @@ export async function submitWithEnter(page: Page) {
   await form.getByRole("textbox").press("Enter");
 }
 
-export async function searchEnded(page: Page, timeout?: number) {
+export async function searchEnded(
+  page: Page,
+  question: number,
+  timeout?: number,
+) {
+  await expect(page.locator(".message.user")).toHaveCount(question, {
+    timeout,
+  });
+  await composerReady(page, timeout);
+}
+
+export async function composerReady(page: Page, timeout?: number) {
   await expect(page.locator(".search-progress")).toHaveCount(0, { timeout });
   const box = page.getByRole("search").getByRole("textbox");
   await expect(box).toBeEnabled({ timeout });
@@ -22,6 +33,7 @@ export async function searchEnded(page: Page, timeout?: number) {
 export async function ask(page: Page, question: string, timeout?: number) {
   const form = page.getByRole("search");
   await form.getByRole("textbox").fill(question);
+  const previous = await page.locator(".message.user").count();
   await form.getByRole("button").click();
-  await searchEnded(page, timeout);
+  await searchEnded(page, previous + 1, timeout);
 }

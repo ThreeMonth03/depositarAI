@@ -217,7 +217,7 @@ test("switching languages updates existing filter actions and result labels", as
   await expect(page.locator(".message-text").last()).toHaveText(
     "移除條件：CSV",
   );
-  await searchEnded(page);
+  await searchEnded(page, 2);
   await page
     .getByRole("button", { name: "English", exact: true })
     .press("Enter");

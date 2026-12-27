@@ -12,7 +12,7 @@ import {
   pauseClock,
   privateAccess,
 } from "./access-fixture";
-import { searchEnded } from "./ask";
+import { composerReady } from "./ask";
 
 const queryKey = "depositar.verification.query";
 const cooldownKey = "depositar.verification.redirectedAt";
@@ -113,7 +113,7 @@ test("first access verifies in the same tab and accepts the first search", async
   await input(page).fill("河川水質");
   gate.resolve();
   await expect.poll(() => visits).toEqual(["/verify"]);
-  await searchEnded(page);
+  await composerReady(page);
   await expect(input(page)).toHaveValue("河川水質");
   await expect(page.locator("html")).toHaveAttribute("lang", "zh-TW");
   expect(calls).toEqual(["/api/access", "/api/access"]);
@@ -202,7 +202,7 @@ test("an explicit English URL survives first-visit verification", async ({
   );
 
   await page.goto("/?lang=en");
-  await searchEnded(page);
+  await composerReady(page);
   expect(visits).toEqual(["/verify?lang=en"]);
   await expect(page).toHaveURL(/\/\?lang=en$/);
   await expect(page.locator("html")).toHaveAttribute("lang", "en");
@@ -400,7 +400,7 @@ test("a second challenge offers same-tab verification and the automatic cooldown
   await expect(retry).toBeVisible();
   verified = true;
   await retry.click();
-  await searchEnded(page);
+  await composerReady(page);
   expect(visits).toEqual(["/verify", "/verify", "/verify"]);
   expect(context.pages()).toEqual([page]);
   expect(
@@ -466,7 +466,7 @@ test("a private access reply drops a pending guest query without creating a sess
     return route.fulfill({ json: privateAccess });
   });
   await page.goto("/");
-  await searchEnded(page);
+  await composerReady(page);
   expect(calls).toEqual(["/api/access"]);
   expect(visits).toEqual([]);
   expect(
@@ -514,7 +514,7 @@ test("new search cancels an imminent verification and forgets the refused query"
   await search(page, "取消的河川水質查詢");
   await expect(page.getByRole("status")).toContainText("正在驗證瀏覽器");
   await page.getByRole("button", { name: /新搜尋/ }).click();
-  await searchEnded(page);
+  await composerReady(page);
   await expect(input(page)).toHaveValue("");
   await expect(retryButton(page)).toHaveCount(0);
   await page.clock.runFor(2000);
@@ -617,7 +617,7 @@ test("a new blank search can verify automatically after an interrupted conversat
   expect(visits).toEqual([]);
   await page.getByRole("button", { name: /新搜尋/ }).click();
   await expect.poll(() => visits).toEqual(["/verify"]);
-  await searchEnded(page);
+  await composerReady(page);
   await expect(input(page)).toHaveValue("");
   await expect(page.locator(".assistant")).toHaveCount(0);
   expect(turns).toBe(2);
@@ -785,7 +785,7 @@ for (const blocked of ["storage disabled", "query write quota"]) {
     await retry.click();
     await expect(warning).toBeVisible();
     await page.getByRole("button", { name: "繼續驗證", exact: true }).click();
-    await searchEnded(page);
+    await composerReady(page);
     await expect(input(page)).toHaveValue("");
     expect(visits).toEqual(["/verify"]);
     expect(turns).toEqual([]);

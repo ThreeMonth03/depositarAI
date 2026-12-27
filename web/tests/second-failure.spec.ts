@@ -6,7 +6,7 @@ import {
   privateAccess,
   rejectedReply,
 } from "./access-fixture";
-import { ask, pressEnter, searchEnded, submitWithEnter } from "./ask";
+import { ask, composerReady, pressEnter, submitWithEnter } from "./ask";
 import { fixture, reply, results, sampleCards } from "./english-fixture";
 import { status } from "./trace-fixture";
 
@@ -249,7 +249,7 @@ for (const confirmed of [false, true]) {
     }
     await expect(retry(page)).toBeEnabled();
     await retry(page).click();
-    await searchEnded(page);
+    await composerReady(page);
     await expect(retry(page)).toBeEnabled();
     await expect(links).toHaveCount(1);
     expect(turns).toHaveLength(2);

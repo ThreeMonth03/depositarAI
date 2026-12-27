@@ -147,7 +147,7 @@ test("a file match opens an earlier list and restores its navigation", async ({
   });
   await page.goto("/?lang=en");
   await search(page);
-  await searchEnded(page);
+  await searchEnded(page, 1);
   await search(page, "Birds");
   await searchEnded(page);
   const earlier = page.locator("details.previous-results");

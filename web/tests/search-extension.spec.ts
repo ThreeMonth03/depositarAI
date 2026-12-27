@@ -179,7 +179,7 @@ for (const scenario of [
     await page.goto("/?lang=zh-TW");
     await page.getByRole("textbox", { name: "搜尋或追問" }).fill("河川水質");
     await page.getByRole("button", { name: "送出搜尋" }).click();
-    await searchEnded(page);
+    await searchEnded(page, 1);
     const warning = page.locator(".result-expiry");
     const keep = warning.getByRole("button", { name: "再保留 30 分鐘" });
     const box = page.getByRole("textbox", { name: "搜尋或追問" });
@@ -276,7 +276,7 @@ for (const scenario of ["timer", "wake", "hidden", "reset", "expired"]) {
     const box = page.getByRole("textbox", { name: "搜尋或追問" });
     await box.fill("河川水質");
     await box.press("Enter");
-    await searchEnded(page);
+    await searchEnded(page, 1);
     await box.fill("草稿");
     const cards = page.locator(".result-card");
     await expect(cards).toHaveCount(1);

@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 
 import { reportInteraction } from "../src/api/endpoints";
 import { privateAccess } from "./access-fixture";
-import { searchEnded } from "./ask";
+import { composerReady } from "./ask";
 import { fixture, reply, results, search } from "./english-fixture";
 
 test("feedback waits for the site's decision on the proof", async () => {
@@ -270,7 +270,7 @@ test("empty lists each accept their own vote", async ({ page }) => {
   await page.goto("/?lang=en");
   const answers = page.locator(".message.assistant");
   for (const version of [1, 2]) {
-    await searchEnded(page);
+    await composerReady(page);
     await search(page);
     await expect(answers).toHaveCount(version);
     const answer = answers.last();

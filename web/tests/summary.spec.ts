@@ -352,7 +352,7 @@ for (const manual of [false, true]) {
     });
     await page.goto("/?lang=en");
     await search(page);
-    await searchEnded(page);
+    await searchEnded(page, 1);
     await page.clock.fastForward(1799_000);
     const warning = page.locator(".result-expiry");
     await warning.getByRole("button").click();

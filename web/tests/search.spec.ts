@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 import { shortQuery } from "../src/graphemes";
 import { questionStatus } from "../src/search/question-texts";
 import { activeAlert, privateAccess } from "./access-fixture";
-import { ask, searchEnded, submitWithEnter } from "./ask";
+import { ask, composerReady, searchEnded, submitWithEnter } from "./ask";
 import { advance, fixture, reply, search } from "./english-fixture";
 import cases from "./question-texts.json" with { type: "json" };
 
@@ -157,7 +157,7 @@ test("composer keeps multiline and composing input until plain Enter", async ({
   await page.goto("/");
   const input = page.getByRole("textbox", { name: "搜尋或追問" });
   const send = page.getByRole("button", { name: "送出搜尋" });
-  await searchEnded(page);
+  await composerReady(page);
   await input.fill("  ");
   await expect(send).toBeDisabled();
 
@@ -224,7 +224,7 @@ test("correcting the newest question keeps the unfinished draft", async ({
   await page.goto("/?lang=en");
   const box = advance(page);
   await search(page, "Find lakes");
-  await searchEnded(page);
+  await searchEnded(page, 1);
   await expect(box).toHaveValue("");
   const edit = page.getByRole("button", { name: "Edit this question" });
   await expect(edit).toBeEnabled();
@@ -232,7 +232,7 @@ test("correcting the newest question keeps the unfinished draft", async ({
   await expect(box).toBeFocused();
   await expect(box).toHaveValue("Find lakes");
   await search(page, "Find rivrs");
-  await searchEnded(page);
+  await searchEnded(page, 2);
   await expect(edit).toHaveCount(1);
   await expect(
     page.locator(".message.user").last().getByRole("button", {
@@ -253,7 +253,7 @@ test("correcting the newest question keeps the unfinished draft", async ({
   const sent = page.waitForRequest("**/api/turn");
   await submitWithEnter(page);
   expect((await sent).postDataJSON().query).toBe("Find rivers");
-  await searchEnded(page);
+  await searchEnded(page, 3);
   await expect(box).toHaveValue("Only in 2024");
   await expect(edit).toHaveCount(1);
 });

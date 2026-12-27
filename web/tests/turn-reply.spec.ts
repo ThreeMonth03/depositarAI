@@ -1,7 +1,9 @@
+import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import { decodeReply } from "../src/api/turn";
 import { newSession } from "./access-fixture";
+import { ask } from "./ask";
 import { results } from "./english-fixture";
 
 test("the last allowed search keeps only matching feedback proofs", () => {
@@ -62,4 +64,40 @@ test("the page refuses counts beyond the cards it can show", () => {
     { ...result, timing_ms: {} },
   ])
     expect(() => read(invalid)).toThrow("invalid_turn_response");
+});
+
+test("ask waits for a new question on an idle page", async () => {
+  const pending = Promise.withResolvers<void>();
+  let count = 1;
+  class Locator {
+    readonly _apiName = "Locator";
+    fill() {}
+    click() {}
+    async _expect() {
+      return { matches: true };
+    }
+  }
+  const questions = Object.assign(new Locator(), {
+    count: () => count,
+    _expect: async (_name: string, options: { expectedNumber: number }) => {
+      expect(options.expectedNumber).toBe(2);
+      await pending.promise;
+      return { matches: true, received: count };
+    },
+  });
+  const ready = new Locator();
+  const page = {
+    locator: (selector: string) =>
+      selector === ".message.user" ? questions : ready,
+    getByRole: () => ({ getByRole: () => ready }),
+  } as unknown as Page;
+  let early = false;
+  const asked = ask(page, "Rivers").then(() => {
+    early = count === 1;
+  });
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  count++;
+  pending.resolve();
+  await asked;
+  expect(early).toBe(false);
 });

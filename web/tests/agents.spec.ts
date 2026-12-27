@@ -5,7 +5,7 @@ import { expect, test } from "@playwright/test";
 import type { Access } from "../src/api/endpoints";
 import type { AgentAnswer, PublicSession } from "../src/generated/public-types";
 import { activeAlert, anonymousAccess, privateAccess } from "./access-fixture";
-import { ask, searchEnded } from "./ask";
+import { ask, composerReady } from "./ask";
 
 const attack = "<img src=x onerror=alert(1)>";
 const title = { zh: "單位換算", en: "Unit converter" };
@@ -183,7 +183,7 @@ test("a second click, an example and the search button lead to the search", asyn
   await page.getByRole("button", { name: "改為搜尋資料集" }).click();
   await expect(button).toHaveAttribute("aria-pressed", "false");
   await expect(page.getByText("No datasets.")).toBeVisible();
-  await searchEnded(page);
+  await composerReady(page);
   await ask(page, "台南雨量");
   await expect(page.locator(".message.assistant")).toHaveCount(3);
   expect(sent.map(({ agent }) => agent)).toEqual([
@@ -262,7 +262,7 @@ test("retry sends the old question to its own destination", async ({
   await expect(page.locator(".assistant")).toHaveCount(1);
   await expect(box).toHaveValue(languages["zh-TW"].question);
   await expect(button).toHaveAttribute("aria-pressed", "true");
-  await searchEnded(page);
+  await composerReady(page);
   await box.press("Enter");
   await expect(page.locator(".assistant")).toHaveCount(2);
   expect(sent).toEqual([

@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 import { anonymousAccess, newSession, rejectedReply } from "./access-fixture";
-import { searchEnded } from "./ask";
+import { composerReady, searchEnded } from "./ask";
 import { advance, fixture, reply, search } from "./english-fixture";
 
 for (const action of ["send", "replace", "draft"] as const)
@@ -65,7 +65,7 @@ test("typing while reading earlier results keeps the scroll position", async ({
   await page.goto("/?lang=en");
   await search(page);
   await expect(page.locator(".overview-text")).toBeVisible();
-  await searchEnded(page);
+  await searchEnded(page, 1);
   await search(page, "More stations");
   const stop = page.getByRole("button", { name: "Stop waiting" });
   await expect(stop).toBeInViewport();
@@ -95,6 +95,6 @@ test("the next draft can start before the first session opens", async ({
   await expect(advance(page)).toBeEditable();
   await advance(page).fill("Next");
   gate.resolve();
-  await searchEnded(page);
+  await composerReady(page);
   await expect(advance(page)).toHaveValue("Next");
 });

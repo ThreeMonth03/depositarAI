@@ -23,10 +23,11 @@ const line = (page: Page) =>
 
 async function ask(page: Page, query: string) {
   const composer = page.getByRole("textbox");
+  const previous = await page.locator(".message.user").count();
   await composer.fill(query);
   await composer.press("Enter");
   await expect(page.locator(".message.user").last()).toContainText(query);
-  await searchEnded(page);
+  await searchEnded(page, previous + 1);
 }
 
 const copy = {

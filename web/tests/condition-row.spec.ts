@@ -5,7 +5,7 @@ import { expect, test } from "@playwright/test";
 import type { Reply } from "../src/api/endpoints";
 import choices from "../src/generated/choices";
 import { pauseClock } from "./access-fixture";
-import { searchEnded } from "./ask";
+import { composerReady } from "./ask";
 import {
   apply,
   byName,
@@ -276,7 +276,7 @@ test("datasets without a file can be left out, by button and by question", async
     ["不限取得方式", undefined],
     ["只要可以下載的", ["available"]],
   ] as const) {
-    await searchEnded(page);
+    await composerReady(page);
     await box.fill(message);
     const reply = await turn(page, () => box.press("Enter"));
     expect(reply.result.state.file_access?.include).toEqual(include);

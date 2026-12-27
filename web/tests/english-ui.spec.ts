@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 
 import type { CatalogField, SearchConditions } from "../src/api/endpoints";
 import { anonymousAccess } from "./access-fixture";
-import { searchEnded } from "./ask";
+import { composerReady, searchEnded } from "./ask";
 import {
   advance,
   conditions,
@@ -143,7 +143,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
         const capture = englishScreenshots(page, device, scheme);
         await fixture(page, (route) => reply(route));
         await page.goto("/");
-        await searchEnded(page);
+        await composerReady(page);
         await capture("home");
         const trace = banner(page).locator(".trace-choice > summary");
         await expect(trace).toHaveAccessibleName("Help improve search");
@@ -247,7 +247,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
           "Thank you for your feedback",
         );
         await capture("feedback-submitted");
-        await searchEnded(page);
+        await composerReady(page);
         await search(page, "More river stations");
         await expect(latest(page).locator(".result-card")).toHaveCount(10);
         const more = page.getByRole("button", {
@@ -297,13 +297,13 @@ for (const [device, viewport] of Object.entries(viewports)) {
         await page.goto("/");
         await search(page);
         await expect(latest(page)).toBeVisible();
-        await searchEnded(page);
+        await searchEnded(page, 1);
         await search(page, "Which dataset?");
         await expect(
           page.getByText("New filters haven’t been applied.", { exact: true }),
         ).toBeVisible();
         await capture("clarification");
-        await searchEnded(page);
+        await searchEnded(page, 2);
         await search(page, "Suggest a café name");
         await expect(
           page.getByRole("button", { name: /Search for .+ anyway/ }),
@@ -317,7 +317,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
           page.getByText("No new filters were applied.", { exact: true }),
         ).toBeVisible();
         await capture("followup-notice");
-        await searchEnded(page);
+        await searchEnded(page, 3);
         await search(page, "Restricted example");
         await expect(
           page.getByText("This request was blocked by the safety check."),
@@ -355,7 +355,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
         await page.goto("/");
         await search(page);
         await expect(latest(page)).toBeVisible();
-        await searchEnded(page);
+        await searchEnded(page, 1);
         try {
           await search(page, "Find recent observations");
           await expect(
@@ -366,7 +366,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
           hold.resolve();
         }
         await expect(page.locator(".message.assistant")).toHaveCount(2);
-        await searchEnded(page);
+        await searchEnded(page, 2);
         try {
           await search(page, "Simulate connection loss");
           await expect(page.locator(".turn-announcement")).toHaveText(
@@ -377,7 +377,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
           lookup.resolve();
         }
         await expect(page.locator(".message.assistant")).toHaveCount(3);
-        await searchEnded(page);
+        await searchEnded(page, 3);
         await search(page, "Simulate maintenance");
         await expect(
           page
@@ -458,7 +458,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
         const capture = englishScreenshots(page, device, scheme);
         await mapFixture(page);
         await page.goto("/?lang=en");
-        await searchEnded(page);
+        await composerReady(page);
         await expect(
           page.getByRole("button", { name: "Area", exact: true }),
         ).toHaveCount(0);
@@ -702,14 +702,14 @@ for (const [device, viewport] of Object.entries(viewports)) {
           toolbar(page).getByRole("button", { name: "Edit filter: CSV" }),
         ).toBeVisible();
         await capture("conditions-paired-options");
-        await searchEnded(page);
+        await composerReady(page);
         await search(page, "Exclude 2022");
         await latest(page).getByText("About these results").click();
         await expect(
           latest(page).getByText("The excluded year wasn’t applied."),
         ).toBeVisible();
         await capture("conditions-year-exclusion");
-        await searchEnded(page);
+        await composerReady(page);
         await search(page, "Exclude Taipei");
         await expect(
           latest(page).getByRole("button", {

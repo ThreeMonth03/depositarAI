@@ -6,7 +6,7 @@ import type {
   PublicTurnReply,
 } from "../src/generated/public-types";
 import { activeAlert, expiredSession, privateAccess } from "./access-fixture";
-import { ask, searchEnded, submitWithEnter } from "./ask";
+import { ask, composerReady, submitWithEnter } from "./ask";
 import { observeLateReply } from "./late-reply";
 
 const session = {
@@ -69,7 +69,7 @@ for (const code of ["session_required", "unavailable"])
     await expect(page.getByRole("button", { name: "送出搜尋" })).toBeDisabled();
     expect(calls).toEqual(["/api/access"]);
     await page.getByRole("button", { name: "重新確認" }).click();
-    await searchEnded(page);
+    await composerReady(page);
     expect(calls).toEqual(["/api/access", "/api/access"]);
   });
 
@@ -410,13 +410,13 @@ test("an open page reads the replies of a newer site", async ({ page }) => {
   await page.getByRole("button", { name: "下載清單 JSON" }).click();
   await downloaded;
 
-  await searchEnded(page);
+  await composerReady(page);
   await question.fill("只要 CSV");
   await question.press("Enter");
   const remove = page.getByRole("button", { name: "移除條件：CSV" });
   await remove.click();
   await expect(remove).toHaveCount(0);
-  await searchEnded(page);
+  await composerReady(page);
   await expect(activeAlert(page)).toHaveCount(0);
   // The summary of the last search can still be on its way.
   await page.unrouteAll({ behavior: "ignoreErrors" });

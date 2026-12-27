@@ -16,10 +16,11 @@ async function ask(page: Page, query: string) {
     (item) =>
       item.url().endsWith("/api/turn") && item.request().method() === "POST",
   );
+  const previous = await page.locator(".message.user").count();
   await page.getByRole("textbox", { name: "搜尋或追問" }).fill(query);
   await page.getByRole("button", { name: "送出搜尋" }).click();
   const value = await (await response).json();
-  await searchEnded(page);
+  await searchEnded(page, previous + 1);
   return value;
 }
 

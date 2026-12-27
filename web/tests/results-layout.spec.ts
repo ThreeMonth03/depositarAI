@@ -107,7 +107,7 @@ test("search words open over the results without moving them", async ({
   );
   await page.goto("/?lang=en");
   await askForData(page, '"river study"');
-  await searchEnded(page);
+  await searchEnded(page, 1);
   const toggle = page.getByText("Search words", { exact: true });
   const card = page.locator(".result-card").first();
   const words = page.getByText("stream survey", { exact: true });
@@ -153,7 +153,7 @@ for (const width of [360, 1280]) {
           "outline-style",
           method === "keyboard" ? "solid" : "none",
         );
-        await searchEnded(page);
+        await searchEnded(page, turn);
         await expect(input).toBeInViewport({ ratio: 1 });
         await expect(send).toBeInViewport({ ratio: 1 });
         await expect(page.locator(".overview-text:visible")).toHaveCount(1);
