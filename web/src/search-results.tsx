@@ -679,7 +679,6 @@ function resultFilters(
     canRelax:
       sections.canReword &&
       (Boolean(search.filter_suggestions?.length) ||
-        zeroConfirmed ||
         sections.primary.length === 0),
     unconfirmed: zeroConfirmed && search.cards.length > 0,
   };
