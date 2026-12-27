@@ -305,8 +305,13 @@ for (const scenario of ["timer", "wake", "hidden", "reset", "expired"]) {
       await expect(cards).toHaveCount(0);
     } else if (scenario !== "reset") {
       await expect(page.locator(".result-expiry")).toHaveCount(0);
-      await page.clock.fastForward(780_000);
-      await expect(page.locator(".result-expiry")).toBeVisible();
+      // The page may still be reading the reply: go on in steps that are
+      // shorter than the two minutes of the notice.
+      await expect(async () => {
+        await page.clock.fastForward(100_000);
+        const notice = page.locator(".result-expiry");
+        await expect(notice).toBeVisible({ timeout: 100 });
+      }).toPass({ intervals: [0] });
       await expect(cards).toHaveCount(1);
     }
     await expect(box).toHaveValue("更新的草稿");

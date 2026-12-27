@@ -716,7 +716,8 @@ async function reloadHistory(page: Page, lookup: string) {
     });
   });
   await page.goto("/?lang=en");
-  await page.evaluate((suffix) => {
+  // The page clears this key when it leaves, so write it for the reload.
+  await page.addInitScript((suffix) => {
     const expires = String(Date.now() + 60_000);
     sessionStorage.setItem("depositar.search", `${expires}:session${suffix}`);
   }, lookup);
@@ -746,7 +747,7 @@ test("a stale copy asks once and keeps the draft typed during reload", async ({
     });
   });
   await page.goto("/?lang=en");
-  await page.evaluate(() => {
+  await page.addInitScript(() => {
     const expires = String(Date.now() - 120_000);
     sessionStorage.setItem("depositar.search", expires + ":session");
   });
