@@ -105,20 +105,26 @@ def checked_bbox(value: Any):
     return tuple(value)
 
 
-def project(document: Mapping[str, Any]):
-    """Project conservative condition fields for the search index.
+def project_time(document: Mapping[str, Any]):
+    """Project the period shared by the index and the displayed coverage.
 
     Declared coverage comes first. Only when neither date is declared does
     a period the title names stand in, with ``time_source`` "title"; one
     declared date, or an unreadable one, keeps the title out.
     """
     temporal = document["temporal"]
-    result = {"record": True, "time_source": "metadata"}
+    result = {"time_source": "metadata"}
     result.update(_coverage_fields(temporal["start"], temporal["end"]))
     title = _title_coverage(document)
     if result["time_status"] == "absent" and title is not None:
         result.update(_coverage_fields(title["start"], title["end"]))
         result["time_source"] = "title"
+    return result
+
+
+def project(document: Mapping[str, Any]):
+    """Project conservative condition fields for the search index."""
+    result = {"record": True, **project_time(document)}
     result["file_years_outside_coverage"] = _years_outside_coverage(
         result, _file_years(document)
     )

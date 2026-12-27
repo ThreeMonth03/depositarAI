@@ -105,6 +105,16 @@ def test_a_shared_subject_needs_at_most_one_intersection_per_title():
     assert len(_marks([*titles, "Bird counts", "Bus routes"])) == 102
 
 
+def test_coverage_does_not_project_file_formats():
+    row = condition_document("2020", "2021", formats=["CSV", "PDF"])
+    with patch(
+        "depositarai.conditions.predicates._project_formats",
+        return_value={},
+    ) as files:
+        assert card_coverage(row)["start"] == "2020"
+    files.assert_not_called()
+
+
 def test_a_combined_title_cannot_unmark_183_editions():
     subjects = ["River salinity", "Bird counts", "Bus routes"]
     titles = [

@@ -26,7 +26,7 @@ from depositarai.catalog.search_terms import (
 )
 from depositarai.conditions.predicates import (
     date_bounds,
-    project,
+    project_time,
     queried_file_years,
     query_years,
     resource_formats,
@@ -709,7 +709,7 @@ def card_coverage(
     period the title names; ``source`` says which. It is never a
     publication or query date.
     """
-    source = (projected or project(document))["time_source"]
+    source = (projected or project_time(document))["time_source"]
     dates = document["title_coverage" if source == "title" else "temporal"]
     start, end = dates["start"], dates["end"]
     return {
