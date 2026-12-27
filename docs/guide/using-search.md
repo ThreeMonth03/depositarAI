@@ -108,8 +108,8 @@ up, calculate or compare values, open the file yourself.
 1. Remove a filter, first the format and then the years. If nothing fits all your filters, the page
    offers what helps, such as "Remove “CSV”: then 21 datasets mention “rain”", or a search without
    any filter. The new list can be shorter than that number, because it shows only the datasets that
-   fit best. With one to three results, the number says how many datasets you would gain. Each
-   offer can show one of them as an example, which you can open first.
+   fit best. With one to three results, the number counts the further datasets in the catalog that
+   fit. Each offer can show one of them as an example, which you can open first.
 2. Use a wider word. If there is nothing about "chlorophyll a", try "water quality".
 3. Look at the end of the list. If there is more, buttons there show weaker matches and load up
    to ten more results.
