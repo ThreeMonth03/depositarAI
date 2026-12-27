@@ -264,7 +264,10 @@ df -h "$data_path"
 
 ### 另存的資料
 
-請在主機以外備份設定、資源檔、私鑰和手動移除的資料集清單。也請保存最後正常運作的 commit、Helm 版次、映像和模型的 digest、API 的 selector 和 Pod 標籤、唯讀使用者的 ConfigMap，以及磁碟區的對應關係。每次更新換用新的資料集目錄後，請一併備份 `refresh.json`。
+請在主機以外備份設定、資源檔、私鑰和手動移除的資料集清單。也請保存最後正常運作的 commit、Helm 版次、映像和模型的 digest、API 的 selector 和 Pod 標籤、唯讀使用者的 ConfigMap，以及磁碟區的對應關係。
+
+每晚更新結束後，以及你每次手動執行更新指令後，都請備份 `refresh.json`。
+即使切換失敗，網站換回原本的資料集目錄時，仍可能留下新的切換記號。
 
 <a id="the-index-is-gone-or-damaged"></a>
 

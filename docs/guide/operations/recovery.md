@@ -315,8 +315,10 @@ does that, but it takes [some hours](install.md#tested). When a disk is gone, yo
 
 Save the settings and assets, private keys and list of manual withdrawals off the host.
 Keep the last good commit, Helm revision, image and model digests, API selector and Pod
-labels, read-only user ConfigMap and volume assignments with them. After each night that changed
-the catalog, copy `refresh.json` too.
+labels, read-only user ConfigMap and volume assignments with them.
+
+Copy `refresh.json` after every night and after every refresh command you run by hand.
+Even a failed switch can leave a new mark when the site goes back to the same catalog.
 
 ## The index is gone or damaged
 
