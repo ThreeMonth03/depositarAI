@@ -637,13 +637,13 @@ function suggestedChoices(
     id && (group !== "place" || !preference) ? [{ group, label, id }] : [],
   );
   const offers = search.filter_suggestions;
-  const topicOnlyCount = offers?.find(({ group }) => group === "all")?.count;
   if (!offers) return { choices: available };
+  const topicOnlyOffer = offers.find(({ group }) => group === "all");
   const choices = offers.flatMap(({ group, count, example }) => {
     const chip = available.find((item) => item.group === group);
     return chip ? [{ ...chip, count, example }] : [];
   });
-  return { choices, topicOnlyCount };
+  return { choices, topicOnlyOffer };
 }
 
 function resultFilters(

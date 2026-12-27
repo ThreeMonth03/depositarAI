@@ -455,6 +455,35 @@ def _with_alternatives():
     )
 
 
+def test_short_list_examples_and_large_counts_respect_old_readers():
+    data = _with_alternatives().model_dump()
+    search = data["search"]
+    (offer,) = search["filter_suggestions"]
+    card = search["cards"][0]
+    offer["example"] = {
+        key: card[key]
+        for key in (
+            "dataset_id",
+            "title",
+            "url",
+            "resource_formats",
+            "temporal_coverage",
+            "licence",
+        )
+    }
+    with pytest.raises(ValidationError, match="invalid filter suggestions"):
+        TurnResponse.model_validate(data)
+    offer["example"]["dataset_id"] = "00000000-0000-4000-8000-000000000001"
+    for count in (1, 21):
+        offer["count"] = count
+        reply = TurnResponse.model_validate(data)
+        for version in SUPPORTED_CONTRACTS:
+            sent = _sent(reply, version)
+            _validate(version, "TurnResponse", sent)
+            if version >= REMOVAL_OFFERS_VERSION:
+                assert sent["search"]["filter_suggestions"] == [offer]
+
+
 def test_alternatives_reach_only_readers_that_know_them():
     reply = _with_alternatives()
     for version in SUPPORTED_CONTRACTS:

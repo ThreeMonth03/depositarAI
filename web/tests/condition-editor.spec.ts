@@ -77,7 +77,19 @@ test("the topic-only offer clears all filters in one edit", async ({
     const reply: Reply = await response.json();
     const search = reply.result.search;
     if (search && !search.cards.length)
-      search.filter_suggestions = [{ group: "all", count: 27 }];
+      search.filter_suggestions = [
+        {
+          group: "all",
+          count: 27,
+          example: {
+            title: "氣候觀測",
+            url: "https://example.org/dataset/climate",
+            resource_formats: ["CSV"],
+            temporal_coverage: { start: null, end: null, status: "absent" },
+            licence: null,
+          },
+        },
+      ];
     await route.fulfill({ response, json: reply });
   });
   await byName(page, "格式").click();
@@ -89,6 +101,9 @@ test("the topic-only offer clears all filters in one edit", async ({
   await setYears(page, "2090");
   const button = relax(page).getByRole("button");
   await expect(button).toHaveText("移除所有條件，只搜尋「氣候」 · 27 筆資料集");
+  await expect(
+    relax(page).getByRole("link", { name: "氣候觀測" }),
+  ).toHaveAttribute("href", "https://example.org/dataset/climate");
   const restored = await turn(page, () => button.press("Enter"));
   expect(restored.result.state.topic).toEqual(first.result.state.topic);
   expect(restored.result.state.time).toBeNull();

@@ -644,11 +644,6 @@ class PublicFilterExample(StrictModel):
     inferred_language: InferredLanguage | None = OMITTED
 
 
-class BlockedDatasets(StrictModel):
-    manifest_sha256: str
-    groups: dict[DatasetId, ConditionGroup] = Field(max_length=MAX_TOP_K)
-
-
 MAX_SUGGESTIONS = 4
 
 

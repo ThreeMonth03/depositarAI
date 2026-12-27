@@ -239,13 +239,15 @@ With no cards, `filter_suggestions` can name up to four filters to remove.
 `[{"group": "formats_include", "count": 6}]` means that six datasets match
 the topic and all the other filters. The count uses titles, descriptions
 and the main translation, with words counted across both fields. Send the usual edit to
-remove that filter. An `example` can show a dataset from the first three
-topic hits that missed just that filter.
+remove that filter. Each offer can include an `example` that fits after
+the edit. The index ranks up to three candidates per offer in one request.
+If the lookup times out, the count remains.
 
 If no single removal helps, `all` counts the topic alone. To remove all
 filters, send a `restore` edit with just the topic in the restored state.
-An empty list means no removal helps. With one or two cards, up to two
-suggestions still count extra matches among the first 20 topic hits.
+An empty list means no removal helps. With one to three cards, up to two
+suggestions count extra matches across the catalog. The examples leave
+out datasets already on the page.
 
 ### Fields of a card
 

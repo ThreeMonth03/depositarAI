@@ -373,13 +373,17 @@ def test_the_check_uses_its_empty_catalog_for_suggestions(monkeypatch):
     reply = models.dispatch(
         "filter_suggestions",
         {
-            "query": "路燈",
-            "alternates": [],
+            "topic": "路燈",
+            "translation": None,
+            "shown": [],
             "conditions": {"formats": {"include": ["CSV"]}},
             "withdrawn": [],
         },
     )
-    assert reply == {"manifest_sha256": check_models.NO_CATALOG, "groups": {}}
+    assert reply == {
+        "manifest_sha256": check_models.NO_CATALOG,
+        "suggestions": [],
+    }
     assert not models.asked
 
 

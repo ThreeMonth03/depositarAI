@@ -3,8 +3,6 @@
 import asyncio
 import logging
 import time
-from collections import Counter
-from collections.abc import Set
 from typing import ClassVar
 
 from depositarai.api.conversation import cues
@@ -45,12 +43,8 @@ from depositarai.api.retrieval.conditions import (
     executable_conditions,
     public_conditions,
 )
-from depositarai.api.retrieval.languages import alternate_queries
 from depositarai.api.retrieval.schemas import (
-    BlockedDatasets,
-    ConditionGroup,
     Conditions,
-    FilterSuggestion,
     RemovalCounts,
     RetrievalRequest,
     RetrievalResponse,
@@ -60,7 +54,6 @@ from depositarai.api.retrieval.search_run import RetrievalFailure
 from depositarai.api.shared.backend import BackendFailure
 from depositarai.api.shared.catalog import withdrawals
 from depositarai.api.shared.session_cache import has_time_left
-from depositarai.catalog.query import normalize_query
 from depositarai.conditions.clock import normalize_context
 from depositarai.http_server.request_audit import log_diagnostic
 
@@ -254,7 +247,7 @@ async def _suggest_removals(
     text: RetrievalText,
 ):
     if (
-        len(search.cards) >= 3
+        len(search.cards) > 3
         or search.applied_conditions is None
         or "filter_suggestions" not in getattr(turn.backend, "operations", ())
     ):
@@ -266,22 +259,14 @@ async def _suggest_removals(
     if not conditions or not topic:
         return
     withdrawn = frozenset(withdrawals(turn.settings).ids)
-    if search.cards:
-        expanded = text.expanded()
-        subject = {
-            "query": normalize_query(expanded.query),
-            "alternates": alternate_queries(expanded),
-        }
-    else:
-        subject = {
-            "topic": topic,
-            "translation": text.query_zh or next(iter(text.query_en), None),
-        }
     try:
         result = await turn.call(
             "filter_suggestions",
             {
-                **subject,
+                "topic": topic,
+                "translation": text.query_zh
+                or next(iter(text.query_en), None),
+                "shown": [card.dataset_id for card in search.cards],
                 "conditions": conditions,
                 "withdrawn": sorted(withdrawn),
             },
@@ -289,30 +274,12 @@ async def _suggest_removals(
         )
         if result["manifest_sha256"] != search.catalog_manifest_sha256:
             return
-        if search.cards:
-            blocked = BlockedDatasets.model_validate(result)
-            _short_list(search, blocked, withdrawals(turn.settings).ids)
-        elif withdrawn == withdrawals(turn.settings).ids:
+        if withdrawn == withdrawals(turn.settings).ids:
             search.filter_suggestions = RemovalCounts.model_validate(
                 result
             ).suggestions
     except (RuntimeError, ValueError, TypeError, KeyError, TimeoutError):
         return
-
-
-def _short_list(
-    search: RetrievalResponse, blocked: BlockedDatasets, withdrawn: Set[str]
-):
-    excluded = withdrawn | {card.dataset_id for card in search.cards}
-    counts: Counter[ConditionGroup] = Counter()
-    for key, group in blocked.groups.items():
-        if key in excluded:
-            continue
-        counts[group] += 1
-    search.filter_suggestions = [
-        FilterSuggestion(group=group, count=count)
-        for group, count in counts.most_common(2)
-    ]
 
 
 def _edited_text(

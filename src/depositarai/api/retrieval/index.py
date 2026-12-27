@@ -338,7 +338,6 @@ class IndexClient:
         vector: list[float] | None,
         *,
         in_area_only: bool = False,
-        topic_forms: Sequence[str] = (),
     ):
         body = retrieval_query(
             query,
@@ -353,7 +352,6 @@ class IndexClient:
                 self.map_area and not in_area_only and branch != "exact"
             ),
             exact_urls=self.exact_urls,
-            topic_forms=topic_forms,
             dataset_filter=self.dataset_filter,
         )
         hits = self._checked_hits(body, conditions)
@@ -394,12 +392,16 @@ class IndexClient:
         hits = self._checked_hits(body, {})
         return len(hits) == 1 and hits[0][0] == key
 
-    def removal_examples(self, forms: Sequence[str], topic_ids: Sequence[str]):
+    def removal_examples(
+        self, forms: Sequence[str], candidate_ids: Sequence[str]
+    ):
         """Use only verified hits from the selected topic as examples."""
-        body = removal_examples_query(self.bundle.bundle_id, forms, topic_ids)
+        body = removal_examples_query(
+            self.bundle.bundle_id, forms, candidate_ids
+        )
         hits = self._checked_hits(body, {})
         if len(hits) > body["size"] or any(
-            key not in topic_ids for key, _ in hits
+            key not in candidate_ids for key, _ in hits
         ):
             raise ValueError("invalid filter removal examples")
         return hits

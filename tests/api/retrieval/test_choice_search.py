@@ -580,13 +580,15 @@ class FilterSuggestionTests(SealedSearch):
             "publisher": formats(["研究室"]),
         }
         search = self.search(state)
+        access, publisher = search["filter_suggestions"]
         self.assertEqual(
-            [
-                {"group": "file_access_include", "count": 3},
-                {"group": "publisher_include", "count": 1},
-            ],
-            search["filter_suggestions"],
+            ("file_access_include", 2), (access["group"], access["count"])
         )
+        self.assertEqual(
+            ("publisher_include", 1), (publisher["group"], publisher["count"])
+        )
+        self.assertTrue(access["example"]["url"].endswith("/title"))
+        self.assertTrue(publisher["example"]["url"].endswith("/other"))
         self.assertEqual(3, len(self.requests))
         self.assertEqual(
             1, sum(op == "rerank" for op, *_ in self.backend.calls)
@@ -616,8 +618,10 @@ class FilterSuggestionTests(SealedSearch):
         self.assertEqual("file_access_include", access["group"])
         self.assertEqual(3, access["count"])
         self.assertEqual(["none"], access["example"]["values"])
-        self.assertEqual({"group": "publisher_include", "count": 2}, publisher)
-        self.assertEqual({"group": "language_include", "count": 1}, language)
+        self.assertEqual(2, publisher["count"])
+        self.assertTrue(publisher["example"]["url"].endswith("/a"))
+        self.assertEqual(1, language["count"])
+        self.assertEqual(["zho"], language["example"]["values"])
         state["topic"] = "rainfall"
         self.assertEqual([], self.search(state)["filter_suggestions"])
 
@@ -670,6 +674,11 @@ class FilterSuggestionTests(SealedSearch):
         )
         self.assertEqual(3, len(self.requests))
         self.assertNotIn("aggs", self.requests[-1])
+        self.assertEqual(4, sum("example" in item for item in offers))
+        ids = self.requests[-1]["query"]["bool"]["filter"][-1]["ids"]["values"]
+        self.assertEqual(11, len(ids))
+        self.assertEqual(11, len(set(ids)))
+        self.assertNotIn(_record(1, "a")["id"], ids)
 
     def test_partial_or_wrong_examples_do_not_discard_counts(self):
         self.publish({"one": {"title": "Water"}})
@@ -678,14 +687,16 @@ class FilterSuggestionTests(SealedSearch):
 
         def broken(client, body):
             response = original(client, body)
-            if body["size"] == 3:
+            if "should" in body["query"]["bool"]:
+                if defect == "timeout":
+                    raise TimeoutError
                 if defect == "partial":
                     response["timed_out"] = True
                 else:
                     response["hits"]["hits"][0]["_source"]["url"] = "bad"
             return response
 
-        for defect in ("partial", "wrong"):
+        for defect in ("partial", "wrong", "timeout"):
             with (
                 self.subTest(defect=defect),
                 patch.object(IndexServer, "_search", broken),
@@ -784,12 +795,36 @@ class FilterSuggestionTests(SealedSearch):
             "formats": formats(["CSV"]),
             "publisher": formats(["別處"]),
         }
-        self.assertEqual(
-            [{"group": "all", "count": 1}],
-            self.search(state)["filter_suggestions"],
-        )
+        (offer,) = self.search(state)["filter_suggestions"]
+        self.assertEqual(("all", 1), (offer["group"], offer["count"]))
+        self.assertEqual("Water", offer["example"]["title"])
+        self.assertEqual(3, len(self.requests))
         state["topic"] = "snow"
         self.assertEqual([], self.search(state)["filter_suggestions"])
+
+    def test_three_double_misses_cannot_hide_the_fourth_dataset(self):
+        self.publish(
+            {
+                **{
+                    name: {"title": "Water", "resources": []} for name in "abc"
+                },
+                "fourth": {"title": "Water station"},
+            }
+        )
+        state = {
+            "topic": "water",
+            "formats": formats(["CSV"]),
+            "publisher": formats(["別處"]),
+        }
+        (offer,) = self.search(state)["filter_suggestions"]
+        self.assertEqual("publisher_include", offer["group"])
+        self.assertEqual(1, offer["count"])
+        self.assertEqual("Water station", offer["example"]["title"])
+        self.assertEqual(3, len(self.requests))
+        self.assertEqual(
+            [_record(4, "fourth")["id"]],
+            self.requests[-1]["query"]["bool"]["filter"][-1]["ids"]["values"],
+        )
 
     def test_examples_follow_topic_rank_and_require_one_proven_miss(self):
         pdf = {
@@ -872,10 +907,9 @@ class FilterSuggestionTests(SealedSearch):
             "formats": formats(["PDF"]),
             "time": {"start": "2022", "end": "2022"},
         }
-        self.assertEqual(
-            [{"group": "all", "count": 1}],
-            self.search(state)["filter_suggestions"],
-        )
+        (offer,) = self.search(state)["filter_suggestions"]
+        self.assertEqual(("all", 1), (offer["group"], offer["count"]))
+        self.assertEqual("Water", offer["example"]["title"])
         del state["formats"]
         self.assertEqual([], self.search(state)["filter_suggestions"])
 
@@ -887,31 +921,42 @@ class FilterSuggestionTests(SealedSearch):
             }
         )
         state = {"topic": "台北", "publisher": formats(["研究室"])}
-        self.assertEqual(
-            [{"group": "publisher_include", "count": 1}],
-            self.search(state)["filter_suggestions"],
-        )
+        (offer,) = self.search(state)["filter_suggestions"]
+        self.assertEqual("publisher_include", offer["group"])
+        self.assertEqual(1, offer["count"])
+        self.assertEqual("臺北", offer["example"]["title"])
 
-    def test_two_cards_but_not_three(self):
+    def test_short_lists_count_only_new_matches_across_the_catalog(self):
         self.publish(
             {
                 "one": {"title": "Typhoons"},
                 "two": {"title": "Typhoons"},
-                "three": {"title": "Typhoons", "organization": None},
+                "three": {"title": "Typhoons"},
+                **{
+                    f"row-{i}": {"title": "Typhoons", "organization": None}
+                    for i in range(21)
+                },
             }
         )
         state = {"topic": "typhoons", "publisher": formats(["研究室"])}
-        for size in (2, 3):
+        for size in (1, 2, 3):
             self.requests.clear()
             search = self.search(state, top_k=size)
-            self.assertEqual(2, len(search["cards"]))
+            self.assertEqual(size, len(search["cards"]))
             self.assertEqual(3, len(self.requests))
-            self.assertNotIn("example", search["filter_suggestions"][0])
+            (offer,) = search["filter_suggestions"]
+            self.assertEqual(21, offer["count"])
+            self.assertTrue(offer["example"]["url"].endswith("/row-0"))
+            ids = self.requests[-1]["query"]["bool"]["filter"][-1]
+            self.assertEqual(3, len(ids["ids"]["values"]))
+            for card in search["cards"]:
+                self.assertNotIn(card["dataset_id"], ids["ids"]["values"])
         self.requests.clear()
         search = self.search(
-            {"topic": "typhoons", "formats": formats(exclude=["PDF"])}
+            {"topic": "typhoons", "formats": formats(exclude=["PDF"])},
+            top_k=4,
         )
-        self.assertEqual(3, len(search["cards"]))
+        self.assertEqual(4, len(search["cards"]))
         self.assertNotIn("filter_suggestions", search)
         self.assertEqual(2, len(self.requests))
 
@@ -939,16 +984,16 @@ class FilterSuggestionTests(SealedSearch):
         self.assertEqual(2, suggestion["count"])
         self.assertEqual(["CSV"], suggestion["example"]["resource_formats"])
         state["formats"] = formats(exclude=["CSV"])
+        (offer,) = self.search(state)["filter_suggestions"]
         self.assertEqual(
-            [{"group": "formats_exclude", "count": 1}],
-            self.search(state)["filter_suggestions"],
+            ("formats_exclude", 2), (offer["group"], offer["count"])
         )
+        self.assertEqual(["CSV"], offer["example"]["resource_formats"])
         state["formats"] = formats(["JSON"], exclude=["PDF"])
         state["publisher"] = formats(["別處"])
-        self.assertEqual(
-            [{"group": "all", "count": 3}],
-            self.search(state)["filter_suggestions"],
-        )
+        (offer,) = self.search(state)["filter_suggestions"]
+        self.assertEqual(("all", 3), (offer["group"], offer["count"]))
+        self.assertTrue(offer["example"]["url"].endswith("/csv"))
 
     def test_translated_topic_and_excluded_side(self):
         resource = _record(1, "a")["resources"][0]
@@ -972,10 +1017,11 @@ class FilterSuggestionTests(SealedSearch):
         search = self.search(
             state, retrieval_text={"query": "typhoons", "query_zh": "颱風"}
         )
+        (offer,) = search["filter_suggestions"]
         self.assertEqual(
-            [{"group": "formats_exclude", "count": 1}],
-            search["filter_suggestions"],
+            ("formats_exclude", 1), (offer["group"], offer["count"])
         )
+        self.assertTrue(offer["example"]["url"].endswith("/both"))
         self.assertEqual(5, len(self.requests))
         clauses = self.requests[-1]["query"]["bool"]["should"][0]["bool"][
             "should"
@@ -1019,3 +1065,7 @@ class FilterSuggestionTests(SealedSearch):
         self.assertNotIn("filter_suggestions", search)
         self.assertEqual({first, second}, ids)
         self.assertEqual([([first], 2)], observed)
+        self.assertEqual(
+            [_record(n, "a")["id"] for n in (2, 3)],
+            self.requests[-1]["query"]["bool"]["filter"][-1]["ids"]["values"],
+        )

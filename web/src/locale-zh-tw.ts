@@ -435,11 +435,12 @@ const zhTW = (site: string, siteTitle: string) => ({
   relaxHint: "放寬條件再試：",
   removalExample: (label: string) => `除了「${label}」都符合：`,
   topicOnly: (topic: string) => `移除所有條件，只搜尋「${topic}」`,
+  topicOnlyExample: "例如：",
   matchingDatasets: (count: number) => `${String(count)} 筆資料集`,
   matchingWithout: (label: string, count: number, topic: string) =>
     `移除「${label}」後，有 ${String(count)} 筆資料集提到「${topic}」`,
   withoutFilter: (label: string, count: number, topic: string) =>
-    `移除「${label}」：另有 ${String(count)} 筆「${topic}」資料集可能符合`,
+    `移除「${label}」後，會多出 ${String(count)} 筆「${topic}」資料集`,
   rephraseHint: "換個說法再試：",
   editQuery: "調整搜尋文字",
   ...choices.zh,

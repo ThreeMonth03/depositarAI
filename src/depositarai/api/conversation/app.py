@@ -39,6 +39,7 @@ from depositarai.api.shared.admission import (
 )
 from depositarai.api.shared.backend import BackendFailure, LocalBackend
 from depositarai.api.shared.catalog import public_keys, withdrawals
+from depositarai.api.shared.catalog_limits import MAX_TOP_K
 from depositarai.api.shared.config import (
     CONVERSATION_CONTRACT_VERSION,
     Settings,
@@ -137,8 +138,15 @@ def _downgrade_offers(search: dict[str, Any], version: int):
     if version < ALTERNATIVES_VERSION:
         search.pop("alternatives", None)
     # Older readers only know the two short-list suggestions.
-    if version < REMOVAL_OFFERS_VERSION and not search.get("cards"):
-        search.pop("filter_suggestions", None)
+    if version < REMOVAL_OFFERS_VERSION:
+        if not search.get("cards"):
+            search.pop("filter_suggestions", None)
+        elif "filter_suggestions" in search:
+            search["filter_suggestions"] = [
+                {"group": item["group"], "count": item["count"]}
+                for item in search["filter_suggestions"]
+                if item["count"] <= MAX_TOP_K
+            ]
 
 
 def _downgrade_turn(data: dict[str, Any], version: int):
