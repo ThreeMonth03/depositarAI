@@ -15,12 +15,14 @@ from depositarai import private_io
 from depositarai.catalog.index_name import GENERATION
 from depositarai.serialization import strict_json
 
-# Remove after 2027-03-31: earlier settings lacked environment.
+# Remove after 2027-03-31: settings without environment assume this namespace.
+# The chart's Pod label is independent of the namespace.
 LEGACY_NAMESPACE = "depositarai-shadow"
 NAMESPACE = os.environ.get("SITE_NAMESPACE", LEGACY_NAMESPACE)
 # The label of a namespace that names the folder with its settings.
 FOLDER_LABEL = "depositarai-folder"
 API = "conversation-api"
+# The API Service selects the Deployment serving this copy of the catalog.
 SLOT = "depositarai-catalog-slot"
 SWITCH = "depositar.ai/catalog-switch"
 # The settings key "seed" holds the first catalog even after promotion.

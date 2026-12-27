@@ -71,7 +71,7 @@ def _sites():
     sites = {}
     for row in releases:
         namespace = _name(row["namespace"])
-        # Remove after 2027-03-31: releases of the previous chart.
+        # Remove after 2027-03-31: Helm lists the first chart by this name.
         if row["chart"].startswith((chart + "-", "depositarai-shadow-")):
             sites[namespace, _name(row["name"])] = (
                 "install" if namespace in installed else "releases"

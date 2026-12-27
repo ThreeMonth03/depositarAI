@@ -26,8 +26,8 @@ from depositarai.operations.deployment.release.commands import (
 )
 from depositarai.serialization import strict_json
 
-# The example units pin the refresh to CPUs 30 and 31. Drop both units'
-# affinity restrictions on smaller hosts so systemd can start them.
+# The examples reserve CPUs 30–31 for refresh and 12–15 for withdrawals.
+# On smaller hosts omit both CPU lists so systemd can start the jobs.
 MIN_CPUS_FOR_AFFINITY = 32
 SERVICE = "depositarai-k3s-refresh.service"
 TIMER = "depositarai-k3s-refresh.timer"

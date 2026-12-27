@@ -31,8 +31,9 @@
 {{- if .Values.onlyIndex }}
 {{- $peers = dict }}
 {{- end }}
-{{- /* Keep the installed policy names. Both apply to the site namespace.
-       The model check copies the default deny and DNS rules. */}}
+{{- /* Keep the installed names. shadow-default-deny blocks all traffic by
+       default. shadow-dns allows DNS except for the isolated reader.
+       The model check in install/network.py copies both rules. */}}
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -171,13 +172,14 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
+  # Allow the front proxy to reach the listener on the site host.
   name: office-to-origin
 spec:
   podSelector:
     matchLabels:
       app.kubernetes.io/name: {{ include "depositarai.name" . }}
     matchExpressions:
-      # Keep the incumbent listener reachable during the hostPort handoff.
+      # Keep the running listener reachable while the host port changes hands.
       - key: app.kubernetes.io/component
         operator: In
         values: [office-origin, public-edge]

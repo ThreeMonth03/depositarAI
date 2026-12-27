@@ -297,6 +297,7 @@ def _example(
     if listener:
         names = made["inputs"]
         names["entrySettings"] = "entry-settings"
+        # The install check needs a listener ConfigMap name before release.
         made["entry"] = {"proxy": {"settings": "office-settings"}}
         if values["countryCollector"]["release"]:
             made["countryCollector"] = {"entrySettings": "entry-settings"}
@@ -484,7 +485,7 @@ def _prepare(
         refresh = installed.get("refresh", {})
         first = refresh.get("firstSlot") or "seed"
     made = _made(values, names, services, node, first)
-    # The old chart had no override. Its selectors are immutable.
+    # The first chart used its name as the Pod label. Keep the selectors.
     made["nameOverride"] = (
         installed.get("nameOverride", "depositarai-shadow")
         if installed
