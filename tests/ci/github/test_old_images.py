@@ -46,10 +46,10 @@ def test_the_site_may_use_every_release_of_the_period(records, kept):
     assert old_images.releases_in_use(rows, NOW) == kept
 
 
-def test_old_versions_keep_new_needed_and_untagged_ones():
+def test_keep_recent_required_and_untagged_images():
     versions = [version(n, 18 - n, f"tag{n}") for n in range(12)]
     versions[1] = version(1, 17)
-    old = old_images.old_versions(versions, {"tag3"}, NOW)
+    old = old_images.removable_versions(versions, {"tag3"}, NOW)
     # The newest five are 7 to 11, and 5 and 6 are younger than 14 days.
     assert [row["id"] for row in old] == [4, 2, 0]
 
@@ -59,7 +59,9 @@ def test_the_signature_of_an_image_stays_and_goes_with_it():
     signatures = [version(10 + n, 18 - n, f"sha256-{n}") for n in range(8)]
     for row in versions:
         row["name"] = f"sha256:{row['id']}"
-    old = old_images.old_versions([*signatures, *versions], {"tag1"}, NOW)
+    old = old_images.removable_versions(
+        [*signatures, *versions], {"tag1"}, NOW
+    )
     # Signatures don't count among the newest five.
     assert [row["id"] for row in old] == [12, 2, 10, 0]
 
@@ -108,7 +110,7 @@ def test_recipes_cover_each_commit_since_the_oldest_release(tmp_path):
     versions = [version(n, 90 - n, f"tag{n}") for n in range(8)]
     versions[0] = version(0, 90, "old")
     versions[1] = version(1, 89, "v0.1.0")
-    old = old_images.old_versions(versions, recipes["web"], NOW)
+    old = old_images.removable_versions(versions, recipes["web"], NOW)
     assert [v["id"] for v in old] == [2]
     # A record of a commit outside main stops the run.
     with pytest.raises(ValueError, match="is not in list"):
