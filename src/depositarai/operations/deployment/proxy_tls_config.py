@@ -313,6 +313,7 @@ def render_origin(
 def _origin_upstream(address: str, port: int, resolver: str | None):
     if resolver is None:
         return f"proxy_pass http://{ipv4(address)}:{port};"
+    # The listener uses $office_edge for the public-edge Service address.
     return f"""resolver {ipv4(resolver)} valid=10s ipv6=off;
             resolver_timeout 3s;
             set $office_edge {dns_name(address)}:{port};

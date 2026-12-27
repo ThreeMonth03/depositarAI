@@ -31,6 +31,7 @@ SYNC_SECONDS = 2 * RENDER_SECONDS + HELM_COMMAND_SECONDS + 80
 class SlotSync(ReleaseCommands):
     """Record the catalog that answers searches in a Helm revision."""
 
+    # The running release may precede a failed attempt to sync the selector.
     def incumbent(self, latest: Mapping[str, Any]):
         if _status(latest) == "deployed":
             return latest

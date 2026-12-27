@@ -190,6 +190,7 @@ entryPolicy: {}
 
 # For a listener, set frontMachineListener to the full name and digest
 # of the public-edge image. This keeps it on that version across releases.
+# Check the listener digest yourself. Release verifies the images it supplies.
 # Set by release. conversation-api, filtered-embedding, opensearch-search,
 # Set by release. public-edge, reranker, resource-extractor, scope-model,
 # Set by release. session-redis, web, web-nginx

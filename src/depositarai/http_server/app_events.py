@@ -194,6 +194,7 @@ class TurnEvent:
     request_id: str
     session_id: str | None
     question: str | None
+    # The visitor asked to search anyway after a refusal.
     scope_override: bool = False
     # Set by a reply; without one, nobody has judged the question.
     log_without_question: bool = True
