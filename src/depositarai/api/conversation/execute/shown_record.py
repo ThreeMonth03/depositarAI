@@ -82,6 +82,7 @@ async def answer_record_question(
             turn.settings,
             record.dataset_id,
             question,
+            request.state.time,
         )
         if evidence is None:
             return _ask_which(turn)

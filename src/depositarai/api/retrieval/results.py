@@ -27,9 +27,9 @@ from .metadata import (
     add_row_descriptions,
     bounded_text,
     card_coverage,
-    card_file_years,
     card_licence,
     card_presentation,
+    card_time,
     validate_card_licence,
     validate_card_presentation,
     validate_published_languages,
@@ -419,7 +419,7 @@ def catalog_card(
 ):
     """Render a directly selected sealed record in the normal card shape."""
     projected = project(metadata)
-    years = card_file_years(projected, interval)
+    time = card_time(projected, interval)
     row = {
         **document,
         "licence": card_licence(document, metadata),
@@ -436,11 +436,11 @@ def catalog_card(
             display,
             row["temporal_coverage"],
             wanted_formats=wanted_formats,
-            requested_years=years,
+            time=time,
             evidence=metadata.get("resource_evidence", ()),
         )
-    elif years:
-        row["presentation"] = {"filename_years": years}
+    elif time.outside_coverage:
+        row["presentation"] = {"filename_years": time.outside_coverage}
     card = _card(row, rank)
     add_card_facts(card, row, metadata, place)
     return card

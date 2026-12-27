@@ -441,7 +441,7 @@ def _logic(operator: str, *conditions: Mapping[str, Any]):
     return {"operator": operator, "conditions": list(conditions)}
 
 
-def _query_years(low: int, high: int):
+def query_years(low: int, high: int):
     """Calendar years an ordinal query interval touches, inclusive."""
     return date.fromordinal(low).year, date.fromordinal(high).year
 
@@ -450,7 +450,7 @@ def queried_file_years(
     meta: Mapping[str, Any], interval: tuple[int, int]
 ) -> list[int]:
     """Return the out-of-coverage file years touched by the query."""
-    first, last = _query_years(*interval)
+    first, last = query_years(*interval)
     return [
         year
         for year in meta["file_years_outside_coverage"]
@@ -489,7 +489,7 @@ def _time_filters(low: int, high: int):
         c(
             "file_years_outside_coverage",
             "not between",
-            list(_query_years(low, high)),
+            list(query_years(low, high)),
         ),
         logic(
             "OR",

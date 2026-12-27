@@ -17,12 +17,14 @@ from typing import Annotated, Any, Literal
 
 from pydantic import Field
 
+from depositarai.api.retrieval.metadata import file_matches_period
 from depositarai.api.retrieval.schemas import ResourceLink
 from depositarai.api.shared.admission import Busy
 from depositarai.api.shared.answer_model import ask
 from depositarai.api.shared.backend_contract import BackendFailure
 from depositarai.api.shared.catalog import file_texts
 from depositarai.api.shared.config import Settings
+from depositarai.api.shared.dates import Interval
 from depositarai.api.shared.schemas import StrictModel
 from depositarai.catalog.errors import BundleError
 from depositarai.catalog.public_values import public_value
@@ -111,7 +113,10 @@ def _select(ranked: list[tuple[int, FileQuote]], limit: int):
 
 
 def passages(
-    settings: Settings, records: Sequence[ShownRecord], question: str
+    settings: Settings,
+    records: Sequence[ShownRecord],
+    question: str,
+    period: Interval | None = None,
 ):
     """Return up to 80 passages in order of shared words.
 
@@ -119,9 +124,19 @@ def passages(
     """
     files = file_texts(settings.bundle_path, settings.manifest_sha256)
     asked = search_terms(question)
+    interval = period.compile() if period else None
     found = []
     for record in records:
-        for context, text in files.get(record.dataset_id, ()):
+        entries = files.get(record.dataset_id, ())
+        if interval:
+            entries = sorted(
+                entries,
+                key=lambda entry: file_matches_period(
+                    entry[0], None, interval
+                ),
+                reverse=True,
+            )
+        for context, text in entries:
             file = ResourceLink(
                 name=context["name"] or catalog_answers.UNNAMED,
                 format=context["format"],
@@ -164,7 +179,7 @@ async def best_passages(
     language than the file. Without it, the shared words choose.
     """
     offered = await asyncio.to_thread(
-        passages, turn.settings, records, question
+        passages, turn.settings, records, question, turn.request.state.time
     )
     chosen = None
     if turn.settings.rerank_enabled and len(offered) > MAX_PASSAGES:

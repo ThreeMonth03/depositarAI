@@ -191,6 +191,21 @@ def _civil_coverage(title: str, last: int):
     return None
 
 
+def filename_periods(names: list[str], modified: str):
+    """Keep named years separate unless a title identifies a period."""
+    periods = {(year, year) for year in file_years(names, modified)}
+    for name in names:
+        # URL basenames can contain whitespace runs absent from sealed titles.
+        title = " ".join(name.split())
+        period = title_coverage(title, modified)
+        if not period and len(file_years([title], modified)) > 1:
+            # A Gregorian range in a filename also counts on the ROC site.
+            period = _civil_coverage(title, int(modified[:4]) + 1)
+        if period:
+            periods.add((int(period["start"][:4]), int(period["end"][:4])))
+    return periods
+
+
 def title_coverage(title: Any, modified: Any) -> Optional[Mapping[str, str]]:
     """Return the period a title names, or None.
 

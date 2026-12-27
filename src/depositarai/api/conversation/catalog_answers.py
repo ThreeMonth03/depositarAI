@@ -21,6 +21,7 @@ from depositarai.api.retrieval.metadata import (
     NO_LICENCE,
     SUMMARY_LABELS,
     fallback,
+    file_matches_period,
     licence_line,
 )
 from depositarai.api.retrieval.schemas import (
@@ -36,6 +37,7 @@ from depositarai.api.shared.catalog import (
     withdrawals,
 )
 from depositarai.api.shared.config import Settings
+from depositarai.api.shared.dates import Interval
 from depositarai.api.shared.identifiers import (
     reference_kind,
     verified_public_keys,
@@ -360,7 +362,12 @@ def asks_licence(question: str):
     )
 
 
-def evidence(settings: Settings, identifier: str, question: str):
+def evidence(
+    settings: Settings,
+    identifier: str,
+    question: str,
+    period: Interval | None = None,
+):
     """Return evidence for one eligible dataset, or None if unavailable.
 
     The tuple holds the document, summary, requested licence if any,
@@ -370,9 +377,9 @@ def evidence(settings: Settings, identifier: str, question: str):
         settings, (identifier,)
     ):
         rows = _project(document, metadata["resources"])
-        terms = search_terms(question)
-        ordered = sorted(
-            rows, key=lambda row: _relevance(row, terms), reverse=True
+        interval = period.compile() if period else None
+        ordered = _rank_resources(
+            document, metadata, rows, search_terms(question), interval
         )
         return (
             document,
@@ -382,6 +389,7 @@ def evidence(settings: Settings, identifier: str, question: str):
                 topic=question,
                 wanted_formats=stated_formats(question),
                 evidence=conditions.get("resource_evidence", ()),
+                interval=interval,
             ),
             _licence(settings, document) if asks_licence(question) else None,
             ordered[:MAX_EVIDENCE],
@@ -828,11 +836,40 @@ def render_answer(
     )
 
 
+def _rank_resources(
+    document: Mapping[str, Any],
+    metadata: Mapping[str, Any],
+    rows: Sequence[Resource],
+    terms: set[str],
+    interval: tuple[int, int] | None,
+    allowed: set[int] | None = None,
+):
+    modified = document.get("metadata_modified")
+    ranked = [
+        (
+            _relevance(row, terms),
+            file_matches_period(file, modified, interval),
+            row,
+        )
+        for index, (row, file) in enumerate(
+            zip(rows, metadata["resources"], strict=True)
+        )
+        if allowed is None or index in allowed
+    ]
+    ranked.sort(key=lambda item: item[:2], reverse=True)
+    return [row for _, _, row in ranked]
+
+
 def resource_links(
-    settings: Settings, cards: Sequence[Card], name: str, query: str
+    settings: Settings,
+    cards: Sequence[Card],
+    name: str,
+    query: str,
+    period: Interval | None = None,
 ):
     """Link the files of each card in one canonical format."""
-    wanted = search_terms(query)
+    interval = period.compile() if period else None
+    terms = search_terms(query)
     matches = {}
     for document, metadata, conditions in _catalog_rows(
         settings, (card.dataset_id for card in cards)
@@ -841,14 +878,15 @@ def resource_links(
             continue
         rows = _project(document, metadata["resources"])
         evidence = conditions["resource_evidence"]
-        resources = sorted(
-            (
-                row
-                for row, entry in zip(rows, evidence, strict=True)
-                if row.link and name in resource_formats(entry)[0]
-            ),
-            key=lambda row: _relevance(row, wanted),
-            reverse=True,
+        allowed = {
+            index
+            for index, (row, entry) in enumerate(
+                zip(rows, evidence, strict=True)
+            )
+            if row.link and name in resource_formats(entry)[0]
+        }
+        resources = _rank_resources(
+            document, metadata, rows, terms, interval, allowed
         )
         links = [row.link for row in resources if row.link]
         if links:

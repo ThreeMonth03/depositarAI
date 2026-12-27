@@ -138,13 +138,19 @@ def ask(settings: Settings):
         backend.file_quotes = choice
         request = TurnRequest(
             query=query,
-            state={"topic": "調查"},
+            state={
+                "topic": "調查",
+                "time": {"start": turn.year, "end": turn.year}
+                if turn.year
+                else None,
+            },
             previous_dataset_ids=list(datasets),
         )
         engine = ConversationEngine(turn.settings, backend)
         return asyncio.run(engine.turn(request, "test"))
 
     turn.settings = settings
+    turn.year = None
 
     turn.backend = backend
     return turn
@@ -307,6 +313,29 @@ def test_a_pdf_hit_links_its_passage_only_in_the_catalog_that_read_it(
     assert not reply.get("quotes")
     assert sentence not in str(reply)
     assert file_quotes.OPERATION not in operations(backend)
+
+
+def test_the_kept_year_breaks_a_tie_between_column_passages(
+    ask: Callable[..., TurnResponse], monkeypatch: pytest.MonkeyPatch
+):
+    from .test_catalog_counts import in_memory
+
+    monkeypatch.setattr(asyncio, "to_thread", in_memory)
+    files = [
+        entry(
+            "dataset-1", i, f"levels {year}.csv", "CSV", ["station", "depth"]
+        )
+        for i, year in enumerate((2019, 2022), 1)
+    ]
+    texts = [(file["context"], file["index_text"]) for file in files]
+    monkeypatch.setattr(file_quotes, "file_texts", lambda *_: {PONDS: texts})
+    monkeypatch.setattr(file_quotes, "MAX_PASSAGES", 1)
+    question = "Which columns does the first dataset have?"
+    for year, expected in ((None, "2019"), ("2022", "2022")):
+        ask.year = year
+        reply = ask(question, pick("station"))
+        [quote] = reply.quotes
+        assert quote.file.name == f"levels {expected}.csv"
 
 
 def test_an_answer_quotes_the_file_word_for_word(

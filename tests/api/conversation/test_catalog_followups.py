@@ -28,6 +28,7 @@ from depositarai.api.conversation.wire.turn_replies import TurnResponse
 from depositarai.api.conversation.wire.types import TurnRequest
 from depositarai.api.retrieval.schemas import ResourceLink
 from depositarai.api.shared.config import Settings
+from depositarai.api.shared.dates import Interval
 from depositarai.catalog.resources import resource_url
 from depositarai.catalog.search_terms import search_terms
 from depositarai.website_backend.sessions import Session
@@ -43,6 +44,8 @@ from tests.support.dataset_fixtures import (
     result,
 )
 from tests.support.dataset_fixtures import resource as format_evidence
+
+from .test_catalog_counts import in_memory
 
 KAOHSIUNG = "64000"
 SETTINGS = Settings("a" * 40, "b" * 64, Path("/catalog"), Path("/unused"))
@@ -144,9 +147,6 @@ class CatalogueFollowupTests(unittest.IsolatedAsyncioTestCase):
     async def test_a_record_question_checks_the_town_before_selecting_files(
         self,
     ):
-        async def in_memory(function, *args, **kwargs):
-            return function(*args, **kwargs)
-
         self.enterContext(patch("asyncio.to_thread", in_memory))
         row = self.bundle.condition_metadata[IDS[0]]
         for code, answer in (
@@ -654,6 +654,94 @@ class CatalogueFollowupTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(
             "conversation_catalog_answer",
             [op for op, *_ in self.backend.calls],
+        )
+
+    async def test_fourth_csv_matches_the_year_kept_on_repeat(self):
+        self.enterContext(patch("asyncio.to_thread", in_memory))
+        topic = "groundwater levels"
+        names = [
+            f"groundwater_levels_{year}.csv" for year in range(2019, 2023)
+        ]
+        self.docs[0].update(title=topic, resource_count=4)
+        self.metadata[IDS[0]]["resources"] = [
+            resource(i, name, "CSV") for i, name in enumerate(names, 2)
+        ]
+        self.bundle.condition_metadata[IDS[0]] = evidence_document(
+            *(format_evidence(declared="CSV") for _ in names),
+            start="2019",
+            end="2022",
+        )
+        self.backend.plan = {
+            **PLAN,
+            "topic": topic,
+            "roles": {"CSV": "include", "2022": "include"},
+        }
+        first = await self.engine.turn(
+            TurnRequest(query="groundwater levels 2022 CSV"), "test"
+        )
+        self.assertEqual("2022", first.state.time.start)
+        self.assertEqual(names[-1], self.link_names(first)[0])
+        repeat = ConditionEditRequest(
+            edit={"op": "repeat"},
+            state=first.state,
+            retrieval_text=first.retrieval_text,
+            previous_message="groundwater levels CSV",
+        )
+        again = await self.engine.turn(repeat, "test")
+        self.assertEqual(names[-1], self.link_names(again)[0])
+
+    async def test_file_year_breaks_ties_after_topic_and_format(self):
+        self.enterContext(patch("asyncio.to_thread", in_memory))
+        request = self.csv_browse()
+        names = ["tide 2019", "level 2019", "level 2020", "level"]
+        files = [resource(i, name, "CSV") for i, name in enumerate(names, 1)]
+        files[-1].update(file_name="2019-2023.csv")
+        files.append(resource(5, "level 2022", "PDF"))
+        self.metadata[IDS[2]]["resources"] = files
+        self.sealed.return_value.condition_metadata[IDS[2]] = (
+            evidence_document(
+                *(format_evidence(declared=row["format"]) for row in files),
+                start="2019",
+                end="2025",
+            )
+        )
+        for period, expected in (
+            (None, names[:3]),
+            (Interval(start="2025", end="2025"), names[:3]),
+            (Interval(start="2019", end="2020"), names[:3]),
+            (
+                Interval(start="2022", end="2022"),
+                [names[0], names[3], names[1]],
+            ),
+        ):
+            with self.subTest(period=period):
+                repeat = request.model_copy(
+                    update={
+                        "state": request.state.updated({"time": period}),
+                        "previous_message": "tide CSV",
+                    }
+                )
+                reply = await self.engine.turn(repeat, "test")
+                self.assertEqual(expected, self.link_names(reply))
+
+    async def test_first_dataset_offers_the_equally_relevant_year_first(self):
+        self.enterContext(patch("asyncio.to_thread", in_memory))
+        self.metadata[IDS[0]]["resources"] = [
+            resource(2, "levels 2019", "CSV"),
+            resource(3, "levels 2022", "CSV"),
+        ]
+        self.backend.plan = {"kind": "record_question", "record": 1}
+        request = TurnRequest(
+            query="Which CSV is on the first dataset?",
+            state={
+                "topic": "groundwater levels",
+                "time": {"start": "2022", "end": "2022"},
+            },
+            previous_dataset_ids=[IDS[0]],
+        )
+        reply = await self.engine.turn(request, "test")
+        self.assertEqual(
+            ["levels 2022"], [s.name for s in reply.catalog_sources]
         )
 
     async def test_csv_links_survive_a_year_change_and_load_more(self):

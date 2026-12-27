@@ -77,9 +77,9 @@ from depositarai.transport.http import (
 from .metadata import (
     add_row_descriptions,
     card_coverage,
-    card_file_years,
     card_licence,
     card_presentation,
+    card_time,
 )
 from .query import (
     catalog_filter,
@@ -759,7 +759,7 @@ def _result_rows(
         projected = project(metadata)
         coverage = card_coverage(metadata, projected=projected)
         contexts = mutable_json(document["resource_context"])
-        years = card_file_years(projected, interval)
+        time = card_time(projected, interval)
         if display := display_metadata.get(hit.id):
             add_row_descriptions(contexts, display["resources"])
             if presentation := card_presentation(
@@ -767,15 +767,15 @@ def _result_rows(
                 display,
                 coverage,
                 topic=topic,
-                requested_years=years,
+                time=time,
                 wanted_formats=wanted_formats,
                 evidence=metadata.get("resource_evidence", ()),
             ):
                 row["presentation"] = presentation
             if citation := card_citation(settings, hit.id, display):
                 row["citation"] = citation
-        elif years:
-            row["presentation"] = {"filename_years": years}
+        elif time.outside_coverage:
+            row["presentation"] = {"filename_years": time.outside_coverage}
         if inferred := metadata.get("inferred_language"):
             row["inferred_language"] = inferred
         row.update(
