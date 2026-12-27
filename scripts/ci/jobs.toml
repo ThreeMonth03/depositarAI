@@ -458,4 +458,3 @@ raise SystemExit(registry.pull_images(images))
 '
 bash scripts/ci/runner/run-pytest.sh observability-startup
 '''
-local = { command = "bash scripts/ci/runner/run-pytest.sh observability-startup" }

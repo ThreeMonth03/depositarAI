@@ -225,10 +225,11 @@ jobs:
           source scripts/ci/install/install-common.sh
           download_verified "$country_db_url" "$country_db_sha256" "$RUNNER_TEMP/country.mmdb"
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+          # A check on another machine takes the file of the CI image.
+          echo "OBSERVABILITY_FIXTURE_MMDB=$RUNNER_TEMP/country.mmdb" >> "$GITHUB_ENV"
       - name: Start the monitoring images with the rendered chart
         env:
           CI_ENV: ${{ runner.temp }}/packages
-          OBSERVABILITY_FIXTURE_MMDB: ${{ runner.temp }}/country.mmdb
         run: bash scripts/ci/ci.sh observability-startup
 
   core-api:
