@@ -8,13 +8,13 @@ import { firstNames, rowMeaning } from "../src/csv-preview-text";
 import type {
   CsvLayout,
   PublicFileQuote,
-  PublicSession,
+  PublicTurnReply,
   PublicVersionResource,
 } from "../src/generated/public-types";
 import en from "../src/locale-en";
 import zhTW from "../src/locale-zh-tw";
 import { followUpPlaceholder, selectTurns } from "../src/search/turn-views";
-import { activeAlert, privateAccess } from "./access-fixture";
+import { activeAlert, newSession, privateAccess } from "./access-fixture";
 import {
   fixture,
   reply as sendReply,
@@ -22,6 +22,13 @@ import {
   results,
   sampleCards,
 } from "./english-fixture";
+import {
+  sendAccess,
+  sendDamagedResourceContext,
+  sendOverview,
+  sendSession,
+  sendTurn,
+} from "./fixture-replies";
 
 const csv: ResourceContext = {
   resource_id: "11111111-1111-4111-8111-111111111111",
@@ -361,74 +368,67 @@ test("a row sentence already shown in a file description appears once", async ({
 
 async function mockSearch(
   page: Page,
-  context: unknown,
+  files: ResourceContext[] | { fault: string; context: unknown },
   versionResource?: PublicVersionResource,
   resource?: ResourceLink,
   quotes?: PublicFileQuote[],
   presentation?: Card["presentation"],
 ) {
+  const context = Array.isArray(files) ? files : files.context;
+  const matched = resource ? [resource] : undefined;
   await page.route("**/api/**", (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
-    if (path === "/api/access") return route.fulfill({ json: privateAccess });
-    if (path === "/api/session")
-      return route.fulfill({
-        json: {
-          token: "resource-context-session",
-          version: 0,
-          expires_in: 1800,
-          max_turns: 20,
-        } satisfies PublicSession,
-      });
+    if (path === "/api/access") return sendAccess(route, privateAccess);
+    if (path === "/api/session") return sendSession(route, newSession);
     const version = request.postDataJSON().version + 1;
     const catalogAnswer = version > 1 && resource;
-    return route.fulfill({
-      json: {
-        version,
-        context_used: { reference_date: "2026-10-28", timezone: "Asia/Taipei" },
-        result: {
-          status: "ok",
-          message: {
-            text: catalogAnswer
-              ? "[1] 河川水質.csv · 大小（位元組） — 183120"
-              : "搜尋完成",
-          },
-          catalog_sources: catalogAnswer ? [catalogAnswer] : undefined,
-          quotes: catalogAnswer ? quotes : undefined,
-          state: { topic: "河川水質", time: null, formats: null },
-          timing_ms: { total: 10 },
-          version_resource: versionResource,
-          search: catalogAnswer
-            ? null
-            : {
-                cards: [
-                  {
-                    dataset_id: "water",
-                    title: "河川水質資料集",
-                    url: "https://data.depositar.io/dataset/water",
-                    snippet: "公開資料集說明",
-                    organization_title: "測試機構",
-                    resource_formats: ["CSV", "PDF"],
-                    temporal_coverage: {
-                      start: null,
-                      end: null,
-                      status: "absent",
-                    },
-                    condition_status: "unknown",
-                    condition_parts: {},
-                    presentation,
-                    matched_resources: resource ? [resource] : undefined,
-                    ...(context === undefined
-                      ? {}
-                      : { resource_context: context }),
-                  },
-                ],
-                relevant_count: null,
-                warnings: [],
-              },
+    const body = {
+      version,
+      context_used: { reference_date: "2026-10-28", timezone: "Asia/Taipei" },
+      result: {
+        status: "ok",
+        message: {
+          text: catalogAnswer
+            ? "[1] 河川水質.csv · 大小（位元組） — 183120"
+            : "搜尋完成",
         },
+        catalog_sources: catalogAnswer ? [catalogAnswer] : undefined,
+        quotes: catalogAnswer ? quotes : undefined,
+        state: { topic: "河川水質", time: null, formats: null },
+        timing_ms: { total: 10 },
+        version_resource: versionResource,
+        search: catalogAnswer
+          ? null
+          : {
+              cards: [
+                {
+                  dataset_id: "water",
+                  title: "河川水質資料集",
+                  url: "https://data.depositar.io/dataset/water",
+                  snippet: "公開資料集說明",
+                  organization_title: "測試機構",
+                  resource_formats: ["CSV", "PDF"],
+                  temporal_coverage: {
+                    start: null,
+                    end: null,
+                    status: "absent",
+                  },
+                  condition_status: "unknown",
+                  condition_parts: {},
+                  presentation,
+                  matched_resources: matched,
+                  resource_context: context,
+                },
+              ],
+              relevant_count: null,
+              warnings: [],
+            },
       },
-    });
+    } as PublicTurnReply;
+    return Array.isArray(files)
+      ? sendTurn(route, body)
+      : sendDamagedResourceContext(route, body, files.fault);
   });
 }
 
@@ -569,13 +569,11 @@ test("a cited file keeps its accessible name", async ({ page }) => {
     sendReply(route, results({ cards, relevant_count: 1 })),
   );
   await page.route("**/api/overview", (route) =>
-    route.fulfill({
-      json: {
-        version: 1,
-        overview: {
-          status: "ok",
-          sentences: [{ text: "水質紀錄。", sources: [1], field: "filename" }],
-        },
+    sendOverview(route, {
+      version: 1,
+      overview: {
+        status: "ok",
+        sentences: [{ text: "水質紀錄。", sources: [1], field: "filename" }],
       },
     }),
   );
@@ -743,7 +741,7 @@ for (const { name, context } of invalidContexts)
   test(`invalid resource context ${name} rejects the turn before committing UI state`, async ({
     page,
   }) => {
-    await mockSearch(page, context);
+    await mockSearch(page, { fault: name, context });
     await ask(page);
     await expect(activeAlert(page)).toContainText("請開始新搜尋");
     await expect(page.locator(".result-card")).toHaveCount(0);

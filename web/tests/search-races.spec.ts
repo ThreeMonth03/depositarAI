@@ -15,6 +15,7 @@ import {
   sampleCards,
   search,
 } from "./english-fixture";
+import { sendOverview } from "./fixture-replies";
 import { observeLateReply } from "./late-reply";
 
 function hold() {
@@ -131,6 +132,27 @@ test("a title with no matches can be edited as written", async ({ page }) => {
   await expect(advance(page)).toHaveValue(question);
 });
 
+test("an incomplete keyword search offers a retry without rephrasing", async ({
+  page,
+}) => {
+  const empty = results({
+    cards: [],
+    relevant_count: null,
+    applied_conditions: null,
+    warnings: ["vector_recall_unavailable"],
+  });
+  await fixture(page, (route) => reply(route, empty));
+  await page.goto("/?lang=en");
+  await search(page);
+  const list = page.locator(".results");
+  await expect(
+    list.getByRole("button", { name: "Try this search again" }),
+  ).toBeVisible();
+  await expect(
+    list.getByRole("button", { name: "Edit search", exact: true }),
+  ).toHaveCount(0);
+});
+
 async function openHelpAt(page: Page, rank: number) {
   const card = page.locator(".result-card").nth(rank - 1);
   await card.evaluate((element) => element.scrollIntoView({ block: "start" }));
@@ -151,11 +173,9 @@ async function openHelpAt(page: Page, rank: number) {
 }
 
 function summary(route: Route, text: string, sources: number[]) {
-  return route.fulfill({
-    json: {
-      version: route.request().postDataJSON().version,
-      overview: { status: "ok", sentences: [{ text, sources }] },
-    },
+  return sendOverview(route, {
+    version: route.request().postDataJSON().version,
+    overview: { status: "ok", sentences: [{ text, sources }] },
   });
 }
 
@@ -235,11 +255,9 @@ test("a disappearing summary keeps the visible card in place", async ({
   await fixture(page, (route) => reply(route, results()));
   await page.route("**/api/overview", async (route) => {
     await release.wait;
-    await route.fulfill({
-      json: {
-        version: route.request().postDataJSON().version,
-        overview: { status: "none", sentences: [] },
-      },
+    await sendOverview(route, {
+      version: route.request().postDataJSON().version,
+      overview: { status: "none", sentences: [] },
     });
   });
   await page.setViewportSize({ width: 390, height: 640 });

@@ -412,3 +412,23 @@ test("a missing filter blocks overview and explains the browse", async () => {
     await setLocale(previous);
   }
 });
+
+test("only a complete or degraded empty search offers other words", () => {
+  const empty = results({
+    cards: [],
+    applied_conditions: null,
+    relevant_count: null,
+  });
+  const offer = (result: TurnResult) =>
+    resultSections(result.search!, 0, result).canReword;
+  expect(offer(empty)).toBe(true);
+  expect(offer({ ...empty, status: "degraded" })).toBe(true);
+  expect(
+    offer(
+      results({
+        ...empty.search,
+        warnings: ["vector_recall_unavailable"],
+      }),
+    ),
+  ).toBe(false);
+});

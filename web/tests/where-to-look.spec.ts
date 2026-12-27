@@ -3,6 +3,7 @@ import { expect, test } from "@playwright/test";
 import type { CsvResourceContext } from "../src/generated/public-types";
 import { ask } from "./ask";
 import { fixture, reply, results, sampleCards } from "./english-fixture";
+import { sendOverview } from "./fixture-replies";
 
 function valueResults(header: string) {
   const cards = sampleCards(5);
@@ -73,13 +74,11 @@ for (const [lang, first, other, followup, title, column, button] of [
     });
     await page.route("**/api/overview", async (route) => {
       requests.push(route.request().postDataJSON());
-      await route.fulfill({
-        json: {
-          version: route.request().postDataJSON().version,
-          overview: {
-            status: "ok",
-            sentences: [{ text: header, sources: [1] }],
-          },
+      await sendOverview(route, {
+        version: route.request().postDataJSON().version,
+        overview: {
+          status: "ok",
+          sentences: [{ text: header, sources: [1] }],
         },
       });
     });

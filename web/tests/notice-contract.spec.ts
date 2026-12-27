@@ -7,6 +7,7 @@ import en from "../src/locale-en";
 import zhTW from "../src/locale-zh-tw";
 import { searchEnded, submitWithEnter } from "./ask";
 import { fixture, reply as answer, results } from "./english-fixture";
+import { sendTurn } from "./fixture-replies";
 
 const EAST_ASIAN =
   /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
@@ -194,21 +195,19 @@ test("the English announcement uses the visible clarification", async ({
   page,
 }) => {
   await fixture(page, (route) =>
-    route.fulfill({
-      json: {
-        version: 1,
-        context_used: { reference_date: "2026-10-16", timezone: "Asia/Taipei" },
-        result: {
-          status: "clarification_required",
-          message: {
-            code: "missing_topic",
-            params: {},
-            text: "想找哪一類資料集？",
-          },
-          state: { topic: "", time: null, formats: null },
-          timing_ms: {},
-          search: null,
+    sendTurn(route, {
+      version: 1,
+      context_used: { reference_date: "2026-10-16", timezone: "Asia/Taipei" },
+      result: {
+        status: "clarification_required",
+        message: {
+          code: "missing_topic",
+          params: {},
+          text: "想找哪一類資料集？",
         },
+        state: { topic: "", time: null, formats: null },
+        timing_ms: {},
+        search: null,
       },
     }),
   );

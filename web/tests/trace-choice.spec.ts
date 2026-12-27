@@ -4,6 +4,7 @@ import { expect, test } from "@playwright/test";
 import { activeAlert, anonymousAccess } from "./access-fixture";
 import { composerReady, submitWithEnter } from "./ask";
 import { results } from "./english-fixture";
+import { sendTurn } from "./fixture-replies";
 import { observeLateReply } from "./late-reply";
 import { installTrace, noticeVersion, status } from "./trace-fixture";
 
@@ -389,14 +390,12 @@ test("withdrawing during a turn keeps its result but drops restore actions", asy
     const version = route.request().postDataJSON().version + 1;
     const trace = api.trace;
     if (version === 2) await gate.promise;
-    return route.fulfill({
-      json: {
-        version,
-        trace,
-        search_versions: version === 1 ? [1] : [1, 2],
-        context_used: { reference_date: "2026-12-04", timezone: "UTC" },
-        result: results({ relevant_count: null }),
-      },
+    return sendTurn(route, {
+      version,
+      trace,
+      search_versions: version === 1 ? [1] : [1, 2],
+      context_used: { reference_date: "2026-12-04", timezone: "UTC" },
+      result: results({ relevant_count: null }),
     });
   });
   try {

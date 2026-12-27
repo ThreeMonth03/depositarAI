@@ -17,6 +17,7 @@ import {
   sampleCards,
   search,
 } from "./english-fixture";
+import { sendOverview, sendTurn } from "./fixture-replies";
 import { observeLateReply } from "./late-reply";
 
 function overview(page: Page) {
@@ -47,8 +48,9 @@ for (const outcome of ["ready", "failed"]) {
         await route.fallback();
         return;
       }
-      await route.fulfill({
-        json: { version: 1, overview: { status: "none", sentences: [] } },
+      await sendOverview(route, {
+        version: 1,
+        overview: { status: "none", sentences: [] },
       });
     });
     await page.goto("/?lang=en");
@@ -172,16 +174,14 @@ for (const refused of [false, true]) {
       reply(route, results({ cards, relevant_count: 6 })),
     );
     await page.route("**/api/overview", (route) =>
-      route.fulfill({
-        json: {
-          version: 1,
-          overview: {
-            status: "ok",
-            sentences: [
-              { text: "Rivers.", sources: [6] },
-              { text: "Stations.", sources: [6] },
-            ],
-          },
+      sendOverview(route, {
+        version: 1,
+        overview: {
+          status: "ok",
+          sentences: [
+            { text: "Rivers.", sources: [6] },
+            { text: "Stations.", sources: [6] },
+          ],
         },
       }),
     );
@@ -238,16 +238,14 @@ test("the second citation of a card resumes Tab at the next source", async ({
 }) => {
   await fixture(page, (route) => reply(route));
   await page.route("**/api/overview", (route) =>
-    route.fulfill({
-      json: {
-        version: 1,
-        overview: {
-          status: "ok",
-          sentences: [
-            { text: "Rivers.", sources: [1] },
-            { text: "Stations.", sources: [1, 2] },
-          ],
-        },
+    sendOverview(route, {
+      version: 1,
+      overview: {
+        status: "ok",
+        sentences: [
+          { text: "Rivers.", sources: [1] },
+          { text: "Stations.", sources: [1, 2] },
+        ],
       },
     }),
   );
@@ -298,7 +296,7 @@ for (const manual of [false, true]) {
       retention_days: 3,
       capture_status: "disabled",
       deletion_status: "none",
-    };
+    } as const;
     const turn = {
       version: 1,
       context_used: { reference_date: "2026-12-25", timezone: "UTC" },
@@ -311,7 +309,7 @@ for (const manual of [false, true]) {
     const time = new Date("2026-10-16T12:00:00Z");
     await pauseClock(page, time);
     await fixture(page, (route) =>
-      route.fulfill({ json: turn, headers: { "X-Search-Summary": "manual" } }),
+      sendTurn(route, turn, { "X-Search-Summary": "manual" }),
     );
     await page.route("**/api/session", async (route) => {
       const request = route.request();
@@ -333,10 +331,7 @@ for (const manual of [false, true]) {
         });
       }
       if (request.headers()["x-search-turn"])
-        return route.fulfill({
-          json: turn,
-          headers: { "X-Search-Summary": "manual" },
-        });
+        return sendTurn(route, turn, { "X-Search-Summary": "manual" });
       return route.fulfill({
         json: {
           trace,
@@ -394,18 +389,18 @@ for (const manual of [false, true]) {
       retention_days: 3,
       capture_status: "disabled",
       deletion_status: "none",
-    };
+    } as const;
     const calls: number[] = [];
     const lookups: string[] = [];
     const accepted = Promise.withResolvers<void>();
     const held = Promise.withResolvers<void>();
-    await fixture(page, (route) => route.fulfill({ json: turn, headers }));
+    await fixture(page, (route) => sendTurn(route, turn, headers));
     await page.route("**/api/session", async (route) => {
       if (route.request().method() !== "GET") return route.fallback();
       const lookup = route.request().headers()["x-search-turn"];
       if (lookup) {
         lookups.push(lookup);
-        return route.fulfill({ json: { ...turn, trace }, headers });
+        return sendTurn(route, { ...turn, trace }, headers);
       }
       return route.fulfill({
         json: {
@@ -528,13 +523,11 @@ for (const order of ["before", "after", "reset"]) {
       const name = title(version);
       expect(locale).toBe(name === "River" ? "en" : "zh-TW");
       if (name === "River") await a.promise;
-      await route.fulfill({
-        json: {
-          version,
-          overview: {
-            status: "ok",
-            sentences: [{ text: name + ".", sources: [1] }],
-          },
+      await sendOverview(route, {
+        version,
+        overview: {
+          status: "ok",
+          sentences: [{ text: name + ".", sources: [1] }],
         },
       });
     });

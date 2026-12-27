@@ -15,6 +15,7 @@ import {
   results,
   sampleCards,
 } from "./english-fixture";
+import { sendTurn } from "./fixture-replies";
 
 const NONE: PublicConditionSet = { time: null, formats: null };
 const undo = (page: Page) => page.locator(".undo-change");
@@ -357,13 +358,11 @@ for (const [locale, label] of [
     };
     await fixture(page, (route) => {
       const { version } = route.request().postDataJSON();
-      return route.fulfill({
-        json: {
-          version: version + 1,
-          search_versions: version === 1 ? [1, 2] : [version + 1],
-          context_used: { reference_date: "2026-12-25", timezone: "UTC" },
-          result: version === 1 ? changed : first,
-        },
+      return sendTurn(route, {
+        version: version + 1,
+        search_versions: version === 1 ? [1, 2] : [version + 1],
+        context_used: { reference_date: "2026-12-25", timezone: "UTC" },
+        result: version === 1 ? changed : first,
       });
     });
     await page.goto(`/?lang=${locale}`);

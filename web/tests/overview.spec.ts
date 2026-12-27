@@ -6,6 +6,7 @@ import { getLocale, setLocale } from "../src/locale";
 import { anonymousAccess, privateAccess } from "./access-fixture";
 import { ask } from "./ask";
 import { fixture, reply, results, search } from "./english-fixture";
+import { sendOverview } from "./fixture-replies";
 
 // The CI fixture scores the first two "颱風路徑" results as relevant and returns
 // one overview sentence citing both; "摘要失敗" makes the overview model fail.
@@ -273,14 +274,12 @@ test("the summary language and citation language can differ", async ({
 }) => {
   await fixture(page, (route) => reply(route));
   await page.route("**/api/overview", (route) =>
-    route.fulfill({
-      json: {
-        version: 1,
-        overview: {
-          status: "ok",
-          output_language: "en",
-          sentences: [{ text: "River water.", sources: [1], field: "title" }],
-        },
+    sendOverview(route, {
+      version: 1,
+      overview: {
+        status: "ok",
+        output_language: "en",
+        sentences: [{ text: "River water.", sources: [1], field: "title" }],
       },
     }),
   );
@@ -314,25 +313,23 @@ test("a source opens its field and focuses only its card at 320px", async ({
     expect(route.request().headers().accept).toBe(
       "application/json; depositar-fields=1",
     );
-    return route.fulfill({
-      json: {
-        version: 1,
-        overview: {
-          status: "ok",
-          sentences: [
-            {
-              text: "The records include dates.",
-              sources: [1],
-              field: "description",
-            },
-            {
-              text: "The station reports measurements.",
-              sources: [2],
-              field: "publisher",
-            },
-            { text: "Both cover water quality.", sources: [1, 2] },
-          ],
-        },
+    return sendOverview(route, {
+      version: 1,
+      overview: {
+        status: "ok",
+        sentences: [
+          {
+            text: "The records include dates.",
+            sources: [1],
+            field: "description",
+          },
+          {
+            text: "The station reports measurements.",
+            sources: [2],
+            field: "publisher",
+          },
+          { text: "Both cover water quality.", sources: [1, 2] },
+        ],
       },
     });
   });

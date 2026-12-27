@@ -11,6 +11,7 @@ import {
   sampleCards,
   search,
 } from "./english-fixture";
+import { sendTurn } from "./fixture-replies";
 import { observeLateReply } from "./late-reply";
 
 const action = (page: Page, version: number) =>
@@ -25,7 +26,7 @@ const trace = {
   retention_days: 3,
   capture_status: "disabled",
   deletion_status: "none",
-};
+} as const;
 
 async function earlier(
   page: Page,
@@ -57,17 +58,15 @@ async function earlier(
         : edit?.version === 1
           ? fresh
           : second;
-    return route.fulfill({
-      json: {
-        version: version + 1,
-        search_versions: question
-          ? [1, 2]
-          : version
-            ? [1, 2, 3, 4, 5, 6].slice(Math.max(0, version - 4), version + 1)
-            : undefined,
-        context_used: { reference_date: "2026-12-25", timezone: "UTC" },
-        result,
-      },
+    return sendTurn(route, {
+      version: version + 1,
+      search_versions: question
+        ? [1, 2]
+        : version
+          ? [1, 2, 3, 4, 5, 6].slice(Math.max(0, version - 4), version + 1)
+          : undefined,
+      context_used: { reference_date: "2026-12-25", timezone: "UTC" },
+      result,
     });
   });
   if (beforeOverview)
@@ -218,13 +217,11 @@ test("a removed restore button leaves focus on its own heading", async ({
   const pending = Promise.withResolvers<void>();
   await page.route("**/api/turn", async (route) => {
     await pending.promise;
-    await route.fulfill({
-      json: {
-        version: 3,
-        search_versions: [2, 3],
-        context_used: { reference_date: "2026-12-25", timezone: "UTC" },
-        result: results(),
-      },
+    await sendTurn(route, {
+      version: 3,
+      search_versions: [2, 3],
+      context_used: { reference_date: "2026-12-25", timezone: "UTC" },
+      result: results(),
     });
   });
   try {
@@ -271,17 +268,15 @@ test("a dropped list keeps its notice without the restore button", async ({
 }) => {
   await earlier(page);
   await page.route("**/api/turn", (route) =>
-    route.fulfill({
-      json: {
-        version: 3,
-        search_versions: [2],
-        context_used: { reference_date: "2026-12-25", timezone: "UTC" },
-        result: {
-          ...results(),
-          message: { text: "River water quality" },
-          search: null,
-          earlier_search_version: 1,
-        },
+    sendTurn(route, {
+      version: 3,
+      search_versions: [2],
+      context_used: { reference_date: "2026-12-25", timezone: "UTC" },
+      result: {
+        ...results(),
+        message: { text: "River water quality" },
+        search: null,
+        earlier_search_version: 1,
       },
     }),
   );
@@ -766,15 +761,13 @@ for (const recovered of [true, false]) {
     await earlier(page, async () => 20);
     await page.route("**/api/session", (route) => {
       if (!route.request().headers()["x-search-turn"]) return route.fallback();
-      return route.fulfill({
-        json: recovered
-          ? {
-              version: 20,
-              result: results(),
-              context_used: { reference_date: "2026-12-25", timezone: "UTC" },
-              trace,
-            }
-          : { status: "failed", trace },
+      if (!recovered)
+        return route.fulfill({ json: { status: "failed", trace } });
+      return sendTurn(route, {
+        version: 20,
+        result: results(),
+        context_used: { reference_date: "2026-12-25", timezone: "UTC" },
+        trace,
       });
     });
     await page.addInitScript(() => {

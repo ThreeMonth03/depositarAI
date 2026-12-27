@@ -21,6 +21,7 @@ import {
   sampleCards,
   search,
 } from "./english-fixture";
+import { sendOverview, sendTurn } from "./fixture-replies";
 
 function listMessage(version: number) {
   return {
@@ -485,19 +486,17 @@ async function threeLists(page: Page, wait: Promise<void>) {
   await fixture(page, (route) => {
     const { version } = route.request().postDataJSON();
     turns.push(version);
-    return route.fulfill({ json: studyReply(version) });
+    return sendTurn(route, studyReply(version));
   });
   await page.route("**/api/overview", async (route) => {
     const { version } = route.request().postDataJSON();
     summaries.push(version);
     if (version === 3) await wait;
-    return route.fulfill({
-      json: {
-        version,
-        overview: {
-          status: "ok",
-          sentences: [{ text: `Summary ${version}.`, sources: [1, 2] }],
-        },
+    return sendOverview(route, {
+      version,
+      overview: {
+        status: "ok",
+        sentences: [{ text: `Summary ${version}.`, sources: [1, 2] }],
       },
     });
   });

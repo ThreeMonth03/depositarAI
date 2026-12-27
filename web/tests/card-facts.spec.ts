@@ -13,7 +13,14 @@ import site from "../src/generated/site";
 import en from "../src/locale-en";
 import zhTW from "../src/locale-zh-tw";
 import { submitWithEnter } from "./ask";
-import { fixture, reply, results, sampleCards } from "./english-fixture";
+import {
+  fixture,
+  reply,
+  results,
+  sampleCards,
+  turnBody,
+} from "./english-fixture";
+import { sendFutureNote } from "./fixture-replies";
 
 test("missing names and inferred facts cannot replace known ones", () => {
   const card = sampleCards(1)[0];
@@ -85,14 +92,22 @@ const given: Partial<Card>[] = [
 
 const bylines = (page: Page) => page.locator(".results .card-source");
 
-async function show(page: Page, language: Language, changes: Partial<Card>[]) {
+async function show(
+  page: Page,
+  language: Language,
+  changes: Partial<Card>[],
+  futureNoteCard?: number,
+) {
   const cards = sampleCards(changes.length).map((card, index) => ({
     ...card,
     ...changes[index],
   }));
-  await fixture(page, (route) =>
-    reply(route, results({ cards, relevant_count: cards.length - 1 })),
-  );
+  await fixture(page, (route) => {
+    const result = results({ cards, relevant_count: cards.length - 1 });
+    if (futureNoteCard === undefined) return reply(route, result);
+    const { version } = route.request().postDataJSON();
+    return sendFutureNote(route, turnBody(version, result), futureNoteCard);
+  });
   await page.goto(`/?lang=${language}`);
   const input = page.getByRole("textbox", { name: texts[language].input });
   await input.fill("River water quality");
@@ -288,25 +303,30 @@ const onRequest = { condition: "file_access", value: "on_request" } as const;
 for (const language of ["zh-TW", "en"] as const)
   test(`a card without a file says so in ${language}`, async ({ page }) => {
     const text = closed[language];
-    await show(page, language, [
-      {
-        file_count: 2,
-        presentation: { missing_links: ["A", "B"] },
-        notes: [{ ...onRequest, url: publisher }],
-      },
-      {
-        file_count: 0,
-        presentation: undefined,
-        notes: [{ condition: "file_access", value: "none" }],
-      },
-      // One file of three has no link, so the others can be downloaded.
-      { file_count: 3, presentation: { missing_links: ["A"] } },
-      // An open page can be older than a condition.
-      {
-        file_count: 1,
-        notes: [{ condition: "newer" as "file_access", value: "note" }],
-      },
-    ]);
+    await show(
+      page,
+      language,
+      [
+        {
+          file_count: 2,
+          presentation: { missing_links: ["A", "B"] },
+          notes: [{ ...onRequest, url: publisher }],
+        },
+        {
+          file_count: 0,
+          presentation: undefined,
+          notes: [{ condition: "file_access", value: "none" }],
+        },
+        // One file of three has no link, so the others can be downloaded.
+        { file_count: 3, presentation: { missing_links: ["A"] } },
+        // An open page can be older than a condition.
+        {
+          file_count: 1,
+          notes: [{ condition: "newer" as "file_access", value: "note" }],
+        },
+      ],
+      3,
+    );
     await expect(page.locator(".card-note")).toHaveText(text.notes);
     const cards = page.locator(".result-card");
     const link = cards.nth(0).getByRole("link", { name: text.link });
