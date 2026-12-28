@@ -9,6 +9,7 @@ import {
   wordsWithAgents,
   wordsWithService,
 } from "./privacy-promises";
+import { tracePolicy } from "./trace-fixture";
 
 const operator = { name: "Example Operator", email: "privacy@example.test" };
 const monitoring = {
@@ -19,10 +20,7 @@ const monitoring = {
 };
 const records = { raw_questions: false, addresses: false, monitoring };
 const policy: TracePolicy = {
-  available: true,
-  consent_version: "search-trace-v3",
-  consent_versions: ["search-trace-v3", "search-trace-v4"],
-  retention_days: 3,
+  ...tracePolicy,
   operator,
   records,
   ai_services: { answer: null, scope: null },

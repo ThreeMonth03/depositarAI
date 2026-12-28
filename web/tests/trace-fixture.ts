@@ -10,6 +10,14 @@ import { privateAccess } from "./access-fixture";
 
 export const noticeVersion = "search-trace-v4";
 
+/** The records of a site that lets its visitors share a search. */
+export const tracePolicy = {
+  available: true,
+  consent_version: "search-trace-v3",
+  consent_versions: ["search-trace-v3", noticeVersion],
+  retention_days: 3,
+} satisfies TracePolicy;
+
 export function status(enabled = false): TraceStatus {
   return {
     enabled,
@@ -28,10 +36,7 @@ export async function installTrace(
   const state = {
     access: privateAccess,
     available: true,
-    versions: [
-      "search-trace-v3",
-      noticeVersion,
-    ] as TracePolicy["consent_versions"],
+    versions: tracePolicy.consent_versions as TracePolicy["consent_versions"],
     unavailableReason: undefined as TracePolicy["unavailable_reason"],
     features: undefined as TracePolicy["features"],
     operator,
@@ -58,10 +63,9 @@ export async function installTrace(
     deletes: 0,
   };
   const policy = (): TracePolicy => ({
+    ...tracePolicy,
     available: state.available,
-    consent_version: "search-trace-v3",
     consent_versions: state.versions,
-    retention_days: 3,
     operator: state.operator,
     unavailable_reason: state.unavailableReason,
     features: state.features,
