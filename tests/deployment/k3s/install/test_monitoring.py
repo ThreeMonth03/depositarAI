@@ -6,7 +6,6 @@ import re
 import shutil
 import subprocess
 import sys
-import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -133,11 +132,8 @@ def test_the_trial_logs_in_only_with_both_ports(machine, tmp_path, taken):
     )
     assert ("Log in." in shown) == (not taken)
     assert ("already in use" in shown) == bool(taken)
-    deadline = time.monotonic() + 10
     for process in (tmp_path / "open").read_text().split():
-        while Path("/proc", process).exists():
-            assert time.monotonic() < deadline
-            time.sleep(0.1)
+        assert not Path("/proc", process).exists()
 
 
 def test_the_small_monitoring_has_three_targets_and_three_alarms(manifest):

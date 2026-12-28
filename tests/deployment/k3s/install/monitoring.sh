@@ -30,6 +30,17 @@ has_port() { # Wait until this process of kubectl says that it has the port.
   done
 }
 
+close_ways() {
+  local status
+  set +e
+  cat "$HOME/ways"
+  monitoring_page 'See that it works' 4
+  status=$?
+  wait "$prometheus_way" "$grafana_way"
+  set -e
+  return "$status"
+}
+
 alarm() ( # See that every target is up, every alarm is there and one is in this state.
   since=$(date +%s)
   if [[ $1 == inactive ]]; then
@@ -37,7 +48,7 @@ alarm() ( # See that every target is up, every alarm is there and one is in this
   fi
   helm get manifest "$OBS_RELEASE" --namespace "$OBS_NAMESPACE" > "$HOME/monitoring.yaml"
   monitoring_page 'See that it works' > "$HOME/ways" 2>&1
-  trap 'cat "$HOME/ways"; monitoring_page "See that it works" 4' EXIT
+  trap close_ways EXIT
   has_port 9090 "$prometheus_way"
   has_port 3000 "$grafana_way"
   monitoring_page 'See that it works' 2 | ours monitoring "$HOME/monitoring.yaml" "$1" "$since"
