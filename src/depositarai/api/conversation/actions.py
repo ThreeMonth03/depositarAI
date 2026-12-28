@@ -78,7 +78,7 @@ class ApplyPlan(MessagePiece[PlannerDecision, TurnRequest]):
         self, turn: TurnContext[TurnRequest], value: PlannerDecision
     ):
         turn.stage = "state_application"
-        with observe_stage("Commit"):
+        with observe_stage("Check"):
             result = apply_plan(
                 turn.request, value, turn.retrieval.facets.metadata or {}
             )

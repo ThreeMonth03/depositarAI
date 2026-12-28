@@ -36,7 +36,7 @@ from depositarai.api.retrieval.engine import RetrievalEngine
 from depositarai.api.retrieval.facets import FacetLabels
 from depositarai.api.shared import catalog
 from depositarai.api.shared.config import Settings
-from depositarai.api.shared.stages import STAGE_TRACE_HEADER
+from depositarai.api.shared.stages import STAGE_TRACE_HEADER, capture_stages
 from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.choices import CATALOG_FIELDS
 from depositarai.catalog.coverage import dated_versions
@@ -567,7 +567,9 @@ def test_a_later_withdrawal_during_link_lookup_blocks_the_reply(monkeypatch):
     assert hidden and reply.status == "unavailable" and reply.search is None
 
 
-@pytest.mark.parametrize("outcome", ["withdrawn", "unreadable", "timeout"])
+@pytest.mark.parametrize(
+    "outcome", ["withdrawn", "unreadable", "timeout", "visible"]
+)
 def test_a_withdrawal_during_a_version_lookup_blocks_the_reply(
     monkeypatch, outcome
 ):
@@ -581,15 +583,26 @@ def test_a_withdrawal_during_a_version_lookup_blocks_the_reply(
         return SimpleNamespace(ids=hidden)
 
     async def look_up(request, reply, settings):
-        hidden.add(reply.search.cards[1].dataset_id)
+        if outcome != "visible":
+            hidden.add(reply.search.cards[1].dataset_id)
         if outcome == "timeout":
             raise TimeoutError
         return reply
 
     monkeypatch.setattr(search, "withdrawals", listed)
     monkeypatch.setattr(answer, "version_answer", look_up)
-    reply = asyncio.run(engine.turn(TurnRequest(query="rain"), "test"))
-    assert hidden and reply.status == "unavailable" and reply.search is None
+    with capture_stages(True) as trace:
+        reply = asyncio.run(engine.turn(TurnRequest(query="rain"), "test"))
+    assert trace is not None
+    if outcome == "visible":
+        assert reply.status == "ok" and reply.search is not None
+        assert trace.status["Commit"] == "executed"
+        assert "Commit" in trace.planning
+    else:
+        assert hidden and reply.status == "unavailable"
+        assert reply.search is None and reply.state == SearchState()
+        assert "Commit" not in trace.planning
+        assert trace.status["Commit"] == "skipped"
 
 
 VERSIONS = [

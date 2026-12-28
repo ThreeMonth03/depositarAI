@@ -96,15 +96,6 @@ class ConversationEngine:
                 (turn.started - turn.arrived) * 1000, 3
             )
             reply = await self._run_with_deadline(turn)
-        # Nothing of a search belongs to the answer of an agent.
-        if (
-            self.settings.literal_search
-            or turn.crowded
-            or reply.status == "degraded"
-            or reply.answer
-            or reply.reason == "catalog_count"
-        ):
-            return reply
         return await finish_reply(turn, reply)
 
     async def _claim_turn_or_reserve_plain_search(

@@ -12,7 +12,6 @@ from depositarai.api.conversation.agents.catalog_search import SEARCH_MODELS
 from depositarai.api.conversation.commit import (
     PlannedSearch,
     pack_notices,
-    record_commit,
 )
 from depositarai.api.conversation.context import TurnContext
 from depositarai.api.conversation.flow import MessagePiece
@@ -89,15 +88,13 @@ class Search(MessagePiece[PlannedSearch]):
         turn.stage = "retrieval_pipeline"
         reply = await self._search(turn, value)
         if reply.status == "ok":
-            record_commit(
-                value.plan.action,
-                turn.request.state,
-                reply.state,
-                [*value.omitted, "place"]
-                if reply.search
+            omitted = value.omitted
+            if (
+                reply.search
                 and "condition_filter_unavailable" in reply.search.warnings
-                else value.omitted,
-            )
+            ):
+                omitted = [*omitted, "place"]
+            turn.pending_commit = value.plan.action, omitted
         return "reply", reply
 
     async def _search(self, turn: TurnContext, planned: PlannedSearch):
