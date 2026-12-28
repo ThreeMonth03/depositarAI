@@ -8,6 +8,16 @@ container = false
 [jobs.probe.local]
 command = 'echo local'
 
+[jobs.online]
+command = "python3 -c 'import socket; socket.socket()' && echo connected"
+
+[jobs.offline]
+command = "python3 -c 'import socket; socket.socket()' && echo connected"
+offline = true
+
+[jobs.offline.local]
+command = "python3 -c 'import socket; socket.socket()' && echo connected"
+
 [jobs.packages]
 command = 'echo "$PATH"'
 container = false

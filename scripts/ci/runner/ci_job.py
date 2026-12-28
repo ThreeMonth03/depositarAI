@@ -23,6 +23,7 @@ except ModuleNotFoundError:
     sys.exit("This command needs Python 3.11 or newer as python3.")
 
 MANIFEST = Path("scripts/ci/jobs.toml")
+OFFLINE = (sys.executable, "-B", "-m", "scripts.ci.runner.offline")
 COUNTS_PREFIX = "CI_TEST_COUNTS "
 TEST_RUNNERS = ("pytest", "unittest", "node", "playwright")
 COUNT_FIELDS = ("selected", "executed", "skipped")
@@ -141,6 +142,8 @@ def run(args: argparse.Namespace) -> int:
     use_packages(job)
     print(f"{args.id}: {command}", flush=True)
     argv = ["bash", "-eo", "pipefail", "-c", command]
+    if job.get("offline"):
+        argv = [*OFFLINE, *argv]
     suites = job.get("suites", [])
     if suites or os.environ.get("GITHUB_STEP_SUMMARY"):
         return run_job(argv, suites, args.id)

@@ -169,6 +169,14 @@ def test_job_uses_local_command_when_requested(launcher):
     assert result.stdout == "probe: echo local\nlocal\n"
 
 
+@pytest.mark.parametrize("options", [(), ("--local",)])
+def test_an_offline_check_has_no_network_anywhere(launcher, options):
+    assert launcher("online").stdout.endswith("connected\n")
+    result = launcher(*options, "offline")
+    assert result.returncode == 1
+    assert "PermissionError" in result.stdout + result.stderr
+
+
 @pytest.mark.parametrize(
     ("job", "message"),
     [("unknown", "unknown CI job ID"), ("hosted", "has no command")],

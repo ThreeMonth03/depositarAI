@@ -6,6 +6,7 @@
 # workers is the number of local worker slots that a check needs, if not one.
 # packages names the Python packages of scripts/ci/install/packages.sh that a
 # check needs, if not "checks".
+# offline = true runs the check without a network, here and on GitHub.
 # suites lists the test runs that must report their counts, as runner/suite.
 # A unittest suite is the dotted name of tests that run inside an image.
 
@@ -102,6 +103,7 @@ workflow = "ci"
 job = "k3s-offline"
 step = "Run the tests with networking disabled"
 command = "bash scripts/ci/runner/run-pytest.sh k3s-offline"
+offline = true
 container = false
 
 [jobs.core-api]
@@ -430,6 +432,7 @@ workflow = "ci"
 job = "observability-offline"
 step = "Test the chart and the alert rules with networking disabled"
 command = "bash scripts/ci/runner/run-pytest.sh observability-offline"
+offline = true
 container = false
 
 [jobs.observability-producers]

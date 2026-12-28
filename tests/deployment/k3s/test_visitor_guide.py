@@ -2,44 +2,21 @@
 
 import gzip
 import json
-import os
 import re
 import shlex
 import shutil
-import subprocess
 import sys
-import threading
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from textwrap import dedent
 
 from depositarai.trace.store import TraceStore
+from tests.deployment.guide_examples import OPENING, example, run
 from tests.trace.fixtures import IDENTIFIER, event
 
-GUIDE = Path("docs/guide/operations/visitor-data.md")
-OPENING = GUIDE.with_name("open-to-visitors.md")
 STUBS = Path(__file__).parent / "fixtures/visitor_guide_stubs.sh"
 SESSION = "a" * 64
 BROWSER = "b" * 32
 UPSTREAM = "c" * 32
 IDS = "|".join((SESSION, BROWSER, UPSTREAM))
-
-
-def example(marker, page=GUIDE):
-    for block in page.read_text().split("```")[1::2]:
-        if marker in block:
-            return dedent(block.split("\n", 1)[1])
-    raise AssertionError(marker)
-
-
-def run(script, **env):
-    return subprocess.run(
-        ["bash", "-c", script],
-        env={"PATH": os.environ["PATH"], **env},
-        capture_output=True,
-        text=True,
-        check=False,
-    )
 
 
 def test_both_ids_find_current_and_rotated_source_files(tmp_path):
@@ -152,36 +129,6 @@ def test_the_deletion_of_the_monitoring_can_fail(tmp_path):
     assert shown(look) == deleted
     assert shown(look, qa_volume="") == []
     assert shown(look, access_volume=str(tmp_path / "gone")) == []
-
-
-def test_enough_requests_for_a_refusal_reach_the_listener():
-    asked = []
-
-    class Listener(BaseHTTPRequestHandler):
-        def do_GET(self):
-            asked.append((self.headers["Host"], self.path))
-            self.send_response(200 if len(asked) <= 40 else 429)
-            self.send_header("Content-Length", "0")
-            self.end_headers()
-
-        def log_message(self, *_):
-            pass
-
-    with ThreadingHTTPServer(("127.0.0.1", 0), Listener) as server:
-        threading.Thread(target=server.serve_forever, daemon=True).start()
-        script = example("--parallel").replace(
-            ":18443", f":{server.server_port}"
-        )
-        result = run(
-            f"known=()\n{script}",
-            PUBLIC_ORIGIN="http://search.example.test",
-            TEST_SERVER_CA="/dev/null",
-        )
-        server.shutdown()
-    assert result.returncode == 0, result.stderr
-    assert result.stdout.split() == ["40", "200", "260", "429"]
-    assert len(set(asked)) == 300
-    assert {host for host, _ in asked} == {"search.example.test"}
 
 
 def test_a_gateway_link_missing_from_loki_is_visible_on_the_host(tmp_path):
