@@ -400,7 +400,7 @@ const zhTW = (site: string, siteTitle: string) => ({
     archive: (format: string, declared: string) =>
       `${format} 壓縮檔，目錄標示 ${declared}`,
     conflict: (format: string, declared: string) =>
-      `目錄標示 ${declared}，檔名是 ${format}`,
+      `資料集目錄標示 ${declared}，從連結的副檔名看來是 ${format}`,
     read: (format: string) => `已讀出 ${format} 內容`,
   },
   areaMore: (label: string, count: number) => `${label}，另有 ${count} 處`,

@@ -71,15 +71,17 @@ test("the card names the file and translates only the server's reason", () => {
   });
   expect(formatMatch(card, chinese)?.text).toBe("ZIP 壓縮檔，目錄標示 SHP");
   card.format_match = {
-    name: "table",
+    name: "data.csv",
     reason: "conflict",
     format: "XLSX",
     declared: "CSV",
   };
   expect(formatMatch(card, english)?.text).toBe(
-    "The catalog says CSV, the file name says XLSX",
+    "The catalog says CSV, the link suggests XLSX",
   );
-  expect(formatMatch(card, chinese)?.text).toBe("目錄標示 CSV，檔名是 XLSX");
+  expect(formatMatch(card, chinese)?.text).toBe(
+    "資料集目錄標示 CSV，從連結的副檔名看來是 XLSX",
+  );
   card.format_match = { name: "table", reason: "read", format: "CSV" };
   expect(formatMatch(card, english)?.text).toBe("Read as CSV");
   expect(formatMatch(card, chinese)?.text).toBe("已讀出 CSV 內容");

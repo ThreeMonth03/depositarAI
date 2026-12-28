@@ -70,21 +70,30 @@ SUMMARY_LABELS = {
     "archived_extract": ("摘自檔案內容", "From archived file contents"),
 }
 NO_LICENCE = Text("沒有標示授權", "No licence listed")
-_WEB_LINK = re.compile(
-    r"(?<!\\)(!?)\[([^\[\]\\\n]{0,512})\]\(https?://"
-    r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*"
-    r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?::[0-9]{1,5})?"
-    r'(?:[/?#](?:[^\s()"<>]|\([^\s()"<>]{1,256}\)){0,2048})?'
-    r'(?: "[^"\n]{0,256}")?\)',
-    re.IGNORECASE | re.ASCII,
+# A title can follow an angle-bracketed address. In a bare address keep
+# balanced parentheses together, and never retry a run of ordinary text.
+_DESTINATION = (
+    r"\((?:<[^<>\n]++>(?:[ \t]++[^()\n]++)?"
+    r"|(?:[^()<>\n]++|\([^()\n]*+\))++)\)"
+)
+_MARKDOWN_LINK = re.compile(
+    rf"(?<!\\)(?P<image>!?)\[(?:!\[(?P<alt>[^\[\]\n]*+)\]{_DESTINATION}"
+    rf"|(?P<label>[^\[\]\n]*+))\](?P<target>{_DESTINATION})"
 )
 _STRONG = re.compile(r"(\*\*|__)([^*_]{1,256})\1")
 
 
+# A bare note such as [試辦](未核定) has no sign of an address.
+_ADDRESS = re.compile(r"[/.:#?]\w")
+
+
 def _link_label(match: re.Match[str]) -> str:
-    label = match[2].strip()
+    if not _ADDRESS.search(match["target"]):
+        return match[0]
+    alt = match["alt"]
+    label = (alt if alt is not None else match["label"]).strip()
     if not label:
-        return "" if match[1] else match[0]
+        return " " if match["image"] or alt is not None else match[0]
     if strong := _STRONG.fullmatch(label):
         label = strong[2]
     # Keep neighbouring Latin words and contact details apart.
@@ -100,8 +109,8 @@ def _link_label(match: re.Match[str]) -> str:
 
 
 def link_labels(text: str) -> str:
-    """Keep the labels of complete web links in a reading copy of prose."""
-    return _WEB_LINK.sub(_link_label, text)
+    """Keep the labels of complete Markdown links in a reading copy."""
+    return _MARKDOWN_LINK.sub(_link_label, text)
 
 
 # Scan each scheme or email run from its start. A scheme can begin after
@@ -476,9 +485,11 @@ def first_format_match(
             continue
         if reason := format_reason(entry):
             name = _display_text(
-                file.get("file_name") or file["name"], MAX_RESOURCE_NAME_CHARS
+                file.get("file_name") or file["name"],
+                DISPLAY_STRING_LIMITS["resource_name"],
             )
-            return {"name": citation_text(name), **reason}
+            name = _ellipsize(citation_text(name), MAX_RESOURCE_NAME_CHARS)
+            return {"name": name, **reason}
         break
     return None
 

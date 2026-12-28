@@ -18,6 +18,14 @@ def published(title, notes, **fields):
 
 
 class PublisherTextTests(unittest.TestCase):
+    def test_an_empty_image_keeps_a_following_phone_number_masked(self):
+        notes = "A![](https://example.test/)0912-345-678"
+        self.assertEqual("A", published("River", notes)["description"])
+
+    def test_the_writer_only_sees_the_label_of_a_linked_image(self):
+        notes = "[![地圖](https://example.test/map.png)](/dataset/abc)"
+        self.assertEqual("地圖", published("River", notes)["description"])
+
     def test_contacts_in_and_around_links_stay_out_of_the_description(self):
         url = "https://example.test/map"
         for contact in (

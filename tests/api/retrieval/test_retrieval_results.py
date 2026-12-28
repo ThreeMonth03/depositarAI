@@ -81,13 +81,46 @@ class RetrievalResultTests(unittest.TestCase):
             results.card_snippet(notes),
         )
 
-    def test_only_complete_web_links_lose_their_destinations(self):
+    def test_ordinary_markdown_links_keep_their_labels(self):
+        for address in (
+            "/dataset/abc",
+            "../tables/river.csv",
+            "tables/river.csv",
+            "#section",
+            "?year=2024",
+            "mailto:sample@example.test",
+            "ftp://example.test/log",
+            "<https://example.test/a b>",
+            "https://example.test/log 'Read'",
+            "https://example.test/a b",
+            "https://river_data.test/abc",
+            "https://水質.測試/資料",
+        ):
+            with self.subTest(address=address):
+                notes = f"[欄位表]({address})"
+                self.assertEqual(
+                    {"snippet": "欄位表"}, results.card_snippet(notes)
+                )
+
+    def test_a_linked_image_keeps_only_its_label(self):
+        notes = "[![地圖](map.png)](/dataset/abc)"
+        self.assertEqual({"snippet": "地圖"}, results.card_snippet(notes))
+
+    def test_an_empty_image_separates_words(self):
+        notes = "River![](https://example.test/icon)levels"
+        self.assertEqual(
+            {"snippet": "River levels"}, results.card_snippet(notes)
+        )
+
+    def test_literal_notes_and_incomplete_links_stay_visible(self):
         for text in (
             "[試辦](未核定)",
-            "[x](#section)",
+            "[x](未核定)",
+            "[x](revised)",
+            "[x](https://example.test/a(b)",
+            "[x](<https://example.test/a)",
             "[x](https://)",
             "[x](https://example.test/a",
-            "[x](https://example.test/a b)",
             r"\[x](https://example.test/)",
         ):
             with self.subTest(text=text):

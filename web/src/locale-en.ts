@@ -418,7 +418,7 @@ const en = (site: string, siteTitle: string): Messages => ({
     archive: (format: string, declared: string) =>
       `${format} · the catalog says ${declared}`,
     conflict: (format: string, declared: string) =>
-      `The catalog says ${declared}, the file name says ${format}`,
+      `The catalog says ${declared}, the link suggests ${format}`,
     read: (format: string) => `Read as ${format}`,
   },
   areaMore: (label: string, count: number) => `${label} +${count} more`,
