@@ -1,37 +1,21 @@
 import type { ErrorCode } from "./errors";
 import { ApiError, isRecord, optionalTrace } from "./errors";
 
-// Longer than the proxies wait, so that their answer still arrives.
-export const REQUEST_TIMEOUT_MS = 135_000;
+// Allow five seconds for the outer proxy's 140 s reply to reach the page.
+// Recovery can then check the result while the 150 s lease is still live.
+export const REQUEST_TIMEOUT_MS = 145_000;
 
-function retryAfter(response: Response, error: unknown): number | undefined {
-  const value = response.headers.get("Retry-After");
-  if (value) {
-    const seconds = /^\d+(?:\.\d+)?$/.test(value)
-      ? Number(value)
-      : (Date.parse(value) - Date.now()) / 1000;
-    if (Number.isFinite(seconds) && seconds >= 0) return Math.ceil(seconds);
-  }
-  if (
-    isRecord(error) &&
-    typeof error.retry_after_seconds === "number" &&
-    Number.isSafeInteger(error.retry_after_seconds) &&
-    error.retry_after_seconds >= 0
-  )
-    return error.retry_after_seconds;
-  // A response can contain several APISIX rule counters. Wait for all of the
-  // advertised windows rather than assuming the last header is the rejected one.
-  const resets: number[] = [];
-  response.headers.forEach((entry, name) => {
-    if (
-      /^x-(?:[\w-]+-)?ratelimit-reset$/i.test(name) &&
-      /^\d+(?:\.\d+)?$/.test(entry)
-    ) {
-      const seconds = Number(entry);
-      if (Number.isFinite(seconds)) resets.push(seconds);
-    }
-  });
-  return resets.length ? Math.ceil(Math.max(...resets)) : undefined;
+function httpDate(value: string) {
+  // Date.parse also accepts numbers and other strings that aren't HTTP dates.
+  return /^[a-z]{3,}(?:, | [a-z]{3} )/i.test(value) ? Date.parse(value) : NaN;
+}
+
+function retryAfter(response: Response, value: string, until: number) {
+  const date = httpDate(response.headers.get("Date") ?? "");
+  const seconds = /^\d+(?:\.\d+)?$/.test(value)
+    ? Number(value)
+    : (until - (Number.isFinite(date) ? date : Date.now())) / 1000;
+  return Number.isFinite(seconds) ? Math.max(0, Math.ceil(seconds)) : undefined;
 }
 
 export const currentPage = { Accept: "application/json; depositar-fields=1" };
@@ -39,6 +23,26 @@ export const currentPage = { Accept: "application/json; depositar-fields=1" };
 export function requestId(response: Response) {
   const id = response.headers.get("X-Request-ID") ?? "";
   return /^[a-f0-9]{32}$/.test(id) ? id : undefined;
+}
+
+function requestSignal(timeoutMs: number, signal?: AbortSignal) {
+  const timeout = AbortSignal.timeout(timeoutMs);
+  if (!signal) return timeout;
+  if (typeof AbortSignal.any === "function")
+    return AbortSignal.any([signal, timeout]);
+  if (signal.aborted) return signal;
+  if (timeout.aborted) return timeout;
+
+  // Fetch still needs both signals while the caller reads the body.
+  const controller = new AbortController();
+  function forward(this: AbortSignal) {
+    signal?.removeEventListener("abort", forward);
+    timeout.removeEventListener("abort", forward);
+    controller.abort(this.reason);
+  }
+  signal.addEventListener("abort", forward);
+  timeout.addEventListener("abort", forward);
+  return controller.signal;
 }
 
 export async function fetchApi(
@@ -50,7 +54,6 @@ export async function fetchApi(
   headers?: Record<string, string>,
   signal?: AbortSignal,
 ): Promise<Response> {
-  const timeout = AbortSignal.timeout(timeoutMs);
   const response = await fetch(path, {
     method,
     credentials: "same-origin",
@@ -62,7 +65,7 @@ export async function fetchApi(
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
     ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+    signal: requestSignal(timeoutMs, signal),
   });
   if (!response.ok) {
     const value: unknown = await response.json().catch(() => null);
@@ -70,19 +73,16 @@ export async function fetchApi(
     const code = isRecord(error) ? error.code : undefined;
     const hasErrorCode = typeof code === "string";
     const retryDate = response.headers.get("Retry-After") ?? "";
-    const until =
-      response.status === 503 &&
-      code === "public_entry_maintenance" &&
-      /^[A-Z][a-z]{2}, /.test(retryDate)
-        ? Date.parse(retryDate)
-        : NaN;
+    const until = httpDate(retryDate);
+    const maintenance =
+      response.status === 503 && code === "public_entry_maintenance";
     throw new ApiError(
       response.status,
       hasErrorCode ? (code as ErrorCode) : "unavailable",
-      retryAfter(response, error),
+      retryAfter(response, retryDate, until),
       optionalTrace(value),
       hasErrorCode,
-      Number.isFinite(until) ? until : undefined,
+      maintenance && Number.isFinite(until) ? until : undefined,
       requestId(response),
       response.headers.get("X-Depositar-Turn-Charged") === "1",
     );

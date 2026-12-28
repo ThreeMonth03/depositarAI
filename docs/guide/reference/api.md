@@ -209,6 +209,11 @@ CSV?” adds CSV to the current filters. A preferred place affects only the orde
 A question with its own topic, place and year starts from the whole catalog,
 as does “How many datasets are in the whole catalog?”
 
+With the header `X-Depositar-Turn-Contract: 39`, the reply also has `count_selection`
+if at least one match is certain. To list these datasets, send it back unchanged with the
+current `state` and a `restore` [edit](#conditions), whose `state` is the `scope` of
+`count_selection`.
+
 For water quality rivers, all three words must occur across the title and
 description. Regular singular and plural forms count alike. For “water
 quality” rivers, the quoted phrase must occur in one field, in that order.

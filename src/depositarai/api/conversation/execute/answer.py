@@ -43,7 +43,7 @@ def _with_file_notice(request: TurnRequest, reply: TurnResponse):
     if (
         not request.state.topic
         or isinstance(reply.plan, CatalogTurnPlan)
-        or reply.reason == "unsafe"
+        or reply.reason in {"unsafe", "distress"}
         or cues.requests_code(request.query)
         or not cues.asks_file_contents(request.query)
     ):

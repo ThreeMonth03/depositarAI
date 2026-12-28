@@ -9,7 +9,7 @@ from collections.abc import Collection, Mapping
 from functools import partial
 from typing import Any, Literal, get_args
 
-from depositarai.catalog.formats import extension_format
+from depositarai.catalog.names import one_of
 from depositarai.conditions.predicates import FORMATS as INDEX_FORMATS
 from depositarai.conditions.predicates import FormatName as IndexFormatName
 from depositarai.conditions.predicates import (
@@ -17,11 +17,12 @@ from depositarai.conditions.predicates import (
     _classify_parts,
     _comparison,
     _compile_filters,
-    _declared_format_token,
+    _declared,
     _format_terms,
     _logic,
     checked_bbox,
     format_state,
+    resource_formats,
 )
 from depositarai.conditions.predicates import (
     validate_conditions as _validate_index_conditions,
@@ -121,15 +122,11 @@ REGION_ALIASES = {
 _REGION_NAME_SUFFIX = (
     r"(?:科技)?大[學学]|研究[會会]|科[學学][園园][區区]|[縱纵]谷"
 )
+# 花東 is also the end of 宜花東.
+_EAST = {name for name in REGION_ALIASES if name.startswith(("花東", "花东"))}
 CHINESE_REGIONS = (
-    "(?:"
-    + "|".join(
-        (r"(?<!宜)" if name.startswith(("花東", "花东")) else "")
-        + name
-        + rf"(?!{_REGION_NAME_SUFFIX})"
-        for name in sorted(REGION_ALIASES, key=lambda name: (-len(name), name))
-    )
-    + r")(?:地[區区])?"
+    rf"(?:(?<!宜){one_of(_EAST)}|{one_of(REGION_ALIASES.keys() - _EAST)})"
+    rf"(?!{_REGION_NAME_SUFFIX})(?:地[區区])?"
 )
 
 PLACE_KEY = (
@@ -206,16 +203,11 @@ def supplemental_formats(document: Mapping[str, Any]):
     """Read supplemental formats from verified per-resource evidence."""
     if (evidence := document.get("resource_evidence")) is None:
         declared = document.get("resource_declared_formats") or ()
-        return _ADDED.intersection(map(_declared_format_token, declared))
-    return _ADDED.intersection(
-        value
-        for entry in evidence
-        for value in (
-            None
-            if entry.get("conflict")
-            else _declared_format_token(entry["declared"]),
-            extension_format(entry["extensions"]),
+        return _ADDED.intersection(
+            name for value in declared for name in _declared(value)[0]
         )
+    return _ADDED.intersection(
+        value for entry in evidence for value in resource_formats(entry)[0]
     )
 
 

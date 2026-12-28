@@ -34,7 +34,7 @@ if (($#)); then
     read -ra range <<< "$round $1..$2"
     scan public-text git --log-opts "${range[*]}" .
     added=$(git log -p -U0 --format= "${range[@]}")
-    added=$(grep '^+' <<< "$added" || true)
+    added=$(grep '^+' <<< "$added") || [[ $? == 1 ]] || exit 2
     denied <<< "$added"
   done
   text=$(git log --format=%B "$1..$2")

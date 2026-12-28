@@ -123,10 +123,11 @@ def kept_or(cue: Cue, before: str, after: str) -> Cue:
 def unread(items: Iterable[Item], found: Sequence[Operand | Found]):
     """Read the words of each item once; repeated readings are dropped."""
     fresh = []
+    read = {at for item in found for at in range(*item.span)}
     for item in items:
-        start, end = item.span
-        used = (other.span for other in (*found, *fresh))
-        if not any(start < last and first < end for first, last in used):
+        characters = range(*item.span)
+        if read.isdisjoint(characters):
+            read.update(characters)
             fresh.append(item)
     return fresh
 

@@ -10,6 +10,7 @@ import {
 import { composerReady, searchEnded } from "./ask";
 import {
   advance,
+  conditions,
   fixture,
   reply,
   results,
@@ -31,8 +32,10 @@ async function mockSearch(
       return reply(
         route,
         results({
-          cards: [{ ...sampleCards(1)[0], rank: 1 }],
+          cards: [{ ...sampleCards(1)[0], rank: 1, metadata_modified: "" }],
           relevant_count: null,
+          warnings: [],
+          parsed_conditions: conditions,
         }),
       );
     if (path === "/api/overview") return route.fulfill({ status: 204 });
@@ -148,6 +151,13 @@ async function reachLimit(page: Page, counts: number[]) {
   await page.clock.fastForward(1800_000);
   await expect(warning).toBeVisible();
   await expect(keep).toHaveAttribute("aria-disabled", "true");
+  await expect(keep).toBeFocused();
+  await expect(warning).toContainText("這次搜尋無法再延長");
+  await expect(warning).toContainText("你仍可下載清單");
+  await keep.press("Enter");
+  expect(counts).toEqual([0, 1, 2, 3, 4]);
+  await warning.getByRole("link", { name: "下載清單" }).click();
+  await expect(page.locator(".result-export summary")).toBeFocused();
   await page.clock.fastForward(1000);
   await expect(page.locator(".result-card")).toHaveCount(0);
   await expect(box).toHaveValue("草稿");
@@ -232,7 +242,7 @@ for (const scenario of [
 }
 
 for (const scenario of ["timer", "wake", "hidden", "reset", "expired"]) {
-  test(`one status read after ${scenario} keeps the draft`, async ({
+  test(`one status read after ${scenario} respects New search`, async ({
     page,
   }) => {
     const start = new Date("2026-10-16T12:00:00Z");
@@ -314,7 +324,7 @@ for (const scenario of ["timer", "wake", "hidden", "reset", "expired"]) {
       }).toPass({ intervals: [0] });
       await expect(cards).toHaveCount(1);
     }
-    await expect(box).toHaveValue("更新的草稿");
+    await expect(box).toHaveValue(scenario === "reset" ? "" : "更新的草稿");
     expect(reads).toEqual(["Bearer reading"]);
     expect(posts).toEqual(["POST"]);
   });

@@ -10,6 +10,7 @@ from pydantic import BaseModel, ValidationError
 
 from depositarai.api.conversation.context import TurnContext
 from depositarai.api.conversation.wire.agent_settings import field_faults
+from depositarai.api.shared.backend_contract import parent_deadline
 from depositarai.extension import (
     Form,
     List,
@@ -23,6 +24,7 @@ from depositarai.http_server.request_audit import log_diagnostic
 
 from .catalog_search import CatalogSearch
 from .load import Extensions
+from .remote_tool import RemoteTool
 
 _Input = TypeVar("_Input", bound=Form)
 
@@ -51,8 +53,9 @@ async def use_tool(
                 )
             result = as_data(found, size)
         else:
+            end = min(parent_deadline.get(), started + tool.seconds)
             found, result = await tool.threads.run(
-                _run_tool, tool.code, given, size, seconds=tool.seconds
+                _run_tool, tool.code, given, size, end, seconds=tool.seconds
             )
         if isinstance(found, Text | Table | List):
             shown = found
@@ -78,14 +81,18 @@ async def use_tool(
     return Step(tool=name, input=given, result=result, error=error), shown
 
 
-def _run_tool(code: Tool, given: dict[str, Any], size: int):
+def _run_tool(code: Tool, given: dict[str, Any], size: int, end: float):
     """Run all code of the operator, in a thread that nobody else needs.
 
     The fields of a form can have checks of the operator, and a huge result
     takes time, too.
     """
     try:
-        found = code.run(_input(code.Input, given))
+        request = _input(code.Input, given)
+        if isinstance(code, RemoteTool):
+            found = code.run(request, deadline=end)
+        else:
+            found = code.run(request)
     except ToolError as error:
         raise ToolError(str(error)) from None
     for kind in (Text, Table, List):

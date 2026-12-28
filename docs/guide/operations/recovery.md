@@ -28,7 +28,7 @@ the refresh works](../operations.md#what-runs-when):
    are done.
 4. [Save what is running](#see-what-is-running), and wait two and a half minutes. A search that has
    already started can take two minutes.
-5. Turn off the timer of the refresh:
+5. Note whether the timer of the refresh is on, and turn it off. Without a refresh, skip this step:
 
     ```sh
     as_refresh systemctl --user disable --now depositarai-k3s-refresh.timer
@@ -46,8 +46,8 @@ the refresh works](../operations.md#what-runs-when):
 
     If this ends at once, another program has the lock. Usually it is the hourly check, which starts
     at five past and can take 21 minutes. Wait for it, and never delete a file to get around it. A
-    release and the commands `k3s-refresh` and `withdrawals` take this lock themselves, so let go
-    of it before you run one of them.
+    release, `install` and the commands `k3s-refresh` and `withdrawals` take this lock themselves,
+    so let go of it before you run one of them.
 
 ### When you are done
 
@@ -90,18 +90,23 @@ serving_api() {
       <<<"$service") &&
     jq --sort-keys '.metadata.uid, .spec.selector' <<<"$service" &&
     kubectl --namespace "$SITE_NAMESPACE" get pods --selector "$labels" --output json |
-    jq --sort-keys '.items[].metadata | select(.deletionTimestamp == null)
-      | .labels | del(.["pod-template-hash"])'
+    jq -e --sort-keys '[.items[] | select(.metadata.deletionTimestamp == null)
+      | select(any(.status.conditions[]?; .type == "Ready" and .status == "True"))]
+      | select(length == 1) | .[0].metadata.labels | del(.["pod-template-hash"])'
 }
-SAVED_API=$(mktemp)
-serving_api | tee "$SAVED_API"
+SAVED_API=$(mktemp) &&
+  (set -o pipefail; serving_api | tee "$SAVED_API") &&
+  test -s "$SAVED_API" || { unset SAVED_API; false; }
 ```
 
-It prints the ID of the Service, its whole selector, and the labels of each Pod that it leads to.
-After the repair, compare it in the same shell:
+It prints the ID of the Service, its whole selector, and the labels of the Pod that is ready. If
+there is none or more than one, for example during a release, it fails and saves nothing. After
+the repair, compare it in the same shell:
 
 ```bash
-serving_api | diff "$SAVED_API" - && echo "The same API gets the searches."
+test -s "${SAVED_API:-}" &&
+  (set -o pipefail; serving_api | diff "$SAVED_API" -) &&
+  echo "The same API gets the searches."
 ```
 
 **Stop if** the last line is missing. Only if you moved the searches to another slot on purpose, the
@@ -116,15 +121,18 @@ soon as you see that it was off.** Leave it on until the first five of these are
 1. [What is too old is deleted](visitor-data.md#after-a-time-offline). This comes first, because old
    data must not be used or collected again.
 2. The node is `Ready`, and all Pods are `Running` with two equal numbers.
-3. The claims of the index and of both Redis stores have the same volumes as before.
+3. The claims of the index and of both Redis stores have the same volumes as before. This shows them:
+   `kubectl --namespace "$SITE_NAMESPACE" get pvc`
 4. The record of the refresh has no `pending` slot. It has one if the machine went down during a
    refresh. Then [finish this refresh](#finish-an-interrupted-refresh), or the next check fails.
+   Leave the page on, and come back here for step 5.
 5. Compare [`site`](../operations.md) with the last good version. The [check of the
    refresh](nightly-refresh.md#check-it-without-running-it) passes.
 6. Take the page off, and search at once. If there are no results, show it again. [The
    check](alarms.md#read-both-checks) of the machine in front must say `ok`.
 
-If you had turned off the timer of the refresh, turn it on now.
+If you had turned off the timer of the refresh, turn it on now. If you took the site lease, give it
+back with `exec 8<&-`.
 
 ## Finish an interrupted refresh
 
@@ -161,9 +169,13 @@ you go back:
 as_refresh python3 -I -B scripts/depositarai.py k3s-refresh "$REFRESH_CONFIG" --rollback
 ```
 
-It moves the searches back to the old catalog and checks that it answers. **If it prints
-`rolled_back`,** [finish the repair](#when-you-are-done). If not, read `stage` and `exception`,
-repair the cause, and run it again.
+It moves the searches back to the old catalog and checks that it answers. If it doesn't print
+`rolled_back`, read `stage` and `exception`, repair the cause, and run it again. **After
+`rolled_back`,** there are two ways to go on:
+
+- **The machine has restarted:** leave the page on, and go on with step 5 of [After a restart of the
+  machine](#after-a-restart-of-the-machine).
+- **Otherwise,** [finish the repair](#when-you-are-done).
 
 ## The record is lost or old
 
@@ -319,6 +331,8 @@ labels, read-only user ConfigMap and volume assignments with them.
 
 Copy `refresh.json` after every night and after every refresh command you run by hand.
 Even a failed switch can leave a new mark when the site goes back to the same catalog.
+Keep `refresh-settings.json` with the copy, and the [list of
+withdrawals](withdraw-a-dataset.md#prepare-the-list).
 
 ## The index is gone or damaged
 
@@ -340,18 +354,20 @@ This makes the whole site again in a new folder. You need your backup and time f
    a new folder. The names are those that `install` gives. If yours differ, write your own:
 
     ```sh
-    helm uninstall "$HELM_RELEASE" --namespace "$SITE_NAMESPACE"
-    kubectl --namespace "$SITE_NAMESPACE" delete deployments,pods --all
+    helm uninstall "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" --ignore-not-found &&
+    kubectl --namespace "$SITE_NAMESPACE" delete deployments,pods --all &&
     kubectl --namespace "$SITE_NAMESPACE" delete pvc --ignore-not-found \
       models catalog cache dictionary \
-      data-{index-opensearch-search,sessions-session-redis,quota-quota-redis}-0
+      data-{index-opensearch-search,sessions-session-redis,quota-quota-redis}-0 &&
     kubectl delete persistentvolume --ignore-not-found \
-      "$SITE_NAMESPACE"-{models,catalog,cache,dictionary,index,sessions,quota}
-    kubectl label namespace "$SITE_NAMESPACE" depositarai-folder-
-    sudo install -d -m 0700 -o "$(id -un)" -g "$(id -gn)" /srv/depositarai-new
+      "$SITE_NAMESPACE"-{models,catalog,cache,dictionary,index,sessions,quota} &&
+    existing=$(kubectl get namespace "$SITE_NAMESPACE" --ignore-not-found -o name) &&
+    { test -z "$existing" || kubectl label namespace "$SITE_NAMESPACE" depositarai-folder-; } &&
+    sudo install -d -m 0700 -o "$(id -un)" -g "$(id -gn)" /srv/depositarai-new &&
     printf new | install -m 0600 /dev/stdin /srv/depositarai-new/mark
     ```
 
+    If a command fails, the ones after it don't run. Repair the cause, and run all of them again.
     The Secrets of the old site stay in the namespace. The last line lets the new folder take it
     over nevertheless. If `cache_claim` in the [settings of the
     refresh](nightly-refresh.md#the-settings) isn't `cache`, delete this claim and its volume too.
@@ -361,7 +377,10 @@ This makes the whole site again in a new folder. You need your backup and time f
    files](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/models/README.md) into the
    folder `models` in it.
 4. [Set the names](install.md#set-the-names) with the new folder, and [start the
-   installation](install.md#start-the-installation).
+   installation](install.md#start-the-installation). A new cluster has no Secrets, so first [store
+   the model key](install.md#store-the-key) again, and take the public entry out of the settings.
+   After the installation, [turn the entry on](open-to-visitors.md#turn-on-the-entry) as for a new
+   site.
 5. The refresh runs again, now as your account and in the new folder. If another account ran it
    before, its timers must stay off.
 6. Take the datasets of your list [out of the search](withdraw-a-dataset.md) again.

@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import { expect as baseExpect, test } from "@playwright/test";
 
+import site from "../src/generated/site";
 import {
   activeAlert,
   newSession,
@@ -17,11 +18,13 @@ const notices = {
   "zh-TW": {
     text: "頁面沒有完整載入，可能是同時連線的人太多。",
     button: "重新載入",
+    catalog: "前往原始的資料集目錄",
     needsScript: "這個網站需要 JavaScript，請在瀏覽器開啟後重新載入。",
   },
   en: {
     text: "The page didn't load completely. There may be too many visitors right now.",
     button: "Reload",
+    catalog: "Go to the original catalog",
     needsScript:
       "This site needs JavaScript. Turn it on in your browser, then reload the page.",
   },
@@ -123,7 +126,8 @@ for (const running of [false, true])
       await expect(page.locator(".search-progress")).toBeVisible();
     } else await input.fill("河川水質");
     await page.clock.runFor(latestReloadMs);
-    await expect(page.locator(".start-notice").getByRole("link")).toBeVisible();
+    const notice = page.locator(".start-notice");
+    await expect(notice.getByRole("link", { name: "重新載入" })).toBeVisible();
     expect(seen).toEqual({ loads: 1, refused: 1 });
     if (running) await expect(page.locator(".search-progress")).toBeVisible();
     else await expect(input).toHaveValue("河川水質");
@@ -143,8 +147,12 @@ async function expectBilingualNotice(page: Page) {
   await page.evaluate(() =>
     document.getAnimations().forEach((animation) => animation.finish()),
   );
-  for (const locale of locales)
+  for (const locale of locales) {
     await expect(notice.getByText(notices[locale].text)).toBeVisible();
+    const link = notice.getByRole("link", { name: notices[locale].catalog });
+    await expect(link).toBeVisible();
+    await expect(link).toHaveAttribute("href", site.address);
+  }
 }
 
 test("the notice appears if no file arrives at all", async ({ page }) => {

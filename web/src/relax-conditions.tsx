@@ -94,11 +94,13 @@ function Rephrase({
   onRelax,
   disabled,
   showHint,
+  editOmissions,
   children,
 }: {
   onRelax?: (edited?: string) => void;
   disabled?: boolean;
   showHint: boolean;
+  editOmissions?: string[];
   children: ReactNode;
 }) {
   const m = useMessages();
@@ -106,6 +108,9 @@ function Rephrase({
   return (
     <div className="relax-conditions" role="group" aria-label={m.editQuery}>
       {showHint && <p>{m.rephraseHint}</p>}
+      {editOmissions?.length && (
+        <p>{m.linkOmissions(editOmissions.join(m.listSeparator))}</p>
+      )}
       {children}
       <button
         className="condition-action"
@@ -154,6 +159,7 @@ export function RelaxConditions({
   disabled,
   onEdit,
   onRelax,
+  editOmissions,
   unquotedQuestion,
 }: {
   choices: Choice[];
@@ -163,6 +169,7 @@ export function RelaxConditions({
   disabled?: boolean;
   onEdit?: SubmitEdit;
   onRelax?: (edited?: string) => void;
+  editOmissions?: string[];
   unquotedQuestion?: string;
 }) {
   const m = useMessages();
@@ -174,7 +181,11 @@ export function RelaxConditions({
     <RemoveQuotes question={unquotedQuestion} {...{ disabled, onRelax }} />
   );
   if (!choices.length && !topicOnly)
-    return <Rephrase {...{ onRelax, disabled, showHint }}>{unquote}</Rephrase>;
+    return (
+      <Rephrase {...{ onRelax, disabled, showHint, editOmissions }}>
+        {unquote}
+      </Rephrase>
+    );
   return (
     <div className="relax-conditions" role="group" aria-label={m.relaxFilters}>
       {showHint && <p>{m.relaxHint}</p>}

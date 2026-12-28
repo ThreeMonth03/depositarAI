@@ -46,13 +46,8 @@ _UNRESOLVED_FORMATS = frozenset(
 )
 
 
-def _declared_format_token(value: str) -> str:
-    token = value.strip().upper().removeprefix(".")
-    return canonical_format(value) or token
-
-
-def _declared(value: str):
-    """Map one CKAN-declared format to (allowed name or None, proves format).
+def _declared(value: str) -> tuple[set[str], bool]:
+    """Map a CKAN declaration to (format names, proves format).
 
     A declaration proves its resource's format only when it is one clear
     token or a whitelisted alias. Lists, compressed pairs and link markers stay
@@ -60,15 +55,14 @@ def _declared(value: str):
     """
     if not isinstance(value, str):
         raise ValueError("declared format must be text")
-    token = _declared_format_token(value)
-    if token == "GEOTIFF":
-        token = "TIFF"
-    if token in FORMATS:
-        return token, True
+    canonical = canonical_format(value)
+    token = canonical or value.strip().upper().removeprefix(".")
     proves = bool(_FORMAT_TOKEN.fullmatch(token)) and (
         token not in _UNRESOLVED_FORMATS
     )
-    return None, proves
+    if token == "GEOTIFF":
+        return {"GEOTIFF", "TIFF"}, True
+    return ({token} if canonical or proves else set()), proves
 
 
 def date_bounds(value: str | None):
@@ -283,11 +277,11 @@ def resource_formats(entry: Mapping[str, Any]):
     A corroborated conflict removes the declaration as positive evidence.
     Container and content evidence remain independent.
     """
-    name, proves = _declared(entry["declared"])
+    names, proves = _declared(entry["declared"])
     extension = extension_format(entry["extensions"])
     if entry.get("conflict"):
-        name = None
-    names = {name, extension, entry["content"]} - {None}
+        names.clear()
+    names.update({extension, entry["content"]} - {None})
     resolved = (
         proves
         or extension is not None
@@ -302,7 +296,11 @@ def _project_formats(document: Mapping[str, Any]):
     evidence = _resource_evidence(document)
     if evidence is None:
         # Older captures keep only the merged set: presence, never absence.
-        formats = {_declared(f)[0] for f in document["resource_formats"]}
+        formats = {
+            name
+            for value in document["resource_formats"]
+            for name in _declared(value)[0]
+        }
         result = {
             "formats_complete": False,
             "extensions": [],

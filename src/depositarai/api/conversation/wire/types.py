@@ -150,6 +150,17 @@ class SearchState(CatalogConditions):
         return checked_query(value) if value else value
 
 
+class CountSelection(StrictModel):
+    """The resolved criteria of a count, without its old total or rows."""
+
+    scope: SearchState
+    forms: list[str]
+    reference: bool
+    quoted: list[str]
+    basis: str
+    lang: Annotated[int, Field(ge=0, le=1)]
+
+
 class ConditionChanges(StrictModel):
     """What a message did to the conditions, as states without a topic."""
 

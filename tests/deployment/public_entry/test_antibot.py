@@ -236,6 +236,12 @@ class AntibotTests(unittest.TestCase):
             found = re.match(pattern.encode(), name.encode(), re.DOTALL)
             self.assertEqual(len(found[1]) if found else 0, kept)
 
+    def test_upload_timeout_keeps_its_status(self):
+        errors = self.plan()["assets"]["antibot-errors.conf"]
+        directives = set(map(str.strip, errors.splitlines()))
+        self.assertIn("error_page 408 = @request_timeout;", directives)
+        self.assertIn("error_page 429 = @rate_limited;", directives)
+
     def test_local_rate_limit_keeps_server_response_headers(self):
         nginx = self.plan()["assets"]["antibot-nginx.conf"]
         self.assertIn(
@@ -245,6 +251,8 @@ class AntibotTests(unittest.TestCase):
             "\n        }", 1
         )[0]
         self.assertIn("set $entry_retry_after 5;", block)
+        self.assertIn('"503:" 60;', nginx)
+        self.assertEqual(nginx.count("add_header Retry-After "), 1)
         self.assertIn('"retry_after_seconds":$entry_retry_after', block)
         self.assertNotIn("add_header", block)
 

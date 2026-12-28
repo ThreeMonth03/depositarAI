@@ -195,7 +195,6 @@ function _M.handler(options)
             set_header(ctx, "X-Depositar-" .. name .. "-Period", math.floor(now / seconds))
             set_header(ctx, "X-Depositar-" .. name .. "-TTL", seconds - (now % seconds))
         end
-        if options.redirect then ngx.header["Location"] = "/"; return 302 end
     end
 end
 

@@ -204,8 +204,9 @@ _ENGLISH_MONTH_DATE = re.compile(
     rf"(?P<month>{_MONTH_WORD})\s+(?P<year>{_MONTH_YEAR})", re.I
 )
 _ENGLISH_DAY_DATE = re.compile(
-    rf"(?<![\w/-])(?P<day>[0-9]{{1,2}})\s+"
-    rf"(?P<month>{_MONTH_WORD})\s+(?P<year>{_MONTH_YEAR})",
+    rf"(?<![\w/-])(?:(?P<day>[0-9]{{1,2}})\s+(?P<month>{_MONTH_WORD})"
+    rf"|(?P<leading>{_MONTH_WORD})\s+(?P<last_day>[0-9]{{1,2}}),?)"
+    rf"\s+(?P<year>{_MONTH_YEAR})",
     re.I,
 )
 _ENGLISH_YEAR_ENDPOINT = rf"(?<![\w/-]){_MONTH_YEAR}(?![\w/-])"
@@ -230,12 +231,19 @@ def _english_month_value(month: str, year: str):
     return f"{year}-{_ENGLISH_MONTHS[month.lower()]:02d}"
 
 
+def _english_day_value(match: re.Match[str]):
+    month = _english_month_value(
+        match["month"] or match["leading"], match["year"]
+    )
+    day = match["day"] or match["last_day"]
+    return f"{month}-{int(day):02d}"
+
+
 def english_date_mentions(query: str):
     """Read English month/day dates without replacing their written spans."""
     used = []
     for match in _ENGLISH_DAY_DATE.finditer(query):
-        value = _english_month_value(match["month"], match["year"])
-        yield match.span(), f"{value}-{int(match['day']):02d}"
+        yield match.span(), _english_day_value(match)
         used.append(match.span())
     for match in _ENGLISH_MONTH_RANGE.finditer(query):
         yield from _english_range_mentions(match, used)
@@ -278,8 +286,7 @@ def english_month_text(query: str) -> tuple[str, tuple[str, str] | None]:
     )
     if days := list(_ENGLISH_DAY_DATE.finditer(unquoted)):
         for match in reversed(days):
-            month = _english_month_value(match["month"], match["year"])
-            literal = f"{month}-{int(match['day']):02d}"
+            literal = _english_day_value(match)
             query = query[: match.start()] + literal + query[match.end() :]
         return english_month_text(query)
     edits, ranges = [], []

@@ -212,7 +212,9 @@ _CODE_REQUEST = re.compile(
     rf"^(?:那(?:麼|么)?\s*)?(?:{_CODE_POLITENESS})*"
     rf"(?:(?:用|使用)\s*[\w#+.]+\s*(?:{_CODE_POLITENESS})*)?"
     r"[寫写](?:出|個|个|一[段個个份支])?\s*"
-    r"(?:[a-z][\w#+.]*\s*){0,2}(?:程式(?:[碼码])?|代[碼码]|[腳脚]本)"
+    # Two names have a space between them, so a long word has one reading.
+    r"(?:[a-z][\w#+.]*+\s+)?(?:[a-z][\w#+.]*\s*)?"
+    r"(?:程式(?:[碼码])?|代[碼码]|[腳脚]本)"
     r"|^(?:please\s+)?(?:use\s+[\w#+.]+\s+to\s+)?write\s+"
     r"(?:me\s+)?(?:an?\s+)?"
     r"(?:[a-z]+\s+){0,2}(?:code|script|program)\b",
@@ -354,7 +356,7 @@ _CLAUSE = re.compile(r"[^,.;!?。]+")
 _SEARCH_VERB = r"(?:找|搜尋|搜索|查詢|查询)"
 _RECENT_ZH = r"最近(?![鄰邻])|近期"
 _LATEST_ZH = r"最新(?![穎颖])"
-_LATEST_EN = r"latest|most\s+recent"
+_LATEST_EN = r"latest|newest|most\s+recent"
 _BARE_RECENCY = re.compile(rf"{_RECENT_ZH}|(?a:\brecent(?:ly)?\b)", re.I)
 _LATEST = re.compile(rf"{_LATEST_ZH}|(?a:\b(?:{_LATEST_EN})\b)", re.I)
 _VERSION_WORD = r"(?:版(?:本)?|snapshot|version|release)"

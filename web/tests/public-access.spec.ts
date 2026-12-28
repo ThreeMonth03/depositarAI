@@ -926,9 +926,7 @@ test("malformed access never enables search", async ({ page }) => {
   await expect(page.getByRole("button", { name: "送出搜尋" })).toBeDisabled();
 });
 
-test("multiple reset headers are treated as hints and never trigger automatic retries", async ({
-  page,
-}) => {
+test("a quota refusal uses only Retry-After", async ({ page }) => {
   let sessions = 0;
   await page.route("**/api/**", (route) => {
     const path = new URL(route.request().url()).pathname;
@@ -937,10 +935,12 @@ test("multiple reset headers are treated as hints and never trigger automatic re
     return route.fulfill({
       status: 429,
       headers: {
-        "X-Guest-RateLimit-Reset": "20",
-        "X-Global-RateLimit-Reset": "120",
+        "Retry-After": "120",
+        "X-Global-RateLimit-Reset": "600",
       },
-      json: { error: { code: "rate_limited" } },
+      json: {
+        error: { code: "global_quota_exceeded", retry_after_seconds: 20 },
+      },
     });
   });
   await page.goto("/");
@@ -949,32 +949,21 @@ test("multiple reset headers are treated as hints and never trigger automatic re
   expect(sessions).toBe(1);
 });
 
-for (const [retryAfter, hint] of [
-  [120, "約 2 分鐘後再試"],
-  [-1, "約 10 分鐘後再試"],
-  ["120", "約 10 分鐘後再試"],
-] as const)
-  test(`quota retry hint validates structured retry_after_seconds ${JSON.stringify(retryAfter)}`, async ({
-    page,
-  }) => {
-    let sessions = 0;
-    await page.route("**/api/**", (route) => {
-      if (new URL(route.request().url()).pathname === "/api/access")
-        return route.fulfill({ json: anonymousAccess });
-      sessions++;
-      return route.fulfill({
-        status: 429,
-        headers: { "X-Global-RateLimit-Reset": "600" },
-        json: {
-          error: {
-            code: "global_quota_exceeded",
-            retry_after_seconds: retryAfter,
-          },
-        },
-      });
+test("an old gateway without Retry-After gives a short wait", async ({
+  page,
+}) => {
+  await page.route("**/api/**", (route) => {
+    if (new URL(route.request().url()).pathname === "/api/access")
+      return route.fulfill({ json: anonymousAccess });
+    return route.fulfill({
+      status: 429,
+      headers: { "X-Global-RateLimit-Reset": "600" },
+      json: {
+        error: { code: "global_quota_exceeded", retry_after_seconds: 120 },
+      },
     });
-    await page.goto("/");
-    await submitRivers(page);
-    await expect(activeAlert(page)).toContainText(hint);
-    expect(sessions).toBe(1);
   });
+  await page.goto("/");
+  await submitRivers(page);
+  await expect(activeAlert(page)).toContainText("約 2 秒後再試");
+});

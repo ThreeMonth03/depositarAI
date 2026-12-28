@@ -32,7 +32,7 @@
 {{- $peers = dict }}
 {{- end }}
 {{- /* Keep the installed policy names. Both apply to the site namespace.
-       The model check in install/network.py copies shadow-dns. */}}
+       The model check copies the default deny and DNS rules. */}}
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:

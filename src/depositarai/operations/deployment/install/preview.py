@@ -157,14 +157,13 @@ def _disk(values: Mapping[str, Any]):
         lines.append("The site folder could not be measured.")
     else:
         lines.append(f"The site disk has {available / 10**9:.2f} GB free.")
-    images = os.environ.get("K3S_IMAGE_STORE", "/var/lib/rancher/k3s")
     command = [
         sys.executable,
         "-I",
         "-B",
         inputs.ROOT / "scripts/operations/image-filesystem.py",
         "preview",
-        images,
+        inputs.image_store(),
     ]
     result = subprocess.run(
         command, capture_output=True, check=True, timeout=10

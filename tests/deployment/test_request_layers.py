@@ -189,6 +189,76 @@ def test_route_labels():
     assert set(allowed.split("|")) == expected
 
 
+def test_entry_hides_shared_counters_even_on_local_gateway_errors():
+    entry = servers()["entry"]
+    for scope in ("Global", "Network"):
+        directive = f"proxy_hide_header X-{scope}-RateLimit-Remaining;"
+        assert directive in map(str.strip, entry.splitlines())
+
+
+def test_front_rate_limit_returns_the_wait_in_json():
+    front = servers()["office"]
+    assert "error_page 429 = @rate_limited;" in map(
+        str.strip, front.splitlines()
+    )
+    handler = front.split("location @rate_limited {", 1)[1]
+    body = handler.split("return 429 '", 1)[1].split("'")[0]
+    delays = nginx_map(
+        front, '"$status:$upstream_http_retry_after"', "vm_retry_after"
+    )
+    delay = mapped(delays, "429:")
+    assert json.loads(body.replace("$vm_retry_after", delay))["error"] == {
+        "code": "rate_limited",
+        "retry_after_seconds": int(delay),
+    }
+    assert mapped(delays, "429:30") == '""'
+    assert "proxy_intercept_errors off;" in front
+
+
+def test_upload_refusals_keep_their_status_and_code():
+    configs = servers()
+    errors = read("deploy/config/public-entry/antibot/errors.conf")
+    for name in ("office", "origin", "entry"):
+        text = configs[name].replace(
+            "include /etc/nginx/antibot-errors.conf;", errors
+        )
+        for status, code in ((413, "body_limit"), (408, "request_timeout")):
+            directive = f"error_page {status} = @{code};"
+            assert directive in map(str.strip, text.splitlines()), name
+            handler = text.split(f"location @{code} {{", 1)[1]
+            body = handler.split(f"return {status} '", 1)[1].split("'")[0]
+            assert json.loads(body) == {"error": {"code": code}}
+            assert not re.search(rf"error_page [\d ]*\b{status} \d", text)
+
+
+def test_gateway_reports_a_lost_upstream_at_both_listeners():
+    nginx = json.loads(servers()["gateway"])["nginx_config"]
+    tls_server = nginx["http_configuration_snippet"].split("listen ", 2)[2]
+    for server in (nginx["http_server_configuration_snippet"], tls_server):
+        for status, code in ((502, "bad_gateway"), (504, "gateway_timeout")):
+            assert f"error_page {status} = @{code};" in server
+            handler = server.split(f"location @{code} {{", 1)[1]
+            assert "default_type application/json;" in handler
+            body = handler.split(f"return {status} '", 1)[1].split("'")[0]
+            assert json.loads(body) == {"error": {"code": code}}
+        assert "proxy_intercept_errors on;" not in server
+
+
+def test_native_failure_is_json_for_auth_and_the_main_request():
+    website = servers()["website"]
+    assert "error_page 500 502 = @public_auth_failed;" in website
+    handler = website.split("location @public_auth_failed {", 1)[1]
+    assert "auth_request off;" in handler
+    assert "default_type application/json;" in handler.split("if (", 1)[0]
+    body = handler.split("return 502 '", 1)[1].split("'")[0]
+    assert json.loads(body) == {"error": {"code": "bad_gateway"}}
+    assert "error_page 504 = @gateway_timeout;" in website
+    timeout = website.split("location @gateway_timeout {", 1)[1]
+    assert "auth_request off;" in timeout
+    body = timeout.split("return 504 '", 1)[1].split("'")[0]
+    assert json.loads(body) == {"error": {"code": "gateway_timeout"}}
+
+
 def test_body_limits():
     configs = servers()
     gateway = json.loads(configs["gateway"])["nginx_config"]
@@ -303,7 +373,7 @@ class TimeoutTests(unittest.TestCase):
             name: values(PROXY_READ, text) for name, text in servers().items()
         }
         for inner, outer in pairwise(waits.values()):
-            self.assertLessEqual(max(inner), min(outer))
+            self.assertLess(max(inner), min(outer))
         browser = values(
             r"REQUEST_TIMEOUT_MS = (\d+)_000", read("web/src/api/http.ts")
         )
@@ -316,7 +386,7 @@ class TimeoutTests(unittest.TestCase):
         )
         # The office only passes on what the entry answers in time.
         entry = max(waits["entry"])
-        self.assert_ordered(entry, *browser, TURN_LEASE_SECONDS)
+        self.assert_ordered(max(waits["office"]), *browser, TURN_LEASE_SECONDS)
         self.assertLessEqual(
             entry,
             *values(r"worker_shutdown_timeout (\d+)s;", servers()["website"]),

@@ -24,8 +24,8 @@ LOOPBACK = "127.0.0.1"
 DNS_LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\Z")
 FINGERPRINT = re.compile(r"[0-9a-f]{64}\Z")
 ORIGIN_SETTINGS = b"# origin settings "
-# The native BFF accepts 32 concurrent connections. Its gateway and the HTTP
-# entry wait up to 130 seconds for an upstream response.
+# The native BFF accepts 32 concurrent connections. The HTTP entry waits
+# up to 130 seconds for an upstream response.
 GATEWAY_CONNECTIONS = 32
 GATEWAY_READ_SECONDS = 130
 # The 512 MiB edge limit budgets 96 KiB per connection and leaves 128 MiB
@@ -299,7 +299,7 @@ def render_origin(
             public_authority(public_origin),
             "$origin_client_address",
             str(PORT),
-            ConnectionBudget(peer=None, total=48),
+            ConnectionBudget(peer=None, total=48, upstream_read=135),
             VM_SOURCE=ipv4(vm_address) + "/32",
             APPROVED_FINGERPRINTS="\n        ".join(
                 f'"{value}" 1;' for value in fingerprints

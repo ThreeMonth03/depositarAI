@@ -170,7 +170,7 @@ function headingLabel(source: SearchMessage, m: Messages) {
 
 type Actions = {
   disabled: boolean;
-  fillQuery: (text: string, phrase?: string) => void;
+  fillQuery: (text: string, exact?: boolean, phrase?: string) => void;
   searchInstead: (text: string) => Promise<boolean>;
   searchAnyway: (text: string, token: string) => Promise<boolean>;
 };
@@ -340,6 +340,7 @@ type TranscriptProps = Actions & {
   turns: ReturnType<typeof selectTurns>;
   setOpenResults: Dispatch<SetStateAction<Set<string>>>;
   versions: number[];
+  canOpenCount: boolean;
   progress: ReactNode;
   phase: string;
   helpReply?: SearchMessage;
@@ -358,6 +359,7 @@ export function Transcript({
   turns,
   setOpenResults,
   versions,
+  canOpenCount,
   progress,
   phase,
   helpReply,
@@ -395,7 +397,7 @@ export function Transcript({
   function currentResults(source: SearchMessage, view: ResultView) {
     const tools = conditionTurn?.conditionEditor;
     const state = conditionTurn?.result?.state;
-    const question = source.question ?? view.result.state.topic;
+    const question = view.editQuestion;
 
     return (
       <Results
@@ -413,8 +415,11 @@ export function Transcript({
         onRelax={
           question
             ? (edited) => {
-                const phrase = edited && view.sections.missingPhrase;
-                fillQuery(edited ?? question, phrase);
+                fillQuery(
+                  edited ?? question,
+                  source.editedFilters || !!edited,
+                  edited && view.sections.missingPhrase,
+                );
               }
             : undefined
         }
@@ -438,10 +443,28 @@ export function Transcript({
     );
   }
 
+  function countAction(source: SearchMessage) {
+    const version = source.result?.count_version;
+    if (!canOpenCount || !version) return null;
+    if (source !== latest || source.superseded) return null;
+    return (
+      <button
+        type="button"
+        className="show-more-results"
+        disabled={disabled}
+        onClick={() =>
+          void editConditions({ op: "restore", version }, (t) => t.openCount)
+        }
+      >
+        {m.openCountButton}
+      </button>
+    );
+  }
+
   function resultsFor(source: SearchMessage) {
     const view = results.get(source.id);
     if (view?.current) return currentResults(source, view);
-    if (source.result?.catalog_count) return null;
+    if (source.result?.catalog_count) return countAction(source);
     if (!view && !source.savedSearch) return <AnswerFeedback />;
     const available = goesBack(source);
     if (!available && view?.replaced) return <AnswerFeedback />;

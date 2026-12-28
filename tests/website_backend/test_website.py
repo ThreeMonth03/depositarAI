@@ -80,7 +80,7 @@ from depositarai.serialization import compact_json
 from depositarai.website_backend import site_notice
 from depositarai.website_backend import upstream as api
 from depositarai.website_backend.app import create_app
-from depositarai.website_backend.boundary import WebBoundary
+from depositarai.website_backend.boundary import WebBoundary, problem
 from depositarai.website_backend.identity import EdgeIdentity
 from depositarai.website_backend.interactions import (
     CardInteraction,
@@ -3148,6 +3148,7 @@ class RawWebBoundaryTests(unittest.IsolatedAsyncioTestCase):
 
         await app(scope, unread, send)
         self.assertEqual(sent[0]["status"], 415)
+        self.assertNotIn(b"retry-after", dict(sent[0]["headers"]))
         self.assertNotIn(b"x-content-type-options", dict(sent[0]["headers"]))
         self.assertEqual(
             json.loads(sent[1]["body"]), {"error": {"code": "json_required"}}
@@ -4038,6 +4039,14 @@ class WebAdmissionTests(unittest.IsolatedAsyncioTestCase):
         )
 
 
+def test_only_temporary_problems_have_a_retry_hint():
+    assert problem(429, "session_capacity").headers["Retry-After"] == "2"
+    assert problem(503, "unavailable").headers["Retry-After"] == "2"
+    assert "Retry-After" not in problem(400, "invalid_request").headers
+    assert "Retry-After" not in problem(409, "session_changed").headers
+    assert "Retry-After" not in problem(410, "session_expired").headers
+
+
 class WebBodyDeadlineTests(unittest.IsolatedAsyncioTestCase):
     async def test_slow_body_cancels_receive_with_website_error(
         self,
@@ -4060,6 +4069,7 @@ class WebBodyDeadlineTests(unittest.IsolatedAsyncioTestCase):
                 ("HEAD", "/"),
                 ("DELETE", "/api/session"),
                 ("POST", "/api/session"),
+                ("POST", "/api/turn"),
             ):
                 with self.subTest(method=method, path=path):
                     entered, cancelled = asyncio.Event(), asyncio.Event()
@@ -4088,10 +4098,11 @@ class WebBodyDeadlineTests(unittest.IsolatedAsyncioTestCase):
                             content=stalled_body(),
                             headers=headers,
                         )
-                    self.assertEqual(response.status_code, 400)
+                    self.assertEqual(response.status_code, 408)
+                    self.assertNotIn("Retry-After", response.headers)
                     if method != "HEAD":
                         self.assertEqual(
-                            response.json()["error"]["code"], "invalid_request"
+                            response.json()["error"]["code"], "request_timeout"
                         )
                     self.assertTrue(entered.is_set())
                     self.assertTrue(cancelled.is_set())
@@ -5242,6 +5253,24 @@ class TransportTests(unittest.TestCase):
         with self.assertRaises(UpstreamError):
             self.invoke(handler)
         self.assertEqual(len(calls), 1)
+
+    def test_oversized_reply_finishes_reader_before_closing_response(self):
+        closed_at_cleanup = []
+
+        class OversizedReply(httpx.Response):
+            async def aiter_bytes(self, chunk_size: int | None = None):
+                try:
+                    yield b"x" * (api.MAX_TURN_DOWNLOAD_BYTES + 1)
+                finally:
+                    closed_at_cleanup.append(self.is_closed)
+
+        with self.assertRaises(UpstreamError):
+            self.invoke(
+                lambda request: OversizedReply(
+                    200, stream=httpx.ByteStream(b"")
+                )
+            )
+        self.assertEqual([False], closed_at_cleanup)
 
     def test_oversized_or_malformed_response(self):
         for content in (

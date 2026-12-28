@@ -10,7 +10,7 @@ import tempfile
 import uuid
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -356,26 +356,25 @@ def _tool(descriptor: int, plan: Mapping[str, Any]):
 def _snapshot(
     state_root: Path, descriptor: int, plan: Mapping[str, Any], plan_sha: str
 ):
-    outcomes = private_io.open_child_directory(descriptor, "outcomes")
-    profiles = private_io.open_child_directory(descriptor, "profiles")
-    try:
-        tool = _tool(descriptor, plan)
-        rows = []
-        for entry in plan["resources"]:
-            row = _outcome(outcomes, entry, plan_sha)
-            if row is not None and row["status"] in PROFILE_STATUSES:
-                if tool is None:
-                    raise BatchError("document_batch_tool_changed")
-                _verify_profile(profiles, row, entry, plan, tool)
-            rows.append(row)
-        return rows, tool
-    finally:
+    with ExitStack() as children:
+        outcomes = private_io.open_child_directory(descriptor, "outcomes")
+        children.callback(os.close, outcomes)
+        profiles = private_io.open_child_directory(descriptor, "profiles")
+        children.callback(os.close, profiles)
         try:
+            tool = _tool(descriptor, plan)
+            rows = []
+            for entry in plan["resources"]:
+                row = _outcome(outcomes, entry, plan_sha)
+                if row is not None and row["status"] in PROFILE_STATUSES:
+                    if tool is None:
+                        raise BatchError("document_batch_tool_changed")
+                    _verify_profile(profiles, row, entry, plan, tool)
+                rows.append(row)
+            return rows, tool
+        finally:
             private_io.verify_directory(profiles, state_root / "profiles")
             private_io.verify_directory(outcomes, state_root / "outcomes")
-        finally:
-            os.close(profiles)
-            os.close(outcomes)
 
 
 def _retryable(row: Mapping[str, Any] | None):
@@ -719,12 +718,19 @@ def run(
             image = _prepare_execution(
                 state_root, descriptor, plan, work, rows, tool, source_root
             )
-            extractions = private_io.open_child_directory(
-                descriptor, "extractions"
-            )
-            profiles = private_io.open_child_directory(descriptor, "profiles")
-            outcomes = private_io.open_child_directory(descriptor, "outcomes")
-            try:
+            with ExitStack() as children:
+                extractions = private_io.open_child_directory(
+                    descriptor, "extractions"
+                )
+                children.callback(os.close, extractions)
+                profiles = private_io.open_child_directory(
+                    descriptor, "profiles"
+                )
+                children.callback(os.close, profiles)
+                outcomes = private_io.open_child_directory(
+                    descriptor, "outcomes"
+                )
+                children.callback(os.close, outcomes)
                 for index in work:
                     entry = plan["resources"][index]
                     rows[index] = _attempt_resource(
@@ -738,9 +744,6 @@ def run(
                         selected[entry["resource_id"]],
                         (extractions, profiles, outcomes),
                     )
-            finally:
-                for child in (outcomes, profiles, extractions):
-                    os.close(child)
         report = _report(plan, expected_plan_sha256, rows)
         report["attempted_count"] = len(work)
         if not report["pending_count"]:

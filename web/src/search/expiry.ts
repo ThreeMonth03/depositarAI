@@ -17,6 +17,7 @@ export type ExpiryWarning = {
   failed: boolean;
   refused: boolean;
   extended: boolean;
+  exhausted: boolean;
 };
 
 function atCapacity(error: unknown) {
@@ -57,13 +58,15 @@ async function extend(opened: Opened, signal: AbortSignal) {
   return { expiresAt, count };
 }
 
-function canExtend(opened: Opened, allowed: boolean, waiting?: Opened) {
-  return (
-    allowed &&
-    waiting !== opened &&
-    opened.extensions !== undefined &&
-    opened.extensions < limits.searchExtensions
-  );
+function extensionState(opened: Opened, allowed: boolean, waiting?: Opened) {
+  const { extensions } = opened;
+  const exhausted =
+    extensions !== undefined && extensions >= limits.searchExtensions;
+  return {
+    exhausted,
+    pending:
+      !allowed || waiting === opened || extensions === undefined || exhausted,
+  };
 }
 
 /** All turns share one deadline. A visible tab checks it once when due. */
@@ -171,15 +174,15 @@ export function useSearchExpiry(
   if (!opened || deadline === undefined) return undefined;
   const success = warnedAt !== deadline && extended === opened;
   if (warnedAt !== deadline && !success) return undefined;
-  const pendingAction = success || !canExtend(opened, allowed, waiting);
+  const state = extensionState(opened, allowed && !success, waiting);
   return {
+    ...state,
     keep:
       opened.extensions !== undefined
         ? () => {
-            if (!pendingAction) start(opened);
+            if (!state.pending) start(opened);
           }
         : undefined,
-    pending: pendingAction,
     extended: success,
     refused: refused === opened,
     failed: failed === opened,

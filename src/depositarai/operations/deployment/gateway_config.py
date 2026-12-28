@@ -47,19 +47,12 @@ DRAIN_SECONDS = 130
 
 
 def render_cluster_gateway(apisix_serial: str):
-    """Render the k3s gateway and its product health listener."""
+    """Render the k3s gateway with the private UI and public TLS listener."""
     private = """    server {
         listen 127.0.0.1:8080;
         include /etc/nginx/website-private.conf;
     }"""
-    # Retain the loopback UI and add the product health server.
-    public = """    server {
-        listen 127.0.0.1:8080;
-        access_log off;
-        location = /healthz { return 200; }
-        location / { return 404; }
-    }
-""" + _mtls_gateway_server(str(PUBLIC_GATEWAY_PORT), apisix_serial)
+    public = _mtls_gateway_server(str(PUBLIC_GATEWAY_PORT), apisix_serial)
     return f"worker_shutdown_timeout {DRAIN_SECONDS}s;\n" + _gateway_config(
         "web:8000", private, public
     )
@@ -128,6 +121,7 @@ def _english(filters: dict[str, str], page: Mapping[str, Any]):
     ] = ""
     filters["<p>頁面沒有完整載入，可能是同時連線的人太多。</p>"] = ""
     filters['<a href="">重新載入</a>'] = ""
+    filters['<span lang="zh-TW">前往原始的資料集目錄</span>'] = ""
     filters["<p>這個網站需要 JavaScript，請在瀏覽器開啟後重新載入。</p>"] = ""
     site = page["name"]["en"]
     filters["從一句話開始，透過搜尋與追問探索資料集。"] = html_value(
@@ -166,6 +160,9 @@ def add_page(gateway: dict[str, str], page: Mapping[str, Any]):
     }:
         return
     filters = _settings(page)
+    filters[f'href="{BUILT_IN.address}"'] = (
+        f'href="{html_value(page["address"])}"'
+    )
     filters[BUILT_IN.title] = html_value(page["title"])
     language = page.get("language", "zh-TW")
     if language == "en":
@@ -370,7 +367,7 @@ def render_policy_routes(
         "nodes": {website: 1},
         "pass_host": "rewrite",
         "upstream_host": urlsplit(public_origin).netloc,
-        "timeout": {"connect": 3, "send": 5, "read": 130},
+        "timeout": {"connect": 3, "send": 5, "read": 128},
         # Retire idle connections before the frontend's 5s keepalive timeout.
         "keepalive_pool": {"idle_timeout": 4},
         "scheme": "https" if gateway_tls else "http",
@@ -566,6 +563,19 @@ log_format depositar_abuse escape=json
     '"upstream_request_id":"$audit_upstream_id",'
     '"sample_count":"$depositar_audit_sample"}';
 """
+# Both listeners can lose their upstream before it sends any headers.
+APISIX_UPSTREAM_ERRORS = """
+error_page 502 = @bad_gateway;
+error_page 504 = @gateway_timeout;
+location @bad_gateway {
+    default_type application/json;
+    return 502 '{"error":{"code":"bad_gateway"}}';
+}
+location @gateway_timeout {
+    default_type application/json;
+    return 504 '{"error":{"code":"gateway_timeout"}}';
+}
+"""
 APISIX_AUDIT_SERVER = """
 set $depositar_audit_id "";
 set $depositar_audit_event "";
@@ -608,6 +618,7 @@ server {{
     ssl_verify_client on;
     set $depositar_audit_sample "";
     access_log /dev/stdout depositar_abuse if=$audit_tls_rejection;
+    {APISIX_UPSTREAM_ERRORS}
     if ($audit_native_edge = 0) {{ return 403; }}
     if ($ssl_client_serial != {serial}) {{ return 403; }}
     location / {{
@@ -617,7 +628,7 @@ server {{
         proxy_set_header X-Real-IP $remote_addr;
         proxy_connect_timeout 3s;
         proxy_send_timeout 5s;
-        proxy_read_timeout 130s;
+        proxy_read_timeout 129s;
         proxy_buffering off;
         proxy_pass http://127.0.0.1:9080;
         location = /catalog.sqlite.gz {{
@@ -690,7 +701,9 @@ def render_apisix_config(
                 "proxy_max_temp_file_size 0;"
                 + with_audit_routes(APISIX_AUDIT_HTTP)
             ),
-            "http_server_configuration_snippet": APISIX_AUDIT_SERVER,
+            "http_server_configuration_snippet": (
+                APISIX_AUDIT_SERVER + APISIX_UPSTREAM_ERRORS
+            ),
             "envs": [
                 "DEPOSITAR_EDGE_KEY",
                 "DEPOSITAR_REDIS_PASSWORD",

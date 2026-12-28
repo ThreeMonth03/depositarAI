@@ -91,6 +91,7 @@ ErrorCode = Literal[
     "overview_unavailable",
     "public_entry_contract_changed",
     "earlier_search_unavailable",
+    "request_timeout",
     "session_busy",
     "session_capacity",
     "session_changed",
@@ -398,6 +399,9 @@ class PublicTurnResult(PublicModel):
     ]
     message: PublicNotice
     catalog_count: Literal[True] | MISSING = MISSING
+    count_version: Annotated[int, Field(ge=1, le=MAX_QUESTIONS)] | MISSING = (
+        MISSING
+    )
     state: PublicState
     changes: PublicConditionChanges | MISSING = MISSING
     search: PublicSearch | None

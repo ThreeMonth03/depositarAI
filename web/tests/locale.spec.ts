@@ -56,6 +56,20 @@ test("known condition labels follow the page language and literal values stay in
   ]);
 });
 
+test("a filter name shared with Object still prints as text", () => {
+  for (const catalog of [en, zhTW]) {
+    expect(
+      noticeLabels(
+        [
+          { kind: "literal", value: "constructor" },
+          { kind: "category", value: "toString example" },
+        ],
+        catalog,
+      ),
+    ).toEqual(["constructor", "toString example"]);
+  }
+});
+
 test("the possible-match disclosure uses the singular for one result", () => {
   expect(en.showPossibleMatches(1)).toBe("Show 1 more possible match");
   expect(en.showPossibleMatches(2)).toBe("Show 2 more possible matches");

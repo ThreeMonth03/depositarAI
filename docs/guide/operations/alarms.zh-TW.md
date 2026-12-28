@@ -99,7 +99,7 @@ uptime --since                          # 在主機上：何時啟動
 | `refresh_failed` | 最近一次每晚更新失敗，或正在等待你確認。原因列在前述頁面的表格中。 |
 | `refresh_catalog_file_failed` | 每晚更新無法寫入[供下載的目錄檔案](nightly-refresh.md#offer-the-catalog-as-a-file)，之後每小時會再試一次。如果持續失敗，請檢查磁碟空間。執行 `depositarai site` 可以查看從何時開始失敗。 |
 | `files_reader_failed`、`files_reader_not_started`、`files_source_refused`、`files_step_failed` | 檔案讀取已連續三晚提前停止。`files_` 後面的文字是[最近一晚的原因](nightly-refresh.md#files-of-new-datasets)。執行 `depositarai site` 可以查看從何時開始。 |
-| `refresh_overdue` | 已有 26 小時沒有任何每晚更新結束。如果你在前一晚停止了排程，屬於正常情形。否則用 `as_refresh systemctl --user list-timers --all` 檢查排程。如果下次執行的時間不是 19:30 UTC，也就是臺灣時間凌晨 3:30，就[重新安裝排程](release.md#finish)。 |
+| `refresh_overdue` | 已有 26 小時沒有任何每晚更新結束。如果你在前一晚停止了排程，或[網站已退回舊版](#dataset-visibility-check-stale)，屬於正常情形。否則用 `as_refresh systemctl --user list-timers --all` 檢查排程。如果下次執行的時間不是 19:30 UTC，也就是臺灣時間凌晨 3:30，就[重新安裝排程](release.md#finish)。以 `install` 安裝的網站則重新執行 `install`。 |
 | `refresh_stale` | 每晚更新已有 50 小時沒有成功。查看每晚紀錄中的 `reason`。 |
 | `refresh_unavailable` | 存放結果的檔案遺失或損壞。如果紀錄中有 `k3s_refresh_status_write_failed`，代表每晚更新無法寫入這個檔案。確認[該資料夾](nightly-refresh.md#the-folder-for-the-result)屬於執行每晚更新的帳號。 |
 
@@ -274,13 +274,24 @@ kubectl --namespace "$SITE_NAMESPACE" logs --since 30m --tail=-1 \
 
 | 原因 | 意思和處理方式 |
 | --- | --- |
-| `BackendTimeout`、`BackendFailure`、`TimeoutError` | 模型沒有回應。 |
+| `BackendTimeout`、`BackendFailure`、`TimeoutError` | 模型沒有回應，或搜尋等候模型的時間過長。請依下方的說明判斷是哪一種。 |
 | `waiting line full`、`waited too long`、`BackendBusy` | 同時搜尋的人數過多，稍後會自行恢復。 |
 | `client already admitted`、`network already waiting` | 同一位訪客或同一個網路同時送出多次搜尋，稍後會自行恢復。 |
 | `unreadable reply`、`refinement without a change`、`topic from elsewhere`、`refused beside titles` | 模型有回應，但搜尋無法使用它的計畫。如果剛更換模型或修改它的設定，請改回原本的設定。 |
 | 其他原因 | 請閱讀完整的紀錄，先不要重新啟動任何程式。 |
 
-**只有在模型沒有回應，而且在你的叢集中執行時，** 才刪除它的 Pod，叢集會啟動新的 Pod。模型重新載入 GPU 需要幾分鐘，期間所有搜尋都只有簡易搜尋的結果，因此模型正常時不要這麼做：
+**重新啟動模型之前，請先確認它是否仍能完成呼叫。** 自己搜尋一次，再列出最近使用回答模型的搜尋，最新的一筆在最後。每一行依序是搜尋的結果、等候模型的時間和模型處理的時間，時間的單位是毫秒。中途停止的搜尋可能缺少其中一項時間：
+
+```sh
+kubectl --namespace "$SITE_NAMESPACE" logs --since 10m --tail=-1 \
+  --selector app.kubernetes.io/component=conversation-api |
+  jq -Rr 'fromjson? | select(.event == "turn" and .source == "api" and .model_calls.planner)
+    | [.status, .model_calls.planner.queue_ms, .model_calls.planner.service_ms] | @tsv' | tail
+```
+
+如果最後幾行中有以 `ok` 開頭的搜尋，代表模型仍有回應，只是同時搜尋的人數過多，請不要重新啟動。如果每一行都以 `degraded` 開頭，包括你自己的那次搜尋，才代表模型沒有回應。
+
+**只有在這種情形，而且模型在你的叢集中執行時，** 才刪除它的 Pod，叢集會啟動新的 Pod。模型重新載入 GPU 需要幾分鐘，期間所有搜尋都只有簡易搜尋的結果，因此模型正常時不要這麼做：
 
 ```sh
 kubectl --namespace "$SITE_NAMESPACE" delete pod --selector app.kubernetes.io/component=answer-model
@@ -341,7 +352,15 @@ unit=depositarai-k3s-visibility.service
 sudo journalctl --since "6 hours ago" _SYSTEMD_USER_UNIT=$unit + USER_UNIT=$unit
 ```
 
-如果來源沒有回應，就等待來源恢復。如果最近兩小時沒有任何紀錄，代表排程已經停止。下列指令可以重新啟用排程：
+如果來源沒有回應，就等待來源恢復。如果最近兩小時沒有任何紀錄，代表排程已經停止，但也可能是刻意停用的。[退回舊版](release.md#go-back)時，每晚更新和這項檢查的排程都會停用，直到修正後的版本上線。因此請先查看這兩個排程：
+
+```sh
+as_refresh systemctl --user is-enabled depositarai-k3s-{refresh,visibility}.timer
+```
+
+**如果兩個都是 `disabled`，** 請詢問最近一次發行的人。如果網站已退回舊版，就不要啟用排程。在修正後的版本上線之前，請[手動移除資料集](withdraw-a-dataset.md)。這個告警會持續到那時。
+
+**如果沒有人退回舊版，** 請用下列指令重新啟用排程：
 
 ```sh
 as_refresh systemctl --user enable --now depositarai-k3s-visibility.timer
@@ -473,4 +492,4 @@ AI 摘要使用另一個請求 `POST /api/overview`。這個請求的紀錄只�
 
 [完成設定](alarms-by-e-mail.zh-TW.md)之前，告警只會顯示在 Grafana 中。該頁也說明如何傳送測試告警，以及如何更換 ping key。
 
-<!-- English: fb49cb64f6b8 -->
+<!-- English: 7e477c40958e -->

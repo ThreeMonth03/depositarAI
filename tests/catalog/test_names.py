@@ -4,6 +4,8 @@ import re
 from pathlib import Path
 
 import pytest
+from hypothesis import given
+from hypothesis import strategies as st
 
 from depositarai.catalog import names
 
@@ -94,3 +96,13 @@ def test_one_folder_can_add_a_name_without_changing_the_reader(words: Path):
     assert names.read_names("colour", {"first"}) == {
         "names": {"blue": ("first",), "藍色": ("first",)}
     }
+
+
+TOWNS = ("大里", "大", "大里溪", "里", "a-b", "a", "]", "^c")
+
+
+@given(st.lists(st.sampled_from([*TOWNS, " ", "溪"])).map("".join))
+def test_one_of_reads_the_same_names_as_a_plain_list(text: str):
+    longest_first = sorted(TOWNS, key=len, reverse=True)
+    plain = "|".join(map(re.escape, longest_first))
+    assert re.findall(names.one_of(TOWNS), text) == re.findall(plain, text)

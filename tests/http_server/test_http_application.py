@@ -18,6 +18,7 @@ from rest_framework.response import Response
 
 from depositarai.http_server.application import application
 from depositarai.http_server.body import bounded_body, replay_body
+from depositarai.http_server.request_audit import RequestAudit
 from depositarai.http_server.responses import json_response
 from depositarai.http_server.views import APIView
 
@@ -205,6 +206,29 @@ class HTTPApplicationTests(unittest.IsolatedAsyncioTestCase):
             response = await client.get("/")
         self.assertEqual(response.status_code, 503)
         self.assertEqual(response.json(), {"error": "unavailable"})
+
+    async def test_cancelled_handler_failure_is_audited_without_recovery(self):
+        entered = asyncio.Event()
+
+        async def handler(scope, receive, send):
+            entered.set()
+            self.assertEqual((await receive())["type"], "http.disconnect")
+            raise ValueError("private")
+
+        app = application([])
+        app.handler = handler
+        audit = RequestAudit(app, {}, lambda _: self.fail("recovered"))
+        with self.assertLogs("depositar.abuse", "WARNING") as logs:
+            task = asyncio.create_task(
+                audit(http_scope(), asyncio.Event().wait, None)
+            )
+            await entered.wait()
+            task.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+        record = json.loads(logs.records[0].getMessage())
+        self.assertEqual(record["exception"], "ValueError")
+        self.assertNotIn("private", logs.output[0])
 
     async def test_repeated_cancellation_waits_for_view_cleanup(self):
         entered, cleaning, release, cleaned = (

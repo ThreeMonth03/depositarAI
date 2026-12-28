@@ -345,11 +345,12 @@ def test_test_that_no_job_would_run_is_rejected(checkout, source, message):
 @pytest.mark.parametrize(
     ("options", "conftest", "message"),
     [
+        ("--ignore=tests/area", "", "No collected tests from"),
         ("--deselect=tests/area/test_lost.py", "", "This job must also run"),
         ("-k top", "", "This job must also run"),
         ("", "collect_ignore = ['test_lost.py']\n", "No collected tests from"),
     ],
-    ids=["deselected", "keyword", "ignored"],
+    ids=["ignored folder", "deselected", "keyword", "ignored"],
 )
 def test_job_that_leaves_out_a_whole_file_fails(
     checkout, options, conftest, message, workers

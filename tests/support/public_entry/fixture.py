@@ -153,6 +153,9 @@ def _burst_request(item, browsers, action, context, barrier):
     with response:
         raw = response.read(16384)
         status = response.status
+        if status in (429, 503):
+            (delay,) = response.headers.get_all("Retry-After", [])
+            assert re.fullmatch(r"[1-9][0-9]*", delay), delay
     try:
         value = json.loads(raw)
     except (ValueError, UnicodeError):

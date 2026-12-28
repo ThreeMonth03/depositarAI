@@ -4,6 +4,7 @@ import ast
 import re
 import shlex
 import subprocess
+import tempfile
 import unittest
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -104,6 +105,120 @@ def run_at(now, shell):
 
 
 class RunbookTests(unittest.TestCase):
+    def test_handbook_stays_under_the_whole_heading(self):
+        with tempfile.TemporaryDirectory() as folder:
+            page = Path(folder) / "guide.md"
+            page.write_text(
+                "## Before # Read\n"
+                "### Read\n#### Details\n```sh\n# Example\nfirst\n```\n"
+                "### Next\n```sh\nsecond\n```\n"
+                "## End\n```sh\nthird\n```\n"
+            )
+            self.assertEqual(
+                "# Example\nfirst\n", commands_under(page, "Read")
+            )
+            for heading in ("Read", "Next"):
+                with self.assertRaises(IndexError):
+                    commands_under(page, heading, block=2)
+
+    def test_nightly_log_is_on_the_operations_page(self):
+        # The two difference commands belong to a subsection.
+        with self.assertRaises(IndexError):
+            commands_under(
+                "nightly-refresh.md", "See whether it worked", block=3
+            )
+        log = commands_under(
+            "../operations.md", "Did the nightly refresh work?"
+        )
+        self.assertIn("journalctl", log)
+
+    def test_recovery_compares_only_complete_api_reads(self):
+        for page, heading in (
+            ("recovery.md", "See what is running"),
+            ("recovery.zh-TW.md", "查看網站的執行狀態"),
+        ):
+            save = commands_under(page, heading, block=2)
+            compare = commands_under(page, heading, block=3)
+            for before, after in (
+                ("service", "service"),
+                ("pods", "pods"),
+                ("pods", "ok"),
+                ("ok", "pods"),
+                ("ok", "late"),
+                ("empty", "empty"),
+                ("ok", "unready"),
+                ("ok", "terminating"),
+                ("ok", "two"),
+                ("ok", "ok"),
+            ):
+                with self.subTest(page=page, before=before, after=after):
+                    self.check_api_reads(save, compare, before, after)
+
+    def check_api_reads(self, save, compare, before, after):
+        with tempfile.TemporaryDirectory() as folder:
+            stubs = read_fixture("api_reads.sh") + (
+                f"TMPDIR={shlex.quote(folder)} SITE_NAMESPACE=fixture "
+                f"failure={before}\n"
+            )
+            switch = f"\necho save=$? >&2\nfailure={after}\n"
+            result = run_at(
+                "2026-12-15 19:55:00", stubs + save + switch + compare
+            )
+        success = "The same API gets the searches."
+        matched = before == after == "ok"
+        self.assertEqual(matched, success in result.stdout)
+        self.assertEqual(matched, result.returncode == 0)
+        self.assertIn(f"save={int(before != 'ok')}", result.stderr)
+        self.assertIn("service", result.stderr)
+        if before == "pods":
+            self.assertIn('"api"', result.stdout)
+            self.assertIn("pods", result.stderr)
+
+    def test_handover_lists_withdrawals_as_the_refresh_user(self):
+        for suffix, heading in (
+            ("", "When a colleague leaves"),
+            (".zh-TW", "維運人員離職時"),
+        ):
+            page = (PAGES.parent / f"operations{suffix}.md").read_text()
+            section = page.split(f"## {heading}\n", 1)[1].split("## ", 1)[0]
+            (command,) = re.findall(r"`([^`]*withdrawals [^`]+)`", section)
+            self.assertEqual(
+                shlex.split(command),
+                [
+                    "as_refresh",
+                    "python3",
+                    "-I",
+                    "-B",
+                    "scripts/depositarai.py",
+                    "withdrawals",
+                    "$REFRESH_CONFIG",
+                    "list",
+                ],
+            )
+
+    def test_rebuild_marks_new_folder_with_or_without_a_namespace(self):
+        for page, heading in (
+            ("recovery.md", "Rebuild from empty storage"),
+            ("recovery.zh-TW.md", "從零重建"),
+        ):
+            recipe = commands_under(page, heading)
+            for state in ("existing", "absent", "failed"):
+                with self.subTest(page=page, state=state):
+                    self.check_rebuild(recipe, state)
+
+    def check_rebuild(self, recipe, state):
+        stubs = read_fixture("rebuild_commands.sh") + (
+            f"SITE_NAMESPACE=fixture HELM_RELEASE=fixture state={state}\n"
+        )
+        result = run_at("2026-12-15 19:55:00", stubs + recipe)
+        self.assertEqual(result.returncode == 0, state != "failed")
+        expected = {
+            "existing": ["label", "folder", "mark"],
+            "absent": ["folder", "mark"],
+            "failed": [],
+        }
+        self.assertEqual(result.stdout.splitlines(), expected[state])
+
     def test_rollback_restores_a_catalog_before_switching_code(self):
         for suffix, title in (
             ("", "Restore the previous catalog"),

@@ -4,7 +4,7 @@ import { expect, test } from "@playwright/test";
 import type { Card } from "../src/api/endpoints";
 import { ApiError } from "../src/api/errors";
 import { newAttempt, retryFor } from "../src/search/attempt";
-import { expandedResults, selectTurns } from "../src/search/turn-views";
+import { repeatResult, selectTurns } from "../src/search/turn-views";
 import { pauseClock, privateAccess } from "./access-fixture";
 import { ask, composerReady, pressEnter, submitWithEnter } from "./ask";
 import { fixture, reply, results, sampleCards } from "./english-fixture";
@@ -24,6 +24,34 @@ test("a retry keeps the limit chosen before the map changed", () => {
   );
   const selected = newAttempt("water", [], { retry: retry!.query, edit });
   expect(selected.topK).toBe(10);
+});
+
+test("restoring a search uses its own map area for the result limit", () => {
+  const state = results().state;
+  const mapped = { ...state, place: "county:63000" };
+  const edit = { op: "restore", version: 1 } as const;
+  const choose = (earlier: typeof state, current: typeof state) =>
+    newAttempt(
+      "Restore",
+      [
+        {
+          id: "1",
+          role: "assistant",
+          text: "",
+          searchVersion: 1,
+          savedSearch: { version: 1, state: earlier },
+        },
+        {
+          id: "2",
+          role: "assistant",
+          text: "",
+          result: { ...results(), state: current },
+        },
+      ],
+      { edit },
+    ).topK;
+  expect(choose(mapped, state)).toBe(20);
+  expect(choose(state, mapped)).toBe(10);
 });
 
 test("a gateway failure without a code cannot confirm a failed turn", () => {
@@ -63,16 +91,19 @@ test("stopping a repeat leaves the earlier summary quiet", () => {
 
 test("a retry after an empty list updates the results", () => {
   const before = [{ result: results({ cards: [], relevant_count: null }) }];
-  expect(expandedResults(before, results())).toBe("updated");
+  expect(
+    repeatResult(before, results(), { op: "repeat" }).expandedResults,
+  ).toBe("updated");
 });
 
 test("a smaller list can still add a dataset", () => {
   const cards = sampleCards(10);
   const before = [{ result: results({ cards }) }];
   const six = results({ cards: cards.slice(0, 6) });
-  expect(expandedResults(before, six)).toBe("updated");
+  const repeat = { op: "repeat" } as const;
+  expect(repeatResult(before, six, repeat).expandedResults).toBe("updated");
   const changed = results({ cards: sampleCards(11).slice(5) });
-  expect(expandedResults(before, changed)).toBe("added");
+  expect(repeatResult(before, changed, repeat).expandedResults).toBe("added");
 });
 
 test("a weak map card can leave a strong result for Load more", () => {

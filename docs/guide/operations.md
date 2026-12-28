@@ -71,7 +71,8 @@ in a checkout of the code. [Names in the commands](#names-in-the-commands) says 
 It runs every night, and [What runs when](#what-runs-when) has the times. Look at `status`
 in `/var/lib/depositarai-refresh-status/last-run.json`. Look at `ended_at` too, which is
 when it ended, so that you know that this was last night. `last_success_at` is the last
-time that it worked:
+time that it worked. If the refresh refused to start, the reason is in `last-refusal.json`
+in the same folder. `site` shows the later of the two:
 
 | Result | What it means | What to do |
 | --- | --- | --- |
@@ -140,7 +141,7 @@ export SITE_NAMESPACE=  # "Namespace" in the output of site
 export HELM_RELEASE=    # "Release"
 export REFRESH_ROOT=    # "Folder", after the account of the refresh
 REFRESH_CONFIG=  # "Refresh settings"
-SITE_LEASE=      # "Site lease", one absolute path for all of you
+export SITE_LEASE=      # "Site lease", one absolute path for all of you
 OBS_NAMESPACE=   # where the monitoring runs, as in: helm list --all-namespaces
 OBS_RELEASE=     # its name in the same list
 ```
@@ -192,8 +193,8 @@ sudo install -m 600 -o "$(id -un)" /etc/rancher/k3s/k3s.yaml ~/.kube/depositarai
   this command again. Leave out the check of the machine in front. The site lease and all other
   steps stay the same.
 - **The refresh runs from `~/depositarAI`,** with your own account. It does nothing if this code
-  isn't the version of the site. So start `install` on the same day as `git pull`. If `install`
-  stops, start it again, or the next night has no refresh.
+  isn't the version of the site. So finish an [update](operations/update-the-site.md#get-a-new-version)
+  on the day that you begin it. If `install` stops, start it again, or the next night has no refresh.
 
 ## Release a new version
 
@@ -278,7 +279,8 @@ You put that one on the site again. Don't begin with the steps above, because th
 
 [Take it out of the search](operations/withdraw-a-dataset.md) with one command and its name. It is
 gone about a minute later. If the hourly check is running, you have to wait for up to 21 minutes,
-and during the nightly refresh until 20:48 UTC, which is 4:48 in Taiwan.
+and during the nightly refresh until 20:48 UTC, which is 4:48 in Taiwan. If it can't stay visible
+that long, [show the maintenance page](operations/release.md#show-the-maintenance-page) meanwhile.
 
 If the publisher deletes a dataset or makes it private, the hourly check takes it out by itself. But
 the check skips an hour when another program has its lock, and it can fail. So if it matters, search
@@ -338,3 +340,40 @@ order and the reasons.
 Until you [set up the e-mails](operations/alarms-by-e-mail.md) once, the alarms of
 Grafana show only in Grafana. [A test alarm](operations/alarms-by-e-mail.md#send-a-test-alarm) shows
 whether they reach you.
+
+## Close the site for a day
+
+1. Some days before, [put a notice on the page](operations/release.md#tell-visitors-about-the-work).
+2. On the day, [show the maintenance page](operations/release.md#show-the-maintenance-page) with the
+   time at which you open again. Without a machine in front, do
+   [this instead](#on-a-site-from-install). The alarm `depositar-office-vm` then comes once.
+3. Leave the host on. The refresh, the hourly check and the deletion of old searches go on behind
+   the page. If the host must be off, first [prepare for the time
+   offline](operations/visitor-data.md#after-a-time-offline), and later do [the checks after a
+   restart](operations/recovery.md#after-a-restart-of-the-machine).
+4. To open again, look at `site`, [take the page off](operations/release.md#take-the-page-off), and
+   search at once.
+
+## When a colleague leaves
+
+Do this while you can still ask the colleague.
+
+1. **Find what runs under this person's account.** `site` names the account of the refresh. On
+   both machines, `ls /var/lib/systemd/linger` lists the accounts whose timers and tunnel run without
+   a login. Keep such an account, because its programs and files need it. Change its password and SSH
+   keys.
+2. **Take over what the person kept:** [settings, keys and
+   lists](operations/recovery.md#what-to-keep-elsewhere), and the accounts at Healthchecks and the
+   model service. List the withdrawn datasets:
+   `as_refresh python3 -I -B scripts/depositarai.py withdrawals "$REFRESH_CONFIG" list`. Those
+   that somebody [took out by hand](operations/withdraw-a-dataset.md) are marked `manual`. Ask for
+   the reasons.
+3. **End the old access.** Remove the person's other accounts and SSH keys. A copy of the kubeconfig
+   works for up to a year, so [close port 6443](operations/install.md#close-the-ports) to other
+   machines. Replace the [key of the model
+   service](operations/models.md#replace-the-key-of-a-model-service), the [ping
+   key](operations/alarms-by-e-mail.md#change-the-ping-key) and each
+   [CA](operations/certificates.md#replace-a-ca) whose private key the person has.
+4. **[Change](operations/release.md#change-a-setting) `operator.email`** if it was the person's address.
+5. **Try it alone.** Run `site`, take the site lease and give it back. The next morning, [read the
+   four checks](operations/alarms.md#read-both-checks).

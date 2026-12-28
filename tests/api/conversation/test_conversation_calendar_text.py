@@ -62,7 +62,7 @@ class CalendarTextTests(unittest.TestCase):
             "校正紀錄共 2670",
         ):
             with self.subTest(query=query):
-                self.assertEqual([], stated_years(query))
+                self.assertEqual((), stated_years(query))
                 self.assertEqual([], list(stated_date_literals(query)))
                 self.assertEqual(set(), stated_civil_periods(query))
                 self.assertEqual("", calendar_text(query).reason)
@@ -134,7 +134,7 @@ class CalendarTextTests(unittest.TestCase):
         ):
             query = count + noun
             with self.subTest(query=query):
-                self.assertEqual([], stated_years(query))
+                self.assertEqual((), stated_years(query))
                 self.assertEqual(set(), stated_civil_periods(query))
                 self.assertEqual(
                     " " * len(count) + noun, without_quantities(query)
@@ -164,7 +164,7 @@ class CalendarTextTests(unittest.TestCase):
                 amount = f"2023{gap}{unit}"
                 query = f"找 {amount}{tail}"
                 with self.subTest(query=query):
-                    self.assertEqual([], stated_years(query))
+                    self.assertEqual((), stated_years(query))
                     self.assertEqual(set(), stated_civil_periods(query))
                     self.assertEqual(
                         "找 " + " " * len(amount) + tail,
@@ -204,7 +204,7 @@ class CalendarTextTests(unittest.TestCase):
                 self.assertEqual(
                     " " * len(quantity) + tail, without_quantities(query)
                 )
-                self.assertEqual([], stated_years(query))
+                self.assertEqual((), stated_years(query))
 
     def test_only_comparative_quantities_are_limits(self):
         for clause in (

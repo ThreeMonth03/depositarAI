@@ -6,7 +6,7 @@ import tempfile
 import threading
 import unittest
 import urllib.error
-from http.client import HTTPResponse
+from http.client import HTTPResponse, IncompleteRead
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from types import SimpleNamespace
@@ -115,6 +115,17 @@ class SharedHTTPTransportTests(unittest.TestCase):
             response.fp.raw._sock.settimeout.call_args_list,
             [mock.call(3), mock.call(2)],
         )
+
+    def test_truncated_chunk_is_a_length_error_and_closes_the_response(self):
+        response = self.response()
+        response.headers["Transfer-Encoding"] = "chunked"
+        response.read1.side_effect = [b"{}", IncompleteRead(b"")]
+        with self.assertRaises(http.ResponseLengthError) as caught:
+            self.transport(response).send(
+                self.request, timeout=1, max_bytes=64
+            )
+        self.assertTrue(caught.exception.__suppress_context__)
+        response.close.assert_called_once()
 
     def test_a_short_body_is_rejected_even_when_json_is_complete(self):
         response = self.response(b"{}")

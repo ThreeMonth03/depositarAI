@@ -785,22 +785,15 @@ test("a failed download reports the error only after choosing a format", async (
   expect(JSON.parse(await download(page, "JSON")).items).toHaveLength(2);
 });
 
-test("failed reset preserves the old session but successful reset removes exports", async ({
-  page,
-}) => {
+test("failed reset removes the old session’s exports", async ({ page }) => {
   await mockWebsite(page, { failReset: true });
   await page.goto("/");
   await ask(page, defaultQuestion);
   await page.getByRole("button", { name: "新搜尋" }).click();
   await expect(
-    page.getByText("無法確認新搜尋是否完成，請重試。原有對話暫時保留。"),
+    page.getByText("無法確認網站是否已刪除上一次的搜尋。"),
   ).toBeVisible();
-  expect(JSON.parse(await download(page, "JSON")).metadata.turn_version).toBe(
-    1,
-  );
-  await page.unroute("**/api/**");
-  await mockWebsite(page);
-  await page.getByRole("button", { name: "新搜尋" }).click();
+  await expect(page.locator(".message")).toHaveCount(0);
   await expect(exportOption(page, "JSON")).toHaveCount(0);
 });
 

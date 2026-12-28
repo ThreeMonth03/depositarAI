@@ -1,5 +1,13 @@
 {{- include "observability.check" . }}
 {{- $name := include "observability.name" . }}
+{{- $rules := dict
+  "log-collection-alerts.yaml" .Values.collectLogs
+  "abuse-alerts.yaml" .Values.grafana.provisionAbuseAlerts
+  "eligibility-alert.yaml" (include "observability.scrapeWithdrawals" .)
+  "model-alerts.yaml" (include "observability.scrapeWithdrawals" .)
+  "k3s-certificate-alerts.yaml" .Values.scrapeK3sCertificates
+  "product-health-alerts.yaml" .Values.productHealth.secretNames
+  "notifications.yaml" .Values.grafana.healthchecks.secret }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -10,11 +18,28 @@ data:
     deleteRules:
       - {orgId: 1, uid: depositar-image-filesystem-warning}
       - {orgId: 1, uid: depositar-image-filesystem-critical}
+      {{- /* Removing a mount alone leaves Grafana's saved rules active. */}}
+      {{- if not .Values.grafana.alertRulesConfigMap }}
+      {{- range $file, $enabled := $rules }}
+      {{- if not $enabled }}
+      {{- $saved := $.Files.Get (printf "files/%s" $file) | fromYaml }}
+      {{- range $group := $saved.groups }}
+      {{- range $group.rules }}
+      - {orgId: {{ $group.orgId }}, uid: {{ .uid | quote }}}
+      {{- end }}
+      {{- end }}
+      {{- end }}
+      {{- end }}
+      {{- end }}
   disk.py: |
     {{- .Files.Get "files/disk.py" | nindent 4 }}
+  {{- range $file, $enabled := $rules }}
+  {{- if $enabled }}
+  {{ $file }}: |
+    {{- $.Files.Get (printf "files/%s" $file) | nindent 4 }}
+  {{- end }}
+  {{- end }}
   {{- if .Values.collectLogs }}
-  log-collection-alerts.yaml: |
-    {{- .Files.Get "files/log-collection-alerts.yaml" | nindent 4 }}
   config.alloy: |
     {{- $selector := .Values.productPodSelector }}
     {{- /* Remove after 2027-03-31: the old default may be in stored values. */}}
@@ -22,28 +47,6 @@ data:
     {{- $selector = "app.kubernetes.io/name in (depositarai,depositarai-shadow)" }}
     {{- end }}
     {{- .Files.Get "files/collector.alloy" | replace "__OBS_NAME__" $name | replace "__PRODUCT_SELECTOR__" (toJson $selector) | nindent 4 }}
-  {{- end }}
-  {{- if .Values.grafana.provisionAbuseAlerts }}
-  abuse-alerts.yaml: |
-    {{- .Files.Get "files/abuse-alerts.yaml" | nindent 4 }}
-  {{- end }}
-  {{- if include "observability.scrapeWithdrawals" . }}
-  eligibility-alert.yaml: |
-    {{- .Files.Get "files/eligibility-alert.yaml" | nindent 4 }}
-  model-alerts.yaml: |
-    {{- .Files.Get "files/model-alerts.yaml" | nindent 4 }}
-  {{- end }}
-  {{- if .Values.scrapeK3sCertificates }}
-  k3s-certificate-alerts.yaml: |
-    {{- .Files.Get "files/k3s-certificate-alerts.yaml" | nindent 4 }}
-  {{- end }}
-  {{- if .Values.productHealth.secretNames }}
-  product-health-alerts.yaml: |
-    {{- .Files.Get "files/product-health-alerts.yaml" | nindent 4 }}
-  {{- end }}
-  {{- if .Values.grafana.healthchecks.secret }}
-  notifications.yaml: |
-    {{- .Files.Get "files/notifications.yaml" | nindent 4 }}
   {{- end }}
   prometheus.yaml: |
     global:

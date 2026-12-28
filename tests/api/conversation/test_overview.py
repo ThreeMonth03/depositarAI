@@ -97,6 +97,61 @@ def test_a_requested_place_is_not_a_word_of_the_publisher():
     assert "記錄淡水區" not in item["text"]
 
 
+def test_a_publisher_does_not_locate_observations():
+    for publisher, claim, attribution in (
+        (
+            "Tamsui District Office",
+            "records rainfall in Tamsui District",
+            "lists surveys from Tamsui District Office",
+        ),
+        ("淡水區公所", "記錄在淡水區採樣的雨量", "資料來自淡水區公所"),
+        ("淡水區公所", "記錄淡水區的雨量", "資料來自淡水區公所"),
+        ("淡水區公所", "記錄淡水區境內雨量", "資料來自淡水區公所"),
+        (
+            "Tamsui District Office",
+            "rainfall for Tamsui District",
+            "published by the Tamsui District Office",
+        ),
+        (
+            "Tamsui District Office",
+            "records Tamsui District rainfall",
+            "published by the Tamsui District Office",
+        ),
+    ):
+        english = claim.isascii()
+        for notes, provenance, kept, field in (
+            ("", "", False, None),
+            (claim, "", True, "description"),
+            ("", "inferred_region", True, None),
+            ("", "file_coordinates", False, None),
+        ):
+            facts = conditions(None, None)
+            if provenance:
+                facts["extent"] = {
+                    "provenance": provenance,
+                    "codes": ["65000100"],
+                }
+            record = dataset_input(
+                1,
+                document(
+                    IDS[0],
+                    title="Weather",
+                    notes=notes,
+                    organization_title=publisher,
+                ),
+                facts,
+            )
+            [item] = shown(draft(1, claim), datasets=[record], english=english)
+            assert (claim in item["text"]) == kept, item
+            assert item.get("field") == field, item
+            [item] = shown(
+                draft(1, attribution), datasets=[record], english=english
+            )
+            assert attribution in item["text"]
+            if not notes and not provenance:
+                assert item["field"] == "publisher"
+
+
 def test_source_fields_follow_only_the_kept_checks():
     files = [{"name": "river 81", "format": "CSV", "columns": ["Kappa"]}]
     county = dataset_input(
@@ -155,6 +210,157 @@ def test_source_fields_follow_only_the_kept_checks():
         assert item.get("field") == field, (words, item)
         if field is None:
             assert "field" not in item
+
+
+def test_file_descriptions_reach_the_writer_and_the_checks():
+    files = [
+        (key, "water.csv", words)
+        for key, words in (
+            (IDS[2], "僅嘉義縣 7 個測站"),
+            (IDS[1], "0912 345 678 僅試測"),
+            (IDS[3], "Only photographs"),
+        )
+    ]
+    previews = [
+        {
+            "resource_id": key,
+            "name": "water.csv",
+            "format": "CSV",
+            "columns": ["pH"],
+            "excerpt": "",
+        }
+        for key in (IDS[1], IDS[2])
+    ]
+    record = dataset_input(
+        1,
+        document(
+            IDS[0],
+            notes="",
+            resource_context=previews,
+        ),
+        {**conditions(None, None), "resource_descriptions": files},
+    )
+    sent = overview.model_input("嘉義", [record])
+    data = json.loads(sent)["datasets"][0]
+    assert "not_in_record" not in data
+    assert [f["description"] for f in data["resources"]] == [
+        "僅試測",
+        "僅嘉義縣 7 個測站",
+        "Only photographs",
+    ]
+    assert "0912" not in sent
+    assert all(key not in sent for key, _, _ in files)
+    words = "僅收錄嘉義縣 7 個測站"
+    [item] = shown(draft(1, words), datasets=[record])
+    assert words in item["text"]
+    assert item["resource_id"] == IDS[2]
+    [item] = shown(draft(1, "收錄嘉義縣 8 個測站"), datasets=[record])
+    assert "8 個測站" not in item["text"]
+    [item] = shown(draft(1, "收錄 Only photographs"), datasets=[record])
+    assert "Only photographs" in item["text"]
+    assert "resource_id" not in item
+    assert "field" not in item
+
+
+def test_file_descriptions_share_the_input_budget():
+    files = [("", "檔" * 120, str(i) + "水" * 127) for i in range(10)]
+    records = [
+        dataset_input(
+            i + 1,
+            document(key, notes="", resource_context=()),
+            {**conditions(None, None), "resource_descriptions": files},
+        )
+        for i, key in enumerate(IDS[:5])
+    ]
+    sent = overview.model_input("水質", records)
+    assert len(sent.encode()) <= overview.MAX_INPUT_BYTES
+    datasets = json.loads(sent)["datasets"]
+    assert [record["number"] for record in datasets] == [1, 2, 3, 4, 5]
+    for record in datasets:
+        assert record["resources"] == [
+            {"name": name, "description": text} for _, name, text in files[:3]
+        ]
+
+
+def test_distinct_descriptions_are_counted_as_the_model_reads_them():
+    facts = conditions(None, None)
+    facts["resource_descriptions"] = [
+        ("", "first", "水" * 128 + "甲"),
+        ("", "second", "水" * 128 + "乙"),
+        ("", "third", "Only photographs"),
+        ("", "fourth", "Only maps"),
+    ]
+    doc = document(IDS[0], resource_context=())
+    record = dataset_input(1, doc, facts)
+    assert [file["description"] for file in record["resources"]] == [
+        "水" * 128,
+        "Only photographs",
+        "Only maps",
+    ]
+
+
+def test_format_in_a_file_description_needs_the_full_clause():
+    doc = document(IDS[0], notes="", resource_context=())
+    facts = conditions(None, None)
+    facts["resource_descriptions"] = [("", "照片", "只收錄 PDF 檔案")]
+    record = dataset_input(1, doc, facts)
+    for words, allowed in (
+        ("只收錄 PDF 檔案", True),
+        ("收錄 PDF 報告", False),
+    ):
+        [item] = shown(draft(1, words), datasets=[record])
+        assert (words in item["text"]) == allowed
+        assert "field" not in item
+
+
+def test_shared_file_evidence_does_not_choose_a_preview():
+    files = [
+        (key, name, words)
+        for key, name, words in (
+            (IDS[1], "first", "7 sites"),
+            (IDS[2], "second", "7 samples"),
+        )
+    ]
+    record = dataset_input(
+        1,
+        document(
+            IDS[0],
+            notes="",
+            resource_context=[
+                {
+                    "resource_id": key,
+                    "name": name,
+                    "format": "CSV",
+                    "columns": [],
+                    "excerpt": "",
+                }
+                for key, name, _ in files
+            ],
+        ),
+        {**conditions(None, None), "resource_descriptions": files},
+    )
+    [item] = shown(draft(1, "收錄 7 筆"), datasets=[record])
+    assert "收錄 7 筆" in item["text"]
+    assert "resource_id" not in item
+
+
+def test_summary_uses_the_same_remarks_as_the_card():
+    from depositarai.api.retrieval.metadata import fallback
+
+    doc = document(IDS[0], notes="")
+    remarks = "僅限花蓮縣試測。" * 60
+    card = fallback(
+        doc, {"remarks": remarks}, topic="", wanted_formats=set(), evidence=[]
+    )
+    record = dataset_input(
+        1, doc, {**conditions(None, None), "remarks": remarks}
+    )
+    assert record["description"] == card["summary"]["text"]
+    [item] = shown(draft(1, "收錄花蓮縣試測"), datasets=[record])
+    assert "花蓮縣試測" in item["text"]
+    assert "field" not in item
+    old = dataset_input(1, doc, conditions(None, None))
+    assert old["description"] == ""
 
 
 def test_file_citation_follows_only_the_surviving_evidence():

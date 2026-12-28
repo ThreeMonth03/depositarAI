@@ -248,6 +248,7 @@ function restoreSession(
     topK: lookup?.topK,
     summary,
     ...recovered,
+    summaryOnRequest: summary === "offered" || recovered.summaryOnRequest,
   };
 }
 

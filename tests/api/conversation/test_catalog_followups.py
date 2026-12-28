@@ -12,7 +12,6 @@ from depositarai import eligibility
 from depositarai.api.conversation import actions, catalog_answers
 from depositarai.api.conversation.catalog_answers import (
     Resource,
-    filename_version,
     render_answer,
 )
 from depositarai.api.conversation.engine import ConversationEngine
@@ -20,6 +19,7 @@ from depositarai.api.conversation.execute.periods import (
     adjacent_request,
     adjacent_resources,
 )
+from depositarai.api.conversation.file_versions import filename_version
 from depositarai.api.conversation.wire.condition_edits import (
     ConditionEditRequest,
 )

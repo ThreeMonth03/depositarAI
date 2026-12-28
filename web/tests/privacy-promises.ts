@@ -66,9 +66,9 @@ export const promisedWords = {
 };
 
 const sentInChinese =
-  "提問的原文；搜尋的主題；篩選條件；資料集的公開資訊，包括標題和部分檔案內容；之前幾次搜尋的主題";
+  "提問的原文；搜尋的主題；篩選條件；資料集的公開資訊，包括標題、檔案說明和部分檔案內容；之前幾次搜尋的主題";
 const sentInEnglish =
-  "The original words of your question; the subject of your search; its filters; public information about datasets, including titles and parts of their files; the subjects of your earlier searches";
+  "The original words of your question; the subject of your search; its filters; public information about datasets, including titles, file descriptions and parts of their files; the subjects of your earlier searches";
 
 /** For each work of a service, the first and the last cell of its row. */
 export const wordsOfWork = {
@@ -77,7 +77,7 @@ export const wordsOfWork = {
     question: ["理解提問", sentInChinese],
     summary: [
       "撰寫 AI 摘要",
-      "提問的原文，或搜尋的主題和你提到的地點；資料集的公開資訊，包括標題和部分檔案內容",
+      "提問的原文，或搜尋的主題和你提到的地點；資料集的公開資訊，包括標題、檔案說明和部分檔案內容",
     ],
     scope: [
       "判斷提問是否與資料有關",
@@ -92,7 +92,7 @@ export const wordsOfWork = {
     question: ["Understanding your question", sentInEnglish],
     summary: [
       "Writing the AI summary",
-      "The original words of your question, or the subject of your search with a place that you named; public information about datasets, including titles and parts of their files",
+      "The original words of your question, or the subject of your search with a place that you named; public information about datasets, including titles, file descriptions and parts of their files",
     ],
     scope: [
       "Checking whether your question is about data",

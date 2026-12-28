@@ -1,7 +1,8 @@
 """Alternate spellings for the English place scanner."""
 
-import re
 from pathlib import Path
+
+from depositarai.catalog.names import one_of
 
 
 def _spellings() -> dict[str, str]:
@@ -19,14 +20,13 @@ def _spellings() -> dict[str, str]:
 
 
 _CODES = _spellings()
-_NAMES = sorted(_CODES, key=len, reverse=True)
 PATTERN = (
-    r"(?<![\w-])(?:"
-    + "|".join(map(re.escape, _NAMES))
+    r"(?<![\w-])"
+    + one_of(_CODES)
     .replace(r"\ ", r"\s+")
     .replace("'", "['’‘ʻ]")
     .replace(r"\-", "[-‐‑–]")
-    + r")(?![\w-]|\s+(?:city|county|district|township)\b)"
+    + r"(?![\w-]|\s+(?:city|county|district|township)\b)"
 )
 
 

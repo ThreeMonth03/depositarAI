@@ -10,6 +10,7 @@ from hypothesis import strategies as st
 
 from depositarai.api.conversation import changes
 from depositarai.api.conversation.commit import turn_notices
+from depositarai.api.conversation.turn import apply, topic_text
 from depositarai.api.conversation.turn.apply import (
     apply_roles,
     without_area,
@@ -404,6 +405,21 @@ def test_format_change_keeps_mixed_datasets(query):
     assert applied.state.formats.include == ["PDF"]
     assert not applied.state.formats.exclude
     assert not applied.notices
+
+
+def test_a_long_cancellation_lifts_both_limits_and_keeps_the_topic():
+    query = "取消" + "格式和" * 13 + "年份"
+    state = {
+        "topic": "rain",
+        "formats": {"include": ["CSV"]},
+        "time": {"start": "2020", "end": "2020"},
+    }
+    mentions = read_mentions(query, CLOCK)
+    assert {item.field for item in mentions} == {"time", "formats"}
+    assert all(item.span == (0, len(query)) for item in mentions)
+    assert run(query, ["remove"] * 2, state=state).state == SearchState(
+        topic="rain"
+    )
 
 
 @pytest.mark.parametrize("query", ["不用 CSV 了，謝謝", "CSV 不用了，謝謝"])
@@ -2153,3 +2169,78 @@ def test_an_excluded_limit_ends_and_the_person_is_told(query, field):
     assert getattr(applied.state, field) is None
     assert applied.placed == {"1": "ended"}
     assert applied.notices
+
+
+def test_a_repeated_condition_is_looked_up_once_for_each_copy(monkeypatch):
+    lookups = []
+    copied = topic_text.copied_in
+
+    def counted(*args, **options):
+        lookups.append(args)
+        return copied(*args, **options)
+
+    monkeypatch.setattr(topic_text, "copied_in", counted)
+    mentions = read_mentions("今天" * 60 + "的水位", CLOCK)
+    roles = dict.fromkeys(numbered(mentions), "include")
+    topic = "今天" * 20 + "水位"
+    applied = apply_roles(SearchState(), mentions, roles, topic, "new_search")
+    assert applied.state.topic == "水位"
+    # At the end, each of the two readings finds no more copies.
+    assert len({(item.cue, item.text) for item in mentions}) == 2
+    assert len(lookups) == 22
+
+
+def test_a_condition_in_the_message_is_found_at_its_own_place(monkeypatch):
+    checked = []
+    around = topic_text._around
+
+    def counted(topic, match, field):
+        checked.append(match)
+        return around(topic, match, field)
+
+    monkeypatch.setattr(topic_text, "_around", counted)
+    message = "水位" + ".csv要" * 40
+    mentions = read_mentions(message)
+    roles = dict.fromkeys(numbered(mentions), "include")
+    apply_roles(SearchState(), mentions, roles, message, "new_search")
+    # Checking every copy for every condition would need 40 times as many.
+    assert len(checked) <= 4 * len(mentions)
+
+
+def test_only_the_last_copy_of_a_place_is_read_before_it_leaves(monkeypatch):
+    read = []
+    without_distance = apply.cues.without_distance
+
+    def counted(text):
+        read.append(text)
+        return without_distance(text)
+
+    monkeypatch.setattr(apply.cues, "without_distance", counted)
+    copies = 40
+    message = "臺南" * copies + " 水質"
+    mentions = read_mentions(message)
+    roles = dict.fromkeys(numbered(mentions), "include")
+    # The planner's topic isn't the message, so its places have no offsets.
+    applied = apply_roles(
+        SearchState(), mentions, roles, message + "資料", "new_search"
+    )
+    assert applied.state.topic == "水質資料"
+    # Each copy needs only the words before it and behind it.
+    assert len(read) == 2 * copies
+
+
+def test_a_repeated_file_name_is_looked_up_once_in_the_topic(monkeypatch):
+    lookups = []
+    copied = apply.copied_in
+
+    def counted(*args, **options):
+        lookups.append(options)
+        return copied(*args, **options)
+
+    monkeypatch.setattr(apply, "copied_in", counted)
+    mentions = read_mentions("PDF readers、" * 30)
+    roles = dict.fromkeys(numbered(mentions), "topic")
+    topic = "PDF readers"
+    applied = apply_roles(SearchState(), mentions, roles, topic, "new_search")
+    assert applied.state.topic == topic
+    assert lookups.count({"inside": True}) == 1 < len(mentions)

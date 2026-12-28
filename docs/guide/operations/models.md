@@ -40,7 +40,8 @@ messages must not be kept.
 Start with [Install the site](install.md). At **Write the settings**, follow steps 1 and 2 there.
 Then follow [steps 1 to 3 for the reranker](#use-your-own-card-for-the-reranker) here. You need
 the NVIDIA driver, the container toolkit, the `nvidia` runtime in k3s and the reranker's files.
-Check the numbers with `nvidia-smi -L`. Keep both cards free for the site.
+Check the numbers with `nvidia-smi -L`, also after you replace a card. Keep both cards free for the
+site.
 
 Replace the whole `models` section in `site.yaml` and add these two lines under the existing
 `requests`. Keep its other six lines. Here the answer model uses card 0 and the reranker card 1.
@@ -160,16 +161,16 @@ These commands replace the Secret `model-key`. If your `keySecret` has another n
 ```sh
 kubectl -n "$SITE_NAMESPACE" create secret generic model-key \
   --from-file=key="$HOME/model-key.txt" --dry-run=client -o yaml |
-  kubectl -n "$SITE_NAMESPACE" replace -f -
-python3 scripts/depositarai.py install ~/my-site/site.yaml
+  kubectl -n "$SITE_NAMESPACE" replace -f - &&
+  python3 scripts/depositarai.py install ~/my-site/site.yaml
 ```
 
-`install` first asks the service one question with the new key. If the service refuses the key,
-nothing changes on the site, and the message names the Secret. Otherwise only the search API
-restarts. A service inside the cluster gets no question, so try a search yourself.
+`install` first asks the service one question with the new key, also if the service is in the cluster.
+If it refuses the key, the message names the Secret, and the search API goes on with its copy of the
+old key. Correct the Secret then. Otherwise only the search API restarts.
 
 Then revoke the old key at the service, because the site keeps copies of earlier keys in Secrets of
-its namespace.
+its namespace. If somebody else may have the old key, revoke it before you begin.
 
 ## Let the answer model do the subject check
 

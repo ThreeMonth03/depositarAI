@@ -5,6 +5,7 @@
 {{- $name := printf "%s-k3s-certificates" (include "observability.name" .) }}
 apiVersion: v1
 kind: ServiceAccount
+automountServiceAccountToken: false
 metadata:
   name: {{ $name }}
 ---

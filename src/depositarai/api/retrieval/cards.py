@@ -40,11 +40,13 @@ def _keep_map_candidates(
     if limit < 2 or len(selected) < limit:
         return selected
     first = parts[selected[0]["dataset_id"]]["place"]
+    if any(parts[row["dataset_id"]]["place"] != first for row in selected):
+        return selected
     other = next(
         (row for row in rows if parts[row["dataset_id"]]["place"] != first),
         None,
     )
-    if other is not None and other not in selected:
+    if other is not None:
         for index in reversed(range(len(selected))):
             if selected[index]["dataset_id"] not in reserved:
                 kept = {row["dataset_id"] for row in selected}

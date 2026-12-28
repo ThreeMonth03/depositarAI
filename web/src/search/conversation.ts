@@ -14,10 +14,10 @@ import { useOverviews } from "./overview";
 import type { resumeSearch } from "./resume-after-reload";
 import { useSharedSearch } from "./shared-search";
 import {
-  expandedResults,
+  manualEdit,
   questionForSearch,
+  repeatResult,
   searchNeedsHelp,
-  withShownChanges,
 } from "./turn-views";
 
 // Keep a removed box only through edits to the same search. Restoring an
@@ -233,6 +233,7 @@ export function useConversation() {
       id,
       role: "assistant",
       text: result.search ? "" : (result.message.text ?? ""),
+      editedFilters: manualEdit(conversation.messages, attempt.edit),
       question:
         result.search && attempt.text !== undefined
           ? questionForSearch(conversation.messages, {
@@ -240,13 +241,9 @@ export function useConversation() {
               edit: attempt.edit,
             })
           : undefined,
-      result: withShownChanges(result, conversation.messages, attempt.edit),
+      ...repeatResult(conversation.messages, result, attempt.edit),
       reportInteraction: interactionReport(current, reply),
       searchVersion: result.search ? reply.version : undefined,
-      expandedResults:
-        attempt.edit?.op === "repeat" && result.status === "ok"
-          ? expandedResults(conversation.messages, result)
-          : undefined,
       requestedTopK: attempt.topK,
       conditionEditor: reply.condition_editor,
       removedBox: removedBox(conversation.messages, attempt, result),

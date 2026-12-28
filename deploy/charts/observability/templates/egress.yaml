@@ -3,10 +3,12 @@
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
+  # Keep the existing policy name. It now denies ingress as well as egress.
   name: {{ $name }}-default-deny-egress
 spec:
   podSelector: {}
-  policyTypes: [Egress]
+  policyTypes: [Ingress, Egress]
+  ingress: []
   egress: []
 ---
 apiVersion: networking.k8s.io/v1

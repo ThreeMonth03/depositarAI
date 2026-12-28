@@ -25,9 +25,9 @@ class RemoteTool(Tool):
         self.seconds = settings.seconds or Tool.seconds
         self.Input = _form(settings.input)
 
-    def run(self, request: Form):
+    def run(self, request: Form, *, deadline: float = float("inf")):
         service = self.services[self.settings.mcp]
-        deadline = time.monotonic() + self.seconds
+        deadline = min(deadline, time.monotonic() + self.seconds)
         values = request.model_dump(by_alias=True)
         arguments = {
             name: value

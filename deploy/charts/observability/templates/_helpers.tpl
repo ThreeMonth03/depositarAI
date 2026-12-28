@@ -2,6 +2,19 @@
 {{- printf "%s-obs" (.Release.Name | trunc 43 | trimSuffix "-") -}}
 {{- end -}}
 
+{{- define "observability.groupPolicy" -}}
+{{- if semverCompare ">=1.35.0-0" .Capabilities.KubeVersion.Version -}}
+supplementalGroupsPolicy: Strict
+{{- end -}}
+{{- end -}}
+
+{{- define "observability.apiIdentity" -}}
+- serviceAccountToken: {path: token, expirationSeconds: 3600}
+- configMap:
+    name: kube-root-ca.crt
+    items: [{key: ca.crt, path: ca.crt}]
+{{- end -}}
+
 {{- define "observability.selector" -}}
 app.kubernetes.io/name: depositarai-observability
 app.kubernetes.io/instance: {{ . | quote -}}

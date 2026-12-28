@@ -5,8 +5,12 @@ set -euo pipefail
 declare REFRESH_ROOT SSL_CERT_FILE
 unit() { # Start a service of the refresh, and print what it says.
   systemctl --user start "$1" || true
-  follow 'See whether it worked' nightly-refresh.md
+  follow 'Did the nightly refresh work?' ../operations.md
   sudo journalctl _SYSTEMD_USER_UNIT="$1" --output cat
+}
+
+refresh_now() { # The site refreshes itself with the code that it was installed from.
+  code=$HOME/depositarAI ours refresh_now "$@"
 }
 
 night() { # A dataset changes, and the refresh brings it into the search.
@@ -19,7 +23,7 @@ night() { # A dataset changes, and the refresh brings it into the search.
   unit depositarai-k3s-visibility.service | tee "$HOME/night.log"
   grep '"status": "checked"' "$HOME/night.log"
   touch "$HOME/stand-ins/next-day"
-  ours refresh_now "$settings" | tee "$HOME/night.log"
+  refresh_now "$settings" | tee "$HOME/night.log"
   tail -n 1 "$HOME/night.log" | jq --exit-status '.status == "refreshed" and .files.read == 3
     and .diff == {added: 0, missing: 0, changed: 4}'
   jq --exit-status '.status == "refreshed"' /var/lib/depositarai-refresh-status/last-run.json
@@ -41,6 +45,6 @@ another_catalog() { # The site reads a second CKAN site, after nights with the f
   systemctl --user is-active depositarai-k3s-{refresh,visibility}.timer
   unit depositarai-k3s-visibility.service | tee "$HOME/night.log"
   tail -n 1 "$HOME/night.log" | grep '"status": "checked"'
-  ours refresh_now "$settings" | tee "$HOME/night.log"
+  refresh_now "$settings" | tee "$HOME/night.log"
   tail -n 1 "$HOME/night.log" | jq --exit-status '.status == "unchanged"'
 }

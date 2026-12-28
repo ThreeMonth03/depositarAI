@@ -81,6 +81,19 @@ class RetrievalResultTests(unittest.TestCase):
             results.card_snippet(notes),
         )
 
+    def test_emphasis_marks_go_only_around_words_that_they_touch(self):
+        long = "水" * 256
+        for notes, expected in (
+            (f"**{long}** a", f"{long} a"),
+            (f"**{long}水** a", f"**{long}水** a"),
+            ("*a * b*", "a * b"),
+            ("* a*", "* a*"),
+        ):
+            with self.subTest(notes=notes[:9]):
+                self.assertEqual(
+                    {"snippet": expected}, results.card_snippet(notes)
+                )
+
     def test_a_card_does_not_repeat_its_title_as_description(self):
         source = report("water", count=1)
         row = source["results"][0]

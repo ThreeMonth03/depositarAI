@@ -62,7 +62,8 @@ The last command returns when k3s is ready. If it fails, or the one before it,
 [go back](#go-back). If an earlier one fails, k3s hasn't changed yet, and
 `systemctl start k3s` is enough.
 
-To renew only the certificates, `systemctl restart k3s` does it all.
+To renew only the certificates, `systemctl restart k3s` is enough. Then do points 2 to 4 of [See that
+it worked](#4-see-that-it-worked).
 
 ## 4. See that it worked
 
@@ -80,19 +81,20 @@ To renew only the certificates, `systemctl restart k3s` does it all.
    copies stop working when theirs ends, and no alarm looks at them.
 4. The refresh has [a kubeconfig of its own](nightly-refresh.md#rights-in-the-cluster), and k3s
     doesn't renew that one either. If this shows a date before your next update, make a new one
-    for the same user. If it shows no date, there is no certificate in it. In a new shell,
-    set the [names in the commands](../operations.md#names-in-the-commands) first:
+    for the same user. If it shows no date, there is no certificate in it. If `install` made your
+    site, the refresh uses your copy from point 3. In a new shell, set the [names in the
+    commands](../operations.md#names-in-the-commands) first:
 
     ```bash
-    REFRESH_KUBECONFIG=$REFRESH_ROOT/kubeconfig
-    as_refresh kubectl --kubeconfig "$REFRESH_KUBECONFIG" config view --raw \
+    REFRESH_KUBECONFIG=$(as_refresh jq -er .kubeconfig "$REFRESH_CONFIG") &&
+      as_refresh kubectl --kubeconfig "$REFRESH_KUBECONFIG" config view --raw \
       -o 'jsonpath={.users[0].user.client-certificate-data}' |
       base64 -d | openssl x509 -noout -enddate
     ```
 
-5. [Check the
-   models](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/OUR_SITE.md#check-the-models-on-the-gpus),
-   and then [finish as after a repair](recovery.md#when-you-are-done).
+5. If the site has models on GPUs, [check
+   them](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/OUR_SITE.md#check-the-models-on-the-gpus).
+   Then [finish as after a repair](recovery.md#when-you-are-done).
 6. Look at the refresh the next morning, because it is the first big job on the new version.
    Delete `K3S_BACKUP` after a week without trouble.
 

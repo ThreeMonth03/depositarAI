@@ -76,6 +76,7 @@ def home(download):
     ).groups()
     assert path == "/download" + ARCHIVE
     assert 'set $catalog_link "";' in config
+    html = html.replace("<!-- source-catalog -->", site.BUILT_IN.address)
     return html.replace(marker, link if download.is_file() else "")
 
 
@@ -103,8 +104,8 @@ def test_from_home_to_a_csv_count(tmp_path, monkeypatch):
     refresh_export._compress(database, archive).replace(archive)
     monkeypatch.setattr(catalog_page, "FILE", archive)
     entry = Links(home(archive))
-    [page] = [url for url in entry.links if url]
-    assert page == "/catalog"
+    page = "/catalog"
+    assert {site.SITE.address, page} == {url for url in entry.links if url}
     assert "offline" in " ".join(entry.text)
     assert "離線" in " ".join(entry.text)
     response = request(SETTINGS, page)
@@ -124,6 +125,7 @@ def test_from_home_to_a_csv_count(tmp_path, monkeypatch):
     archive.unlink()
     entry = Links(home(archive))
     assert page not in entry.links
+    assert site.SITE.address in entry.links
     assert "offline" not in " ".join(entry.text)
     assert "離線" not in " ".join(entry.text)
     missing = request(SETTINGS, page)

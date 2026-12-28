@@ -1896,6 +1896,7 @@
             "overview_unavailable",
             "public_entry_contract_changed",
             "earlier_search_unavailable",
+            "request_timeout",
             "session_busy",
             "session_capacity",
             "session_changed",
@@ -3351,6 +3352,12 @@
           "const": true,
           "title": "Catalog Count",
           "type": "boolean"
+        },
+        "count_version": {
+          "maximum": 20,
+          "minimum": 1,
+          "title": "Count Version",
+          "type": "integer"
         },
         "state": {
           "$ref": "#/$defs/PublicState"

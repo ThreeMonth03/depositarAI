@@ -51,6 +51,15 @@ class RelativeArithmeticTests(unittest.TestCase):
                     {"start": "2023-09-18", "end": "2026-09-18"},
                 )
 
+    def test_a_long_run_of_spaces_after_a_fiscal_year_finishes(self):
+        # Reading each part of the run again needs minutes for this input.
+        self.assertEqual(
+            {"start": "2026-01-01", "end": "2026-12-31"},
+            resolve_relative(
+                spec("本年度"), CLOCK, f"本年度{' ' * 30_000}水質"
+            ),
+        )
+
     def test_rolling_leap_day_and_month_end_clamp(self):
         for stamp, text, start, end in (
             ("2024-02-29T00:00:00Z", "最近一年", "2023-02-28", "2024-02-29"),

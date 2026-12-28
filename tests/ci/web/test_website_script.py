@@ -77,6 +77,32 @@ def pytest_calls(calls):
     ]
 
 
+def test_partial_fixture_still_removes_its_network(tmp_path):
+    docker = tmp_path / "docker"
+    docker.write_text('#!/bin/sh\necho "$1" >> calls\ntest "$1" != rm\n')
+    docker.chmod(0o700)
+    script = ROOT / "scripts/ci/web/web-browser.sh"
+    result = subprocess.run(
+        [
+            "bash",
+            "-ec",
+            'source "$1"; remove_browser_containers fixture; exit "$status"',
+            "bash",
+            script,
+        ],
+        cwd=tmp_path,
+        env={
+            **os.environ,
+            "PATH": f"{tmp_path}:{os.environ['PATH']}",
+            "browser_fixture_started": "1",
+            "status": "19",
+        },
+        check=False,
+    )
+    assert result.returncode == 19
+    assert (tmp_path / "calls").read_text().splitlines() == ["rm", "network"]
+
+
 class WebsiteScriptTests(unittest.TestCase):
     def run_job(self, job, mode="cold", *, arguments=None, environment=None):
         """Return the result and commands; no background pull may survive."""

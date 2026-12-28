@@ -5,6 +5,7 @@ from __future__ import annotations
 import gzip
 import json
 import os
+import zlib
 from typing import Any, BinaryIO
 
 from depositarai.private_files import identity
@@ -79,7 +80,7 @@ def load_source(path: str) -> list[dict[str, Any]]:
         # The path may lead elsewhere by now. The opened file is what counts.
         if identity(initial) != identity(os.fstat(raw.fileno())):
             raise policy.BundleError("source changed while it was read")
-    except (gzip.BadGzipFile, EOFError, OSError) as exc:
+    except (gzip.BadGzipFile, EOFError, OSError, zlib.error) as exc:
         raise policy.BundleError("source gzip stream is invalid") from exc
     finally:
         if not raw.closed:

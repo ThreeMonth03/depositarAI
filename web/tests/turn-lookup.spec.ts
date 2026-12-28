@@ -70,9 +70,8 @@ test("a busy session is checked before repeating a turn", async () => {
   }
 });
 
-test("a conflict checks the earlier attempt before the retry", async () => {
+test("a conflict checks the attempt that got the refusal", async () => {
   const original = globalThis.fetch;
-  const first = "a".repeat(32);
   const retry = "b".repeat(32);
   const reads: (string | null)[] = [];
   globalThis.fetch = async (_, init) => {
@@ -90,9 +89,8 @@ test("a conflict checks the earlier attempt before the retry", async () => {
       "session",
       () => true,
       () => {},
-      [first],
     );
-    expect(reads).toEqual([`0:${first},0:${retry}`]);
+    expect(reads).toEqual([`0:${retry}`]);
     expect(result).toEqual({ committedVersion: 1 });
   } finally {
     globalThis.fetch = original;

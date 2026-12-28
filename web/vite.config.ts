@@ -1,6 +1,8 @@
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
+import site from "./src/generated/site.ts";
+
 export default defineConfig({
   plugins: [
     react(),
@@ -29,6 +31,7 @@ export default defineConfig({
           const script = `<script src="/${recovery.fileName}"></script>`;
           return {
             html: html
+              .replace("<!-- source-catalog -->", site.address)
               .replace(stylesheet, "")
               .replace("</body>", `${script}\n    ${link[0]}\n  </body>`),
             tags: [

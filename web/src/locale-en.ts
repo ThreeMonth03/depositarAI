@@ -25,10 +25,8 @@ function retryDuration(value: number) {
   return inUnit("en", Math.ceil(value / divisor), unit);
 }
 
-function retryHint(value?: number) {
-  return value === undefined
-    ? ""
-    : ` Try again in about ${retryDuration(value)}.`;
+function retryHint(value: number) {
+  return ` Try again in about ${retryDuration(value)}.`;
 }
 
 function noticePeriod(value: string) {
@@ -124,7 +122,8 @@ const en = (site: string, siteTitle: string): Messages => ({
   notices,
   catalogSources: "Catalog sources",
   csvColumns: (n: number) => `${String(n)} ${n === 1 ? "column" : "columns"}`,
-  namesShown: (n: number) => `${String(n)} ${n === 1 ? "name" : "names"} shown`,
+  namesShown: (n: number, partial?: boolean) =>
+    `${partial ? "Only " : ""}${String(n)} ${n === 1 ? "name" : "names"} shown`,
   oneRow: (text: string) => `One row · ${text}`,
   openCsv: "Open this file",
   csvSeparators: { ",": "comma", ";": "semicolon", "\t": "tab" },
@@ -249,6 +248,8 @@ const en = (site: string, siteTitle: string): Messages => ({
   extensionFull:
     "The site is too busy to keep your search longer. Please try again in a moment, or download the list.",
   extensionFailed: "We couldn’t confirm the extra time. Please try again.",
+  extensionLimit: "You can’t extend this search again.",
+  downloadBeforeExpiry: "You can still download the list.",
   resultsExpiring:
     "This search expires within two minutes. Its results and filters will then disappear.",
   copyLink: "Copy link",
@@ -601,7 +602,7 @@ const en = (site: string, siteTitle: string): Messages => ({
     "Only the search for words worked this time, and it found nothing. Please try again in a moment.",
   identityChanged: "Your browser’s access was renewed. Start a new search.",
   resetUnconfirmed:
-    "We couldn’t confirm the new search. Try again. You can still see this conversation for now.",
+    "We couldn’t confirm that the site deleted your previous search.",
   traceResetUnconfirmed:
     "We couldn’t confirm that sharing stopped or that the record was deleted. Withdraw the record again.",
   traceWithdrawalUnconfirmed:
@@ -626,11 +627,13 @@ const en = (site: string, siteTitle: string): Messages => ({
     "Automatic retries have ended. You can try this search again.",
   verificationRetryLater:
     "Browser verification couldn’t finish. Try again in a moment.",
+  entryContractChanged:
+    "The site is being updated, or it isn’t set up correctly. Try again in a few minutes.",
   searchOutOfSync:
     "This search expired or fell out of sync. Start a new search.",
-  newSearchQuota: (seconds?: number) =>
+  newSearchQuota: (seconds: number) =>
     "The limit for new searches has been reached." +
-    (retryHint(seconds) || " Try again later.") +
+    retryHint(seconds) +
     ` You can still explore public data on ${site}.`,
   searchCapacity:
     "Too many searches are open at the moment. Please try again later.",
@@ -640,9 +643,8 @@ const en = (site: string, siteTitle: string): Messages => ({
   requestReference: (code: string) => ` (Reference ${code})`,
   searchesRunning:
     "Your earlier searches are still running. Try again when one of them has finished.",
-  rateLimit: (seconds?: number) =>
-    "You’re sending searches too quickly." +
-    (retryHint(seconds) || " Try again in a moment."),
+  rateLimit: (seconds: number) =>
+    "You’re sending searches too quickly." + retryHint(seconds),
   searchBusy:
     "Search is busy. Your filters are still in place. Try again in a moment.",
   searchAnywayExpired:
@@ -671,7 +673,6 @@ const en = (site: string, siteTitle: string): Messages => ({
       : "You’ve reached the search limit for now.",
   networkQuota: "Your network has reached its shared search limit.",
   siteQuota: "The site has reached its shared search limit.",
-  retryLaterSuffix: " Try again later.",
   retryHint,
   processStep: "How it was made",
   summarySources: {
@@ -770,6 +771,8 @@ const en = (site: string, siteTitle: string): Messages => ({
   viewNext: "View next results",
   undoChange,
   undoChangeLabel: (change: string) => `${undoChange} (${change})`,
+  openCount: "View matching datasets",
+  openCountButton: "View matching datasets · 1 question",
   restoreSearch,
   restoreSearchLabel: (version: number, description: string) =>
     `${restoreSearch} (number ${String(version)}): ${description}`,

@@ -4,6 +4,7 @@ import gzip
 import hashlib
 import os
 import stat
+import zlib
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Optional
@@ -160,7 +161,7 @@ def _read_gzip_lines(descriptor: int) -> tuple[list[bytes], int]:
                             "sealed gzip JSON Lines exceeds its bounds"
                         )
                     lines.append(line[:-1])
-    except (gzip.BadGzipFile, EOFError, OSError):
+    except (gzip.BadGzipFile, EOFError, OSError, zlib.error):
         raise BundleError(
             "sealed artifact is not a valid bounded gzip stream"
         ) from None

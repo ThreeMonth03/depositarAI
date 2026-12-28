@@ -28,6 +28,7 @@ export type SearchMessage = {
   role: "user" | "assistant";
   text: string;
   question?: string;
+  editedFilters?: boolean;
   localizedText?: LocalizedText;
   afterDistress?: boolean;
   result?: TurnResult;

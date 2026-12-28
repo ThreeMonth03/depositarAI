@@ -69,28 +69,19 @@ def _read_profile(path: str | Path):
         raise EnrichmentError("document_enrichment_profile_invalid") from error
 
 
-def check_files(
-    profile_files: Sequence[str | Path],
-    profile_set: str | Path | None,
-    baseline_bundle: str | Path | None,
-):
-    """Read the chosen files, to refuse a wrong one before any download."""
-    for path in profile_files:
-        _profile_fields(_read_profile(path)[1])
-    if profile_set is not None:
-        record, _ = sets.read(profile_set)
-        if baseline_bundle is not None:
-            storage.bundle_manifest(
-                baseline_bundle,
-                record["catalog_manifest_sha256"],
-                BundleError("catalog bundle manifest digest mismatch"),
-            )
+def check_files(profile_set: str | Path, baseline_bundle: str | Path | None):
+    """Check the set and its baseline before any download."""
+    record, _ = sets.read(profile_set)
+    if baseline_bundle is not None:
+        storage.bundle_manifest(
+            baseline_bundle,
+            record["catalog_manifest_sha256"],
+            BundleError("catalog bundle manifest digest mismatch"),
+        )
 
 
-def _profile_fields(
-    profile: Mapping[str, Any], manifest_sha256: str | None = None
-):
-    """Check a profile, and its catalog as soon as that is known."""
+def _profile_fields(profile: Mapping[str, Any], manifest_sha256: str):
+    """Check a profile and its catalog."""
     if (
         type(profile) is not dict
         or set(profile)
@@ -117,7 +108,7 @@ def _profile_fields(
             "acquired_at",
             "complete",
         }
-        or manifest_sha256 not in (None, origin["catalog_manifest_sha256"])
+        or manifest_sha256 != origin["catalog_manifest_sha256"]
         or origin["complete"] is not True
         or any(
             type(origin[key]) is not str
@@ -161,64 +152,35 @@ def _check_deadline(deadline: float | None):
         raise EnrichmentError("document_enrichment_deadline_exceeded")
 
 
-def _references(
-    paths: Sequence[str | Path],
-    profile_set: str | Path | None,
-    manifest_sha256: str,
-    deadline: float | None,
-):
-    if not isinstance(paths, (list, tuple)) or (
-        paths and profile_set is not None
-    ):
+def _references(profile_set: str | Path, manifest_sha256: str):
+    if not isinstance(profile_set, (str, Path)):
         raise EnrichmentError("document_enrichment_selection_invalid")
-    if profile_set is not None:
-        record, digest = sets.read(profile_set)
-        if record["catalog_manifest_sha256"] != manifest_sha256:
-            raise EnrichmentError("document_enrichment_provenance_invalid")
-        references = [
-            {
-                **row,
-                "path": Path(profile_set).parent
-                / "profiles"
-                / (row["profile_sha256"] + ".json"),
-            }
-            for row in record["profiles"]
-        ]
-        return references, record["failures"], digest, record["source_sha256"]
-    if not 1 <= len(paths) <= controller.MAX_RESOURCES:
-        raise EnrichmentError("document_enrichment_selection_invalid")
-    references = []
-    # Only identity references survive this bounded discovery pass. Profile
-    # text
-    # is reread and authenticated when consumed, never accumulated across a
-    # set.
-    for path in paths:
-        _check_deadline(deadline)
-        digest, profile = _read_profile(path)
-        _profile_fields(profile, manifest_sha256)
-        references.append(
-            {
-                "dataset_id": profile["source"]["dataset_id"],
-                "resource_id": profile["source"]["resource_id"],
-                "profile_sha256": digest,
-                "path": path,
-            }
-        )
-    return references, [], None, None
+    record, digest = sets.read(profile_set)
+    if record["catalog_manifest_sha256"] != manifest_sha256:
+        raise EnrichmentError("document_enrichment_provenance_invalid")
+    references = [
+        {
+            **row,
+            "path": Path(profile_set).parent
+            / "profiles"
+            / (row["profile_sha256"] + ".json"),
+        }
+        for row in record["profiles"]
+    ]
+    return references, record["failures"], digest, record["source_sha256"]
 
 
 def _grounded_selection(
-    paths: Sequence[str | Path],
     bundle_path: str | Path,
     manifest_sha256: str,
     snapshot_path: str | Path,
     *,
-    profile_set: str | Path | None,
+    profile_set: str | Path,
     deadline: float | None,
 ):
     """Ground references and failures in the sealed catalog and snapshot."""
     references, failures, set_digest, source_digest = _references(
-        paths, profile_set, manifest_sha256, deadline
+        profile_set, manifest_sha256
     )
     identifiers = [row["resource_id"] for row in references + failures]
     if len(set(identifiers)) != len(identifiers):
@@ -235,14 +197,10 @@ def _grounded_selection(
         raise EnrichmentError(
             "document_enrichment_selection_invalid"
         ) from error
-    if (
-        source_digest is not None
-        and source_digest
-        != storage.bundle_source_sha256(
-            bundle_path,
-            manifest_sha256,
-            EnrichmentError("document_enrichment_source_mismatch"),
-        )
+    if source_digest != storage.bundle_source_sha256(
+        bundle_path,
+        manifest_sha256,
+        EnrichmentError("document_enrichment_source_mismatch"),
     ):
         raise EnrichmentError("document_enrichment_source_mismatch")
     _check_deadline(deadline)
@@ -339,20 +297,18 @@ def _add_context(
 
 
 def load_profiles(
-    paths: Sequence[str | Path],
     bundle_path: str | Path,
     manifest_sha256: str,
     snapshot_path: str | Path,
     *,
-    profile_set: str | Path | None = None,
+    profile_set: str | Path,
     deadline: float | None = None,
 ):
-    """Return grounded enrichment plus an ID-only report; never fetch or parse
-    files.
+    """Return grounded enrichment and a report without file text or names.
 
     Profiles must refer to the metadata-only bundle built from this exact
-    snapshot. A frozen set may span execution batches; explicit files remain a
-    small one-off selection. Neither path scans caches or performs resource IO.
+    snapshot. A frozen set may span execution batches. It never scans caches
+    or performs resource IO.
     ``deadline`` is an optional absolute monotonic time, checked between
     profile reads.
     """
@@ -362,7 +318,6 @@ def load_profiles(
         raise EnrichmentError("document_enrichment_selection_invalid")
     _check_deadline(deadline)
     references, failures, set_digest, selected, corpus = _grounded_selection(
-        paths,
         bundle_path,
         manifest_sha256,
         snapshot_path,
@@ -414,6 +369,10 @@ def load_profiles(
             text=result["text"],
             counters={},
         )
+        if identity["format"] == "CSV":
+            row["omitted_columns"] = len(result["columns"]) - len(
+                prepared["columns"]
+            )
         if not prepared["index_text"]:
             report_row(
                 {**row, "status": "skipped", "reason": "no_public_text"}

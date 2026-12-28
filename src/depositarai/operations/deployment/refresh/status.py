@@ -338,17 +338,18 @@ def _unfinished(journal: Mapping[str, Any], result: Mapping[str, Any]):
     if not day or day != journal.get("day"):
         return None
     started = date.fromisoformat(day)
-    if attempt := journal.get("scheduled_attempt"):
-        if result.get("attempt") == attempt:
-            return None
-    elif ended := result.get("ended_at"):
+    finished = None
+    if ended := result.get("ended_at"):
         finished = (
             datetime.fromisoformat(ended).astimezone(timezone.utc).date()
         )
-        if finished > started or (
-            finished == started and result.get("reason") != "already_started"
-        ):
+        if finished > started:
             return None
+    if attempt := journal.get("scheduled_attempt"):
+        if result.get("attempt") == attempt:
+            return None
+    elif finished == started and result.get("reason") != "already_started":
+        return None
     return {
         "status": "interrupted",
         "started_on": started.isoformat(),

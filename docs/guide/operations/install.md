@@ -170,7 +170,7 @@ export PATH=~/depositarai-tools/tools/bin:$PATH KUBECONFIG=~/.kube/config
 export SITE_NAMESPACE=depositarai HELM_RELEASE=depositarai
 export REFRESH_ROOT=/srv/depositarai    # the folder of the site, storage.folder in your settings
 REFRESH_CONFIG=$REFRESH_ROOT/refresh-settings.json
-SITE_LEASE=/var/lib/depositarai-site.lock    # the lock file of the site lease
+export SITE_LEASE=/var/lib/depositarai-site.lock    # the lock file of the site lease
 [ -e "$SITE_LEASE" ] || sudo install -m 0644 /dev/null "$SITE_LEASE"
 as_refresh() { (cd ~/depositarAI && "$@"); }
 OBS_NAMESPACE= OBS_RELEASE=    # the monitoring, when you have installed it
@@ -366,8 +366,8 @@ a night that failed, the site normally goes on with the old catalog. Before you 
 that page, [set the names](#set-the-names).
 
 - The refresh runs the code in `~/depositarAI`, and refuses to start if this isn't the version of
-  the site. So start `install` on the same day as `git pull`.
-- While `install` works, no refresh starts. If it stops after a `git pull`, start it again, or the
+  the site. So finish an [update](update-the-site.md#get-a-new-version) on the day that you begin it.
+- While `install` works, no refresh starts. If it stops during an update, start it again, or the
   next night has no refresh.
 - Nothing deletes the old catalogs in the folder `cache`. For 3,700 datasets, one has about 30 MB.
   [Make room](nightly-refresh.md#make-room-on-the-disk) before the disk is full.

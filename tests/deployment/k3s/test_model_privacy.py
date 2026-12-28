@@ -132,7 +132,7 @@ class Models(Site):
                 )
             ]
             model = OurModel("")
-            model.value["models"].extend(tags)
+            model.models.extend(tags)
             return model.send(request, **limits)
         assert request.body is not None
         body = json.loads(request.body)

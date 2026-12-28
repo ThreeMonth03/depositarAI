@@ -11,7 +11,7 @@ _PERSONAL = re.compile(
     r"contact|maintainer|e-?mail|phone|creator_user_id", re.IGNORECASE
 )
 _EMAIL = re.compile(
-    r"[A-Za-z0-9._%+-]{1,64}[@＠][A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+"
+    r"[A-Za-z0-9._%+-]{1,64}+[@＠][A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+"
 )
 # International numbers, Taiwanese numbers, and any number after a word such
 # as "tel". Document numbers after 第 and parts of links or DOIs stay.

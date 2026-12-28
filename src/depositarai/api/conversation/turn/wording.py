@@ -85,6 +85,22 @@ _PLAIN_FORMS = tuple(
         (r"\ba\s+year\s+ago\b", "1 year ago"),
         (r"\b(?:the\s+)?year\s+before\s+last\b", "2 years ago"),
         (r"\bcurrent\s+year\b", "this year"),
+        *(
+            (
+                rf"\b(?:the\s+)?{ordinal}\s+quarter\s+of\s+"
+                rf"(?P<year>{_NAMED_YEAR})\b",
+                rf"\g<year>年第{index}季",
+            )
+            for index, ordinal in enumerate(cues._ORDINALS[:4], 1)
+        ),
+        *(
+            (
+                rf"\b(?:the\s+)?{ordinal}\s+half\s+of\s+"
+                rf"(?P<year>{_NAMED_YEAR})\b",
+                rf"\g<year>年{half}半年",
+            )
+            for ordinal, half in zip(cues._ORDINALS[:2], "上下")
+        ),
         (
             rf"{_PAST}(?P<n>{_E})\s+(?P<unit>year|month|week|day)s?\b",
             r"past \g<n> \g<unit>s",
@@ -108,7 +124,8 @@ _PLAIN_FORMS = tuple(
         (
             r"(?P<last>\d(?:\s*[年月日號号])?)\s*"
             r"(?:[至迄]今(?![天年月週周])|[到至]\s*(?:[現现]在|目前)"
-            r"|\b(?:to|until|till|through)\s+(?:now|(?:the\s+)?present)\b)",
+            r"|\b(?:to|until|till|through)\s+(?:now|(?:the\s+)?present)\b"
+            r"|\bto\s+date\b(?!\s+of\b))",
             r"\g<last>到今天",
         ),
         (
@@ -129,7 +146,7 @@ _PLAIN_FORMS = tuple(
         ),
     )
 )
-# A pointing word, an amount and a unit make a period, in any combination.
+# Pointing words, an amount and a unit make a period, in any combination.
 _HAN = (
     r"(?:\d{1,2}(?!\d)"
     r"|[〇零一二三四五六七八九十百兩两幾几數数多好半餘余]{1,5})"
@@ -146,20 +163,29 @@ _EN_AMOUNT = (
     rf"(?:(?:{_E}|an?|the|few|several|couple|of|half|dozen|calendar"
     r"|fiscal|[a-z]+teen|[a-z]+ty|eleven|twelve)[\s-]+)"
 )
-PERIOD = re.compile(
+# Consume even an unfinished run so no suffix starts a second scan.
+_PERIOD = re.compile(
     r"(?:(?:最近|[過过]去|大前|(?<![提以之])前|[上下後后這这那本當当隔同去今明近]"
-    rf"|(?<![這这那本每上下第一\d])次)(?:\s*的)?\s*)+(?:{_HAN}\s*(?:[至到~-]\s*{_HAN}"
-    rf"\s*)?)?(?:[個个]\s*)?{_UNIT}(?![齡龄級级輕轻])[初底來来]?"
-    rf"|(?<![\d第])(?:\d{{3,4}}|{_HAN})\s*(?:[個个]\s*)?"
+    rf"|(?<![這这那本每上下第一\d])次)(?:\s*+的)?\s*+)++(?P<unit>(?:{_HAN}\s*"
+    rf"(?:[至到~-]\s*{_HAN}\s*)?)?(?:[個个]\s*)?{_UNIT}(?![齡龄級级輕轻])[初底來来]?)?"
+    rf"|(?P<plain>(?<![\d第])(?:\d{{3,4}}|{_HAN})\s*(?:[個个]\s*)?"
     rf"(?:年代|世[紀纪]|{_UNIT}\s*(?:多|[以之]?[內内來来前後后間间])+)"
     r"|(?<![\d年])年[初底]"
     r"|\b(?:past|last|previous|preceding|prior|trailing|recent|next|following"
     rf"|coming|this|current|within)[\s-]+{_EN_AMOUNT}{{0,4}}{_EN_UNIT}"
     rf"|\b{_EN_AMOUNT}{{1,4}}{_EN_UNIT}\s+(?:ago|back|before|earlier|later)\b"
     r"|\b\w+(?:st|nd|rd|th)[\s-]+centur(?:y|ies)\b|(?<!\w)['’]?\d{1,3}0s\b"
-    r"|(?<!\w)['’]\d\d\b",
+    r"|(?<!\w)['’]\d\d\b)",
     re.I | re.A,
 )
+
+
+def periods(text: str):
+    for match in _PERIOD.finditer(text):
+        if match["unit"] or match["plain"]:
+            yield match
+
+
 # 2020年前五年 is five years, not every year before 2020.
 COUNT_FROM_DATE = re.compile(
     rf"\s*[以之]?[前後后]\s*(?:\d{{1,3}}|{_HAN})\s*(?:[個个]\s*)?[年月日天週周]"
@@ -273,7 +299,7 @@ _AFTER_NAME = re.compile(
     re.I,
 )
 _EVERY = (
-    rf"(?:(?:所有|全部|任何|一切|\b(?:all|any|every)\b)\s*的?\s*{_LIMIT}"
+    rf"(?:(?:所有|全部|任何|一切|\b(?:all|any|every)\b)\s*+(?:的\s*+)?{_LIMIT}"
     r"|\beverything\b)"
 )
 # 限制都取消 lifts every limit, but 格式限制都取消 lifts only one.
@@ -306,7 +332,7 @@ _NAMES: dict[LimitField, str] = {
     "all": _EVERY,
 }
 _LINK = (
-    r"(?:\s|[的了也請请和跟與与及、]|什[麼么]|各[種种]|所有|全部|"
+    r"(?:\s++|[的了也請请和跟與与及、]|什[麼么]|各[種种]|所有|全部|"
     r"\b(?:all|every|an?|the|and|or|please|on|about|by|is|are|fine|ok|okay|will"
     r"|do|works?)\b)"
 )
@@ -314,16 +340,19 @@ _NAME = "|".join([*_NAMES.values(), _EACH])
 _ITEM = rf"(?:{_NAME}|{_LIMIT}|{_LINK})"
 # 任何 and 什麼 govern what follows: 中部地區任何年份 keeps the place.
 _GOVERNS = rf"(?:什[麼么]|哪|任[何意]|{_ALL_OF}|\b(?:any|what|which))"
-_GOVERNED = rf"\s*+{_ITEM}?(?:(?!{_GOVERNS}){_ITEM})*+"
+_GOVERNED = rf"\s*+{_ITEM}?(?:(?!{_GOVERNS}){_ITEM}\s*+)*+"
+_COMMAND = rf"(?:{_LIFT_BEFORE}\s*+)++{_GOVERNED}{_LIFT_AFTER}*+"
 _LIFT_RUN = re.compile(
-    rf"(?:{_LIFT_BEFORE}\s*)++{_GOVERNED}{_LIFT_AFTER}*+"
+    rf"{_COMMAND}"
     rf"(?!\d)(?=$|[^\w\s]|[^\x00-\x7f]|(?<=\s)(?:for|in|of|from|with|but|any)\b"
     rf"|(?<![\x00-\x7f]))"
-    rf"|{_LINK}{{0,4}}(?:{_NAME}){_GOVERNED}{_LIFT_AFTER}++|{_WHOLE}",
+    rf"|{_WHOLE}|(?P<open>{_COMMAND})"
+    rf"|(?P<names>{_LINK}{{0,4}}(?:{_NAME}){_GOVERNED})"
+    rf"(?P<after>{_LIFT_AFTER}++)?",
     re.I,
 )
 _EDGE = r"(?:\s|[的了和跟與与及、請请]|\b(?:the|and|or|please|on|is|are)\b)+"
-_EDGES = re.compile(rf"^{_EDGE}|{_EDGE}$", re.I)
+_EDGES = re.compile(rf"^{_EDGE}|(?<!\s){_EDGE}$", re.I)
 _REST = r"(?:其[他它餘余]|\b(?:else|other|rest)\b)"
 _RETAIN = (
     r"(?:沿用|照[舊旧]|保留|維持|维持|不[變变]|原[樣样]|照之前"
@@ -367,7 +396,7 @@ _CONNECTING = re.compile(
     r"|(?P<instead>\binstead\b)"
     r"|[\s\W]|[嗎吗]|吧|[啊喔哦]|了|的|都|只|就(?:好|可以|行)?"
     r"|即可|可以|而?且|不過|不过|但是?|如果|[還还]是|或者?|以及|[和與与及跟並并]"
-    r"|再|先|[另此]外|[請请麻]煩?|[幫帮]我|給我|给我|我(?=[想要])|想?要|想|需要"
+    r"|再|先|[另此]外|[請请][問问]|[請请麻]煩?|[幫帮]我|給我|给我|我(?=[想要])|想?要|想|需要"
     r"|[有是](?:沒有|没有|什[麼么]|哪些)?|[會会]|能|[找查看](?:一下|看)?"
     r"|搜[尋寻索]|查[詢询找]|[顯显]示|[列調调]出|[瀏浏][覽览]"
     r"|[改換换變变](?:成|[為为]|用|找|查|看|到)?|加[上入]?|限[定於于制]*|[設设]定?"
@@ -443,14 +472,16 @@ _LANGUAGE_CONDITION = re.compile(
     re.IGNORECASE,
 )
 _DATASET_LANGUAGE_PREFIX = re.compile(
-    r"^((?:請|请)?\s*(?:幫我|帮我)?\s*(?:查找|搜尋|搜索|找)\s*)"
-    rf"({_PREFIX})的\s*(?![或和及與与且、])(?=\S)"
+    r"^(?P<request>(?:請|请)?\s*(?:幫我|帮我)?\s*(?:我?想\s*)?"
+    r"(?:查找|搜尋|搜索|找)\s*)?"
+    rf"(?P<language>{_PREFIX})的\s*(?![或和及與与且、])(?=\S)"
+    r"(?(request)|(?=[^,;。!?]*[資资]料))"
 )
 # 取消格式排除 lifts one half of a file limit, which no role can say.
 _HALF = r"(?:排除|包含|\bexclu\w+|\binclu\w+|\brequired\b)"
 # 清除格式「PDF」 lifts one value.
 _PART_OF_LIMIT = re.compile(
-    rf"\s*(?:{_HALF}|[「『“\"]?\s*(?:{FORMAT_WORD.pattern}))", re.I
+    rf"\s*+(?:{_HALF}|(?:[「『“\"]\s*+)?(?:{FORMAT_WORD.pattern}))", re.I
 )
 _UNKNOWN_LIMIT = re.compile(
     rf"(?:{_CANCEL})[^\s,;。]{{1,12}}?{_LIMIT}"
@@ -633,7 +664,7 @@ def lifted_fields(
         query = query[:start] + "," * (end - start) + query[end:]
     for match in _EVERY_LIMIT.finditer(query):
         yield match.span(), "all"
-    for run in _LIFT_RUN.finditer(query):
+    for run in _lift_runs(query):
         text = _EDGES.sub("", run[0])
         start = query.index(text, run.start())
         half = _PART_OF_LIMIT.match(query, run.end())
@@ -644,7 +675,7 @@ def lifted_fields(
 
 def kept_fields(query: str) -> Iterator[tuple[tuple[int, int], LimitField]]:
     """Yield each span that keeps limits in force: 年份照舊, 其他不變."""
-    for run in [*_KEPT_RUN.finditer(query), *_LIFT_RUN.finditer(query)]:
+    for run in [*_KEPT_RUN.finditer(query), *_lift_runs(query)]:
         text = _EDGES.sub("", run[0])
         start = query.index(text, run.start())
         # 不取消格式限制 keeps a limit too.
@@ -664,6 +695,16 @@ def kept_fields(query: str) -> Iterator[tuple[tuple[int, int], LimitField]]:
         ):
             for field in named or ["all"]:
                 yield (start, start + len(text)), field
+
+
+@_memoize_for_turn
+def _lift_runs(query: str):
+    # Consume names without a command once, even when nothing is lifted.
+    return tuple(
+        run
+        for run in _LIFT_RUN.finditer(query)
+        if not run["open"] and (not run["names"] or run["after"])
+    )
 
 
 def _negated(before: str):
@@ -706,8 +747,11 @@ def is_language_name(text: str):
 def language_values(query: str, conditions: Iterable[tuple[int, int]]):
     """Yield each dataset language with the code that the catalog uses."""
     prefix = _DATASET_LANGUAGE_PREFIX.match(query)
-    spans = [prefix.span(2)] if prefix else []
-    spans += (match.span() for match in _LANGUAGE_CONDITION.finditer(query))
+    spans = [match.span() for match in _LANGUAGE_CONDITION.finditer(query)]
+    if prefix and not _LANGUAGE_CONDITION.match(
+        query, prefix.start("language")
+    ):
+        spans.insert(0, prefix.span("language"))
     if not spans:
         yield from _standalone_language(_mask_spans(query, conditions))
         return
@@ -765,9 +809,12 @@ NEAR_OTHER = re.compile(
 )
 
 
+_ONLY_CONNECTING = re.compile(rf"(?:{_CONNECTING.pattern})*+", re.I)
+
+
 def is_connecting(text: str):
     """Whether the text names no subject, as in 那…呢 or "only …, please"."""
-    return not _CONNECTING.sub("", text)
+    return bool(_ONLY_CONNECTING.fullmatch(text))
 
 
 def points_back(before: str, after: str):

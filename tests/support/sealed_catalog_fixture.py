@@ -125,7 +125,10 @@ def search_index(body, indexed, index_name):
     """Take the nearest that pass the kNN filter, then filter them again."""
     outer = body["query"]["bool"]
     matches = list(indexed)
-    if vector := outer.get("must", [{}])[0].get("nested"):
+    ranked = outer.get("must", [{}])[0]
+    if "terms" in ranked:
+        matches = [row for row in matches if evaluate(ranked, row[0])]
+    if vector := ranked.get("nested"):
         knn = vector["query"]["knn"][index_fields.VECTOR_FIELD]
         matches = [row for row in matches if evaluate(knn["filter"], row[0])]
         matches = matches[: knn["k"]]

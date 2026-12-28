@@ -3,9 +3,10 @@
 import asyncio
 import logging
 import time
+from collections import Counter
 from typing import ClassVar
 
-from depositarai.api.conversation import cues
+from depositarai.api.conversation import catalog_answers, cues
 from depositarai.api.conversation import notices as condition_notices
 from depositarai.api.conversation.agents.catalog_search import SEARCH_MODELS
 from depositarai.api.conversation.commit import (
@@ -35,7 +36,7 @@ from depositarai.api.conversation.wire.turn_replies import (
     SearchWords,
     TurnResponse,
 )
-from depositarai.api.conversation.wire.types import SearchState
+from depositarai.api.conversation.wire.types import CountSelection, SearchState
 from depositarai.api.retrieval.candidates import SearchHints
 from depositarai.api.retrieval.conditions import (
     executable_conditions,
@@ -56,7 +57,7 @@ from depositarai.api.shared.session_cache import has_time_left
 from depositarai.conditions.clock import normalize_context
 from depositarai.http_server.request_audit import log_diagnostic
 
-from .periods import browse_search
+from .periods import CountTopic, _total, browse_search
 from .ranking_text import (
     missing_phrases,
     search_words,
@@ -99,8 +100,14 @@ class Search(MessagePiece[PlannedSearch]):
         return "reply", reply
 
     async def _search(self, turn: TurnContext, planned: PlannedSearch):
-        if planned.state.browse:
-            return await _browse(turn, planned)
+        request = turn.request
+        count = (
+            request.count_selection
+            if isinstance(request, ConditionEditRequest)
+            else None
+        )
+        if planned.state.browse or count:
+            return await _browse(turn, planned, count)
         if turn.settings.literal_search or planned.reference:
             text = RetrievalText(query=planned.state.topic)
             return await _rank(turn, planned, text, None)
@@ -123,7 +130,27 @@ class LiteralSearch(Search):
     possible_models = ("embedding",)
 
 
-async def _browse(turn: TurnContext, planned: PlannedSearch):
+async def _browse(
+    turn: TurnContext, planned: PlannedSearch, count: CountSelection | None
+):
+    topic = None
+    if count:
+        ids = ()
+        if count.reference:
+            ids = await catalog_answers.reference(
+                turn.settings, count.scope.topic
+            )
+            if not ids:
+                return turn.response(
+                    "clarification_required",
+                    (
+                        "目錄裡已經沒有這個資料集或檔案，請再問一次數量。",
+                        "This dataset or file is no longer in the catalog. "
+                        "Ask for the number again.",
+                    )[count.lang],
+                )
+        topic = CountTopic(count.forms, ids, count.quoted)
+    totals: Counter[bool] = Counter()
     search = await asyncio.to_thread(
         browse_search,
         turn.settings,
@@ -131,10 +158,18 @@ async def _browse(turn: TurnContext, planned: PlannedSearch):
         planned.state,
         turn.request_id,
         normalize_context(turn.clock),
+        topic,
+        totals if count else None,
     )
     if search is None:
         return _refusal(turn, "browse_unavailable")
-    return await _found(turn, planned, search)
+    reply = await _found(turn, planned, search)
+    if count and reply.search:
+        search.more_relevant = totals[True] > len(search.cards)
+        reply.followup_notice = _total(
+            totals[True], totals[False], count.basis, count.lang
+        )
+    return reply
 
 
 async def _rank(

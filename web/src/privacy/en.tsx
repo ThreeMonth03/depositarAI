@@ -634,7 +634,9 @@ const activeSearch = ({ features }: Facts) => ({
           ? " and filters"
           : ", filters and translations"}{" "}
         of your last searches, at most five. “New search” clears them
-        {features.sharing && ", and so does deleting a shared record"}.
+        {features.sharing && ", and so does deleting a shared record"}. If the
+        site can’t be reached at that moment, they stay until the search
+        expires.
       </p>
       <p data-promise="search-expires">
         <SearchDuration /> A finished reply is held for up to{" "}

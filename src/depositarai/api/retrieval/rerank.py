@@ -36,7 +36,7 @@ from depositarai.reranker.contract import (
 )
 
 from .languages import ranking_queries
-from .ranking import merged_ranking, ranking_calls
+from .ranking import merged_ranking, ranking_calls, score_order
 from .replay import record_group
 from .results import ValidatedSearch
 from .search_run import SearchRun
@@ -241,10 +241,7 @@ class Reranker:
                 self._check_versions(all_versions, session)
                 if order is None:
                     assert scores is not None
-                    group_scores = scores
-                    order = sorted(
-                        range(len(scores)), key=lambda i: (-group_scores[i], i)
-                    )
+                    order = score_order(scores)
                 parts.append((group, order, scores))
             _remaining(ranking_deadline)
             ranking = merged_ranking(parts, len(passages))

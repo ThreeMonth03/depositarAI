@@ -51,7 +51,7 @@ If none comes close, take only the closest one. For each record give:
   how. State only what the record says is in the dataset. The title says what
   the dataset is; the description can also tell its background and purpose,
   which are not contents. Keep the subject, species and place that the record
-  names. {style}
+  names. Respect the limits in publishers' file descriptions. {style}
 - match: "yes" when the dataset has what the person asks for, also in other
   words; "partly" when the place, the species or the kind of data is another
   one; "no" when the subject is another one.

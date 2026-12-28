@@ -129,13 +129,14 @@ _LIMITED_DATASET_COUNT = (
     rf"|(?<![a-z0-9_.]){_COUNT_RANGE}{_DATASET_SUFFIX}\s*{_COMPARISON_SUFFIX}"
 )
 _AMOUNT_END = r"(?![0-9.]|[-/][0-9]|\s*[年月日])"
+# A long quotation is a run of spaces here, so each run is read once.
 _LABEL_AMOUNT = (
-    rf"{_COUNT_LABEL}\s*[:：]?\s*"
-    rf"(?:{_COUNT_LIMIT}|[為为是]|[<>=≥≤]{{1,2}}|\b(?:is|was|of)\b)?"
-    rf"\s*{_COUNT_RANGE}{_AMOUNT_END}"
+    rf"{_COUNT_LABEL}\s*+(?:[:：]\s*+)?"
+    rf"(?:(?:{_COUNT_LIMIT}|[為为是]|[<>=≥≤]{{1,2}}|\b(?:is|was|of)\b)\s*+)?"
+    rf"{_COUNT_RANGE}{_AMOUNT_END}"
 )
 _LABELED_MEASUREMENT = (
-    rf"{_MEASUREMENT_LABEL}\s*(?:[:：]|[為为是在]|\b(?:is|of)\b)?\s*"
+    rf"{_MEASUREMENT_LABEL}\s*+(?:(?:[:：]|[為为是在]|\b(?:is|of)\b)\s*+)?"
     rf"(?:{_COUNT_LIMIT}\s*)?{_COUNT_RANGE}{_AMOUNT_END}"
 )
 # A plausible bare year needs wording that establishes a quantity.
@@ -195,7 +196,7 @@ _UNLABELED_QUANTITY = (
 _NUMBER_OR_YEAR = rf"(?:{_PLAUSIBLE_YEAR}|{_OLD_YEAR})"
 _NUMBERED = (
     rf"(?:{_NUMBER_OR_YEAR}\s*[號号]"
-    rf"|(?:[編编代站][號号碼码]|\b(?:no\.|number|id)|#)\s*[:：]?\s*"
+    rf"|(?:[編编代站][號号碼码]|\b(?:no\.|number|id)|#)\s*+(?:[:：]\s*+)?"
     rf"{_NUMBER_OR_YEAR})"
 )
 _QUANTITY = re.compile(

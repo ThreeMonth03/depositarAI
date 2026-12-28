@@ -10,7 +10,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from depositarai.api.conversation import translation
-from depositarai.api.conversation.context import TurnContext
+from depositarai.api.conversation.context import TURN_DEADLINE_S, TurnContext
 from depositarai.api.conversation.engine import ConversationEngine
 from depositarai.api.conversation.execute.search import TRANSLATION_DEADLINE_S
 from depositarai.api.conversation.message import Judged, MessageReading
@@ -21,6 +21,9 @@ from depositarai.api.conversation.planning import (
 )
 from depositarai.api.conversation.turn.ask import Reply
 from depositarai.api.conversation.turn.mentions import MAX_MENTIONS, Mention
+from depositarai.api.conversation.wire.condition_edits import (
+    ConditionEditRequest,
+)
 from depositarai.api.conversation.wire.types import SearchState, TurnRequest
 from depositarai.api.retrieval.index import code_area_members
 from depositarai.api.shared.admission import (
@@ -632,6 +635,35 @@ class CatalogQuestions(unittest.TestCase):
             )
         self.assertEqual(self.backend.calls, [])
 
+    def test_turn_deadline_counts_from_arrival_including_its_wait(self):
+        async def queued():
+            loop = asyncio.get_running_loop()
+            arrived = now = int(loop.time())
+            request = TurnRequest(query="氣候")
+            with (
+                patch.object(loop, "time", lambda: now),
+                patch(
+                    "depositarai.api.conversation.engine.time",
+                    SimpleNamespace(monotonic=loop.time),
+                ),
+                patch.object(
+                    asyncio, "timeout_at", wraps=asyncio.timeout_at
+                ) as timeout,
+            ):
+                async with self.engine.slots.claim("first"):
+                    task = asyncio.create_task(
+                        self.engine.turn(request, "wait", "b")
+                    )
+                    await asyncio.sleep(0)
+                    self.assertFalse(task.done())
+                    now += 2
+                result = await task
+            self.assertEqual("ok", result.status)
+            self.assertEqual(2000, result.timing_ms["queue"])
+            timeout.assert_called_with(arrived + TURN_DEADLINE_S)
+
+        asyncio.run(queued())
+
     def test_count_waits_for_the_search_slot_before_translating(self):
         self.backend.plan = {"kind": "count", "topic": "air quality"}
         self.backend.translation = {"topic_zh": "空氣品質"}
@@ -677,6 +709,22 @@ class CatalogQuestions(unittest.TestCase):
                 (notice,) = result.notices
                 self.assertEqual("conditions_omitted", notice.items[0]["code"])
                 self.assertIn(value, notice)
+
+    def test_a_later_question_expires_the_count(self):
+        from depositarai.website_backend.sessions import Session, SessionError
+        from depositarai.website_backend.turn import _settle
+
+        session = Session(expires=1)
+        question = TurnRequest(query="How many datasets?")
+        _settle(session, self.ask(question.query), question)
+        self.assertIsNotNone(session.saved_search(1).count_selection)
+        self.backend.plan = {"kind": "new_search", "topic": "water"}
+        later = TurnRequest(query="water")
+        _settle(session, self.run_turn(query=later.query), later)
+        self.assertIsNone(session.saved_search(2).count_selection)
+        self.assertIsNone(session.pending_count)
+        with self.assertRaises(SessionError):
+            session.saved_search(1)
 
     def test_count_is_a_text_reply_without_a_summary_offer(self):
         from depositarai.website_backend.sessions import Session
@@ -724,7 +772,20 @@ class CatalogQuestions(unittest.TestCase):
         browse = self.run_turn(query="找台南的資料")
         self.assertEqual(4, browse.search.condition_counts.match)
 
+    def test_dataset_classifiers_do_not_become_a_subject(self):
+        for query in (
+            "有幾個資料集是CSV？",
+            "有多少個CSV資料集？",
+            "請問有多少個CSV資料集？",
+        ):
+            with self.subTest(query=query):
+                reply = self.ask(query, roles={"CSV": "include"})
+                self.assertIn("有 1 筆資料集符合：格式 CSV。", reply.message)
+
     def test_only_the_count_without_a_topic_includes_the_csv(self):
+        from depositarai.website_backend.sessions import Session
+        from depositarai.website_backend.turn import _project_result, _settle
+
         for doc in self.bundle.documents:
             doc.update(title="rainfall", notes="")
         self.backend.translation = {"topic_zh": "火山"}
@@ -734,6 +795,12 @@ class CatalogQuestions(unittest.TestCase):
             roles={"CSV": "include"},
         )
         self.assertIn("No dataset matches:", with_topic.message)
+        session = Session(expires=1)
+        request = TurnRequest(
+            query="How many volcano datasets have a CSV file?"
+        )
+        _settle(session, with_topic, request)
+        self.assertNotIn("count_version", _project_result(session, with_topic))
         without_topic = self.ask(
             "How many datasets have a CSV file?", roles={"CSV": "include"}
         )
@@ -782,6 +849,7 @@ class CatalogQuestions(unittest.TestCase):
                     locale=locale,
                 )
                 self.assertEqual(expected, reply.message)
+                self.assertIsNone(reply.count_selection)
 
     def test_counts_before_page_limit_and_separates_unknowns(self):
         self.rows[1]["resource_declared_formats"] = [""]
@@ -792,6 +860,273 @@ class CatalogQuestions(unittest.TestCase):
         self.assertIn("1 dataset matches: format CSV.", reply.message)
         self.assertIn("1 more can’t be checked", reply.message)
         self.assertEqual(reply.state, SearchState())
+
+    def open_count(self, count, *, size=10, expand=False, before_open=None):
+        from depositarai.website_backend.sessions import (
+            SESSION_FIELDS,
+            Session,
+            SessionRecord,
+            Sessions,
+            encode_session,
+        )
+        from depositarai.website_backend.turn import _project_result, _settle
+        from depositarai.website_backend.user_turn import (
+            upstream_turn,
+            user_turn,
+        )
+
+        count = type(count).model_validate(json.loads(count.model_dump_json()))
+        session = Session(expires=1, state=count.state)
+        _settle(session, count, TurnRequest(query="How many datasets?"))
+        result = _project_result(session, count)
+        self.assertNotIn("count_selection", result)
+        self.assertEqual(result["count_version"], 1)
+        record = SessionRecord.model_validate_json(encode_session(session))
+        restored = Session(
+            expires=1,
+            **{name: getattr(record, name) for name in SESSION_FIELDS},
+        )
+        request = upstream_turn(
+            user_turn(
+                {
+                    "version": 1,
+                    "edit": {"op": "restore", "version": 1},
+                    "top_k": size,
+                }
+            ),
+            restored,
+            Sessions(),
+            {"reference_time": "2026-01-01T00:00:00Z", "timezone": "UTC"},
+        )
+        self.backend.calls.clear()
+        request = type(request).model_validate(
+            json.loads(request.model_dump_json())
+        )
+        if before_open:
+            before_open(restored)
+        page = asyncio.run(self.engine.turn(request, "page"))
+        self.assertEqual([], self.backend.calls)
+        self.assertEqual("ok", page.status)
+        _settle(restored, page, request)
+        self.assertEqual(2, restored.version)
+        if not expand:
+            return page
+        self.assertTrue(page.search.more_relevant)
+        record = SessionRecord.model_validate_json(encode_session(restored))
+        restored = Session(
+            expires=1,
+            **{name: getattr(record, name) for name in SESSION_FIELDS},
+        )
+        request = upstream_turn(
+            user_turn({"version": 2, "edit": {"op": "repeat"}, "top_k": 20}),
+            restored,
+            Sessions(),
+            {"reference_time": "2026-01-01T00:00:00Z", "timezone": "UTC"},
+        )
+        other = asyncio.run(self.engine.turn(request, "expanded"))
+        self.assertEqual(page.followup_notice, other.followup_notice)
+        self.assertEqual(page.search.cards, other.search.cards[:size])
+        self.assertFalse(other.search.more_relevant)
+        return other
+
+    def test_opening_a_count_keeps_the_ranked_search_of_the_same_topic(self):
+        from depositarai.website_backend.sessions import Session
+        from depositarai.website_backend.turn import _settle
+
+        self._titles(["water"] * 5)
+        session = Session(expires=1)
+        self.backend.plan = {"kind": "new_search", "topic": "water"}
+        search = TurnRequest(query="water")
+        ranked = self.run_turn(**search.model_dump())
+        _settle(session, ranked, search)
+        self.assertEqual("water", session.state.topic)
+        question = TurnRequest(
+            query="How many of these are there?", state=session.state
+        )
+        count = self.ask(question.query, state=session.state)
+        _settle(session, count, question)
+        saved = session.saved_search(2)
+        opening = ConditionEditRequest(
+            state=session.state,
+            edit={"op": "restore", "state": saved.state},
+            count_selection=saved.count_selection,
+        )
+        page = asyncio.run(self.engine.turn(opening, "page"))
+        _settle(session, page, opening)
+        self.assertEqual(ranked.state, page.state)
+        self.assertEqual(count.message, page.followup_notice)
+        first = session.saved_search(1)
+        self.assertIsNone(first.count_selection)
+        self.assertEqual(ranked.retrieval_text, first.retrieval_text)
+        self.assertEqual(
+            saved.count_selection, session.saved_search(3).count_selection
+        )
+
+    def test_withdrawal_during_open_keeps_load_more_on_the_same_list(self):
+        from depositarai.website_backend.trace import SearchTrace
+
+        sink = SimpleNamespace(
+            revoke=lambda *_: "complete",
+            status=lambda _: {
+                "capture_status": "revoked",
+                "deletion_status": "complete",
+            },
+        )
+        settings = SimpleNamespace(trace_limits=SimpleNamespace(ttl_seconds=1))
+        trace = SearchTrace(settings, sink)
+
+        def withdraw(session):
+            session.shared_search_id = "shared"
+            trace.withdraw(session)
+            self.assertIsNone(session.pending_count)
+            self.assertEqual("complete", session.deletion_status)
+
+        count = self.ask("How many datasets?")
+        page = self.open_count(
+            count, size=1, expand=True, before_open=withdraw
+        )
+        self.assertEqual(count.message, page.followup_notice)
+        self.assertEqual(5, len(page.search.cards))
+
+    def test_count_opens_exact_records_in_both_languages(self):
+        self.rows[1]["resource_declared_formats"] = [""]
+        self.rows[2]["publisher"] = ["Bay Lab"]
+        self.bundle.documents[2]["organization_id"] = "bay"
+        self.engine.search.facets.bundle = replace(self.bundle)
+        self.rows[0]["temporal"] = {"start": "2019", "end": "2019"}
+        self.rows[1]["temporal"] = {"start": None, "end": None}
+        self._titles(["air quality", "air", "空氣品質", "quality of air"])
+        self.backend.translation = {"topic_zh": "空氣品質"}
+        self.backend.english = {"topic_en": ["air quality"]}
+        for en, zh, indices, topics in (
+            ("How many datasets have CSV?", "有幾筆 CSV 資料集？", [2], None),
+            (
+                "How many datasets in 2020?",
+                "2020 年有幾筆資料集？",
+                [2, 3, 4],
+                None,
+            ),
+            (
+                "How many datasets in Tainan?",
+                "台南有幾筆資料集？",
+                [0, 2, 3, 4],
+                None,
+            ),
+            (
+                "How many datasets published by Bay Lab?",
+                "Bay Lab 發布了幾筆資料集？",
+                [2],
+                None,
+            ),
+            (
+                "How many “air quality” datasets?",
+                "「空氣品質」有幾筆資料集？",
+                [0, 2],
+                ("air quality", "空氣品質"),
+            ),
+        ):
+            for lang, query in enumerate((en, zh)):
+                with self.subTest(query=query):
+                    count = self.ask(
+                        query,
+                        topic=topics[lang] if topics else None,
+                        roles={} if topics else {"1": "include"},
+                    )
+                    page = self.open_count(count)
+                    self.assertEqual(count.message, page.followup_notice)
+                    self.assertCountEqual(
+                        [
+                            self.bundle.documents[i]["dataset_id"]
+                            for i in indices
+                        ],
+                        [card.dataset_id for card in page.search.cards],
+                    )
+
+    def test_count_expansion_keeps_both_scopes_and_excludes_unknowns(self):
+        self._titles(["water"] * 5)
+        self.rows[0]["resource_declared_formats"] = [""]
+        state = SearchState.model_validate(
+            {"topic": "water", "formats": {"include": ["PDF"]}}
+        )
+        count = self.ask(
+            "How many of these are in Tainan?",
+            roles={"1": "include"},
+            state=state,
+        )
+        self.assertIn("2 datasets match", count.message)
+        self.assertIn("1 more can’t be checked", count.message)
+        page = self.open_count(count, size=1, expand=True)
+        self.assertEqual(state.formats, page.state.formats)
+        self.assertEqual("county:67000", page.state.place)
+        self.backend.plan = {"kind": "refine", "roles": {"1": "only"}}
+        later = self.run_turn(query="only 2020", state=page.state)
+        self.assertEqual(state.formats, later.state.formats)
+        self.assertEqual(page.state.place, later.state.place)
+        self.assertEqual("2020", later.state.time.start)
+        self.assertCountEqual(
+            [self.bundle.documents[i]["dataset_id"] for i in (3, 4)],
+            [card.dataset_id for card in page.search.cards],
+        )
+
+    def test_open_refuses_an_unchecked_area(self):
+        count = self.ask(
+            "How many datasets in Tainan?", roles={"1": "include"}
+        )
+        selection = count.count_selection
+        request = ConditionEditRequest(
+            state=count.state,
+            edit={"op": "restore", "state": selection.scope},
+            count_selection=selection,
+        )
+        with patch(f"{BROWSE}.area_members", side_effect=ValueError):
+            page = asyncio.run(self.engine.turn(request, "page"))
+        self.assertEqual("unavailable", page.status)
+        self.assertIsNone(page.search)
+
+    def test_open_refuses_a_changed_withdrawal_set_beyond_the_page(self):
+        count = self.ask("How many datasets?")
+        selection = count.count_selection
+        request = ConditionEditRequest(
+            state=count.state,
+            edit={"op": "restore", "state": selection.scope},
+            count_selection=selection,
+            top_k=1,
+        )
+        # The new withdrawal is outside the page, but changes its total.
+        withdrawn = self.bundle.documents[0]["dataset_id"]
+        with patch(
+            f"{BROWSE}.withdrawals",
+            side_effect=[
+                SimpleNamespace(ids=set()),
+                SimpleNamespace(ids={withdrawn}),
+            ],
+        ):
+            page = asyncio.run(self.engine.turn(request, "page"))
+        self.assertEqual("unavailable", page.status)
+        self.assertIsNone(page.search)
+
+    def test_open_count_rechecks_catalog_and_withdrawals(self):
+        count = self.ask("How many datasets?")
+        withdrawn = self.bundle.documents[0]["dataset_id"]
+        self.bundle = replace(
+            self.bundle,
+            documents=self.bundle.documents[:-1],
+            manifest_sha256="c" * 64,
+        )
+        with (
+            patch(f"{BROWSE}.sealed_bundle", return_value=self.bundle),
+            patch(
+                f"{BROWSE}.withdrawals",
+                return_value=SimpleNamespace(ids={withdrawn}),
+            ),
+        ):
+            page = self.open_count(count)
+        self.assertEqual("The catalog has 3 datasets.", page.followup_notice)
+        self.assertEqual("c" * 64, page.search.catalog_manifest_sha256)
+        self.assertCountEqual(
+            [row["dataset_id"] for row in self.bundle.documents[1:]],
+            [card.dataset_id for card in page.search.cards],
+        )
 
     def test_town_count_and_browse_use_the_same_extent(self):
         for row, code in zip(
@@ -1084,6 +1419,7 @@ class CatalogQuestions(unittest.TestCase):
                     "2 datasets" if topic.isascii() else "2 筆", reply.message
                 )
                 self.assertIn(basis, reply.message)
+                self.assertIsNone(reply.count_selection)
                 session = Session(
                     expires=1, state=state, previous_dataset_ids=tuple(shown)
                 )

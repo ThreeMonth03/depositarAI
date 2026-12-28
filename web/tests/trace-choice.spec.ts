@@ -506,7 +506,35 @@ test("failed withdrawal pauses new turns until a successful retry", async ({
   expect(api.turns).toHaveLength(1);
 });
 
-test("failed reset keeps the conversation and never claims deletion; pending reset is explicit", async ({
+test("New search deletes a late shared session without a turn", async ({
+  page,
+}) => {
+  const api = await installAPI(page);
+  const gate = Promise.withResolvers<void>();
+  await page.route("**/api/session", async (route) => {
+    if (route.request().method() === "POST") await gate.promise;
+    return route.fallback();
+  });
+  try {
+    await page.goto("/");
+    await openTrace(page);
+    await choice(page).check();
+    const opening = page.waitForRequest("**/api/session");
+    await submit(page);
+    await opening;
+    await page.getByRole("button", { name: "新搜尋" }).click();
+    await expect(page.locator(".message")).toHaveCount(0);
+    await composerReady(page);
+    gate.resolve();
+    await expect.poll(() => api.deletes).toBe(1);
+    expect(api.turns).toEqual([]);
+    await expect(page.locator(".trace-state")).toContainText("紀錄已刪除");
+  } finally {
+    gate.resolve();
+  }
+});
+
+test("failed reset keeps withdrawal access without claiming deletion", async ({
   page,
 }) => {
   const api = await installAPI(page);
@@ -518,19 +546,22 @@ test("failed reset keeps the conversation and never claims deletion; pending res
   await openTrace(page);
   await expect(completedReplies(page)).toHaveCount(1);
   await page.getByRole("button", { name: "新搜尋" }).click();
+  await openTrace(page);
   await expect(page.locator(".trace-error")).toContainText(
     "無法確認是否已停止記錄或刪除紀錄",
   );
-  await expect(page.locator(".message")).toHaveCount(2);
-  await expect(page.locator(".trace-state")).not.toContainText("已刪除");
-  await expect(
-    page.getByRole("textbox", { name: "搜尋或追問" }),
-  ).toBeDisabled();
-  api.failDelete = false;
-  api.deletion = "pending";
-  await page.getByRole("button", { name: "新搜尋" }).click();
   await expect(page.locator(".message")).toHaveCount(0);
+  await expect(page.locator(".trace-id")).toContainText("a".repeat(32));
+  await expect(page.locator(".trace-state")).not.toContainText("已刪除");
+  await submit(page, "新的搜尋");
+  await expect(completedReplies(page)).toHaveCount(1);
+  await page.getByRole("button", { name: "新搜尋" }).click();
   await openTrace(page);
+  await expect(page.locator(".trace-id")).toContainText("a".repeat(32));
+  api.deletion = "pending";
+  await page.getByRole("button", { name: "重試撤回" }).click();
+  await expect(page.locator(".trace-error")).toHaveCount(0);
+  expect(api.patches[0].authorization).toBe("Bearer synthetic-session-1");
   await expect(choice(page)).not.toBeChecked();
   await expect(choice(page)).toBeEnabled();
   await expect(page.locator(".trace-state")).toContainText("還在等候刪除");
@@ -584,6 +615,7 @@ test("a withdrawal during a new search asks for no second deletion", async ({
   await expect(completedReplies(page)).toHaveCount(1);
   await page.getByRole("button", { name: "新搜尋" }).click();
   await expect.poll(() => api.deletes).toBe(1);
+  await expect(page.locator(".message")).toHaveCount(0);
   await openTrace(page);
   await page.getByRole("button", { name: "撤回並刪除紀錄" }).click();
   gate.resolve();
@@ -614,9 +646,7 @@ test("a late reset response cannot restore traces after account restoration", as
     await openTrace(page);
     await expect(choice(page)).not.toBeChecked();
     gate.resolve();
-    await expect(
-      page.getByRole("textbox", { name: "搜尋或追問" }),
-    ).toBeEnabled();
+    await composerReady(page);
     await expect(page.getByRole("button", { name: "新搜尋" })).toHaveCount(0);
     await expect(page.locator(".trace-state")).toHaveCount(0);
     await expect(page.locator(".message")).toHaveCount(0);

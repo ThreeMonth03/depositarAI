@@ -72,6 +72,7 @@ def condition_entry(row: VerifiedRow) -> Mapping[str, Any]:
         {
             "temporal": MappingProxyType(dict(corpus["temporal"])),
             "title": corpus["title"],
+            "remarks": corpus["remarks"],
             "keywords": tuple(corpus.get("keywords", ())),
             "bbox": MappingProxyType(dict(corpus["bbox"])),
             **(
@@ -101,6 +102,13 @@ def condition_entry(row: VerifiedRow) -> Mapping[str, Any]:
                 for resource in corpus["resources"]
                 if "@" not in (name := resource["name"])
                 and "@" not in (fmt := resource["format"])
+            ),
+            # Reuse the bounded corpus strings. A later file can be the
+            # first usable description after contact removal.
+            "resource_descriptions": tuple(
+                (file["id"], file["name"], file["description"])
+                for file in corpus["resources"]
+                if file["description"]
             ),
             "dated_versions": coverage.dated_versions(
                 corpus["url"], corpus["resources"]

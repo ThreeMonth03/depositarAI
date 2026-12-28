@@ -1,7 +1,7 @@
 """Take the words that became conditions out of a search topic."""
 
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from itertools import pairwise
 
 from depositarai.api.conversation import cues
@@ -47,21 +47,36 @@ def without_conditions(
         at = mention.span[0]
         if at >= boundary:
             at += shift
-        for match in copied_in(mention, topic, named, subject):
-            if match.start() == at:
-                before, after = _around(topic, match, mention.field)
-                topic = f"{before} {after}"
-                break
-    # Match again each time, because nearby words go with a condition.
-    while copied := [
-        (match, mention.field)
-        for mention in conditions
+        for match in copied_in(mention, topic, named, subject, at=at):
+            before, after = _around(topic, match, mention.field)
+            topic = f"{before} {after}"
+    # A repeated condition has the same copies, so one of each is enough.
+    others = {
+        copy_key(mention): mention
+        for mention in reversed(conditions)
         if mention.source != original
-        for match in copied_in(mention, topic, named, subject)
-    ]:
-        before, after = _around(topic, *copied[-1])
+    }
+    # Match again each time, because nearby words go with a condition.
+    while copied := _last_copy(topic, others.values(), named, subject):
+        before, after = _around(topic, *copied)
         topic = f"{before} {after}"
     return cues._EDGE_FILLER.sub("", " ".join(topic.split()))
+
+
+def copy_key(mention: Mention):
+    return mention.text, mention.field, mention.cue, mention.signed
+
+
+def _last_copy(
+    topic: str,
+    conditions: Iterable[Mention],
+    named: Sequence[str],
+    subject: str,
+):
+    for mention in conditions:
+        if copy := next(copied_in(mention, topic, named, subject), None):
+            return copy, mention.field
+    return None
 
 
 def without_signed_lists(
@@ -111,8 +126,11 @@ def copied_in(
     subject: str = "",
     *,
     inside: bool = False,
+    at: int | None = None,
 ):
     """Find the phrase outside titles and named phrases, or inside a name.
+
+    The last copy comes first, so a caller that needs only it stops there.
 
     The place in 台中港 belongs to the topic even when it is also a condition,
     but 台中公廁 after a search for 公廁 only names the place.
@@ -121,7 +139,11 @@ def copied_in(
     for phrase in named:
         kept += [match.span() for match in _occurrences(phrase, topic)]
     joined = (r"\s?" if mention.text.isascii() else "") + r"(?!的)\w"
-    for match in _occurrences(mention.text, topic):
+    for match in reversed([*_occurrences(mention.text, topic)]):
+        if at not in {None, match.start()} or any(
+            a <= match.start() and match.end() <= b for a, b in kept
+        ):
+            continue
         after = topic[match.end() :]
         name = (
             mention.field != "time"
@@ -129,10 +151,9 @@ def copied_in(
             and mention.cue not in {"any", "keep", "latest", "exclude"}
             and after.strip() != subject
             and re.match(joined, after)
-            and _around(topic, match, mention.field)[1] == after
+            and _behind(after, mention.field) == after
         )
-        owned = any(a <= match.start() and match.end() <= b for a, b in kept)
-        if not owned and bool(name) == inside:
+        if bool(name) == inside:
             yield match
 
 
@@ -147,13 +168,20 @@ def _around(topic: str, match: re.Match[str], field: str):
     elif field == "place":
         located = cues.without_distance(before + match[0])
         before = _EXCEPT.sub("", located.removesuffix(match[0]))
-        after = _OUTSIDE.sub("", cues.without_distance(after))
+        after = _behind(after, field)
     else:
         if field == "formats":
             before = FORMAT_LABEL.sub("", before)
-        noun = rf"\s*{_FORMAT_SCOPE}|{_FORMAT_DESCRIPTION}"
-        after = re.sub(noun, "", after, count=1, flags=re.I)
+        after = _behind(after, field)
     return _PREPOSITION.sub("", before), after
+
+
+def _behind(after: str, field: str):
+    """Drop the words behind a place or a file type that belong to it."""
+    if field == "place":
+        return _OUTSIDE.sub("", cues.without_distance(after))
+    noun = rf"\s*{_FORMAT_SCOPE}|{_FORMAT_DESCRIPTION}"
+    return re.sub(noun, "", after, count=1, flags=re.I)
 
 
 def named_in(text: str, topic: str):

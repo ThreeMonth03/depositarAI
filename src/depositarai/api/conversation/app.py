@@ -77,12 +77,14 @@ from depositarai.http_server.application import (
     route_classes,
 )
 from depositarai.http_server.request_audit import mark_event, mark_refusal
+from depositarai.http_server.responses import retry_headers
 from depositarai.http_server.views import APIView, JSONRenderer
 from depositarai.query_text import message_refusal
 from depositarai.serialization import canonical_json
 from depositarai.transport.version import (
     ALTERNATIVES_VERSION,
     CITATION_VERSION,
+    COUNT_SELECTION_VERSION,
     OLDEST_VERSION,
     OVERVIEW_FIELDS_VERSION,
     PLACE_CHOICES_VERSION,
@@ -154,6 +156,8 @@ def _downgrade_offers(search: dict[str, Any], version: int):
 
 
 def _downgrade_turn(data: dict[str, Any], version: int):
+    if version < COUNT_SELECTION_VERSION:
+        data.pop("count_selection", None)
     search = data.get("search") or {}
     _downgrade_offers(search, version)
     if version < RESULT_NOTE_VERSION:
@@ -379,7 +383,7 @@ async def eligibility_metrics(
     try:
         count = len(withdrawals(settings).datasets)
     except EligibilityError:
-        return HttpResponse(status=503)
+        return HttpResponse(status=503, headers=retry_headers(503))
     checked = checked_timestamp(settings.eligibility_root)
     metrics = (
         "# TYPE depositar_eligibility_checked_timestamp_seconds gauge\n"
@@ -448,7 +452,9 @@ class CheckEligibility(PrivateView):
             eligible = withdrawals(settings).ids.isdisjoint(check.dataset_ids)
         except EligibilityError:
             reply = EligibilityReply(status="unavailable")
-            return Response(reply.model_dump(), status=503)
+            return Response(
+                reply.model_dump(), status=503, headers=retry_headers(503)
+            )
         reply = EligibilityReply(
             status="eligible" if eligible else "ineligible"
         )
@@ -577,9 +583,8 @@ def _respond(
             for sentence in data["sentences"]:
                 sentence.pop("field", None)
                 sentence.pop("resource_id", None)
-    response = Response(
-        data, status=503 if value.status == "unavailable" else 200
-    )
+    status = 503 if value.status == "unavailable" else 200
+    response = Response(data, status=status, headers=retry_headers(status))
     if (
         isinstance(value, OverviewResponse)
         and value._sentence_counts is not None

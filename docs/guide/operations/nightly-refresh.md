@@ -44,7 +44,7 @@ Use the following tables for the details of a particular night.
 | If it has failed with | What to do |
 | --- | --- |
 | `refresh_space` | The disk has no room for a new catalog, so the refresh stopped before it changed anything. `next_step` says how much is missing. [Make room](#make-room-on-the-disk) before the next night. |
-| `outside_start_window` | The timer started at the wrong time. [Install it again](release.md#finish). |
+| `outside_start_window` | The timer started at the wrong time. [Install it again](release.md#finish). On a site from `install`, start `install` again instead. |
 | `start_window_missed_after_lock` | It began on time, but had to wait too long for the machine. Look what else worked at that time. The next night does it again. |
 | `k3s_refresh_file_limit_invalid` | A number under `refresh.files` in the settings is too small. `next_step` names it and the smallest one. Correct it, and start `install` again. |
 | `k3s_refresh_settings_missing`, `k3s_refresh_input_missing` | A file is missing. `next_step` says which one. |
@@ -84,8 +84,7 @@ serving slot in place.
 | `catalog_embedding_identity_changed` | The vectors of the index come from another model. | [Build the index again](#when-the-index-must-be-built-again). |
 
 With `refresh_recipe_changed`, you can take your time. The alarm `refresh_failed` comes each night
-until you decide, but the hourly check still takes withdrawn datasets out of both copies. After you
-have accepted it, the next refresh can delete the old copy even if its new index fails.
+until you decide, but the hourly check still takes withdrawn datasets out of both copies.
 
 ### Accept a large change
 
@@ -104,7 +103,9 @@ check](#check-it-without-running-it).
 2. **Look at the source.** Open some of these datasets there. **Stop if** the source has a problem,
    for example if it shows only half of its datasets. When it is repaired, the next run goes on by
    itself.
-3. **Accept it.** Set `difference` to the value of the entry that you have checked:
+3. **Accept it.** Set `difference` to the value of the entry that you have checked. **With
+    `k3s-refresh-retirement`, this command ends your way back.** The next refresh can then delete the
+    catalog in `catalogs.previous`, even if its new index fails:
 
     ```sh
     as_refresh python3 -I -B scripts/depositarai.py k3s-difference "$REFRESH_CONFIG" \
@@ -278,7 +279,8 @@ changes nothing, and you can do it at any time when the refresh isn't running:
 as_refresh python3 -I -B scripts/depositarai.py k3s-refresh "$REFRESH_CONFIG" --preflight
 ```
 
-Before that, set the [names in the commands](../operations.md#names-in-the-commands).
+Before that, set the [names in the commands](../operations.md#names-in-the-commands). **It passed if**
+the output says `"status": "ready"`. With `blocked`, `findings` names the certificate.
 
 Under `kubeconfig`, `days_left` counts whole days until the certificate or token expires.
 [Look up the code](alarms.md#depositar-refresh-certificate). The scheduled check needs
@@ -388,8 +390,10 @@ to the one in `inputs.notice`:
 
 ```bash
 may() {
-  printf '%s: ' "$*"
-  as_refresh kubectl --kubeconfig "$REFRESH_KUBECONFIG" --namespace "$SITE_NAMESPACE" auth can-i "$@"
+  local reply
+  reply=$(as_refresh kubectl --kubeconfig "$REFRESH_KUBECONFIG" \
+    --namespace "$SITE_NAMESPACE" auth can-i "$@") || [[ $reply == no ]] || reply=?
+  printf '%s: %s\n' "$*" "${reply:-?}"
 }
 for verb in get list watch create patch delete; do may "$verb" deployments.apps; done
 for verb in create delete; do may "$verb" configmaps; may "$verb" secrets; done
@@ -404,7 +408,8 @@ may create secrets --all-namespaces
 for verb in get patch; do may "$verb" configmaps; may "$verb" secrets; done
 ```
 
-**Stop if** a line before `These must be no:` says `no`, or a line after it says `yes`.
+**Stop if** an answer is missing or shows `?`. Every answer above `These must be no:` must be
+`yes`, and every answer below it `no`.
 
 ### The settings
 

@@ -97,13 +97,19 @@ export function removedLimits({
   return [];
 }
 
+function omittedName(value: string, messages: NoticeMessages) {
+  const name = Object.hasOwn(messages.omittedNames, value)
+    ? messages.omittedNames[value]
+    : undefined;
+  return regionLabel(value, messages) ?? name ?? value;
+}
+
 export function noticeLabels(
   labels: Params<"conditions_omitted">["labels"],
   messages: NoticeMessages,
 ): string[] {
   return labels.map(({ kind, value }) => {
-    const localized =
-      regionLabel(value, messages) ?? messages.omittedNames[value] ?? value;
+    const localized = omittedName(value, messages);
     if (kind === "excluded") return messages.locationExcluded(localized);
     if (kind === "category" && value.includes(" ")) {
       const separator = value.indexOf(" ");
@@ -111,7 +117,8 @@ export function noticeLabels(
       const operand = value.slice(separator + 1);
       if (key === "region") return regionLabel(operand, messages) ?? operand;
       const render = messages.omittedOperands[key];
-      if (render) return render(operand);
+      if (render && Object.hasOwn(messages.omittedOperands, key))
+        return render(operand);
     }
     return localized;
   });

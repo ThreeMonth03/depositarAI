@@ -511,7 +511,6 @@ class DerivationTests(unittest.TestCase):
         self.assertEqual(len(value["profiles"]), 4)
         self.assertEqual(value["failures"], [])
         contexts, enriched = enrichment.load_profiles(
-            [],
             self.b["bundle_path"],
             self.b["manifest_sha256"],
             self.b["snapshot_path"],
@@ -624,13 +623,12 @@ class DerivationTests(unittest.TestCase):
         self.b = self.build("d", rows=rows)
         self.target = self.root / "changed-target"
         self.bplan = self.prepare(self.b, self.target)
-        self.derive()
-        paths = list((self.target / "profiles").iterdir())
+        derived = self.derive()
         contexts, report = enrichment.load_profiles(
-            paths,
             self.b["bundle_path"],
             self.b["manifest_sha256"],
             self.b["snapshot_path"],
+            profile_set=self.target / derived["profile_set_file"],
         )
         self.assertEqual(report["selected_count"], 3)
         self.assertEqual(report["included_count"], 2)
@@ -1181,15 +1179,15 @@ class DerivationTests(unittest.TestCase):
         )
 
     def test_old_profile_rejects_new_builder_manifest(self):
-        path = next((self.origin / "profiles").iterdir())
+        path = self.origin / self.original_report["profile_set_file"]
         with self.assertRaisesRegex(
             enrichment.EnrichmentError, "provenance_invalid"
         ):
             enrichment.load_profiles(
-                [path],
                 self.b["bundle_path"],
                 self.b["manifest_sha256"],
                 self.b["snapshot_path"],
+                profile_set=path,
             )
 
 

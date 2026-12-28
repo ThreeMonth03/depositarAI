@@ -11,7 +11,7 @@ import secrets
 import sys
 import time
 from collections.abc import Callable, Iterable
-from contextvars import ContextVar
+from contextvars import Context, ContextVar
 from dataclasses import dataclass, field
 from functools import partial
 from queue import Full, Queue, ShutDown
@@ -130,7 +130,9 @@ class SourcePseudonyms:
             self.clear()
             self._key = secrets.token_bytes(32)
             self._expires = now + _KEY_LIFETIME_SECONDS
-            self._timer = loop.call_at(self._expires, self.clear)
+            self._timer = loop.call_at(
+                self._expires, self.clear, context=Context()
+            )
         data = value.encode("ascii") if isinstance(value, str) else value
         return hmac.digest(self._key, data, "sha256")[:16].hex()
 
@@ -255,10 +257,30 @@ _turn_pseudonyms = SourcePseudonyms()
 
 
 def log_unhandled(error: Exception) -> None:
-    """Record safe diagnostics for a failure caught within Django."""
+    """Record safe diagnostics for a failure caught within a request."""
     request = _current.get()
     if request is not None:
         request.log_failure(error)
+
+
+async def join_cleanup(
+    task: asyncio.Task[None],
+    cancellation: asyncio.CancelledError | None = None,
+) -> None:
+    """Join request cleanup, auditing failures that cancellation supersedes."""
+    while not task.done():
+        try:
+            # Waiting neither cancels the child nor raises its failure.
+            await asyncio.wait({task})
+        except asyncio.CancelledError as error:
+            cancellation = cancellation or error
+    if cancellation is None:
+        task.result()
+        return
+    failure = None if task.cancelled() else task.exception()
+    if isinstance(failure, Exception):
+        log_unhandled(failure)
+    raise cancellation
 
 
 def mark_refusal(reason: str) -> None:

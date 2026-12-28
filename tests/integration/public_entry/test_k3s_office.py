@@ -208,6 +208,11 @@ def send_request(connection, expected=200):
         response = connection.getresponse()
         body = response.read().decode()
         assert response.status == expected, (expected, response.status, body)
+        if expected == 429:
+            assert response.headers.get_all("Retry-After") == ["5"]
+            assert json.loads(body) == {
+                "error": {"code": "rate_limited", "retry_after_seconds": 5}
+            }
         return json.loads(body) if expected == 200 else None
 
 

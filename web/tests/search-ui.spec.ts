@@ -471,12 +471,13 @@ async function verifyHomeBrand(page: Page, height: number) {
   await expect(brandLink(page.getByRole("banner"))).toBeVisible();
   const logo = heading.locator("img");
   await expect(logo).toBeVisible();
+  await expect
+    .poll(() => logo.evaluate((image: HTMLImageElement) => image.naturalWidth))
+    .toBeGreaterThan(0);
   const dimensions = await logo.evaluate((element: HTMLImageElement) => ({
-    natural: element.naturalWidth,
     width: element.width,
     height: element.height,
   }));
-  expect(dimensions.natural).toBeGreaterThan(0);
   expect(dimensions.width).toBeGreaterThanOrEqual(56);
   expect(dimensions.width).toBeLessThanOrEqual(72);
   expect(dimensions.width).toBe(dimensions.height);

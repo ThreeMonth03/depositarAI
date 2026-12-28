@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
-import type { Session, TraceStatus } from "../api/endpoints";
+import type { Session } from "../api/endpoints";
 import {
   ApiError,
   classifySearchError,
@@ -8,18 +8,11 @@ import {
   isPublicEntryMaintenance,
   isSessionChanged,
   isVerificationRequired,
-  maintenanceMessage,
   UnconfirmedTurn,
   withReference,
 } from "../api/errors";
-import { request } from "../api/http";
 import type { ConditionEdit, TurnReconciliation } from "../api/turn";
-import {
-  decodeReply,
-  decodeResetReply,
-  openSession,
-  sendTurn,
-} from "../api/turn";
+import { decodeReply, openSession, sendTurn } from "../api/turn";
 import type { LocalizedText } from "../locale";
 import { localize } from "../locale";
 import { useRetryCountdown } from "../search-progress";
@@ -51,6 +44,7 @@ import {
 } from "./resume-after-reload";
 import type { Turn } from "./running-request";
 import { useRunningRequest } from "./running-request";
+import { keepsLists, useDeletion } from "./shared-search";
 import { useStoppedReply } from "./stopped";
 import { canReplay } from "./verification";
 
@@ -116,26 +110,11 @@ function resetFor(attempt: Attempt, checkReply: boolean) {
   };
 }
 
-async function deleteSession(current: Session, signal: AbortSignal) {
-  const response = await request<unknown>(
-    "/api/session",
-    undefined,
-    current.token,
-    "DELETE",
-    10_000,
-    signal,
-  );
-  if (!current.trace?.shared_search_id) return null;
-  const cleared = decodeResetReply(response, current.trace);
-  if (cleared.enabled) throw new Error("trace_not_stopped");
-  return cleared;
-}
-
 export function useSearchSession(
   showHelp: boolean,
   readBox: () => string | undefined,
-  sendWhenReady: string | undefined,
 ) {
+  const [sendWhenReady, setSendWhenReady] = useState<string>();
   const boxText = () => readBox() ?? "";
   const history = useConversation();
   const { messages, versions, clock, opened, epoch } = history.conversation;
@@ -159,7 +138,8 @@ export function useSearchSession(
   } | null>(null);
   useEffect(() => () => checking.current?.controller.abort(), [opened, reload]);
   const work = useRunningRequest();
-  const { runningRequest, isRunning, isResetting } = work;
+  const { runningRequest, isRunning } = work;
+  const deletion = useDeletion();
 
   function setError(message: LocalizedText) {
     setNotice({ message, tone: "error" });
@@ -192,9 +172,12 @@ export function useSearchSession(
       const saved = returning ? storage.returning() : undefined;
       const sent = pendingQuestion() ?? restart;
       work.cancel();
-      clearSession(null, saved);
-      keepText(sent);
-      if (error) setError(error);
+      clearSession(saved);
+      if (error) {
+        setAlternate(null);
+        setAgent(undefined);
+        setError(error);
+      } else keepText(sent);
     },
     fillBox(query, toAgent, followUp) {
       keepText({ text: query, agent: toAgent }, followUp);
@@ -227,13 +210,14 @@ export function useSearchSession(
     !!requiredReset?.lookup,
   );
 
-  function clearSession(
-    traceStatus: TraceStatus | null = null,
-    saved?: typeof reload,
-  ) {
+  function clearSession(saved?: typeof reload) {
+    checking.current?.controller.abort();
+    checking.current = null;
+    stopped.cancel();
     setFilterUntil(null);
-    history.clear(traceStatus);
+    history.clear(null);
     check.end();
+    setSendWhenReady(undefined);
     setDraft(null);
     storage.clear(saved);
     setReload(saved);
@@ -310,54 +294,28 @@ export function useSearchSession(
     return !!work.current() || recording.isBusy();
   }
 
-  function finishReset(clearedTrace: TraceStatus | null, keepDraft: boolean) {
-    clearSession(clearedTrace);
-    if (restart || reload || keepDraft) keepText(restart);
+  function reset(keepQuestion = false) {
+    const withdrawal = recording.withdrawal();
+    const unsettled = trace.error ? recording.closing : undefined;
+    const current = history.current();
+    const target = current
+      ? {
+          token: current.session.token,
+          expiresAt: current.expiresAt,
+          session: current.session,
+        }
+      : reload;
+    const opening = work.retire();
+    clearSession();
+    if (unsettled) {
+      // Its number and the button stay until somebody shares another search.
+      recording.retainForWithdrawal(unsettled);
+      recording.blockAfterReset(unsettled);
+    }
+    if (keepQuestion) keepText(restart);
     else setAlternate(null);
     if (access.status === "verify") access.recheck();
-  }
-
-  async function reset() {
-    if (isBusy()) return;
-    const checkingDeadline = !!checking.current;
-    checking.current?.controller.abort();
-    const operation = {
-      kind: "reset" as const,
-      controller: new AbortController(),
-    };
-    stopped.cancel();
-    storage.clear();
-    work.begin(operation);
-    check.forgetQuestion();
-    recording.begin();
-    const current = reload ? undefined : history.current()?.session;
-    try {
-      const clearedTrace = current
-        ? await deleteSession(current, operation.controller.signal)
-        : null;
-      if (!work.owns(operation)) return;
-      finishReset(clearedTrace, checkingDeadline);
-    } catch (err) {
-      if (!work.owns(operation)) return;
-      resetFailed(err, current);
-    } finally {
-      work.finish(operation);
-    }
-  }
-
-  function resetFailed(err: unknown, current?: Session) {
-    const maintenance = isPublicEntryMaintenance(err);
-    const message: LocalizedText = maintenance
-      ? maintenanceMessage(err)
-      : (m) => m.resetUnconfirmed;
-    const tone = maintenance ? "info" : "error";
-    setNotice(
-      requiredReset
-        ? { message, tone, reset: requiredReset }
-        : { message, tone },
-    );
-    if (!maintenance && current?.trace?.shared_search_id)
-      recording.blockAfterReset();
+    deletion.start(target, opening, withdrawal, recording);
   }
 
   function turnLimit(current: Session, outcome: Notice | null = null) {
@@ -395,7 +353,7 @@ export function useSearchSession(
 
   function stopWaiting() {
     const pending = work.current();
-    if (!pending || pending.kind === "reset") return;
+    if (!pending) return;
     const active = work.owns(pending);
     work.cancel();
     if (!active) return;
@@ -503,14 +461,18 @@ export function useSearchSession(
     const { attempt, controller } = turn;
     let current = attempt.session;
     if (!current) {
-      const openedSession = await openSession(
+      const opening = openSession(
         attempt.capture,
         controller.signal,
         (waiting) => {
           work.wait(turn, waiting);
         },
         attempt.replay ? 0 : undefined,
+        () => work.owns(turn),
       );
+      turn.opening = opening;
+      const openedSession = await opening;
+      delete turn.opening;
       current = openedSession;
       if (!work.owns(turn)) return false;
       attempt.session = current;
@@ -574,7 +536,7 @@ export function useSearchSession(
   async function checkDeadline(message?: NewAttempt) {
     const question = message?.edit ? undefined : message;
     const current = history.current();
-    if (!current || reload || work.current()?.kind === "reset") return false;
+    if (!current || reload) return false;
     if (checking.current) {
       if (message) {
         checking.current.submitting = true;
@@ -656,10 +618,7 @@ export function useSearchSession(
   function swap(next = alternate) {
     const text = boxText();
     if (!next || next.text === text) return text;
-    // A second Edit press must not replace the draft behind the question.
-    if (alternate?.isDraft && next !== alternate) return text || next.text;
-    if (text) setAlternate({ text, agent, isDraft: !next.isDraft });
-    else setAlternate(null);
+    setAlternate(text ? { text, agent, isDraft: !next.isDraft } : null);
     setAgent(agentOf(next.agent));
     return next.text;
   }
@@ -720,7 +679,6 @@ export function useSearchSession(
       (waiting) => {
         work.wait(turn, waiting);
       },
-      attempt.recoveryAttempts,
       attempt.replay ? 0 : undefined,
       controller.signal,
       // The public entry counts what a guest sends, unless the site is busy.
@@ -932,6 +890,8 @@ export function useSearchSession(
   }
 
   return {
+    sendWhenReady,
+    setSendWhenReady,
     messages,
     expiring,
     versions,
@@ -943,23 +903,28 @@ export function useSearchSession(
     drafting: draftMode(),
     alternate,
     swap,
-    editQuestion: (text: string, phrase?: string) => {
+    editQuestion: (text: string, exact = false, phrase?: string) => {
       const edited = questionWithoutQuotes(boxText(), phrase);
       if (edited) return edited;
+      // A second Edit press must not replace the draft behind the question.
+      if (alternate?.isDraft) return boxText() || text;
       return swap(
-        !phrase && alternate && !alternate.isDraft
-          ? alternate
-          : { text, agent, isDraft: false },
+        !exact && alternate ? alternate : { text, agent, isDraft: false },
       );
     },
     stopWaiting,
     waiting: runningRequest?.waiting ?? null,
-    isResetting,
+    deletionWarning: deletion.warning,
     trace,
-    hasSession: opened !== null,
+    hasSession: opened !== null || !!recording.closing,
+    canOpenCount: keepsLists(opened, trace.isWithdrawing),
     withdrawTrace: () => {
+      if (recording.closing) {
+        if (trace.error) void recording.withdraw(recording.closing);
+        return;
+      }
       const current = history.current();
-      if (current && work.current()?.kind !== "reset") {
+      if (current) {
         storage.clear();
         history.withdraw(current.session);
       }

@@ -12,9 +12,6 @@
   "src/api/http.ts": {
     "complexity": {
       "count": 1
-    },
-    "sonarjs/cognitive-complexity": {
-      "count": 1
     }
   },
   "src/api/turn.ts": {

@@ -41,7 +41,7 @@ _MALFORMED_CIVIL_YEAR = re.compile(
     re.IGNORECASE,
 )
 _DATE = re.compile(
-    rf"(?:(?P<leading_month>{_NUMBER})\s*月(?:份)?\s*,?\s*)?"
+    rf"(?:(?P<leading_month>{_NUMBER})\s*月(?:份)?\s*+(?:,\s*+)?)?"
     rf"(?:(?P<era>{_ERA})\s*)?(?P<year>{_NUMBER})"
     rf"(?:\s*年(?!\s*[級级])|(?(era)(?!{_NUMBER})|"
     r"(?(leading_month)(?<=[0-9]{4})(?![0-9])|(?!))))"
@@ -469,6 +469,7 @@ def _civil_year(query: str, match: re.Match[str]):
     return None
 
 
+@_memoize_for_turn
 def stated_years(query: str):
     """Find whole year/date literals, keeping their spans for range wording."""
     found = []
@@ -479,7 +480,7 @@ def stated_years(query: str):
             continue
         if year is not None and 1 <= year <= 9999:
             found.append((match, year))
-    return found
+    return tuple(found)
 
 
 def compares_quantities(query: str):
@@ -556,22 +557,28 @@ def _month_bounds(year: int, first: int, last: int):
     return start, end
 
 
-def stated_month_ranges(query: str):
+def _shared_month_range(query: str, match: re.Match[str], year: int):
     """Use the written year for an end month that shares the start year."""
+    end = _SHARED_YEAR_MONTH.match(query, match.end())
+    if not end:
+        return None
+    try:
+        start, _, precision = date_bounds(_civil_value(match, year))
+        last = date_bounds(_civil_value(end, year))[1]
+    except ValueError:
+        return None
+    if precision in {"month", "day"} and start <= last:
+        return start, last
+    return None
+
+
+def stated_month_ranges(query: str):
     ranges = set()
     for match, year in stated_years(query):
         if months := _compact_months(query, match, year):
             ranges.add(months[1])
-        end = _SHARED_YEAR_MONTH.match(query, match.end())
-        if not end:
-            continue
-        try:
-            start, _, precision = date_bounds(_civil_value(match, year))
-            last = date_bounds(_civil_value(end, year))[1]
-        except ValueError:
-            continue
-        if precision == "month" and start <= last:
-            ranges.add((start, last))
+        if shared := _shared_month_range(query, match, year):
+            ranges.add(shared)
     return ranges
 
 
@@ -609,7 +616,8 @@ def stated_civil_periods(query: str):
         if match.span() in endpoints:
             continue
         try:
-            periods.add(_civil_period(query, match, year)[1])
+            bounds = _civil_period(query, match, year)[1]
+            periods.add(_shared_month_range(query, match, year) or bounds)
         except ValueError:
             continue
     return periods

@@ -120,6 +120,11 @@ def test_a_bare_number_cannot_supply_a_measurement():
     assert not _kept("2019", "2019%")
 
 
+def test_a_unit_cannot_come_from_the_next_field():
+    result = text("收錄5公里的資料", title="測站5", description="公里數與里程")
+    assert result == "〈測站5〉。"
+
+
 def test_a_column_with_a_unit_is_still_supported():
     assert "收錄" in text("收錄距離（公里）的資料", description="距離（公里）")
     assert "收錄" in text("收錄5的資料", description="距離5公里")
@@ -129,3 +134,92 @@ def test_a_measurement_must_use_the_number_it_was_given_with():
     assert "收錄" not in text(
         "收錄5 km的資料", description="溫度5°C，距離8 km"
     )
+
+
+@pytest.mark.parametrize(
+    ("description", "correct", "reversed_claim"),
+    [
+        (
+            "2020 rainfall 12 mm, 2021 rainfall 30 mm",
+            "reports 2021 rainfall 30 mm, 2020 rainfall 12 mm",
+            "reports 2020 rainfall 30 mm, 2021 rainfall 12 mm",
+        ),
+        (
+            "2020年雨量12毫米，2021年雨量30毫米",
+            "記錄2020年雨量12毫米，2021年雨量30毫米",
+            "記錄2020年雨量30毫米，2021年雨量12毫米",
+        ),
+        (
+            "2019年5站，2020年7站",
+            "記錄2020年7站，2019年5站",
+            "記錄2019年7站，2020年5站",
+        ),
+        (
+            "Station A 12, station B 30, station C 8",
+            "reports station C 8, station B 30, station A 12",
+            "reports station A 30, station B 12, station C 8",
+        ),
+        (
+            "Station A 12, station B 30",
+            "reports station A 12, station B 30",
+            "reports station A 30, station B 12",
+        ),
+        (
+            "Station A 12, station B 30",
+            "reports station B 30, station A 12",
+            "reports station B 12, station A 30",
+        ),
+        (
+            "Station A 12, station B 30",
+            "reports 12 at station A and 30 at station B",
+            "reports 30 at station A and 12 at station B",
+        ),
+        (
+            "Station A 12, station B 30",
+            "reports station A 12 and station B 30",
+            "reports station A 30 station B 12",
+        ),
+        (
+            "甲站雨量12毫米，乙站雨量30毫米",
+            "記錄甲站雨量12毫米，乙站雨量30毫米",
+            "記錄甲站雨量30毫米，乙站雨量12毫米",
+        ),
+    ],
+)
+def test_measurements_stay_with_their_stations(
+    description: str, correct: str, reversed_claim: str
+):
+    def render(claim: str):
+        return text(
+            claim, claim.isascii(), title="Rainfall", description=description
+        )
+
+    assert correct in render(correct)
+    expected = "“Rainfall”." if correct.isascii() else "〈Rainfall〉。"
+    assert render(reversed_claim) == expected
+
+
+@pytest.mark.parametrize(
+    ("description", "claim"),
+    [
+        ("各校男女比例與大專學生人數", "收錄各校男女比例及大專學生人數"),
+        ("比例尺1/5000的道路長度", "提供比例尺1/5000的道路長度"),
+        ("Over 300 stations.", "covers more than 300 stations"),
+        (
+            "Rainfall was higher in 2021 than in 2020",
+            "shows 2021 rainfall was higher than 2020",
+        ),
+    ],
+)
+def test_wording_can_differ_from_the_record(description: str, claim: str):
+    assert claim in text(claim, claim.isascii(), description=description)
+
+
+def test_only_an_unambiguous_reversal_costs_the_explanation():
+    claim = "reports 2020 rainfall 30 mm, 2021 rainfall 12 mm"
+    for description in (
+        "2020 rainfall 12 mm, 2021 rainfall 30 mm, 2020 rainfall 30 mm",
+        "2019 rainfall 12 mm, 2020 rainfall 30 mm, 2021 rainfall 8 mm",
+        "2020 and 2021 rainfall readings of 12 mm and 30 mm",
+    ):
+        assert claim in text(claim, True, description=description)

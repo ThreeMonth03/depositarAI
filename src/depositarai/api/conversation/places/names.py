@@ -8,6 +8,7 @@ from depositarai.api.conversation.dates.calendar_masking import (
     FULL_STOP,
     mask_parenthetical_breaks,
 )
+from depositarai.catalog.names import one_of
 
 from .territory_names import TERRITORY_NAMES
 
@@ -62,13 +63,10 @@ _ERA_SUFFIX = re.compile(
     re.I,
 )
 _TERRITORIES = set(TERRITORY_NAMES.replace("\n", "|").strip("|").split("|"))
+_ENGLISH_TERRITORIES = {name for name in _TERRITORIES if name[0].isascii()}
 _FOREIGN_WORD = re.compile(
-    "|".join(
-        rf"(?<!\w){re.escape(name)}(?!\w)"
-        if name[0].isascii()
-        else re.escape(name)
-        for name in sorted(_TERRITORIES, key=lambda name: (-len(name), name))
-    ),
+    rf"(?<!\w){one_of(_ENGLISH_TERRITORIES)}(?!\w)"
+    rf"|{one_of(_TERRITORIES - _ENGLISH_TERRITORIES)}",
     re.I,
 )
 
@@ -128,6 +126,8 @@ _LITERAL_NAME_PREFIX = re.compile(
     r"(?:vessel|freighter|ferry|ship|cultivars?|species|brands?)\b))\s*$",
     re.I,
 )
+# Longer than each word above, without the spaces after it.
+_LITERAL_NAME_PREFIX_CHARS = 16
 
 
 # A place can begin the name of a feature: 雲林溪流域 is one basin. 溪流, 河川
@@ -156,8 +156,13 @@ def generic_institution(text: str, start: int) -> bool:
 def is_proper_name(text: str, span: tuple[int, int]) -> bool:
     """Check for a cultivar, vessel or other name around a place span."""
     start, end = span
+    word = start
+    while word and text[word - 1].isspace():
+        word -= 1
+    # Each place of a long record needs only the word before it.
+    word = max(0, word - _LITERAL_NAME_PREFIX_CHARS)
     return bool(
-        _LITERAL_NAME_PREFIX.search(text, 0, start)
+        _LITERAL_NAME_PREFIX.search(text, word, start)
         or has_name_suffix(text, end)
     )
 

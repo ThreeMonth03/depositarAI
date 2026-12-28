@@ -95,6 +95,7 @@ from tests.catalog.test_direct_writer import VECTOR, RecordingIndex
 from tests.catalog.test_export import saved_contents
 from tests.metadata_sync.fixtures import keyset_page
 from tests.metadata_sync.sync_fixture import dataset
+from tests.support.handbook import refresh_options
 
 SERVICE_IP = "10.91.0.10"
 POD_IP = "10.91.0.11"
@@ -2383,7 +2384,10 @@ class RefreshTests(RefreshFixture):
         self.assertFalse(self.patches)
 
     def test_read_only_preflight_does_not_start_a_refresh(self):
-        code, report = self.run_cli("--preflight")
+        options = refresh_options(
+            "nightly-refresh.md", "Check it without running it", "k3s-refresh"
+        )
+        code, report = self.run_cli(*options)
         self.assertEqual(0, code)
         self.assertEqual("ready", report["status"])
         self.assertEqual(

@@ -160,6 +160,7 @@ def upstream_turn(
         return ConditionEditRequest(
             edit=RestoreCondition(op="restore", state=saved.state),
             retrieval_text=saved.retrieval_text,
+            count_selection=saved.count_selection,
             **fields,
         )
     edit = _condition_edit(payload.edit, sessions.condition_ids(session))

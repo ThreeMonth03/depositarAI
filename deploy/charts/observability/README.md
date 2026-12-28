@@ -54,6 +54,17 @@ The monitoring is a release of its own, in a namespace of its own.
 
 Keep `productNamespace` on every upgrade, also for metrics alone.
 
+Before you install or upgrade, stop Kubernetes from giving each Pod of the monitoring namespace a
+token for its interface. Only the parts that need one mount their own. The second command must
+print `false`.
+
+```sh
+kubectl -n "$OBS_NAMESPACE" patch serviceaccount default --type=merge \
+  --patch '{"automountServiceAccountToken":false}'
+kubectl -n "$OBS_NAMESPACE" get serviceaccount default \
+  -o jsonpath='{.automountServiceAccountToken}{"\n"}'
+```
+
 You need the right to create one Role, one RoleBinding and one ConfigMap in the namespace of the
 site, because Alloy reads the logs of its Pods and the website reads the periods. With
 `deploy/k3s/values-metrics.yaml` instead, you get only Prometheus and Grafana.

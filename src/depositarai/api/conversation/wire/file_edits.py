@@ -184,12 +184,6 @@ class ExtensionEdit(StrictModel):
     include: Literal["keep", "clear"] | ExtensionInclude
     exclude: Literal["keep", "clear"] | ExtensionValues
 
-    def values(self):
-        """Every extension this edit writes into the state."""
-        include = [] if isinstance(self.include, str) else self.include.values
-        exclude = [] if isinstance(self.exclude, str) else self.exclude
-        return [*include, *exclude]
-
 
 # Log events record this class name.
 class FormatConflict(ValueError):  # noqa: N818

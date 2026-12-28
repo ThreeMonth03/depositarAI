@@ -2,7 +2,7 @@
 
 import re
 import unicodedata
-from collections.abc import Collection
+from collections.abc import Collection, Iterable
 from pathlib import Path
 
 import tomllib
@@ -10,6 +10,22 @@ import tomllib
 from .policy import INFERRED_LANGUAGES
 
 WORDS = Path(__file__).parents[1] / "words"
+
+
+def one_of(names: Iterable[str]) -> str:
+    """Match one of the names, the longest first.
+
+    A character is compared with the initials once. Without them, a scan
+    would try every name at each character.
+    """
+    groups = {}
+    for name in sorted(names, key=lambda name: (-len(name), name)):
+        groups.setdefault(re.escape(name[0]), []).append(re.escape(name[1:]))
+    alternatives = "|".join(
+        first + "(?:" + "|".join(suffixes) + ")"
+        for first, suffixes in groups.items()
+    )
+    return "(?=[" + "".join(groups) + "])(?:" + alternatives + ")"
 
 
 def _entries(path: Path, allowed: Collection[str]):

@@ -262,6 +262,21 @@ def test_refusal_and_result_belong_to_different_attempts(site):
     assert site.check() == "ok"
 
 
+def test_a_later_refusal_supersedes_an_interrupted_night(site):
+    journal = {
+        "day": START.date().isoformat(),
+        "scheduled_day": START.date().isoformat(),
+        "scheduled_attempt": "a" * 32,
+    }
+    site.refresh(BlockingIOError())
+    assert refresh_status.last_refresh(journal)["status"] == "interrupted"
+    site.refresh(BlockingIOError(), night=1)
+    assert site.check(night=1) == "refresh_failed"
+    last = refresh_status.last_refresh(journal)
+    assert last["status"] == "failed"
+    assert last["reason"] == "product_operation_busy"
+
+
 def test_duplicate_start_keeps_a_failure_from_the_same_night(site):
     site.refresh({"status": "refreshed"})
     site.refresh(ValueError("blocked"), night=1)

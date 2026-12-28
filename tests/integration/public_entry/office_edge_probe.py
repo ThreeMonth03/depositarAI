@@ -44,6 +44,8 @@ def assert_local_error(response, status, error, *, hsts):
     assert_response_policy(headers, hsts=hsts)
     assert headers.get_all("Content-Type") == ["application/json"]
     seconds = error.get("retry_after_seconds")
+    if error["code"] == "public_entry_maintenance":
+        seconds = 60
     retry_after = [str(seconds)] if seconds is not None else []
     actual = headers.get_all("Retry-After", [])
     assert actual == retry_after, (retry_after, actual)

@@ -130,6 +130,7 @@ class IndexFilterTests(unittest.TestCase):
 
     def test_added_formats_match_verified_suffixes_and_declarations(self):
         for name, label, suffix in (
+            ("7Z", "7z", "7z"),
             ("PNG", "PNG", "png"),
             ("DOCX", "DOCX", "docx"),
             ("HEIC", "image/heic", "heic"),

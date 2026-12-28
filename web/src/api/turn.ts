@@ -27,7 +27,6 @@ import {
   isAttemptCapacity,
   isPublicEntryMaintenance,
   isRecord,
-  isSessionChanged,
   UnconfirmedTurn,
 } from "./errors";
 import { currentPage, fetchApi, REQUEST_TIMEOUT_MS, requestId } from "./http";
@@ -151,8 +150,8 @@ function wait(
 export function manualRetryUntil(error: unknown): number | null {
   if (!(error instanceof ApiError)) return null;
   if (error.status !== 429 && !isPublicEntryMaintenance(error)) return null;
-  const seconds = error.retryAfterSeconds ?? busyRetryAfter(error);
-  return seconds === null ? null : Date.now() + seconds * 1000;
+  const seconds = error.retryAfterSeconds;
+  return seconds === undefined ? null : Date.now() + seconds * 1000;
 }
 
 /** Whole seconds a `busy` refusal suggests waiting, or null for others. */
@@ -173,7 +172,7 @@ function rateRetryAfter(error: unknown, polling: boolean) {
     error.status === 429 &&
     error.code === "rate_limited" &&
     !error.charged
-    ? (error.retryAfterSeconds ?? 1)
+    ? (error.retryAfterSeconds ?? 2)
     : null;
 }
 
@@ -328,7 +327,6 @@ const SWITCH_RETRY_MAX_MS = 2_000;
 const TURN_LOOKUP_TIMEOUT_MS = 10_000;
 const REPLY_WAIT_BUDGET_MS = limits.replyMinutes * 60_000;
 const REPLY_WAIT_MAX_SECONDS = 5;
-const MAX_LOOKUP_ATTEMPTS = limits.lookupAttempts;
 
 async function reconcileWhileBusy(
   reconcile: ReconcileTurn,
@@ -466,6 +464,24 @@ async function retryInterruptedTurn(
   }
 }
 
+function recoveryDelay(error: unknown, fallback: number) {
+  return error instanceof ApiError
+    ? error.retryAfterSeconds || fallback
+    : fallback;
+}
+
+async function waitForLookup(
+  error: unknown,
+  deadline: number,
+  signal?: AbortSignal,
+) {
+  const delay = recoveryDelay(error, SWITCH_RETRY_INITIAL_MS / 1000) * 1000;
+  const slack = deadline - performance.now() - delay;
+  if (slack <= 0) throw new UnconfirmedTurn(error);
+  await wait(withJitter(delay, slack / 2), signal, deadline);
+  if (performance.now() >= deadline) throw new UnconfirmedTurn(error);
+}
+
 /**
  * After a failure that says nothing about the search, ask for its reply until
  * the website answers. It never sends again, because the public entry can have
@@ -480,22 +496,24 @@ async function awaitReply(
 ): Promise<TurnReconciliation | null> {
   if (!mayHaveCommitted(turnFailure) && !isEntryLost(turnFailure))
     throw turnFailure;
+  const deadline = performance.now() + REPLY_WAIT_BUDGET_MS;
   let pauses = 0;
   onWait({ kind: "reconnect" });
   try {
     if (turnFailure !== undefined)
-      await wait(withJitter(SWITCH_RETRY_INITIAL_MS), signal);
+      await waitForLookup(turnFailure, deadline, signal);
     if (!isCurrent()) return null;
     return await retryWhileBusy(
       () => reconcile(TURN_LOOKUP_TIMEOUT_MS, turnFailure),
       isCurrent,
       Infinity,
       undefined,
-      REPLY_WAIT_BUDGET_MS,
+      deadline - performance.now(),
       (error) => {
         if (isEntryLost(error)) {
           onWait({ kind: "reconnect" });
-          return Math.min(++pauses, REPLY_WAIT_MAX_SECONDS);
+          const backoff = Math.min(++pauses, REPLY_WAIT_MAX_SECONDS);
+          return recoveryDelay(error, backoff);
         }
         // The site answers again, and "busy" means that the search still runs.
         onWait(null);
@@ -549,13 +567,10 @@ export type TurnLookup = {
 
 function turnLookup(
   submission: TurnSubmission,
-  prior: readonly string[],
   protectedAttempt: boolean,
 ): TurnLookup {
   const { version, attempt, top_k: topK } = submission;
-  const earlier = prior.slice(1 - MAX_LOOKUP_ATTEMPTS);
-  const ids = [...new Set([attempt, ...earlier])];
-  return { version, ids, topK, protectedAttempt };
+  return { version, ids: [attempt], topK, protectedAttempt };
 }
 
 /** A stopped or reloaded turn can only read its reply. */
@@ -591,7 +606,6 @@ export async function sendTurn(
   token: string,
   isCurrent: () => boolean,
   onWait: (wait: TurnWait | null) => void,
-  recoveryAttempts: readonly string[] = [],
   busyRetries = BUSY_RETRY_ATTEMPTS,
   signal?: AbortSignal,
   mayResend = true,
@@ -603,7 +617,7 @@ export async function sendTurn(
   // The website can prove for a protected attempt that it never arrived.
   let protectedAttempt = mayResend;
   const send = async (protect: boolean) => {
-    beforePost?.(turnLookup(submission, recoveryAttempts, protect));
+    beforePost?.(turnLookup(submission, protect));
     return readTurn(
       await fetchApi(
         "/api/turn",
@@ -624,22 +638,12 @@ export async function sendTurn(
     return send(false);
   };
   const reconcile: ReconcileTurn = async (timeoutMs, turnFailure) => {
-    // After a retry conflicts, start with the earlier attempts that can still
-    // commit. A 409 on lookup means that attempt doesn't own the saved result.
-    const prior = recoveryAttempts.slice(1 - MAX_LOOKUP_ATTEMPTS);
-    const candidates = [
-      ...new Set(
-        isSessionChanged(turnFailure)
-          ? [...prior, attempt]
-          : [attempt, ...prior],
-      ),
-    ];
     const checked = await lookupTurn(
       token,
       body.version,
-      candidates,
+      [attempt],
       timeoutMs,
-      protectedAttempt && candidates[0] === attempt,
+      protectedAttempt,
       signal,
     );
     if ("uncommitted" in checked && turnFailure instanceof ApiError)
@@ -734,6 +738,7 @@ export async function openSession(
   signal: AbortSignal,
   onWait?: (wait: BusyWait | null) => void,
   attempts = BUSY_RETRY_ATTEMPTS,
+  isCurrent = () => !signal.aborted,
 ): Promise<Session & { expiresAt: number }> {
   let choice = capture && { capture, consent_version: consentVersion };
   const opened = await retryWhileBusy(
@@ -742,6 +747,7 @@ export async function openSession(
         try {
           return await createSession(choice, signal);
         } catch (error) {
+          if (!isCurrent()) throw error;
           if (!(error instanceof ApiError) || error.status !== 422) {
             throw error;
           }
@@ -757,7 +763,7 @@ export async function openSession(
         trace: { ...session.trace, capture_status: "unavailable" as const },
       };
     },
-    () => !signal.aborted,
+    isCurrent,
     attempts,
     onWait,
     undefined,

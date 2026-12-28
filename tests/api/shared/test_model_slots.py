@@ -303,6 +303,7 @@ class FakeRunners:
         self.gates = {}
         self.errors = set()
         self.lost = set()
+        self.timed_out = set()
         self.cancelled = Event()
 
     def add(self, *calls):
@@ -338,6 +339,8 @@ class FakeTransport:
         _, operation, caller = request.url.rsplit("/", 2)
         call = operation, caller
         runners.loop.call_soon_threadsafe(runners.starts.put_nowait, call)
+        if call in runners.timed_out:
+            raise TimeoutError
         if not runners.gates[call].wait(min(timeout, 3)):
             raise TimeoutError
         if call in runners.lost:
@@ -709,6 +712,9 @@ class ModelSlotsTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_default_turn_is_admitted_after_unconfirmed_timeout(self):
         turns = FairQueue(private_reserve=1)
+        # A caller that cancels first silences this warning. Make the
+        # transport time out after connecting, before the caller leaves.
+        self.runners.timed_out.add(("conversation_overview", "timed-out"))
         with self.assertLogs(
             "depositarai.api.shared.model_slots", level="WARNING"
         ) as events:

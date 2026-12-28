@@ -84,6 +84,16 @@ def _ready_report(
     }
 
 
+def _receipt(report: dict[str, Any]):
+    """Keep preview counts in the operator's report only."""
+    profiles = report["resource_profiles"]
+    rows = [
+        {key: value for key, value in row.items() if key != "omitted_columns"}
+        for row in profiles["resources"]
+    ]
+    return {**report, "resource_profiles": {**profiles, "resources": rows}}
+
+
 def sync(
     cache_root: str | Path | storage.CatalogTarget,
     *,
@@ -180,7 +190,7 @@ def sync(
             evidence.check_deadline(deadline)
             cache.verify_directories(run)
             run.verify_lock()
-            storage.write_record(run.run_fd, "result.json", report)
+            storage.write_record(run.run_fd, "result.json", _receipt(report))
             storage.write_record(
                 run.root_fd, "latest.json", latest, replace=True
             )

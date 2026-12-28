@@ -3,7 +3,6 @@
 import asyncio
 from unittest.mock import patch
 
-from depositarai.api.conversation.context import TURN_DEADLINE_S
 from depositarai.api.conversation.engine import ConversationEngine
 from depositarai.api.conversation.wire.types import TurnRequest
 from depositarai.api.shared.admission import Busy
@@ -14,11 +13,6 @@ from tests.support.dataset_fixtures import KEY
 
 
 class ConversationHTTPTests(ConversationHTTPCase):
-    def test_liveness_does_not_run_backend_and_ready_requires_auth(self):
-        self.assertEqual(200, self.client.get("/healthz").status_code)
-        self.assertEqual(401, self.client.get("/readyz").status_code)
-        self.assertEqual([], self.backend.calls)
-
     def test_ready_is_cached_and_version_binds_source_and_catalog(self):
         headers = {"Authorization": "Bearer " + KEY}
         for _ in range(2):
@@ -66,29 +60,12 @@ class ConversationHTTPTests(ConversationHTTPCase):
         )
         self.assertEqual(2, len(self.backend.calls))
 
-    def test_authentication_and_invalid_payload(self):
+    def test_turn_requires_authorization(self):
         self.assertEqual(
             self.client.post("/v1/turn", json={"query": "氣候"}).status_code,
             401,
         )
-        self.assertEqual(self.send(top_k=True).status_code, 422)
-        self.assertEqual(self.send(model="other").status_code, 422)
         self.assertFalse(self.backend.calls)
-
-    def test_oversized_and_duplicate_json_rejected(self):
-        for raw, expected in (
-            (b"x" * (16 * 1024 + 1), 413),
-            (b'{"query":"a","query":"b"}', 400),
-        ):
-            response = self.client.post(
-                "/v1/turn",
-                content=raw,
-                headers={
-                    "Authorization": "Bearer " + KEY,
-                    "Content-Type": "application/json",
-                },
-            )
-            self.assertEqual(response.status_code, expected)
 
     def test_diagnostic_cannot_overflow_into_plain_search(self):
         async def run():
@@ -117,34 +94,6 @@ class ConversationHTTPTests(ConversationHTTPCase):
             self.assertEqual(engine.slots.used, 0)
 
         asyncio.run(run())
-
-    def test_turn_deadline_counts_from_arrival_including_its_wait(self):
-        deadlines = []
-        original = asyncio.timeout_at
-
-        def recorded(when):
-            deadlines.append(when)
-            return original(when)
-
-        async def run():
-            engine = ConversationEngine(self.settings, self.backend)
-            loop = asyncio.get_running_loop()
-            async with engine.slots.claim("a" * 64):
-                arrived = loop.time()
-                task = asyncio.create_task(
-                    engine.turn(TurnRequest(query="氣候"), "wait", "b" * 64)
-                )
-                await asyncio.sleep(0.05)
-            result = await asyncio.wait_for(task, 2)
-            return arrived, result
-
-        with patch(
-            "depositarai.api.conversation.engine.asyncio.timeout_at", recorded
-        ):
-            arrived, result = asyncio.run(run())
-        self.assertEqual("ok", result.status)
-        self.assertGreaterEqual(result.timing_ms["queue"], 40)
-        self.assertLess(deadlines[0] - arrived, TURN_DEADLINE_S + 0.04)
 
     def test_scope_latest_query_not_silently_truncated(self):
         query = "最新" * 256

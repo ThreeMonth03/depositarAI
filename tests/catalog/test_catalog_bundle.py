@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
+from depositarai.api.conversation.overview.evidence import dataset_input
 from depositarai.api.shared.catalog import clear, file_texts, public_keys
 from depositarai.api.shared.config import Settings
 from depositarai.api.shared.identifiers import verified_public_keys
@@ -252,9 +253,65 @@ class CatalogBundleTests(unittest.TestCase):
                     ).hexdigest(),
                 )
                 self.assertEqual(bundle.recipe_version, version)
+                for document in bundle.documents:
+                    self.assertNotIn("resource_descriptions", document)
+                facts = bundle.condition_metadata[UUID_1]
+                self.assertEqual(
+                    facts["resource_descriptions"],
+                    (
+                        (
+                            "resource-1",
+                            "measurements.csv",
+                            "Hourly measurements",
+                        ),
+                    ),
+                )
+                record = dataset_input(1, bundle.by_id[UUID_1], facts)
+                self.assertEqual(
+                    record["resources"][0]["description"],
+                    "Hourly measurements",
+                )
                 self.assertEqual(
                     set(bundle.condition_metadata), {UUID_1, UUID_2}
                 )
+
+    def test_bounded_file_descriptions_survive_a_catalog_round_trip(self):
+        package = _dataset()
+        package["notes"] = ""
+        rows = [
+            ("blank", ""),
+            ("repeat", "REPEAT"),
+            ("title", "Dataset One."),
+            ("first", "<b>試測</b> " + "lab" + "@example.test lab" + "@local"),
+            ("copy", "試測。"),
+            ("second", "水" * 500),
+            ("third" * 40, "Only photographs"),
+            ("fourth", "Outside the limit"),
+        ]
+        package["resources"] = [
+            {"id": str(i), "name": name, "description": description}
+            for i, (name, description) in enumerate(rows)
+        ]
+        built = builder.build_bundle(self.write_jsonl([package]), self.output)
+        bundle = CatalogBundle.load(
+            built["bundle_path"],
+            expected_manifest_sha256=built["manifest_sha256"],
+        )
+        doc = bundle.by_id[UUID_1]
+        self.assertNotIn("resource_descriptions", doc)
+        facts = bundle.condition_metadata[UUID_1]
+        raw = facts["resource_descriptions"]
+        self.assertEqual(raw[2][0:2], ("3", "first"))
+        self.assertTrue(raw[2][2].startswith("試測 "))
+        with self.assertRaises(TypeError):
+            raw[0][1] = "other"
+        files = dataset_input(1, doc, facts)["resources"]
+        self.assertEqual(
+            [f["description"] for f in files],
+            ["試測", "水" * 128, "Only photographs"],
+        )
+        self.assertEqual(len(files[2]["name"]), 120)
+        self.assertNotIn("@", str(files))
 
     def test_extents_bind_global_geometry_with_known_provenance(self):
         first = _dataset(UUID_1, "one")
@@ -2275,6 +2332,23 @@ class CatalogBundleTests(unittest.TestCase):
                 self.assertRaisesRegex(BundleError, "URL is outside"),
             ):
                 validate_document({**document, "url": url})
+
+    def test_invalid_deflate_is_a_catalog_error_at_both_readers(self):
+        path = self.base / "broken.jsonl.gz"
+        raw = bytearray(gzip.compress(b"{}\n"))
+        raw[10] = 0x07  # Reserved DEFLATE block type.
+        path.write_bytes(raw)
+        path.chmod(0o600)
+        with self.assertRaisesRegex(policy.BundleError, "gzip"):
+            snapshot.load_source(str(path))
+        descriptor = {
+            "bytes": len(raw),
+            "sha256": hashlib.sha256(raw).hexdigest(),
+            "records": 1,
+            "expanded_bytes": 3,
+        }
+        with self.assertRaisesRegex(BundleError, "gzip"):
+            sealed.read_artifact(path, descriptor)
 
     def test_rejects_gzip_expansion_bomb(self):
         source = self.base / "bomb.jsonl.gz"

@@ -8,7 +8,7 @@ from typing import Any, NamedTuple
 from depositarai import site
 from depositarai.api.conversation.places import matching, names
 from depositarai.api.conversation.wire.public_replies import SourceField
-from depositarai.api.retrieval.metadata import card_coverage
+from depositarai.api.retrieval.metadata import card_coverage, publisher_remarks
 from depositarai.api.retrieval.results import (
     card_snippet,
     coverage_counties,
@@ -16,9 +16,10 @@ from depositarai.api.retrieval.results import (
 )
 from depositarai.api.shared.catalog import withdrawals
 from depositarai.api.shared.config import Settings
-from depositarai.catalog import regions, spatial
+from depositarai.catalog import regions, resources, spatial
 from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.formats import canonical_format
+from depositarai.catalog.search_terms import catalog_comparison_key
 from depositarai.eligibility import EligibilityError
 
 from .publisher_text import (
@@ -28,6 +29,8 @@ from .publisher_text import (
 )
 
 MAX_TITLE_CHARS = 500
+MAX_FILE_NAME_CHARS = 120
+MAX_FILE_DESCRIPTION_CHARS = 128
 
 
 class Source(NamedTuple):
@@ -39,10 +42,15 @@ class Evidence(NamedTuple):
     field: SourceField | None
     text: str
     resource_id: str | None = None
+    is_description: bool = False
 
     @property
     def source(self):
         return Source(self.field, self.resource_id)
+
+
+def _without_at_signs(text: str):
+    return " ".join(token for token in text.split() if "@" not in token)
 
 
 class Preview(dict[str, Any]):
@@ -50,7 +58,7 @@ class Preview(dict[str, Any]):
 
     def __init__(self, resource: Mapping[str, Any]):
         super().__init__(
-            name=clean_publisher_label(resource["name"], 120),
+            name=clean_publisher_label(resource["name"], MAX_FILE_NAME_CHARS),
             format=resource["format"],
             columns=[
                 clean_publisher_label(column)
@@ -59,6 +67,51 @@ class Preview(dict[str, Any]):
             excerpt=clean_publisher_text(resource["excerpt"], 200),
         )
         self.resource_id: str | None = resource.get("resource_id") or None
+
+
+def _files(document: Mapping[str, Any], conditions: Mapping[str, Any]):
+    visible = [
+        Preview(item)
+        for item in document["resource_context"][: resources.MAX_RESOURCES]
+    ]
+    previews = {item.resource_id: item for item in visible if item.resource_id}
+    files: list[dict[str, Any]] = list(visible)
+    title = catalog_comparison_key(
+        document["title"][:MAX_FILE_DESCRIPTION_CHARS]
+    )
+    seen: set[str] = set()
+    for key, name, description in conditions.get("resource_descriptions", ()):
+        text = _without_at_signs(clean_publisher_text(description))
+        text = without_contacts(text[:MAX_FILE_DESCRIPTION_CHARS])
+        comparison = catalog_comparison_key(text)
+        if not comparison or comparison == title or comparison in seen:
+            continue
+        label = _without_at_signs(clean_publisher_label(name, None))
+        if comparison == catalog_comparison_key(
+            label[:MAX_FILE_DESCRIPTION_CHARS]
+        ):
+            continue
+        seen.add(comparison)
+        if preview := previews.get(key):
+            preview["description"] = text
+        else:
+            files.append(
+                {"name": label[:MAX_FILE_NAME_CHARS], "description": text}
+            )
+        if len(seen) == resources.MAX_RESOURCES:
+            break
+    return files
+
+
+def description_evidence(record: Mapping[str, Any], text: str):
+    """A file description can point only to the name of its own preview."""
+    if isinstance(record, Preview) and record.resource_id:
+        return Evidence("filename", text, record.resource_id, True)
+    if "name" in record or (
+        isinstance(record, SummaryRecord) and record.uses_remarks
+    ):
+        return Evidence(None, text, is_description=True)
+    return Evidence("description", text, is_description=True)
 
 
 class SummaryRecord(dict[str, Any]):
@@ -77,12 +130,19 @@ class SummaryRecord(dict[str, Any]):
             self["area"] = _area(
                 conditions, self.counties, place, self.relation
             )
-        self.snippet = str(
+        remarks = publisher_remarks(document, conditions)
+        self.uses_remarks = bool(remarks)
+        self.description = clean_publisher_text(
+            remarks or document["notes"], 600
+        )
+        self.snippet = remarks or str(
             card_snippet(document["notes"], document["title"])["snippet"]
         )
         self.place_fields = (
             Evidence("title", document["title"]),
-            Evidence("description", document["notes"]),
+            Evidence(None, self.description)
+            if remarks
+            else Evidence("description", document["notes"]),
             Evidence("publisher", document["organization_title"]),
             *(Evidence(None, tag) for tag in document["tags"]),
             *(
@@ -162,7 +222,7 @@ def dataset_input(
             "organization": clean_publisher_label(
                 document["organization_title"]
             ),
-            "description": clean_publisher_text(document["notes"], 600),
+            "description": record.description,
             "coverage": {
                 "start": temporal["start"],
                 "end": temporal["end"],
@@ -173,10 +233,7 @@ def dataset_input(
             "tags": [
                 clean_publisher_label(tag) for tag in document["tags"][:12]
             ],
-            "resources": [
-                Preview(resource)
-                for resource in document["resource_context"][:3]
-            ],
+            "resources": _files(document, conditions),
         }
     )
     return record
@@ -278,7 +335,11 @@ def _place_fields(record: Mapping[str, Any]) -> Iterable[Evidence]:
     for resource in record.get("resources", ()):
         key = resource.resource_id if isinstance(resource, Preview) else None
         if not isinstance(record, SummaryRecord):
-            yield Evidence("filename", resource.get("name", ""))
+            yield Evidence("filename", resource.get("name", ""), key)
+        elif not isinstance(resource, Preview):
+            yield Evidence(None, resource.get("name", ""))
+        if description := resource.get("description"):
+            yield description_evidence(resource, description)
         for column in resource.get("columns", ()):
             yield Evidence("column", column, key)
         yield Evidence("excerpt", resource.get("excerpt", ""), key)
@@ -329,12 +390,14 @@ def _record_places(record: Mapping[str, Any]):
         for place in _places(normalized, record=True):
             # The full notes can support a place beyond the card's excerpt.
             shown = normalized[place.start : place.end] in visible
-            yield place, evidence.source if shown else Source(None)
+            source = evidence.source if shown else Source(None)
+            yield place._replace(start=0, end=0), source
 
 
 def _scoped_evidence(record: Mapping[str, Any], counties: Sequence[str]):
     """Use a single record county to resolve an otherwise ambiguous town."""
-    evidence = list(_record_places(record))
+    # A record can repeat a name thousands of times, which says no more.
+    evidence = [*dict.fromkeys(_record_places(record))]
     parents = set(counties)
     for place, _ in evidence:
         if place.kind == "county":
@@ -347,6 +410,34 @@ def _scoped_evidence(record: Mapping[str, Any], counties: Sequence[str]):
             if codes:
                 evidence[i] = place._replace(codes=codes), source
     return evidence
+
+
+def _place_sources(
+    claim: _Place,
+    text: str,
+    record: Mapping[str, Any],
+    evidence: Sequence[tuple[_Place, Source]],
+):
+    publisher = record.get("organization", "")
+    # Only the full publisher name can support a town by itself.
+    location = claim.kind == "town" and not any(
+        m.start() <= claim.start and claim.end <= m.end()
+        for m in re.finditer(re.escape(publisher), text, re.I)
+    )
+    sources = {
+        source
+        for place, source in evidence
+        if _covers(claim, place)
+        and not (location and source.field == "publisher")
+    }
+    if sources or not location or not isinstance(record, SummaryRecord):
+        return sources
+    # The writer sees inferred towns, but the card only shows counties.
+    # The requested town alone is no evidence.
+    for name in record.get("area", {}).get("towns", ()):
+        if any(_covers(claim, p) for p in _places(name)):
+            return {Source(None)}
+    return sources
 
 
 def checked_places(text: str, record: Mapping[str, Any]):
@@ -367,9 +458,7 @@ def checked_places(text: str, record: Mapping[str, Any]):
         if claim.kind == "county" and set(claim.codes).intersection(counties):
             sources = {Source("place")}
         else:
-            sources = {
-                source for place, source in evidence if _covers(claim, place)
-            }
+            sources = _place_sources(claim, text, record, evidence)
         if not sources:
             return None
         supported.append(FieldHit(claim.start, claim.end, sources))

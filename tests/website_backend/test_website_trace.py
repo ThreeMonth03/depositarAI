@@ -34,6 +34,7 @@ from depositarai.api.conversation.wire.turn_replies import (
     TurnResponse,
 )
 from depositarai.api.conversation.wire.types import (
+    CountSelection,
     SearchState,
     ShownRecord,
     TurnRequest,
@@ -79,6 +80,7 @@ from depositarai.website_backend.sessions import (
     Session,
     SessionError,
     Sessions,
+    encode_session,
 )
 from depositarai.website_backend.trace import SearchTrace
 from depositarai.website_backend.turn import send_turn_and_update_session
@@ -514,6 +516,99 @@ class ConsentedWebsiteTests(unittest.TestCase):
             json={"query": query, "version": version, "top_k": top_k},
             headers=headers,
         )
+
+    def answer_with(self, trace, session, reply):
+        """Send one question whose answer comes from `reply`."""
+        context = {"reference_time": "2026-01-01T00:00:00Z", "timezone": "UTC"}
+        turn = TurnRequest(
+            query="Rain?",
+            state=session.state,
+            context=context,
+            **session.previous_turn(),
+        )
+
+        async def answer(payload, *_keys, **_options):
+            return TurnResponse(
+                status="ok",
+                message="Rain",
+                state=session.state,
+                revision="b" * 40,
+                **reply(payload),
+            )
+
+        with patch.object(self.upstream, "turn", answer):
+            response, _ = asyncio.run(
+                send_turn_and_update_session(
+                    turn,
+                    session,
+                    self.upstream,
+                    trace,
+                    context,
+                    problem,
+                    event=TurnEvent("request", "session", turn.query),
+                )
+            )
+        return response.data
+
+    def test_withdrawal_during_an_earlier_question_removes_the_link(self):
+        trace = SearchTrace(self.settings, self.sink)
+        session = self.sessions.get(self.sessions.create(capture=True))
+        for topic in ("Rain", "Wind"):
+            session.state = SearchState(topic=topic)
+            session.advance_turn()
+            session.remember_search()
+
+        def earlier(payload):
+            self.assertEqual(["Rain"], payload["earlier_topics"])
+            trace.withdraw(session)
+            return {
+                "reason": "earlier_search",
+                "plan": CatalogTurnPlan(
+                    action="ask_about_earlier_search",
+                    earlier_search=1,
+                    record_rank=None,
+                ),
+            }
+
+        data = self.answer_with(trace, session, earlier)
+        self.assertEqual(3, data["version"])
+        self.assertEqual((), session.history)
+        self.assertNotIn("earlier_search_version", data["result"])
+        self.assertEqual([], self.sink.events)
+
+    def test_a_withdrawn_search_keeps_no_count(self):
+        counted = {
+            "reason": "catalog_count",
+            "count_selection": CountSelection(
+                scope=SearchState(topic="Rain"),
+                forms=["rain"],
+                reference=False,
+                quoted=[],
+                basis="Rain",
+                lang=0,
+            ),
+        }
+        for during in (False, True):
+            with self.subTest(during=during):
+                trace = SearchTrace(self.settings, self.sink)
+                session = self.sessions.get(self.sessions.create(capture=True))
+
+                def count(_payload, session=session, trace=trace):
+                    if during:
+                        trace.withdraw(session)
+                    return counted
+
+                data = self.answer_with(trace, session, count)
+                self.assertEqual(
+                    None if during else 1, data["result"].get("count_version")
+                )
+                trace.withdraw(session)
+                self.assertNotIn("Rain", encode_session(session).decode())
+                with self.assertRaises(SessionError) as refused:
+                    session.saved_search(1)
+                self.assertEqual(
+                    "earlier_search_unavailable", refused.exception.code
+                )
 
     def test_literal_site_hides_words_even_with_an_older_api(self):
         settings = replace(

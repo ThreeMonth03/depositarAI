@@ -1,3 +1,4 @@
+import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import { anonymousAccess, newSession, rejectedReply } from "./access-fixture";
@@ -54,6 +55,90 @@ for (const action of ["send", "replace", "draft"] as const)
     expect(turns).toEqual([question]);
   });
 
+const savedKey = "depositar.verification.query";
+
+/** Type into the box after the page asked for the next one. Playwright can't
+ * reach a page whose navigation waits, so the page does it by itself.
+ */
+async function typeWhileLeaving(page: Page, text: string) {
+  await page.addInitScript(
+    ([typed, key]) => {
+      localStorage.setItem("test.saved", sessionStorage.getItem(key) ?? "");
+      window.addEventListener("beforeunload", () => {
+        const body = sessionStorage.getItem(key);
+        setTimeout(() => {
+          const box = document.querySelector("textarea");
+          Reflect.set(HTMLTextAreaElement.prototype, "value", typed, box);
+          box?.dispatchEvent(new Event("input", { bubbles: true }));
+          setTimeout(() => void fetch("/typed", { method: "POST", body }), 100);
+        }, 100);
+      });
+    },
+    [text, savedKey],
+  );
+}
+
+for (const [name, before, sent, typed] of [
+  ["an empty box", "", false, "河川"],
+  ["a draft", "河川", false, "河川水質"],
+  ["a cleared draft", "河川", false, ""],
+  ["a waiting question", "河川", true, "鳥類"],
+] as const)
+  test(`text typed while the page leaves for the check stays (${name})`, async ({
+    page,
+  }) => {
+    const first = Promise.withResolvers<void>();
+    const line = Promise.withResolvers<string | null>();
+    let verified = false;
+    await page.route("**/typed", (route) => {
+      line.resolve(route.request().postData());
+      return route.fulfill({ status: 204 });
+    });
+    await page.route("**/verify", async (route) => {
+      await line.promise;
+      verified = true;
+      return route.fulfill({ status: 302, headers: { Location: "/" } });
+    });
+    await page.route("**/api/access", async (route) => {
+      await first.promise;
+      return verified
+        ? route.fulfill({ json: anonymousAccess })
+        : route.fulfill({
+            status: 403,
+            json: { error: { code: "challenge_required" } },
+          });
+    });
+    await page.route("**/api/session", (route) =>
+      route.fulfill({ json: newSession }),
+    );
+    const turns: string[] = [];
+    await page.route("**/api/turn", (route) => {
+      turns.push(route.request().postDataJSON().query);
+      return route.fulfill({ json: rejectedReply });
+    });
+    await typeWhileLeaving(page, typed);
+    await page.goto("/");
+    const box = page.getByRole("search").getByRole("textbox");
+    await box.fill(before);
+    if (sent) await box.press("Enter");
+    const returned = page.waitForEvent("load");
+    first.resolve();
+    const saved = await line.promise;
+    await returned;
+    if (sent)
+      await expect(page.locator(".assistant")).toContainText("測試搜尋回覆");
+    await composerReady(page);
+    await expect(box).toHaveValue(typed);
+    expect(turns).toEqual(sent ? [before] : []);
+    if (!sent) return;
+    // The question keeps its ID and its time.
+    const last = await page.evaluate(() => localStorage.getItem("test.saved"));
+    expect(JSON.parse(last ?? "")).toEqual({
+      ...JSON.parse(saved ?? ""),
+      followUp: typed,
+    });
+  });
+
 test("typing while reading earlier results keeps the scroll position", async ({
   page,
 }) => {
@@ -78,6 +163,32 @@ test("typing while reading earlier results keeps the scroll position", async ({
   await expect(page.locator(".composer-area")).toHaveCSS("position", "sticky");
   expect(await page.evaluate(() => scrollY)).toBe(100);
   gate.resolve();
+});
+
+test("New search forgets a question queued for access", async ({ page }) => {
+  const gate = Promise.withResolvers<void>();
+  const posts: string[] = [];
+  await page.route("**/api/access", async (route) => {
+    await gate.promise;
+    return route.fulfill({ json: anonymousAccess });
+  });
+  await page.route("**/api/session", (route) => {
+    posts.push(route.request().method());
+    return route.fulfill({ json: newSession });
+  });
+  try {
+    await page.goto("/?lang=en");
+    const box = advance(page);
+    await box.fill("Private draft");
+    await box.press("Enter");
+    await page.getByRole("button", { name: "New search" }).click();
+    await expect(box).toHaveValue("");
+    gate.resolve();
+    await composerReady(page);
+    expect(posts).toEqual([]);
+  } finally {
+    gate.resolve();
+  }
 });
 
 test("the next draft can start before the first session opens", async ({

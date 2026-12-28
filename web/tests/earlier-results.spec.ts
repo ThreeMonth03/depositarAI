@@ -99,6 +99,10 @@ async function earlier(
   await search(page, "Birds");
   await expect(page.locator(".previous-results")).toHaveCount(1);
   await expect(action(page, 1)).toBeEnabled();
+  // Until the summary is there, a reload also asks for the last reply.
+  const latest = page.locator(".message.assistant").last();
+  if (!beforeOverview)
+    await expect(latest.locator(".overview-text")).toBeVisible();
 }
 
 test("a restored saved topic keeps its help and cannot be shared", async ({
@@ -463,7 +467,8 @@ for (const navigation of ["reload", "discard", "back", "hidden reply"]) {
         "河川水質監測紀錄",
       );
       await expect(page.locator(".previous-results")).toHaveCount(0);
-      expect(await handle(page)).toBeNull();
+      // The summary can still be on its way.
+      await expect.poll(() => handle(page)).toBeNull();
       expect(posts).toHaveLength(1);
     } finally {
       release.resolve();

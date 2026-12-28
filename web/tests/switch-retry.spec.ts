@@ -618,7 +618,6 @@ test("a guest looks up a lost reply without resending", async () => {
       "session",
       () => true,
       () => {},
-      [],
       0,
       undefined,
       false,
@@ -636,16 +635,17 @@ test("a guest looks up a lost reply without resending", async () => {
   }
 });
 
-test("a quota refusal waits for the last window to reset", async () => {
+test("a legacy quota refusal uses a short wait without Retry-After", async () => {
   const original = globalThis.fetch;
   globalThis.fetch = async () =>
     Response.json(
-      { error: { code: "quota_exceeded" } },
+      { error: { code: "quota_exceeded", retry_after_seconds: 120 } },
       {
         status: 429,
         headers: {
-          "X-RateLimit-Reset": "2",
+          "X-RateLimit-Reset": "1767225620",
           "X-Guest-RateLimit-Reset": "8.5",
+          "X-Depositar-Turn-Charged": "1",
         },
       },
     );
@@ -666,7 +666,8 @@ test("a quota refusal waits for the last window to reset", async () => {
     expect(failure).toBeInstanceOf(ApiError);
     expect(failure).toMatchObject({
       code: "quota_exceeded",
-      retryAfterSeconds: 9,
+      retryAfterSeconds: 2,
+      charged: true,
     });
   } finally {
     globalThis.fetch = original;
@@ -697,7 +698,6 @@ for (const [status, code] of [
         "session",
         () => true,
         () => {},
-        [],
         0,
         undefined,
         false,
@@ -942,15 +942,15 @@ for (const outcome of outcomes) {
       });
       await page.getByRole("button", { name: "開始新搜尋並保留問題" }).click();
       await deleting.promise;
-      await expect(check).toBeDisabled();
-      await expect(activeAlert(page)).not.toContainText("正在確認這次搜尋");
+      await expect(check).toHaveCount(0);
+      await expect(page.getByText("正在確認這次搜尋")).toHaveCount(0);
       expect(
         await page.evaluate(() => sessionStorage.getItem("depositar.search")),
       ).toBeNull();
       finishDelete.resolve();
       if (outcome === "reset refused") {
-        await expect(activeAlert(page)).toContainText("無法確認新搜尋");
-        await expect(check).toBeEnabled();
+        await expect(activeAlert(page)).toContainText("無法確認網站");
+        await expect(check).toHaveCount(0);
         lookup.resolve();
         await late();
         await expect(page.locator(".results")).toHaveCount(0);

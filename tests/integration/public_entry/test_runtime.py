@@ -563,6 +563,9 @@ http {
                 *command, timeout=25 if action == "burst" else 15
             ).stdout
         )
+        if result.get("status") in (429, 503):
+            (delay,) = result["retry_after"]
+            assert re.fullmatch(r"[1-9][0-9]*", delay), result
         if (
             cls.session_diagnostics
             and action == "session"
@@ -719,6 +722,7 @@ class PublicEntrySessionManagementTests(PublicEntryRuntimeFixture):
                 )
                 self.assertEqual(response["status"], 429, response)
                 self.assertEqual(response["value"]["error"]["code"], "busy")
+                self.assertEqual(response["retry_after"], ["1"])
         finally:
             busy.unlink()
         self.assertEqual(self.calls(), calls)
