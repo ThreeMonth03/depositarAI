@@ -31,15 +31,9 @@ class OverviewRequest(StrictModel):
     query: str
     # The website sends the interface locale and, for a resolved follow-up,
     # the original wording. The API selects the worker's output language.
-    locale: OverviewLanguage | None = Field(
-        default=None, exclude_if=lambda value: value is None
-    )
-    submitted_query: str | None = Field(
-        default=None, exclude_if=lambda value: value is None
-    )
-    output_language: OverviewLanguage | None = Field(
-        default=None, exclude_if=lambda value: value is None
-    )
+    locale: OverviewLanguage | None = OMITTED
+    submitted_query: str | None = OMITTED
+    output_language: OverviewLanguage | None = OMITTED
     # The subject of a follow-up omits its applied place.
     place: str | None = Field(
         default=None,
@@ -106,9 +100,7 @@ class OverviewSentence(StrictModel):
     # 1-based positions in OverviewRequest.dataset_ids.
     sources: list[int] = Field(min_length=1, max_length=3)
 
-    field: SourceField | None = Field(
-        default=None, exclude_if=lambda value: value is None
-    )
+    field: SourceField | None = OMITTED
     resource_id: str | None = Field(
         default=None,
         pattern=rf"^{UUID_PATTERN}$",

@@ -226,13 +226,9 @@ class ConditionEditRequest(StrictModel):
     edit: ConditionEdit
     state: SearchState
     count_selection: CountSelection | None = OMITTED
-    retrieval_text: RetrievalText | None = Field(
-        default=None, exclude_if=lambda value: value is None
-    )
+    retrieval_text: RetrievalText | None = OMITTED
     # The message that selected the results on the page.
-    previous_message: str | None = Field(
-        default=None, exclude_if=lambda value: value is None
-    )
+    previous_message: str | None = OMITTED
     # The datasets on the page, in order. Only "Load more" uses them.
     previous_dataset_ids: list[DatasetId] = Field(
         default_factory=list,
