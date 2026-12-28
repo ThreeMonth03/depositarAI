@@ -163,9 +163,9 @@ def _version_plan(
     )
     # The refresh reads the routed API with the same key.
     with as_owner(refresh_root):
-        # install holds the site lock. A disabled refresh may have no unit,
-        # or the shared unit may now belong to a different site.
-        if os.environ.get("SITE_LOCK"):
+        # install has locked the site folder. A disabled refresh may have no
+        # unit, or the shared unit may now belong to a different site.
+        if os.environ.get("SITE_FOLDER_LOCK_FD"):
             config = refresh_root / SETTINGS
         else:
             _, config = installed_refresh()

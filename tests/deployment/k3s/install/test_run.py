@@ -425,7 +425,7 @@ class Machine:
         assert words[1] == "--only-given"
         # The folder stays locked as long as this program runs.
         [lock] = options["pass_fds"]
-        assert options["env"]["SITE_LOCK"] == str(lock)
+        assert options["env"]["SITE_FOLDER_LOCK_FD"] == str(lock)
         made = json.loads(Path(words[6]).read_text())
         if self.fails or self.unpublished:
             return 1

@@ -785,7 +785,7 @@ def _release(
         env={
             **os.environ,
             "K3S_IMAGE_STORE": inputs.image_store(),
-            "SITE_LOCK": str(lock),
+            "SITE_FOLDER_LOCK_FD": str(lock),
         },
         # The folder stays locked until the release ends, also without us.
         pass_fds=(lock,),

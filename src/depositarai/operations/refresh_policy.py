@@ -135,9 +135,14 @@ _NEXT_STEPS = {
     "source_http_5xx": "Check the source. Its server returned an error.",
     "source_tls_certificate": "Check the source certificate.",
     "timeout": "Check the source and the refresh time limit.",
-    "product_operation_busy": "Check what held the site lock.",
+    "product_operation_busy": (
+        "Check what else worked in the refresh root at that time: a release, "
+        "install or the hourly check."
+    ),
     "outside_start_window": "Check the timer and the clock.",
-    "start_window_missed_after_lock": "Check what held the site lock.",
+    "start_window_missed_after_lock": (
+        "Check what else kept the machine busy at that time."
+    ),
     "scheduler_capacity_unavailable": "Check access to nodes and Pods.",
     "blocked": "Check the certificates.",
     "k3s_refresh_file_limit_invalid": "Check the file limits and run install.",

@@ -230,15 +230,15 @@ def test_the_command_install_releases_as_its_user(launch, tmp_path):
         # Without the lock, nobody gets around the check of the units.
         for wrong in ("", str(other)):
             result, commands = launch(
-                "--only-given", SITE_LOCK=wrong, locks=(other,)
+                "--only-given", SITE_FOLDER_LOCK_FD=wrong, locks=(other,)
             )
             assert result.returncode == 1
-            assert "SITE_LOCK" in result.stderr
-            assert "refresh folder" in result.stderr
+            assert "SITE_FOLDER_LOCK_FD" in result.stderr
+            assert "site folder" in result.stderr
             assert "install" in result.stderr
             assert not any("--active-refresh-slot" in row for row in commands)
         result, commands = launch(
-            "--only-given", SITE_LOCK=str(lock), locks=(lock,)
+            "--only-given", SITE_FOLDER_LOCK_FD=str(lock), locks=(lock,)
         )
     finally:
         os.close(lock)
