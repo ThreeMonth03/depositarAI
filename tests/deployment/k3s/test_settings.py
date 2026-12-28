@@ -230,9 +230,12 @@ def test_summary_switch_keeps_quotas_and_syncs_the_website(
 ):
     data, synced = entry_switch
     with patch("sys.argv", ["depositarai.py"]):
-        for action in ("manual", "automatic"):
+        for action, stored in (
+            ("summaries-on-request", "manual"),
+            ("summaries-automatic", "automatic"),
+        ):
             assert cli.main(["entry", action]) == 0
-            assert data == {"open": start, "other": "keep", "summary": action}
+            assert data == {"open": start, "other": "keep", "summary": stored}
             assert synced == {"old", "new"}
 
 
@@ -244,9 +247,15 @@ def test_summary_switch_keeps_quotas_and_syncs_the_website(
         ({"reranker": {"enabled": True}}, "off"),
     ],
 )
-@pytest.mark.parametrize("action", ["manual", "automatic"])
+@pytest.mark.parametrize(
+    ("action", "text"),
+    [
+        ("summaries-on-request", "Summaries only when a visitor asks"),
+        ("summaries-automatic", "Summaries for each search"),
+    ],
+)
 def test_entry_reports_summary_mode_and_availability(
-    models, state, action, capsys
+    models, state, action, text, capsys
 ):
     with (
         patch.object(settings, "entry_mode", return_value={"data": {}}),
@@ -257,7 +266,7 @@ def test_entry_reports_summary_mode_and_availability(
             ("--namespace", "site"), VALUES | {"models": models}, action
         )
     out = capsys.readouterr().out
-    assert out.startswith(f"Summary mode: {action}.\n")
+    assert out.startswith(text)
     assert ("writes no summaries" in out) == (state == "off")
 
 

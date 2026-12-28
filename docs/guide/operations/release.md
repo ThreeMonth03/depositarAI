@@ -236,8 +236,9 @@ hand](release-by-hand.md#go-back-by-hand), because that also brings back the set
   now. An older version may not bring it to the search API.
 - Good after the release, and bad since the nightly refresh: it is the catalog, so [leave
   it](recovery.md#leave-a-wrong-catalog). To change both, continue below.
-- Only the summaries are wrong. Type `python3 scripts/depositarai.py entry manual` first. The search
-  stays open, and [a summary comes only after a click](alarms.md#close-or-limit-the-entry).
+- Only the summaries are wrong. Type `python3 scripts/depositarai.py entry summaries-on-request`
+  first. The search stays open, and [a summary comes only after a
+  click](alarms.md#close-or-limit-the-entry).
 
 **What time is it?** From 19:25 to 20:48 UTC, which is 3:25 to 4:48 in Taiwan, do only the first
 step, and wait with the others until the nightly refresh has ended. At any other time, begin at

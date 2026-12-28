@@ -547,10 +547,10 @@ python3 scripts/depositarai.py entry limit
 
 **Make summaries wait for a click.** A summary can keep the answer model busy for up to 30 seconds.
 With this command the page shows a button, and writes a summary only for visitors who press it.
-A summary that has started is finished. `automatic` in place of `manual` brings back the usual way:
+A summary that has started is finished. `summaries-automatic` brings back the usual way:
 
 ```sh
-python3 scripts/depositarai.py entry manual
+python3 scripts/depositarai.py entry summaries-on-request
 ```
 
 If a command prints `Check the public address and run the command again`, it couldn't see whether the

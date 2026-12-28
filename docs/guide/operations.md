@@ -292,8 +292,8 @@ to do about each result. In short:
 ## Go back
 
 If visitors see something wrong, show the maintenance page first. If only the summaries are wrong,
-type `python3 scripts/depositarai.py entry manual` instead, and the search stays open. From 19:25 to
-20:48 UTC, which is 3:25 to 4:48 in Taiwan, wait until the nightly refresh has ended.
+type `python3 scripts/depositarai.py entry summaries-on-request` instead, and the search stays open.
+From 19:25 to 20:48 UTC, which is 3:25 to 4:48 in Taiwan, wait until the nightly refresh has ended.
 
 For install, [go back with
 `install`](operations/update-the-site.md#go-back-to-the-version-before). Otherwise, follow [Go

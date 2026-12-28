@@ -238,7 +238,7 @@ sudo install -m 600 -o "$(id -un)" /etc/rancher/k3s/k3s.yaml ~/.kube/depositarai
 
 ## 退回舊版
 
-如果訪客看到的內容有誤，請先顯示維護頁。如果只有摘要有誤，請改為執行 `python3 scripts/depositarai.py entry manual`，搜尋就能繼續使用。臺灣時間 3:25 到 4:48，也就是 19:25 到 20:48 UTC 之間，則須等到每晚更新結束。
+如果訪客看到的內容有誤，請先顯示維護頁。如果只有摘要有誤，請改為執行 `python3 scripts/depositarai.py entry summaries-on-request`，搜尋就能繼續使用。臺灣時間 3:25 到 4:48，也就是 19:25 到 20:48 UTC 之間，則須等到每晚更新結束。
 
 如果網站是以 `install` 安裝的，請[以 `install` 退回舊版](operations/update-the-site.md#go-back-to-the-version-before)（英文）。其他網站則從頭依照[發行與退回](operations/release.md#go-back)的 Go back 一節（英文）進行。兩者都會說明如何查出前一個版本的 commit，並重新安裝該版本。不要從上一節的步驟開始，因為那些步驟會取得最新的 `main`。
 
@@ -350,4 +350,4 @@ Grafana 的告警信在結尾的 **Last Ping Body** 下方，另有一行文字�
 4. **[修改](operations/release.md#change-a-setting) `operator.email`。** 只有在原本填寫對方的信箱時才需要。
 5. **確認你能獨自操作。** 執行 `site`，再取得並歸還站台鎖。隔天早上[查看四項檢查](operations/alarms.zh-TW.md#read-both-checks)。
 
-<!-- English: 24c3479666ab -->
+<!-- English: b833843e660c -->
