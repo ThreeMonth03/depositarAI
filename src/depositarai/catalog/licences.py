@@ -29,7 +29,7 @@ def card_licence(
     if value in LICENCE.value_labels:
         # CKAN's CC BY IDs name the family, but the title can name an edition.
         if value.startswith("cc-by"):
-            label = LICENCE.value_labels[value].en
+            label = LICENCE.value_labels[value].en.replace(" ", "[ -]")
             if re.fullmatch(
                 rf"{label} \d+\.\d+(?: International)?", title, re.I
             ):
