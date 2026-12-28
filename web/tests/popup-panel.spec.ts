@@ -1,4 +1,4 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 
 import { searchEnded } from "./ask";
 import { advance, fixture, reply, results, search } from "./english-fixture";
@@ -6,6 +6,10 @@ import { advance, fixture, reply, results, search } from "./english-fixture";
 async function openResults(page: Page) {
   await search(page);
   await searchEnded(page, 1);
+}
+
+function selectWord(text: Locator) {
+  return text.dblclick({ position: { x: 12, y: 12 } });
 }
 
 const panels = [
@@ -42,10 +46,7 @@ for (const { name, panel: selector, text } of panels) {
   }) => {
     const { panel, trigger } = await open(page);
     await trigger.click();
-    await panel
-      .locator(text)
-      .first()
-      .dblclick({ position: { x: 12, y: 12 } });
+    await selectWord(panel.locator(text).first());
     await expect(panel).toHaveJSProperty("open", true);
     expect(
       await page.evaluate(() => getSelection()!.toString().trim()),
@@ -53,6 +54,20 @@ for (const { name, panel: selector, text } of panels) {
     await page.keyboard.press("Escape");
     await expect(panel).toHaveJSProperty("open", false);
     await expect(trigger).toBeFocused();
+  });
+
+  test(`${name}: the Tab key leaves the panel after a selection`, async ({
+    page,
+  }) => {
+    const { panel, trigger } = await open(page);
+    await trigger.click();
+    await selectWord(panel.locator(text).first());
+    const hasFocus = (control: Element) =>
+      control.contains(document.activeElement);
+    do await page.keyboard.press("Tab");
+    while (await panel.evaluate(hasFocus));
+    await expect(panel).toHaveJSProperty("open", false);
+    await expect(page.locator(":focus")).toBeVisible();
   });
 
   test(`${name}: the panel closes when the visitor leaves it`, async ({

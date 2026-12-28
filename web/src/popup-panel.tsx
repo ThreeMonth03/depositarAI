@@ -39,26 +39,25 @@ export function PopupPanel({
         dismiss();
       }
     };
+    // The open panel would cover what the Tab key reaches next. A press on
+    // plain text moves the focus to nothing, and the text stays readable.
+    const onFocusIn = ({ target }: FocusEvent) => {
+      if (target instanceof Node && !element.contains(target))
+        element.open = false;
+    };
     // Come before the clicked control, because it can open the panel.
     document.addEventListener("click", onClick, true);
     document.addEventListener("keydown", onKeyDown);
+    document.addEventListener("focusin", onFocusIn);
     return () => {
       document.removeEventListener("click", onClick, true);
       document.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("focusin", onFocusIn);
     };
   }, [panel]);
 
   return (
-    <details
-      {...details}
-      ref={panel}
-      // The open panel would cover what the Tab key reaches next. A press on
-      // plain text moves the focus to nothing, and the text stays readable.
-      onBlur={({ currentTarget, relatedTarget }) => {
-        if (relatedTarget && !currentTarget.contains(relatedTarget))
-          currentTarget.open = false;
-      }}
-    >
+    <details {...details} ref={panel}>
       <summary
         onClick={({ currentTarget }) => {
           // Some browsers don't focus a clicked button.
