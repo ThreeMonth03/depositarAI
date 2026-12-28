@@ -933,6 +933,18 @@ class ComposedSentenceTests(unittest.TestCase):
             self.assertEqual(
                 expected, text(words, english, file_years=range(2001, 2021))
             )
+        # The names of the files leave out 2014 and 2017 to 2019.
+        gaps = [2011, 2012, 2013, 2015, 2016, 2020]
+        self.assertEqual(
+            "〈綠島溪流水質〉收錄水溫"
+            "（檔名標示 2011 至 2013、2015 至 2016、2020 年）。",
+            text("收錄水溫", file_years=gaps),
+        )
+        self.assertEqual(
+            "“綠島溪流水質” covers streams "
+            "(file names say 2011 to 2013, 2015 to 2016, 2020).",
+            text("covers streams", True, file_years=gaps),
+        )
         recorded = {
             "coverage": {"start": "2023", "end": "2025"},
             "file_years": years,
