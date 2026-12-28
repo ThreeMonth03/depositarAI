@@ -1,21 +1,42 @@
 """Alternate spellings for the English place scanner."""
 
-from pathlib import Path
+from depositarai.catalog.names import WORDS, one_of, register, word_lines
+from depositarai.catalog.regions import COUNTY_SOURCES, county_key
+from depositarai.catalog.spatial import areas
 
-from depositarai.catalog.names import one_of
+_PUNCTUATION = str.maketrans("’‘ʻ‐‑–", "'''---")
+
+
+def _key(word: str):
+    return " ".join(word.casefold().translate(_PUNCTUATION).split())
+
+
+def _row(source: str, row: str):
+    fields = row.split("\t")
+    if len(fields) != 3 or not fields[1].strip():
+        raise ValueError(
+            f"{source} expected three fields, code, suffix and names"
+        )
+    code, suffix, names = fields
+    if code not in areas():
+        raise ValueError(f"{source} expected an area code")
+    for name in names.split("|"):
+        if not name.strip():
+            raise ValueError(f"{source} expected a name between bars")
+        yield name, code
+        if suffix != "-":
+            yield f"{name} {suffix}", code
 
 
 def _spellings() -> dict[str, str]:
-    table = Path(__file__).with_suffix(".tsv")
+    seen = COUNTY_SOURCES.copy()
     forms: dict[str, str] = {}
-    for row in table.read_text(encoding="utf-8").splitlines():
-        if row.startswith("#"):
-            continue
-        code, suffix, names = row.split("\t")
-        for name in names.split("|"):
-            forms[name] = code
-            if suffix != "-":
-                forms[f"{name} {suffix}"] = code
+    for table in sorted(WORDS.glob("*/romanizations.tsv")):
+        for source, row in word_lines(table):
+            for word, code in _row(source, row):
+                token = _key(word)
+                register(seen, county_key(token), word, (code,), source)
+                forms[token] = code
     return forms
 
 
@@ -24,15 +45,12 @@ PATTERN = (
     r"(?<![\w-])"
     + one_of(_CODES)
     .replace(r"\ ", r"\s+")
-    .replace("'", "['’‘ʻ]")
     .replace(r"\-", "[-‐‑–]")
+    .replace("'", "['’‘ʻ]")
     + r"(?![\w-]|\s+(?:city|county|district|township)\b)"
 )
 
 
-_PUNCTUATION = str.maketrans("’‘ʻ‐‑–", "'''---")
-
-
 def codes(word: str) -> tuple[str, ...]:
-    key = " ".join(word.lower().translate(_PUNCTUATION).split())
+    key = _key(word)
     return (_CODES[key],) if key in _CODES else ()

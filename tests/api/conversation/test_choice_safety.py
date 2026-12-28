@@ -299,7 +299,11 @@ def test_a_summary_never_takes_a_claim_from_a_choice(choice: Choice):
 @EACH_CHOICE
 def test_a_dataset_without_the_value_is_never_confirmed(choice: Choice):
     wanted = "any", ("wanted",), ()
-    for record in ({}, {choice.name: ()}, {choice.name: ("other",)}):
-        state = choice_state(choice, choice.values(record), wanted)
-        assert state in {"unknown", "outside"}
+    missing = "unknown" if choice.unknown_if_missing else "outside"
+    for record, expected in (
+        ({}, missing),
+        ({choice.name: ()}, missing),
+        ({choice.name: ("other",)}, "outside"),
+    ):
+        assert choice_state(choice, choice.values(record), wanted) == expected
     assert choice_state(choice, ("wanted",), wanted) == "match"

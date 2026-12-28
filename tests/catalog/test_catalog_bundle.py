@@ -1796,34 +1796,24 @@ class CatalogBundleTests(unittest.TestCase):
         self.assertEqual(second["time_source"], "metadata")
         self.assertEqual(second["time_status"], "partial")
 
-    def test_nested_script_close_cannot_reopen_outer_noscript(self):
-        package = _dataset()
-        package["notes"] = (
-            "before <noscript><script></noscript></script>HIDDEN</no"
-            "script> VISIBLE"
-        )
-        source = self.write_jsonl([package])
-        result = builder.build_bundle(source, self.output)
+    def test_nested_script_close_cannot_reopen_outer_suppression(self):
+        rows = [_dataset(), _dataset(UUID_2, "dataset-two")]
+        for row, tag in zip(rows, ("noscript", "style"), strict=True):
+            row["notes"] = (
+                f"before <{tag}><script></{tag}></script>HIDDEN</{tag}> "
+                "VISIBLE"
+            )
+        result = builder.build_bundle(self.write_jsonl(rows), self.output)
         corpus = self.read_jsonl(
             Path(result["bundle_path"]) / "corpus.v2.jsonl.gz"
-        )[0]
-        self.assertIn("before", corpus["notes"])
-        self.assertIn("VISIBLE", corpus["notes"])
-        self.assertNotIn("HIDDEN", corpus["notes"])
-
-    def test_nested_script_close_cannot_reopen_outer_style(self):
-        package = _dataset()
-        package["notes"] = (
-            "before <style><script></style></script>HIDDEN</style> VISIBLE"
         )
-        source = self.write_jsonl([package])
-        result = builder.build_bundle(source, self.output)
-        corpus = self.read_jsonl(
-            Path(result["bundle_path"]) / "corpus.v2.jsonl.gz"
-        )[0]
-        self.assertIn("before", corpus["notes"])
-        self.assertIn("VISIBLE", corpus["notes"])
-        self.assertNotIn("HIDDEN", corpus["notes"])
+        notes = {row["dataset_id"]: row["notes"] for row in corpus}
+        for row in rows:
+            with self.subTest(source=row["notes"]):
+                text = notes[row["id"]]
+                self.assertIn("before", text)
+                self.assertIn("VISIBLE", text)
+                self.assertNotIn("HIDDEN", text)
 
     def test_fess_email_scrub_is_conservative_bounded_and_loader_compatible(
         self,

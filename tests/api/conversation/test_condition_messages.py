@@ -333,16 +333,18 @@ class ConditionMessageTests(ConversationHTTPCase):
             "台北今天天氣好嗎",
         ):
             for state in (SEARCH, {}):
-                for plan in READINGS:
-                    with self.subTest(query, state=state, plan=plan):
-                        self.backend.calls.clear()
-                        self.backend.scope = {"decision": "out_of_scope"}
-                        self.backend.plan = plan
-                        status, reason, value = self.outcome(query, state)
-                        self.assertEqual(
-                            ("rejected", "off_topic"), (status, reason)
-                        )
-                        self.assertIsNone(value["search"])
+                with self.subTest(query=query, state=state):
+                    self.backend.calls.clear()
+                    self.backend.scope = {"decision": "out_of_scope"}
+                    status, reason, value = self.outcome(query, state)
+                    self.assertEqual(
+                        ("rejected", "off_topic"), (status, reason)
+                    )
+                    self.assertIsNone(value["search"])
+                    self.assertNotIn(
+                        "conversation_plan",
+                        [op for op, *_ in self.backend.calls],
+                    )
 
     def test_a_condition_never_admits_an_unsafe_message(self):
         for query in YEARS:

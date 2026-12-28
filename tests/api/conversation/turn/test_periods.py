@@ -69,6 +69,7 @@ def test_civil_period(query, phrase, first, last):
         ("2021-04至6月", "2021-04", "2021-06"),
         ("2021年4月1日到6月3日", "2021-04-01", "2021-06-03"),
         ("2021年4月2日到6月", "2021-04-02", "2021-06"),
+        ("2021年4月30日到4月30日", "2021-04-30", "2021-04-30"),
     ],
 )
 def test_shared_year_months_give_the_same_coverage_as_the_search(
@@ -95,6 +96,12 @@ def test_month_or_invalid_date(ending, sentence):
 @pytest.mark.parametrize(
     ("query", "phrase", "first", "last"),
     [
+        (
+            "找 2024 年《本年度績效》計畫的資料",
+            "2024 年",
+            "2024",
+            "2024",
+        ),
         ("去年冬季", "去年冬季", "2023-12", "2024-02"),
         ("去年四季的降水", "去年", "2023", "2023"),
         ("WEEK-TO-DATE", "WEEK-TO-DATE", "2024-02-26", "2024-02-29"),

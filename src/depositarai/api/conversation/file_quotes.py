@@ -12,6 +12,7 @@ import re
 import time
 from collections import Counter
 from collections.abc import Sequence
+from itertools import zip_longest
 from operator import attrgetter
 from typing import Annotated, Any, Literal, NamedTuple
 
@@ -33,10 +34,12 @@ from depositarai.catalog.errors import BundleError
 from depositarai.catalog.public_values import public_value
 from depositarai.catalog.search_terms import search_terms
 from depositarai.http_server.request_audit import log_diagnostic
-from depositarai.reranker.contract import MAX_CANDIDATES
+from depositarai.query_text import read_query
+from depositarai.reranker.contract import MAX_CANDIDATES, REQUEST_DEADLINE_S
 
 from . import catalog_answers, cues
 from .context import TurnContext
+from .execute.search import kept_forms, topic_forms
 from .translation import needs_translation
 from .wire.turn_replies import MAX_QUOTES, FileQuote
 from .wire.types import ShownRecord
@@ -48,6 +51,7 @@ TIMEOUT_S = 20
 REPLY_RESERVE_S = 5
 # Left of that for the model. A slower reranker gives way to the shared words.
 CHOICE_RESERVE_S = 8
+TRANSLATION_S = 3
 MAX_PASSAGES = 12
 # A call of the reranker reads twenty and takes over a second. More than four
 # calls could miss its deadline, and then the shared words choose.
@@ -126,15 +130,19 @@ def _select(ranked: list[Passage], limit: int):
     return [ranked[i] for i in sorted(selected)]
 
 
-def passages(
+class Candidate(NamedTuple):
+    words: set[str]
+    place: int
+    quote: FileQuote
+    counts: tuple[int, int]
+
+
+def _read(
     settings: Settings,
     records: Sequence[ShownRecord],
-    question: str,
     period: Interval | None = None,
 ):
-    """Return up to 80 passages in order of shared words."""
     files = file_texts(settings.bundle_path, settings.manifest_sha256)
-    asked = search_terms(question)
     interval = period.compile() if period else None
     found = []
     for record in records:
@@ -161,28 +169,78 @@ def passages(
             layout = context.get("csv_layout") or {}
             counts = layout.get("column_count", 0), len(columns)
             for place, part in enumerate(parts):
-                words = asked & search_terms(label + part)
+                words = search_terms(label + part)
                 quote = FileQuote(
                     dataset_id=record.dataset_id,
                     dataset_title=record.title,
                     file=file,
                     text=part.strip(),
                 )
-                found.append((words, place, quote, counts))
+                found.append(Candidate(words, place, quote, counts))
+    return found
+
+
+def _other_language(found: list[Candidate], question: str):
+    if len(found) <= MAX_RANKED:
+        return set()
+    english = needs_translation(question)
+    return {
+        i
+        for i, p in enumerate(found)
+        if needs_translation(p.quote.text) != english
+        and any(c.isalpha() for c in p.quote.text)
+    }
+
+
+def _rank(
+    found: list[Candidate],
+    question: str,
+    other: set[int],
+    forms: Sequence[str],
+):
+    asked = search_terms(question)
+    translated = search_terms(" ".join(forms))
+    # The words of a title say nothing about one passage.
+    other = {
+        i for i in other if translated & search_terms(found[i].quote.text)
+    }
+    matches = [
+        p.words & (asked | translated if i in other else asked)
+        for i, p in enumerate(found)
+    ]
     # A word counts less if many passages have it. Without a shared word,
     # the beginning of each file comes first.
-    common = Counter(word for words, *_ in found for word in words)
+    common = Counter(word for words in matches for word in words)
     best = sorted(
         range(len(found)),
         key=lambda index: (
-            -sum(1 / common[word] for word in found[index][0]),
-            found[index][1],
+            -sum(1 / common[word] for word in matches[index]),
+            found[index].place,
         ),
     )
-    ranked = [
-        Passage(index, found[index][2], *found[index][3]) for index in best
-    ]
+    # Alternate until one language runs out, then fill the rest.
+    pairs = zip_longest(
+        (i for i in best if i not in other), (i for i in best if i in other)
+    )
+    best = [i for pair in pairs for i in pair if i is not None]
+    ranked = [Passage(i, found[i].quote, *found[i].counts) for i in best]
     return _select(ranked, MAX_RANKED)
+
+
+async def _translate(turn: TurnContext, question: str, deadline: float):
+    topic, _ = read_query(question)
+    if not topic:
+        return ()
+    if forms := kept_forms(turn, topic):
+        return forms
+    left = deadline - time.monotonic()
+    if left < TRANSLATION_S + REQUEST_DEADLINE_S + CHOICE_RESERVE_S:
+        return ()
+    try:
+        return await topic_forms(turn, topic, TRANSLATION_S) or ()
+    except Busy as error:
+        _log_failure(turn, error, "translate")
+        return ()
 
 
 async def best_passages(
@@ -196,9 +254,12 @@ async def best_passages(
     The reranker chooses them, because it also reads a question in another
     language than the file. Without it, the shared words choose.
     """
-    offered = await asyncio.to_thread(
-        passages, turn.settings, records, question, turn.request.state.time
+    found = await asyncio.to_thread(
+        _read, turn.settings, records, turn.request.state.time
     )
+    other = _other_language(found, question)
+    forms = await _translate(turn, question, deadline) if other else ()
+    offered = await asyncio.to_thread(_rank, found, question, other, forms)
     chosen = None
     if turn.settings.rerank_enabled and len(offered) > MAX_PASSAGES:
         try:

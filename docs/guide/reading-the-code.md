@@ -323,7 +323,10 @@ so it can't invent one.
 | `PlanSearch` asks the answer model for the roles and the topic | `planner_request`, `read_reply` | [ask.py] |
 | `ApplyPlan` applies the roles to the search | `apply_roles` | [apply.py] |
 
-[How a question is read](reference/questions.md) explains the rules behind them.
+[How a question is read](reference/questions.md) explains the rules behind them. The words
+themselves, such as the names of months, counties and file formats, are in the folder [words], in
+one subfolder for each language. To add or change some, edit only these files. The comments in
+`words/en` say what each file does.
 
 ### From the conditions to the cards
 
@@ -551,6 +554,7 @@ replies. There is no database, no `manage.py` and no admin page. Start with
 [actions.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/actions.py
 [engine.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/engine.py
 [mentions.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/turn/mentions.py
+[words]: https://github.com/ThreeMonth03/depositarAI/tree/main/src/depositarai/words
 [plain_search.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/execute/plain_search.py
 [search.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/execute/search.py
 [answer.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/execute/answer.py

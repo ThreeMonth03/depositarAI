@@ -24,13 +24,14 @@ from depositarai.api.conversation.dates.civil_dates import (
     _resolve_short_years,
     stated_years,
 )
-from depositarai.api.conversation.dates.time import _E, _N
+from depositarai.api.conversation.dates.time import _E, _N, _PERIODS
 from depositarai.api.conversation.format_wording import (
     _ARCHIVE_FORMAT,
     _EXTENSION_WORD,
     _FORMAT_SCOPE,
     _KEEP_FILE_GROUP,
     _PREVIOUS_GROUP,
+    _PROGRAMS,
     _TIME_SCOPE,
     FORMAT_WORD,
     _mask_spans,
@@ -43,14 +44,16 @@ from depositarai.api.conversation.wire.file_edits import (
     format_word_values,
 )
 from depositarai.catalog.choices import CHOICES, CatalogField
-from depositarai.catalog.names import LANGUAGES
+from depositarai.catalog.names import language_names, one_of, read_names
 from depositarai.catalog.policy import INFERRED_LANGUAGES
+from depositarai.catalog.search_terms import word_edges
 
 from .operands import Operand
 
 _MONTH_NUMBER = r"(?:1[0-2]|[1-9]|十[一二]?|[一二三四五六七八九])"
 THAT_YEAR = r"(?:同一?|那一?|[該该當当])年度?\s*的?\s*"
 OF_THAT_YEAR = r"\s+of\s+(?:that|the(?:\s+same)?)\s+year\b"
+_HALVES = one_of(word for word, rank in cues._ORDINALS.items() if rank <= 2)
 # A part of a year that takes its year from the search in force.
 YEARLESS = re.compile(
     rf"(?:{THAT_YEAR}|(?<![\d年]))"
@@ -58,11 +61,12 @@ YEARLESS = re.compile(
     rf"{_MONTH_NUMBER}\s*月"
     rf"|(?:{THAT_YEAR})?{YEAR_PART.pattern}(?:{OF_THAT_YEAR})?"
     rf"|(?!may\s+(?!to\b|through\b|until\b|of\b)\w){_MONTH_WORD}(?:{OF_THAT_YEAR})?"
-    rf"|(?:the\s+)?(?P<english_half>first|second)\s+half{OF_THAT_YEAR}",
+    rf"|(?:the\s+)?(?P<english_half>{_HALVES})\s+half{OF_THAT_YEAR}",
     re.I,
 )
 _WITHIN = r"\s*(?:以?[內内]|[間间]?以?[來来])"
-_NAMED_YEAR = r"(?:(?:last|this)\s+year|(?:1[6-9]|20)\d\d)"
+_YEAR_NAMES = one_of(_PERIODS["year_part"]).replace(r"\ ", r"\s+")
+_NAMED_YEAR = rf"(?:{_YEAR_NAMES}|(?:1[6-9]|20)\d\d)"
 _PAST = (
     r"\b(?:past|last|previous|preceding|prior|trailing|within)\s+(?:the\s+)?"
 )
@@ -87,19 +91,21 @@ _PLAIN_FORMS = tuple(
         (r"\bcurrent\s+year\b", "this year"),
         *(
             (
-                rf"\b(?:the\s+)?{ordinal}\s+quarter\s+of\s+"
+                rf"\b(?:the\s+)?{re.escape(ordinal)}\s+quarter\s+of\s+"
                 rf"(?P<year>{_NAMED_YEAR})\b",
                 rf"\g<year>年第{index}季",
             )
-            for index, ordinal in enumerate(cues._ORDINALS[:4], 1)
+            for ordinal, index in cues._ORDINALS.items()
+            if index <= 4
         ),
         *(
             (
-                rf"\b(?:the\s+)?{ordinal}\s+half\s+of\s+"
+                rf"\b(?:the\s+)?{re.escape(ordinal)}\s+half\s+of\s+"
                 rf"(?P<year>{_NAMED_YEAR})\b",
-                rf"\g<year>年{half}半年",
+                rf"\g<year>年{'上下'[index - 1]}半年",
             )
-            for ordinal, half in zip(cues._ORDINALS[:2], "上下")
+            for ordinal, index in cues._ORDINALS.items()
+            if index <= 2
         ),
         (
             rf"{_PAST}(?P<n>{_E})\s+(?P<unit>year|month|week|day)s?\b",
@@ -235,28 +241,33 @@ BACK_LINK = re.compile(
     r"|\bback(?:wards?)?\s+(?:to|through|until)\b)[^\d.;。；]{0,8}",
     re.I,
 )
-_EXCEL = "|".join(
-    re.escape(word)
+_EXCEL = one_of(
+    word
     for word, values in FORMAT_WORDS["office"].items()
     if values == ("XLSX",)
 )
-_SHEETS = "|".join(
-    re.escape(word)
-    for word in FORMAT_WORDS["spreadsheet"]
-    if not word.isascii()
+_SHEETS = one_of(
+    word for word in FORMAT_WORDS["spreadsheet"] if not word.isascii()
 )
+_PROGRAM = one_of(_PROGRAMS).replace(r"\ ", r"\s+")
 _TOOL = re.compile(
     rf"(?<![a-z0-9.])(?:(?P<excel>{_EXCEL})"
-    rf"(?:\s*的?\s*(?:{_SHEETS}))?|powerpoint|spss"
-    r"|stata|matlab|arcgis|qgis|autocad|google\s+earth)(?![a-z0-9])",
+    rf"(?:\s*的?\s*(?:{_SHEETS}))?|{_PROGRAM})(?![a-z0-9])",
     re.I,
 )
 # Names for several counties that match no catalog region.
+_INFORMAL = (
+    "|".join(
+        word_edges(name, re.escape(name).replace(r"\ ", r"[-\s]+"))
+        for name in sorted(
+            read_names("informal", {"notice"})["names"], key=len, reverse=True
+        )
+    )
+    or "(?!)"
+)
 INFORMAL_REGION = re.compile(
-    r"(?:北北基桃?|桃竹苗?|竹苗|中彰投苗?|[雲云]嘉南?|嘉南|南?高屏|宜花[東东]?"
-    r"|大[臺台]北|首都圈|[東东]北角|[東东西北]海岸|[恆恒]春半[島岛])"
+    rf"(?:{_INFORMAL})"
     r"(?!溪|大[圳橋桥學学]|[藥药縱纵])(?:地[區区]|平原|生活圈)?"
-    r"|\bgreater\s+taipei\b|\bmid(?:dle)?[-\s]+taiwan\b"
     r"|\b(?:north|south|east|west|central|mid)(?:ern)?[-\s]+"
     r"(?:region|area|part|side|coast|half|counties|cities)\b(?!\s+of\b)",
     re.I,
@@ -433,6 +444,7 @@ _PUBLISHER = re.compile(
 )
 # A bare name can set only an inferred language. A dataset phrase can
 # also name an unsupported language, which reaches a notice.
+LANGUAGES = language_names()
 _LANGUAGE_NAMES = {
     word: values
     for names in LANGUAGES.values()
@@ -440,26 +452,20 @@ _LANGUAGE_NAMES = {
 }
 _LANGUAGE_CODES = {
     code: re.compile(
-        "|".join(
-            re.escape(word)
-            for word, values in _LANGUAGE_NAMES.items()
-            if values == (code,)
-        ),
+        one_of(w for w, codes in _LANGUAGE_NAMES.items() if codes == (code,)),
         re.I,
     )
     for code in INFERRED_LANGUAGES
 }
-_PREFIX = "|".join(map(re.escape, LANGUAGES["prefix"]))
-_WRITING = "|".join(map(re.escape, LANGUAGES["writing"]))
-_LABEL = "|".join(map(re.escape, LANGUAGES["label"]))
-_HAN_LANGUAGES = "|".join(
-    re.escape(word)
+_PREFIX = one_of(LANGUAGES["prefix"])
+_WRITING = one_of(LANGUAGES["writing"])
+_LABEL = one_of(LANGUAGES["label"])
+_HAN_LANGUAGES = one_of(
+    word
     for word in _LANGUAGE_NAMES
     if not word.isascii() and word not in LANGUAGES["standalone"]
 )
-_EN_LANGUAGES = "|".join(
-    re.escape(word) for word in _LANGUAGE_NAMES if word.isascii()
-)
+_EN_LANGUAGES = one_of(filter(str.isascii, _LANGUAGE_NAMES))
 _LANGUAGE_CONDITION = re.compile(
     rf"({_HAN_LANGUAGES})(?:版本?)?的?\s*"
     r"(?:資料集|资料集|資料|资料|數據|数据)"
@@ -772,7 +778,8 @@ _CHOICE_WORDS: list[tuple[str, CatalogField, tuple[str, ...]]] = [
 # The longest one wins, so CC BY-NC-SA is not CC BY.
 _CHOICE_WORDS.sort(key=lambda item: -len(item[0]))
 _CHOICE_WORD = re.compile(
-    "|".join(f"({_phrase(word)})" for word, *_ in _CHOICE_WORDS), re.I
+    "|".join(f"({_phrase(word)})" for word, *_ in _CHOICE_WORDS) or "(?!)",
+    re.I,
 )
 
 

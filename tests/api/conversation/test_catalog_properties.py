@@ -6,10 +6,12 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import pytest
 from hypothesis import example, given, settings, target
 from hypothesis import strategies as st
 
 from depositarai.api.conversation import catalog_counts, planning
+from depositarai.api.conversation.catalog_answers import Resource
 from depositarai.api.conversation.execute import periods
 from depositarai.api.conversation.execute.card_order import order_as_shown
 from depositarai.api.conversation.file_versions import filename_version
@@ -29,6 +31,7 @@ from depositarai.api.shared.config import Settings
 from depositarai.catalog.bundle import CatalogBundle
 from depositarai.conditions import index_fields
 from depositarai.conditions.query import supplemental_formats
+from depositarai.eligibility import EligibilityError
 from tests.support.dataset_fixtures import condition_document, formats, result
 from tests.support.sealed_catalog_fixture import evaluate
 
@@ -383,3 +386,62 @@ def test_load_more_extends_a_frozen_browse_order(rows, kind, size):
     assert len(more) == len(set(more))
     assert first == whole[:size]
     assert more == whole[: 2 * size]
+
+
+def test_a_nested_period_does_not_shorten_the_years_in_a_count():
+    catalog = _catalog(
+        [([], "2019", "2024", False), ([], "2020", "2021", False)]
+    )
+    with _sealed(catalog):
+        answer, count = periods.count_catalog(
+            SETTINGS, SearchState(), periods.CountTopic(), "years", 1, ""
+        )
+    assert count == 2
+    assert "2019–2024" in answer
+
+
+def test_an_unavailable_previous_area_cannot_be_dropped_from_a_count():
+    catalog = _catalog([(["CSV"], None, None, False)])
+    previous = SearchState(topic="river", place="county:67000")
+    with (
+        _sealed(catalog),
+        patch.object(periods, "area_members", side_effect=ValueError),
+        pytest.raises(EligibilityError),
+    ):
+        periods.count_catalog(
+            SETTINGS,
+            SearchState(browse=True, formats=formats(["CSV"])),
+            periods.CountTopic(),
+            "count",
+            1,
+            "format CSV",
+            within=previous,
+        )
+
+
+@pytest.mark.parametrize(
+    "question", ["rain_2022.csv 的下一年", "next year after rain_2022.csv"]
+)
+def test_a_named_file_sets_the_base_year(question):
+    rows = [
+        Resource(
+            f"rain_{year}.csv",
+            "CSV",
+            None,
+            False,
+            "",
+            "",
+            "",
+            None,
+            str(year),
+            None,
+            "rain",
+        )
+        for year in (2022, 2023, 2024)
+    ]
+    record = {"temporal": {"start": "2024", "end": "2024"}}
+    direction = periods.adjacent_request(question)
+    assert direction is not None
+    assert periods.adjacent_resources(
+        question, rows, record, [], *direction
+    ) == [(rows[1], "version_date")]

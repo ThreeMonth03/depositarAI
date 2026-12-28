@@ -109,6 +109,23 @@ def test_count_place_roles_and_record_choices(query, code, shown):
         assert count_scope(request, reading, reply) == counted
 
 
+@pytest.mark.parametrize(
+    "query",
+    [
+        "How many of these?",
+        "其中有幾筆？",
+        "其中有多少筆？",
+        "其中有幾個資料集？",
+        "這些有幾筆？",
+    ],
+)
+def test_count_the_current_subject(query):
+    state = SearchState(topic="潮汐")
+    request = TurnRequest(query=query, state=state)
+    reading = MessageReading(state, read_mentions(query), False)
+    assert count_scope(request, reading, Reply(kind="count")) == state
+
+
 def enums(schema):
     """Collect every closed vocabulary in the schema."""
     if isinstance(schema, dict):

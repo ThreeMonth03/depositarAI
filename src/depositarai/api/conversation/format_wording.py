@@ -5,7 +5,7 @@ import unicodedata
 from collections.abc import Iterable, Sequence
 
 from depositarai.catalog.formats import EXTENSION_FORMATS, literal_extension
-from depositarai.catalog.names import one_of
+from depositarai.catalog.names import one_of, read_names
 from depositarai.catalog.query import MAX_QUERY_CHARS
 from depositarai.conditions.query import FORMATS
 
@@ -97,16 +97,22 @@ _OFFICE_SUFFIX = (
     r"\b(?:format|files?|documents?|records?|spreadsheets?|workbooks?)\b|"
     r"[/,;。!?)）]|$)"
 )
-_OFFICE = "|".join(map(re.escape, FORMAT_WORDS["office"]))
-_SPREADSHEET = "|".join(
-    rf"\b{re.escape(name)}S?\b" if name.isascii() else re.escape(name)
-    for name in FORMAT_WORDS["spreadsheet"]
+_OFFICE = one_of(FORMAT_WORDS["office"])
+_SPREADSHEET = (
+    "|".join(
+        rf"\b{re.escape(name)}S?\b" if name.isascii() else re.escape(name)
+        for name in FORMAT_WORDS["spreadsheet"]
+    )
+    or "(?!)"
 )
-_EDITABLE = "|".join(
-    r"\b" + re.escape(name).replace(r"\ ", r"\s+") + r"S?\b"
-    if name.isascii()
-    else re.escape(name).replace("文件", r"\s*文件")
-    for name in (*FORMAT_WORDS["editable"], *FORMAT_WORDS["mixed"])
+_EDITABLE = (
+    "|".join(
+        r"\b" + re.escape(name).replace(r"\ ", r"\s+") + r"S?\b"
+        if name.isascii()
+        else re.escape(name).replace("文件", r"\s*文件")
+        for name in (*FORMAT_WORDS["editable"], *FORMAT_WORDS["mixed"])
+    )
+    or "(?!)"
 )
 _OFFICE_WORD = (
     rf"(?:{_OFFICE})(?={_OFFICE_SUFFIX})"
@@ -296,9 +302,10 @@ def required_together(text: str):
     if bounded is None:
         return frozenset()
     return frozenset(
-        FORMAT_ALIASES.get(name.upper(), name.upper())
+        value
         for match in _ALL_FORMATS.finditer(bounded)
         for name in re.findall(_FORMAT_NAME, match[0], re.IGNORECASE)
+        for value in format_word_values(name)
     )
 
 
@@ -430,8 +437,17 @@ _OTHER_FORMAT = re.compile(
     r"[檔档]案?|format\b(?!\s*:)|files?\b))",
     re.I,
 )
+_PROGRAM_NAMES = read_names(
+    "program",
+    {"notice"},
+    "names",
+    "file",
+)
+_PROGRAMS = (*_PROGRAM_NAMES["names"], *_PROGRAM_NAMES["file"])
+_FILE_PROGRAMS = one_of(_PROGRAM_NAMES["file"])
 _NAMED_OTHER_FORMAT = re.compile(
-    r"(?<![a-z0-9.])(?:MATLAB(?=\s+(?:files?|formats?|data)\b|\s*[檔档格式])|"
+    rf"(?<![a-z0-9.])(?:(?P<program>{_FILE_PROGRAMS})"
+    r"(?=\s+(?:files?|formats?|data)\b|\s*[檔档格式])|"
     r"R\s+(?:(?:analysis\s+)?scripts?)\b|R\s*(?:腳本|指令碼))"
     r"(?![a-z0-9])",
     re.I,
@@ -447,15 +463,24 @@ _OTHER_ALONGSIDE_FORMAT = re.compile(
     re.IGNORECASE,
 )
 _PLAIN_TEXT_FORMAT = re.compile(r"(?:[純纯]文字|plain text)\s*(TXT)\b", re.I)
-_ARCHIVE_FORMAT = re.compile(
-    r"(?:[壓压][縮缩][檔档]|\barchive files?)\s*(?=[,;.!?。]|$)", re.I
+_ARCHIVE_NAMES = read_names(
+    "archive",
+    {"notice"},
+)["names"]
+_ARCHIVE = (
+    "|".join(
+        rf"\b{re.escape(word)}s?" if word.isascii() else re.escape(word)
+        for word in _ARCHIVE_NAMES
+    )
+    or "(?!)"
 )
+_ARCHIVE_FORMAT = re.compile(rf"(?:{_ARCHIVE})\s*(?=[,;.!?。]|$)", re.I)
 
 
 def _other_format_names(text: str):
     for match in _NAMED_OTHER_FORMAT.finditer(text):
         name = match[0].upper()
-        yield "R SCRIPT" if name.startswith("R") else name
+        yield name if match["program"] else "R SCRIPT"
     for match in _OTHER_FORMAT.finditer(text):
         value = match["after"] or match["before"]
         name = value.upper()

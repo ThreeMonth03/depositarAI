@@ -55,6 +55,7 @@ from depositarai.api.conversation.wire.types import (
 )
 from depositarai.api.shared.dates import Interval
 from depositarai.catalog.choices import CATALOG_FIELDS
+from depositarai.catalog.names import word_key
 from depositarai.catalog.publishers import names_from_labels
 from depositarai.catalog.query import HAN, MAX_QUERY_CHARS
 from depositarai.ckan_ids import CKAN_UUID, citation_id
@@ -491,7 +492,10 @@ def _part_of_year(part: re.Match[str], year: str):
     """Write 那年3到6月 with the year in force instead of 那年."""
     literal = f"西元{year}年"
     if half := part["english_half"]:
-        return literal + ("上半年" if half.lower() == "first" else "下半年")
+        rank = cues._ORDINALS.get(word_key(half))
+        if rank is None:
+            return part[0]
+        return literal + ("上半年" if rank == 1 else "下半年")
     text = re.sub(rf"^{THAT_YEAR}|{OF_THAT_YEAR}$", "", part[0], flags=re.I)
     if text.isascii() and text.isalpha():
         return f"{text} {year}"
@@ -616,11 +620,15 @@ def _dates(text: str, unquoted: str, dates: Sequence[Operand]):
 
 def _with_shared_refusal(text: str, found: list[Found]):
     """Reject both years of 2018、2020 年都不要, not only the last one."""
-    for one, other in [*pairwise(found), *pairwise(found[::-1])]:
-        first, last = sorted((one.span, other.span))
-        between = text[first[1] : last[0]].strip(" 的年")
-        if one.cue in {"exclude", "remove"} and continues_list(between):
-            found[found.index(other)] = other._replace(cue=one.cue)
+    # Read each updated cue before passing it to the next year.
+    indices = range(len(found))
+    for order in (indices, reversed(indices)):
+        for i, j in pairwise(order):
+            one, other = found[i], found[j]
+            first, last = sorted((one.span, other.span))
+            between = text[first[1] : last[0]].strip(" 的年")
+            if one.cue in {"exclude", "remove"} and continues_list(between):
+                found[j] = other._replace(cue=one.cue)
     return found
 
 

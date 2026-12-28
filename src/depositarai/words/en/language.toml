@@ -1,7 +1,6 @@
-# names go with data (English data, 漢語資料). For Chinese wording,
-# label also fits 語言是華語, writing adds 用英語撰寫, and prefix adds
-# 找中文的水質. standalone (华語) is only for the fallback name search.
-
+# Keys are dataset language codes. [notice] marks an unsupported language.
+# names go with data. Other kinds mark a label, writing, prefix or bare name.
+# Without this file, these phrases set no language filter or notice.
 [zho]
 names = ["chinese", "mandarin"]
 match = "Find datasets in Chinese"

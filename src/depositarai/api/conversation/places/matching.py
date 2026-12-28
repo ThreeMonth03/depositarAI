@@ -6,6 +6,7 @@ from functools import lru_cache
 from typing import NamedTuple
 
 from depositarai.api.conversation import cues
+from depositarai.api.conversation.dates.calendar_cache import _memoize_for_turn
 from depositarai.api.conversation.dates.calendar_eras import number
 from depositarai.api.conversation.dates.civil_dates import stated_years
 from depositarai.api.conversation.format_wording import (
@@ -243,6 +244,7 @@ def _turn_place_names():
     )
 
 
+@_memoize_for_turn
 def _place_words(text: str):
     names = _turn_place_names()
     text = place_names.mask_historical_places(

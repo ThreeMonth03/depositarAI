@@ -140,7 +140,7 @@ def report(capsys):
     return [json.loads(line) for line in capsys.readouterr().out.splitlines()]
 
 
-def test_all_groups_and_resume(tmp_path, capsys):
+def test_all_groups_and_resume(tmp_path, capsys, monkeypatch):
     suite = groups()
     assert [len(cases) for cases in suite.values()] == [18, 18]
     path = tmp_path / "run.jsonl"
@@ -168,6 +168,9 @@ def test_all_groups_and_resume(tmp_path, capsys):
     assert report(capsys) == rows
     with pytest.raises(ValueError):
         planner_trials.main([str(path), "--format-hints"], Planner([]))
+    monkeypatch.setattr(planner_trials, "PROMPT", "Other instructions.")
+    with pytest.raises(ValueError, match="same run"):
+        planner_trials.main([str(path)], Planner([]))
 
 
 def test_bad_planner_loses_winter_and_guesses_a_record(tmp_path, capsys):

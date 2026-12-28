@@ -23,7 +23,9 @@ from .catalog_counts import CountCatalog as CountCatalog
 from .catalog_counts import (
     NoPlan,
     PlannerDecision,
+    can_search,
     catalog_kinds,
+    misread_count,
 )
 from .catalog_counts import count_scope as count_scope
 from .context import PLAIN_RESERVE_S, TurnContext
@@ -89,6 +91,7 @@ class PlannerRetry(StrEnum):
     NO_CHANGE = "refinement without a change"
     FOREIGN_TOPIC = "topic from elsewhere"
     REFUSED_WITH_TITLES = "refused beside titles"
+    UNUSABLE_COUNT = "unusable count"
 
 
 @dataclass(frozen=True)
@@ -98,6 +101,8 @@ class _Try:
     shown: dict[int, str]
     own_topic: bool = False
     note: str | None = None
+    search_only: bool = False
+    retry_counts: bool = False
 
 
 def _second_try(doubt: str, titles: dict[int, str], state: SearchState):
@@ -107,6 +112,8 @@ def _second_try(doubt: str, titles: dict[int, str], state: SearchState):
         return _Try(titles, note="no_topic")
     if doubt == PlannerRetry.NO_CHANGE:
         return _Try(titles, note="unchanged")
+    if doubt == PlannerRetry.UNUSABLE_COUNT:
+        return _Try(titles, note="unusable", search_only=True)
     if doubt == PlannerRetry.UNREADABLE:
         return _Try(titles, note="unusable")
     # A title may have steered the whole reply, so the second question only
@@ -182,6 +189,7 @@ class PlanSearch(MessagePiece[Judged, TurnRequest]):
         "no_plan": NoPlan,
     }
     optional = ("count",)
+    retry_counts = True
     possible_models = ("answer",)
 
     async def run(self, turn: TurnContext[TurnRequest], value: Judged):
@@ -290,7 +298,7 @@ class PlanSearch(MessagePiece[Judged, TurnRequest]):
         titles = {record.rank: record.title for record in records}
         begun = time.monotonic()
         ask = partial(self._try, turn, judged, titles)
-        first = _Try(titles)
+        first = _Try(titles, retry_counts=self.retry_counts)
         with planner_attempt(None):
             reply, doubt = await ask(first)
         if reply and not doubt:
@@ -323,6 +331,8 @@ class PlanSearch(MessagePiece[Judged, TurnRequest]):
         """Return a reply and why it is in doubt, if it is."""
         state, mentions = judged.read.state, judged.read.condition_mentions
         query = turn.request.query
+        if asked.search_only:
+            judged = judged._replace(allowed_kinds=KINDS)
         question = planner_request(
             query,
             state,
@@ -352,6 +362,13 @@ class PlanSearch(MessagePiece[Judged, TurnRequest]):
             )
         except (ValueError, TypeError, KeyError):
             return None, PlannerRetry.UNREADABLE
+        if asked.search_only:
+            valid = can_search(judged, reply, query)
+            return reply, "" if valid else PlannerRetry.UNUSABLE_COUNT
+        if asked.retry_counts and misread_count(
+            turn.request, judged.read, reply
+        ):
+            return reply, PlannerRetry.UNUSABLE_COUNT
         return reply, _doubt(reply, asked, query, state, mentions)
 
 

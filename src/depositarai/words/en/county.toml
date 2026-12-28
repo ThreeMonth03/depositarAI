@@ -1,0 +1,127 @@
+# A name selects a county or city by its five-digit area code.
+# Quote several codes for ambiguity. [notice] names a place without a filter.
+# Without this file, these names and English ranking labels are unavailable.
+[09007]
+names = ["Matsu", "Lienchiang"]
+match = "Find data in Matsu"
+miss = "Find water data"
+
+[09020]
+names = ["Kinmen"]
+match = "Find data in Kinmen"
+miss = "Find water data"
+
+[10002]
+names = ["Yilan"]
+match = "Find data in Yilan"
+miss = "Find water data"
+
+[10004]
+names = ["Hsinchu County"]
+match = "Find data in Hsinchu County"
+miss = "Find water data"
+
+[10005]
+names = ["Miaoli"]
+match = "Find data in Miaoli"
+miss = "Find water data"
+
+[10007]
+names = ["Changhua"]
+match = "Find data in Changhua"
+miss = "Find water data"
+
+[10008]
+names = ["Nantou"]
+match = "Find data in Nantou"
+miss = "Find water data"
+
+[10009]
+names = ["Yunlin"]
+match = "Find data in Yunlin"
+miss = "Find water data"
+
+[10010]
+names = ["Chiayi County"]
+match = "Find data in Chiayi County"
+miss = "Find water data"
+
+[10013]
+names = ["Pingtung"]
+match = "Find data in Pingtung"
+miss = "Find water data"
+
+[10014]
+names = ["Taitung"]
+match = "Find data in Taitung"
+miss = "Find water data"
+
+[10015]
+names = ["Hualien"]
+match = "Find data in Hualien"
+miss = "Find water data"
+
+[10016]
+names = ["Penghu"]
+match = "Find data in Penghu"
+miss = "Find water data"
+
+[10017]
+names = ["Keelung"]
+match = "Find data in Keelung"
+miss = "Find water data"
+
+[10018]
+names = ["Hsinchu City"]
+match = "Find data in Hsinchu City"
+miss = "Find water data"
+
+[10020]
+names = ["Chiayi City"]
+match = "Find data in Chiayi City"
+miss = "Find water data"
+
+[63000]
+names = ["Taipei"]
+match = "Find data in Taipei"
+miss = "Find water data"
+
+[64000]
+names = ["Kaohsiung"]
+match = "Find data in Kaohsiung"
+miss = "Find water data"
+
+[65000]
+names = ["New Taipei"]
+match = "Find data in New Taipei"
+miss = "Find water data"
+
+[66000]
+names = ["Taichung"]
+match = "Find data in Taichung"
+miss = "Find water data"
+
+[67000]
+names = ["Tainan"]
+match = "Find data in Tainan"
+miss = "Find water data"
+
+[68000]
+names = ["Taoyuan"]
+match = "Find data in Taoyuan"
+miss = "Find water data"
+
+["10004 10018"]
+names = ["Hsinchu"]
+match = "Find data in Hsinchu"
+miss = "Find water data"
+
+["10010 10020"]
+names = ["Chiayi"]
+match = "Find data in Chiayi"
+miss = "Find water data"
+
+[notice]
+names = ["Taiwan", "Green Island", "Orchid Island"]
+match = "Find data in Taiwan"
+miss = "Find water data"

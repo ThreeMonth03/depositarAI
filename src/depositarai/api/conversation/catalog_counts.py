@@ -17,9 +17,12 @@ from depositarai.api.shared.dates import Interval
 from depositarai.api.shared.stages import Action, record_planning
 from depositarai.catalog.choices import CATALOG_FIELDS, CHOICES, Choice
 from depositarai.catalog.policy import catalog_label
+from depositarai.catalog.query import HAN
 from depositarai.catalog.search_terms import (
     _DATA_NOUN,
+    _WORD,
     TopicPart,
+    _topic_pattern,
     count_subject,
     names_data,
     phrase_core,
@@ -41,10 +44,7 @@ from .notices import area_label, omitted_notice
 from .places.matching import stated_places
 from .translation import needs_translation
 from .turn.apply import apply_roles, as_browse
-from .turn.ask import (
-    Reply,
-    planner_slots,
-)
+from .turn.ask import Reply, planner_slots
 from .turn.mentions import (
     MAX_MENTIONS,
     own_words,
@@ -95,6 +95,12 @@ _COUNT_UNAVAILABLE = (
     "I can’t verify which datasets to count. Please try again later.",
 )
 _WHOLE_CATALOG = re.compile(r"\bwhole catalog\b|整個資料集目錄")
+_TOTAL = re.compile(
+    rf"{_WHOLE_CATALOG.pattern}|"
+    r"目錄|你們|這個網站|一共|總共|目前|資料(?!庫)集?|"
+    r"\b(?:catalog|site|here|total(?: number)?|datasets?)\b",
+    re.I,
+)
 
 
 def _count_topic(
@@ -186,11 +192,15 @@ def _missing_subject(query: str, read: MessageReading, topic: str):
             return False
         if all(item.cue == "together" for item in read.condition_mentions):
             return False
-    words = _unquoted(own_words(query, read.condition_mentions))
+    words = own_words(query, read.condition_mentions)
+    if not topic and not read.state.has_search and names_data(query):
+        words = _TOTAL.sub(" ", QUOTED_TITLE.sub("x", words))
+    words = _unquoted(words)
     # Removing the condition can leave a gap before the dataset noun.
     # Keep 個 in subjects such as 個人所得 and 個案研究.
     words = re.sub(
-        r"幾筆|(?:有)?(?:幾|多少)\s*[個个筆笔](?=\s*(?:資料集?|是|\W|$))",
+        r"(?:(?:其中|這些)\s*有?\s*)?(?:幾筆|"
+        r"有?(?:幾|多少)\s*[個个筆笔](?=\s*(?:資料集?|是|\W|$)))",
         " ",
         words,
     )
@@ -205,6 +215,8 @@ def _unquoted(text: str):
 def _scope_topic(query: str, current: SearchState | None, reply: Reply):
     topic = reply.topic or ""
     if current is None:
+        if _TOTAL.fullmatch(topic):
+            return ""
         if topic and (
             not catalog_label(topic)
             or cues.literal_text(_unquoted(topic))
@@ -271,7 +283,7 @@ def _needs_search(query: str, read: MessageReading, reply: Reply, topic: str):
         return False
     if reply.topic and stated_places(reply.topic).get(reply.topic):
         return True
-    if not reply.topic or topic == read.state.topic:
+    if not topic or topic == read.state.topic:
         return _missing_subject(query, read, topic)
     # A quantity in the data does not become a dataset count just because
     # the planner supplied the words of the quantity as the topic.
@@ -281,6 +293,56 @@ def _needs_search(query: str, read: MessageReading, reply: Reply, topic: str):
         and cues.asks_direct_value(query)
         and _missing_subject(query, read, "")
     )
+
+
+def misread_count(request: TurnRequest, read: MessageReading, reply: Reply):
+    """Whether the first message probably asks for data and not a count."""
+    if reply.kind not in COUNT_KINDS or read.state.has_search:
+        return False
+    scope = _count_decision(request, read, reply)
+    query = request.query
+    return scope == "search" or (
+        scope == "refuse"
+        and reply.kind == "count"
+        and not _record_request(request, read, reply)
+        and not names_data(query)
+        and cues.asks_direct_value(query)
+        and sum(m.field == "place" for m in read.condition_mentions) < 2
+    )
+
+
+def can_search(judged: Judged, reply: Reply, query: str):
+    """Whether the second plan is a search for words of the message."""
+    if reply.kind != "new_search" or reply.foreign_topic:
+        return False
+    read = judged.read
+    state, slots = read.state, read.condition_mentions
+    applied = apply_roles(state, slots, reply.roles, reply.topic, reply.kind)
+    if applied.needs_topic:
+        return False
+    if not applied.state.topic:
+        return not _missing_subject(query, read, "")
+    words = cues.without_number_question(applied.state.topic)
+    if not says_more(words, "", ()):
+        return False
+    given = cues.literal_text(query)
+    return all(
+        _topic_pattern(word).search(given) or _joined_from(given, word)
+        for word in _WORD.findall(cues.literal_text(words))
+    )
+
+
+def _joined_from(given: str, word: str):
+    """The planner may leave out words between two parts of a Han name."""
+    while HAN.match(word):
+        size = next(
+            (n for n in range(len(word), 1, -1) if word[:n] in given), 0
+        )
+        if not size:
+            return False
+        given = given.partition(word[:size])[2]
+        word = word[size:]
+    return not word
 
 
 def count_scope(request: TurnRequest, read: MessageReading, reply: Reply):

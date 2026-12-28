@@ -14,14 +14,9 @@
 !src/depositarai/limits.json
 !src/depositarai/limits.py
 !src/depositarai/site.json
-!src/depositarai/words/en/file_access.toml
-!src/depositarai/words/en/format.toml
-!src/depositarai/words/en/language.toml
-!src/depositarai/words/en/licence.toml
-!src/depositarai/words/zh-TW/file_access.toml
-!src/depositarai/words/zh-TW/format.toml
-!src/depositarai/words/zh-TW/language.toml
-!src/depositarai/words/zh-TW/licence.toml
+!src/depositarai/words/*/file_access.toml
+!src/depositarai/words/*/format.toml
+!src/depositarai/words/*/licence.toml
 !src/depositarai/site.py
 !src/depositarai/private_files.py
 !src/depositarai/query_text.py

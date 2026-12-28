@@ -1,11 +1,12 @@
 """Parse civil date literals, scope, and period endpoints."""
 
 import re
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import NamedTuple
 
 from depositarai.api.conversation.wire.notice_codes import coded
+from depositarai.catalog.names import one_of, read_names, word_key
 from depositarai.conditions.predicates import date_bounds
 
 from .calendar_cache import _memoize_for_turn
@@ -13,6 +14,8 @@ from .calendar_eras import (
     _CE,
     _DIGITS,
     _ERA,
+    _ERA_NAMES,
+    _JAPANESE,
     _JAPANESE_ERAS,
     _NUMBER,
     _ROC,
@@ -20,6 +23,7 @@ from .calendar_eras import (
     _checked_civil_value,
     _civil_value,
     _gregorian_year,
+    era_key,
     number,
 )
 from .calendar_masking import (
@@ -31,7 +35,7 @@ from .calendar_masking import (
 )
 
 _MALFORMED_ERA_YEAR = re.compile(
-    rf"(?:{'|'.join(_JAPANESE_ERAS)})\s*(?:[-−]\s*{_NUMBER}|[0-9]{{5,}})\s*年"
+    rf"(?:{_JAPANESE})\s*(?:[-−]\s*{_NUMBER}|[0-9]{{5,}})\s*年"
 )
 # Reject the whole invalid operand before scanning can read its suffix as a
 # separate, unmarked Gregorian year.
@@ -168,9 +172,16 @@ _YEAR_PART = re.compile(
 # A bare 一季 can also be the end of 上一季. Keep its relative reading.
 YEAR_PART = re.compile(rf"(?![\s一二三]){_YEAR_PART.pattern}", re.I)
 # Name winter by its December. Winter 2023 ends in February 2024.
-_SEASONS = {"春": (3, 5), "夏": (6, 8), "秋": (9, 11), "冬": (12, 2)}
+_SEASONS = {
+    word_key(name): (int(start), int(end))
+    for name, (start, end) in read_names(
+        "season",
+        {"3", "5", "6", "8", "9", "11", "12", "2"},
+    )["names"].items()
+}
 _SEASON = re.compile(
-    rf"\s*(?:的\s*)?([春夏秋冬])(?:季|天)(?!{_RANGE_LINK.pattern})"
+    rf"\s*(?:的\s*)?({one_of(_SEASONS)})(?:季|天)(?!{_RANGE_LINK.pattern})",
+    re.I,
 )
 _SHARED_YEAR_MONTH = re.compile(
     rf"\s*(?:到|至|~|〜|–|—)\s*(?P<month>{_NUMBER})\s*月"
@@ -239,6 +250,31 @@ def _duration(query: str, match: re.Match[str]):
     )
 
 
+def _date_end(query: str, match: re.Match[str]):
+    # In 2024年1月至3月,2025年 the 3月 already belongs to 2024.
+    at = match.end()
+    if match["month"] or "-" in (match["iso"] or ""):
+        end = _SHARED_YEAR_MONTH.match(query, at)
+    elif match["year"] and not match["leading_month"]:
+        end = _COMPACT_MONTH_RANGE.match(query, at)
+    else:
+        end = None
+    return end.end() if end else at
+
+
+def _quantity_year(
+    match: re.Match[str], quantities: Iterable[tuple[int, int]]
+):
+    return (
+        match["iso"]
+        and not _dated_iso(match)
+        and any(
+            start <= match.start() and match.end() <= end
+            for start, end in quantities
+        )
+    )
+
+
 @_memoize_for_turn
 def _date_matches(query: str):
     # Keep the original matches and offsets for date scopes and corrections.
@@ -247,23 +283,10 @@ def _date_matches(query: str):
     at = 0
     while match := _DATE.search(query, at):
         at = match.end()
-        # In 2024年1月至3月,2025年 the 3月 already belongs to 2024.
-        if match["month"] or "-" in (match["iso"] or ""):
-            end = _SHARED_YEAR_MONTH.match(query, at)
-        elif match["year"] and not match["leading_month"]:
-            end = _COMPACT_MONTH_RANGE.match(query, at)
-        else:
-            end = None
-        if end:
-            at = end.end()
-        if (
-            match["iso"]
-            and not _dated_iso(match)
-            and any(
-                start <= match.start() and match.end() <= end
-                for start, end in quantities
-            )
-        ):
+        if match["era"] and _era(match) is None:
+            continue
+        at = _date_end(query, match)
+        if _quantity_year(match, quantities):
             continue
         matches.append(match)
     return tuple(matches)
@@ -516,7 +539,7 @@ def _year_part_bounds(year: int, part: re.Match[str]):
 
 
 def _civil_period(query: str, match: re.Match[str], year: int):
-    era = match.groupdict().get("era")
+    era = _era(match) if match["year"] else None
     value = (
         _checked_civil_value(match, era)
         if era in _JAPANESE_ERAS
@@ -529,8 +552,17 @@ def _civil_period(query: str, match: re.Match[str], year: int):
     if part := _YEAR_PART.match(query, match.end()):
         return (span[0], part.end()), _year_part_bounds(year, part)
     if match["year"] and (season := _SEASON.match(query, match.end())):
-        bounds = _month_bounds(year, *_SEASONS[season[1]])
+        months = _SEASONS.get(word_key(season[1]))
+        if months is None:
+            raise ValueError("unknown season")
+        bounds = _month_bounds(year, *months)
         return (span[0], season.end()), bounds
+    if (
+        not _SEASONS
+        and match["year"]
+        and re.match(r"\s*(?:的\s*)?(?!四季)[^\W\d_]季", query[match.end() :])
+    ):
+        raise ValueError("unknown season")
     if months := _compact_months(query, match, year):
         return (span[0], months[0]), months[1]
     return span, (start, end)
@@ -682,9 +714,9 @@ def _linked_date_pairs(query: str, connector: re.Pattern[str]):
 
 def _era(match: re.Match[str]):
     era = match["era"]
-    if not era or era in _JAPANESE_ERAS:
-        return era
-    return "roc" if re.fullmatch(_ROC, era, re.IGNORECASE) else "ce"
+    if not era:
+        return None
+    return _ERA_NAMES.get(era_key(era))
 
 
 def _range_endpoint(query: str, match: re.Match[str], other: re.Match[str]):
@@ -789,7 +821,7 @@ def _exact_date_context(
     suffix = scope[match.end() :]
     qualifiers = (
         _ERA_QUALIFIERS
-        if match["era"] in _JAPANESE_ERAS
+        if _era(match) in _JAPANESE_ERAS
         else _EXACT_TIME_QUALIFIERS
     )
     if qualifiers.search(prefix + " " + suffix) or modified_date_scope(

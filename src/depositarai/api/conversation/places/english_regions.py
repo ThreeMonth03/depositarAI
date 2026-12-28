@@ -3,29 +3,17 @@
 import re
 
 from depositarai.catalog import spatial
-from depositarai.conditions.query import REGION_ALIASES
+from depositarai.catalog.names import one_of
+from depositarai.conditions.query import REGION_ALIASES, REGION_NAMES
 
 from . import names as place_names
 
 _WEST = "西部"
-_UNSUPPORTED_DIRECTIONS = {
-    _WEST: "west(?:ern)?",
-    "東北部": "north[- ]?east(?:ern)?",
-    "西北部": "north[- ]?west(?:ern)?",
-    "東南部": "south[- ]?east(?:ern)?",
-    "西南部": "south[- ]?west(?:ern)?",
-}
-# 中南部 spans two catalog regions and has no English form here.
-UNSUPPORTED_REGIONS = frozenset((*_UNSUPPORTED_DIRECTIONS, "中南部"))
-
-_DIRECTIONS = {
-    "北部": "north(?:ern)?",
-    "中部": "central|center|centre",
-    "南部": "south(?:ern)?",
-    "東部": "east(?:ern)?",
-    # Recognize unsupported directions so the reply can name them.
-    **_UNSUPPORTED_DIRECTIONS,
-}
+_DIRECTIONS: dict[str, list[str]] = {}
+for word, (region,) in REGION_NAMES["direction"].items():
+    _DIRECTIONS.setdefault(region, []).append(
+        re.escape(word).replace(r"\ ", "[- ]?")
+    )
 
 
 def _forms(direction: str):
@@ -38,26 +26,36 @@ def _forms(direction: str):
     )
 
 
-_ISLANDS = r"(?:offshore|outlying|outer)\s+islands"
+_ISLANDS = rf"{one_of(REGION_NAMES['island'])}\s+islands"
 _ALIASES = {
-    region: _forms(direction) for region, direction in _DIRECTIONS.items()
+    region: _forms("|".join(names)) for region, names in _DIRECTIONS.items()
 }
-_ALIASES["離島"] = (
-    rf"taiwan(?:['’]s|ese)?\s+{_ISLANDS}|"
-    rf"(?:the\s+)?{_ISLANDS}\s+(?:of|off)\s+taiwan|"
-    rf"(?:the\s+)?islands\s+off\s+taiwan|"
-    rf"(?:the\s+)?{_ISLANDS}(?!\s+(?:of|off)\s)"
-)
+if REGION_NAMES["island"]:
+    _ALIASES["離島"] = (
+        rf"taiwan(?:['’]s|ese)?\s+{_ISLANDS}|"
+        rf"(?:the\s+)?{_ISLANDS}\s+(?:of|off)\s+taiwan|"
+        rf"(?:the\s+)?islands\s+off\s+taiwan|"
+        rf"(?:the\s+)?{_ISLANDS}(?!\s+(?:of|off)\s)"
+    )
 TAIWAN_REGION = re.compile(
     r"\b(?:"
-    + "|".join(f"(?P<{region}>{shape})" for region, shape in _ALIASES.items())
+    + (
+        "|".join(
+            f"(?P<{region}>{shape})" for region, shape in _ALIASES.items()
+        )
+        or "(?!)"
+    )
     + r")\b",
     re.I,
 )
 
-_DIRECTIONAL_PLACE = re.compile(
-    r"\b(?:northern|central|southern|eastern)\s+([\w-]+)", re.I
+_DIRECTIONAL = one_of(
+    word
+    for word, (region,) in REGION_NAMES["direction"].items()
+    if region in {"北部", "中部", "南部", "東部"}
+    and (word.endswith("ern") or word == "central")
 )
+_DIRECTIONAL_PLACE = re.compile(rf"\b(?:{_DIRECTIONAL})\s+([\w-]+)", re.I)
 _LOCATION_PREFIX = re.compile(
     r"\b(?:in|across|throughout|around|near|within)\s+(?:the\s+)?$", re.I
 )
@@ -67,7 +65,7 @@ def stated_region_name(text: str):
     if match := TAIWAN_REGION.fullmatch(text):
         return match.lastgroup
     name = text.removesuffix("地區").removesuffix("地区")
-    return name if name in UNSUPPORTED_REGIONS else REGION_ALIASES.get(name)
+    return REGION_ALIASES.get(name)
 
 
 def stated_region_key(text: str):

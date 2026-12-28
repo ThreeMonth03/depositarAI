@@ -282,7 +282,7 @@ class CountOurs(MessagePiece):
 | `PlanSearch` 請回答模型決定用途和主題 | `planner_request`、`read_reply` | [ask.py] |
 | `ApplyPlan` 依照用途更新搜尋 | `apply_roles` | [apply.py] |
 
-背後的規則請見[問題如何解讀](reference/questions.md)。
+背後的規則請見[問題如何解讀](reference/questions.md)。月份、縣市、檔案格式等詞語都放在資料夾 [words]，每種語言各有一個子資料夾。要增加或修改詞語，只要編輯這些檔案；`words/en` 裡的註解說明每個檔案的用途。
 
 ### 從條件到卡片
 
@@ -471,6 +471,7 @@ make test TESTS="tests/website_backend tests/deployment/public_entry \
 [actions.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/actions.py
 [engine.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/engine.py
 [mentions.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/turn/mentions.py
+[words]: https://github.com/ThreeMonth03/depositarAI/tree/main/src/depositarai/words
 [plain_search.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/execute/plain_search.py
 [search.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/execute/search.py
 [answer.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/execute/answer.py
@@ -518,4 +519,4 @@ make test TESTS="tests/website_backend tests/deployment/public_entry \
 [cluster.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/operations/deployment/refresh/cluster.py
 [site_flow.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/support/site_flow.py
 
-<!-- English: 3f049301640c -->
+<!-- English: 4815dfe4ece6 -->

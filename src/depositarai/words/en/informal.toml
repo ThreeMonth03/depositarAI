@@ -1,0 +1,6 @@
+# [notice] marks an area that has no catalog filter.
+# Without this file, these areas give no notice.
+[notice]
+names = ["greater taipei", "mid taiwan", "middle taiwan"]
+match = "Find data in Greater Taipei"
+miss = "Find rivers"

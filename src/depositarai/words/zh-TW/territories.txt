@@ -1,0 +1,99 @@
+# ISO alpha-2 order, with Taiwan handled by the domestic catalog.
+# Babel 2.19.0 (CLDR en, zh-Hant-TW, zh-Hans-CN).
+# UNICODE LICENSE V3
+#
+# COPYRIGHT AND PERMISSION NOTICE
+#
+# Copyright © 1991-2026 Unicode, Inc.
+#
+# NOTICE TO USER: Carefully read the following legal agreement. BY
+# DOWNLOADING, INSTALLING, COPYING OR OTHERWISE USING DATA FILES, AND/OR
+# SOFTWARE, YOU UNEQUIVOCALLY ACCEPT, AND AGREE TO BE BOUND BY, ALL OF THE
+# TERMS AND CONDITIONS OF THIS AGREEMENT. IF YOU DO NOT AGREE, DO NOT
+# DOWNLOAD, INSTALL, COPY, DISTRIBUTE OR USE THE DATA FILES OR SOFTWARE.
+#
+# Permission is hereby granted, free of charge, to any person obtaining a
+# copy of data files and any associated documentation (the "Data Files") or
+# software and any associated documentation (the "Software") to deal in the
+# Data Files or Software without restriction, including without limitation
+# the rights to use, copy, modify, merge, publish, distribute, and/or sell
+# copies of the Data Files or Software, and to permit persons to whom the
+# Data Files or Software are furnished to do so, provided that either (a)
+# this copyright and permission notice appear with all copies of the Data
+# Files or Software, or (b) this copyright and permission notice appear in
+# associated Documentation.
+#
+# THE DATA FILES AND SOFTWARE ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY
+# KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+# MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT OF
+# THIRD PARTY RIGHTS.
+#
+# IN NO EVENT SHALL THE COPYRIGHT HOLDER OR HOLDERS INCLUDED IN THIS NOTICE
+# BE LIABLE FOR ANY CLAIM, OR ANY SPECIAL INDIRECT OR CONSEQUENTIAL DAMAGES,
+# OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS,
+# WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION,
+# ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THE DATA
+# FILES OR SOFTWARE.
+#
+# Except as contained in this notice, the name of a copyright holder shall
+# not be used in advertising or otherwise to promote the sale, use or other
+# dealings in these Data Files or Software without prior written
+# authorization of the copyright holder.
+# ISO 3166-1 labels
+安道爾|安道尔|阿拉伯聯合大公國|阿拉伯联合酋长国|阿富汗|安地卡及巴布達
+安提瓜和巴布达|安奎拉|安圭拉|阿爾巴尼亞|阿尔巴尼亚|亞美尼亞|亚美尼亚|安哥拉
+南極洲|南极洲|阿根廷|美屬薩摩亞|美属萨摩亚|奧地利|奥地利|澳洲|澳大利亚
+荷屬阿魯巴|阿鲁巴|Åland Islands|奧蘭群島|奥兰群岛|亞塞拜然|阿塞拜疆
+波士尼亞與赫塞哥維納|波斯尼亚和黑塞哥维那|巴貝多|巴巴多斯|孟加拉|孟加拉国
+比利時|比利时|布吉納法索|布基纳法索|保加利亞|保加利亚|巴林|蒲隆地|布隆迪|貝南
+贝宁|聖巴瑟米|圣巴泰勒米|百慕達|百慕大|汶萊|文莱|玻利維亞|玻利维亚|荷蘭加勒比區
+荷属加勒比区|巴西|巴哈馬|巴哈马|不丹|布威島|布韦岛|波札那|博茨瓦纳|白俄羅斯
+白俄罗斯|貝里斯|伯利兹|加拿大|科克斯（基靈）群島|科科斯（基林）群岛
+剛果（金夏沙）|刚果（金）|中非共和國|中非共和国|剛果（布拉薩）|刚果（布）|瑞士
+象牙海岸|科特迪瓦|庫克群島|库克群岛|智利|喀麥隆|喀麦隆|中國|中国|哥倫比亞
+哥伦比亚|哥斯大黎加|哥斯达黎加|古巴|維德角|佛得角|庫拉索|库拉索|聖誕島|圣诞岛
+賽普勒斯|塞浦路斯|捷克|德國|德国|吉布地|吉布提|丹麥|丹麦|多米尼克
+多明尼加共和國|多米尼加共和国|阿爾及利亞|阿尔及利亚|厄瓜多|厄瓜多尔|愛沙尼亞
+爱沙尼亚|埃及|西撒哈拉|厄利垂亞|厄立特里亚|西班牙|衣索比亞|埃塞俄比亚|芬蘭|芬兰
+斐濟|斐济|福克蘭群島|福克兰群岛|密克羅尼西亞|密克罗尼西亚|法羅群島|法罗群岛
+法國|法国|加彭|加蓬|英國|英国|格瑞那達|格林纳达|喬治亞|格鲁吉亚|法屬圭亞那
+法属圭亚那|根息|根西岛|迦納|加纳|直布羅陀|直布罗陀|格陵蘭|格陵兰|甘比亞|冈比亚
+幾內亞|几内亚|瓜地洛普|瓜德罗普|赤道幾內亞|赤道几内亚|希臘|希腊
+南喬治亞與南三明治群島|南乔治亚和南桑威奇群岛|瓜地馬拉|危地马拉|關島|关岛
+幾內亞比索|几内亚比绍|蓋亞那|圭亚那|中國香港特別行政區|中国香港特别行政区
+赫德島及麥唐納群島|赫德岛和麦克唐纳群岛|宏都拉斯|洪都拉斯|克羅埃西亞|克罗地亚
+海地|匈牙利|印尼|印度尼西亚|愛爾蘭|爱尔兰|以色列|曼島|马恩岛|印度
+英屬印度洋領地|英属印度洋领地|伊拉克|伊朗|冰島|冰岛|義大利|意大利|澤西島|泽西岛
+牙買加|牙买加|約旦|约旦|日本|肯亞|肯尼亚|吉爾吉斯|吉尔吉斯斯坦|柬埔寨|吉里巴斯
+基里巴斯|葛摩|科摩罗|聖克里斯多福及尼維斯|圣基茨和尼维斯|北韓|朝鲜|南韓|韩国
+科威特|開曼群島|开曼群岛|哈薩克|哈萨克斯坦|寮國|老挝|黎巴嫩|聖露西亞|圣卢西亚
+列支敦斯登|列支敦士登|斯里蘭卡|斯里兰卡|賴比瑞亞|利比里亚|賴索托|莱索托|立陶宛
+盧森堡|卢森堡|拉脫維亞|拉脱维亚|利比亞|利比亚|摩洛哥|摩納哥|摩纳哥|摩爾多瓦
+摩尔多瓦|蒙特內哥羅|黑山|法屬聖馬丁|法属圣马丁|馬達加斯加|马达加斯加|馬紹爾群島
+马绍尔群岛|北馬其頓|北马其顿|馬利|马里|緬甸|缅甸|蒙古|中國澳門特別行政區
+中国澳门特别行政区|北馬利安納群島|北马里亚纳群岛|馬丁尼克|马提尼克|茅利塔尼亞
+毛里塔尼亚|蒙哲臘|蒙特塞拉特|馬爾他|马耳他|模里西斯|毛里求斯|馬爾地夫|马尔代夫
+馬拉威|马拉维|墨西哥|馬來西亞|马来西亚|莫三比克|莫桑比克|納米比亞|纳米比亚
+新喀里多尼亞|新喀里多尼亚|尼日|尼日尔|諾福克島|诺福克岛|奈及利亞|尼日利亚
+尼加拉瓜|荷蘭|荷兰|挪威|尼泊爾|尼泊尔|諾魯|瑙鲁|紐埃島|纽埃|紐西蘭|新西兰|阿曼
+巴拿馬|巴拿马|秘魯|秘鲁|法屬玻里尼西亞|法属波利尼西亚|巴布亞紐幾內亞
+巴布亚新几内亚|菲律賓|菲律宾|巴基斯坦|波蘭|波兰|聖皮埃與密克隆群島
+圣皮埃尔和密克隆群岛|皮特肯群島|皮特凯恩群岛|波多黎各|巴勒斯坦自治區
+巴勒斯坦领土|葡萄牙|帛琉|帕劳|巴拉圭|卡達|卡塔尔|留尼旺|留尼汪|羅馬尼亞
+罗马尼亚|塞爾維亞|塞尔维亚|俄羅斯|俄罗斯|盧安達|卢旺达|沙烏地阿拉伯|沙特阿拉伯
+索羅門群島|所罗门群岛|塞席爾|塞舌尔|蘇丹|苏丹|瑞典|新加坡|聖赫勒拿島|圣赫勒拿
+斯洛維尼亞|斯洛文尼亚|挪威屬斯瓦巴及尖棉|斯瓦尔巴和扬马延|斯洛伐克|獅子山
+塞拉利昂|聖馬利諾|圣马力诺|塞內加爾|塞内加尔|索馬利亞|索马里|蘇利南|苏里南
+南蘇丹|南苏丹|聖多美普林西比|圣多美和普林西比|薩爾瓦多|萨尔瓦多|荷屬聖馬丁
+荷属圣马丁|敘利亞|叙利亚|史瓦帝尼|斯威士兰|土克斯及開科斯群島
+特克斯和凯科斯群岛|查德|乍得|法屬南部屬地|法属南部领地|多哥|泰國|泰国|塔吉克
+塔吉克斯坦|托克勞群島|托克劳|東帝汶|东帝汶|土庫曼|土库曼斯坦|突尼西亞|突尼斯
+東加|汤加|土耳其|千里達及托巴哥|特立尼达和多巴哥|吐瓦魯|图瓦卢|坦尚尼亞
+坦桑尼亚|烏克蘭|乌克兰|烏干達|乌干达|美國本土外小島嶼|美国本土外小岛屿|美國
+美国|烏拉圭|乌拉圭|烏茲別克|乌兹别克斯坦|梵蒂岡|梵蒂冈|聖文森及格瑞那丁
+圣文森特和格林纳丁斯|委內瑞拉|委内瑞拉|英屬維京群島|英属维尔京群岛|美屬維京群島
+美属维尔京群岛|越南|萬那杜|瓦努阿图|瓦利斯群島和富圖那群島|瓦利斯和富图纳
+薩摩亞|萨摩亚|葉門|也门|馬約特島|马约特|南非|尚比亞|赞比亚|辛巴威|津巴布韦
+# Alternate spellings, cities, and continents
+東京|北海道|琉球|沖繩|冲绳|韓國|朝鮮|香港|澳門|澳门|紐西蘭|新西兰|歐洲|欧洲
+非洲|南極|南极

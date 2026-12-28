@@ -1,8 +1,7 @@
-# bare works like a code (both GeoTIF and PDF). names allow plurals
-# and hyphens (JPGs, comma-separated values). office needs file context
-# (Word documents). literal matches as written (逗號分隔).
-# spreadsheet means CSV or XLSX. editable means DOCX (editable document).
-# mixed matches an editable phrase but keeps its spelling (可編辑文件).
+# Keys are format codes or "CSV XLSX" for spreadsheet. bare works like a
+# code, names allow plurals and hyphens, office needs file context, literal
+# matches as written. editable and mixed name documents. Without this file,
+# only the codes themselves are read.
 
 [GPKG]
 bare = ["GEOPACKAGE"]

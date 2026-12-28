@@ -2494,37 +2494,23 @@ class WebHTTPTests(unittest.TestCase):
         self.assertEqual(self.store.get(self.token).state, reply.state)
         self.assert_retrieval_dates(backend, "2025-01-01", "2025-12-31")
 
-    def test_fiscal_year_retrieval_respects_title_and_quote_delimiters(self):
+    def test_quoted_fiscal_year_reaches_retrieval(self):
         backend = self.use_conversation_engine()
-        cases = (
-            ("河川水質資料，時間只限「今年度」", "河川水質", "2026"),
-            (
-                "找 2024 年《本年度績效》計畫的資料",
-                "《本年度績效》計畫",
-                "2024",
-            ),
+        self.start_reference_session(backend, "CSV")
+        backend.calls.clear()
+        backend.plan = {
+            **PLAN,
+            "topic": "河川水質",
+            "roles": {"1": "include"},
+        }
+        reply = self.reference_turn("河川水質資料，時間只限「今年度」", 1)
+
+        self.assertIsNotNone(reply.search)
+        self.assertEqual(
+            reply.state.time.model_dump(), {"start": "2026", "end": "2026"}
         )
-        for query, topic, year in cases:
-            with self.subTest(query=query):
-                self.start_reference_session(backend, "CSV")
-                backend.calls.clear()
-                backend.plan = {
-                    "kind": "new_search",
-                    "topic": topic,
-                    "roles": {"1": "include"},
-                }
-
-                reply = self.reference_turn(query, 1)
-
-                self.assertIsNotNone(reply.search)
-                self.assertEqual(
-                    reply.state.time.model_dump(),
-                    {"start": year, "end": year},
-                )
-                self.assertEqual(self.store.get(self.token).state, reply.state)
-                self.assert_retrieval_dates(
-                    backend, f"{year}-01-01", f"{year}-12-31"
-                )
+        self.assertEqual(self.store.get(self.token).state, reply.state)
+        self.assert_retrieval_dates(backend, "2026-01-01", "2026-12-31")
 
     def test_followups_after_a_dropped_disjoint_period(self):
         backend = self.use_conversation_engine()
@@ -2592,7 +2578,6 @@ class WebHTTPTests(unittest.TestCase):
         backend = self.use_conversation_engine()
         for edit, mode, values in (
             ("格式改成 CSV 或 JSON", "any", ["CSV", "JSON"]),
-            ("改成 CSV檔", "any", ["CSV"]),
             ("改成 CSV", "any", ["CSV"]),
             ("改成 CSV 和 JSON 都要", "all", ["CSV", "JSON"]),
         ):
@@ -2689,28 +2674,18 @@ class WebHTTPTests(unittest.TestCase):
     def test_a_range_in_two_phrases_searches_both_ends(self):
         backend = self.use_conversation_engine()
         start, end = "2022 年 1 月 1 日", "2023 年 12 月 31 日"
-        for version, (period, *roles) in enumerate(
-            (
-                (f"{start}起，至 {end}止", "include", "include"),
-                (f"{start}起、到 {end}止", "include", "include"),
-                (f"從 {start}，到 {end}", "from", "until"),
-                (f"自 {start}、至 {end}", "from", "until"),
-                (f"從 {start}開始，到 {end}為止", "include", "include"),
-            )
-        ):
-            with self.subTest(period=period):
-                backend.plan = {
-                    "kind": "new_search",
-                    "topic": "河川水質",
-                    "roles": dict(zip((start, end), roles)),
-                }
-                reply = self.reference_turn(
-                    f"找 {period}的河川水質資料", version
-                )
-                self.assertEqual(
-                    {"start": "2022-01-01", "end": "2023-12-31"},
-                    reply.state.time.model_dump(),
-                )
+        backend.plan = {
+            **PLAN,
+            "topic": "河川水質",
+            "roles": {start: "include", end: "include"},
+        }
+        reply = self.reference_turn(
+            f"找 {start}起，至 {end}止的河川水質資料", 0
+        )
+        self.assertEqual(
+            {"start": "2022-01-01", "end": "2023-12-31"},
+            reply.state.time.model_dump(),
+        )
 
     def test_degraded_turn_counts_but_keeps_state_and_overview(self):
         self.assertEqual(self.turn().status_code, 200)

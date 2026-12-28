@@ -75,6 +75,8 @@ _EXCEPT = re.compile(
     re.I,
 )
 _OUTSIDE = re.compile(r"^\s*[以之]外(?:的)?")
+# In "bridges, CSV only" the word belongs to the format, not to a name.
+_ONLY = re.compile(r"^\s+only(?=\s*(?:please\s*)?(?:[,;.!?]|$))", re.I)
 # The topic keeps the phrase, even when its role is not applied.
 NAMED_ROLES = {"topic", "unsure"}
 
@@ -241,7 +243,7 @@ def _around(topic: str, match: re.Match[str], field: str):
         prefix, suffix = open_bound_parts(before, after)
         before = before[: prefix.start()] if prefix else before
         after = after[suffix.end() :] if suffix else after
-        after = after.removeprefix("的")
+        after = _ONLY.sub("", after.removeprefix("的"))
     elif field == "place":
         located = cues.without_distance(before + match[0])
         before = _EXCEPT.sub("", located.removesuffix(match[0]))
@@ -257,9 +259,9 @@ def _around(topic: str, match: re.Match[str], field: str):
 def _behind(after: str, field: str):
     """Drop the words behind a place or a file type that belong to it."""
     if field == "place":
-        return _OUTSIDE.sub("", cues.without_distance(after))
+        return _ONLY.sub("", _OUTSIDE.sub("", cues.without_distance(after)))
     noun = rf"\s*{_FORMAT_SCOPE}|{_FORMAT_DESCRIPTION}"
-    return re.sub(noun, "", after, count=1, flags=re.I)
+    return _ONLY.sub("", re.sub(noun, "", after, count=1, flags=re.I))
 
 
 def named_in(text: str, topic: str):

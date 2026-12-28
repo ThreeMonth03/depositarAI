@@ -11,10 +11,10 @@ import json
 from pathlib import Path
 from unicodedata import east_asian_width
 
-TARGET = Path("src/depositarai/api/conversation/places/territory_names.py")
+TARGET = Path("src/depositarai/words")
 CODES = Path("/usr/share/iso-codes/json/iso_3166-1.json")
-QUOTES = '"' * 3
-START = f"TERRITORY_NAMES = {QUOTES}\\\n"
+START = "# ISO 3166-1 labels\n"
+END = "# Alternate spellings, cities, and continents\n"
 
 
 def width(text):
@@ -35,13 +35,15 @@ def main():
     babel = importlib.import_module("babel")
     entries = json.loads(CODES.read_text())["3166-1"]
     codes = sorted(row["alpha_2"] for row in entries)
-    labels = [
-        babel.Locale.parse(loc).territories for loc in ("en", "zh_TW", "zh_CN")
-    ]
-    names = dict.fromkeys(t[c] for c in codes if c != "TW" for t in labels)
-    head, start, tail = TARGET.read_text(encoding="utf-8").partition(START)
-    end = tail[tail.index(f"\n{QUOTES}") :]
-    TARGET.write_text(head + start + wrapped(names) + end, encoding="utf-8")
+    for folder, locales in (("en", ("en",)), ("zh-TW", ("zh_TW", "zh_CN"))):
+        labels = [babel.Locale.parse(loc).territories for loc in locales]
+        names = dict.fromkeys(t[c] for c in codes if c != "TW" for t in labels)
+        path = TARGET / folder / "territories.txt"
+        head, start, tail = path.read_text(encoding="utf-8").partition(START)
+        end = tail[tail.index(END) :]
+        path.write_text(
+            head + start + wrapped(names) + "\n" + end, encoding="utf-8"
+        )
 
 
 if __name__ == "__main__":

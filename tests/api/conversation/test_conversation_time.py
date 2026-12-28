@@ -221,6 +221,9 @@ class RelativeArithmeticTests(unittest.TestCase):
         self.assertEqual(
             relative_literals("今年截至今天的水質"), ["今年截至今天"]
         )
+        self.assertEqual(
+            relative_literals("last 1 month to date"), ["month to date"]
+        )
         for query in ("農曆文化", "近代歷史", "水質資料", "更新頻率為每三年"):
             self.assertEqual(relative_literals(query), [])
 
