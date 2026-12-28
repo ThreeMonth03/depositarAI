@@ -3,7 +3,7 @@ import { readdir, readFile } from "node:fs/promises";
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
-import { newSearch, searchEnded } from "./ask";
+import { newSearch, searchEnded, submit } from "./ask";
 
 // Enable this flow only against the deterministic CPU HTTP fixture.
 test.skip(
@@ -16,11 +16,9 @@ async function ask(page: Page, query: string) {
     (item) =>
       item.url().endsWith("/api/turn") && item.request().method() === "POST",
   );
-  const previous = await page.locator(".message.user").count();
-  await page.getByRole("textbox", { name: "搜尋或追問" }).fill(query);
-  await page.getByRole("button", { name: "送出搜尋" }).click();
+  const question = await submit(page, query);
   const value = await (await response).json();
-  await searchEnded(page, previous + 1);
+  await searchEnded(page, question);
   return value;
 }
 

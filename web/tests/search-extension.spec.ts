@@ -3,11 +3,18 @@ import { expect, type Page, type Route, test } from "@playwright/test";
 import type { PublicSession } from "../src/generated/public-types";
 import {
   activeAlert,
+  expiredSession,
   expireWhenDue,
   pauseClock,
   privateAccess,
 } from "./access-fixture";
-import { composerReady, newSearch, searchEnded } from "./ask";
+import {
+  composerReady,
+  newSearch,
+  searchEnded,
+  submit,
+  submitWithEnter,
+} from "./ask";
 import {
   advance,
   conditions,
@@ -17,6 +24,7 @@ import {
   sampleCards,
   search,
 } from "./english-fixture";
+import { sendAccess } from "./fixture-replies";
 
 async function mockSearch(
   page: Page,
@@ -27,7 +35,7 @@ async function mockSearch(
   await page.route("**/api/**", async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
-    if (path === "/api/access") return route.fulfill({ json: privateAccess });
+    if (path === "/api/access") return sendAccess(route, privateAccess);
     if (path === "/api/turn")
       return reply(
         route,
@@ -54,11 +62,7 @@ async function mockSearch(
         } satisfies PublicSession,
       });
     }
-    if (request.method() === "GET")
-      return route.fulfill({
-        status: 410,
-        json: { error: { code: "session_expired" } },
-      });
+    if (request.method() === "GET") return route.fulfill(expiredSession);
     expect(request.method()).toBe("PATCH");
     expect(request.headers().authorization).toBe("Bearer reading");
     const { extensions } = request.postDataJSON();
@@ -80,11 +84,7 @@ async function respond(
       status: 429,
       json: { error: { code: "session_capacity" } },
     });
-  if (scenario === "expired")
-    return route.fulfill({
-      status: 410,
-      json: { error: { code: "session_expired" } },
-    });
+  if (scenario === "expired") return route.fulfill(expiredSession);
   if (scenario === "invalid")
     return route.fulfill({
       json: { extension: { extensions: 2, expires_in: 1801 } },
@@ -187,8 +187,7 @@ for (const scenario of [
     const counts: number[] = [];
     await mockSearch(page, scenario, counts, hold);
     await page.goto("/?lang=zh-TW");
-    await page.getByRole("textbox", { name: "搜尋或追問" }).fill("河川水質");
-    await page.getByRole("button", { name: "送出搜尋" }).click();
+    await submit(page, "河川水質");
     await searchEnded(page, 1);
     const warning = page.locator(".result-expiry");
     const keep = warning.getByRole("button", { name: "再保留 30 分鐘" });
@@ -284,8 +283,7 @@ for (const scenario of ["timer", "wake", "hidden", "reset", "expired"]) {
     });
     await page.goto("/?lang=zh-TW");
     const box = page.getByRole("textbox", { name: "搜尋或追問" });
-    await box.fill("河川水質");
-    await box.press("Enter");
+    await submitWithEnter(page, "河川水質");
     await searchEnded(page, 1);
     await box.fill("草稿");
     const cards = page.locator(".result-card");

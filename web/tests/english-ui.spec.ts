@@ -16,6 +16,7 @@ import {
   sampleCards,
   search,
 } from "./english-fixture";
+import { serveAccess } from "./fixture-replies";
 
 test.use({ locale: "en-US", timezoneId: "Asia/Taipei" });
 
@@ -420,19 +421,15 @@ for (const [device, viewport] of Object.entries(viewports)) {
 
       test("site announcement and browser verification", async ({ page }) => {
         const capture = englishScreenshots(page, device, scheme);
-        await page.route("**/api/access", (route) =>
-          route.fulfill({
-            json: {
-              ...anonymousAccess,
-              site_notice: {
-                kind: "scheduled",
-                start: "2099-01-15T13:00:00Z",
-                end: "2099-01-15T14:00:00Z",
-                text: "Search will be briefly unavailable during maintenance.",
-              },
-            },
-          }),
-        );
+        await serveAccess(page, {
+          ...anonymousAccess,
+          site_notice: {
+            kind: "scheduled",
+            start: "2099-01-15T13:00:00Z",
+            end: "2099-01-15T14:00:00Z",
+            text: "Search will be briefly unavailable during maintenance.",
+          },
+        });
         await page.goto("/");
         await expect(
           page.getByRole("complementary", { name: "Site announcement" }),
@@ -628,9 +625,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
           }
           return reply(route, result);
         });
-        await page.route("**/api/access", (route) =>
-          route.fulfill({ json: anonymousAccess }),
-        );
+        await serveAccess(page, anonymousAccess);
         await page.addInitScript(() =>
           sessionStorage.setItem(
             "depositar.verification.redirectedAt",

@@ -12,7 +12,8 @@ import {
   newSession,
   privateAccess,
 } from "./access-fixture";
-import { composerReady, newSearch } from "./ask";
+import { composerReady, newSearch, submit } from "./ask";
+import { sendAccess, serveAccess } from "./fixture-replies";
 
 function reply(version: number, referenceDate: string): Reply {
   return {
@@ -45,11 +46,6 @@ function reply(version: number, referenceDate: string): Reply {
   };
 }
 
-async function submit(page: Page, query: string) {
-  await page.getByRole("textbox", { name: "搜尋或追問" }).fill(query);
-  await page.getByRole("button", { name: "送出搜尋" }).click();
-}
-
 test("a new search deletes the session and starts another at version zero", async ({
   page,
 }) => {
@@ -60,7 +56,7 @@ test("a new search deletes the session and starts another at version zero", asyn
   await page.route("**/api/**", async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
-    if (path === "/api/access") return route.fulfill({ json: privateAccess });
+    if (path === "/api/access") return sendAccess(route, privateAccess);
     if (path === "/api/session" && request.method() === "POST")
       return route.fulfill({
         json: {
@@ -122,7 +118,7 @@ for (const [path, outcome] of [
       switch (new URL(route.request().url()).pathname) {
         case "/api/access":
           accessChecks++;
-          return route.fulfill({ json: privateAccess });
+          return sendAccess(route, privateAccess);
         case "/api/session":
           return route.fulfill({
             json: {
@@ -198,10 +194,7 @@ for (const outcome of ["success", "unavailable", "identity_refused"] as const)
     }[] = [];
     function sessionResponse(route: Route) {
       if (route.request().method() === "GET")
-        return route.fulfill({
-          status: 410,
-          json: { error: { code: "session_expired" } },
-        });
+        return route.fulfill(expiredSession);
       return route.fulfill({
         json: {
           token: `session-lifecycle-${++sessions}`,
@@ -215,10 +208,7 @@ for (const outcome of ["success", "unavailable", "identity_refused"] as const)
       const request = route.request();
       const path = new URL(request.url()).pathname;
       calls.push(`${request.method()} ${path}`);
-      if (path === "/api/access")
-        return route.fulfill({
-          json: privateAccess,
-        });
+      if (path === "/api/access") return sendAccess(route, privateAccess);
       if (path === "/api/session") return sessionResponse(route);
       if (path !== "/api/turn")
         throw new Error(`unexpected request: ${request.method()} ${path}`);
@@ -361,9 +351,7 @@ test("a session past its end accepts no reply before its timer fires", async ({
   const held = Promise.withResolvers<void>();
   const turns: { token?: string; version: number; query: string }[] = [];
   let sessions = 0;
-  await page.route("**/api/access", (route) =>
-    route.fulfill({ json: privateAccess }),
-  );
+  await serveAccess(page);
   await page.route("**/api/session", (route) =>
     route.fulfill(
       route.request().method() === "GET"
@@ -474,7 +462,7 @@ async function scriptTurns(
   await page.route("**/api/**", (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
-    if (path === "/api/access") return route.fulfill({ json: privateAccess });
+    if (path === "/api/access") return sendAccess(route, privateAccess);
     if (path === "/api/session")
       return route.fulfill({
         json: {
@@ -797,7 +785,7 @@ for (const cause of [
     await page.route("**/api/**", async (route) => {
       const request = route.request();
       const path = new URL(request.url()).pathname;
-      if (path === "/api/access") return route.fulfill({ json: privateAccess });
+      if (path === "/api/access") return sendAccess(route, privateAccess);
       if (path === "/api/session") return sessionResponse(route);
       if (path !== "/api/turn") throw new Error(`unexpected request: ${path}`);
       const { query, version } = request.postDataJSON();
@@ -808,10 +796,7 @@ for (const cause of [
               status: 503,
               json: { error: { code: "session_store_unavailable" } },
             })
-          : route.fulfill({
-              status: 410,
-              json: { error: { code: "session_expired" } },
-            });
+          : route.fulfill(expiredSession);
       return route.fulfill({ json: reply(1, "2026-10-29") });
     });
 
@@ -924,7 +909,7 @@ for (const failure of [
       const request = route.request();
       const path = new URL(request.url()).pathname;
       const headers = request.headers();
-      if (path === "/api/access") return route.fulfill({ json: privateAccess });
+      if (path === "/api/access") return sendAccess(route, privateAccess);
       if (path === "/api/session") return sessionResponse(route);
       if (path !== "/api/turn") throw new Error(`unexpected request: ${path}`);
       const body = request.postDataJSON();

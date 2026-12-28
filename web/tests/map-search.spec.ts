@@ -5,6 +5,7 @@ import { boxKey } from "../src/map-area";
 import { pauseClock, privateAccess } from "./access-fixture";
 import { composerReady, pressEnter } from "./ask";
 import { conditions, fixture, reply, results } from "./english-fixture";
+import { serveAccess } from "./fixture-replies";
 
 test("a box must still have an area after rounding for the search", () => {
   expect(boxKey([120, 22, 120.00000001, 23])).toBeUndefined();
@@ -211,18 +212,14 @@ for (const catalog of ["Taiwan", "world", "France"])
             await route.fulfill({ response, body });
           });
         await fixture(page, (route) => reply(route, results({})));
-        await page.route("**/api/access", (route) =>
-          route.fulfill({
-            json: {
-              ...privateAccess,
-              site: {
-                address: "https://example.test",
-                name: { zh: "資料", en: "Data" },
-                title: "Search",
-              },
-            },
-          }),
-        );
+        await serveAccess(page, {
+          ...privateAccess,
+          site: {
+            address: "https://example.test",
+            name: { zh: "資料", en: "Data" },
+            title: "Search",
+          },
+        });
       }
       await page.goto("/?lang=zh-TW");
       await query(page, "地圖土壤樣本");
@@ -400,18 +397,14 @@ test("clear focuses coordinates without a county list", async ({ page }) => {
       }),
     ),
   );
-  await page.route("**/api/access", (route) =>
-    route.fulfill({
-      json: {
-        ...privateAccess,
-        site: {
-          address: "https://example.test",
-          name: { zh: "資料", en: "Data" },
-          title: "Search",
-        },
-      },
-    }),
-  );
+  await serveAccess(page, {
+    ...privateAccess,
+    site: {
+      address: "https://example.test",
+      name: { zh: "資料", en: "Data" },
+      title: "Search",
+    },
+  });
   await page.goto("/?lang=zh-TW");
   await query(page, "雨量");
   await showFilters(page);

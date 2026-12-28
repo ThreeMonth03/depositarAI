@@ -8,7 +8,7 @@ import type {
 import { isPublicTurnReply } from "../src/generated/public-validators.mjs";
 import { getLocale, setLocale } from "../src/locale";
 import { conditionChanges } from "../src/result-conditions";
-import { askForError, searchEnded } from "./ask";
+import { ask, askForError } from "./ask";
 import {
   fixture,
   reply as sendReply,
@@ -21,15 +21,6 @@ const NONE: PublicConditionSet = { time: null, formats: null };
 const undo = (page: Page) => page.locator(".undo-change");
 const line = (page: Page) =>
   page.locator(".message.assistant").last().locator(".condition-changes");
-
-async function ask(page: Page, query: string) {
-  const composer = page.getByRole("textbox");
-  const previous = await page.locator(".message.user").count();
-  await composer.fill(query);
-  await composer.press("Enter");
-  await expect(page.locator(".message.user").last()).toContainText(query);
-  await searchEnded(page, previous + 1);
-}
 
 const copy = {
   "zh-TW": {

@@ -7,7 +7,7 @@ import { expect, test } from "@playwright/test";
 import type { Reply } from "../src/api/endpoints";
 import type { ConditionEdit } from "../src/api/turn";
 import { activeAlert, anonymousAccess, pauseClock } from "./access-fixture";
-import { composerReady, pressEnter } from "./ask";
+import { composerReady, pressEnter, submit, submitWithEnter } from "./ask";
 import {
   apply,
   byName,
@@ -18,6 +18,7 @@ import {
   toolbar,
   turn,
 } from "./condition-fixture";
+import { serveAccess } from "./fixture-replies";
 
 const relax = (page: Page) => page.getByRole("group", { name: "放寬條件" });
 const output = "test-results/ui-preview";
@@ -31,10 +32,7 @@ async function setYears(page: Page, first: string, last = first) {
 }
 
 async function followUp(page: Page, text: string) {
-  await page.getByRole("textbox", { name: "搜尋或追問" }).fill(text);
-  return turn(page, () =>
-    page.getByRole("button", { name: "送出搜尋" }).click(),
-  );
+  return turn(page, () => submit(page, text));
 }
 
 test("an uncounted empty search still offers the filters", async ({ page }) => {
@@ -645,20 +643,20 @@ test("a refused filter stays editable and waits before retrying", async ({
   await openList(page, "時間");
   const form = toolbar(page).getByRole("form");
   await form.getByLabel("起始年份").selectOption("2024");
-  const submit = byName(page, "套用並搜尋");
-  await submit.click();
+  const applyButton = byName(page, "套用並搜尋");
+  await applyButton.click();
   const retry = form.getByRole("button", { name: "重試這次搜尋" });
   await expect(form.locator(".retry-countdown")).toContainText("80");
   await expect(retry).toBeDisabled();
-  await expect(submit).toBeDisabled();
+  await expect(applyButton).toBeDisabled();
   await expect(page.locator(".message.user")).toHaveCount(1);
   await page.clock.runFor(79_000);
   await expect(form.locator(".retry-countdown")).toContainText("1");
-  await expect(submit).toBeDisabled();
+  await expect(applyButton).toBeDisabled();
   await expect(retry).toBeDisabled();
   expect(edits).toHaveLength(1);
   await page.clock.runFor(1000);
-  await expect(submit).toBeEnabled();
+  await expect(applyButton).toBeEnabled();
   await expect(retry).toBeEnabled();
   await retry.click();
   await expect(form).toHaveCount(0);
@@ -706,9 +704,7 @@ test("a challenged condition edit keeps the result and selected years until re-v
   page,
 }) => {
   const visits: string[] = [];
-  await page.route("**/api/access", (route) =>
-    route.fulfill({ json: anonymousAccess }),
-  );
+  await serveAccess(page, anonymousAccess);
   await page.route("**/verify", (route) => {
     visits.push("/verify");
     return route.fulfill({ status: 302, headers: { Location: "/" } });
@@ -1373,9 +1369,9 @@ for (const [locale, name, open, chip, possible, unknown, missing, messages] of [
       tools.getByRole("button", { name: label, exact: true });
     await button(name).click();
     await tools.getByRole("checkbox", { name: open, exact: true }).check();
-    const submit = tools.locator(".condition-apply");
-    await expect(submit).toBeEnabled();
-    const { result } = await turn(page, () => submit.press("Enter"));
+    const applyButton = tools.locator(".condition-apply");
+    await expect(applyButton).toBeEnabled();
+    const { result } = await turn(page, () => applyButton.press("Enter"));
     expect(result.state.licence?.include).toEqual(["open"]);
     expect(
       result.search?.cards.map((card) => card.condition_parts.licence),
@@ -1389,10 +1385,8 @@ for (const [locale, name, open, chip, possible, unknown, missing, messages] of [
     await expect(note).toContainText(missing);
 
     for (const [index, message] of messages.entries()) {
-      const box = page.getByRole("textbox");
       await composerReady(page);
-      await box.fill(message);
-      const reply = await turn(page, () => box.press("Enter"));
+      const reply = await turn(page, () => submitWithEnter(page, message));
       expect(reply.result.state.licence?.include).toEqual(
         index ? ["open"] : undefined,
       );

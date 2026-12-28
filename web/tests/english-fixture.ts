@@ -136,8 +136,7 @@ export const advance = (page: Page) =>
   page.getByRole("textbox", { name: "Search or ask a follow-up" });
 
 export async function search(page: Page, query = "Find river monitoring data") {
-  await advance(page).fill(query);
-  await submitWithEnter(page);
+  await submitWithEnter(page, query);
 }
 
 export async function fixture(

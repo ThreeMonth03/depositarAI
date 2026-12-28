@@ -7,6 +7,7 @@ import type {
 } from "../src/generated/public-types";
 import { privateAccess } from "./access-fixture";
 import { ask } from "./ask";
+import { sendAccess } from "./fixture-replies";
 
 type Time = { start: string | null; end: string | null } | null;
 
@@ -15,10 +16,7 @@ async function mockSearch(page: Page, times: Time[]) {
   await page.route("**/api/**", (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
-    if (path === "/api/access")
-      return route.fulfill({
-        json: privateAccess,
-      });
+    if (path === "/api/access") return sendAccess(route, privateAccess);
     if (path === "/api/session")
       return route.fulfill({
         json: {

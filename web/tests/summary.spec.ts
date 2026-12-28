@@ -9,7 +9,7 @@ import {
 } from "../src/locale";
 import { summaryText } from "../src/search/export";
 import { pauseClock } from "./access-fixture";
-import { ask, newSearch, searchEnded } from "./ask";
+import { ask, newSearch, searchEnded, submit } from "./ask";
 import {
   fixture,
   reply,
@@ -538,8 +538,7 @@ for (const order of ["before", "after", "reset"]) {
     await page.locator(".locale-toggle").click();
     await expect(page.locator("html")).toHaveAttribute("lang", "zh-TW");
     const sent = page.waitForRequest("**/api/turn");
-    await page.getByRole("search").getByRole("textbox").fill("Lake");
-    await page.getByRole("search").getByRole("button").click();
+    await submit(page, "Lake");
     await sent;
     const lists = page.locator(".results");
     try {

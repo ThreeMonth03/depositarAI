@@ -15,7 +15,7 @@ import en from "../src/locale-en";
 import zhTW from "../src/locale-zh-tw";
 import { followUpPlaceholder, selectTurns } from "../src/search/turn-views";
 import { activeAlert, newSession, privateAccess } from "./access-fixture";
-import { newSearch, submitWithEnter } from "./ask";
+import { newSearch, submit, submitWithEnter } from "./ask";
 import {
   fixture,
   reply as sendReply,
@@ -504,9 +504,7 @@ test("catalog answers retain the earlier card and link to verified resources", a
     "href",
     url,
   );
-  const query = page.getByRole("textbox", { name: "搜尋或追問" });
-  await query.fill("這張卡的資料表是幾個位元組？");
-  await page.getByRole("button", { name: "送出搜尋" }).click();
+  await submit(page, "這張卡的資料表是幾個位元組？");
   await expect(page.getByText(/183120/)).toBeVisible();
   await expect(page.getByLabel("目錄來源").getByRole("link")).toHaveAttribute(
     "href",
@@ -531,9 +529,7 @@ test("an answer shows each passage from the files as a quote", async ({
   ].map((quote, index) => ({ dataset_id: `${index}`, ...quote }));
   await mockSearch(page, [], undefined, report, quotes);
   await ask(page);
-  const query = page.getByRole("textbox", { name: "搜尋或追問" });
-  await query.fill("有水溫嗎？怎麼量的？");
-  await page.getByRole("button", { name: "送出搜尋" }).click();
+  await submit(page, "有水溫嗎？怎麼量的？");
   const figures = page.getByRole("figure");
   await expect(figures).toHaveCount(2);
   await expect(page.getByRole("blockquote").first()).toHaveCSS(
@@ -616,8 +612,7 @@ test("a count can be opened until the server has answered another question", asy
   await ask(page, "有幾筆 CSV 資料集？");
   const open = page.getByRole("button", { name: /查看符合的資料集/ });
   await expect(open).toBeEnabled();
-  await page.getByRole("textbox").fill("有幾筆在宜蘭？");
-  await submitWithEnter(page);
+  await submitWithEnter(page, "有幾筆在宜蘭？");
   await expect(activeAlert(page)).toContainText("暫時無法");
   await expect(open).toBeEnabled();
   const button = (await open.boundingBox())!;
@@ -658,8 +653,7 @@ test("a count of a withdrawn search can’t open its datasets", async ({
   const panel = page.locator(".trace-choice > summary");
   await panel.click();
   await page.getByRole("checkbox", { name: "並同意提供" }).check();
-  await page.getByRole("textbox").fill("有幾筆 CSV 資料集？");
-  await submitWithEnter(page);
+  await submitWithEnter(page, "有幾筆 CSV 資料集？");
   const open = page.getByRole("button", { name: /查看符合的資料集/ });
   await expect(open).toBeEnabled();
   await panel.click();
@@ -695,8 +689,7 @@ test("deleting the search before it doesn’t close a count’s datasets", async
   await page.getByRole("checkbox", { name: "並同意提供" }).check();
   const open = page.getByRole("button", { name: /查看符合的資料集/ });
   for (const query of ["有幾筆 CSV 資料集？", "有幾筆 PDF 資料集？"]) {
-    await page.getByRole("textbox").fill(query);
-    await submitWithEnter(page);
+    await submitWithEnter(page, query);
     await expect(open).toBeEnabled();
     if (query.includes("CSV")) await newSearch(page).click();
   }
@@ -711,8 +704,7 @@ test("deleting the search before it doesn’t close a count’s datasets", async
 
 async function ask(page: Page, query = "河川水質") {
   await page.goto("/");
-  await page.getByRole("textbox", { name: "搜尋或追問" }).fill(query);
-  await page.getByRole("button", { name: "送出搜尋" }).click();
+  await submit(page, query);
 }
 
 test("the hint fits an empty box and a late reply keeps the draft", async ({
@@ -723,8 +715,7 @@ test("the hint fits an empty box and a late reply keeps the draft", async ({
   await page.goto("/?lang=en");
   await page.addStyleTag({ content: "html { font-size: 200%; }" });
   const box = page.getByRole("textbox", { name: "Search or ask a follow-up" });
-  await box.fill("Water quality");
-  await box.press("Enter");
+  await submitWithEnter(page, "Water quality");
   const hint = "Which columns does the first dataset have?";
   await expect(box).toHaveAttribute("placeholder", hint);
   await expect(box).toHaveValue("");
@@ -740,8 +731,7 @@ test("the hint fits an empty box and a late reply keeps the draft", async ({
       catalog_count: true,
     });
   });
-  await box.fill("How many datasets?");
-  await box.press("Enter");
+  await submitWithEnter(page, "How many datasets?");
   await expect(box).toHaveAttribute("placeholder", "");
   await expect(page.locator(".composer[data-hint]")).toHaveCount(0);
   await box.fill("My next question");

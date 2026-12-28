@@ -6,9 +6,9 @@ import {
   activeAlert,
   newSession,
   pauseClock,
-  privateAccess,
   submitRivers,
 } from "./access-fixture";
+import { serveAccess } from "./fixture-replies";
 
 // A page that loads again by itself takes a few seconds longer.
 const expect = baseExpect.configure({ timeout: 10_000 });
@@ -47,11 +47,7 @@ async function refuse(page: Page, file: string | RegExp, times: number) {
   return seen;
 }
 
-test.beforeEach(({ page }) =>
-  page.route("**/api/access", (route) =>
-    route.fulfill({ json: privateAccess }),
-  ),
-);
+test.beforeEach(({ page }) => serveAccess(page));
 
 for (const [path, file] of [
   ["/", program],

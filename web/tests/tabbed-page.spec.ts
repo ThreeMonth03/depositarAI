@@ -3,6 +3,7 @@ import { expect, test } from "@playwright/test";
 
 import type { TracePolicy } from "../src/api/endpoints";
 import { privateAccess } from "./access-fixture";
+import { sendAccess, serveAccess } from "./fixture-replies";
 
 // Classic scroll bars take up room, so they can move a page sideways.
 test.use({ launchOptions: { ignoreDefaultArgs: ["--hide-scrollbars"] } });
@@ -65,9 +66,7 @@ const shownSections = (page: Page) =>
     );
 
 test.beforeEach(async ({ page }) => {
-  await page.route("**/api/access", (route) =>
-    route.fulfill({ json: privateAccess }),
-  );
+  await serveAccess(page);
 });
 
 for (const [device, options] of Object.entries(devices)) {
@@ -436,7 +435,7 @@ test("a late answer that removes the open section moves the focus to the title",
   };
   await page.route("**/api/access", async (route) => {
     await late;
-    await route.fulfill({ json: { ...privateAccess, trace_policy: policy } });
+    await sendAccess(route, { ...privateAccess, trace_policy: policy });
   });
   await page.goto("/help#catalog");
   await expect(page.locator("h2#catalog")).toBeFocused();

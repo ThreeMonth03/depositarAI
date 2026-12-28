@@ -139,9 +139,7 @@ async function show(
     return sendFutureNote(route, turnBody(version, result), futureNoteCard);
   });
   await page.goto(`/?lang=${language}`);
-  const input = page.getByRole("textbox", { name: texts[language].input });
-  await input.fill("River water quality");
-  await submitWithEnter(page);
+  await submitWithEnter(page, "River water quality");
   await page.locator(".more-results > button").click();
   await expect(bylines(page)).toHaveCount(cards.length);
 }
@@ -297,9 +295,7 @@ test("a missing fact is left out, and only null means no licence", async ({
 
 test("the site sends both facts with a search", async ({ page }) => {
   await page.goto("/?lang=zh-TW");
-  const input = page.getByRole("textbox", { name: texts["zh-TW"].input });
-  await input.fill("樣本觀測");
-  await submitWithEnter(page);
+  await submitWithEnter(page, "樣本觀測");
   await expect(bylines(page)).toContainText([
     " · CC BY · 1 個檔案",
     " · CC BY-NC-SA · 2 個檔案",

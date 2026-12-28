@@ -7,7 +7,7 @@ import {
   passTimeToAskAgain,
   pauseClock,
 } from "./access-fixture";
-import { composerReady, newSearch, submitWithEnter } from "./ask";
+import { composerReady, newSearch, submit, submitWithEnter } from "./ask";
 import { results } from "./english-fixture";
 import { sendTurn } from "./fixture-replies";
 import { observeLateReply, observeRequests } from "./late-reply";
@@ -19,7 +19,6 @@ import {
   openTrace,
   shareSearch,
   status,
-  submit,
   traceDisclosure,
 } from "./trace-fixture";
 
@@ -58,7 +57,7 @@ test("a server that doesn’t know the words of the page still searches", async 
   await choice(page).check();
   // The site goes back to its last release while this page is open.
   state.oldServer = true;
-  await submit(page);
+  await submit(page, "氣候資料");
   await expect(completedReplies(page)).toHaveCount(1);
   await expect(page.getByText("目前無法提供搜尋紀錄。")).toBeVisible();
   await expect(page.locator(".trace-id")).toHaveCount(0);
@@ -81,7 +80,7 @@ for (const [chosen, name] of [
       await openTrace(page);
       await choice(page).check();
     }
-    await submit(page);
+    await submit(page, "氣候資料");
     await expect(page.locator(".state-notice.error")).toBeVisible();
     expect(state.sessionBodies).toHaveLength(1);
     expect(state.turns).toEqual([]);
@@ -100,7 +99,7 @@ test("public panel explains why capture is unavailable and searches without cons
     "目前無法提供搜尋紀錄",
   );
   await expect(choice(page)).toHaveCount(0);
-  await submit(page);
+  await submit(page, "氣候資料");
   await expect(completedReplies(page)).toHaveCount(1);
   expect(state.sessionBodies).toEqual([{}]);
 });
@@ -121,7 +120,7 @@ test("a site where nobody can share a search has no panel for it", async ({
   await page.goto("/");
   await composerReady(page);
   await expect(page.locator(".trace-choice")).toHaveCount(0);
-  await submit(page);
+  await submit(page, "氣候資料");
   await expect(completedReplies(page)).toHaveCount(1);
   await expect(page.locator(".trace-choice")).toHaveCount(0);
   expect(state.sessionBodies).toEqual([{}]);
@@ -137,7 +136,7 @@ for (const code of ["session_store_unavailable", "a_later_code"]) {
     await page.goto("/");
     await openTrace(page);
     await choice(page).check();
-    await submit(page);
+    await submit(page, "氣候資料");
     await expect(activeAlert(page)).toContainText("這次無法提供紀錄");
     await newSearch(page).click();
     await openTrace(page);
@@ -180,7 +179,7 @@ test("notice precedes the default-off choice and an ordinary session cannot opt 
   await panel.getByRole("link", { name: "詳見資料與隱私" }).click();
   await expect(page.locator("h2#test-records")).toBeInViewport();
   await page.goBack();
-  await submit(page);
+  await submit(page, "氣候資料");
   await expect(page.locator(".assistant")).toContainText("合成搜尋回覆");
   expect(api.sessionBodies).toEqual([{}]);
   await expect(traceDisclosure(page)).toHaveCount(0);
@@ -344,7 +343,7 @@ for (const [deletion, text] of [
       await page.goto("/");
       await openTrace(page);
       await choice(page).check();
-      await submit(page);
+      await submit(page, "氣候資料");
       await openTrace(page);
       await expect(
         page.getByRole("button", { name: "撤回並刪除紀錄" }),
@@ -385,7 +384,7 @@ test("withdrawing during a turn keeps its result but drops restore actions", asy
     await page.goto("/");
     await openTrace(page);
     await choice(page).check();
-    await submit(page);
+    await submit(page, "氣候資料");
     await expect(page.locator(".results")).toHaveCount(1);
     const second = page.waitForRequest("**/api/turn");
     await submit(page, "只要 CSV");
@@ -434,7 +433,7 @@ test("a late withdrawal cannot unlock a newer withdrawal", async ({ page }) => {
   const withdraw = async () => {
     await openTrace(page);
     await choice(page).check();
-    await submit(page);
+    await submit(page, "氣候資料");
     await expect(completedReplies(page)).toHaveCount(1);
     await openTrace(page);
     await page.getByRole("button", { name: "撤回並刪除紀錄" }).click();
@@ -500,7 +499,7 @@ test("New search deletes a late shared session without a turn", async ({
     await openTrace(page);
     await choice(page).check();
     const opening = page.waitForRequest("**/api/session");
-    await submit(page);
+    await submit(page, "氣候資料");
     await opening;
     await newSearch(page).click();
     await expect(page.locator(".message")).toHaveCount(0);
@@ -610,7 +609,7 @@ test("a withdrawal during a new search asks for no second deletion", async ({
   await page.goto("/");
   await openTrace(page);
   await choice(page).check();
-  await submit(page);
+  await submit(page, "氣候資料");
   await expect(completedReplies(page)).toHaveCount(1);
   await newSearch(page).click();
   await expect.poll(() => api.deletes).toBe(1);
@@ -733,7 +732,7 @@ test("an unavailable trace policy offers no consent control and keeps ordinary s
   await expect(choice(page)).toHaveCount(0);
   await expect(page.getByText("這次搜尋沒有提供紀錄。")).toHaveCount(0);
   await expect(traceDisclosure(page)).toHaveCount(0);
-  await submit(page);
+  await submit(page, "氣候資料");
   await expect(completedReplies(page)).toHaveCount(1);
   expect(api.sessionBodies).toEqual([{}]);
 });
@@ -882,8 +881,7 @@ for (const locale of ["zh-TW", "en"])
     await expect(header.locator(".wordmark")).toHaveText(title);
     await expect(traceDisclosure(page)).toBeVisible();
     await check();
-    await page.locator("textarea[name=input]").fill("氣候資料");
-    await submitWithEnter(page);
+    await submitWithEnter(page, "氣候資料");
     await expect(header.locator(".reset")).toBeVisible();
     await check();
   });
@@ -936,8 +934,7 @@ for (const locale of ["zh-TW", "en"])
       await sharing.click();
       await page.getByRole("checkbox").check();
       await page.keyboard.press("Escape");
-      await page.locator("textarea[name=input]").fill("氣候資料");
-      await page.locator("textarea[name=input]").press("Enter");
+      await submitWithEnter(page, "氣候資料");
       await expect(header.locator(".reset")).toBeVisible();
       await expect(sharing).toBeVisible();
       await checkControls();
@@ -954,7 +951,7 @@ test("reading about the data doesn’t end a shared search", async ({ page }) =>
   await page.goto("/");
   await openTrace(page);
   await choice(page).check();
-  await submit(page);
+  await submit(page, "氣候資料");
   await expect(completedReplies(page)).toHaveCount(1);
   await openTrace(page);
   const footer = (name: string) =>

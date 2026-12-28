@@ -4,6 +4,7 @@ import { expect, test } from "@playwright/test";
 import { anonymousAccess, newSession, rejectedReply } from "./access-fixture";
 import { composerReady, newSearch, searchEnded } from "./ask";
 import { advance, fixture, reply, search } from "./english-fixture";
+import { sendAccess } from "./fixture-replies";
 
 for (const action of ["send", "replace", "draft"] as const)
   test(`a first check and its return keep the visitor's choice (${action})`, async ({
@@ -26,7 +27,7 @@ for (const action of ["send", "replace", "draft"] as const)
         });
       }
       await second.promise;
-      return route.fulfill({ json: anonymousAccess });
+      return sendAccess(route, anonymousAccess);
     });
     await page.route("**/api/session", (route) =>
       route.fulfill({ json: newSession }),
@@ -102,7 +103,7 @@ for (const [name, before, sent, typed] of [
     await page.route("**/api/access", async (route) => {
       await first.promise;
       return verified
-        ? route.fulfill({ json: anonymousAccess })
+        ? sendAccess(route, anonymousAccess)
         : route.fulfill({
             status: 403,
             json: { error: { code: "challenge_required" } },
@@ -170,7 +171,7 @@ test("New search forgets a question queued for access", async ({ page }) => {
   const posts: string[] = [];
   await page.route("**/api/access", async (route) => {
     await gate.promise;
-    return route.fulfill({ json: anonymousAccess });
+    return sendAccess(route, anonymousAccess);
   });
   await page.route("**/api/session", (route) => {
     posts.push(route.request().method());

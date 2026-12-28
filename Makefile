@@ -6,7 +6,7 @@
 help: ## List these commands
 	@awk -F ':.*## ' '/^[a-z-]+:.*## / { printf "make %-8s %s\n", $$1, $$2 }' Makefile
 
-test: ## Run all Python tests that start no containers, or those you name, also of the page: make test TESTS=web/tests/english-ui.spec.ts:41
+test: ## Run all Python tests that start no containers, or those you name, also of the page: make test TESTS=web/tests/english-ui.spec.ts:42
 	bash scripts/ci/runner/ci-image.sh test
 
 format: ## Format the Python files and shell scripts, and renew web/src/generated

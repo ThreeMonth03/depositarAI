@@ -6,6 +6,7 @@ import type { Access } from "../src/api/endpoints";
 import type { AgentAnswer, PublicSession } from "../src/generated/public-types";
 import { activeAlert, anonymousAccess, privateAccess } from "./access-fixture";
 import { ask, askForError, composerReady } from "./ask";
+import { sendAccess } from "./fixture-replies";
 
 const attack = "<img src=x onerror=alert(1)>";
 const title = { zh: "單位換算", en: "Unit converter" };
@@ -56,7 +57,7 @@ async function serve(
         json: { error: { code: "challenge_required" } },
       });
     const path = new URL(route.request().url()).pathname;
-    if (path === "/api/access") return route.fulfill({ json: access });
+    if (path === "/api/access") return sendAccess(route, access);
     if (path === "/api/session")
       return route.fulfill({
         json: {

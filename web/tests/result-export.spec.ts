@@ -20,7 +20,7 @@ import {
   expireWhenDue,
   privateAccess,
 } from "./access-fixture";
-import { ask, composerReady, newSearch } from "./ask";
+import { ask, composerReady, newSearch, submit } from "./ask";
 import {
   DATA_A,
   DATA_B,
@@ -827,10 +827,7 @@ test("BFCache clears the live click guard and late replies cannot restore export
   });
   await page.goto("/");
   await ask(page, defaultQuestion);
-  await page
-    .getByRole("textbox", { name: "搜尋或追問" })
-    .fill("late refinement");
-  await page.getByRole("button", { name: "送出搜尋" }).click();
+  await submit(page, "late refinement");
   await waiting;
   await page.evaluate(() => {
     const button = [...document.querySelectorAll("button")].find(

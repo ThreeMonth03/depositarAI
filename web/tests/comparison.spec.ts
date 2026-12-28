@@ -11,6 +11,7 @@ import zhTW from "../src/locale-zh-tw";
 import { privateAccess } from "./access-fixture";
 import { submitWithEnter } from "./ask";
 import { fixture, reply, results, sampleCards } from "./english-fixture";
+import { serveAccess } from "./fixture-replies";
 
 const labels = {
   en: {
@@ -400,9 +401,7 @@ for (const [language, description] of [
   }) => {
     await fixture(page, (route) => reply(route, results()));
     await page.goto(`/?lang=${language}`);
-    const input = page.getByRole("textbox", { name: labels[language].input });
-    await input.fill("River water quality");
-    await submitWithEnter(page);
+    await submitWithEnter(page, "River water quality");
     const choices = page.locator(".compare-choice input");
     await choices.first().press("Space");
     await choices.nth(1).press("Space");
@@ -459,13 +458,9 @@ async function showCards(page: Page, language: Language) {
     address: "https://example.test",
     name: { zh: "開放資料", en: "Open Data" },
   };
-  await page.route("**/api/access", (route) =>
-    route.fulfill({ json: { ...privateAccess, site } }),
-  );
+  await serveAccess(page, { ...privateAccess, site });
   await page.goto(`/?lang=${language}`);
-  const input = page.getByRole("textbox", { name: labels[language].input });
-  await input.fill("River water quality");
-  await submitWithEnter(page);
+  await submitWithEnter(page, "River water quality");
   const panel = page.locator(".results").last();
   await expect(panel.locator(".overview-text")).toBeVisible();
   return panel;
@@ -613,9 +608,7 @@ test("different reasons for blank cells are visible by keyboard", async ({
     reply(route, results({ cards, relevant_count: 3 })),
   );
   await page.goto("/?lang=en");
-  const input = page.getByRole("textbox", { name: labels.en.input });
-  await input.fill("River water quality");
-  await submitWithEnter(page);
+  await submitWithEnter(page, "River water quality");
   const choices = page.locator(".compare-choice input");
   for (const index of [0, 1, 2]) await choices.nth(index).press("Space");
   await page
@@ -765,21 +758,15 @@ test("save just the chosen datasets and their shared CSV fields", async ({
   await fixture(page, (route) =>
     reply(route, results({ cards, relevant_count: 3 })),
   );
-  await page.route("**/api/access", (route) =>
-    route.fulfill({
-      json: {
-        ...privateAccess,
-        site: {
-          address: "https://example.test",
-          name: { zh: "開放資料", en: "Open Data" },
-        },
-      },
-    }),
-  );
+  await serveAccess(page, {
+    ...privateAccess,
+    site: {
+      address: "https://example.test",
+      name: { zh: "開放資料", en: "Open Data" },
+    },
+  });
   await page.goto("/?lang=en");
-  const input = page.getByRole("textbox");
-  await input.fill("River water quality");
-  await submitWithEnter(page);
+  await submitWithEnter(page, "River water quality");
   const choices = page.locator(".compare-choice input");
   await choices.nth(1).check();
   await choices.first().check();
@@ -835,9 +822,7 @@ test("a new search clears even selections of the same datasets", async ({
   const choices = panel.locator(".compare-choice input");
   await choices.first().check();
   await choices.nth(1).check();
-  const input = page.getByRole("textbox", { name: labels.en.input });
-  await input.fill("River stations");
-  await input.press("Enter");
+  await submitWithEnter(page, "River stations");
   await expect(page.locator(".message.assistant")).toHaveCount(2);
   await expect(choices).toHaveCount(5);
   await expect(page.locator(".compare-choice input:checked")).toHaveCount(0);

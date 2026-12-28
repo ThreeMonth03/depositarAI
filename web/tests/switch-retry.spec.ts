@@ -7,8 +7,14 @@ import {
   isVerificationRequired,
 } from "../src/api/errors";
 import { manualRetryUntil, sendTurn } from "../src/api/turn";
-import { activeAlert, anonymousAccess, pauseClock } from "./access-fixture";
-import { composerReady } from "./ask";
+import {
+  activeAlert,
+  anonymousAccess,
+  expiredSession,
+  pauseClock,
+} from "./access-fixture";
+import { composerReady, submit } from "./ask";
+import { serveAccess } from "./fixture-replies";
 import { observeLateReply, observeRequests } from "./late-reply";
 
 test("maintenance honors the full manual retry deadline", () => {
@@ -28,10 +34,9 @@ const restart = (page: Page) =>
 
 const input = (page: Page) => page.getByRole("textbox", { name: "搜尋或追問" });
 
-async function submit(page: Page) {
+async function openAndSubmit(page: Page) {
   await page.goto("/");
-  await input(page).fill("氣候資料");
-  await page.getByRole("button", { name: "送出搜尋" }).click();
+  await submit(page, "氣候資料");
 }
 
 function identity(request: Request) {
@@ -92,7 +97,7 @@ for (const outage of [
       return route.fulfill({ response });
     });
 
-    await submit(page);
+    await openAndSubmit(page);
     await expect(page.locator(".results")).toHaveCount(1, { timeout: 12_000 });
     await composerReady(page);
     await expect(activeAlert(page)).toHaveCount(0);
@@ -153,8 +158,7 @@ test("repeated gateway failures back off with jitter and stop within the recover
       },
     });
   });
-  await input(page).fill("氣候資料");
-  await page.getByRole("button", { name: "送出搜尋" }).click();
+  await submit(page, "氣候資料");
   await expect(page.locator(".turn-announcement")).toContainText(
     "正在重新連線",
   );
@@ -212,7 +216,7 @@ for (const reply of ["delivered", "lost again"] as const) {
       return route.fulfill({ response });
     });
 
-    await submit(page);
+    await openAndSubmit(page);
     try {
       await expect.poll(() => posts.length).toBe(2);
       await expect(page.locator(".turn-announcement")).toContainText(
@@ -257,7 +261,7 @@ test("a lost replay keeps checking the running attempt after the resend window",
     }
     await route.abort("connectionreset");
   });
-  await submit(page);
+  await openAndSubmit(page);
   await expect(page.locator(".results")).toHaveCount(1, { timeout: 17_000 });
   expect(posts).toEqual([posts[0], posts[0]]);
   expect(lookups.length).toBeGreaterThan(2);
@@ -293,7 +297,7 @@ test("a slow lookup after busy recovers the turn beyond the resend window", asyn
       : route.continue();
   });
 
-  await submit(page);
+  await openAndSubmit(page);
   await expect(page.locator(".turn-announcement")).toContainText(
     "正在重新連線",
   );
@@ -328,7 +332,7 @@ test("a rejected protected attempt does not fall back to an unprotected POST", a
       json: { error: { code: "invalid_request" } },
     });
   });
-  await submit(page);
+  await openAndSubmit(page);
   await expect(activeAlert(page)).toBeVisible();
   expect(attempts).toEqual([expect.stringMatching(/^v2:/)]);
 });
@@ -356,7 +360,7 @@ test("attempt capacity allows one manual submission at a time", async ({
         })
       : route.continue();
   });
-  await submit(page);
+  await openAndSubmit(page);
   const retry = page.getByRole("button", { name: "重試這次搜尋" });
   await expect(retry).toBeEnabled();
   expect(singlePosts).toHaveLength(1);
@@ -370,7 +374,7 @@ test("attempt capacity allows one manual submission at a time", async ({
 test("a confirmed upstream failure preserves the current search and manual retry", async ({
   page,
 }) => {
-  await submit(page);
+  await openAndSubmit(page);
   await expect(page.locator(".results")).toHaveCount(1);
 
   const attempts: { token?: string; body: unknown }[] = [];
@@ -396,8 +400,7 @@ test("a confirmed upstream failure preserves the current search and manual retry
       : route.continue();
   });
 
-  await input(page).fill("只要 CSV");
-  await page.getByRole("button", { name: "送出搜尋" }).click();
+  await submit(page, "只要 CSV");
   await input(page).fill("限 2024 年");
   gate.resolve();
   const retry = page.getByRole("button", { name: "重試這次搜尋" });
@@ -460,7 +463,7 @@ test("tabs spread their first reconnect lookup with jitter", async ({
           expect(waits[index]).toEqual([index === 0 ? 500 : 600]);
         await route.continue();
       });
-      await submit(tab);
+      await openAndSubmit(tab);
       await expect(tab.locator(".results")).toHaveCount(1);
       expect(posts).toBe(2);
     }),
@@ -488,7 +491,7 @@ test("a stalled first lookup times out without authorizing another POST", async 
     posts++;
     return route.fulfill({ status: 503 });
   });
-  await submit(page);
+  await openAndSubmit(page);
   try {
     await expect(page.locator(".turn-announcement")).toContainText(
       "正在重新連線",
@@ -516,10 +519,7 @@ for (const code of [
 ]) {
   test(`does not replay a turn after 503 for ${code}`, async ({ page }) => {
     const exchanges: string[] = [];
-    if (code === "anonymous")
-      await page.route("**/api/access", (route) =>
-        route.fulfill({ json: anonymousAccess }),
-      );
+    if (code === "anonymous") await serveAccess(page, anonymousAccess);
     await page.route("**/api/session", (route) => {
       if (route.request().method() !== "GET") return route.continue();
       exchanges.push("GET");
@@ -534,7 +534,7 @@ for (const code of [
         json: { error: { code: code === "anonymous" ? "unavailable" : code } },
       });
     });
-    await submit(page);
+    await openAndSubmit(page);
     await expect(activeAlert(page)).toBeVisible();
     await expect(page.getByRole("status")).toHaveCount(0);
     expect(exchanges).toEqual(["POST"]);
@@ -550,9 +550,7 @@ async function searchAsGuest(
   }: Record<"reply" | "lookup", (route: Route) => Promise<void>>,
 ) {
   const exchanges: string[] = [];
-  await page.route("**/api/access", (route) =>
-    route.fulfill({ json: anonymousAccess }),
-  );
+  await serveAccess(page, anonymousAccess);
   await page.route("**/api/session", (route) => {
     if (route.request().method() !== "GET") return route.continue();
     exchanges.push(`GET ${identity(route.request()).attempt}`);
@@ -563,7 +561,7 @@ async function searchAsGuest(
     exchanges.push(`POST ${attempt}`);
     return reply(route);
   });
-  await submit(page);
+  await openAndSubmit(page);
   return exchanges;
 }
 
@@ -841,11 +839,7 @@ test("a guest sends a search that never arrived again by hand", async ({
 
 test("a guest whose search has ended keeps the question", async ({ page }) => {
   await searchAsGuest(page, {
-    reply: (route) =>
-      route.fulfill({
-        status: 410,
-        json: { error: { code: "session_expired" } },
-      }),
+    reply: (route) => route.fulfill(expiredSession),
     lookup: (route) => route.continue(),
   });
   await expect(activeAlert(page)).toContainText("請開始新搜尋");

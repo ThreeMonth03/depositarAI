@@ -6,6 +6,7 @@ import type { SiteNotice } from "../src/api/endpoints";
 import { anonymousAccess } from "./access-fixture";
 import { composerReady } from "./ask";
 import { fixture, reply, search } from "./english-fixture";
+import { sendAccess, serveAccess } from "./fixture-replies";
 
 const notice: SiteNotice = {
   start: "2030-01-15T13:00:00Z",
@@ -89,11 +90,9 @@ for (const [locale, labels] of Object.entries({
           await page.clock.setFixedTime(now);
           let showNotice = false;
           await page.route("**/api/access", (route) =>
-            route.fulfill({
-              json: {
-                ...anonymousAccess,
-                site_notice: showNotice ? labels.notice : undefined,
-              },
+            sendAccess(route, {
+              ...anonymousAccess,
+              site_notice: showNotice ? labels.notice : undefined,
             }),
           );
           const banner = page.getByRole("complementary", {
@@ -201,11 +200,7 @@ test.describe("results with a notice", () => {
     await page.emulateMedia({ colorScheme: "dark" });
     await page.clock.setFixedTime(now);
     await fixture(page, (route) => reply(route));
-    await page.route("**/api/access", (route) =>
-      route.fulfill({
-        json: { ...anonymousAccess, site_notice: englishNotice },
-      }),
-    );
+    await serveAccess(page, { ...anonymousAccess, site_notice: englishNotice });
     await loadHome(page);
     await search(page);
     const banner = page.getByRole("complementary", {
@@ -235,7 +230,7 @@ test("dismissal survives reload only in the same tab and for the same notice", a
   };
   let current = future;
   await context.route("**/api/access", (route) =>
-    route.fulfill({ json: { ...anonymousAccess, site_notice: current } }),
+    sendAccess(route, { ...anonymousAccess, site_notice: current }),
   );
   await page.goto("/");
   const banner = page.getByRole("complementary", { name: "網站公告" });
@@ -261,9 +256,7 @@ test("dismissal survives reload only in the same tab and for the same notice", a
 
 test("expiry removes the banner from an open search page", async ({ page }) => {
   await page.clock.install({ time: now });
-  await page.route("**/api/access", (route) =>
-    route.fulfill({ json: { ...anonymousAccess, site_notice: notice } }),
-  );
+  await serveAccess(page, { ...anonymousAccess, site_notice: notice });
   await page.goto("/");
   const banner = page.getByRole("complementary", { name: "網站公告" });
   await expect(banner).toBeVisible();

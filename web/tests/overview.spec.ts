@@ -9,9 +9,9 @@ import {
   pauseClock,
   privateAccess,
 } from "./access-fixture";
-import { ask, newSearch } from "./ask";
+import { ask, newSearch, submit, submitWithEnter } from "./ask";
 import { fixture, reply, results, search } from "./english-fixture";
-import { sendOverview } from "./fixture-replies";
+import { sendOverview, serveAccess } from "./fixture-replies";
 import { observeRequests } from "./late-reply";
 
 // The CI fixture scores the first two "颱風路徑" results as relevant and returns
@@ -169,10 +169,7 @@ test("sends the interface locale and renders the English overview", async ({
   const sent = page.waitForRequest(
     (request) => new URL(request.url()).pathname === "/api/overview",
   );
-  await page
-    .getByRole("textbox", { name: "Search or ask a follow-up" })
-    .fill("颱風路徑");
-  await page.getByRole("button", { name: "Search", exact: true }).click();
+  await submit(page, "颱風路徑");
   expect((await sent).postDataJSON()).toEqual({ version: 1, locale: "en" });
   const panel = page.getByRole("region", { name: "AI summary" });
   await expect(panel).toContainText(
@@ -512,9 +509,7 @@ for (const access of [privateAccess, anonymousAccess])
     page,
   }) => {
     let calls = 0;
-    await page.route("**/api/access", (route) =>
-      route.fulfill({ json: access }),
-    );
+    await serveAccess(page, access);
     await page.route("**/api/overview", (route) =>
       ++calls > 1 ? route.fulfill({ json: summaryReply }) : busyOverview(route),
     );
@@ -730,19 +725,14 @@ test("a public overview that stays busy can be retried by hand", async ({
   page,
 }) => {
   let calls = 0;
-  await page.route("**/api/access", (route) =>
-    route.fulfill({ json: anonymousAccess }),
-  );
+  await serveAccess(page, anonymousAccess);
   await page.route("**/api/overview", (route) =>
     ++calls > 4 ? route.continue() : busyOverview(route),
   );
   await pauseClock(page);
   const requests = await observeRequests(page, "POST", "/api/overview");
   await page.goto("/?lang=en");
-  await page
-    .getByRole("textbox", { name: "Search or ask a follow-up" })
-    .fill("颱風路徑");
-  await page.getByRole("button", { name: "Search", exact: true }).click();
+  await submit(page, "颱風路徑");
   const panel = page.getByRole("region", { name: "AI summary" });
   for (let sent = 1; sent <= 3; sent++) {
     await requests.finished(sent);
@@ -823,8 +813,7 @@ for (const [locale, { path, panel, expand, texts }] of Object.entries(
         });
       });
       await page.goto(path);
-      await page.getByRole("textbox").first().fill("颱風路徑");
-      await page.keyboard.press("Enter");
+      await submitWithEnter(page, "颱風路徑");
       const region = page.getByRole("region", { name: panel });
       await expect(region.locator(".overview-status")).toBeVisible();
       const waiting = await region.boundingBox();
@@ -886,8 +875,7 @@ for (const [path, panel, text] of [
         });
       });
       await page.goto(path);
-      await page.getByRole("textbox").first().fill("颱風路徑");
-      await page.keyboard.press("Enter");
+      await submitWithEnter(page, "颱風路徑");
       const region = page.getByRole("region", { name: panel });
       const status = region.locator(".overview-status");
       await expect(status).toBeVisible();

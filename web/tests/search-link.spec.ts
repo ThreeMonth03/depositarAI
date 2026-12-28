@@ -8,6 +8,7 @@ import { questionForSearch } from "../src/search/question-texts";
 import { anonymousAccess, privateAccess } from "./access-fixture";
 import { ask, composerReady, searchEnded, submitWithEnter } from "./ask";
 import { conditions, fixture, reply, results } from "./english-fixture";
+import { sendAccess } from "./fixture-replies";
 
 test("a shared question stays in the fragment and leaves the language", () => {
   const origin = "https://example.test";
@@ -86,11 +87,6 @@ type Language = keyof typeof texts;
 const box = (page: Page, language: Language = "zh-TW") =>
   page.getByRole("textbox", { name: texts[language].input });
 
-async function search(page: Page, language: Language, question: string) {
-  await box(page, language).fill(question);
-  await submitWithEnter(page);
-}
-
 const linkTo = (question: string) =>
   `/#${new URLSearchParams({ q: question }).toString()}`;
 
@@ -105,8 +101,7 @@ async function openElsewhere(
   const searches: string[] = [];
   await page.route("**/api/**", (route) => {
     const { pathname } = new URL(route.request().url());
-    if (pathname === "/api/access")
-      return route.fulfill({ json: privateAccess });
+    if (pathname === "/api/access") return sendAccess(route, privateAccess);
     searches.push(pathname);
     return route.abort();
   });
@@ -130,10 +125,10 @@ for (const language of ["zh-TW", "en"] as const)
       await page.setViewportSize(viewport);
       await fixture(page, (route) => reply(route));
       await page.goto(`/?lang=${language}`);
-      await search(page, language, question);
+      await submitWithEnter(page, question);
       await expect(page.locator(".results")).toHaveCount(1);
       await searchEnded(page, 1);
-      await search(page, language, "CSV");
+      await submitWithEnter(page, "CSV");
       await expect(page.locator(".message.user")).toHaveCount(2);
       const button = page.getByRole("button", { name: copy, exact: true });
       await expect(button).toHaveCount(1);
@@ -186,10 +181,10 @@ for (const language of ["en", "zh-TW"] as const)
       return reply(route, result);
     });
     await page.goto(`/?lang=${language}`);
-    await search(page, language, question);
+    await submitWithEnter(page, question);
     await expect(page.locator(".results")).toHaveCount(1);
     await searchEnded(page, 1);
-    await search(page, language, "2022");
+    await submitWithEnter(page, "2022");
     await expect(page.locator(".message.assistant")).toHaveCount(2);
     await box(page, language).fill("Unsent");
     await page.getByRole("button", { name: current }).click();
@@ -222,7 +217,7 @@ test("the copy preview identifies the refused area", async ({ page }) => {
     return reply(route, result);
   });
   await page.goto("/?lang=en");
-  await search(page, "en", "rain");
+  await submitWithEnter(page, "rain");
   await page.getByRole("button", { name: "Copy current search" }).click();
   await expect(page.locator(".copy-preview p").first()).toHaveText(
     "River water quality, 2020–2025, CSV",
@@ -254,7 +249,7 @@ test("a filter the question cannot carry is named before copying", async ({
     return reply(route, result);
   });
   await page.goto("/?lang=en");
-  await search(page, "en", "rain");
+  await submitWithEnter(page, "rain");
   await page.getByRole("button", { name: "Copy current search" }).click();
   await expect(page.locator(".copy-preview")).toContainText(
     /This question leaves out .*Example/,
@@ -271,7 +266,7 @@ test("the page shows the link if the browser refuses to copy it", async ({
   });
   await fixture(page, (route) => reply(route));
   await page.goto("/");
-  await search(page, "zh-TW", "河川水質");
+  await submitWithEnter(page, "河川水質");
   await page.getByRole("button", { name: "複製連結" }).click();
   const link = page.getByRole("textbox", { name: texts["zh-TW"].byHand });
   await expect(link).toBeFocused();
@@ -298,7 +293,7 @@ for (const way of ["by itself", "by hand"] as const)
     await page.route("**/api/**", (route) => {
       calls.push(new URL(route.request().url()).pathname);
       return route.request().headers().cookie?.includes("passed=yes")
-        ? route.fulfill({ json: anonymousAccess })
+        ? sendAccess(route, anonymousAccess)
         : route.fulfill({
             status: 403,
             json: {
@@ -380,7 +375,7 @@ test("a link that is opened in a tab with a search fills the box there", async (
 }) => {
   await fixture(page, (route) => reply(route));
   await page.goto("/?lang=zh-TW");
-  await search(page, "zh-TW", "河川水質");
+  await submitWithEnter(page, "河川水質");
   await expect(page.locator(".results")).toHaveCount(1);
   await page.evaluate((address) => {
     location.hash = address.slice(1);
@@ -450,7 +445,7 @@ test("a shared question opened during a turn stays editable after its reply", as
     return reply(route);
   });
   await page.goto("/?lang=en");
-  await search(page, "en", "Rivers");
+  await submitWithEnter(page, "Rivers");
   await expect(page.locator(".search-progress")).toBeVisible();
   const input = box(page, "en");
   await page.evaluate((address) => {

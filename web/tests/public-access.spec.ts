@@ -12,6 +12,7 @@ import {
 } from "./access-fixture";
 import { composerReady, newSearch, searchEnded } from "./ask";
 import { advance, fixture, reply } from "./english-fixture";
+import { sendAccess } from "./fixture-replies";
 
 for (const change of ["none", "link", "new text", "composition"]) {
   test(`held Enter during access checking with ${change}`, async ({ page }) => {
@@ -66,7 +67,7 @@ test("typing during the access check waits for an explicit submission", async ({
     calls.push(path);
     if (path === "/api/access") {
       await gate.promise;
-      return route.fulfill({ json: anonymousAccess });
+      return sendAccess(route, anonymousAccess);
     }
     return route.fulfill({
       json: path === "/api/session" ? newSession : rejectedReply,
@@ -117,7 +118,7 @@ for (const edited of [false, true]) {
       const path = new URL(route.request().url()).pathname;
       if (path === "/api/access") {
         await gate.promise;
-        return route.fulfill({ json: anonymousAccess });
+        return sendAccess(route, anonymousAccess);
       }
       if (path === "/api/session") return route.fulfill({ json: newSession });
       queries.push(route.request().postDataJSON().query);
@@ -149,7 +150,7 @@ for (const edited of [false, true]) {
       const recheck = Promise.withResolvers<void>();
       await page.route("**/api/access", async (route) => {
         await recheck.promise;
-        return route.fulfill({ json: anonymousAccess });
+        return sendAccess(route, anonymousAccess);
       });
       await page.evaluate(() => {
         window.dispatchEvent(
@@ -178,7 +179,7 @@ for (const initial of ["", " ", "水".repeat(513), "河川"])
     const gate = Promise.withResolvers<void>();
     await page.route("**/api/access", async (route) => {
       await gate.promise;
-      return route.fulfill({ json: anonymousAccess });
+      return sendAccess(route, anonymousAccess);
     });
     const calls: string[] = [];
     await page.route("**/api/session", (route) => {
@@ -212,7 +213,7 @@ test("a failed check announces the unsent question and retries once", async ({
   const gate = Promise.withResolvers<void>();
   let checks = 0;
   await page.route("**/api/access", async (route) => {
-    if (++checks > 1) return route.fulfill({ json: anonymousAccess });
+    if (++checks > 1) return sendAccess(route, anonymousAccess);
     await gate.promise;
     return route.abort();
   });
@@ -320,7 +321,7 @@ for (const access of [privateAccess, anonymousAccess]) {
     const versions: (string | undefined)[] = [];
     await page.route("**/api/access", (route) => {
       versions.push(route.request().headers()["x-depositar-access-version"]);
-      return route.fulfill({ json: access });
+      return sendAccess(route, access);
     });
     await page.goto("/");
     await composerReady(page);
@@ -377,7 +378,7 @@ for (const [code, message] of [
       const path = new URL(route.request().url()).pathname;
       calls.push(path);
       return path === "/api/access"
-        ? route.fulfill({ json: anonymousAccess })
+        ? sendAccess(route, anonymousAccess)
         : route.fulfill({ status: 429, json: { error: { code } } });
     });
     await page.goto("/");
@@ -396,7 +397,7 @@ test("access failure keeps a draft until the visitor checks again", async ({
     checks++;
     return checks === 1
       ? route.fulfill({ status: 503, json: { error: { code: "unavailable" } } })
-      : route.fulfill({ json: privateAccess });
+      : sendAccess(route, privateAccess);
   });
   await page.goto("/");
   await expect(activeAlert(page)).toContainText("暫時無法確認使用狀態");
@@ -423,7 +424,7 @@ test("maintenance on access offers a manual recheck before enabling search", asy
           headers: { "Retry-After": "60" },
           json: { error: { code: "public_entry_maintenance" } },
         })
-      : route.fulfill({ json: anonymousAccess });
+      : sendAccess(route, anonymousAccess);
   });
   await page.goto("/");
   const notice = page.locator(".state-notice");
@@ -444,10 +445,7 @@ test("a guest can retry invalid input and unavailable service with the same sess
   await page.route("**/api/**", (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
-    if (path === "/api/access")
-      return route.fulfill({
-        json: anonymousAccess,
-      });
+    if (path === "/api/access") return sendAccess(route, anonymousAccess);
     if (path === "/api/session") {
       expect(request.method()).toBe("POST");
       sessions++;
@@ -512,7 +510,7 @@ test("maintenance during a turn allows retry with the existing session and versi
   const turns: number[] = [];
   await page.route("**/api/**", (route) => {
     const path = new URL(route.request().url()).pathname;
-    if (path === "/api/access") return route.fulfill({ json: anonymousAccess });
+    if (path === "/api/access") return sendAccess(route, anonymousAccess);
     if (path === "/api/session") {
       sessions++;
       return route.fulfill({ json: newSession });
@@ -575,8 +573,7 @@ test.describe("office edge maintenance", () => {
         const turns: { query: string; version: number }[] = [];
         await page.route("**/api/**", (route) => {
           const path = new URL(route.request().url()).pathname;
-          if (path === "/api/access")
-            return route.fulfill({ json: anonymousAccess });
+          if (path === "/api/access") return sendAccess(route, anonymousAccess);
           if (path === "/api/session") {
             sessions++;
             return route.fulfill({ json: newSession });
@@ -627,8 +624,7 @@ test.describe("office edge maintenance", () => {
     let turns = 0;
     await page.route("**/api/**", (route) => {
       const path = new URL(route.request().url()).pathname;
-      if (path === "/api/access")
-        return route.fulfill({ json: anonymousAccess });
+      if (path === "/api/access") return sendAccess(route, anonymousAccess);
       if (path === "/api/session") {
         if (route.request().method() === "GET")
           return route.fulfill(expiredSession);
@@ -664,10 +660,7 @@ test("an interrupted turn requires a new search before another model request", a
   await page.route("**/api/**", (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
-    if (path === "/api/access")
-      return route.fulfill({
-        json: privateAccess,
-      });
+    if (path === "/api/access") return sendAccess(route, privateAccess);
     if (path === "/api/session") {
       if (request.method() === "POST") sessions++;
       else if (request.method() === "GET")
@@ -790,8 +783,7 @@ for (const [code, message] of [
     await page.route("**/api/**", (route) => {
       const request = route.request();
       const path = new URL(request.url()).pathname;
-      if (path === "/api/access")
-        return route.fulfill({ json: anonymousAccess });
+      if (path === "/api/access") return sendAccess(route, anonymousAccess);
       if (path === "/api/session") {
         sessions++;
         return route.fulfill({ json: newSession });
@@ -888,10 +880,7 @@ test("identity changes discard the old conversation and use a fresh session", as
       token: request.headers().authorization,
     });
     return turns.length === 2
-      ? route.fulfill({
-          status: 410,
-          json: { error: { code: "session_expired" } },
-        })
+      ? route.fulfill(expiredSession)
       : route.fulfill({ json: searchReply });
   });
   await page.goto("/");
@@ -930,7 +919,7 @@ test("a quota refusal uses only Retry-After", async ({ page }) => {
   let sessions = 0;
   await page.route("**/api/**", (route) => {
     const path = new URL(route.request().url()).pathname;
-    if (path === "/api/access") return route.fulfill({ json: anonymousAccess });
+    if (path === "/api/access") return sendAccess(route, anonymousAccess);
     sessions++;
     return route.fulfill({
       status: 429,
@@ -954,7 +943,7 @@ test("an old gateway without Retry-After gives a short wait", async ({
 }) => {
   await page.route("**/api/**", (route) => {
     if (new URL(route.request().url()).pathname === "/api/access")
-      return route.fulfill({ json: anonymousAccess });
+      return sendAccess(route, anonymousAccess);
     return route.fulfill({
       status: 429,
       headers: { "X-Global-RateLimit-Reset": "600" },

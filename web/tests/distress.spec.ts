@@ -8,7 +8,7 @@ import type { SearchMessage } from "../src/search/messages";
 import { renderNotice } from "../src/search/notices";
 import { searchNeedsHelp } from "../src/search/turn-views";
 import { activeAlert } from "./access-fixture";
-import { ask, askForError } from "./ask";
+import { ask, askForError, submit } from "./ask";
 import { results as sampleResults } from "./english-fixture";
 
 const languages = {
@@ -84,8 +84,7 @@ test("a stopped distress reply still gives help and the original choice", async 
     },
     { times: 1 },
   );
-  await page.getByRole("textbox").fill("求助測試");
-  await page.getByRole("button", { name: "送出搜尋" }).click();
+  await submit(page, "求助測試");
   await ready.promise;
   await page.getByRole("button", { name: "停止等待" }).click();
   release.resolve();

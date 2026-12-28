@@ -18,6 +18,7 @@ import { gap } from "../src/result-conditions";
 import { resultSections } from "../src/search/result-sections";
 import { privateAccess } from "./access-fixture";
 import { ask, submitWithEnter } from "./ask";
+import { sendAccess } from "./fixture-replies";
 
 type Search = NonNullable<TurnResult["search"]>;
 // reply overrides the turn result around the search, e.g. its status.
@@ -29,7 +30,7 @@ async function mockTurns(page: Page, turns: Record<string, Turn>) {
   await page.route("**/api/**", (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
-    if (path === "/api/access") return route.fulfill({ json: privateAccess });
+    if (path === "/api/access") return sendAccess(route, privateAccess);
     if (path === "/api/session")
       return route.fulfill({
         json: {
@@ -338,11 +339,7 @@ for (const locale of ["zh-TW", "en"] as const)
         });
         await page.goto(`/?lang=${locale}`);
         await expect(page.locator("html")).toHaveAttribute("lang", locale);
-        const input = page.getByRole("textbox", {
-          name: en ? "Search or ask a follow-up" : "搜尋或追問",
-        });
-        await input.fill(query);
-        await submitWithEnter(page);
+        await submitWithEnter(page, query);
         const results = latest(page);
         const capture = async (state: string) => {
           await page.evaluate(() => document.fonts.ready.then(() => undefined));

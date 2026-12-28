@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 
 import { reportInteraction } from "../src/api/endpoints";
 import { privateAccess } from "./access-fixture";
-import { composerReady } from "./ask";
+import { composerReady, submit } from "./ask";
 import {
   fixture,
   reply,
@@ -11,6 +11,7 @@ import {
   sampleCards,
   search,
 } from "./english-fixture";
+import { serveAccess } from "./fixture-replies";
 
 test("feedback waits for the site's decision on the proof", async () => {
   const original = globalThis.fetch;
@@ -36,8 +37,7 @@ test("feedback waits for the site's decision on the proof", async () => {
 
 async function ask(page: Page, query: string) {
   const turn = page.waitForResponse("**/api/turn");
-  await page.getByRole("textbox", { name: "搜尋或追問" }).fill(query);
-  await page.getByRole("button", { name: "送出搜尋" }).click();
+  await submit(page, query);
   return (await turn).json();
 }
 
@@ -302,22 +302,18 @@ test("a missing dataset draft includes the version alone", async ({ page }) => {
   await fixture(page, (route) =>
     reply(route, results({ cards: [], relevant_count: 0, data_version })),
   );
-  await page.route("**/api/access", (route) =>
-    route.fulfill({
-      json: {
-        ...privateAccess,
-        trace_policy: {
-          available: false,
-          consent_version: "search-trace-v3",
-          retention_days: 3,
-          operator: {
-            name: "Library",
-            email: ["help", "example.test"].join("@"),
-          },
-        },
+  await serveAccess(page, {
+    ...privateAccess,
+    trace_policy: {
+      available: false,
+      consent_version: "search-trace-v3",
+      retention_days: 3,
+      operator: {
+        name: "Library",
+        email: ["help", "example.test"].join("@"),
       },
-    }),
-  );
+    },
+  });
   await page.goto("/?lang=en");
   await search(page, "private words & body=secret");
   const link = page.locator(".results").getByRole("link", {

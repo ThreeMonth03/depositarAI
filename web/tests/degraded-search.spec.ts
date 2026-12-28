@@ -1,15 +1,9 @@
-import type { APIRequestContext, Page } from "@playwright/test";
+import type { APIRequestContext } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import { activeAlert } from "./access-fixture";
-import { ask, earlierSearch } from "./ask";
+import { ask, earlierSearch, submit } from "./ask";
 import { advance, search } from "./english-fixture";
-
-async function submit(page: Page, query: string) {
-  const composer = page.getByRole("textbox", { name: "搜尋或追問" });
-  await composer.fill(query);
-  await page.getByRole("button", { name: "送出搜尋" }).click();
-}
 
 /** Keep the slot until the competing turn has received its reply. */
 async function withHeldSlot<T>(

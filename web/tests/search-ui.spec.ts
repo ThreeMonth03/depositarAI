@@ -7,7 +7,15 @@ import { expect, test } from "@playwright/test";
 import type { Overview, Reply } from "../src/api/endpoints";
 import { citationStart } from "../src/graphemes";
 import { activeAlert, privateAccess } from "./access-fixture";
-import { composerReady, newSearch, searchEnded } from "./ask";
+import {
+  composerReady,
+  newSearch,
+  searchEnded,
+  submit,
+  submitWithEnter,
+} from "./ask";
+import { contrast } from "./color-contrast";
+import { serveAccess } from "./fixture-replies";
 
 const viewports = {
   desktop: { width: 1440, height: 900 },
@@ -97,9 +105,7 @@ async function previewFixture(
   page: Page,
   { hold }: { hold?: Promise<void> } = {},
 ) {
-  await page.route("**/api/access", (route) =>
-    route.fulfill({ json: privateAccess }),
-  );
+  await serveAccess(page);
   await page.route("**/api/turn", async (route) => {
     const { query } = route.request().postDataJSON();
     if (query === "找空氣品質資料") {
@@ -145,7 +151,7 @@ test("a citation can wrap on a narrow screen without Intl.Segmenter", async ({
   const text = "觀測資料".repeat(20) + "𠮷";
   await citationFixture(page, [{ text, sources: [1] }]);
   await page.goto("/");
-  await search(page, "颱風路徑");
+  await submit(page, "颱風路徑");
   const summary = overview(page).locator(".overview-text");
   await expect(summary.locator(".overview-citation-tail")).toHaveText("𠮷1");
   expect(await summary.evaluate((p) => p.scrollWidth <= p.clientWidth)).toBe(
@@ -160,15 +166,10 @@ test("the citation stays with the whole last character and punctuation", async (
   await previewFixture(page);
   await citationFixture(page, [{ text: "觀測員" + ending, sources: [1] }]);
   await page.goto("/");
-  await search(page, "颱風路徑");
+  await submit(page, "颱風路徑");
   const tail = overview(page).locator(".overview-citation-tail");
   await expect(tail).toHaveText(ending + "1");
 });
-
-async function search(page: Page, query: string) {
-  await textbox(page).fill(query);
-  await page.getByRole("button", { name: "送出搜尋" }).click();
-}
 
 async function capture(page: Page, prefix: string, state: string) {
   await page.evaluate(async () => {
@@ -205,7 +206,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
     );
     await previewFixture(page);
     await page.goto("/");
-    await search(page, descriptionQuery);
+    await submit(page, descriptionQuery);
     await expect(page.locator(".result-total")).toContainText("2 筆較相關");
     await page
       .getByRole("button", { name: "查看其他 3 筆可能相關的結果" })
@@ -235,7 +236,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
     await page.setViewportSize(viewport);
     await page.clock.install();
     await page.goto("/");
-    await search(page, "颱風路徑");
+    await submit(page, "颱風路徑");
     await page
       .getByRole("button", { name: "查看其他 3 筆可能相關的結果" })
       .click();
@@ -365,20 +366,6 @@ async function verifyColorContrast(page: Page) {
     ),
   ).toEqual([]);
   expect(passes.map(({ id }) => id)).toContain("color-contrast");
-}
-
-function luminance(color: string) {
-  const [red, green, blue] = color.match(/\d+/g)!.map((channel) => {
-    const srgb = Number(channel) / 255;
-    return srgb <= 0.04045 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
-  });
-  return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
-}
-
-function contrast(first: string, second: string) {
-  const a = luminance(first);
-  const b = luminance(second);
-  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
 }
 
 async function verifyDescriptionContrast(button: Locator, background: string) {
@@ -592,19 +579,15 @@ async function verifyHeader(page: Page, hasConversation = false) {
 }
 
 async function captureHeaderPanel(page: Page, prefix: string, width: number) {
-  await page.route("**/api/access", (route) =>
-    route.fulfill({
-      json: {
-        ...privateAccess,
-        trace_policy: {
-          available: true,
-          consent_version: "search-trace-v3",
-          consent_versions: ["search-trace-v3", "search-trace-v4"],
-          retention_days: 3,
-        },
-      },
-    }),
-  );
+  await serveAccess(page, {
+    ...privateAccess,
+    trace_policy: {
+      available: true,
+      consent_version: "search-trace-v3",
+      consent_versions: ["search-trace-v3", "search-trace-v4"],
+      retention_days: 3,
+    },
+  });
   await page.goto("/");
   const toggle = page.locator(".trace-choice > summary");
   const panel = page.locator(".header-panel");
@@ -710,8 +693,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
       await expect(trigger).toBeFocused();
       await expectUnmoved(composer, home);
 
-      await composer.getByRole("textbox").fill("颱風路徑");
-      await composer.getByRole("textbox").press("Enter");
+      await submitWithEnter(page, "颱風路徑");
       const results = page.locator(".results").last();
       await expect(results).toBeVisible();
       await expect(page.locator(".overview-text")).toBeVisible();
@@ -747,7 +729,7 @@ test("a search after an omitted condition and its retry request ten results", as
   });
   await page.goto("/");
   await expect(page.getByLabel("結果數")).toHaveCount(0);
-  await search(page, "附近的海岸侵蝕資料");
+  await submit(page, "附近的海岸侵蝕資料");
   await expect(page.locator(".results .result-notices")).toContainText(
     "未套用的條件：附近",
   );
@@ -755,7 +737,7 @@ test("a search after an omitted condition and its retry request ten results", as
 
   await expect(page.getByLabel("結果數")).toHaveCount(0);
   await verifyLayout(page, viewports.mobile.width);
-  await search(page, "颱風路徑");
+  await submit(page, "颱風路徑");
   const alert = page.locator(".state-notice");
   await expect(alert).toContainText("搜尋服務暫時無法使用，請稍後再試。");
   expect(turns).toEqual([
@@ -788,7 +770,7 @@ test("transient search failure can be retried into keyword results", async ({
     await route.fulfill({ response, json: reply });
   });
   await page.goto("/");
-  await search(page, "颱風路徑");
+  await submit(page, "颱風路徑");
   const alert = page.locator(".state-notice");
   await expect(alert).toContainText("暫時無法完成搜尋");
   await alert.getByRole("button", { name: "重試這次搜尋" }).click();
@@ -809,7 +791,7 @@ test("a whitespace-only dataset title has a visible, named link", async ({
     await route.fulfill({ response, json: reply });
   });
   await page.goto("/");
-  await search(page, "颱風路徑");
+  await submit(page, "颱風路徑");
   const card = page.locator(".result-card").first();
   await expect(card).toBeVisible();
   const { violations } = await new AxeBuilder({ page })
@@ -848,7 +830,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
         await route.continue();
       });
       await page.goto("/");
-      await search(page, "颱風路徑");
+      await submit(page, "颱風路徑");
       try {
         await expect(page.locator(".turn-announcement")).toContainText(
           "連線中斷，正在重新連線…",
@@ -900,7 +882,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
       const request = page.waitForRequest(
         (item) => item.url().endsWith("/api/turn") && item.method() === "POST",
       );
-      await search(page, "颱風路徑");
+      await submit(page, "颱風路徑");
       try {
         expect((await request).postDataJSON().top_k).toBe(10);
         await expect(page.locator(".search-progress")).toContainText(
@@ -992,11 +974,11 @@ for (const [device, viewport] of Object.entries(viewports)) {
       await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
       await previewFixture(page);
       await page.goto("/");
-      await search(page, "颱風路徑");
+      await submit(page, "颱風路徑");
       await expect(page.getByRole("heading", { name: title })).toBeVisible();
       const prefix = `${device}-${scheme}`;
 
-      await search(page, "只要附近的資料");
+      await submit(page, "只要附近的資料");
       await expect(
         page.locator(".results .result-notices").last(),
       ).toContainText("未套用的條件：附近");
@@ -1010,7 +992,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
       const nextRequest = page.waitForRequest(
         (item) => item.url().endsWith("/api/turn") && item.method() === "POST",
       );
-      await search(page, "找空氣品質資料");
+      await submit(page, "找空氣品質資料");
       expect((await nextRequest).postDataJSON().top_k).toBe(10);
       await expect(activeAlert(page)).toContainText(
         "搜尋服務暫時無法使用，請稍後再試。",
@@ -1080,7 +1062,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
       await page.setViewportSize(viewport);
       await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
       await page.goto("/");
-      await search(page, "氣候觀測樣本");
+      await submit(page, "氣候觀測樣本");
       const more = page.getByRole("button", { name: "載入更多結果" });
       await expect(more).toBeVisible();
       await verifyLayout(page, viewport.width);
@@ -1115,7 +1097,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
       await previewFixture(page);
       await citationFixture(page);
       await page.goto("/");
-      await search(page, descriptionQuery);
+      await submit(page, descriptionQuery);
 
       const heading = page.getByRole("heading", { name: descriptionTitle });
       const card = page.getByRole("article").filter({ has: heading });
@@ -1194,7 +1176,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
       await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
       await previewFixture(page);
       await page.goto("/");
-      await search(page, detailsQuery);
+      await submit(page, detailsQuery);
       const results = page.locator(".results").last();
       await expect(overview(page).getByRole("link")).toHaveText(["1", "2"]);
       await expect(results.locator(".result-total")).toContainText(
@@ -1285,7 +1267,7 @@ test("the browser keeps its token through an interrupted turn and recovery", asy
   await page.goto("/");
   const opened = page.waitForResponse("**/api/session");
   const initialTurn = page.waitForResponse("**/api/turn");
-  await search(page, "排序逾時測試");
+  await submit(page, "排序逾時測試");
   const { token } = await (await opened).json();
   expect(token).toBeTruthy();
   const first = await (await initialTurn).json();
@@ -1293,7 +1275,7 @@ test("the browser keeps its token through an interrupted turn and recovery", asy
   await expectGeneralOrder(page);
 
   const followup = page.waitForResponse("**/api/turn");
-  await search(page, "只要 CSV");
+  await submit(page, "只要 CSV");
   const turn = await followup;
   expect(turn.request().headers().authorization).toBe("Bearer " + token);
   expect(turn.request().postDataJSON().version).toBe(1);
@@ -1312,7 +1294,7 @@ test("the browser keeps its token through an interrupted turn and recovery", asy
       response.url().endsWith("/api/session") &&
       response.request().method() === "GET",
   );
-  await search(page, "改為 2024 年");
+  await submit(page, "改為 2024 年");
   const recovered = await recovery;
   // The lookup carries the version and ID of the interrupted submission.
   expect(attempt?.split(":")).toEqual([
@@ -1331,7 +1313,7 @@ test("the browser keeps its token through an interrupted turn and recovery", asy
 
   await page.unroute("**/api/turn");
   const rollback = page.waitForResponse("**/api/turn");
-  await search(page, "取消時間");
+  await submit(page, "取消時間");
   const restored = await rollback;
   expect(restored.status()).toBe(200);
   expect(restored.request().headers().authorization).toBe("Bearer " + token);

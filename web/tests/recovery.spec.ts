@@ -16,8 +16,10 @@ import {
   askForError,
   composerReady,
   newSearch,
+  submit,
   submitWithEnter,
 } from "./ask";
+import { sendAccess, serveAccess } from "./fixture-replies";
 import { observeLateReply } from "./late-reply";
 
 const session = {
@@ -68,9 +70,7 @@ for (const code of ["session_required", "unavailable"])
       calls.push(new URL(route.request().url()).pathname);
       return calls.length === 1
         ? route.fulfill({ status: 401, json: { error: { code } } })
-        : route.fulfill({
-            json: privateAccess,
-          });
+        : sendAccess(route, privateAccess);
     });
     await page.goto("/");
     await expect(activeAlert(page)).toContainText("暫時無法確認使用狀態");
@@ -119,8 +119,7 @@ test("invalid successful session replies never allocate a turn or arm an invalid
   ]) {
     changed = invalid;
     calls.length = 0;
-    await page.getByRole("textbox", { name: "搜尋或追問" }).fill("河川水質");
-    await page.getByRole("button", { name: "送出搜尋" }).click();
+    await submit(page, "河川水質");
     await expect(activeAlert(page)).toContainText("請開始新搜尋");
     await expect(
       page.getByRole("textbox", { name: "搜尋或追問" }),
@@ -255,10 +254,7 @@ test("malformed successful turns keep prior results and require an explicit new 
   await page.route("**/api/**", (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
-    if (path === "/api/access")
-      return route.fulfill({
-        json: privateAccess,
-      });
+    if (path === "/api/access") return sendAccess(route, privateAccess);
     if (path === "/api/session") {
       if (request.method() === "POST") sessions++;
       return route.fulfill({
@@ -283,8 +279,7 @@ test("malformed successful turns keep prior results and require an explicit new 
     turns.length = 0;
     await ask(page, "河川水質");
     await expect(page.locator(".result-card:visible")).toHaveCount(1);
-    await page.getByRole("textbox", { name: "搜尋或追問" }).fill("河川水質");
-    await page.getByRole("button", { name: "送出搜尋" }).click();
+    await submit(page, "河川水質");
     await expect(activeAlert(page)).toContainText("請開始新搜尋");
     await expect(page.locator(".result-card:visible")).toHaveCount(1);
     await expect(
@@ -314,7 +309,7 @@ test("text that was typed stays in the box when the website ends the search", as
   await page.route("**/api/**", async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
-    if (path === "/api/access") return route.fulfill({ json: privateAccess });
+    if (path === "/api/access") return sendAccess(route, privateAccess);
     if (path === "/api/session" && request.method() === "GET")
       return route.fulfill(expiredSession);
     if (path === "/api/session")
@@ -330,7 +325,7 @@ test("text that was typed stays in the box when the website ends the search", as
       return route.fulfill(
         queries.length === 2
           ? { status: 429, json: { error: { code: "quota_exceeded" } } }
-          : { status: 410, json: { error: { code: "session_expired" } } },
+          : expiredSession,
       );
     return route.fulfill({ json: { ...reply, version: version + 1 } });
   });
@@ -364,7 +359,7 @@ test("a question that the site refused stays when the search expires", async ({
   await page.route("**/api/**", async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
-    if (path === "/api/access") return route.fulfill({ json: privateAccess });
+    if (path === "/api/access") return sendAccess(route, privateAccess);
     if (path === "/api/session")
       return route.fulfill(
         request.method() === "GET" ? expiredSession : { json: session },
@@ -423,10 +418,8 @@ async function answerAsNewerSite(route: Route) {
 test("an open page reads the replies of a newer site", async ({ page }) => {
   await page.route("**/api/**", answerAsNewerSite);
   await page.goto("/");
-  const question = page.getByRole("textbox", { name: "搜尋或追問" });
   const cards = page.locator(".results").last().locator(".result-card");
-  await question.fill("氣候觀測樣本");
-  await question.press("Enter");
+  await submitWithEnter(page, "氣候觀測樣本");
   await expect(cards).toHaveCount(10);
   // It shows the text of a new notice, and names a condition without a reason.
   await expect(page.locator(".condition-caption")).toHaveText(
@@ -447,8 +440,7 @@ test("an open page reads the replies of a newer site", async ({ page }) => {
   await downloaded;
 
   await composerReady(page);
-  await question.fill("只要 CSV");
-  await question.press("Enter");
+  await submitWithEnter(page, "只要 CSV");
   const remove = page.getByRole("button", { name: "移除條件：CSV" });
   await remove.click();
   await expect(remove).toHaveCount(0);
@@ -474,9 +466,7 @@ test("a condition without a name isn't called unchanged", async ({ page }) => {
     await route.fulfill({ response, json: value });
   });
   await page.goto("/");
-  const question = page.getByRole("textbox", { name: "搜尋或追問" });
-  await question.fill("氣候觀測樣本");
-  await question.press("Enter");
+  await submitWithEnter(page, "氣候觀測樣本");
   await expect(page.locator(".result-card").first()).toBeVisible();
   await expect(page.locator(".condition-changes")).toHaveCount(0);
 });
@@ -487,7 +477,7 @@ test("a recovered reply with a new status field is still a full reply", async ({
   await page.route("**/api/**", (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
-    if (path === "/api/access") return route.fulfill({ json: privateAccess });
+    if (path === "/api/access") return sendAccess(route, privateAccess);
     if (path !== "/api/session") return route.abort("connectionreset");
     return route.fulfill({
       json:
@@ -497,8 +487,7 @@ test("a recovered reply with a new status field is still a full reply", async ({
     });
   });
   await page.goto("/");
-  await page.getByRole("textbox", { name: "搜尋或追問" }).fill("河川水質");
-  await page.getByRole("button", { name: "送出搜尋" }).click();
+  await submit(page, "河川水質");
   await expect(page.locator(".result-card")).toHaveCount(1);
   await expect(activeAlert(page)).toHaveCount(0);
 });
@@ -514,9 +503,7 @@ test("a long new field doesn't use up the budget of the filters", async ({
     await route.fulfill({ response, json: value });
   });
   await page.goto("/");
-  const question = page.getByRole("textbox", { name: "搜尋或追問" });
-  await question.fill("樣本觀測");
-  await question.press("Enter");
+  await submitWithEnter(page, "樣本觀測");
   const filters = page.locator(".results").last();
   for (const [index, field] of ["發布者", "語言"].entries()) {
     await filters.getByRole("button", { name: "更多", exact: true }).click();
@@ -552,9 +539,7 @@ test("New search clears the tab before DELETE or a late answer", async ({
   let deletes = 0;
   const deletion = Promise.withResolvers<void>();
   const processed = await observeLateReply(page, "POST", "/api/turn");
-  await page.route("**/api/access", (route) =>
-    route.fulfill({ json: privateAccess }),
-  );
+  await serveAccess(page);
   await page.route("**/api/session", async (route) => {
     if (route.request().method() === "POST")
       return route.fulfill({ json: session });
@@ -579,8 +564,7 @@ test("New search clears the tab before DELETE or a late answer", async ({
     const input = page.getByRole("textbox");
     await expect(input).toHaveAttribute("autocomplete", "off");
     const sent = page.waitForRequest("**/api/turn");
-    await input.fill("Private question");
-    await submitWithEnter(page);
+    await submitWithEnter(page, "Private question");
     await sent;
     await input.fill("Private draft");
     await page.evaluate(() => {
@@ -623,9 +607,7 @@ for (const code of ["rate_limited", "challenge_required"]) {
     const gate = Promise.withResolvers<void>();
     const busy = code === "rate_limited";
     const processed = await observeLateReply(page, "POST", "/api/session");
-    await page.route("**/api/access", (route) =>
-      route.fulfill({ json: privateAccess }),
-    );
+    await serveAccess(page);
     await page.route("**/api/session", async (route) => {
       if (!busy) await gate.promise;
       await route.fulfill({
@@ -637,8 +619,7 @@ for (const code of ["rate_limited", "challenge_required"]) {
     try {
       await page.goto("/?lang=en");
       const opening = page.waitForRequest("**/api/session");
-      await page.getByRole("textbox").fill("Rain");
-      await submitWithEnter(page);
+      await submitWithEnter(page, "Rain");
       await opening;
       if (busy) await expect(page.locator(".progress-hint")).toBeVisible();
       await newSearch(page, "en").click();
@@ -658,7 +639,7 @@ test("a changed visitor loses both pending texts on return", async ({
   const answer = Promise.withResolvers<void>();
   let changed = false;
   await page.route("**/api/access", (route) =>
-    route.fulfill({ json: changed ? anonymousAccess : privateAccess }),
+    sendAccess(route, changed ? anonymousAccess : privateAccess),
   );
   await page.route("**/api/session", (route) =>
     route.fulfill({ json: session }),
@@ -671,8 +652,7 @@ test("a changed visitor loses both pending texts on return", async ({
     await page.goto("/?lang=en");
     const input = page.getByRole("textbox");
     const sent = page.waitForRequest("**/api/turn");
-    await input.fill("Private question");
-    await submitWithEnter(page);
+    await submitWithEnter(page, "Private question");
     await sent;
     await input.fill("Private draft");
     changed = true;
@@ -692,9 +672,7 @@ test("a changed visitor loses both pending texts on return", async ({
 test("a failed reset replaces the retry offer for the previous turn", async ({
   page,
 }) => {
-  await page.route("**/api/access", (route) =>
-    route.fulfill({ json: privateAccess }),
-  );
+  await serveAccess(page);
   await page.route("**/api/session", (route) =>
     route.request().method() === "DELETE"
       ? route.fulfill({ status: 502 })
@@ -708,8 +686,7 @@ test("a failed reset replaces the retry offer for the previous turn", async ({
   );
   await page.goto("/");
   const input = page.getByRole("textbox", { name: "搜尋或追問" });
-  await input.fill("河川水質");
-  await submitWithEnter(page);
+  await submitWithEnter(page, "河川水質");
   const retry = page.getByRole("button", { name: "重試這次搜尋" });
   await expect(retry).toBeVisible();
   await newSearch(page).click();
@@ -726,9 +703,7 @@ test("a restored page can search before the old turn finishes", async ({
     release = resolve;
   });
   const processed = await observeLateReply(page, "POST", "/api/turn");
-  await page.route("**/api/access", (route) =>
-    route.fulfill({ json: privateAccess }),
-  );
+  await serveAccess(page);
   await page.route("**/api/session", (route) =>
     route.fulfill({ json: session }),
   );
@@ -740,8 +715,7 @@ test("a restored page can search before the old turn finishes", async ({
     await page.goto("/");
     const input = page.getByRole("textbox");
     const old = page.waitForRequest("**/api/turn");
-    await input.fill("舊問題");
-    await submitWithEnter(page);
+    await submitWithEnter(page, "舊問題");
     await old;
     await page.evaluate(() => {
       window.dispatchEvent(
@@ -750,8 +724,7 @@ test("a restored page can search before the old turn finishes", async ({
     });
     await expect(input).toBeEnabled();
     const next = page.waitForRequest("**/api/turn");
-    await input.fill("新問題");
-    await input.press("Enter");
+    await submitWithEnter(page, "新問題");
     expect((await next).postDataJSON().version).toBe(0);
     await expect(page.locator(".result-card")).toBeVisible();
     release();
@@ -779,8 +752,7 @@ test("a 204 without proof offers another read, never another POST", async ({
   });
   await page.goto("/");
   const box = page.getByRole("textbox", { name: "搜尋或追問" });
-  await box.fill("氣候資料");
-  await box.press("Enter");
+  await submitWithEnter(page, "氣候資料");
   await expect(activeAlert(page)).toContainText(
     "無法確認網站是否已回覆這個問題",
   );

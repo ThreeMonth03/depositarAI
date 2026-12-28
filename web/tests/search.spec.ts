@@ -2,12 +2,13 @@ import { expect, test } from "@playwright/test";
 
 import { shortQuery } from "../src/graphemes";
 import { questionStatus } from "../src/search/question-texts";
-import { activeAlert, pauseClock } from "./access-fixture";
+import { activeAlert, expiredSession, pauseClock } from "./access-fixture";
 import {
   ask,
   composerReady,
   newSearch,
   searchEnded,
+  submit,
   submitWithEnter,
 } from "./ask";
 import { advance, fixture, reply, search } from "./english-fixture";
@@ -530,8 +531,7 @@ test("waiting shows actual elapsed time, not fabricated stream stages", async ({
   });
   try {
     const sent = page.waitForRequest("**/api/turn");
-    await page.getByRole("textbox", { name: "搜尋或追問" }).fill("氣候");
-    await page.getByRole("button", { name: "送出搜尋" }).click();
+    await submit(page, "氣候");
     await sent;
     await expect(progress).toContainText("正在處理你的搜尋");
     await expect(live).toHaveText("正在處理你的搜尋");
@@ -742,15 +742,8 @@ test("expired session demands a new search, never silently loses conditions", as
   page,
 }) => {
   await page.goto("/");
-  await page.route("**/api/turn", (route) =>
-    route.fulfill({
-      status: 410,
-      contentType: "application/json",
-      body: '{"error":{"code":"session_expired"}}',
-    }),
-  );
-  await page.getByRole("textbox", { name: "搜尋或追問" }).fill("氣候");
-  await page.getByRole("button", { name: "送出搜尋" }).click();
+  await page.route("**/api/turn", (route) => route.fulfill(expiredSession));
+  await submit(page, "氣候");
   await expect(page.locator(".search-progress")).toHaveCount(0);
   await expect(activeAlert(page)).toContainText("請開始新搜尋");
   await expect(
