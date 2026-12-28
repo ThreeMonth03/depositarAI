@@ -5,6 +5,7 @@ import { expect, test } from "@playwright/test";
 import type { SiteNotice } from "../src/api/endpoints";
 import { anonymousAccess } from "./access-fixture";
 import { composerReady } from "./ask";
+import { paletteColor } from "./color-contrast";
 import { fixture, reply, search } from "./english-fixture";
 import { sendAccess, serveAccess } from "./fixture-replies";
 
@@ -114,7 +115,7 @@ for (const [locale, labels] of Object.entries({
           await expect(status).toContainText(/21:00.*22:00/);
           await expect(banner).toHaveCSS(
             "border-left-color",
-            colorScheme === "light" ? "rgb(20, 100, 72)" : "rgb(160, 223, 191)",
+            await paletteColor(page, "--accent"),
           );
           await expect(composer).toBeInViewport({ ratio: 1 });
           const withNotice = await homePositions(page);

@@ -15,6 +15,7 @@ from depositarai.api.shared.config import Settings
 from depositarai.api.shared.stages import current_trace
 from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.choices import CHOICES
+from depositarai.catalog.licences import card_licence
 from depositarai.catalog.query import normalize_query
 from depositarai.catalog.search_terms import (
     mentions_topic,
@@ -25,7 +26,7 @@ from depositarai.conditions.query import validate_conditions
 
 from . import index
 from .languages import alternate_queries
-from .metadata import card_coverage, card_licence
+from .metadata import card_coverage
 from .results import coverage_counties
 from .schemas import MAX_SUGGESTIONS, FilterExample, RetrievalText
 

@@ -347,6 +347,7 @@ class PublicEntryTests(unittest.TestCase):
             ("public-security", "/.well-known/security.txt", ["GET", "HEAD"]),
             ("public-social-preview", "/social-preview.png", ["GET", "HEAD"]),
             ("public-catalog-page", "/catalog", ["GET", "HEAD"]),
+            ("public-dataset", "/dataset/*", ["GET", "HEAD"]),
             (
                 "public-catalog-guide",
                 "/skills/ckan-catalog/SKILL.md",

@@ -56,7 +56,7 @@
   min-block-size: var(--space-6);
   align-content: center;
   margin: 0;
-  color: var(--accent);
+  color: var(--muted);
   scroll-margin-block-start: var(--space-3);
 }
 

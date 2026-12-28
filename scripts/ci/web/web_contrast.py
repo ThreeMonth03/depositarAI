@@ -43,6 +43,8 @@ PAIRS = (
     ("action", "canvas", UI, "Primary button shape"),
     ("action", "surface", UI, "Send and Apply button shape"),
     ("error-ink", "surface", UI, "Invalid coordinate control border"),
+    ("unconfirmed", "canvas", UI, "Marks of what the site found by itself"),
+    ("unconfirmed", "surface", UI, "The same marks beside the score"),
     ("map-line", "map-land", UI, "Map boundaries on land"),
     ("map-line", "map-water", UI, "Map coastline against water"),
     ("map-selection", "map-land", UI, "Selection outline on land"),

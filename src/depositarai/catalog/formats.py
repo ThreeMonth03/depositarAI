@@ -416,12 +416,19 @@ def _format_conflict(
     )
 
 
-def display_format(evidence: Mapping[str, Any]):
-    """Choose a card label while retaining the original evidence separately."""
+def declared_format(evidence: Mapping[str, Any]):
+    """Return the publisher's label, unless the file contradicts it."""
     declared = evidence["declared"].strip()
     if evidence.get("conflict") or not declared:
-        return extension_format(evidence["extensions"])
+        return None
     return canonical_format(declared) or declared
+
+
+def display_format(evidence: Mapping[str, Any]):
+    """Choose a card label while retaining the original evidence separately."""
+    return declared_format(evidence) or extension_format(
+        evidence["extensions"]
+    )
 
 
 def format_evidence(

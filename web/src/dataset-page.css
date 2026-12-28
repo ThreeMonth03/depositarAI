@@ -1,0 +1,237 @@
+/* The page of a dataset comes from the website server, without scripts. */
+@import "./styles/palette.css";
+@import "./styles/base.css";
+@import "./styles/site-chrome.css";
+@import "./styles/buttons.css";
+@import "./styles/header-mobile.css";
+
+.site-symbol {
+  flex: none;
+  width: var(--brand-icon-size);
+  height: var(--brand-icon-size);
+  background: url("./assets/search-symbol.svg?no-inline") center / contain
+    no-repeat;
+}
+
+@media (prefers-color-scheme: dark) {
+  .site-symbol {
+    background-image: url("./assets/search-symbol-dark.svg?no-inline");
+  }
+}
+
+/* A phone hides the name beside a logo. Without a logo, show it. */
+.site-header .wordmark > span:only-child {
+  display: inline;
+}
+
+main {
+  width: 100%;
+  max-width: var(--thread-width);
+  margin-inline: auto;
+  padding-block: var(--space-8) var(--space-10);
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+h1,
+h2,
+h3,
+p,
+ul {
+  margin: 0;
+  padding: 0;
+}
+
+ul {
+  list-style: none;
+}
+
+h1 {
+  font-size: clamp(1.75rem, 5vw, 2.375rem);
+  line-height: 1.25;
+  text-wrap: balance;
+}
+
+h1.long {
+  font-size: clamp(1.375rem, 4vw, 1.75rem);
+}
+
+h2 {
+  font-size: var(--text-xl);
+  line-height: 1.4;
+}
+
+h3 {
+  font-size: var(--text-base);
+}
+
+section {
+  margin-block-start: var(--space-10);
+}
+
+.kind,
+.meta,
+.note,
+.points,
+.rest,
+.edition,
+.group,
+.read .value,
+.missing .value,
+.unreadable .value {
+  color: var(--muted);
+}
+
+p,
+.value {
+  text-wrap: pretty;
+}
+
+/* Our own Chinese sentences break only after a comma or a full stop. */
+.score p,
+.first p,
+:is(.read, .missing, .unreadable) > .value {
+  word-break: keep-all;
+}
+
+h1 + p,
+h2 + p {
+  margin-block-start: var(--space-2);
+}
+
+.score,
+.first {
+  margin-block-start: var(--space-4);
+  padding: var(--space-6);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+
+.score {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: var(--space-4) var(--space-8);
+  margin-block-start: var(--space-8);
+}
+
+.number {
+  color: var(--muted);
+  font-size: var(--text-xl);
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.number strong {
+  color: var(--ink);
+  font-size: 4.5rem;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+}
+
+.strip {
+  display: grid;
+  grid-template-columns: repeat(10, 1fr);
+  gap: var(--space-1);
+  margin-block-end: var(--space-3);
+}
+
+.strip i {
+  height: 0.625rem;
+  border: 1.5px solid var(--accent);
+  border-radius: 0.2rem;
+}
+
+.strip .stated,
+.stated > .mark {
+  background: var(--accent);
+}
+
+/* What the site found by itself never looks like the publisher's word. */
+.strip .read,
+.read > .mark {
+  border-color: var(--unconfirmed);
+  background: linear-gradient(90deg, var(--unconfirmed) 50%, transparent 50%);
+}
+
+.strip :is(.missing, .unreadable),
+:is(.missing, .unreadable) > .mark {
+  border-color: var(--line-strong);
+  border-style: dashed;
+}
+
+.group {
+  margin-block-start: var(--space-5);
+  padding-block-end: var(--space-1);
+  border-block-end: 1px solid var(--line);
+  font-weight: 600;
+}
+
+.items li {
+  display: grid;
+  grid-template-columns: 1rem 7.5rem 1fr 2rem;
+  gap: var(--space-3);
+  padding-block: var(--space-3);
+  border-block-end: 1px solid var(--line);
+}
+
+.mark {
+  width: 1rem;
+  height: 1rem;
+  margin-block-start: 0.35rem;
+  border: 2px solid var(--accent);
+  border-radius: 50%;
+}
+
+.items b {
+  font-weight: 600;
+}
+
+.points {
+  text-align: end;
+}
+
+.file,
+.rest,
+.edition {
+  margin-block-start: var(--space-4);
+}
+
+.edition {
+  margin-block-start: var(--space-10);
+}
+
+.warning {
+  color: var(--warning-ink);
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-block-start: var(--space-2);
+}
+
+.chips li {
+  padding: 0.125rem 0.625rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+
+@media (width <= 640px) {
+  .score {
+    grid-template-columns: 1fr;
+  }
+
+  .items li {
+    grid-template-columns: 1rem 1fr 2rem;
+    row-gap: 0;
+  }
+
+  .items .value {
+    grid-row: 2;
+    grid-column: 2 / -1;
+  }
+}

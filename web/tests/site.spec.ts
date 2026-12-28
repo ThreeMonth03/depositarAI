@@ -277,13 +277,13 @@ test("the page takes over another site that the website names", async ({
   const shown = page.locator(".result-card");
   await expect(shown).toHaveCount(2);
   await expect(
-    shown.first().getByRole("link", { name: "Bridges" }),
+    shown.first().getByRole("link", { name: "Bridges", exact: true }),
   ).toHaveAttribute("href", cards[0].url);
   await expect(shown.first()).toContainText("Open Data");
   await expect(shown.last()).toContainText("Rivers");
-  await expect(shown.last().getByRole("link", { name: "Rivers" })).toHaveCount(
-    0,
-  );
+  await expect(
+    shown.last().getByRole("link", { name: "Rivers", exact: true }),
+  ).toHaveCount(0);
 
   await expect(heading).toHaveText("City Search");
 

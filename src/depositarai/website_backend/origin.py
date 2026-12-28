@@ -7,6 +7,7 @@ NATIVE_PUBLIC_ROOT = "/_depositar_public/"
 NATIVE_PUBLIC_PREFIX = NATIVE_PUBLIC_ROOT + "v" + NATIVE_PUBLIC_VERSION
 NATIVE_PUBLIC_HEADER = "X-Depositar-Native-Public"
 OPERATOR_PREFIX = "/_depositar_operator"
+DATASET_FOLDER = "/dataset/"
 
 
 def validate_origin(value: str, name: str = "origin") -> SplitResult:

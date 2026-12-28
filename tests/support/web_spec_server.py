@@ -19,7 +19,7 @@ from tests.support import web_fixture
 ROOT = repository_root()
 DIST = ROOT / "web/dist"
 NGINX = ROOT / "deploy/config/web-nginx/website-server.conf"
-BACKEND_PATHS = ("/api/", "/healthz", "/trace-policy.json")
+BACKEND_PATHS = ("/api/", "/dataset/", "/healthz", "/trace-policy.json")
 
 
 def nginx_headers():

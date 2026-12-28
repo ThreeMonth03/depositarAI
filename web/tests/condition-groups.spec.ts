@@ -451,7 +451,7 @@ for (const locale of ["zh-TW", "en"] as const)
           });
           const [click] = await Promise.all([
             report(),
-            weakCard.getByRole("link").press("Enter"),
+            weakCard.getByRole("heading").getByRole("link").press("Enter"),
           ]);
           expect(click.postDataJSON()).toMatchObject({
             action: "result_click",

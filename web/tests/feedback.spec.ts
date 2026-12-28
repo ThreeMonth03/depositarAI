@@ -220,7 +220,9 @@ test("a middle click on the dataset or a file of a card counts as opening it", a
   const card = page.locator(".result-card");
   for (const name of [cards[0].title, "stations.pdf", "stations.csv"]) {
     const sent = page.waitForRequest("**/api/interactions");
-    await card.getByRole("link", { name }).click({ button: "middle" });
+    await card
+      .getByRole("link", { name, exact: name === cards[0].title })
+      .click({ button: "middle" });
     expect((await sent).postDataJSON()).toMatchObject({
       action: "result_click",
       dataset_id: "water-0",

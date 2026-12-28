@@ -184,9 +184,8 @@ def catalog_bundle(active: Mapping[str, Any]):
         Path(active["bundle_path"]),
         expected_manifest_sha256=active["manifest"],
     )
-    refresh_cluster.check(
-        bundle.bundle_id == active["bundle_id"] and bundle.documents
-    )
+    # The verified manifest requires at least one document.
+    refresh_cluster.check(bundle.bundle_id == active["bundle_id"])
     return bundle
 
 

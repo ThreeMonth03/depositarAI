@@ -4,6 +4,7 @@ import { expect, test } from "@playwright/test";
 import { boxKey } from "../src/map-area";
 import { pauseClock, privateAccess } from "./access-fixture";
 import { composerReady, pressEnter } from "./ask";
+import { paletteColor } from "./color-contrast";
 import { conditions, fixture, reply, results } from "./english-fixture";
 import { serveAccess } from "./fixture-replies";
 
@@ -357,7 +358,7 @@ test("preview removing and restoring the same box before each search", async ({
   expect(requests).toEqual([]);
   await apply(page).click();
   await expect(
-    latest(page).getByRole("link", { name: "臺北土壤樣本" }),
+    latest(page).getByRole("link", { name: "臺北土壤樣本", exact: true }),
   ).toBeVisible();
   await expect(page.locator(".message.user").last()).toContainText(
     "移除條件：地圖框選",
@@ -457,10 +458,11 @@ test("drawing applies to the current result and keeps the two result groups", as
   await expect(boxButton(page)).toBeEnabled();
   await expect(map(page).locator(".map-selection").first()).toBeVisible();
   const selection = map(page).locator(".map-selection").first();
-  await page.emulateMedia({ colorScheme: "light" });
-  await expect(selection).toHaveCSS("stroke", "rgb(22, 100, 77)");
-  await page.emulateMedia({ colorScheme: "dark" });
-  await expect(selection).toHaveCSS("stroke", "rgb(160, 223, 191)");
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme });
+    const accent = await paletteColor(page, "--accent");
+    await expect(selection).toHaveCSS("stroke", accent);
+  }
   await page.emulateMedia({ forcedColors: "active" });
   await expect(selection).toHaveCSS("fill", "none");
   await expect(selection).toHaveCSS("stroke-width", "3px");
@@ -500,13 +502,14 @@ test("drawing applies to the current result and keeps the two result groups", as
     latest(page).getByText(/框選範圍內 1 筆 · 無法確認 1 筆/),
   ).toBeVisible();
   await expect(
-    latest(page).getByRole("link", { name: "臺北土壤樣本" }),
+    latest(page).getByRole("link", { name: "臺北土壤樣本", exact: true }),
   ).toBeVisible();
   await expect(
-    latest(page).getByRole("link", { name: "東京土壤樣本" }),
+    latest(page).getByRole("link", { name: "東京土壤樣本", exact: true }),
   ).toHaveCount(0);
   const unknown = latest(page).getByRole("link", {
     name: "未標示位置的土壤樣本",
+    exact: true,
   });
   await expect(unknown).toBeHidden();
   await latest(page).getByText("查看 1 筆條件待確認的資料集").press("Enter");
@@ -594,7 +597,7 @@ test("keyboard previews coordinates, cancels changes, applies a county and clear
   await expect(input(page)).toBeEnabled();
   await query(page, "地圖土壤樣本");
   await expect(
-    latest(page).getByRole("link", { name: "東京土壤樣本" }),
+    latest(page).getByRole("link", { name: "東京土壤樣本", exact: true }),
   ).toBeVisible();
   await showFilters(page);
   await pressEnter(area(page));
@@ -660,7 +663,7 @@ test("keyboard previews coordinates, cancels changes, applies a county and clear
     latest(page).getByText(/縣市範圍內 1 筆 · 無法確認 1 筆/),
   ).toBeVisible();
   await expect(
-    latest(page).getByRole("link", { name: "臺北土壤樣本" }),
+    latest(page).getByRole("link", { name: "臺北土壤樣本", exact: true }),
   ).toBeVisible();
   await expect(
     latest(page).getByRole("button", { name: "移除條件：臺北市" }),
@@ -683,7 +686,7 @@ test("keyboard previews coordinates, cancels changes, applies a county and clear
   ).toBeVisible();
   await pressEnter(apply(page));
   await expect(
-    latest(page).getByRole("link", { name: "東京土壤樣本" }),
+    latest(page).getByRole("link", { name: "東京土壤樣本", exact: true }),
   ).toBeVisible();
   await expect(latest(page).locator(".turn-heading")).toBeFocused();
   expect(requests[1]).toMatchObject({

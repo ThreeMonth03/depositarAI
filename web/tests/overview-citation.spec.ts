@@ -128,13 +128,13 @@ for (const [lang, label] of [
     await expect(previews.last()).toHaveAttribute("open", "");
     await expect(marks).toHaveCount(1);
     await expect(previews.last().locator("[data-source-field]")).toHaveCount(1);
-    await card.locator(".card-marks a").press("Enter");
+    await card.locator('.card-marks a[href^="#"]').press("Enter");
     await expect(target).toBeFocused();
     await expect(marks).toHaveCount(0);
     await links.last().press("Enter");
     await expect(card.locator("[data-source-field=filename]")).toHaveCount(1);
     await expect(previews.first()).toHaveAttribute("open", "");
-    await card.locator(".card-marks a").press("Enter");
+    await card.locator('.card-marks a[href^="#"]').press("Enter");
     await expect(links.last()).toBeFocused();
     await previews.first().locator("summary").press("Enter");
     await expect(previews.first()).not.toHaveAttribute("open");

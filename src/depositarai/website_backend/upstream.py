@@ -37,7 +37,10 @@ from depositarai.api.conversation.wire.turn_replies import (
     TurnResponse,
     turn_response_limit,
 )
-from depositarai.api.conversation.wire.types import EligibilityReply
+from depositarai.api.conversation.wire.types import (
+    DatasetReply,
+    EligibilityReply,
+)
 from depositarai.api.retrieval.schemas import RetrievalResponse
 from depositarai.api.shared.admission import (
     CHARGED_HEADER,
@@ -83,7 +86,8 @@ from depositarai.transport.version import (
 from .settings import WebSettings
 
 _Reply = TypeVar(
-    "_Reply", bound=TurnResponse | OverviewResponse | EligibilityReply
+    "_Reply",
+    bound=TurnResponse | OverviewResponse | EligibilityReply | DatasetReply,
 )
 _REPLY_MARGIN_S = 5
 TURN_TIMEOUT = TURN_DEADLINE_S + _REPLY_MARGIN_S
@@ -368,6 +372,15 @@ class Upstream:
             8,
         )
         return reply.status == "eligible"
+
+    async def dataset(self, identifier: str):
+        """Return the check of a dataset, or None if there is no such one."""
+        reply = await self._post(
+            "/v1/dataset", {"dataset_id": identifier}, DatasetReply, 65536, 8
+        )
+        if reply.status == "unavailable":
+            raise UpstreamError()
+        return reply.check
 
     @turn_budget(OVERVIEW_TIMEOUT)
     async def overview(

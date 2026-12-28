@@ -12,7 +12,6 @@ from depositarai.api.retrieval.metadata import (
     DISPLAY_STRING_LIMITS,
     _display_text,
     card_coverage,
-    card_licence,
     card_presentation,
     file_matches_period,
     licence_line,
@@ -22,6 +21,7 @@ from depositarai.api.retrieval.results import catalog_card
 from depositarai.api.shared.catalog import catalog_display_metadata
 from depositarai.api.shared.config import Settings
 from depositarai.catalog import presentation
+from depositarai.catalog.licences import card_licence
 from depositarai.catalog.metadata import STRING_LIMITS
 from depositarai.catalog.presentation import repeated_descriptions
 from depositarai.conditions.predicates import date_bounds, project
@@ -182,6 +182,13 @@ def test_a_card_and_the_filter_see_the_same_licence():
         ("cc-by", "Creative Commons Attribution", True),
         ("cc-by", "CC BY 4.0", True),
         ("cc-by-sa", "CC BY-SA 3.0", True),
+        ("cc-by", "CC-BY 4.0", True),
+        ("cc-by", "cc-by 2.01 International", True),
+        ("cc-by", "CC-BY 4x0", True),
+        ("cc-by", "CC-BY 4.0 with restrictions", True),
+        ("cc-by-sa", "CC-BY-SA 4.0", True),
+        ("cc-by-nc-sa", "CC-BY-NC-SA 4.0", False),
+        ("cc-by", "CC-BY-NC-SA 4.0", True),
         ("cc-by", "CC BY-NC-SA 4.0", False),
         ("cc-by-nc-sa", "CC BY-NC-SA", False),
         # The words of a record can look like an ID or a group of ours.
@@ -223,6 +230,13 @@ def test_a_card_and_the_filter_see_the_same_licence():
         ({"id": "cc-by"}, "match"),
         ({"text": "CC BY 4.0"}, "match"),
         ({"text": "CC BY-SA 3.0"}, "match"),
+        ({"text": "CC-BY 4.0"}, "match"),
+        ({"text": "cc-by 2.01 International"}, "match"),
+        ({"id": "cc-by"}, "match"),
+        ({"id": "cc-by"}, "match"),
+        ({"text": "CC-BY-SA 4.0"}, "match"),
+        ({"text": "CC-BY-NC-SA 4.0"}, "outside"),
+        ({"id": "cc-by"}, "match"),
         ({"id": "cc-by"}, "outside"),
         ({"id": "cc-by-nc-sa"}, "outside"),
         ({"text": "cc-by"}, "match"),

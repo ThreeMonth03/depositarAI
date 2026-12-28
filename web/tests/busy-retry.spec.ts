@@ -17,6 +17,7 @@ import {
   rejectedReply,
 } from "./access-fixture";
 import { ask, composerReady, newSearch, submit } from "./ask";
+import { paletteColor } from "./color-contrast";
 import { sendAccess, serveAccess } from "./fixture-replies";
 import { observeRequests } from "./late-reply";
 
@@ -570,7 +571,10 @@ for (const access of [anonymousAccess, privateAccess]) {
     await expect(alert).toContainText("服務正在處理其他搜尋", {
       timeout: 15_000,
     });
-    await expect(alert).toHaveCSS("border-left-color", "rgb(138, 48, 39)");
+    await expect(alert).toHaveCSS(
+      "border-left-color",
+      await paletteColor(page, "--error-ink"),
+    );
     // The first attempt plus three automatic retries, then nothing more.
     await requests.expectStarted(4);
     expect(bodies).toHaveLength(4);

@@ -1,6 +1,8 @@
 """The operator sees only observations about the saved catalog."""
 
+import io
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -31,34 +33,34 @@ def attempt(file, status="failed", **changes):
     }
 
 
-class FileProblems(SyncFixture):
+class ReportFixture(SyncFixture):
+    command = "file-problems"
+
     def setUp(self):
         super().setUp()
         self.config = self.root / record.SETTINGS
-        self.memory = self.root / pending_extraction.MEMORY
+        # These commands name the site of their settings in the environment.
+        # A later test in the same process must not find it there.
+        self.enterContext(patch.dict(os.environ))
 
-    def catalog(self, *rows):
-        self.rows = list(rows)
-        built = self.sync()
-        active = {
+    def catalog_identity(self, built):
+        return {
             "bundle_path": built["bundle_path"],
             "manifest": built["manifest_sha256"],
             "bundle_id": built["bundle_id"],
         }
-        save(self.config, {"root": str(self.root), "files": {}})
-        save(self.root / record.STATE, {"active": active})
 
     def report(self, *options, code=0):
+        out, err = io.StringIO(), io.StringIO()
         with (
             patch.object(transport, "read_page", side_effect=AssertionError),
-            patch("sys.stdout") as out,
-            patch("sys.stderr") as err,
+            patch("sys.stdout", out),
+            patch("sys.stderr", err),
             patch("sys.argv", ["depositarai"]),
         ):
-            result = cli.main(["file-problems", str(self.config), *options])
+            result = cli.main([self.command, str(self.config), *options])
         self.assertEqual(code, result)
-        output = "".join(call.args[0] for call in out.write.call_args_list)
-        errors = "".join(call.args[0] for call in err.write.call_args_list)
+        output, errors = out.getvalue(), err.getvalue()
         if code:
             self.assertEqual("", output)
             self.assertTrue(errors)
@@ -66,6 +68,26 @@ class FileProblems(SyncFixture):
             return errors
         self.assertEqual("", errors)
         return json.loads(output) if "--json" in options else output
+
+    def launch(self, *options):
+        command = [sys.executable, "-I", "-B", "scripts/depositarai.py"]
+        return subprocess.check_output(
+            [*command, self.command, str(self.config), *options], text=True
+        )
+
+
+class FileProblems(ReportFixture):
+    def setUp(self):
+        super().setUp()
+        self.memory = self.root / pending_extraction.MEMORY
+
+    def catalog(self, *rows):
+        self.rows = list(rows)
+        save(self.config, {"root": str(self.root), "files": {}})
+        save(
+            self.root / record.STATE,
+            {"active": self.catalog_identity(self.sync())},
+        )
 
     def test_refresh_off_keeps_saved_attempts(self):
         file = file_entry(1)
@@ -85,6 +107,7 @@ class FileProblems(SyncFixture):
         self.assertNotIn("No problems found", self.report())
         report = self.report("--json")
         self.assertFalse(report["has_attempts_file"])
+        self.assertEqual(record.STATE, report["catalog_source"])
         active = json.loads((self.root / record.STATE).read_bytes())["active"]
         self.assertEqual(active["manifest"], report["catalog_manifest_sha256"])
         self.config.unlink()
@@ -290,20 +313,18 @@ class FileProblems(SyncFixture):
                 },
             },
         )
-        out = subprocess.check_output(
-            [
-                sys.executable,
-                "-I",
-                "-B",
-                "scripts/depositarai.py",
-                "file-problems",
-                str(self.config),
-                "--cause",
-                "address",
-            ],
-            text=True,
-        )
+        out = self.launch("--cause", "address")
         self.assertIn("https://example.org/library/dataset/dataset-1", out)
+        save(self.config, {"root": str(self.root), "seed": seed})
+        self.assertEqual("seed", self.report("--json")["catalog_source"])
+        for config in (
+            {"root": ".", "seed": seed},
+            {"root": str(self.root), "seed": {**seed, "slot": "invalid"}},
+            {"root": str(self.root), "seed": None},
+        ):
+            save(self.config, config)
+            self.report(code=1)
+        save(self.config, {"root": str(self.root), "seed": seed})
         save(journal, {"active": seed, "pending": {}})
         for options in ((), ("--json",)):
             error = self.report(*options, code=1)

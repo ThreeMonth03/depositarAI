@@ -21,6 +21,10 @@ MODULES = {
         "depositarai.operations.agents.cli",
         "check and try your own agents, tools and search steps",
     ),
+    "catalog-report": (
+        "depositarai.operations.deployment.refresh.catalog_report",
+        "show how complete the descriptions in the catalog are",
+    ),
     "check-search-quality": (
         "depositarai.operations.evaluation.quality",
         "check captured search replies",
@@ -525,7 +529,7 @@ def _run_module(command: str, arguments: Sequence[str]):
             'make release made your site, follow "Names in the commands" in '
             "docs/guide/operations.md."
         ) from None
-    if command == "file-problems":
+    if command in {"file-problems", "catalog-report"}:
         # Use the same private settings read for the site and the report.
         return module.main(_set_site)
     return module.main()

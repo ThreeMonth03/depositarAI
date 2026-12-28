@@ -1,3 +1,5 @@
+import type { Page } from "@playwright/test";
+
 function luminance(color: string) {
   const [red, green, blue] = color.match(/\d+/g)!.map((channel) => {
     const srgb = Number(channel) / 255;
@@ -11,4 +13,15 @@ export function contrast(first: string, second: string) {
   const a = luminance(first);
   const b = luminance(second);
   return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+}
+
+/** The value of a color of palette.css in the current color scheme. */
+export function paletteColor(page: Page, name: string) {
+  return page.locator("body").evaluate((body, color) => {
+    const swatch = body.appendChild(document.createElement("i"));
+    swatch.style.color = `var(${color})`;
+    const value = getComputedStyle(swatch).color;
+    swatch.remove();
+    return value;
+  }, name);
 }

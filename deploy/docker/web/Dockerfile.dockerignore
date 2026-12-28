@@ -28,6 +28,7 @@
 !src/depositarai/catalog/resources.py
 !src/depositarai/catalog/search_terms.py
 !src/depositarai/catalog/language.py
+!src/depositarai/catalog/licences.py
 !src/depositarai/catalog/coverage.py
 !src/depositarai/catalog/errors.py
 !src/depositarai/catalog/names.py

@@ -2,7 +2,7 @@
   --map-water: #dcecf0;
   --map-land: #f2f4e8;
   --map-line: #607d70;
-  --map-selection: #16644d;
+  --map-selection: var(--accent);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -10,7 +10,6 @@
     --map-water: #1b2a2c;
     --map-land: #26322b;
     --map-line: var(--line-strong);
-    --map-selection: var(--accent);
   }
 }
 

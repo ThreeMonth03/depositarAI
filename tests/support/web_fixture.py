@@ -16,15 +16,16 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from depositarai.api.conversation.app import create_app as gpu_app
+from depositarai.api.conversation.dataset_check import check_dataset
 from depositarai.api.conversation.turn.ask import MAX_TOPIC_CHARS
 from depositarai.api.retrieval.index import code_area_members
-from depositarai.api.retrieval.metadata import card_licence
 from depositarai.api.retrieval.retrieval_backend import condition_report
 from depositarai.api.shared.admission import FairQueue
 from depositarai.api.shared.backend import BackendFailure, BackendTimeout
 from depositarai.api.shared.config import Settings
 from depositarai.catalog import spatial
 from depositarai.catalog.bundle import CatalogBundle
+from depositarai.catalog.licences import card_licence
 from depositarai.conditions.predicates import combine, project
 from depositarai.conditions.query import classify_parts, map_bounds
 from depositarai.reranker.contract import MODEL_SHA256, PROMPT_SHA256
@@ -41,6 +42,7 @@ from tests.support.dataset_fixtures import (
     report,
     result,
 )
+from tests.support.described_datasets import DescribedDatasets
 from tests.support.language_fixture import (
     LANGUAGE_TOPIC,
     language_bundle,
@@ -569,6 +571,7 @@ class Backend(ConversationFixture):
 def conversation(slot: SearchSlot | None = None):
     path = key()
     built = language_bundle()
+    described = DescribedDatasets()
     metadata = {
         **_MAP_METADATA,
         **CATALOG_METADATA,
@@ -629,11 +632,18 @@ def conversation(slot: SearchSlot | None = None):
                     "depositarai.api.shared.catalog.read_facet_bundle",
                     return_value=catalog_bundle(metadata),
                 ),
+                patch(
+                    "depositarai.api.conversation.app.check_dataset",
+                    lambda _, identifier: check_dataset(
+                        described.settings, identifier
+                    ),
+                ),
             ):
                 try:
                     await fixture(scope, receive, send)
                 finally:
                     built.close()
+                    described.close()
         else:
             await fixture(scope, receive, send)
 

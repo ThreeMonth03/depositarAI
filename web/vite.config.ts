@@ -51,5 +51,18 @@ export default defineConfig({
       },
     },
   ],
-  build: { sourcemap: false },
+  build: {
+    sourcemap: false,
+    rolldownOptions: {
+      input: { index: "index.html", "dataset-page": "src/dataset-page.css" },
+      output: {
+        // The website server writes the page of a dataset and can't know a
+        // hash. nginx lets no browser keep a file without one.
+        assetFileNames: ({ names }) =>
+          names.includes("dataset-page.css")
+            ? "assets/[name][extname]"
+            : "assets/[name]-[hash][extname]",
+      },
+    },
+  },
 });

@@ -10,7 +10,7 @@ import re
 import secrets
 import sys
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from contextvars import Context, ContextVar
 from dataclasses import dataclass, field
 from functools import partial
@@ -315,6 +315,13 @@ def correlation_headers() -> dict[str, str]:
     return {REQUEST_ID_HEADER: request.id} if request is not None else {}
 
 
+def route_label(routes: Mapping[str, str], path: str) -> str | None:
+    """Return the label of a route, also for a path below one with a slash."""
+    folders = (r for r in routes if r.endswith("/") and path.startswith(r))
+    route = path if path in routes else next(folders, None)
+    return routes[route] if route is not None else None
+
+
 class RequestAudit:
     """Carry one correlation ID and record the outcome at the ASGI boundary."""
 
@@ -336,7 +343,7 @@ class RequestAudit:
             return await self.app(scope, receive, send)
         request = _Request(
             secrets.token_hex(16),
-            self.routes.get(scope["path"], "other"),
+            route_label(self.routes, scope["path"]) or "other",
         )
         scope.setdefault("state", {})["request_id"] = request.id
         token = _current.set(request)
