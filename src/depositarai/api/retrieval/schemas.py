@@ -71,7 +71,7 @@ from .metadata import (
     validate_temporal_coverage,
 )
 
-# Calibrated 2026-12-13 for reranker revision 828765652b05 on 98 frozen #499
+# Calibrated 2026-12-13 for reranker revision 828765652b05 on 98 fixed
 # development pools judged by models. Fit an absolute floor and a margin
 # from the pool's best logit on a half-point grid. Assign pools round robin
 # in SHA-256 pool-ID order. On each training split, minimize grade 1/2 misses

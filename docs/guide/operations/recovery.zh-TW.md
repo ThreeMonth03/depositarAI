@@ -159,6 +159,22 @@ as_refresh python3 -I -B scripts/depositarai.py k3s-refresh "$REFRESH_CONFIG" --
 - **主機曾經重新啟動：** 不要關閉維護頁，請繼續[主機重新啟動之後](#after-a-restart-of-the-machine)的第 5 步。
 - **其他情形：** 請依照[修復完成後](#when-you-are-done)的步驟結束。
 
+<a id="check-the-deletion-contact"></a>
+
+## 確認刪除申請的聯絡信箱
+
+如果你要退回沒有 `operator` 設定的版本，請先檢查 Secret `site-notice`。如果訪客可以分享搜尋結果，
+網站啟動時需要 `trace-deletion-contact`。訪客可以寫信到這個信箱，請你刪除已分享的搜尋結果。
+
+```sh
+kubectl --namespace "$SITE_NAMESPACE" get secret site-notice \
+  --output jsonpath='{.data.trace-deletion-contact}' | grep -q . && echo "has the entry"
+```
+
+如果指令沒有輸出，請先補回這個欄位，再退回舊版。
+
+<!-- Remove after 2027-03-31: every site that needs this step has done it. -->
+
 <a id="the-record-is-lost-or-old"></a>
 
 ## 更新紀錄遺失或過舊
@@ -195,7 +211,7 @@ as_refresh python3 -I -B scripts/depositarai.py k3s-refresh "$REFRESH_CONFIG" --
 
 這個指令會檢查前一份資料集目錄和它的索引，必要時啟動它的搜尋 API，再將搜尋切換過去。你或每小時的檢查已經移除的資料集不會重新出現。**顯示 `restored` 或 `already_restored` 即代表成功。** 如果你也要退回舊版程式，現在就繼續安裝舊版。請保留維護頁，兩個排程都維持停用。
 
-**發行新版後，第一次成功更新之前，** 網站仍使用原來的資料集目錄。如果前一個 slot 屬於另一個版本，指令不會變更任何內容，並回傳 `{"status": "failed", "reason": "previous_release", ...}`。如果程式有問題，請保留目前的資料集目錄，退回舊版程式。如果資料集目錄也有問題，請修正來源後重新更新，或用你需要的版本重新建立資料集目錄。
+**發行新版後，在某一晚的結果為 `refreshed` 之前，** 網站仍使用原來的資料集目錄。如果前一個 slot 屬於另一個版本，指令不會變更任何內容，並回傳 `{"status": "failed", "reason": "previous_release", ...}`。如果程式有問題，請保留目前的資料集目錄，退回舊版程式。如果資料集目錄也有問題，請修正來源後重新更新，或用你需要的版本重新建立資料集目錄。
 
 **如果失敗，** 請保留維護頁，並確認[是否有 `pending` 的 slot](#finish-an-interrupted-refresh)。如果有，就先完成那次每晚更新。如果沒有，代表前一份資料集目錄無法使用。請移除有誤的資料集，或在來源或程式修正之後，等待下一次每晚更新。如果訪客在那之前無法使用網站，就[重新建立資料集目錄](#the-index-is-gone-or-damaged)。
 
@@ -220,10 +236,10 @@ as_refresh python3 -I -B scripts/depositarai.py k3s-refresh "$REFRESH_CONFIG" --
 
 發行新版需要空間存放映像：再加入 12 GB 之後，磁碟的使用量仍須低於 80%。使用量達到 85% 時，Kubernetes 會自行刪除沒有 Pod 使用的映像，直到降回 80%。退回舊版時需要這些映像，屆時就必須重新下載。可用空間低於 5% 時，Kubernetes 還會停止 Pod。因此請先清出空間。在那之前，不要發行、退回舊版、[查看變更的內容](release.md#see-what-would-change)或匯入映像，因為這些工作都會占用這個磁碟。
 
-1. 這個指令顯示磁碟的使用量，以及還差多少位元組。如果主機上已有該版本的所有映像，請將 `reserve` 改為 `check`，就不會計入這 12 GB。如果映像存放在另一個磁碟，請先將 `K3S_IMAGE_STORE` 設為該磁碟上的資料夾：
+1. 這些指令會找出存放映像的磁碟，並顯示它的使用量，以及還差多少位元組。如果主機上已有該版本的所有映像，請將 `reserve` 改為 `check`，就不會計入這 12 GB。如果無法測量磁碟，請在 `python3` 前面加上 `sudo`：
 
     ```sh
-    K3S_IMAGE_STORE=${K3S_IMAGE_STORE:-/var/lib/rancher/k3s}
+    K3S_IMAGE_STORE=$(sudo findmnt -no TARGET --target /var/lib/rancher/k3s/agent/containerd)
     python3 -I -B scripts/operations/image-filesystem.py reserve "$K3S_IMAGE_STORE"
     ```
 
@@ -245,7 +261,7 @@ as_refresh python3 -I -B scripts/depositarai.py k3s-refresh "$REFRESH_CONFIG" --
 
     各個映像共用部分檔案，因此實際騰出的空間會比清單上的小。刪除第一個映像之後，請先確認網站正常，再繼續刪除。使用量低於 75% 時，這個磁碟的告警就會解除。
 
-4. 如果空間仍然不足，請用 `findmnt --target "$K3S_IMAGE_STORE"` 查詢映像位於哪一個磁碟。接著將 `CHECK_ROOT` 設為該磁碟上的資料夾，逐層查看：
+4. 如果空間仍然不足，請在這個磁碟上尋找其他可以刪除的內容。先將 `CHECK_ROOT` 設為 `$K3S_IMAGE_STORE`，再逐層查看：
 
     ```sh
     sudo du -x -h -d 1 -- "$CHECK_ROOT"
@@ -355,4 +371,4 @@ kubectl --namespace "$SITE_NAMESPACE" scale statefulset/quota-redis --replicas=0
 7. 磁碟區已經更換，因此須確認[過期的資料仍會刪除](visitor-data.md#set-up-the-deletion)。
 8. 關閉維護頁，並立即搜尋一次。如果沒有結果，就重新顯示維護頁。
 
-<!-- English: 3f0996ae8bbe -->
+<!-- English: e428f09c8987 -->

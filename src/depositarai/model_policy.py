@@ -1,6 +1,7 @@
 """Pinned model identities and fixed request policy for the current product."""
 
 OLLAMA_BASE_URL = "http://127.0.0.1:11435"
+# Ollama tag for the subject check trained to recognize dataset requests.
 SCOPE_MODEL = "ministral-3:ac8-r16-q4-k-m"
 SCOPE_MODEL_DIGEST = (
     "2bd1edd5e3312f8f7de0bba1ab4ddf5ca60e90b8e9c5122c45f31f1f82fd252d"
@@ -11,8 +12,9 @@ SCOPE_WEIGHTS_DIGEST = (
 SCOPE_NUM_CTX = 4_096
 SCOPE_NUM_PREDICT = 64
 SCOPE_DEADLINE_SECONDS = 90.0
-PLANNER_MODEL = "gpt-oss:20b"
-PLANNER_MODEL_DIGEST = (
+# The local answer model plans searches, translates and writes summaries.
+ANSWER_MODEL = "gpt-oss:20b"
+ANSWER_MODEL_DIGEST = (
     "17052f91a42e97930aa6e28a6c6c06a983e6a58dbb00434885a0cf5313e376f7"
 )
 MAX_REQUEST_BYTES = 96 * 1024

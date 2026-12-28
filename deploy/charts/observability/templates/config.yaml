@@ -3,8 +3,8 @@
 {{- $rules := dict
   "log-collection-alerts.yaml" .Values.collectLogs
   "abuse-alerts.yaml" .Values.grafana.provisionAbuseAlerts
-  "eligibility-alert.yaml" (include "observability.scrapeWithdrawals" .)
-  "model-alerts.yaml" (include "observability.scrapeWithdrawals" .)
+  "eligibility-alert.yaml" (include "observability.scrapeSearchApi" .)
+  "model-alerts.yaml" (include "observability.scrapeSearchApi" .)
   "k3s-certificate-alerts.yaml" .Values.scrapeK3sCertificates
   "product-health-alerts.yaml" .Values.productHealth.secretNames
   "notifications.yaml" .Values.grafana.healthchecks.secret }}
@@ -100,7 +100,7 @@ data:
             regex: k3s_certificate_expiration_seconds
             action: keep
       {{- end }}
-      {{- if include "observability.scrapeWithdrawals" . }}
+      {{- if include "observability.scrapeSearchApi" . }}
       - job_name: conversation-eligibility
         static_configs:
           - targets: [conversation-api.{{ .Values.productNamespace }}.svc:8000]

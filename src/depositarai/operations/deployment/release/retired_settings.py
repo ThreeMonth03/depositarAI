@@ -18,9 +18,12 @@ RENAMES = {
     "storage.quota": "storage.visitorCounters",
     "monitoring": "monitoringKeepsLogs",
     "inputs.eligibility": "inputs.withdrawals",
-    "eligibility.metricsNamespace": "withdrawals.metricsNamespace",
-    "eligibility.metricsRelease": "withdrawals.metricsRelease",
+    "eligibility.metricsNamespace": "monitoringAccess.namespace",
+    "eligibility.metricsRelease": "monitoringAccess.release",
+    "withdrawals.metricsNamespace": "monitoringAccess.namespace",
+    "withdrawals.metricsRelease": "monitoringAccess.release",
     "sourceLogExpiryReady": "logCleanupConfirmed",
+    # The chart now takes entry, placement and refresh settings separately.
     "cutover.publicOrigin": "entry.origin",
     "cutover.nodeName": "placement.nodeName",
     "cutover.refreshSlot": "refresh.slot",
@@ -36,6 +39,7 @@ RENAMES = {
     "images.office-origin": "images.frontMachineListener",
     "limits.office-origin": "limits.frontMachineListener",
     "requests.office-origin": "requests.frontMachineListener",
+    "restartNonce.office-origin": "restartNonce.frontMachineListener",
     "cutover.office.clientFingerprints": "entry.proxy.clientFingerprints",
     "cutover.office.settings": "entry.proxy.settings",
     "cutover.office.tls": "entry.proxy.tls",
@@ -103,6 +107,7 @@ def migrate(
     :param announce: print the changes once, when checking the site file.
     """
     values = deepcopy(overrides)
+    installed = installed or {}
     for old, new in RENAMES.items():
         source, key = _parent(values, old)
         if key not in source:
@@ -114,7 +119,7 @@ def migrate(
             if value is not True:
                 raise ReleaseError(f"{old} is retired. Please delete it.")
             continue
-        if not _rename(values, installed or {}, new, value):
+        if not _rename(values, installed, new, value):
             raise ReleaseError(f"{old} and {new} disagree")
 
     if values.pop("trace", {}):
@@ -127,6 +132,6 @@ def _remove_retired_tables(values: dict[str, Any]):
     cutover = values.get("cutover", {})
     if cutover.pop("office", {}):
         raise ReleaseError("unknown setting below cutover")
-    for name in ("cutover", "eligibility"):
+    for name in ("cutover", "eligibility", "withdrawals"):
         if values.pop(name, {}):
             raise ReleaseError(f"unknown setting below {name}")

@@ -36,7 +36,7 @@ class WebSettings:
     trace_limits: TraceLimits = field(default_factory=TraceLimits)
     session_redis_host: str | None = None
     session_redis_password_file: Path | None = None
-    native_public_origin: str | None = None
+    public_origin: str | None = None
     notice_root: Path = MOUNT
     projected_notice_root: Path | None = None
     summary_mode_file: Path | None = None
@@ -69,14 +69,15 @@ class WebSettings:
 
     def __post_init__(self):
         validate_origin(self.origin, "WEB_ORIGIN")
-        self._validate_native_public()
+        self._validate_public_origin()
         if self.trace_root is not None and (
             not self.trace_root.is_absolute()
             or ".." in self.trace_root.parts
             or self.trace_root == Path("/")
         ):
             raise ValueError(
-                "WEB_TRACE_ROOT: expected an absolute path without .."
+                "WEB_SHARED_SEARCHES_ROOT: expected an absolute path "
+                "without .."
             )
         scheme, _, peer = self.upstream.partition("://")
         https = scheme.lower() == "https"
@@ -96,11 +97,11 @@ class WebSettings:
                 "WEB_UPSTREAM_CA_FILE: expected an absolute path, for https"
             )
 
-    def _validate_native_public(self):
-        if self.native_public_origin is None:
+    def _validate_public_origin(self):
+        if self.public_origin is None:
             return
-        name = "WEB_NATIVE_PUBLIC_ORIGIN"
-        public = validate_origin(self.native_public_origin, name)
+        name = "WEB_PUBLIC_ORIGIN"
+        public = validate_origin(self.public_origin, name)
         if (
             public.scheme != "https"
             or self.edge_secret_file is None
@@ -132,8 +133,8 @@ class WebSettings:
             if upstream_ca_file
             else None,
             trace_root=(
-                Path(os.environ["WEB_TRACE_ROOT"])
-                if os.environ.get("WEB_TRACE_ROOT")
+                Path(os.environ["WEB_SHARED_SEARCHES_ROOT"])
+                if os.environ.get("WEB_SHARED_SEARCHES_ROOT")
                 else None
             ),
             trace_limits=trace_limits(os.environ),
@@ -141,7 +142,7 @@ class WebSettings:
             session_redis_password_file=(
                 Path(session_password) if session_password else None
             ),
-            native_public_origin=os.environ.get("WEB_NATIVE_PUBLIC_ORIGIN"),
+            public_origin=os.environ.get("WEB_PUBLIC_ORIGIN"),
             projected_notice_root=(
                 Path(projected_notice_root) if projected_notice_root else None
             ),

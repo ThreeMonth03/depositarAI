@@ -39,7 +39,7 @@
           }
         }
       ],
-      "description": "Geolocation data by DB-IP, CC BY 4.0. ZZ means unknown. Repeated throttled or blocked requests are sampled at the edge."
+      "description": "Counts requests, not visitors. ZZ means unknown. Repeated blocked requests are sampled. Geolocation data by DB-IP, CC BY 4.0."
     },
     {
       "id": 2,
@@ -72,7 +72,7 @@
           }
         }
       ],
-      "description": "Rolling 24-hour observations. Dashboard data contains country totals only."
+      "description": "The last 24 hours. One visitor can make many requests."
     }
   ]
 }

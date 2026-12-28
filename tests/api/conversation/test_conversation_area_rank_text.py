@@ -7,8 +7,10 @@ from unittest.mock import patch
 
 from depositarai.api.conversation.execute.card_order import _with_subject
 from depositarai.api.conversation.execute.ranking_text import (
+    subject_text,
     with_preferred_area,
 )
+from depositarai.api.conversation.wire.types import SearchState
 from depositarai.api.retrieval.facets import FacetLabels
 from depositarai.api.retrieval.schemas import RetrievalText
 from depositarai.api.shared import catalog
@@ -201,6 +203,26 @@ class AreaPreferenceRankingTests(ConversationHTTPCase):
                 )
                 self.assertCountEqual(["D", "E", "G"], order[:3])
                 self.assertEqual(len(SUBJECT_MATCHES), order.index("C"))
+
+    def test_a_lunar_date_gives_way_to_the_end_of_a_long_topic(self):
+        date = "農曆三月"
+        for topic, fits in (
+            ("水" * 502 + "flood", True),
+            ("水" * 503 + "flood", False),
+            ("水" * 507 + "flood", False),
+            ("水" * 501 + "㍿flood", False),
+            ("ox " * 63 + "flood", False),
+        ):
+            with self.subTest(length=len(topic), fits=fits):
+                state = SearchState(
+                    topic=topic,
+                    unapplied_time={"calendar": "lunar", "text": date},
+                )
+                text = subject_text(state, None, [])
+                suffix = " " + date if fits else ""
+                self.assertEqual(state.topic + suffix, text.query)
+        alone = SearchState(unapplied_time={"calendar": "lunar", "text": date})
+        self.assertEqual(date, subject_text(alone, None, []).query)
 
     def test_a_place_gives_way_to_the_end_of_a_long_topic(self):
         for topic, last, name in (

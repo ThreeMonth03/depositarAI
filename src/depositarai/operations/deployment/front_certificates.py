@@ -15,12 +15,15 @@ from depositarai import private_io
 from depositarai.operations.shared import openssl
 
 _GENERATION = re.compile(r"generation-[0-9a-f]{32}")
-# Keep the role names printed by inventory-front-machine.
+# Inventory keys use vm for the front proxy even on a physical host.
 _FILES = {
+    # The proxy presents this certificate to browsers.
     "vm_server": "server.crt",
+    # The proxy presents this certificate to the site listener.
     "vm_client": "client.crt",
+    # The proxy trusts this CA to sign the listener certificate.
     "vm_origin_ca": "origin-ca.crt",
-    # Nginx does not read this CA. Browsers reject the server when it expires.
+    # Browsers trust this CA to sign the proxy server certificate.
     "vm_office_ca": "office-ca.crt",
 }
 _KEY_FILES = {"vm_server": "server.key", "vm_client": "client.key"}

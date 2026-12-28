@@ -1,4 +1,4 @@
-"""Sync the incumbent Helm revision to the active refresh slot."""
+"""Match Helm to the API Service selector before upgrading the site."""
 
 import json
 import os
@@ -29,12 +29,13 @@ SYNC_SECONDS = 2 * RENDER_SECONDS + HELM_COMMAND_SECONDS + 80
 
 
 class SlotSync(ReleaseCommands):
-    """Move the incumbent Helm revision to the refresh slot first."""
+    """Record the catalog that answers searches in a Helm revision."""
 
+    # The running release may precede a failed attempt to sync the selector.
     def incumbent(self, latest: Mapping[str, Any]):
         if _status(latest) == "deployed":
             return latest
-        # Only an interrupted slot-sync may follow the incumbent.
+        # Only an interrupted slot-sync may follow the running release.
         version = latest["version"] - 1
         previous = self.status("--revision", str(version))
         _require(
@@ -151,9 +152,9 @@ def _slot(release: Mapping[str, Any]):
 def stored_slot(config: Mapping[str, Any]):
     refresh = config.get("refresh") or {}
     # Remove after 2027-03-31: rollback restores the old chart and values.
-    old = config.get("cutover") or {}
-    if "refreshSlot" in old:
-        slot = old["refreshSlot"]
+    cutover = config.get("cutover") or {}
+    if "refreshSlot" in cutover:
+        slot = cutover["refreshSlot"]
         _require(
             refresh.get("slot", slot) == slot,
             "cutover.refreshSlot and refresh.slot disagree",

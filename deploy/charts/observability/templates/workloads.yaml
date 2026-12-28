@@ -173,7 +173,7 @@ spec:
             {{- if $.Values.scrapeK3sCertificates }}
             - {name: config, mountPath: /etc/grafana/provisioning/alerting/k3s-certificate-alerts.yaml, subPath: k3s-certificate-alerts.yaml, readOnly: true}
             {{- end }}
-            {{- if include "observability.scrapeWithdrawals" $ }}
+            {{- if include "observability.scrapeSearchApi" $ }}
             - {name: config, mountPath: /etc/grafana/provisioning/alerting/eligibility-alert.yaml, subPath: eligibility-alert.yaml, readOnly: true}
             - {name: config, mountPath: /etc/grafana/provisioning/alerting/model-alerts.yaml, subPath: model-alerts.yaml, readOnly: true}
             {{- end }}

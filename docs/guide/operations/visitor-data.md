@@ -15,7 +15,7 @@ deleted, and what you must do yourself:
 | --- | --- | --- |
 | A conversation: the questions, the conditions and the results. With the public entry, also a code for the browser and one for the network. | Session Redis. If the visitor shares the search with us, the memory of the website server instead. | 30 minutes plus up to five extensions of 30 minutes each, and about one hour longer on disk |
 | How often a visitor or a network has searched | Quota Redis | Until the counter ends, and about one hour longer in the file on the disk |
-| The browser check, with the network address and the start of the browser's name | Memory of the program that checks (Anubis), never on the disk | At most 35 minutes |
+| The browser check, with the network address and the start of the browser's name | Memory of the program that checks (Anubis), never on the disk. This is `store` in [its settings](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/config/public-entry/antibot/policy.json). | At most 35 minutes |
 | One event for each search from the website server, and one from the search API. One for each AI summary, click and rating. The question is masked, or also kept in full if you turn that on. | Logs of the Pods | Three files of 10 MiB for each container. A full file is deleted within two days. The one that is still being written stays until it is full, or until the Pod is replaced. |
 | | Monitoring (Loki) | 1 year (365 days) |
 | Signs of abuse, and requests with network address and browser if you turn that on | Logs of the Pods | As above |
@@ -400,9 +400,9 @@ you need longer, you can take up to 15 more days once, but you must tell the per
   words and the time of a question too. So nobody can prove that a search was theirs. An address in
   the logs proves it no better, because many people can share one.
 
-In both cases, say [what you keep and for how long](#what-is-kept-and-for-how-long), that no account
-and no name is with it, and which services got the questions. The page **Data and privacy** of your
-site has all of this. Say also that the person can [ask you to delete a
+In both cases, say [what you keep and for how long](#what-is-kept-and-for-how-long), that there
+is no account, and a name only if somebody typed one, and which services got the questions. The page
+**Data and privacy** of your site has all of this. Say also that the person can [ask you to delete a
 search](#somebody-asks-you-to-delete-a-search).
 
 ## Somebody official asks about a search
@@ -414,8 +414,8 @@ what they don't:
   its results and the clicks. E-mail addresses, the numbers of Taiwanese IDs and [many telephone
   numbers](../reference/logs.md#which-words-are-kept) in it are masked, unless your site also keeps
   the question in full. All searches of one conversation belong together for up to three hours.
-- **Not who it was.** There is no account and no name. Two conversations of one person aren't
-  connected.
+- **Not who it was.** There is no account, and a name only if somebody typed one. Two conversations of
+  one person aren't connected.
 - **Perhaps the network address.** By default, no log of the site has it. Only if
   `observability_access` in `entryPolicy` was on at that time, **Access and abuse** has the address
   and the browser of the request. [Find it](#find-it) says how you find the lines of one search.
@@ -572,8 +572,8 @@ Nobody can come in yet, so make both records from the machine itself:
     `{job="public-edge", event="rate_limit"}`.
 
 3. Three hours later, set `qa_volume` and `access_volume` as in [See that it is
-    deleted](#see-that-it-is-deleted). This notes the files that hold both records. It must print
-    some, and with the public entry some of each volume:
+    deleted](#see-that-it-is-deleted). This notes all files that the monitoring has so far, and so also
+    those with both records. It must print some, and with the public entry some of each volume:
 
     ```sh
     sudo find "$qa_volume/chunks/fake" "$access_volume/chunks/fake" -type f | tee ~/test-records

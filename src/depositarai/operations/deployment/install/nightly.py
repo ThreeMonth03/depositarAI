@@ -40,7 +40,7 @@ def reserve_timers(folder: Path):
     lingers = (LINGER / pwd.getpwuid(os.getuid()).pw_name).exists()
     able = lingers and os.access(status.STATUS_FILE.parent, os.W_OK)
     _require(able, "the machine isn't prepared for the nightly refresh")
-    # The site lock alone can't exclude an install in another folder.
+    # The lock on the site folder can't exclude an install in another folder.
     fd = os.open(status.STATUS_FILE.parent, os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         try:

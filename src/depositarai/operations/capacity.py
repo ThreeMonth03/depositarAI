@@ -736,8 +736,16 @@ def parse_arguments(argv: Sequence[str] | None = None):
     parser.add_argument(
         "--url", type=_origin, help="base URL, when it differs from --origin"
     )
-    parser.add_argument("--scenario", choices=("levels", "flood", "all"))
-    parser.add_argument("--levels", type=_levels)
+    parser.add_argument(
+        "--scenario",
+        choices=("levels", "flood", "all"),
+        help="run client levels, a flood, or both",
+    )
+    parser.add_argument(
+        "--levels",
+        type=_levels,
+        help="comma-separated client counts for the levels test",
+    )
     parser.add_argument(
         "--arrivals",
         type=_arrivals,
@@ -771,7 +779,9 @@ def parse_arguments(argv: Sequence[str] | None = None):
         action="store_true",
         help="use the private operator API to measure server stages",
     )
-    parser.add_argument("--ca-file", type=Path)
+    parser.add_argument(
+        "--ca-file", type=Path, help="CA certificate file for the test site"
+    )
     parser.add_argument("--output", type=Path, help="new file for the report")
     args = parser.parse_args(argv)
     if args.arrivals is not None:

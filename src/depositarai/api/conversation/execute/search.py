@@ -138,6 +138,8 @@ async def _browse(
             ids = await catalog_answers.reference(
                 turn.settings, count.scope.topic
             )
+            if ids is None:
+                return _refusal(turn, "browse_unavailable")
             if not ids:
                 return turn.response(
                     "clarification_required",

@@ -1,4 +1,4 @@
-"""Change entry quotas or automatic summaries without a release."""
+"""Close or open the entry, or change its quotas or the AI summaries."""
 
 import argparse
 import fcntl
@@ -19,6 +19,13 @@ from depositarai.serialization import strict_json
 
 from .policy import MODE_OPEN_FILE, SUMMARY_MODE_FILE
 
+# What the cluster stores for each of the two actions on the AI summaries.
+SUMMARIES = {
+    "summaries-on-request": "manual",
+    "summaries-automatic": "automatic",
+}
+# Remove after 2027-03-31: notes of operators still have these words.
+OLD = {stored: action for action, stored in SUMMARIES.items()}
 UNCONFIRMED = "Check the public address and run the command again."
 LOCKED = "The site folder is locked. Try again later.\n"
 # Nothing on the site's own machine is as fast, because it needs no lock.
@@ -34,8 +41,9 @@ A search that is already under way can still finish.
 def _change(switch: Mapping[str, Any], action: str):
     """Move the selected quotas out of the way while the entry is closed."""
     data = switch["data"]
-    if action in ("manual", "automatic"):
-        return action, {"op": "add", "path": "/data/summary", "value": action}
+    if action in SUMMARIES:
+        value = SUMMARIES[action]
+        return value, {"op": "add", "path": "/data/summary", "value": value}
     if action == "open" and "open" in data:
         return data["open"], None
     if action == "open" and "previous" not in data:
@@ -62,8 +70,7 @@ def _change(switch: Mapping[str, Any], action: str):
 
 def _sync(scope: tuple[str, str], expected: str | None):
     """Ask kubelet to project the change now and check each affected Pod."""
-    summary = expected in {"manual", "automatic"}
-    component = "web" if summary else "public-edge"
+    component = "web" if expected in SUMMARIES.values() else "public-edge"
     raw = commands._run(
         "kubectl",
         scope,
@@ -194,8 +201,12 @@ def _apply(scope: tuple[str, str], values: Mapping[str, Any], action: str):
         _sync(scope, expected)
     except (ReleaseError, OSError, KeyError, TypeError, ValueError):
         raise ReleaseError(UNCONFIRMED) from None
-    if expected in ("manual", "automatic"):
-        print(f"Summary mode: {expected}.")
+    if expected in SUMMARIES.values():
+        print(
+            "Summaries only when a visitor asks for one."
+            if expected == "manual"
+            else "Summaries for each search with good results."
+        )
         if settings.summaries_enabled(values) is False:
             print("This site writes no summaries: its settings turn them off.")
         return
@@ -240,22 +251,26 @@ def main():
         description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=(
-            "close      Close the public entry.\n"
-            "open       Open it again, with the quotas from before.\n"
-            "limit      Use the smaller quotas (tightened_quotas).\n"
-            "normal     Go back to the normal quotas.\n"
-            "manual     Write a summary only when a visitor asks for it.\n"
-            "automatic  Write a summary for each search with good results.\n\n"
+            "close   Close the public entry.\n"
+            "open    Open it again, with the quotas from before.\n"
+            "limit   Use the smaller quotas (tightened_quotas).\n"
+            "normal  Go back to the normal quotas.\n"
+            "summaries-on-request\n"
+            "        Write an AI summary only when a visitor asks for it.\n"
+            "summaries-automatic\n"
+            "        Write one for each search with good results.\n\n"
             "Set SITE_NAMESPACE and HELM_RELEASE. Kubectl uses KUBECONFIG.\n"
             "Set REFRESH_ROOT if the release has no storage.folder."
         ),
     )
     parser.add_argument(
         "action",
-        choices=("close", "open", "limit", "normal", "manual", "automatic"),
+        choices=("close", "open", "limit", "normal", *SUMMARIES, *OLD),
         metavar="action",
     )
     action = parser.parse_args().action
+    if action in OLD:
+        action = OLD[action]
     for name in ("SITE_NAMESPACE", "HELM_RELEASE"):
         if not os.environ.get(name):
             parser.exit(1, f"Export {name} first.\n")

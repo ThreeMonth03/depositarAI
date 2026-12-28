@@ -227,9 +227,9 @@ commit.
 `make test` sees your files as they are, so you need no commit. `TESTS` takes files, folders and
 single tests. Without it, every Python test runs that starts no containers, but no test of the page.
 
-The folder of a test decides which job runs it: `tests/api/`, `tests/ci/`,
-`tests/deployment/k3s/`, `tests/deployment/observability/`, or `core-host` for all others. A new
-test file needs no registration. Helpers for several tests go to `tests/support/`.
+The folder of a test decides which job runs it. The list at the top of
+[`run-pytest.sh`](../../scripts/ci/runner/run-pytest.sh) names the folders with a job of their own,
+and `core-host` runs all others. A new test file needs no registration. Helpers for several tests go to `tests/support/`.
 
 A test that starts containers names its job, and runs only there:
 

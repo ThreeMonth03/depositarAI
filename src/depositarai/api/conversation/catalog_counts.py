@@ -655,6 +655,8 @@ class CountCatalog(MessagePiece[PlannerDecision, TurnRequest]):
         reference_ids = await catalog_answers.reference(
             turn.settings, scope.topic
         )
+        if reference_ids is None:
+            raise EligibilityError("the catalog can't be read")
         forms, failed = (
             ((), False) if reference_ids else await _count_forms(turn, count)
         )

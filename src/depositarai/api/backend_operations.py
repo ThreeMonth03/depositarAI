@@ -13,9 +13,9 @@ from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.errors import UnsafeQueryError
 from depositarai.catalog.query import HAN, normalize_query
 from depositarai.model_policy import (
+    ANSWER_MODEL,
+    ANSWER_MODEL_DIGEST,
     OLLAMA_BASE_URL,
-    PLANNER_MODEL,
-    PLANNER_MODEL_DIGEST,
     SCOPE_MODEL,
     SCOPE_MODEL_DIGEST,
     SCOPE_NUM_CTX,
@@ -212,7 +212,7 @@ def _on_gpu(role: str, name: str, digest: str, context: int):
 def model_residency(*, failed: bool = False):
     """Read only the Ollama servers that the chart puts on a card."""
     models = {
-        "answer": (PLANNER_MODEL, PLANNER_MODEL_DIGEST, OPTIONS["num_ctx"])
+        "answer": (ANSWER_MODEL, ANSWER_MODEL_DIGEST, OPTIONS["num_ctx"])
     }
     if not checked_by_answer_model():
         models["scope"] = (SCOPE_MODEL, SCOPE_MODEL_DIGEST, SCOPE_NUM_CTX)
@@ -338,7 +338,7 @@ def _ready(settings: Settings):
         if not checked_by_answer_model():
             scope = OllamaScopeClassifier
             _check_model("scope", scope.model, scope.model_digest)
-        _check_model("answer", PLANNER_MODEL, PLANNER_MODEL_DIGEST)
+        _check_model("answer", ANSWER_MODEL, ANSWER_MODEL_DIGEST)
     result = {"ready": True, "documents": len(bundle.documents)}
     if settings.rerank_enabled:
         result["reranker_ready"] = False

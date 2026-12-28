@@ -22,7 +22,7 @@ from depositarai.catalog.search_terms import (
     mentions_topic,
     topic_patterns,
 )
-from depositarai.conditions.predicates import combine, project
+from depositarai.conditions.predicates import combine, condition_fields
 from depositarai.conditions.query import validate_conditions
 
 from . import index
@@ -346,7 +346,7 @@ def _example(group: str, row: Mapping[str, Any], metadata: Mapping[str, Any]):
         return facts
     name = group.rsplit("_", 1)[0]
     if name == "extensions":
-        values = project(metadata)["extensions"]
+        values = condition_fields(metadata)["extensions"]
     else:
         choice = next(item for item in CHOICES if item.name == name)
         values = list(choice.values(metadata))

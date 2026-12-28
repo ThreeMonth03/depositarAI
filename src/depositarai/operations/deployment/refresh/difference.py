@@ -32,7 +32,9 @@ if TYPE_CHECKING:
     from .run import Cluster
 
 FILE = "differences.json"
+# Approval to delete the previous slot lasts 30 hours for this catalog pair.
 RETIREMENT = "k3s-refresh-retirement"
+# The rules used to build the two catalogs differ or are unknown.
 RECIPE_CHANGED = "refresh_recipe_changed"
 # Two differences with 10,000 datasets each and one catalog pair.
 MAX_BYTES = 4 * 1024**2

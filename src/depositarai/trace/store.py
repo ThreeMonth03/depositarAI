@@ -51,6 +51,8 @@ def _complete(
 # prune at expires_at rather than a full lifetime after the last write.
 def _manifest_bytes(manifest: dict[str, Any]):
     value = manifest.copy()
+    # The first name of shared_search_id. These are searches that visitors
+    # share, not tests.
     value["test_session_id"] = value.pop("shared_search_id")
     return private_io.canonical(value)
 

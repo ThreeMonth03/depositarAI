@@ -1,32 +1,12 @@
 .env
 .env.*
-!.env.example
-/search-api-runtime
-/runtime
-/backups
-/data
-# Private runtime data must remain outside the source checkout.
-/catalog-data/
-/catalog-secrets/
-/catalog-models/
-/catalog-index/
-/catalog-corpus/
-/search-runtime
-/search-canary-data/
-/search-canary-secrets/
-/search-canary-models/
-/search-canary-index/
-/search-canary-corpus/
 # Caches and local data that stay in old checkouts after the rename.
 /search/
 /depositarai.egg-info/
 *.log
-# Operational measurements can include private deployment details and data.
-/docs/benchmarks/
 __pycache__/
 /src/depositarai.egg-info/
 *.pyc
-/.venv-docs/
 /site/
 /web/node_modules/
 /web/dist/

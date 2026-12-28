@@ -9,12 +9,10 @@ from depositarai.operations.deployment.release.retired_settings import migrate
         ("storage.quota", "storage.visitorCounters", "768Mi"),
         ("monitoring", "monitoringKeepsLogs", False),
         ("inputs.eligibility", "inputs.withdrawals", "eligibility"),
-        (
-            "eligibility.metricsNamespace",
-            "withdrawals.metricsNamespace",
-            "obs",
-        ),
-        ("eligibility.metricsRelease", "withdrawals.metricsRelease", "obs"),
+        ("eligibility.metricsNamespace", "monitoringAccess.namespace", "obs"),
+        ("eligibility.metricsRelease", "monitoringAccess.release", "obs"),
+        ("withdrawals.metricsNamespace", "monitoringAccess.namespace", "obs"),
+        ("withdrawals.metricsRelease", "monitoringAccess.release", "obs"),
         ("sourceLogExpiryReady", "logCleanupConfirmed", True),
         ("cutover.publicOrigin", "entry.origin", "https://example.org"),
         ("cutover.nodeName", "placement.nodeName", "node"),
@@ -73,12 +71,30 @@ def test_each_old_name_moves_its_value_and_names_a_conflict(old, new, value):
 def test_listener_keeps_the_pin_and_the_address_of_the_machine_in_front():
     old = {
         "images": {"office-origin": "pin"},
+        "restartNonce": {"office-origin": "1"},
         "entry": {"proxy": {"vmCIDR": "192.0.2.7/32"}},
     }
     assert migrate(old) == {
         "images": {"frontMachineListener": "pin"},
+        "restartNonce": {"frontMachineListener": "1"},
         "entry": {"proxy": {"frontMachineCIDR": "192.0.2.7/32"}},
     }
+
+
+def test_old_names_of_the_monitoring_change_only_their_own_setting():
+    place = {"namespace": "obs", "release": "metrics"}
+    given = {
+        "monitoring": False,
+        "withdrawals": {"metricsNamespace": "other"},
+    }
+    installed = {"monitoringAccess": place}
+    assert migrate(installed | given, installed) == {
+        "monitoringAccess": place | {"namespace": "other"},
+        "monitoringKeepsLogs": False,
+    }
+    assert installed == {"monitoringAccess": place}
+    with pytest.raises(ValueError, match="unknown setting below withdrawals"):
+        migrate({"withdrawals": {"metricsName": "obs"}})
 
 
 def test_partial_proxy_and_equal_values():

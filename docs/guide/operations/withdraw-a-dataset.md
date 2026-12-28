@@ -14,14 +14,16 @@ refresh](nightly-refresh.md) is off, and it needs neither the site lease nor the
     ```
 
 3. It must print `"status": "withdrawn"` with the name and the ID. Write down both and your reason.
-   After a minute, [ask the site](messages.md#a-dataset-doesnt-appear) for this dataset. **It is
-   gone if** the answer says `Withdrawn`. With `failed`, [find the cause](#if-it-cant-be-taken-out).
+   After a minute, [ask the site](messages.md#a-dataset-doesnt-appear) for this dataset. **It is out
+   of the search if** the answer says `Withdrawn`. Before you tell anybody that it is gone, look at
+   [where it still is](#where-it-still-is). With `failed`, [find the cause](#if-it-cant-be-taken-out).
 
 With `skipped`, another program has the lock of the refresh, so try again when it has ended. The
 hourly check needs up to 21 minutes, and the nightly refresh ends by 20:48 UTC. If you hold this lock
 yourself for a repair, let go of it. If the dataset can't stay visible that long, [show the
 maintenance page](release.md#show-the-maintenance-page) meanwhile, and open the public address to see
-that it is on. `entry close` can need the same lock.
+that it is on. Don't use `entry close` here, because it needs the same lock. Without a machine in
+front, [close the way in](../operations.md#on-a-site-from-install).
 
 The dataset stays out until you bring it back, with `remove --dataset-id` and its ID in place of
 `add --dataset-name` and its name. That doesn't ask the source, so look there first.
@@ -39,7 +41,9 @@ page](release.md#show-the-maintenance-page) until it is repaired.**
 
 | `reason` | What to do |
 | --- | --- |
-| `withdrawal_already_manual` | Nothing. An earlier command has taken the dataset out. |
+| `withdrawal_already_manual` | An earlier command has put the dataset on the list. Go on with step 3 above, and ask the site for it. |
+| `withdrawal_not_listed` | You typed `remove`, and the dataset isn't on the list. Compare the ID with `list`. |
+| `withdrawal_source_unavailable` | You typed `check`, and the source didn't answer. The hourly check asks it again. |
 | `withdrawal_dataset_unknown`, `withdrawal_dataset_invalid` | The catalog has no dataset with this name or ID. Compare it with the address at the source. |
 | `withdrawal_dataset_ambiguous` | Several datasets in the catalog have this name. Write `--dataset-id` and the ID in place of `--dataset-name` and the name. At the source, `/api/3/action/package_show?id=` with the name shows it as `id`. |
 | `withdrawal_list_full` | The list already holds 10,000 datasets. `list` in place of `add` and the name shows them. Look for one that the source shows again, whose old text may be shown and whose `reason` isn't `manual`. Bring it back with `remove`, and run the command again. |
@@ -117,9 +121,8 @@ If the refresh has a user of its own, this user may change only this ConfigMap a
 notice. It may also create and delete ConfigMaps and Secrets, because each catalog needs its own. The [check of its rights](nightly-refresh.md#rights-in-the-cluster) shows this.
 
 An alarm can tell you when the hourly check stops. [Monitor a small site](monitoring.md) shows how to
-install it. If you have a monitoring already, turn on `scrapeWithdrawals` there, and set
-`withdrawals.metricsNamespace` and `withdrawals.metricsRelease` in the values of the site to where it
-runs.
+install it. If you have a monitoring already, turn on `scrapeSearchApi` there, and set
+`monitoringAccess.namespace` and `monitoringAccess.release` in the values of the site to where it runs.
 
 If the list is damaged, keep a copy of it, and put the last good one back. This copies the list into a
 file:

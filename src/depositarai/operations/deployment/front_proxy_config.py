@@ -8,12 +8,17 @@ from ipaddress import IPv4Network
 from depositarai.operations.deployment import proxy_tls_config as tls
 from depositarai.operations.deployment.public_entry import policy
 
+# The front proxy serves its maintenance page while this file exists.
 # The nginx template and the maintenance header keep the VM names.
 VM_MAINTENANCE_FILE = "maintenance"
 VM_MAINTENANCE_HEADER = "X-DepositAR-Maintenance"
 
 
-class ClientAllowlistError(ValueError):
+class OptionError(ValueError):
+    """An option of the command that the operator has to correct."""
+
+
+class ClientAllowlistError(OptionError):
     def __init__(self):
         super().__init__(
             "--allow-client-cidr: expected the first address and the prefix "
@@ -57,7 +62,10 @@ def render_front_proxy(
         listen = f"{tls.ipv4(front_bind_address)}:{port}"
     else:
         if front_bind_address is not None:
-            raise ValueError("edge_tls_vm_bind_requires_ssh_reverse")
+            raise OptionError(
+                "--front-machine-bind-address: use it only with "
+                "--transport ssh-reverse"
+            )
         listen = str(tls.PORT)
     return tls.render_proxy(
         ("vm", tls.ASSETS / "vm.conf.template"),

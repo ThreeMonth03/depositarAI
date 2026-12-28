@@ -20,10 +20,21 @@ from depositarai.operations.models.preparation import (
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("fetch", "copy", "verify"))
-    parser.add_argument("--source", type=Path)
-    parser.add_argument("--destination", required=True, type=Path)
     parser.add_argument(
-        "--model-set", choices=("api", "embedding", "embedding-c1")
+        "--source",
+        type=Path,
+        help="model folder for copy or local GGUF for fetch",
+    )
+    parser.add_argument(
+        "--destination",
+        required=True,
+        type=Path,
+        help="folder to stage, copy to or verify",
+    )
+    parser.add_argument(
+        "--model-set",
+        choices=("api", "embedding", "embedding-c1"),
+        help="For comparison, embedding-c1 needs its own index.",
     )
     args = parser.parse_args()
     if args.model_set is not None and args.action != "fetch":

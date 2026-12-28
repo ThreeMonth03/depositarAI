@@ -215,7 +215,7 @@ class Night(RefreshFixture):
         )
         self.hidden = self.rows.pop()["id"]
         self.archive = refresh_export.offered(self.root)
-        self.old = self.archive.read_bytes()
+        self.original_download = self.archive.read_bytes()
         assert self.hidden in self.downloaded()
         assert not self.withdrawn
         self.previous = self.cfg["seed"]["manifest"]
@@ -245,7 +245,7 @@ class Night(RefreshFixture):
 
     def check_download(self):
         assert self.published
-        assert self.archive.read_bytes() != self.old
+        assert self.archive.read_bytes() != self.original_download
         ids = self.downloaded()
         assert self.hidden not in ids
         return ids

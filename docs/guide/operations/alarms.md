@@ -91,8 +91,8 @@ A certificate code can end in a role such as `vm_client`. Use it to find the fil
 #### Why is the maintenance page on?
 
 Leave it on until you know. Look at `Public entry` in [`site`](../operations.md) first. If it is
-`closed`, somebody has typed `entry close`. Ask why, and then [open it
-again](#close-or-limit-the-entry). Otherwise, a file on the machine in front shows the page. Compare
+`closed`, the switch of the entry is off, usually after `entry close`. Find out why, and then [open
+it again](#close-or-limit-the-entry). Otherwise, a file on the machine in front shows the page. Compare
 its time with the release time from `site` and with the last restart:
 
 ```sh
@@ -307,8 +307,9 @@ maintenance page](release.md#show-the-maintenance-page) until the refresh has en
 
 ### Half or more of edge turn responses are 5xx
 
-**What it means.** For two minutes, at least half of the searches got an error of the server. At
-night, two such answers can be enough.
+**What it means.** For two minutes, at least half of the recorded search responses at the entry
+had a 5xx status. The entry counts HTTP responses even when the request never reaches the website.
+At night, two such answers can be enough.
 
 **Is it urgent?** Yes, if your own search fails too.
 
@@ -383,10 +384,11 @@ same role failed within about five minutes. The API counts from zero after a res
 can be missed. Both model alarms use the
 [visibility check's metrics](withdraw-a-dataset.md#prepare-the-list).
 
-**First,** look at the role in **Search quality and use**. Compare `depositar_model_age_seconds`
-with `depositar_model_limit_seconds`. If `depositar_model_failed_total` rose, the server answered
-with errors (5xx) or a complete reply came too late. If `depositar_model_unconfirmed_total` rose,
-replies are missing. Read the server's log for that role.
+**First,** look at the role in **Search quality and use**. Compare
+`depositar_model_call_elapsed_seconds` with `depositar_model_limit_seconds`. If
+`depositar_model_failed_total` rose, the server answered with errors (5xx) or a complete reply came
+too late. If `depositar_model_unconfirmed_total` rose, replies are missing. Read the server's log
+for that role.
 
 **If it persists,** check an outside service's status and quota. For a local
 model, [check its Pod](#search-workload-has-unready-or-missing-pods) and
@@ -530,7 +532,7 @@ entry has read it, and prints the new state, such as `Entry closed.` Nothing res
 python3 scripts/depositarai.py entry close
 ```
 
-**Open it again,** with the quotas from before:
+**Open it again,** with the quotas from before, or the normal ones if the switch has none:
 
 ```sh
 python3 scripts/depositarai.py entry open
@@ -545,10 +547,10 @@ python3 scripts/depositarai.py entry limit
 
 **Make summaries wait for a click.** A summary can keep the answer model busy for up to 30 seconds.
 With this command the page shows a button, and writes a summary only for visitors who press it.
-A summary that has started is finished. `automatic` in place of `manual` brings back the usual way:
+A summary that has started is finished. `summaries-automatic` brings back the usual way:
 
 ```sh
-python3 scripts/depositarai.py entry manual
+python3 scripts/depositarai.py entry summaries-on-request
 ```
 
 If a command prints `Check the public address and run the command again`, it couldn't see whether the

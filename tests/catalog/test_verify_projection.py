@@ -16,7 +16,7 @@ from depositarai.catalog.build import builder
 from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.index_name import catalog_index
 from depositarai.conditions import index_fields as filters
-from depositarai.conditions.predicates import combine, project
+from depositarai.conditions.predicates import combine, condition_fields
 from depositarai.conditions.query import classify_parts
 from depositarai.operations.catalog import chunks, verify_projection
 from depositarai.serialization import mutable_json
@@ -967,7 +967,7 @@ class DeclaredFormatBundleTests(unittest.TestCase):
                 [entry["declared"] for entry in metadata["resource_evidence"]],
                 [item["format"] for item in row["resources"]],
             )
-            parts = classify_parts(project(metadata), exclude_zip)
+            parts = classify_parts(condition_fields(metadata), exclude_zip)
             labels[row["id"]] = combine(parts.values())
         self.assertEqual(
             list(labels.values()), ["match", "unknown", "unknown"]

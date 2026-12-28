@@ -40,7 +40,7 @@ Both sizes are for one Linux machine (x86-64) with k3s, a small version of Kuber
 
 | Part | To try it, without a graphics card | Our own site |
 | --- | --- | --- |
-| Language models | A service on the internet, which then gets every question of your visitors word for word, or models of your own | Our models, on this machine |
+| Language models | A service on the internet, which then gets every question of your visitors word for word, or models of your own. [Without any](operations/models.md#search-without-a-language-model), visitors choose the filters by hand and get no summary. | Our models, on this machine |
 | Graphics cards | None. Then there is no AI summary, and no model checks how well each result fits. | Four from NVIDIA. No card used more than about 7 GB of its memory, even when eight people asked at once. |
 | Processor | 4 cores | 10.5 cores always reserved, 2.5 more during an update, and up to 43 when all models are busy |
 | Memory | 16 GB | 72 GB, and 2 GB more during an update |
@@ -65,6 +65,8 @@ your catalog and the names of its fields. For now, you then have to do without:
   files, but only of those that are on the CKAN site itself.
 - **Places outside Taiwan.** Visitors can draw a box on the map, but the site doesn't know the
   names of your cities.
+- **A refresh at another time.** It starts every day at 19:30 UTC, which is night in Taiwan. No
+  setting changes this yet.
 
 The work on this is in [Issue #1239](https://github.com/ThreeMonth03/depositarAI/issues/1239).
 

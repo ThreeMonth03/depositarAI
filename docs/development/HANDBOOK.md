@@ -51,9 +51,10 @@ is `page.zh-TW.md` in the same folder. Without one, the website shows the Englis
 - Link to the Chinese file of a page if there is one.
 
 **The last line of a translation names the English text that it was made from.** When you change the
-English page, change the Chinese one too, and the build prints the new last line. If you don't write
-Chinese, leave the translation as it is. The website then tells its readers that the English page is
-newer. To see what has changed since a translation, take the number in its last line:
+English page, change the Chinese one too. A warning of the build then shows the new last line. Put it
+in place of the old one yourself. If you don't write Chinese, leave the translation as it is. The
+website then tells its readers that the English page is newer. To see what has changed since a
+translation, take the number in its last line:
 
 ```sh
 git diff NUMBER HEAD:docs/guide/architecture.md

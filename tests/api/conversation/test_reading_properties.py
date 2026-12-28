@@ -17,7 +17,7 @@ from depositarai.api.retrieval.conditions import (
     executable_conditions,
     public_conditions,
 )
-from depositarai.conditions.predicates import combine, project
+from depositarai.conditions.predicates import combine, condition_fields
 from depositarai.conditions.query import classify_parts
 from tests.support.dataset_fixtures import condition_document
 
@@ -26,7 +26,7 @@ DAYS = st.dates(date(1912, 1, 1), date(2100, 12, 31))
 
 
 def _overlap(start, end, first, last):
-    record = project(condition_document(start, end))
+    record = condition_fields(condition_document(start, end))
     query = {"time": {"start": first, "end": last}}
     public = public_conditions({**query, "formats": None, "extensions": None})
     assert public["time"]["relation"] == "overlaps"

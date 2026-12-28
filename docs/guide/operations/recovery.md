@@ -189,6 +189,21 @@ It moves the searches back to the old catalog and checks that it answers. **It w
   machine](#after-a-restart-of-the-machine).
 - **Otherwise,** [finish the repair](#when-you-are-done).
 
+## Check the deletion contact
+
+Before you go back to a release without `operator`, check the Secret `site-notice`. If visitors
+can share searches, the website needs `trace-deletion-contact` to start. This is the address
+where visitors can ask you to delete a shared search.
+
+```sh
+kubectl --namespace "$SITE_NAMESPACE" get secret site-notice \
+  --output jsonpath='{.data.trace-deletion-contact}' | grep -q . && echo "has the entry"
+```
+
+If this prints nothing, restore the entry before you go back.
+
+<!-- Remove after 2027-03-31: every site that needs this step has done it. -->
+
 ## The record is lost or old
 
 The refresh keeps its record in `refresh.json`: which catalog answers the searches, which one came
@@ -236,7 +251,7 @@ to it. Datasets that you or the hourly check have taken out stay out. **It worke
 `restored` or `already_restored`. If you are also changing the program, continue with the
 older version now. Keep the page and both timers as they are.
 
-**Before the first successful refresh after a release**, the site still searches the old
+**Until a night after a release ends with `refreshed`**, the site still searches the old
 catalog. If the previous slot belongs to another release, the command changes nothing and
 returns `{"status": "failed", "reason": "previous_release", ...}`. If the program is wrong,
 go back with the serving catalog. If that catalog is wrong too, correct the source and
@@ -273,12 +288,12 @@ Pods. So first make room. Until then, don't release, don't go back, don't look a
 change](release.md#see-what-would-change), and don't import images, because all of these fill the
 disk.
 
-1. This prints how full the disk is, and how many bytes are missing. If the node has all images of
-    the version already, write `check` in place of `reserve`, which leaves out the 12 GB. If your
-    images are on another disk, first set `K3S_IMAGE_STORE` to a folder on that one:
+1. This finds the disk with the images, and prints how full it is and how many bytes are missing. If
+    the node has all images of the version already, write `check` in place of `reserve`, which leaves
+    out the 12 GB. If it can't measure the disk, put `sudo` in front of `python3`:
 
     ```sh
-    K3S_IMAGE_STORE=${K3S_IMAGE_STORE:-/var/lib/rancher/k3s}
+    K3S_IMAGE_STORE=$(sudo findmnt -no TARGET --target /var/lib/rancher/k3s/agent/containerd)
     python3 -I -B scripts/operations/image-filesystem.py reserve "$K3S_IMAGE_STORE"
     ```
 
@@ -304,8 +319,8 @@ disk.
     Images share parts, so the disk gets less room than the list says. After the first image, look at
     the site before you go on. The alarm of this disk ends below 75 %.
 
-4. If this isn't enough, `findmnt --target "$K3S_IMAGE_STORE"` shows which disk it is. Set
-   `CHECK_ROOT` to a folder on it, and go down one level at a time:
+4. If this isn't enough, look for something else on this disk. Begin with `$K3S_IMAGE_STORE` as
+   `CHECK_ROOT`, and go down one level at a time:
 
     ```sh
     sudo du -x -h -d 1 -- "$CHECK_ROOT"

@@ -16,7 +16,7 @@ from http.cookies import SimpleCookie
 from pathlib import Path
 from urllib.parse import parse_qsl, urlencode, urlsplit
 
-from office_edge_probe import (
+from front_proxy_probe import (
     TLSConnection,
     assert_local_error,
     assert_response_policy,
@@ -30,7 +30,7 @@ from public_entry_fixture import (
 
 PASS_NAME = re.compile(r"techaro\.lol-anubis-auth-[0-9a-f]{8}\Z")
 GUEST_NAME = "__Host-depositar-guest"
-OFFICE_TLS = False
+PROXY_TLS = False
 SPOOFED_ID = "0123456789abcdef" * 2
 AUDIT_QUERY = "synthetic_audit_query"
 AUDIT_AGENT = BROWSER_HEADERS["User-Agent"] + " synthetic-audit-agent"
@@ -84,7 +84,7 @@ def _read_document(response):
 
 
 def _connection(source, *, timeout=None):
-    if OFFICE_TLS:
+    if PROXY_TLS:
         return TLSConnection(
             source + "-office",
             8443,
@@ -159,7 +159,7 @@ def _redeem(
     ) as response:
         response.read()
         assert response.status == 302, ("solve status", response.status)
-        if OFFICE_TLS:
+        if PROXY_TLS:
             assert_response_policy(response.headers, hsts=True, challenge=True)
         cookies = _response_cookies(response)
         passes = [
@@ -325,7 +325,7 @@ def _expiry(lifetime_seconds):
 
 def _native_cookie(source):
     os.umask(0o077)
-    suffix = "-office-anubis" if OFFICE_TLS else "-anubis"
+    suffix = "-office-anubis" if PROXY_TLS else "-anubis"
     path = Path("/tmp") / (source + suffix)
     if path.exists():
         return path.read_text()
@@ -449,7 +449,7 @@ def _native_turn(source, expected):
         **browser,
     ) as turn:
         assert turn.status == expected, ("native turn", turn.status)
-        if OFFICE_TLS:
+        if PROXY_TLS:
             assert_response_policy(turn.headers, hsts=True)
         result = json.load(turn)
         if expected == 429:
@@ -462,7 +462,7 @@ def _native_turn(source, expected):
             assert "X-BFF-Revision" not in turn.headers, "public source header"
 
 
-def _office_discovery_files():
+def _proxy_discovery_files():
     for path in ("/robots.txt", "/.well-known/security.txt"):
         with _request("GET", path) as response:
             assert response.status == 200, (path, response.status)
@@ -484,7 +484,7 @@ def _office_discovery_files():
             assert "Preferred-Languages: zh-TW, en" in body
 
 
-def _office_social_preview_and_not_found():
+def _proxy_social_preview_and_not_found():
     with _request("GET", "/") as home:
         assert home.status == 200
         image = f"{ORIGIN}/social-preview.png".encode()
@@ -503,7 +503,7 @@ def _office_social_preview_and_not_found():
         assert b"Back to depositar AI" in _read_document(missing)
 
 
-def _office_catalog_file():
+def _proxy_catalog_file():
     path = "/catalog.sqlite.gz"
     with _request("GET", path) as response:
         assert response.status == 200
@@ -525,7 +525,7 @@ def _office_catalog_file():
         assert_local_error(response, 429, error, hsts=True)
 
 
-def _office_policy():
+def _proxy_policy():
     with _request("GET", "/") as home:
         assert home.status == 200
         assert_response_policy(home.headers, hsts=True)
@@ -536,9 +536,9 @@ def _office_policy():
     # The preload and stylesheet link can refer to the same asset.
     for asset in dict.fromkeys(assets):
         _assert_asset_policy(asset.decode())
-    _office_discovery_files()
-    _office_social_preview_and_not_found()
-    _office_catalog_file()
+    _proxy_discovery_files()
+    _proxy_social_preview_and_not_found()
+    _proxy_catalog_file()
     with _request("GET", "/verify") as challenge:
         assert challenge.status == 403
         assert challenge.headers.get_content_type() == "text/html"
@@ -555,7 +555,7 @@ def _office_policy():
         assert_response_policy(missing.headers, hsts=True)
 
 
-def _office_local_denial_and_limit():
+def _proxy_local_denial_and_limit():
     with _request("POST", "/api/turn", payload={"query": "a" * 4096}) as big:
         assert_local_error(big, 413, {"code": "body_limit"}, hsts=True)
     with _request("POST", "/api/turn") as response:
@@ -565,7 +565,7 @@ def _office_local_denial_and_limit():
             {"code": "challenge_required", "verification_path": "/verify"},
             hsts=True,
         )
-    _office_expensive_limit(source="client-a", before_limit=403)
+    _proxy_expensive_limit(source="client-a", before_limit=403)
 
 
 def _audit_id(response):
@@ -648,7 +648,7 @@ def _audit_proofs():
             _audit_proof_request(query, cookie, 429)
             _solve(
                 24 * 3600
-            )  # A fresh challenge works over the same office path.
+            )  # A fresh challenge works over the same proxy path.
     print(json.dumps(ids))
 
 
@@ -770,7 +770,7 @@ def _held_connections(peer, count):
         yield
 
 
-def _office_audit():
+def _proxy_audit():
     issued, _ = _audit_request("GET", "/verify", 403)
     denied, _ = _audit_request(
         "GET",
@@ -818,7 +818,7 @@ def _direct_audit():
     print(json.dumps([edge, direct]))
 
 
-def _office_maintenance_limit():
+def _proxy_maintenance_limit():
     source = "client-b"
     with _request("GET", "/verify", source=source) as response:
         assert response.status == 503, response.status
@@ -838,10 +838,10 @@ def _office_maintenance_limit():
     with _request("GET", "/healthz", source=source) as response:
         assert response.status == 200
         assert json.load(response) == {"status": "ok"}
-    _office_expensive_limit(source=source, before_limit=503)
+    _proxy_expensive_limit(source=source, before_limit=503)
 
 
-def _office_expensive_limit(*, source, before_limit):
+def _proxy_expensive_limit(*, source, before_limit):
     for _ in range(14):
         with _request("POST", "/api/turn", source=source) as response:
             if response.status == 429:
@@ -857,12 +857,12 @@ def _office_expensive_limit(*, source, before_limit):
     raise AssertionError("entry did not apply its expensive-request limit")
 
 
-def _office_unavailable(path, status, code):
+def _proxy_unavailable(path, status, code):
     with _request("GET", path) as response:
         assert_local_error(response, status, {"code": code}, hsts=True)
 
 
-def _office_without_browser_check():
+def _proxy_without_browser_check():
     """Expect a page in both languages where a person would see JSON."""
     for path in ("/verify", "/verify?lang=en", PASS_PATH):
         with _request("GET", path) as response:
@@ -878,7 +878,7 @@ def _office_without_browser_check():
             assert "We can’t verify your browser" in page, path
 
 
-def _office_guest_access(patience=0):
+def _proxy_guest_access(patience=0):
     """Expect a guest in the first answer that comes from behind the edge."""
     cookie = _native_cookie("client-a")
     deadline = time.monotonic() + patience
@@ -907,7 +907,7 @@ def _assert_asset_policy(path):
         assert_response_policy(unchanged.headers, hsts=True, immutable=True)
 
 
-def _long_office_turn():
+def _long_proxy_turn():
     source = "client-b"
     browser_headers = {
         "User-Agent": (
@@ -1016,47 +1016,47 @@ if __name__ == "__main__":
     elif sys.argv[1] == "adaptive-after-restart":
         _adaptive_after_restart()
     elif sys.argv[1] in {"native", "office"}:
-        OFFICE_TLS = sys.argv[1] == "office"
+        PROXY_TLS = sys.argv[1] == "office"
         _native_turn(sys.argv[2], int(sys.argv[3]))
     elif sys.argv[1] == "office-policy":
-        OFFICE_TLS = True
-        _office_policy()
+        PROXY_TLS = True
+        _proxy_policy()
     elif sys.argv[1] == "office-local-denial-and-limit":
-        OFFICE_TLS = True
-        _office_local_denial_and_limit()
+        PROXY_TLS = True
+        _proxy_local_denial_and_limit()
     elif sys.argv[1] == "office-audit":
-        OFFICE_TLS = True
-        _office_audit()
+        PROXY_TLS = True
+        _proxy_audit()
     elif sys.argv[1] == "office-audit-invalid-proof":
-        OFFICE_TLS = True
+        PROXY_TLS = True
         query, cookie = _issue_challenge("client-a")
         _audit_proof_request(_invalid_proof(query), cookie, 403)
     elif sys.argv[1] == "office-audit-proofs":
-        OFFICE_TLS = True
+        PROXY_TLS = True
         _audit_proofs()
     elif sys.argv[1] == "office-audit-apisix":
-        OFFICE_TLS = True
+        PROXY_TLS = True
         _audit_apisix_rejections()
     elif sys.argv[1] == "office-audit-rollback":
-        OFFICE_TLS = True
+        PROXY_TLS = True
         _audit_rollback_turn(sys.argv[2])
     elif sys.argv[1] == "direct-audit":
         _direct_audit()
     elif sys.argv[1] == "office-maintenance-limit":
-        OFFICE_TLS = True
-        _office_maintenance_limit()
+        PROXY_TLS = True
+        _proxy_maintenance_limit()
     elif sys.argv[1] == "office-unavailable":
-        OFFICE_TLS = True
-        _office_unavailable(sys.argv[2], int(sys.argv[3]), sys.argv[4])
+        PROXY_TLS = True
+        _proxy_unavailable(sys.argv[2], int(sys.argv[3]), sys.argv[4])
     elif sys.argv[1] == "office-without-browser-check":
-        OFFICE_TLS = True
-        _office_without_browser_check()
+        PROXY_TLS = True
+        _proxy_without_browser_check()
     elif sys.argv[1] == "office-long-turn":
-        OFFICE_TLS = True
-        _long_office_turn()
+        PROXY_TLS = True
+        _long_proxy_turn()
     elif sys.argv[1] == "office-guest-access":
-        OFFICE_TLS = True
-        _office_guest_access(*map(int, sys.argv[2:]))
+        PROXY_TLS = True
+        _proxy_guest_access(*map(int, sys.argv[2:]))
     elif sys.argv[1] == "native-trace":
         _native_trace(sys.argv[2])
     elif sys.argv[1] == "mtls-keepalive":

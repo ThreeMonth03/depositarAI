@@ -67,18 +67,24 @@ def test_check_names_the_effective_steps_and_agents(folder, run, name):
     assert "extensions.yaml" in shown
     assert "No agents configured" in shown
     assert "summary (built-in)" in shown
-    assert "literal (built-in): topic, edit, search" in shown
-    assert (
-        "search: depositarai.api.conversation.execute.search.LiteralSearch"
-        in shown
-    )
     if name == "flow.yaml":
         assert "message (flow.yaml): hours" in shown
         assert "hours: hours.Hours" in shown
+        assert "entry.message, entry.edit" in shown
+        assert (
+            "from depositarai.api.conversation.context import Request" in shown
+        )
+        assert "answered: TurnResponse -> end" in shown
+        assert "LiteralSearch" not in shown
         assert "Missing from message: read, judge, agents" in shown
         assert "Missing from summary" not in shown
     else:
         assert "message (built-in): read" in shown
+        assert "literal (built-in): topic, edit, search" in shown
+        assert (
+            "search: depositarai.api.conversation.execute.search.LiteralSearch"
+            in shown
+        )
         assert "flows.yaml" not in shown
         assert "Missing from" not in shown
 
@@ -94,6 +100,93 @@ def test_check_compares_only_the_replaced_list_by_id(folder, run):
     assert [line for line in shown.splitlines() if "Missing from" in line] == [
         "Missing from message: count"
     ]
+    assert "message.plan differs from built-in (next)" in shown
+    assert "message.count differs" not in shown
+    assert "literal." not in shown
+
+
+def test_check_names_the_steps_of_an_unchanged_copy(folder, run):
+    (folder / "flow.yaml").write_bytes(DEFAULT.read_bytes())
+    status, shown = run("check")
+    assert status == 0
+    assert "message (flow.yaml): read, judge, agents, plan" in shown
+    assert "summary (flow.yaml): collect, write, check" in shown
+
+
+def test_check_shows_the_arrows_to_and_from_a_site_step(folder, run):
+    plan = yaml.safe_load(DEFAULT.read_bytes())["message"]
+    count = next(row for row in plan if row.get("id") == "count")
+    count["id"] = "total"
+    planner = next(row for row in plan if row.get("id") == "plan")
+    planner["next"]["count"] = "total"
+    (folder / "flow.yaml").write_text(yaml.safe_dump({"message": plan}))
+
+    code, shown = run("check")
+    assert code == 0
+    assert "message (flow.yaml): plan, total, plain" in shown
+    assert "plan.count" in shown
+    assert "from depositarai.api.conversation.catalog_counts" in shown
+    assert "import PlannerDecision" in shown
+    assert "count: PlannerDecision -> total" in shown
+    assert "answered: TurnResponse -> end" in shown
+    assert "no_count: NoPlan -> plain" in shown
+    assert "search: PlannerDecision -> unused" in shown
+    assert "search_words: NoPlan -> unused" in shown
+    assert "total.no_count" in shown
+    assert "ApplyPlan" not in shown
+
+
+def test_check_compares_classes_and_routes_but_not_key_order(folder, run):
+    shutil.copy(SITE_FLOW / "judge.py", folder)
+    plan = yaml.safe_load(DEFAULT.read_bytes())["message"]
+    plan[2]["class"] = "judge.Refuse"
+    del plan[2]["next"]["agents"]
+    del plan[3]
+    (folder / "flow.yaml").write_text(yaml.safe_dump({"message": plan}))
+    try:
+        code, shown = run("check")
+    finally:
+        sys.modules.pop("judge", None)
+    assert code == 0
+    assert "message.judge differs from built-in (class, next)" in shown
+    assert "message.plan differs" not in shown
+    assert "read.read" in shown
+    assert "judge.judged" in shown
+    assert "refused: TurnResponse -> end" in shown
+
+
+def test_check_shows_both_paths_to_a_replaced_search(folder, run):
+    plan = yaml.safe_load(DEFAULT.read_bytes())["message"]
+    search = next(row for row in plan if row.get("id") == "search")
+    search["class"] = search["class"].replace(".Search", ".LiteralSearch")
+    (folder / "flow.yaml").write_text(yaml.safe_dump({"message": plan}))
+    code, shown = run("check")
+    assert code == 0
+    assert "message.search differs from built-in (class)" in shown
+    assert "apply.committed, edit.edited" in shown
+    assert (
+        "from depositarai.api.conversation.commit import PlannedSearch"
+        in shown
+    )
+    assert "reply: TurnResponse -> end" in shown
+    assert "PlainSearch" not in shown
+
+
+def test_check_shows_the_summary_entry_and_its_reply(folder, run):
+    shutil.copy(SITE_FLOW / "no_summary.py", folder)
+    (folder / "flow.yaml").write_text(
+        "summary:\n- {id: skip, class: no_summary.Skip, next: {reply: end}}\n"
+    )
+    try:
+        code, shown = run("check")
+    finally:
+        sys.modules.pop("no_summary", None)
+    assert code == 0
+    assert "skip: no_summary.Skip <- summary" in shown
+    assert "from depositarai.api.conversation.wire.public_replies" in shown
+    assert "import OverviewRequest" in shown
+    assert "reply: SummaryReply -> end" in shown
+    assert "Missing from summary: collect, write, check" in shown
 
 
 @pytest.mark.parametrize(

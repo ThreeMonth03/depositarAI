@@ -479,7 +479,7 @@ def _with_alternatives():
     )
 
 
-def test_short_list_examples_and_large_counts_respect_old_readers():
+def test_removal_offers_keep_examples_and_large_counts():
     data = _with_alternatives().model_dump()
     search = data["search"]
     (offer,) = search["filter_suggestions"]
@@ -547,7 +547,7 @@ def test_invalid_alternatives_cannot_replace_counted_choices(labels):
         TurnResponse.model_validate(data)
 
 
-def test_four_offers_reach_only_the_new_page():
+def test_only_pages_with_removal_offers_show_four_suggestions():
     result = next(
         item.model_dump()
         for item in _replies()
@@ -657,7 +657,7 @@ def test_result_note_reaches_only_readers_that_know_it():
             assert _page(sent)["result_note"] == note
 
 
-def test_search_words_only_reach_the_new_page():
+def test_search_words_require_contract_38_or_later():
     data = full_search_reply().model_dump()
     words = {
         "your_words": "Rain",
@@ -714,7 +714,7 @@ def test_only_contract_40_and_the_current_page_receive_the_format_match():
     )
 
 
-def test_a_website_without_the_header_gets_the_oldest_form():
+def test_missing_contract_header_uses_the_minimum_supported_version():
     for reply in _replies():
         assert _sent(reply) == _sent(reply, OLDEST_VERSION)
 
@@ -730,8 +730,8 @@ def test_the_current_website_gets_every_field():
 
 
 @pytest.mark.parametrize("version", SUPPORTED_CONTRACTS)
-def test_an_older_website_shows_a_count_as_a_message(version):
-    old = version < TURN_LOCALE_VERSION
+def test_count_reply_fields_follow_the_website_contract(version):
+    before_locale = version < TURN_LOCALE_VERSION
     counts = [
         reply
         for reply in _replies()
@@ -745,13 +745,13 @@ def test_an_older_website_shows_a_count_as_a_message(version):
             reply.status == "ok" and version >= COUNT_SELECTION_VERSION
         )
         known = "catalog_metadata" if reply.status == "ok" else "missing_topic"
-        assert data["reason"] == (known if old else reply.reason)
+        assert data["reason"] == (known if before_locale else reply.reason)
 
 
 @pytest.mark.parametrize(
     "version", range(TURN_LOCALE_VERSION, CONVERSATION_CONTRACT_VERSION + 1)
 )
-def test_only_a_newer_api_lets_a_count_open_its_list(version):
+def test_count_list_button_requires_count_selection(version):
     """The page offers its button only for a count_version."""
     count = next(
         reply
@@ -923,7 +923,7 @@ def test_earlier_topics_alone_need_the_contract_lookup():
     assert payload["earlier_topics"] == ["Water"]
 
 
-def test_oldest_card_status_uses_only_the_remaining_conditions():
+def test_card_status_ignores_unsupported_file_access():
     reply = next(
         item
         for item in _replies()
@@ -968,7 +968,7 @@ def test_a_count_cannot_open_under_different_filters():
             ConditionEditRequest(state=state, edit=edit, count_selection=count)
 
 
-def test_an_old_api_cannot_open_a_count_as_a_ranked_search():
+def test_api_without_count_selection_rejects_count_replay():
     upstream = Upstream(SETTINGS)
     info = {"conversation_contract_version": COUNT_SELECTION_VERSION - 1}
     count = next(
@@ -989,7 +989,7 @@ def test_an_old_api_cannot_open_a_count_as_a_ranked_search():
     post.assert_not_awaited()
 
 
-def test_an_old_api_cannot_widen_a_month_to_its_year():
+def test_api_that_counts_only_years_refuses_a_month():
     upstream = Upstream(SETTINGS)
     month = {"start": "2024-02", "end": "2024-02"}
     years = {"group": "time", "start_year": 2024, "end_year": 2024}
@@ -1010,7 +1010,7 @@ def test_an_old_api_cannot_widen_a_month_to_its_year():
     assert error.value.status == 422
 
 
-def test_an_old_api_cannot_silently_drop_a_file_access_filter():
+def test_api_without_file_access_refuses_the_filter():
     upstream = Upstream(SETTINGS)
     info = {"conversation_contract_version": OLDEST_VERSION}
     with patch.object(upstream, "_version", AsyncMock(return_value=info)):

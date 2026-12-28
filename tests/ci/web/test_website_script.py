@@ -405,7 +405,9 @@ class WebsiteScriptTests(unittest.TestCase):
         )
         servers = docker_calls(calls, "run", "-d")
         self.assertEqual(3, len(servers))
-        self.assertIn("WEB_TRACE_ROOT=/tmp/trace-fixture", servers[1])
+        self.assertIn(
+            "WEB_SHARED_SEARCHES_ROOT=/tmp/trace-fixture", servers[1]
+        )
         self.assertEqual("depositar-search-web-nginx:ci", servers[2][-1])
         self.assertNotIn("--entrypoint", servers[2])
         self.assertEqual([], docker_calls(calls, "buildx"))

@@ -16,7 +16,7 @@ from depositarai.api.conversation.wire.agent_settings import SettingsError
 from depositarai.api.shared.answer_model import ReplyError
 from depositarai.api.shared.model_service import ModelService
 from depositarai.extension import Item, List
-from depositarai.model_policy import PLANNER_MODEL, PLANNER_MODEL_DIGEST
+from depositarai.model_policy import ANSWER_MODEL, ANSWER_MODEL_DIGEST
 from depositarai.transport.http import HTTPResponse
 from tests.api.conversation.test_conversation_backend import OurModel, dispatch
 from tests.support.loopback import serve_loopback
@@ -161,7 +161,7 @@ def model(monkeypatch, reply):
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
-            entry = {"name": PLANNER_MODEL, "digest": PLANNER_MODEL_DIGEST}
+            entry = {"name": ANSWER_MODEL, "digest": ANSWER_MODEL_DIGEST}
             self.say({"models": [entry]})
 
         def do_POST(self):

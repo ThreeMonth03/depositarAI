@@ -73,7 +73,7 @@ sudo journalctl --no-pager -n 3 _SYSTEMD_USER_UNIT="depositarai-heartbeat@$check
 
 #### 查明顯示維護頁的原因
 
-查明原因前，請保留維護頁。請先查看 [`site`](../operations.zh-TW.md) 的 `Public entry`。如果是 `closed`，代表有人執行過 `entry close`。請先問明原因，再[重新開放入口](#close-or-limit-the-entry)。其他情形的維護頁來自前置機器上的檔案，請比對這個檔案的時間、`site` 顯示的發行時間，以及主機上次啟動的時間：
+查明原因前，請保留維護頁。請先查看 [`site`](../operations.zh-TW.md) 的 `Public entry`。如果是 `closed`，代表入口的開關已關閉，通常是因為有人執行過 `entry close`。請先查明原因，再[重新開放入口](#close-or-limit-the-entry)。其他情形的維護頁來自前置機器上的檔案，請比對這個檔案的時間、`site` 顯示的發行時間，以及主機上次啟動的時間：
 
 ```sh
 ls -l "$EDGE_TLS_VM_DIR/maintenance"    # 在前置機器上：由誰、在何時顯示維護頁
@@ -244,7 +244,7 @@ kubectl --namespace "$SITE_NAMESPACE" logs "$pod" --previous
 
 ### Half or more of edge turn responses are 5xx
 
-**意思。** 連續兩分鐘，至少一半的搜尋得到伺服器錯誤。夜間訪客較少時，兩次錯誤就可能觸發。
+**意思。** 連續兩分鐘，入口記錄的搜尋回應至少有一半的 HTTP 狀態碼是 5xx。即使請求沒有到達網站伺服器，入口也會計入這次回應。夜間訪客較少時，兩次錯誤就可能觸發告警。
 
 **是否緊急？** 如果你自己搜尋也失敗，須立即處理。
 
@@ -298,7 +298,7 @@ kubectl --namespace "$SITE_NAMESPACE" delete pod --selector app.kubernetes.io/co
 
 **意思。** 模型停止回應或發生錯誤：一次呼叫超過時限 15 秒以上，或同一用途在約五分鐘內失敗兩次。API 重新啟動後從零計數，可能漏計前後的失敗。兩個模型告警都使用[資料集公開狀態檢查的指標](withdraw-a-dataset.md#prepare-the-list)（英文）。
 
-**首先，** 在 **Search quality and use** 找出 `role`，並比較 `depositar_model_age_seconds` 和 `depositar_model_limit_seconds`。`depositar_model_failed_total` 增加表示伺服器回覆錯誤（5xx）或完整回覆在時限過後才送達。`depositar_model_unconfirmed_total` 增加表示沒有收到完整回覆。再查看該模型的伺服器紀錄。
+**首先，** 在 **Search quality and use** 找出 `role`，並比較 `depositar_model_call_elapsed_seconds` 和 `depositar_model_limit_seconds`。`depositar_model_failed_total` 增加表示伺服器回覆錯誤（5xx）或完整回覆在時限過後才送達。`depositar_model_unconfirmed_total` 增加表示沒有收到完整回覆。再查看該模型的伺服器紀錄。
 
 **如果仍未解決，** 請查看外部服務的狀態和使用額度。如果你使用本機模型，請[檢查它的 Pod](#search-workload-has-unready-or-missing-pods)，只有在模型停止回應時才重新啟動。
 
@@ -410,7 +410,7 @@ as_refresh systemctl --user enable --now depositarai-k3s-visibility.timer
 python3 scripts/depositarai.py entry close
 ```
 
-**重新開放入口，** 並恢復關閉之前的額度：
+**重新開放入口，** 並恢復關閉之前的額度。如果開關沒有記下額度，就使用一般的額度：
 
 ```sh
 python3 scripts/depositarai.py entry open
@@ -422,10 +422,10 @@ python3 scripts/depositarai.py entry open
 python3 scripts/depositarai.py entry limit
 ```
 
-**讓摘要等訪客按下按鈕才產生。** 每次摘要最多會占用回答模型 30 秒。執行以下指令後，頁面會改為顯示按鈕，只有訪客按下時才產生摘要。已經開始的摘要會繼續完成。要恢復自動摘要，請將 `manual` 改為 `automatic`：
+**讓摘要等訪客按下按鈕才產生。** 每次摘要最多會占用回答模型 30 秒。執行以下指令後，頁面會改為顯示按鈕，只有訪客按下時才產生摘要。已經開始的摘要會繼續完成。要恢復自動摘要，請改用 `summaries-automatic`：
 
 ```sh
-python3 scripts/depositarai.py entry manual
+python3 scripts/depositarai.py entry summaries-on-request
 ```
 
 如果指令顯示 `Check the public address and run the command again`，代表它無法確認入口是否已讀取變更。請從公開的網址查看網站，再執行一次。如果顯示 `The site folder is locked`，代表其他程式正在執行，例如每小時的檢查，最多需要 21 分鐘。如果訪客仍能進入而你無法等待，請[顯示維護頁](release.md#show-the-maintenance-page)。
@@ -487,4 +487,4 @@ AI 摘要使用另一個請求 `POST /api/overview`。它的 `overview` 紀錄�
 
 [完成設定](alarms-by-e-mail.zh-TW.md)之前，告警只會顯示在 Grafana 中。該頁也說明如何傳送測試告警，以及如何更換 ping key。
 
-<!-- English: 3e1d0b1d28a2 -->
+<!-- English: b156e070eff7 -->

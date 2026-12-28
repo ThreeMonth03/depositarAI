@@ -609,9 +609,7 @@ def catalog_view(settings: WebSettings):
                 "catalog_file", True
             ):
                 return HttpResponse(status=404)
-            page = catalog_page(
-                settings.native_public_origin or settings.origin
-            )
+            page = catalog_page(settings.public_origin or settings.origin)
             if page is None:
                 return HttpResponse(MISSING.encode(), status=404)
             html, policy = page

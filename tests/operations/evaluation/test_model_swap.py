@@ -122,7 +122,7 @@ def test_reranker_checks_shown_order_and_cutoff(tmp_path):
     assert rows[1]["within_tolerance"] is False
 
 
-def test_score_limit_across_both_new_runs(tmp_path, capsys):
+def test_score_limit_across_both_candidate_runs(tmp_path, capsys):
     base = rank("score", {"a": 0, "b": -1}, ["a", "b"])
     close = rank("score", {"a": 0.001, "b": -1}, ["a", "b"])
     far = rank("score", {"a": 0.0011, "b": -1}, ["a", "b"])
@@ -180,7 +180,7 @@ def test_cache_and_missing_replies_cannot_pass(tmp_path):
         assert model_swap.compare(paths)[0]["mark"] == "failed"
 
 
-def test_second_new_run_changes_only_the_page(tmp_path):
+def test_candidate_repeat_changes_only_the_page(tmp_path):
     base = rank("page", {"a": 1, "b": 0}, ["a", "b"])
     near = rank("page", {"a": 1, "b": 0.0005}, ["a", "b"])
     page = rank("page", {"a": 1, "b": 0}, ["b", "a"])

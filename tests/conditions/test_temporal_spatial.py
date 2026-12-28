@@ -12,11 +12,14 @@ from unittest.mock import patch
 from depositarai.catalog import geometry, geometry_limits, spatial
 from depositarai.conditions.predicates import (
     checked_bbox,
+    condition_fields,
     date_bounds,
-    project,
+)
+from depositarai.conditions.query import (
+    classify_parts,
+    compile_filters,
     validate_conditions,
 )
-from depositarai.conditions.query import classify_parts, compile_filters
 from tests.support.dataset_fixtures import (
     classify,
     condition_document,
@@ -263,17 +266,18 @@ class DateTests(unittest.TestCase):
         self.assertEqual(date_bounds("2024-2"), date_bounds("2024-02"))
         self.assertEqual(date_bounds("2024-2-9"), date_bounds("2024-02-09"))
         source = condition_document("2025-5-12", None)
-        self.assertEqual(project(source)["time_status"], "partial")
+        self.assertEqual(condition_fields(source)["time_status"], "partial")
         self.assertEqual(source["temporal"]["start"], "2025-5-12")
         self.assertEqual(
             classify(
-                project(source), {"time": {"start": "2020", "end": "2020"}}
+                condition_fields(source),
+                {"time": {"start": "2020", "end": "2020"}},
             ),
             "outside",
         )
 
     def test_coarse_endpoint_is_not_full_period_coverage(self):
-        meta = project(condition_document("1783", "1783"))
+        meta = condition_fields(condition_document("1783", "1783"))
         self.assertEqual(
             classify(meta, {"time": {"start": "1783", "end": "1783"}}), "match"
         )
@@ -289,14 +293,14 @@ class DateTests(unittest.TestCase):
     def test_gap_between_uncertain_endpoints_supports_overlap(self):
         self.assertEqual(
             classify(
-                project(condition_document("2018", "2020")),
+                condition_fields(condition_document("2018", "2020")),
                 {"time": {"start": "2019-06", "end": "2019-06"}},
             ),
             "match",
         )
 
     def test_day_boundary_is_inclusive(self):
-        meta = project(condition_document("2020-01-01", "2020-01-31"))
+        meta = condition_fields(condition_document("2020-01-01", "2020-01-31"))
         self.assertEqual(
             classify(
                 meta, {"time": {"start": "2020-01-31", "end": "2020-01-31"}}
@@ -309,7 +313,7 @@ class DateTests(unittest.TestCase):
         )
 
     def test_partial_is_not_silently_infinite(self):
-        meta = project(condition_document("2026-03", None))
+        meta = condition_fields(condition_document("2026-03", None))
         self.assertEqual(
             classify(meta, {"time": {"start": "2025", "end": "2025"}}),
             "outside",
@@ -318,7 +322,7 @@ class DateTests(unittest.TestCase):
             classify(meta, {"time": {"start": "2027", "end": "2028"}}),
             "unknown",
         )
-        meta = project(condition_document(None, "2000"))
+        meta = condition_fields(condition_document(None, "2000"))
         self.assertEqual(
             classify(meta, {"time": {"start": "2025", "end": "2025"}}),
             "outside",
@@ -336,7 +340,7 @@ class DateTests(unittest.TestCase):
             # Complete coverage whose end is coarser than the query.
             ("2022-02", "2022", "2022-02", "2022-12"),
         ):
-            meta = project(condition_document(start, end))
+            meta = condition_fields(condition_document(start, end))
             condition = {"time": {"start": query, "end": until}}
             with self.subTest(start=start, end=end, query=(query, until)):
                 self.assertEqual(classify(meta, condition), "match")
@@ -354,7 +358,7 @@ class DateTests(unittest.TestCase):
             ("2022-02", "2021", "2022", "2022"),
             ("2022-02", "2022-13", "2022", "2022"),
         ):
-            meta = project(condition_document(start, end))
+            meta = condition_fields(condition_document(start, end))
             condition = {"time": {"start": query, "end": until}}
             with self.subTest(start=start, end=end, query=(query, until)):
                 self.assertEqual(classify(meta, condition), "unknown")
@@ -366,7 +370,7 @@ class DateTests(unittest.TestCase):
             ("2025", "2020"),
         ):
             with self.subTest(start=start):
-                meta = project(condition_document(start, end))
+                meta = condition_fields(condition_document(start, end))
                 self.assertEqual(
                     classify(meta, {"time": {"start": "2010", "end": "2015"}}),
                     "unknown",
@@ -377,7 +381,7 @@ class DateTests(unittest.TestCase):
             "2018", "2020", [120, 23, 121, 24], ["csv", "PDF"]
         )
         before = deepcopy(original)
-        self.assertEqual(project(original)["start_precision"], "year")
+        self.assertEqual(condition_fields(original)["start_precision"], "year")
         self.assertEqual(before, original)
 
 
@@ -391,10 +395,10 @@ class ConditionTests(unittest.TestCase):
             ([119, 22, 120, 22.9], "outside"),
         ):
             with self.subTest(box=box):
-                meta = project(condition_document(bbox=box))
+                meta = condition_fields(condition_document(bbox=box))
                 self.assertEqual(classify(meta, query), expected)
         self.assertEqual(
-            classify(project(condition_document()), query), "unknown"
+            classify(condition_fields(condition_document()), query), "unknown"
         )
 
     def test_invalid_bbox_is_unknown_data_but_rejected_query(self):
@@ -411,7 +415,9 @@ class ConditionTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     checked_bbox(bbox)
                 self.assertFalse(
-                    project(condition_document(bbox=bbox))["bbox_known"]
+                    condition_fields(condition_document(bbox=bbox))[
+                        "bbox_known"
+                    ]
                 )
 
     def test_format_any_all_exclude_three_values(self):
@@ -440,7 +446,7 @@ class ConditionTests(unittest.TestCase):
             with self.subTest(condition=condition, declared=declared):
                 self.assertEqual(
                     classify(
-                        project(condition_document(formats=declared)),
+                        condition_fields(condition_document(formats=declared)),
                         {"formats": condition},
                     ),
                     state,
@@ -449,7 +455,7 @@ class ConditionTests(unittest.TestCase):
     def test_merged_format_set_never_proves_absence(self):
         document = condition_document(formats=["CSV"])
         del document["resource_declared_formats"]
-        projected = project(document)
+        projected = condition_fields(document)
         self.assertFalse(projected["formats_complete"])
         self.assertEqual(
             classify(projected, {"formats": formats(["CSV"])}), "match"
@@ -480,9 +486,13 @@ class ConditionTests(unittest.TestCase):
             )
         ):
             with self.subTest(declared=declared):
-                projected = project(condition_document(formats=declared))
+                projected = condition_fields(
+                    condition_document(formats=declared)
+                )
                 self.assertEqual(classify(projected, exclude_zip), state)
-        aliases = project(condition_document(formats=["jpg", ".Shapefile"]))
+        aliases = condition_fields(
+            condition_document(formats=["jpg", ".Shapefile"])
+        )
         self.assertTrue(aliases["formats_complete"])
         self.assertTrue(aliases["format_JPEG"] and aliases["format_SHP"])
 
@@ -492,11 +502,17 @@ class ConditionTests(unittest.TestCase):
             "formats": formats(["PDF"]),
         }
         self.assertEqual(
-            classify(project(condition_document(formats=["CSV"])), conditions),
+            classify(
+                condition_fields(condition_document(formats=["CSV"])),
+                conditions,
+            ),
             "outside",
         )
         self.assertEqual(
-            classify(project(condition_document(formats=["PDF"])), conditions),
+            classify(
+                condition_fields(condition_document(formats=["PDF"])),
+                conditions,
+            ),
             "unknown",
         )
 
@@ -536,7 +552,9 @@ class ConditionTests(unittest.TestCase):
         )
 
     def test_no_conditions_does_not_exclude_missing_metadata(self):
-        self.assertEqual(classify(project(condition_document()), {}), "match")
+        self.assertEqual(
+            classify(condition_fields(condition_document()), {}), "match"
+        )
 
 
 class FileYearTests(unittest.TestCase):
@@ -544,7 +562,9 @@ class FileYearTests(unittest.TestCase):
     a query that includes that year."""
 
     def state(self, start, end, years, query, until=...):
-        meta = project(condition_document(start, end, file_years=years))
+        meta = condition_fields(
+            condition_document(start, end, file_years=years)
+        )
         until = query if until is ... else until
         return classify(meta, {"time": {"start": query, "end": until}})
 
@@ -558,7 +578,9 @@ class FileYearTests(unittest.TestCase):
             ("invalid", "2020", [2030], []),
             ("2025", "2020", [2030], []),
         ):
-            meta = project(condition_document(start, end, file_years=years))
+            meta = condition_fields(
+                condition_document(start, end, file_years=years)
+            )
             with self.subTest(start=start, end=end, years=years):
                 self.assertEqual(meta["file_years_outside_coverage"], expected)
 
@@ -613,18 +635,20 @@ class FileYearTests(unittest.TestCase):
     def test_older_captures_have_no_years_and_values_are_checked(self):
         document = condition_document("2023", "2024")
         del document["file_years"]
-        self.assertEqual(project(document)["file_years_outside_coverage"], [])
+        self.assertEqual(
+            condition_fields(document)["file_years_outside_coverage"], []
+        )
         for value in ("2025", ["2025"], [True], [2025.0], None):
             document["file_years"] = value
             with self.subTest(value=value), self.assertRaises(ValueError):
-                project(document)
+                condition_fields(document)
 
 
 class TitlePeriodTests(unittest.TestCase):
     """A period the title names decides time only without declared dates."""
 
     def state(self, query, until=..., **document):
-        meta = project(condition_document(**document))
+        meta = condition_fields(condition_document(**document))
         until = query if until is ... else until
         return classify(meta, {"time": {"start": query, "end": until}})
 
@@ -644,7 +668,7 @@ class TitlePeriodTests(unittest.TestCase):
                 self.assertEqual(
                     self.state(query, until, title=title), expected
                 )
-        meta = project(condition_document(title=("2019", "2020")))
+        meta = condition_fields(condition_document(title=("2019", "2020")))
         self.assertEqual(
             (meta["time_status"], meta["time_source"]), ("complete", "title")
         )
@@ -659,8 +683,8 @@ class TitlePeriodTests(unittest.TestCase):
             ("invalid", None),
             ("2025", "2020"),
         ):
-            plain = project(condition_document(start, end))
-            titled = project(
+            plain = condition_fields(condition_document(start, end))
+            titled = condition_fields(
                 condition_document(start, end, title=("2025-05", "2025-05"))
             )
             with self.subTest(start=start, end=end):
@@ -686,7 +710,7 @@ class TitlePeriodTests(unittest.TestCase):
     def test_older_captures_have_no_title_and_values_are_checked(self):
         document = condition_document()
         del document["title_coverage"]
-        self.assertEqual(project(document)["time_status"], "absent")
+        self.assertEqual(condition_fields(document)["time_status"], "absent")
         for value in (
             ("2019", "2020"),
             {"start": "2019"},
@@ -697,7 +721,7 @@ class TitlePeriodTests(unittest.TestCase):
         ):
             document["title_coverage"] = value
             with self.subTest(value=value), self.assertRaises(ValueError):
-                project(document)
+                condition_fields(document)
 
 
 class ResourceEvidenceTests(unittest.TestCase):
@@ -707,13 +731,14 @@ class ResourceEvidenceTests(unittest.TestCase):
 
     def state(self, condition, *resources):
         return classify(
-            project(evidence_document(*resources)), {"formats": condition}
+            condition_fields(evidence_document(*resources)),
+            {"formats": condition},
         )
 
     def test_declared_and_file_extension_are_both_true(self):
         # Synthetic case E: a zipped shapefile declared SHP.
         zipped = resource(upload("boundaries.zip"), "SHP")
-        projected = project(evidence_document(zipped))
+        projected = condition_fields(evidence_document(zipped))
         self.assertTrue(projected["format_SHP"] and projected["format_ZIP"])
         self.assertTrue(projected["formats_complete"])
         self.assertEqual(self.state(formats(["SHP"]), zipped), "match")
@@ -770,7 +795,7 @@ class ResourceEvidenceTests(unittest.TestCase):
         conflict = resource(upload("scan.pdf"), "CSV", "PDF")
         self.assertEqual(self.state(formats(["CSV"]), conflict), "outside")
         profiled = resource(upload("measurements"), "", "PDF")
-        projected = project(evidence_document(profiled))
+        projected = condition_fields(evidence_document(profiled))
         self.assertTrue(projected["format_PDF"])
         self.assertTrue(projected["formats_complete"])
         self.assertEqual(
@@ -778,7 +803,7 @@ class ResourceEvidenceTests(unittest.TestCase):
         )
 
     def test_literal_extensions_and_their_completeness(self):
-        complete = project(
+        complete = condition_fields(
             evidence_document(
                 resource(upload("monitoring.csv.gz")),
                 resource(upload("README")),
@@ -794,9 +819,9 @@ class ResourceEvidenceTests(unittest.TestCase):
             (),
         ):
             with self.subTest(resources=resources):
-                projected = project(evidence_document(*resources))
+                projected = condition_fields(evidence_document(*resources))
                 self.assertFalse(projected["extensions_complete"])
-        legacy = project(condition_document(formats=["CSV"]))
+        legacy = condition_fields(condition_document(formats=["CSV"]))
         self.assertEqual(legacy["extensions"], [])
         self.assertFalse(legacy["extensions_complete"])
 
@@ -815,11 +840,11 @@ class ResourceEvidenceTests(unittest.TestCase):
             with self.subTest(change=change):
                 document = evidence_document({**good, **change})
                 with self.assertRaises(ValueError):
-                    project(document)
+                    condition_fields(document)
         missing = evidence_document(good)
         del missing["resource_evidence"][0]["link"]
         with self.assertRaises(ValueError):
-            project(missing)
+            condition_fields(missing)
 
 
 class ExtensionConditionTests(unittest.TestCase):
@@ -829,7 +854,7 @@ class ExtensionConditionTests(unittest.TestCase):
 
     def state(self, condition, *resources):
         return classify(
-            project(evidence_document(*resources)),
+            condition_fields(evidence_document(*resources)),
             {"extensions": condition},
         )
 
@@ -876,7 +901,7 @@ class ExtensionConditionTests(unittest.TestCase):
             "https://example.test/files/monitoring.abc123",
         ):
             other = resource(url)
-            meta = project(evidence_document(table, other))
+            meta = condition_fields(evidence_document(table, other))
             with self.subTest(url=url):
                 self.assertFalse(meta["extensions_complete"])
                 self.assertFalse(meta["formats_complete"])
@@ -906,7 +931,7 @@ class ExtensionConditionTests(unittest.TestCase):
 
     def test_extensions_and_formats_combine_with_and(self):
         e = resource(upload("boundaries.zip"), "SHP")
-        meta = project(evidence_document(e))
+        meta = condition_fields(evidence_document(e))
         conditions = {
             "formats": formats(["SHP"]),
             "extensions": formats(exclude=["zip"]),

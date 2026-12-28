@@ -13,7 +13,7 @@ from typing import Any
 
 from depositarai.operations.deployment.opensearch_tls import read_bounded
 from depositarai.operations.deployment.refresh.record import (
-    LEGACY_NAMESPACE,
+    FALLBACK_NAMESPACE,
     MAX_BYTES,
     START,
     as_owner,
@@ -26,8 +26,8 @@ from depositarai.operations.deployment.release.commands import (
 )
 from depositarai.serialization import strict_json
 
-# The example units pin the refresh to CPUs 30 and 31. Drop both units'
-# affinity restrictions on smaller hosts so systemd can start them.
+# The examples reserve CPUs 30–31 for refresh and 12–15 for withdrawals.
+# On smaller hosts omit both CPU lists so systemd can start the jobs.
 MIN_CPUS_FOR_AFFINITY = 32
 SERVICE = "depositarai-k3s-refresh.service"
 TIMER = "depositarai-k3s-refresh.timer"
@@ -152,6 +152,7 @@ def require_absolute_paths(settings: Mapping[str, Any]):
     """Refuse a path that depends on the folder in which the units start."""
     seed = settings["seed"]
     paths = {name: settings.get(name, "/") for name in PATH_SETTINGS}
+    # The first catalog bundle stays available across nightly switches.
     paths["seed.bundle_path"] = {**seed}.get("bundle_path", "/")
     relative = [
         name for name, path in paths.items() if not str(path).startswith("/")
@@ -405,7 +406,7 @@ def confirm_and_record_embedding_digest(
     namespace = (
         binding["environment"]["SITE_NAMESPACE"]
         if "environment" in binding
-        else LEGACY_NAMESPACE
+        else FALLBACK_NAMESPACE
     )
     scope = ("--kubeconfig", binding["kubeconfig"], "--namespace", namespace)
     args = ("deployment", "filtered-embedding", "-o", "json")

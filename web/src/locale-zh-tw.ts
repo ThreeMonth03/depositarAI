@@ -254,7 +254,9 @@ const zhTW = (site: string, siteTitle: string) => ({
   extensionFailed: "無法確認是否已延長，請再試一次。",
   extensionLimit: "這次搜尋無法再延長。",
   downloadBeforeExpiry: "你仍可下載清單。",
-  resultsExpiring: "這次搜尋將在兩分鐘內到期，結果和條件也會一併消失。",
+  resultsExpiring:
+    `這次搜尋將在 ${String(limits.searchWarningSeconds / 60)} 分鐘內到期，` +
+    "結果和條件也會一併消失。",
   copyLink: "複製連結",
   copyQuestion: "複製問題",
   copyQuestionByHand: "無法自動複製，請自行選取問題並複製。",
@@ -371,7 +373,7 @@ const zhTW = (site: string, siteTitle: string) => ({
   missingDatasetSubject: "搜尋找不到的資料集",
   catalogVersion: (version: string) => `資料集目錄版本：${version}`,
   searchReference: (code: string) =>
-    `搜尋的參考編號（在紀錄保存期間，我們能憑它找到你的問題和這次的結果）：${code}`,
+    `請補充你想找的資料。在紀錄保存期間，這個參考編號可以協助我們找到這次搜尋：${code}`,
   loadMoreResults: "載入更多結果",
   timeline: {
     summary: (count: number) => `比較涵蓋期間 · ${String(count)} 筆資料集`,
@@ -759,6 +761,7 @@ const zhTW = (site: string, siteTitle: string) => ({
   distressMessage:
     "聽起來你現在很難受。你不必一個人撐著，這些電話有人願意聽你說。",
   // Checked on the official pages on 2026-12-23. Only 1925 is always free.
+  // The search API repeats 1925 in public_replies.py.
   helpLines: [
     { number: "1925", label: "安心專線，24 小時，免付費" },
     { number: "1995", label: "生命線，大部分地區 24 小時" },

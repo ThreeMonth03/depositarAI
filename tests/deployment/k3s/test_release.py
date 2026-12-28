@@ -2167,7 +2167,10 @@ class ReleaseTests(unittest.TestCase):
             with (
                 patch.dict(
                     os.environ,
-                    {"K3S_RELEASE_REVISION": REVISION, "SITE_LOCK": "4"},
+                    {
+                        "K3S_RELEASE_REVISION": REVISION,
+                        "SITE_FOLDER_LOCK_FD": "4",
+                    },
                 ),
                 patch.object(verify, "installed_refresh") as timer,
             ):

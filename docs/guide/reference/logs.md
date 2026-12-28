@@ -20,8 +20,8 @@ Each program writes these kinds of lines:
   question.
 - **Search events** say what somebody looked for and whether the search found it.
 
-Some names in these lines come from the code: `bff` is the website server, `scope` the
-[subject check](questions.md#when-a-message-is-refused), and `pool` everybody in the same network.
+Some names in these lines, such as `bff` and `scope`, are [old words](../operations.md#old-words).
+`pool` is everybody in the same network.
 
 A separate record exists only if a visitor agrees to it: a
 [shared search](#shared-searches), with everything that happened inside.
@@ -128,7 +128,8 @@ before that point gives `turn_refused` without the question. Its `reason` is the
 such as `session_expired`, or says what was wrong with the text: `query length`, `query characters`
 for one without words, or `query invisible characters`. If the program couldn't take the whole
 request, it is `body_limit` for one that is too large, `turn_deadline` if the time for the search
-was over before it arrived, and `invalid_body` for any other cause. Only the website server knows
+was over before it arrived, and `invalid_body` for any other cause. A request with a wrong key or an
+invalid time limit has no such line, only its `status` in `request`. Only the website server knows
 what the visitor did afterwards, and writes `result_click` and `feedback`.
 
 ### Fields of `turn`
@@ -184,7 +185,7 @@ and adds its wait. A missing measurement leaves the corresponding total
 95th percentile of measured planner times and second plans by reason
 (`depositar_planner_retries_total`).
 
-With `scrapeWithdrawals`, Grafana also counts what the answer model sent
+With `scrapeSearchApi`, Grafana also counts what the answer model sent
 back (`depositar_model_replies_total`), by stage and outcome. If a stage
 asks twice, both replies count. Here, “complete” means that the reply has
 the requested form.

@@ -371,6 +371,7 @@ loki.process "quality_metrics" {
 
     stage.metrics {
       metric.counter {
+        // One recorded website turn, including refusals and cancellations.
         name = "turns_total"
         prefix = "depositar_"
         description = "Public BFF turn outcomes by bounded dimensions"
@@ -386,6 +387,7 @@ loki.process "quality_metrics" {
 
     stage.metrics {
       metric.histogram {
+        // After validation, up to the point before the event is queued.
         name = "turn_duration_seconds"
         prefix = "depositar_"
         description = "BFF turn duration"
@@ -507,6 +509,8 @@ loki.process "defense_metrics" {
 
     stage.metrics {
       metric.counter {
+        // HTTP completions at the entry can include requests that never
+        // reached the website. Count each logged completion once.
         name = "edge_turn_responses_total"
         prefix = "depositar_"
         description = "Observed public edge turn completions by HTTP status class"
@@ -539,6 +543,8 @@ loki.process "defense_metrics" {
 
     stage.metrics {
       metric.gauge {
+        // The edge and gateway report shared totals per Pod. Replacing
+        // the Pod starts its counts over.
         name = "defense_requests_count"
         prefix = "depositar_"
         description = "Cumulative count by defense event, including passed challenges"
@@ -579,6 +585,9 @@ loki.process "defense_metrics" {
 
     stage.metrics {
       metric.counter {
+        // The website reports quotas, busy and unavailable replies.
+        // The API and website report queue limits. The website gateway
+        // reports upstream 503s. A request can contribute more than once.
         name = "app_defense_requests_total"
         prefix = "depositar_"
         description = "Observed application and native gateway defense outcomes"

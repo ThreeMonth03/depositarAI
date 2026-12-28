@@ -263,12 +263,12 @@
         }
       }
     },
-    "withdrawals": {
+    "monitoringAccess": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "metricsNamespace": {},
-        "metricsRelease": {}
+        "namespace": {},
+        "release": {}
       }
     },
     "sharedSearches": {

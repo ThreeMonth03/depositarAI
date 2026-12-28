@@ -71,7 +71,7 @@ def _sites():
     sites = {}
     for row in releases:
         namespace = _name(row["namespace"])
-        # Remove after 2027-03-31: releases of the previous chart.
+        # Remove after 2027-03-31: Helm lists the first chart by this name.
         if row["chart"].startswith((chart + "-", "depositarai-shadow-")):
             sites[namespace, _name(row["name"])] = (
                 "install" if namespace in installed else "releases"
@@ -477,6 +477,7 @@ def _report(namespace: str, release: str, method: str, config: Path | None):
             if config is None:
                 config = root / "settings.json"
     report["disk"] = _disk(namespace, values, folder, method, separate)
+    # Operators share this lock for maintenance. Refresh locks its folder.
     lease = os.environ.get("SITE_LEASE")
     default = Path("/var/lib/depositarai-site.lock")
     if not lease and default.is_file():
@@ -640,9 +641,11 @@ def main(argv: Sequence[str] | None = None):
     parser.add_argument(
         "config", type=Path, nargs="?", help="refresh settings file"
     )
-    parser.add_argument("--namespace")
-    parser.add_argument("--release")
-    parser.add_argument("--json", action="store_true")
+    parser.add_argument("--namespace", help="select a site by namespace")
+    parser.add_argument("--release", help="select a site by Helm release")
+    parser.add_argument(
+        "--json", action="store_true", help="print the report as JSON"
+    )
     args = parser.parse_args(argv)
     try:
         report: dict[str, Any] = _choose(args)

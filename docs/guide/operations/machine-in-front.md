@@ -12,9 +12,8 @@ browser → machine in front (HTTPS) → listener on the machine of the site (HT
 The listener is a part of the site. It accepts only the machine in front, and knows it by its
 address and by the fingerprint of its certificate. The listener runs on the site host.
 
-The machine in front can be virtual or physical. In the names of files and checks, `vm` means this
-machine. `office-origin` is the listener on the host of the site, which takes its requests. Both
-names are old, and a new name would break the sites that use them.
+The machine in front can be virtual or physical. [Old names](../operations.md#old-words) call it
+`office` or `vm`, and the listener `office-origin`.
 
 **Keep the maintenance page on until all checks have passed.** This setup has only been tried
 on a restricted network, with certificates made separately. It still needs a trial with a site
@@ -190,6 +189,10 @@ commit that the site runs, and a new folder for each set of files. Set these nam
 | `front_machine_ca` | The path of `office-ca.crt` |
 | `front_machine_client_cidrs_file` | A file with the networks that may come in, one in each line, such as `192.0.2.0/24` |
 
+The proxy runs as the Compose project `depositar-office-edge`. Its `vm.compose.json` mounts
+`vm-maintenance.js` so nginx can show a maintenance page or report an outage. The file
+`vm.ssh-reverse.compose.yaml` adds the reverse SSH tunnel.
+
 First define these functions. The last one puts up the maintenance page, starts the container, and
 checks that its log stays small:
 
@@ -249,6 +252,8 @@ front_machine_direct_compose pull &&
 front_machine_start_closed front_machine_direct_compose
 ```
 
+If `render-front-machine` stops and names an option, correct it and run the command again.
+
 ### Use your own reverse proxy
 
 We run only this Nginx, so nobody has tried another proxy. Print the settings with
@@ -268,7 +273,8 @@ Then do all [checks](#check-the-machine-in-front) before visitors come in.
 
 Visitors still see the maintenance page. Take it off only when all of this is true:
 
-1. A computer of a visitor gets this page, and the `curl` command from above prints `2` there.
+1. A computer of a visitor gets this page, and `curl` as above shows `503` and the line
+   `X-DepositAR-Maintenance: planned` there.
 2. `docker ps --all` shows no other container of an old proxy, except the one that is your way back.
    A stopped container keeps its log until you delete it with `docker rm`.
 3. On the machine of the site, [old data is deleted](visitor-data.md#see-that-it-is-deleted).

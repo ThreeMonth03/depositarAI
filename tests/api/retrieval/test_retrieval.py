@@ -23,6 +23,7 @@ from depositarai.api.retrieval import candidates
 from depositarai.api.retrieval.candidates import SearchHints
 from depositarai.api.retrieval.cards import (
     ColumnQuery,
+    _distinct_first,
     _keep_map_candidates,
     render_cards,
 )
@@ -189,6 +190,19 @@ class ConditionTieTests(unittest.TestCase):
         )
         expected = [result(i, 1.0)["dataset_id"] for i in (1, 4, 2)]
         self.assertEqual(expected, ids)
+
+    def test_copies_in_different_map_groups_each_get_a_representative(self):
+        rows = [
+            {"dataset_id": key, "presentation": {"duplicate_key": copy_key}}
+            for key, copy_key in zip("abc", "xxy", strict=True)
+        ]
+        parts = {
+            "a": {"place": "match"},
+            "b": {"place": "unknown"},
+            "c": {"place": "unknown"},
+        }
+        result = {"_condition_parts": parts}
+        self.assertEqual(rows, _distinct_first(rows, result))
 
     def test_map_exchange_leaves_a_strong_card_for_load_more(self):
         states = ["match"] * 19 + ["unknown"]

@@ -26,6 +26,7 @@ from depositarai.serialization import strict_json
 SCHEMA_VERSION = 1
 FILE_NAME = "withdrawn.json"
 CHECKED_AT = "checked_at"
+# The mounted list excludes withdrawn datasets from every search.
 CONTAINER_ROOT = Path("/run/eligibility")
 MAX_DATASETS = 10000
 MAX_BYTES = 2 * 1024 * 1024

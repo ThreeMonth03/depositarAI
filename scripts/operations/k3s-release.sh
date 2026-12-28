@@ -41,8 +41,8 @@ git merge-base --is-ancestor HEAD refs/remotes/origin/main ||
 K3S_RELEASE_REVISION=$(git rev-parse HEAD)
 revision=$K3S_RELEASE_REVISION
 step=release.settings
-# install holds the lock, has checked its file and passes its own values too.
-[[ -n $only_given && -n ${SITE_LOCK-} ]] || "${settings[@]}" --check-site "$namespace" "$@"
+# install passes the open file of its folder lock. It has checked its settings and adds values.
+[[ -n $only_given && -n ${SITE_FOLDER_LOCK_FD-} ]] || "${settings[@]}" --check-site "$namespace" "$@"
 step=release.images
 python3 -B -m depositarai.operations.image_registry > "$work/images.json"
 step=release.settings
@@ -64,8 +64,8 @@ if [[ -z $pull_only && -z $refresh_root && -z $only_given ]]; then
   fi
 fi
 if [[ -z $pull_only && -n $refresh_root ]]; then
-  [[ -z $only_given ]] || flock --nonblock "${SITE_LOCK-}" ||
-    stop 'Cannot take the refresh folder lock through SITE_LOCK.' \
+  [[ -z $only_given ]] || flock --nonblock "${SITE_FOLDER_LOCK_FD-}" ||
+    stop 'Cannot lock the site folder through SITE_FOLDER_LOCK_FD.' \
       'Check for a running install or refresh, then start install again.'
   [[ -n $only_given ]] || "${transaction[@]}" --check-refresh-units "$refresh_root"
   K3S_INCUMBENT_REVISION=$(jq -r '.sourceRevision //

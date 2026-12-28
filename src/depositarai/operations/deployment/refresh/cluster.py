@@ -396,15 +396,23 @@ class Cluster:
     def switch(
         self,
         service: Mapping[str, Any],
-        old: str,
-        new: str,
+        expected_slot: str,
+        target_slot: str,
         *,
         timeout: float = 35,
     ):
-        check(service["spec"]["selector"][SLOT] == old)
+        check(service["spec"]["selector"][SLOT] == expected_slot)
         changes = [
-            {"op": "test", "path": "/spec/selector/" + SLOT, "value": old},
-            {"op": "replace", "path": "/spec/selector/" + SLOT, "value": new},
+            {
+                "op": "test",
+                "path": "/spec/selector/" + SLOT,
+                "value": expected_slot,
+            },
+            {
+                "op": "replace",
+                "path": "/spec/selector/" + SLOT,
+                "value": target_slot,
+            },
         ]
         patch = guarded_patch(service["metadata"], changes, fence=True)
         self.call(

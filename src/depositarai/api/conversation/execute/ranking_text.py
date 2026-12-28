@@ -47,8 +47,9 @@ def subject_text(
     query = state.topic
     if state.unapplied_time:
         # Text search still finds a lunar date that no filter can hold.
-        suffix = " " + state.unapplied_time.text
-        query = query[: MAX_QUERY_CHARS - len(suffix)].rstrip() + suffix
+        date = state.unapplied_time.text
+        if not query or _has_room(query, date):
+            query = f"{query} {date}".lstrip()
     return RetrievalText(query=query, query_zh=chinese, query_en=list(english))
 
 
@@ -85,10 +86,10 @@ def with_preferred_area(
     )
 
 
-def _has_room(name: str, subject: str):
+def _has_room(first: str, second: str):
     """Return False if a search would no longer read the whole subject."""
-    text = f"{name} {subject}"
-    words = [normalize_query(part).split() for part in (name, subject)]
+    text = f"{first} {second}"
+    words = [normalize_query(part).split() for part in (first, second)]
     return (
         max(len(text), len(unicodedata.normalize("NFKC", text)))
         <= MAX_QUERY_CHARS

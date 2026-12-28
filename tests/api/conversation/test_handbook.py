@@ -20,7 +20,7 @@ from tests.support.asgi_client import ASGITestClient
 from tests.support.handbook import PAGES, commands_under
 
 API = "../reference/api.md"
-FIRST = "Try the search API with invented data"
+SEARCH_EXAMPLE = "Try the search API with invented data"
 FOLLOW = "Ask a follow-up"
 GUIDE = PAGES.parent
 ROOT = GUIDE.parents[1]
@@ -32,7 +32,9 @@ def example(heading, block=1):
 
 @pytest.fixture
 def client():
-    setting, python, *options = shlex.split(commands_under(API, FIRST))
+    setting, python, *options = shlex.split(
+        commands_under(API, SEARCH_EXAMPLE)
+    )
     assert setting == "PYTHONPATH=src"
     assert python == "python3"
     # Parse the launch command without opening a listener.
@@ -62,15 +64,15 @@ def test_the_program_prints_the_documented_reply(
         address = urlsplit(url)
         assert address.hostname == "127.0.0.1"
         assert address.port == port
-        assert options["json"] == example(FIRST)
+        assert options["json"] == example(SEARCH_EXAMPLE)
         return server.post(url, **options)
 
     monkeypatch.setattr(httpx, "post", send)
     script = tmp_path / "example.py"
-    script.write_text(commands_under(API, FIRST, "python"))
+    script.write_text(commands_under(API, SEARCH_EXAMPLE, "python"))
     runpy.run_path(str(script))
     printed = json.loads(capsys.readouterr().out)
-    shown = example(FIRST, 2)
+    shown = example(SEARCH_EXAMPLE, 2)
     search = printed.pop("search")
     assert len(search["cards"]) == 5
     assert printed["state"]["time"] == {"start": "2024", "end": "2024"}
@@ -86,7 +88,7 @@ def test_the_program_prints_the_documented_reply(
 
 
 def test_the_follow_up_and_edit_keep_the_year(client):
-    state = post(client, example(FIRST))["state"]
+    state = post(client, example(SEARCH_EXAMPLE))["state"]
     follow = example(FOLLOW)
     edit = example("Conditions")
     assert follow["state"] == edit["state"] == state
@@ -129,7 +131,7 @@ def test_the_inline_examples(client):
         )
     }
     context = fields.pop("context")
-    first = post(client, {**example(FIRST), "context": context})
+    first = post(client, {**example(SEARCH_EXAMPLE), "context": context})
     assert first["state"]["time"]["start"] == "2024"
     assert first["search"]["context_used"]["reference_date"] == "2026-10-16"
     state = {**first["state"], **fields}
@@ -172,7 +174,7 @@ def test_the_place_choice_uses_the_returned_codes(client):
     page = (PAGES / API).read_text()
     header = re.search(r"`(X-[^`]+-Contract)`", page)
     headers = {header[1]: str(version["conversation_contract_version"])}
-    query = value["name"] + example(FIRST)["query"]
+    query = value["name"] + example(SEARCH_EXAMPLE)["query"]
     reply = post(client, {"query": query}, **headers)
     (notice,) = reply["notice_details"]["notices"]
     assert notice["code"] == "ambiguous_place"

@@ -382,7 +382,7 @@ def as_shown(result: TurnResponse):
     return result.model_copy(update={"search": search.reordered(order)})
 
 
-# Optional extension to the strict API-to-BFF turn response.
+# The website sends its contract version so the API can omit newer fields.
 # Remove after 2027-03-31: distinguish the previous website on /v1/turn.
 TURN_CONTRACT_HEADER = "X-Depositar-Turn-Contract"
 OVERVIEW_PUBLISHER_HEADER = "X-Depositar-Overview-Publishers"

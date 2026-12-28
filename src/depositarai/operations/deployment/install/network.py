@@ -133,7 +133,7 @@ def _resources(rows: Sequence[Mapping[str, Any]], name: str, image: str):
     }
 
 
-def remove_old(scope: Sequence[str]):
+def remove_interrupted_checks(scope: Sequence[str]):
     """Remove the checks left by a stopped install in the claimed namespace."""
     delete = (
         "kubectl",

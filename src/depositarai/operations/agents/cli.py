@@ -43,6 +43,7 @@ from depositarai.api.conversation.agents.use_tool import outcome, use_tool
 from depositarai.api.conversation.agents.yaml_settings import Loader, read_yaml
 from depositarai.api.conversation.context import TurnContext
 from depositarai.api.conversation.engine import ConversationEngine
+from depositarai.api.conversation.flow import PlacedPiece
 from depositarai.api.conversation.wire.agent_settings import (
     OWN,
     SEARCH,
@@ -138,16 +139,67 @@ def _turn(message: str, models: Models | None = None):
     )
 
 
+def _input_import(step: PlacedPiece):
+    kind = step.piece.Input
+    if isinstance(kind, type):
+        return f"from {kind.__module__} import {kind.__name__}"
+    # The only union that the loader accepts is Request.
+    return "from depositarai.api.conversation.context import Request"
+
+
+def _show_arrows(
+    listing: str, steps: Mapping[str, PlacedPiece], own: frozenset[str]
+):
+    """Show each site step and its immediate neighbours in flow order."""
+    incoming = {
+        name: [f"entry.{port}" for port in step.entries]
+        for name, step in steps.items()
+    }
+    visible = set(own)
+    for name, step in steps.items():
+        for port, target in step.targets.items():
+            if target == "end":
+                continue
+            incoming[target].append(f"{name}.{port}")
+            if name in own or target in own:
+                visible.update((name, target))
+
+    names = [name for name in steps if name in visible]
+    heading = f"{listing} (flow.yaml)"
+    print(f"{heading}: {', '.join(names or steps)}")
+    for name in names:
+        step = steps[name]
+        cls = type(step.piece)
+        sources = ", ".join(incoming[name]) or "summary"
+        print(
+            f"   {name}: {cls.__module__}.{cls.__name__}"
+            f" <- {sources} | {_input_import(step)}"
+        )
+        outcomes = [
+            f"{port}: {kind.__name__} -> {step.targets.get(port, 'unused')}"
+            for port, kind in step.piece.Output.items()
+        ]
+        print(f"      {', '.join(outcomes)}")
+
+
 def _show_steps(extensions: Extensions):
     for name, steps in (
         ("message", extensions.steps),
         ("literal", extensions.literal),
         ("summary", extensions.summary),
     ):
-        source = (
-            "flow.yaml" if name in extensions.flow_overrides else "built-in"
-        )
-        print(f"{name} ({source}): {', '.join(steps)}")
+        override = extensions.flow_overrides.get(name)
+        if override:
+            _show_arrows(name, steps, override.own)
+            for key, fields in override.changed.items():
+                print(
+                    f"{name}.{key} differs from built-in ({', '.join(fields)})"
+                )
+            continue
+        if extensions.flow_overrides:
+            print(f"{name} (built-in)")
+            continue
+        print(f"{name} (built-in): {', '.join(steps)}")
         for step, placed in steps.items():
             cls = type(placed.piece)
             print(f"   {step}: {cls.__module__}.{cls.__name__}")

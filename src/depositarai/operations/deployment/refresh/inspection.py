@@ -39,7 +39,7 @@ def settings_file(path: Path):
     """Read a refresh configuration, even without environment."""
     data = strict_json(read_bounded(path, record.MAX_BYTES))
     namespace = data.get("environment", {}).get(
-        "SITE_NAMESPACE", record.LEGACY_NAMESPACE
+        "SITE_NAMESPACE", record.FALLBACK_NAMESPACE
     )
     root = Path(data["root"])
     if not root.is_absolute() or not str(root).isprintable():
@@ -74,7 +74,7 @@ def _journal(root: Path):
 def separate_refresh(
     folder: Path, config: Path | None, installed: str | None, namespace: str
 ) -> Path | None:
-    """Recognize the old layout before and after the Helm values move."""
+    """Find refresh settings stored outside the site folder."""
     if installed:
         return Path(installed)
     if (folder / record.SETTINGS).exists():

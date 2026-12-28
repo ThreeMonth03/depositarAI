@@ -130,11 +130,10 @@ class WebBoundary:
         events: AppEventSink | None = None,
     ):
         origin = settings.origin
-        native_public_origin = settings.native_public_origin
         self.app, self.origin, self.identity = app, origin, identity
-        self.public_origin = native_public_origin
+        self.public_origin = settings.public_origin
         self.private_identity = (
-            identity if native_public_origin is None else EdgeIdentity()
+            identity if self.public_origin is None else EdgeIdentity()
         )
         self.operator_available = not self.private_identity.required
         self.key_file = settings.key_file

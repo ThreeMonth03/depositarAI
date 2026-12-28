@@ -52,7 +52,8 @@ there as `site.yaml`, together with the files that it names.
 ## Get a new version
 
 Only the newest release gets security fixes. First [keep what runs now](#keep-what-runs-now). Then
-this takes the newest release, or `main` until there is a first one, and installs it:
+[check for retired settings](release.md#retired-settings). These commands take the newest
+release, or `main` until there is a first one, and install it:
 
 ```sh
 cd ~/depositarAI &&
@@ -77,8 +78,8 @@ different.
 
 If you have the monitoring, update [the small one](monitoring.md#update-it) or [the full
 one](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/charts/observability/README.md#change-a-setting)
-too. If more alarms are on then, each of them needs [its check](alarms-by-e-mail.md#set-it-up) for
-the e-mails.
+too. Until then, its alarms can miss a number that the new version calls by another name. If more
+alarms are on afterwards, each of them needs [its check](alarms-by-e-mail.md#set-it-up) for the e-mails.
 
 The timer that deletes old logs covers only the namespace of your site. [Limit the
 logs](open-to-visitors.md#limit-the-logs-of-the-machine) shows how you add the monitoring, and
@@ -182,15 +183,15 @@ corrected version, [check the serving catalog](recovery.md#see-what-is-running),
 the new version](#get-a-new-version) with your usual settings. That turns the timers on again.
 
 <a id="no-copy-of-the-settings"></a>**If you have no copy of the settings,** Helm still knows the
-last versions. This prints one line for each:
+last versions. This prints the number, state, time and commit of each:
 
 ```sh
 helm history "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" --output json |
   jq -r '.[] | "\(.revision) \(.status) \(.updated)"' |
-  while read -r revision state; do
+  while read -r revision state updated; do
     commit=$(helm get values "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" \
       --revision "$revision" --output json </dev/null | jq -r .sourceRevision)
-    echo "$revision $state $commit"
+    echo "$revision $state $updated $commit"
   done
 ```
 

@@ -30,7 +30,7 @@ from . import helm_errors
 
 HELM_WAIT_SECONDS = 300
 HELM_COMMAND_SECONDS = HELM_WAIT_SECONDS + 60
-# Ten revisions keep the incumbent, slot-sync, upgrade and rollback records.
+# Keep the running release, selector update, upgrade and rollback records.
 HELM_HISTORY = ("--history-max", "10")
 # Helm 3 defaults to deployed and failed. Helm 4 removed list --all.
 HELM_STATES = (

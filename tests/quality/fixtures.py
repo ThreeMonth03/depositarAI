@@ -9,7 +9,7 @@ from typing import Any
 from depositarai.api.retrieval.conditions import public_conditions
 from depositarai.api.retrieval.metadata import card_coverage
 from depositarai.api.retrieval.results import ValidatedSearch
-from depositarai.conditions.predicates import combine, project
+from depositarai.conditions.predicates import combine, condition_fields
 from depositarai.conditions.query import (
     classify_parts,
     supplemental_formats,
@@ -40,7 +40,7 @@ def turn(
         conditions=conditions,
         manifest_sha256="b" * 64,
     ).cards()[0]
-    projected = project(source)
+    projected = condition_fields(source)
     parts = (
         classify_parts(
             projected, conditions, declared=supplemental_formats(source)

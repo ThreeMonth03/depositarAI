@@ -19,7 +19,10 @@ from depositarai import eligibility, private_io
 from depositarai.catalog import export
 from depositarai.catalog.layout import RESOURCE_CONTEXT_NAME
 from depositarai.catalog.metadata import ordered_resources
-from depositarai.conditions.predicates import project, resource_formats
+from depositarai.conditions.predicates import (
+    condition_fields,
+    resource_formats,
+)
 from depositarai.operations.shared.paths import repository_root
 from depositarai.serialization import strict_json
 
@@ -109,7 +112,7 @@ def _failed(detail: str):
 
 def filter_facts(metadata: Mapping[str, Any]):
     """Keep what the filters of the site read from a sealed dataset."""
-    fields = project(metadata)
+    fields = condition_fields(metadata)
     start, end = (
         date.fromordinal(fields[side + "_lo"]).year
         if fields["time_status"] in ("complete", "partial")

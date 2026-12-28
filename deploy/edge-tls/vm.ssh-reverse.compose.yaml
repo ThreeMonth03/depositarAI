@@ -1,3 +1,4 @@
+# The front proxy uses the host network to reach the reverse SSH tunnel.
 services:
   edge:
     network_mode: host

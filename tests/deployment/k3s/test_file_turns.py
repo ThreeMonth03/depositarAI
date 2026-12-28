@@ -103,16 +103,20 @@ def test_each_dataset_gets_a_text_before_second_files(monkeypatch):
 
 def test_every_dataset_gets_a_first_turn_across_file_classes():
     today = date(2026, 1, 20)
-    new = list(map(file_entry, (1, 2, 3)))
-    retry, old = file_entry(4), file_entry(5)
-    tried = {item["id"]: _empty_long_ago(1, item) for item in (retry, old)}
+    unread = list(map(file_entry, (1, 2, 3)))
+    retry, reread = file_entry(4), file_entry(5)
+    tried = {item["id"]: _empty_long_ago(1, item) for item in (retry, reread)}
     tried[retry["id"]].update(status="failed", tries=1)
-    files = entries(new, [retry], [old])
+    files = entries(unread, [retry], [reread])
     due = file_turns.waiting(files, {}, tried, today)
     site = SimpleNamespace(bytes_left=2**30, has_time=lambda size: True)
     for most in (3, 5):
         ordered = file_turns.night_order(due, today, most, site)
-        assert [item[2][2] for item in ordered[:3]] == [new[-1], retry, old]
+        assert [item[2][2] for item in ordered[:3]] == [
+            unread[-1],
+            retry,
+            reread,
+        ]
 
 
 def test_a_dataset_with_two_classes_gets_one_turn_in_the_first_round():
@@ -178,9 +182,9 @@ def test_files_that_were_tried_count_as_turns_of_their_dataset():
 
 def test_one_slot_rotates_between_new_files_retries_and_rereads():
     today = date(2026, 1, 20)
-    new, retry, old = map(file_entry, (1, 2, 3))
-    files = entries([new], [retry], [old])
-    tried = {item["id"]: _empty_long_ago(3, item) for item in (old, retry)}
+    unread, retry, reread = map(file_entry, (1, 2, 3))
+    files = entries([unread], [retry], [reread])
+    tried = {item["id"]: _empty_long_ago(3, item) for item in (reread, retry)}
     tried[retry["id"]].update(status="failed", tries=1)
     site = SimpleNamespace(bytes_left=2**30, has_time=lambda size: True)
     due = file_turns.waiting(files, {}, tried, today)
@@ -190,9 +194,9 @@ def test_one_slot_rotates_between_new_files_retries_and_rereads():
         ]
         for n in range(3)
     ]
-    assert all(item in first for item in (new, retry, old))
+    assert all(item in first for item in (unread, retry, reread))
     disabled = file_turns.waiting(files, {}, tried, today, reread=False)
-    assert [item[2][2] for item in disabled] == [new, retry]
+    assert [item[2][2] for item in disabled] == [unread, retry]
 
 
 def _read_scans(*, cut=None, tried=None):
@@ -226,7 +230,7 @@ def _read_scans(*, cut=None, tried=None):
     return step, [item[2][2] for item in waiting]
 
 
-def test_a_reread_limit_leaves_the_next_old_file_for_another_night():
+def test_reread_limit_defers_the_next_scan():
     step, waiting = _read_scans(tried=TOO_SLOW_FOR_VERSION_4)
     assert step.counts["reread"] == 1
     assert step.counts["empty"] == 1

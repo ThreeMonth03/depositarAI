@@ -56,7 +56,7 @@ test("a server that doesn’t know the words of the page still searches", async 
   await traceDisclosure(page).click();
   await choice(page).check();
   // The site goes back to its last release while this page is open.
-  state.oldServer = true;
+  state.rejectsCapture = true;
   await submit(page, "氣候資料");
   await expect(completedReplies(page)).toHaveCount(1);
   await expect(page.getByText("目前無法提供搜尋紀錄。")).toBeVisible();

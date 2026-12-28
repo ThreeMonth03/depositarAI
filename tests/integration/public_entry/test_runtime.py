@@ -234,7 +234,7 @@ class PublicEntryRuntimeFixture(unittest.TestCase):
             ),
             "python": cls.image(
                 "DEPOSITAR_TEST_PUBLIC_FIXTURE_IMAGE",
-                "depositar-search-api:ci",
+                "depositar-search-api-tests:ci",
             ),
             "nginx": cls.image("DEPOSITAR_TEST_PUBLIC_TLS_IMAGE", NGINX_BASE),
             "frontend": cls.image(
@@ -1188,7 +1188,7 @@ class PublicEntryConcurrencyTests(PublicEntryRuntimeFixture):
 
 class PublicEntryTracePolicyTests(PublicEntryRuntimeFixture):
     web_environment: ClassVar[dict[str, str]] = {
-        "WEB_TRACE_ROOT": "/tmp/public-trace-fixture"
+        "WEB_SHARED_SEARCHES_ROOT": "/tmp/public-trace-fixture"
     }
 
     def test_public_gateway_without_persistent_capture_keeps_search(self):

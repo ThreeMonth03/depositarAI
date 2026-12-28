@@ -77,7 +77,7 @@ these files have to stay small, and a full one has to be gone after two days:
     limits are `10Mi` and `3`.
 
 4. Turn on the timer that deletes the older files. The line with `sed` writes the namespace of your
-    site into it:
+    site into it. In `depositarai_*`, the underscore separates the namespace from the Pod name:
 
     ```sh
     cd ~/depositarAI
@@ -265,6 +265,8 @@ has passed, nobody may come in, and nothing may collect logs except for the test
    networks and one outside. For example, a phone without Wi-Fi is outside.
 4. [Write down the settings](visitor-data.md#what-was-in-force) that the privacy page shows now.
 
+<a id="shut-visitors-out-at-once"></a>
+
 **Stop if** one step doesn't end as it should. On the machine in front, put the maintenance page back
 first, because this works at once, even while another program holds the site:
 
@@ -416,7 +418,8 @@ and the refresh worked in its first two nights.
 3. Open the site with the computer that was outside before, and search. It must work now.
 4. Before you tell anybody the address, [check
    again](machine-in-front.md#check-the-machine-in-front) that searches from two networks get two
-   names. Otherwise all visitors share one quota.
+   names. If they don't, somebody else may have searched in between, so repeat it. If it is always
+   the same name, all visitors share one quota.
 
 **Stop if** one of these fails, as [above](#let-a-few-visitors-in). In the first days, look at the
 alarms and at the mail to your address every day. If the site gets too many searches, [limit the

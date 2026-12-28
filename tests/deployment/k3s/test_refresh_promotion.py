@@ -139,7 +139,8 @@ class PromotionTests(unittest.TestCase):
             )
         self.assertEqual("commit", self.progress.stage)
         self.assertEqual(2, self.save.call_count)
-        failure = refresh._failed(OSError(), self.progress.stage)
+        failure = refresh._failed(OSError("private"), self.progress.stage)
+        self.assertNotIn("private", str(failure))
         step = refresh_policy.next_step(failure)
         self.assertIn("finish-an-interrupted-refresh", step["next_step"])
         self.assertEqual(
@@ -180,6 +181,6 @@ class PromotionTests(unittest.TestCase):
         self.state["previous"] = self.active
         self.assertIsNone(recovery.retired_slot(self.cfg, self.state))
 
-    def test_the_seed_index_is_never_retired(self):
+    def test_the_first_catalog_index_is_never_retired(self):
         self.state["previous"] = {**self.active, "slot": "other"}
         self.assertIsNone(recovery.retired_slot(self.cfg, self.state))

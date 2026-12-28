@@ -3,7 +3,8 @@
 This page has what you do regularly: see whether the site is well and whether the nightly
 refresh worked, release a new version, go back to the old one, and answer an alarm. What
 you do rarely has its own pages, such as [installing](operations/install.md),
-[certificates](operations/certificates.md) and [repairs](operations/recovery.md).
+[certificates](operations/certificates.md), [repairs](operations/recovery.md), and [opening the site
+to visitors](operations/open-to-visitors.md), which takes about a week.
 [Visitor data](operations/visitor-data.md) says what the site keeps about people, and how you
 delete it.
 
@@ -36,7 +37,7 @@ on the host: entry → website server → search API → index and models
 | Word | Meaning |
 | --- | --- |
 | Host | The machine that runs the whole site. It has k3s, a small Kubernetes, which manages containers. |
-| Machine in front | [The only machine that visitors reach](operations/machine-in-front.md). It passes requests on to the host, and shows the maintenance page. Some alarms and program names still use `office`. A site for yourself has none. |
+| Machine in front | [The only machine that visitors reach](operations/machine-in-front.md). It passes requests on to the host, and shows the maintenance page. A site for yourself has none. |
 | Pod | One running program, such as the search API or the website server |
 | Slot | A copy of the catalog with its own index and its own search API. The nightly refresh builds a new one and then moves the searches to it. The first one is called `first` (`seed` on older sites). All slots use the same models. |
 | Release | Putting a new version of the programs on the site. Helm does it, and keeps the last ten versions, which it calls revisions. |
@@ -45,6 +46,24 @@ on the host: entry → website server → search API → index and models
 | Grafana | The program that watches the search, models and certificates from inside |
 
 [How it works](architecture.md) explains the parts.
+
+### Old words
+
+Some names of programs, files and alarms are older than the words above:
+
+| In a name | Meaning |
+| --- | --- |
+| `depositar-`, `depositar_` | This software, depositar AI, and not the catalog depositar |
+| `office`, `vm` | The machine in front. Only `office-origin` runs on the host, where it takes the requests of this machine. |
+| `bff` | The website server |
+| `native` | The website. `native-gateway` is its certificate inside the site. |
+| `scope` | The [subject check](reference/questions.md#when-a-message-is-refused) |
+| `filtered-embedding` | The embedding model, for the search by meaning |
+| `shadow` | The site itself, as in the network rule `shadow-dns`. It is no copy for tests. |
+| `eligibility` | The list of [withdrawn datasets](operations/withdraw-a-dataset.md) |
+| `visibility` | The hourly check |
+| `trace` | [Searches that visitors share with you](operations/visitor-data.md#let-visitors-share-a-search) |
+| `profile` | What a program has read in a file, as in `profile-resources` |
 
 ## Is the site well?
 
@@ -112,7 +131,7 @@ At these times, leave the site alone:
 
 | UTC | Taiwan | What you must not do |
 | --- | --- | --- |
-| 17:45–19:25 | 1:45–3:25 | Start a release or an update of k3s. You may have to go back, and then this night has no refresh. |
+| 17:45–19:25 | 1:45–3:25 | Release a new version or update k3s. You may have to go back, and then this night has no refresh. [Going back](#go-back) itself is allowed. |
 | 19:25–20:48 | 3:25–4:48 | Release, repair or test anything |
 
 **If visitors see something wrong from 19:25 to 20:48 UTC,** show the maintenance page and wait
@@ -153,8 +172,8 @@ OBS_NAMESPACE=   # where the monitoring runs, as in: helm list --all-namespaces
 OBS_RELEASE=     # its name in the same list
 ```
 
-If you have agreed on another file for `SITE_LEASE`, write that one, because with two files two people
-could each have a lease. This makes the file, and does nothing if there is one:
+Ask the others which file you all use for `SITE_LEASE`, and note it where everybody finds it. With
+two files, two people could each have a lease. This makes the file, and does nothing if there is one:
 `[ -e "$SITE_LEASE" ] || sudo install -m 0644 /dev/null "$SITE_LEASE"`. Type `REFRESH_ROOT` yourself.
 Don't copy it from the settings of the refresh, because your shell would run what is in that file.
 
@@ -200,10 +219,10 @@ sudo install -m 600 -o "$(id -un)" /etc/rancher/k3s/k3s.yaml ~/.kube/depositarai
   it, because no refresh can start while it works.
 - **No maintenance page without a machine in front.** Where a page says that you show it, tell the
   people who use the site, and press Ctrl+C where `kubectl port-forward` [opens the way to
-  it](operations/install.md#open-a-way-to-the-site). `pgrep -af port-forward` prints nothing when all
-  of them have ended. If a colleague has left one running, `kill` with the number in front of it ends
-  it. Where it says that you take the page off, start this command again. Leave out the check of the
-  machine in front. The site lease and all other steps stay the same.
+  it](operations/install.md#open-a-way-to-the-site). Then `pgrep -af port-forward` must show none
+  with your namespace. If a colleague has left one running, `kill` with the number in front of it
+  ends it. Where it says that you take the page off, start this command again. Leave out the check of
+  the machine in front. The site lease and all other steps stay the same.
 - **The refresh runs from `~/depositarAI`,** with your own account. It does nothing if this code
   isn't the version of the site. So finish an [update](operations/update-the-site.md#get-a-new-version)
   on the day that you begin it. If `install` stops, start it again, or the next night has no refresh.
@@ -273,8 +292,8 @@ to do about each result. In short:
 ## Go back
 
 If visitors see something wrong, show the maintenance page first. If only the summaries are wrong,
-type `python3 scripts/depositarai.py entry manual` instead, and the search stays open. From 19:25 to
-20:48 UTC, which is 3:25 to 4:48 in Taiwan, wait until the nightly refresh has ended.
+type `python3 scripts/depositarai.py entry summaries-on-request` instead, and the search stays open.
+From 19:25 to 20:48 UTC, which is 3:25 to 4:48 in Taiwan, wait until the nightly refresh has ended.
 
 For install, [go back with
 `install`](operations/update-the-site.md#go-back-to-the-version-before). Otherwise, follow [Go
@@ -284,10 +303,11 @@ the newest `main`.
 
 ## A dataset must disappear now
 
-[Take it out of the search](operations/withdraw-a-dataset.md) with one command and its name. It is
-gone about a minute later. If the hourly check is running, you have to wait for up to 21 minutes,
-and during the nightly refresh until 20:48 UTC, which is 4:48 in Taiwan. If it can't stay visible
-that long, [show the maintenance page](operations/release.md#show-the-maintenance-page) meanwhile.
+[Take it out of the search](operations/withdraw-a-dataset.md) with one command and its name. About a
+minute later, no search shows it any more. If the hourly check is running, you have to wait for up to
+21 minutes, and during the nightly refresh until 20:48 UTC, which is 4:48 in Taiwan. If it can't stay
+visible that long, [show the maintenance page](operations/release.md#show-the-maintenance-page)
+meanwhile.
 
 If the publisher deletes a dataset or makes it private, the hourly check takes it out by itself. But
 the check skips an hour when another program has its lock, and it can fail. So if it matters, search
@@ -349,6 +369,9 @@ Grafana show only in Grafana. [A test alarm](operations/alarms-by-e-mail.md#send
 whether they reach you.
 
 ## Close the site for a day
+
+To shut visitors out at once, [put the maintenance page on without the other
+steps](operations/open-to-visitors.md#shut-visitors-out-at-once). For a planned day:
 
 1. Some days before, [put a notice on the page](operations/release.md#tell-visitors-about-the-work).
 2. On the day, [show the maintenance page](operations/release.md#show-the-maintenance-page) with the

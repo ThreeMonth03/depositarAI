@@ -17,6 +17,7 @@ http {
     map $upstream_status $vm_file_uncached { 200 ""; default 1; }
     # Files that are not in the cache leave most connections to the searches.
     upstream vm_file_origin { server @ORIGIN@ max_conns=12; }
+    # The front proxy serves maintenance and outage pages with this script.
     js_import maintenance from /etc/nginx/vm-maintenance.js;
     js_set $vm_maintenance_state maintenance.state;
     js_set $vm_maintenance_retry_after maintenance.retryAfter;

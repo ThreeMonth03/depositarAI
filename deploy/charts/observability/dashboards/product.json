@@ -41,7 +41,7 @@
         {
           "refId": "B",
           "expr": "sum((increase(depositar_turns_total[1h]) or 0 * first_over_time(depositar_turns_total[1h])) + (first_over_time(depositar_turns_total[1h]) unless depositar_turns_total offset 1h or 0 * first_over_time(depositar_turns_total[1h])))",
-          "legendFormat": "BFF turns per hour",
+          "legendFormat": "Website turns per hour",
           "datasource": {
             "type": "prometheus",
             "uid": "observability-metrics"
@@ -57,7 +57,7 @@
           }
         }
       ],
-      "description": "Text, changed conditions and plain results. Earlier websites reported searches by scope and status."
+      "description": "Questions, changed conditions and plain results, with refusals and cancellations."
     },
     {
       "id": 2,
@@ -220,6 +220,7 @@
       "id": 6,
       "type": "timeseries",
       "title": "Turn latency",
+      "description": "From the checked request to the recorded answer.",
       "datasource": {
         "type": "prometheus",
         "uid": "observability-metrics"
@@ -326,7 +327,7 @@
     {
       "id": 9,
       "type": "timeseries",
-      "title": "Planner time per turn",
+      "title": "Planning time per turn",
       "datasource": {
         "type": "prometheus",
         "uid": "observability-metrics"
@@ -367,7 +368,7 @@
     {
       "id": 10,
       "type": "timeseries",
-      "title": "Second plans per hour",
+      "title": "Planning retries per hour",
       "datasource": {
         "type": "prometheus",
         "uid": "observability-metrics"
@@ -487,13 +488,13 @@
           }
         }
       ],
-      "description": "Counts over the last hour. Gateway quotas count denials by scope. Busy replies include queue and slot refusals and can count retries. Plain searches returned results without the full search."
+      "description": "Counts over the last hour. Busy replies include retries. A plain search returned results without reading the conditions."
     },
     {
       "id": 13,
       "type": "timeseries",
       "title": "Call nearest its deadline by model role",
-      "description": "The API reports elapsed time and the limit of the same call. Both are zero when idle. Enable scrapeWithdrawals to see both.",
+      "description": "The API reports elapsed time and the limit of the same call. Both are zero when idle. Enable scrapeSearchApi to see both.",
       "datasource": {
         "type": "prometheus",
         "uid": "observability-metrics"
@@ -503,7 +504,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "depositar_model_age_seconds",
+          "expr": "depositar_model_call_elapsed_seconds or depositar_model_age_seconds",
           "legendFormat": "{{role}} elapsed",
           "datasource": {"type": "prometheus", "uid": "observability-metrics"}
         },
@@ -519,7 +520,7 @@
       "id": 14,
       "type": "timeseries",
       "title": "Replies of the answer model per hour",
-      "description": "By stage and outcome. A stage that asks twice counts two replies. Enable scrapeWithdrawals to see them.",
+      "description": "By stage and outcome. A stage that asks twice counts two replies. Enable scrapeSearchApi to see them.",
       "datasource": {
         "type": "prometheus",
         "uid": "observability-metrics"

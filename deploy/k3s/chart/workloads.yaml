@@ -10,7 +10,9 @@ web:
     DEPOSITAR_SITE: '{{ include "depositarai.site" . }}'
     DEPOSITAR_PAGE_TITLE: '{{ .Values.page.title | default "" }}'
     WEB_ORIGIN: http://127.0.0.1:18083
-    WEB_NATIVE_PUBLIC_ORIGIN: '{{ .Values.entry.origin }}'
+    # The HTTPS origin visitors open in their browsers.
+    WEB_PUBLIC_ORIGIN: '{{ .Values.entry.origin }}'
+    # Kubernetes mounts the site notice files together in this folder.
     WEB_PROJECTED_NOTICE_ROOT: /run/site-notice
     WEB_OPERATOR_NAME: '{{ .Values.operator.name }}'
     WEB_OPERATOR_EMAIL: '{{ .Values.operator.email }}'
@@ -24,6 +26,7 @@ web:
     WEB_UPSTREAM: http://conversation-api:8000
     WEB_SESSION_REDIS_HOST: session-redis
     WEB_SESSION_REDIS_PASSWORD_FILE: /run/secrets/session_redis_password
+    # The website checks the entry key on requests after browser checks.
     WEB_EDGE_SECRET_FILE: /run/secrets/public_edge_key
   privateInputs: [queryCredentials, sessionsCredentials, entryCredentials]
   mounts:
@@ -63,6 +66,7 @@ conversation-api:
       binding.json: /run/index/binding.json
     catalogTLS:
       root-ca.pem: /run/index/root-ca.pem
+    # The API reads the list of withdrawn datasets from inputs.withdrawals.
     eligibility: /run/eligibility
 # The subject check and the answer model share the Ollama image.
 # The GPU counts below apply only with the device plug-in.
@@ -357,14 +361,17 @@ office-origin:
   command: [nginx]
   args: [-c, /run/edge-tls/nginx.conf, -g, daemon off;]
   scratch:
+    # Temporary storage for the listener nginx.
     office-nginx-cache: [32Mi, /var/cache/nginx]
   mounts:
+    # The listener mounts entry.proxy.settings and entry.proxy.tls here.
     officeOriginSettings:
       nginx.conf: /run/edge-tls/nginx.conf
       client-fingerprint.js: /run/edge-tls/client-fingerprint.js
     officeOriginTLS:
       server.crt: /run/edge-tls/server.crt
       server.key: /run/edge-tls/server.key
+      # The CA that signed the front proxy client certificate.
       vm-ca.crt: /run/edge-tls/vm-ca.crt
       office-hop-ca.pem: /run/edge-tls/office-hop-ca.pem
       office-origin-hop.pem: /run/edge-tls/office-origin-hop.pem

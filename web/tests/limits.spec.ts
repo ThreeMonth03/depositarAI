@@ -3,6 +3,19 @@ import { expect, test } from "@playwright/test";
 
 import { inUnit } from "../src/duration";
 import limits from "../src/generated/limits";
+import en from "../src/locale-en";
+import zhTW from "../src/locale-zh-tw";
+
+test("both expiry notices use the warning interval", () => {
+  const original = limits.searchWarningSeconds;
+  try {
+    limits.searchWarningSeconds = 300;
+    expect.soft(en("", "").resultsExpiring).toContain("5 minutes");
+    expect(zhTW("", "").resultsExpiring).toContain("5 分鐘");
+  } finally {
+    limits.searchWarningSeconds = original;
+  }
+});
 
 type Limit = keyof typeof limits;
 

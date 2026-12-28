@@ -38,7 +38,7 @@
 {{- $_ := set $web "privateInputs" (without $web.privateInputs "entryCredentials") }}
 {{- $_ := unset $web.mounts "entryCredentials" }}
 {{- $_ := unset $web.env "WEB_EDGE_SECRET_FILE" }}
-{{- $_ := unset $web.env "WEB_NATIVE_PUBLIC_ORIGIN" }}
+{{- $_ := unset $web.env "WEB_PUBLIC_ORIGIN" }}
 {{- end }}
 {{- if .Values.inputs.entryMode }}
 {{- $web := get $contracts "web" }}
@@ -62,10 +62,11 @@
 {{- end }}
 {{- end }}
 {{- range $target, $_ := .Values.restartNonce }}
-{{- if or (not (hasKey $groups $target)) (hasKey $storage $target) }}
+{{- $group := ternary "office-origin" $target (eq $target "frontMachineListener") }}
+{{- if or (eq $target "office-origin") (not (hasKey $groups $group)) (hasKey $storage $group) }}
 {{- $_ := set $faults (cat
     "restartNonce target must be a rendered Deployment. Check its name."
-    "The listener is called office-origin here.") true }}
+    "The listener is called frontMachineListener here.") true }}
 {{- end }}
 {{- end }}
 {{- if .Values.onlyIndex }}
@@ -130,7 +131,7 @@ spec:
       {{- end }}
   template:
     metadata:
-      {{- $nonce := get $.Values.restartNonce $group }}
+      {{- $nonce := get $.Values.restartNonce (ternary "frontMachineListener" $group (eq $group "office-origin")) }}
       {{- if or $nonce $checksum }}
       annotations:
         {{- if $checksum }}
@@ -229,7 +230,7 @@ spec:
         {{- end }}
         {{- end }}
         {{- if $trace }}
-        {{- $_ := set $contract.env "WEB_TRACE_ROOT" $.Values.sharedSearches.directory }}
+        {{- $_ := set $contract.env "WEB_SHARED_SEARCHES_ROOT" $.Values.sharedSearches.directory }}
         {{- end }}
         {{- include "depositarai.container" (dict "root" $ "name" $name "contract" $contract "trace" $trace "preStopSeconds" $preStopSeconds) | nindent 8 }}
         {{- range $key, $_ := $contract.mounts }}
@@ -245,6 +246,8 @@ spec:
             claimName: search-traces
         - name: trace-notice
           secret:
+            # The key limits shared recordings by network. Page notices
+            # come from a separate ConfigMap.
             secretName: site-notice
             defaultMode: 384
             items:

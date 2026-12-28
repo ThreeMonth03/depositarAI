@@ -19,7 +19,7 @@ class StartWindowMissedError(ValueError):
 
 
 class RefreshDeferredError(Exception):
-    """A phase ran out of time before the Service could be switched."""
+    """The refresh ran out of time before switching the API Service."""
 
 
 @dataclass(frozen=True)

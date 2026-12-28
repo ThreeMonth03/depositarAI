@@ -5,5 +5,6 @@ metrics:
   quotaGiB: 4
 
 grafana:
+  # Replace this example with the name of your Grafana login Secret.
   credentialsSecret: depositarai-metrics-grafana
   quotaGiB: 2

@@ -9,7 +9,7 @@ from unittest.mock import Mock
 from depositarai.api.shared.model_replies import measure_model_call
 from depositarai.api.shared.stage_contract import TurnStages
 from depositarai.api.shared.stages import capture_stages
-from depositarai.model_policy import PLANNER_MODEL, PLANNER_MODEL_DIGEST
+from depositarai.model_policy import ANSWER_MODEL, ANSWER_MODEL_DIGEST
 from depositarai.ollama import OPTIONS, AnswerModelClient
 from depositarai.transport.http import HTTPResponse
 
@@ -18,7 +18,7 @@ class OllamaTests(unittest.TestCase):
     def transport(
         self,
         *,
-        digest=PLANNER_MODEL_DIGEST,
+        digest=ANSWER_MODEL_DIGEST,
         done_reason="stop",
         metrics=True,
         cached=None,
@@ -29,7 +29,7 @@ class OllamaTests(unittest.TestCase):
                 200,
                 (),
                 json.dumps(
-                    {"models": [{"name": PLANNER_MODEL, "digest": digest}]}
+                    {"models": [{"name": ANSWER_MODEL, "digest": digest}]}
                 ).encode(),
                 "unused",
             ),

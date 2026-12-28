@@ -13,7 +13,7 @@ ACCOUNT = SimpleNamespace(
 )
 
 
-def test_refresh_without_a_namespace_uses_the_old_site(monkeypatch):
+def test_settings_without_environment_use_the_fallback_namespace(monkeypatch):
     monkeypatch.delenv("SITE_NAMESPACE", raising=False)
     module = runpy.run_path(refresh_record.__file__)
     assert module["NAMESPACE"] == "depositarai-shadow"

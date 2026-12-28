@@ -1,5 +1,5 @@
 [Unit]
-Description=Expire consented product trace sessions independently of the writer
+Description=Delete expired shared searches even if the website is down
 
 [Service]
 Type=oneshot

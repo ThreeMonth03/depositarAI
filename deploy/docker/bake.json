@@ -27,7 +27,7 @@
       "dockerfile": "deploy/docker/api/Dockerfile",
       "target": "tests",
       "platforms": ["linux/amd64"],
-      "tags": ["depositar-search-api:${IMAGE_TAG}"],
+      "tags": ["depositar-search-api-tests:${IMAGE_TAG}"],
       "args": { "SOURCE_REVISION": "${SOURCE_REVISION}" }
     },
     "web": {

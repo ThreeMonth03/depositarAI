@@ -44,12 +44,14 @@ WITHDRAW = "add"
 RESTORE = "remove"
 # Remove after 2027-03-31: old launchers and the reader of differences.json
 # use this spelling. Keep one entry per program across a rollback.
-OLD_ACTIONS = {
+COMMAND_ALIASES = {
     CHECK: "check-visibility",
     WITHDRAW: "withdraw-dataset",
     RESTORE: "restore-dataset",
 }
+# Where to resume when the hourly check hits its time or request limit.
 RESUME = "visibility_resume"
+# Latest confirmations that withdrawn datasets are still missing or private.
 OBSERVED = "visibility_observed"
 # What stopped the command, by the step that it reached. The section
 # "If it can't be taken out" of withdraw-a-dataset.md has an answer for each.
@@ -534,7 +536,7 @@ def run(
                 "reason": reason,
                 "difference": difference.stop(
                     config["root"],
-                    OLD_ACTIONS[command],
+                    COMMAND_ALIASES[command],
                     reason,
                     states,
                     {key: catalog[key].name for key in states},
@@ -624,15 +626,20 @@ def _arguments():
     actions.add_parser(
         LIST, help="list the withdrawn datasets and what they wait for"
     )
-    for command, old in OLD_ACTIONS.items():
-        action = actions.add_parser(command, aliases=[old])
+    for command, alias in COMMAND_ALIASES.items():
+        action = actions.add_parser(command, aliases=[alias])
         action.set_defaults(command=command)
         if command == WITHDRAW:
             dataset = action.add_mutually_exclusive_group(required=True)
-            dataset.add_argument("--dataset-id")
-            dataset.add_argument("--dataset-name")
+            dataset.add_argument("--dataset-id", help="ID of the dataset")
+            dataset.add_argument(
+                "--dataset-name",
+                help="exact name of the dataset in the catalog",
+            )
         elif command == RESTORE:
-            action.add_argument("--dataset-id", required=True)
+            action.add_argument(
+                "--dataset-id", required=True, help="ID of the dataset"
+            )
     return parser.parse_args()
 
 

@@ -425,7 +425,7 @@ class Machine:
         assert words[1] == "--only-given"
         # The folder stays locked as long as this program runs.
         [lock] = options["pass_fds"]
-        assert options["env"]["SITE_LOCK"] == str(lock)
+        assert options["env"]["SITE_FOLDER_LOCK_FD"] == str(lock)
         made = json.loads(Path(words[6]).read_text())
         if self.fails or self.unpublished:
             return 1
@@ -825,8 +825,11 @@ def visitor_settings(file, step):
     for heading in ("Turn on the entry", step):
         text = commands_under("open-to-visitors.md", heading, "yaml")
         visitors |= yaml.safe_load(text)
-    office = visitors["entry"]["proxy"]
-    office |= {"clientFingerprints": ["a" * 64], "tls": "office-tls"}
+    listener_settings = visitors["entry"]["proxy"]
+    listener_settings |= {
+        "clientFingerprints": ["a" * 64],
+        "tls": "office-tls",
+    }
     visitors["images"]["frontMachineListener"] = RELEASE["images"][
         "frontMachineListener"
     ]
@@ -841,7 +844,7 @@ def test_visitors_need_only_the_settings_of_their_page(
 ):
     file = refresh_config
     values = visitor_settings(file, step)
-    office = values["entry"]["proxy"]
+    listener_settings = values["entry"]["proxy"]
     file.write_text(yaml.safe_dump(values))
     status, out, err = invoke(file, "--check")
     assert (status, err) == (0, "")
@@ -850,13 +853,15 @@ def test_visitors_need_only_the_settings_of_their_page(
     installed(file)
     # The release writes these two for the check and for visitors.
     _, made, _ = machine.releases[-1]
-    made["inputs"]["entrySettings"] = office["settings"] = "settings"
+    made["inputs"]["entrySettings"] = listener_settings["settings"] = (
+        "settings"
+    )
     file.write_text(yaml.safe_dump(values))
     text = render(tmp_path, made, file)
     assert {"public-edge", "quota-redis", "office-origin"} <= set(pods(text))
     [web] = pods(text)["web"]["containers"]
     origin = "https://search.example.org"
-    assert {"name": "WEB_NATIVE_PUBLIC_ORIGIN", "value": origin} in web["env"]
+    assert {"name": "WEB_PUBLIC_ORIGIN", "value": origin} in web["env"]
     # Until visitors may come in, no port of the machine is open.
     assert ("hostPort" in text) == (step == "Let a few visitors in")
 
@@ -1012,8 +1017,8 @@ def test_restart_only_reaches_the_final_web_pod(machine, file):
     file.write_text(file.read_text() + "restartNonce: {web: restart-1}\n")
     assert invoke(file, "--check")[0] == 0
     installed(file)
-    _, _, _, phases, _ = run.check_site(file, preview=True)
-    first, final = map(commands._deployments, phases)
+    _, _, _, manifests, _ = run.check_site(file, preview=True)
+    first, final = map(commands._deployments, manifests)
     assert "web" not in first
     annotations = commands._template(final["web"])["metadata"]["annotations"]
     assert annotations["io.depositar.ai/restart-nonce"] == "restart-1"
@@ -1257,7 +1262,7 @@ def test_a_stopped_rotation_names_the_way_on(machine, file):
 def test_resume_rotation(machine, folder, file, stop):
     installed(file)
     key = folder / "private/site/native-gateway.key"
-    old = key.read_bytes()
+    original_key = key.read_bytes()
     replace = os.replace
 
     def interrupt(source, target, **options):
@@ -1273,7 +1278,7 @@ def test_resume_rotation(machine, folder, file, stop):
     assert status == (1 if machine.fails else 137)
     assert "now uses" not in out
     saved = key.read_bytes()
-    assert (saved == old) == (stop == "before")
+    assert (saved == original_key) == (stop == "before")
     machine.fails = False
     installed(file)
     ref = machine.values["inputs"]["gatewayTLS"]
@@ -2229,7 +2234,7 @@ def test_install_ends_with_only_public_fields(machine, file):
 
 
 @pytest.mark.parametrize("directory", [False, True])
-def test_check_renders_both_phases_without_touching_the_site(
+def test_check_renders_both_manifests_without_touching_the_site(
     machine, file, directory
 ):
     before = file.read_bytes()
@@ -2476,7 +2481,7 @@ def test_two_cards_install_and_warm_only_the_answer(
     monkeypatch.setattr(machine, "exec", probe, raising=False)
     out = installed(file)
     probe.assert_called_once()
-    assert model_policy.PLANNER_MODEL_DIGEST in out
+    assert model_policy.ANSWER_MODEL_DIGEST in out
     fetch.assert_called_once_with(folder / "models/api", answer_only=True)
     assert not machine.asked
     text = render(tmp_path, machine.values, file)

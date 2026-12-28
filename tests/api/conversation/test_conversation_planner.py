@@ -1466,7 +1466,7 @@ class PlanningBoundaryTests(unittest.TestCase):
         with (
             patch.object(
                 planning,
-                "_second_try",
+                "_retry_options",
                 lambda _, titles, __: planning._Try(titles),
             ),
             self.assertRaisesRegex(FixtureError, "repeats the first"),

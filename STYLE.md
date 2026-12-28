@@ -133,9 +133,10 @@ this page's reader does the new text answer?* There is no check for style. Befor
 as finished, a new reader answers fixed questions with it.
 
 Documentation and comments are in English, and the product's website is in `zh-TW` and `en`. Some
-pages of the handbook also exist in Chinese: `page.zh-TW.md` belongs to `page.md`. Change both in
-the same pull request, as [Chinese pages](docs/development/HANDBOOK.md#chinese-pages) says. A
-Chinese page is written for a reader in Taiwan, not translated word for word.
+pages of the handbook also exist in Chinese: `page.zh-TW.md` belongs to `page.md`. If you write
+Chinese, change both in the same pull request, as
+[Chinese pages](docs/development/HANDBOOK.md#chinese-pages) says. A Chinese page is written for a
+reader in Taiwan, not translated word for word.
 
 MkDocs builds the [handbook](https://www.threemonth03.com/depositarAI/) from `docs/guide/`. Look
 at your change in the [local preview](docs/development/HANDBOOK.md#see-your-change).

@@ -10,9 +10,9 @@ from threading import Barrier
 from unittest.mock import Mock, patch
 
 from depositarai.model_policy import (
+    ANSWER_MODEL,
+    ANSWER_MODEL_DIGEST,
     OLLAMA_BASE_URL,
-    PLANNER_MODEL,
-    PLANNER_MODEL_DIGEST,
     SCOPE_MODEL,
     SCOPE_MODEL_DIGEST,
 )
@@ -42,9 +42,9 @@ class ModelHTTP:
     def __init__(self, role, clock):
         self.role = role
         self.clock = clock
-        self.model = SCOPE_MODEL if role == "scope" else PLANNER_MODEL
+        self.model = SCOPE_MODEL if role == "scope" else ANSWER_MODEL
         self.digest = (
-            SCOPE_MODEL_DIGEST if role == "scope" else PLANNER_MODEL_DIGEST
+            SCOPE_MODEL_DIGEST if role == "scope" else ANSWER_MODEL_DIGEST
         )
         self.ctx = 4096 if role == "scope" else 16384
         self.requests = []
@@ -133,7 +133,7 @@ class RuntimeProbeTests(unittest.TestCase):
         report = self.run_probe(answer_only=True)
         self.assertEqual(report["status"], "ready")
         [row] = report["models"]
-        self.assertEqual(row["digest"], PLANNER_MODEL_DIGEST)
+        self.assertEqual(row["digest"], ANSWER_MODEL_DIGEST)
         self.assertEqual(row["num_ctx"], 16384)
         self.assertEqual(row["processor"], "GPU")
         self.planner.vram = 500
@@ -186,7 +186,7 @@ class RuntimeProbeTests(unittest.TestCase):
         self.assertNotIn("PRIVATE", json.dumps(report))
         self.assertEqual(
             [row["model"] for row in report["models"]],
-            [SCOPE_MODEL, PLANNER_MODEL],
+            [SCOPE_MODEL, ANSWER_MODEL],
         )
 
     def test_warmup_context_and_inference_options_are_server_owned(self):
@@ -478,8 +478,8 @@ class RuntimeProbeTests(unittest.TestCase):
             report["models"][1],
             {
                 "role": "planner",
-                "model": PLANNER_MODEL,
-                "digest": PLANNER_MODEL_DIGEST,
+                "model": ANSWER_MODEL,
+                "digest": ANSWER_MODEL_DIGEST,
                 "status": "blocked",
                 "code": "warmup_failed",
                 "elapsed_ms": 0,

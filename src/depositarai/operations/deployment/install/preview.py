@@ -149,7 +149,7 @@ def _requests(rows: Sequence[Mapping[str, Any]], refresh: Mapping[str, Any]):
 def _disk(values: Mapping[str, Any]):
     folder = Path(values["storage"]["folder"])
     try:
-        required = inputs.first_install_bytes(folder, values["models"])
+        required = inputs.required_install_bytes(folder, values["models"])
     except PermissionError:
         raise ValueError(
             f"Cannot open the site folder {folder}. Check your permissions."

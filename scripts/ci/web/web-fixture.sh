@@ -5,7 +5,7 @@ shopt -s inherit_errexit
 : "${RUNNER_TEMP:?}" "${GITHUB_RUN_ID:?}"
 
 directory="$RUNNER_TEMP/web-fixture"
-images=(depositar-search-api:ci depositar-search-web:ci depositar-search-web-nginx:ci)
+images=(depositar-search-api-tests:ci depositar-search-web:ci depositar-search-web-nginx:ci)
 manifest() {
   local head tree machine
   head=$(git rev-parse HEAD)

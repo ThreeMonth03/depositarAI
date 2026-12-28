@@ -39,20 +39,20 @@ from tests.integration.public_entry.entry_fixture import (
     reserve_port,
     stage_entry,
 )
-from tests.integration.public_entry.gateway_switch_fixture import (
-    GatewaySwitchFixture,
-)
-from tests.integration.public_entry.office_edge_fixture import (
+from tests.integration.public_entry.front_proxy_fixture import (
     DOWNLOAD_BYTES,
     DOWNLOAD_PATH,
     ORIGIN_NAME,
-    OfficeEdgeFixture,
+    FrontProxyFixture,
     loopback_forwarder,
     tls_upstream,
 )
-from tests.integration.public_entry.office_edge_probe import (
+from tests.integration.public_entry.front_proxy_probe import (
     TLSConnection,
     assert_response_policy,
+)
+from tests.integration.public_entry.gateway_switch_fixture import (
+    GatewaySwitchFixture,
 )
 from tests.support import public_entry_modes as modes
 from tests.support.public_entry_antibot import INGRESS
@@ -150,8 +150,8 @@ def _fixture_services(root):
             "networks": list(CLIENT_NETWORKS),
             "volumes": [
                 f"{fixtures / 'anubis_identity_probe.py'}:/probe.py:ro",
-                f"{fixtures / 'office_edge_probe.py'}:"
-                "/office_edge_probe.py:ro",
+                f"{fixtures / 'front_proxy_probe.py'}:"
+                "/front_proxy_probe.py:ro",
                 f"{solver}:/public_entry_fixture.py:ro",
             ],
         },
@@ -505,7 +505,7 @@ class NativePublicGatewayFixture(AnubisRuntimeFixture):
             **base,
             "image": cls.image(
                 "DEPOSITAR_TEST_PUBLIC_FIXTURE_IMAGE",
-                "depositar-search-api:ci",
+                "depositar-search-api-tests:ci",
             ),
             "networks": ["release"],
             "volumes": [
@@ -541,7 +541,7 @@ class NativePublicGatewayFixture(AnubisRuntimeFixture):
                     **base["environment"],
                     "WEB_ORIGIN": f"http://127.0.0.1:{cls.gateway.port}",
                     "WEB_UPSTREAM": "http://conversation-api:8000",
-                    "WEB_NATIVE_PUBLIC_ORIGIN": cls.profile.public_origin,
+                    "WEB_PUBLIC_ORIGIN": cls.profile.public_origin,
                     "WEB_EDGE_SECRET_FILE": "/run/secrets/public_edge_key",
                     "SOURCE_REVISION": revision,
                 },
@@ -633,7 +633,9 @@ class NativePublicTraceTests(NativePublicGatewayFixture):
         cls.trace_root = root / "traces"
         cls.trace_root.mkdir(mode=0o700)
         web = services["release-a"]
-        web["environment"]["WEB_TRACE_ROOT"] = "/run/depositar/traces"
+        web["environment"]["WEB_SHARED_SEARCHES_ROOT"] = (
+            "/run/depositar/traces"
+        )
         web["volumes"].append(f"{cls.trace_root}:/run/depositar/traces")
         cls.configure_capture_allowances(root, services, web)
 
@@ -914,46 +916,52 @@ class NativePublicKeepaliveTests(NativePublicGatewayFixture):
 
 
 @pytest.mark.docker(job="entry-policy")
-class SSHReverseOfficeEdgeTests(NativePublicGatewayFixture):
+class SSHReverseFrontProxyTests(NativePublicGatewayFixture):
     @classmethod
     def profile_overrides(cls, root):
         native = super().profile_overrides(root)
         subnet = ip_network(cls.subnet)
-        office = ip_network((subnet.broadcast_address + 1, subnet.prefixlen))
+        proxy_subnet = ip_network(
+            (subnet.broadcast_address + 1, subnet.prefixlen)
+        )
         cls.listener = cls.enterClassContext(reserve_port())
         cls.public_port = cls.listener.getsockname()[1]
         public_origin = f"https://public.test:{cls.public_port}"
-        cls.office = OfficeEdgeFixture(cls, root, office, public_origin)
+        cls.proxy = FrontProxyFixture(cls, root, proxy_subnet, public_origin)
         return {
             **native,
             "public_origin": public_origin,
-            "edge_tls_subnet": str(office),
+            "edge_tls_subnet": str(proxy_subnet),
             "trusted_proxy_cidrs": (),
         }
 
     @classmethod
     def configure_website(cls, root, services):
         super().configure_website(root, services)
-        cls.office.start_origin(transport=proxy_tls_config.SSH_REVERSE)
+        cls.proxy.start_origin(transport=proxy_tls_config.SSH_REVERSE)
 
     @classmethod
     def start_entry(cls):
         super().start_entry()
         cls.forward = cls.enterClassContext(ExitStack())
         cls.relay = cls.forward.enter_context(
-            loopback_forwarder(cls.office.origin_port)
+            loopback_forwarder(cls.proxy.origin_port)
         )
         forward_port = cls.relay.server_address[1]
-        cls.vm = vm = cls.office.reverse_vm_command(forward_port)
-        cls.addClassCleanup(cls.command, [*vm, "down", "--timeout", "2"])
+        cls.compose_proxy = compose_proxy = cls.proxy.reverse_proxy_command(
+            forward_port
+        )
+        cls.addClassCleanup(
+            cls.command, [*compose_proxy, "down", "--timeout", "2"]
+        )
         merged = json.loads(
-            cls.command([*vm, "config", "--format", "json"]).stdout
+            cls.command([*compose_proxy, "config", "--format", "json"]).stdout
         )["services"]["edge"]
         if merged["network_mode"] != "host" or merged.get("ports"):
             raise AssertionError("expected host network without publication")
         cls.command(
             [
-                *vm,
+                *compose_proxy,
                 "run",
                 "--rm",
                 "--no-deps",
@@ -967,39 +975,43 @@ class SSHReverseOfficeEdgeTests(NativePublicGatewayFixture):
         )
         cls.listener.close()
         try:
-            cls.command([*vm, "up", "--wait", "--pull", "never"])
-            cls.assert_vm_ready()
+            cls.command([*compose_proxy, "up", "--wait", "--pull", "never"])
+            cls.assert_proxy_ready()
         except AssertionError as error:
-            logs = cls.command([*vm, "logs", "--tail", "10", "edge"])
+            logs = cls.command(
+                [*compose_proxy, "logs", "--tail", "10", "edge"]
+            )
             raise AssertionError(
                 f"{error}\n{logs.stdout}\n{logs.stderr}"
             ) from None
-        cls.identity = cls.command([*vm, "ps", "-q", "edge"]).stdout.strip()
+        cls.identity = cls.command(
+            [*compose_proxy, "ps", "-q", "edge"]
+        ).stdout.strip()
         if not cls.identity:
-            raise AssertionError("missing VM fixture")
+            raise AssertionError("missing proxy fixture")
 
     @classmethod
-    def assert_vm_ready(cls):
+    def assert_proxy_ready(cls):
         deadline = time.monotonic() + 5
         while time.monotonic() < deadline:
             try:
-                if not cls.office.published_health(cls.public_port):
-                    raise AssertionError("VM health check failed")
+                if not cls.proxy.published_health(cls.public_port):
+                    raise AssertionError("proxy health check failed")
             except ConnectionRefusedError:
                 time.sleep(0.1)
             else:
                 return
-        raise AssertionError("VM HTTPS listener did not start")
+        raise AssertionError("proxy HTTPS listener did not start")
 
     def test_forwarded_mtls_reaches_apisix_and_fails_closed(self):
         with self.forward:
             relay = self.relay
             forward_port = relay.server_address[1]
-            self.assert_vm_rejects_unlisted_peer()
+            self.assert_proxy_rejects_unlisted_peer()
             relay.stalled.set()
-            self.assert_vm_outage_html(504)
-            self.assert_vm_outage_html(504, method="HEAD")
-            self.office.assert_vm_json_failure(
+            self.assert_proxy_outage_html(504)
+            self.assert_proxy_outage_html(504, method="HEAD")
+            self.proxy.assert_proxy_json_failure(
                 self.public_port,
                 "GET",
                 "/api/turn",
@@ -1012,38 +1024,38 @@ class SSHReverseOfficeEdgeTests(NativePublicGatewayFixture):
                 with self.subTest(upstream_status=status):
                     self.assert_upstream_failure(relay, status=status)
 
-        self.assert_vm_outage_html(502)
-        self.assert_vm_outage_html(502, method="HEAD")
-        self.assert_vm_outage_html(
+        self.assert_proxy_outage_html(502)
+        self.assert_proxy_outage_html(502, method="HEAD")
+        self.assert_proxy_outage_html(
             502, path="/apiary?next=/api/turn", accept="Text/HTML;q=0.5"
         )
-        self.assert_vm_non_navigation_json()
-        self.assert_vm_maintenance_during_outage()
+        self.assert_proxy_non_navigation_json()
+        self.assert_proxy_maintenance_during_outage()
         with loopback_forwarder(
-            self.office.origin_port, listen_port=forward_port
+            self.proxy.origin_port, listen_port=forward_port
         ):
-            self.assert_vm_ready()
+            self.assert_proxy_ready()
             current = self.command(
-                [*self.vm, "ps", "-q", "edge"]
+                [*self.compose_proxy, "ps", "-q", "edge"]
             ).stdout.strip()
             self.assertEqual(current, self.identity)
 
-    def assert_vm_outage_html(
+    def assert_proxy_outage_html(
         self, status, *, method="GET", path="/", accept=HTML_ACCEPT
     ):
         if method == "HEAD":
-            actual_status, headers, raw_body = self.office.vm_head_response(
+            actual_status, headers, raw_body = self.proxy.proxy_head_response(
                 self.public_port, path, accept=accept
             )
         else:
-            with self.office.vm_response(
+            with self.proxy.proxy_response(
                 self.public_port, method, path, accept=accept
             ) as response:
                 actual_status = response.status
                 headers = response.headers
                 raw_body = response.read()
         self.assertEqual(actual_status, status)
-        assert_response_policy(headers, hsts=self.office.hsts)
+        assert_response_policy(headers, hsts=self.proxy.hsts)
         self.assertEqual(
             headers.get_all("Content-Type"), ["text/html; charset=utf-8"]
         )
@@ -1062,7 +1074,7 @@ class SSHReverseOfficeEdgeTests(NativePublicGatewayFixture):
         self.assertNotIn('"error"', body)
         self.assertNotIn("Traceback", body)
 
-    def assert_vm_non_navigation_json(self):
+    def assert_proxy_non_navigation_json(self):
         for method, path, accept in (
             ("GET", "/api", HTML_ACCEPT),
             ("GET", "/api/turn", HTML_ACCEPT),
@@ -1072,7 +1084,7 @@ class SSHReverseOfficeEdgeTests(NativePublicGatewayFixture):
             ("GET", "/", None),
         ):
             with self.subTest(method=method, path=path, accept=accept):
-                self.office.assert_vm_json_failure(
+                self.proxy.assert_proxy_json_failure(
                     self.public_port,
                     method,
                     path,
@@ -1081,15 +1093,15 @@ class SSHReverseOfficeEdgeTests(NativePublicGatewayFixture):
                     accept=accept,
                 )
 
-    def assert_vm_maintenance_during_outage(self):
+    def assert_proxy_maintenance_during_outage(self):
         marker = (
-            self.office.certs / "vm" / front_proxy_config.VM_MAINTENANCE_FILE
+            self.proxy.certs / "vm" / front_proxy_config.VM_MAINTENANCE_FILE
         )
         marker.write_text("2000-01-01T00:00:00Z\n")
         try:
             for path in ("/", "/api/turn"):
                 with self.subTest(maintenance_path=path):
-                    self.office.assert_vm_maintenance(
+                    self.proxy.assert_proxy_maintenance(
                         self.public_port,
                         path=path,
                         accept=HTML_ACCEPT,
@@ -1097,9 +1109,9 @@ class SSHReverseOfficeEdgeTests(NativePublicGatewayFixture):
                     )
         finally:
             marker.unlink()
-        self.assert_vm_outage_html(502)
+        self.assert_proxy_outage_html(502)
 
-    def assert_vm_rejects_unlisted_peer(self):
+    def assert_proxy_rejects_unlisted_peer(self):
         with create_connection(
             (proxy_tls_config.LOOPBACK, self.public_port),
             timeout=2,
@@ -1114,13 +1126,13 @@ class SSHReverseOfficeEdgeTests(NativePublicGatewayFixture):
     def assert_upstream_failure(self, relay, *, status):
         body = b'{ "error": { "code": "upstream_unavailable" } }'
         with tls_upstream(
-            self.office.certs / "origin", status=status, body=body
+            self.proxy.certs / "origin", status=status, body=body
         ) as (
             port,
             requested,
         ):
             relay.origin_port = port
-            self.office.assert_vm_json_failure(
+            self.proxy.assert_proxy_json_failure(
                 self.public_port,
                 "POST",
                 "/api/turn",
@@ -1134,30 +1146,30 @@ class SSHReverseOfficeEdgeTests(NativePublicGatewayFixture):
 
     def test_loopback_still_requires_the_enrolled_client_leaf(self):
         try:
-            status, _, _ = self.office.origin_health()
+            status, _, _ = self.proxy.origin_health()
         except ssl.SSLError:
             pass
         else:
             self.assertEqual(status, 400)
-        status, _, _ = self.office.origin_health("probe/unapproved")
+        status, _, _ = self.proxy.origin_health("probe/unapproved")
         self.assertEqual(status, 403)
-        self.office.probe_origin(
+        self.proxy.probe_origin(
             PROBE_IMAGE,
-            network=self.office.link,
+            network=self.proxy.link,
             client="vm/client",
             expected=403,
         )
 
     def test_reverse_origin_shares_total_budget_without_peer_throttle(self):
         with (
-            loopback_forwarder(self.office.origin_port) as relay,
+            loopback_forwarder(self.proxy.origin_port) as relay,
             ExitStack() as peers,
         ):
             host, port = relay.server_address
-            context = self.office.origin_context("vm/client")
+            context = self.proxy.origin_context("vm/client")
             started = time.monotonic()
             # All forwarded streams have the same physical peer at the origin.
-            # The VM has already applied its budget to the individual clients.
+            # The proxy already limited each client separately.
             transfers = []
             for _ in range(48):
                 connection = peers.enter_context(
@@ -1170,7 +1182,7 @@ class SSHReverseOfficeEdgeTests(NativePublicGatewayFixture):
                 connection.connect()
                 transfers.append(connection.sock)
             with self.assertRaises((ConnectionResetError, ssl.SSLEOFError)):
-                self.office.origin_health("vm/client", port=port)
+                self.proxy.origin_health("vm/client", port=port)
             host_header = urlsplit(self.profile.public_origin).netloc
             connection.request(
                 "GET", "/healthz", headers={"Host": host_header}
@@ -1184,22 +1196,24 @@ class SSHReverseOfficeEdgeTests(NativePublicGatewayFixture):
                 peer.settimeout(max(0.05, started + 7 - time.monotonic()))
                 self.assertEqual(peer.recv(1), b"")
             self.assertEqual(
-                self.office.origin_health("vm/client", port=port)[0], 200
+                self.proxy.origin_health("vm/client", port=port)[0], 200
             )
 
 
-class OfficeGatewayFixture(NativePublicGatewayFixture):
+class ProxyGatewayFixture(NativePublicGatewayFixture):
     @classmethod
     def profile_overrides(cls, root):
         native = super().profile_overrides(root)
         subnet = ip_network(cls.subnet)
-        office = ip_network((subnet.broadcast_address + 1, subnet.prefixlen))
-        cls.office = OfficeEdgeFixture(
-            cls, root, office, runtime_fixture.ORIGIN
+        proxy_subnet = ip_network(
+            (subnet.broadcast_address + 1, subnet.prefixlen)
+        )
+        cls.proxy = FrontProxyFixture(
+            cls, root, proxy_subnet, runtime_fixture.ORIGIN
         )
         return {
             **native,
-            "edge_tls_subnet": str(office),
+            "edge_tls_subnet": str(proxy_subnet),
             "trusted_proxy_cidrs": (),
             "tightened_quotas": {
                 "quota_per_guest": 1,
@@ -1214,7 +1228,7 @@ class OfficeGatewayFixture(NativePublicGatewayFixture):
     @classmethod
     def configure_website(cls, root, services):
         super().configure_website(root, services)
-        cls.office.install(services, CLIENT_NETWORKS)
+        cls.proxy.install(services, CLIENT_NETWORKS)
 
     def assert_private_turn(self):
         status, session = self.private_json("POST", "/api/session", payload={})
@@ -1230,20 +1244,20 @@ class OfficeGatewayFixture(NativePublicGatewayFixture):
 
 
 @pytest.mark.docker(job="entry-policy-native")
-class NativePublicGatewayTests(OfficeGatewayFixture):
+class NativePublicGatewayTests(ProxyGatewayFixture):
     def test_origin_requires_source_and_approved_certificate(self):
-        vm = self.compose("ps", "-q", "vm-proxy").stdout.strip()
+        proxy = self.compose("ps", "-q", "vm-proxy").stdout.strip()
         for network, client, expected in (
-            ("container:" + vm, "vm/client", 200),
-            ("container:" + vm, "probe/unapproved", 403),
-            ("container:" + vm, "probe/same-serial", 403),
-            ("container:" + vm, "probe/expired", "tls-denied"),
-            ("container:" + vm, "probe/wrong-ca", "tls-denied"),
-            ("container:" + vm, None, "tls-denied"),
-            (self.office.link, "vm/client", 403),
+            ("container:" + proxy, "vm/client", 200),
+            ("container:" + proxy, "probe/unapproved", 403),
+            ("container:" + proxy, "probe/same-serial", 403),
+            ("container:" + proxy, "probe/expired", "tls-denied"),
+            ("container:" + proxy, "probe/wrong-ca", "tls-denied"),
+            ("container:" + proxy, None, "tls-denied"),
+            (self.proxy.link, "vm/client", 403),
         ):
             with self.subTest(client=client, expected=expected):
-                self.office.probe_origin(
+                self.proxy.probe_origin(
                     PROBE_IMAGE,
                     network=network,
                     client=client,
@@ -1251,52 +1265,51 @@ class NativePublicGatewayTests(OfficeGatewayFixture):
                 )
 
     def test_origin_published_port_reaches_apisix(self):
-        self.assertTrue(self.office.published_origin_health())
+        self.assertTrue(self.proxy.published_origin_health())
 
-    def test_office_https_response_policy_and_cache(self):
+    def test_proxy_https_response_policy_and_cache(self):
         self.public_probe("office-policy")
 
-    def test_office_https_local_denial_and_rate_limit(self):
+    def test_proxy_https_local_denial_and_rate_limit(self):
         self.public_probe("office-local-denial-and-limit")
 
-    def test_office_https_maintenance_still_applies_http_rate_limit(self):
+    def test_proxy_https_maintenance_still_applies_http_rate_limit(self):
         modes.select(self.profile.state_root, "maintenance")
         self.addCleanup(modes.select, self.profile.state_root, "normal")
         self.public_probe("office-maintenance-limit")
 
-    def test_incomplete_office_transfers_release_the_source_budget(self):
+    def test_incomplete_proxy_transfers_release_the_source_budget(self):
         # Connect on the fixture bridge so the Docker publish proxy does not
-        # add buffering between the paused reader and the VM.
+        # add buffering between the paused reader and the proxy.
         limit = proxy_tls_config.ConnectionBudget().peer
         for kind in ("handshake", "headers", "body", "download"):
             with self.subTest(kind=kind), ExitStack() as peers:
                 started = time.monotonic()
                 transfers = [
-                    self.open_office_transfer(peers, kind)
-                    for _ in range(limit)
+                    self.open_proxy_transfer(peers, kind) for _ in range(limit)
                 ]
-                self.assert_office_source_at_capacity()
+                self.assert_proxy_source_at_capacity()
                 if kind == "headers":
                     # A later fragment must leave the original deadline intact.
                     time.sleep(max(0, started + 2.5 - time.monotonic()))
                     transfers[0].sendall(b"X-Fixture: pending\r\n")
                 self.public_probe("office-guest-access")
                 self.assert_private_turn()
-                self.assert_office_transfers_closed(
+                self.assert_proxy_transfers_closed(
                     transfers, kind, started=started
                 )
                 # The timed-out clients are still owned by the ExitStack.
-                self.assert_office_budget_reusable()
+                self.assert_proxy_budget_reusable()
 
-    def open_office_transfer(self, peers, kind):
+    def open_proxy_transfer(self, peers, kind):
         if kind == "handshake":
             peer = create_connection(
-                (str(self.office.subnet[4]), proxy_tls_config.PORT), timeout=2
+                (str(self.proxy.subnet[4]), proxy_tls_config.PORT), timeout=2
             )
             return peers.enter_context(peer)
         receive_buffer = 4096 if kind == "download" else None
         connection = peers.enter_context(
-            closing(self.office.vm_connection(receive_buffer=receive_buffer))
+            closing(self.proxy.proxy_connection(receive_buffer=receive_buffer))
         )
         connection.connect()
         authority = urlsplit(self.profile.public_origin).netloc
@@ -1319,18 +1332,18 @@ class NativePublicGatewayTests(OfficeGatewayFixture):
         connection.send(prefix.encode())
         return connection.sock
 
-    def assert_office_source_at_capacity(self):
+    def assert_proxy_source_at_capacity(self):
         with (
-            closing(self.office.vm_connection()) as connection,
+            closing(self.proxy.proxy_connection()) as connection,
             self.assertRaises((ConnectionResetError, ssl.SSLEOFError)),
         ):
             connection.connect()
 
-    def assert_office_budget_reusable(self):
+    def assert_proxy_budget_reusable(self):
         with ExitStack() as peers:
             for _ in range(proxy_tls_config.ConnectionBudget().peer):
                 connection = peers.enter_context(
-                    closing(self.office.vm_connection())
+                    closing(self.proxy.proxy_connection())
                 )
                 connection.connect()
             authority = urlsplit(self.profile.public_origin).netloc
@@ -1339,7 +1352,7 @@ class NativePublicGatewayTests(OfficeGatewayFixture):
                 self.assertEqual(response.status, 200)
                 self.assertEqual(json.load(response), {"status": "ok"})
 
-    def assert_office_transfers_closed(self, transfers, kind, *, started):
+    def assert_proxy_transfers_closed(self, transfers, kind, *, started):
         if kind == "download":
             # Stream can retain pending output after the HTTP writer stops.
             # Let its 150-second idle timer run without draining the responses.
@@ -1356,7 +1369,7 @@ class NativePublicGatewayTests(OfficeGatewayFixture):
                 data = peer.recv(4096)
             self.assertEqual(data, b"", kind)
 
-    def test_office_https_local_anubis_upstream_failure(self):
+    def test_proxy_https_local_anubis_upstream_failure(self):
         self.compose("stop", "--timeout", "2", "antibot")
         try:
             self.public_probe("office-without-browser-check")
@@ -1365,12 +1378,12 @@ class NativePublicGatewayTests(OfficeGatewayFixture):
                 "up", "--wait", "--pull", "never", "antibot", timeout=60
             )
 
-    def test_office_https_local_origin_upstream_failure(self):
-        with self.office.refused_origin_upstream():
-            vm = self.compose("ps", "-q", "vm-proxy").stdout.strip()
-            self.office.probe_origin(
+    def test_proxy_https_local_origin_upstream_failure(self):
+        with self.proxy.refused_origin_upstream():
+            proxy = self.compose("ps", "-q", "vm-proxy").stdout.strip()
+            self.proxy.probe_origin(
                 PROBE_IMAGE,
-                network="container:" + vm,
+                network="container:" + proxy,
                 client="vm/client",
                 expected=502,
             )
@@ -1378,33 +1391,33 @@ class NativePublicGatewayTests(OfficeGatewayFixture):
                 "office-unavailable", "/healthz", "502", "bad_gateway"
             )
 
-    def test_office_planned_maintenance_keeps_healthy_origin_closed(self):
+    def test_proxy_planned_maintenance_keeps_healthy_origin_closed(self):
         published = self.compose("port", "vm-proxy", "8443").stdout.strip()
         port = int(published.rsplit(":", 1)[-1])
         marker = (
-            self.office.certs / "vm" / front_proxy_config.VM_MAINTENANCE_FILE
+            self.proxy.certs / "vm" / front_proxy_config.VM_MAINTENANCE_FILE
         )
-        self.assertTrue(self.office.published_health(port))
+        self.assertTrue(self.proxy.published_health(port))
         marker.write_text("2099-01-01T00:00:00Z\n")
         try:
             for path in ("/", "/api/turn"):
-                self.office.assert_vm_maintenance(
+                self.proxy.assert_proxy_maintenance(
                     port,
                     path=path,
                     retry_after="Thu, 01 Jan 2099 00:00:00 GMT",
                     planned=True,
                 )
             marker.write_text("2000-01-01T00:00:00Z\n")
-            self.office.assert_vm_maintenance(port, planned=True)
+            self.proxy.assert_proxy_maintenance(port, planned=True)
         finally:
             marker.unlink()
-        self.assertTrue(self.office.published_health(port))
+        self.assertTrue(self.proxy.published_health(port))
 
 
 @pytest.mark.docker(job="entry-gateway")
-class NativePublicGatewaySwitchTests(OfficeGatewayFixture):
+class NativePublicGatewaySwitchTests(ProxyGatewayFixture):
     @contextmanager
-    def monitor_office_edge(self):
+    def monitor_proxy_edge(self):
         ready, stop = Event(), Event()
         published = self.compose("port", "vm-proxy", "8443").stdout.strip()
         host, port = published.split(":")
@@ -1414,7 +1427,7 @@ class NativePublicGatewaySwitchTests(OfficeGatewayFixture):
             last_ok = time.monotonic()
             max_gap = 0
             while not stop.is_set():
-                if self.office_available(int(port)):
+                if self.proxy_available(int(port)):
                     now = time.monotonic()
                     max_gap = max(max_gap, now - last_ok)
                     last_ok = now
@@ -1425,29 +1438,27 @@ class NativePublicGatewaySwitchTests(OfficeGatewayFixture):
         with ThreadPoolExecutor(max_workers=1) as pool:
             monitor = pool.submit(watch)
             try:
-                self.assertTrue(ready.wait(10), "office HTTPS probe not ready")
+                self.assertTrue(ready.wait(10), "proxy HTTPS probe not ready")
                 yield
             finally:
                 stop.set()
-                self.assertLess(
-                    monitor.result(), 15, "office health probe gap"
-                )
+                self.assertLess(monitor.result(), 15, "proxy health probe gap")
         # The machine in front may need a moment to find the new route.
         for _ in range(30):
-            if self.office_available(int(port)):
+            if self.proxy_available(int(port)):
                 break
             time.sleep(0.5)
         else:
-            self.fail("office probe failed")
+            self.fail("proxy probe failed")
 
-    def office_available(self, port):
+    def proxy_available(self, port):
         try:
-            return self.office.published_health(port)
+            return self.proxy.published_health(port)
         except (OSError, HTTPException):
             return False
 
     def change_route(self, revision):
-        with self.monitor_office_edge():
+        with self.monitor_proxy_edge():
             self.gateway.switch(revision)
 
     def assert_direct_denied(self):
@@ -1568,8 +1579,8 @@ class NativePublicGatewaySwitchTests(OfficeGatewayFixture):
             self.assertEqual(status, 200)
 
     def test_public_route_and_counters_follow_switch_and_rollback(self):
-        origin = self.office.origin_identity()
-        origin_runtime = self.office.origin_runtime()
+        origin = self.proxy.origin_identity()
+        origin_runtime = self.proxy.origin_runtime()
         entry = self.compose(
             "ps", "-q", "public-entry", "quota-redis", "antibot"
         ).stdout
@@ -1618,14 +1629,14 @@ class NativePublicGatewaySwitchTests(OfficeGatewayFixture):
             ).stdout,
             entry,
         )
-        self.assertEqual(self.office.origin_identity(), origin)
-        self.assertEqual(self.office.origin_runtime(), origin_runtime)
+        self.assertEqual(self.proxy.origin_identity(), origin)
+        self.assertEqual(self.proxy.origin_runtime(), origin_runtime)
         self.assert_direct_denied()
         self.assert_reused_address_denied()
-        self.assert_long_office_turn()
+        self.assert_long_proxy_turn()
         self.assert_disabled_public_mode_reports_upgrade_required()
 
-    def assert_long_office_turn(self):
+    def assert_long_proxy_turn(self):
         flag = self.compose_file.parent / "allow-long-turn"
         flag.touch()
         request = ("exec", "-T", "probe", "python", "-B", "/probe.py")
@@ -1666,7 +1677,7 @@ class NativePublicGatewaySwitchTests(OfficeGatewayFixture):
 
     def assert_disabled_public_mode_reports_upgrade_required(self):
         web = self.composition["services"]["release-a"]
-        web["environment"].pop("WEB_NATIVE_PUBLIC_ORIGIN")
+        web["environment"].pop("WEB_PUBLIC_ORIGIN")
         self.check_incompatible_release()
         web["entrypoint"] = ["python", "-I", "-S", "-m", "http.server", "8000"]
         web["command"] = []
@@ -1711,7 +1722,7 @@ class NativePublicGatewaySwitchTests(OfficeGatewayFixture):
         self.assertEqual(runtime_fixture.turn_counts(snapshot), expected)
 
 
-class OfficeAuditFixture(OfficeGatewayFixture):
+class ProxyAuditFixture(ProxyGatewayFixture):
     @classmethod
     def configure_release_bffs(cls, root, services, base):
         super().configure_release_bffs(root, services, base)
@@ -1834,7 +1845,7 @@ class OfficeAuditFixture(OfficeGatewayFixture):
 
 
 @pytest.mark.docker(job="entry-policy-runtime")
-class OfficeAnubisLoggingMutationTests(OfficeAuditFixture):
+class ProxyAnubisLoggingMutationTests(ProxyAuditFixture):
     @classmethod
     def configure_website(cls, root, services):
         super().configure_website(root, services)
@@ -1850,7 +1861,7 @@ class OfficeAnubisLoggingMutationTests(OfficeAuditFixture):
 
 
 @pytest.mark.docker(job="entry-policy")
-class OfficeAbuseTests(OfficeAuditFixture):
+class ProxyAbuseTests(ProxyAuditFixture):
     @classmethod
     def profile_overrides(cls, root):
         return {
@@ -1861,8 +1872,8 @@ class OfficeAbuseTests(OfficeAuditFixture):
     @classmethod
     def configure_website(cls, root, services):
         super().configure_website(root, services)
-        # Model an IPv6 browser at the trusted VM with an IPv4 test bridge.
-        config = cls.office.certs / "vm/nginx.conf"
+        # Model an IPv6 browser at the trusted proxy with an IPv4 bridge.
+        config = cls.proxy.certs / "vm/nginx.conf"
         source = config.read_text()
         source = source.replace(
             "http {\n",
@@ -1872,7 +1883,7 @@ class OfficeAbuseTests(OfficeAuditFixture):
         )
         forwarded = "proxy_set_header X-Real-IP $proxy_protocol_addr;"
         if forwarded not in source:
-            raise AssertionError("office fixture lost its forwarding rule")
+            raise AssertionError("proxy fixture lost its forwarding rule")
         config.write_text(
             source.replace(
                 forwarded, "proxy_set_header X-Real-IP $fixture_address;"
@@ -1959,7 +1970,7 @@ class OfficeAbuseTests(OfficeAuditFixture):
                 "conversation-api",
             )
         }
-        rows["origin"] = self._records(self.office.origin_identity()[0])
+        rows["origin"] = self._records(self.proxy.origin_identity()[0])
         rows["native"] = self._records(self.gateway.project + "-web-nginx-1")
         for name in (
             "vm-proxy",
@@ -2014,7 +2025,7 @@ class OfficeAbuseTests(OfficeAuditFixture):
 
 
 @pytest.mark.docker(job="entry-policy")
-class OfficeRollbackAuditTests(OfficeAuditFixture):
+class ProxyRollbackAuditTests(ProxyAuditFixture):
     @classmethod
     def configure_release_bffs(cls, root, services, base):
         super().configure_release_bffs(root, services, base)

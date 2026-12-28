@@ -24,6 +24,7 @@ import yaml
 from depositarai.api.retrieval.index import load_binding
 from depositarai.catalog.index_name import catalog_index, scoped_query_user
 from depositarai.conditions import index_fields
+from depositarai.limits import LIMITS
 from depositarai.model_policy import SCOPE_MODEL, SCOPE_MODEL_DIGEST
 from depositarai.operations.deployment import (
     certificate_check,
@@ -109,11 +110,11 @@ def assert_no_host_port(test, pod):
     )
 
 
-def drained_deployments(test, objects, *, office=False):
+def drained_deployments(test, objects, *, with_listener=False):
     """Check strategy, drain, readiness and exclusive port ownership."""
     rolling, recreated = set(), set()
     recreate_names = GPU_MODELS | {"office-origin"}
-    if not office:
+    if not with_listener:
         recreate_names.add("public-edge")
     for row in objects:
         if row["kind"] != "Deployment":
@@ -290,7 +291,7 @@ class AssetsTests(unittest.TestCase):
                 marker, destination + "; off"
             )
 
-    def test_office_origin_terminates_mtls_and_uses_edge_service(self):
+    def test_listener_terminates_mtls_and_uses_edge_service(self):
         # A reverse forward can reach the Pod from a translated peer.
         for peer, other in (
             ("192.0.2.7", "198.51.100.7"),
@@ -878,12 +879,16 @@ class HelmTests(unittest.TestCase):
                 self.assertEqual(self.objects, objects)
 
     def test_restart_nonce_rejects_non_deployments(self):
-        for name in ("opensearch-search", "missing-deployment"):
+        for name in (
+            "opensearch-search",
+            "missing-deployment",
+            "frontMachineListener",  # Without a listener, there is none.
+        ):
             with self.subTest(name=name):
                 result = helm("--set-string", f"restartNonce.{name}=fixture")
                 self.assertNotEqual(0, result.returncode)
                 self.assertIn(
-                    "The listener is called office-origin here.",
+                    "The listener is called frontMachineListener here.",
                     result.stderr,
                 )
 
@@ -897,8 +902,8 @@ class HelmTests(unittest.TestCase):
         self.assertNotIn("name: conversation-api-metrics", self.render)
         result = helm(
             "--set",
-            "withdrawals.metricsNamespace=fixture-observability,"
-            "withdrawals.metricsRelease=fixture",
+            "monitoringAccess.namespace=fixture-observability,"
+            "monitoringAccess.release=fixture",
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         rendered = {
@@ -1271,8 +1276,10 @@ class HelmTests(unittest.TestCase):
                 )
 
     def test_the_reader_of_files_is_off_and_isolated(self):
-        office = kubernetes_yaml.objects(SiteChartTests().render_office())
-        for objects in (self.objects, list(office)):
+        with_listener = kubernetes_yaml.objects(
+            SiteChartTests().render_with_listener()
+        )
+        for objects in (self.objects, list(with_listener)):
             # No Service, so no other Pod finds it by a name.
             (reader,) = (
                 item
@@ -1421,8 +1428,10 @@ class HelmTests(unittest.TestCase):
         self.assertNotIn("download", result.stdout)
 
     def test_pods_run_without_root_or_extra_privileges(self):
-        office = kubernetes_yaml.objects(SiteChartTests().render_office())
-        for obj in (*self.objects, *office):
+        with_listener = kubernetes_yaml.objects(
+            SiteChartTests().render_with_listener()
+        )
+        for obj in (*self.objects, *with_listener):
             if obj["kind"] in {"Deployment", "StatefulSet"}:
                 with self.subTest(name=obj["metadata"]["name"]):
                     assert_restricted(self, obj["spec"]["template"]["spec"])
@@ -1520,7 +1529,7 @@ class HelmTests(unittest.TestCase):
         env = {item["name"]: item["value"] for item in web["env"]}
         origin = validate_origin(env["WEB_ORIGIN"])
         self.assertEqual("127.0.0.1", origin.hostname)
-        self.assertEqual(ORIGIN, env["WEB_NATIVE_PUBLIC_ORIGIN"])
+        self.assertEqual(ORIGIN, env["WEB_PUBLIC_ORIGIN"])
         self.assertEqual("session-redis", env["WEB_SESSION_REDIS_HOST"])
         self.assertNotIn("hostNetwork", pod)
         volume = next(
@@ -1568,7 +1577,7 @@ class HelmTests(unittest.TestCase):
             with self.subTest(option=option):
                 self.assertNotEqual(0, helm("--set", option).returncode)
 
-    def test_external_office_boundary(self):
+    def test_front_proxy_runs_outside_the_chart(self):
         external = DEPLOY / "edge-tls"
         for name in (
             "vm.compose.json",
@@ -1599,7 +1608,10 @@ class HelmTests(unittest.TestCase):
             else:
                 merged[key] = value
         host["kubelet-arg"].extend(
-            ["container-log-max-size=10Mi", "container-log-max-files=3"]
+            [
+                f"container-log-max-size={LIMITS['logFileMebibytes']}Mi",
+                f"container-log-max-files={LIMITS['logFiles']}",
+            ]
         )
         self.assertEqual(merged, host)
 
@@ -1610,22 +1622,6 @@ class HelmTests(unittest.TestCase):
         install = commands_under("install.md", "Install Kubernetes")
         self.assertIs(host.get("secrets-encryption"), True)
         self.assertIn("--secrets-encryption", shlex.split(install))
-
-    def test_container_logs_have_size_and_file_limits(self):
-        host = yaml.safe_load(
-            (DEPLOY / "k3s/host/k3s-config.yaml").read_text()
-        )
-        self.assertLessEqual(
-            {"container-log-max-size=10Mi", "container-log-max-files=3"},
-            set(host["kubelet-arg"]),
-        )
-        expected = {
-            "driver": "local",
-            "options": {"max-size": "10m", "max-file": "3"},
-        }
-        office = json.loads((DEPLOY / "edge-tls/vm.compose.json").read_text())
-        for service in office["services"].values():
-            self.assertEqual(service["logging"], expected)
 
     def test_idle_expiry_is_scheduled_independently_of_writers(self):
         units = DEPLOY / "systemd"
@@ -2009,14 +2005,14 @@ def test_entry_healthcheck_sends_the_public_host_and_port():
 
 
 class SiteChartTests(unittest.TestCase):
-    def render_office(self, *settings):
+    def render_with_listener(self, *settings):
         result = helm(*LISTENER, *settings)
         self.assertEqual(0, result.returncode, result.stderr)
         return result.stdout
 
     def test_release_check_names_every_entry_certificate(self):
         required = certificate_check.references(
-            kubernetes_yaml.objects(self.render_office())
+            kubernetes_yaml.objects(self.render_with_listener())
         )
         self.assertEqual(
             {
@@ -2078,7 +2074,11 @@ class SiteChartTests(unittest.TestCase):
     def test_trace_is_off_by_default(self):
         result = helm()
         self.assertEqual(result.returncode, 0, result.stderr)
-        for value in ("WEB_TRACE_ROOT", "search-traces", "trace-notice"):
+        for value in (
+            "WEB_SHARED_SEARCHES_ROOT",
+            "search-traces",
+            "trace-notice",
+        ):
             self.assertNotIn(value, result.stdout)
 
     def test_web_mounts_live_notice_without_trace_storage(self):
@@ -2187,7 +2187,8 @@ class SiteChartTests(unittest.TestCase):
         self.assertTrue(mounts["/site-notice"]["readOnly"])
         self.assertEqual(mounts["/site-notice"]["subPath"], "site-notice")
         self.assertIn(
-            {"name": "WEB_TRACE_ROOT", "value": "/recordings"}, web["env"]
+            {"name": "WEB_SHARED_SEARCHES_ROOT", "value": "/recordings"},
+            web["env"],
         )
         self.assertIn(
             {"name": "WEB_SESSION_REDIS_HOST", "value": "session-redis"},
@@ -2219,7 +2220,7 @@ class SiteChartTests(unittest.TestCase):
                 for value in (
                     "search-traces",
                     "trace-notice",
-                    "WEB_TRACE_ROOT",
+                    "WEB_SHARED_SEARCHES_ROOT",
                 ):
                     self.assertNotIn(value, template)
 
@@ -2583,7 +2584,7 @@ class SiteChartTests(unittest.TestCase):
                 binding, load_binding(private / "binding.json", bundle)
             )
 
-    def test_office_precheck_has_only_the_pod_port(self):
+    def test_listener_precheck_has_only_the_pod_port(self):
         result = helm(
             "--set",
             "entry.proxy.precheck=true,entry.proxy.settings=office,entry.proxy.tls=office-tls",
@@ -2602,13 +2603,15 @@ class SiteChartTests(unittest.TestCase):
         self.assertNotIn("hostPort", result.stdout)
         self.assertNotIn("office-to-origin", result.stdout)
 
-    def test_office_listener_is_single_and_gpu_uses_approved_runtime(self):
-        rendered = self.render_office()
+    def test_listener_is_single_and_gpu_uses_approved_runtime(self):
+        rendered = self.render_with_listener()
         schema = validate(rendered)
         self.assertEqual(0, schema.returncode, schema.stdout + schema.stderr)
         objects = list(kubernetes_yaml.objects(rendered))
         self.assertFalse(any(x["kind"] == "Ingress" for x in objects))
-        rolling, recreated = drained_deployments(self, objects, office=True)
+        rolling, recreated = drained_deployments(
+            self, objects, with_listener=True
+        )
         self.assertEqual(SERVING | {"public-edge"}, rolling)
         self.assertEqual(GPU_MODELS | {"office-origin"}, recreated)
         deploy = {
@@ -2654,17 +2657,17 @@ class SiteChartTests(unittest.TestCase):
         )
 
     def test_every_service_stays_inside_the_cluster(self):
-        for row in kubernetes_yaml.objects(self.render_office()):
+        for row in kubernetes_yaml.objects(self.render_with_listener()):
             if row["kind"] == "Service":
                 with self.subTest(service=row["metadata"]["name"]):
                     self.assertEqual(
                         "ClusterIP", row["spec"].get("type", "ClusterIP")
                     )
 
-    def test_office_edge_service_pins_origin_connections(self):
+    def test_public_edge_service_pins_origin_connections(self):
         (service,) = (
             row["spec"]
-            for row in kubernetes_yaml.objects(self.render_office())
+            for row in kubernetes_yaml.objects(self.render_with_listener())
             if row["kind"] == "Service"
             and row["metadata"]["name"] == "public-edge"
         )
@@ -2674,10 +2677,10 @@ class SiteChartTests(unittest.TestCase):
             service["sessionAffinityConfig"],
         )
 
-    def test_office_service_only_admits_the_origin(self):
+    def test_public_edge_only_admits_the_listener(self):
         objects = {
             (row["kind"], row["metadata"]["name"]): row["spec"]
-            for row in kubernetes_yaml.objects(self.render_office())
+            for row in kubernetes_yaml.objects(self.render_with_listener())
             if "spec" in row
         }
         edge = objects["Deployment", "public-edge"]
@@ -2711,14 +2714,14 @@ class SiteChartTests(unittest.TestCase):
             ],
             egress["egress"],
         )
-        vm_access = objects["NetworkPolicy", "office-to-origin"]
+        proxy_access = objects["NetworkPolicy", "office-to-origin"]
         self.assertEqual(
             ["office-origin", "public-edge"],
-            vm_access["podSelector"]["matchExpressions"][0]["values"],
+            proxy_access["podSelector"]["matchExpressions"][0]["values"],
         )
         self.assertEqual(
             [{"port": 8443, "protocol": "TCP"}],
-            vm_access["ingress"][0]["ports"],
+            proxy_access["ingress"][0]["ports"],
         )
         self.assertNotIn(("NetworkPolicy", "shadow-traefik"), objects)
 
@@ -2729,7 +2732,7 @@ class SiteChartTests(unittest.TestCase):
                 for mount in container["volumeMounts"]
             }
             for row in release.release_workloads(
-                self.render_office(), NAMESPACE
+                self.render_with_listener(), NAMESPACE
             )
             if row["kind"] in {"Deployment", "StatefulSet"}
             for container in row["spec"]["template"]["spec"]["containers"]
@@ -2744,7 +2747,7 @@ class SiteChartTests(unittest.TestCase):
             re.findall(r"user (\w+) (?:on|off)", redis_disk.START),
         )
 
-    def test_office_and_edge_input_checksums_roll_only_the_consumer(self):
+    def test_listener_and_edge_input_checksums_roll_only_the_consumer(self):
         def deployments(manifest):
             return release._deployments(
                 release.release_workloads(manifest, NAMESPACE)
@@ -2755,7 +2758,7 @@ class SiteChartTests(unittest.TestCase):
             "countryCollector.namespace=fixture,countryCollector.release=fixture,"
             "countryCollector.entrySettings=fixture-country-entry",
         )
-        base = deployments(self.render_office(*settings))
+        base = deployments(self.render_with_listener(*settings))
         runner = release.Release("fixture", NAMESPACE, "")
         versions = {}
         original = deepcopy(base)
@@ -2776,7 +2779,8 @@ class SiteChartTests(unittest.TestCase):
             }
             self.assertIn(("configmap", "fixture-country-entry"), references)
             self.assertEqual(
-                original, deployments(self.render_office(*settings, *options))
+                original,
+                deployments(self.render_with_listener(*settings, *options)),
             )
             unchanged = deepcopy(base)
             self.assertEqual(options, runner.pin_input_checksums(unchanged))
@@ -2814,7 +2818,9 @@ class SiteChartTests(unittest.TestCase):
             self.assertEqual({("-o", metadata_output)}, secret_outputs)
 
     def test_edge_affinity_update_needs_no_extra_rollout_capacity(self):
-        rows = release.release_workloads(self.render_office(), NAMESPACE)
+        rows = release.release_workloads(
+            self.render_with_listener(), NAMESPACE
+        )
         desired = release._deployments(rows)
         (service,) = (
             row["spec"]
@@ -2844,8 +2850,8 @@ class SiteChartTests(unittest.TestCase):
         self.assertEqual(0, report["required_memory_mi"])
 
     def test_edge_image_rollout_keeps_origin_and_requires_full_surge(self):
-        incumbent = self.render_office()
-        refreshed = self.render_office(
+        incumbent = self.render_with_listener()
+        refreshed = self.render_with_listener(
             "--set-string",
             f"images.public-edge=example.test/edge@sha256:{'e' * 64}",
         )
@@ -2879,10 +2885,10 @@ class SiteChartTests(unittest.TestCase):
         )
         self.assert_edge_surge_capacity(incumbent, old, new)
 
-    def test_first_office_split_accounts_for_the_new_origin_and_edge_surge(
+    def test_separating_the_listener_reserves_space_for_both_pods(
         self,
     ):
-        rendered = self.render_office()
+        rendered = self.render_with_listener()
         new = release._deployments(
             release.release_workloads(rendered, NAMESPACE)
         )

@@ -11,6 +11,7 @@ from unittest.mock import Mock
 
 import pytest
 
+from depositarai.api.conversation.message import CROWDED_CHECK_SECONDS
 from depositarai.api.conversation.wire.condition_edits import (
     ConditionEditRequest,
 )
@@ -27,6 +28,7 @@ from depositarai.catalog.policy import MAX_DOCUMENTS
 from depositarai.catalog.query import (
     AREA_RESERVE,
     DEFAULT_TOP_K,
+    MAX_QUERY_TERMS,
     MAX_TOP_K,
 )
 from depositarai.eligibility import MAX_DATASETS
@@ -35,6 +37,7 @@ from depositarai.operations.deployment.public_entry.policy import (
     QUOTA_DEFAULTS,
 )
 from depositarai.operations.deployment.public_entry.quota import TURN_CEILINGS
+from depositarai.operations.deployment.refresh.status import RUN_LIMIT
 from depositarai.operations.image_recipes import ANUBIS_IMAGE
 from depositarai.reranker.contract import validate_request
 from depositarai.scope_classifier import (
@@ -193,6 +196,18 @@ def _run_changed_package(tmp_path: Path, arguments: list[str]):
             r"container-log-max-size=(\d+)Mi\n",
             1,
         ),
+        (
+            "questionCharacters",
+            "deploy/k3s/my-site/site.yaml",
+            r"on the home page, each up to (\d+) characters",
+            1,
+        ),
+        (
+            "logFiles",
+            "scripts/operations/check-pod-limits.sh",
+            r"\$count == (\d+) ",
+            1,
+        ),
         ("logFileHours", EXPIRY, r"-mmin \+(\d+) ", 60),
         *(
             (
@@ -221,6 +236,28 @@ def test_other_files_repeat_the_limit(limit, path, pattern, factor):
     assert found == [str(expected)], (
         f"{path}: {limit} expected {expected}, found {found}"
     )
+
+
+def test_the_generated_limits_match_the_server():
+    path = ROOT / "web/src/generated/limits.ts"
+    generated = path.read_text().split("export default ", 1)[1]
+    values = json.loads(generated.strip().removesuffix(";"))
+    for name, expected in LIMITS.items():
+        assert values[name] == expected, f"{path}: {name} expected {expected}"
+
+
+def test_the_proxy_keeps_the_same_log_limits_as_k3s():
+    path = ROOT / "deploy/edge-tls/vm.compose.json"
+    services = json.loads(path.read_text())["services"]
+    assert services
+    for service in services.values():
+        assert service["logging"] == {
+            "driver": "local",
+            "options": {
+                "max-size": f"{LIMITS['logFileMebibytes']}m",
+                "max-file": str(LIMITS["logFiles"]),
+            },
+        }
 
 
 def test_both_small_models_take_the_longest_question():
@@ -258,8 +295,10 @@ def test_the_alarm_explains_each_rule_that_blocks(page):
     del rules["repeated_query"]
     for rule, expected in rules.items():
         [row] = re.findall(rf"^\| `{rule}` \| (.+) \|$", text, re.M)
-        numbers = {int(number) for number in re.findall(r"\d+", row)}
-        assert numbers == {*expected}, f"{page}: {rule}"
+        numbers = tuple(map(int, re.findall(r"\d+", row)))
+        # English gives the number of hits first, Chinese the time first.
+        ordered = expected[::-1] if page.endswith(".zh-TW.md") else expected
+        assert numbers == ordered, f"{page}: {rule} expected {ordered}"
 
 
 def test_the_table_for_operators_has_the_same_numbers():
@@ -313,6 +352,7 @@ RECORD_DAYS = LIMITS["sharedRecordDays"]
 BLOCK_MINUTES = LIMITS["abuseBlockMinutes"]
 UNSAFE_HITS, UNSAFE_MINUTES = abuse_rules()["unsafe_refusal"]
 LONGEST_HOURS = SEARCH_MINUTES * (1 + EXTENSIONS) / 60
+RUN_HOURS = RUN_LIMIT.total_seconds() / 3600
 PUBLIC_WAITING = SEARCH_WAITING - SEARCH_PRIVATE_RESERVE
 [KEPT] = re.findall(
     r'SEARCH_API_RERANK_CANDIDATES: "(\d+)"',
@@ -328,6 +368,12 @@ SMALL_LIST, LARGE_LIST = map(
     ),
 )
 VISITOR_DATA = "operations/visitor-data.md"
+OPEN = "operations/open-to-visitors.md"
+PROXY = "operations/machine-in-front.md"
+LOG_FILES = LIMITS["logFiles"]
+LOG_SIZE = LIMITS["logFileMebibytes"]
+# The daily timer can take another day to reach an expired file.
+LOG_DAYS = LIMITS["logFileHours"] / 24 + 1
 MESSAGES = "operations/messages.md"
 REFERENCE = "reference/limits.md"
 
@@ -349,6 +395,34 @@ REFERENCE = "reference/limits.md"
         ("using-search.zh-TW.md", r"延長(\w+)次", EXTENSIONS),
         ("using-search.zh-TW.md", r"提問 (\d+) 次", LIMITS["searchQuestions"]),
         ("using-search.zh-TW.md", r"紀錄會在(\w)天後刪除", RECORD_DAYS),
+        (VISITOR_DATA, r"The (\w+) days of a shared search", RECORD_DAYS),
+        (
+            VISITOR_DATA,
+            r"replaces every (\d+) hours",
+            LIMITS["sourceKeyHours"],
+        ),
+        (VISITOR_DATA, r"(\w+) files of \d+ MiB", LOG_FILES),
+        (VISITOR_DATA, r"\w+ files of (\d+) MiB", LOG_SIZE),
+        (VISITOR_DATA, r"its (\w+) files are", LOG_FILES),
+        (VISITOR_DATA, r"older than (\d+) hours", LOG_DAYS * 24),
+        (VISITOR_DATA, r"-mmin \+(\d+)", LOG_DAYS * 24 * 60),
+        (VISITOR_DATA, r"deleted within (\w+) days", LOG_DAYS),
+        ("using-search.md", r"deleted within (\w+) days", LOG_DAYS),
+        ("using-search.zh-TW.md", r"寫滿的檔案會在(\w)天內刪除", LOG_DAYS),
+        (OPEN, r"more than (\w+) files can hold", LOG_FILES),
+        (OPEN, r"container-log-max-size=(\d+)Mi", LOG_SIZE),
+        (OPEN, r"container-log-max-files=(\d+)", LOG_FILES),
+        (OPEN, r"limits are \x60(\d+)Mi\x60", LOG_SIZE),
+        (OPEN, r"limits are \x60\d+Mi\x60 and \x60(\d+)\x60", LOG_FILES),
+        (OPEN, r"gone after (\w+) days", LOG_DAYS),
+        *(
+            (PROXY, rf'\.{field}\["max-size"\] == "(\d+)m"', LOG_SIZE)
+            for field in ("options", "Config")
+        ),
+        *(
+            (PROXY, rf'\.{field}\["max-file"\] == "(\d+)"', LOG_FILES)
+            for field in ("options", "Config")
+        ),
         (VISITOR_DATA, r"\| A folder of its own \| (\d+) days", RECORD_DAYS),
         (VISITOR_DATA, r"keep one conversation for (\w+) days", RECORD_DAYS),
         (
@@ -388,6 +462,22 @@ REFERENCE = "reference/limits.md"
         (MESSAGES, r"(?:for|of) (\w+) minutes", BLOCK_MINUTES),
         ("operations/alarms.md", r"visitor for (\d+) minutes", BLOCK_MINUTES),
         ("operations/alarms.zh-TW.md", r"訪客封鎖 (\d+) 分鐘", BLOCK_MINUTES),
+        (
+            "operations.md",
+            r"blocked this visitor for (\d+) minutes",
+            BLOCK_MINUTES,
+        ),
+        ("operations.zh-TW.md", r"訪客封鎖 (\d+) 分鐘", BLOCK_MINUTES),
+        (
+            "operations/alarms.md",
+            r"unsafe_refusal\x60 in the last (\w+) minutes",
+            BLOCK_MINUTES,
+        ),
+        (
+            "operations/alarms.zh-TW.md",
+            r"最近(\w+)分鐘內是否有 \x60rule=unsafe_refusal",
+            BLOCK_MINUTES,
+        ),
         (REFERENCE, r"so (\w+) visitors can wait", PUBLIC_WAITING),
         *(
             (page, r"一次只處理(\w)個問題", SEARCH_CAPACITY)
@@ -415,6 +505,36 @@ REFERENCE = "reference/limits.md"
             REFERENCE,
             r"can wait, for up to (\d+) seconds",
             SEARCH_WAIT_SECONDS,
+        ),
+        (
+            REFERENCE,
+            r"subject model gets (\w+) seconds",
+            CROWDED_CHECK_SECONDS,
+        ),
+        (
+            "reference/questions.md",
+            r"It has (\w+) seconds",
+            CROWDED_CHECK_SECONDS,
+        ),
+        (REFERENCE, r"up to\s+(\d+) words", MAX_QUERY_TERMS),
+        (REFERENCE, r"first (\d+) words of a topic", MAX_QUERY_TERMS),
+        (
+            "reference/api.md",
+            r"first (\d+) words of the subject",
+            MAX_QUERY_TERMS,
+        ),
+        ("operations/nightly-refresh.md", r"last (\d+) hours", RUN_HOURS),
+        ("operations/alarms.md", r"ended for (\d+) hours", RUN_HOURS),
+        ("operations/alarms.md", r"ended over (\d+) hours", RUN_HOURS),
+        (
+            "operations/alarms.zh-TW.md",
+            r"已有 (\d+) 小時沒有任何每晚更新",
+            RUN_HOURS,
+        ),
+        (
+            "operations/alarms.zh-TW.md",
+            r"上次更新已超過 (\d+) 小時",
+            RUN_HOURS,
         ),
         (REFERENCE, r"waits up to (\w+) seconds", PLAIN_WAIT_SECONDS),
         (
@@ -494,6 +614,7 @@ def test_guide_repeats_the_limit(page, pattern, expected):
             "七": 7,
             "十": 10,
             "二十": 20,
+            "兩": 2,
         }
         number = words.get(value.lower(), value.replace(",", ""))
         assert str(number) == str(expected).removesuffix(".0"), (

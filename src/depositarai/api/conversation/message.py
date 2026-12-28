@@ -86,7 +86,7 @@ class ReadMessage(MessagePiece[TurnRequest, TurnRequest]):
                 supports_place=facets.supports_place,
                 empty_choices=facets.empty_choices,
                 publisher_names=bundle.publishers.by_name if bundle else None,
-                reference_ids=ids,
+                reference_ids=ids or (),
             )
 
     @staticmethod

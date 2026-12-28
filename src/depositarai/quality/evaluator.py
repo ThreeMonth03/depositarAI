@@ -15,7 +15,7 @@ from depositarai.api.retrieval.metadata import (
 from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.formats import format_labels
 from depositarai.catalog.query import MAX_QUERY_CHARS
-from depositarai.conditions.predicates import combine, project
+from depositarai.conditions.predicates import combine, condition_fields
 from depositarai.conditions.query import (
     classify_parts,
     supplemental_formats,
@@ -78,7 +78,7 @@ def _trace_limits(capture: Mapping[str, Any]):
 
 def _source_evidence(source: Mapping[str, Any], expected: Mapping[str, Any]):
     """Project coverage and condition labels from one source document."""
-    projected = project(source)
+    projected = condition_fields(source)
     coverage = card_coverage(source)
     validate_temporal_coverage(coverage)
     parts = (

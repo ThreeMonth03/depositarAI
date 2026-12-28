@@ -17,6 +17,7 @@ from types import SimpleNamespace
 from typing import get_args
 from unittest.mock import patch
 
+import pytest
 import yaml
 
 from depositarai.api.conversation.planning import PlannerRetry
@@ -360,7 +361,7 @@ class PolicyTests(unittest.TestCase):
 class ChartTests(unittest.TestCase):
     ALL_ALERTS = (
         "--set",
-        "productHealth.secretNames={fixture-tls},scrapeWithdrawals=true,"
+        "productHealth.secretNames={fixture-tls},scrapeSearchApi=true,"
         "scrapeK3sCertificates=true,grafana.provisionAbuseAlerts=true,"
         "grafana.healthchecks.secret=fixture-key",
     )
@@ -408,7 +409,7 @@ class ChartTests(unittest.TestCase):
         api_address, api_port = "203.0.113.10", 6443
         result = render(
             "--set",
-            "productNamespace=fixture-product,scrapeWithdrawals=true",
+            "productNamespace=fixture-product,scrapeSearchApi=true",
             "--set",
             f"apiServer.address={api_address},apiServer.port={api_port}",
         )
@@ -682,7 +683,7 @@ class ChartTests(unittest.TestCase):
     def test_visibility_alert_scrapes_the_routed_service(self):
         result = render(
             "--set",
-            "productNamespace=fixture-product,scrapeWithdrawals=true",
+            "productNamespace=fixture-product,scrapeSearchApi=true",
             namespace="fixture-observability",
         )
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -727,7 +728,7 @@ class ChartTests(unittest.TestCase):
         self.assertIn("unless depositar_model_off_gpu", expr)
 
     def test_model_alarm_keeps_the_sample_before_the_first_failure(self):
-        result = render("--set", "scrapeWithdrawals=true")
+        result = render("--set", "scrapeSearchApi=true")
         data = chart_files(list(kubernetes_yaml.objects(result.stdout)))
         config = yaml.safe_load(data["prometheus.yaml"])
         interval = int(config["global"]["scrape_interval"].removesuffix("s"))
@@ -751,32 +752,36 @@ class ChartTests(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("promtool"), "local promtool required")
     def test_model_alarms(self):
-        result = render("--set", "scrapeWithdrawals=true")
+        result = render("--set", "scrapeSearchApi=true")
         data = chart_files(list(kubernetes_yaml.objects(result.stdout)))
         group = yaml.safe_load(data["model-alerts.yaml"])["groups"][0]
         series = {
             "answer": {
-                "age_seconds": "0 20 21 0x23",
+                "call_elapsed_seconds": "0 20 21 0x23",
                 "limit_seconds": "0 5 5 0x23",
                 "unconfirmed_total": "0 0 0 1 1 1x20",
                 "failed_total": "0 0 0 0 1 1x20",
                 "off_gpu": "0 1 0 1 1 0x20",
             },
             # An earlier release of the API, and an API that started again.
-            "scope": {"unconfirmed_total": "0 1 2 2x22"},
+            "scope": {
+                "age_seconds": "0 20 0x22",
+                "unconfirmed_total": "0 1 2 2x22",
+            },
             "rerank": {
+                "call_elapsed_seconds": "0x24",
                 "unconfirmed_total": "0x24",
                 "failed_total": "5 0 1 1x22",
             },
         }
         for role in ("scope", "rerank"):
-            series[role] |= {"age_seconds": "0x24", "limit_seconds": "0x24"}
+            series[role]["limit_seconds"] = "0x24"
         checks = []
         for rule in group["rules"]:
             firing = {
                 "depositar-model-stalled": {
                     "answer": [2, *range(4, 23)],
-                    "scope": range(2, 21),
+                    "scope": range(1, 21),
                     "rerank": [],
                 },
                 "depositar-model-off-gpu": {"answer": [4]},
@@ -1269,7 +1274,7 @@ class ChartTests(unittest.TestCase):
         (calls,) = (
             panel
             for panel in product["panels"]
-            if "depositar_model_age_seconds" in str(panel["targets"])
+            if "depositar_model_call_elapsed_seconds" in str(panel["targets"])
         )
         self.assertIn("deadline", calls["title"])
         self.assertIn("depositar_model_limit_seconds", str(calls["targets"]))
@@ -1513,19 +1518,18 @@ class DiskTests(unittest.TestCase):
 
 
 @unittest.skipUnless(HELM and KUBECONFORM, "offline Helm tools required")
-def test_monitoring_accepts_the_old_withdrawal_switch():
-    old = render("--set", "scrapeEligibility=true")
-    new = render("--set", "scrapeWithdrawals=true")
+@pytest.mark.parametrize("name", ["scrapeEligibility", "scrapeWithdrawals"])
+def test_monitoring_accepts_the_old_names_of_the_search_switch(name):
+    old = render("--set", f"{name}=true")
+    new = render("--set", "scrapeSearchApi=true")
     assert new.returncode == 0, new.stderr
     assert "conversation-eligibility" in new.stdout
     assert old.stdout == new.stdout
-    conflict = render(
-        "--set", "scrapeEligibility=true,scrapeWithdrawals=false"
-    )
+    conflict = render("--set", f"{name}=true,scrapeSearchApi=false")
     assert conflict.returncode != 0
-    assert (
-        "scrapeEligibility and scrapeWithdrawals disagree" in conflict.stderr
-    )
+    assert f"{name} and scrapeSearchApi disagree" in conflict.stderr
+    cleared = render("--set", f"{name}=null,scrapeSearchApi=false")
+    assert cleared.stdout == render().stdout
 
 
 class MetricsOnlyTests(unittest.TestCase):
@@ -1688,7 +1692,7 @@ class ProductProfileTests(unittest.TestCase):
     # The profile turns these two on, and a site can turn them off.
     ONLY_LOGS = (
         "--set",
-        "scrapeWithdrawals=false,scrapeK3sCertificates=false",
+        "scrapeSearchApi=false,scrapeK3sCertificates=false",
     )
 
     def test_only_an_alarm_opens_a_way_out_for_prometheus(self):

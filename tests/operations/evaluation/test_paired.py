@@ -6,7 +6,7 @@ from itertools import cycle
 import pytest
 
 from depositarai.api.shared import model_service, model_slots, model_transport
-from depositarai.model_policy import PLANNER_MODEL, PLANNER_MODEL_DIGEST
+from depositarai.model_policy import ANSWER_MODEL, ANSWER_MODEL_DIGEST
 from depositarai.ollama import OPTIONS
 from depositarai.operations.evaluation import paired
 from depositarai.transport.http import HTTPResponse
@@ -25,7 +25,7 @@ class Model:
         if request.method == "GET":
             value = {
                 "models": [
-                    {"name": PLANNER_MODEL, "digest": PLANNER_MODEL_DIGEST}
+                    {"name": ANSWER_MODEL, "digest": ANSWER_MODEL_DIGEST}
                 ]
             }
         else:
@@ -92,13 +92,13 @@ def test_match_first_changes_only_properties_and_scores_discarded_text(
     assert "discarded:2" in rows[0]["gains"]
     assert "wrong_yes:2" in rows[1]["losses"]
     assert "PRIVATE" not in json.dumps(rows)
-    for old, new in zip(sent[::2], sent[1::2], strict=True):
-        path = old["format"]["properties"]["datasets"]["items"]
-        other = new["format"]["properties"]["datasets"]["items"]
+    for baseline, variant in zip(sent[::2], sent[1::2], strict=True):
+        path = baseline["format"]["properties"]["datasets"]["items"]
+        other = variant["format"]["properties"]["datasets"]["items"]
         assert list(path["properties"]) == ["source", "contains", "match"]
         assert list(other["properties"]) == ["source", "match", "contains"]
-        assert old == new
-        assert old["think"] == "low"
+        assert baseline == variant
+        assert baseline["think"] == "low"
 
 
 def test_a_cut_summary_cannot_earn_a_gain_by_dropping_everything(

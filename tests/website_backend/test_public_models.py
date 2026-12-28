@@ -168,7 +168,7 @@ class PublicModelTests(unittest.TestCase):
         self.assertEqual([offers[1]], shown)
         self.assertEqual(offers, saved.result["search"]["filter_suggestions"])
 
-    def test_old_cards_keep_only_the_current_public_identity(self):
+    def test_cards_without_manifest_hide_data_version_and_map_warnings(self):
         result = full_search_reply().model_dump()
         search = result["search"]
         search.pop("catalog_manifest_sha256")

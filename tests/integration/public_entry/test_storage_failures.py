@@ -61,7 +61,8 @@ class PublicEntryStorageFailureTests(test_runtime.PublicEntryRuntimeFixture):
             space: "container:" + self.container(service),
         }
         image = self.image(
-            "DEPOSITAR_TEST_PUBLIC_FIXTURE_IMAGE", "depositar-search-api:ci"
+            "DEPOSITAR_TEST_PUBLIC_FIXTURE_IMAGE",
+            "depositar-search-api-tests:ci",
         )
         self.command(
             [

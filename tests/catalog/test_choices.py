@@ -28,7 +28,7 @@ from depositarai.catalog.resources import (
     publisher_url,
 )
 from depositarai.conditions import index_fields
-from depositarai.conditions.predicates import project
+from depositarai.conditions.predicates import condition_fields
 from depositarai.conditions.query import classify_parts
 from tests.support.dataset_fixtures import condition_document, formats
 from tests.support.sealed_catalog_fixture import SealedCatalogFixture, _record
@@ -430,7 +430,9 @@ def test_the_open_licences_are_those_that_the_site_marks():
     ]
     wanted = {"licence": formats(["open"])}
     documents = [condition_document() | {"licence": one} for one in values]
-    found = [classify_parts(project(row), wanted) for row in documents]
+    found = [
+        classify_parts(condition_fields(row), wanted) for row in documents
+    ]
     assert [parts["licence"] for parts in found] == [
         *("match", "outside", "match", "outside", "unknown", "unknown")
     ]

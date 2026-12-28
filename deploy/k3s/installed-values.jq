@@ -4,12 +4,13 @@
 .images |= ((. // {}) | with_entries(
   select(.key == "frontMachineListener" or .key == "office-origin")
 ))
-# Remove after 2027-03-31: every site has released without them. The install
-# command replaces the first, and `refresh.user` the last three. settings.py stops
-# if the operator hasn't set it.
 # The first chart had a fixed Pod label. Keep it across upgrades.
 | if .sourceRevision and (has("nameOverride") | not)
   then .nameOverride = "depositarai-shadow" else . end
+# Remove after 2027-03-31: installed values may still name a staging folder,
+# challenge store or refresh folder. Install supplies the folders and store.
+# Set refresh.user for capacity checks and withdrawal writes. See the
+# retired settings in docs/guide/operations/release.md.
 | del(.catalogStaging, .inputs.antibotStore, .refresh.capacityReader, .refresh.root)
 | del(.eligibility.writer, .notice)
 # The old chart called its first copy seed even after a promotion.

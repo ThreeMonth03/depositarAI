@@ -255,7 +255,11 @@ const en = (site: string, siteTitle: string): Messages => ({
   extensionLimit: "You can’t extend this search again.",
   downloadBeforeExpiry: "You can still download the list.",
   resultsExpiring:
-    "This search expires within two minutes. Its results and filters will then disappear.",
+    `This search expires within ${inUnit(
+      "en",
+      limits.searchWarningSeconds / 60,
+      "minute",
+    )}. ` + "Its results and filters will then disappear.",
   copyLink: "Copy link",
   copyQuestion: "Copy question",
   copyQuestionByHand:
@@ -387,7 +391,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   missingDatasetSubject: "A dataset that the search doesn’t find",
   catalogVersion: (version: string) => `Catalog version: ${version}`,
   searchReference: (code: string) =>
-    `Reference of the search (while we keep our records, it lets us find your question and its results): ${code}`,
+    `Please add what you were looking for. This reference can help us find the search while we keep our records: ${code}`,
   loadMoreResults: "Load more results",
   timeline: {
     summary: (count: number) =>

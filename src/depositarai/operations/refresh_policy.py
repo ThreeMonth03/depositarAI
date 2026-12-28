@@ -26,8 +26,10 @@ def file_limit_message(name: str):
 
 # The limits that an operator can accept.
 ACCEPTABLE = {
+    # Count missing and changed datasets after approved exceptions.
     "refresh_missing_limit",
     "refresh_changed_limit",
+    # The next refresh retries missing datasets the source still lists.
     "refresh_unconfirmed_missing",
     "withdrawal_missing_limit",
 }
@@ -39,6 +41,7 @@ _ACCEPT = (
 _NEEDS_NEW_INDEX = {
     "refresh_count_anomaly",
     "catalog_embedding_identity_changed",
+    # Too many datasets in this build need new vectors.
     "catalog_datasets_to_embed_limit",
     # Remove after 2027-03-31: older reports count the datasets that
     # needed new vectors under the following name.
@@ -50,14 +53,35 @@ PAUSE_REASONS = (
     | _NEEDS_NEW_INDEX
     | {
         "catalog_rejected",
+        "refresh_baseline_missing",
         "refresh_recipe_changed",
     }
+)
+_STOPPED = (
+    "The program stopped before its end, so the site may still use an "
+    "older list of withdrawn datasets."
 )
 _LOOK_UP = (
     "Look up the cause, repair it, and run the command again "
     f"(see {_WITHDRAW_PAGE}#if-it-cant-be-taken-out)"
 )
+# What happened, for each cause that refresh/visibility.py can report.
 _VISIBILITY = {
+    "slot_pending": "The last refresh was cut off. Finish it first.",
+    "kubernetes_unreachable": "k3s doesn't answer.",
+    "kubeconfig_unusable": (
+        "Kubernetes doesn't accept the kubeconfig of the refresh, or the "
+        "file is missing."
+    ),
+    "kubernetes_right_missing": (
+        "Kubernetes refuses something to the user of the refresh."
+    ),
+    "kubectl_failed": (
+        "The command for Kubernetes is missing, or the site lacks an object."
+    ),
+    "list_not_changed": (
+        "Something else changed the list at the same moment, or it is damaged."
+    ),
     "settings_unreadable": "Check that refresh-settings.json is readable.",
     "refresh_root_unusable": "Check the refresh root in the settings.",
     "api_key_unreadable": "Check the api_key file in the settings.",
@@ -131,9 +155,14 @@ _NEXT_STEPS = {
     "source_http_5xx": "Check the source. Its server returned an error.",
     "source_tls_certificate": "Check the source certificate.",
     "timeout": "Check the source and the refresh time limit.",
-    "product_operation_busy": "Check what held the site lock.",
+    "product_operation_busy": (
+        "Check what else worked in the refresh root at that time: a release, "
+        "install or the hourly check."
+    ),
     "outside_start_window": "Check the timer and the clock.",
-    "start_window_missed_after_lock": "Check what held the site lock.",
+    "start_window_missed_after_lock": (
+        "Check what else kept the machine busy at that time."
+    ),
     "scheduler_capacity_unavailable": "Check access to nodes and Pods.",
     "blocked": "Check the certificates.",
     "k3s_refresh_file_limit_invalid": "Check the file limits and run install.",
@@ -148,12 +177,18 @@ _NEXT_STEPS = {
         "(see docs/guide/operations/recovery.md"
         "#finish-an-interrupted-refresh)"
     ),
-    "refresh_recipe_changed": (
-        "The previous catalog has an older or unknown recipe. Check both "
-        "catalogs with k3s-difference before you let the refresh delete it "
+    "refresh_baseline_missing": (
+        "Check the serving catalog with site. Restore the matching catalog "
+        "before retrying the refresh "
         f"(see {_PAGE}#it-has-paused)."
     ),
-    "k3s_visibility_blocked": _LOOK_UP,
+    "refresh_recipe_changed": (
+        "The rules for building the previous catalog are older or unknown. "
+        "Check both catalogs with k3s-difference before you let the refresh "
+        "delete the previous one "
+        f"(see {_PAGE}#it-has-paused)."
+    ),
+    "k3s_visibility_blocked": f"{_STOPPED} {_LOOK_UP}",
     "catalog_rejected": (
         "Check the source and serving catalog. When safe, run "
         "k3s-refresh CONFIG --resume "
@@ -242,7 +277,7 @@ def next_step(result: Mapping[str, Any]):
     if code == "k3s_visibility_blocked" and isinstance(cause, str):
         action = _VISIBILITY.get(cause)
         if action:
-            return {"next_step": f"{action} {_LOOK_UP}"}
+            return {"next_step": f"{_STOPPED} {action} {_LOOK_UP}"}
     return {"next_step": _NEXT_STEPS[code]}
 
 
@@ -275,6 +310,7 @@ def review(
     missing = set(diff["missing"]) - waived
     changed = {item["dataset_id"] for item in diff["changed"]} - waived
     checks = (
+        # No usable comparison with the catalog that serves searches.
         (diff["status"] == "review_required", "refresh_baseline_missing"),
         (
             "dataset_count_more_than_doubled" not in diff["review_reasons"],

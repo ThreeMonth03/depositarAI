@@ -150,6 +150,7 @@ def _paths(root: Path | None, volumes: dict[str, Path]) -> dict[str, Path]:
         paths["site"] = root
     paths.update(
         k3s=K3S / "server/db",
+        # Check space on the disk where k3s stores container images.
         images=Path(
             os.environ.get("K3S_IMAGE_STORE", str(K3S / "agent/containerd"))
         ),

@@ -60,8 +60,8 @@ from depositarai.catalog.search_terms import mentions_topic, topic_patterns
 from depositarai.conditions.predicates import (
     combine,
     date_bounds,
-    validate_conditions,
 )
+from depositarai.conditions.query import validate_conditions
 from depositarai.eligibility import EligibilityError
 
 _Period = tuple[Interval, str, str]

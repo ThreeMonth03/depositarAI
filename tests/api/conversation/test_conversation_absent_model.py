@@ -23,7 +23,7 @@ from depositarai.api.shared.backend import (
 )
 from depositarai.api.shared.config import Settings
 from depositarai.catalog.query import normalize_query
-from depositarai.conditions.predicates import validate_conditions
+from depositarai.conditions.query import validate_conditions
 from tests.support.dataset_fixtures import (
     PLAN,
     REFUSAL_CALLS,

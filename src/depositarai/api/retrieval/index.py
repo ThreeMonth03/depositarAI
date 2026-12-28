@@ -55,7 +55,7 @@ from depositarai.conditions import index_fields as filters
 from depositarai.conditions.predicates import (
     choice_state,
     combine,
-    project,
+    condition_fields,
 )
 from depositarai.conditions.query import (
     ADDED_FORMATS,
@@ -470,7 +470,7 @@ def condition_parts(
         "extensions",
     }.isdisjoint(conditions)
     return classify_parts(
-        project(metadata) if needs_projection else metadata,
+        condition_fields(metadata) if needs_projection else metadata,
         conditions,
         declared=supplemental_formats(metadata)
         if "formats" in conditions

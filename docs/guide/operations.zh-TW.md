@@ -1,6 +1,6 @@
 # 網站的日常維運
 
-本頁說明維運網站時經常進行的工作：確認網站狀態、確認每晚更新是否成功、發行新版、退回舊版，以及處理告警。較少進行的工作另有專頁，例如[修復](operations/recovery.zh-TW.md)、[安裝](operations/install.md)和[憑證](operations/certificates.md)。網站保存哪些訪客資料，以及如何刪除，詳見[訪客資料](operations/visitor-data.md)。除了修復，這些頁面目前只有英文版。
+本頁說明維運網站時經常進行的工作：確認網站狀態、確認每晚更新是否成功、發行新版、退回舊版，以及處理告警。較少進行的工作另有專頁，例如[修復](operations/recovery.zh-TW.md)、[安裝](operations/install.md)、約需一週的[對外開放](operations/open-to-visitors.md)和[憑證](operations/certificates.md)。網站保存哪些訪客資料，以及如何刪除，詳見[訪客資料](operations/visitor-data.md)。除了修復，這些頁面目前只有英文版。
 
 **如果你還不熟悉這個網站，請先在主機上切換到程式碼的資料夾，並執行以下指令。** 它不會變更任何內容。第一行讓 shell 找得到 Helm 和版本夠新的 Python：
 
@@ -24,7 +24,7 @@ python3 scripts/depositarai.py site
 | 名詞 | 意思 |
 | --- | --- |
 | 主機 | 執行整個網站的機器。主機上的 k3s 是小型的 Kubernetes，用來管理容器。 |
-| 前置機器 | [訪客唯一能連線的機器](operations/machine-in-front.md)（英文）。它將請求轉送到主機，並在維護期間顯示維護頁。舊告警和部分程式名稱仍使用 `office`。只供自己使用的網站沒有這台機器。 |
+| 前置機器 | [訪客唯一能連線的機器](operations/machine-in-front.md)（英文）。它將請求轉送到主機，並在維護期間顯示維護頁。只供自己使用的網站沒有這台機器。 |
 | Pod | 一個執行中的程式，例如搜尋 API 或網站伺服器。 |
 | slot | 一份資料集目錄，以及它專用的索引和搜尋 API。每晚更新時會建立新的 slot，完成後再將搜尋切換過去。第一個名為 `first`，舊站沿用 `seed`。所有 slot 使用相同的模型。 |
 | 發行 | 將新版程式部署到網站，英文稱為 release。發行由 Helm 執行。Helm 會保留最近十個版本，稱為 revision。 |
@@ -33,6 +33,26 @@ python3 scripts/depositarai.py site
 | Grafana | 從網站內部監看搜尋、模型和憑證的程式。 |
 
 各部分的作用詳見[運作方式](architecture.zh-TW.md)。
+
+<a id="old-words"></a>
+
+### 舊名稱
+
+部分程式、檔案和告警的名稱仍沿用較早的用詞：
+
+| 名稱中的字 | 意思 |
+| --- | --- |
+| `depositar-`、`depositar_` | depositar AI 這套軟體，而不是資料集目錄 depositar |
+| `office`、`vm` | 前置機器。只有 `office-origin` 在主機上執行，負責接收前置機器轉送的請求。 |
+| `bff` | 網站伺服器 |
+| `native` | 網站本身。`native-gateway` 是網站在內部使用的憑證。 |
+| `scope` | 判斷訊息是否在找資料的[小型模型](reference/questions.md#when-a-message-is-refused)（英文） |
+| `filtered-embedding` | 比較意思所用的向量模型 |
+| `shadow` | 網站本身，例如網路規則 `shadow-dns`。它不是測試用的複本。 |
+| `eligibility` | [已移除的資料集](operations/withdraw-a-dataset.md)清單（英文） |
+| `visibility` | 每小時的檢查 |
+| `trace` | [訪客分享給你的搜尋](operations/visitor-data.md#let-visitors-share-a-search)（英文） |
+| `profile` | 程式從檔案讀到的內容，例如 `profile-resources` |
 
 <a id="is-the-site-well"></a>
 
@@ -93,7 +113,7 @@ sudo journalctl --since "3 days ago" _SYSTEMD_USER_UNIT=$unit + USER_UNIT=$unit
 
 | 臺灣時間 | UTC | 不可進行的工作 |
 | --- | --- | --- |
-| 1:45–3:25 | 17:45–19:25 | 開始發行或更新 k3s。發行之後可能需要退回舊版，如此一來，當晚就不會執行每晚更新。 |
+| 1:45–3:25 | 17:45–19:25 | 發行新版或更新 k3s。之後可能需要退回舊版，如此一來，當晚就不會執行每晚更新。[退回舊版](#go-back)本身則不受此限。 |
 | 3:25–4:48 | 19:25–20:48 | 發行、修復或測試。 |
 
 **如果訪客在臺灣時間 3:25 到 4:48 之間看到有誤的內容，** 請顯示維護頁，並等到每晚更新結束。其他時間則可以立即[退回舊版](#go-back)或進行修復。兩者都會先停用每晚更新的排程，因此進行期間不會開始每晚更新。
@@ -128,7 +148,7 @@ OBS_NAMESPACE=   # 監控所在的命名空間，查詢指令為 helm list --all
 OBS_RELEASE=     # 監控的發行名稱，使用相同的指令查詢
 ```
 
-如果你們的站台鎖是另一個檔案，請將 `SITE_LEASE` 改為該檔案。使用不同的檔案時，兩個人可能同時取得站台鎖。下列指令會建立這個檔案，如果檔案已經存在則不做任何事：`[ -e "$SITE_LEASE" ] || sudo install -m 0644 /dev/null "$SITE_LEASE"`。`REFRESH_ROOT` 須自行輸入，不要從每晚更新的設定檔複製，否則 shell 會執行該檔案中的內容。
+請先向其他維運人員確認 `SITE_LEASE` 使用哪一個檔案，並記在大家都找得到的地方。使用不同的檔案時，兩個人可能同時取得站台鎖。下列指令會建立這個檔案，如果檔案已經存在則不做任何事：`[ -e "$SITE_LEASE" ] || sudo install -m 0644 /dev/null "$SITE_LEASE"`。`REFRESH_ROOT` 須自行輸入，不要從每晚更新的設定檔複製，否則 shell 會執行該檔案中的內容。
 
 第二段指令不需要修改。`COMMIT` 是網站目前執行的版本。`as_refresh` 會以執行每晚更新的帳號，在這個版本的資料夾中執行指令：
 
@@ -165,7 +185,7 @@ sudo install -m 600 -o "$(id -un)" /etc/rancher/k3s/k3s.yaml ~/.kube/depositarai
 以 [`install`](operations/install.md)（英文）安裝的網站，請使用[安裝頁的指令](operations/install.md#set-the-names)（英文）設定名稱。這類網站有三項差異：
 
 - **以 `install` 取代 `make release`。** 文件中寫 `make release` 的地方，請改為[執行 `install`](operations/install.md#start-the-installation)（英文）。執行期間不會開始每晚更新，因此不必先停用排程。
-- **沒有前置機器，就沒有維護頁。** 文件要求顯示維護頁時，請改為通知使用網站的人，並在執行 `kubectl port-forward` [連線到網站](operations/install.md#open-a-way-to-the-site)（英文）的視窗按 Ctrl+C。全部結束之後，`pgrep -af port-forward` 不會顯示任何內容。如果是同事留下的連線，請以 `kill` 加上該行開頭的數字結束它。文件要求關閉維護頁時，再重新執行該指令。前置機器的檢查可以略過。站台鎖和其他步驟都不變。
+- **沒有前置機器，就沒有維護頁。** 文件要求顯示維護頁時，請改為通知使用網站的人，並在執行 `kubectl port-forward` [連線到網站](operations/install.md#open-a-way-to-the-site)（英文）的視窗按 Ctrl+C。接著執行 `pgrep -af port-forward`，結果中不能再有你的命名空間。如果是同事留下的連線，請以 `kill` 加上該行開頭的數字結束它。文件要求關閉維護頁時，再重新執行該指令。前置機器的檢查可以略過。站台鎖和其他步驟都不變。
 - **每晚更新以你自己的帳號，在 `~/depositarAI` 中執行。** 這裡的程式碼必須與網站的版本相同，否則當晚不會執行每晚更新。因此[更新網站](operations/update-the-site.md#get-a-new-version)（英文）時，請在開始的當天完成。如果 `install` 中途停止，請再執行一次，否則當晚也不會執行。
 
 ## 發行新版
@@ -218,7 +238,7 @@ sudo install -m 600 -o "$(id -un)" /etc/rancher/k3s/k3s.yaml ~/.kube/depositarai
 
 ## 退回舊版
 
-如果訪客看到的內容有誤，請先顯示維護頁。如果只有摘要有誤，請改為執行 `python3 scripts/depositarai.py entry manual`，搜尋就能繼續使用。臺灣時間 3:25 到 4:48，也就是 19:25 到 20:48 UTC 之間，則須等到每晚更新結束。
+如果訪客看到的內容有誤，請先顯示維護頁。如果只有摘要有誤，請改為執行 `python3 scripts/depositarai.py entry summaries-on-request`，搜尋就能繼續使用。臺灣時間 3:25 到 4:48，也就是 19:25 到 20:48 UTC 之間，則須等到每晚更新結束。
 
 如果網站是以 `install` 安裝的，請[以 `install` 退回舊版](operations/update-the-site.md#go-back-to-the-version-before)（英文）。其他網站則從頭依照[發行與退回](operations/release.md#go-back)的 Go back 一節（英文）進行。兩者都會說明如何查出前一個版本的 commit，並重新安裝該版本。不要從上一節的步驟開始，因為那些步驟會取得最新的 `main`。
 
@@ -271,6 +291,8 @@ Grafana 的告警信在結尾的 **Last Ping Body** 下方，另有一行文字�
 <a id="close-the-site-for-a-day"></a>
 
 ## 關閉網站一天
+
+如果必須立即停止對外服務，請略過其他步驟，直接[顯示維護頁](operations/open-to-visitors.md#shut-visitors-out-at-once)（英文）。如果是事先安排的關閉，請依照下列步驟進行：
 
 1. 提前幾天在網站上[顯示公告](operations/release.md#tell-visitors-about-the-work)。
 2. 當天[顯示維護頁](operations/release.md#show-the-maintenance-page)，並填入重新開放的時間。沒有前置機器的網站請[改用另一種做法](#on-a-site-from-install)。顯示維護頁之後，你會收到一次 `depositar-office-vm` 告警。
@@ -328,4 +350,4 @@ Grafana 的告警信在結尾的 **Last Ping Body** 下方，另有一行文字�
 4. **[修改](operations/release.md#change-a-setting) `operator.email`。** 只有在原本填寫對方的信箱時才需要。
 5. **確認你能獨自操作。** 執行 `site`，再取得並歸還站台鎖。隔天早上[查看四項檢查](operations/alarms.zh-TW.md#read-both-checks)。
 
-<!-- English: da5b331ba871 -->
+<!-- English: ed6a71efbcd5 -->

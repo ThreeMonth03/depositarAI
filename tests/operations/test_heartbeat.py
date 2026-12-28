@@ -145,7 +145,7 @@ def run(monkeypatch, capsys):
     signal.signal(signal.SIGALRM, handler)
 
 
-def test_website_alone_with_old_settings(tmp_path):
+def test_website_heartbeat_needs_only_the_site_setting(tmp_path):
     script = tmp_path / "heartbeat.py"
     script.write_bytes((ROOT / "scripts/operations/heartbeat.py").read_bytes())
     result = subprocess.run(

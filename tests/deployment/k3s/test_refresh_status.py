@@ -294,7 +294,7 @@ def test_duplicate_start_keeps_a_failure_from_the_same_night(site):
         ("2026-12-22T00:00:00Z", "already_started", "skipped"),
     ],
 )
-def test_legacy_journal_needs_a_real_finish_on_its_day(
+def test_journal_without_attempt_id_needs_a_finish_on_its_day(
     site, ended, reason, expected
 ):
     # An older journal names the day but has no attempt ID.
@@ -375,12 +375,12 @@ def test_failed_night_does_not_count_as_a_success(site):
     assert site.check(night=2, minutes=210) == "refresh_stale"
 
 
-@pytest.mark.parametrize("old_status", ["refreshed", "deferred"])
-def test_old_record_without_a_success_time_alerts_until_one_succeeds(
-    site, old_status
+@pytest.mark.parametrize("saved_status", ["refreshed", "deferred"])
+def test_missing_success_time_alerts_until_a_refresh_succeeds(
+    site, saved_status
 ):
     ended = (START + RUN).isoformat()
-    record = {"status": old_status, "ended_at": ended}
+    record = {"status": saved_status, "ended_at": ended}
     site.status_file.write_text(json.dumps(record), encoding="utf-8")
     assert site.check() == "refresh_stale"
     site.refresh({"status": "deferred"}, night=1)
@@ -492,7 +492,7 @@ def test_bad_success_time_alerts_until_one_succeeds(site, value):
     assert site.check(night=2) == "ok"
 
 
-def test_quiet_night_copies_only_a_time_from_the_old_record(site):
+def test_quiet_night_keeps_only_the_previous_success_time(site):
     record = {"last_success_at": "private text"}
     site.status_file.write_text(json.dumps(record), encoding="utf-8")
     site.refresh({"status": "deferred"})

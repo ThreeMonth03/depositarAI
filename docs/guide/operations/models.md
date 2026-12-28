@@ -33,8 +33,9 @@ A site like this doesn't have:
 - searches that visitors share with you to improve the site
 - the check for messages of people who want to hurt themselves. They get a search like any other.
 
-The log of searches has the chosen filters but not the words, because no model checks which
-messages must not be kept.
+The log of searches doesn't have the words, because no model checks which messages must not be kept.
+It has the filters only in the lines of a change in the filter bar, with `input_kind` as
+`condition_edit`.
 
 ## Use two cards in one machine
 
@@ -364,7 +365,7 @@ again before that, or for one hour at most.
 
 | `device` | Meaning |
 |---|---|
-| empty | For the embedding, the CPU. For the others, the [GPU plug-in](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/OUR_SITE.md#hand-out-the-graphics-cards) chooses two cards for the answer model and one for each of the others. This needs the `depositarai-nvidia` RuntimeClass and both node labels `depositarai-gpu-handoff` and `depositarai-gpu-product` set to `approved`. |
+| empty | For the embedding, the CPU. For the others, the [GPU plug-in](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/OUR_SITE.md#hand-out-the-graphics-cards) chooses two cards for the answer model and one for each of the others. This works only with four cards, so name them on any other machine. It also needs the `depositarai-nvidia` RuntimeClass and both node labels `depositarai-gpu-handoff` and `depositarai-gpu-product` set to `approved`. |
 | `"0"`, `"1,2"`, `GPU-…` | The cards with these numbers or names, as `nvidia-smi -L` lists them. Several models can share one. |
 | `all` | All cards. For the reranker, this works only on a machine with one card. |
 | `cpu` | No card. The present image of the reranker can't do this. |

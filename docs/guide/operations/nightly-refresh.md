@@ -76,7 +76,8 @@ serving slot in place.
 | `reason` | What it means | What to do |
 | --- | --- | --- |
 | `catalog_rejected` | Somebody went back to the catalog of the night before. | When the source is right again, [let the refresh run](recovery.md#leave-a-wrong-catalog). |
-| `refresh_recipe_changed` | The previous catalog has an older or unknown recipe. The refresh needs your approval to delete it. | If you no longer want to go back, [accept it](#accept-a-large-change). |
+| `refresh_baseline_missing` | The refresh could not compare the new catalog with the one that answers searches. | Run [`site`](../operations.md) and check the catalog named by `active` in `refresh.json`. Restore that copy before retrying. If the record is missing, [repair it](recovery.md#the-record-is-lost-or-old). If you have no copy, [make the catalog anew](update-the-site.md#make-the-catalog-anew). |
+| `refresh_recipe_changed` | The rules for building the previous catalog are older or unknown. The refresh needs your approval to delete it. | If you no longer want to go back, [accept it](#accept-a-large-change). |
 | `refresh_missing_limit` | More than 20 datasets are gone. Those that the hourly check has taken out don't count. That check has [a limit of its own](../reference/catalog.md#if-the-hourly-check-fails). | [Look at them, and accept it](#accept-a-large-change). |
 | `refresh_changed_limit` | More than 200 datasets have changed. | The same. If you have just released a new version, read first [what a new version does](#after-a-version-that-fills-a-new-field). |
 | `refresh_unconfirmed_missing` | The refresh couldn't confirm that every missing dataset is gone, for example because the source still calls one public. | See whether the source works. The refresh tries again the next night. If the datasets may leave the search, [accept the difference](#accept-a-large-change). |

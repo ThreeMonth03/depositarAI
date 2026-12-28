@@ -635,7 +635,7 @@ class RereadTests(PendingExtractionFixture):
         self.night(20)
         self.assertEqual([], self.requests)
 
-    def test_an_old_scan_gets_one_more_read(self):
+    def test_scan_from_reader_one_gets_one_more_read(self):
         self.add_files(file_entry(1))
         self.answer = lambda raw: report_of(
             raw, status="empty_text", may_require_ocr=True
@@ -651,16 +651,16 @@ class RereadTests(PendingExtractionFixture):
         self.night(18)
         self.assertEqual([], self.requests)
 
-    def test_an_old_pdf_parse_error_gets_one_more_try(self):
+    def test_pdf_parse_error_from_reader_four_gets_one_more_try(self):
         pdf = file_entry(1)
         self.add_files(pdf)
-        old = TOO_SLOW_FOR_VERSION_4[pdf["id"]] | {
+        failed_read = TOO_SLOW_FOR_VERSION_4[pdf["id"]] | {
             "attempts": 1,
             "status": "unreadable",
             "reason": "parse_error",
         }
         path = self.root / pending_extraction.MEMORY
-        path.write_text(json.dumps({"tried": {pdf["id"]: old}}))
+        path.write_text(json.dumps({"tried": {pdf["id"]: failed_read}}))
         path.chmod(0o600)
         self.answer = Mock(side_effect=TimeoutError)
         result, _ = self.night()
@@ -1509,7 +1509,7 @@ def test_newest_instant_goes_first(older, newer, renamed):
         assert names(due) == ["File 2", "File 1"]
 
 
-def test_only_suspicious_old_results_wait_for_the_new_reader():
+def test_only_suspicious_column_names_need_another_read():
     today = date(2026, 12, 15)
     files = entries(
         [file_entry(n, format="CSV") for n in range(1, 4)],
@@ -1564,7 +1564,7 @@ def test_only_suspicious_old_results_wait_for_the_new_reader():
         (4, "PDF", None, None),
     ],
 )
-def test_a_new_reader_opens_only_what_it_can_read_better(
+def test_reader_five_revisits_uncertain_csv_layouts(
     version, file_format, certain, again
 ):
     """Version 5 changed only the CSV files that no version was sure of."""
@@ -1607,7 +1607,7 @@ def test_an_unreadable_pdf_waits_for_a_reader_of_pdfs(reason):
         assert len(due) == count
 
 
-def test_new_reader_retries_unknown_columns_once():
+def test_unknown_columns_from_reader_two_get_one_retry():
     table = file_entry(1, format="CSV")
     files = entries([table])
     attempt = {
@@ -1677,7 +1677,7 @@ def test_download_observations_and_source_failures(error, cause, source):
     assert "private" not in json.dumps(entry)
 
 
-def test_new_files_come_before_retries_in_older_memory(tmp_path):
+def test_unread_files_precede_retries_without_reader_versions(tmp_path):
     old, newer, fresh, other = map(file_entry, (8, 9, 1, 2))
     files = entries([old, newer, fresh], [other])
     tried = {

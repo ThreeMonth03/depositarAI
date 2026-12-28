@@ -658,6 +658,8 @@ def derive(
         )
     except DerivationError:
         raise
+    except controller.ProfileError as error:
+        raise DerivationError("document_derivation_state_invalid") from error
     except cache.CacheError:
         raise DerivationError("document_derivation_cache_invalid") from None
     except (OSError, ValueError, TypeError, KeyError, RecursionError):

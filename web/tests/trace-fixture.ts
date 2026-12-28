@@ -49,7 +49,7 @@ export async function installTrace(
     failDelete: false,
     failWithdraw: false,
     sessionLost: false,
-    oldServer: false,
+    rejectsCapture: false,
     failTurn: false,
     limitCapture: false,
     ignoreChoice: false,
@@ -102,7 +102,7 @@ export async function installTrace(
     const request = route.request();
     const body = request.postDataJSON();
     state.sessionBodies.push(body);
-    if (state.oldServer && body.capture)
+    if (state.rejectsCapture && body.capture)
       return route.fulfill({
         status: 422,
         json: { error: { code: "invalid_request" } },

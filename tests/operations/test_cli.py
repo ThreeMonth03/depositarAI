@@ -33,7 +33,7 @@ CLI_PROBE = FIXTURES / "cli_startup.py"
 SLOW_SEARCH_PROGRAMS = FIXTURES / "slow_search_programs.sh"
 
 
-def test_an_old_python_is_named_instead_of_a_traceback(monkeypatch):
+def test_python_below_3_12_gets_a_version_error(monkeypatch):
     # Python 3.9 fails in the first line that it can't evaluate.
     monkeypatch.setattr(cli, "import_module", Mock(side_effect=TypeError))
     with pytest.raises(TypeError):
@@ -762,6 +762,77 @@ class CLIStartupTests(unittest.TestCase):
                     },
                     report,
                 )
+
+
+def test_profile_run_explains_each_option(capsys):
+    with pytest.raises(SystemExit) as stopped:
+        cli.main(["profile-resources", "run", "--help"])
+    assert stopped.value.code == 0
+    help_text = " ".join(capsys.readouterr().out.lower().split())
+    for phrase in (
+        "catalog bundle",
+        "private folder",
+        "plan from prepare",
+        "per run",
+        "failed files",
+    ):
+        assert phrase in help_text
+
+
+def test_profile_state_path_explains_the_rejection(tmp_path, capsys):
+    folder = tmp_path / "folder"
+    folder.mkdir()
+    link = tmp_path / "link"
+    link.symlink_to(folder)
+    (folder / ".git").mkdir()
+    for path, reason in (
+        ("private", "absolute"),
+        (link, "symbolic links"),
+        (folder / "..", ".."),
+        (folder / ".git", ".git"),
+        (folder / "state", "repository"),
+    ):
+        args = [
+            "profile-resources",
+            "status",
+            "--state-root",
+            str(path),
+            "--expected-plan-sha256",
+            "a" * 64,
+        ]
+        assert cli.main(args) == 1
+        failure = json.loads(capsys.readouterr().err)
+        assert failure["error_code"] == "document_state_path_invalid"
+        assert reason in failure["error_description"]
+        assert str(path) not in failure["error_description"]
+
+
+def test_derive_explains_an_invalid_source_path(capsys):
+    with patch("depositarai.operations.documents.extractor.operator_ids"):
+        assert (
+            cli.main(
+                [
+                    "profile-resources",
+                    "derive",
+                    "--source-bundle",
+                    "relative",
+                    "--source-state-root",
+                    "state",
+                    "--expected-source-plan-sha256",
+                    "a" * 64,
+                    "--bundle",
+                    "target",
+                    "--state-root",
+                    "new",
+                    "--expected-plan-sha256",
+                    "b" * 64,
+                ]
+            )
+            == 1
+        )
+    failure = json.loads(capsys.readouterr().err)
+    assert failure["error_code"] == "document_derivation_state_invalid"
+    assert "absolute" in failure["error_description"]
 
 
 class ResourceBatchCLITests(unittest.TestCase):

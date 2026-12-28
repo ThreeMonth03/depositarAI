@@ -445,14 +445,16 @@ class QualityBoundaryTests(unittest.TestCase):
         ):
             with (
                 self.subTest(code=code),
-                patch.object(evaluator, "project") as project,
+                patch.object(
+                    evaluator, "condition_fields"
+                ) as condition_fields,
             ):
                 issues, row = evaluator.check_card(card, metadata, {}, 1)
             self.assertEqual(
                 issues, ["card_rank_invalid", "card_title_invalid", code]
             )
             self.assertIsNone(row)
-            project.assert_not_called()
+            condition_fields.assert_not_called()
             self.assertEqual(card, original)
 
     def test_early_returns_preserve_exact_committed_state(self):

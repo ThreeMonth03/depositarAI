@@ -521,6 +521,37 @@ class FileReferenceTests(SealedSearch):
         self.assertIs(index.keys, public_keys(self.settings))
         self.assertIsInstance(index.files, MappingProxyType)
 
+    def test_a_failed_read_cannot_say_a_reference_is_gone(self):
+        self.backend.plan = {"kind": "count"}
+        for topic in (self.filename, self.owners[1]):
+            state = SearchState(topic=topic)
+            question = TurnRequest(query="How many of these?", state=state)
+            for name in ("lookups", "withdrawals"):
+                with patch.object(catalog_answers, name, side_effect=OSError):
+                    reply = self.runner.run(self.engine.turn(question, "no"))
+                self.assertEqual("unavailable", reply.status)
+                self.assertIsNone(reply.count_selection)
+            count = self.runner.run(self.engine.turn(question, "count"))
+            selection = count.count_selection
+            self.assertTrue(selection.reference)
+            opening = ConditionEditRequest(
+                state=state,
+                edit={"op": "restore", "state": selection.scope},
+                count_selection=selection,
+            )
+            for name, error in (
+                ("lookups", BundleError),
+                ("withdrawals", EligibilityError),
+                ("withdrawals", OSError),
+            ):
+                with (
+                    self.subTest(topic=topic, name=name, error=error),
+                    patch.object(catalog_answers, name, side_effect=error),
+                ):
+                    reply = self.runner.run(self.engine.turn(opening, "page"))
+                    self.assertEqual("unavailable", reply.status)
+                    self.assertIsNone(reply.search)
+
     def test_a_failed_read_cannot_reveal_file_owners(self):
         for name, error in (
             ("lookups", BundleError),
@@ -531,7 +562,7 @@ class FileReferenceTests(SealedSearch):
                 self.subTest(name=name, error=error),
                 patch.object(catalog_answers, name, side_effect=error),
             ):
-                self.assertEqual((), self.reference(self.filename))
+                self.assertIsNone(self.reference(self.filename))
         with (
             patch.object(catalog_answers, "lookups", side_effect=TypeError),
             self.assertRaises(TypeError),

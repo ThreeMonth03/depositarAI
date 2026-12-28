@@ -122,7 +122,7 @@ def test_the_pages_lead_to_every_alarm(follow, installed, settings):
     assert len(shipped) == 14
 
 
-def test_an_update_turns_on_what_the_new_version_brings(
+def test_monitoring_upgrade_enables_all_alarms(
     follow, installed, settings, tmp_path
 ):
     """Helm keeps the settings of the version that somebody installed."""
@@ -131,7 +131,7 @@ def test_an_update_turns_on_what_the_new_version_brings(
         "collectLogs: true\n"
         "grafana: {credentialsSecret: old, provisionAbuseAlerts: true}\n"
     )
-    own = settings.read_text().replace("scrapeWithdrawals: true\n", "")
+    own = settings.read_text().replace("scrapeSearchApi: true\n", "")
     settings.write_text(own)
     block = commands_under(README, "Install it", block=2)
     follow(block.replace("deploy/k3s/values-observability.yaml", str(earlier)))

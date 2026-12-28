@@ -1,4 +1,4 @@
-"""List the published images that nothing needs any more, or delete them.
+"""List or delete unused images for the weekly old-images workflow.
 
 Each release is recorded as a GitHub deployment. An image stays if a commit
 since the oldest release that the site may still use has its recipe. So a
@@ -114,7 +114,7 @@ def tags_of(version):
     return version["metadata"]["container"]["tags"]
 
 
-def old_versions(versions, needed, now):
+def removable_versions(versions, needed, now):
     """Leave out new versions, needed tags and versions without a tag.
 
     A site can run an image that lost its tag to a second build of its recipe.
@@ -161,7 +161,7 @@ def main():
         owner, package = image_registry.package(name).split("/")
         path = f"users/{owner}/packages/container/{package}/versions"
         versions = rows(f"{path}?per_page=100")
-        old = list(old_versions(versions, tags, now))
+        old = list(removable_versions(versions, tags, now))
         print(f"{package}: {len(old)} of {len(versions)} versions are old")
         for version in old:
             print(f"  {version['created_at']} {version['name']}")

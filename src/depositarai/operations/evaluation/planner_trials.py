@@ -28,7 +28,7 @@ from depositarai.api.conversation.turn.ask import COUNTS, PROMPT
 from depositarai.api.conversation.wire.types import SearchState
 from depositarai.api.shared.model_transport import ModelTransport
 from depositarai.conditions.query import is_area_preference
-from depositarai.model_policy import PLANNER_MODEL_DIGEST
+from depositarai.model_policy import ANSWER_MODEL_DIGEST
 from depositarai.ollama import AnswerModelClient
 from depositarai.operations.shared.digests import canonical_json_sha256
 from depositarai.serialization import canonical_json, strict_json
@@ -279,7 +279,7 @@ def _recording(args: argparse.Namespace, parser: argparse.ArgumentParser):
     try:
         start = Start(
             image_digest=args.image_digest,
-            model_digest=PLANNER_MODEL_DIGEST,
+            model_digest=ANSWER_MODEL_DIGEST,
             start_id=args.start_id,
             request_count=0,
             capture_date=capture_date(),

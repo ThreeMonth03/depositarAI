@@ -13,7 +13,7 @@ from scripts.ci.images import container_inventory, container_scan
 
 
 class InventoryTests(unittest.TestCase):
-    def test_k3s_and_office_images_have_scan_coverage(self):
+    def test_k3s_and_front_proxy_images_have_scan_coverage(self):
         images = container_inventory.inventory()
         names = {image["name"] for image in images}
         self.assertEqual(len(images), len(names))
@@ -33,7 +33,7 @@ class InventoryTests(unittest.TestCase):
             for service in services.values():
                 self.assertIn(service["image"], pins)
 
-    def test_office_vm_edge_pin_matches_the_shipped_compose_file(self):
+    def test_front_proxy_pin_matches_the_shipped_compose_file(self):
         images = {row["name"]: row for row in container_inventory.inventory()}
         path = Path("deploy/edge-tls/vm.compose.json")
         edge = json.loads(path.read_text())["services"]["edge"]

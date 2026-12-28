@@ -31,8 +31,8 @@ from urllib.parse import urljoin, urlsplit
 from depositarai import private_io
 from depositarai.catalog import embedding
 from depositarai.model_policy import (
-    PLANNER_MODEL,
-    PLANNER_MODEL_DIGEST,
+    ANSWER_MODEL,
+    ANSWER_MODEL_DIGEST,
     SCOPE_MODEL,
     SCOPE_MODEL_DIGEST,
     SCOPE_WEIGHTS_DIGEST,
@@ -44,7 +44,7 @@ from depositarai.private_files import identity, is_private_directory, unchanged
 from depositarai.serialization import strict_json
 
 ROOT = repository_root()
-PINS = {SCOPE_MODEL: SCOPE_MODEL_DIGEST, PLANNER_MODEL: PLANNER_MODEL_DIGEST}
+PINS = {SCOPE_MODEL: SCOPE_MODEL_DIGEST, ANSWER_MODEL: ANSWER_MODEL_DIGEST}
 RECEIPT = "verified-models.json"
 PINNED_MANIFESTS = ROOT / "deploy/models/ollama"
 SCOPE_BASE_REGISTRY_MODEL = "ministral-3:8b-instruct-2512-q4_K_M"
@@ -450,6 +450,7 @@ def import_embedding(
     pin_file = pins.with_suffix(".json")
     weights_digest = embedding.WEIGHTS_DIGEST
     if c1:
+        # The comparison model needs an index built with its own vectors.
         pin_file = pins.with_name("270m-q8-c1.json")
         expected = embedding.C1_MODEL_DIGEST
         weights_digest = embedding.C1_WEIGHTS_DIGEST
@@ -494,7 +495,7 @@ def fetch(
     answer_only: bool = False,
 ):
     """Stage both API models, or just the public answer model for install."""
-    pins = {PLANNER_MODEL: PINS[PLANNER_MODEL]} if answer_only else PINS
+    pins = {ANSWER_MODEL: PINS[ANSWER_MODEL]} if answer_only else PINS
     manifests, blobs, blob_models, local_files = {}, {}, {}, {}
     for model, expected in pins.items():
         path = PINNED_MANIFESTS / (_model_path(model) + ".json")

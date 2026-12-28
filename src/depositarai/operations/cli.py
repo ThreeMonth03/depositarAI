@@ -213,14 +213,24 @@ def _index_tls_parser(
     issue = actions.add_parser("issue-node")
     issue.add_argument("ca", type=Path)
     issue.add_argument("directory", type=Path)
-    issue.add_argument("--dns-name", required=True)
-    issue.add_argument("--loopback-ip", required=True)
+    issue.add_argument(
+        "--dns-name", required=True, help="DNS name for the node certificate"
+    )
+    issue.add_argument(
+        "--loopback-ip",
+        required=True,
+        help="loopback IP for the node certificate",
+    )
     bundle = actions.add_parser("bundle")
     for name in ("old", "new", "output"):
         bundle.add_argument(name, type=Path)
     expiry = actions.add_parser("expiry")
     expiry.add_argument("input", type=Path)
-    expiry.add_argument("--secret-json", action="store_true")
+    expiry.add_argument(
+        "--secret-json",
+        action="store_true",
+        help="read a Kubernetes Secret in JSON format",
+    )
 
 
 def _notice_parser(
@@ -237,19 +247,20 @@ def _notice_parser(
     )
     actions = notice.add_subparsers(dest="notice_action", required=True)
     publish = actions.add_parser("set")
-    for field in ("start", "end", "kind", "text"):
-        publish.add_argument("--" + field, required=True)
+    for field, description in (
+        ("start", "start time with a time zone, in ISO 8601"),
+        ("end", "end time with a time zone, in ISO 8601"),
+        ("kind", "scheduled (planned work) or degraded (slower than usual)"),
+        ("text", "plain text of up to 120 characters"),
+    ):
+        publish.add_argument("--" + field, required=True, help=description)
     actions.add_parser("show")
     actions.add_parser("clear")
 
 
-def parser():
-    result = argparse.ArgumentParser(description=__doc__)
-    commands = result.add_subparsers(dest="command", required=True)
-    for name, (_, description) in MODULES.items():
-        commands.add_parser(name, help=description)
-    _notice_parser(commands)
-    _index_tls_parser(commands)
+def _profile_parser(
+    commands: argparse._SubParsersAction[argparse.ArgumentParser],
+):
     profiles = commands.add_parser(
         "profile-resources",
         help="prepare, process, derive or inspect offline CSV/PDF profiles",
@@ -258,12 +269,22 @@ def parser():
     prepare = actions.add_parser(
         "prepare", help="freeze an explicit resource selection"
     )
-    prepare.add_argument("--bundle", type=Path, required=True)
-    prepare.add_argument("--expected-manifest-sha256", required=True)
-    prepare.add_argument("--state-root", type=Path, required=True)
-    prepare.add_argument("--resource-id-file", type=Path, required=True)
     prepare.add_argument(
-        "--encoding", choices=("utf-8", "cp950", "utf-16"), default="utf-8"
+        "--expected-manifest-sha256",
+        required=True,
+        help="SHA-256 of the bundle manifest",
+    )
+    prepare.add_argument(
+        "--resource-id-file",
+        type=Path,
+        required=True,
+        help="private JSON list of resource IDs",
+    )
+    prepare.add_argument(
+        "--encoding",
+        choices=("utf-8", "cp950", "utf-16"),
+        default="utf-8",
+        help="CSV encoding (default utf-8)",
     )
     prepare.add_argument(
         "--header-policy",
@@ -277,28 +298,85 @@ def parser():
     run = actions.add_parser(
         "run", help="process at most 20 pending resource files"
     )
-    run.add_argument("--bundle", type=Path, required=True)
-    run.add_argument("--state-root", type=Path, required=True)
-    run.add_argument("--expected-plan-sha256", required=True)
-    run.add_argument("--max-resources", type=int, default=20)
-    run.add_argument("--retry-failed", action="store_true")
+    run.add_argument(
+        "--retry-failed",
+        action="store_true",
+        help="retry failed files after pending ones",
+    )
     derive = actions.add_parser(
         "derive", help="reuse verified frozen input for a new metadata plan"
     )
-    derive.add_argument("--source-bundle", type=Path, required=True)
-    derive.add_argument("--source-state-root", type=Path, required=True)
-    derive.add_argument("--expected-source-plan-sha256", required=True)
-    derive.add_argument("--bundle", type=Path, required=True)
-    derive.add_argument("--state-root", type=Path, required=True)
-    derive.add_argument("--expected-plan-sha256", required=True)
-    derive.add_argument("--max-resources", type=int, default=20)
-    derive.add_argument("--max-bytes", type=int, default=320 * 1024**2)
-    derive.add_argument("--wall-seconds", type=int, default=300)
+    derive.add_argument(
+        "--source-bundle",
+        type=Path,
+        required=True,
+        help="catalog bundle for the earlier plan",
+    )
+    derive.add_argument(
+        "--source-state-root",
+        type=Path,
+        required=True,
+        help="private folder of the earlier plan",
+    )
+    derive.add_argument(
+        "--expected-source-plan-sha256",
+        required=True,
+        help="SHA-256 of the earlier plan",
+    )
+    derive.add_argument(
+        "--max-bytes",
+        type=int,
+        default=320 * 1024**2,
+        help="maximum bytes of cached files to verify per run",
+    )
+    derive.add_argument(
+        "--wall-seconds",
+        type=int,
+        default=300,
+        help="time budget in seconds, checked between operations",
+    )
     status = actions.add_parser(
         "status", help="inspect saved resource progress"
     )
-    status.add_argument("--state-root", type=Path, required=True)
-    status.add_argument("--expected-plan-sha256", required=True)
+    for action in (prepare, run, derive):
+        action.add_argument(
+            "--bundle",
+            type=Path,
+            required=True,
+            help="catalog bundle for this plan",
+        )
+    for action in (prepare, run, derive, status):
+        action.add_argument(
+            "--state-root",
+            type=Path,
+            required=True,
+            help=(
+                "absolute path to the private folder for the plan and progress"
+            ),
+        )
+    for action in (run, derive, status):
+        action.add_argument(
+            "--expected-plan-sha256",
+            required=True,
+            help="SHA-256 of the plan from prepare",
+        )
+    for action in (run, derive):
+        action.add_argument(
+            "--max-resources",
+            type=int,
+            default=20,
+            help="maximum files per run (1–20, default %(default)s)",
+        )
+
+
+def parser():
+    result = argparse.ArgumentParser(description=__doc__)
+    commands = result.add_subparsers(dest="command", required=True)
+    for name, (_, description) in MODULES.items():
+        commands.add_parser(name, help=description)
+    _notice_parser(commands)
+    _index_tls_parser(commands)
+    _profile_parser(commands)
     # Remove after 2027-03-31: older scripts call sync.
     sync = commands.add_parser(
         "stage-catalog",
@@ -322,8 +400,15 @@ def parser():
         "--snapshot", type=_existing, help="absolute JSONL(.gz), no network"
     )
     _profile_selection(sync)
-    sync.add_argument("--baseline-bundle", type=_existing)
-    sync.add_argument("--baseline-manifest-sha256")
+    sync.add_argument(
+        "--baseline-bundle",
+        type=_existing,
+        help="earlier bundle for comparison",
+    )
+    sync.add_argument(
+        "--baseline-manifest-sha256",
+        help="SHA-256 of the earlier bundle manifest",
+    )
     return result
 
 
@@ -458,6 +543,22 @@ def _failure_report(error: Exception, command: str):
     error_code = _operator_error_code(error, command)
     if error_code is not None:
         report["error_code"] = error_code
+        if error_code in {
+            "document_state_path_invalid",
+            "document_derivation_state_invalid",
+        }:
+            from depositarai.operations.documents.controller import (
+                PathFault,
+                ProfileError,
+            )
+
+            cause = (
+                error
+                if error_code == "document_state_path_invalid"
+                else error.__cause__
+            )
+            if type(cause) is ProfileError and type(cause.fault) is PathFault:
+                report["error_description"] = cause.fault.value
     return report
 
 

@@ -291,7 +291,7 @@ def test_hints_distinguish_lifting_a_limit_and_exclusion():
 def test_replacement_at_same_address_requires_fresh_requests(
     tmp_path, monkeypatch, capsys
 ):
-    from depositarai.model_policy import PLANNER_MODEL, PLANNER_MODEL_DIGEST
+    from depositarai.model_policy import ANSWER_MODEL, ANSWER_MODEL_DIGEST
     from depositarai.transport.http import HTTPResponse, UrllibTransport
 
     sent = []
@@ -301,7 +301,7 @@ def test_replacement_at_same_address_requires_fresh_requests(
         if request.method == "GET":
             body = {
                 "models": [
-                    {"name": PLANNER_MODEL, "digest": PLANNER_MODEL_DIGEST}
+                    {"name": ANSWER_MODEL, "digest": ANSWER_MODEL_DIGEST}
                 ]
             }
         else:
@@ -335,7 +335,7 @@ def test_replacement_at_same_address_requires_fresh_requests(
         assert rows[0]["start_id"] == str(start)
         assert date.fromisoformat(rows[0]["capture_date"])
         assert rows[0]["image_digest"] == image * 64
-        assert rows[0]["model_digest"] == PLANNER_MODEL_DIGEST
+        assert rows[0]["model_digest"] == ANSWER_MODEL_DIGEST
         assert rows[0]["request_count"] == 108
         assert date.fromisoformat(rows[1]["capture_date"])
         assert rows[1]["requests"] == [sent[-108]]

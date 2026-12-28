@@ -322,9 +322,7 @@ def test_a_release_checks_its_own_volume_folders(site, capsys, monkeypatch):
     assert report(capsys)["disk"] == "disk_index_unavailable"
 
 
-def test_settings_without_environment_keep_the_old_namespace(
-    site, monkeypatch
-):
+def test_missing_environment_uses_the_fallback_namespace(site, monkeypatch):
     monkeypatch.setenv("SITE_NAMESPACE", "library")
     data = json.loads(site.config.read_bytes())
     del data["environment"]
@@ -383,7 +381,7 @@ def test_literal_search_has_no_summary_even_with_reranker_defaults(
 
 
 @pytest.mark.parametrize("stored_root", [True, False])
-def test_separate_refresh_of_an_older_install(
+def test_refresh_settings_outside_the_site_folder(
     site, capsys, monkeypatch, stored_root
 ):
     site.chart = "depositarai-shadow" if stored_root else site.chart
@@ -634,7 +632,9 @@ def test_wrong_manifest_does_not_supply_a_date(site, capsys):
     assert "refresh.json" in result["hint"]
 
 
-def test_site_distinguishes_missing_settings_from_an_old_record(site, capsys):
+def test_site_distinguishes_missing_settings_from_a_stale_journal(
+    site, capsys
+):
     site.slot = SLOT
     site.write(
         site.root / record.STATE,
@@ -770,6 +770,7 @@ def test_paused_retirement_reports_the_serving_copy(site, capsys, slot):
             "catalog_embedding_identity_changed",
         ),
         ("refresh_count_anomaly", "refresh_count_anomaly"),
+        ("refresh_baseline_missing", "refresh_baseline_missing"),
         (SECRET, None),
     ],
 )

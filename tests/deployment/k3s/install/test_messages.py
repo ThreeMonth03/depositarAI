@@ -187,6 +187,28 @@ def test_each_message_of_the_release_script_is_explained():
     ("file", "words"),
     [
         ("src/depositarai/operations/image_registry.py", "has not published "),
+        *(
+            (f"src/depositarai/operations/deployment/release/{file}.py", word)
+            for file, word in (
+                ("slot", "incumbent Helm status"),
+                ("slot", "slot-sync resume target"),
+                ("slot", "slot-sync render diff"),
+                ("commands", "Service identity or selector"),
+                ("run", "invalid release read-back"),
+                ("run", "rollback Helm history"),
+                ("run", "target Helm images"),
+                ("run", "planned API image"),
+                ("verify", "routed version mismatch"),
+                ("verify", "routed version baseline unavailable"),
+                ("units", "timer state"),
+                (
+                    "refresh_binding",
+                    "Helm upgraded but refresh binding update failed",
+                ),
+                ("settings", "kube-dns has no IPv4 address"),
+                ("preflight", "k3s_tls_release_input_invalid"),
+            )
+        ),
         ("src/depositarai/operations/image_registry.py", "didn't sign "),
         (
             "src/depositarai/operations/image_registry.py",
@@ -214,6 +236,28 @@ def test_the_first_checks_of_a_release_are_explained(file, words):
         ("front_proxy_config.py", "--allow-client-cidr: expected ", LOG),
         ("refresh/visibility.py", "datasets_left", LOG),
         ("refresh/visibility.py", "slot_pending", LOG),
+        ("refresh/run.py", "k3s_refresh_blocked", LOG),
+        ("refresh/status.py", "k3s_refresh_status_write_failed", LOG),
+        ("refresh/recovery.py", "k3s_refresh_idle_api_failed", LOG),
+        ("refresh/reader.py", "k3s_refresh_reader_failed", LOG),
+        (
+            "../documents/pending_extraction.py",
+            "k3s_refresh_files_failed",
+            LOG,
+        ),
+        (
+            "../documents/pending_extraction.py",
+            "k3s_refresh_files_list_damaged",
+            LOG,
+        ),
+        ("refresh/export.py", "k3s_refresh_catalog_file_failed", LOG),
+        ("refresh/export.py", "older_file_not_deleted", LOG),
+        ("refresh/record.py", "k3s_refresh_initial_slot_invalid", LOG),
+        (
+            "refresh/retirement.py",
+            "k3s_refresh_previous_manifest_changed",
+            LOG,
+        ),
     ],
 )
 def test_the_messages_about_visitors_are_explained(file, words, rows):

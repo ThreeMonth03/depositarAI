@@ -84,7 +84,7 @@ WAY_IN = " ".join(
 
 
 def check_site(file: Path, *, preview: bool):
-    """Validate both phases before taking a lock or contacting a service."""
+    """Check the index and full site before taking a lock or calling out."""
     _require(
         NAMESPACE != "default",
         "the site needs a namespace of its own, and not default",
@@ -117,8 +117,8 @@ def check_site(file: Path, *, preview: bool):
         folder, literal=not values["models"].get("answer"), quiet=preview
     )
     made = _example(values, files, services)
-    phases = _render_phases(values, made)
-    return values, files, services, phases, overrides
+    manifests = _render_index_and_site(values, made)
+    return values, files, services, manifests, overrides
 
 
 # The keys that --rotate can change, with the input of the chart for each
@@ -297,6 +297,7 @@ def _example(
     if listener:
         names = made["inputs"]
         names["entrySettings"] = "entry-settings"
+        # The install check needs a listener ConfigMap name before release.
         made["entry"] = {"proxy": {"settings": "office-settings"}}
         if values["countryCollector"]["release"]:
             made["countryCollector"] = {"entrySettings": "entry-settings"}
@@ -311,23 +312,23 @@ def _final(made: dict[str, Any]):
     return _whole(made, digest, digest, f"bundles/{digest}", names)
 
 
-def _render_phases(values: dict[str, Any], made: dict[str, Any]):
-    """Use the installation's two sets of values, including the final index."""
+def _render_index_and_site(values: dict[str, Any], made: dict[str, Any]):
+    """Render the index and embedding model, then the full site."""
     final = _final(made)
-    phases = []
+    manifests = []
     errors = []
     diagnostics = StringIO()
-    for phase in (made | {"onlyIndex": True}, final):
+    for settings_for_step in (made | {"onlyIndex": True}, final):
         try:
             with redirect_stderr(diagnostics):
-                phases.append(_render(values, phase))
+                manifests.append(_render(values, settings_for_step))
         except ReleaseError as error:
             errors.append(str(error))
     if errors:
         for line in dict.fromkeys(diagnostics.getvalue().splitlines()):
             print(line, file=sys.stderr)
         raise ReleaseError("\n".join(dict.fromkeys(errors)))
-    return phases
+    return manifests
 
 
 def _render(values: dict[str, Any], made: dict[str, Any]):
@@ -448,7 +449,7 @@ def _prepare(
         )
         _check_rotation(folder, rotate, values, has_refresh_journal)
     if not last and not owner[2]:
-        required = inputs.first_install_bytes(folder, values["models"])
+        required = inputs.required_install_bytes(folder, values["models"])
         missing = required - shutil.disk_usage(folder).free
         _require(
             missing <= 0,
@@ -457,7 +458,7 @@ def _prepare(
     # A lost connection can leave the model check in this namespace.
     _claim(folder, *owner)
     _disable_default_token()
-    network.remove_old(SCOPE)
+    network.remove_interrupted_checks(SCOPE)
     node = nodes[0]["metadata"]["name"]
 
     def probe_rows():
@@ -484,7 +485,7 @@ def _prepare(
         refresh = installed.get("refresh", {})
         first = refresh.get("firstSlot") or "seed"
     made = _made(values, names, services, node, first)
-    # The old chart had no override. Its selectors are immutable.
+    # The first chart used its name as the Pod label. Keep the selectors.
     made["nameOverride"] = (
         installed.get("nameOverride", "depositarai-shadow")
         if installed
@@ -558,11 +559,12 @@ def _check_models(
     }
     if not roles.get("answer"):
         return
-    old = models.active(installed.get("models", {}))
+    installed_roles = models.active(installed.get("models", {}))
     selected = {
         role: model
         for role, model in roles.items()
-        if model != old.get(role) or model.get("keySecret") in changed
+        if model != installed_roles.get(role)
+        or model.get("keySecret") in changed
     }
     if any(model.get("api") == "openai" for model in selected.values()):
         with network.probe(SCOPE, probe_rows()) as pod:
@@ -629,12 +631,12 @@ def _claim(folder: Path, label: str, found: str | None, text: str):
     # The word `new` stays until the namespace has the label.
     inputs.write(mark, text or label)
     if not found:
-        new = {
+        namespace = {
             "metadata": {"name": NAMESPACE, "labels": {FOLDER_LABEL: label}}
         }
-        new = {"apiVersion": "v1", "kind": "Namespace", **new}
+        namespace = {"apiVersion": "v1", "kind": "Namespace", **namespace}
         # Kubernetes refuses the second one of two folders with this conflict.
-        _store(folder, {"namespace": new}, f"depositarai-{label}")
+        _store(folder, {"namespace": namespace}, f"depositarai-{label}")
     inputs.write(mark, label)
 
 
@@ -783,7 +785,7 @@ def _release(
         env={
             **os.environ,
             "K3S_IMAGE_STORE": inputs.image_store(),
-            "SITE_LOCK": str(lock),
+            "SITE_FOLDER_LOCK_FD": str(lock),
         },
         # The folder stays locked until the release ends, also without us.
         pass_fds=(lock,),

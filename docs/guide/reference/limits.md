@@ -46,9 +46,10 @@ change in the condition bar and a search you ask for after a refusal.
 The page shows the results first. When one search runs at a time and the summary
 shares its only model slot, the API asks the page to try the summary again if
 another search is running. The page tries up to three more times, then offers a
-button. A summary already running can still delay the next search. With `entry manual`,
-each eligible turn without a click saves one summary request and up to 30 seconds of
-work in the API. With a click the same single offer applies.
+button. A summary already running can still delay the next search. With
+`entry summaries-on-request`, each eligible turn without a click saves one summary
+request and up to 30 seconds of work in the API. With a click the same single offer
+applies.
 
 ## Fixed limits
 

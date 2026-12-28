@@ -43,7 +43,7 @@ from depositarai.api.shared.config import Settings
 from depositarai.api.shared.session_cache import SIZES
 from depositarai.catalog.coverage import dated_versions
 from depositarai.catalog.query import MAX_QUERY_CHARS
-from depositarai.conditions.predicates import combine, project
+from depositarai.conditions.predicates import combine, condition_fields
 from depositarai.conditions.query import classify_parts
 from depositarai.query_text import checked_query
 from depositarai.reranker import model
@@ -200,7 +200,7 @@ class ColleagueSearchTests(unittest.TestCase):
             assess = factory.return_value.assess
             self.assertEqual(assess.call_args.kwargs["public_keys"], ())
 
-    def test_office_wording_grounds_the_new_search(self):
+    def test_document_and_spreadsheet_words_select_formats(self):
         previous = {"topic": "橋梁巡查照片", "formats": formats(["PDF"])}
         for query, topic, expected in (
             ("改查河堤材料清冊，Excel 的", "河堤材料清冊", ["XLSX"]),
@@ -221,7 +221,7 @@ class ColleagueSearchTests(unittest.TestCase):
                 self.assertEqual(formats(expected), reply["state"]["formats"])
                 self.assertEqual([], reply["notices"])
 
-    def test_office_preference_keeps_search_available(self):
+    def test_word_preference_keeps_search_available(self):
         self.backend.plan = {
             **PLAN,
             "topic": "渠溝採樣指引",
@@ -2377,7 +2377,9 @@ class MetadataBackend(ConversationFixture):
             )
 
     def parts(self, identifier: str, conditions: dict[str, Any]):
-        return classify_parts(project(self.metadata[identifier]), conditions)
+        return classify_parts(
+            condition_fields(self.metadata[identifier]), conditions
+        )
 
     def condition(self, identifier: str, conditions: dict[str, Any]):
         return combine(self.parts(identifier, conditions).values())
@@ -2628,7 +2630,7 @@ class ConversationConditionRegressionTests(unittest.TestCase):
 
 
 class FormatConditionAcceptanceTests(unittest.TestCase):
-    """#304 multi-turn example over declared metadata, CPU only.
+    """Follow-up format filters over declared metadata, CPU only.
 
     One entry per resource; "" is a resource without a declared format.
     """
@@ -2874,7 +2876,7 @@ class WithdrawalTests(unittest.TestCase):
             "depositar_eligibility_checked_timestamp_seconds 1796472000\n",
             response.text,
         )
-        self.assertIn("depositar_eligibility_entries 1\n", response.text)
+        self.assertIn("depositar_withdrawn_datasets 1\n", response.text)
         self.assertEqual(
             401, self.fixture.client.get("/v1/version").status_code
         )

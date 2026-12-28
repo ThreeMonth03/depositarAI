@@ -258,12 +258,12 @@ A small model does the *subject check*: it says whether a message is a search fo
 logs call it `scope`. It is sometimes wrong, so the answer model is asked at the same time. If a
 refusal stands, nothing is searched, and the page says so and asks for a subject:
 
-| Answer | Effect |
+| Answer | If the subject check refused |
 | --- | --- |
-| `data` | The search goes on, even if the subject check refused. |
-| `nothing` | Small talk, or work that public data doesn't help with. A refusal stands. |
-| `forbidden` | Private persons, harm or secrets. A refusal stands, without "search anyway". |
-| `distress` | The person may want to die or to hurt themselves, or fears it for somebody close. No search. The page shows where to get help. |
+| `data` | The planner reads the message after all. |
+| `nothing` | Small talk, or work that public data doesn't help with. The refusal stands. |
+| `forbidden` | Private persons, harm or secrets. The refusal stands, without "search anyway". |
+| `distress` | The person may want to die or to hurt themselves, or fears it for somebody close. No search, whatever the subject check says. The page shows where to get help. |
 
 If the subject check allows a search, only `distress` stops it here. Without an answer in
 time, the subject check decides alone. The planner reads the message next, and can still refuse it
@@ -275,9 +275,11 @@ searched in spite of `nothing`, for example one that has the ID, the DOI or a na
 `river-water` of a dataset in the catalog, or that asks for a title in 《…》 or 〈…〉.
 
 When the line is full, the separate subject model gets the four choices above, once.
-It has two seconds, including the wait for the model. Only `data` leads to a plain search.
-Without a separate model or a usable reply the site answers `busy`. This short check
-uses the same rules without examples. Its accuracy on this model is unmeasured.
+It has two seconds, including the wait for the model. `data` leads to a plain search, and so does
+`nothing` for a message that asks for a title in 《…》 or 〈…〉. For a message with only conditions,
+`nothing` gives `busy`. With any other answer, nothing is searched. Without a separate model or a
+usable reply the site answers `busy`. This short check uses the same rules without examples. Its
+accuracy on this model is unmeasured.
 
 The text and the phone numbers for `distress` stand in both locale files, as
 `distressMessage` and `helpLines`. No model writes them. Look at the website of each

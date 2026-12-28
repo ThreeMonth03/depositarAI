@@ -15,7 +15,7 @@ from depositarai.api.conversation.planning import PlanSearch, catalog_kinds
 from depositarai.api.conversation.wire.types import TurnRequest
 from depositarai.api.retrieval.engine import RetrievalEngine
 from depositarai.api.retrieval.facets import FacetLabels
-from depositarai.model_policy import PLANNER_MODEL, PLANNER_MODEL_DIGEST
+from depositarai.model_policy import ANSWER_MODEL, ANSWER_MODEL_DIGEST
 from depositarai.operations.evaluation import turn_roles
 from tests.support.dataset_fixtures import ConversationFixture
 
@@ -477,7 +477,7 @@ def test_default_planner_sends_one_constrained_request(tmp_path, monkeypatch):
 
     def send(request, **_):
         if request.method == "GET":
-            model = {"name": PLANNER_MODEL, "digest": PLANNER_MODEL_DIGEST}
+            model = {"name": ANSWER_MODEL, "digest": ANSWER_MODEL_DIGEST}
             body = {"models": [model]}
         else:
             requests.append(json.loads(request.body))

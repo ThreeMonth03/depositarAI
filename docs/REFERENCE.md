@@ -29,19 +29,20 @@ uses a model service, keeps the site private and turns on the nightly refresh.
 | `refresh.enabled` | Set to `true` for the [nightly refresh](guide/operations/install.md#the-refresh-at-night) and hourly check for withdrawn datasets. Without it the site keeps the first day's catalog. For visitors, `install` requires this switch or `refresh.withdrawals: manual` if you remove withdrawn datasets by hand. |
 | `refresh.files` | [How much a night may read](guide/operations/nightly-refresh.md#how-much-a-night-may-read). Set `per_night` to 0 to skip files. |
 | `refresh.user` | Only for a separate account, give the Kubernetes user that needs rights to refresh the catalog. |
-| `withdrawals` | For the [alarm](guide/operations/withdraw-a-dataset.md), name the namespace and Helm release of the monitoring that checks for missed withdrawals. |
-| `monitoringKeepsLogs` | Set to `false` if no monitoring collects logs. This changes only what the privacy page says. |
+| `monitoring` | The `namespace` and the Helm `release` of [the monitoring](guide/operations/monitoring.md). It may then read the numbers of the search API, which its alarms about withdrawn datasets and models need. |
+| `monitoringKeepsLogs` | What the privacy page says about logs in the monitoring, `false` if it collects none. This changes only the page. [`collectLogs`](../deploy/charts/observability/values.yaml) of the monitoring stops the collection itself. |
 | `logCleanupConfirmed` | Set to `true` once you have tested [daily deletion of old logs](guide/operations/visitor-data.md#set-up-the-deletion). A public entry or full questions in logs require it. |
 | `rawQuestionEvents` | Set to `true` only if you need to keep the original question beside the masked one. |
 | `countryCollector` | To count visits by country, name the namespace and Helm release of the monitoring with the country collector. |
 | `sharedSearches` | To [let visitors share searches](guide/operations/visitor-data.md#let-visitors-share-a-search), prepare the folder and check the hourly deletion timer first. |
 | `requests`, `limits` | The CPU and memory that Kubernetes reserves for each part and the most a model may use. The example fits a machine with 16 GB and no cards. |
 | `aiConcurrency` | How many searches and model calls can run at once. Each limit starts at one. |
-| `restartNonce` | To [restart a program by hand](guide/operations/release-by-hand.md), give its Deployment name a new string. |
+| `restartNonce` | To [restart a program by hand](guide/operations/release-by-hand.md), give the name of its Deployment a new string. The listener is called `frontMachineListener` here, as in `images`. |
 
 `install` calls the namespace and the Helm release `depositarai`. For other names, set the variables
 `SITE_NAMESPACE` and `HELM_RELEASE` before you start it, and never change them later. Any namespace
-works, except for `default`.
+works, except for `default`. If you use the GPU plug-in, [add yours to its
+list](development/OUR_SITE.md#hand-out-the-graphics-cards) too.
 
 ### What the commands fill in
 
@@ -60,10 +61,10 @@ binding, because these belong to no namespace. Here is what each generated value
 | `agents.services`, `inputs.agents`, `inputs.serviceKeys` | The services from `extensions.yaml`, the Secret with the agent files and the names of the copies of service keys. |
 | `entry.proxy.settings`, `countryCollector.entrySettings` | The settings of the listener and the entry settings for the country collector. |
 | `images` | The release supplies the images of the site except for `frontMachineListener`. |
-| `inputs.modelCache`, `catalogBundle`, `catalogDictionary` | Names of the storage claims for models, the catalog and the dictionary. |
+| `inputs.modelCache`, `inputs.catalogBundle`, `inputs.catalogDictionary` | Names of the storage claims for models, the catalog and the dictionary. |
 | `inputs.*Credentials`, `inputs.*TLS` | Names of Secrets. [workloads.yaml](../deploy/k3s/chart/workloads.yaml) lists the files in them. |
-| `inputs.catalogSettings`, `queryBinding`, `withdrawals`, `notice`, `entryMode` | Names of ConfigMaps, the settings that Kubernetes supplies as files. `queryBinding` tells the API which index to search. `withdrawals` lists [withdrawn datasets](guide/operations/withdraw-a-dataset.md#prepare-the-list). |
-| `inputs.entrySettings`, `gatewaySettings`, `sessionsSettings` | Names of the settings for the entry, website and conversations. Always omit these with `install`. A release by hand without a listener can use your own ConfigMaps. |
+| `inputs.catalogSettings`, `inputs.queryBinding`, `inputs.withdrawals`, `inputs.notice`, `inputs.entryMode` | Names of ConfigMaps, the settings that Kubernetes supplies as files. `inputs.queryBinding` tells the API which index to search. `inputs.withdrawals` lists [withdrawn datasets](guide/operations/withdraw-a-dataset.md#prepare-the-list). |
+| `inputs.entrySettings`, `inputs.gatewaySettings`, `inputs.sessionsSettings` | Names of the settings for the entry, website and conversations. Always omit these with `install`. A release by hand without a listener can use your own ConfigMaps. |
 | `refresh.slot`, `refresh.firstSlot` | The names of the copy that answers searches and the first copy of the catalog. |
 | `onlyIndex`, `prepared`, `nameOverride` | Whether to start only the index and embedding model, whether the files are ready and which name to keep for an existing site. |
 | `sourceRevision`, `inputChecksums` | The commit of the release and file hashes that restart programs when their files change. |
@@ -87,17 +88,18 @@ binding, because these belong to no namespace. Here is what each generated value
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `WEB_ORIGIN` | none, required | Address that the browser uses, without path or credentials. Plain HTTP works only for `127.0.0.1`. |
+| `WEB_ORIGIN` | none, required | Address in the browser if you open the website directly, without path or credentials. Plain HTTP works only for `127.0.0.1`. With `WEB_PUBLIC_ORIGIN`, the address must be on `127.0.0.1`. |
 | `WEB_UPSTREAM` | none, required | Address of the search API. It needs HTTPS, except for the `conversation-api` Service in the cluster. |
 | `WEB_UPSTREAM_CA_FILE` | system CAs | CA file for an HTTPS `WEB_UPSTREAM` |
 | `WEB_MONITORING_KEEPS_LOGS` | 1 | Whether the privacy page says that monitoring keeps logs |
 | `WEB_CATALOG_DOWNLOAD` | 1 | Whether Help offers the catalog download |
-| `WEB_NATIVE_PUBLIC_ORIGIN` | none | HTTPS address of the public entry in front of the website |
+| `WEB_PUBLIC_ORIGIN` | none | HTTPS address that visitors open if the public entry is in front of the website (`entry.origin`). It needs `WEB_EDGE_SECRET_FILE`. |
 | `WEB_EDGE_SECRET_FILE` | none | Key that proves that a request came through the public entry. It ties a session to its visitor. |
 | `WEB_SESSION_REDIS_HOST`, `WEB_SESSION_REDIS_PASSWORD_FILE` | none | Redis for the sessions. Without it they are in memory and end with the process. |
 | `WEB_EXTENSIONS_FILE` | none | The same file as `SEARCH_API_EXTENSIONS_FILE`. The website reads only the names of the agents. |
 | `WEB_PROJECTED_NOTICE_ROOT` | none | Folder with the [notice of the site](guide/operations/release.md#tell-visitors-about-the-work) |
-| `WEB_TRACE_ROOT`, other `WEB_TRACE_*` | off | [Shared searches](guide/reference/logs.md#limits-of-a-record) and their limits |
+| `WEB_SHARED_SEARCHES_ROOT` | none | Folder for [shared searches](guide/operations/visitor-data.md#let-visitors-share-a-search). Without it, visitors can't share one. |
+| `WEB_TRACE_*` | in the code | The [limits of a shared search](guide/reference/logs.md#limits-of-a-record), such as `WEB_TRACE_TTL_SECONDS` |
 
 Both programs read their service key from `/run/secrets/api_key`, take
 `SOURCE_REVISION` from the chart, and have two switches for

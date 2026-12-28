@@ -217,7 +217,7 @@ class PublicReplyTests(unittest.TestCase):
         )
         self.assertNotIn("X-BFF-Revision", self.opened_session.headers)
 
-    def test_only_new_pages_receive_extension_counts(self):
+    def test_extension_counts_require_session_format_two(self):
         accept = {"Accept": "application/json; depositar-session=2"}
         opened = self.client.post(
             "/api/session", json={}, headers={**self.origin, **accept}
@@ -285,7 +285,7 @@ class PublicReplyTests(unittest.TestCase):
         )
         return value
 
-    def test_live_and_legacy_recovery_use_the_same_projection(self):
+    def test_recovery_hides_internal_fields_like_a_live_reply(self):
         live = self.assert_public_turn(self.post_turn())
         session = self.store.get(self.token)
         stored = session.saved_reply
@@ -302,7 +302,7 @@ class PublicReplyTests(unittest.TestCase):
         self.assertIn("X-Search-Condition-Editor", response.headers)
         self.assertNotIn("condition_editor", response.json())
 
-    def test_recovered_legacy_warning_and_missing_catalog_identity(self):
+    def test_recovery_maps_rerank_timeout_and_hides_incomplete_identity(self):
         self.post_turn().raise_for_status()
         search = self.store.get(self.token).saved_reply.result["search"]
         search.pop("catalog_manifest_sha256")
@@ -2948,7 +2948,7 @@ class NativePublicBoundaryTests(unittest.TestCase):
         secret.chmod(0o600)
         settings = replace(
             SETTINGS,
-            native_public_origin=self.public_origin,
+            public_origin=self.public_origin,
             edge_secret_file=secret,
         )
         self.store, self.upstream = Sessions(), FakeUpstream()

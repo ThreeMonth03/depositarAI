@@ -26,12 +26,14 @@ repair](recovery.md#before-you-repair-something), with the lock on the refresh r
 - The node has no room for a second Pod of this part.
 
 Set `INCUMBENT_CHART` to the path of the chart that is installed. This is `deploy/k3s/chart` in a
-checkout of the commit that runs. Set `DEPLOYMENT` to the part, for example `web`:
+checkout of the commit that runs. Set `DEPLOYMENT` to the part, for example `web`, and `PART` to the
+same name. Only the listener has two names: `DEPLOYMENT=office-origin` and
+`PART=frontMachineListener`.
 
 ```bash
 nonce=$(date -u +%Y%m%dT%H%M%S%NZ)
 helm upgrade "$HELM_RELEASE" "$INCUMBENT_CHART" --namespace "$SITE_NAMESPACE" \
-  --reuse-values --set-string "restartNonce.$DEPLOYMENT=$nonce" \
+  --reuse-values --set-string "restartNonce.$PART=$nonce" \
   --atomic --wait --timeout 5m --history-max 10 &&
   kubectl --namespace "$SITE_NAMESPACE" rollout status "deployment/$DEPLOYMENT" --timeout=5m
 ```
@@ -123,9 +125,8 @@ a certificate had ended, Helm knows only the revisions since then.
     - Its `depositarai-catalog-slot` isn't `ACTIVE_SLOT`, or the last command prints no slot.
     - The API container in that revision has another image than `GOOD_API_IMAGE`.
     - The models, the index or the volumes of Redis don't fit that revision any more.
-    - Its values have no `operator`, and the command in [Say who runs the
-      site](release.md#once-say-who-runs-the-site) doesn't find the old entry. Put the entry back
-      first.
+    - Its values have no `operator` and the [deletion contact](recovery.md#check-the-deletion-contact)
+      is missing. Put the entry back first.
 
     Then release the older commit, or [repair the
     refresh](recovery.md#finish-an-interrupted-refresh) first.

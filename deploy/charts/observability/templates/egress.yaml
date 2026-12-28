@@ -125,7 +125,7 @@ spec:
       ports:
         - {port: {{ $port }}, protocol: TCP}
 {{- end }}
-{{- if include "observability.scrapeWithdrawals" . }}
+{{- if include "observability.scrapeSearchApi" . }}
     - to:
         {{- include "observability.productPeer" (dict "root" $
             "component" "conversation-api") | nindent 8 }}

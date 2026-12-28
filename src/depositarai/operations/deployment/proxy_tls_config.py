@@ -24,7 +24,7 @@ LOOPBACK = "127.0.0.1"
 DNS_LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\Z")
 FINGERPRINT = re.compile(r"[0-9a-f]{64}\Z")
 ORIGIN_SETTINGS = b"# origin settings "
-# The native BFF accepts 32 concurrent connections. The HTTP entry waits
+# The website server accepts 32 concurrent connections. The HTTP entry waits
 # up to 130 seconds for an upstream response.
 GATEWAY_CONNECTIONS = 32
 GATEWAY_READ_SECONDS = 130
@@ -273,7 +273,7 @@ def origin_script():
 
 def render_origin(
     public_origin: str,
-    vm_address: str,
+    front_machine_address: str,
     fingerprints: list[str],
     entry_address: str,
     entry_port: int,
@@ -283,7 +283,8 @@ def render_origin(
     client_fingerprints(fingerprints)
     settings = {
         "public_origin": public_origin,
-        "vm_address": vm_address,
+        # Keep the source address under the key read from installed settings.
+        "vm_address": front_machine_address,
         "fingerprints": fingerprints,
         "entry_address": entry_address,
         "entry_port": entry_port,
@@ -300,7 +301,7 @@ def render_origin(
             "$origin_client_address",
             str(PORT),
             ConnectionBudget(peer=None, total=48, upstream_read=135),
-            VM_SOURCE=ipv4(vm_address) + "/32",
+            VM_SOURCE=ipv4(front_machine_address) + "/32",
             APPROVED_FINGERPRINTS="\n        ".join(
                 f'"{value}" 1;' for value in fingerprints
             ),
@@ -312,6 +313,7 @@ def render_origin(
 def _origin_upstream(address: str, port: int, resolver: str | None):
     if resolver is None:
         return f"proxy_pass http://{ipv4(address)}:{port};"
+    # The listener uses $office_edge for the public-edge Service address.
     return f"""resolver {ipv4(resolver)} valid=10s ipv6=off;
             resolver_timeout 3s;
             set $office_edge {dns_name(address)}:{port};

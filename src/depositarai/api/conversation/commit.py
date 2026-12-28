@@ -46,11 +46,16 @@ class PlannedSearch:
     To replace the visitor's words, return a new TurnRequest before
     ReadMessage. To change just the planned topic, replace the topic in
     PlannerDecision.plan before ApplyPlan. To look for more words, such as
-    synonyms, set added_words. The topic and the plan stay as they are. The
-    saved words are replaced, never appended again, on a restore or repeat.
+    synonyms, read state.topic and set added_words. Skip empty topics and
+    references if you want to leave dataset IDs alone. Search ignores these
+    words for browsing and count selections. PlainSearch takes another path.
 
-    :raises ValueError: if the topic and added_words together have more than
-        512 characters.
+    Extra words enter the ranking query and can appear under "Also looked
+    for". On edits, nonempty words replace saved ones. An empty string can
+    leave the saved words in use.
+
+    The topic, one space and added_words must fit in 512 characters.
+    If replace raises ValueError, return the original value.
     """
 
     plan: TurnPlan

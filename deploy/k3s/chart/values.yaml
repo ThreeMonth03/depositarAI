@@ -167,7 +167,7 @@ entry:
     # without colons. During a change, list the old and new ones together.
     clientFingerprints: []
     tls: ""  # For a test or an open port, name the listener's TLS Secret.
-    settings: ""  # Set by release. The listener's ConfigMap.
+    settings: ""  # Set by release. The office-origin-settings ConfigMap.
 
 # Only for a listener. Give the limits you want to change. The others
 # keep the defaults, which install --check shows.
@@ -190,6 +190,7 @@ entryPolicy: {}
 
 # For a listener, set frontMachineListener to the full name and digest
 # of the public-edge image. This keeps it on that version across releases.
+# Check the listener digest yourself. Release verifies the images it supplies.
 # Set by release. conversation-api, filtered-embedding, opensearch-search,
 # Set by release. public-edge, reranker, resource-extractor, scope-model,
 # Set by release. session-redis, web, web-nginx
@@ -208,6 +209,7 @@ inputs:
   catalogSettings: ""  # Set by install.
   catalogDictionary: ""  # Set by install.
   catalogTLS: ""  # Set by install.
+  # Ties the catalog and index to the account in queryCredentials.
   queryBinding: ""  # Set by install.
   queryCredentials: ""  # Set by install.
   withdrawals: ""  # Set by install.
@@ -216,6 +218,7 @@ inputs:
   gatewayTLS: ""  # Set by install.
   entryCredentials: ""  # Set by install.
   entryTLS: ""  # Set by install.
+  # Normal or tightened quotas. Without the open key the entry closes.
   entryMode: ""  # Set by install.
   agents: ""  # Set by install.
   serviceKeys: {}  # Set by install. Copies of the keys named by keySecret.
@@ -224,6 +227,7 @@ inputs:
   # Only the public entry needs entrySettings.
   sessionsSettings: ""  # Set by release with a listener.
   gatewaySettings: ""  # Set by release with a listener.
+  # Settings for the entry, including its limits on searches.
   entrySettings: ""  # Set by release with a listener.
 
 # Install keeps the first day's catalog unless you turn on the refresh.
@@ -249,18 +253,19 @@ refresh:
   slot: ""  # Set by release. The copy that answers searches.
   firstSlot: ""  # Set by release. The first copy, first or seed.
 
-# To let monitoring check when the site last looked for withdrawn
-# datasets, turn on scrapeWithdrawals there and give both names here.
-withdrawals:
-  metricsNamespace: ""  # The Kubernetes namespace of the monitoring.
-  metricsRelease: ""  # Its Helm release name.
+# With these names the monitoring may read all numbers of the search
+# API: the last check for withdrawn datasets, the calls to the models
+# and their replies. Its alarms about them need scrapeSearchApi there.
+monitoringAccess:
+  namespace: ""  # The Kubernetes namespace of the monitoring.
+  release: ""  # Its Helm release name.
 
-# Set to false if no monitoring collects logs. The privacy page then says
-# so, even while one collects them. So set it to true before monitoring
-# gets the first log of a visitor. To stop collection, change collectLogs
-# in the monitoring chart. To keep questions for fewer days, change
-# questionLogs.retentionDays there.
-monitoringKeepsLogs: true  # Changes only the privacy page.
+# What the privacy page says about the logs. This changes only the page.
+# With false it says that no monitoring keeps logs, even while one does.
+# So set it to true before the monitoring gets the first log of a visitor.
+# In the monitoring chart, collectLogs stops the collection itself, and
+# questionLogs.retentionDays says for how long questions stay.
+monitoringKeepsLogs: true
 
 # Set to true once you have tested daily deletion of old logs.
 # A public entry or full questions in logs require this confirmation.
@@ -277,9 +282,10 @@ rawQuestionEvents: false
 countryCollector:
   namespace: ""  # The Kubernetes namespace of the monitoring.
   release: ""  # Its Helm release name.
+  # Entry settings with the address of the country collector.
   entrySettings: ""  # Set by release with a listener.
 
-# Shared conversations contain visitor data. How long they last is fixed.
+# A shared link opens a copy for seven days, even after the session ends.
 # See docs/guide/operations/visitor-data.md#let-visitors-share-a-search.
 sharedSearches:
   enabled: false  # Set to true after preparing the folder and timer.
@@ -323,15 +329,17 @@ aiConcurrency:
   answer_ollama_parallel: 1  # Up to two at once in the local answer Ollama.
 
 # To restart a running Deployment, give its name a new string, for
-# example {web: restart-1}. Use office-origin for the listener here.
-# Leave empty for no restart.
+# example {web: restart-1}. Use frontMachineListener for the listener,
+# as in images. Leave empty for no restart.
 restartNonce: {}
 
 # What the commands fill in
 # A first installation starts only the index and the embedding model.
 onlyIndex: false  # Set by install.
+# Install sets this after preparing the volumes, Secrets and files.
 prepared: false  # Set by install.
-# A new site uses the chart name. An existing site keeps its Pod labels.
+# The application label that selects Pods. A new site uses the chart name.
+# Keep depositarai-shadow where existing Services select that label.
 nameOverride: ""  # Set by install.
 # The API and the website report the commit of the release.
 sourceRevision: development  # Set by release.
