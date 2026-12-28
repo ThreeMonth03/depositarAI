@@ -4305,6 +4305,8 @@ class WebsiteFixtureTests(unittest.IsolatedAsyncioTestCase):
             ("農曆新年資料集", "", "農曆新年"),
             ("澎湖的古蹟", "", "澎湖古蹟"),
             ("找 2018 年的潮位觀測", "", "潮位觀測"),
+            ("雪" * 512, "", "雪" * 256),
+            ("x" * 512, "", "x" * 256),
             ("只要 CSV", "氣候", None),
         ):
             with self.subTest(query=query, topic=topic):
