@@ -11,10 +11,7 @@ import { manualRetryUntil, newTurnAttempt } from "../api/turn";
 import type { SearchMessage } from "./messages";
 import { questionForSearch } from "./question-texts";
 import { resultLimit } from "./result-limits";
-import {
-  questionForSearch as originalQuestion,
-  searchNeedsHelp,
-} from "./turn-views";
+import { originalQuestion, searchNeedsHelp } from "./turn-views";
 import type { PendingQuery } from "./verification";
 
 type RetryQuery = {

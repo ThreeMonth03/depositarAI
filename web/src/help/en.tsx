@@ -7,7 +7,7 @@ import {
   Value,
 } from "../page-parts";
 import type { HelpFacts } from "./facts";
-import { address, choiceTexts, wholeUnits } from "./facts";
+import { address, choiceTexts, largestUnit } from "./facts";
 
 export const labels = { find: "Find data", catalog: "Full catalog" };
 
@@ -220,7 +220,7 @@ export const searchLimits = (allowance: HelpFacts["allowance"]) => ({
 
 /** "every hour" for one hour, and "every 2 hours" for two. */
 function period(seconds: number) {
-  const { amount, unit } = wholeUnits(seconds);
+  const { amount, unit } = largestUnit(seconds);
   return amount === 1 ? unit : inUnit("en", amount, unit);
 }
 

@@ -310,7 +310,7 @@ export function followUpPlaceholder(
 /** A filter button supplies a label, not a question. A reloaded search
  * has only its saved state, so the caller can use the applied filters.
  */
-export function questionForSearch(
+export function originalQuestion(
   messages: SearchMessage[],
   { text, edit }: Pick<NewAttempt, "text" | "edit">,
 ) {

@@ -75,7 +75,7 @@ export const choiceTexts = {
 };
 
 /** Split a period into its largest whole unit, such as 7200 into 2 hours. */
-export function wholeUnits(seconds: number) {
+export function largestUnit(seconds: number) {
   for (const [unit, size] of [
     ["hour", 3600],
     ["minute", 60],
