@@ -6,6 +6,7 @@ from pydantic import Field
 
 from depositarai.api.conversation.context import TurnContext
 from depositarai.api.retrieval.schemas import RetrievalRequest
+from depositarai.api.shared.backend_contract import BackendFailure
 from depositarai.catalog.query import MAX_QUERY_CHARS
 from depositarai.extension import Form, Item, List, Tool, ToolError
 
@@ -31,7 +32,7 @@ class CatalogSearch(Tool):
             request_deadline=turn.deadline,
         )
         if found["status"] != "ok":
-            raise ToolError("the search doesn't work at the moment")
+            raise BackendFailure("the search doesn't work at the moment")
         cards = found["cards"][: found["relevant_count"]]
         return shown(
             (card["title"], card["snippet"], card["url"]) for card in cards

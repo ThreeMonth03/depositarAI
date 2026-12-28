@@ -6,7 +6,7 @@ import logging
 import threading
 from pathlib import Path
 from typing import ClassVar
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 from pydantic import BaseModel, field_serializer, field_validator
@@ -21,7 +21,9 @@ from depositarai.api.conversation.engine import ConversationEngine
 from depositarai.api.conversation.scope import SCOPE_TIMEOUT_S
 from depositarai.api.conversation.wire.agent_settings import checked_settings
 from depositarai.api.conversation.wire.types import TurnRequest
+from depositarai.api.retrieval.engine import RetrievalEngine
 from depositarai.api.shared.admission import SEARCH_WAIT_SECONDS
+from depositarai.api.shared.backend_contract import BackendFailure
 from depositarai.api.shared.config import Settings
 from depositarai.extension import Agent, Form, Item, List, Table, Text, Tool
 from depositarai.extension import ToolError as KnownError
@@ -669,18 +671,44 @@ def test_the_search_in_force_adds_nothing_to_an_answer():
 
 
 @pytest.mark.parametrize(
-    "status, reason",
+    "status, error, reason",
     [
-        ("unavailable", "the search doesn't work at the moment"),
-        ("ok", "the catalog has nothing on this subject"),
+        (
+            "unavailable",
+            BackendFailure,
+            "the search doesn't work at the moment",
+        ),
+        ("ok", KnownError, "the catalog has nothing on this subject"),
     ],
 )
-def test_the_agent_distinguishes_failure_from_no_matches(status, reason):
+def test_the_agent_distinguishes_failure_from_no_matches(
+    status, error, reason
+):
     found = {"status": status, "cards": [], "relevant_count": 0}
     turn = Mock(retrieval=Mock(search=AsyncMock(return_value=found)))
-    with pytest.raises(KnownError, match=reason):
+    with pytest.raises(error, match=reason):
         query = CatalogSearch.Input(query="ponds")
         asyncio.run(CatalogSearch().search(query, turn))
+
+
+@pytest.mark.parametrize(
+    ("status", "calls", "failures"),
+    [
+        ("unavailable", 2, ["failed", "failed", "withdrawn"]),
+        ("ok", 3, ["no_result"] * 3),
+    ],
+)
+def test_catalog_search_withdrawal_in_a_batch(status, calls, failures):
+    uses = [
+        {"tool": "catalog_search", "input": {"query": query}}
+        for query in ("ponds", "rivers", "lakes")
+    ]
+    site = Site({"uses": uses}, DONE)
+    found = {"status": status, "cards": [], "relevant_count": 0}
+    with patch.object(RetrievalEngine, "search", return_value=found) as search:
+        assert site.ask().answer
+    assert search.call_count == calls
+    assert [step["failure"] for step in site.last_steps()] == failures
 
 
 def test_catalog_search_checks_its_input_before_searching():
