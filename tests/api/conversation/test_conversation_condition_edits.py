@@ -644,6 +644,17 @@ class ConditionEditHTTPTests(unittest.TestCase):
                 },
             },
         )
+        month = {"start": "2024-02", "end": "2024-02"}
+        years = {"group": "time", "start_year": 2024, "end_year": 2024}
+        cases += tuple(
+            {"op": "update", "value": {**years, "period": period}}
+            for period in (
+                {**month, "end": "2025-02"},
+                {**month, "end": None},
+                {**month, "start": "2024-13"},
+                {**month, "role": "published"},
+            )
+        )
         for edit in cases:
             with self.subTest(edit=edit):
                 self.assertEqual(422, self.edit(edit).status_code)

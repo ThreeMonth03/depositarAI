@@ -1145,6 +1145,23 @@ class WebHTTPTests(unittest.TestCase):
             [IDS[1]], self.upstream.calls[-1]["previous_dataset_ids"]
         )
 
+    def test_an_edited_period_keeps_its_month_and_day(self):
+        self.use_conversation_engine()
+        self.turn(query="找氣候資料")
+        period = {"start": "2024-02", "end": "2025-03-15"}
+        years = {"group": "time", "start_year": 2024, "end_year": 2025}
+        added = self.edit({"op": "add", "value": {**years, "period": period}})
+        self.assertEqual(200, added.status_code, added.text)
+        self.assertEqual(period, added.json()["result"]["state"]["time"])
+        chip = added.json()["condition_editor"]["ids"]["time"]
+        widened = self.edit(
+            {"op": "update", "id": chip, "value": years}, version=2
+        )
+        self.assertEqual(
+            {"start": "2024-01-01", "end": "2025-12-31"},
+            widened.json()["result"]["state"]["time"],
+        )
+
     def test_restore_twice_and_forward(self):
         self.use_conversation_engine()
         first = self.turn(query="找氣候資料").json()

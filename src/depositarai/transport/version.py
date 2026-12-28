@@ -88,7 +88,8 @@ CHANGES = (
     "A catalog filter can offer alternatives beyond the returned cards. "
     "Cards can describe their relation to a town. "
     "A summary request can carry the applied administrative area.",
-    "A count can offer its selection for a catalog search.",
+    "A count can offer its selection for a catalog search. "
+    "A time edit can keep the months and days of its bounds.",
 )
 CONVERSATION_CONTRACT_VERSION = 4 + len(CHANGES)
 # Remove after 2027-03-31: a site can go back to these versions, or update

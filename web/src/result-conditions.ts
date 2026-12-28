@@ -83,6 +83,23 @@ export function wholeUnits(
   return [start, end];
 }
 
+/** Send whole years as years, and any other bounds as they are. */
+export function timeEdit(start: string, end: string) {
+  const [first, last] = wholeUnits(
+    start ? boundaryDay(start, false) : null,
+    end ? boundaryDay(end, true) : null,
+  );
+  const year = (bound: string | null) =>
+    bound ? Number(bound.slice(0, 4)) : null;
+  const exact = [first, last].some((bound) => bound && bound.length > 4);
+  return {
+    group: "time" as const,
+    start_year: year(first),
+    end_year: year(last),
+    ...(exact && { period: { start: first, end: last } }),
+  };
+}
+
 function timeLabel(time: NonNullable<SearchState["time"]>) {
   const m = getMessages();
   const [start, end] = wholeUnits(time.start, time.end);

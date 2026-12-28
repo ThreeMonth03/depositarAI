@@ -14,7 +14,12 @@ import type { LocalizedText } from "./locale";
 import { localize, useMessages } from "./locale";
 import type { Messages } from "./locale-zh-tw";
 import MapSearch from "./map-search";
-import { valueLabel } from "./result-conditions";
+import {
+  boundaryDay,
+  timeEdit,
+  valueLabel,
+  wholeUnits,
+} from "./result-conditions";
 import { RetryCountdown, useRetryCountdown } from "./search-progress";
 
 // A list shows this many values of one line without scrolling. Only a longer
@@ -270,21 +275,30 @@ function YearEditor({ state, tools, initial, props }: PickerProps) {
     { length: tools.max_year - tools.min_year + 1 },
     (_, index) => String(tools.max_year - index),
   );
-  const bound = (value: string | null | undefined) => {
-    const year = value?.slice(0, 4);
-    return initial.id && year && years.includes(year) ? year : "";
-  };
-  const [start, setStart] = useState(bound(state.time?.start));
-  const [end, setEnd] = useState(bound(state.time?.end));
+  const [first, last] = wholeUnits(
+    state.time?.start ?? null,
+    state.time?.end ?? null,
+  ).map((bound) =>
+    initial.id && bound && years.includes(bound.slice(0, 4)) ? bound : "",
+  );
+  const [start, setStart] = useState(first);
+  const [end, setEnd] = useState(last);
 
-  const valid = (start || end) && (!start || !end || start <= end);
-  const value: Draft = valid
-    ? {
-        group: "time",
-        start_year: start ? Number(start) : null,
-        end_year: end ? Number(end) : null,
-      }
-    : null;
+  const ordered = (from: string, to: string) =>
+    !from || !to || boundaryDay(from, false) <= boundaryDay(to, true);
+  const value: Draft =
+    (start || end) && ordered(start, end) ? timeEdit(start, end) : null;
+  // A month or a day that the question named stays beside its year.
+  const options = (current: string, possible: (bound: string) => boolean) =>
+    years
+      .flatMap((year) =>
+        current.startsWith(`${year}-`) ? [current, year] : [year],
+      )
+      .map((bound) => (
+        <option key={bound} value={bound} disabled={!possible(bound)}>
+          {bound.length > 4 ? m.calendarDate(bound) : bound}
+        </option>
+      ));
   return (
     <EditorForm {...props} value={value}>
       <div className="condition-fields">
@@ -296,11 +310,7 @@ function YearEditor({ state, tools, initial, props }: PickerProps) {
             onChange={(event) => setStart(event.target.value)}
           >
             <option value="">{m.anyStartYear}</option>
-            {years.map((year) => (
-              <option key={year} disabled={!!end && year > end}>
-                {year}
-              </option>
-            ))}
+            {options(first, (bound) => ordered(bound, end))}
           </select>
         </label>
         <label>
@@ -311,11 +321,7 @@ function YearEditor({ state, tools, initial, props }: PickerProps) {
             onChange={(event) => setEnd(event.target.value)}
           >
             <option value="">{m.anyEndYear}</option>
-            {years.map((year) => (
-              <option key={year} disabled={!!start && year < start}>
-                {year}
-              </option>
-            ))}
+            {options(last, (bound) => ordered(start, bound))}
           </select>
         </label>
       </div>
