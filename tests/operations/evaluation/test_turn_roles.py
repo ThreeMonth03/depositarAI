@@ -297,6 +297,27 @@ def test_replay_uses_only_a_complete_plan_at_the_limit(production, cut):
         assert result.get("error") is None
 
 
+@pytest.mark.parametrize(
+    "envelope", [{"visible_characters": 8193}, {"done": None}]
+)
+def test_production_retries_an_unconfirmed_plan(envelope):
+    raw = json.dumps(REPLIES[0])
+    planner = FakePlanner(("incomplete", raw), ("ok", raw))
+    original = planner.generate
+
+    def unconfirmed(*args, **kwargs):
+        return {**original(*args, **kwargs), **envelope}
+
+    planner.generate = unconfirmed
+    result = turn_roles.replay(
+        planner,
+        turn_roles.RecordedTurn(query=TURNS[0]["query"]),
+        production=True,
+    )
+    assert len(planner.requests) == 2
+    assert result["state"]["topic"] == "水獺"
+
+
 @pytest.mark.parametrize("production", [False, True])
 def test_replay_offers_counts_with_and_without_a_search(production):
     planner = FakePlanner(
