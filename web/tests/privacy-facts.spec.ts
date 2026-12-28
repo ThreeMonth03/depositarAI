@@ -3,6 +3,7 @@ import { expect, test } from "@playwright/test";
 
 import type { TracePolicy } from "../src/api/endpoints";
 import { periodOfDays } from "../src/privacy/facts";
+import { pauseClock } from "./access-fixture";
 import {
   promisedWords,
   wordsOfWork,
@@ -426,41 +427,206 @@ for (const locale of locales) {
     ).not.toContainText(/no IP address|不包含帳號或 IP/);
   });
 
-  test(`the page states the limits and exclusions of the entry in ${locale}`, async ({
+  const expired = locale === "en" ? "the search has ended" : "搜尋到期時";
+  const request = locale === "en" ? "request IDs" : "請求編號";
+  const storage =
+    locale === "en"
+      ? {
+          memory:
+            "the website keeps it in memory until it expires " +
+            "or the website restarts.",
+          redis: "Your search is in a private database, called Redis.",
+          cache:
+            "The search API also keeps translations and scores " +
+            "in memory for a while.",
+        }
+      : {
+          memory:
+            "網站會將這次搜尋暫存在記憶體中，直到搜尋到期或網站重新啟動。",
+          redis: "你的搜尋暫存在不對外開放的 Redis 資料庫中。",
+          cache: "搜尋 API 也會在記憶體中暫存譯文和評分。",
+        };
+
+  test(`the usual privacy promises and tables in ${locale}`, async ({
     page,
   }) => {
-    const words =
-      locale === "en"
-        ? {
-            "check-only-in-memory": "never written to disk",
-            "counters-without-address":
-              "first 24 bits for IPv4, and the first 48 bits for IPv6",
-            "blocks-only-in-memory": "held only in memory",
-            "country-totals-only": "then discards the address",
-            "last-log-file": "until the container is replaced or removed",
-          }
-        : {
-            "check-only-in-memory": "不會寫入磁碟",
-            "counters-without-address": "IPv4 取前 24 位元，IPv6 取前 48 位元",
-            "blocks-only-in-memory": "只存放在記憶體",
-            "country-totals-only": "隨即丟棄 IP 位址",
-            "last-log-file": "最後一個檔案會留到容器被替換或移除為止",
-          };
     await openPage(page, {}, locale);
-    for (const [name, text] of Object.entries(words))
-      await expect
-        .soft(page.locator(`[data-promise="${name}"]`))
-        .toContainText(text);
-    for (const [name, amount] of Object.entries({
-      checkMinutes: 30,
-      sourceKeyHours: 24,
-      abuseCountMinutes: 3,
-      abuseSampleMinutes: 2,
-      logFileHours: 24,
-    }))
-      await expect(
-        page.locator(`[data-value="limits.${name}"]`).first(),
-      ).toContainText(String(amount));
+    await test.step("Entry limits and exclusions", async () => {
+      const words =
+        locale === "en"
+          ? {
+              "check-only-in-memory": "never written to disk",
+              "counters-without-address":
+                "first 24 bits for IPv4, and the first 48 bits for IPv6",
+              "blocks-only-in-memory": "held only in memory",
+              "country-totals-only": "then discards the address",
+              "last-log-file": "until the container is replaced or removed",
+            }
+          : {
+              "check-only-in-memory": "不會寫入磁碟",
+              "counters-without-address":
+                "IPv4 取前 24 位元，IPv6 取前 48 位元",
+              "blocks-only-in-memory": "只存放在記憶體",
+              "country-totals-only": "隨即丟棄 IP 位址",
+              "last-log-file": "最後一個檔案會留到容器被替換或移除為止",
+            };
+      for (const [name, text] of Object.entries(words))
+        await expect
+          .soft(page.locator(`[data-promise="${name}"]`))
+          .toContainText(text);
+      for (const [name, amount] of Object.entries({
+        checkMinutes: 30,
+        sourceKeyHours: 24,
+        abuseCountMinutes: 3,
+        abuseSampleMinutes: 2,
+        logFileHours: 24,
+      }))
+        await expect(
+          page.locator(`[data-value="limits.${name}"]`).first(),
+        ).toContainText(String(amount));
+    });
+
+    await test.step("Search records and shared searches", async () => {
+      const events = await cells(page, "search-events");
+      const contents =
+        locale === "en"
+          ? [
+              "the masked question and the filters",
+              "how many of its sentences",
+              "your earlier choice",
+            ]
+          : [
+              "遮蔽後的提問和套用的條件",
+              "保留、改用目錄資訊和刪去的句數",
+              "原本的選項",
+            ];
+      expect(events).toHaveLength(contents.length);
+      for (const [index, text] of contents.entries())
+        expect(events[index][1]).toContain(text);
+      const details =
+        locale === "en"
+          ? {
+              sessions: [
+                "at most five",
+                "New search",
+                "deleting a shared record",
+              ],
+              "test-records": [
+                "Your results are the same",
+                "only to the next search",
+                "up to 100",
+              ],
+              "access-logs": [
+                "the ID that the request had " + "in another service",
+              ],
+              "country-counts": ["can’t tell how many visitors"],
+              "source-logs": ["separate machine", "replaced by size"],
+            }
+          : {
+              sessions: ["最多五次", "新搜尋", "刪除自願提供的紀錄"],
+              "test-records": [
+                "搜尋結果都相同",
+                "只適用於接下來的一次搜尋",
+                "100",
+              ],
+              "access-logs": ["請求轉送到其他服務時的編號"],
+              "country-counts": ["無法用來推算訪客人數"],
+              "source-logs": ["另外的主機", "依大小更換"],
+            };
+      for (const [id, texts] of Object.entries(details))
+        for (const text of texts)
+          await expect
+            .soft(page.locator(`section[aria-labelledby="${id}"]`))
+            .toContainText(text);
+    });
+
+    await test.step("Readers of each copy", async () => {
+      const rows = await cells(page, "all-data");
+      const readers =
+        locale === "en"
+          ? [
+              "People who maintain the site and its servers",
+              "You, and maintainers with access to the storage of the server",
+              "Whoever has the link",
+              "Maintainers with permission",
+              "You, and maintainers who manage the server",
+              "Maintainers with access to the counters",
+              "Maintainers and designated incident responders",
+              "Maintainers and designated incident responders",
+              "Maintainers with access to the monitoring",
+              "Maintainers with access to the monitoring",
+            ]
+          : [
+              "網站維護者和系統管理人員",
+              "你自己，以及可以存取伺服器儲存空間的維護者",
+              "取得連結的人",
+              "獲准的維護者",
+              "你自己，以及管理伺服器的維護者",
+              "可以存取次數資料的維護者",
+              "維護者和指定的事件處理人員",
+              "維護者和指定的事件處理人員",
+              "可以使用監控系統的維護者",
+              "可以使用監控系統的維護者",
+            ];
+      expect(rows.map((row) => row[2])).toEqual(readers);
+    });
+
+    await test.step("Browser storage and the resend limit", async () => {
+      const browser = await cells(page, "cookies");
+      const expiry =
+        locale === "en"
+          ? [
+              "30 minutes",
+              "24 hours",
+              "1 minute at most",
+              "24 hours at most",
+              "Until you clear it",
+              "Until you close the tab. The tab deletes the details of the " +
+                "request when it shows the complete reply, " +
+                "when you start a new " +
+                "search, when you give up loading, or when the search has " +
+                "ended. It deletes the key and the time once you are back " +
+                "and the search has loaded.",
+              "Until you return to the search page or close the tab",
+              "Valid for 2 minutes. Removed when it is used, " +
+                "or when the next one is made.",
+            ]
+          : [
+              "30 分鐘",
+              "24 小時",
+              "最長 1 分鐘",
+              "最長 24 小時",
+              "到你清除為止",
+              "到你關閉分頁為止。顯示完整的回覆、你開始新搜尋、你放棄載入，或搜尋到期時，" +
+                "分頁會刪除請求的資料。你回到搜尋頁並載入搜尋後，也會刪除憑證和到期時間。",
+              "返回搜尋頁時清除，或到你關閉分頁為止",
+              "有效 2 分鐘，在使用後或下次建立標記時移除",
+            ];
+      expect(browser.map((row) => row[2])).toEqual(expiry);
+      expect(browser[5].join(" ")).toContain(
+        locale === "en" ? "or switch away from it" : "切換到其他畫面",
+      );
+      expect(browser[5].join(" ")).toContain(request);
+      expect(browser[5].join(" ")).toContain(
+        locale === "en" ? "result limit" : "結果筆數上限",
+      );
+      expect(browser[5].join(" ")).toContain(expired);
+    });
+
+    await test.step("the default search storage", async () => {
+      const details = page.locator(
+        'section[aria-labelledby="sessions"] details',
+      );
+      await expect(details).toContainText(storage.memory);
+      await expect(details).toContainText(storage.cache);
+    });
+
+    await test.step("Exact wording of the promises", async () => {
+      for (const [name, words] of Object.entries(promisedWords[locale]))
+        await expect
+          .soft(page.locator(`[data-promise="${name}"]`))
+          .toHaveText(words);
+    });
   });
 
   test(`unknown settings do not promise protection in ${locale}`, async ({
@@ -482,190 +648,6 @@ for (const locale of locales) {
     await expect(
       page.locator('[data-promise="delete-without-address"]'),
     ).toContainText(locale === "en" ? "record ID" : "紀錄編號");
-  });
-
-  test(`search records and shared searches have different contents in ${locale}`, async ({
-    page,
-  }) => {
-    await openPage(page, {}, locale);
-    const events = await cells(page, "search-events");
-    const contents =
-      locale === "en"
-        ? [
-            "the masked question and the filters",
-            "how many of its sentences",
-            "your earlier choice",
-          ]
-        : [
-            "遮蔽後的提問和套用的條件",
-            "保留、改用目錄資訊和刪去的句數",
-            "原本的選項",
-          ];
-    expect(events).toHaveLength(contents.length);
-    for (const [index, text] of contents.entries())
-      expect(events[index][1]).toContain(text);
-    const details =
-      locale === "en"
-        ? {
-            sessions: [
-              "at most five",
-              "New search",
-              "deleting a shared record",
-            ],
-            "test-records": [
-              "Your results are the same",
-              "only to the next search",
-              "up to 100",
-            ],
-            "access-logs": ["the ID that the request had in another service"],
-            "country-counts": ["can’t tell how many visitors"],
-            "source-logs": ["separate machine", "replaced by size"],
-          }
-        : {
-            sessions: ["最多五次", "新搜尋", "刪除自願提供的紀錄"],
-            "test-records": [
-              "搜尋結果都相同",
-              "只適用於接下來的一次搜尋",
-              "100",
-            ],
-            "access-logs": ["請求轉送到其他服務時的編號"],
-            "country-counts": ["無法用來推算訪客人數"],
-            "source-logs": ["另外的主機", "依大小更換"],
-          };
-    for (const [id, texts] of Object.entries(details))
-      for (const text of texts)
-        await expect
-          .soft(page.locator(`section[aria-labelledby="${id}"]`))
-          .toContainText(text);
-  });
-
-  test(`the table names who can read each copy in ${locale}`, async ({
-    page,
-  }) => {
-    await openPage(page, {}, locale);
-    const rows = await cells(page, "all-data");
-    const readers =
-      locale === "en"
-        ? [
-            "People who maintain the site and its servers",
-            "You, and maintainers with access to the storage of the server",
-            "Whoever has the link",
-            "Maintainers with permission",
-            "You, and maintainers who manage the server",
-            "Maintainers with access to the counters",
-            "Maintainers and designated incident responders",
-            "Maintainers and designated incident responders",
-            "Maintainers with access to the monitoring",
-            "Maintainers with access to the monitoring",
-          ]
-        : [
-            "網站維護者和系統管理人員",
-            "你自己，以及可以存取伺服器儲存空間的維護者",
-            "取得連結的人",
-            "獲准的維護者",
-            "你自己，以及管理伺服器的維護者",
-            "可以存取次數資料的維護者",
-            "維護者和指定的事件處理人員",
-            "維護者和指定的事件處理人員",
-            "可以使用監控系統的維護者",
-            "可以使用監控系統的維護者",
-          ];
-    expect(rows.map((row) => row[2])).toEqual(readers);
-  });
-
-  test(`browser storage and the resend limit are disclosed in ${locale}`, async ({
-    page,
-  }) => {
-    await openPage(page, {}, locale);
-    const browser = await cells(page, "cookies");
-    const expiry =
-      locale === "en"
-        ? [
-            "30 minutes",
-            "24 hours",
-            "1 minute at most",
-            "24 hours at most",
-            "Until you clear it",
-            "Until you close the tab. The tab deletes the details of the " +
-              "request when it shows the complete reply, when you start a new " +
-              "search, when you give up loading, or when the search has " +
-              "ended. It deletes the key and the time once you are back " +
-              "and the search has loaded.",
-            "Until you return to the search page or close the tab",
-            "Valid for 2 minutes. Removed when it is used, or when the next one is made.",
-          ]
-        : [
-            "30 分鐘",
-            "24 小時",
-            "最長 1 分鐘",
-            "最長 24 小時",
-            "到你清除為止",
-            "到你關閉分頁為止。顯示完整的回覆、你開始新搜尋、你放棄載入，或搜尋到期時，" +
-              "分頁會刪除請求的資料。你回到搜尋頁並載入搜尋後，也會刪除憑證和到期時間。",
-            "返回搜尋頁時清除，或到你關閉分頁為止",
-            "有效 2 分鐘，在使用後或下次建立標記時移除",
-          ];
-    expect(browser.map((row) => row[2])).toEqual(expiry);
-    expect(browser[5].join(" ")).toContain(
-      locale === "en" ? "or switch away from it" : "切換到其他畫面",
-    );
-    const expired = locale === "en" ? "the search has ended" : "搜尋到期時";
-    const request = locale === "en" ? "request IDs" : "請求編號";
-    expect(browser[5].join(" ")).toContain(request);
-    expect(browser[5].join(" ")).toContain(
-      locale === "en" ? "result limit" : "結果筆數上限",
-    );
-    expect(browser[5].join(" ")).toContain(expired);
-    await openPage(page, withoutEntry, locale);
-    await expect(
-      page.locator('[data-promise="kept-in-the-browser"]'),
-    ).toContainText(expired);
-    await expect(
-      page.locator('[data-promise="kept-in-the-browser"]'),
-    ).toContainText(request);
-    await expect(
-      page.locator('[data-promise="kept-in-the-browser"]'),
-    ).toContainText(
-      locale === "en"
-        ? "When you leave or reload the search page"
-        : "你離開、重新整理搜尋頁，或切換到其他畫面時",
-    );
-  });
-
-  test(`only ordinary searches use Redis in ${locale}`, async ({ page }) => {
-    const details = page.locator('section[aria-labelledby="sessions"] details');
-    const words =
-      locale === "en"
-        ? {
-            memory:
-              "the website keeps it in memory until it expires or the website restarts.",
-            redis: "Your search is in a private database, called Redis.",
-            cache:
-              "The search API also keeps translations and scores in memory for a while.",
-          }
-        : {
-            memory:
-              "網站會將這次搜尋暫存在記憶體中，直到搜尋到期或網站重新啟動。",
-            redis: "你的搜尋暫存在不對外開放的 Redis 資料庫中。",
-            cache: "搜尋 API 也會在記憶體中暫存譯文和評分。",
-          };
-    await openPage(page, {}, locale);
-    await expect(details).toContainText(words.memory);
-    await expect(details).toContainText(words.cache);
-    await openPage(page, withoutSharing, locale);
-    await expect(details).toContainText(words.redis);
-    await expect(details).not.toContainText(words.memory);
-    await expect(details).toContainText(words.cache);
-  });
-
-  test(`the most important promises keep their words in ${locale}`, async ({
-    page,
-  }) => {
-    await openPage(page, {}, locale);
-    for (const [name, words] of Object.entries(promisedWords[locale]))
-      await expect
-        .soft(page.locator(`[data-promise="${name}"]`))
-        .toHaveText(words);
   });
 
   test(`a service outside is named with what it gets in ${locale}`, async ({
@@ -751,6 +733,14 @@ for (const locale of locales) {
     page,
   }) => {
     await openPage(page, withoutSharing, locale);
+    await test.step("only ordinary searches use Redis", async () => {
+      const details = page.locator(
+        'section[aria-labelledby="sessions"] details',
+      );
+      await expect(details).toContainText(storage.redis);
+      await expect(details).not.toContainText(storage.memory);
+      await expect(details).toContainText(storage.cache);
+    });
     const texts = [
       await page.locator("main").innerText(),
       ...(await page.locator("details").allTextContents()),
@@ -827,6 +817,22 @@ for (const locale of locales) {
   }) => {
     const period = page.locator('[data-value="days.access"]');
     await openPage(page, withoutEntry, locale);
+    await test.step("browser storage without a public entry", async () => {
+      await expect(
+        page.locator('[data-promise="kept-in-the-browser"]'),
+      ).toContainText(expired);
+      await expect(
+        page.locator('[data-promise="kept-in-the-browser"]'),
+      ).toContainText(request);
+      await expect(
+        page.locator('[data-promise="kept-in-the-browser"]'),
+      ).toContainText(
+        locale === "en"
+          ? "When you leave or reload the search page"
+          : "你離開、重新整理搜尋頁，或切換到其他畫面時",
+      );
+    });
+
     await expect(period).toHaveCount(0);
     const { row, words } = {
       en: { row: "Connection logs", words: "see Log files of the services" },

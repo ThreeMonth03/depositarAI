@@ -36,9 +36,34 @@ const restart = (page: Page) =>
 
 const input = (page: Page) => page.getByRole("textbox", { name: "搜尋或追問" });
 
-async function openAndSubmit(page: Page) {
+async function openAndSubmit(page: Page, waits?: number[]) {
   await page.goto("/");
+  if (waits) {
+    await page.exposeFunction("recordWait", (ms: number) => waits.push(ms));
+    await page.evaluate(() => {
+      const original = window.setTimeout;
+      const record = (
+        window as unknown as {
+          recordWait: (ms: number) => Promise<void>;
+        }
+      ).recordWait;
+      Object.defineProperty(window, "setTimeout", {
+        value: (fn: TimerHandler, ms?: number, ...args: unknown[]) => {
+          if (ms && ms >= 500 && ms < 3_000) void record(ms);
+          return original(fn, ms, ...args);
+        },
+      });
+    });
+  }
   await submit(page, "氣候資料");
+}
+
+// Each response must reach the page before its next timer can run.
+async function advance(page: Page, waits: number[], count: number) {
+  for (let index = 0; index < count; index++) {
+    await expect.poll(() => waits.length).toBeGreaterThan(index);
+    await page.clock.runFor(waits[index]);
+  }
 }
 
 function identity(request: Request) {
@@ -48,10 +73,10 @@ function identity(request: Request) {
   };
 }
 
-for (const outage of [
-  "repeated 502s",
-  "network reset",
-  "lost reply",
+for (const [outage, count] of [
+  ["repeated 502s", 4],
+  ["network reset", 1],
+  ["lost reply", 2],
 ] as const) {
   test(`recovers a turn through the real website server after ${outage}`, async ({
     page,
@@ -99,7 +124,10 @@ for (const outage of [
       return route.fulfill({ response });
     });
 
-    await openAndSubmit(page);
+    await pauseClock(page);
+    const waits: number[] = [];
+    await openAndSubmit(page, waits);
+    await advance(page, waits, count);
     await expect(page.locator(".results")).toHaveCount(1, { timeout: 12_000 });
     await composerReady(page);
     await expect(activeAlert(page)).toHaveCount(0);
@@ -130,6 +158,7 @@ for (const outage of [
 test("repeated gateway failures back off with jitter and stop within the recovery budget", async ({
   page,
 }) => {
+  await pauseClock(page);
   await page.addInitScript(() => {
     Math.random = () => 0.8;
   });
@@ -137,42 +166,23 @@ test("repeated gateway failures back off with jitter and stop within the recover
   const scheduled: number[] = [];
   const attempts: ReturnType<typeof identity>[] = [];
   let recovered = false;
-  await page.route("**/api/turn", (route) => {
-    sent.push(performance.now());
+  await page.route("**/api/turn", async (route) => {
+    sent.push(await page.evaluate(() => performance.now()));
     attempts.push(identity(route.request()));
     return recovered ? route.continue() : route.fulfill({ status: 502 });
   });
-  await page.goto("/");
-  await page.exposeFunction("recordScheduledWait", (delay: number) => {
-    scheduled.push(delay);
-  });
-  await page.evaluate(() => {
-    const original = window.setTimeout;
-    Object.defineProperty(window, "setTimeout", {
-      value: (callback: TimerHandler, delay?: number, ...args: unknown[]) => {
-        if (delay && delay >= 500 && delay < 3_000)
-          void (
-            window as typeof window & {
-              recordScheduledWait: (delay: number) => Promise<void>;
-            }
-          ).recordScheduledWait(delay);
-        return original(callback, delay, ...args);
-      },
-    });
-  });
-  await submit(page, "氣候資料");
-  await expect(page.locator(".turn-announcement")).toContainText(
-    "正在重新連線",
-  );
+  await openAndSubmit(page, scheduled);
+  const notice = page.locator(".turn-announcement");
+  await expect(notice).toContainText("正在重新連線");
   await expect(activeAlert(page)).toHaveCount(0);
+  await advance(page, scheduled, 6);
   await expect(activeAlert(page)).toContainText(
     "網站沒有收到你的問題，請再送出一次",
-    {
-      timeout: 12_000,
-    },
+    { timeout: 12_000 },
   );
 
-  expect(performance.now() - sent[0]).toBeGreaterThanOrEqual(9_300);
+  const stopped = await page.evaluate(() => performance.now());
+  expect(stopped - sent[0]).toBeGreaterThanOrEqual(9_300);
   expect(sent.length).toBeGreaterThanOrEqual(5);
   expect(sent.length).toBeLessThanOrEqual(6);
   const delays = [600, 1_200, 2_400, 2_400, 2_400].slice(0, sent.length - 1);
@@ -224,6 +234,7 @@ for (const reply of ["delivered", "lost again"] as const) {
       await expect(page.locator(".turn-announcement")).toContainText(
         "正在處理你的搜尋",
       );
+      // A native request timeout keeps running on the browser's clock.
       await new Promise((resolve) => setTimeout(resolve, 10_200));
       await expect(activeAlert(page)).toHaveCount(0);
       expect(lookups).toEqual([posts[0]]);
@@ -275,10 +286,7 @@ test("a slow lookup after busy recovers the turn beyond the resend window", asyn
 }) => {
   const posts: ReturnType<typeof identity>[] = [];
   const lookups: ReturnType<typeof identity>[] = [];
-  const replies = [
-    Promise.withResolvers<void>(),
-    Promise.withResolvers<void>(),
-  ];
+  const replies = [0, 1].map(() => Promise.withResolvers<void>());
   await pauseClock(page);
   const reads = await observeRequests(page, "GET", "/api/session");
   await page.route("**/api/turn", async (route) => {
@@ -430,27 +438,9 @@ test("tabs spread their first reconnect lookup with jitter", async ({
   const waits: number[][] = [[], []];
   await Promise.all(
     [page, other].map(async (tab, index) => {
-      await tab.exposeFunction("recordReconnectWait", (delay: number) => {
-        waits[index].push(delay);
-      });
+      await pauseClock(tab);
       await tab.addInitScript((random) => {
         Math.random = () => random;
-        const original = window.setTimeout;
-        Object.defineProperty(window, "setTimeout", {
-          value: (
-            callback: TimerHandler,
-            delay?: number,
-            ...args: unknown[]
-          ) => {
-            if (delay && delay >= 500 && delay <= 625)
-              void (
-                window as typeof window & {
-                  recordReconnectWait: (ms: number) => Promise<void>;
-                }
-              ).recordReconnectWait(delay);
-            return original(callback, delay, ...args);
-          },
-        });
       }, index * 0.8);
       let posts = 0;
       await tab.route("**/api/turn", (route) =>
@@ -461,7 +451,8 @@ test("tabs spread their first reconnect lookup with jitter", async ({
           expect(waits[index]).toEqual([index === 0 ? 500 : 600]);
         await route.continue();
       });
-      await openAndSubmit(tab);
+      await openAndSubmit(tab, waits[index]);
+      await advance(tab, waits[index], 1);
       await expect(tab.locator(".results")).toHaveCount(1);
       expect(posts).toBe(2);
     }),
@@ -496,9 +487,7 @@ test("a stalled first lookup times out without authorizing another POST", async 
     );
     await expect(activeAlert(page)).toContainText(
       "無法確認網站是否已回覆這個問題",
-      {
-        timeout: 12_000,
-      },
+      { timeout: 12_000 },
     );
   } finally {
     resume();
@@ -803,11 +792,13 @@ test("a guest who stays away gets the question back in a new search", async ({
 });
 
 test("a guest whose reply is gone gets the question back", async ({ page }) => {
+  await pauseClock(page);
   const exchanges = await searchAsGuest(page, {
     reply: loseReply,
     lookup: (route) =>
       route.fulfill({ json: { status: "committed", version: 1 } }),
   });
+  await reconnect(page, 625);
   await expect(page.locator(".assistant")).toContainText("網站沒有保留");
   await composerReady(page);
   await expect(input(page)).toHaveValue("氣候資料");
@@ -818,11 +809,13 @@ test("a guest sends a search that never arrived again by hand", async ({
   page,
 }) => {
   let isLost = true;
+  await pauseClock(page);
   const exchanges = await searchAsGuest(page, {
     reply: (route) =>
       isLost ? route.abort("connectionreset") : route.continue(),
     lookup: (route) => route.continue(),
   });
+  await reconnect(page, 625);
   await expect(activeAlert(page)).toContainText(
     "無法確認網站是否已回覆這個問題",
   );

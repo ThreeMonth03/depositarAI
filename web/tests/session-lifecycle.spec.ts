@@ -10,10 +10,12 @@ import {
   activeAlert,
   expiredSession,
   newSession,
+  pauseClock,
   privateAccess,
 } from "./access-fixture";
 import { composerReady, newSearch, submit } from "./ask";
 import { sendAccess, serveAccess } from "./fixture-replies";
+import { reconnect } from "./late-reply";
 
 function reply(version: number, referenceDate: string): Reply {
   return {
@@ -869,6 +871,7 @@ for (const failure of [
     page,
   }) => {
     let sessions = 0;
+    await pauseClock(page);
     let interrupted = 0;
     let attempt: string | undefined;
     const token = "Bearer interrupted-fixture";
@@ -948,6 +951,7 @@ for (const failure of [
     await submit(page, "河川水質");
     await expect(page.locator(".result-card:visible")).toHaveCount(1);
     await submit(page, "只要 CSV");
+    await reconnect(page, 625);
     const retry = page.getByRole("button", { name: "重試這次搜尋" });
     if (failure === "during lookup") {
       await expect(activeAlert(page)).toContainText(

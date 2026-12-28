@@ -480,6 +480,7 @@ test("a condition without a name isn't called unchanged", async ({ page }) => {
 test("a recovered reply with a new status field is still a full reply", async ({
   page,
 }) => {
+  await pauseClock(page);
   await page.route("**/api/**", (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
@@ -494,6 +495,7 @@ test("a recovered reply with a new status field is still a full reply", async ({
   });
   await page.goto("/");
   await submit(page, "河川水質");
+  await reconnect(page, 625);
   await expect(page.locator(".result-card")).toHaveCount(1);
   await expect(activeAlert(page)).toHaveCount(0);
 });
