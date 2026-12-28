@@ -20,7 +20,11 @@ import { conditionChanges, shortConditionList } from "./result-conditions";
 import { omittedConditionNames, TurnNotice } from "./result-notices";
 import type { ExpiryWarning } from "./search/expiry";
 import type { ResultExportSnapshot } from "./search/export";
-import type { SearchMessage } from "./search/messages";
+import {
+  type SearchMessage,
+  searchOfVersion,
+  searchState,
+} from "./search/messages";
 import { hasNoticeCode, renderNotice } from "./search/notices";
 import { mapCounts, type ResultSections } from "./search/result-sections";
 import type { ResultView, selectTurns } from "./search/turn-views";
@@ -45,10 +49,6 @@ function copyControls(
   ) : null;
 }
 
-function topicOf(message?: SearchMessage) {
-  return (message?.savedSearch ?? message?.result)?.state.topic;
-}
-
 /** A visitor can send this reference to ask what went wrong. */
 function forOperator(
   text: string,
@@ -66,7 +66,7 @@ function turnText(
   m: ReturnType<typeof useMessages>,
   view?: ResultView,
 ) {
-  const topic = topicOf(earlier);
+  const topic = searchState(earlier)?.topic;
   if (topic) return m.earlierSearchQuestion(topic);
   if (view) {
     const { checkFailed, emptyMessage } = view.sections;
@@ -102,7 +102,7 @@ function TurnHeading({
   headingControls: ReactNode;
 }) {
   const m = useMessages();
-  const state = (source.savedSearch ?? source.result)?.state;
+  const state = searchState(source);
   // The live count already names the added, removed and retained filters.
   const detail = source.result?.changes
     ? state?.topic
@@ -518,8 +518,7 @@ export function Transcript({
 
   function earlierSearch(source: SearchMessage) {
     const version = source.result?.earlier_search_version;
-    if (!version) return undefined;
-    return messages.find((item) => item.searchVersion === version);
+    return version ? searchOfVersion(messages, version) : undefined;
   }
 
   /** A reply has its controls beside the heading, a question below its text. */

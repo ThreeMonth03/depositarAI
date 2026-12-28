@@ -1,7 +1,7 @@
 import { inDistress } from "./api/turn";
 import { useMessages } from "./locale";
 import type { Messages } from "./locale-zh-tw";
-import type { SearchMessage } from "./search/messages";
+import { type SearchMessage, searchState } from "./search/messages";
 
 const HOURS_1980 =
   "https://www.1980.org.tw/service_item_show.php?service_item_id=1";
@@ -42,8 +42,9 @@ export function bringsHelp(question: SearchMessage, reply?: SearchMessage) {
 }
 
 export function searchHasHelp(source: SearchMessage) {
-  const topic = (source.savedSearch ?? source.result)?.state.topic;
-  return !!source.afterDistress || namesSubject(topic ?? "");
+  return (
+    !!source.afterDistress || namesSubject(searchState(source)?.topic ?? "")
+  );
 }
 
 /** A displayed list carries its own help through edits and restores.

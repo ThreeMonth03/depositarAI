@@ -5,7 +5,7 @@ import type { SearchState } from "./api/endpoints";
 import type { SubmitEdit } from "./condition-editor";
 import { useMessages } from "./locale";
 import { conditionChips } from "./result-conditions";
-import type { SearchMessage } from "./search/messages";
+import { type SearchMessage, searchState } from "./search/messages";
 
 export function describeSearch(state: SearchState, separator = " · ") {
   return [
@@ -44,7 +44,7 @@ export function RestoreSearch({
           ?.focus();
     };
   }, [undo]);
-  const state = source.savedSearch?.state ?? source.result?.state;
+  const state = searchState(source);
   const version = source.searchVersion;
   if (!state || !version) return null;
   const description = describeSearch(state);
@@ -121,7 +121,7 @@ export function EarlierResults({
   children?: ReactNode;
 }) {
   const m = useMessages();
-  const state = source.savedSearch?.state ?? source.result?.state;
+  const state = searchState(source);
   if (!state || !source.searchVersion) return null;
   const action = available && (
     <RestoreSearch source={source} disabled={disabled} onEdit={onEdit} />

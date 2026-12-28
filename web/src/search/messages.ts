@@ -45,3 +45,15 @@ export type SearchMessage = {
   stopped?: boolean;
   superseded?: { overview?: OverviewView };
 };
+
+/** The topic and filters of a search. After a reload, only these are left. */
+export function searchState(message?: SearchMessage) {
+  return (message?.savedSearch ?? message?.result)?.state;
+}
+
+export function searchOfVersion(
+  messages: readonly SearchMessage[],
+  version: number,
+) {
+  return messages.find((item) => item.searchVersion === version);
+}
