@@ -1041,8 +1041,9 @@ class PlanningBoundaryTests(unittest.TestCase):
                     {"kind": "count", "topic": topic},
                     first_search=True,
                 )
-                self.assertIsNone(
-                    planner_requests(self.backend)[1]["second_try"]
+                self.assertEqual(
+                    "possible_search",
+                    planner_requests(self.backend)[1]["second_try"],
                 )
                 self.assertEqual("degraded", result.status)
                 self.assertEqual(SearchState(topic=query), result.state)
@@ -1275,6 +1276,18 @@ class PlanningBoundaryTests(unittest.TestCase):
             ["CSV"], result.state.model_dump()["formats"]["include"]
         )
         self.assertEqual("ask_about_identified_record", result.plan.action)
+
+    def test_a_second_try_never_repeats_the_request(self):
+        plan = {"kind": "refine", "roles": {"1": "include", "2": "include"}}
+        with (
+            patch.object(
+                planning,
+                "_second_try",
+                lambda _, titles, __: planning._Try(titles),
+            ),
+            self.assertRaisesRegex(FixtureError, "repeats the first"),
+        ):
+            self.scripted_turn("Sorry, Taipei 2020", plan, plan)
 
     @patch.object(FacetLabels, "supports_place", True)
     def test_a_failed_reread_keeps_the_first_correction(self):

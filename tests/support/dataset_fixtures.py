@@ -425,10 +425,7 @@ class ConversationFixture:
         ):
             return copy.deepcopy(self.english)
         if operation == "conversation_plan":
-            if isinstance(self.plan, Exception):
-                raise self.plan
-            plan = self.plan(payload) if callable(self.plan) else self.plan
-            return planner_reply(payload, plan, choices=self.planner_choices)
+            return self._plan(payload)
         if operation in self.MODEL_REPLIES:
             return self.model_reply(operation, payload)
         if operation == "ready":
@@ -451,6 +448,16 @@ class ConversationFixture:
                 "order": list(range(len(payload["passages"]))),
             }
         raise AssertionError(operation)
+
+    def _plan(self, payload):
+        # A turn starts with the scope, so both requests are of one turn.
+        twice = [("conversation_plan", payload)] * 2
+        if [call[:2] for call in self.calls[-2:]] == twice:
+            raise FixtureError("the second try repeats the first request")
+        if isinstance(self.plan, Exception):
+            raise self.plan
+        plan = self.plan(payload) if callable(self.plan) else self.plan
+        return planner_reply(payload, plan, choices=self.planner_choices)
 
     def model_reply(self, operation, payload):
         name = self.MODEL_REPLIES[operation]

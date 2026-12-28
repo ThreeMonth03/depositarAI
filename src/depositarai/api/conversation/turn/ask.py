@@ -241,6 +241,12 @@ as the topic, or null if it has none.
 Your first reply to this message had no topic. Write its words that describe
 the data as the topic, or null if it has none.
 """,
+    # It names a place and a period, and has other words.
+    "possible_search": """
+Your first reply to this message did not search for a topic. Write its words
+that describe the data as the topic, or null for a correction or a question
+about the shown datasets.
+""",
 }
 
 
@@ -683,7 +689,9 @@ class PlannerRequest(StrictModel):
     which_list: bool = False
     # The model answers the same question in the same way, so a second try
     # tells it what was wrong with the first one.
-    second_try: Literal["unusable", "unchanged", "no_topic"] | None = None
+    second_try: (
+        Literal["unusable", "unchanged", "no_topic", "possible_search"] | None
+    ) = None
 
 
 def planner_request(
