@@ -3,7 +3,7 @@
 import json
 import os
 import sys
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from functools import cache
 from pathlib import Path
@@ -30,8 +30,11 @@ from depositarai.api.conversation.wire.agent_settings import (
 )
 from depositarai.api.conversation.wire.public_replies import OverviewRequest
 from depositarai.api.shared.model_service import read_key
+from depositarai.catalog.query import MAX_QUERY_CHARS
 from depositarai.extension import Agent, Service, Tool
+from depositarai.ollama import OPTIONS
 
+from .ask import step_prompt
 from .catalog_search import CatalogSearch
 from .classes import check_call, collect_mistakes, create
 from .foreign_code import ForeignCode
@@ -45,6 +48,7 @@ DEFAULT = Path(__file__).parents[3] / "flow.yaml"
 VARIABLE = "SEARCH_API_EXTENSIONS_FILE"
 # The model reads them for each step, beside the prompt and the results.
 MAX_OFFER_CHARS = 16_000
+MAX_RESULTS_CHARS = 8000
 
 
 @dataclass(frozen=True)
@@ -60,6 +64,7 @@ class LoadedTool:
 class LoadedAgent:
     settings: AgentSettings
     code: Agent
+    results_chars: int
     threads: ForeignCode = field(default_factory=ForeignCode)
 
 
@@ -117,7 +122,7 @@ def load(
         with collect_mistakes(f"services.{name}", mistakes):
             key = read_key(f"{name}_service_key")
             services[name] = Service(address=service.address, key=key)
-    tools = {CATALOG_SEARCH: _checked(CatalogSearch(), None)}
+    tools = {CATALOG_SEARCH: checked_tool(CatalogSearch(), None)}
     for name, tool in settings.tools.items():
         with collect_mistakes(f"tools.{name}", mistakes):
             if isinstance(tool, McpTool):
@@ -130,7 +135,7 @@ def load(
                 for each in tool.services
                 if each in services
             }
-            tools[name] = _checked(code, tool.seconds)
+            tools[name] = checked_tool(code, tool.seconds)
     agents, known = {}, [CATALOG_SEARCH, *settings.tools]
     for name, agent in settings.agents.items():
         mistakes += [
@@ -146,10 +151,9 @@ def load(
                 check_call(
                     agent.path, handler.after_tools, "after_tools", "turn"
                 )
-            agents[name] = LoadedAgent(agent, handler)
-            _check_offer(
-                [tools[tool] for tool in agent.tools if tool in tools]
-            )
+            allowed = {key: tools[key] for key in agent.tools if key in tools}
+            room = result_space(agent.prompt, allowed)
+            agents[name] = LoadedAgent(agent, handler, room)
     lists, overrides = {}, {}
     try:
         lists, overrides = _load_flow(folder)
@@ -230,7 +234,7 @@ def _prepare(path: Path, name: str, rows: Any):
         ) from None
 
 
-def _checked(code: Tool, seconds: float | None):
+def checked_tool(code: Tool, seconds: float | None):
     """Find now what would otherwise fail before a visitor."""
     if not isinstance(code, CatalogSearch) and type(code).run is Tool.run:
         raise SettingsError("the class has no method run")
@@ -245,17 +249,35 @@ def _checked(code: Tool, seconds: float | None):
         raise SettingsError("the form Input contains itself") from None
 
 
-def _check_offer(tools: Iterable[LoadedTool]):
-    """Refuse what would make every request of the agent too long."""
+def _tokens(text: str):
+    ascii_chars = sum(char.isascii() for char in text)
+    return len(text) - ascii_chars + (ascii_chars + 2) // 3
+
+
+def result_space(prompt: str, tools: Mapping[str, LoadedTool]):
+    """Return the characters left for results in a step request."""
+    # Ollama's context and answer limits, three queries (message, subject,
+    # previous), and 512 tokens for the chat template, clock and step data.
+    context = OPTIONS["num_ctx"] - OPTIONS["num_predict"]
+    fixed = _tokens(step_prompt(prompt, tools))
+    room = context - 3 * MAX_QUERY_CHARS - 512 - fixed
+    if room < 2000:
+        instructions = _tokens(step_prompt(prompt, {}))
+        raise SettingsError(
+            f"instructions and rules take about {instructions} tokens and "
+            f"tools {fixed - instructions}, leaving fewer than 2000 "
+            "characters for results. Use fewer tools or shorter texts"
+        )
     size = sum(
         len(tool.code.purpose) + len(json.dumps(tool.form, ensure_ascii=False))
-        for tool in tools
+        for tool in tools.values()
     )
     if size > MAX_OFFER_CHARS:
         raise SettingsError(
             f"tools: their purposes and fields have {size} characters, and "
             f"the model can read {MAX_OFFER_CHARS}. Give the agent fewer tools"
         )
+    return min(room, MAX_RESULTS_CHARS)
 
 
 def input_form(form: type[BaseModel]) -> dict[str, Any]:

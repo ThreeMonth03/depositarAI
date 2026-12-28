@@ -37,8 +37,6 @@ AGENT_S = 60
 # Kept for the search if the agent fails: 30 for the plan, and 10 for a plain
 # search without one.
 SEARCH_S = 30 + PLAIN_RESERVE_S
-# All results of a message together, so that they fit into the context.
-MAX_RESULTS_CHARS = 8000
 MIN_RESULT_CHARS = 500
 MAX_FAILURES = 2
 MAX_DISPLAYS = 4
@@ -127,7 +125,7 @@ async def _run_agent(
 ):
     agent = extensions.agents[name]
     steps, displays = [], []
-    space = MAX_RESULTS_CHARS
+    space = agent.results_chars
     remaining = agent.settings.steps
     seen = set()
     failures: Counter[str] = Counter()
@@ -153,7 +151,8 @@ async def _run_agent(
             continue
         batch = _batch(reply, allowed, tools, remaining, seen)
         # Leave room for later calls even if this batch fills its share.
-        reserved = MIN_RESULT_CHARS * (remaining - len(batch))
+        share = min(MIN_RESULT_CHARS, space // remaining)
+        reserved = share * (remaining - len(batch))
         results, space = await _run_batch(
             turn, extensions, batch, space, reserved, failures, seen
         )

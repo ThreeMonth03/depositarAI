@@ -238,6 +238,14 @@ def test_the_words_beside_a_field_are_about_this_field():
         assert f"description: '{words}, default: \"今天\"'" in text
 
 
+def test_a_tool_that_alone_leaves_too_little_room_is_left_out():
+    field = {"type": "string", "enum": ["查" * 11000]}
+    text, tools = written({"properties": {"query": field}})
+    assert tools is None
+    assert "Without find" in text
+    assert "2000" in text
+
+
 def test_a_tool_with_an_undescribed_required_field_is_left_out():
     text, tools = written(
         {

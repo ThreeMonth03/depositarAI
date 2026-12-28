@@ -30,12 +30,15 @@ from typing import Any
 from pydantic import TypeAdapter, ValidationError
 
 from depositarai.api.conversation.agents.answer import (
-    MAX_RESULTS_CHARS,
     NoAnswerError,
     choose_agent,
 )
 from depositarai.api.conversation.agents.classes import operator_diagnostics
-from depositarai.api.conversation.agents.load import Extensions, load
+from depositarai.api.conversation.agents.load import (
+    MAX_RESULTS_CHARS,
+    Extensions,
+    load,
+)
 from depositarai.api.conversation.agents.use_tool import outcome, use_tool
 from depositarai.api.conversation.agents.yaml_settings import Loader, read_yaml
 from depositarai.api.conversation.context import TurnContext

@@ -18,7 +18,7 @@ from depositarai.api.conversation.agents.foreign_code import (
     MAX_THREADS,
     ThreadsBusyError,
 )
-from depositarai.api.conversation.agents.load import load
+from depositarai.api.conversation.agents.load import MAX_RESULTS_CHARS, load
 from depositarai.api.conversation.agents.use_tool import as_data
 from depositarai.api.conversation.engine import ConversationEngine
 from depositarai.api.conversation.scope import SCOPE_TIMEOUT_S
@@ -49,8 +49,8 @@ class Echo(Tool):
         return {
             "known": self.known,
             "empty": self.empty,
-            "limit": lambda: "x" * (agents.MAX_RESULTS_CHARS - 3),
-            "over": lambda: "x" * (agents.MAX_RESULTS_CHARS - 2),
+            "limit": lambda: "x" * (MAX_RESULTS_CHARS - 3),
+            "over": lambda: "x" * (MAX_RESULTS_CHARS - 2),
             "secret": self.secret,
             "exit": exit,
             "link": lambda: List(items=[Item(text="a", url="www.test")]),
@@ -612,7 +612,7 @@ def test_a_result_reaches_the_model_also_if_it_is_zero_or_long():
     assert zero["result"] == 0
     start = long["result"]["start"]
     assert start == '"' + "x" * (len(start) - 1)
-    assert len(start) > agents.MAX_RESULTS_CHARS // 4
+    assert len(start) > MAX_RESULTS_CHARS // 4
     assert long["result"]["note"] == "the rest is too long"
 
 
@@ -693,7 +693,7 @@ def test_the_whole_message_fits_even_with_escaped_previews():
     assert results[3] == {"text": "last"}
     assert table.rows == [["x" * 200]] * 10
     used = sum(len(json.dumps(r, ensure_ascii=False)) for r in results)
-    assert used <= agents.MAX_RESULTS_CHARS
+    assert used <= MAX_RESULTS_CHARS
 
 
 def test_even_the_eighth_long_result_has_a_start():
@@ -703,7 +703,7 @@ def test_even_the_eighth_long_result_has_a_start():
     results = [step["result"] for step in site.last_steps()]
     assert all(result.get("start") or result["rows"] for result in results)
     used = sum(len(json.dumps(r, ensure_ascii=False)) for r in results)
-    assert used <= agents.MAX_RESULTS_CHARS
+    assert used <= MAX_RESULTS_CHARS
 
 
 def test_a_tool_that_hangs_stops_no_search():

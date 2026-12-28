@@ -9,6 +9,8 @@ from typing import Any, cast
 import yaml
 from pydantic import BaseModel, Field, ValidationError
 
+from depositarai.api.conversation.agents.load import checked_tool, result_space
+from depositarai.api.conversation.agents.remote_tool import RemoteTool
 from depositarai.api.conversation.wire.agent_settings import (
     CATALOG_SEARCH,
     McpTool,
@@ -77,7 +79,7 @@ def as_settings(name: str, service: Mapping[str, str], tools: Sequence[_Tool]):
         try:
             entry, notes = _entry(name, tool)
         except (AttributeError, TypeError, ValueError) as error:
-            clear = isinstance(error, _UnusableError)
+            clear = isinstance(error, (_UnusableError, SettingsError))
             why = error if clear else "its input isn't readable"
             text += _remark(f"Without {tool.name}, because {why}.")
             continue
@@ -148,11 +150,12 @@ def _entry(service: str, tool: _Tool):
     if fields:
         entry["input"] = fields
     try:
-        McpTool.model_validate(entry)
+        settings = McpTool.model_validate(entry)
     except ValidationError as error:
         raise _UnusableError(faults(error)[0]) from None
     if not json.dumps(entry, ensure_ascii=False).isprintable():
         raise _UnusableError("it has a name with hidden characters")
+    result_space("", {tool.name: checked_tool(RemoteTool(settings), None)})
     return entry, notes
 
 

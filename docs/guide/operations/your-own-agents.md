@@ -255,7 +255,7 @@ If you start the two programs without `install`, `SEARCH_API_EXTENSIONS_FILE` an
 | All steps of an agent | 60 seconds, and at most 8 uses of a tool. On a busy site it can be less, about 20 seconds, because the search needs 40 seconds if the agent fails. |
 | All results of a message | The model reads at most 8,000 characters. If it uses several tools at once, they share them. It reads only the start of a longer result. For a long list it reads numbered titles first, then the whole descriptions that fit. A note says if titles were shortened or how many descriptions were left out. Of a longer table, it reads the column names, the whole rows that fit, and how many rows there are. The page shows more, as the last row says. |
 | A reply of an MCP server | 256 KB, or 4 MB for the list of its tools |
-| The tools of an agent | Their `purpose` and their fields have 16,000 characters together. |
+| The tools of an agent | Their `purpose` and their fields have 16,000 characters together. If these and the `prompt` leave the model fewer than 2,000 characters for results, the site refuses the settings and names the agent. |
 | An answer | 2,000 characters |
 | The texts in the settings | `title` 60 characters, `when` 500, `prompt` 8,000, and `purpose` of a tool from an MCP server 1,000 |
 | On the page | The last 4 results that the page can show. A table has up to 8 columns and 50 rows, with 200 characters in a cell, a list 20 items, and a text 2,000 characters. |

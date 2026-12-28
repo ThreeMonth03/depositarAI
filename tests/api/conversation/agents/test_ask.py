@@ -12,6 +12,7 @@ from depositarai.api.conversation.agents.foreign_code import ForeignCode
 from depositarai.api.conversation.conversation_backend import (
     ConversationBackend,
 )
+from depositarai.api.conversation.wire.agent_settings import SettingsError
 from depositarai.api.shared.answer_model import ReplyError
 from depositarai.api.shared.model_service import ModelService
 from depositarai.model_policy import PLANNER_MODEL, PLANNER_MODEL_DIGEST
@@ -19,9 +20,60 @@ from depositarai.transport.http import HTTPResponse
 from tests.api.conversation.test_conversation_backend import OurModel, dispatch
 from tests.support.loopback import serve_loopback
 
-from .test_answer import Site, use
+from .test_answer import Echo, Site, use
 
 WANTED = {"word": "hello"}
+
+
+def _tokens(text):
+    ascii_chars = sum(c.isascii() for c in text)
+    return len(text) - ascii_chars + (ascii_chars + 2) // 3
+
+
+def test_the_largest_agent_keeps_its_instructions_and_results(monkeypatch):
+    async def inline(self, function, *args, seconds):
+        return function(*args)
+
+    monkeypatch.setattr(ForeignCode, "run", inline)
+    monkeypatch.setattr(Echo, "run", lambda self, request: "魚" * 998)
+    prompt = "說明" * 4000
+    settings = {"prompt": prompt, "tools": ["echo"], "steps": 8}
+    # Find the boundary from the actual prompt, including the site's rules.
+    monkeypatch.setattr(Echo, "purpose", "查")
+    sample = Site({"answer": "好"}, **settings)
+    sample.ask()
+    fixed = _tokens(sample.asked[0]["prompt"])
+    length = 1 + 16384 - 2048 - 3 * 512 - 512 - 2000 - fixed
+    monkeypatch.setattr(Echo, "purpose", "查" * length)
+    site = Site(*(use(str(n)) for n in range(8)), {"answer": "好"}, **settings)
+    question = "請問" * 256
+    reply = site.ask(
+        question,
+        state={"topic": "海" * 512},
+        previous_answer={"agent": "helper", "message": "河" * 512},
+    )
+    assert reply.message == "好"
+    assert len(site.asked) == 9
+    model = OurModel('{"answer":"好"}')
+    for request in site.asked:
+        dispatch(STEP, request, model)
+    for _, body in model.requests:
+        sent = json.loads(body)
+        options = sent["options"]
+        messages = sent["messages"]
+        assert messages[0]["content"].startswith(prompt)
+        given = json.loads(messages[1]["content"])
+        assert given["message"] == question
+        used = sum(_tokens(m["content"]) for m in messages)
+        assert used + options["num_predict"] < options["num_ctx"]
+    results = [step["result"] for step in site.last_steps()]
+    assert sum(len(json.dumps(r, ensure_ascii=False)) for r in results) == 2000
+    assert all(r["start"].startswith('"魚') for r in results)
+    monkeypatch.setattr(Echo, "purpose", "查" * (length + 1))
+    with pytest.raises(
+        SettingsError, match="agents.helper: .*fewer than 2000"
+    ):
+        Site(**settings)
 
 
 def ollama(asked):

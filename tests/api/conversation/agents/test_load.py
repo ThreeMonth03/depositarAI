@@ -313,10 +313,21 @@ def test_an_unknown_tool_is_refused_with_the_known_ones():
         loaded(agents={"a": AGENT}, tools={"loud": {"class": f"{HERE}.Shout"}})
 
 
-def test_an_agent_with_more_than_the_model_can_read_is_refused():
+def test_an_agent_with_too_little_room_for_results_is_refused(monkeypatch):
+    monkeypatch.setattr(Shout, "purpose", "查" * 3000)
+    tools = {"shout": {"class": f"{HERE}.Shout"}}
+    agent = {**AGENT, "prompt": "說" * 8000}
+    words = r"agents.a: .*about 8\d{3} tokens and tools 3\d{3},"
+    with pytest.raises(SettingsError, match=words) as error:
+        loaded(agents={"a": agent}, tools=tools)
+    assert "Use fewer tools or shorter texts" in str(error.value)
+
+
+def test_the_tools_still_have_a_character_limit():
     class Long(Shout):
         purpose = "Shout. " * 1500
 
+    tool = load.checked_tool(Long(), 1)
     with pytest.raises(SettingsError, match="Give the agent fewer tools"):
-        load._check_offer([load._checked(Long(), 1)] * 2)
-    load._check_offer([load._checked(Long(), 1)])
+        load.result_space("", {"a": tool, "b": tool})
+    assert load.result_space("", {"a": tool}) == load.MAX_RESULTS_CHARS
