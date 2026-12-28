@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
-from depositarai.catalog.build import snapshot
+from depositarai.catalog.build import policy, snapshot
 from depositarai.operations.metadata_sync import (
     download,
     scan,
@@ -17,6 +17,7 @@ from depositarai.operations.metadata_sync import (
 )
 from depositarai.operations.metadata_sync.errors import MetadataSourceError
 from depositarai.operations.metadata_sync.options import SyncPolicy
+from depositarai.serialization import compact_json
 from tests.metadata_sync.fixtures import dataset, keyset_page, wire
 
 
@@ -220,6 +221,27 @@ class ReconciliationTests(unittest.TestCase):
             "source_count_changed",
         )
         self.assertEqual([self.first_id, self.last_id], self.lookups)
+
+    def test_union_can_fill_all_three_limits(self):
+        rows = [dataset(n) for n in range(1, 12)]
+        shows = {row["id"]: row for row in rows[1:]}
+        size = sum(len(compact_json(row)) + 1 for row in rows)
+        with (
+            patch.object(policy, "MAX_ROWS", len(rows)),
+            patch.object(policy, "MAX_EXPANDED_BYTES", size),
+        ):
+            report = self.replay([rows, rows[:1]], shows)
+        self.assertEqual(len(rows), report["document_count"])
+        self.assertEqual(sorted(shows), self.lookups)
+
+    def test_one_changed_common_record_prevents_reconciliation(self):
+        altered = {**self.first, "title": "Corrected"}
+        self.assert_refused(
+            [[self.first, self.common, self.last], [altered, self.common]],
+            {self.last_id: self.last},
+            "source_content_changed",
+        )
+        self.assertFalse(self.lookups)
 
     def test_more_than_ten_disputed_ids_does_not_probe(self):
         extras = [dataset(number) for number in range(4, 15)]

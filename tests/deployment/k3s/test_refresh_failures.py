@@ -94,7 +94,10 @@ class Operations:
                 raise OSError("lost reply")
             return result
 
-        replacement = call if obj is Path else Mock(side_effect=call)
+        # Only the transport stand-in must suppress method binding.
+        replacement = (
+            Mock(side_effect=call) if obj is UrllibTransport else call
+        )
         self.stack.enter_context(patch.object(obj, name, replacement))
 
     def disk(self, module: Any):

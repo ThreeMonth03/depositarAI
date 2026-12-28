@@ -31,7 +31,7 @@ from depositarai.api.conversation.wire.agent_settings import (
 from depositarai.api.conversation.wire.public_replies import OverviewRequest
 from depositarai.api.shared.model_service import read_key
 from depositarai.catalog.query import MAX_QUERY_CHARS
-from depositarai.extension import Agent, Service, Tool
+from depositarai.extension import Agent, Service, Step, Tool
 from depositarai.ollama import OPTIONS
 
 from .ask import step_prompt
@@ -49,6 +49,7 @@ VARIABLE = "SEARCH_API_EXTENSIONS_FILE"
 # The model reads them for each step, beside the prompt and the results.
 MAX_OFFER_CHARS = 16_000
 MAX_RESULTS_CHARS = 8000
+CONTEXT = OPTIONS["num_ctx"] - OPTIONS["num_predict"]
 
 
 @dataclass(frozen=True)
@@ -278,13 +279,22 @@ def _tokens(text: str):
     return len(text) - ascii_chars + (ascii_chars + 2) // 3
 
 
+def include_inputs(request: dict[str, Any], steps: list[Step]):
+    """Repeat the input of each use, the first ones first, while it fits."""
+    payload = request["payload"]
+    room = CONTEXT - _tokens(request["prompt"]) - 1
+    for item, step in zip(payload["steps"], steps, strict=True):
+        item["input"] = step.input
+        if _tokens(json.dumps(payload, ensure_ascii=False)) > room:
+            item["input"] = None
+
+
 def result_space(prompt: str, tools: Mapping[str, LoadedTool]):
     """Return the characters left for results in a step request."""
     # Ollama's context and answer limits, three queries (message, subject,
     # previous), and 512 tokens for the chat template, clock and step data.
-    context = OPTIONS["num_ctx"] - OPTIONS["num_predict"]
     fixed = _tokens(step_prompt(prompt, tools))
-    room = context - 3 * MAX_QUERY_CHARS - 512 - fixed
+    room = CONTEXT - 3 * MAX_QUERY_CHARS - 512 - fixed
     if room < 2000:
         instructions = _tokens(step_prompt(prompt, {}))
         raise SettingsError(
@@ -292,10 +302,7 @@ def result_space(prompt: str, tools: Mapping[str, LoadedTool]):
             f"tools {fixed - instructions}, leaving fewer than 2000 "
             "characters for results. Use fewer tools or shorter texts"
         )
-    size = sum(
-        len(tool.code.purpose) + len(json.dumps(tool.form, ensure_ascii=False))
-        for tool in tools.values()
-    )
+    size = len(step_prompt(prompt, tools)) - len(step_prompt(prompt, {}))
     if size > MAX_OFFER_CHARS:
         raise SettingsError(
             f"tools: their purposes and fields have {size} characters, and "

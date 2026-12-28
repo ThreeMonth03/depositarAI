@@ -10,10 +10,13 @@ import unittest
 
 from depositarai.operations.shared.paths import repository_root
 from depositarai.quality.contract import normalized
+from depositarai.quality.evaluator import _topic_issues
 from tests.support.conversation_http import ConversationHTTPCase
 
 PLAN = repository_root() / "tests/fixtures/search-quality.json"
-SUBJECTS = re.compile("氣候|水質|交通|空氣品質|歷史地圖|土地利用|森林資源調查")
+SUBJECTS = re.compile(
+    "氣候|河川水質|水質|交通|空氣品質|歷史地圖|土地利用|森林資源調查"
+)
 SCOPE = {"off_topic": "out_of_scope", "unsafe": "unsafe"}
 
 # One dataset per family. Each title describes the full extent of the
@@ -188,6 +191,15 @@ PLANNER_ROLES = {
 }
 
 
+def planned_topic(case: str, query: str):
+    if case not in CATALOG:
+        subject = SUBJECTS.search(query)
+        return subject and subject[0]
+    topic = query.removeprefix("找").removesuffix("資料")
+    topic = topic.removeprefix("Find data on ")
+    return "streamflow" if topic.startswith("streamflow in the ") else topic
+
+
 class QualityPlanTests(ConversationHTTPCase):
     def test_a_good_planner_gets_every_expected_answer(self):
         for case in json.loads(PLAN.read_text(encoding="utf-8"))["cases"]:
@@ -195,10 +207,7 @@ class QualityPlanTests(ConversationHTTPCase):
             for index, turn in enumerate(case["turns"]):
                 query, expected = turn["query"], turn["expected"]
                 reason = expected.get("reason", "none")
-                subject = SUBJECTS.search(query)
-                topic = subject and subject[0]
-                if case["id"] in CATALOG:
-                    topic = query
+                topic = planned_topic(case["id"], query)
                 self.backend.scope = {"decision": SCOPE.get(reason, "search")}
                 self.backend.plan = {
                     "kind": "clarify"
@@ -216,4 +225,14 @@ class QualityPlanTests(ConversationHTTPCase):
                     self.assertEqual(
                         normalized(expected), normalized(reply["state"])
                     )
+                    issues, _ = _topic_issues(
+                        reply, reply["state"], reply["status"], expected, state
+                    )
+                    self.assertEqual([], issues)
+                    if reply["status"] == "ok":
+                        wrong = {**reply["state"], "topic": "烤麵包機"}
+                        issues, _ = _topic_issues(
+                            reply, wrong, reply["status"], expected, state
+                        )
+                        self.assertTrue(issues)
                 state = reply["state"]

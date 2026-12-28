@@ -31,6 +31,7 @@ from depositarai.conditions.query import is_area_preference
 from depositarai.model_policy import ANSWER_MODEL_DIGEST
 from depositarai.ollama import AnswerModelClient
 from depositarai.operations.shared.digests import canonical_json_sha256
+from depositarai.quality.topic import matches_concepts
 from depositarai.serialization import canonical_json, strict_json
 
 from .model_swap import Case, Reply, Start
@@ -43,17 +44,7 @@ CHECKS = ("request", "paraphrase", "change")
 def _topic_matches(topic: str, expected: Expected):
     if not expected.concepts:
         return topic.casefold() == expected.state.topic.casefold()
-    # These alternatives belong only to the answer key. Match both concepts
-    # in either order, with no unrequested subject left over.
-    words = "".join(topic.casefold().split())
-    for forms in expected.concepts:
-        for form in forms:
-            if form in words:
-                words = words.replace(form, "", 1)
-                break
-        else:
-            return False
-    return not words
+    return matches_concepts(topic, expected.concepts)
 
 
 def _filters(state: SearchState):

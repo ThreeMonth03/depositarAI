@@ -137,6 +137,7 @@ def _build_baseline(target: storage.CatalogTarget, path: Path):
     catalog = CatalogBundle.load(
         Path(built["bundle_path"]),
         expected_manifest_sha256=built["manifest_sha256"],
+        retain_display=True,
     )
     return built, catalog
 

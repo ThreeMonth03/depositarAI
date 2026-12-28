@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from bisect import bisect_right
 from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
@@ -12,6 +13,7 @@ from depositarai.api.conversation.translation import needs_translation
 from depositarai.api.conversation.wire.agent_settings import SEARCH
 from depositarai.api.conversation.wire.types import TurnRequest
 from depositarai.api.shared.answer_model import ask, closed_object
+from depositarai.catalog.query import MAX_QUERY_CHARS
 from depositarai.conditions.clock import normalize_context
 
 if TYPE_CHECKING:
@@ -19,6 +21,7 @@ if TYPE_CHECKING:
 
 CHOOSE = "conversation_choose_agent"
 STEP = "conversation_agent"
+MAX_DISPLAYS = 4
 
 # Measured with eight agents in December 2026. Measure again after a change.
 CHOICE_PROMPT = """\
@@ -59,19 +62,21 @@ message is what the visitor wrote. search is the current subject, previous
 the last message and its agent, and now the visitor's local date and time.
 steps lists each use so far with its result or error, and uses_left says how
 many more you have.
+An input of null was too long to repeat; the result beside it is still that
+of your use. An ellipsis marks a cut in previous or error.
 
 Reply with one JSON object.
 {offer}Give {{"answer": "..."}} when you have everything. If no tool can help,
 answer in a sentence saying what you can't answer. Follow the language field
 for your answer (en for English, zh for Traditional Chinese as used in Taiwan).
 Take facts and numbers only from message, now and results. The page shows
-tables and lists below.
+only the last {displays} texts, tables or lists together.
 """
 TOOL_OFFER = """\
 Name all the uses you need in one reply, one for each thing the visitor
 asks about: {"uses": [{"tool": <name>, "input": {...}}, ...]}.
-Don't repeat a step. Use null for an unnamed value. Here are the tools and
-their input fields as JSON Schema:
+Don't repeat a step. For an unnamed value, use the default of its field or
+null. Here are the tools and their input fields as JSON Schema:
 """
 
 
@@ -114,6 +119,20 @@ def visitor_time(request: TurnRequest):
     return f"{local:%A %Y-%m-%d %H:%M} ({clock['timezone']})"
 
 
+def fit_text(text: str, size: int):
+    """Cut a text so that it takes at most this many characters as JSON."""
+
+    def cost(value: str):
+        return len(json.dumps(value, ensure_ascii=False))
+
+    if cost(text) <= size:
+        return text
+    width = bisect_right(
+        range(len(text)), size, key=lambda n: cost(text[:n] + "…")
+    )
+    return text[: width - 1] + "…"
+
+
 def step_request(
     request: TurnRequest,
     agent: LoadedAgent,
@@ -132,12 +151,15 @@ def step_request(
         if request.locale
         else needs_translation(request.query)
     )
+    given = _given(request)
+    if prior := given["previous"]:
+        prior["message"] = fit_text(prior["message"], MAX_QUERY_CHARS + 2)
     return {
         "prompt": step_prompt(
             agent.settings.prompt, tools if remaining else {}
         ),
         "payload": {
-            **_given(request),
+            **given,
             "language": "en" if english else "zh",
             "now": visitor_time(request),
             # What changes comes last, so the model service doesn't read the
@@ -165,13 +187,25 @@ def _batch_form(tools: Mapping[str, LoadedTool], remaining: int):
     return closed_object({"uses": uses})
 
 
+def _fields(tool: LoadedTool):
+    # The reply must name every field, so show the model what to write for
+    # one that the tool can do without. The reply form can't have defaults.
+    schema = tool.code.Input.model_json_schema(mode="serialization")
+    fields = {
+        name: {**form, "default": given["default"]}
+        if "default" in (given := schema["properties"][name])
+        else form
+        for name, form in tool.form.get("properties", {}).items()
+    }
+    return json.dumps(fields, ensure_ascii=False)
+
+
 def step_prompt(prompt: str, tools: Mapping[str, LoadedTool]):
     offer = TOOL_OFFER + "".join(
-        f"  - {name}: {t.code.purpose}\n    "
-        f"{json.dumps(t.form.get('properties', {}), ensure_ascii=False)}\n"
+        f"  - {name}: {t.code.purpose}\n    {_fields(t)}\n"
         for name, t in tools.items()
     )
-    rules = RULES.format(offer=offer if tools else "")
+    rules = RULES.format(offer=offer if tools else "", displays=MAX_DISPLAYS)
     return f"{prompt.rstrip()}\n{rules}"
 
 

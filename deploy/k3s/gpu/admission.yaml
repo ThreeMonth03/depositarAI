@@ -1,5 +1,8 @@
 # For the NVIDIA device plug-in. Replace the two example site namespaces
 # in the rule below with yours before using it on another cluster.
+# The node label depositarai-gpu-handoff says that the plug-in may hand out
+# the cards of this node, and depositarai-gpu-product that the models of a
+# site may take them.
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata:

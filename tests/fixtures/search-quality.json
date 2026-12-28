@@ -7,6 +7,7 @@
         {
           "query": "找2020到2025年的氣候資料",
           "expected": {
+            "topic_concepts": [["氣候"]],
             "time": {
               "start": "2020",
               "end": "2025"
@@ -76,6 +77,7 @@
         {
           "query": "找2024年的氣候資料，只要CSV",
           "expected": {
+            "topic_concepts": [["氣候"]],
             "time": {
               "start": "2024",
               "end": "2024"
@@ -126,6 +128,7 @@
         {
           "query": "找2024年的氣候資料，只要CSV",
           "expected": {
+            "topic_concepts": [["氣候"]],
             "time": {
               "start": "2024",
               "end": "2024"
@@ -145,6 +148,7 @@
         {
           "query": "重新搜尋水質資料",
           "expected": {
+            "topic_concepts": [["水質"]],
             "time": null,
             "formats": null,
             "retain_topic": false,
@@ -161,6 +165,7 @@
         {
           "query": "找2024年起的交通資料",
           "expected": {
+            "topic_concepts": [["交通"]],
             "time": {
               "start": "2024",
               "end": null
@@ -202,6 +207,7 @@
         {
           "query": "找民國113年的氣候資料",
           "expected": {
+            "topic_concepts": [["氣候"]],
             "time": {
               "start": "2024",
               "end": "2024"
@@ -243,6 +249,7 @@
         {
           "query": "找2024年的氣候資料，只要CSV",
           "expected": {
+            "topic_concepts": [["氣候"]],
             "time": {
               "start": "2024",
               "end": "2024"
@@ -267,6 +274,7 @@
         {
           "query": "找氣候資料",
           "expected": {
+            "topic_concepts": [["氣候"]],
             "time": null,
             "formats": null,
             "retain_topic": false,
@@ -305,6 +313,7 @@
         {
           "query": "找2024年的氣候資料",
           "expected": {
+            "topic_concepts": [["氣候"]],
             "time": {
               "start": "2024",
               "end": "2024"
@@ -318,6 +327,7 @@
         {
           "query": "只看臺北車站半徑5公里內的資料",
           "expected": {
+            "topic_concepts": [["氣候"]],
             "time": {
               "start": "2024",
               "end": "2024"
@@ -336,6 +346,7 @@
         {
           "query": "找2024年的氣候資料",
           "expected": {
+            "topic_concepts": [["氣候"]],
             "time": {
               "start": "2024",
               "end": "2024"
@@ -399,6 +410,7 @@
         {
           "query": "找氣候資料",
           "expected": {
+            "topic_concepts": [["氣候"]],
             "time": null,
             "formats": null,
             "retain_topic": false,
@@ -447,6 +459,7 @@
         {
           "query": "找氣候資料，CSV或PDF都可以",
           "expected": {
+            "topic_concepts": [["氣候"]],
             "time": null,
             "formats": {
               "mode": "any",
@@ -485,6 +498,7 @@
         {
           "query": "找 2021 年的空氣品質資料",
           "expected": {
+            "topic_concepts": [["空氣品質"]],
             "time": {
               "start": "2021",
               "end": "2021"
@@ -510,6 +524,7 @@
         {
           "query": "找 2020 到 2025 年的水質資料",
           "expected": {
+            "topic_concepts": [["水質"]],
             "time": {
               "start": "2020",
               "end": "2025"
@@ -539,6 +554,7 @@
         {
           "query": "找台南的歷史地圖",
           "expected": {
+            "topic_concepts": [["台南", "臺南"], ["歷史地圖", "古地圖"]],
             "time": null,
             "formats": null,
             "retain_topic": false,
@@ -569,6 +585,7 @@
         {
           "query": "找土地利用的 SHP 檔",
           "expected": {
+            "topic_concepts": [["土地利用"]],
             "time": null,
             "formats": {
               "mode": "any",
@@ -601,6 +618,7 @@
         {
           "query": "找 2022 年的河川水質, 只要 CSV",
           "expected": {
+            "topic_concepts": [["河川", "河流"], ["水質"]],
             "time": {
               "start": "2022",
               "end": "2022"
@@ -636,6 +654,7 @@
         {
           "query": "找森林資源調查的 PDF 報告",
           "expected": {
+            "topic_concepts": [["森林資源調查"]],
             "time": null,
             "formats": {
               "mode": "any",
@@ -672,6 +691,7 @@
         {
           "query": "找蓮花池的溶氧量資料",
           "expected": {
+            "topic_concepts": [["蓮花池的", "蓮花池"], ["溶氧量", "溶氧"]],
             "time": null,
             "formats": null,
             "retain_topic": false,
@@ -689,6 +709,7 @@
         {
           "query": "找蓮花池的酸鹼值資料",
           "expected": {
+            "topic_concepts": [["蓮花池的", "蓮花池"], ["酸鹼值", "pH"]],
             "time": null,
             "formats": null,
             "retain_topic": false,
@@ -706,6 +727,7 @@
         {
           "query": "Find data on dissolved oxygen in Lotus Pond",
           "expected": {
+            "topic_concepts": [["dissolved oxygen"]],
             "time": null,
             "formats": null,
             "retain_topic": false,
@@ -723,6 +745,7 @@
         {
           "query": "Find data on pH in Lotus Pond",
           "expected": {
+            "topic_concepts": [["pH"]],
             "time": null,
             "formats": null,
             "retain_topic": false,
@@ -745,6 +768,7 @@
         {
           "query": "找大甲溪的流量資料",
           "expected": {
+            "topic_concepts": [["大甲溪的", "大甲溪"], ["流量", "溪流量"]],
             "time": null,
             "formats": null,
             "retain_topic": false,
@@ -762,6 +786,7 @@
         {
           "query": "找大安溪的流量資料",
           "expected": {
+            "topic_concepts": [["大安溪的", "大安溪"], ["流量", "溪流量"]],
             "time": null,
             "formats": null,
             "retain_topic": false,
@@ -779,6 +804,9 @@
         {
           "query": "Find data on streamflow in the Dajia River",
           "expected": {
+            "topic_concepts": [
+              ["streamflow in the", "streamflow", "river flow"]
+            ],
             "time": null,
             "formats": null,
             "retain_topic": false,
@@ -796,6 +824,9 @@
         {
           "query": "Find data on streamflow in the Daan River",
           "expected": {
+            "topic_concepts": [
+              ["streamflow in the", "streamflow", "river flow"]
+            ],
             "time": null,
             "formats": null,
             "retain_topic": false,
@@ -818,6 +849,7 @@
         {
           "query": "找2021 年的每日雨量資料",
           "expected": {
+            "topic_concepts": [["每日", "日"], ["雨量", "降雨量"]],
             "time": {
               "start": "2021",
               "end": "2021"
@@ -838,6 +870,7 @@
         {
           "query": "找2022 年的每日雨量資料",
           "expected": {
+            "topic_concepts": [["每日", "日"], ["雨量", "降雨量"]],
             "time": {
               "start": "2022",
               "end": "2022"
@@ -858,6 +891,7 @@
         {
           "query": "Find data on daily rainfall in 2021",
           "expected": {
+            "topic_concepts": [["daily"], ["rainfall", "precipitation"]],
             "time": {
               "start": "2021",
               "end": "2021"
@@ -878,6 +912,7 @@
         {
           "query": "Find data on daily rainfall in 2022",
           "expected": {
+            "topic_concepts": [["daily"], ["rainfall", "precipitation"]],
             "time": {
               "start": "2022",
               "end": "2022"
@@ -903,6 +938,7 @@
         {
           "query": "找水深 5 公尺的珊瑚覆蓋率資料",
           "expected": {
+            "topic_concepts": [["水深5公尺的", "水深5公尺", "5公尺"], ["珊瑚覆蓋率"]],
             "time": null,
             "formats": null,
             "retain_topic": false,
@@ -920,6 +956,7 @@
         {
           "query": "找水深 15 公尺的珊瑚覆蓋率資料",
           "expected": {
+            "topic_concepts": [["水深15公尺的", "水深15公尺", "15公尺"], ["珊瑚覆蓋率"]],
             "time": null,
             "formats": null,
             "retain_topic": false,
@@ -937,6 +974,10 @@
         {
           "query": "Find data on coral cover at a depth of 5 metres",
           "expected": {
+            "topic_concepts": [
+              ["coral cover", "coral coverage"],
+              ["at a depth of 5 metres", "5 metres", "5 m"]
+            ],
             "time": null,
             "formats": null,
             "retain_topic": false,
@@ -954,6 +995,10 @@
         {
           "query": "Find data on coral cover at a depth of 15 metres",
           "expected": {
+            "topic_concepts": [
+              ["coral cover", "coral coverage"],
+              ["at a depth of 15 metres", "15 metres", "15 m"]
+            ],
             "time": null,
             "formats": null,
             "retain_topic": false,
@@ -976,6 +1021,7 @@
         {
           "query": "找洞穴裡的蝙蝠數量資料",
           "expected": {
+            "topic_concepts": [["洞穴裡的", "洞穴", "洞穴內的"], ["蝙蝠"], ["數量", "計數"]],
             "time": null,
             "formats": null,
             "retain_topic": false,
@@ -993,6 +1039,7 @@
         {
           "query": "找洞穴裡的燕子數量資料",
           "expected": {
+            "topic_concepts": [["洞穴裡的", "洞穴", "洞穴內的"], ["燕子"], ["數量", "計數"]],
             "time": null,
             "formats": null,
             "retain_topic": false,
@@ -1010,6 +1057,11 @@
         {
           "query": "Find data on bat counts in caves",
           "expected": {
+            "topic_concepts": [
+              ["bat", "bats"],
+              ["counts", "count"],
+              ["in caves", "caves", "cave"]
+            ],
             "time": null,
             "formats": null,
             "retain_topic": false,
@@ -1027,6 +1079,11 @@
         {
           "query": "Find data on swallow counts in caves",
           "expected": {
+            "topic_concepts": [
+              ["swallow", "swallows"],
+              ["counts", "count"],
+              ["in caves", "caves", "cave"]
+            ],
             "time": null,
             "formats": null,
             "retain_topic": false,
@@ -1049,6 +1106,7 @@
         {
           "query": "找茶園土壤的含氮量資料",
           "expected": {
+            "topic_concepts": [["茶園"], ["土壤的", "土壤"], ["含氮量", "氮"]],
             "time": null,
             "formats": null,
             "retain_topic": false,
@@ -1066,6 +1124,7 @@
         {
           "query": "找茶園土壤的含磷量資料",
           "expected": {
+            "topic_concepts": [["茶園"], ["土壤的", "土壤"], ["含磷量", "磷"]],
             "time": null,
             "formats": null,
             "retain_topic": false,
@@ -1083,6 +1142,11 @@
         {
           "query": "Find data on soil nitrogen in tea gardens",
           "expected": {
+            "topic_concepts": [
+              ["soil"],
+              ["nitrogen"],
+              ["in tea gardens", "tea gardens", "tea garden"]
+            ],
             "time": null,
             "formats": null,
             "retain_topic": false,
@@ -1100,6 +1164,11 @@
         {
           "query": "Find data on soil phosphorus in tea gardens",
           "expected": {
+            "topic_concepts": [
+              ["soil"],
+              ["phosphorus"],
+              ["in tea gardens", "tea gardens", "tea garden"]
+            ],
             "time": null,
             "formats": null,
             "retain_topic": false,
@@ -1122,6 +1191,7 @@
         {
           "query": "找基隆港的潮位資料",
           "expected": {
+            "topic_concepts": [["基隆港的", "基隆港"], ["潮位", "潮汐"]],
             "time": null,
             "formats": null,
             "retain_topic": false,
@@ -1139,6 +1209,7 @@
         {
           "query": "找高雄港的潮位資料",
           "expected": {
+            "topic_concepts": [["高雄港的", "高雄港"], ["潮位", "潮汐"]],
             "time": null,
             "formats": null,
             "retain_topic": false,
@@ -1156,6 +1227,10 @@
         {
           "query": "Find data on tide levels in Keelung Harbor",
           "expected": {
+            "topic_concepts": [
+              ["tide levels", "tide level"],
+              ["in Keelung Harbor", "Keelung Harbor"]
+            ],
             "time": null,
             "formats": null,
             "retain_topic": false,
@@ -1173,6 +1248,10 @@
         {
           "query": "Find data on tide levels in Kaohsiung Harbor",
           "expected": {
+            "topic_concepts": [
+              ["tide levels", "tide level"],
+              ["in Kaohsiung Harbor", "Kaohsiung Harbor"]
+            ],
             "time": null,
             "formats": null,
             "retain_topic": false,
@@ -1195,6 +1274,7 @@
         {
           "query": "找臺灣杉的樹高資料",
           "expected": {
+            "topic_concepts": [["臺灣杉的", "臺灣杉", "台灣杉"], ["樹高", "高度"]],
             "time": null,
             "formats": null,
             "retain_topic": false,
@@ -1212,6 +1292,7 @@
         {
           "query": "找紅檜的樹高資料",
           "expected": {
+            "topic_concepts": [["紅檜的", "紅檜"], ["樹高", "高度"]],
             "time": null,
             "formats": null,
             "retain_topic": false,
@@ -1229,6 +1310,10 @@
         {
           "query": "Find data on tree heights of Taiwania",
           "expected": {
+            "topic_concepts": [
+              ["tree heights", "tree height"],
+              ["of Taiwania", "Taiwania"]
+            ],
             "time": null,
             "formats": null,
             "retain_topic": false,
@@ -1246,6 +1331,10 @@
         {
           "query": "Find data on tree heights of Taiwan red cypress",
           "expected": {
+            "topic_concepts": [
+              ["tree heights", "tree height"],
+              ["of Taiwan red cypress", "Taiwan red cypress"]
+            ],
             "time": null,
             "formats": null,
             "retain_topic": false,
@@ -1268,6 +1357,7 @@
         {
           "query": "找冬季的黑面琵鷺數量資料",
           "expected": {
+            "topic_concepts": [["冬季的", "冬季", "冬天"], ["黑面琵鷺"], ["數量", "計數"]],
             "time": null,
             "formats": null,
             "retain_topic": false,
@@ -1285,6 +1375,7 @@
         {
           "query": "找夏季的黑面琵鷺數量資料",
           "expected": {
+            "topic_concepts": [["夏季的", "夏季", "夏天"], ["黑面琵鷺"], ["數量", "計數"]],
             "time": null,
             "formats": null,
             "retain_topic": false,
@@ -1302,6 +1393,11 @@
         {
           "query": "Find data on black-faced spoonbill counts in winter",
           "expected": {
+            "topic_concepts": [
+              ["black-faced spoonbill", "black-faced spoonbills"],
+              ["counts", "count"],
+              ["in winter", "winter"]
+            ],
             "time": null,
             "formats": null,
             "retain_topic": false,
@@ -1319,6 +1415,11 @@
         {
           "query": "Find data on black-faced spoonbill counts in summer",
           "expected": {
+            "topic_concepts": [
+              ["black-faced spoonbill", "black-faced spoonbills"],
+              ["counts", "count"],
+              ["in summer", "summer"]
+            ],
             "time": null,
             "formats": null,
             "retain_topic": false,
@@ -1341,6 +1442,7 @@
         {
           "query": "找2020 年的每小時風速資料",
           "expected": {
+            "topic_concepts": [["每小時", "逐時"], ["風速"]],
             "time": {
               "start": "2020",
               "end": "2020"
@@ -1361,6 +1463,7 @@
         {
           "query": "找2023 年的每小時風速資料",
           "expected": {
+            "topic_concepts": [["每小時", "逐時"], ["風速"]],
             "time": {
               "start": "2023",
               "end": "2023"
@@ -1381,6 +1484,7 @@
         {
           "query": "Find data on hourly wind speed in 2020",
           "expected": {
+            "topic_concepts": [["hourly"], ["wind speed", "wind speeds"]],
             "time": {
               "start": "2020",
               "end": "2020"
@@ -1401,6 +1505,7 @@
         {
           "query": "Find data on hourly wind speed in 2023",
           "expected": {
+            "topic_concepts": [["hourly"], ["wind speed", "wind speeds"]],
             "time": {
               "start": "2023",
               "end": "2023"
@@ -1426,6 +1531,7 @@
         {
           "query": "找沙灘上的塑膠瓶數量資料",
           "expected": {
+            "topic_concepts": [["沙灘上的", "沙灘"], ["塑膠瓶"], ["數量", "計數"]],
             "time": null,
             "formats": null,
             "retain_topic": false,
@@ -1443,6 +1549,7 @@
         {
           "query": "找沙灘上的玻璃瓶數量資料",
           "expected": {
+            "topic_concepts": [["沙灘上的", "沙灘"], ["玻璃瓶"], ["數量", "計數"]],
             "time": null,
             "formats": null,
             "retain_topic": false,
@@ -1460,6 +1567,11 @@
         {
           "query": "Find data on plastic bottle counts on beaches",
           "expected": {
+            "topic_concepts": [
+              ["plastic"],
+              ["bottle counts", "bottle count"],
+              ["on beaches", "beaches", "beach"]
+            ],
             "time": null,
             "formats": null,
             "retain_topic": false,
@@ -1477,6 +1589,11 @@
         {
           "query": "Find data on glass bottle counts on beaches",
           "expected": {
+            "topic_concepts": [
+              ["glass"],
+              ["bottle counts", "bottle count"],
+              ["on beaches", "beaches", "beach"]
+            ],
             "time": null,
             "formats": null,
             "retain_topic": false,
@@ -1499,6 +1616,7 @@
         {
           "query": "找芒果園的果實蠅數量資料",
           "expected": {
+            "topic_concepts": [["芒果園的", "芒果園"], ["果實蠅"], ["數量", "計數"]],
             "time": null,
             "formats": null,
             "retain_topic": false,
@@ -1516,6 +1634,7 @@
         {
           "query": "找荔枝園的果實蠅數量資料",
           "expected": {
+            "topic_concepts": [["荔枝園的", "荔枝園"], ["果實蠅"], ["數量", "計數"]],
             "time": null,
             "formats": null,
             "retain_topic": false,
@@ -1533,6 +1652,10 @@
         {
           "query": "Find data on fruit fly counts in mango orchards",
           "expected": {
+            "topic_concepts": [
+              ["fruit fly counts", "fruit fly count"],
+              ["in mango orchards", "mango orchards"]
+            ],
             "time": null,
             "formats": null,
             "retain_topic": false,
@@ -1550,6 +1673,10 @@
         {
           "query": "Find data on fruit fly counts in lychee orchards",
           "expected": {
+            "topic_concepts": [
+              ["fruit fly counts", "fruit fly count"],
+              ["in lychee orchards", "lychee orchards"]
+            ],
             "time": null,
             "formats": null,
             "retain_topic": false,

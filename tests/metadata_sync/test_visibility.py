@@ -75,6 +75,7 @@ class VisibilityTests(unittest.TestCase):
             visibility.ACTIONS + "package_list?", request.full_url
         )
         self.assertNotIn("Authorization", request.headers)
+        self.assertEqual("identity", request.get_header("Accept-encoding"))
         self.assertLessEqual(timeout, visibility.REQUEST_SECONDS)
 
     def test_the_limit_applies_before_removing_duplicates(self):
@@ -93,6 +94,7 @@ class VisibilityTests(unittest.TestCase):
             Response({"success": True, "result": ["a", 1]}),
             Response({"success": True, "result": {"a": 1}}),
             Response({"success": False, "result": ["a"]}),
+            Response({"success": 1, "result": ["a"]}),
             Response(b"not json"),
             Response(
                 {"success": True, "result": ["a"]}, content_type="text/html"
@@ -108,6 +110,15 @@ class VisibilityTests(unittest.TestCase):
         with self.assertRaises(MetadataSourceError):
             visibility.public_names(time.monotonic() - 1)
 
+    def test_expiry_precedes_opening_a_request(self):
+        self.answer(Response({"success": True, "result": ["a"]}))
+        with (
+            patch.object(time, "monotonic", return_value=5),
+            self.assertRaises(MetadataSourceError),
+        ):
+            visibility.public_names(5)
+        self.assertEqual([], self.requests)
+
     def test_only_definite_answers_classify_a_dataset(self):
         public = {"id": ID, "private": False, "state": "active"}
         cases = (
@@ -117,6 +128,12 @@ class VisibilityTests(unittest.TestCase):
                     {"success": True, "result": {**public, "id": ID.upper()}}
                 ),
                 visibility.PUBLIC,
+            ),
+            (
+                Response(
+                    {"success": True, "result": {**public, "private": 0}}
+                ),
+                visibility.UNKNOWN,
             ),
             (failure(404), visibility.NOT_FOUND),
             (failure(403), visibility.PRIVATE),
@@ -158,6 +175,8 @@ class VisibilityTests(unittest.TestCase):
                 self.assertEqual(
                     expected, visibility.dataset_state(ID, self.deadline())
                 )
+                if isinstance(outcome, urllib.error.HTTPError):
+                    self.assertTrue(outcome.fp.closed)
                 query = urllib.parse.urlsplit(self.requests[0][0].full_url)
                 self.assertEqual("/api/3/action/package_show", query.path)
                 self.assertEqual(

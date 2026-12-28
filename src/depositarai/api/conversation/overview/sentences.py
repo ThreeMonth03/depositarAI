@@ -850,9 +850,7 @@ def _facts(dataset: Mapping[str, Any], request: str, english: bool):
     separator = ", " if english else "、"
     start, end, facts = _recorded_period(dataset["coverage"], english)
     if years := _other_file_years(dataset, start, end, request):
-        if len(years) > 3:
-            years = [f"{years[0]} {'to' if english else '至'} {years[-1]}"]
-        listed = separator.join(years)
+        listed = separator.join(_year_runs(years, english))
         facts.append(
             f"file names say {listed}" if english else f"檔名標示 {listed} 年"
         )
@@ -864,6 +862,22 @@ def _facts(dataset: Mapping[str, Any], request: str, english: bool):
     # The formats that the person named come first, in the person's order.
     formats = sorted(known, key=[*named, *known].index)[:MAX_FORMATS]
     return facts + ([separator.join(formats)] if formats else [])
+
+
+def _year_runs(years: Sequence[str], english: bool):
+    """Join more than three years into runs without a gap."""
+    if len(years) <= 3:
+        return years
+    runs: list[list[str]] = []
+    for year in years:
+        if runs and int(year) == int(runs[-1][-1]) + 1:
+            runs[-1].append(year)
+        else:
+            runs.append([year])
+    to = "to" if english else "至"
+    return [
+        run[0] if len(run) == 1 else f"{run[0]} {to} {run[-1]}" for run in runs
+    ]
 
 
 def _recorded_period(coverage: Mapping[str, Any], english: bool):

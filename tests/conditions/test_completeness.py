@@ -61,6 +61,11 @@ CASES = {
         "Another licence",
     ),
     "own": ({"license_id": "house-rules"}, "licence", "stated", "house-rules"),
+    "short title again": (
+        {"title": "水雨水", "notes": "水雨水"},
+        "notes",
+        "missing",
+    ),
     "title again": (
         {"title": "River water", "notes": "River  Water."},
         "notes",
@@ -70,6 +75,17 @@ CASES = {
         {"title": "2024 bird survey", "notes": "Bird survey, v2"},
         "notes",
         "missing",
+    ),
+    "two extra letters": (
+        {"title": "Water", "notes": "Water v2"},
+        "notes",
+        "missing",
+    ),
+    "isolated letters": (
+        {"title": "aXbYc", "notes": "abc"},
+        "notes",
+        "stated",
+        "abc",
     ),
     "short, but new": (
         {"title": "2024 bird survey", "notes": "Owls"},

@@ -26,12 +26,12 @@ def _require(condition: bool):
         raise CatalogBuildError("catalog_vector_reuse_evidence_invalid")
 
 
-def _direct_profile(compose: Mapping[str, Any]):
-    ollama = compose["services"]["ollama-embedding"]
+def _direct_profile(settings: Mapping[str, Any]):
+    ollama = settings["services"]["ollama-embedding"]
     return {
         "schema_version": 2,
         "model": embedding.MODEL,
-        "model_manifest_sha256": embedding.catalog_manifest(compose),
+        "model_manifest_sha256": embedding.catalog_manifest(settings),
         "dimensions": embedding.DIMENSIONS,
         "native_chunk_profile": chunks.PROFILE,
         "boundary_recipe": "fess-15.8.0-temurin-21",

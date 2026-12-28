@@ -9,9 +9,12 @@ from unittest.mock import Mock
 import pytest
 
 from depositarai.api.conversation.agents import answer
-from depositarai.api.conversation.agents.foreign_code import ForeignCode
+from depositarai.api.conversation.agents.foreign_code import (
+    ForeignCode,
+    ThreadsBusyError,
+)
 from depositarai.api.conversation.agents.use_tool import as_data
-from depositarai.extension import Item, List
+from depositarai.extension import Item, List, ToolError
 
 from .test_answer import DONE, HERE, Direct, Site, use
 
@@ -55,16 +58,91 @@ def test_cancelling_a_hook_cancels_the_turn(monkeypatch):
         return function(*args)
 
     monkeypatch.setattr(ForeignCode, "run", run)
-    site = direct(use("hello"), DONE)
+    site = direct(use("hello"))
     with pytest.raises(asyncio.CancelledError):
         site.ask()
     assert len(site.asked) == 1
 
 
+@pytest.mark.parametrize("deadline", [False, True])
+@pytest.mark.parametrize(
+    "cleanup", [asyncio.CancelledError, RuntimeError, TimeoutError, ToolError]
+)
+def test_an_interrupted_batch_records_only_finished_calls(
+    monkeypatch, caplog, deadline, cleanup
+):
+    async def run(self, function, *args, seconds):
+        word = args[1]["word"]
+        if word == "crowded":
+            raise ThreadsBusyError
+        if word == "last":
+            if deadline:
+                limit.reschedule(0)
+            else:
+                asyncio.current_task().cancel()
+            try:
+                await asyncio.Event().wait()
+            finally:
+                # The cleanup of a cancelled call can fail, too.
+                raise cleanup
+        return function(*args)
+
+    def timeout(seconds):
+        nonlocal limit
+        limit = asyncio.timeout(seconds)
+        return limit
+
+    limit = None
+    clock = Mock(timeout=timeout, CancelledError=asyncio.CancelledError)
+    monkeypatch.setattr(answer, "asyncio", clock)
+    monkeypatch.setattr(ForeignCode, "run", run)
+    site = Site(use("private", "known", "crowded", "last"))
+    if deadline:
+        assert site.ask().search
+    else:
+        with pytest.raises(asyncio.CancelledError):
+            site.ask()
+    [record] = [
+        json.loads(line)
+        for line in caplog.messages
+        if "conversation_agent_batch_interrupted" in line
+    ]
+    assert record == {
+        "event": "conversation_agent_batch_interrupted",
+        "request_id": "test",
+        "completed": [
+            {"tool": "echo", "outcome": "ok"},
+            {"tool": "echo", "outcome": "no_result"},
+        ],
+    }
+
+
+def test_an_interrupted_batch_omits_the_tool_withdrawn_before_its_use(
+    monkeypatch, caplog
+):
+    async def run(self, function, *args, seconds):
+        if args[1]["word"] == "last":
+            raise asyncio.CancelledError
+        raise TimeoutError
+
+    monkeypatch.setattr(ForeignCode, "run", run)
+    batch = use("one", "two", "three")
+    batch["uses"].append({"tool": "threads", "input": {"word": "last"}})
+    site = Site(batch, steps=4)
+    with pytest.raises(asyncio.CancelledError):
+        site.ask()
+    [record] = [
+        json.loads(line)
+        for line in caplog.messages
+        if "conversation_agent_batch_interrupted" in line
+    ]
+    assert record["completed"] == [{"tool": "echo", "outcome": "timeout"}] * 2
+
+
 def test_an_empty_proposal_is_checked_like_an_empty_answer(monkeypatch):
     monkeypatch.setattr(Direct, "after_tools", lambda self, turn: "")
     monkeypatch.setattr(Direct, "answer", lambda self, turn: turn.reply)
-    site = direct(use("hello"), DONE)
+    site = direct(use("hello"))
     assert site.ask().search
     assert len(site.asked) == 1
 
@@ -90,7 +168,7 @@ def test_the_hook_and_the_check_share_one_budget(monkeypatch, spent):
     monkeypatch.setattr(ForeignCode, "run", run)
     monkeypatch.setattr(Direct, "after_tools", offer)
     monkeypatch.setattr(answer, "time", Mock(monotonic=lambda: now[0]))
-    site = direct(use("hello"), DONE)
+    site = direct(use("hello"))
     reply = site.ask("How tall?")
     if spent == 5:
         assert reply.search

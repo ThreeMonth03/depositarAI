@@ -11,9 +11,12 @@ from typing import Any
 from depositarai.api.conversation.wire.turn_replies import Reason
 from depositarai.api.retrieval.metadata import bounded_text
 from depositarai.catalog.choices import CATALOG_FIELDS
+from depositarai.catalog.query import MAX_QUERY_CHARS
 from depositarai.conditions.query import validate_conditions
 from depositarai.query_text import checked_query
 from depositarai.serialization import compact_json
+
+from .topic import normalized_form
 
 OUTCOMES: dict[str, set[Reason]] = {
     "ok": {"none"},
@@ -87,6 +90,39 @@ def normalized(value: Any):
                 tuple(sorted(exclude)),
             )
     return result
+
+
+def _validate_outcome(expected: Mapping[str, Any]):
+    status = expected.get("status", "ok")
+    if (
+        type(status) is not str
+        or status not in OUTCOMES
+        or type(expected.get("reason", "none")) is not str
+        or expected.get("reason", "none") not in OUTCOMES[status]
+        or (status != "ok" and expected.get("topic_changed"))
+    ):
+        raise ValueError("invalid outcome")
+    conditions(expected)
+    if "topic_concepts" in expected:
+        _topic_concepts(expected["topic_concepts"], status)
+    _relevance_case(expected.get("relevance_case"), status)
+
+
+def _topic_concepts(value: Any, status: str):
+    error = "expected topic_concepts with nonempty forms for a search"
+    if status != "ok" or type(value) is not list or not value:
+        raise ValueError(error)
+    seen = set()
+    for forms in value:
+        if type(forms) is not list or not forms:
+            raise ValueError(error)
+        for form in forms:
+            if not bounded_text(form, MAX_QUERY_CHARS):
+                raise ValueError(error)
+            key = normalized_form(form)
+            if not key or key in seen:
+                raise ValueError(error)
+            seen.add(key)
 
 
 def _relevance_case(value: Any, status: str):
@@ -229,6 +265,7 @@ def validate_cases(
                 "status",
                 "reason",
                 "topic_changed",
+                "topic_concepts",
                 "relevance_case",
             }
             if (
@@ -242,17 +279,7 @@ def validate_cases(
                 )
             ):
                 raise ValueError("invalid expectation")
-            status = expected.get("status", "ok")
-            if (
-                type(status) is not str
-                or status not in OUTCOMES
-                or type(expected.get("reason", "none")) is not str
-                or expected.get("reason", "none") not in OUTCOMES[status]
-                or (status != "ok" and expected.get("topic_changed"))
-            ):
-                raise ValueError("invalid outcome")
-            conditions(expected)
-            _relevance_case(expected.get("relevance_case"), status)
+            _validate_outcome(expected)
             _relevance_review(turn.get("relevance_review"))
             if captured and (
                 type(turn["response"]) is not dict

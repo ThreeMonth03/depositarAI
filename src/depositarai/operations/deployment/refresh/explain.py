@@ -11,6 +11,7 @@ from typing import Any
 
 from depositarai.catalog.choices import CATALOG_FIELDS
 from depositarai.catalog.query import MAX_QUERY_CHARS
+from depositarai.catalog.search_terms import search_terms
 from depositarai.serialization import strict_json
 
 from .cluster import APIStatusError, Cluster
@@ -19,7 +20,7 @@ _NEW_SEARCH = (
     "This searches anew, with today's date in Taipei and without earlier "
     "filters. If the visitor had others, write them into the question."
 )
-# Only these words and bounded numbers from the API may reach the terminal.
+# Only fixed advice, bounded numbers and individual search terms may print.
 _ADVICE = {
     "missing": "Missing from catalog. Check the name or wait for tonight.",
     "ambiguous": "Ambiguous name. Use the dataset ID.",
@@ -28,17 +29,16 @@ _ADVICE = {
     "version": "Excluded by version. Check the requested version.",
     "no_search": "No search ran.",
     "unavailable": "Search unavailable. Try again later.",
-    "no_hit": (
-        "No hit. Check the words of the question, then the title and "
-        "description."
-    ),
+    "no_hit": "No hit. Check the search words and the description.",
+    "no_words": "No words in common. Check the title and description.",
+    "list_cut": "Below the list cut. Check the title and description.",
     "vector_failed": (
         "No hit by words, and the search by meaning failed. "
         "Check the embedding model and try again."
     ),
     "exact": "Exact match missed the candidate cut. No change needed.",
-    "candidate": "Below the candidate cut. No change needed.",
-    "ranking": "Below the ranking cut. No change needed.",
+    "candidate": "The joined list was full.",
+    "ranking": "Other datasets ranked higher.",
     "newest": "Outside the newest results. Narrow the search.",
     "page": "Beyond the page. Try Load more results.",
     "shown": "Shown. No change needed.",
@@ -61,19 +61,40 @@ _WITHOUT_SEARCH = {
 _FIELDS = {*CATALOG_FIELDS, "time", "place", "formats", "extensions"}
 
 
-def _position(report: dict[str, Any]):
-    rank, limit = report.get("rank"), report.get("limit")
-    if limit is None and rank is None:
-        return ""
-    if type(limit) is not int or not 1 <= limit <= 9999:
+def _number(value: Any):
+    if type(value) is not int or not 1 <= value <= 9999:
         raise ValueError
-    if rank is None:
-        return f"Limit {limit}. "
-    if type(rank) is not int or not 1 <= rank <= 9999:
+    return value
+
+
+def _words(words: list[str]):
+    if not isinstance(words, list) or any(
+        not isinstance(word, str) or word not in search_terms(word)
+        for word in words
+    ):
         raise ValueError
-    if report["reason"] == "candidate":
-        return f"Best hit {rank}, candidate limit {limit}. "
-    return f"Rank {rank}, limit {limit}. "
+    return " ".join(words) or "none"
+
+
+def _form(row: dict[str, Any]):
+    name = {
+        "original": "Original words",
+        "translation": "Translation",
+        "synonym": "Synonym",
+    }[row["form"]]
+    # The first sentence names the loss, and the advice stands above.
+    loss = _ADVICE[row["reason"]].split(". ")[0].rstrip(".")
+    words, matched = _words(row["words"]), _words(row["matched"])
+    ranks = [
+        str(_number(value)) if value is not None else "none"
+        for value in (row["bm25"], row["vector"])
+    ]
+    return (
+        f"{name}: {loss}\n"
+        f"  searched for: {words}\n"
+        f"  of these in the record: {matched}\n"
+        f"  rank by words {ranks[0]}, by meaning {ranks[1]}"
+    )
 
 
 def _message(report: dict[str, Any]):
@@ -92,7 +113,22 @@ def _message(report: dict[str, Any]):
         prefix = "Plain search. "
     elif report.get("fallback") is True:
         prefix = "Reranking failed. "
-    return prefix + _position(report) + _ADVICE[reason].format(field=field)
+    lines = [prefix + _ADVICE[reason].format(field=field)]
+    if (rank := report.get("rank")) is not None:
+        lines.append(
+            f"Rank {_number(rank)}, limit {_number(report['limit'])}."
+        )
+    if forms := report.get("forms"):
+        lines.append(
+            f"Each list gives its first {_number(report['list_limit'])} "
+            f"to a joined list of {_number(report['joined_limit'])}. "
+            f"This command read {_number(report['checked'])}."
+        )
+        joined = report.get("joined_rank")
+        if joined is not None and joined != rank:
+            lines.append(f"Rank in the joined list {_number(joined)}.")
+        lines.extend(map(_form, forms))
+    return "\n".join(lines)
 
 
 def _arguments():

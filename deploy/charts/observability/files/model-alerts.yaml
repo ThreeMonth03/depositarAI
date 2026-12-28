@@ -49,11 +49,13 @@ groups:
           - <<: *prometheus
             model:
               <<: *instant
+              # A stale sample can still be in the range. Give a missing
+              # current sample priority over the range's zero.
               expr: >-
-                min_over_time(depositar_model_off_gpu[30s]) *
-                count_over_time(depositar_model_off_gpu[30s]) >= bool 2
-                or (depositar_model_gpu_expected == 1
+                (depositar_model_gpu_expected == 1
                 unless depositar_model_off_gpu)
+                or (min_over_time(depositar_model_off_gpu[30s]) *
+                count_over_time(depositar_model_off_gpu[30s]) >= bool 2)
         labels:
           severity: warning
         annotations:

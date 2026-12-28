@@ -84,6 +84,6 @@ def service_context(
             expected_manifest_sha256=service["manifest_sha256"],
             expected_recipe_version=expected_recipe_version,
         ),
-        "compose": service["embedding"],
+        "embedding": service["embedding"],
         "root": Path(service["state"]),
     }

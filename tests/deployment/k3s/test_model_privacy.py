@@ -84,7 +84,7 @@ class Models(Site):
     """Use the real adapters, stopping at the in-memory HTTP transport."""
 
     def __init__(self, settings: Settings, extensions):
-        super().__init__(DONE, agent="search")
+        super().__init__(DONE, DONE, agent="search")
         self.extensions = (
             load(extensions, None) if not settings.literal_search else None
         )
@@ -217,6 +217,7 @@ def conversation(settings: Settings, models: Models):
     named = TurnRequest(query=f"Look up {WORDS['identifier']}")
     models.agent = "helper"
     assert asyncio.run(engine.turn(named, "test")).answer
+    assert not models.replies
 
 
 def summarize(models, result, question):

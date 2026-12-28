@@ -234,6 +234,34 @@ class SiteFileTests(unittest.TestCase):
 
 
 class TranslationTests(unittest.TestCase):
+    def test_site_limits_and_title_independence(self):
+        reader = site(
+            name={"en": "x" * 60, "zh": "水"},
+            title="x" * 40,
+            fields={"keywords": "a.b.c.d.e"},
+        )
+        self.assertNotIn("title", reader.source())
+        self.assertEqual(reader.title, "x" * 40)
+        mapped = reader.translate(
+            {"a": {"b": {"c": {"d": {"e": ["water", "rain"]}}}}}
+        )
+        self.assertEqual(mapped["keywords"], ["water", "rain"])
+
+    def test_list_paths_keep_multiple_values_and_skip_missing_fields(self):
+        reader = site(fields={"keywords": "extras.keywords"})
+        mapped = reader.translate(
+            {"extras": [{"key": "other"}, {"keywords": ["water", "rain"]}]}
+        )
+        self.assertEqual(mapped["keywords"], ["water", "rain"])
+        packed = reader.translate(
+            {"extras": [{"key": "other"}, {"keywords": '["water","rain"]'}]}
+        )
+        self.assertEqual(packed["keywords"], ["water", "rain"])
+        mixed = reader.translate(
+            {"extras": [{"keywords": ['["water"]', "rain"]}]}
+        )
+        self.assertEqual(mixed["keywords"], ['["water"]', "rain"])
+
     def test_first_populated_path_wins_in_the_original_record(self):
         fields = {
             "title": ["title_translated.en", "title"],

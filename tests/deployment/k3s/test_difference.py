@@ -223,9 +223,13 @@ class DifferenceFixture(RefreshFixture):
 class RecipeRetirementTests(DifferenceFixture):
     seed_producer = policy.recipe_source_identity(3)
 
-    def setUp(self):
+    @classmethod
+    def setUpClass(cls):
         with patch.object(steps, "STEPS", steps.STEPS[:-1]):
-            super().setUp()
+            super().setUpClass()
+
+    def setUp(self):
+        super().setUp()
         self.use_patch(
             scan_pair, "operator_time", lambda: self.wall.timestamp()
         )

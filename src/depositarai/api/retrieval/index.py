@@ -50,6 +50,7 @@ from depositarai.catalog.query import (
     normalize_query,
 )
 from depositarai.catalog.resources import validate_resource_context
+from depositarai.catalog.search_terms import search_terms
 from depositarai.ckan_ids import CKAN_UUID
 from depositarai.conditions import index_fields as filters
 from depositarai.conditions.predicates import (
@@ -347,6 +348,10 @@ class IndexClient:
             exact_urls=self.exact_urls,
             dataset_filter=self.dataset_filter,
         )
+        trace = current_trace.get()
+        explanation = trace.explanation if trace else None
+        if explanation and branch != "exact" and not in_area_only:
+            body["size"] = MAX_RETRIEVED
         hits = self._checked_hits(body, conditions)
         if in_area_only and any(key not in self.area_ids for key, _ in hits):
             raise ValueError("in-area hits disagree with the sealed catalog")
@@ -365,6 +370,9 @@ class IndexClient:
             raise ValueError(
                 "unknown-area hits disagree with the sealed catalog"
             )
+        if explanation:
+            explanation.record_tail(query, branch, hits, MAX_TOP_K)
+            return hits[:MAX_TOP_K]
         return hits
 
     def has_dataset(self, key: str):
@@ -496,6 +504,12 @@ def inspect_target(
     if explanation is not None:
         key = explanation.dataset_id
         explanation.terms = queries
+        row = bundle.by_id[key]
+        explanation.words = search_terms(
+            " ".join(
+                row[name] for name in ("title", "content", "important_content")
+            )
+        )
         explanation.filters = conditions
         explanation.withdrawn = key in withdrawn
         explanation.parts = condition_parts(
@@ -508,11 +522,13 @@ def _classified_hit(
     metadata: Mapping[str, Any],
     conditions: Mapping[str, Any],
     area_ids: frozenset[str] | None,
+    *,
+    record: bool,
 ):
     parts = condition_parts(identifier, metadata, conditions, area_ids)
     status = combine(parts.values())
     trace = current_trace.get()
-    if trace is not None:
+    if trace is not None and record:
         trace.checked_index(
             identifier, status if conditions else "not_checked"
         )
@@ -562,7 +578,10 @@ def validate_hits(
     the search rather than quietly returning fewer results.
     """
     hits = complete_hits(response, size)
-    if len(hits) > MAX_TOP_K:
+    trace = current_trace.get()
+    if len(hits) > MAX_TOP_K and not (
+        size == MAX_RETRIEVED and trace and trace.explanation
+    ):
         raise ValueError("invalid index hits")
     seen, result = set(), []
     for hit in hits:
@@ -593,6 +612,7 @@ def validate_hits(
                 bundle.condition_metadata[identifier],
                 conditions,
                 area_ids,
+                record=len(result) < MAX_TOP_K,
             )
             == "outside"
             or type(score) not in (int, float)
@@ -601,7 +621,6 @@ def validate_hits(
             raise ValueError("index hit violates sealed catalog")
         seen.add(identifier)
         result.append((identifier, score))
-    trace = current_trace.get()
     if trace is not None:
         trace.index_checked()
     return result

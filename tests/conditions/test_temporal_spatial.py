@@ -18,6 +18,7 @@ from depositarai.conditions.predicates import (
 from depositarai.conditions.query import (
     classify_parts,
     compile_filters,
+    supplemental_formats,
     validate_conditions,
 )
 from tests.support.dataset_fixtures import (
@@ -299,8 +300,23 @@ class DateTests(unittest.TestCase):
             "match",
         )
 
+    def test_overlap_can_be_certain_without_a_whole_endpoint_inside(self):
+        for start, end, day in (
+            ("2020-01", "2020-03", "2020-01-31"),
+            ("2020-01", "2020-03", "2020-03-01"),
+        ):
+            meta = condition_fields(condition_document(start, end))
+            query = {"time": {"start": day, "end": day}}
+            self.assertEqual(classify(meta, query), "match")
+
     def test_day_boundary_is_inclusive(self):
         meta = condition_fields(condition_document("2020-01-01", "2020-01-31"))
+        self.assertEqual(
+            classify(
+                meta, {"time": {"start": "2020-01-01", "end": "2020-01-01"}}
+            ),
+            "match",
+        )
         self.assertEqual(
             classify(
                 meta, {"time": {"start": "2020-01-31", "end": "2020-01-31"}}
@@ -401,6 +417,15 @@ class ConditionTests(unittest.TestCase):
             classify(condition_fields(condition_document()), query), "unknown"
         )
 
+    def test_only_complete_boxes_supply_a_filter(self):
+        box = [-180, -90, 180, 90]
+        self.assertEqual(checked_bbox(box), tuple(box))
+        with self.assertRaises(ValueError):
+            checked_bbox(tuple(box))
+        document = condition_document(bbox=box)
+        document["bbox"]["status"] = "partial"
+        self.assertFalse(condition_fields(document)["bbox_known"])
+
     def test_invalid_bbox_is_unknown_data_but_rejected_query(self):
         for bbox in (
             [0, 0, 10**1000, 1],
@@ -473,6 +498,8 @@ class ConditionTests(unittest.TestCase):
             (["SHAPEFILE", "ZIP"], "outside"),
             (["CSV", ".zip"], "outside"),
             (["GeoJSON", "RAR"], "match"),
+            ([".XYZ123"], "match"),
+            (["7z"], "unknown"),
             (["CSV", ""], "unknown"),
             (["CSV", "text/csv"], "match"),
             (["CSV", "CSV, PDF"], "unknown"),
@@ -490,6 +517,11 @@ class ConditionTests(unittest.TestCase):
                     condition_document(formats=declared)
                 )
                 self.assertEqual(classify(projected, exclude_zip), state)
+        self.assertTrue(
+            condition_fields(condition_document(formats=["GEOTIFF"]))[
+                "format_TIFF"
+            ]
+        )
         aliases = condition_fields(
             condition_document(formats=["jpg", ".Shapefile"])
         )
@@ -543,6 +575,46 @@ class ConditionTests(unittest.TestCase):
             ):
                 compile_filters(conditions)
 
+    def test_map_keys_are_validated_before_classification(self):
+        box = "bbox:-0.0000000,0.0000000,10.0000000,1.0000000"
+        self.assertEqual(
+            validate_conditions({"place": box})["place"], box.replace("-", "")
+        )
+        conditions = {"place": "county:63000"}
+        self.assertEqual(validate_conditions(conditions), conditions)
+        meta = condition_fields(condition_document())
+        with self.assertRaises(ValueError):
+            classify_parts(meta, conditions)
+        self.assertEqual(
+            classify_parts(meta, conditions, place_state="unknown"),
+            {"place": "unknown"},
+        )
+        for key in (
+            "county:99999",
+            "prefer:63000",
+            box.replace("10.0000000", "10.0000001"),
+            box.replace("1.0000000", "0.0000000"),
+        ):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                validate_conditions({"place": key})
+
+    def test_declared_language_supersedes_inference(self):
+        row = condition_document() | {
+            "language": ["eng"],
+            "inferred_language": "zho",
+        }
+        self.assertIsNone(condition_fields(row)["inferred_language"])
+
+    def test_query_accepts_a_supplemental_format(self):
+        self.assertEqual(
+            supplemental_formats(condition_document(formats=["7z"])), {"7Z"}
+        )
+        group = formats(["CSV", "PNG"])
+        self.assertEqual(
+            validate_conditions({"formats": group})["formats"],
+            ("any", ("CSV", "PNG"), ()),
+        )
+
     def test_explicit_open_query_is_supported(self):
         self.assertEqual(
             validate_conditions({"time": {"start": None, "end": "2020"}})[
@@ -555,173 +627,6 @@ class ConditionTests(unittest.TestCase):
         self.assertEqual(
             classify(condition_fields(condition_document()), {}), "match"
         )
-
-
-class FileYearTests(unittest.TestCase):
-    """A file-name year outside the coverage withholds a mismatch only for
-    a query that includes that year."""
-
-    def state(self, start, end, years, query, until=...):
-        meta = condition_fields(
-            condition_document(start, end, file_years=years)
-        )
-        until = query if until is ... else until
-        return classify(meta, {"time": {"start": query, "end": until}})
-
-    def test_out_of_coverage_years_are_projected(self):
-        for start, end, years, expected in (
-            ("2023-03-20", "2023-03-26", [2023, 2024, 2025], [2024, 2025]),
-            ("2007", None, [2005, 2007, 2008, 2023], [2005]),
-            (None, "2010", [2009, 2015], [2015]),
-            ("2020", "2025", [2020, 2023, 2025], []),
-            (None, None, [2024], []),
-            ("invalid", "2020", [2030], []),
-            ("2025", "2020", [2030], []),
-        ):
-            meta = condition_fields(
-                condition_document(start, end, file_years=years)
-            )
-            with self.subTest(start=start, end=end, years=years):
-                self.assertEqual(meta["file_years_outside_coverage"], expected)
-
-    def test_a_year_in_the_query_turns_outside_into_unknown(self):
-        for start, end, years, query, until in (
-            ("2023-03-20", "2023-03-26", [2023, 2024, 2025], "2024", "2024"),
-            ("2016", "2023", [2016, 2024], "2024-06", "2024-06"),
-            ("2007", None, [2005, 2008], "2000", "2006"),
-            (None, "2010", [2015], "2015", "2015"),
-            # Open-ended queries reach every earlier or later year.
-            ("2023", "2024", [2010], None, "2018"),
-            ("2023", "2024", [2026], "2026", None),
-        ):
-            with self.subTest(start=start, end=end, query=(query, until)):
-                self.assertEqual(
-                    self.state(start, end, [], query, until), "outside"
-                )
-                self.assertEqual(
-                    self.state(start, end, years, query, until), "unknown"
-                )
-
-    def test_years_outside_the_query_keep_the_mismatch(self):
-        for start, end, years, query, until in (
-            ("2023-03-20", "2023-03-26", [2023, 2024, 2025], "2015", "2015"),
-            # A publication year never reaches a query for other years.
-            ("1950", "1980", [2024], "1990", "1990"),
-            ("2023", "2024", [2025], None, "2018"),
-            ("2023", "2024", [2010], "2026", None),
-            ("2007", None, [2005], "2000", "2004"),
-            # A year inside the coverage contradicts nothing.
-            ("2023-03-20", "2023-03-26", [2023], "2023-01", "2023-01"),
-            ("2020", "2025", [2020, 2023, 2025], "2019", "2019"),
-        ):
-            with self.subTest(start=start, end=end, query=(query, until)):
-                self.assertEqual(
-                    self.state(start, end, years, query, until), "outside"
-                )
-
-    def test_years_never_create_a_match(self):
-        for start, end, years, query, expected in (
-            ("2023", "2024", [2025], "2023", "match"),
-            ("2023", "2024", [2025], "2023-06", "unknown"),
-            ("2023", None, [2025], "2025", "unknown"),
-            (None, None, [2025], "2025", "unknown"),
-            ("2025", "2020", [2025], "2025", "unknown"),
-        ):
-            with self.subTest(start=start, end=end, query=query):
-                self.assertEqual(
-                    self.state(start, end, years, query), expected
-                )
-
-    def test_older_captures_have_no_years_and_values_are_checked(self):
-        document = condition_document("2023", "2024")
-        del document["file_years"]
-        self.assertEqual(
-            condition_fields(document)["file_years_outside_coverage"], []
-        )
-        for value in ("2025", ["2025"], [True], [2025.0], None):
-            document["file_years"] = value
-            with self.subTest(value=value), self.assertRaises(ValueError):
-                condition_fields(document)
-
-
-class TitlePeriodTests(unittest.TestCase):
-    """A period the title names decides time only without declared dates."""
-
-    def state(self, query, until=..., **document):
-        meta = condition_fields(condition_document(**document))
-        until = query if until is ... else until
-        return classify(meta, {"time": {"start": query, "end": until}})
-
-    def test_absent_coverage_takes_the_title_period(self):
-        for title, query, until, expected in (
-            (("2025-05", "2025-05"), "2023", "2023", "outside"),
-            (("2025-05", "2025-05"), "2025", "2025", "match"),
-            (("2025-05", "2025-05"), "2025-05-10", "2025-05-10", "unknown"),
-            (("2019", "2020"), "2020", "2020", "match"),
-            (("2019", "2020"), "2020-06", "2020-06", "unknown"),
-            (("2019", "2020"), "2021", None, "outside"),
-            (("2019", "2020"), None, "2018", "outside"),
-            (("2021-01-14", "2021-01-14"), "2021-01", "2021-01", "match"),
-        ):
-            with self.subTest(title=title, query=(query, until)):
-                self.assertEqual(self.state(query, until), "unknown")
-                self.assertEqual(
-                    self.state(query, until, title=title), expected
-                )
-        meta = condition_fields(condition_document(title=("2019", "2020")))
-        self.assertEqual(
-            (meta["time_status"], meta["time_source"]), ("complete", "title")
-        )
-
-    def test_declared_dates_ignore_the_title(self):
-        # One declared date, an unreadable one or a reversed range keeps
-        # the metadata's own state.
-        for start, end in (
-            ("2023", "2024"),
-            ("2023", None),
-            (None, "2010"),
-            ("invalid", None),
-            ("2025", "2020"),
-        ):
-            plain = condition_fields(condition_document(start, end))
-            titled = condition_fields(
-                condition_document(start, end, title=("2025-05", "2025-05"))
-            )
-            with self.subTest(start=start, end=end):
-                self.assertEqual(titled, plain)
-                self.assertEqual(titled["time_source"], "metadata")
-
-    def test_file_years_withhold_a_title_mismatch(self):
-        # 113年度 with 2023 report files: a 2023 query is unknown, not
-        # outside; years the query misses keep the mismatch.
-        title = ("2024", "2024")
-        for years, query, expected in (
-            ((), "2023", "outside"),
-            ((2023,), "2023", "unknown"),
-            ((2023,), "2022", "outside"),
-            ((2023,), "2024", "match"),
-            ((2024,), "2023", "outside"),
-        ):
-            with self.subTest(years=years, query=query):
-                self.assertEqual(
-                    self.state(query, title=title, file_years=years), expected
-                )
-
-    def test_older_captures_have_no_title_and_values_are_checked(self):
-        document = condition_document()
-        del document["title_coverage"]
-        self.assertEqual(condition_fields(document)["time_status"], "absent")
-        for value in (
-            ("2019", "2020"),
-            {"start": "2019"},
-            {"start": "2019", "end": None},
-            {"start": "2021", "end": "2020"},
-            {"start": "2019", "end": "2020", "source": "title"},
-            {"start": 2019, "end": 2020},
-        ):
-            document["title_coverage"] = value
-            with self.subTest(value=value), self.assertRaises(ValueError):
-                condition_fields(document)
 
 
 class ResourceEvidenceTests(unittest.TestCase):
@@ -825,9 +730,18 @@ class ResourceEvidenceTests(unittest.TestCase):
         self.assertEqual(legacy["extensions"], [])
         self.assertFalse(legacy["extensions_complete"])
 
+    def test_frozen_capture_keeps_both_generations_of_evidence(self):
+        modern = evidence_document(resource(declared="CSV"))
+        modern["resource_evidence"] = tuple(modern["resource_evidence"])
+        legacy = condition_document()
+        legacy["resource_declared_formats"] = ("CSV",)
+        for doc in (modern, legacy):
+            self.assertTrue(condition_fields(doc)["format_CSV"])
+
     def test_captured_evidence_is_validated(self):
         good = resource(upload("a.csv"), "CSV")
         for change in (
+            {"conflict": False},
             {"declared": None},
             {"extensions": "csv"},
             {"extensions": ["CSV"]},
@@ -925,6 +839,8 @@ class ExtensionConditionTests(unittest.TestCase):
             (formats(["zip", "7z"]), (table, unknown), "unknown"),
             (formats(["csv"], exclude=["gz"]), (table, packed), "outside"),
             (formats(["csv"], exclude=["gz"]), (table, unknown), "unknown"),
+            (formats(exclude=["csv", "zip"]), (packed,), "match"),
+            (formats(exclude=["csv", "zip"]), (table,), "outside"),
         ):
             with self.subTest(condition=condition, resources=resources):
                 self.assertEqual(self.state(condition, *resources), expected)

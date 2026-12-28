@@ -61,6 +61,24 @@ def test_bad_runner_records(count_fixture, counts, error):
     assert error in errors[0]
 
 
+def test_a_good_proof_cannot_hide_another_bad_record():
+    valid = "CI_TEST_PROOF pytest probe 1 1 0"
+    for line, reason in (
+        (valid, "duplicate suite"),
+        ("CI_TEST_PROOF node other 1 1 0", "unexpected"),
+        ("CI_TEST_PROOF pytest probe 1 1", "malformed"),
+        ("CI_TEST_PROOF pytest probe 1 2 0", "duplicate suite"),
+    ):
+        totals, errors = count_tests([valid, line], ["pytest/probe"])
+        assert totals["pytest"]["executed"] == 1
+        assert len(errors) == 1 and reason in errors[0]
+
+
+def test_missing_proof_prints_empty_counts(capsys):
+    assert run_job(["bash", "-c", "exit 0"], ["pytest/probe"]) == 1
+    assert "CI_TEST_COUNTS {}" in capsys.readouterr().out
+
+
 def test_complete_runner_records(count_fixture):
     totals, errors = count_fixture("4 4 0")
     assert list(totals.values()) == [

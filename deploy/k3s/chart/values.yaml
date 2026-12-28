@@ -85,9 +85,11 @@ models:
     # this name, up to 120 characters. Use own only for a private service
     # you run that keeps questions on your machines.
     provider: ""
-    # To let Kubernetes choose two cards, install the GPU plug-in and
-    # depositarai-nvidia RuntimeClass. The node needs both labels
-    # depositarai-gpu-handoff: approved and depositarai-gpu-product: approved.
+    # If empty, Kubernetes chooses two cards. This works only with four
+    # cards, the GPU plug-in and the depositarai-nvidia RuntimeClass. Two
+    # labels on the node allow it. With depositarai-gpu-handoff: approved,
+    # the plug-in may hand out the cards. With depositarai-gpu-product:
+    # approved, the models of this site may take them.
     # This applies to scope and reranker too. See deploy/k3s/gpu/.
     # To choose yourself, give a card number, a GPU UUID, a list such
     # as "0,1", all or cpu. If you name cards, choose for every model
@@ -151,6 +153,7 @@ entry:
   # a path, final slash or explicit port 443.
   origin: ""
   # A second machine passes requests to a program here, the listener.
+  # Kubernetes calls it office-origin, an old name.
   # Both switches are off until you test it or open the site.
   proxy:
     # Set to true to test the listener from this machine alone.
@@ -313,7 +316,7 @@ requests: {}
 
 # The most CPU and memory a local model may use. Use the same units
 # as for requests. Only answer-model, scope-model, reranker and
-# filtered-embedding can change. For a larger model, try
+# filtered-embedding, the embedding model, can change. For a larger model, try
 # {answer-model: {cpu: "16", memory: 32Gi}}. Kubernetes then reserves the
 # memory too, but not the CPU, unless requests says otherwise.
 limits: {}

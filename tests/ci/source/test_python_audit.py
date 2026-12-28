@@ -4,11 +4,12 @@ import json
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
+from datetime import date
 from io import StringIO
 from pathlib import Path
 from unittest import mock
 
-from scripts.ci.source import python_audit
+from scripts.ci.source import exception_list, python_audit
 
 ADVISORY = "PYSEC-2099-123"
 PIN = ("demo", "1.0")
@@ -51,6 +52,15 @@ class AuditCoverageTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Lock coverage mismatch"):
             python_audit.audit_findings(report, {PIN, ("demo", "1.1")})
 
+    def test_empty_and_extra_scans_cannot_prove_coverage(self):
+        row = {"name": "demo", "version": "1.0", "vulns": []}
+        for rows, expected in (
+            ([], set()),
+            ([row, {**row, "version": "2.0"}], {PIN}),
+        ):
+            with self.assertRaisesRegex(ValueError, "coverage mismatch"):
+                python_audit.audit_findings({"dependencies": rows}, expected)
+
     def test_skipped_pin_is_an_error(self):
         report = {"dependencies": [{"name": "demo", "skip_reason": "missing"}]}
         with self.assertRaisesRegex(ValueError, "pip-audit skipped demo"):
@@ -77,6 +87,23 @@ class AcceptanceTests(unittest.TestCase):
             )
         self.assertIn("fixes: 1.1 | blocking", output.getvalue())
         self.assertIn("fixes: 1.1 | accepted", output.getvalue())
+
+    def test_review_lasts_thirty_days_and_expires_on_the_named_day(self):
+        group = acceptance(reviewed="2026-01-01", expires="2026-01-31")
+        for day, expected in ((30, KEYS), (31, set())):
+            with (
+                mock.patch.object(
+                    exception_list, "today", return_value=date(2026, 1, day)
+                ),
+                redirect_stderr(StringIO()),
+            ):
+                self.assertEqual(active(group, "schedule"), expected)
+
+    def test_a_finding_cannot_be_accepted_twice(self):
+        group = acceptance()
+        group["packages"] *= 2
+        with self.assertRaisesRegex(ValueError, "repeats"):
+            active(group)
 
     def test_an_expired_acceptance_blocks_on_main(self):
         expired = acceptance(reviewed="2020-01-01", expires="2020-01-20")

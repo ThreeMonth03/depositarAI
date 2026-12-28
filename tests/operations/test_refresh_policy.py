@@ -126,6 +126,43 @@ class ReviewTests(unittest.TestCase):
                 result = refresh_policy.next_step({"reason": reason})
                 self.assertTrue(result.get("next_step"))
 
+    def test_a_warning_requires_ten_losses_and_one_percent(self):
+        for count, shared, warn in (
+            (9, 9, False),
+            (10, 10, True),
+            (10, 1000, True),
+            (10, 1001, False),
+            (11, 10, False),
+        ):
+            self.assertEqual(warn, refresh_policy.warn_of_loss(count, shared))
+
+    def test_file_advice_precedes_both_warnings_on_a_successful_night(self):
+        loss = {"count": 11, "shared": 25, "examples": ["a", "b", "c"]}
+        report = {
+            "files": {"stopped_by": "reader_failed"},
+            "lost_entries": {"notes": loss, "time": loss},
+        }
+        step = refresh_policy.next_step(report)["next_step"]
+        self.assertLess(
+            step.index("read the files"), step.index("notes 11/25")
+        )
+        self.assertLess(step.index("notes 11/25"), step.index("time 11/25"))
+
+    def test_whoever_accepts_a_change_sees_the_lost_entries_first(self):
+        loss = {"count": 10, "shared": 1000, "examples": ["a", "b", "c"]}
+        result = {
+            "status": "paused",
+            "reason": "refresh_changed_limit",
+            "lost_entries": {"time": loss},
+        }
+        step = refresh_policy.next_step(result)["next_step"]
+        self.assertLess(
+            step.index("time 10/1000 (a, b, c)"), step.index("k3s-difference")
+        )
+        # Another failure needs its own repair, not a look at the source.
+        result = {**result, "status": "failed", "reason": "blocked"}
+        self.assertNotIn("time", refresh_policy.next_step(result)["next_step"])
+
     def test_file_reasons_have_the_same_advice_in_both_forms(self):
         for reason in refresh_policy.FILE_REASONS:
             direct = refresh_policy.next_step({"reason": reason})

@@ -1,5 +1,6 @@
 """PR image selection and skipped Code Scanning categories."""
 
+import copy
 import json
 import os
 import subprocess
@@ -11,6 +12,7 @@ from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
 
+from depositarai.operations import image_recipes
 from scripts.ci.images import (
     container_inventory,
     container_scan,
@@ -21,16 +23,34 @@ from scripts.ci.images import (
 class ScopeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.images = container_inventory.inventory()
-        cls.names = {image["name"] for image in cls.images}
+        # Only the changed paths and the old pins vary between cases.
+        cls.inventory = container_inventory.inventory()
+        cls.recipes = image_recipes.reviewed_recipes()
+        cls.extractor_paths = frozenset(container_scope.extractor_test_paths())
+
+    def setUp(self):
+        self.images = copy.deepcopy(self.inventory)
+        self.names = {image["name"] for image in self.images}
 
     def selected(self, *paths, old_pins=None):
-        return {
-            row["name"]
-            for row in container_scope.required_images(
-                self.images, set(paths), old_pins
-            )
-        }
+        with (
+            patch.object(
+                image_recipes,
+                "reviewed_recipes",
+                return_value=copy.deepcopy(self.recipes),
+            ),
+            patch.object(
+                container_scope,
+                "extractor_test_paths",
+                return_value=self.extractor_paths,
+            ),
+        ):
+            return {
+                row["name"]
+                for row in container_scope.required_images(
+                    self.images, set(paths), old_pins
+                )
+            }
 
     def test_exact_paths_and_single_directory_globs(self):
         cases = (

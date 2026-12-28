@@ -44,6 +44,7 @@ from depositarai.scope_classifier import (
     OllamaAdapterError,
     OllamaScopeClassifier,
 )
+from depositarai.trace.limits import TraceLimits
 from depositarai.website_backend.user_turn import UserTurn
 
 ROOT = Path(__file__).parents[1]
@@ -73,6 +74,12 @@ def test_changed_package_keeps_the_offline_guard(tmp_path):
     )
     assert "A test tried to reach site.invalid." in result.stderr
     assert result.returncode != 0
+
+
+def test_trace_expiry_uses_the_published_number_of_days():
+    assert (
+        TraceLimits().ttl_seconds == LIMITS["sharedRecordDays"] * 24 * 60 * 60
+    )
 
 
 def test_the_server_uses_a_changed_file(tmp_path):

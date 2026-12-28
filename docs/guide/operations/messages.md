@@ -61,6 +61,12 @@ as_refresh python3 -I -B scripts/depositarai.py explain-search "$REFRESH_CONFIG"
 Then type the question on one line and press Enter, so that it doesn't get into the history of the
 shell. `--dataset` takes the name in the address of the dataset, its ID or its exact title.
 
+The first line is the answer. If the dataset fell out of the search, the lines below it follow each
+form of the question on its own: the original words, their translation and the synonyms. They name
+the words that the search looked for, the ones that the record also has, and the rank by words and
+by meaning. The first 20 of each list go into a joined list of up to 40, and the reranker sorts that
+one.
+
 | Answer | What to do |
 | --- | --- |
 | `No search ran` | The answer says why, and the [table above](#a-visitor-asks-about-a-message) explains the refusals. |
@@ -69,8 +75,11 @@ shell. `--dataset` takes the name in the address of the dataset, its ID or its e
 | `Withdrawn` | It is on [the list of withdrawn datasets](withdraw-a-dataset.md). |
 | `Excluded by …` | It doesn't meet this filter of the question. If it should, the publisher has to correct the description of the dataset. The next refresh reads it. |
 | `No hit by words, and the search by meaning failed` | See whether the Pod of the embedding model is ready, and try again. |
-| `No hit` | It isn't among the first datasets that the search finds by words and by meaning. `Limit` says how many these are. Look at the words of the question first. If they fit, a better title or description helps. |
-| `Below the candidate cut`, `Below the ranking cut`, `Exact match missed the candidate cut` | Other datasets fit better. Nothing is wrong. |
+| `No words in common` | The record has none of the words, and the search by meaning didn't find it either. If the question is right, a better title or description helps. |
+| `No hit` | The record has some of the words, but it isn't among the first 40 by words or by meaning. A more exact title or description helps. |
+| `Below the list cut` | It is among the first 40 of a list, but not among the first 20. Other datasets fit better. |
+| `The joined list was full`, `Exact match missed the candidate cut` | It was in a list, but others stood higher when the lists were joined. Nothing is wrong. |
+| `Other datasets ranked higher` | It was in the joined list, but not among the first ones after the sorting. Nothing is wrong. |
 | `Outside the newest results` | The question asked for the newest datasets, and others are newer. |
 | `Beyond the page` | It is further down in the list. **Load more results** shows up to twenty, and so does `--top-k 20`. |
 | `Shown` | It is on the page. |

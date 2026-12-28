@@ -57,7 +57,7 @@ from depositarai.api.conversation.wire.types import (
 )
 from depositarai.api.shared.dates import Interval
 from depositarai.catalog.choices import CATALOG_FIELDS
-from depositarai.catalog.names import word_key
+from depositarai.catalog.names import WORDS, word_key
 from depositarai.catalog.publishers import names_from_labels
 from depositarai.catalog.query import HAN, MAX_QUERY_CHARS
 from depositarai.ckan_ids import CKAN_UUID, citation_id
@@ -124,6 +124,12 @@ from .wording import (
 )
 
 MAX_MENTIONS = 12
+_THIRD_LANGUAGE = any(
+    path.parent.name not in {"en", "zh-TW"}
+    and path.suffix in {".toml", ".txt", ".tsv"}
+    and path.is_file()
+    for path in WORDS.glob("*/*")
+)
 _QUOTED_VALUE = re.compile(r"\s*[「『“\"][^」』”\"]{1,16}[」』”\"]")
 _YEARS = range(MIN_CONDITION_YEAR, MAX_CONDITION_YEAR + 1)
 
@@ -723,6 +729,7 @@ def _may_be_bound(
 
 def _files(text: str, operands: Sequence[Operand], others: Sequence[Found]):
     # A label belongs to its value, even for the readers of "both" and "not".
+    original = text
     for item in operands:
         start = item.span[0]
         if item.field == "formats" and (
@@ -756,16 +763,49 @@ def _files(text: str, operands: Sequence[Operand], others: Sequence[Found]):
     ]
     refusals = _refusals(gaps, around, polarities)
     end = 0
-    for items, polarity, refused in zip(
-        lists, polarities, refusals, strict=True
+    for index, (items, polarity, refused) in enumerate(
+        zip(lists, polarities, refusals, strict=True), 1
     ):
         for item in items:
             cue = polarity or _group_cue(item, groups) or refused
             if item.values and cue in {None, "", "keep"}:
                 # In "add CSV without dropping PDF", only PDF is to stay.
                 cue = _direction(text, item, end, ends=cue != "keep") or cue
+            sides = _past_commas(gaps, index)
+            cue = _unread_format(cue, item, items, sides, original)
             end = item.span[1]
             yield Found(item.span, item.field, item.values, cue)
+
+
+def _past_commas(gaps: Sequence[str], index: int):
+    """In "ohne PDF, CSV" the unread word stands beside both formats."""
+    words = [gap if gap.strip(" ,") else "" for gap in gaps]
+    before = next(filter(None, reversed(words[:index])), "")
+    return before, next(filter(None, words[index:]), "")
+
+
+def _unread_format(
+    cue: Cue,
+    item: Operand,
+    items: Sequence[Operand],
+    sides: tuple[str, str],
+    text: str,
+) -> Cue:
+    """In PDFまたはCSV、XLSX以外 the planner must decide about CSV."""
+    if not _THIRD_LANGUAGE or item.field != "formats" or not item.values:
+        return cue
+    if _signed(text, Found(item.span, item.field, item.values), None).signed:
+        return cue
+    before, after = sides
+    if cue and not (
+        cue == "exclude"
+        and item != items[-1]
+        and file_polarity("", after) == "exclude"
+        and not file_polarity(before, "")
+    ):
+        return cue
+    words = map(without_edits, same_clause(before, after))
+    return "unclear_refusal" if any(map(str.isalpha, "".join(words))) else cue
 
 
 def _direction(

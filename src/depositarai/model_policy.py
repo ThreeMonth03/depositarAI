@@ -2,6 +2,8 @@
 
 OLLAMA_BASE_URL = "http://127.0.0.1:11435"
 # Ollama tag for the subject check trained to recognize dataset requests.
+# ac8 is the number of a goal in our training plan, r16 the rank of the
+# adapter, and q4-k-m the 4-bit format. Installed sites use this name.
 SCOPE_MODEL = "ministral-3:ac8-r16-q4-k-m"
 SCOPE_MODEL_DIGEST = (
     "2bd1edd5e3312f8f7de0bba1ab4ddf5ca60e90b8e9c5122c45f31f1f82fd252d"

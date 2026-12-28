@@ -533,8 +533,8 @@ def _show_last_refresh(last: Mapping[str, Any] | None):
         print(f"Reason {reason}")
         if since := last.get("files_since"):
             print(f"File reading stopped at {since}.")
-        if action := refresh_policy.next_step(last).get("next_step"):
-            print(action)
+    if action := refresh_policy.next_step(last).get("next_step"):
+        print(action)
 
 
 def _show(report: Mapping[str, Any]):

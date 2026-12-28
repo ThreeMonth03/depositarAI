@@ -15,6 +15,7 @@ from depositarai.api.conversation.conversation_backend import (
 )
 from depositarai.api.conversation.engine import ConversationEngine
 from depositarai.api.conversation.message import MessageReading
+from depositarai.api.conversation.turn import mentions
 from depositarai.api.conversation.turn.ask import (
     MAX_TOPIC_CHARS,
     planner_request,
@@ -861,6 +862,65 @@ class PlanningBoundaryTests(unittest.TestCase):
         self.assertEqual([], left)
         self.assertLessEqual(len(planner_requests(self.backend)), 2)
         return result
+
+    def test_third_language_format_choices(self):
+        cases = [
+            ("Wasser 2020 als PDF", "Wasser", ["PDF"], []),
+            ("Wasser 2020 nicht als PDF", "Wasser", [], ["PDF"]),
+            ("水質 2020年 PDFで", "水質", ["PDF"], []),
+            ("水質 2020年 PDF以外", "水質", [], ["PDF"]),
+            (
+                "Wasser 2020 PDF oder CSV, nicht XLSX",
+                "Wasser",
+                ["PDF", "CSV"],
+                ["XLSX"],
+            ),
+            ("Wasser 2020 ohne PDF, CSV", "Wasser", [], ["PDF", "CSV"]),
+            ("水質 2020年 PDF, CSVなし", "水質", [], ["PDF", "CSV"]),
+            (
+                "水質 2020年 PDFまたはCSV、XLSX以外",
+                "水質",
+                ["PDF", "CSV"],
+                ["XLSX"],
+            ),
+        ]
+        with patch.object(mentions, "_THIRD_LANGUAGE", True):
+            for query, topic, wanted, refused in cases:
+                with self.subTest(query=query):
+                    roles = dict.fromkeys(wanted, "include")
+                    roles.update(dict.fromkeys(refused, "exclude"))
+                    plan = {
+                        "kind": "new_search",
+                        "topic": topic,
+                        "roles": roles,
+                    }
+                    result = self.scripted_turn(query, plan, first_search=True)
+                    self.assertEqual("ok", result.status)
+                    self.assertEqual(topic, result.state.topic)
+                    self.assertEqual("2020", result.state.time.start)
+                    self.assertEqual("2020", result.state.time.end)
+                    expected = format_state(wanted, exclude=refused)
+                    self.assertEqual(
+                        expected, result.state.formats.model_dump()
+                    )
+                    [request] = planner_requests(self.backend)
+                    slots = json.loads(request["message"])["conditions"]
+                    enums = request["reply_schema"]["properties"]["roles"]
+                    for key, slot in slots.items():
+                        offered = slot["roles"]
+                        self.assertEqual(
+                            offered, enums["properties"][key]["enum"]
+                        )
+                        if slot["phrase"] in wanted:
+                            self.assertTrue(
+                                {"include", "exclude"} <= set(offered)
+                            )
+                    [sent] = [
+                        body
+                        for op, body, _ in self.backend.calls
+                        if op == "retrieve"
+                    ]
+                    self.assertEqual(expected, sent["conditions"]["formats"])
 
     def timed_plans(self, first_seconds):
         now = time.monotonic()

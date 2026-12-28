@@ -7,6 +7,7 @@ from depositarai.api.shared.stage_contract import (
     OverviewCandidate,
     OverviewStage,
 )
+from depositarai.reranker import contract
 from depositarai.trace.contract import validate_event
 from tests.trace.fixtures import event, overview_update
 
@@ -122,6 +123,45 @@ class EventTests(unittest.TestCase):
 
 
 class ReplayTests(unittest.TestCase):
+    def test_replay_must_bind_each_call_and_cache_hit_once(self):
+        replay = event()["output"]["search"]["rerank_replay"]
+        manifest = replay["catalog_manifest_sha256"]
+        revision = replay["release_revision"]
+        ids = [replay["inputs"][0]["dataset_id"]]
+        second = {**replay["inputs"][0], "dataset_id": "another"}
+        for changes, error in (
+            ({"calls": [[0]], "cache_hits": [0]}, "batch inputs"),
+            (
+                {
+                    "inputs": [*replay["inputs"], second],
+                    "calls": [[1]],
+                    "cache_hits": [0, 0],
+                },
+                "input indices",
+            ),
+            (
+                {"queries": replay["queries"] * 2},
+                "duplicate reranker replay queries",
+            ),
+            ({"release_revision": "c" * 40}, "version identity"),
+        ):
+            with (
+                self.subTest(changes=changes),
+                self.assertRaisesRegex(ValueError, error),
+            ):
+                contract.validate_replay(
+                    {**replay, **changes}, ids, revision, manifest
+                )
+        with self.assertRaisesRegex(
+            ValueError, "invalid reranker replay query"
+        ):
+            contract.validate_replay(
+                {**replay, "queries": [{"sha256": "bad"}]},
+                ids,
+                revision,
+                manifest,
+            )
+
     def test_a_different_card_or_failed_ranking_is_rejected(self):
         value = event()
         search = value["output"]["search"]

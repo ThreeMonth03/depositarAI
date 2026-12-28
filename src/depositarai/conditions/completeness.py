@@ -81,15 +81,15 @@ class Item(NamedTuple):
     source: Literal["", "title", "text", "files", "coordinates"] = ""
 
 
-def completeness(
+def description_items(
     document: Mapping[str, Any],
     metadata: Mapping[str, Any],
     display: Mapping[str, Any],
 ):
-    """Judge one dataset of a loaded catalog."""
+    """Judge the ten entries without listing the tables."""
     contexts = document["resource_context"]
     # In this order, a publisher should add what is missing.
-    items = {
+    return {
         "licence": _licence(document, metadata),
         "notes": _notes(document),
         "formats": _formats(document, metadata),
@@ -101,12 +101,21 @@ def completeness(
         "language": _language(metadata),
         "data_type": _labels(metadata["data_type"], _DATA_TYPES),
     }
+
+
+def completeness(
+    document: Mapping[str, Any],
+    metadata: Mapping[str, Any],
+    display: Mapping[str, Any],
+):
+    """Judge one dataset of a loaded catalog."""
+    items = description_items(document, metadata, display)
     return {
         "rules": RULES_VERSION,
         "score": sum(POINTS[item.state] for item in items.values()),
         "items": items,
         "missing": [k for k, item in items.items() if not POINTS[item.state]],
-        "tables": _tables(contexts),
+        "tables": _tables(document["resource_context"]),
     }
 
 
@@ -158,6 +167,8 @@ def _notes(document: Mapping[str, Any]):
 
 def _repeats(notes: str, title: str):
     """Tell whether a description adds at most two characters to the title."""
+    if notes == title:
+        return True
     notes, title = map(catalog_comparison_key, (notes, title))
     if len(notes) > len(title) + 2:
         return False

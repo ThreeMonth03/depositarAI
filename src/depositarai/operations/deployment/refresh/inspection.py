@@ -150,6 +150,7 @@ def _outcome(root: Path, state: Mapping[str, Any]):
         "download_failed_since",
         "files_since",
         "files_nights",
+        "lost_entries",
     ):
         if key in last:
             result[key] = last[key]

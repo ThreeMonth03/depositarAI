@@ -1099,6 +1099,26 @@ class HelmTests(unittest.TestCase):
         check.sections(root)
         check.field(schema, root, "")
 
+    def test_the_reference_page_names_the_settings_of_the_chart(self):
+        schema = json.loads((CHART / "values.schema.json").read_text())
+        page = (ROOT / "docs/REFERENCE.md").read_text()
+        table = page.split("### What you choose")[1].split("\n### ")[0]
+        rows = re.findall(r"^\| (`.*?) \|", table, re.MULTILINE)
+        named = {name for row in rows for name in re.findall("`(.+?)`", row)}
+        for name in named:
+            field = schema
+            for part in name.split("."):
+                self.assertIn(part, set(field.get("properties", ())), name)
+                field = field["properties"][part]
+        chosen = {
+            name
+            for name, field in schema["properties"].items()
+            if "x-owner" not in field
+        }
+        self.assertEqual(
+            set(), chosen - {name.split(".")[0] for name in named}
+        )
+
     def test_images_name_only_what_the_chart_reads(self):
         schema = json.loads((CHART / "values.schema.json").read_text())
         images = schema["properties"]["images"]["properties"]

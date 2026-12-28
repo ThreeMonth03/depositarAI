@@ -32,7 +32,7 @@ COMPLETION = "catalog-build.json"
 def _inputs(context: Mapping[str, Any]):
     return {
         **build_records.catalog_identity(context),
-        "profile": reuse._direct_profile(context["compose"]),
+        "profile": reuse._direct_profile(context["embedding"]),
         "runtime_sha256": canonical_json_sha256(context["service"]),
         "document_count": context["plan"]["document_count"],
         "index": catalog_index(
@@ -157,7 +157,7 @@ def _donor(
     deadline: float,
 ):
     bundle = context["bundle"]
-    current = chunks.embedding_identity(context["compose"])
+    current = chunks.embedding_identity(context["embedding"])
     if not chunks.matches_build(bundle.embedding_identity, current):
         raise CatalogBuildError("catalog_vector_inputs_changed")
     if context["service"]["active"] is None:

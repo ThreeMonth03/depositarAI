@@ -224,6 +224,7 @@ class CollectTests(unittest.TestCase):
             dataset(private=True),
             dataset(private=None),
             dataset(state="deleted"),
+            dataset(state="draft"),
             dataset(private=True, language="eng"),
         ):
             # The size of a record doesn't hide that it isn't public.
@@ -388,6 +389,32 @@ class CollectTests(unittest.TestCase):
         self.assertEqual(500, asked[0])
         self.assertEqual([500, 250, 125, 63, 31, 16], asked[1:7])
         self.assertLessEqual(len(asked), 4 + 12)
+
+    def test_id_only_retry_cannot_supply_two_records(self):
+        pages = [
+            MetadataSourceError("", code="source_page_limit"),
+            MetadataSourceError("", code="source_page_limit"),
+            {"count": 2, "results": [dataset(), dataset(2)]},
+            {"count": 0, "results": []},
+        ]
+        with self.assertRaises(MetadataSourceError) as caught:
+            self.collect(pages, rows=2)
+        self.assertEqual("source_incomplete", caught.exception.code)
+        self.assertEqual(3, len(self.calls))
+
+    def test_cursor_uses_raw_ids_but_uniqueness_ignores_case(self):
+        identifier = dataset()["id"][:-1] + "a"
+        first = dataset(id=identifier.upper())
+        second = dataset(2, id=identifier)
+        pages = [
+            {"count": 2, "results": [first]},
+            {"count": 1, "results": [second]},
+            {"count": 0, "results": []},
+        ]
+        with self.assertRaises(MetadataSourceError) as caught:
+            self.collect(pages)
+        self.assertEqual("source_id_order", caught.exception.code)
+        self.assertEqual(self.calls[1][0], identifier.upper())
 
     def test_id_only_retry_cannot_override_a_withdrawal(self):
         for flags in ({"private": True}, {"state": "deleted"}):

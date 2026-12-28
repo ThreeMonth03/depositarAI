@@ -224,6 +224,23 @@ class DocumentCacheTests(unittest.TestCase):
             self.assertEqual(0o600, path.stat().st_mode & 0o777)
         self.assertNotIn(self.item["url"], self.record_path().read_text())
 
+    def test_full_size_body_can_be_reused_at_the_same_tick(self):
+        self.acquire(now=0)
+        result, calls = self.acquire(now=0)
+        self.assertEqual(calls, 0)
+        self.assertTrue(result["cache_hit"])
+        identity = source.source_identity(self.item)
+        key = cache.key_for(identity)
+        with (
+            patch.object(cache, "MAX_FILE_BYTES", len(self.body)),
+            cache.locked(self.root) as fd,
+        ):
+            cache.store(fd, key, identity, self.body, self.headers, 0)
+            record = cache.load(
+                fd, key, identity, max_body_bytes=len(self.body)
+            )
+        self.assertEqual(record["bytes"], len(self.body))
+
     def test_expiry_and_explicit_refresh_fetch_again(self):
         self.acquire(now=100)
         _, calls = self.acquire(now=100 + source.CACHE_TTL_SECONDS - 1)
