@@ -1,17 +1,34 @@
 """Use actual evidence, independent expectations and one sealed catalog."""
 
 import copy
+import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
+from urllib.parse import urlsplit
 
+from depositarai.api.conversation.wire.types import SearchState
 from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.errors import BundleError
+from depositarai.ollama import AnswerModelClient
+from depositarai.operations.evaluation import (
+    model_replay,
+    planner_trials,
+    turn_roles,
+)
+from depositarai.operations.evaluation.planner_cases import (
+    Expected,
+    Group,
+    Trial,
+)
 from depositarai.quality.evaluator import evaluate
 from depositarai.trace.quality import capture
 from depositarai.trace.store import TraceStore
+from tests.api.conversation.test_conversation_backend import OurModel
 
 from .fixtures import (
+    CSV,
     DATASET,
     IDENTIFIER,
     OTHER,
@@ -21,6 +38,19 @@ from .fixtures import (
 )
 
 PDF = {"mode": "any", "include": ["PDF"], "exclude": []}
+
+
+class ReplayTransport:
+    pinned = False
+
+    def __init__(self, store):
+        self.store = store
+        self.sent = []
+
+    def send(self, request, **limits):
+        self.sent.append(request.body)
+        key = request.method, urlsplit(request.url).path, request.body
+        return self.store.ask(key)
 
 
 class QualityTests(unittest.TestCase):
@@ -43,6 +73,92 @@ class QualityTests(unittest.TestCase):
                 self.bundle, expected_manifest_sha256=manifest or self.manifest
             ),
         )
+
+    def test_answer_keys_never_reach_a_request(self):
+        def run(name, key, answer):
+            captured = self.convert(expected=key)
+            row = captured["cases"][0]["turns"][0]
+            report = evaluate(captured, key)
+            trial = Trial(turn_roles.RecordedTurn(query=row["query"]), answer)
+            rest = planner_trials.groups()["en"][0].trials
+            group = Group("climate", (trial, rest[1], rest[2]))
+            reply = json.dumps(
+                {
+                    "topic": "climate",
+                    "kind": "new_search",
+                    "roles": {"1": "include", "2": "include"},
+                }
+            )
+            wire = OurModel(reply)
+            store = model_replay.ModelReplay("https://example.invalid", wire)
+            transport = ReplayTransport(store)
+            planner = AnswerModelClient(transport)
+            path = self.base / name
+            with patch.object(
+                planner_trials, "groups", return_value={"en": (group,)}
+            ):
+                planner_trials.main([str(path)], planner)
+            score = json.loads(path.read_text().splitlines()[0])["score"]
+            # Replay the complete captured row, including its answer key.
+            source = self.base / "input"
+            source.write_text(json.dumps(row))
+            output = path.with_suffix(".jsonl")
+            turn_roles.main([str(source), str(output)], planner)
+            self.assertIsNone(json.loads(output.read_text())["error"])
+            self.assertTrue(wire.requests)
+            self.assertTrue(transport.sent)
+            self.assertEqual(
+                [body for _, body in wire.requests],
+                list(dict.fromkeys(transport.sent)),
+            )
+            return report, score, transport.sent
+
+        original = plan()
+        state = SearchState.model_validate(
+            {
+                "topic": "climate",
+                "time": {"start": "2024", "end": "2024"},
+                "formats": CSV,
+            }
+        )
+        report, score, sent = run(
+            "original", original, Expected(state, "new_search")
+        )
+        self.assertEqual("passed", report["status"])
+        self.assertEqual([], score["failures"])
+
+        changed = copy.deepcopy(original)
+        expected = changed["cases"][0]["turns"][0]["expected"]
+        expected.update(
+            time={"start": "1987", "end": "1987"},
+            formats=PDF,
+            topic_concepts=[["marker-topic"]],
+            relevance_case={
+                "category": "marker-category",
+                "examples": [
+                    {"verdict": "irrelevant", "evidence": "marker-evidence"}
+                ],
+            },
+        )
+        changed["cases"][0]["turns"][1]["expected"].update(
+            retain_topic=False, topic_changed=True
+        )
+        other = Expected(
+            state.updated({"topic": "marker-state"}),
+            kind="record_question",
+            rank=2,
+            count_scope=SearchState(topic="marker-scope"),
+            notices=("marker-notice",),
+            concepts=(("marker-concept",),),
+        )
+        revised, changed_score, repeated = run("changed", changed, other)
+        self.assertIn(
+            "topic_mismatch", revised["cases"][0]["turns"][0]["issues"]
+        )
+        self.assertIn("topic", changed_score["failures"])
+        self.assertNotEqual(report["plan_sha256"], revised["plan_sha256"])
+        self.assertEqual(sent, repeated)
+        self.assertNotIn(b"marker-", b"".join(repeated))
 
     def test_capture_preserves_the_days_of_the_turns_across_midnight(self):
         exported = self.store.export(IDENTIFIER)
