@@ -1198,7 +1198,7 @@ def test_three_pdfs_leave_room_for_the_passage_at_rank_82(
 
 
 @pytest.mark.parametrize("rerank", [False, True])
-def test_only_unranked_passages_reserve_a_place_per_dataset(
+def test_only_unranked_passages_reserve_a_place_per_file(
     ask: Callable[..., TurnResponse],
     ask_with: Callable[..., tuple[TurnResponse, list[str]]],
     rerank: bool,
@@ -1221,13 +1221,64 @@ def test_only_unranked_passages_reserve_a_place_per_dataset(
         datasets=[WELLS, PONDS],
         record=None,
     )
-    wells = shown(ask.settings, question, WELLS)
-    assert offered[:11] == [q.text for q in wells[:11]]
-    assert len(offered) == 12
+    wells = [quote.text for quote in shown(ask.settings, question, WELLS)]
     if rerank:
-        assert offered[-1] == wells[11].text
+        assert offered == wells
     else:
-        assert offered[-1] == "測站、水深"
+        ponds = [q.text for q in shown(ask.settings, question, PONDS)]
+        assert ponds[0] == "測站、水深"
+        assert offered == wells[:10] + ponds[:2]
+
+
+def test_a_long_file_leaves_a_place_for_the_other_files(
+    settings: Settings, reports
+):
+    reports("Water temperature. " * 1200)
+    texts = ["Water at dawn.", "Samples at dawn."]
+    for number, text in enumerate(texts, 2):
+        row = entry("dataset-1", number, f"{number}.pdf", "PDF", text)
+        file_quotes.file_texts()[PONDS].append((row["context"], text))
+    records = [ShownRecord(rank=1, dataset_id=PONDS, title="調查")]
+    found = file_quotes._read(settings, records)
+    assert len(found) > file_quotes.MAX_RANKED
+    ranked = file_quotes._rank(found, "Water temperature?", set(), ())
+    assert len(ranked) == file_quotes.MAX_RANKED
+    # The reranker can also find an answer in other words.
+    assert [passage.quote.text for passage in ranked[-2:]] == texts
+    chosen = file_quotes._select(
+        ranked, file_quotes.MAX_PASSAGES, by_words=True
+    )
+    assert chosen == [*ranked[:11], ranked[-2]]
+
+
+@pytest.mark.parametrize("rerank", [False, True])
+def test_without_a_ranking_files_about_something_else_take_no_place(
+    ask: Callable[..., TurnResponse],
+    ask_with: Callable[..., tuple[TurnResponse, list[str]]],
+    monkeypatch: pytest.MonkeyPatch,
+    rerank: bool,
+):
+    ask.settings = dataclasses.replace(ask.settings, rerank_enabled=rerank)
+    datasets = [PONDS, BATS, TRAILS, WELLS]
+    texts = ["Water depth was measured. " * 200]
+    texts += ["Inland survey report."] * 11
+    files: dict[str, list[tuple[Any, str]]] = {key: [] for key in datasets}
+    for place, text in enumerate(texts):
+        number, dataset = divmod(place, 4)
+        row = entry(f"dataset-{dataset}", number, "a.pdf", "PDF", text)
+        files[datasets[dataset]].append((row["context"], text))
+    monkeypatch.setattr(file_quotes, "file_texts", lambda *_: files)
+    _, offered = ask_with(
+        fails(ValueError),
+        question="Which files mention water depth?",
+        choice=NOTHING,
+        datasets=datasets,
+        record=None,
+    )
+    assert "rerank" in operations(ask.backend) or not rerank
+    # One place stays for each dataset.
+    assert sum("Water depth" in text for text in offered) == 9
+    assert len(offered) == file_quotes.MAX_PASSAGES
 
 
 def test_number_2_keeps_the_single_dataset_order(
