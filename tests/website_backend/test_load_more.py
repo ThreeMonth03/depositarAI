@@ -16,6 +16,7 @@ from depositarai import eligibility
 from depositarai.api.conversation.app import create_app as create_api
 from depositarai.api.retrieval.facets import FacetLabels
 from depositarai.api.shared.backend import BackendFailure
+from depositarai.api.shared.catalog import CatalogLookups
 from depositarai.api.shared.config import Settings
 from depositarai.api.shared.identifiers import public_key_index
 from depositarai.reranker.contract import rank_scores
@@ -152,9 +153,9 @@ class LoadMoreTests(unittest.TestCase):
             )
         self.enterContext(
             patch(
-                "depositarai.api.conversation.catalog_answers.public_keys",
-                side_effect=lambda _: public_key_index(
-                    self.catalog.rows(), {}
+                "depositarai.api.conversation.catalog_answers.lookups",
+                side_effect=lambda _: CatalogLookups(
+                    public_key_index(self.catalog.rows(), {}), {}
                 ),
             )
         )

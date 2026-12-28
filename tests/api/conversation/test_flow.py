@@ -65,6 +65,7 @@ from depositarai.api.conversation.wire.types import (
     TurnRequest,
 )
 from depositarai.api.shared.backend import BackendFailure
+from depositarai.api.shared.catalog import CatalogLookups
 from depositarai.operations.shared.paths import repository_root
 from depositarai.website_backend.turn import _overview_query
 from tests.api.conversation import test_conversation_retrieval as retrieval
@@ -179,7 +180,9 @@ def test_literal_search_pins_public_identifiers(monkeypatch):
         "https://example.org/dataset/river-water": (IDS[1], "slug"),
         "water": (IDS[1], "slug"),
     }
-    monkeypatch.setattr(catalog_answers, "public_keys", lambda _: index)
+    monkeypatch.setattr(
+        catalog_answers, "lookups", lambda _: CatalogLookups(index, {})
+    )
     monkeypatch.setattr(
         catalog_answers, "withdrawals", lambda _: SimpleNamespace(ids=set())
     )
