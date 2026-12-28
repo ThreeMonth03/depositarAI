@@ -224,7 +224,7 @@ class IndexBoundaryTests(unittest.TestCase):
                     "a" * 64,
                     branch="lexical",
                     area_filter=clause,
-                    unknown_area_only=True,
+                    area_scope="unknown",
                 )
                 unknown = query["query"]["bool"]["filter"][0]["bool"][
                     "filter"
@@ -885,15 +885,19 @@ class IndexBoundaryTests(unittest.TestCase):
         raw["resources"][0]["url"] = "https://example.test/stations.csv"
         fixture = SealedCatalogFixture([raw])
         self.addCleanup(fixture.close)
-        settings = SimpleNamespace(
-            bundle_path=fixture.path, manifest_sha256=fixture.manifest_sha256
+        settings = index.Settings(
+            "development", fixture.manifest_sha256, fixture.path, Path("key")
         )
         identifier = raw["id"]
         metadata = fixture.bundle.condition_metadata[identifier]
         hit = SimpleNamespace(id=identifier, score=1.0)
         keys = set()
         with (
-            patch.object(index, "IndexClient", return_value=fixture.bundle),
+            patch.object(
+                index,
+                "IndexClient",
+                return_value=Mock(by_id=fixture.bundle.by_id),
+            ),
             patch.object(
                 pipeline,
                 "retrieve_with_embedding",
@@ -1127,6 +1131,37 @@ class WithdrawnRecallTests(unittest.TestCase):
         flat.update(
             {f"{index_fields.FIELD}.{k}": v for k, v in fields.items()}
         )
+
+    def test_both_branches_keep_a_title_but_still_check_format(self):
+        self.build_index(6)
+        rows = self.bundle.condition_metadata
+        rows[self.ids[0]] = condition_document(title=("2019", "2022"))
+        rows[self.ids[1]] = condition_document("2019", "2020")
+        rows[self.ids[2]] = condition_document(
+            title=("2026", "2026"), formats=["PDF"]
+        )
+        rows[self.ids[3]] = condition_document(
+            "2019", "2020", title=("2025", "2025")
+        )
+        rows[self.ids[4]] = condition_document(title=("2019", "2021"))
+        rows[self.ids[5]] = condition_document(
+            title=("2027", "2027"), file_years=[2025]
+        )
+        self.indexed = list(indexed_documents(self.bundle))
+        client = self.client(())
+        with patch.object(index, "sealed_bundle", return_value=self.bundle):
+            client.title_periods = index._title_periods(Mock())
+        for branch in ("lexical", "vector"):
+            with self.subTest(branch=branch):
+                self.assertEqual(
+                    self.recall(client, branch, CONDITIONS),
+                    [self.ids[0], self.ids[2], self.ids[5]],
+                )
+                both = {**CONDITIONS, "formats": formats(["CSV"])}
+                self.assertEqual(
+                    self.recall(client, branch, both),
+                    [self.ids[0], self.ids[5]],
+                )
 
     def test_filters_run_before_the_hundred_nearest_neighbours(self):
         self.build_index(101)
@@ -1742,8 +1777,8 @@ class IndexPipelineTests(unittest.TestCase):
                         "conditions": conditions,
                         "withdrawn": [],
                     },
-                    SimpleNamespace(
-                        bundle_path=Path("/catalog"), manifest_sha256="b" * 64
+                    index.Settings(
+                        "development", "b" * 64, Path("/catalog"), Path("key")
                     ),
                 )
                 found = ValidatedSearch.from_report(
@@ -1851,15 +1886,18 @@ class IndexPipelineTests(unittest.TestCase):
         )
 
 
-def test_a_search_for_an_added_format_names_its_datasets(monkeypatch):
-    rows = report("空拍", count=2)["results"]
-    pictures, tables = (row["dataset_id"] for row in rows)
+def test_the_search_gets_the_datasets_that_its_filters_need(monkeypatch):
+    """The formats we worked out, and the periods that only a title names."""
+    rows = report("空拍", count=4)["results"]
+    pictures, tables, titled, dated = (row["dataset_id"] for row in rows)
     bundle = SimpleNamespace(
         documents=rows,
         manifest_sha256="b" * 64,
         condition_metadata={
             pictures: evidence_document(resource(declared="PNG")),
             tables: evidence_document(resource(declared="CSV")),
+            titled: condition_document(title=("2024", "2024")),
+            dated: condition_document("2024", "2024", title=("2024", "2024")),
         },
     )
     sent = []
@@ -1869,7 +1907,7 @@ def test_a_search_for_an_added_format_names_its_datasets(monkeypatch):
             self.by_id = {row["dataset_id"]: row for row in bundle.documents}
 
     def recall(client, *_, **kwargs):
-        sent.append(client.format_keys)
+        sent.append((client.format_keys, client.title_periods))
         return [], {}, False
 
     monkeypatch.setattr(index, "IndexClient", Client)
@@ -1877,6 +1915,12 @@ def test_a_search_for_an_added_format_names_its_datasets(monkeypatch):
     monkeypatch.setattr(pipeline, "retrieve_with_embedding", recall)
     settings = Mock(manifest_sha256="b" * 64)
     payload = {"query": "空拍", "top_k": 5, "withdrawn": []}
-    for wanted in ({}, {"formats": formats(["PNG"], exclude=["CSV"])}):
+    for wanted in (
+        {},
+        {"formats": formats(["PNG"], exclude=["CSV"])},
+        CONDITIONS,
+    ):
         index.retrieve_from_index({**payload, "conditions": wanted}, settings)
-    assert sent == [None, {"PNG": [pictures]}]
+    assert sent[:2] == [(None, None), ({"PNG": [pictures]}, None)]
+    assert sent[2][0] is None
+    assert list(sent[2][1]) == [titled]

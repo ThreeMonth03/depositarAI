@@ -12,6 +12,8 @@ import type {
   PublicSession,
   PublicTurnReply,
 } from "../src/generated/public-types";
+import { getLocale, getMessages, setLocale } from "../src/locale";
+import { gap, gaps, goal } from "../src/result-conditions";
 import { privateAccess } from "./access-fixture";
 import { ask } from "./ask";
 import { sendAccess } from "./fixture-replies";
@@ -198,9 +200,68 @@ test("a period the title names is marked as coming from the title", async ({
     "取自標題",
   );
   await expect(cards.locator(".unknown p")).toHaveText([
-    "標題的年份不夠精確，不能確定是否涵蓋 2025 年 5 月。",
+    "2025 年（取自標題），不能確定是否涵蓋 2025 年 5 月。",
     "涵蓋時間不夠精確，不能確定是否涵蓋 2025 年 5 月。",
   ]);
+});
+
+test("only the card names the title years in both languages", async () => {
+  const card = datasetCard(
+    "rain",
+    "Rain",
+    { start: "2019", end: "2020", status: "complete", source: "title" },
+    ["CSV"],
+    "unknown",
+  );
+  card.condition_parts = { time: "unknown" };
+  const wanted = overlap("2023", "2023", []);
+  const previous = getLocale();
+  try {
+    for (const [locale, expected] of [
+      ["en", "2019–2020 (from title). Match not confirmed: covers 2023."],
+      ["zh-TW", "2019～2020 年（取自標題），不能確定是否涵蓋 2023 年。"],
+    ] as const) {
+      await setLocale(locale);
+      const messages = getMessages();
+      const reason = gap(card, "time");
+      const request = messages.unknownWork(goal("time", wanted));
+      expect(messages.sentenceEnd(reason + request)).toBe(expected);
+      expect(gaps([card, card])).toBe(messages.timeTitleOnly);
+    }
+  } finally {
+    await setLocale(previous);
+  }
+});
+
+test("a different year stays unconfirmed beside the title period", async ({
+  page,
+}) => {
+  const query = "找2023年雨量";
+  const card = datasetCard(
+    "rain",
+    "108 至 109 年雨量",
+    { start: "2019", end: "2020", status: "complete", source: "title" },
+    ["CSV"],
+    "unknown",
+  );
+  await mockTurns(page, {
+    [query]: {
+      state: {
+        topic: "雨量",
+        time: { start: "2023", end: "2023" },
+        formats: null,
+      },
+      search: {
+        applied_conditions: overlap("2023", "2023", []),
+        cards: [{ ...card, condition_parts: { time: "unknown" } }],
+      },
+    },
+  });
+  await page.goto("/");
+  await ask(page, query);
+  await expect(page.locator(".result-card .unknown p")).toHaveText(
+    "2019～2020 年（取自標題），不能確定是否涵蓋 2023 年。",
+  );
 });
 
 test("a file year stays unconfirmed beside the stated period", async ({

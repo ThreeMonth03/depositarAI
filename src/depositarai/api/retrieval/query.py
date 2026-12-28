@@ -5,7 +5,7 @@ conditions into one OpenSearch query.
 import math
 from collections.abc import Mapping, Sequence
 from functools import lru_cache
-from typing import Any
+from typing import Any, Literal
 
 from depositarai.catalog import spatial
 from depositarai.catalog.embedding import DIMENSIONS
@@ -133,6 +133,7 @@ def condition_filter(
     conditions: Mapping[str, Any],
     *,
     format_keys: Mapping[str, list[str]] | None = None,
+    title_periods: Mapping[str, tuple[int, int]] | None = None,
 ):
     """Leave out the datasets that the time or the files rule out.
 
@@ -142,7 +143,9 @@ def condition_filter(
     if "bbox" in conditions:
         raise ValueError("geographic index filtering not enabled")
     outside = _translate(
-        compile_filters(conditions, format_keys=format_keys)["outside"]
+        compile_filters(
+            conditions, format_keys=format_keys, title_periods=title_periods
+        )["outside"]
     )
     # Retain matching and unknown observations; exclude only proven mismatches.
     # A missing/unmigrated projection is an error in the index, NOT an unknown
@@ -265,9 +268,9 @@ def retrieval_query(
     vector: list[float] | None = None,
     dataset_filter: Mapping[str, Any] | None = None,
     format_keys: Mapping[str, list[str]] | None = None,
+    title_periods: Mapping[str, tuple[int, int]] | None = None,
     area_filter: Mapping[str, Any] | None = None,
-    in_area_only: bool = False,
-    unknown_area_only: bool = False,
+    area_scope: Literal["any", "inside", "unknown"] = "any",
     exact_urls: Sequence[str] = (),
     topic_forms: Sequence[str] = (),
 ):
@@ -286,18 +289,22 @@ def retrieval_query(
         "bool": {
             "filter": [
                 catalog_filter(bundle_id),
-                condition_filter(conditions, format_keys=format_keys),
+                condition_filter(
+                    conditions,
+                    format_keys=format_keys,
+                    title_periods=title_periods,
+                ),
             ]
         }
     }
-    if unknown_area_only:
+    if area_scope == "unknown":
         filt["bool"]["filter"].append(
             _unknown_area(conditions.get("place", ""))
         )
     elif area_filter is not None:
         filt["bool"]["filter"].append(
             area_filter
-            if in_area_only
+            if area_scope == "inside"
             else {
                 "bool": {
                     "should": [

@@ -68,8 +68,17 @@ a report was published.
 
 In doubt, a title gives no period. This is so if the number could be a count, as in
 「創校110年」 (110 years since the foundation), if the years have a gap, or if the
-title also names another year. Also, the year in a title is often that of the project,
-and the data can be older.
+title also names another year.
+
+**A title gives the year only roughly.** It is often the year of the project, and the data can
+begin earlier or end later. So the years around it can't be known, from one year before to three
+years after. If the title says 2020:
+
+| Search | Answer |
+| --- | --- |
+| 2020 | It fits. The card says that the year comes from the title. |
+| 2019, 2021, 2022 or 2023 | It can't be known. We keep the dataset, marked "Unconfirmed". |
+| Any other year | It doesn't fit. |
 
 In file names, a year is a number of four digits that stands alone, from 1950 to the
 year after the last change of the dataset. So `v2023a` and `20240320` don't count.

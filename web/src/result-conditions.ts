@@ -378,11 +378,15 @@ export function unknownLabel(fields: ConditionField[]): string {
 
 // Why the metadata cannot confirm one condition: missing evidence, which
 // is not evidence of a mismatch.
-export function gap(card: Card, field: ConditionField): string {
+export function gap(
+  card: Card,
+  field: ConditionField,
+  showPeriod = true,
+): string {
   const m = getMessages();
   if (field === "time")
     return card.temporal_coverage.source === "title"
-      ? m.timeTitleImprecise
+      ? (showPeriod && coverageLabel(card.temporal_coverage)) || m.timeTitleOnly
       : m.timeGaps[card.temporal_coverage.status];
   if (field === "place")
     return card.coverage_source === "text" ? m.placeFromText : m.placeMissing;
@@ -396,7 +400,7 @@ export function gaps(cards: Card[]): string {
   const reasons = cards.flatMap((card) => {
     const fields = unknownFields(card);
     return fields.length > 0
-      ? fields.map((field) => gap(card, field))
+      ? fields.map((field) => gap(card, field, false))
       : [m.incompleteMetadata];
   });
   return [...new Set(reasons)].join(m.listSeparator);

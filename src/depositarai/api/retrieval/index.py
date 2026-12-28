@@ -11,7 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
 from functools import cached_property, lru_cache
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from depositarai import eligibility
 from depositarai.api.shared.admission import (
@@ -57,6 +57,7 @@ from depositarai.conditions.predicates import (
     choice_state,
     combine,
     condition_fields,
+    project_time,
 )
 from depositarai.conditions.query import (
     ADDED_FORMATS,
@@ -154,6 +155,7 @@ class EmbeddingTransport:
 
 class IndexClient:
     format_keys: dict[str, list[str]] | None = None
+    title_periods: Mapping[str, tuple[int, int]] | None = None
     area_ids: frozenset[str] | None = None
     area_filter: Mapping[str, object] | None = None
     map_area = False
@@ -333,6 +335,11 @@ class IndexClient:
         *,
         in_area_only: bool = False,
     ):
+        scope: Literal["any", "inside", "unknown"] = "any"
+        if in_area_only:
+            scope = "inside"
+        elif self.map_area and branch != "exact":
+            scope = "unknown"
         body = retrieval_query(
             query,
             conditions,
@@ -340,11 +347,9 @@ class IndexClient:
             branch=branch,
             vector=vector,
             format_keys=self.format_keys,
+            title_periods=self.title_periods,
             area_filter=self.area_filter,
-            in_area_only=in_area_only,
-            unknown_area_only=(
-                self.map_area and not in_area_only and branch != "exact"
-            ),
+            area_scope=scope,
             exact_urls=self.exact_urls,
             dataset_filter=self.dataset_filter,
         )
@@ -669,6 +674,17 @@ def alternate_queries(value: object, query: str):
 
 
 @lru_cache(maxsize=1)
+def _title_periods(settings: Settings):
+    # Only the sealed catalog records the source of the v8 dates.
+    return {
+        key: (meta["start_lo"], meta["end_hi"])
+        for key, row in sealed_bundle(settings).condition_metadata.items()
+        if row.get("title_coverage")
+        and (meta := project_time(row))["time_source"] == "title"
+    }
+
+
+@lru_cache(maxsize=1)
 def _supplemental_format_ids(settings: Settings):
     bundle = sealed_bundle(settings)
     result = {name: [] for name in ADDED_FORMATS}
@@ -835,6 +851,8 @@ def retrieve_from_index(
     _, include, exclude = checked.get("formats", (None, (), ()))
     added = set(ADDED_FORMATS).intersection((*include, *exclude))
     client = IndexClient(bundle, withdrawn | outside_choices(bundle, checked))
+    if "time" in checked:
+        client.title_periods = _title_periods(settings)
     if "exact_ids" in payload:
         client.exact_urls = _exact_urls(client, payload["exact_ids"])
     area_ids = None

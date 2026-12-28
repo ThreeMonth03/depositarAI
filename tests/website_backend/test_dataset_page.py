@@ -18,6 +18,7 @@ from depositarai import eligibility
 from depositarai.api.conversation import app as api
 from depositarai.api.conversation import dataset_check
 from depositarai.api.conversation.wire.types import DatasetCheck
+from depositarai.api.retrieval.index import condition_parts
 from depositarai.catalog.resources import canonical_dataset_url
 from depositarai.http_server import request_audit
 from depositarai.website_backend import app as website
@@ -161,6 +162,23 @@ def test_gaps_name_what_to_add_first(site):
     assert found["Place"][1].startswith("Found in the files: ")
     first = html.split('<section class="first">')[1].split("</section>")[0]
     assert "Not given." not in first
+
+
+def test_unconfirmed_year_agrees_with_the_title_on_the_dataset_page():
+    with closing(DescribedDatasets()) as catalog:
+        bundle = catalog.bundle
+        query = {"time": {"start": "2024", "end": "2024"}}
+        row = bundle.condition_metadata[GAPS]
+        assert condition_parts(GAPS, row, query, None)["time"] == "unknown"
+        check = dataset_check._check(bundle, GAPS)
+        assert check is not None
+        page = dataset_page._Page("en", "/dataset/x")
+        html = page.check(check).decode()
+    assert entries(html)["Period"] == (
+        "read",
+        "Found in the title: 2023. The publisher hasn't confirmed it.",
+        "0.5",
+    )
 
 
 def test_texts_of_the_catalog_are_escaped_and_cut(site):

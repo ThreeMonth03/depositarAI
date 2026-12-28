@@ -1542,6 +1542,18 @@ class CatalogQuestions(unittest.TestCase):
                     reply.message,
                 )
 
+    def test_count_keeps_another_title_year_separate(self):
+        for row in self.rows:
+            row["temporal"] = {"start": "2019", "end": "2020"}
+        self.rows[0]["temporal"] = {"start": None, "end": None}
+        self.rows[0]["title_coverage"] = {"start": "2019", "end": "2020"}
+        self.rows[1]["temporal"] = {"start": "2023", "end": "2023"}
+        self.rows[2]["temporal"] = {"start": None, "end": None}
+        self.rows[2]["title_coverage"] = {"start": "2015", "end": "2015"}
+        reply = self.ask("2023 年有幾筆資料集？", roles={"1": "include"})
+        self.assertIn("有 1 筆資料集符合", reply.message)
+        self.assertIn("另有 1 筆的資訊不足", reply.message)
+
     def test_period_and_format_on_a_topic(self):
         for doc in self.bundle.documents:
             doc.update(title="雨量 rainfall", notes="")
