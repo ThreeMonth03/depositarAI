@@ -1462,6 +1462,21 @@ def test_a_long_text_is_cut_between_sentences_or_words():
             assert all(part.strip()[-5:] == "days." for part in parts)
 
 
+@pytest.mark.parametrize(
+    "row",
+    [
+        "是否需要進行水質監測? ■是 □否",
+        "是否需要進行水質監測? ■是 □否,",
+        "Is the spring protected? ☐ Yes ☑ No",
+    ],
+)
+def test_a_question_keeps_its_checkboxes(row: str):
+    for length in (220, 240):
+        first = "水" * (length - len(row)) + row
+        text = first + " " + "水" * 240
+        assert file_quotes._PASSAGE.findall(text) == [first, "水" * 240]
+
+
 def test_a_short_last_sentence_stays_with_its_subject():
     text = "The probe hung 0.5 m below the surface for two days. " * 4
     text += "It broke"

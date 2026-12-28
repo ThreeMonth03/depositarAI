@@ -63,9 +63,17 @@ _WHOLE = (
     r"|(?<=\d[.,:/])\d|(?<=[年月–—~～−-])\s{0,9}(?:\d|" + _LETTER + ")"
     rf"|(?<={_LETTER})(?:[-\d]|{_LETTER}))"
 )
+_BOX = "[■□☑☐]"
+# A form question ends with its options. Use lookbehind so the row end
+# counts towards the same 240 characters as ordinary punctuation.
+_SENTENCE_END = (
+    rf"(?<=[。!;])|(?<=\.)(?=\s|$)|(?<=\?)(?!\s*{_BOX})"
+    rf"|(?<={_BOX}否)|(?<={_BOX}否[:：,，、])"
+    rf"|(?<={_BOX}(?i:no))|(?<={_BOX} (?i:no))"
+)
 # Keep a fitting remainder together before looking for a sentence or word.
 _PASSAGE = re.compile(
-    r"\S(?:.{0,239}$|.{58,238}(?:[。!?;]|\.(?=\s|$))"
+    rf"\S(?:.{{0,239}}$|.{{59,239}}(?:{_SENTENCE_END}){_WHOLE}"
     rf"|.{{58,239}}(?=\s|$){_WHOLE}|.{{58,239}}{_WHOLE}|.{{0,239}})"
 )
 _COLUMN_WORDS = " 欄位 columns fields"
