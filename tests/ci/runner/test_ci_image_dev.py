@@ -1,5 +1,6 @@
 """Check local CI scope and dirty-tree refusal using real Git comparisons."""
 
+import copy
 import fcntl
 import json
 import os
@@ -17,8 +18,9 @@ from unittest.mock import Mock
 import pytest
 import yaml
 
-from depositarai.operations import image_registry
+from depositarai.operations import image_recipes, image_registry
 from depositarai.operations.shared.paths import repository_root
+from scripts.ci.images import container_inventory, container_scope
 from scripts.ci.runner import (
     changed_scope,
     ci_image,
@@ -57,6 +59,28 @@ def commit(checkout):
         "fixture",
     )
     return git(checkout, "rev-parse", "HEAD")
+
+
+@pytest.fixture(scope="module")
+def image_inputs():
+    """The scan reads the product tree, outside the temporary CI checkout."""
+    return (
+        container_inventory.inventory(),
+        image_recipes.reviewed_recipes(),
+        frozenset(container_scope.extractor_test_paths()),
+    )
+
+
+@pytest.fixture
+def scan_inputs(image_inputs, monkeypatch):
+    inventory, recipes, paths = image_inputs
+    monkeypatch.setattr(
+        container_inventory, "inventory", lambda: copy.deepcopy(inventory)
+    )
+    monkeypatch.setattr(
+        image_recipes, "reviewed_recipes", lambda: copy.deepcopy(recipes)
+    )
+    monkeypatch.setattr(container_scope, "extractor_test_paths", lambda: paths)
 
 
 @pytest.fixture
@@ -121,6 +145,7 @@ def test_only_runs_of_last_week_are_removed(tmp_path, monkeypatch):
         ("dependencies/uv.lock", True, ["scan-conversation-api"], {"docs"}),
     ],
 )
+@pytest.mark.usefixtures("scan_inputs")
 def test_selected_lanes(checkout, monkeypatch, path, website, scans, extra):
     root, base = checkout
     changed = root / path
@@ -264,6 +289,7 @@ def test_docs_scope_step(checkout, scope_paths, event, path, expected):
     assert output.read_text() == f"run={expected}\n"
 
 
+@pytest.mark.usefixtures("scan_inputs")
 def test_main_push_skips_full_graph_in_manifest(checkout, monkeypatch):
     monkeypatch.setenv("CI_FULL_MAIN", "false")
     root, base = checkout
@@ -285,6 +311,7 @@ def test_main_push_skips_full_graph_in_manifest(checkout, monkeypatch):
     assert set(local) == {"network-probe", "inventory", "chart-config"}
 
 
+@pytest.mark.usefixtures("scan_inputs")
 def test_nightly_selects_full_inventory_without_source_changes(checkout):
     root, base = checkout
     images = ci_image_scope.container_inventory.inventory()
@@ -301,6 +328,7 @@ def test_nightly_selects_full_inventory_without_source_changes(checkout):
     assert {"lint", "core-host", "observability-offline"} <= local.keys()
 
 
+@pytest.mark.usefixtures("scan_inputs")
 def test_divergent_main_push_selects_full_graph(checkout, monkeypatch):
     root, base = checkout
     monkeypatch.setenv("CI_FULL_MAIN", "true")
@@ -320,6 +348,7 @@ def test_divergent_main_push_selects_full_graph(checkout, monkeypatch):
     "path",
     ["deploy/docker/web-nginx/Dockerfile", "web/package-lock.json"],
 )
+@pytest.mark.usefixtures("scan_inputs")
 def test_ready_and_push_keep_affected_container_lanes(
     checkout, path, event, monkeypatch
 ):
@@ -468,6 +497,7 @@ def test_changed_head_after_admission_stops_before_docker(
         )
 
 
+@pytest.mark.usefixtures("scan_inputs")
 def test_named_run_lists_platform_checks_separately_from_uploads(
     checkout, capsys
 ):
@@ -514,6 +544,7 @@ def test_a_cycle_reaches_the_scheduler_without_repeating_the_walk():
         ci_image_graph.run_graph(graph, pytest.fail, pytest.fail)
 
 
+@pytest.mark.usefixtures("scan_inputs")
 def test_an_image_check_without_a_changed_image_is_refused(checkout):
     root, base = checkout
     (root / "README.md").write_text("change\n")
