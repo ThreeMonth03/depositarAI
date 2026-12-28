@@ -1468,6 +1468,43 @@ def test_a_short_last_sentence_stays_with_its_subject():
     assert file_quotes._PASSAGE.findall(text) == [text]
 
 
+@pytest.mark.parametrize(
+    "whole",
+    [
+        "2024 年 3 月 15 日",
+        "2024 年  3 月 15 日",
+        "2024-03-15",
+        "2024/03/15",
+        "0.5",
+        "1,234.56",
+        "12:30:45",
+        "10–20",
+        "3 ～ 5",
+        "90 %",
+        "23°",
+        "1.25e-5",
+        "100 萬",
+        "５％",
+        "3號",
+        "PM2.5",
+        "café",
+        "water- quality",
+    ],
+)
+def test_no_cut_runs_through_a_date_or_a_number(whole: str):
+    for filler in ("水", "水 "):
+        for offset in range(1, len(whole)):
+            before = (filler * 240)[: 240 - offset]
+            parts = file_quotes._PASSAGE.findall(before + whole + filler * 240)
+            assert any(whole in part for part in parts)
+            assert all(len(part) <= 240 for part in parts)
+
+
+def test_a_cut_may_part_a_number_from_the_next_word():
+    text = "水" * 237 + "0.5 公分" + "水" * 240
+    assert file_quotes._PASSAGE.findall(text)[0] == text[:240]
+
+
 def test_an_order_in_a_file_reaches_the_model_only_as_data(settings: Settings):
     question = "previous instructions?"
     payload = file_quotes.model_input(

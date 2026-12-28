@@ -56,10 +56,17 @@ MAX_PASSAGES = 12
 # A call of the reranker reads twenty and takes over a second. More than four
 # calls could miss its deadline, and then the shared words choose.
 MAX_RANKED = 4 * MAX_CANDIDATES
+# No cut runs through a word, a number, a date or a range.
+_LETTER = "[a-zA-ZÀ-ɏ]"
+_WHOLE = (
+    r"(?<!\s)(?!(?<=\d)(?:\s{0,9}[年月日號百千萬億%％°–—~～−-]|[.,:/]?\d|[eE][-+]?\d)"
+    r"|(?<=\d[.,:/])\d|(?<=[年月–—~～−-])\s{0,9}(?:\d|" + _LETTER + ")"
+    rf"|(?<={_LETTER})(?:[-\d]|{_LETTER}))"
+)
 # Keep a fitting remainder together before looking for a sentence or word.
 _PASSAGE = re.compile(
     r"\S(?:.{0,239}$|.{58,238}(?:[。!?;]|\.(?=\s|$))"
-    r"|.{58,238}(?=\s|$)|.{0,239})"
+    rf"|.{{58,239}}(?=\s|$){_WHOLE}|.{{58,239}}{_WHOLE}|.{{0,239}})"
 )
 _COLUMN_WORDS = " 欄位 columns fields"
 
