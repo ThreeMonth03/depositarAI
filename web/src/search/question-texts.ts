@@ -86,7 +86,14 @@ export function queryTooLong(text: string): boolean {
 }
 
 type Text = { text: string; agent?: string };
-type Alternate = Text & { isDraft: boolean };
+/** The text behind the switch. One of the two texts there and in the box is a
+ * draft, the other a previous question. `original` is the question unedited.
+ */
+export type Alternate = Text & { isDraft: boolean; original?: string };
+
+export function previousQuestion({ text, agent }: Text): Alternate {
+  return { text, agent, isDraft: false, original: text };
+}
 
 /** A new submission replaces the previous question. Only the newest
  * unsent text can survive it, even when the visitor has switched boxes.
@@ -99,11 +106,11 @@ export function questionTexts(
 ) {
   const typed =
     box.text && box.text.trim() !== sent.text.trim() ? box : undefined;
-  const draft = typed ?? (alternate?.isDraft ? alternate : undefined);
+  // A previous question that somebody edited is unsent text too.
+  const isUnsent =
+    alternate && (alternate.isDraft || alternate.text !== alternate.original);
+  const draft = typed ?? (isUnsent ? alternate : undefined);
   if (submitting) return { box: draft, alternate: null };
   if (!draft) return { box: sent, alternate: null };
-  return {
-    box: draft,
-    alternate: { text: sent.text, agent: sent.agent, isDraft: false },
-  };
+  return { box: draft, alternate: previousQuestion(sent) };
 }

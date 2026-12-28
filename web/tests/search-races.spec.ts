@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import type { Locator, Page, Route } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
-import { questionTexts } from "../src/search/question-texts";
+import { previousQuestion, questionTexts } from "../src/search/question-texts";
 import { expireWhenDue, pauseClock } from "./access-fixture";
 import { composerReady, newSearch, searchEnded, submitWithEnter } from "./ask";
 import {
@@ -620,14 +620,16 @@ test("a submission replaces the question and keeps the newest draft", () => {
   const a = { text: "A", agent: "maps" };
   const b = { text: "B" };
   const c = { text: "C" };
-  const previous = { ...a, isDraft: false };
+  const previous = previousQuestion(a);
+  const edited = { ...previous, text: "A, edited" };
   const unsent = { ...b, isDraft: true };
   for (const [box, alternate, sent, submitting, expected] of [
     [b, previous, b, true, { box: undefined, alternate: null }],
+    [b, edited, b, true, { box: edited, alternate: null }],
     [a, unsent, a, true, { box: unsent, alternate: null }],
     [a, unsent, a, false, { box: unsent, alternate: previous }],
     [c, unsent, a, false, { box: c, alternate: previous }],
-    [c, unsent, b, false, { box: c, alternate: { ...b, isDraft: false } }],
+    [c, unsent, b, false, { box: c, alternate: previousQuestion(b) }],
     [b, previous, a, true, { box: b, alternate: null }],
     [{ text: "" }, null, a, false, { box: a, alternate: null }],
   ] as const) {

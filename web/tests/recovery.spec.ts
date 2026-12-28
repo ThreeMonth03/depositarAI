@@ -364,6 +364,36 @@ for (const end of ["the website", "the timer"] as const)
     expect(sessions).toBe(2);
   });
 
+test("a question that the site refused stays when the search expires", async ({
+  page,
+}) => {
+  await page.clock.install({ time: new Date("2026-12-24T12:00:00Z") });
+  await page.route("**/api/**", async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path === "/api/access") return route.fulfill({ json: privateAccess });
+    if (path === "/api/session")
+      return route.fulfill(
+        request.method() === "GET" ? expiredSession : { json: session },
+      );
+    return route.fulfill({
+      status: 503,
+      json: { error: { code: "upstream_unavailable" } },
+    });
+  });
+
+  await page.goto("/");
+  await askForError(page, "河川水質");
+  await expect(
+    page.getByRole("button", { name: "重試這次搜尋" }),
+  ).toBeVisible();
+  await page.clock.fastForward(1_800_000);
+  await expect(page.locator(".message")).toHaveCount(0);
+  await expect(page.getByRole("textbox", { name: "搜尋或追問" })).toHaveValue(
+    "河川水質",
+  );
+});
+
 /** Add a field that this page doesn't know to every part of a reply. */
 function withNewFields(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(withNewFields);
