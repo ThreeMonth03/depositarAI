@@ -299,6 +299,19 @@ def _older_state(state: Mapping[str, Any], version: int):
     }
 
 
+def _admission_headers(
+    client: str | None, network: str | None, capture_stages: bool
+):
+    headers = {TURN_CONTRACT_HEADER: str(CONVERSATION_CONTRACT_VERSION)}
+    if client is not None:
+        headers[CLIENT_HEADER] = client
+    if network is not None:
+        headers[NETWORK_HEADER] = network
+    if capture_stages:
+        headers[STAGE_TRACE_HEADER] = headers[STAGE_METRICS_HEADER] = "1"
+    return headers
+
+
 class Upstream:
     def __init__(self, settings: WebSettings):
         self.settings = settings
@@ -322,28 +335,20 @@ class Upstream:
         capture_replay: bool = False,
     ):
         """Run one turn with any opaque keys set by the website."""
-        keys = {
-            OVERVIEW_PUBLISHER_HEADER: "1",
-            TURN_CONTRACT_HEADER: str(CONVERSATION_CONTRACT_VERSION),
-            CLIENT_HEADER: client,
-            NETWORK_HEADER: network,
-            RERANK_REPLAY_HEADER: "1" if capture_replay else None,
-            STAGE_TRACE_HEADER: "1" if capture_replay else None,
-            STAGE_METRICS_HEADER: "1" if capture_replay else None,
-            EVENT_SESSION_HEADER: session.event_session_id
-            if session is not None
-            else None,
-        }
+        headers = {OVERVIEW_PUBLISHER_HEADER: "1"}
+        headers.update(_admission_headers(client, network, capture_replay))
+        if capture_replay:
+            headers[RERANK_REPLAY_HEADER] = "1"
+        if session is not None and session.event_session_id is not None:
+            headers[EVENT_SESSION_HEADER] = session.event_session_id
+        headers.update(self._score_headers(session))
         return await self._post(
             "/v1/turn",
             await self._turn_payload(payload),
             TurnResponse,
             MAX_TURN_DOWNLOAD_BYTES,
             TURN_TIMEOUT,
-            admission={
-                **{k: v for k, v in keys.items() if v is not None},
-                **self._score_headers(session),
-            },
+            admission=headers,
         )
 
     @staticmethod
@@ -375,13 +380,7 @@ class Upstream:
         client: str | None = None,
         network: str | None = None,
     ):
-        keys = {
-            TURN_CONTRACT_HEADER: str(CONVERSATION_CONTRACT_VERSION),
-            CLIENT_HEADER: client,
-            NETWORK_HEADER: network,
-            STAGE_TRACE_HEADER: "1" if capture_stages else None,
-            STAGE_METRICS_HEADER: "1" if capture_stages else None,
-        }
+        headers = _admission_headers(client, network, capture_stages)
         if (
             "place" in payload
             and await self._contract() < PLACE_RELATION_VERSION
@@ -397,7 +396,7 @@ class Upstream:
             OverviewResponse,
             MAX_OVERVIEW_RESPONSE_BYTES,
             OVERVIEW_TIMEOUT,
-            admission={k: v for k, v in keys.items() if v is not None},
+            admission=headers,
         )
 
     async def _version(self) -> dict[str, Any]:
