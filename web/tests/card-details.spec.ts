@@ -63,6 +63,23 @@ function fullCard(): Card {
   };
 }
 
+/** A line under a text says that it can be pressed. The title needs none. */
+async function expectUnderlines(card: Locator) {
+  await card.page().mouse.move(0, 0);
+  const title = card.locator(".card-title a");
+  await expect(title).toHaveCSS("text-decoration-line", "none");
+  const actions = card.locator(".text-action").filter({ visible: true });
+  for (const action of await actions.all()) {
+    await expect(action).toHaveCSS("text-decoration-line", "underline");
+    await expect(action).toHaveCSS("text-decoration-thickness", "1px");
+  }
+  await actions.last().hover();
+  await expect(actions.last()).toHaveCSS("text-decoration-thickness", "2px");
+  await title.hover();
+  await expect(title).toHaveCSS("text-decoration-line", "underline");
+  await expect(title).toHaveCSS("text-decoration-thickness", "1px");
+}
+
 /** Everything that Tab reaches in the card, by its name. */
 async function tabStops(card: Locator) {
   const { keyboard } = card.page();
@@ -185,6 +202,7 @@ for (const language of ["zh-TW", "en"] as const)
       await expect(others.and(page.locator(":not(.text-action)"))).toHaveCount(
         1,
       );
+      await expectUnderlines(card);
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth),
       ).toBe(width);

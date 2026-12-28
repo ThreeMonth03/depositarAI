@@ -75,6 +75,7 @@ test("cards use their own topic, preserve text and keep their size", async ({
   await page.emulateMedia({ forcedColors: "active" });
   const mark = link.locator("mark");
   await expect(mark).toHaveCSS("font-weight", "700");
+  await expect(mark).toHaveCSS("text-decoration-line", "none");
   await expect(mark).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
 
   await expectSameSize(card);
