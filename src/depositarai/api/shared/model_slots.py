@@ -72,6 +72,7 @@ class Waiter:
 class ModelLease:
     hold_seconds: float = 0
     unconfirmed: bool = False
+    failed: bool = False
 
 
 class ModelSlot:
@@ -202,6 +203,7 @@ class ModelSlots:
         self._lock = Lock()
         self._running: dict[ModelLease, tuple[str, float, float]] = {}
         self._unconfirmed: Counter[str] = Counter()
+        self._failed: Counter[str] = Counter()
 
     def metrics(self):
         """Report the call nearest its deadline, or furthest past it."""
@@ -227,6 +229,8 @@ class ModelSlots:
                         f"{expires - started}\n",
                         f"depositar_model_unconfirmed_total{label} "
                         f"{self._unconfirmed[role]}\n",
+                        f"depositar_model_failed_total{label} "
+                        f"{self._failed[role]}\n",
                     )
                 )
         return "".join(samples)
@@ -290,6 +294,8 @@ class ModelSlots:
                         del self._running[lease]
                         if lease.unconfirmed:
                             self._unconfirmed[role] += 1
+                        if lease.failed:
+                            self._failed[role] += 1
                     held_model.reset(token)
         finally:
             if calls is not None:
@@ -322,6 +328,16 @@ def _elsewhere(request: HTTPRequest):
     hang up can't occupy one.
     """
     return request.url.endswith("/chat/completions")
+
+
+def _server_failed(role: str, response: HTTPResponse, cancelled_early: bool):
+    if response.status < 500 or role != "rerank":
+        return response.status >= 500
+    error = strict_json(response.body)
+    # The ranker also reports a batch that we cancelled as a timeout.
+    return error != {"error": "busy"} and not (
+        cancelled_early and error == {"error": "timeout"}
+    )
 
 
 def _terminal(role: str, request: HTTPRequest, response: HTTPResponse):
@@ -365,12 +381,12 @@ def _unconfirmed(
     lease: ModelLease,
     role: str,
     body: bytes | None,
-    deadline: CallDeadline,
+    cancelled_early: bool,
     drain_seconds: float,
 ):
     if drain_seconds:
         lease.hold_seconds = _unconfirmed_hold_seconds(role, body)
-    elif deadline.stopped.is_set():
+    elif cancelled_early:
         # The visitor left and the slot is free.
         return
     lease.unconfirmed = True
@@ -414,6 +430,10 @@ def _exchange(
             request, timeout=timeout + drain_seconds, max_bytes=max_bytes
         )
         confirmed = _elsewhere(request) or _terminal(role, request, response)
+        if confirmed:
+            lease.failed = _server_failed(
+                role, response, deadline.cancelled_at < expires
+            )
         deadline.remaining()
         if time.monotonic() >= expires:
             raise BackendTimeout("model exchange deadline exceeded")
@@ -421,7 +441,13 @@ def _exchange(
         raise BackendTimeout("model exchange deadline exceeded") from None
     finally:
         if committed and not confirmed:
-            _unconfirmed(lease, role, request.body, deadline, drain_seconds)
+            _unconfirmed(
+                lease,
+                role,
+                request.body,
+                deadline.cancelled_at < expires,
+                drain_seconds,
+            )
     return response
 
 

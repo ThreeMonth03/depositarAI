@@ -47,6 +47,7 @@ class CallDeadline:
         end = time.monotonic() + timeout if expires is None else expires
         self.expires = min(end, parent_deadline.get())
         self.stopped = Event()
+        self.cancelled_at = float("inf")
         self._socket_lock = Lock()
         self._socket = None
         self._cancel_hooks = set()
@@ -87,6 +88,7 @@ class CallDeadline:
 
     def cancel(self):
         with self._socket_lock:
+            self.cancelled_at = min(self.cancelled_at, time.monotonic())
             self.stopped.set()
             socket, self._socket = self._socket, None
             hooks = tuple(self._cancel_hooks)

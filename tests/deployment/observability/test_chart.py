@@ -732,24 +732,39 @@ class ChartTests(unittest.TestCase):
         data = chart_files(list(kubernetes_yaml.objects(result.stdout)))
         group = yaml.safe_load(data["model-alerts.yaml"])["groups"][0]
         series = {
-            "age_seconds": "0 20 21 0x23",
-            "limit_seconds": "0 5 5 0x23",
-            "unconfirmed_total": "0 0 0 1 2 2x20",
-            "off_gpu": "0 1 0 1 1 0x20",
+            "answer": {
+                "age_seconds": "0 20 21 0x23",
+                "limit_seconds": "0 5 5 0x23",
+                "unconfirmed_total": "0 0 0 1 1 1x20",
+                "failed_total": "0 0 0 0 1 1x20",
+                "off_gpu": "0 1 0 1 1 0x20",
+            },
+            # An earlier release of the API, and an API that started again.
+            "scope": {"unconfirmed_total": "0 1 2 2x22"},
+            "rerank": {
+                "unconfirmed_total": "0x24",
+                "failed_total": "5 0 1 1x22",
+            },
         }
+        for role in ("scope", "rerank"):
+            series[role] |= {"age_seconds": "0x24", "limit_seconds": "0x24"}
         checks = []
-        labels = '{role="answer"}'
         for rule in group["rules"]:
             firing = {
-                "depositar-model-stalled": [2, *range(4, 22)],
-                "depositar-model-off-gpu": [4],
+                "depositar-model-stalled": {
+                    "answer": [2, *range(4, 22)],
+                    "scope": range(2, 20),
+                    "rerank": [],
+                },
+                "depositar-model-off-gpu": {"answer": [4]},
             }[rule["uid"]]
             checks.extend(
                 {
                     "expr": rule["data"][0]["model"]["expr"],
                     "eval_time": f"{15 * i}s",
                     "exp_samples": [
-                        {"labels": labels, "value": int(i in firing)}
+                        {"labels": f'{{role="{role}"}}', "value": int(i in on)}
+                        for role, on in firing.items()
                     ],
                 }
                 for i in range(25)
@@ -759,8 +774,12 @@ class ChartTests(unittest.TestCase):
         fixture = {
             "interval": "15s",
             "input_series": [
-                {"series": f"depositar_model_{key}{labels}", "values": values}
-                for key, values in series.items()
+                {
+                    "series": f'depositar_model_{key}{{role="{role}"}}',
+                    "values": values,
+                }
+                for role, samples in series.items()
+                for key, values in samples.items()
             ],
             "promql_expr_test": checks,
         }

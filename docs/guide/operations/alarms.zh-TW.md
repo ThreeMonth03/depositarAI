@@ -296,9 +296,9 @@ kubectl --namespace "$SITE_NAMESPACE" delete pod --selector app.kubernetes.io/co
 
 ### Model call overdue or completion uncertain
 
-**意思。** 一次模型呼叫已超過時限 15 秒以上，或 API 在五分鐘內有兩次無法確認同一用途的模型呼叫是否已結束。訪客離開後，只有仍占用模型名額的呼叫才會計入。兩個模型告警都使用[資料集公開狀態檢查的指標](withdraw-a-dataset.md#prepare-the-list)（英文）。
+**意思。** 模型停止回應或發生錯誤：一次呼叫超過時限 15 秒以上，或同一用途五分鐘內失敗兩次。API 重新啟動後從零計數，可能漏計前後的失敗。兩個模型告警都使用[資料集公開狀態檢查的指標](withdraw-a-dataset.md#prepare-the-list)（英文）。
 
-**首先，** 在 Grafana 的 **Search quality and use** 查看是哪一個 `role`。圖中是最接近時限的那一次呼叫：`depositar_model_age_seconds` 是它已經執行的時間，`depositar_model_limit_seconds` 是它的時限。也請查看 `depositar_model_unconfirmed_total` 是否增加。接著查看這個用途的模型伺服器紀錄。
+**首先，** 在 **Search quality and use** 找出 `role`，並比較 `depositar_model_age_seconds` 和 `depositar_model_limit_seconds`。`depositar_model_failed_total` 增加表示伺服器回覆錯誤（5xx），`depositar_model_unconfirmed_total` 增加表示沒有收到完整回覆。再查看該模型的伺服器紀錄。
 
 **如果仍未解決，** 請查看外部服務的狀態和使用額度。如果你使用本機模型，請[檢查它的 Pod](#search-workload-has-unready-or-missing-pods)，只有在模型停止回應時才重新啟動。
 
@@ -487,4 +487,4 @@ AI 摘要使用另一個請求 `POST /api/overview`。它的 `overview` 紀錄�
 
 [完成設定](alarms-by-e-mail.zh-TW.md)之前，告警只會顯示在 Grafana 中。該頁也說明如何傳送測試告警，以及如何更換 ping key。
 
-<!-- English: 9b2ba180f155 -->
+<!-- English: 440f481e7937 -->

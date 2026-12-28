@@ -4,6 +4,7 @@ import asyncio
 import json
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from contextvars import Context
 from threading import Event
 from types import SimpleNamespace
@@ -12,6 +13,7 @@ from unittest.mock import Mock, patch
 import pytest
 
 from depositarai.api.shared import backend as backend_module
+from depositarai.api.shared import backend_contract, model_slots
 from depositarai.api.shared.admission import FairQueue
 from depositarai.api.shared.backend import (
     BackendFailure,
@@ -113,6 +115,70 @@ def test_cancellation_counts_only_when_the_slot_stays_held(
     assert (
         f'unconfirmed_total{{role="answer"}} {expected}\n' in slots.metrics()
     )
+
+
+def test_a_call_that_hangs_until_its_deadline_counts(monkeypatch):
+    """Its caller gives up in the same moment, but didn't leave early."""
+    clock = Mock(return_value=100)
+    for module in (backend_contract, model_slots):
+        monkeypatch.setattr(module, "time", SimpleNamespace(monotonic=clock))
+    slots = ModelSlots()
+    deadline = CallDeadline(5)
+
+    def transport(*, on_connect):
+        on_connect(Mock())
+        clock.return_value = deadline.expires
+        deadline.cancel()
+        raise OSError("read interrupted")
+
+    monkeypatch.setattr(model_slots, "UrllibTransport", transport)
+    request = HTTPRequest("POST", "https://example.test/api/chat", ())
+    with pytest.raises(OSError):
+        slots.exchange(
+            "answer", request, timeout=5, max_bytes=32, deadline=deadline
+        )
+    assert 'unconfirmed_total{role="answer"} 1\n' in slots.metrics()
+
+
+@pytest.mark.parametrize(
+    ("role", "path", "status", "error", "cancelled", "failed"),
+    [
+        ("rerank", "rank", 504, "timeout", False, 1),
+        ("rerank", "rank", 504, "timeout", True, 0),
+        ("rerank", "rank", 503, "ranking_unavailable", True, 1),
+        ("rerank", "rank", 503, "busy", False, 0),
+        ("answer", "api/chat", 503, "worker", True, 1),
+        ("answer", "api/chat", 404, "no model", False, 0),
+        ("scope", "v1/chat/completions", 500, "upstream", False, 1),
+        ("answer", "v1/chat/completions", 429, "quota", False, 0),
+    ],
+)
+def test_an_error_of_the_server_counts_also_after_the_visitor_left(
+    monkeypatch, role, path, status, error, cancelled, failed
+):
+    slots = ModelSlots(turns=2)
+    request = HTTPRequest("POST", f"https://example.test/{path}", ())
+    body = json.dumps({"error": error}).encode()
+    deadline = CallDeadline(5)
+
+    def send(*args, **kwargs):
+        if cancelled:
+            deadline.cancel()
+        return HTTPResponse(status, (), body, request.url)
+
+    def transport(*, on_connect):
+        on_connect(Mock())
+        return Mock(send=send)
+
+    monkeypatch.setattr(model_slots, "UrllibTransport", transport)
+    with pytest.raises(BackendTimeout) if cancelled else nullcontext():
+        slots.exchange(
+            role, request, timeout=5, max_bytes=64, deadline=deadline
+        )
+    samples = slots.metrics()
+    assert f'failed_total{{role="{role}"}} {failed}\n' in samples
+    assert f'unconfirmed_total{{role="{role}"}} 0\n' in samples
+    assert not slots._slots[role]._held_until
 
 
 def test_a_reply_from_another_address_cannot_free_the_slot(
