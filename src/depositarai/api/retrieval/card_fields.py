@@ -164,9 +164,9 @@ def _valid_file_names(value: object):
         type(value) is list
         and 1 <= len(value) <= 2
         and all(
-            isinstance(name, str)
-            and name.strip()
-            and len(name) <= MAX_RESOURCE_NAME_CHARS
+            bounded_text(name, MAX_RESOURCE_NAME_CHARS)
+            and name
+            and name == " ".join(name.split())
             for name in value
         )
     )

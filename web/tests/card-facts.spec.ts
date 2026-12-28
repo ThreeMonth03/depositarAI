@@ -741,9 +741,15 @@ test("gaps and duplicate names preserve the matched header indices", () => {
     expect(
       columnPreview({ ...file, csv_layout: undefined }, m).matches,
     ).toEqual([0, 3]);
-    expect(
-      columnPreview({ ...file, matching_columns: undefined }, m).matches,
-    ).toEqual([]);
+    const plain = columnPreview({ ...file, matching_columns: undefined }, m);
+    expect(plain.matches).toEqual([]);
+    expect(plain.headings).toBeUndefined();
+    const three = columnPreview({ ...file, matching_columns: [0, 2, 3] }, m);
+    expect(three.headings).toEqual([
+      m.columnPosition(columns[0], 2),
+      m.columnPosition(columns[2], 7),
+      m.columnPosition(columns[3], 8),
+    ]);
     expect(firstNames(file, m)).toContain(columns[0]);
     expect(importGuide(file, m)?.text).toContain(columns[0]);
   }
