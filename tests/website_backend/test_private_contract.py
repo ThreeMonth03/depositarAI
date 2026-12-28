@@ -311,6 +311,7 @@ def _replies():
                     {
                         **search.search.cards[0].model_dump(),
                         "time_relation": None,
+                        "format_match": None,
                         "condition_parts": {"file_access": "match"},
                     }
                 ],
@@ -699,10 +700,8 @@ def test_town_relation_reaches_only_readers_that_know_it():
 
 
 def test_only_contract_40_and_the_current_page_receive_the_format_match():
-    data = full_search_reply().model_dump()
-    match = {"name": "measurements", "reason": "read", "format": "CSV"}
-    data["search"]["cards"][0]["format_match"] = match
-    reply = TurnResponse.model_validate(data)
+    reply = full_search_reply()
+    match = reply.model_dump()["search"]["cards"][0]["format_match"]
     for version in (39, 40):
         sent = _sent(reply, version)
         _validate(version, "TurnResponse", sent)
