@@ -259,9 +259,7 @@ test("the time editor keeps the month of a question", async ({ page }) => {
     start: "2024-02",
     end: "2025-12",
   });
-  await pressEnter(
-    byName(page, "修改條件：2024 年 2 月～2025 年 12 月"),
-  );
+  await pressEnter(byName(page, "修改條件：2024 年 2 月～2025 年 12 月"));
 
   // Whoever wants the whole year chooses it, as in a new filter.
   await start.selectOption("2024");

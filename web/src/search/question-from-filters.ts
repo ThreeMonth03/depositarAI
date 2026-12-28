@@ -28,9 +28,14 @@ function place(key: string) {
   const [kind, code] = key.split(":");
   if (kind === "region" && Object.hasOwn(regions, code))
     return m.searchWording.only(areaLabel(key, m) ?? code);
-  // A town name can be ambiguous and drawn areas have no name.
-  if (code.length !== 5 || !Object.hasOwn(areas, code)) return "";
-  const name = areaLabel(`county:${code}`, m);
+  // Drawn areas have no name.
+  if (!Object.hasOwn(areas, code)) return "";
+  // Several counties have a 中正區. We have the names of districts only in
+  // Chinese, and the search reads them in an English question too.
+  const name =
+    code.length === 8
+      ? areas[code.slice(0, 5)].name + areas[code].name
+      : areaLabel(`county:${code}`, m);
   if (!name) return "";
   if (kind === "county") return m.searchWording.only(name);
   if (kind === "near") return m.searchWording.near(name);
