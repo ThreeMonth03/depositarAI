@@ -1,5 +1,7 @@
 """Names of the catalog indexes and of their query users."""
 
+from __future__ import annotations
+
 import re
 
 from depositarai.catalog.policy import SHA256_RE

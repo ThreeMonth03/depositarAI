@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import re
 import subprocess
 import time
 from collections.abc import Callable, Mapping, Sequence
@@ -420,9 +419,7 @@ def _active_refresh_slot(root: Path):
             state = refresh_record.read_record(fd)
         if "pending" not in state:
             slot = state["active"]["slot"]
-            if slot in refresh_record.FIRST_SLOTS or re.fullmatch(
-                r"[0-9a-f]{16}", slot
-            ):
+            if refresh_record.valid_slot(slot):
                 return slot
     except (KeyError, OSError, RecursionError, TypeError, ValueError):
         return None

@@ -506,4 +506,7 @@ class ReleaseSlotTests(unittest.TestCase):
         )
         self.write_record(self.promoted, pending={"slot": "f" * 16})
         self.assert_slot_refusal(self.invoke(*args))
+        for unknown in ("third", "F" * 16, "f" * 17):
+            self.write_record(unknown)
+            self.assert_slot_refusal(self.invoke(*args))
         self.kubectl.assert_not_called()

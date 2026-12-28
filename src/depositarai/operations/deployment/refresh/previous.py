@@ -1,13 +1,11 @@
 """Return to the preceding catalog and remember the rejected one."""
 
-import re
 import time
 from collections.abc import Callable, Mapping
 from typing import Any
 
 from depositarai.catalog import embedding
 from depositarai.catalog.codec import matches_catalog
-from depositarai.catalog.index_name import GENERATION
 from depositarai.operations.catalog import reuse
 
 from . import preflight, recovery
@@ -25,6 +23,7 @@ from .record import (
     name,
     rejected,
     rollback_catalog,
+    valid_slot,
 )
 from .recovery import (
     MAX_ROLLOUT_WAIT,
@@ -41,7 +40,7 @@ def previous_target(
     previous = state["previous"]
     slot = previous["slot"]
     check(slot != state["active"]["slot"])
-    check(slot in FIRST_SLOTS or re.fullmatch(GENERATION, slot))
+    check(valid_slot(slot))
     check(
         previous.get("generation") == (None if slot in FIRST_SLOTS else slot)
     )
