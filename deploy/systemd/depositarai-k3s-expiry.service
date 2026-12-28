@@ -1,5 +1,5 @@
 [Unit]
-Description=Expire archived k3s logs in the site namespace
+Description=Delete the finished container logs of the site that are older than a day
 
 [Service]
 Type=oneshot

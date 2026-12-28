@@ -1,5 +1,5 @@
 [Unit]
-Description=Expire archived CRI logs even when the cluster is idle
+Description=Delete old container logs every day, even when the cluster is idle
 
 [Timer]
 OnCalendar=daily
