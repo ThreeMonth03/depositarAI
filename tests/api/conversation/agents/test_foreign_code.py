@@ -9,6 +9,8 @@ from depositarai.api.conversation.agents import foreign_code
 from depositarai.api.conversation.agents.foreign_code import (
     MAX_THREADS,
     ForeignCode,
+    ThreadsBusyError,
+    ThreadTimeoutError,
 )
 
 
@@ -64,9 +66,11 @@ def test_code_that_hangs_holds_only_its_own_threads():
 
     async def used():
         hanging, other = ForeignCode(), ForeignCode()
-        for _ in range(MAX_THREADS + 1):
-            with pytest.raises(TimeoutError):
+        for _ in range(MAX_THREADS):
+            with pytest.raises(ThreadTimeoutError):
                 await hanging.run(released.wait, seconds=0.01)
+        with pytest.raises(ThreadsBusyError):
+            await hanging.run(released.wait, seconds=0.01)
         assert hanging.running == MAX_THREADS
         assert await other.run(max, 1, 2, seconds=5) == 2
         released.set()
@@ -79,3 +83,11 @@ def test_code_that_hangs_holds_only_its_own_threads():
         asyncio.run(used())
     finally:
         released.set()
+
+
+def test_a_timeout_from_the_tool_itself_keeps_its_cause():
+    def stop():
+        raise TimeoutError("expired upstream")
+
+    with pytest.raises(TimeoutError, match="expired upstream"):
+        asyncio.run(ForeignCode().run(stop, seconds=5))

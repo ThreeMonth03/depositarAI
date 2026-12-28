@@ -121,6 +121,9 @@ def test_without_a_file_nothing_is_added(monkeypatch):
         ("Agent", "answer", "async def answer(self, turn): pass"),
         ("Tool", "run", "def run(self, *, request): pass"),
         ("Agent", "answer", "def answer(self): pass"),
+        ("Agent", "after_tools", "def after_tools(self): pass"),
+        ("Agent", "after_tools", "def after_tools(self, turn, hidden): pass"),
+        ("Agent", "after_tools", "async def after_tools(self, turn): pass"),
         ("Tool", "run", "run = None"),
         ("Agent", "answer", "answer = None"),
     ],
@@ -146,6 +149,7 @@ def test_a_bad_call_stops_the_api_before_a_turn(
             load.extensions_from_environment()
         assert "bad_calls" not in str(caught.value)
         assert "Broken" not in str(caught.value)
+        assert "hidden" not in str(caught.value)
     finally:
         sys.modules.pop("bad_calls", None)
 

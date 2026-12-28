@@ -76,6 +76,49 @@ def test_the_largest_agent_keeps_its_instructions_and_results(monkeypatch):
         Site(**settings)
 
 
+def test_an_ascii_remainder_still_takes_a_token(monkeypatch):
+    settings = {"prompt": "說明" * 4000, "tools": ["echo"]}
+    monkeypatch.setattr(Echo, "purpose", "查")
+    site = Site({"answer": "OK"}, **settings)
+    site.ask()
+    prompt = site.asked[0]["prompt"]
+    padding = (-sum(c.isascii() for c in prompt)) % 3
+    spare = (
+        16384 - 2048 - 3 * 512 - 512 - 2000 - _tokens(prompt + "x" * padding)
+    )
+    fit = "查" * (spare + 1) + "x" * padding
+    monkeypatch.setattr(Echo, "purpose", fit)
+    Site(**settings)
+    monkeypatch.setattr(Echo, "purpose", fit + "x")
+    with pytest.raises(SettingsError, match="fewer than 2000"):
+        Site(**settings)
+
+
+def test_the_prompt_and_tool_fields_fit_together():
+    site = Site({"answer": "OK"}, tools=["echo"], prompt="Help.  \n")
+    site.ask()
+    prompt = site.asked[0]["prompt"]
+    assert prompt.startswith("Help.\n")
+    assert 'echo: Return the word.\n    {"word": {"type": "string"}}' in prompt
+    site = Site({"answer": "OK"}, tools=[])
+    site.ask()
+    assert "input fields" not in site.asked[0]["prompt"]
+
+
+def test_the_last_reply_can_use_the_room_left_after_two_tools(monkeypatch):
+    monkeypatch.setattr(Echo, "purpose", "查" * 6000)
+    settings = {"tools": ["echo"], "prompt": "幫忙" * 1300, "steps": 3}
+    site = Site(
+        use("huge"), use("wide", "short"), {"answer": "OK"}, **settings
+    )
+    assert site.ask().message == "OK"
+    first, second, last = site.last_steps()
+    assert first["result"]["start"].startswith('"x')
+    assert "rows" in second["result"]
+    assert last["result"] == {"text": "short"}
+    assert "echo:" not in site.asked[-1]["prompt"]
+
+
 def ollama(asked):
     """Reply as the real model did on December 25, 2026.
 
