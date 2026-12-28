@@ -235,7 +235,10 @@ def test_only_the_variant_shows_applied_effects():
     model = Planner([reply, reply])
     for hints in (False, True):
         row = replay(model, turn, production=True, hints=hints)
-        assert planner_trials.score(row, Expected(state)).places_reread
+        assert row["places_reread"] is True
+        assert "places_reread" not in vars(
+            planner_trials.score(row, Expected(state))
+        )
     first, second = [r["conditions"]["1"] for r in model.requests]
     assert "effects" not in first
     assert second["effects"]["also"] == "CSV or PDF"

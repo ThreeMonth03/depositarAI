@@ -1,8 +1,13 @@
 """Replay recorded turns through the numbered-mention planner path.
 
-Record supports_place, empty_choices and publisher_names from the facets.
+Write one JSON object per line. Only query is required. Other keys are ignored.
+Record id, query, state, context, map_area, record_question,
+previous_dataset_ids and shown. Record supports_place, empty_choices and
+publisher_names from the facets. Older records can use catalog.publisher
+instead of publisher_names.
 Without supports_place the replay assumes areas work and marks places_reread.
-For examples catalog.publisher gives one publisher per title.
+Set overruled when the planner had to confirm a search. With reference_ids
+the site skips the planner unless overruled is true.
 
 Compare two versions by the number of right states. The output has the changes
 that the page shows, so only an error outside them goes unnoticed.
@@ -39,6 +44,7 @@ from depositarai.api.conversation.planning import (
     Question,
     catalog_kinds,
     count_scope,
+    reference_plan,
 )
 from depositarai.api.conversation.turn import roles
 from depositarai.api.conversation.turn.apply import apply_roles
@@ -218,7 +224,11 @@ class _Replay:
             call.setdefault("model_ms", (time.monotonic() - start) * 1000)
 
     async def decide(
-        self, turn: RecordedTurn, request: TurnRequest, judged: Judged
+        self,
+        turn: RecordedTurn,
+        request: TurnRequest,
+        judged: Judged,
+        exact: PlannerDecision | None,
     ):
         now = time.monotonic()
         # The decision and application steps need only the fixed records and
@@ -233,7 +243,12 @@ class _Replay:
             arrived=now,
             started=now,
         )
-        _, decision = await PlanSearch().decide(context, judged, turn.shown)
+        if exact is None:
+            _, decision = await PlanSearch().decide(
+                context, judged, turn.shown
+            )
+        else:
+            decision = exact
         row = {
             "id": turn.id,
             "query": request.query,
@@ -266,6 +281,7 @@ class _Replay:
             **row,
             "kind": applied.plan.action,
             "state": applied.state.model_dump(),
+            "exact_ids": list(applied.exact_ids),
             "notices": list(applied.notices),
             "latest_first": applied.latest_first,
         }
@@ -307,10 +323,29 @@ def replay(
         if turn.overruled
         else catalog_kinds(read.state, request.previous_dataset_ids)
     )
+    judged = Judged(read, allowed)
+    exact = None if turn.overruled else reference_plan(request.query, judged)
     if production:
         runner = _Replay(planner, read, hints, think)
-        return asyncio.run(runner.decide(turn, request, Judged(read, allowed)))
+        return asyncio.run(runner.decide(turn, request, judged, exact))
     query, state, mentions = request.query, read.state, read.condition_mentions
+    if exact:
+        applied = apply_plan(request, exact, {})
+        changes = condition_changes(turn.state, applied.state)
+        return {
+            "id": turn.id,
+            "query": query,
+            "places_reread": turn.supports_place is None,
+            "error": None,
+            **asdict(exact.plan),
+            "mentions": {},
+            "state": applied.state.model_dump(),
+            "exact_ids": list(exact.judged.exact_ids),
+            "changes": changes.model_dump() if changes else None,
+            "notices": list(applied.notices),
+            "raw": None,
+            "model_ms": 0,
+        }
     shown = {record.rank: record.title for record in turn.shown}
     question = planner_request(
         query,

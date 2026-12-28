@@ -226,6 +226,37 @@ def test_replay_offers_counts_only_when_the_site_can(fields, production):
 
 
 @pytest.mark.parametrize("production", [False, True])
+@pytest.mark.parametrize("query", ["birds-2017.csv", "水位-2017.csv"])
+def test_exact_reference_skips_the_planner(production, query):
+    turn = turn_roles.RecordedTurn(
+        query=query, reference_ids=[DATASET], supports_place=True
+    )
+    raw = '{"kind":"new_search","topic":"elsewhere","roles":{}}'
+    planner = FakePlanner(("ok", raw))
+    row = turn_roles.replay(planner, turn, production=production)
+    assert planner.requests == []
+    assert row["kind"] == "new_search"
+    assert row["state"]["topic"] == query
+    assert row["exact_ids"] == [DATASET]
+    assert row["notices"] == []
+    if production:
+        assert row["calls"] == []
+    else:
+        assert row["model_ms"] == 0
+        assert row["raw"] is None
+        assert row["error"] is None
+
+
+def test_help_names_every_record_field(capsys):
+    with pytest.raises(SystemExit):
+        turn_roles.main(["--help"])
+    help_text = capsys.readouterr().out
+    assert all(
+        name in help_text for name in turn_roles.RecordedTurn.model_fields
+    )
+
+
+@pytest.mark.parametrize("production", [False, True])
 def test_a_reference_that_reached_the_planner_has_no_conditions(production):
     (turn,) = turn_roles.read_turns(
         [
