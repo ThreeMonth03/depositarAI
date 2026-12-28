@@ -161,11 +161,18 @@ def test_the_titles_fit_exactly_even_when_the_notes_do_not():
 
 
 @pytest.mark.parametrize(
-    ("title", "note", "message"),
-    [("水" * 300, "", "titles cut"), ('"', "雨" * 400, "20 notes cut")],
+    ("title", "notes", "message"),
+    [
+        ("水" * 300, 0, "titles cut"),
+        ("水" * 300, 1, "all text cut"),
+        ('"', 20, "all text cut"),
+    ],
 )
-def test_the_smallest_share_keeps_every_item_number(title, note, message):
-    items = [Item(text=title, note=note) for _ in range(20)]
+def test_the_smallest_share_keeps_every_item_number(title, notes, message):
+    items = [
+        Item(text=title, note="雨" * 400 if n < notes else "")
+        for n in range(20)
+    ]
     preview = as_data(List(items=items), 250)
     assert preview["note"] == message
     assert list(preview["titles"]) == [str(n) for n in range(1, 21)]

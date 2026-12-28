@@ -81,7 +81,7 @@ def test_the_largest_agent_keeps_its_instructions_and_results(
         assert used <= 2000
         for preview in results:
             assert list(preview["titles"]) == [str(n) for n in range(1, 21)]
-            assert "20" in preview["note"]
+            assert preview["note"] == "all text cut"
     else:
         assert used == 2000
         assert all(r["start"].startswith('"魚') for r in results)

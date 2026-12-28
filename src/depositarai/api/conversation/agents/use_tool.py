@@ -225,7 +225,7 @@ def _list_preview(data: dict[str, Any], size: int):
             return shortened(width)
         # At 250 characters, 20 numbered ellipses leave room only for
         # a short note. A zero width would keep all but the last letter.
-        note = f"{len(notes)} notes cut" if notes else "titles cut"
+        note = "all text cut" if notes else "titles cut"
         preview = {"titles": titles(1), "note": note}
         if cost(preview) > size:
             # Even one character can take two places in JSON.

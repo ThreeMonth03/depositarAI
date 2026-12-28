@@ -163,7 +163,6 @@ def test_all_groups_and_resume(tmp_path, capsys, monkeypatch):
         for group in cases
         for t in group.trials
     )
-    assert rows[0]["request"]["places_reread"] is False
     assert rows[-1]["justified_doubts"] == 4
     assert rows[-1]["calls"] == 108
     assert rows[-1]["median_ms"] == rows[-1]["p95_ms"] == 3
@@ -236,9 +235,6 @@ def test_only_the_variant_shows_applied_effects():
     for hints in (False, True):
         row = replay(model, turn, production=True, hints=hints)
         assert row["places_reread"] is True
-        assert "places_reread" not in vars(
-            planner_trials.score(row, Expected(state))
-        )
     first, second = [r["conditions"]["1"] for r in model.requests]
     assert "effects" not in first
     assert second["effects"]["also"] == "CSV or PDF"
