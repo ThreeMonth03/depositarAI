@@ -40,7 +40,12 @@ from depositarai.website_backend.public_models import (
     PublicConditionEditor,
     PublicConditionIds,
 )
-from depositarai.website_backend.public_reply import browser_turn, public_reply
+from depositarai.website_backend.public_reply import (
+    browser_turn,
+    data_version,
+    filter_headers,
+    public_reply,
+)
 from depositarai.website_backend.session_status import (
     _condition_editor,
     has_catalog_total,
@@ -178,6 +183,32 @@ class PublicModelTests(unittest.TestCase):
         shown = reply.data["result"]["search"]["filter_suggestions"]
         self.assertEqual([offers[1]], shown)
         self.assertEqual(offers, saved.result["search"]["filter_suggestions"])
+
+    def test_only_a_whole_lowercase_digest_gets_a_data_version(self):
+        key = "1" * 64
+        digest = "a9" * 32
+        self.assertIsNotNone(data_version(digest, key))
+        for invalid in (
+            None,
+            digest.upper(),
+            "g" + digest[1:],
+            "x" + digest,
+            digest + "0",
+            digest + "\n",
+        ):
+            with self.subTest(invalid=invalid):
+                self.assertIsNone(data_version(invalid, key))
+
+    def test_turn_headers_survive_the_public_boundary(self):
+        headers = {
+            "X-Search-Summary": "ready",
+            "X-Search-Turn-Status": "committed",
+            "X-Depositar-Quota-Refund": "proof",
+            "X-Depositar-Turn-Charged": "1",
+        }
+        sent = {**headers, "X-Search-Turn": "private"}
+        filter_headers(sent)
+        self.assertEqual(headers, sent)
 
     def test_cards_without_manifest_hide_data_version_and_map_warnings(self):
         result = full_search_reply().model_dump()
