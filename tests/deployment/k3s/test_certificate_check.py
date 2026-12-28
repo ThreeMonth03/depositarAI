@@ -72,6 +72,15 @@ def test_issue_and_inspect(ca, tmp_path, capsys):
         ) == timedelta(days=days)
 
 
+def test_a_node_certificate_never_ends_after_its_ca(tmp_path, monkeypatch):
+    monkeypatch.setattr(opensearch_tls, "CA_DAYS", 364)
+    ca, node = tmp_path / "ca", tmp_path / "node"
+    opensearch_tls.create_ca(ca)
+    with pytest.raises(ValueError, match="issuer_expires_before_node"):
+        opensearch_tls.issue_node(ca, node, dns_name=DNS, loopback_ip=LOOPBACK)
+    assert not node.exists()
+
+
 def as_secret(**data):
     return {
         "kind": "Secret",

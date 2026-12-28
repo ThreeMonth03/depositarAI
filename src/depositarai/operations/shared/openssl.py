@@ -56,6 +56,32 @@ def new_directory(path: Path):
         raise
 
 
+def create_root(certificate: Path, key: Path, *, subject: str, days: int):
+    """Create a P-256 root that can't sign another CA."""
+    run(
+        "req",
+        "-x509",
+        "-newkey",
+        "ec",
+        "-pkeyopt",
+        "ec_paramgen_curve:prime256v1",
+        "-nodes",
+        "-sha256",
+        "-days",
+        str(days),
+        "-subj",
+        subject,
+        "-addext",
+        "basicConstraints=critical,CA:TRUE,pathlen:0",
+        "-addext",
+        "keyUsage=critical,keyCertSign,cRLSign",
+        "-keyout",
+        key,
+        "-out",
+        certificate,
+    )
+
+
 def certificates(raw: bytes, *, allow_other_pem: bool = False):
     """Read every PEM certificate in order and reject incomplete bundles."""
     if len(raw) > CERT_LIMIT:

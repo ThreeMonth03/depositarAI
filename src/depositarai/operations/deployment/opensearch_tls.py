@@ -22,7 +22,6 @@ NODE_CERT = "node.pem"
 NODE_KEY = "node-key.pem"
 CA_DAYS = 3650
 NODE_DAYS = 365
-CA_PATH_LENGTH = 0
 RSA_BITS = 2048
 MAX_SECRET_JSON = 2 * 1024**2
 
@@ -30,27 +29,11 @@ MAX_SECRET_JSON = 2 * 1024**2
 def create_ca(directory: Path):
     """Create a ten-year P-256 root in a new private directory."""
     with openssl.new_directory(directory):
-        openssl.run(
-            "req",
-            "-x509",
-            "-newkey",
-            "ec",
-            "-pkeyopt",
-            "ec_paramgen_curve:prime256v1",
-            "-nodes",
-            "-sha256",
-            "-days",
-            str(CA_DAYS),
-            "-subj",
-            "/CN=Depositar index CA",
-            "-addext",
-            f"basicConstraints=critical,CA:TRUE,pathlen:{CA_PATH_LENGTH}",
-            "-addext",
-            "keyUsage=critical,keyCertSign,cRLSign",
-            "-keyout",
-            directory / CA_KEY,
-            "-out",
+        openssl.create_root(
             directory / CA_CERT,
+            directory / CA_KEY,
+            subject="/CN=Depositar index CA",
+            days=CA_DAYS,
         )
 
 
