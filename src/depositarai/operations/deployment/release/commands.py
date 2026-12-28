@@ -348,9 +348,14 @@ class ReleaseCommands:
             )
         )
 
+    def items(self, resource: str, *filters: str, timeout: float):
+        output = self.kube(
+            "get", resource, *filters, "-o", "json", timeout=timeout
+        )
+        return strict_json(output)["items"]
+
     def inventory(self, *, timeout: float = 20):
-        output = self.kube("get", "deployments", "-o", "json", timeout=timeout)
-        return _deployments(strict_json(output)["items"])
+        return _deployments(self.items("deployments", timeout=timeout))
 
     def pin_input_checksums(
         self, deployments: Mapping[str, Mapping[str, Any]]
