@@ -340,6 +340,7 @@ test("a source opens its field and focuses only its card at 320px", async ({
   await expect(page.locator(".overview-note")).toHaveText(
     "Written by AI. It may be wrong. Check the sources.",
   );
+  await expect(page.locator(".overview-note + .overview-text")).toBeVisible();
   const marks = page.locator("[data-source-field]");
   await expect(cards.first().locator(".description-toggle")).toHaveAttribute(
     "aria-expanded",

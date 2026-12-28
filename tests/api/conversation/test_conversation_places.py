@@ -524,7 +524,10 @@ class ConversationHTTPTests(ConversationHTTPCase):
 
     def test_a_station_radius_does_not_restrict_the_whole_city(self):
         self.backend.plan = {"kind": "refine", "topic": None}
-        for query in ("只看臺北車站半徑5公里內的資料", "只看高雄車站附近"):
+        for query in (
+            "只看臺北車站半徑5公里內的資料",
+            "只看高雄車站半徑5公里內",
+        ):
             with self.subTest(query=query):
                 reply = self.send(
                     query=query,

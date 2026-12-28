@@ -64,7 +64,7 @@ kubectl --namespace "$SITE_NAMESPACE" get pods
 | `refreshed` | 搜尋已切換到新的資料。 | 無須處理。如果 `reason` 以 [`files_`](operations/nightly-refresh.md#files-of-new-datasets) 開頭，就須查看說明。 |
 | `unchanged` | 來源沒有影響搜尋的變更。 | 與上一列相同。 |
 | `deferred` | 時間或主機資源不足，因此當晚沒有切換，網站繼續使用舊資料。 | `last_success_at` 在 50 小時以內時，無須處理。超過 50 小時，或這個欄位是空的，就須查明原因。 |
-| `skipped` | 當晚的第一次執行在初期中斷。每晚更新每天只會開始一次。 | 與 `deferred` 相同。 |
+| `skipped` | 每晚更新無法開始，或當晚的第一次執行在初期中斷。每天只會開始一次。 | 與 `deferred` 相同。 |
 | `paused` | 每晚更新已暫停，等待你確認。 | 請依照[暫停原因](operations/nightly-refresh.md#it-has-paused)處理。 |
 | `failed` | 每晚更新發生錯誤，或沒有在預定的時間開始。網站通常會繼續使用舊資料。 | 查看紀錄，找出停在哪個步驟。 |
 
@@ -290,4 +290,4 @@ Grafana 的告警信在結尾的 **Last Ping Body** 下方，另有一行文字�
 4. **[修改](operations/release.md#change-a-setting) `operator.email`。** 只有在原本填寫對方的信箱時才需要。
 5. **確認你能獨自操作。** 執行 `site`，再取得並歸還站台鎖。隔天早上[查看四項檢查](operations/alarms.zh-TW.md#read-both-checks)。
 
-<!-- English: 948d0173dc72 -->
+<!-- English: 25ea6770e77a -->

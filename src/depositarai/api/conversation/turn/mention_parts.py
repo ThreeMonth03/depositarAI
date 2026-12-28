@@ -8,6 +8,7 @@ from typing import Literal, NamedTuple, TypeVar
 from depositarai.api.conversation.dates.calendar_masking import (
     DATE_CLAUSE,
 )
+from depositarai.api.conversation.places.matching import Anchor
 from depositarai.catalog.choices import CatalogField
 
 from .file_polarity import (
@@ -60,7 +61,7 @@ Cue = Literal[
     "latest",
     # Around the named place, or around the area in force, as in 那附近.
     "nearby",
-    # Around something that no area describes: 學校附近.
+    # Around a result whose position is unknown: 第二筆附近.
     "beside",
     # Lifts the whole restriction on the field, or keeps it.
     "any",
@@ -88,6 +89,8 @@ class Mention:
     signed: bool = dataclasses.field(default=False, compare=False)
     # Relative dates can reveal a reversed range only after conversion.
     reversed_range: bool = dataclasses.field(default=False, compare=False)
+    # A feature can name an area and still belong to the subject.
+    anchor: Anchor | None = None
 
 
 class Found(NamedTuple):
@@ -96,6 +99,7 @@ class Found(NamedTuple):
     values: tuple[str, ...] = ()
     cue: Cue = ""
     signed: bool = False
+    anchor: Anchor | None = None
 
 
 Item = TypeVar("Item", Operand, Found)

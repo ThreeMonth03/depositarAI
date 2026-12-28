@@ -44,6 +44,7 @@ from tests.support.dataset_fixtures import (
     SHOWN_RECORDS,
     ConversationFixture,
     RoleChoice,
+    browse_bundle,
 )
 from tests.support.dataset_fixtures import formats as format_state
 
@@ -61,6 +62,14 @@ UNCHANGED = [MESSAGES["search_unchanged"]]
 
 def shown_in(messages):
     return [message["shown"] for message in messages]
+
+
+def planner_requests(backend):
+    return [
+        payload
+        for op, payload, _ in backend.calls
+        if op == "conversation_plan"
+    ]
 
 
 def test_planner_records_each_choice_in_request_order():
@@ -252,11 +261,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
                 )
 
     def second_tries(self):
-        return [
-            sent["second_try"]
-            for op, sent, _ in self.backend.calls
-            if op == "conversation_plan"
-        ]
+        return [sent["second_try"] for sent in planner_requests(self.backend)]
 
     def retrieved(self):
         (payload,) = (
@@ -292,9 +297,8 @@ class ConversationHTTPTests(ConversationHTTPCase):
             reply = self.send(query=query, state=state, **fields)
         self.assertEqual([], left)
         return reply.json(), [
-            json.loads(payload["message"])
-            for op, payload, _ in self.backend.calls
-            if op == "conversation_plan"
+            json.loads(sent["message"])
+            for sent in planner_requests(self.backend)
         ]
 
     def test_a_new_subject_shows_which_limits_survived(self):
@@ -781,17 +785,20 @@ class PlanningBoundaryTests(unittest.TestCase):
         self.backend = ConversationFixture()
         self.engine = ConversationEngine(self.settings, self.backend)
 
-    def scripted_turn(self, query, *plans):
+    def scripted_turn(self, query, *plans, first_search=False):
         from .test_catalog_counts import in_memory
 
         shown = [
             ShownRecord(rank=1, dataset_id=IDS[0], title=CENSUS),
             ShownRecord(rank=2, dataset_id=IDS[1], title="水鳥"),
         ]
+        self.backend.calls.clear()
+        if first_search:
+            shown = []
         request = TurnRequest(
             query=query,
             context=CLOCK,
-            state=WATERBIRDS,
+            state={} if first_search else WATERBIRDS,
             previous_dataset_ids=[record.dataset_id for record in shown],
         )
         call, left = self.backend.call, list(plans)
@@ -799,10 +806,16 @@ class PlanningBoundaryTests(unittest.TestCase):
         async def answer(operation, payload, timeout):
             if operation == "conversation_plan":
                 self.backend.plan = left.pop(0)
+                if isinstance(self.backend.plan, Exception):
+                    raise self.backend.plan
             return await call(operation, payload, timeout)
 
         with (
             patch("asyncio.to_thread", in_memory),
+            patch(
+                "depositarai.api.conversation.execute.periods.sealed_bundle",
+                return_value=browse_bundle(),
+            ),
             patch(SHOWN_RECORDS, return_value=shown),
             patch.object(self.backend, "call", answer),
             patch(
@@ -813,6 +826,73 @@ class PlanningBoundaryTests(unittest.TestCase):
             result = asyncio.run(self.engine.turn(request, "test"))
         self.assertEqual([], left)
         return result
+
+    def test_a_forgotten_subject_gets_one_more_question(self):
+        for query, topic, roles in (
+            (
+                "2015年以後的土地利用圖，2018年的不要",
+                "土地利用圖",
+                {"1": "from", "2": "exclude"},
+            ),
+            (
+                "2017年的人口統計，CSV",
+                "人口統計",
+                {"1": "include", "2": "include"},
+            ),
+            ("CSV only, river levels", "river levels", {"1": "only"}),
+        ):
+            with self.subTest(query=query):
+                first = {"kind": "new_search", "roles": roles}
+                value = self.scripted_turn(
+                    query, first, {**first, "topic": topic}, first_search=True
+                )
+                before, after = planner_requests(self.backend)
+                self.assertIsNone(before["second_try"])
+                self.assertEqual("no_topic", after["second_try"])
+                self.assertEqual(before["message"], after["message"])
+                self.assertEqual(topic, value.state.topic)
+                self.assertFalse(value.state.browse)
+
+    def test_only_a_second_reply_with_a_topic_replaces_the_first(self):
+        first = {"kind": "new_search", "roles": {"CSV": "include"}}
+        for second in (
+            {**first, "roles": {"CSV": "exclude"}},
+            {**first, "topic": "unrelated"},
+            {"kind": "unsafe"},
+            {"kind": "clarify"},
+            {"error": "planner_incomplete"},
+            BackendTimeout(),
+        ):
+            with self.subTest(second=second):
+                value = self.scripted_turn(
+                    "CSV, river levels", first, second, first_search=True
+                )
+                self.assertEqual("ok", value.status)
+                self.assertTrue(value.state.browse)
+                self.assertEqual(["CSV"], value.state.formats.include)
+
+    def test_without_time_for_a_second_question_the_first_plan_counts(self):
+        with patch.object(planning, "_left", return_value=0):
+            value = self.scripted_turn(
+                "CSV, river levels",
+                {"kind": "new_search", "roles": {"CSV": "include"}},
+                first_search=True,
+            )
+        self.assertTrue(value.state.browse)
+
+    def test_edits_and_amounts_are_no_reason_to_ask_again(self):
+        for query in (
+            "只要2009年移除就好",
+            "只要2015年刪掉就好",
+            "只要 CSV，至少 6200 筆",
+            "2015年以後，不要PDF",
+            "Only CSV, at least 500 records",
+        ):
+            with self.subTest(query=query):
+                self.scripted_turn(
+                    query, {"kind": "new_search"}, first_search=True
+                )
+                self.assertEqual(1, len(planner_requests(self.backend)))
 
     @patch.object(FacetLabels, "supports_place", True)
     def test_a_correction_keeps_the_subject_and_format(self):

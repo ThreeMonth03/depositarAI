@@ -203,7 +203,8 @@ Look at `status` first:
 | `degraded` | Only a [plain search](limits.md#when-many-people-search) ran. | Show the cards, and say that the conditions weren't used. |
 | `unavailable` | The search couldn't finish. The HTTP status is 503. | Keep the old `state`, and offer to try again. |
 
-For `catalog_count`, show `message` and keep the state and current list. The
+For `catalog_count`, show `message` and keep the state and current list. To
+open the counted datasets, send `count_selection` back, with a `restore` edit for its `scope`. The
 count covers the whole catalog before pagination. “How many of these have
 CSV?” adds CSV to the current filters. A preferred place affects only the order.
 A question with its own topic, place and year starts from the whole catalog,
@@ -325,10 +326,11 @@ An error looks like this:
 
 | HTTP status | Code | What to do |
 | --- | --- | --- |
-| 400, 408, 411, 413, 415, 422 | `invalid_request` and others | Correct the request. Trying again doesn't help. |
+| 400, 411, 413, 415, 422 | `invalid_request` and others | Correct the request. Trying again doesn't help. |
+| 408 | `request_timeout` | The request arrived too slowly. Send it again. |
 | 401 | `unauthorized` | Check the service key. |
 | 429 | `busy` | No search ran. With `X-Depositar-Turn-Charged: 1` the subject check already started. Wait as many seconds as `Retry-After` says, and try again a few times at most. |
-| 503 | `unavailable` | A part of the site is missing. Try again later. |
+| 503 | `unavailable` | A part of the site doesn't answer. Try again later. |
 | 500, or no reply | `internal_error` | Note the `request_id`, and look for it in the [logs](logs.md#follow-one-request). |
 
 The body must be JSON in UTF-8 with a correct `Content-Length`, without compression and

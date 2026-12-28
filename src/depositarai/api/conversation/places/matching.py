@@ -3,6 +3,7 @@
 import re
 from collections.abc import Iterable
 from functools import lru_cache
+from typing import NamedTuple
 
 from depositarai.api.conversation import cues
 from depositarai.api.conversation.dates.calendar_eras import number
@@ -15,13 +16,15 @@ from depositarai.catalog import spatial
 from depositarai.catalog.formats import EXTENSION_FORMATS
 from depositarai.catalog.names import one_of
 from depositarai.catalog.regions import (
+    _Hit,
     lookup_query_place,
+    place_spans,
     shared_place_names,
     with_traditional_names,
 )
 from depositarai.conditions.query import FORMATS, is_area_preference
 
-from . import english_regions, romanizations
+from . import english_regions, features, romanizations
 from . import names as place_names
 
 DIRECTION_CONDITION = "地區篩選"
@@ -53,6 +56,10 @@ _PREFIX = re.compile(
 _CLAUSE_SEPARATOR = r",，。！？?!;；:"
 _CLAUSE_BREAK = re.compile(rf"[{_CLAUSE_SEPARATOR}]")
 _REREAD_REGIONS = 12
+_FEATURE_NAME = re.compile(
+    r"[\u3400-\u9fff]{2,}(?:[溪河川湖潭島嶼灣山港站]|水庫|公園)"
+)
+_IN = re.compile(r"\s+in\s+", re.I)
 _YEAR = re.compile(r"(?:民國\s*)?\d{2,4}\s*年\s*的?\s*")
 _FILE_FORMATS = frozenset((*FORMATS, *EXTENSION_FORMATS.values()))
 _AREA_PARENS = re.compile(r"[（(]([^）)]+)[）)]")
@@ -70,7 +77,7 @@ _DISTANCE_FROM = re.compile(r"^(?:距[離离]|[離离]|距)\s*")
 # A long quotation is a run of spaces here, so the run is read once.
 _EN_NEAR = re.compile(
     r"\b(?:near|nearby|around)(?:\s++(?=\S)|\s)([\w -]+?)"
-    r"(?=\s+(?:for|with|about)\b|$)",
+    r"(?=\s+(?:in|for|with|about)\b|$)",
     re.I,
 )
 _EN_NEAR_PLACE = re.compile(
@@ -251,6 +258,7 @@ def _place_words(text: str):
 
 # Without an administrative suffix, a spelling can begin a person's name
 # or an institution. Keep a bare name, a locative or a measured subject.
+_NEAR_PREFIX = re.compile(r"\b(?:near|nearby|around)\s+$", re.I)
 _LOCATIVE = re.compile(place_names.LOCATIVE + "$")
 _TOPIC = re.compile(rf"\s+(?:{cues._COMPARISON_METRIC})", re.I)
 _CONTINUATION = re.compile(r"\s+[a-z]", re.I)
@@ -258,6 +266,11 @@ _CONTINUATION = re.compile(r"\s+[a-z]", re.I)
 
 def _name_end(text: str, match: re.Match[str]):
     start, end = match.span()
+    if _NEAR_PREFIX.search(text, 0, start) and (
+        place_names.feature_suffix(text, match.span())
+        or place_names.generic_institution(text, end)
+    ):
+        return None
     if not romanizations.codes(match[0]):
         return end if place_names.is_proper_name(text, match.span()) else None
     if suffix := place_names.feature_suffix(text, match.span()):
@@ -277,13 +290,13 @@ def _name_end(text: str, match: re.Match[str]):
     return end
 
 
-def stated_places(query: str):
+def stated_places(query: str, words: str | None = None):
     """Read place names throughout the turn, with their possible area keys."""
     names = _turn_place_names()
     found = place_names.historical_mentions(
         cues._without_quoted_text(query), names
     )
-    text = _place_words(query)
+    text = words if words is not None else _place_words(query)
     for part in re.finditer(rf"[^{_CLAUSE_SEPARATOR}]+", text):
         for operand in _area_list_parts(part[0]):
             if not place_names.foreign_areas(operand):
@@ -294,19 +307,19 @@ def stated_places(query: str):
 
 def _place_mentions(clause: str, following: str):
     for match, options in _place_tokens(clause):
-        if _feature_anchor(clause, match):
+        if _measured_from_feature(clause, match):
             continue
         if not _foreign_qualifies_place(clause[match.end() :] + following):
             yield match[0], options
 
 
-def _feature_anchor(text: str, place: re.Match[str]):
+def _measured_from_feature(text: str, place: re.Match[str]):
     # A distance from a station does not restrict the city it is named for.
     feature = place_names._FEATURE_SUFFIX.match(text, place.end())
     if not feature or not place_names.names_feature(text, place.span()):
         return False
     spatial = cues._SPATIAL_WORDING.match(text[feature.end() :].lstrip())
-    return bool(spatial and spatial["spatial"])
+    return bool(spatial and spatial["spatial"] and _radius(spatial[0]))
 
 
 def _place_tokens(text: str):
@@ -437,18 +450,129 @@ def _near_place(text: str):
     if not named or (phrase and phrase.start() < named.start()):
         return phrase[1] if phrase else None
     tail = text[named.end() :]
-    if _foreign_qualifies_place(tail):
+    inside = re.match(
+        r"\s+in\s+(.+?)(?=\s+(?:for|with|about)\b|$)", tail, re.I
+    )
+    if _foreign_qualifies_place(inside[1] if inside else tail) or (
+        # In "near Taipei in 2021" the year is a separate condition, but
+        # "near Taipei in the mountains" names another place.
+        inside
+        and inside[1].upper() not in _FILE_FORMATS
+        and not _english_admin(inside[1])
+        and not any(m[0] == inside[1] for m, _ in stated_years(inside[1]))
+    ):
         return text[named.start(1) :]
-    # In "near Taipei in 2021" the year is a separate condition. Keep
-    # longer anchors such as Taipei Station and foreign qualifiers whole.
-    if phrase and phrase.end() > named.end():
-        rest = text[named.end() : phrase.end()]
-        rest = re.sub(r"^\s+in\s+", "", rest, flags=re.I)
-        if rest.upper() not in _FILE_FORMATS and not any(
-            match[0] == rest for match, _ in stated_years(rest)
-        ):
-            return phrase[1]
-    return named[1]
+    return phrase[1] if phrase and phrase.end() > named.end() else named[1]
+
+
+class Anchor(NamedTuple):
+    """The place that a question names, as in 新竹市青石湖附近.
+
+    The feature (青石湖) stays a search word, and the codes give the area.
+    They are the codes of the parent (新竹市) if no table has the feature.
+    An area such as 板橋區 has no feature.
+    """
+
+    name: str
+    codes: tuple[str, ...]
+    feature: str = ""
+    parent: str = ""
+
+
+def _qualified(text: str):
+    """A county beside a name narrows its candidates, even without 'near'."""
+    hits = tuple(place_spans(text))
+    for match, keys in _place_tokens(text):
+        county = keys[0].removeprefix("county:") if len(keys) == 1 else ""
+        if len(county) != 5:
+            continue
+        if match["english"] and (child := _english_child(text, match.start())):
+            yield child, Anchor(match[0], (county,), child, match[0])
+        for hit in hits:
+            if item := _beside(match, county, hit):
+                yield item
+
+
+def _beside(parent: re.Match[str], county: str, hit: _Hit):
+    start, end, kind, codes = hit
+    if kind == "county":
+        return None
+    text = parent.string
+    child = text[start:end]
+    if start >= parent.end() and text[parent.end() : start].strip() in "的":
+        word = text[parent.start() : end]
+    elif end <= parent.start() and _IN.fullmatch(text, end, parent.start()):
+        word = child
+    else:
+        return None
+    scoped = tuple(sorted(c for c in codes if c.startswith(county)))
+    if scoped and kind != "linear":
+        feature = "" if kind == "town" else child
+        return word, Anchor(child, scoped, feature, parent[0])
+    if kind != "town":
+        return word, Anchor(parent[0], (county,), child, parent[0])
+    return None
+
+
+def _english_child(text: str, end: int):
+    """Return the unknown name in "Zhongshan Park in Hsinchu City"."""
+    start = len(text[:end].rstrip().removesuffix("in").rstrip())
+    if _IN.fullmatch(text, start, end):
+        for match in place_names.EXPLICIT_LOCATION.finditer(text[:start]):
+            name = match["name"]
+            if match.end() == start and name:
+                known = _turn_place_names().fullmatch(name)
+                return "" if known else name
+    return ""
+
+
+def _city_feature(word: str):
+    """Read the city in 臺中車站, or the city before the name of a lake."""
+    match = _turn_place_names().search(word)
+    codes = _english_admin(match[0]) if match else ()
+    if not match or not codes or len(codes[0]) != 5:
+        return None
+    rest = word[match.end() :].removeprefix("的")
+    if _PLACE_JOIN.match(rest) or _turn_place_names().search(rest):
+        return None
+    if place_names.feature_suffix(word, match.span()) or (
+        place_names.generic_institution(word, match.end())
+    ):
+        return Anchor(match[0], codes, word[match.start() :])
+    if _FEATURE_NAME.fullmatch(rest):
+        return Anchor(match[0], codes, rest, match[0])
+    if re.fullmatch(r"(?: [A-Z][a-z]+)+", rest):
+        return Anchor(match[0], codes, word[match.start() :])
+    return None
+
+
+def _nearby(word: str, *, short_town: bool):
+    """Look up the name before 附近 or after near."""
+    if anchor := _city_feature(word) or _known_feature(word):
+        return anchor
+    codes = _english_admin(word)
+    if not codes and short_town and word in _town_aliases():
+        codes = tuple(sorted(_town_aliases()[word]))
+    if codes:
+        return Anchor(word, codes)
+    # The tables have no area for Orchid Island.
+    if cues._ENGLISH_PLACE.fullmatch(word):
+        return Anchor(word, (), word)
+    return None
+
+
+def _known_feature(word: str):
+    """Find the name at the end of the words, as in 只看日月潭附近."""
+    names = features.feature_names(word, to_chinese=word.isascii())
+    name = next((name for name in names if word.endswith(name)), "")
+    local = names[name] if name and word.isascii() else name or word
+    for start, end, kind, codes in place_spans(local):
+        if end == len(local) and kind not in {"county", "town"}:
+            name = name if word.isascii() else local[start:]
+            # A registered point cannot locate a whole river.
+            codes = () if kind == "linear" else tuple(sorted(codes))
+            return Anchor(name, codes, name)
+    return Anchor(name, (), name) if name else None
 
 
 def _query_area_codes(name: str) -> tuple[str, ...]:
@@ -551,38 +675,24 @@ def restricts_place(query: str, names: Iterable[str]):
     return place_names.restricts_place(_place_words(query), names)
 
 
-def relative_location(text: str):
-    text = cues._TITLE_OR_QUOTE.sub(" ", text)
-    if _RELATIVE_LOCATION.search(text):
-        return True
-    match = _NEAR_BEFORE.search(text)
-    return bool(match and not _place_prefix(match["prefix"]))
-
-
-def _anchor_codes(text: str):
-    text = _place_words(text)
-    codes = _place_codes(text)
-    for place in cues._ENGLISH_PLACE.finditer(text):
-        codes.update(_english_admin(place[0]))
-    return codes - {code[:5] for code in codes if len(code) == 8}
-
-
 def _relative_area(text: str):
     if _radius(text) is not None or cues.stated_foreign_places(text):
         return None
-    codes = _anchor_codes(text)
+    codes = _place_codes(text)
+    for place in cues._ENGLISH_PLACE.finditer(text):
+        codes.update(_english_admin(place[0]))
+    codes -= {code[:5] for code in codes if len(code) == 8}
     return "near:" + codes.pop() if len(codes) == 1 else None
 
 
 def resolve_area(text: str):
     """Return (area key, omission label, choices) for one message."""
-    return read_area(text)[0]
-
-
-def read_area(text: str):
-    """Return the area decision and the spans that mean nearest."""
     text = with_traditional_names(text)
-    words = _place_words(text)
+    return read_area(_place_words(text))[0]
+
+
+def read_area(words: str):
+    """Read the area, nearest cues and names that also belong to the topic."""
     words = _mask_spans(
         words, [edit.span() for edit in _exclusion_clauses(words)]
     )
@@ -596,27 +706,29 @@ def read_area(text: str):
         cue, start, replacement = nearest[0]
         words = words[:start] + replacement + words[cue.end() :]
     spans = [cue.span("recent") for cue, _, _ in nearest if cue.re is _NEAREST]
-    area, omitted, choices = _resolve_literal_area(words)
-    if (
-        relative_location(text)
-        and not choices
-        and (not area or is_area_preference(area))
-    ):
-        relative = _relative_area(text)
-        return (relative, None if relative else "附近或距離篩選", ()), spans
-    return (area, omitted, choices), spans
+    word = _near_place(words)
+    anchors = dict(_qualified(words))
+    anchor = anchors.get(word or "")
+    if word and not anchor:
+        anchor = _nearby(word, short_town="附近" in words)
+        if anchor and _radius(words) is None:
+            anchors[word] = anchor
+    area, omitted, choices = _resolve_literal_area(words, word, anchor)
+    relative = word == "" or _RELATIVE_LOCATION.search(words)
+    if relative and not choices and (not area or is_area_preference(area)):
+        area = _relative_area(words)
+        omitted = None if area else "附近或距離篩選"
+    return (area, omitted, choices), spans, anchors, word
 
 
-def _resolve_literal_area(text: str):
+def _resolve_literal_area(text: str, word: str | None, anchor: Anchor | None):
     if key := _coordinates(text):
         return key, None, ()
     if _COORD_LEAD.search(text):
         return None, "附近或距離篩選", ()
     region = _broad_region(text)
     broad = f"region:{region}" if region in spatial.regions() else None
-    if (word := _near_place(text)) is not None and (
-        near := _nearby_area(text, word, broad)
-    ):
+    if word is not None and (near := _nearby_area(text, anchor, broad)):
         return near
     if broad:
         return broad, None, ()
@@ -626,14 +738,14 @@ def _resolve_literal_area(text: str):
     return _preferred_area(text), None, ()
 
 
-def _nearby_area(text: str, word: str, broad: str | None):
-    # Named places use adjacency. A radius needs a point.
-    choices = _english_admin(word) if _radius(text) is None else ()
+def _nearby_area(text: str, anchor: Anchor | None, broad: str | None):
+    choices = anchor.codes if anchor and _radius(text) is None else ()
     if len(choices) == 1:
-        return nearby_kind(text) + ":" + choices[0], None, ()
-    if choices or not broad:
-        return None, "附近或距離篩選", choices
-    return None
+        kind = nearby_kind(text)
+        if anchor and anchor.feature and anchor.name != anchor.feature:
+            kind = "prefer"
+        return kind + ":" + choices[0], None, ()
+    return None if broad and not choices else (None, "附近或距離篩選", choices)
 
 
 def nearby_kind(text: str):

@@ -12,8 +12,12 @@
 | `k3s-refresh` | [deployment/refresh/run.py](deployment/refresh/run.py) |
 | `k3s-difference` | [deployment/refresh/difference.py](deployment/refresh/difference.py) |
 | `withdrawals` | [deployment/refresh/visibility.py](deployment/refresh/visibility.py) |
-| `profile-resources` | [documents/controller.py](documents/controller.py) |
-| `prepare-search-models` | [models/preparation.py](models/preparation.py) |
+| `profile-resources` | [documents/batches.py](documents/batches.py) |
+| `prepare-search-models` | [models/cli.py](models/cli.py) |
+| `entry` | [deployment/public_entry/mode.py](deployment/public_entry/mode.py) |
+| `request` | [deployment/request.py](deployment/request.py) |
+| `visitor-data` | [deployment/release/visitor_data.py](deployment/release/visitor_data.py) |
+| `explain-search`, `file-problems` | [deployment/refresh](deployment/refresh/) |
 | `edge-tls` | [deployment/edge_tls_cli.py](deployment/edge_tls_cli.py) |
 | `index-tls` | [deployment/opensearch_tls.py](deployment/opensearch_tls.py) |
 | `notice` | [deployment/notice.py](deployment/notice.py) |

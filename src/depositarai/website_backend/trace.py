@@ -255,6 +255,8 @@ class SearchTrace:
         # upstream results cannot enqueue a snapshot from the previous epoch.
         session.history = ()
         session.pending_count = None
+        if session.saved_reply is not None:
+            session.saved_reply.result.pop("earlier_search_version", None)
         session.capture_enabled = False
         session.trace_epoch += 1
         session.capture_status = "revoked"

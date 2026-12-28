@@ -111,8 +111,8 @@ The list is the key `withdrawn.json` in the ConfigMap `inputs.withdrawals`. All 
 same one. In a new ConfigMap, write what `depositarai.eligibility.encode(0, {})` returns. Never
 replace an existing list with an empty one, because withdrawn datasets would come back.
 
-If the refresh has a user of its own, this user may change this ConfigMap and that of the notice,
-and no other. The [check of its rights](nightly-refresh.md#rights-in-the-cluster) shows this.
+If the refresh has a user of its own, this user may change only this ConfigMap and that of the
+notice. It may also create and delete ConfigMaps and Secrets, because each catalog needs its own. The [check of its rights](nightly-refresh.md#rights-in-the-cluster) shows this.
 
 For the alarm, turn on `scrapeWithdrawals` in the monitoring, and set `withdrawals.metricsNamespace`
 and `withdrawals.metricsRelease` in the values of the site to where the monitoring runs.

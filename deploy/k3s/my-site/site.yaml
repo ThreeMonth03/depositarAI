@@ -55,7 +55,8 @@ storage:
 # This example uses a service that accepts OpenAI chat requests.
 # See docs/guide/operations/models.md for other ways to run the models.
 models:
-  # Reads each question and writes the AI summary. For two cards, replace
+  # Reads each question. With a reranker, it also writes the AI summary.
+  # For two cards, replace
   # the whole models section as shown in the guide.
   # The address needs HTTPS unless you run the service on a private network.
   answer:

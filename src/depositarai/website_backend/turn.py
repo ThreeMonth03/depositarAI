@@ -445,6 +445,11 @@ async def queue_overview(
         return problem(409, "overview_unavailable")
     link = _overview_link(trace, session)
     dispatched = False
+
+    def mark_dispatched():
+        nonlocal dispatched
+        dispatched = True
+
     try:
         async with turn_budget(OVERVIEW_BUDGET), line.claim(client, network):
             if not await _still_current(session, version, latest):
@@ -452,8 +457,9 @@ async def queue_overview(
                 _finish_overview(trace, session, link, request, None)
                 return problem(409, "overview_unavailable")
             options = _overview_options(session, link, client, network)
-            dispatched = True
-            result = await upstream.overview(request.model_dump(), **options)
+            result = await upstream.overview(
+                request.model_dump(), on_dispatch=mark_dispatched, **options
+            )
     except (Busy, UpstreamError) as error:
         if isinstance(error, Busy) or error.status == 429:
             event.outcome = "busy"

@@ -123,8 +123,8 @@ shows how to read the log.
 | --- | --- |
 | `refresh_space` | The disk has no room for a new catalog. `next_step` in the result says how much is missing. [Make room](nightly-refresh.md#make-room-on-the-disk) before the next night. |
 | `refresh_failed` | The last run failed, or it waits for you. The table that you have just read has the reasons. |
-| `refresh_catalog_file_failed` | The refresh couldn't write the [file for downloads](nightly-refresh.md#offer-the-catalog-as-a-file). It tries again every hour. If it goes on, look at the space on the disk. `depositarai site` says since when. |
-| `files_reader_failed`, `files_reader_not_started`, `files_source_refused`, `files_step_failed` | The reading of files has stopped early for three nights. The word after `files_` is the [reason of the last night](nightly-refresh.md#files-of-new-datasets). `depositarai site` says since when. |
+| `refresh_catalog_file_failed` | The refresh couldn't write the [file for downloads](nightly-refresh.md#offer-the-catalog-as-a-file). It tries again every hour. If it goes on, look at the space on the disk. [`site`](../operations.md) says since when. |
+| `files_reader_failed`, `files_reader_not_started`, `files_source_refused`, `files_step_failed` | The reading of files has stopped early for three nights. The word after `files_` is the [reason of the last night](nightly-refresh.md#files-of-new-datasets). [`site`](../operations.md) says since when. |
 | `refresh_overdue` | No run has ended for 26 hours. This is normal if you turned the timer off last night, and also [after a way back](#dataset-visibility-check-stale) to an older version. Otherwise, look at the timer with `as_refresh systemctl --user list-timers --all`. If its next run isn't at 19:30 UTC, [install it again](release.md#finish). If `install` made your site, start `install` again instead. |
 | `refresh_stale` | No run has worked for 50 hours. Read `reason` of each night. |
 | `refresh_unavailable` | The file with the result is missing or damaged. If the log says `k3s_refresh_status_write_failed`, the refresh couldn't write it. See that [its folder](nightly-refresh.md#the-folder-for-the-result) belongs to the account of the refresh. |
@@ -161,7 +161,7 @@ end in `_warning`, act in the next few days. On the image disk, the check warns 
 with `disk_images_blocks_warning` or `disk_images_inodes_warning`. If a fault follows a warning,
 you get a recovery message and then a new alarm for the fault.
 
-**First,** run `depositarai site` on the host. The line `Disk` gives the same codes as the
+**First,** run `python3 scripts/depositarai.py site` on the host. The line `Disk` gives the same codes as the
 [check above](#depositar-office-vm) with `check=disk`. The code names the folder. Read each code if there are several:
 
 - `site` is the folder in `HEARTBEAT_STORAGE`. `index`, `sessions`, `quota` and `cache` are in it.
@@ -429,7 +429,8 @@ This is also for the alarm at 7 days.
 **What it means.** A certificate of the site ends soon. The e-mail names its Secret or its address.
 
 **Is it urgent?** At 30 days, do it in the next two weeks, because with 14 days or less left,
-neither a release nor the nightly refresh starts. At 7 days, do it today.
+no release starts, and for the certificate of the index no nightly refresh either. At 7 days, do it
+today.
 
 **First,** [see what expires](certificates.md#see-what-expires), and then [renew
 it](certificates.md#renew-a-certificate).

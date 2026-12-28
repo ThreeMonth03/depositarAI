@@ -69,6 +69,7 @@ from .turn.ask import (
 from .turn.mentions import (
     MAX_MENTIONS,
     Mention,
+    may_name_subject,
     own_words,
     says_more,
     words_beside,
@@ -111,6 +112,7 @@ class PlanUnavailableError(Exception):
 
 class PlannerRetry(StrEnum):
     POSSIBLE_SEARCH = "place and period without a subject"
+    NO_TOPIC = "filters without a topic"
     UNREADABLE = "unreadable reply"
     NO_CHANGE = "refinement without a change"
     FOREIGN_TOPIC = "topic from elsewhere"
@@ -129,6 +131,8 @@ class _Try:
 def _second_try(doubt: str, titles: dict[int, str], state: SearchState):
     if doubt == PlannerRetry.POSSIBLE_SEARCH:
         return _Try(titles)
+    if doubt == PlannerRetry.NO_TOPIC:
+        return _Try(titles, note="no_topic")
     if doubt == PlannerRetry.NO_CHANGE:
         return _Try(titles, note="unchanged")
     if doubt == PlannerRetry.UNREADABLE:
@@ -149,6 +153,14 @@ def _doubt(
     """Return why a reply isn't used at once, or nothing."""
     if reply.foreign_topic:
         return PlannerRetry.FOREIGN_TOPIC
+    # Without a topic, the page lists every dataset that the filters let
+    # through. Only a second reply with a topic is better than that.
+    lists_all = reply.kind == "new_search" and not state.has_search
+    if not reply.topic and (
+        asked.note == "no_topic"
+        or (lists_all and mentions and may_name_subject(query, mentions))
+    ):
+        return PlannerRetry.NO_TOPIC
     if reply.reread:
         return PlannerRetry.POSSIBLE_SEARCH
     # Only the message can get itself refused, not a title.
@@ -171,6 +183,7 @@ def _spare(reply: Reply | None, doubt: str, asked: _Try):
     harmless = doubt in {
         PlannerRetry.NO_CHANGE,
         PlannerRetry.POSSIBLE_SEARCH,
+        PlannerRetry.NO_TOPIC,
     } or not any(asked.shown.values())
     return reply if harmless else None
 

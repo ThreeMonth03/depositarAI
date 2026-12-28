@@ -355,7 +355,7 @@ site needs a paid account, with a limit for the cost that you set at the service
 [quotas of the public entry](../reference/limits.md#quotas) keep single visitors from using it up.
 
 A call that failed isn't repeated. If the service says how long to wait, the search doesn't call it
-again before that.
+again before that, or for one hour at most.
 
 ## Choose the card or the CPU
 

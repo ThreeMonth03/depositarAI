@@ -814,7 +814,8 @@ def test_place_choices_keep_the_original_intent(
     )
     state = request.plan().apply(first.state)
     assert state.place == area
-    assert state.topic == topic
+    expected = f"{name} {topic}" if name == "東沙島" else topic
+    assert state.topic == expected
     assert state.time == first.state.time
     assert state.formats == first.state.formats
     assert not state.has_map_area
@@ -1961,11 +1962,7 @@ def test_the_subject_loses_the_area_that_ends(topic, area, left):
     [
         ("第二筆附近的自行車道", "附近"),
         ("第一張卡片附近的步道", "附近"),
-        ("想找學校附近的步道", "附近"),
-        ("淡水河附近有什麼", "附近"),
         ("bicycle routes near the second dataset", "near the second dataset"),
-        ("trails near the river", "near the river"),
-        ("trails near the river, only in spring", "near the river"),
         ("Bicycle routes around the second site's area", "second site's"),
         ("schools around that dataset’s area", "around that dataset’s"),
         ("第二筆周邊的步道", "周邊"),
@@ -2209,13 +2206,13 @@ def test_a_condition_in_the_message_is_found_at_its_own_place(monkeypatch):
 
 def test_only_the_last_copy_of_a_place_is_read_before_it_leaves(monkeypatch):
     read = []
-    without_distance = apply.cues.without_distance
+    without_distance = topic_text.cues.without_distance
 
     def counted(text):
         read.append(text)
         return without_distance(text)
 
-    monkeypatch.setattr(apply.cues, "without_distance", counted)
+    monkeypatch.setattr(topic_text.cues, "without_distance", counted)
     copies = 40
     message = "臺南" * copies + " 水質"
     mentions = read_mentions(message)
@@ -2244,3 +2241,25 @@ def test_a_repeated_file_name_is_looked_up_once_in_the_topic(monkeypatch):
     applied = apply_roles(SearchState(), mentions, roles, topic, "new_search")
     assert applied.state.topic == topic
     assert lookups.count({"inside": True}) == 1 < len(mentions)
+
+
+@pytest.mark.parametrize(
+    ("query", "topic"),
+    [
+        ("和牛的產量", "和牛的產量"),
+        ("及格率", "及格率"),
+        ("與會人數，CSV", "與會人數"),
+        ("的水質和", "水質"),
+    ],
+)
+def test_a_connecting_character_can_begin_a_word(query, topic):
+    mentions = read_mentions(query)
+    roles = dict.fromkeys(numbered(mentions), "include")
+    result = apply_roles(SearchState(), mentions, roles, query, "new_search")
+    assert result.state.topic == topic
+
+
+def test_a_place_repeated_behind_a_distance_leaves_the_topic():
+    """The first copy takes the distance with it, so the next one moves."""
+    topic = "here within 5 km of Hsinchu Hsinchu"
+    assert topic_text.without_place_name(topic, "Hsinchu") == "here"

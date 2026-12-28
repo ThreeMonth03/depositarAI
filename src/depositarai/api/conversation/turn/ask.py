@@ -40,6 +40,7 @@ from .roles import (
     allowed_roles,
     keeps,
 )
+from .topic_text import linked_subject
 from .wording import (
     count_refusals,
     is_connecting,
@@ -232,6 +233,10 @@ message, not from a shown dataset.
 Your first reply to this message changed nothing. No phrase has a number, so
 nothing in the message is a condition. Write its words that describe the data
 as the topic, or null if it has none.
+""",
+    "no_topic": """
+Your first reply to this message had no topic. Write its words that describe
+the data as the topic, or null if it has none.
 """,
 }
 
@@ -445,8 +450,13 @@ def read_reply(
     if kind == "refine":
         topic = _joined(state.topic, topic)
     elif state.has_search:
+        subject = topic
+        if topic and topic == checked_query(query):
+            # The planner copied the message, together with its conditions.
+            subject = _own_topic(roles, query, mentions)
+        topic, subject = linked_subject(topic), linked_subject(subject)
         kind = _subject_change(
-            kind, topic, state.topic, query, mentions, roles
+            kind, subject, state.topic, query, mentions, roles
         )
     return Reply(kind, topic, roles, raw.get("record"), foreign, reread)
 
@@ -639,7 +649,7 @@ class PlannerRequest(StrictModel):
     which_list: bool = False
     # The model answers the same question in the same way, so a second try
     # tells it what was wrong with the first one.
-    second_try: Literal["unusable", "unchanged"] | None = None
+    second_try: Literal["unusable", "unchanged", "no_topic"] | None = None
 
 
 def planner_request(

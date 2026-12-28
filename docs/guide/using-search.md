@@ -144,7 +144,8 @@ possible, so download the list in time if you need it.
 You can ask up to 20 questions in one search, and each changed filter counts as one. **View previous
 results** opens the earlier list and costs no question, but your next question is still about the
 latest list. **Search again · 1 question** runs an earlier search again with its filters, also after
-you load the page again. Save what you want to keep:
+you load the page again. After a count, **View matching datasets · 1 question** opens the datasets
+behind the number. Save what you want to keep:
 
 - **Download results list** saves the list as a CSV or JSON file, with a link to each dataset.
 - **Download comparison** saves the table of the two or three datasets that you compare as a

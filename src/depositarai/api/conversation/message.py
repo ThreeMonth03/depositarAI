@@ -312,7 +312,8 @@ class AskAgents(MessagePiece[Judged, TurnRequest]):
 def _without_area(mention: Mention):
     """Leave only the name of a place, and whether the user rejects it."""
     cue = "" if mention.cue in {"only", "nearby"} else mention.cue
-    return replace(mention, values=(), cue=cue if mention.values else "nearby")
+    named = mention.values or mention.anchor
+    return replace(mention, values=(), cue=cue if named else "nearby")
 
 
 def rejected(turn: TurnContext, decision: str | None):

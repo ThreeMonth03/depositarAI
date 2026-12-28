@@ -51,10 +51,10 @@ so that no sentence there becomes wrong because of a setting:
 | For how many days the monitoring keeps its data | The chart of the monitoring writes its `retentionDays` and `collectCountry` into the ConfigMap `monitoring-records` in the namespace of the site. The website reads it again for each visitor. |
 | Whether [an AI service outside](models.md#use-a-service-on-the-internet) gets the questions, and who runs it | `models.answer.provider`, `models.scope.provider` and, if you set it, `models.summary.provider` in the same values. The chart doesn't accept a service without its provider. |
 | Which of your agents sends data outside, and who gets it | `services` in the [settings file of the agents](your-own-agents.md#other-services). A service outside that runs the answer model gets the messages for the agents too. |
-| Whether there is an AI summary | `models.reranker.enabled` in the same values |
+| Whether there is an AI summary | `models.answer` and `models.reranker.enabled` in the same values, because it needs both models |
 | Whether visitors can download the catalog file | `inputs.catalogDownload` in the same values |
 | Whether there are a human check with its cookies, limits for each visitor and blocks | `publicEntry.enabled` in the same values |
-| Whether visitors can [share a search](#let-visitors-share-a-search) | `sharedSearches.enabled` in the same values |
+| Whether visitors can [share a search](#let-visitors-share-a-search) | `sharedSearches.enabled` in the same values, if the site has a language model |
 | Whether it counts countries | It does if `collectCountry` is on there, and also if `observability_access` is on. With addresses in the logs, the monitoring counts the countries from them. |
 
 If this ConfigMap is missing, the page says that it can't show the periods at the moment, or whether

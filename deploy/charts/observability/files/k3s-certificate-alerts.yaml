@@ -22,14 +22,14 @@ groups:
               instant: true
               range: false
               expr: >-
-                bottomk(1, min by (subject, usage)
+                bottomk(1, min by (subject, usages)
                 (k3s_certificate_expiration_seconds)) <= bool 90 * 24 * 60 * 60
         labels:
           severity: warning
         annotations: &annotations
           summary: >-
-            {{ $labels.subject }} ({{ $labels.usage }}).
-            {{ if match "(?i)(^ca$|cert.*sign)" $labels.usage }}
+            {{ $labels.subject }} ({{ $labels.usages }}).
+            {{ if match "(?i)(^ca$|cert.*sign)" $labels.usages }}
             Plan CA renewal with k3s certificate rotate-ca.
             {{ else }}
             For a leaf certificate, update or restart k3s.
@@ -46,7 +46,7 @@ groups:
             model:
               <<: *instant
               expr: >-
-                bottomk(1, min by (subject, usage)
+                bottomk(1, min by (subject, usages)
                 (k3s_certificate_expiration_seconds)) <= bool 14 * 24 * 60 * 60
         labels:
           severity: critical

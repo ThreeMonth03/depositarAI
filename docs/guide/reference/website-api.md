@@ -45,7 +45,8 @@ If the reply or its `resume` includes `extensions`, send that count in a PATCH,
 for example `{"extensions": 0}`. The reply gives the new count and seconds left in
 `extension`. Repeat the same count after a lost reply. See [limits](limits.md#open-conversations).
 
-On a message or edit, send the page language in `locale` (`en` or `zh-TW`).
+On a message or edit, send the page language in `locale` (`en` or `zh-TW`). To open the datasets
+behind a count, send `"edit": {"op": "restore", "version": 3}` with the `count_version` of the reply.
 
 `version` is the number of the last answer. If another tab was faster, the reply is 409
 `session_changed`, so an old page can't overwrite a newer search. `Origin` must be the

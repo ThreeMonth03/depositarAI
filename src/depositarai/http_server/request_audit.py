@@ -264,7 +264,7 @@ def log_unhandled(error: Exception) -> None:
 
 
 async def join_cleanup(
-    task: asyncio.Task[None],
+    task: asyncio.Task[object],
     cancellation: asyncio.CancelledError | None = None,
 ) -> None:
     """Join request cleanup, auditing failures that cancellation supersedes."""

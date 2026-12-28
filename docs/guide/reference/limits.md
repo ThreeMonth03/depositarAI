@@ -169,7 +169,8 @@ A visitor can ask for more time in the last two minutes. The store refuses if mo
 half its places are in use. Each extension keeps the same place and question count.
 A search lasts at most three hours.
 
-An open conversation keeps its place until it expires, even if nobody searches in it.
+An open conversation keeps its place until it expires, even if nobody searches in it. But if a
+visitor opens more than the store allows, the one not used for the longest time ends.
 `session_capacity` means that the store refused a new search or an extension.
 The hourly quotas count new conversations.
 
@@ -322,7 +323,7 @@ would send searches to the same GPU.
 ### When two versions share the reranker
 
 During a release, the old and the new search API use the same reranker. If it is busy,
-the API asks again until `REQUEST_DEADLINE_S` is over, and then goes on with the order of
+the API asks up to three more times, and then goes on with the order of
 the two searches. The reply has one of the warnings `rerank_busy`, `rerank_timeout` or
 `rerank_unavailable`. A few of these during a release are normal. If they stay, look at
 the GPU.

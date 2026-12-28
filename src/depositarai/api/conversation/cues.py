@@ -337,6 +337,7 @@ _EXCLUSIONS = tuple(
     )
 )
 _EDGE_FILLER = re.compile(r"^[\s的、,和與与及]+|[\s的、,和與与及]+$")
+_OUTER_FILLER = re.compile(r"^[\s的、,]+|[\s的、,和與与及]+$")
 
 # A soft preference (最好有測站經緯度, preferably with coordinates) is
 # never a condition. A clause naming a format, an extension or a time may

@@ -186,7 +186,9 @@ removes the programs and starts them anew, and Helm then knows no earlier versio
 
 **Do this twice a year.** The certificates of Kubernetes and of the parts of the site are valid for
 one year. Without valid ones, the search finds nothing. These commands renew all of them, also if
-they have already ended. The site doesn't answer for some minutes.
+they have already ended. The site doesn't answer for some minutes. If the certificate of the index has
+ended and the refresh has already worked here, [replace that
+one](certificates.md#replace-an-ended-certificate-of-the-index) first.
 
 ```sh
 sudo systemctl stop k3s &&

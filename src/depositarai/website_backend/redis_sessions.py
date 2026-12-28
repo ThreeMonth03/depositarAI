@@ -911,7 +911,22 @@ class RedisSessions(Sessions):
             raw, session = await self._load(key, owner)
             if not session.can_overview(version):
                 break
-            if await self._update(key, raw, replace(session, overview=None)):
+            # Cancellation can arrive after Redis removed the offer but
+            # before it replied. Only the winner may put the offer back.
+            take = asyncio.create_task(
+                self._update(key, raw, replace(session, overview=None))
+            )
+            try:
+                await join_cleanup(take)
+            except asyncio.CancelledError as error:
+                if (
+                    not take.cancelled()
+                    and not take.exception()
+                    and take.result()
+                ):
+                    await self._return_offer(key, owner, session, error)
+                raise
+            if take.result():
                 return session
         raise SessionError(409, "overview_unavailable")
 
@@ -929,6 +944,18 @@ class RedisSessions(Sessions):
                 key, raw, replace(latest, overview=session.overview)
             )
 
+    async def _return_offer(
+        self,
+        key: str,
+        owner: str | None,
+        session: Session,
+        cancellation: asyncio.CancelledError | None,
+    ):
+        restore = asyncio.create_task(
+            self._restore_overview(key, owner, session)
+        )
+        await join_cleanup(restore, cancellation)
+
     @asynccontextmanager
     async def overview(self, token: str, owner: str | None, version: int):
         key = self._key(token)
@@ -940,10 +967,7 @@ class RedisSessions(Sessions):
             cancellation = error
         # A refusal or cancellation before dispatch leaves the offer intact.
         if session.overview is not None:
-            restore = asyncio.create_task(
-                self._restore_overview(key, owner, session)
-            )
-            await join_cleanup(restore, cancellation)
+            await self._return_offer(key, owner, session, cancellation)
         if cancellation is not None:
             raise cancellation
 

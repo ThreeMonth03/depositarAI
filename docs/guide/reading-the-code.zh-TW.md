@@ -222,7 +222,7 @@ flowchart TB
 | 程式檢查每個句子，並補上標題、期間和格式 | `CheckSentences`、`checked_sentences` | [overview ask.py]、[sentences.py] |
 | 網站伺服器把每個來源換成頁面上的卡片編號 | `_overview_sentences` | [website turn.py] |
 
-如果模型的回答不完整，或資料集在這段期間撤下（503），頁面不會顯示摘要。如果網頁要求摘要時，訪客已經開始新的搜尋，這份摘要就過期了（409）。網站忙碌時（429），頁面會再試一次。
+如果模型的回答不完整，或資料集在這段期間撤下（503），頁面不會顯示摘要。如果網頁要求摘要時，訪客已經開始新的搜尋，這份摘要就過期了（409）。網站忙碌時（429），頁面最多會再試三次。
 
 ### 呼叫模型
 
@@ -420,4 +420,4 @@ make test TESTS="tests/website_backend tests/deployment/public_entry \
 [promotion.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/operations/deployment/refresh/promotion.py
 [cluster.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/operations/deployment/refresh/cluster.py
 
-<!-- English: 5470802a9397 -->
+<!-- English: dafa03c79c5a -->

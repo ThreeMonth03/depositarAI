@@ -12,10 +12,39 @@ from depositarai.api.conversation.format_wording import (
     _FORMAT_SCOPE,
     FORMAT_LABEL,
 )
-from depositarai.api.conversation.places.matching import _nearest_as_nearby
+from depositarai.api.conversation.places.matching import (
+    _NEAR,
+    Anchor,
+    _nearest_as_nearby,
+)
 from depositarai.api.conversation.places.names import names_feature
 
 from .mentions import Mention
+
+# The words around a subject that answers the last search: "I meant otters",
+# 那水獺呢 or 改找水獺. "And Quiet Flows the Don" has no question mark, so it
+# is a title, and 那瑪夏區呢 names a place.
+_LINKED_SUBJECT = re.compile(
+    r"(?:(?:no|sorry|不[是對对]|打[錯错]了)\s*[,，]\s*)?"
+    r"(?:i\s+meant?\s|我[說说指]的是)\s*(?P<meant>.+?)"
+    r"(?:\s*[,，]\s*(?:not\s|而?不是).+)?"
+    r"|(?:no|sorry|不[是對对]|打[錯错]了)\s*[,，]\s*(?P<corrected>.+)"
+    r"|(?:and\s+)?(?:(?:search|look)\s+for\s+|find\s+)?"
+    r"(?P<instead>.+?)\s+instead\s*[?？]*"
+    r"|(?:改[找查看成]|[換换]成)\s*(?P<switched>.+)"
+    r"|(?:what|how)\s+about\s+(?P<about>.+?)\s*[?？]*"
+    r"|(?:and|also)\s+(?P<also>.+?)\s*[?？]"
+    r"|(?P<too>.+?),?\s+(?-i:too)\s*[?？]*"
+    r"|(?:那(?!瑪夏|玛夏|[些個个座種种時时邊边裡里])[麼么]?)?(?P<then>.+?)呢\s*[?？]*",
+    re.I,
+)
+
+
+def linked_subject(text: str | None):
+    """Return the subject of a correction or of a link to the last search."""
+    match = _LINKED_SUBJECT.fullmatch(text) if text else None
+    return match[match.lastgroup] if match and match.lastgroup else text
+
 
 _PREPOSITION = re.compile(r"\b(?:around|as|at|for|from|in|of)\s+$", re.I)
 # The words that exclude a place leave the topic with it.
@@ -27,6 +56,18 @@ _EXCEPT = re.compile(
 _OUTSIDE = re.compile(r"^\s*[以之]外(?:的)?")
 # The topic keeps the phrase, even when its role is not applied.
 NAMED_ROLES = {"topic", "unsure"}
+
+
+def without_nearby(topic: str, anchors: Sequence[Anchor]):
+    """Keep the lake in 南投縣日月潭附近, without the words around it."""
+    for item in anchors:
+        if item.parent:
+            topic = without_name(topic, item.parent)
+        name = re.escape(item.feature)
+        before = rf"\b(?:in|near|around)\s+(?={name})"
+        topic = re.sub(before, "", topic, flags=re.I)
+        topic = re.sub(rf"({name})\s*(?:(?:{_NEAR})的?|的)", r"\1 ", topic)
+    return " ".join(topic.split())
 
 
 def without_conditions(
@@ -60,7 +101,19 @@ def without_conditions(
     while copied := _last_copy(topic, others.values(), named, subject):
         before, after = _around(topic, *copied)
         topic = f"{before} {after}"
-    return cues._EDGE_FILLER.sub("", " ".join(topic.split()))
+    return trimmed(topic, original, named)
+
+
+def trimmed(topic: str, original: str, named: Sequence[str] = ()):
+    """Drop the connecting words that a removed condition leaves behind.
+
+    和平公園 and 及格率 begin with such a character. It stays if the topic or
+    a name in it began with that character before.
+    """
+    topic = " ".join(topic.split())
+    whole = topic.startswith((*named, original.lstrip()[:1]))
+    filler = cues._OUTER_FILLER if whole else cues._EDGE_FILLER
+    return filler.sub("", topic)
 
 
 def copy_key(mention: Mention):
@@ -110,11 +163,14 @@ def without_place_name(topic: str, name: str):
 
 
 def without_name(topic: str, name: str):
-    for match in reversed([*_occurrences(name, topic)]):
+    # The words before a copy can leave with it, so look for the rest again.
+    kept = 0
+    while (copies := [*_occurrences(name, topic)])[kept:]:
+        match = copies[-1 - kept]
         before, after = _around(topic, match, "place")
-        if not (
-            names_feature(topic, match.span()) or re.match(r"\w(?!\w)", after)
-        ):
+        if names_feature(topic, match.span()) or re.match(r"\w(?!\w)", after):
+            kept += 1
+        else:
             topic = f"{before} {after}"
     return topic
 
@@ -168,6 +224,7 @@ def _around(topic: str, match: re.Match[str], field: str):
     elif field == "place":
         located = cues.without_distance(before + match[0])
         before = _EXCEPT.sub("", located.removesuffix(match[0]))
+        before = re.sub(r"\b(?:near|around)\s*$", "", before, flags=re.I)
         after = _behind(after, field)
     else:
         if field == "formats":

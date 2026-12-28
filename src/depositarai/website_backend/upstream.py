@@ -6,7 +6,13 @@ verification, no redirects or proxies.
 # pyright: reportPrivateUsage=false
 import asyncio
 import re
-from collections.abc import AsyncGenerator, AsyncIterator, Mapping, Sequence
+from collections.abc import (
+    AsyncGenerator,
+    AsyncIterator,
+    Callable,
+    Mapping,
+    Sequence,
+)
 from contextlib import aclosing, asynccontextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -365,6 +371,7 @@ class Upstream:
         payload: Mapping[str, Any],
         *,
         capture_stages: bool = False,
+        on_dispatch: Callable[[], None] | None = None,
         client: str | None = None,
         network: str | None = None,
     ):
@@ -382,6 +389,8 @@ class Upstream:
             payload = {
                 key: value for key, value in payload.items() if key != "place"
             }
+        if on_dispatch is not None:
+            on_dispatch()
         return await self._post(
             "/v1/overview",
             payload,

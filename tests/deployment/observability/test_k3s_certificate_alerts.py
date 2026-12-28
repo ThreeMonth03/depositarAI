@@ -115,10 +115,10 @@ class K3sCertificateAlertTests(unittest.TestCase):
         ]
         for rule in group["rules"]:
             expr = rule["data"][0]["model"]["expr"]
-            self.assertIn("bottomk(1, min by (subject, usage)", expr)
+            self.assertIn("bottomk(1, min by (subject, usages)", expr)
             message = rule["annotations"]["summary"]
             self.assertIn("$labels.subject", message)
-            self.assertIn("$labels.usage", message)
+            self.assertIn("$labels.usages", message)
             self.assertIn("{{ if match", message)
             ca, leaf = message.split("{{ else }}")
             self.assertIn("rotate-ca", ca)
@@ -139,6 +139,8 @@ class K3sCertificateAlertTests(unittest.TestCase):
             "critical": [0, 0, 0, 1],
         }
         checks = []
+        # k3s itself uses the names "subject" and "usages".
+        first = '{subject="CN=api", usages="ServerAuth"}'
         for rule in group["rules"]:
             # Without a measurement, the alarm must come too.
             self.assertEqual(rule["noDataState"], "NoData")
@@ -148,12 +150,7 @@ class K3sCertificateAlertTests(unittest.TestCase):
                 {
                     "expr": expr,
                     "eval_time": f"{minute}m",
-                    "exp_samples": [
-                        {
-                            "labels": '{subject="CN=api", usage="ServerAuth"}',
-                            "value": value,
-                        }
-                    ],
+                    "exp_samples": [{"labels": first, "value": value}],
                 }
                 for minute, value in enumerate(values)
             ]
@@ -169,12 +166,12 @@ class K3sCertificateAlertTests(unittest.TestCase):
                             "input_series": [
                                 {
                                     "series": METRIC
-                                    + '{subject="CN=ca",usage="CertSign"}',
+                                    + '{subject="CN=ca",usages="CertSign"}',
                                     "values": f"{3650 * DAY}x3 stale",
                                 },
                                 {
                                     "series": METRIC
-                                    + '{subject="CN=api",usage="ServerAuth"}',
+                                    + '{subject="CN=api",usages="ServerAuth"}',
                                     "values": f"{91 * DAY} {90 * DAY} "
                                     f"{15 * DAY} {14 * DAY} stale",
                                 },
