@@ -97,11 +97,6 @@ function heldDraft({ text, topK, agent }: Attempt): RetryQuery {
   return { text, topK, agent, freshSession: true };
 }
 
-/** Return the agent that stays chosen after this message. */
-export function agentOf(agent?: string) {
-  return agent === "search" ? undefined : agent;
-}
-
 /** The trace status of a refusal, or of the one that a failed retry wraps. */
 export function traceOf(error: unknown): TraceStatus | undefined {
   const cause = error instanceof Error ? error.cause : undefined;

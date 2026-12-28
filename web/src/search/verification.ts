@@ -1,6 +1,7 @@
 import { consentVersion } from "../api/endpoints";
 import limits from "../generated/limits";
 import { getLocale, getRequestedLocale } from "../locale";
+import type { Alternate, Question } from "./question-texts";
 
 const redirectKey = "depositar.verification.redirectedAt";
 const textKey = "depositar.verification.query";
@@ -11,7 +12,7 @@ const replayWindowMs = limits.resendMinutes * 60 * 1000;
 type Search = {
   query: string;
   agent?: string;
-  followUp?: string;
+  followUp?: Question;
   capture?: boolean;
 };
 export type PendingQuery = Search & {
@@ -19,7 +20,12 @@ export type PendingQuery = Search & {
   leftAt: number;
   capture: boolean;
 };
-type PendingDraft = { draft: string; agent?: string };
+/** Both texts of the box. Only the visitor sends them. */
+type PendingDraft = {
+  draft: string;
+  agent?: string;
+  behind?: Alternate;
+};
 
 function redirectedRecently() {
   const timestamp = Number(sessionStorage.getItem(redirectKey));
@@ -36,7 +42,7 @@ export function canAutomaticallyVerify() {
 
 export function startVerification(
   automatic: boolean,
-  text?: Search | PendingDraft,
+  text?: Search | PendingDraft | null,
 ) {
   try {
     if (automatic && redirectedRecently()) return "blocked";
@@ -73,20 +79,17 @@ export function startVerification(
  * waits for the check keeps its ID and its time.
  */
 export function updateVerificationText(
-  typed: PendingDraft,
-  followUp: (query: string) => string | undefined,
+  typed: PendingDraft | null,
+  followUp: (question: Question) => Question | undefined,
 ) {
   try {
     const stored = sessionStorage.getItem(textKey);
-    const pending = stored
-      ? (JSON.parse(stored) as PendingQuery | PendingDraft)
+    const pending = JSON.parse(stored ?? "{}") as Partial<PendingQuery>;
+    const { query, agent } = pending;
+    const text = query
+      ? { ...pending, followUp: followUp({ text: query, agent }) }
       : typed;
-    const text =
-      "query" in pending
-        ? { ...pending, followUp: followUp(pending.query) }
-        : typed;
-    if ("query" in text || text.draft)
-      sessionStorage.setItem(textKey, JSON.stringify(text));
+    if (text) sessionStorage.setItem(textKey, JSON.stringify(text));
     else sessionStorage.removeItem(textKey);
   } catch {
     // Storage may be disabled. What was saved before stays.
@@ -101,6 +104,17 @@ export function clearVerificationText() {
   }
 }
 
+function savedQuestion(value?: Partial<Alternate>): Question | undefined {
+  if (typeof value?.text !== "string") return undefined;
+  return { text: value.text, agent: value.agent };
+}
+
+/** Without its original, a previous question counts as unsent text. */
+function savedAlternate(value?: Partial<Alternate>): Alternate | undefined {
+  const question = savedQuestion(value);
+  return question && { ...question, isDraft: value?.isDraft === true };
+}
+
 export function takeVerificationText(): PendingQuery | PendingDraft | null {
   if (location.pathname !== "/") return null;
   try {
@@ -112,7 +126,11 @@ export function takeVerificationText(): PendingQuery | PendingDraft | null {
         PendingQuery & PendingDraft & { consentVersion: string }
       > = JSON.parse(stored);
       if (typeof pending?.draft === "string")
-        return { draft: pending.draft, agent: pending.agent };
+        return {
+          draft: pending.draft,
+          agent: pending.agent,
+          behind: savedAlternate(pending.behind),
+        };
       if (
         typeof pending?.query === "string" &&
         typeof pending.id === "string" &&
@@ -125,8 +143,7 @@ export function takeVerificationText(): PendingQuery | PendingDraft | null {
             pending.capture === true &&
             pending.consentVersion === consentVersion,
           agent: pending.agent,
-          followUp:
-            typeof pending.followUp === "string" ? pending.followUp : undefined,
+          followUp: savedQuestion(pending.followUp),
           id: pending.id,
           leftAt: pending.leftAt,
         };

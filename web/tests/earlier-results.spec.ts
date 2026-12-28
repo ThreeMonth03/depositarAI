@@ -1,5 +1,4 @@
-import type { Page } from "@playwright/test";
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 
 import {
   activeAlert,
@@ -701,7 +700,9 @@ for (const outcome of ["expired", "empty", "abandon", "deadline", "identity"]) {
       await expect(activeAlert(page)).toContainText("no longer kept");
     } else await expect(retry(page)).toBeVisible();
     if (outcome === "abandon")
-      await page.getByRole("button", { name: "Start a new search" }).click();
+      await page
+        .getByRole("button", { name: "Start a new search", exact: true })
+        .click();
     if (outcome === "deadline") await page.clock.fastForward(10_800_000);
     if (outcome === "identity") {
       await serveAccess(page, anonymousAccess);
@@ -973,7 +974,9 @@ for (const reason of ["stop", "restore"] as const)
         await advance(page).fill("Fresh search");
         await stop.press("Enter");
         await expect(retry(page)).toBeVisible();
-        await page.getByRole("button", { name: "Start a new search" }).click();
+        await page
+          .getByRole("button", { name: "Start a new search", exact: true })
+          .click();
         await expect(advance(page)).toHaveValue("Fresh search");
       } else {
         await page.evaluate(() => {

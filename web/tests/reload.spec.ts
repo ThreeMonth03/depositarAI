@@ -870,7 +870,10 @@ test("a new search keeps the question that another tab held up", async ({
   await sendQuestion(page, "Rain");
   await expect(page.locator(".results")).toHaveCount(1);
   await sendQuestion(page, question);
-  const restart = page.getByRole("button", { name: "Start a new search" });
+  const restart = page.getByRole("button", {
+    name: "Start a new search",
+    exact: true,
+  });
   await expect(restart).toBeEnabled();
   await expect(advance(page)).toHaveValue(question);
   await restart.click();

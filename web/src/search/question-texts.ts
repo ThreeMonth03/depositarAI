@@ -85,31 +85,48 @@ export function queryTooLong(text: string): boolean {
   return questionStatus(text) === "tooLong";
 }
 
-type Text = { text: string; agent?: string };
+/** A text, and whom it goes to. */
+export type Question = { text: string; agent?: string };
 /** The text behind the switch. One of the two texts there and in the box is a
  * draft, the other a previous question. `original` is the question unedited.
  */
-export type Alternate = Text & { isDraft: boolean; original?: string };
+export type Alternate = Question & { isDraft: boolean; original?: Question };
 
-export function previousQuestion({ text, agent }: Text): Alternate {
-  return { text, agent, isDraft: false, original: text };
+export function previousQuestion({ text, agent }: Question): Alternate {
+  return { text, agent, isDraft: false, original: { text, agent } };
+}
+
+/** Return the agent that stays chosen after this message. */
+export function agentOf(agent?: string) {
+  return agent === "search" ? undefined : agent;
+}
+
+export function isSameQuestion(one: Question, other: Question) {
+  return (
+    one.text.trim() === other.text.trim() &&
+    agentOf(one.agent) === agentOf(other.agent)
+  );
+}
+
+function isUnsent({ isDraft, original, ...question }: Alternate) {
+  return isDraft || !original || !isSameQuestion(question, original);
 }
 
 /** A new submission replaces the previous question. Only the newest
  * unsent text can survive it, even when the visitor has switched boxes.
  */
 export function questionTexts(
-  box: Text,
+  box: Question,
   alternate: Alternate | null,
-  sent: Text,
+  sent: Question,
   submitting = false,
 ) {
-  const typed =
-    box.text && box.text.trim() !== sent.text.trim() ? box : undefined;
-  // A previous question that somebody edited is unsent text too.
-  const isUnsent =
-    alternate && (alternate.isDraft || alternate.text !== alternate.original);
-  const draft = typed ?? (isUnsent ? alternate : undefined);
+  const typed = box.text && !isSameQuestion(box, sent) ? box : undefined;
+  const behind =
+    alternate && isUnsent(alternate) && !isSameQuestion(alternate, sent)
+      ? { text: alternate.text, agent: alternate.agent }
+      : undefined;
+  const draft = typed ?? behind;
   if (submitting) return { box: draft, alternate: null };
   if (!draft) return { box: sent, alternate: null };
   return { box: draft, alternate: previousQuestion(sent) };

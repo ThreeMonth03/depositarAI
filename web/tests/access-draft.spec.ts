@@ -136,7 +136,7 @@ for (const [name, before, sent, typed] of [
     const last = await page.evaluate(() => localStorage.getItem("test.saved"));
     expect(JSON.parse(last ?? "")).toEqual({
       ...JSON.parse(saved ?? ""),
-      followUp: typed,
+      followUp: { text: typed },
     });
   });
 
