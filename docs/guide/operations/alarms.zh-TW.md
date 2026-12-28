@@ -73,7 +73,7 @@ sudo journalctl --no-pager -n 3 _SYSTEMD_USER_UNIT="depositarai-heartbeat@$check
 
 #### 查明顯示維護頁的原因
 
-查明原因前，請保留維護頁。請先查看 [`site`](../operations.zh-TW.md) 的 `Public entry`。如果是 `closed`，代表有人執行過 `entry close`。請先問明原因，再[重新開放入口](#close-or-limit-the-entry)。其他情形的維護頁來自前置機器上的檔案，請比對這個檔案的時間、`site` 顯示的發行時間，以及主機上次啟動的時間：
+查明原因前，請保留維護頁。請先查看 [`site`](../operations.zh-TW.md) 的 `Public entry`。如果是 `closed`，代表入口的開關已關閉，通常是因為有人執行過 `entry close`。請先查明原因，再[重新開放入口](#close-or-limit-the-entry)。其他情形的維護頁來自前置機器上的檔案，請比對這個檔案的時間、`site` 顯示的發行時間，以及主機上次啟動的時間：
 
 ```sh
 ls -l "$EDGE_TLS_VM_DIR/maintenance"    # 在前置機器上：由誰、在何時顯示維護頁
@@ -410,7 +410,7 @@ as_refresh systemctl --user enable --now depositarai-k3s-visibility.timer
 python3 scripts/depositarai.py entry close
 ```
 
-**重新開放入口，** 並恢復關閉之前的額度：
+**重新開放入口，** 並恢復關閉之前的額度。如果開關沒有記下額度，就使用一般的額度：
 
 ```sh
 python3 scripts/depositarai.py entry open
@@ -487,4 +487,4 @@ AI 摘要使用另一個請求 `POST /api/overview`。它的 `overview` 紀錄�
 
 [完成設定](alarms-by-e-mail.zh-TW.md)之前，告警只會顯示在 Grafana 中。該頁也說明如何傳送測試告警，以及如何更換 ping key。
 
-<!-- English: a82deb4f613f -->
+<!-- English: 5093074ca096 -->

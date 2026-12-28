@@ -91,8 +91,8 @@ A certificate code can end in a role such as `vm_client`. Use it to find the fil
 #### Why is the maintenance page on?
 
 Leave it on until you know. Look at `Public entry` in [`site`](../operations.md) first. If it is
-`closed`, somebody has typed `entry close`. Ask why, and then [open it
-again](#close-or-limit-the-entry). Otherwise, a file on the machine in front shows the page. Compare
+`closed`, the switch of the entry is off, usually after `entry close`. Find out why, and then [open
+it again](#close-or-limit-the-entry). Otherwise, a file on the machine in front shows the page. Compare
 its time with the release time from `site` and with the last restart:
 
 ```sh
@@ -531,7 +531,7 @@ entry has read it, and prints the new state, such as `Entry closed.` Nothing res
 python3 scripts/depositarai.py entry close
 ```
 
-**Open it again,** with the quotas from before:
+**Open it again,** with the quotas from before, or the normal ones if the switch has none:
 
 ```sh
 python3 scripts/depositarai.py entry open

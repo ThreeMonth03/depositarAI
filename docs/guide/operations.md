@@ -112,7 +112,7 @@ At these times, leave the site alone:
 
 | UTC | Taiwan | What you must not do |
 | --- | --- | --- |
-| 17:45–19:25 | 1:45–3:25 | Start a release or an update of k3s. You may have to go back, and then this night has no refresh. |
+| 17:45–19:25 | 1:45–3:25 | Release a new version or update k3s. You may have to go back, and then this night has no refresh. [Going back](#go-back) itself is allowed. |
 | 19:25–20:48 | 3:25–4:48 | Release, repair or test anything |
 
 **If visitors see something wrong from 19:25 to 20:48 UTC,** show the maintenance page and wait
@@ -153,8 +153,8 @@ OBS_NAMESPACE=   # where the monitoring runs, as in: helm list --all-namespaces
 OBS_RELEASE=     # its name in the same list
 ```
 
-If you have agreed on another file for `SITE_LEASE`, write that one, because with two files two people
-could each have a lease. This makes the file, and does nothing if there is one:
+Ask the others which file you all use for `SITE_LEASE`, and note it where everybody finds it. With
+two files, two people could each have a lease. This makes the file, and does nothing if there is one:
 `[ -e "$SITE_LEASE" ] || sudo install -m 0644 /dev/null "$SITE_LEASE"`. Type `REFRESH_ROOT` yourself.
 Don't copy it from the settings of the refresh, because your shell would run what is in that file.
 
@@ -200,10 +200,10 @@ sudo install -m 600 -o "$(id -un)" /etc/rancher/k3s/k3s.yaml ~/.kube/depositarai
   it, because no refresh can start while it works.
 - **No maintenance page without a machine in front.** Where a page says that you show it, tell the
   people who use the site, and press Ctrl+C where `kubectl port-forward` [opens the way to
-  it](operations/install.md#open-a-way-to-the-site). `pgrep -af port-forward` prints nothing when all
-  of them have ended. If a colleague has left one running, `kill` with the number in front of it ends
-  it. Where it says that you take the page off, start this command again. Leave out the check of the
-  machine in front. The site lease and all other steps stay the same.
+  it](operations/install.md#open-a-way-to-the-site). Then `pgrep -af port-forward` must show none
+  with your namespace. If a colleague has left one running, `kill` with the number in front of it
+  ends it. Where it says that you take the page off, start this command again. Leave out the check of
+  the machine in front. The site lease and all other steps stay the same.
 - **The refresh runs from `~/depositarAI`,** with your own account. It does nothing if this code
   isn't the version of the site. So finish an [update](operations/update-the-site.md#get-a-new-version)
   on the day that you begin it. If `install` stops, start it again, or the next night has no refresh.
@@ -284,10 +284,11 @@ the newest `main`.
 
 ## A dataset must disappear now
 
-[Take it out of the search](operations/withdraw-a-dataset.md) with one command and its name. It is
-gone about a minute later. If the hourly check is running, you have to wait for up to 21 minutes,
-and during the nightly refresh until 20:48 UTC, which is 4:48 in Taiwan. If it can't stay visible
-that long, [show the maintenance page](operations/release.md#show-the-maintenance-page) meanwhile.
+[Take it out of the search](operations/withdraw-a-dataset.md) with one command and its name. About a
+minute later, no search shows it any more. If the hourly check is running, you have to wait for up to
+21 minutes, and during the nightly refresh until 20:48 UTC, which is 4:48 in Taiwan. If it can't stay
+visible that long, [show the maintenance page](operations/release.md#show-the-maintenance-page)
+meanwhile.
 
 If the publisher deletes a dataset or makes it private, the hourly check takes it out by itself. But
 the check skips an hour when another program has its lock, and it can fail. So if it matters, search

@@ -183,15 +183,15 @@ corrected version, [check the serving catalog](recovery.md#see-what-is-running),
 the new version](#get-a-new-version) with your usual settings. That turns the timers on again.
 
 <a id="no-copy-of-the-settings"></a>**If you have no copy of the settings,** Helm still knows the
-last versions. This prints one line for each:
+last versions. This prints the number, state, time and commit of each:
 
 ```sh
 helm history "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" --output json |
   jq -r '.[] | "\(.revision) \(.status) \(.updated)"' |
-  while read -r revision state; do
+  while read -r revision state updated; do
     commit=$(helm get values "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" \
       --revision "$revision" --output json </dev/null | jq -r .sourceRevision)
-    echo "$revision $state $commit"
+    echo "$revision $state $updated $commit"
   done
 ```
 

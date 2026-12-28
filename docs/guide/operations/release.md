@@ -10,7 +10,9 @@ back](update-the-site.md#go-back-to-the-version-before) with the same command.
 
 ## The steps
 
-Do them in the order of this page, from [Prepare](#prepare) to [Finish](#finish).
+Do them in the order of this page, from [Prepare](#prepare) to [Finish](#finish). Without a nightly
+refresh, use [the script](#without-a-refresh) in place of `make release`, and leave out the commands
+with `as_refresh`.
 
 **When to start.** [What runs when](../operations.md#what-runs-when) has the times in which you must
 not start. Before the nightly refresh, there must be enough time left to go back. Only [a way
@@ -77,8 +79,9 @@ Open the public address. The page should show the estimated end in UTC, ten minu
 in this example. Change the estimate to fit your release. If you can't estimate it, write
 `unknown` instead. The page shows a time only while it is still in the future.
 
-If you can't reach that machine, [close the entry](alarms.md#close-or-limit-the-entry) instead,
-and open it again when you take the page off.
+If you can't reach that machine, [close the entry](alarms.md#close-or-limit-the-entry) or stop the
+[tunnel](tunnel.md) instead. Open the public address to see that nobody gets in, and undo this when
+you take the page off.
 
 #### If somebody else has the lease
 
@@ -140,7 +143,10 @@ as_refresh python3 -B -m depositarai.operations.deployment.release.run --refresh
 ```
 
 If something doesn't fit, it stops, and one or both timers stay off. Repair the cause and run it
-again. Check the commit with [`site`](../operations.md).
+again. If a service `is not installed`, add
+`/var/lib/depositarai-release/tools/bin/python3 "$REFRESH_CONFIG"` to the command, and it makes both
+services anew. Then turn on the timer of the hourly check too, with the last command of [Go
+back](#go-back). Check the commit with [`site`](../operations.md).
 
 A release doesn't change the [machine in front](machine-in-front.md). [Make its settings
 again](machine-in-front.md#change-the-settings-of-the-machine-in-front), and look at what is different.
@@ -241,8 +247,8 @@ once.
    This needs no lease.
 2. On the host, open `tmux`, go to your own checkout, and set the [names in the
     commands](../operations.md#names-in-the-commands). [Take the site
-    lease](#show-the-maintenance-page). Stop both timers, because an older version could bring back a
-    catalog that you have rejected:
+    lease](#show-the-maintenance-page). If the site has a refresh, stop both timers, because an older
+    version could bring back a catalog that you have rejected:
 
     ```sh
     as_refresh systemctl --user disable --now depositarai-k3s-{refresh,visibility}.timer
@@ -259,10 +265,10 @@ once.
     git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
     helm history "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" --output json |
       jq -r '.[] | "\(.revision) \(.status) \(.updated)"' |
-      while read -r revision state; do
+      while read -r revision state updated; do
         commit=$(helm get values "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" \
           --revision "$revision" --output json </dev/null | jq -r .sourceRevision)
-        echo "$revision $state $commit"
+        echo "$revision $state $updated $commit"
       done
     ```
 
@@ -273,8 +279,10 @@ once.
     GOOD_COMMIT=    # the commit at the end of that line
     ```
 
-    Two lines with the same commit differ only in the settings. If the site was still good with the
-    earlier one, stop here and [change the setting back](#change-a-setting).
+    Two lines with the same commit differ in a setting, or only in `refresh.slot`, the catalog. If the
+    site was still good with the earlier one, compare what `helm get values "$HELM_RELEASE" --namespace
+    "$SITE_NAMESPACE" --revision` shows for both numbers. If a setting is different, stop here and
+    [change it back](#change-a-setting).
 
 4. **Choose the catalog.** Each catalog has a recipe, the number of the program that built it. An
     older version may not understand a catalog with a higher number. This prints the recipe of both
@@ -284,14 +292,14 @@ once.
     git grep '^RECIPE_VERSION' "${GOOD_COMMIT:?}" "$COMMIT" -- src/depositarai/catalog/build/identity.py
     ```
 
-    - The numbers are the same, or no refresh has ended since the release: keep the serving catalog.
-      [`site`](../operations.md) shows its day.
-    - The numbers differ, and a refresh has ended since: [restore the previous
+    - The numbers are the same, or no night since the release has ended with `refreshed`: keep the
+      serving catalog. [`site`](../operations.md) shows its day.
+    - The numbers differ, and a night has ended with `refreshed` since: [restore the previous
       catalog](recovery.md#restore-the-previous-catalog) now, while the new program still runs. Go on
       only after `restored` or `already_restored`. If that copy is gone, stop. Use a version that can
       read the serving catalog, or [rebuild](recovery.md#rebuild-from-empty-storage).
-    - The catalog is wrong too: after a refresh, restore it in the same way. Before the first
-      refresh, go back with it, and refresh it with the corrected version.
+    - The catalog is wrong too: after such a night, restore the previous one in the same way. Before
+      it, go back with the wrong one, and refresh it with the corrected version.
 
 5. Take this commit instead of the newest `main`:
 
@@ -512,11 +520,14 @@ doesn't need them.
 - The release checks no signature for `images.frontMachineListener`, because it comes from your values.
   Check this digest yourself when you set it.
 
+<a id="without-a-refresh"></a>
+
 **On a host without a refresh,** the refresh root is empty, and the release runs as you. Set
 `K3S_IMAGE_STORE`, and a `KUBECONFIG` that can read nodes and Secrets, list all Pods, and create and
 delete Pods in the namespace of the site. `make` drops an empty argument, so run the script itself.
-[`install`](install.md) does all of this for you. `SITE_VALUES` is a file with the settings that you
-change:
+To [see what would change](#see-what-would-change), write `--pull-only` in front of
+`"$HELM_RELEASE"`. [`install`](install.md) does all of this for you. `SITE_VALUES` is a file with the
+settings that you change:
 
 ```sh
 RELEASE_TOOLS=    # the absolute path of a directory for the tools

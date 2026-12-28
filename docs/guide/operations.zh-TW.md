@@ -93,7 +93,7 @@ sudo journalctl --since "3 days ago" _SYSTEMD_USER_UNIT=$unit + USER_UNIT=$unit
 
 | 臺灣時間 | UTC | 不可進行的工作 |
 | --- | --- | --- |
-| 1:45–3:25 | 17:45–19:25 | 開始發行或更新 k3s。發行之後可能需要退回舊版，如此一來，當晚就不會執行每晚更新。 |
+| 1:45–3:25 | 17:45–19:25 | 發行新版或更新 k3s。之後可能需要退回舊版，如此一來，當晚就不會執行每晚更新。[退回舊版](#go-back)本身則不受此限。 |
 | 3:25–4:48 | 19:25–20:48 | 發行、修復或測試。 |
 
 **如果訪客在臺灣時間 3:25 到 4:48 之間看到有誤的內容，** 請顯示維護頁，並等到每晚更新結束。其他時間則可以立即[退回舊版](#go-back)或進行修復。兩者都會先停用每晚更新的排程，因此進行期間不會開始每晚更新。
@@ -128,7 +128,7 @@ OBS_NAMESPACE=   # 監控所在的命名空間，查詢指令為 helm list --all
 OBS_RELEASE=     # 監控的發行名稱，使用相同的指令查詢
 ```
 
-如果你們的站台鎖是另一個檔案，請將 `SITE_LEASE` 改為該檔案。使用不同的檔案時，兩個人可能同時取得站台鎖。下列指令會建立這個檔案，如果檔案已經存在則不做任何事：`[ -e "$SITE_LEASE" ] || sudo install -m 0644 /dev/null "$SITE_LEASE"`。`REFRESH_ROOT` 須自行輸入，不要從每晚更新的設定檔複製，否則 shell 會執行該檔案中的內容。
+請先向其他維運人員確認 `SITE_LEASE` 使用哪一個檔案，並記在大家都找得到的地方。使用不同的檔案時，兩個人可能同時取得站台鎖。下列指令會建立這個檔案，如果檔案已經存在則不做任何事：`[ -e "$SITE_LEASE" ] || sudo install -m 0644 /dev/null "$SITE_LEASE"`。`REFRESH_ROOT` 須自行輸入，不要從每晚更新的設定檔複製，否則 shell 會執行該檔案中的內容。
 
 第二段指令不需要修改。`COMMIT` 是網站目前執行的版本。`as_refresh` 會以執行每晚更新的帳號，在這個版本的資料夾中執行指令：
 
@@ -165,7 +165,7 @@ sudo install -m 600 -o "$(id -un)" /etc/rancher/k3s/k3s.yaml ~/.kube/depositarai
 以 [`install`](operations/install.md)（英文）安裝的網站，請使用[安裝頁的指令](operations/install.md#set-the-names)（英文）設定名稱。這類網站有三項差異：
 
 - **以 `install` 取代 `make release`。** 文件中寫 `make release` 的地方，請改為[執行 `install`](operations/install.md#start-the-installation)（英文）。執行期間不會開始每晚更新，因此不必先停用排程。
-- **沒有前置機器，就沒有維護頁。** 文件要求顯示維護頁時，請改為通知使用網站的人，並在執行 `kubectl port-forward` [連線到網站](operations/install.md#open-a-way-to-the-site)（英文）的視窗按 Ctrl+C。全部結束之後，`pgrep -af port-forward` 不會顯示任何內容。如果是同事留下的連線，請以 `kill` 加上該行開頭的數字結束它。文件要求關閉維護頁時，再重新執行該指令。前置機器的檢查可以略過。站台鎖和其他步驟都不變。
+- **沒有前置機器，就沒有維護頁。** 文件要求顯示維護頁時，請改為通知使用網站的人，並在執行 `kubectl port-forward` [連線到網站](operations/install.md#open-a-way-to-the-site)（英文）的視窗按 Ctrl+C。接著執行 `pgrep -af port-forward`，結果中不能再有你的命名空間。如果是同事留下的連線，請以 `kill` 加上該行開頭的數字結束它。文件要求關閉維護頁時，再重新執行該指令。前置機器的檢查可以略過。站台鎖和其他步驟都不變。
 - **每晚更新以你自己的帳號，在 `~/depositarAI` 中執行。** 這裡的程式碼必須與網站的版本相同，否則當晚不會執行每晚更新。因此[更新網站](operations/update-the-site.md#get-a-new-version)（英文）時，請在開始的當天完成。如果 `install` 中途停止，請再執行一次，否則當晚也不會執行。
 
 ## 發行新版
@@ -328,4 +328,4 @@ Grafana 的告警信在結尾的 **Last Ping Body** 下方，另有一行文字�
 4. **[修改](operations/release.md#change-a-setting) `operator.email`。** 只有在原本填寫對方的信箱時才需要。
 5. **確認你能獨自操作。** 執行 `site`，再取得並歸還站台鎖。隔天早上[查看四項檢查](operations/alarms.zh-TW.md#read-both-checks)。
 
-<!-- English: da5b331ba871 -->
+<!-- English: 78ddbca5baca -->

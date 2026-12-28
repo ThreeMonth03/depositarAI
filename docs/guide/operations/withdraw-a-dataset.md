@@ -14,14 +14,16 @@ refresh](nightly-refresh.md) is off, and it needs neither the site lease nor the
     ```
 
 3. It must print `"status": "withdrawn"` with the name and the ID. Write down both and your reason.
-   After a minute, [ask the site](messages.md#a-dataset-doesnt-appear) for this dataset. **It is
-   gone if** the answer says `Withdrawn`. With `failed`, [find the cause](#if-it-cant-be-taken-out).
+   After a minute, [ask the site](messages.md#a-dataset-doesnt-appear) for this dataset. **It is out
+   of the search if** the answer says `Withdrawn`. Before you tell anybody that it is gone, look at
+   [where it still is](#where-it-still-is). With `failed`, [find the cause](#if-it-cant-be-taken-out).
 
 With `skipped`, another program has the lock of the refresh, so try again when it has ended. The
 hourly check needs up to 21 minutes, and the nightly refresh ends by 20:48 UTC. If you hold this lock
 yourself for a repair, let go of it. If the dataset can't stay visible that long, [show the
 maintenance page](release.md#show-the-maintenance-page) meanwhile, and open the public address to see
-that it is on. `entry close` can need the same lock.
+that it is on. Don't use `entry close` here, because it needs the same lock. Without a machine in
+front, [close the way in](../operations.md#on-a-site-from-install).
 
 The dataset stays out until you bring it back, with `remove --dataset-id` and its ID in place of
 `add --dataset-name` and its name. That doesn't ask the source, so look there first.
