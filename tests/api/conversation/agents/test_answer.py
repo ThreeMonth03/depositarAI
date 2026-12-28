@@ -786,10 +786,23 @@ def test_the_agent_keeps_its_share_even_on_a_long_turn(monkeypatch):
 
 
 def test_after_a_long_wait_the_agent_leaves_time_for_the_search(monkeypatch):
-    short = agents.SEARCH_S + 0.05
-    monkeypatch.setattr(context, "TURN_DEADLINE_S", short)
+    limits = []
+
+    def timeout(seconds):
+        assert seconds <= 20
+        limits.append(asyncio.timeout(seconds))
+        return limits[-1]
+
+    def hang(_request):
+        # The agent was asked, so its time can end now.
+        limits[-1].reschedule(asyncio.get_running_loop().time() + 0.05)
+        return {"uses": [{"tool": "hanging", "input": {}}]}
+
+    monkeypatch.setattr(context, "TURN_DEADLINE_S", agents.SEARCH_S + 20)
+    clock = Mock(timeout=timeout, CancelledError=asyncio.CancelledError)
+    monkeypatch.setattr(agents, "asyncio", clock)
     monkeypatch.setattr(Hanging, "seconds", 30)
-    site = Site({"uses": [{"tool": "hanging", "input": {}}]})
+    site = Site(hang)
     try:
         reply = site.ask()
     finally:
