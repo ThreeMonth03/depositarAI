@@ -250,7 +250,7 @@ def test_a_later_use_can_read_a_result_and_spend_the_last_slot():
         assert uses["maxItems"] == limit
         assert len(uses["items"]["anyOf"]) == 4
         assert answer["required"] == ["answer"]
-        assert f"You have {limit} uses left" in request["prompt"]
+        assert request["payload"]["uses_left"] == limit
     assert last["schema"]["required"] == ["answer"]
     assert '"uses"' not in last["prompt"]
 
