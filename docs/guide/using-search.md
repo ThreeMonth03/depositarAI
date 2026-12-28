@@ -84,7 +84,7 @@ name any terms either, ask the publisher before you use the data.
 
 ## See how complete a description is
 
-**Description check** beside a result opens a page about its description. The page shows ten entries
+**Description check** in a result opens a page about its description. The page shows ten entries
 with what the publisher wrote, and says which missing one to add first. A program counts the points
 by fixed rules, without an AI model:
 
@@ -109,6 +109,8 @@ own:
   open, because nobody can tell under which licence.
 - **File format:** The page names the same formats as the result. A reading that confirms the
   publisher's format earns a full point. If only the file gives the format, it earns half a point.
+  When a publisher leaves the format out, depositar may fill it in from the address of the file.
+  That earns a full point too, because the catalog doesn't record who filled it in.
 
 The page suggests the licence first, then the description and the file format, because people need
 these three before all others.

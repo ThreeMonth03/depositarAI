@@ -110,9 +110,9 @@ def test_a_complete_description(site):
     assert "<strong>10</strong> / 10" in html
     assert "最後更新 2026-03-04" in html
     assert canonical_dataset_url("example-bay-water") in Reading(html).links
-    assert "評分規則第 1 版" in html
+    assert "評分規則第 1 版" in html.replace("\u00a0", " ")
     assert "結構化資料" in html
-    assert "發布者寫了 10 項。" in html.replace("\u00a0", " ")
+    assert "已填 10 項。" in html.replace("\u00a0", " ")
     assert "先補" not in html
     found = entries(html)
     assert list(found) == [
@@ -137,7 +137,7 @@ def test_gaps_name_what_to_add_first(site):
     html = site.get(f"/dataset/{GAPS}?lang=en").text
     assert '<html lang="en">' in html
     assert "<strong>2.5</strong> / 10" in html
-    counts = "1 from the publisher, 3 found by this site, 6 missing."
+    counts = "1 given, 3 found by this site, 6 missing."
     assert counts in html.replace("\u00a0", " ")
     assert "Add “Licence” first" in html
     assert "With it, the score is at least 3.5." in html
@@ -193,7 +193,7 @@ def test_texts_of_the_catalog_are_escaped_and_cut(site):
     assert "<li>observer</li>" in html
     assert "<li>remarks</li>" not in html
     assert "3 columns, the same" not in html
-    assert "Rules, version 1" in html
+    assert "Rules, version 1" in html.replace("\u00a0", " ")
     assert html.count("<li>…</li>") == 1
 
 
@@ -532,7 +532,7 @@ def test_the_gateway_may_send_the_language(site, tmp_path):
         path = f"{NATIVE_PUBLIC_PREFIX}/dataset/{COMPLETE}?lang=zh-TW"
         reply = client.get(path, headers=headers)
         assert reply.status_code == 200
-        assert "說明完整度" in reply.text
+        assert "完整度說明" in reply.text
         # The address of the visitor, without the prefix of the gateway.
         assert f"/dataset/{COMPLETE}?lang=en" in Reading(reply.text).links
         duplicate = [*headers.items(), ("Host", headers["Host"])]

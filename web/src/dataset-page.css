@@ -74,7 +74,7 @@ section {
 .note,
 .points,
 .rest,
-.edition,
+.basis,
 .group,
 .read .value,
 .missing .value,
@@ -128,6 +128,14 @@ h2 + p {
   font-size: 4.5rem;
   font-weight: 600;
   letter-spacing: -0.03em;
+}
+
+/* Who gives the score, below all of it. */
+.basis {
+  grid-column: 1 / -1;
+  padding-block-start: var(--space-4);
+  border-block-start: 1px solid var(--line);
+  font-size: var(--text-sm);
 }
 
 .strip {
@@ -193,13 +201,8 @@ h2 + p {
 }
 
 .file,
-.rest,
-.edition {
+.rest {
   margin-block-start: var(--space-4);
-}
-
-.edition {
-  margin-block-start: var(--space-10);
 }
 
 .warning {

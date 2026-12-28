@@ -55,7 +55,7 @@ class CatalogReport(ReportFixture):
     def test_the_page_and_the_report_agree(self):
         self.catalog(*RECORDS, files=FILES)
         states = {
-            "stated": "From the publisher",
+            "stated": "Given",
             "read": "Found by the site",
             "missing": "Missing",
         }
@@ -91,7 +91,7 @@ class CatalogReport(ReportFixture):
                 )
         output = self.report()
         self.assertIn(f"3 datasets · {total / 3:.1f} of 10 points", output)
-        self.assertIn("From the publisher", output)
+        self.assertIn("Given", output)
         self.assertIn("Period 2 1 0 0", " ".join(output.split()))
         self.assertNotIn("範例", output)
 
