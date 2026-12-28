@@ -35,7 +35,11 @@ TEXT_TRIGGERS = {
     "queue-full": None,
     "planner-busy": BackendBusy("synthetic planner busy"),
     "unreadable": {"error": "planner_incomplete"},
-    "invalid": {"kind": "new_search", "topic": ["invalid"]},
+    "invalid": {
+        "kind": "new_search",
+        "topic": ["invalid"],
+        "outside_schema": True,
+    },
     "timeout": BackendTimeout("synthetic planner timeout"),
     "failure": BackendFailure("synthetic planner failure"),
 }

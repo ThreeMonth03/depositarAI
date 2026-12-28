@@ -308,7 +308,7 @@
         "schema": "period",
         "keep": ["topic", "formats"], "change": ["time"],
         "prompt_sha256":
-          "7dc295ca669d26d5c56b3a4215cf7c65f004742b07dba6bc6fbbf47313026e01",
+          "3da72853b6a259b747bc1643cd09067eaae39229f56fa203cc771422405e5f63",
         "reply": {
           "topic": null,
           "kind": "refine",
@@ -338,7 +338,7 @@
         "schema": "place",
         "keep": ["place"], "change": ["topic"],
         "prompt_sha256":
-          "7dc295ca669d26d5c56b3a4215cf7c65f004742b07dba6bc6fbbf47313026e01",
+          "3da72853b6a259b747bc1643cd09067eaae39229f56fa203cc771422405e5f63",
         "reply": {
           "topic": "台中港",
           "kind": "new_search",
@@ -376,7 +376,7 @@
         "schema": "two_formats",
         "keep": ["topic"], "change": ["formats"],
         "prompt_sha256":
-          "7dc295ca669d26d5c56b3a4215cf7c65f004742b07dba6bc6fbbf47313026e01",
+          "3da72853b6a259b747bc1643cd09067eaae39229f56fa203cc771422405e5f63",
         "reply": {
           "topic": null,
           "kind": "refine",
@@ -414,11 +414,10 @@
         "schema": "shown_record",
         "keep": ["topic", "time", "formats"],
         "prompt_sha256":
-          "7dc295ca669d26d5c56b3a4215cf7c65f004742b07dba6bc6fbbf47313026e01",
+          "3da72853b6a259b747bc1643cd09067eaae39229f56fa203cc771422405e5f63",
         "reply": {
           "topic": null,
           "kind": "record_question",
-          "record": 2,
           "roles": {}
         }
       }
@@ -451,7 +450,7 @@
         "schema": "no_conditions",
         "keep": ["time", "formats"], "change": ["topic"],
         "prompt_sha256":
-          "7dc295ca669d26d5c56b3a4215cf7c65f004742b07dba6bc6fbbf47313026e01",
+          "3da72853b6a259b747bc1643cd09067eaae39229f56fa203cc771422405e5f63",
         "reply": {"topic": "石虎", "kind": "replace", "roles": {}}
       }
     ]
@@ -483,7 +482,7 @@
         "schema": "no_conditions",
         "same_search": true,
         "prompt_sha256":
-          "7dc295ca669d26d5c56b3a4215cf7c65f004742b07dba6bc6fbbf47313026e01",
+          "3da72853b6a259b747bc1643cd09067eaae39229f56fa203cc771422405e5f63",
         "reply": {"topic": null, "kind": "refine", "roles": {}}
       },
       {
@@ -500,7 +499,7 @@
         "schema": "no_conditions",
         "keep": ["topic", "time", "formats"],
         "prompt_sha256":
-          "ae61e410ddd1436486ddb079893df77b2e1f148c0d59132d69173373a6f2bb9d",
+          "28b261c8aa5292479b493e17060b4aaa62444d1d3974e22b1307c492d336a6bd",
         "reply": {"topic": null, "kind": "refine", "roles": {}}
       }
     ]
@@ -543,7 +542,7 @@
         "schema": "shown_period_format",
         "same_search": true,
         "prompt_sha256":
-          "7dc295ca669d26d5c56b3a4215cf7c65f004742b07dba6bc6fbbf47313026e01",
+          "3da72853b6a259b747bc1643cd09067eaae39229f56fa203cc771422405e5f63",
         "reply": {
           "topic": "冬天",
           "kind": "refine",
@@ -576,7 +575,7 @@
         "schema": "period_format",
         "change": ["topic", "time", "formats"],
         "prompt_sha256":
-          "58ade076eeab0ed38764100f9f3b1371db22b3b76a0c50d60e853d9043c1cd10",
+          "dc0cad237bf5b5dc39c736dbb2b1505e75079858fd49a6b877c6af7402cc6133",
         "reply": {
           "topic": "冬天",
           "kind": "refine",

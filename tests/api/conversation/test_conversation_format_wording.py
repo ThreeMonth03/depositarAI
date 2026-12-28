@@ -130,6 +130,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
                     **PLAN,
                     "topic": "木材密度",
                     "roles": {word: "include"},
+                    "outside_schema": True,
                 }
                 reply = self.send(query=query).json()
                 self.assertEqual("degraded", reply["status"], reply)

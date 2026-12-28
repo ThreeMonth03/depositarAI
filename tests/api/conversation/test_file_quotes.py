@@ -41,6 +41,8 @@ from tests.catalog.test_verify_projection import (
 from tests.support.answer_model import answering
 from tests.support.dataset_fixtures import ConversationFixture
 
+from .test_catalog_followups import about_dataset
+
 ROOT = Path(__file__).parents[3]
 PONDS, BATS, TRAILS, WELLS = (
     f"00000000-0000-4000-8000-{n:012d}" for n in (1, 2, 3, 4)
@@ -132,7 +134,7 @@ def ask(settings: Settings):
         datasets: Sequence[str] = (PONDS, BATS, TRAILS),
     ):
         backend.calls.clear()
-        backend.plan = {"kind": kind, "record": record}
+        backend.plan = about_dataset(query, record, kind)
         backend.catalog_answer["status"] = status
         backend.catalog_answer["citations"] = [
             {"resource": 1, "fields": list(cited)}
@@ -243,7 +245,7 @@ def search_projection(
 
 
 def public_file_reply(engine, backend, hit, term: str):
-    backend.plan = {"kind": "record_question", "record": 1}
+    backend.plan = {"kind": "record_question"}
     backend.catalog_answer["status"] = "needs_file_contents"
     backend.file_quotes = pick(term)
     request = TurnRequest(
@@ -1190,7 +1192,7 @@ def test_number_2_keeps_the_single_dataset_order(
     ask: Callable[..., TurnResponse],
 ):
     question = "How did they take samples in number 2?"
-    ask(question, NOTHING, record=1, datasets=[PONDS, WELLS])
+    ask(question, NOTHING, datasets=[PONDS, WELLS])
     offered = ask.backend.calls[-1][1]["passages"]
     assert [row["text"] for row in offered] == [
         q.text for q in shown(ask.settings, question, WELLS)[:12]

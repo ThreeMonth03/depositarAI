@@ -159,7 +159,7 @@ ODS as well, any year is fine
 用 ODS 代替 PDF，只要有機的
 {"topic":"有機的","kind":"refine","record":null,"roles":{"1":"only",
 "2":"remove"}}
-第二筆是誰做的
+八煙那筆是誰做的
 {"topic":null,"kind":"record_question","record":2,"roles":{}}
 And dams?
 {"topic":"dams","kind":"replace","record":null,"roles":{}}
@@ -426,14 +426,8 @@ def read_reply(
     :raises ValueError: when nothing of the reply may be used.
     """
     raw = strict_json(text.encode())
-    # A recorded reply can still carry the old, bounded record choice.
-    ranked = isinstance(raw, dict) and "record" not in raw
     schema = reply_schema(
-        state,
-        mentions,
-        shown,
-        allowed=reading.allowed,
-        query=query if ranked else "",
+        state, mentions, shown, allowed=reading.allowed, query=query
     )
     if not matches_schema(raw, schema):
         raise ValueError("the reply does not match the schema")

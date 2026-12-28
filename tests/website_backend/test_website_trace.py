@@ -2078,8 +2078,10 @@ class ConsentedWebsiteTests(unittest.TestCase):
                 session_redis_host="session-redis",
                 session_redis_password_file=Path("/unused-session-password"),
             )
+            upstream = EngineUpstream()
+            upstream.roles = {}
             client = ASGITestClient(
-                create_app(settings, EngineUpstream(), self.sessions)
+                create_app(settings, upstream, self.sessions)
             )
             self.addCleanup(client.close)
             _, default_headers = self.session(client, capture=False)

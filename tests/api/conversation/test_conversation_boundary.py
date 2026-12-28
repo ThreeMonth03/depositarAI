@@ -231,7 +231,10 @@ class ConversationBoundaryTests(unittest.TestCase):
             )
 
     def test_invalid_model_plan_never_applies_its_fields(self):
-        self.fixture.backend.plan["model_data"] = "PRIVATE"
+        self.fixture.backend.plan |= {
+            "model_data": "PRIVATE",
+            "outside_schema": True,
+        }
         with self.assertLogs("depositarai.api.conversation", level="WARNING"):
             response = self.fixture.turn()
         self.assertEqual(response.status_code, 200)

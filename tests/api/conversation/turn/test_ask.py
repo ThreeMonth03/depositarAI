@@ -183,6 +183,7 @@ def test_prompt_is_short_and_defines_every_value():
 def test_prompt_examples_match_what_the_code_sends_and_accepts(example):
     state, shown, message, reply = example
     mentions = read_mentions(message, CLOCK)
+    # The schema of the message itself must allow the reply.
     reading = Reading(catalog_kinds(state, list(shown)))
     read = read_reply(
         json.dumps(reply), message, state, mentions, shown, reading
@@ -662,7 +663,7 @@ def test_reads_a_reply_that_answers_every_number():
         "refine", None, {"1": "only", "2": "from"}, None
     )
     assert replied(
-        "第二筆有哪些欄位",
+        "水獺那筆有哪些欄位",
         kind="record_question",
         roles=[],
         topic=None,
@@ -1057,16 +1058,20 @@ def test_leftover_words_do_not_decide_the_kind(kind, topic, expected):
 
 
 @pytest.mark.parametrize(
-    ("query", "reading", "record"),
+    ("query", "reading", "choice"),
     [
-        ("臺南2021年的資料", Reading(), None),
-        ("第一筆有臺南2021年的橋梁資料嗎", Reading(), None),
-        ("臺南2021年的橋梁資料", Reading(open_question=True), None),
-        ("臺南2021年的橋梁資料", Reading(), 2),
+        ("臺南2021年的資料", Reading(), {"record": None}),
+        ("第一筆有臺南2021年的橋梁資料嗎", Reading(), {}),
+        (
+            "臺南2021年的橋梁資料",
+            Reading(open_question=True),
+            {"record": None},
+        ),
+        ("臺南2021年的橋梁資料", Reading(), {"record": 2}),
     ],
 )
 def test_a_place_and_year_alone_do_not_override_a_record_question(
-    query, reading, record
+    query, reading, choice
 ):
     reply = replied(
         query,
@@ -1074,8 +1079,8 @@ def test_a_place_and_year_alone_do_not_override_a_record_question(
         reading=reading,
         kind="record_question",
         topic=None,
-        record=record,
         roles=["include", "include"],
+        **choice,
     )
     assert reply.kind == "record_question"
 
@@ -1161,23 +1166,33 @@ def test_a_correction_may_name_a_part_of_the_subject_in_force():
     assert (reply.kind, reply.topic) == ("refine", "egrets")
 
 
+NO_RECORD = {"record": None}
+A_RECORD = ("record_question", None)
+
+
 @pytest.mark.parametrize(
-    ("query", "topic", "record", "state", "expected"),
+    ("query", "topic", "choice", "state", "expected"),
     [
         # The words of the message look for something.
-        ("有沒有巢位", "巢位", None, IBIS, ("refine", "朱鷺 巢位")),
-        ("有沒有巢位", "巢位", None, SearchState(), ("new_search", "巢位")),
+        ("有沒有巢位", "巢位", NO_RECORD, IBIS, ("refine", "朱鷺 巢位")),
+        (
+            "有沒有巢位",
+            "巢位",
+            NO_RECORD,
+            SearchState(),
+            ("new_search", "巢位"),
+        ),
         # A number, also one in the message, or no words of its own ask about
         # the datasets on the page.
-        ("巢位是第一筆的嗎", "巢位", 1, IBIS, ("record_question", None)),
-        ("第二筆有巢位嗎", "巢位", None, IBIS, ("record_question", None)),
-        ("這些有什麼不同", None, None, IBIS, ("record_question", None)),
+        ("水獺有巢位嗎", "巢位", {"record": 2}, IBIS, A_RECORD),
+        ("第二筆有巢位嗎", "巢位", {}, IBIS, A_RECORD),
+        ("這些有什麼不同", None, NO_RECORD, IBIS, A_RECORD),
         # A title names a dataset, and no search.
-        ("目擊的那個", SHOWN[2], None, IBIS, ("record_question", None)),
+        ("目擊的那個", SHOWN[2], NO_RECORD, IBIS, A_RECORD),
     ],
 )
 def test_a_question_about_no_dataset_can_be_a_search(
-    query, topic, record, state, expected
+    query, topic, choice, state, expected
 ):
     reply = replied(
         query,
@@ -1185,7 +1200,7 @@ def test_a_question_about_no_dataset_can_be_a_search(
         kind="record_question",
         roles={},
         topic=topic,
-        record=record,
+        **choice,
     )
     assert (reply.kind, reply.topic) == expected
 
@@ -1209,20 +1224,19 @@ def test_unreadable_reply_is_an_error(text):
         read_reply(text, "蛙類", SearchState(), (), {})
 
 
-def test_only_one_explicit_rank_replaces_the_record_choice():
+def test_only_one_written_position_replaces_the_record_choice():
     for query in ("第二筆是誰做的？", "Who made the second one?"):
         request = planner_request(query, IBIS, (), SHOWN)
         fields = request.reply_schema["properties"]
         assert list(fields) == ["topic", "kind", "roles"]
         assert "record_question" in fields["kind"]["enum"]
         reply = {"topic": None, "kind": "record_question", "roles": {}}
-        for raw in (reply, {**reply, "record": 1}):
-            read = read_reply(json.dumps(raw), query, IBIS, (), SHOWN)
-            assert read.kind == "record_question"
-        with pytest.raises(ValueError):
-            read_reply(
-                json.dumps({**reply, "record": 9}), query, IBIS, (), SHOWN
-            )
+        read = read_reply(json.dumps(reply), query, IBIS, (), SHOWN)
+        assert read.kind == "record_question"
+        for record in (None, 1):
+            raw = json.dumps({**reply, "record": record})
+            with pytest.raises(ValueError, match="schema"):
+                read_reply(raw, query, IBIS, (), SHOWN)
 
     for query in (
         "「第二筆」",

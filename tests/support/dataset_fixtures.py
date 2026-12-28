@@ -16,6 +16,7 @@ from depositarai.api.retrieval.index import retrieve_from_index
 from depositarai.api.retrieval.results import RANKING, TOP_K
 from depositarai.api.shared.backend import BackendFailure
 from depositarai.api.shared.config import Settings
+from depositarai.api.shared.json_schema import matches_schema
 from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.formats import format_evidence
 from depositarai.catalog.query import normalize_query
@@ -39,6 +40,14 @@ SHOWN_RECORDS = "depositarai.api.conversation.catalog_answers.shown_records"
 _USES = ("include", "also", "only", "exclude", "remove")
 
 
+class FixtureError(BaseException):
+    """The site or a test does something that the real models rule out.
+
+    The site turns every ``Exception`` of a turn into an answer, and a test of
+    that answer would pass.
+    """
+
+
 class RoleChoice(NamedTuple):
     phrase: str
     role: str
@@ -53,14 +62,19 @@ def planner_reply(
     A test names the roles that matter to it, by the phrase in the message.
     Every other phrase gets the first role that uses it. When requested,
     record the decisions in order, including repeated phrases and retries.
+
+    The schema of a request holds the real planner to it, and so it holds the
+    test. To test a service that ignores the schema, put
+    ``"outside_schema": True`` into the plan.
     """
     if "error" in plan:
         return plan
     plan = {**plan}
+    outside = plan.pop("outside_schema", False)
     words, subject = plan.pop("words", None), plan.pop("list", None)
-    if payload.get("which_list"):
-        return {"reply": json.dumps({"words": words, "list": subject})}
     schema = payload["reply_schema"]
+    if payload.get("which_list"):
+        return _checked({"words": words, "list": subject}, schema, outside)
     # Both forms of a reply without conditions have the same other fields.
     fields = schema.get("anyOf", [schema])[0]["properties"]
     conditions = json.loads(payload["message"])["conditions"]
@@ -87,7 +101,15 @@ def planner_reply(
     reply = {"topic": None, **plan, "roles": roles}
     if "record" in fields:
         reply.setdefault("record", None)
-    return {"reply": json.dumps(reply, ensure_ascii=False)}
+    return _checked(reply, schema, outside)
+
+
+def _checked(reply: dict[str, Any], schema: Any, outside: bool):
+    text = json.dumps(reply, ensure_ascii=False)
+    if matches_schema(reply, schema) == outside:
+        problem = "keeps to" if outside else "breaks"
+        raise FixtureError(f"this reply {problem} the schema: {text}")
+    return {"reply": text}
 
 
 def ranked_with_digests(scores, prompt_sha256=PROMPT_SHA256):
@@ -335,6 +357,7 @@ class ConversationFixture:
             retrieve_from_index, side_effect=self._retrieve
         )
         self.calls = []
+        # The reply to every request, or a function that reads the request.
         self.plan = copy.deepcopy(PLAN)
         self.planner_choices: list[list[RoleChoice]] = []
         # Or out_of_scope, or unsafe. Then the reply is "rejected".
@@ -404,9 +427,8 @@ class ConversationFixture:
         if operation == "conversation_plan":
             if isinstance(self.plan, Exception):
                 raise self.plan
-            return planner_reply(
-                payload, self.plan, choices=self.planner_choices
-            )
+            plan = self.plan(payload) if callable(self.plan) else self.plan
+            return planner_reply(payload, plan, choices=self.planner_choices)
         if operation in self.MODEL_REPLIES:
             return self.model_reply(operation, payload)
         if operation == "ready":
