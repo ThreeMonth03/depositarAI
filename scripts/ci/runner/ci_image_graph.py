@@ -10,7 +10,7 @@ from time import monotonic
 
 MAX_LANES = 4
 # These lanes build, test or save images that share names such as
-# depositar-search-api:ci.
+# depositar-search-api-tests:ci.
 EXCLUSIVE_LANES = {
     "core-api",
     "website-fixture",

@@ -13,7 +13,7 @@ run_browser_fixture() {
     -e DEPOSITAR_APP_EVENTS=0 \
     --mount "type=bind,src=$project_dir/tests,dst=/app/tests,readonly" \
     --mount "type=bind,src=$project_dir/src/depositarai,dst=/app/depositarai,readonly" \
-    depositar-search-api:ci python -m uvicorn tests.support.web_fixture:conversation --factory \
+    depositar-search-api-tests:ci python -m uvicorn tests.support.web_fixture:conversation --factory \
     --host 0.0.0.0 --port 8000 --no-access-log > /dev/null
   docker run -d --name "$ci_name-web" --network-alias web "${common[@]}" \
     -e DEPOSITAR_APP_EVENTS=0 \

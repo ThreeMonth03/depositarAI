@@ -505,7 +505,7 @@ class NativePublicGatewayFixture(AnubisRuntimeFixture):
             **base,
             "image": cls.image(
                 "DEPOSITAR_TEST_PUBLIC_FIXTURE_IMAGE",
-                "depositar-search-api:ci",
+                "depositar-search-api-tests:ci",
             ),
             "networks": ["release"],
             "volumes": [

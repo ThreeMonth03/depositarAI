@@ -234,7 +234,7 @@ class PublicEntryRuntimeFixture(unittest.TestCase):
             ),
             "python": cls.image(
                 "DEPOSITAR_TEST_PUBLIC_FIXTURE_IMAGE",
-                "depositar-search-api:ci",
+                "depositar-search-api-tests:ci",
             ),
             "nginx": cls.image("DEPOSITAR_TEST_PUBLIC_TLS_IMAGE", NGINX_BASE),
             "frontend": cls.image(
