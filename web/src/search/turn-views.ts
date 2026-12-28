@@ -28,7 +28,7 @@ export type ResultView = {
   replaced: boolean;
   previousId?: string;
   nextId?: string;
-  summaryLink?: { href: string; ranks: Set<number> };
+  summaryLink?: { href: string };
   showNote: boolean;
   announce: boolean;
   canRetry: boolean;
@@ -51,10 +51,7 @@ export function overviewAnchor(id: string) {
 function summaryLink({ overview, id }: SearchMessage) {
   if (overview?.state !== "ready" || !overview.sentences.length)
     return undefined;
-  return {
-    href: "#" + overviewAnchor(id),
-    ranks: new Set(overview.sentences.flatMap(({ sources }) => sources)),
-  };
+  return { href: "#" + overviewAnchor(id) };
 }
 
 function announceSummary(message: SearchMessage, announcing?: SearchMessage) {

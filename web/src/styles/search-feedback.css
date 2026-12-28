@@ -37,33 +37,7 @@
   color: var(--accent);
 }
 
-.card-feedback {
-  display: grid;
-  justify-items: start;
-  margin-block-start: var(--space-2);
-  color: var(--muted);
-  font-size: var(--text-xs);
-}
-
-.card-feedback button {
-  min-width: var(--space-6);
-  min-height: var(--space-6);
-  padding-inline: var(--space-1);
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: inherit;
-}
-
-.card-feedback button:not([aria-disabled="true"]):hover,
-.card-feedback button:focus-visible {
-  color: var(--accent);
-  text-decoration: underline;
-  text-underline-offset: 0.18em;
-}
-
-.answer-feedback button[aria-disabled="true"],
-.card-feedback button[aria-disabled="true"] {
+.answer-feedback button[aria-disabled="true"] {
   cursor: default;
 }
 

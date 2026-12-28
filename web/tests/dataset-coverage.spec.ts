@@ -15,7 +15,7 @@ import type {
 import { getLocale, getMessages, setLocale } from "../src/locale";
 import { gap, gaps, goal } from "../src/result-conditions";
 import { privateAccess } from "./access-fixture";
-import { ask } from "./ask";
+import { ask, openDetails } from "./ask";
 import { sendAccess } from "./fixture-replies";
 
 async function mockSearch(page: Page, coverage: TemporalCoverage) {
@@ -126,22 +126,26 @@ for (const { name, coverage, label } of cases)
     await page.goto("/");
     await ask(page, "找2024年的氣候資料");
     const card = page.locator(".result-card").last();
-    await expect(
-      card.getByLabel("資料集資訊").locator(".dataset-chip"),
-    ).toHaveText([
-      ...(label ? [label] : []),
-      "臺北市、新北市，另有 1 處",
-      "CSV",
-      "<img src=x onerror=alert(1)>",
+    const formats = "CSV、<img src=x onerror=alert(1)>";
+    await expect(card.locator(".card-facts")).toHaveText(
+      [
+        "測試資料機構",
+        formats,
+        ...(label ? [label] : []),
+        "臺北市、新北市等 3 處",
+      ].join(" · "),
+    );
+    await openDetails(card);
+    await expect(card.locator("dt")).toHaveText([
+      ...(label ? ["時間"] : []),
+      "地區",
+      "格式",
     ]);
-    await expect(
-      card.getByLabel("資料涵蓋地區：臺北市、新北市、桃園市"),
-    ).toBeVisible();
-    await expect(card.getByLabel("格式：CSV")).toBeVisible();
-    if (label)
-      await expect(card.getByLabel(`資料涵蓋時間：${label}`)).toBeVisible();
-    else await expect(card.getByLabel(/^資料涵蓋時間：/)).toHaveCount(0);
-    await expect(card).toContainText("測試資料機構");
+    await expect(card.locator("dd")).toHaveText([
+      ...(label ? [label] : []),
+      "臺北市、新北市、桃園市在地圖上看▾",
+      formats,
+    ]);
     await expect(card.locator("img, script")).toHaveCount(0);
   });
 
@@ -192,14 +196,17 @@ test("a period the title names is marked as coming from the title", async ({
   await page.goto("/");
   await ask(page, query);
   const cards = page.locator(".results").last().locator(".result-card");
-  await expect(cards.first().getByLabel("資料集資訊")).toContainText(
-    "2025 年（取自標題）",
-  );
-  await expect(cards.last().getByLabel("資料集資訊")).toContainText("2025 年");
-  await expect(cards.last().getByLabel("資料集資訊")).not.toContainText(
-    "取自標題",
-  );
-  await expect(cards.locator(".unknown p")).toHaveText([
+  await page.locator(".more-results-toggle").press("Enter");
+  for (const [card, period] of [
+    [cards.first(), "2025 年（取自標題）"],
+    [cards.last(), "2025 年"],
+  ] as const) {
+    await openDetails(card);
+    await expect(
+      card.locator("dt", { hasText: "時間" }).locator("+ dd"),
+    ).toHaveText(period);
+  }
+  await expect(cards.locator(".unknown")).toHaveText([
     "2025 年（取自標題），不能確定是否涵蓋 2025 年 5 月。",
     "涵蓋時間不夠精確，不能確定是否涵蓋 2025 年 5 月。",
   ]);
@@ -218,7 +225,7 @@ test("only the card names the title years in both languages", async () => {
   const previous = getLocale();
   try {
     for (const [locale, expected] of [
-      ["en", "2019–2020 (from title). Match not confirmed: covers 2023."],
+      ["en", "2019–2020 (from title). We can’t tell whether it covers 2023."],
       ["zh-TW", "2019～2020 年（取自標題），不能確定是否涵蓋 2023 年。"],
     ] as const) {
       await setLocale(locale);
@@ -259,7 +266,7 @@ test("a different year stays unconfirmed beside the title period", async ({
   });
   await page.goto("/");
   await ask(page, query);
-  await expect(page.locator(".result-card .unknown p")).toHaveText(
+  await expect(page.locator(".result-card .unknown")).toHaveText(
     "2019～2020 年（取自標題），不能確定是否涵蓋 2023 年。",
   );
 });
@@ -295,12 +302,15 @@ test("a file year stays unconfirmed beside the stated period", async ({
   });
   await page.goto("/");
   await ask(page, "找2026年測站");
-  const info = page.locator(".results").last().getByLabel("資料集資訊");
-  await expect(info).toContainText("2019～2025 年");
-  await expect(info).toContainText("檔名提到 2026 年（待確認）");
+  const shown = page.locator(".results").last().locator(".result-card");
+  await expect(shown.locator(".card-facts")).toContainText("2019～2025 年");
+  await expect(shown.locator(".unknown")).toHaveText([
+    "涵蓋時間不夠精確，不能確定是否涵蓋 2026 年。",
+    "檔名提到 2026 年。",
+  ]);
   await ask(page, "改查2024年");
-  await expect(info).toContainText("2019～2025 年");
-  await expect(info).not.toContainText("2026");
+  await expect(shown.locator(".card-facts")).toContainText("2019～2025 年");
+  await expect(shown).not.toContainText("2026");
 });
 
 test("changing the requested year never rewrites the dataset coverage", async ({
@@ -312,8 +322,9 @@ test("changing the requested year never rewrites the dataset coverage", async ({
   await ask(page, "改查2023年");
   const latest = page.locator(".results").last();
   await expect(latest.locator(".result-details")).toContainText("2023");
-  await expect(latest.getByLabel("資料集資訊")).toContainText("2020～2025 年");
-  await expect(latest.getByLabel("資料集資訊")).not.toContainText("2023");
+  const facts = latest.locator(".card-facts");
+  await expect(facts).toContainText("2020～2025 年");
+  await expect(facts).not.toContainText("2023");
 });
 
 type Turn = {
@@ -461,16 +472,18 @@ test("applied conditions are separate from dataset coverage and unknown status",
   await expect(applied).not.toContainText("套用狀態未知");
 
   const [monthly, sampling] = await page.locator(".result-card").all();
-  await expect(
-    monthly.getByLabel("資料集資訊").locator(".dataset-chip"),
-  ).toHaveText(["2020～2025 年", "地區待確認", "CSV", "PDF"]);
-  await expect(monthly).not.toContainText("部分條件待確認");
-  await expect(
-    sampling.getByLabel("資料集資訊").locator(".dataset-chip"),
-  ).toHaveText(["地區待確認", "CSV"]);
+  await expect(monthly.locator(".card-facts")).toHaveText(
+    "測試資料機構 · CSV、PDF · 2020～2025 年",
+  );
+  await expect(monthly.locator(".unknown")).toHaveCount(0);
+  await expect(sampling.locator(".card-facts")).toHaveText(
+    "測試資料機構 · CSV",
+  );
   await expect(sampling).toBeHidden();
   await page.locator(".more-results-toggle").click();
-  await expect(sampling.getByText("部分條件待確認")).toBeVisible();
+  await expect(
+    sampling.getByText("資料的說明不完整，無法確認是否符合所有條件。"),
+  ).toBeVisible();
   // Card wording never borrows the requested year or invents a per-card result.
   await expect(monthly).not.toContainText("重疊");
   await expect(monthly).not.toContainText("已套用");
@@ -527,20 +540,19 @@ test("keyword fallback cards show sourced metadata and expand duplicates at thei
   await expect(cards.filter({ visible: true })).toHaveCount(2);
   await expect(page.locator(".result-total")).toContainText("2 筆確認符合");
   const first = cards.first();
-  await expect(first.getByText("摘自檔案內容： 日期、水位")).toBeVisible();
+  await expect(first.getByText("摘自檔案內容：日期、水位")).toBeVisible();
   await expect(first.getByText("發布者說明")).toBeVisible();
-  await expect(
-    first.getByLabel(/^資料涵蓋時間：/).filter({ visible: true }),
-  ).toHaveCount(0);
-  await first
-    .getByLabel("資料涵蓋地區：地區待確認")
-    .filter({ visible: true })
-    .click();
-  await expect(
-    first.getByText("資料沒有標示可確認的地區。").filter({ visible: true }),
-  ).toBeVisible();
-  await expect(first.getByText("檔名年份：2019、2021")).toBeVisible();
-  await first.getByText("此目錄未提供檔案連結").click();
+  await expect(first.locator(".card-facts").first()).toHaveText(
+    "測試資料機構 · CSV",
+  );
+  await expect(first.getByText("早期測站資料")).toBeHidden();
+  await openDetails(first);
+  await expect(first.locator("dt:visible")).toHaveText([
+    "格式",
+    "檔名年份",
+    "沒有連結的檔案",
+  ]);
+  await expect(first.locator("dd:visible").nth(1)).toHaveText("2019、2021");
   await expect(first.getByText("早期測站資料")).toBeVisible();
   await expect(first.getByText("未命名檔案")).toBeVisible();
   await expect(first.getByRole("link", { name: "早期測站資料" })).toHaveCount(
@@ -548,12 +560,12 @@ test("keyword fallback cards show sourced metadata and expand duplicates at thei
   );
   await first.getByText("另有 2 筆相同資料").click();
   await expect(cards.filter({ visible: true })).toHaveCount(4);
-  await expect(first.locator(":scope > .card-byline .card-rank")).toHaveText(
-    "02",
+  await expect(first.locator(":scope > .card-heading .card-rank")).toHaveText(
+    "2.",
   );
-  await expect(cards.nth(1).locator(".card-rank")).toHaveText("04");
-  await expect(cards.nth(2).locator(".card-rank")).toHaveText("01");
-  await expect(cards.nth(3).locator(".card-rank")).toHaveText("03");
+  await expect(cards.nth(1).locator(".card-rank")).toHaveText("4.");
+  await expect(cards.nth(2).locator(".card-rank")).toHaveText("1.");
+  await expect(cards.nth(3).locator(".card-rank")).toHaveText("3.");
 });
 
 test("open-ended time and several formats keep their stated meaning", async ({
@@ -665,17 +677,11 @@ test("format groups and per-condition unknown badges keep their meaning", async 
     .locator(".results")
     .last()
     .locator(".result-card .unknown");
-  await expect(notes.locator("summary")).toHaveText([
-    "格式待確認",
-    "時間待確認",
-    "時間與格式待確認",
-  ]);
   // Each note names what is missing and what it leaves unconfirmed.
-  await expect(notes.locator("p")).toHaveText([
-    "有檔案無法判定格式，不能確定是否同時列有 CSV 和 JSON、不含 ZIP。",
-    "資料沒有標示涵蓋時間，不能確定是否涵蓋 2024 年。",
-    "資料沒有標示涵蓋時間，不能確定是否涵蓋 2024 年；有檔案無法判定格式，不能確定是否同時列有 CSV 和 JSON、不含 ZIP。",
-  ]);
+  const time = "資料沒有標示涵蓋時間，不能確定是否涵蓋 2024 年。";
+  const format =
+    "有檔案無法判定格式，不能確定是否同時列有 CSV 和 JSON、不含 ZIP。";
+  await expect(notes).toHaveText([format, time, time, format]);
   await ask(page, "exclude only");
   await expect(conditions(page).locator(".applied-item")).toHaveText([
     "不含 ZIP、RAR",
@@ -725,8 +731,10 @@ test("literal extension groups show their dot and their own badge", async ({
     "不含副檔名 .zip",
   ]);
   await expect(
-    page.locator(".results").last().locator(".result-card .unknown summary"),
-  ).toHaveText(["副檔名待確認"]);
+    page.locator(".results").last().locator(".result-card .unknown"),
+  ).toHaveText([
+    "有檔案無法判定副檔名，不能確定是否副檔名有 .abc123 或 .csv.gz、不含副檔名 .zip。",
+  ]);
 });
 
 test("omitted, null and lunar applied conditions render differently", async ({
@@ -831,7 +839,13 @@ test("conditions and dataset tags wrap in one column at 320 CSS px", async ({
     "資料涵蓋與 2020 年 1 月 15 日～2024 年 12 月 20 日重疊",
   );
   await page.locator(".more-results-toggle").click();
-  await expect(page.getByText("部分條件待確認")).toBeVisible();
+  await expect(
+    page.locator(".result-card .unknown", {
+      hasText: "資料的說明不完整，無法確認是否符合所有條件。",
+    }),
+  ).toBeVisible();
+  for (const card of await page.locator(".result-card").all())
+    await openDetails(card);
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,
@@ -848,7 +862,7 @@ test("conditions and dataset tags wrap in one column at 320 CSS px", async ({
   expect(boxes[1].top).toBeGreaterThan(boxes[0].top);
   for (const { right } of boxes) expect(right).toBeLessThanOrEqual(320);
   const overflow = await page
-    .locator(".condition-chip, .format-tags > span")
+    .locator(".condition-chip, .card-facts span, .card-details dd")
     .evaluateAll(
       (items) =>
         items.filter((item) => item.getBoundingClientRect().right > 320).length,

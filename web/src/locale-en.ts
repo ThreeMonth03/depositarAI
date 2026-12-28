@@ -125,8 +125,13 @@ const en = (site: string, siteTitle: string): Messages => ({
   csvColumns: (n: number) => `${String(n)} ${n === 1 ? "column" : "columns"}`,
   namesShown: (n: number, partial?: boolean) =>
     `${partial ? "Only " : ""}${String(n)} ${n === 1 ? "name" : "names"} shown`,
-  oneRow: (text: string) => `One row · ${text}`,
-  openCsv: "Open this file",
+  showColumns: (shown: number, total?: number) =>
+    total === undefined
+      ? `Show ${String(shown)} column ${shown === 1 ? "name" : "names"}`
+      : shown === total
+        ? `Show all columns (${String(total)})`
+        : `Show ${String(shown)} of ${String(total)} columns`,
+  readCsv: "How to read this file",
   csvSeparators: { ",": "comma", ";": "semicolon", "\t": "tab" },
   csvSettings: ({ separator, line, heading, position, big5, tentative }) => {
     const settings = [
@@ -160,7 +165,11 @@ const en = (site: string, siteTitle: string): Messages => ({
   copyCodeByHand: "Copying failed. Select the code and copy it yourself.",
   csvExcerptLabel: "CSV field preview",
   matchingColumn: "Matching column: ",
-  moreColumns: (label: string, count: string) => `${label} +${count} more`,
+  matchingColumns: (names: string[]) =>
+    `Matching ${names.length === 1 ? "column" : "columns"}: ${names.join(", ")}`,
+  fittingFile: "Matching file: ",
+  fittingColumns: (names: string[]) =>
+    `, ${names.length === 1 ? "column" : "columns"}: ${names.join(", ")}`,
   columnNames: "Column names: ",
   noLicence: "No licence listed",
   publisherPage: "Publisher’s page",
@@ -168,14 +177,15 @@ const en = (site: string, siteTitle: string): Messages => ({
   ownLicence: (text) => `Licence: ${text}`,
   fileCount: (count) =>
     `${String(count)}\u00a0${count === 1 ? "file" : "files"}`,
-  resultFiles: "Dataset files",
+  resultFiles: "Files",
   datasetInfo: "Dataset information",
   comparison: {
-    select: "Compare",
-    choose: (title) => `Compare ${title}`,
+    add: "Add to comparison",
+    remove: "Remove from comparison",
     count: (count) => `${String(count)} of 3 selected`,
-    more: "Select at least one more",
-    view: (count) => `View comparison (${String(count)})`,
+    more: "Add one more to compare",
+    full: "You can compare up to 3",
+    view: (count) => `Compare these ${String(count)}`,
     title: "Compare datasets",
     back: "Back to results",
     unknown: "Unknown",
@@ -237,14 +247,12 @@ const en = (site: string, siteTitle: string): Messages => ({
   overviewRetrying: "Writing the AI summary again.",
   weakerLabel: "Possible match",
   possibleMatches: "Possible matches",
-  missingFileLinks: "The catalog has no links for these files",
-  namedFiles: "Files that the dataset names",
+  unlinkedFiles: "Files without a link",
   unnamedFile: "Unnamed file",
   descriptionCheck: "Description check",
   descriptionCheckOf: (title: string) =>
     `Description check: ${title} (opens in a new tab)`,
-  cite: "Cite",
-  citeDataset: (title: string) => `Cite ${title}`,
+  cite: "Download citation",
   citationFailed: "Couldn’t download the citation. Try again.",
   download: "Download results list",
   downloadCitations: "Download citations (RIS)",
@@ -349,11 +357,12 @@ const en = (site: string, siteTitle: string): Messages => ({
   overview: "AI summary",
   overviewSource: (rank: number, title: string) => `Source ${rank}: ${title}`,
   checkedDetail: "Shows what we read in the file",
-  descriptionAction: (action: string, title: string) => `${action}: ${title}`,
-  filenameYears: (value: string) => `Years in file names: ${value}`,
-  unconfirmedFileYears: (value: string) =>
-    `File name mentions ${value} (unconfirmed)`,
-  inferredLanguage: (label: string) => `Inferred language: ${label}`,
+  cardDetails: "Details",
+  labelled: (label: string, text: string) => `${label}: ${text}`,
+  withNote: (text: string, note: string) => `${text} (${note})`,
+  yearsInNames: "Years in file names",
+  namesMention: (years: string) => `File names mention ${years}`,
+  inferredLanguage: (label: string) => `${label} (inferred)`,
   showPossibleMatches: (
     count: number,
     unconfirmed?: number,
@@ -408,17 +417,11 @@ const en = (site: string, siteTitle: string): Messages => ({
   overviewReady: "AI summary is ready.",
   viewDataset: "View dataset",
   untitledDataset: "Untitled dataset",
-  collapseDescription: "Show less",
-  expandDescription: "Show full description",
-  expandExcerpt: "Show full excerpt",
   timeRelation: {
-    covers: "Covers your period",
-    inside: "Within your period",
-    partial: "Partial overlap",
+    covers: "covers your period",
+    inside: "within your period",
+    partial: "partial overlap",
   },
-  coverageTime: (label: string) => `Time coverage: ${label}`,
-  coverageArea: (label: string) => `Area coverage: ${label}`,
-  cardFormat: (label: string) => `Format: ${label}`,
   formatReason: {
     archive: (format: string, declared: string) =>
       `${format} · the catalog says ${declared}`,
@@ -426,21 +429,21 @@ const en = (site: string, siteTitle: string): Messages => ({
       `The catalog says ${declared}, the link suggests ${format}`,
     read: (format: string) => `Read as ${format}`,
   },
-  areaMore: (label: string, count: number) => `${label} +${count} more`,
+  areaMore: (first: string[], total: number) =>
+    `${first.join(", ")} and ${String(total - first.length)}\u00a0more`,
   mappedArea: "Mapped area",
-  showCoverage: "Show coverage",
+  showCoverage: "Show on a map",
   countiesTouched: "Counties touched",
   coverageUnavailable: "The map couldn’t load.",
   placeRelation: {
-    town: "Overlaps your area",
-    nearby: "Near your area",
-    county_only: "County only",
-    unknown: "Area not confirmed",
-    outside: "Outside your area",
+    town: "overlaps your area",
+    nearby: "near your area",
+    county_only: "county only",
+    outside: "outside your area",
   },
   areaSource: {
-    files: "The area comes from coordinates in the files.",
-    text: "The area comes from the title, the description or the tags.",
+    files: "from coordinates in the files",
+    text: "from the title, the description or the tags",
   },
   calendarDate: (value: string) => {
     const [year, month, day] = value.split("-");
@@ -506,9 +509,12 @@ const en = (site: string, siteTitle: string): Messages => ({
   someFormatsMissing: "Some file formats are unknown",
   someExtensionsMissing: "Some file extensions are unknown",
   conditionMissing: (name: string) => `No ${name.toLowerCase()} is listed`,
-  incompleteMetadata: "Dataset information is incomplete",
+  incompleteMetadata:
+    "The description is incomplete, so some filters couldn’t be confirmed",
   goalCoverage: (label: string) => `covers ${label}`,
-  unknownWork: (wanted: string) => `. Match not confirmed: ${wanted}`,
+  unknownWork: (wanted: string) =>
+    ". We can’t tell whether it " +
+    wanted.replace(/\b(?:Lists|Excludes|Has) /g, (verb) => verb.toLowerCase()),
   sentenceEnd: (text: string) => `${text}.`,
   anyCoverage: "Any coverage dates",
   startYear: "Start year",
@@ -697,11 +703,12 @@ const en = (site: string, siteTitle: string): Messages => ({
   retryHint,
   processStep: "How it was made",
   summarySources: {
-    remarks: "From dataset notes:",
-    resource_description: "From the resource description:",
-    archived_extract: "From file contents:",
+    remarks: "From dataset notes: ",
+    resource_description: "From the resource description: ",
+    archived_extract: "From file contents: ",
   },
-  namesOfFiles: "Files:",
+  namesOfFiles: "Files: ",
+  fromFile: (name: string) => `About ${name}: `,
   traceRetention: (period: string) =>
     `The record is kept for up to ${period}. Until then, you can ask us to delete it.`,
   traceId: (id: string) => `Record ID: ${id}`,
@@ -751,7 +758,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   mapTaiwan: "Taiwan",
   mapLeafletLicense: "Download Leaflet license",
   mapAttribution:
-    " · Natural Earth · National Land Surveying and Mapping Center",
+    " · Natural\u00a0Earth\u00a0· National Land Surveying and Mapping Center",
   mapCoordinateLegend: "Enter area coordinates (decimal degrees)",
   mapCoordinates: {
     west: "West longitude",
@@ -934,7 +941,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   feedbackQuestion: "Were these results helpful?",
   feedbackThanks: "Thank you for your feedback",
   feedbackReported: "Reported",
-  feedbackIrrelevant: "Report as not relevant",
+  feedbackIrrelevant: "Not relevant",
   mapBox: "Map selection",
   boxChange: (label, bounds) => `${label} (${bounds})`,
   mapBoxLongitudeRange:

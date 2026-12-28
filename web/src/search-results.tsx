@@ -11,6 +11,7 @@ import type {
   TurnResult,
 } from "./api/endpoints";
 import { withReference } from "./api/errors";
+import { CardDetails } from "./card-details";
 import { CompareChoice, Comparison } from "./comparison";
 import type { ConditionChip, SubmitEdit } from "./condition-editor";
 import {
@@ -21,6 +22,7 @@ import {
 import { CoverageTimeline } from "./coverage-timeline";
 import type { RestoreAction } from "./earlier-results";
 import { FindableGroup } from "./findable-group";
+import { FoldoutLabel } from "./foldout-label";
 import { makeTopicHighlighter } from "./highlight-topic";
 import { localize, useMessages } from "./locale";
 import { closePanel, PopupPanel } from "./popup-panel";
@@ -305,21 +307,14 @@ function ListEnd({
   return <p className="end-of-list">{m.endOfList}</p>;
 }
 
-const MAX_COMPARED_DATASETS = 3;
-
 type Source = Pick<OverviewSentence, "field" | "resource_id"> & {
   id: string;
   citation: string;
 };
 
-function sourceForCard(
-  id: string,
-  rank: number,
-  source: Source | undefined,
-  link: ResultView["summaryLink"],
-) {
-  if (!link?.ranks.has(rank)) return {};
-  if (!source || source.id !== id) return { summaryHref: link.href };
+/** Only the card that a citation has just opened leads back to it. */
+function sourceForCard(id: string, source: Source | undefined) {
+  if (source?.id !== id) return {};
   return {
     summaryHref: "#" + source.citation,
     field: source.field,
@@ -369,50 +364,50 @@ function ResultList({
   );
   const selectable = canCompare && cards.length > 1;
 
-  function toggle(index: number) {
-    setSelected((current) => {
-      if (current.includes(index))
-        return current.filter((member) => member !== index);
-      return current.length < MAX_COMPARED_DATASETS
-        ? [...current, index]
-        : current;
-    });
-  }
-
   const renderCard = (
     index: number,
     heading: "h3" | "h4",
     duplicates?: ReactNode,
   ) => {
-    const id = cardAnchor(anchor, index + 1);
+    const card = cards[index];
+    const rank = index + 1;
+    const id = cardAnchor(anchor, rank);
     return (
       <ResultCard
-        key={cards[index].dataset_id}
-        card={cards[index]}
-        matchTopic={matchTopic}
-        report={report}
-        rank={index + 1}
-        {...sourceForCard(id, index + 1, source, summaryLink)}
-        id={id}
-        applied={applied}
-        weak={relevant !== null && index >= relevant}
-        duplicates={duplicates}
-        heading={heading}
-        selection={
-          selectable && (
-            <CompareChoice
-              card={cards[index]}
-              selected={selected.includes(index)}
-              canSelect={selected.length < MAX_COMPARED_DATASETS}
-              count={selected.length}
-              onChange={() => {
-                toggle(index);
-              }}
-              dialog={dialog}
-            />
-          )
-        }
-      />
+        key={card.dataset_id}
+        {...{
+          card,
+          matchTopic,
+          report,
+          rank,
+          id,
+          applied,
+          duplicates,
+          heading,
+        }}
+        {...sourceForCard(id, summaryLink && source)}
+      >
+        <CardDetails
+          {...{ card, rank, applied, report }}
+          selection={
+            selectable && (
+              <CompareChoice
+                card={card}
+                selected={selected.includes(index)}
+                count={selected.length}
+                onChange={() => {
+                  setSelected(
+                    selected.includes(index)
+                      ? selected.filter((member) => member !== index)
+                      : [...selected, index],
+                  );
+                }}
+                dialog={dialog}
+              />
+            )
+          }
+        />
+      </ResultCard>
     );
   };
   const renderSection = (indexes: number[], heading: "h3" | "h4") =>
@@ -423,7 +418,7 @@ function ResultList({
         heading,
         duplicates.length > 0 && (
           <details>
-            <summary>{m.duplicates(duplicates.length)}</summary>
+            <FoldoutLabel>{m.duplicates(duplicates.length)}</FoldoutLabel>
             {duplicates.map((member) => renderCard(member, heading))}
           </details>
         ),
@@ -764,6 +759,16 @@ function ListQuestion({ view, email }: { view: ResultView; email?: string }) {
   ) : null;
 }
 
+/** Whether the closed card hides or cuts the source of a sentence. */
+function hidesSource(card: HTMLElement) {
+  const source = card.querySelector("[data-source-field]");
+  const text = source?.closest(".card-text");
+  return (
+    Boolean(source?.closest("[hidden]")) ||
+    (text ? text.scrollHeight > text.clientHeight : false)
+  );
+}
+
 function revealPreviews(card: HTMLElement, filename: boolean) {
   const marks = card.querySelectorAll(".resource-context [data-source-field]");
   for (const mark of marks) {
@@ -835,17 +840,19 @@ export function Results({
     flushSync(() => {
       if (!moreOpen && card.closest(".more-results")) setMoreOpen(true);
       setSource(citation ? { id, field, resource_id, citation } : undefined);
-      if (field === "description")
-        card
-          .querySelector<HTMLButtonElement>(
-            ':scope > .description-toggle[aria-expanded="false"]',
-          )
-          ?.click();
     });
     if (!citation) {
       card.focus();
       return;
     }
+    if (hidesSource(card))
+      flushSync(() => {
+        card
+          .querySelector<HTMLButtonElement>(
+            ':scope > .card-toggle[aria-expanded="false"]',
+          )
+          ?.click();
+      });
     revealPreviews(card, Boolean(resource_id) && field === "filename");
     card.focus({ preventScroll: true });
   }

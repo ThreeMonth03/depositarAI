@@ -3,6 +3,7 @@ import type { ComponentProps } from "react";
 import { lazy, Suspense, useEffect, useId, useRef, useState } from "react";
 
 import { isEnter } from "./enter-key";
+import { FoldoutLabel } from "./foldout-label";
 import { localize, useMessages, usesTaiwan } from "./locale";
 import type { Bounds } from "./map-area";
 import {
@@ -67,11 +68,9 @@ function MapViewport({
 export function CoverageMap({
   area,
   coverage,
-  label,
 }: {
   area?: string;
   coverage: string[];
-  label: string;
 }) {
   const m = useMessages();
   const [open, setOpen] = useState(false);
@@ -91,12 +90,9 @@ export function CoverageMap({
         setStatus(undefined);
       }}
     >
-      <summary>{m.showCoverage}</summary>
+      <FoldoutLabel>{m.showCoverage}</FoldoutLabel>
       {open && (
         <>
-          <p>
-            {m.countiesTouched} · {label}
-          </p>
           <span className="sr-only" role="status">
             {message}
           </span>

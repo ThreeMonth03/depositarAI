@@ -66,7 +66,7 @@ test("cards use their own topic, preserve text and keep their size", async ({
   await expect(description.locator("mark")).toHaveText("水質");
   const other = page.locator(".result-card").nth(1);
   await expect(other.locator("mark")).toHaveCount(0);
-  const toggle = card.locator(".description-toggle");
+  const toggle = card.locator(".card-toggle");
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
   await toggle.click();
   await expect(toggle).toHaveAttribute("aria-expanded", "true");
@@ -74,7 +74,7 @@ test("cards use their own topic, preserve text and keep their size", async ({
 
   await page.emulateMedia({ forcedColors: "active" });
   const mark = link.locator("mark");
-  await expect(mark).toHaveCSS("text-decoration-line", "underline");
+  await expect(mark).toHaveCSS("font-weight", "700");
   await expect(mark).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
 
   await expectSameSize(card);
@@ -204,7 +204,7 @@ test("a hidden original word gives way to a visible translation", async ({
   await expect(card.locator(".card-title mark")).toHaveText("River");
   const mark = card.locator(".excerpt mark");
   await expect(mark).toHaveText("河川水質");
-  const toggle = card.locator(".description-toggle");
+  const toggle = card.locator(".card-toggle");
   await toggle.click();
   await expect(mark).toHaveText("Quality");
   await toggle.click();

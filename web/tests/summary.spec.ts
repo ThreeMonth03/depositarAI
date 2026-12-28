@@ -342,11 +342,7 @@ test("the second citation of a card resumes Tab at the next source", async ({
   const second = links.nth(1);
   const card = page.locator(".result-card").first();
   const back = card.getByRole("link", { name: "Back to AI summary" });
-  const heading = page.locator(".overview-title");
-  await expect(back).toHaveAttribute(
-    "href",
-    "#" + (await heading.getAttribute("id")),
-  );
+  await expect(back).toHaveCount(0);
   await first.press("Enter");
   await expect(card).toBeFocused();
   await expect(back).toHaveAttribute(

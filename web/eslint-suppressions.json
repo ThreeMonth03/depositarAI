@@ -33,12 +33,12 @@
       "count": 1
     },
     "@typescript-eslint/restrict-template-expressions": {
-      "count": 22
+      "count": 21
     }
   },
   "src/locale-zh-tw.ts": {
     "@typescript-eslint/restrict-template-expressions": {
-      "count": 27
+      "count": 26
     }
   },
   "src/locale.ts": {

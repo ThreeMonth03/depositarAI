@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 
 import type { CatalogField, SearchConditions } from "../src/api/endpoints";
 import { anonymousAccess } from "./access-fixture";
-import { composerReady, searchEnded } from "./ask";
+import { composerReady, openDetails, searchEnded } from "./ask";
 import {
   advance,
   conditions,
@@ -199,9 +199,6 @@ for (const [device, viewport] of Object.entries(viewports)) {
         const first = latest(page).locator(".result-card").first();
         await expect(first).toBeVisible();
         await expect(
-          first.getByRole("button", { name: "Report as not relevant" }),
-        ).toHaveText("Report as not relevant");
-        await expect(
           latest(page).getByRole("region", { name: "AI summary" }),
         ).toContainText("The datasets track");
         await expect(latest(page).locator(".result-total")).toContainText(
@@ -212,17 +209,13 @@ for (const [device, viewport] of Object.entries(viewports)) {
         );
         await capture("results");
         await capture("results-header", banner(page));
-        await first
-          .getByRole("button", { name: /Show full description/ })
-          .click();
+        await openDetails(first);
         await expect(
-          first.getByRole("button", { name: /Show less/ }),
-        ).toBeVisible();
-        await capture("description-expanded");
-        await first
-          .getByText("The catalog has no links for these files")
-          .click();
+          first.getByRole("button", { name: "Not relevant" }),
+        ).toHaveText("Not relevant");
+        await expect(first.getByText("Files without a link")).toBeVisible();
         await expect(first.getByText("Unnamed file")).toBeVisible();
+        await capture("details");
         await latest(page).getByText("About these results").click();
         await expect(
           latest(page).getByText(
@@ -468,11 +461,13 @@ for (const [device, viewport] of Object.entries(viewports)) {
         await expect(latest(page).getByText(overviewText)).toBeVisible();
         await capture("collapsed-map");
         const card = latest(page).getByRole("article").first();
+        await expect(card.locator(".card-facts")).toContainText(
+          " · Taipei City, New Taipei City and 1 more",
+        );
+        await openDetails(card);
         await expect(
-          card.getByLabel(
-            "Area coverage: Taipei City, New Taipei City, Taoyuan City",
-          ),
-        ).toHaveText("Taipei City, New Taipei City +1 more");
+          card.getByText("Taipei City, New Taipei City, Taoyuan City"),
+        ).toBeVisible();
         await capture("area-coverage", card);
         const editor = await openFilter(page, "Area");
         const map = page.getByRole("region", { name: "Search area map" });
@@ -752,9 +747,11 @@ for (const [device, viewport] of Object.entries(viewports)) {
           })
           .click();
         await capture("applied-language");
-        await expect(
-          latest(page).getByText("Inferred language: Chinese", { exact: true }),
-        ).toBeVisible();
+        const inferred = page.getByText("Chinese (inferred)");
+        await openDetails(
+          latest(page).locator(".result-card", { has: inferred }).first(),
+        );
+        await expect(inferred.first()).toBeVisible();
         await capture("card-language");
         const entries: [CatalogField, string, string][] = [
           ["publisher", "Publisher", "long-publisher"],

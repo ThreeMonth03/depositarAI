@@ -26,8 +26,12 @@ function files(card: Card, m: Messages) {
   if (note) return noteText(note, m);
   if (card.file_count === undefined || lacksFiles(card)) return undefined;
   const count = m.fileCount(card.file_count);
-  if (!card.presentation?.missing_links?.length) return count;
-  return count + "\n" + m.missingFileLinks;
+  const unlinked = card.presentation?.missing_links ?? [];
+  if (!unlinked.length) return count;
+  const names = unlinked.map((name) => fileName(name, m));
+  return (
+    count + "\n" + m.labelled(m.unlinkedFiles, names.join(m.listSeparator))
+  );
 }
 
 function missingColumns(card: Card, m: Messages) {
@@ -198,7 +202,15 @@ export function comparisonRows(cards: Card[], m: Messages): Row[] {
       },
       (card) => m.timeGaps[card.temporal_coverage.status],
     ],
-    [m.areaFilter, (card) => cardArea(card, m)?.full],
+    [
+      m.areaFilter,
+      (card) => {
+        const area = cardArea(card, m);
+        return area?.relation
+          ? m.withNote(area.full, area.relation)
+          : area?.full;
+      },
+    ],
     [m.resultFiles, (card) => files(card, m)],
     [
       m.formatFilter,

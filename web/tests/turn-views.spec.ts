@@ -508,7 +508,7 @@ test("only the current list offers a manual summary", () => {
   expect(view.results.get("2")?.canRetry).toBe(true);
 });
 
-test("summary links belong to visible turns and only their cited ranks", () => {
+test("summary links belong to visible turns with a finished summary", () => {
   const first = {
     id: "first",
     role: "assistant" as const,
@@ -529,7 +529,6 @@ test("summary links belong to visible turns and only their cited ranks", () => {
   const open = selectTurns([first, second], new Set([first.id])).results;
   expect(open.get("first")?.summaryLink).toEqual({
     href: "#overview-first",
-    ranks: new Set([1, 3]),
   });
   expect(open.get("second")?.summaryLink?.href).toBe("#overview-second");
   const waiting = { ...second, overview: { state: "loading" as const } };

@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 
 import { boxKey } from "../src/map-area";
 import { pauseClock, privateAccess } from "./access-fixture";
-import { composerReady, pressEnter } from "./ask";
+import { composerReady, openDetails, pressEnter } from "./ask";
 import { paletteColor } from "./color-contrast";
 import { conditions, fixture, reply, results } from "./english-fixture";
 import { serveAccess } from "./fixture-replies";
@@ -428,7 +428,8 @@ test("one card shades its counties beneath the search outline locally", async ({
   const card = latest(page)
     .getByRole("article")
     .filter({ hasText: "臺北土壤樣本" });
-  const show = card.getByText("顯示涵蓋範圍", { exact: true });
+  await openDetails(card);
+  const show = card.getByText("在地圖上看");
   await expect(show).toBeVisible();
   const requests: string[] = [];
   page.on("request", (request) => {
@@ -436,7 +437,7 @@ test("one card shades its counties beneath the search outline locally", async ({
       requests.push(request.url());
   });
   await show.press("Enter");
-  await expect(card.getByText("涵蓋的縣市 · 臺北市")).toBeVisible();
+  await expect(card.getByRole("region", { name: "涵蓋的縣市" })).toBeVisible();
   await expect(card.locator(".map-coverage")).toHaveCount(1);
   await expect(card.locator(".map-selection").first()).toBeVisible();
   await show.press("Enter");
@@ -715,7 +716,7 @@ for (const [device, viewport] of Object.entries({
       const card = latest(page)
         .getByRole("article")
         .filter({ hasText: "臺北土壤樣本" });
-      await expect(card.getByLabel("資料涵蓋地區：臺北市")).toBeVisible();
+      await expect(card.locator(".card-facts")).toContainText(" · 臺北市");
       await expect(
         latest(page).getByRole("button", { name: "移除條件：北部" }),
       ).toBeVisible();

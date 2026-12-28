@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import site from "../src/generated/site";
-import { ask } from "./ask";
+import { ask, openDetails } from "./ask";
 import {
   fixture,
   reply as replyWithCards,
@@ -60,9 +60,8 @@ test("shows a zero relevance count and folds all weaker candidates", async ({
   await expect(weakRegion(page)).toBeVisible();
   await expect(feedback).toBeVisible();
   await expect(results(page).locator(".result-card:visible")).toHaveCount(5);
-  await expect(
-    results(page).locator(".result-card .weak-label:visible"),
-  ).toHaveCount(5);
+  // The heading says it once for all of them.
+  await expect(weakRegion(page).getByRole("article")).toHaveCount(5);
 });
 
 test("collapses weaker results after the relevant ones and labels them when shown", async ({
@@ -76,8 +75,8 @@ test("collapses weaker results after the relevant ones and labels them when show
   );
   const visible = results(page).locator(".result-card:visible");
   await expect(visible).toHaveCount(2);
-  await expect(visible.locator(".card-rank")).toHaveText(["01", "02"]);
-  await expect(visible.locator(".weak-label")).toHaveCount(0);
+  await expect(visible.locator(".card-rank")).toHaveText(["1.", "2."]);
+  await expect(weakRegion(page).getByRole("article")).toHaveCount(0);
 
   // A real button: reachable by keyboard and announcing its state.
   const toggle = results(page).getByRole("button", {
@@ -95,14 +94,12 @@ test("collapses weaker results after the relevant ones and labels them when show
   await expect(toggle).toBeFocused();
   await expect(disclosure).toBeVisible();
   await expect(visible).toHaveCount(5);
-  // Each weaker card keeps its rank and says it is weaker.
+  // Each weaker card keeps its rank below the heading that says so.
   const weak = weakRegion(page).locator(".result-card");
-  await expect(weak.locator(".card-rank")).toHaveText(["03", "04", "05"]);
-  await expect(weak.locator(".weak-label")).toHaveText([
-    "可能相關",
-    "可能相關",
-    "可能相關",
-  ]);
+  await expect(weak.locator(".card-rank")).toHaveText(["3.", "4.", "5."]);
+  await expect(
+    weakRegion(page).getByRole("heading", { level: 3 }).first(),
+  ).toHaveText("可能相關");
 
   await page.keyboard.press("Space");
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
@@ -154,7 +151,7 @@ test("an empty search announces its own explanation", async ({ page }) => {
   await expect(page.locator(".more-results-toggle")).toHaveCount(0);
 });
 
-test("shows a comparison match below the band with its weaker label", async ({
+test("a comparison shows a match below the band without calling it close", async ({
   page,
 }) => {
   await page.route("**/api/turn", async (route) => {
@@ -170,11 +167,10 @@ test("shows a comparison match below the band with its weaker label", async ({
     "我無法直接回答或比較數值。",
   );
   const visible = results(page).locator(".result-card:visible");
-  await expect(visible.locator(".card-rank")).toHaveText(["01", "02", "03"]);
-  await expect(results(page).locator(".result-total")).toContainText(
-    "3 筆搜尋結果",
-  );
-  await expect(visible.locator(".weak-label")).toHaveText(["可能相關"]);
+  await expect(visible.locator(".card-rank")).toHaveText(["1.", "2.", "3."]);
+  const total = results(page).locator(".result-total");
+  await expect(total).toContainText("3 筆搜尋結果");
+  await expect(total).not.toContainText("較相關");
   await expect(weakRegion(page)).toBeHidden();
 });
 
@@ -205,9 +201,10 @@ test("print follows each linked title with its dataset address", async ({
   await expect(link).toHaveAttribute("href", url);
   const citation = results(page).locator(".overview-cite");
   await expect(citation).toBeVisible();
+  await openDetails(results(page).locator(".result-card").first());
   const controls = page.locator(
-    ".composer-area, .copy-link, .result-export, .card-feedback, " +
-      ".answer-feedback, .compare-choice, .description-toggle, .cite",
+    ".composer-area, .copy-link, .result-export, .answer-feedback, " +
+      ".card-toggle, .card-actions",
   );
   await expect(controls.first()).toBeVisible();
   const address = () =>
@@ -232,6 +229,8 @@ test("print follows each linked title with its dataset address", async ({
     page.locator("button:visible:not(.condition-control > button)"),
   ).toHaveCount(0);
   await expect(controls.and(page.locator(":visible"))).toHaveCount(0);
+  // The facts of an open card are printed.
+  await expect(results(page).locator("dl").first()).toBeVisible();
   await expect(results(page).locator(".card-title").last()).toHaveText(
     cards[1].title,
   );

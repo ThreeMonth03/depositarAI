@@ -19,7 +19,7 @@ import type { CsvResourceContext } from "../src/generated/public-types";
 import site from "../src/generated/site";
 import en from "../src/locale-en";
 import zhTW from "../src/locale-zh-tw";
-import { newSearch, submitWithEnter } from "./ask";
+import { newSearch, openDetails, submitWithEnter } from "./ask";
 import {
   conditions,
   fixture,
@@ -38,6 +38,12 @@ test("missing names and inferred facts cannot replace known ones", () => {
   ).toBeUndefined();
   const area = cardArea({ ...card, coverage_counties: ["63000", "65000"] }, m);
   expect(area?.short).toBe(area?.full);
+  const many = { ...card, coverage_counties: ["63000", "65000", "10002"] };
+  expect(cardArea(many, m)?.short).toBe("臺北市、新北市等 3 處");
+  expect(cardArea(many, en("", ""))?.short).toBe(
+    "Taipei City, New Taipei City and 1\u00a0more",
+  );
+  expect(cardArea({ ...many, place_relation: "unknown" }, m)).toBeUndefined();
   expect(datasetLanguage({ ...card, language: ["eng"] }, m)).toBe(
     datasetLanguage(
       { ...card, language: ["eng"], inferred_language: undefined },
@@ -48,7 +54,7 @@ test("missing names and inferred facts cannot replace known ones", () => {
     { ...card, presentation: { filename_years: [2026] } },
     m,
   );
-  expect(period.coverage).toContain(m.unconfirmedFileYears("2026"));
+  expect(period.coverage).toContain(m.namesMention("2026"));
 });
 
 const csv: CsvResourceContext = {
@@ -185,21 +191,21 @@ const texts = {
   "zh-TW": {
     input: "搜尋或追問",
     facts: [
-      "CC BY · 3 個檔案",
-      "沒有標示授權 · 1 個檔案",
-      "政府資料開放授權條款 · 0 個檔案",
-      "其他授權 · 2 個檔案",
-      "授權：<b>Terms</b> of the station · 2 個檔案",
+      "CC BY · 3 個檔案（CSV、PDF）",
+      "沒有標示授權 · 1 個檔案（CSV、PDF）",
+      "政府資料開放授權條款 · 0 個檔案（CSV、PDF）",
+      "其他授權 · 2 個檔案（CSV、PDF）",
+      "授權：<b>Terms</b> of the station · 2 個檔案（CSV、PDF）",
     ],
   },
   en: {
     input: "Search or ask a follow-up",
     facts: [
-      "CC BY · 3 files",
-      "No licence listed · 1 file",
-      "Taiwan OGDL · 0 files",
-      "Another licence · 2 files",
-      "Licence: <b>Terms</b> of the station · 2 files",
+      "CC BY · 3 files (CSV, PDF)",
+      "No licence listed · 1 file (CSV, PDF)",
+      "Taiwan OGDL · 0 files (CSV, PDF)",
+      "Another licence · 2 files (CSV, PDF)",
+      "Licence: <b>Terms</b> of the station · 2 files (CSV, PDF)",
     ],
   },
 };
@@ -213,9 +219,9 @@ const given: Partial<Card>[] = [
   { licence: { text: "<b>Terms</b> of the station" }, file_count: 2 },
 ];
 
-const bylines = (page: Page) => page.locator(".results .card-source");
-// The last part of each line leads to the page of the dataset.
-const pageLink = { "zh-TW": " · 完整度說明", en: " · Description check" };
+const bylines = (page: Page) => page.locator(".results .card-facts");
+// The last part of each line. The details say that it is from the title.
+const period = { "zh-TW": " · 2020～2025 年", en: " · 2020–2025" };
 
 async function show(
   page: Page,
@@ -246,7 +252,7 @@ for (const language of ["zh-TW", "en"] as const)
     await show(page, language, given);
     await expect(bylines(page)).toHaveText(
       texts[language].facts.map(
-        (facts) => `River Monitoring Center · ${facts}${pageLink[language]}`,
+        (facts) => `River Monitoring Center · ${facts}${period[language]}`,
       ),
     );
     await expect(bylines(page).locator("b")).toHaveCount(0);
@@ -370,7 +376,8 @@ test("long titles, publishers and file names fit at 320px", async ({
   const card = page.locator(".result-card").first();
   const link = card.getByRole("link", { name: title, exact: true });
   await expect(link).toBeVisible();
-  await expect(card.locator(".card-source")).toContainText(publisher);
+  await expect(card.locator(".card-facts")).toContainText(publisher);
+  await openDetails(card);
   const files = card.locator(".resource-name");
   await expect(files).toHaveCount(2);
   await expect(files.first().getByRole("link")).toContainText(name);
@@ -415,16 +422,19 @@ test("a long publisher wraps but its file count stays together", async ({
   ]);
   const source = bylines(page).first();
   await expect(source).toHaveText(
-    `${publisher} · 3 個檔案${pageLink["zh-TW"]}`,
+    `${publisher} · 3 個檔案（CSV、PDF）${period["zh-TW"]}`,
   );
   await expect(source).toHaveCSS("word-break", "normal");
-  const count = source.locator(".card-file-count");
-  await expect(count).toHaveCSS("white-space", "nowrap");
+  const count = source.locator(".card-files");
+  await expect(count).toHaveCSS("word-break", "keep-all");
   const lines = await source.evaluate(async (element) => {
     await document.fonts.ready;
     const name = document.createRange();
     name.selectNodeContents(element.firstChild!);
-    const files = element.querySelector(".card-file-count")!;
+    const files = document.createRange();
+    const text = element.querySelector(".card-files")!.firstChild!;
+    files.setStart(text, 0);
+    files.setEnd(text, text.textContent!.indexOf("（"));
     return {
       publisher: name.getClientRects().length,
       count: files.getClientRects().length,
@@ -449,7 +459,7 @@ test("words of a publisher never pass as a licence that the site knows", async (
   await expect(bylines(page)).toHaveText(
     ["cc-by", "open", "cc-zero", "newer-licence"].map(
       (text) =>
-        `River Monitoring Center · Licence: ${text} · 1 file${pageLink.en}`,
+        `River Monitoring Center · Licence: ${text} · 1 file (CSV, PDF)${period.en}`,
     ),
   );
 });
@@ -458,14 +468,16 @@ test("a missing fact is left out, and only null means no licence", async ({
   page,
 }) => {
   await show(page, "en", [
-    { licence: undefined, file_count: undefined },
-    { licence: undefined, file_count: 2 },
+    { licence: undefined, file_count: undefined, resource_formats: [] },
+    { licence: undefined, file_count: 2, resource_formats: [] },
     { licence: null, file_count: undefined },
+    { temporal_coverage: { start: null, end: null, status: "absent" } },
   ]);
   await expect(bylines(page)).toHaveText([
-    `River Monitoring Center${pageLink.en}`,
-    `River Monitoring Center · 2 files${pageLink.en}`,
-    `River Monitoring Center · No licence listed${pageLink.en}`,
+    `River Monitoring Center${period.en}`,
+    `River Monitoring Center · 2 files${period.en}`,
+    `River Monitoring Center · No licence listed · CSV, PDF${period.en}`,
+    "River Monitoring Center · No licence listed · 4 files (CSV, PDF)",
   ]);
 });
 
@@ -483,7 +495,7 @@ const closed = {
   "zh-TW": {
     notes: ["檔案未公開，請洽發布者。 發布者的頁面 ↗", "沒有提供檔案。"],
     asked: "檔案未公開，請洽發布者。",
-    names: "資料集列出的檔案",
+    names: "檔案",
     link: "發布者的頁面：River Monitoring Center",
     files: "1 個檔案",
   },
@@ -493,7 +505,7 @@ const closed = {
       "No files provided.",
     ],
     asked: "Files not public. Ask the publisher.",
-    names: "Files that the dataset names",
+    names: "Files",
     link: "Publisher’s page: River Monitoring Center",
     files: "1 file",
   },
@@ -536,12 +548,15 @@ for (const language of ["zh-TW", "en"] as const)
     await expect(link).toHaveAttribute("rel", "noopener noreferrer");
     await expect(cards.nth(1).locator(".card-note a")).toHaveCount(0);
     // The names of the files still say what the dataset is made of.
-    await cards.nth(0).getByText(text.names).click();
+    await openDetails(cards.nth(0));
+    const files = cards.nth(0).locator("dt", { hasText: text.names });
+    await expect(files.last()).toHaveText(text.names);
     await expect(cards.nth(0).getByRole("listitem")).toHaveText(["A", "B"]);
     // A number of files would say that there is something to download.
-    await expect(bylines(page).nth(0)).not.toContainText("2");
-    await expect(bylines(page).nth(1)).not.toContainText("0");
-    await expect(bylines(page).nth(2)).toContainText("3");
+    const count = /[0-9]\s(?:file|個檔案)/;
+    await expect(bylines(page).nth(0)).not.toContainText(count);
+    await expect(bylines(page).nth(1)).not.toContainText(count);
+    await expect(bylines(page).nth(2)).toContainText(count);
     await expect(bylines(page).nth(3)).toContainText(text.files);
   });
 
@@ -566,13 +581,13 @@ test("a note links to a publisher of this site only", async ({ page }) => {
 const sources = {
   "zh-TW": {
     city: "高雄市",
-    files: "地區取自檔案中的座標。",
-    text: "地區取自標題、說明或標籤。",
+    files: "高雄市（取自檔案中的座標）",
+    text: "高雄市（取自標題、說明或標籤）",
   },
   en: {
     city: "Kaohsiung City",
-    files: "The area comes from coordinates in the files.",
-    text: "The area comes from the title, the description or the tags.",
+    files: "Kaohsiung City (from coordinates in the files)",
+    text: "Kaohsiung City (from the title, the description or the tags)",
   },
 };
 
@@ -590,17 +605,15 @@ for (const language of ["zh-TW", "en"] as const)
       ]);
       const { city, files, text } = sources[language];
       const cards = page.locator(".result-card");
-      const places = cards.locator(".chip-details");
-      await expect(places).toHaveCount(2);
-      await expect(places.locator("summary")).toHaveText([city, city]);
-      for (const [index, explanation] of [files, text].entries()) {
-        const place = places.nth(index);
-        await expect(place.getByText(explanation)).toBeHidden();
-        await place.locator("summary").press("Enter");
-        await expect(place.getByText(explanation)).toBeVisible();
-      }
       // The publisher gave the third one.
-      await expect(cards.nth(2).getByText(city, { exact: true })).toBeVisible();
+      for (const [index, explanation] of [files, text, city].entries()) {
+        const card = cards.nth(index);
+        await expect(card.locator(".card-facts")).toContainText(` · ${city}`);
+        const place = card.locator("dd").getByText(explanation);
+        await expect(place).toBeHidden();
+        await openDetails(card);
+        await expect(place).toBeVisible();
+      }
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth),
       ).toBeLessThanOrEqual(width);
@@ -647,7 +660,9 @@ for (const language of ["zh-TW", "en"] as const)
       });
 
 for (const language of ["zh-TW", "en"] as const)
-  test(`period verdicts on a phone in ${language}`, async ({ page }) => {
+  test(`the relation to the chosen period on a phone in ${language}`, async ({
+    page,
+  }) => {
     await page.setViewportSize({ width: 360, height: 800 });
     const periods = [
       ["covers", "1990", "2026"],
@@ -659,25 +674,46 @@ for (const language of ["zh-TW", "en"] as const)
       temporal_coverage: { start, end, status: "complete" as const },
     }));
     await show(page, language, [...cards, {}]);
-    const verdicts = page.locator(".time-relation");
-    await expect(verdicts).toHaveText(
+    await expect(bylines(page)).toContainText(
       language === "en"
-        ? ["Covers your period", "Within your period", "Partial overlap"]
-        : ["涵蓋你選的期間", "在你選的期間內", "部分重疊"],
+        ? [
+            "1990–2026 (covers your period)",
+            "2021–2022 (within your period)",
+            "2018–2021 (partial overlap)",
+          ]
+        : [
+            "1990～2026 年（涵蓋你選的期間）",
+            "2021～2022 年（在你選的期間內）",
+            "2018～2021 年（部分重疊）",
+          ],
     );
   });
 
-test("only a server cut changes the description action", async ({ page }) => {
-  const snippet = "Water ".repeat(40) + "…";
-  await show(page, "en", [{ snippet, snippet_truncated: true }, { snippet }]);
-  const toggles = page.locator(".description-toggle");
-  await expect(toggles).toHaveText([
-    "Show full excerpt",
-    "Show full description",
+test("a cut description opens as far as the site has it", async ({ page }) => {
+  const snippet = "Water ".repeat(140) + "…";
+  await show(page, "en", [
+    { snippet, snippet_truncated: true, presentation: undefined },
+    {},
   ]);
-  await expect(toggles.first()).toHaveAccessibleName(/^Show full excerpt:/);
-  await toggles.first().press("Enter");
-  await expect(toggles.first()).toHaveText("Show less");
+  const card = page.locator(".result-card").first();
+  const text = card.locator(".card-text");
+  const lines = () =>
+    text.evaluate(
+      (node) =>
+        node.clientHeight / parseFloat(getComputedStyle(node).lineHeight),
+    );
+  expect(Math.round(await lines())).toBe(3);
+  const toggle = card.getByRole("button", { name: /^Details:/ });
+  await expect(toggle).toHaveText("Details▾");
+  await toggle.press("Enter");
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  expect(await lines()).toBeGreaterThan(4);
+  await expect(text).toHaveText(snippet);
+  const { y } = (await toggle.boundingBox())!;
+  await toggle.press("Enter");
+  await expect(card.locator(".card-details")).toBeHidden();
+  // The text above gets shorter, but the button stays under the pointer.
+  expect((await toggle.boundingBox())!.y).toBeCloseTo(y, 0);
 });
 
 test("a 33-column preview warns that a name is missing", () => {
@@ -788,18 +824,26 @@ test("opening a CSV brings the first marked column into view locally", async ({
     },
     {},
   ]);
-  const panel = page.locator(".resource-columns");
-  const summary = page.locator(".resource-context summary").first();
+  const card = page.locator(".result-card").first();
   const headings = ["失業人數（千人）（第 41 欄）", "Flow (m3/s)（第 44 欄）"];
-  await expect(summary.locator(".matching-columns")).toHaveText(
-    headings.join("、"),
+  const fitting = card.locator(".fitting-file");
+  await expect(fitting).toHaveText(
+    `符合的檔案：readings.csv，欄位：${headings.join("、")}`,
+  );
+  await openDetails(card);
+  await expect(fitting).toHaveCount(0);
+  const panel = card.locator(".resource-columns");
+  const summary = card.locator(".resource-context summary").first();
+  await expect(summary).toHaveText("看其中 32 欄（共 45 欄）▾");
+  await expect(card.locator(".column-names")).toHaveText(
+    `符合的欄位：${headings.join("、")}`,
   );
   await summary.focus();
   const before = await page.evaluate(() => window.scrollY);
   await summary.press("Enter");
   const matches = panel.locator("mark");
   await expect(matches.locator("code")).toHaveText(headings);
-  await expect(matches.first()).toContainText("符合搜尋的欄位");
+  await expect(matches.first()).toContainText("符合的欄位");
   await expect(panel).toHaveAccessibleName("CSV 欄位節錄");
   await expect(summary).toBeFocused();
   await expect
@@ -853,12 +897,18 @@ test("matching headers stay beside each CSV on a phone", async ({ page }) => {
   });
   await show(page, "en", [{ resource_context: files }, {}]);
   const resources = page.locator(".result-card").first();
-  const previews = resources.locator(".matching-columns");
-  await expect(previews).toHaveText(["Station_ID, Depth", "水質"]);
-  const fallback = resources.locator(".resource-context").last();
-  await expect(fallback.locator("summary")).toContainText(
-    "Column names: Date, Region, Station +2 more",
+  // The closed card names the first file with a column that fits.
+  await expect(resources.locator(".fitting-file")).toHaveText(
+    "Matching file: a.csv, columns: Station_ID, Depth",
   );
+  await openDetails(resources);
+  await expect(resources.locator(".column-names")).toHaveText([
+    "Matching columns: Station_ID, Depth",
+    "Matching column: 水質",
+    "Column names: Date, Region, Station…",
+  ]);
+  const fallback = resources.locator(".resource-context").last();
+  await expect(fallback.locator("summary")).toHaveText("Show 5 column names▾");
   await fallback.locator("summary").press("Enter");
   await expect(fallback.locator("code")).toHaveText(files[2].columns);
   const columns = resources.locator(".resource-columns").first();
@@ -883,16 +933,20 @@ test("a long matched heading and its position fit a phone", async ({
     { resource_context: [file] },
     { resource_context: [{ ...file, csv_layout: undefined }] },
   ]);
-  const previews = page.locator(".result-card .matching-columns");
+  const cards = page.locator(".result-card");
+  const previews = cards.locator(".matching-columns");
   await expect(previews).toHaveText([
-    heading + " (Column 255), Depth (Column 256)",
-    heading + ", Depth",
+    `, columns: ${heading} (Column 255), Depth (Column 256)`,
+    `, columns: ${heading}, Depth`,
   ]);
-  await previews.first().click();
+  const fitting = previews.last();
+  await openDetails(cards.first());
+  const names = cards.first().locator(".column-names");
+  await cards.first().locator(".resource-context summary").first().click();
   const mark = page.locator(".resource-columns mark").first();
   await expect(mark.locator("code")).toHaveText(heading + " (Column 255)");
   await expect(mark).toBeVisible();
-  for (const target of [previews.first(), mark]) {
+  for (const target of [fitting, names, mark]) {
     expect(
       await target.evaluate((element) => {
         const card = element.closest(".result-card")!;
@@ -910,43 +964,3 @@ test("a long matched heading and its position fit a phone", async ({
     ).toBe(true);
   }
 });
-
-for (const language of ["zh-TW", "en"] as const)
-  test(`a card without other text names its files in ${language}`, async ({
-    page,
-  }) => {
-    const names = ["Daily water levels.csv", "Monthly salinity.csv"];
-    await show(page, language, [
-      { presentation: { file_names: names } },
-      { presentation: undefined },
-    ]);
-    const line = page.locator(".excerpt").filter({ hasText: names[0] });
-    await expect(line).toHaveText(
-      language === "en"
-        ? "Files: Daily water levels.csv, Monthly salinity.csv"
-        : "檔案： Daily water levels.csv、Monthly salinity.csv",
-    );
-  });
-
-for (const language of ["zh-TW", "en"] as const)
-  test(`processing steps fold once in ${language}`, async ({ page }) => {
-    await page.setViewportSize({ width: 360, height: 800 });
-    const text = "逐月彙整。 <b>原文</b>";
-    await show(page, language, [
-      { presentation: { process_step: text } },
-      { presentation: { summary: { source: "process_step", text } } },
-      { presentation: undefined },
-    ]);
-    const rows = page.locator(".process-step");
-    await expect(rows).toHaveCount(2);
-    const label = language === "en" ? "How it was made" : "資料如何製作";
-    await expect(rows.locator("summary")).toHaveText([label, label]);
-    await expect(page.locator(".summary-source")).toHaveCount(0);
-    await expect(rows.locator("p")).toHaveText([text, text]);
-    const first = rows.first();
-    await expect(first.locator("p")).toBeHidden();
-    await first.locator("summary").click();
-    await expect(first.locator("p")).toHaveText(text);
-    await expect(first.locator("b")).toHaveCount(0);
-    await first.locator("summary").click();
-  });

@@ -8,10 +8,9 @@
       .composer-area,
       .copy-link,
       .result-export,
-      .compare-choice,
+      .card-actions,
       .coverage-timeline,
       .answer-feedback,
-      .card-feedback,
       .more-results > [hidden]
     ) {
     display: none;

@@ -13,42 +13,38 @@ import type {
   Card,
   OverviewSentence,
   ReportInteraction,
-  ResourceContext,
   ResourceLink,
 } from "./api/endpoints";
 import { safeDatasetUrl, safePublisherUrl } from "./api/endpoints";
 import {
   cardArea,
-  cardFiles,
-  cardPeriod,
-  countyNames,
-  datasetLanguage,
   datasetName,
   datasetTitle,
-  fileName,
   fileTitle,
+  fittingFiles,
   formatMatch,
+  hasFittingColumn,
   lacksFiles,
   licenceText,
   noteText,
-  processingSteps,
 } from "./card-facts";
-import { CsvPreview } from "./csv-preview";
+import { matchingHeadings } from "./csv-preview-text";
+import { FindableGroup } from "./findable-group";
 import type { PublicFilterExample } from "./generated/public-types";
 import type { TopicHighlighter } from "./highlight-topic";
-import { getLocale, useMessages } from "./locale";
-import { CoverageMap } from "./map-search";
+import { useMessages } from "./locale";
+import type { Messages } from "./locale-zh-tw";
 import type { AppliedConditions } from "./result-conditions";
-import { gap, goal, unknownFields, unknownLabel } from "./result-conditions";
-import { downloadCitation } from "./search/export";
-import { CardFeedback } from "./search-feedback";
+import { coverageLabel, gap, goal, unknownFields } from "./result-conditions";
+import { keepInPlace } from "./search-position";
 
 type SourceField = OverviewSentence["field"];
 const Source = createContext<Pick<OverviewSentence, "field" | "resource_id">>(
   {},
 );
 
-function useSourceField(field: SourceField, resourceId?: string) {
+/** Mark the fact that a sentence of the summary comes from. */
+export function useSourceField(field: SourceField, resourceId?: string) {
   const selected = useContext(Source);
   const m = useMessages();
   return field &&
@@ -59,35 +55,6 @@ function useSourceField(field: SourceField, resourceId?: string) {
         "aria-description": m.sourceField[field],
       }
     : undefined;
-}
-
-function UnknownNote({
-  card,
-  applied,
-}: {
-  card: Card;
-  applied: AppliedConditions;
-}) {
-  const m = useMessages();
-  const fields = unknownFields(card).filter((field) => field !== "place");
-  if (fields.length === 0 && card.condition_parts.place === "unknown")
-    return null;
-  const reasons = fields.map((field) => {
-    const wanted = applied ? goal(field, applied) : "";
-    return gap(card, field) + (wanted ? m.unknownWork(wanted) : "");
-  });
-  return (
-    <details className="unknown">
-      <summary>{unknownLabel(fields)}</summary>
-      <p>
-        {m.sentenceEnd(
-          reasons.length > 0
-            ? reasons.join(m.detailSeparator)
-            : m.incompleteMetadata,
-        )}
-      </p>
-    </details>
-  );
 }
 
 // A break after an underscore keeps the file name intact when copied.
@@ -103,19 +70,19 @@ function breakable(name: string) {
 /** Open a page of the catalog in a new tab. A middle click counts as well. */
 function CatalogLink({
   href,
-  title,
+  className,
   onOpen,
   children,
 }: {
   href: string;
-  title?: string;
+  className?: string;
   onOpen?: () => void;
   children: ReactNode;
 }) {
   return (
     <a
       href={href}
-      title={title}
+      className={className}
       target="_blank"
       rel="noopener noreferrer"
       onClick={onOpen}
@@ -131,74 +98,26 @@ function CatalogLink({
 
 export function ResourceLanding({
   resource,
+  source,
   onOpen,
 }: {
   resource: ResourceLink;
+  source?: ReturnType<typeof useSourceField>;
   onOpen?: () => void;
 }) {
   const m = useMessages();
   const href = safeDatasetUrl(resource.url);
-  const name = breakable(fileTitle(resource.name, href, m));
-  if (!href) return <span>{name}</span>;
-  return (
-    <CatalogLink href={href} onOpen={onOpen}>
-      {name}{" "}
-    </CatalogLink>
-  );
-}
-
-// The catalog stores at most 320 Unicode code points of PDF text.
-function fileExcerpt(text: string) {
-  if (Array.from(text).length !== 320 || /(?:…|\.\.\.)\s*$/.test(text))
-    return text;
-  return text.replace(/(?<=\s)[a-zA-Z0-9]{1,32}$/, "").trimEnd() + "…";
-}
-
-function ResourcePreview({
-  resource,
-  descriptions,
-  onOpen,
-}: {
-  resource: ResourceContext;
-  descriptions: Card["presentation"];
-  onOpen: () => void;
-}) {
-  const m = useMessages();
-  const url = safeDatasetUrl(resource.url);
-  const filename = useSourceField("filename", resource.resource_id);
-  const column = useSourceField("column", resource.resource_id);
-  const excerpt = useSourceField("excerpt", resource.resource_id);
-  const format = useSourceField("format");
   const name = (
-    <span {...(resource.name.trim() && filename)}>
-      {breakable(fileTitle(resource.name, url, m))}
+    <span {...(resource.name.trim() && source)}>
+      {breakable(fileTitle(resource.name, href, m))}
     </span>
   );
+  if (!href) return name;
   return (
-    <div className="resource-context">
-      <div className="resource-name">
-        <span {...format}>{resource.format}</span>
-        {url ? (
-          <CatalogLink href={url} title={resource.name} onOpen={onOpen}>
-            {name}{" "}
-          </CatalogLink>
-        ) : (
-          name
-        )}
-      </div>
-      {resource.format === "CSV" ? (
-        <CsvPreview
-          file={resource}
-          descriptions={descriptions?.file_descriptions}
-          source={column}
-        />
-      ) : (
-        <details>
-          <summary>{m.fileExcerpt}</summary>
-          <p {...excerpt}>{fileExcerpt(resource.excerpt)}</p>
-        </details>
-      )}
-    </div>
+    <CatalogLink className="text-action" href={href} onOpen={onOpen}>
+      {name}
+      {"\u00a0"}
+    </CatalogLink>
   );
 }
 
@@ -206,33 +125,90 @@ export function cardAnchor(anchor: string, rank: number): string {
   return `result-${anchor}-${String(rank)}`;
 }
 
-/** Who publishes the dataset, under which licence, and how much there is. */
-function CardSource({ card }: { card: Card }) {
-  const m = useMessages();
-  const { licence, file_count: files } = card;
-  const publisher = useSourceField("publisher");
-  const facts: string[] = [];
-  // Only null means that no licence is given. A reply that an older site
-  // stored has neither fact.
-  if (licence !== undefined)
-    facts.push(licence ? licenceText(licence, m) : m.noLicence);
-  // Without a file to open, the number would mislead.
-  const showCount = files !== undefined && !lacksFiles(card);
+type Fact = {
+  text?: string;
+  source?: "publisher" | "period" | "place" | "format";
+  className?: string;
+};
+
+function CardFact({ text, source, className }: Fact) {
+  const mark = useSourceField(source);
   return (
-    <span className="card-source">
-      <span {...(card.organization_title && publisher)}>
-        {card.organization_title || m.siteName}
-      </span>
-      {facts.map((fact) => "\u00a0· " + fact)}
-      {showCount && (
-        <>
-          {"\u00a0· "}
-          <span className="card-file-count">{m.fileCount(files)}</span>
-        </>
-      )}
-      {"\u00a0· "}
-      <DescriptionCheck card={card} />
+    <span className={className} {...mark}>
+      {text}
     </span>
+  );
+}
+
+function publisherFact(card: Card, m: Messages): Fact {
+  return card.organization_title
+    ? { text: card.organization_title, source: "publisher" }
+    : { text: m.siteName };
+}
+
+function licenceFact({ licence }: Card, m: Messages): Fact {
+  // A reply that an older site stored doesn't say whether there is one.
+  if (licence === undefined) return {};
+  return { text: licence ? licenceText(licence, m) : m.noLicence };
+}
+
+function filesFact(card: Card, m: Messages): Fact {
+  const className = "card-files";
+  const { file_count: count } = card;
+  const formats = card.resource_formats.join(m.listSeparator);
+  // Without a file to open, the number would mislead.
+  const files =
+    count === undefined || lacksFiles(card) ? "" : m.fileCount(count);
+  if (!formats) return { text: files, className };
+  const text = files ? m.withNote(files, formats) : formats;
+  return { text, source: "format", className };
+}
+
+function periodFact(card: Card, applied: AppliedConditions, m: Messages): Fact {
+  // The details say that a period comes from the title just above.
+  const period = coverageLabel({
+    ...card.temporal_coverage,
+    source: undefined,
+  });
+  const relation = applied?.time && card.time_relation;
+  const text =
+    period && relation ? m.withNote(period, m.timeRelation[relation]) : period;
+  return { text, source: "period" };
+}
+
+function areaFact(card: Card, m: Messages): Fact {
+  const area = cardArea(card, m);
+  const text = area?.relation
+    ? m.withNote(area.short, area.relation)
+    : area?.short;
+  return { text, source: "place" };
+}
+
+/** Who publishes the dataset, and what a visitor chooses it by. */
+function CardFacts({
+  card,
+  applied,
+}: {
+  card: Card;
+  applied: AppliedConditions;
+}) {
+  const m = useMessages();
+  const facts = [
+    publisherFact(card, m),
+    licenceFact(card, m),
+    filesFact(card, m),
+    periodFact(card, applied, m),
+    areaFact(card, m),
+  ].filter(({ text }) => text);
+  return (
+    <p className="card-facts">
+      {facts.map((fact, index) => (
+        <Fragment key={index}>
+          {index > 0 && "\u00a0· "}
+          <CardFact {...fact} />
+        </Fragment>
+      ))}
+    </p>
   );
 }
 
@@ -251,6 +227,7 @@ function CardNotes({ card }: { card: Card }) {
             <>
               {" "}
               <a
+                className="text-action"
                 href={href}
                 target="_blank"
                 rel="noopener noreferrer"
@@ -264,58 +241,6 @@ function CardNotes({ card }: { card: Card }) {
       )
     );
   });
-}
-
-function DatasetChip({
-  label,
-  name,
-  explanation,
-  field,
-}: {
-  field?: "place" | "period" | "format";
-  label: string;
-  name: string;
-  explanation?: string;
-}) {
-  const mark = useSourceField(field);
-  if (explanation) {
-    return (
-      <details className="chip-details">
-        <summary className="dataset-chip" aria-label={name} {...mark}>
-          {label}
-        </summary>
-        <p>{explanation}</p>
-      </details>
-    );
-  }
-  return (
-    <span className="dataset-chip" role="group" aria-label={name} {...mark}>
-      <span aria-hidden="true">{label}</span>
-    </span>
-  );
-}
-
-function AreaCoverage(card: Card) {
-  const m = useMessages();
-  const area = cardArea(card, m);
-  if (!area) {
-    return (
-      <DatasetChip
-        label={m.placeRelation.unknown}
-        name={m.coverageArea(m.placeRelation.unknown)}
-        explanation={m.sentenceEnd(m.placeMissing)}
-      />
-    );
-  }
-  const { coverage_source: source } = card;
-  return (
-    <DatasetChip
-      field="place"
-      label={area.short}
-      name={m.coverageArea(area.full)}
-      explanation={source && m.areaSource[source]}
-    />
-  );
 }
 
 type DatasetTitle = Pick<
@@ -411,84 +336,14 @@ export function reportDatasetOpen(
   void report?.({ action: "result_click", dataset_id, rank }).catch(() => {});
 }
 
-function CardResources({
-  card,
-  reportClick,
-}: {
-  card: Card;
-  reportClick: () => void;
-}) {
-  const m = useMessages();
-  if (!card.matched_resources?.length && !card.resource_context.length)
-    return null;
-  return (
-    <div className="resource-contexts" aria-label={m.resultFiles}>
-      {cardFiles(card).map((resource) =>
-        "resource_id" in resource ? (
-          <ResourcePreview
-            key={resource.url}
-            resource={resource}
-            descriptions={card.presentation}
-            onOpen={reportClick}
-          />
-        ) : (
-          <div className="resource-context" key={resource.url}>
-            <div className="resource-name">
-              {resource.format && <span>{resource.format}</span>}
-              <ResourceLanding resource={resource} onOpen={reportClick} />
-            </div>
-          </div>
-        ),
-      )}
-    </div>
-  );
-}
-
-function CardCoverage({
-  card,
-  applied,
-}: {
-  card: Card;
-  applied: AppliedConditions;
-}) {
-  const m = useMessages();
-  const language = datasetLanguage(card, m);
-  const { coverage: timeCoverage, filename } = cardPeriod(card, m);
-  return (
-    <div className="format-tags" aria-label={m.datasetInfo}>
-      {timeCoverage && (
-        <DatasetChip
-          field="period"
-          label={timeCoverage}
-          name={m.coverageTime(timeCoverage)}
-        />
-      )}
-      {applied?.time && card.time_relation && (
-        <span className="time-relation">
-          {m.timeRelation[card.time_relation]}
-        </span>
-      )}
-      <AreaCoverage {...card} />
-      {card.resource_formats.map((format) => (
-        <DatasetChip
-          field="format"
-          key={format}
-          label={format}
-          name={m.cardFormat(format)}
-        />
-      ))}
-      {filename && <span>{filename}</span>}
-      {language && <span>{language}</span>}
-      {card.condition_status === "unknown" && (
-        <UnknownNote card={card} applied={applied} />
-      )}
-    </div>
-  );
-}
-
 // The clamp hides lines without removing their text. A match can cross
 // the text nodes on either side of the previous mark after a resize.
-function visibleMatch(excerpt: HTMLElement, start: number, end: number) {
+function visibleMatch(
+  excerpt: HTMLElement,
+  bottom: number,
+  start: number,
+  end: number,
+) {
   const range = document.createRange();
   const nodes = document.createTreeWalker(excerpt, NodeFilter.SHOW_TEXT);
   let offset = 0;
@@ -498,210 +353,159 @@ function visibleMatch(excerpt: HTMLElement, start: number, end: number) {
     if (end <= next) {
       range.setEnd(node, end - offset);
       const box = range.getBoundingClientRect();
-      return (
-        box.height > 0 && box.bottom <= excerpt.getBoundingClientRect().bottom
-      );
+      return box.height > 0 && box.bottom <= bottom;
     }
     offset = next;
   }
   return false;
 }
 
-function CardDescription({
-  card,
-  matchTopic,
-}: {
-  card: Card;
-  matchTopic: TopicHighlighter;
-}) {
-  const m = useMessages();
-  const [expanded, setExpanded] = useState(false);
-  const description = useId();
-  const source = useSourceField("description");
-  const lang = textLanguage(card, card.snippet);
-  const excerpt = useRef<HTMLParagraphElement>(null);
-  const clamped = !expanded && card.snippet.length > 120;
-  const [preview, setPreview] = useState(() => matchTopic(card.snippet));
+/** Mark a match that the visitor can see. A cut text hides its later lines. */
+function useVisibleMatch(
+  text: string,
+  matchTopic: TopicHighlighter,
+  cut: boolean,
+) {
+  const box = useRef<HTMLDivElement>(null);
+  const passage = useRef<HTMLParagraphElement>(null);
+  const [preview, setPreview] = useState(() => matchTopic(text));
   useEffect(() => {
-    const element = excerpt.current;
-    if (!element || !clamped) return undefined;
+    const outer = box.current;
+    const element = passage.current;
+    if (!outer || !element || !cut) return undefined;
     const measure = () => {
       // A folded list has no visible lines to measure. The observer
       // measures them when the list opens.
       if ("checkVisibility" in element && !element.checkVisibility()) return;
+      const { bottom } = outer.getBoundingClientRect();
       setPreview(
-        matchTopic(card.snippet, ({ start, end }) =>
-          visibleMatch(element, start, end),
+        matchTopic(text, ({ start, end }) =>
+          visibleMatch(element, bottom, start, end),
         ),
       );
     };
     const observer = new ResizeObserver(measure);
-    observer.observe(element);
+    observer.observe(outer);
     document.fonts.addEventListener("loadingdone", measure);
     return () => {
       observer.disconnect();
       document.fonts.removeEventListener("loadingdone", measure);
     };
-  }, [card.snippet, clamped, matchTopic]);
-  const span = clamped ? preview : matchTopic(card.snippet);
-  if (card.snippet.length <= 120)
-    return card.snippet ? (
-      <p className="excerpt" lang={lang} {...source}>
-        <MarkedText text={card.snippet} span={span} />
-      </p>
-    ) : null;
-  const action = card.snippet_truncated ? m.expandExcerpt : m.expandDescription;
-  return (
-    <>
-      <p
-        {...source}
-        ref={excerpt}
-        id={description}
-        className={expanded ? "excerpt" : "excerpt clamped"}
-        lang={lang}
-      >
-        <MarkedText text={card.snippet} span={span} />
-      </p>
-      <button
-        type="button"
-        className="description-toggle"
-        aria-expanded={expanded}
-        aria-controls={description}
-        aria-label={m.descriptionAction(
-          expanded ? m.collapseDescription : action,
-          datasetName(card.title, m),
-        )}
-        onClick={() => {
-          setExpanded(!expanded);
-        }}
-      >
-        {expanded ? m.collapseDescription : action}
-      </button>
-    </>
-  );
+  }, [text, cut, matchTopic]);
+  return { box, passage, span: cut ? preview : matchTopic(text) };
 }
 
-function MissingLinks({ card }: { card: Card }) {
-  const m = useMessages();
-  const names = card.presentation?.missing_links ?? [];
-  return (
-    <>
-      {names.length > 0 && (
-        <details>
-          <summary>
-            {lacksFiles(card) ? m.namedFiles : m.missingFileLinks}
-          </summary>
-          <ul>
-            {names.map((name, index) => (
-              <li key={index}>{fileName(name, m)}</li>
-            ))}
-          </ul>
-        </details>
-      )}
-    </>
-  );
+/** What the catalog has when a description is missing or repeats the title. */
+function otherTexts({ presentation = {} }: Card, m: Messages) {
+  const { summary, file_descriptions: files } = presentation;
+  return [
+    ...(summary && summary.source !== "process_step"
+      ? [{ from: m.summarySources[summary.source], text: summary.text }]
+      : []),
+    ...(files ?? []).map(({ name, text }) => ({
+      from: m.fromFile(name),
+      text,
+    })),
+  ];
 }
 
-function CardDetails({
+/** What the publisher wrote, or what the catalog has in its place. */
+function CardText({
   card,
   matchTopic,
-  applied,
-  reportClick,
+  whole,
 }: {
   card: Card;
   matchTopic: TopicHighlighter;
-  applied: AppliedConditions;
-  reportClick: () => void;
+  whole: boolean;
 }) {
   const m = useMessages();
-  const { summary, file_names: names } = card.presentation ?? {};
-  const process = processingSteps(card);
-  const match = formatMatch(card, m);
+  const source = useSourceField("description");
+  const { snippet, presentation } = card;
+  const { box, passage, span } = useVisibleMatch(snippet, matchTopic, !whole);
+  const others = otherTexts(card, m);
+  const names = presentation?.file_names;
+  if (!snippet && !others.length && !names) return null;
   return (
-    <>
-      {summary && summary.source !== "process_step" && (
-        <p className="excerpt">
-          <strong className="summary-source">
-            {m.summarySources[summary.source]}
-          </strong>{" "}
-          <span lang={textLanguage(card, summary.text)}>{summary.text}</span>
-        </p>
-      )}
-      {card.presentation?.file_descriptions?.map(({ name, text }) => (
-        <p className="excerpt" key={text}>
-          <strong className="summary-source">
-            {m.summarySources.resource_description} {name}
-          </strong>{" "}
+    <div className={whole ? "card-text" : "card-text clamped"} ref={box}>
+      {others.map(({ from, text }) => (
+        <p key={from}>
+          <span className="summary-source">{from}</span>
           <span lang={textLanguage(card, text)}>{text}</span>
         </p>
       ))}
       {names && (
-        <p className="excerpt">
-          <strong className="summary-source">{m.namesOfFiles}</strong>{" "}
+        <p>
+          <span className="summary-source">{m.namesOfFiles}</span>
           <span>{names.join(m.listSeparator)}</span>
         </p>
       )}
-      <CardDescription {...{ card, matchTopic }} />
-      {process && (
-        <details className="process-step">
-          <summary>{m.processStep}</summary>
-          <p className="excerpt" lang={textLanguage(card, process)}>
-            {process}
-          </p>
-        </details>
-      )}
-      <CardResources card={card} reportClick={reportClick} />
-      <MissingLinks card={card} />
-      <CardCoverage card={card} applied={applied} />
-      {match && (
-        <p className="format-match" title={`${match.name} · ${match.text}`}>
-          <span>{match.name}</span> · {match.text}
+      {snippet && (
+        <p
+          className="excerpt"
+          ref={passage}
+          lang={textLanguage(card, snippet)}
+          {...source}
+        >
+          <MarkedText text={snippet} span={span} />
         </p>
       )}
-    </>
+    </div>
   );
 }
 
-/** Open the page that the website server writes about a dataset. */
-function DescriptionCheck({ card }: { card: Card }) {
+/** Say in one line for each condition why nobody can tell whether it fits. */
+function Unconfirmed({
+  card,
+  applied,
+}: {
+  card: Card;
+  applied: AppliedConditions;
+}) {
   const m = useMessages();
-  return (
-    <a
-      href={`/dataset/${card.dataset_id}?lang=${getLocale()}`}
-      target="_blank"
-      rel="noopener"
-      aria-label={m.descriptionCheckOf(card.title.trim() || m.untitledDataset)}
-    >
-      {m.descriptionCheck}
-    </a>
-  );
+  const fields = unknownFields(card);
+  const reasons = fields.map((field) => {
+    const wanted = applied ? goal(field, applied) : "";
+    return gap(card, field) + (wanted ? m.unknownWork(wanted) : "");
+  });
+  if (!reasons.length && card.condition_status === "unknown")
+    reasons.push(m.incompleteMetadata);
+  const years = card.presentation?.filename_years;
+  if (years?.length && fields.includes("time"))
+    reasons.push(m.namesMention(years.join(m.listSeparator)));
+  return reasons.map((reason) => (
+    <p className="card-note unknown" key={reason}>
+      {m.sentenceEnd(reason)}
+    </p>
+  ));
 }
 
-function Cite({ card }: { card: Card }) {
+/** The files and columns that a visitor asked for. */
+function FittingFiles({ card, onOpen }: { card: Card; onOpen: () => void }) {
   const m = useMessages();
-  const [failed, setFailed] = useState(false);
-  const title = card.title.trim();
-  const url = safeDatasetUrl(card.url);
-  if (!url || !title) return null;
+  return fittingFiles(card).map((file) => {
+    const columns = hasFittingColumn(file) && matchingHeadings(file, m);
+    return (
+      <p className="card-note fitting-file" key={file.url}>
+        {m.fittingFile}
+        <ResourceLanding resource={file} onOpen={onOpen} />
+        {columns && (
+          <span className="matching-columns">{m.fittingColumns(columns)}</span>
+        )}
+      </p>
+    );
+  });
+}
+
+/** Say why a file has the chosen format although the catalog differs. */
+function FormatNote({ card }: { card: Card }) {
+  const m = useMessages();
+  const match = formatMatch(card, m);
+  if (!match) return null;
   return (
-    <>
-      <button
-        className="cite"
-        type="button"
-        aria-label={m.citeDataset(title)}
-        onClick={() => {
-          try {
-            downloadCitation(card, url);
-            setFailed(false);
-          } catch {
-            setFailed(true);
-          }
-        }}
-      >
-        {m.cite}
-      </button>
-      {failed && <span role="alert">{m.citationFailed}</span>}
-    </>
+    <p className="format-match" title={`${match.name} · ${match.text}`}>
+      <span>{match.name}</span> · {match.text}
+    </p>
   );
 }
 
@@ -711,34 +515,32 @@ export function ResultCard({
   rank,
   id,
   applied,
-  weak,
   report,
   duplicates,
-  selection,
   heading: Heading,
   summaryHref,
   field,
   resource_id,
+  children,
 }: {
   card: Card;
   matchTopic: TopicHighlighter;
   rank: number;
   id: string;
   applied: AppliedConditions;
-  weak: boolean;
   report?: ReportInteraction;
   duplicates?: ReactNode;
-  selection?: ReactNode;
   heading: "h3" | "h4";
   summaryHref?: string;
   field?: SourceField;
   resource_id?: OverviewSentence["resource_id"];
+  /** What the card shows after a press on its button. */
+  children: ReactNode;
 }) {
   const m = useMessages();
-  const target = { dataset_id: card.dataset_id, rank };
   const title = useId();
-  const counties = card.coverage_counties;
-  const names = countyNames(counties);
+  const details = useId();
+  const [open, setOpen] = useState(false);
   const reportClick = () => {
     reportDatasetOpen(report, card, rank);
   };
@@ -750,33 +552,53 @@ export function ResultCard({
         tabIndex={id ? -1 : undefined}
         aria-labelledby={title}
       >
-        <Heading className="card-title" id={title}>
-          <DatasetLink {...{ card, matchTopic }} onOpen={reportClick} />
-        </Heading>
-        <div className="card-byline">
-          <CardSource card={card} />
-          <span className="card-marks">
-            {summaryHref && <a href={summaryHref}>{m.backToOverview}</a>}
-            <Cite card={card} />
-            {weak && <span className="weak-label">{m.weakerLabel}</span>}
-            <span className="card-rank">{String(rank).padStart(2, "0")}</span>
-          </span>
+        <div className="card-heading">
+          <span className="card-rank">{rank}.</span>
+          <Heading className="card-title" id={title}>
+            <DatasetLink {...{ card, matchTopic }} onOpen={reportClick} />
+          </Heading>
         </div>
+        <CardFacts card={card} applied={applied} />
+        {summaryHref && (
+          <a className="text-action" href={summaryHref}>
+            {m.backToOverview}
+          </a>
+        )}
         <CardNotes card={card} />
-        <CardDetails
-          {...{ card, matchTopic }}
-          applied={applied}
-          reportClick={reportClick}
-        />
-        {counties && names?.length ? (
-          <CoverageMap
-            area={applied?.place ?? undefined}
-            coverage={counties}
-            label={names.join(m.listSeparator)}
-          />
-        ) : null}
-        {selection}
-        <CardFeedback {...target} />
+        <CardText {...{ card, matchTopic }} whole={open} />
+        {/* The open card lists all files. */}
+        {!open && <FittingFiles card={card} onOpen={reportClick} />}
+        <FormatNote card={card} />
+        <Unconfirmed card={card} applied={applied} />
+        <button
+          type="button"
+          className="text-action card-toggle"
+          aria-expanded={open}
+          aria-controls={details}
+          aria-label={m.labelled(m.cardDetails, datasetName(card.title, m))}
+          onClick={({ currentTarget }) => {
+            if (!open) setOpen(true);
+            // The text above gets shorter.
+            else
+              keepInPlace(currentTarget, () => {
+                setOpen(false);
+              });
+          }}
+        >
+          {m.cardDetails}
+          <span className="disclosure-caret" aria-hidden="true">
+            ▾
+          </span>
+        </button>
+        <FindableGroup
+          id={details}
+          open={open}
+          onFound={() => {
+            setOpen(true);
+          }}
+        >
+          {children}
+        </FindableGroup>
         {duplicates}
       </article>
     </Source>

@@ -119,6 +119,8 @@
 .map-attribution {
   padding-top: var(--space-1);
   text-align: end;
+  text-wrap: balance;
+  word-break: keep-all;
   color: var(--muted);
   font-size: var(--text-xs);
 }

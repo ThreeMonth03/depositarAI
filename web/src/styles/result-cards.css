@@ -21,8 +21,23 @@
   background: var(--tint);
 }
 
+.card-heading {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+
+.card-rank {
+  flex: none;
+  color: var(--muted);
+  font-size: var(--text-xl);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+}
+
 .card-title {
-  margin: 0 0 var(--space-1);
+  min-width: 0;
+  margin: 0;
   font-size: var(--text-xl);
   line-height: 1.4;
   overflow-wrap: anywhere;
@@ -33,8 +48,7 @@
 .result-card mark {
   color: inherit;
   background: var(--tint);
-  text-decoration: underline var(--accent) 2px;
-  text-underline-offset: 0.15em;
+  font-weight: 700;
 }
 
 @media (forced-colors: active) {
@@ -42,18 +56,27 @@
     forced-color-adjust: none;
     color: HighlightText;
     background: Highlight;
-    text-decoration-color: HighlightText;
   }
 }
 
+/* As a block, it puts the number beside its first line. */
 .card-title a {
-  display: inline-block;
+  display: block;
+  width: fit-content;
   min-width: var(--space-6);
   min-height: var(--space-6);
   max-width: 100%;
   color: var(--accent);
-  font-weight: 700;
+  font-weight: 600;
   text-decoration: none;
+}
+
+/* Room for a finger that takes no place between the lines. */
+@media (max-width: 40rem), (pointer: coarse) {
+  .card-title a {
+    margin-block: calc((1lh - var(--target)) / 2);
+    padding-block: calc((var(--target) - 1lh) / 2);
+  }
 }
 
 .card-title a:hover {
@@ -62,46 +85,43 @@
 }
 
 :is(.card-title, .comparison th) a [aria-hidden="true"] {
-  margin-inline-start: var(--space-2);
-  color: var(--accent);
-  font-size: var(--text-sm);
+  margin-inline-start: var(--space-1);
 }
 
-.card-byline,
-.card-marks,
-.format-tags {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-}
-
-.card-byline {
-  justify-content: space-between;
-  margin-block-end: var(--space-3);
+.card-facts {
+  margin: var(--space-1) 0 0;
   color: var(--muted);
-  font-size: var(--text-sm);
   overflow-wrap: anywhere;
 }
 
-.card-note {
-  margin: 0 0 var(--space-2);
-  font-size: var(--text-sm);
+/* The number of files stays on one line. */
+.card-files {
+  word-break: keep-all;
 }
 
-/* Large enough for a finger, without moving the lines apart. */
-.card-note a {
-  display: inline-block;
-  padding-block: 0.625rem;
-  margin-block: -0.625rem;
+.result-card > .text-action[href] {
+  display: block;
+  width: fit-content;
+  align-content: center;
+}
+
+.card-note,
+.format-match {
+  margin: var(--space-2) 0 0;
+  overflow-wrap: anywhere;
+}
+
+/* The same for a link within a sentence. */
+.card-note .text-action {
+  display: inline;
+  padding-block: 0.75rem;
+}
+
+.unknown {
+  color: var(--warning-ink);
 }
 
 /* A long file name stays on one line, and the reason goes on below it. */
-.format-match {
-  margin: var(--space-2) 0 0;
-  font-size: var(--text-sm);
-}
-
 .format-match span {
   display: inline-block;
   max-width: calc(100% - 1rem);
@@ -111,16 +131,59 @@
   vertical-align: bottom;
 }
 
-/* The rank stays beside the text while both have room. */
-.card-source {
-  flex: 1 1 12rem;
+.card-toggle {
+  display: block;
+  margin-block-start: var(--space-3);
+}
+
+/* Neither the arrow nor the gap before it is underlined. */
+.result-card .disclosure-caret {
+  margin-inline-start: var(--space-1);
+}
+
+.card-details {
+  display: grid;
+  grid-template-columns: fit-content(9rem) minmax(0, 1fr);
+  gap: var(--space-2) var(--space-5);
+  margin: var(--space-3) 0 0;
+}
+
+.card-details dt {
+  color: var(--muted);
+}
+
+.card-details dd {
   min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
 }
 
-.card-file-count {
-  white-space: nowrap;
+.card-details dd > :is(p, ul) {
+  margin: 0;
 }
 
-.card-rank {
-  font-variant-numeric: tabular-nums;
+.card-details ul {
+  padding: 0;
+  list-style: none;
+}
+
+@media (max-width: 40rem) {
+  .card-details {
+    grid-template-columns: fit-content(6.5rem) minmax(0, 1fr);
+    column-gap: var(--space-4);
+  }
+
+  .card-details .long {
+    grid-column: 1 / -1;
+  }
+}
+
+.card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-5);
+  margin-block-start: var(--space-4);
+  padding-block-start: var(--space-3);
+  border-block-start: 1px solid var(--line);
 }

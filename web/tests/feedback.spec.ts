@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 
 import { reportInteraction } from "../src/api/endpoints";
 import { privateAccess } from "./access-fixture";
-import { composerReady, submit } from "./ask";
+import { composerReady, openDetails, submit } from "./ask";
 import {
   fixture,
   reply,
@@ -43,7 +43,7 @@ async function ask(page: Page, query: string) {
 
 async function expectNoClipping(page: Page) {
   const overflowing = await page
-    .locator(".answer-feedback:visible, .format-tags:visible")
+    .locator(".answer-feedback:visible, .card-actions:visible")
     .evaluateAll(
       (rows) => rows.filter((row) => row.scrollWidth > row.clientWidth).length,
     );
@@ -87,9 +87,8 @@ for (const [size, viewport] of Object.entries({
     const feedback = overview.getByRole("group", {
       name: "這次結果有幫助嗎？",
     });
-    const metadata = card.locator(".format-tags");
     const irrelevant = card.getByRole("button", {
-      name: "回報不相關",
+      name: "這筆不相關",
     });
     const helpful = feedback.getByRole("button", {
       name: "有幫助",
@@ -100,9 +99,8 @@ for (const [size, viewport] of Object.entries({
     await expect(
       overview.locator(".overview-footer > .answer-feedback"),
     ).toBeVisible();
-    await expect(metadata.getByLabel(/^資料涵蓋時間：/)).toBeVisible();
-    await expect(irrelevant).toHaveText("回報不相關");
-    await expect(metadata.getByRole("button")).toHaveCount(0);
+    await openDetails(card);
+    await expect(irrelevant).toHaveText("這筆不相關");
     await expectNoClipping(page);
     await answer.screenshot({
       path: `test-results/ui-preview/feedback-${size}.png`,
@@ -156,7 +154,9 @@ for (const [size, viewport] of Object.entries({
     await expect(reported).toHaveCSS("outline-width", "2px");
     await reported.press("Space");
     await page.keyboard.press("Shift+Tab");
-    await expect(card.locator(".compare-choice input")).toBeFocused();
+    await expect(
+      card.getByRole("link", { name: /^完整度說明：/ }),
+    ).toBeFocused();
     await expectNoClipping(page);
     await answer.screenshot({
       path: `test-results/ui-preview/feedback-${size}-submitted.png`,
@@ -182,10 +182,10 @@ for (const [size, viewport] of Object.entries({
     const previous = page.locator(".message.assistant").first();
     await previous.locator(".previous-results > summary").first().click();
     await expect(previous.getByText("謝謝回饋")).toBeVisible();
+    const earlier = previous.locator(".result-card").first();
+    await openDetails(earlier);
     await expect(
-      previous.locator(".result-card").first().getByRole("button", {
-        name: "已回報",
-      }),
+      earlier.getByRole("button", { name: "已回報" }),
     ).toBeDisabled();
   });
 }
@@ -221,7 +221,10 @@ test("a middle click on the dataset or a file of a card counts as opening it", a
   await page.goto("/?lang=en");
   await search(page);
   const card = page.locator(".result-card");
-  for (const name of [cards[0].title, "stations.pdf", "stations.csv"]) {
+  const names = [cards[0].title, "stations.pdf", "stations.csv"];
+  // The closed card has just the best file, and the details have all of them.
+  await expect(card.getByRole("link", { name: names[2] })).toBeHidden();
+  for (const name of [names[1], ...names]) {
     const sent = page.waitForRequest("**/api/interactions");
     await card
       .getByRole("link", { name, exact: name === cards[0].title })
@@ -231,6 +234,8 @@ test("a middle click on the dataset or a file of a card counts as opening it", a
       dataset_id: "water-0",
       rank: 1,
     });
+    if (name === names[1] && !(await card.locator("dl").isVisible()))
+      await openDetails(card);
   }
 });
 
@@ -263,7 +268,8 @@ test("a second card needs its own proof after a later search", async ({
   await first.locator(".previous-results > summary").press("Enter");
   const card = first.locator(".result-card").nth(1);
   const posted = page.waitForResponse("**/api/interactions");
-  await card.getByRole("button", { name: "Report as not relevant" }).click();
+  await openDetails(card);
+  await card.getByRole("button", { name: "Not relevant" }).click();
   const response = await posted;
   expect(response.request().postDataJSON()).toMatchObject({
     version: 1,

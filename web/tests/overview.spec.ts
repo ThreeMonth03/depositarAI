@@ -309,13 +309,13 @@ test("a source opens its field and focuses only its card at 320px", async ({
   );
   await expect(page.locator(".overview-note + .overview-text")).toBeVisible();
   const marks = page.locator("[data-source-field]");
-  await expect(cards.first().locator(".description-toggle")).toHaveAttribute(
+  await expect(cards.first().locator(".card-toggle")).toHaveAttribute(
     "aria-expanded",
     "false",
   );
   await links.first().press("Enter");
   await expect(cards.first()).toBeFocused();
-  await expect(cards.first().locator(".description-toggle")).toHaveAttribute(
+  await expect(cards.first().locator(".card-toggle")).toHaveAttribute(
     "aria-expanded",
     "true",
   );
@@ -329,6 +329,18 @@ test("a source opens its field and focuses only its card at 320px", async ({
   await expect(marks).toHaveCount(1);
   await expect(marks).toHaveAccessibleDescription("Source: Publisher");
   await expect(marks).toHaveText("River Monitoring Center");
+  // The closed card shows the publisher, so nothing has to open.
+  await expect(cards.nth(1).locator(".card-toggle")).toHaveAttribute(
+    "aria-expanded",
+    "false",
+  );
+  // Only the card that the citation opened leads back.
+  const back = page.getByRole("link", { name: "Back to AI summary" });
+  await expect(back).toHaveCount(1);
+  expect((await back.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await expect(cards.nth(1).getByRole("link").first()).toHaveText(
+    "Back to AI summary",
+  );
   await links.nth(3).press("Enter");
   await expect(cards.nth(1)).toBeFocused();
   await expect(marks).toHaveCount(0);
@@ -594,11 +606,11 @@ test("the page, the summary and a follow-up count the cards alike", async ({
   await expect(citations).toHaveText(["1", "2"]);
   await page.locator(".more-results-toggle").click();
   await expect(cards.locator(".card-rank")).toHaveText([
-    "01",
-    "02",
-    "03",
-    "04",
-    "05",
+    "1.",
+    "2.",
+    "3.",
+    "4.",
+    "5.",
   ]);
   await expect(cards.nth(0)).toContainText("第 2 個氣候資料集");
   await expect(cards.nth(1)).toContainText("第 1 個氣候資料集");

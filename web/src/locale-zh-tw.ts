@@ -120,8 +120,13 @@ const zhTW = (site: string, siteTitle: string) => ({
   csvColumns: (n: number) => `共 ${String(n)} 欄`,
   namesShown: (n: number, partial?: boolean) =>
     `${partial ? "只" : ""}顯示 ${String(n)} 個欄名`,
-  oneRow: (text: string) => `每列代表什麼 · ${text}`,
-  openCsv: "開啟這個檔案",
+  showColumns: (shown: number, total?: number) =>
+    total === undefined
+      ? `看 ${String(shown)} 個欄名`
+      : shown === total
+        ? `看全部 ${String(total)} 欄`
+        : `看其中 ${String(shown)} 欄（共 ${String(total)} 欄）`,
+  readCsv: "怎麼讀取這個檔案",
   csvSeparators: { ",": "逗號", ";": "分號", "\t": "定位字元" },
   csvSettings: ({
     separator,
@@ -164,22 +169,25 @@ const zhTW = (site: string, siteTitle: string) => ({
   codeCopied: "已複製",
   copyCodeByHand: "無法自動複製，請選取程式碼後自行複製。",
   csvExcerptLabel: "CSV 欄位節錄",
-  matchingColumn: "符合搜尋的欄位：",
-  moreColumns: (label: string, count: string) => `${label}（另有 ${count} 欄）`,
+  matchingColumn: "符合的欄位：",
+  matchingColumns: (names: string[]) => `符合的欄位：${names.join("、")}`,
+  fittingFile: "符合的檔案：",
+  fittingColumns: (names: string[]) => `，欄位：${names.join("、")}`,
   columnNames: "欄位名稱：",
   noLicence: "沒有標示授權",
   publisherPage: "發布者的頁面",
   publisherPageOf: (name: string) => `發布者的頁面：${name}`,
   ownLicence: (text: string) => `授權：${text}`,
   fileCount: (count: number) => `${String(count)}\u00a0個檔案`,
-  resultFiles: "資料檔案",
+  resultFiles: "檔案",
   datasetInfo: "資料集資訊",
   comparison: {
-    select: "比較",
-    choose: (title: string) => `比較「${title}」`,
+    add: "加入比較",
+    remove: "移出比較",
     count: (count: number) => `已選 ${String(count)} 筆，最多 3 筆`,
-    more: "請至少再選 1 筆",
-    view: (count: number) => `查看比較（${String(count)} 筆）`,
+    more: "再加入一筆就能比較",
+    full: "最多比較 3 筆",
+    view: (count: number) => `比較這 ${String(count)} 筆`,
     title: "比較資料集",
     back: "回到搜尋結果",
     unknown: "未知",
@@ -239,13 +247,11 @@ const zhTW = (site: string, siteTitle: string) => ({
   overviewRetrying: "正在重新產生 AI 摘要。",
   weakerLabel: "可能相關",
   possibleMatches: "可能相關",
-  missingFileLinks: "此目錄未提供檔案連結",
-  namedFiles: "資料集列出的檔案",
+  unlinkedFiles: "沒有連結的檔案",
   unnamedFile: "未命名檔案",
   descriptionCheck: "完整度說明",
   descriptionCheckOf: (title: string) => `完整度說明：${title}（另開新視窗）`,
-  cite: "引用",
-  citeDataset: (title: string) => `引用「${title}」`,
+  cite: "下載引用",
   citationFailed: "無法下載引用資料，請再試一次。",
   download: "下載清單",
   downloadCitations: "下載引用資料（RIS）",
@@ -340,10 +346,12 @@ const zhTW = (site: string, siteTitle: string) => ({
   overviewSource: (rank: number, title: string) =>
     `來源：第 ${rank} 筆「${title}」`,
   checkedDetail: "顯示我們讀到的檔案內容",
-  descriptionAction: (action: string, title: string) => `${action}：${title}`,
-  filenameYears: (value: string) => `檔名年份：${value}`,
-  unconfirmedFileYears: (value: string) => `檔名提到 ${value} 年（待確認）`,
-  inferredLanguage: (label: string) => `推測：${label}`,
+  cardDetails: "詳細資料",
+  labelled: (label: string, text: string) => `${label}：${text}`,
+  withNote: (text: string, note: string) => `${text}（${note}）`,
+  yearsInNames: "檔名年份",
+  namesMention: (years: string) => `檔名提到 ${years} 年`,
+  inferredLanguage: (label: string) => `${label}（推測）`,
   showPossibleMatches: (count: number, unconfirmed?: number, overlap = 0) =>
     unconfirmed
       ? `查看 ${foldedGroups(unconfirmed, count, overlap, "的資料集")}`
@@ -388,17 +396,11 @@ const zhTW = (site: string, siteTitle: string) => ({
   overviewReady: "AI 摘要已就緒。",
   viewDataset: "查看資料集",
   untitledDataset: "未命名資料集",
-  collapseDescription: "收合描述",
-  expandDescription: "展開描述",
-  expandExcerpt: "展開完整摘錄",
   timeRelation: {
     covers: "涵蓋你選的期間",
     inside: "在你選的期間內",
     partial: "部分重疊",
   },
-  coverageTime: (label: string) => `資料涵蓋時間：${label}`,
-  coverageArea: (label: string) => `資料涵蓋地區：${label}`,
-  cardFormat: (label: string) => `格式：${label}`,
   formatReason: {
     archive: (format: string, declared: string) =>
       `${format} 壓縮檔，目錄標示 ${declared}`,
@@ -406,21 +408,21 @@ const zhTW = (site: string, siteTitle: string) => ({
       `資料集目錄標示 ${declared}，從連結的副檔名看來是 ${format}`,
     read: (format: string) => `已讀出 ${format} 內容`,
   },
-  areaMore: (label: string, count: number) => `${label}，另有 ${count} 處`,
+  areaMore: (first: string[], total: number) =>
+    `${first.join("、")}等 ${String(total)} 處`,
   mappedArea: "有地理範圍",
-  showCoverage: "顯示涵蓋範圍",
+  showCoverage: "在地圖上看",
   countiesTouched: "涵蓋的縣市",
   coverageUnavailable: "地圖無法載入。",
   placeRelation: {
     town: "與指定地區重疊",
     nearby: "在指定地區附近",
     county_only: "只知道縣市",
-    unknown: "地區待確認",
     outside: "在指定地區以外",
   },
   areaSource: {
-    files: "地區取自檔案中的座標。",
-    text: "地區取自標題、說明或標籤。",
+    files: "取自檔案中的座標",
+    text: "取自標題、說明或標籤",
   },
   calendarDate: (value: string) => {
     const [year, month, day] = value.split("-");
@@ -473,10 +475,11 @@ const zhTW = (site: string, siteTitle: string) => ({
   someFormatsMissing: "有檔案無法判定格式",
   someExtensionsMissing: "有檔案無法判定副檔名",
   conditionMissing: (name: string) => `資料沒有標示${name}`,
-  incompleteMetadata: "資料資訊不完整",
+  incompleteMetadata: "資料的說明不完整，無法確認是否符合所有條件",
   goalCoverage: (label: string, open: boolean) =>
     `涵蓋${/^[0-9]/.test(label) ? " " : ""}${label}${open ? "的期間" : ""}`,
-  unknownWork: (wanted: string) => `，不能確定是否${wanted}`,
+  unknownWork: (wanted: string) =>
+    `，不能確定是否${wanted.replace("至少列有", "有")}`,
   sentenceEnd: (text: string) => `${text}。`,
   anyCoverage: "不限資料涵蓋時間",
   startYear: "起始年份",
@@ -637,6 +640,7 @@ const zhTW = (site: string, siteTitle: string) => ({
     archived_extract: "摘自檔案內容：",
   },
   namesOfFiles: "檔案：",
+  fromFile: (name: string) => `${name} 的說明：`,
   traceRetention: (period: string) =>
     `紀錄最多保存 ${period}，期間內可以要求刪除。`,
   traceId: (id: string) => `紀錄編號 ${id}`,
@@ -680,7 +684,7 @@ const zhTW = (site: string, siteTitle: string) => ({
   mapWorld: "世界",
   mapTaiwan: "臺灣",
   mapLeafletLicense: "下載 Leaflet 授權條款",
-  mapAttribution: " · Natural Earth · 內政部國土測繪中心",
+  mapAttribution: " · Natural\u00a0Earth\u00a0· 內政部國土測繪中心",
   mapCoordinateLegend: "輸入框選座標（十進位度）",
   mapCoordinates: {
     west: "西界經度",
@@ -849,7 +853,7 @@ const zhTW = (site: string, siteTitle: string) => ({
   feedbackQuestion: "這次結果有幫助嗎？",
   feedbackThanks: "謝謝回饋",
   feedbackReported: "已回報",
-  feedbackIrrelevant: "回報不相關",
+  feedbackIrrelevant: "這筆不相關",
   mapBox: "地圖框選",
   boxChange: (label: string, bounds: string) => `${label}（${bounds}）`,
   mapBoxLongitudeRange: "西界經度和東界經度須介於 −180° 與 180°。",

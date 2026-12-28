@@ -21,7 +21,6 @@
   .answer-feedback button,
   .overview-toggle,
   .overview-retry,
-  .card-feedback button,
   .resource-contexts .resource-name a,
   .result-export > summary {
     min-height: var(--target);
@@ -42,10 +41,6 @@
   .resource-contexts .resource-name a {
     /* Let the name use the whole line. Only the last line needs the arrow. */
     align-content: center;
-  }
-
-  .resource-name a [aria-hidden="true"] {
-    margin-inline-start: var(--space-1);
   }
 
   .condition-control .condition-remove {
@@ -69,11 +64,6 @@
 
   .overview-citations {
     gap: var(--space-2);
-  }
-
-  .excerpt,
-  .card-note {
-    font-size: 0.9375rem;
   }
 
   .condition-tools .condition-action {

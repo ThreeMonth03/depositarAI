@@ -127,7 +127,7 @@ test("a keyboard jump opens a folded duplicate at its original rank", async ({
     320,
   );
   const target = list.locator(".result-card").nth(2);
-  await expect(target.locator(".card-rank")).toHaveText("03");
+  await expect(target.locator(".card-rank")).toHaveText("3.");
   await expect(target).toBeHidden();
   await row.press("Enter");
   await expect(target).toBeFocused();

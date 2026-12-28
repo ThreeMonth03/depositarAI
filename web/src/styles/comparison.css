@@ -1,65 +1,8 @@
-.compare-choice,
 .comparison-heading {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-2);
-}
-
-/* Reserve the action's height even before the first choice. Its text can take
-   two lines on a phone. */
-.compare-choice {
-  margin-block-start: var(--space-2);
-  color: var(--muted);
-  font-size: var(--text-sm);
-}
-
-.compare-choice label {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: var(--target);
-  cursor: pointer;
-}
-
-.compare-choice input {
-  margin: 0;
-  width: var(--space-5);
-  height: var(--space-5);
-  accent-color: var(--accent);
-}
-
-.compare-choice :is(input, button) {
-  scroll-margin-block-end: 9rem;
-}
-
-.compare-choice label:has(:checked) {
-  color: var(--accent);
-  font-weight: 650;
-}
-
-.compare-choice label:has(:disabled) {
-  cursor: not-allowed;
-}
-
-.cite,
-.compare-choice button,
-.comparison-heading button {
-  min-height: var(--target);
-  padding-inline: var(--space-2);
-  line-height: 1.25;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-pill);
-  color: var(--accent);
-  background: var(--surface);
-  font-size: var(--text-sm);
-  font-weight: 650;
-}
-
-.cite:hover,
-.compare-choice button:hover,
-.comparison-heading button:hover {
-  background: var(--tint);
+  gap: var(--space-2) var(--space-5);
 }
 
 .comparison {
@@ -86,17 +29,17 @@
 
 .comparison-heading h2 {
   margin: 0;
-  font-size: var(--text-lg);
+  font-size: var(--text-xl);
 }
 
 .comparison-downloads {
   flex-wrap: wrap;
+  justify-content: start;
 }
 
 .comparison p {
   margin: 0;
   color: var(--muted);
-  font-size: var(--text-sm);
 }
 
 .comparison-scroll {
@@ -112,7 +55,6 @@
   min-width: 19rem;
   table-layout: fixed;
   border-spacing: 0;
-  font-size: var(--text-sm);
 }
 
 .comparison table:has(th:nth-child(4)) {
@@ -139,6 +81,8 @@
 
 .comparison th a {
   display: block;
+  /* The arrow brings a word or a few characters down with it. */
+  text-wrap: balance;
   min-height: var(--target);
 }
 

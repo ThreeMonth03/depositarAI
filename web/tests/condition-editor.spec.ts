@@ -7,7 +7,13 @@ import { expect, test } from "@playwright/test";
 import type { Reply } from "../src/api/endpoints";
 import type { ConditionEdit } from "../src/api/turn";
 import { activeAlert, anonymousAccess, pauseClock } from "./access-fixture";
-import { composerReady, pressEnter, submit, submitWithEnter } from "./ask";
+import {
+  composerReady,
+  openDetails,
+  pressEnter,
+  submit,
+  submitWithEnter,
+} from "./ask";
 import {
   apply,
   byName,
@@ -365,16 +371,21 @@ for (const { name, width, height } of languageViewports) {
     await expect(byName(page, "修改條件：語言 中文（含推測）")).toBeVisible();
     const card = (title: string) =>
       page.locator(".result-card").filter({ has: page.getByText(title) });
-    await expect(
-      card("河川水質監測紀錄").getByText("推測：中文"),
-    ).toBeVisible();
-    await expect(
-      card("湖泊水質採樣紀錄").getByText("中文", { exact: true }),
-    ).toBeVisible();
+    for (const [title, label] of [
+      ["河川水質監測紀錄", "中文（推測）"],
+      ["湖泊水質採樣紀錄", "中文"],
+    ]) {
+      await openDetails(card(title));
+      await expect(
+        card(title).locator("dd").getByText(label, { exact: true }),
+      ).toBeVisible();
+    }
     await expect(card("海岸水質觀測紀錄")).toHaveCount(0);
     await expect(card("Station 42")).toBeHidden();
     await page.locator(".more-results-toggle").click();
-    await expect(card("Station 42").getByText("語言待確認")).toBeVisible();
+    await expect(card("Station 42").locator(".unknown")).toHaveText(
+      "資料沒有標示語言。",
+    );
     await page.screenshot({
       path: `${output}/applied-language-${name}.png`,
       fullPage: true,
@@ -455,6 +466,7 @@ test("catalog languages use the same labels on cards and facet options", async (
   const card = page
     .locator(".result-card")
     .filter({ has: page.getByRole("heading", { name: title }) });
+  await openDetails(card);
   await expect(
     card.getByText(Object.values(labels).join("、"), { exact: true }),
   ).toBeVisible();
@@ -484,29 +496,31 @@ for (const { name, width, height } of languageViewports) {
   }) => {
     await page.setViewportSize({ width, height });
     const reply = await firstSearch(page, "水質資料");
-    const tags = (title: string) =>
+    const card = (title: string) =>
       page
         .locator(".result-card")
-        .filter({ has: page.getByRole("heading", { name: title }) })
-        .getByLabel("資料集資訊");
+        .filter({ has: page.getByRole("heading", { name: title }) });
     for (const [title, label] of [
-      ["河川水質監測紀錄", "推測：中文"],
+      ["河川水質監測紀錄", "中文（推測）"],
       ["湖泊水質採樣紀錄", "中文"],
       ["海岸水質觀測紀錄", "英文、荷蘭文"],
-      ["River water observations", "推測：英文"],
+      ["River water observations", "英文（推測）"],
     ]) {
-      await expect(tags(title).getByText(label, { exact: true })).toBeVisible();
+      await openDetails(card(title));
+      await expect(
+        card(title).locator("dd").getByText(label, { exact: true }),
+      ).toBeVisible();
     }
     const unknown = reply.result.search?.cards.find(
-      (card) => card.title === "Station 42",
+      ({ title }) => title === "Station 42",
     );
     expect(unknown).toBeDefined();
     expect(unknown).not.toHaveProperty("language");
     expect(unknown).not.toHaveProperty("inferred_language");
-    await expect(tags("Station 42").locator(".dataset-chip")).toHaveText([
-      "地區待確認",
-      ...unknown!.resource_formats,
-    ]);
+    await openDetails(card("Station 42"));
+    await expect(
+      card("Station 42").getByText("語言", { exact: true }),
+    ).toHaveCount(0);
     await page.screenshot({
       path: `${output}/card-language-${name}.png`,
       fullPage: true,
@@ -1364,14 +1378,13 @@ for (const [field, label, value, count, operator] of [
   });
 }
 
-for (const [locale, name, open, chip, possible, unknown, missing, messages] of [
+for (const [locale, name, open, chip, possible, missing, messages] of [
   [
     "zh-TW",
     "授權",
     "開放（可商用） 3 筆",
     "修改條件：授權 開放（可商用）",
     "查看 1 筆條件待確認的資料集",
-    "授權待確認",
     "資料沒有標示授權。",
     ["不限授權", "也要可以商用的"],
   ],
@@ -1381,7 +1394,6 @@ for (const [locale, name, open, chip, possible, unknown, missing, messages] of [
     "Open (commercial use allowed) 3 results",
     "Edit filter: Licence Open (commercial use allowed)",
     "Show 1 dataset with unconfirmed conditions",
-    "Unconfirmed: licence",
     "No licence is listed.",
     ["any license is fine", "only what I may use commercially"],
   ],
@@ -1407,10 +1419,8 @@ for (const [locale, name, open, chip, possible, unknown, missing, messages] of [
     await expect(button(chip)).toBeVisible();
     // The page says that the site names no licence for the last dataset.
     await page.getByRole("button", { name: possible }).click();
-    const note = page.locator("details.unknown");
-    await expect(note).toHaveCount(1);
-    await note.getByText(unknown).click();
-    await expect(note).toContainText(missing);
+    const note = page.locator(".result-card .unknown");
+    await expect(note).toHaveText(missing);
 
     for (const [index, message] of messages.entries()) {
       await composerReady(page);

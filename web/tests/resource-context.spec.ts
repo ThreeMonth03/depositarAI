@@ -15,7 +15,7 @@ import en from "../src/locale-en";
 import zhTW from "../src/locale-zh-tw";
 import { followUpPlaceholder, selectTurns } from "../src/search/turn-views";
 import { activeAlert, newSession, privateAccess } from "./access-fixture";
-import { newSearch, submit, submitWithEnter } from "./ask";
+import { newSearch, openDetails, submit, submitWithEnter } from "./ask";
 import {
   fixture,
   reply as sendReply,
@@ -101,7 +101,7 @@ test("the hint follows the newest visible first card", () => {
   }
 });
 
-test("the preview counts all columns beyond the first three", () => {
+test("the preview says that there are more than its first three columns", () => {
   if (csv.format !== "CSV") throw new Error("Expected a CSV");
   const m = en("Example", "Example");
   const columns = Array.from({ length: 32 }, (_, i) => String(i));
@@ -117,8 +117,12 @@ test("the preview counts all columns beyond the first three", () => {
       positions: columns.map((_, i) => i + 1),
     },
   };
-  expect(firstNames(file, m)).toBe("Column names: 0, 1, 2 +57 more");
-  expect(firstNames({ ...csv, columns }, m)).toContain("+29 more");
+  expect(firstNames(file, m)).toBe("Column names: 0, 1, 2…");
+  expect(m.showColumns(32, 60)).toBe("Show 32 of 60 columns");
+  expect(m.showColumns(9, 9)).toBe("Show all columns (9)");
+  expect(firstNames({ ...csv, columns: ["a", "b", "c"] }, m)).toBe(
+    "Column names: a, b, c",
+  );
 });
 
 test("the site can show one line below the summary", () => {
@@ -261,15 +265,14 @@ test("row evidence is suppressed only for the same displayed file", () => {
   const one_row = "One row per station.";
   const file = { ...csv, one_row };
   const description = { name: file.name, text: "Water data. " + one_row };
-  const m = en("Example", "Example");
-  expect(rowMeaning(file, [description], m)).toBe("");
-  expect(rowMeaning(file, [{ ...description, name: "other.csv" }], m)).toBe(
-    m.oneRow(one_row),
+  expect(rowMeaning(file, [description])).toBe("");
+  expect(rowMeaning(file, [{ ...description, name: "other.csv" }])).toBe(
+    one_row,
   );
-  expect(rowMeaning(file, [{ ...description, text: "Water data." }], m)).toBe(
-    m.oneRow(one_row),
+  expect(rowMeaning(file, [{ ...description, text: "Water data." }])).toBe(
+    one_row,
   );
-  expect(rowMeaning(csv, [description], m)).toBe("");
+  expect(rowMeaning(csv, [description])).toBe("");
 });
 
 test("opening a CSV gives a hint and only checked layouts offer code", async ({
@@ -298,9 +301,10 @@ test("opening a CSV gives a hint and only checked layouts offer code", async ({
     },
   ]);
   await ask(page);
+  await openDetails(page.locator(".result-card"));
   const files = page.locator(".resource-contexts");
   await expect(files.getByText("每列代表一筆觀測。")).toBeVisible();
-  const panels = files.getByText("開啟這個檔案");
+  const panels = files.getByText("怎麼讀取這個檔案");
   await expect(panels).toHaveCount(2);
   await panels.first().click();
   await panels.last().click();
@@ -310,7 +314,7 @@ test("opening a CSV gives a hint and only checked layouts offer code", async ({
   await expect(files.locator("pre")).toHaveCount(2);
   await expect(files.locator("pre").first()).toContainText("csv.reader");
   await expect(files.locator("pre").last()).toContainText("colClasses");
-  await files.getByText(/^測站/).first().click();
+  await files.getByText("看其中 3 欄（共 40 欄）").first().click();
   await expect(files.locator(".resource-columns").first()).toContainText("…");
 });
 
@@ -331,7 +335,8 @@ test("a pending CSV copy reports its outcome in the current language", async ({
     },
   ]);
   await ask(page);
-  await page.getByText("開啟這個檔案").click();
+  await openDetails(page.locator(".result-card"));
+  await page.getByText("怎麼讀取這個檔案").press("Enter");
   await page.evaluate(() => {
     navigator.clipboard.writeText = () =>
       new Promise<void>((resolve) => {
@@ -373,7 +378,8 @@ test("a screen reader hears each copy of the CSV example", async ({
     },
   ]);
   await ask(page);
-  await page.getByText("開啟這個檔案").click();
+  await openDetails(page.locator(".result-card"));
+  await page.getByText("怎麼讀取這個檔案").press("Enter");
   const example = page.locator(".csv-example").first();
   // It reads what changes, so the same word has to come again.
   const heard = await example
@@ -424,6 +430,9 @@ test("a row sentence already shown in a file description appears once", async ({
   );
   await ask(page);
   await expect(page.getByText(one_row)).toHaveCount(1);
+  await expect(page.locator(".card-text")).toContainText(
+    `${csv.name} 的說明：逐日水質。`,
+  );
 });
 
 async function mockSearch(
@@ -505,7 +514,7 @@ test("a selected version links to its resource without a content preview", async
   await expect(
     page.getByRole("link", { name: "水質樣本_v20260801.csv" }),
   ).toHaveAttribute("href", csv.url);
-  await expect(page.getByLabel("資料檔案")).toHaveCount(0);
+  await expect(page.locator(".resource-contexts")).toHaveCount(0);
 });
 
 test("a selected version without a name still has words to click", async ({
@@ -525,10 +534,10 @@ test("catalog answers retain the earlier card and link to verified resources", a
   await mockSearch(page, [], undefined, { name, url, format });
   await ask(page);
   const card = page.locator(".result-card");
-  await expect(card.getByLabel("資料檔案").getByRole("link")).toHaveAttribute(
-    "href",
-    url,
-  );
+  await openDetails(card);
+  await expect(
+    card.locator(".resource-name").getByRole("link"),
+  ).toHaveAttribute("href", url);
   await submit(page, "這張卡的資料表是幾個位元組？");
   await expect(page.getByText(/183120/)).toBeVisible();
   await expect(page.getByLabel("目錄來源").getByRole("link")).toHaveAttribute(
@@ -786,8 +795,11 @@ test("a cited file keeps its accessible name", async ({ page }) => {
     }),
   );
   await ask(page);
-  await page.locator(".overview-cite").click();
   const file = page.locator(".resource-name a");
+  await expect(file).toBeHidden();
+  await page.locator(".overview-cite").click();
+  // The citation opens the details with the file.
+  await expect(file).toBeInViewport();
   await expect(file).toHaveAccessibleName(csv.name);
   await expect(file.locator("span[data-source-field]")).toHaveAttribute(
     "aria-description",
@@ -806,7 +818,12 @@ test("CSV columns and PDF excerpts keep one dataset card and escape source text"
   await expect(card.getByRole("heading", { level: 3 })).toHaveText(
     "河川水質資料集↗",
   );
-  const files = card.getByLabel("資料檔案");
+  // The search asked for this file, so the closed card names it.
+  await expect(card.locator(".fitting-file")).toHaveText(
+    "符合的檔案：河川水質.csv ↗",
+  );
+  await openDetails(card);
+  const files = card.locator(".resource-contexts");
   const link = files.getByRole("link", { name: /河川水質.csv/ });
   await expect(link).toHaveCount(1);
   await expect(link).toHaveAttribute("href", csv.url);
@@ -814,13 +831,16 @@ test("CSV columns and PDF excerpts keep one dataset card and escape source text"
   await expect(link).toHaveAttribute("target", "_blank");
   await expect(files.locator("code").first()).toBeHidden();
   const summary = files.locator("summary").first();
-  await expect(summary).toContainText(`欄位名稱：${csv.columns.join("、")}`);
-  await summary.click();
+  await expect(files.locator(".column-names")).toHaveText(
+    `欄位名稱：${csv.columns.join("、")}`,
+  );
+  await expect(summary).toHaveText("看 3 個欄名▾");
+  await summary.press("Enter");
   await expect(files.locator("code")).toHaveText(csv.columns);
-  await expect(files.getByText("開啟這個檔案")).toHaveCount(0);
+  await expect(files.getByText("怎麼讀取這個檔案")).toHaveCount(0);
   const excerpt = files.getByText(pdf.excerpt, { exact: true });
   await expect(excerpt).toBeHidden();
-  await files.getByText("檔案摘錄", { exact: true }).click();
+  await files.getByText("檔案摘錄").press("Enter");
   await expect(excerpt).toBeVisible();
   await expect(card.locator("img, script")).toHaveCount(0);
   await expect(card).not.toContainText("命中理由");
@@ -841,49 +861,12 @@ test("displays a plain snippet and marks a capped excerpt from the API", async (
   expect(fromAPI.resource_context[0].excerpt).toHaveLength(320);
   const card = page.locator(".result-card").first();
   await expect(card.locator(".excerpt")).toHaveText(fromAPI.snippet);
-  const toggle = card.getByRole("button", {
-    name: /^(展開完整摘錄|收合描述)：/,
-  });
-  await toggle.press("Enter");
-  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await openDetails(card);
   await expect(card.locator(".excerpt")).toHaveText(fromAPI.snippet);
   const excerpt = card.getByText(/ report…$/u);
   await expect(excerpt).toBeHidden();
-  await card.getByText("檔案摘錄", { exact: true }).click();
+  await card.getByText("檔案摘錄").press("Enter");
   await expect(excerpt).toBeVisible();
-});
-
-test("the card and the comparison show the files of the asked year first", async ({
-  page,
-}) => {
-  const reply = page.waitForResponse(
-    (response) =>
-      new URL(response.url()).pathname === "/api/turn" && response.ok(),
-  );
-  await ask(page, "找 2023 年的逐年水位樣本");
-  // An open page of the last version accepts files only in this order.
-  const { result } = await (await reply).json();
-  const names = ["水位_2021.csv", "水位_2022-2024.csv", "水位_2023.csv"];
-  expect(
-    result.search.cards[0].resource_context.map(
-      ({ name }: ResourceContext) => name,
-    ),
-  ).toEqual(names);
-  const wanted = [names[1], names[2], names[0]];
-  await expect(
-    page.locator(".result-card").first().locator(".resource-name a"),
-  ).toContainText(wanted);
-  const choices = page.locator(".compare-choice input");
-  await choices.nth(0).check();
-  await choices.nth(1).check();
-  await page.getByRole("button", { name: "查看比較" }).first().click();
-  const columns = page
-    .getByRole("dialog")
-    .getByRole("row")
-    .filter({ hasText: zhTW("", "").csvExcerpt });
-  await expect(columns.getByRole("cell").first()).toHaveText(
-    new RegExp(wanted.join(".*"), "su"),
-  );
 });
 
 test("metadata-only datasets keep their card without inventing file contents", async ({
@@ -892,7 +875,8 @@ test("metadata-only datasets keep their card without inventing file contents", a
   await mockSearch(page, []);
   await ask(page);
   await expect(page.locator(".result-card")).toHaveCount(1);
-  await expect(page.getByLabel("資料檔案")).toHaveCount(0);
+  await openDetails(page.locator(".result-card"));
+  await expect(page.locator("dt")).toHaveText(["格式"]);
 });
 
 test("resource source URLs cannot become script or external links", async ({
@@ -903,7 +887,8 @@ test("resource source URLs cannot become script or external links", async ({
     { ...pdf, url: "https://untrusted.example/report.pdf" },
   ]);
   await ask(page);
-  const files = page.getByLabel("資料檔案");
+  await openDetails(page.locator(".result-card"));
+  const files = page.locator(".resource-contexts");
   await expect(files).toContainText(csv.name);
   await expect(files).toContainText(pdf.name);
   await expect(files.getByRole("link")).toHaveCount(0);
@@ -928,10 +913,11 @@ test("bounded file context fits a narrow screen at the supported limits", async 
     },
   ]);
   await ask(page);
-  const files = page.getByLabel("資料檔案");
+  await openDetails(page.locator(".result-card"));
+  const files = page.locator(".resource-contexts");
   await expect(files.locator(".resource-context")).toHaveCount(3);
   const summary = files.locator("summary").first();
-  await expect(summary).toContainText("另有 29 欄");
+  await expect(summary).toHaveText("看 32 個欄名▾");
   await summary.click();
   await expect(files.locator("code:visible")).toHaveCount(32);
   expect(

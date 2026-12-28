@@ -9,7 +9,13 @@ import {
 import en from "../src/locale-en";
 import zhTW from "../src/locale-zh-tw";
 import { privateAccess } from "./access-fixture";
-import { submitWithEnter } from "./ask";
+import {
+  ask,
+  comparisonButton,
+  openDetails,
+  submitWithEnter,
+  switchCompared,
+} from "./ask";
 import { fixture, reply, results, sampleCards } from "./english-fixture";
 import { serveAccess } from "./fixture-replies";
 
@@ -17,8 +23,10 @@ const labels = {
   en: {
     input: "Search or ask a follow-up",
     title: "Compare datasets",
-    choice: "Compare 河川水質監測紀錄",
-    view: "View comparison (2)",
+    add: "Add to comparison",
+    remove: "Remove from comparison",
+    more: "Add one more to compare",
+    view: "Compare these 2",
     back: "Back to results",
     count: "2 of 3 selected",
     info: "Dataset information",
@@ -29,8 +37,10 @@ const labels = {
   "zh-TW": {
     input: "搜尋或追問",
     title: "比較資料集",
-    choice: "比較「河川水質監測紀錄」",
-    view: "查看比較（2 筆）",
+    add: "加入比較",
+    remove: "移出比較",
+    more: "再加入一筆就能比較",
+    view: "比較這 2 筆",
     back: "回到搜尋結果",
     count: "已選 2 筆，最多 3 筆",
     info: "資料集資訊",
@@ -42,6 +52,17 @@ const labels = {
 
 type Language = keyof typeof labels;
 
+test("only files without a link are named as such", () => {
+  const cards = sampleCards(2).map((card) => ({ ...card, file_count: 3 }));
+  cards[0].presentation = { missing_links: ["old.csv", ""] };
+  const m = en("", "");
+  const row = comparisonRows(cards, m).find(({ label }) => label === "Files");
+  expect(row?.values).toEqual([
+    "3\u00a0files\nFiles without a link: old.csv, Unnamed file",
+    "3\u00a0files",
+  ]);
+});
+
 test("the same county can have different relations to a district", () => {
   const cards = sampleCards(4);
   cards[0].coverage_counties = ["65000"];
@@ -51,20 +72,23 @@ test("the same county can have different relations to a district", () => {
   cards[2].place_relation = "nearby";
   cards[3].coverage_counties = ["65000"];
   cards[3].place_relation = "town";
-  for (const [locale, county, relations] of [
+  for (const [locale, areas] of [
     [
       zhTW,
-      "新北市",
-      ["只知道縣市", "地區待確認", "在指定地區附近", "與指定地區重疊"],
+      [
+        "新北市（只知道縣市）",
+        "未知",
+        "新北市（在指定地區附近）",
+        "新北市（與指定地區重疊）",
+      ],
     ],
     [
       en,
-      "New Taipei City",
       [
-        "County only",
-        "Area not confirmed",
-        "Near your area",
-        "Overlaps your area",
+        "New Taipei City (county only)",
+        "Unknown",
+        "New Taipei City (near your area)",
+        "New Taipei City (overlaps your area)",
       ],
     ],
   ] as const) {
@@ -73,9 +97,7 @@ test("the same county can have different relations to a district", () => {
       (item) => item.label === m.areaFilter,
     );
     expect(row?.same).toBe(false);
-    expect(row?.values).toEqual(
-      relations.map((label, i) => (i === 1 ? label : `${county} · ${label}`)),
-    );
+    expect(row?.values).toEqual(areas);
   }
 });
 
@@ -393,8 +415,8 @@ test("a field can differ between two cards and be missing on a third", () => {
 });
 
 for (const [language, description] of [
-  ["en", "Different: Dataset files, Language. Missing information: Licence."],
-  ["zh-TW", "不同：資料檔案、語言。資料不全：授權。"],
+  ["en", "Different: Files, Language. Missing information: Licence."],
+  ["zh-TW", "不同：檔案、語言。資料不全：授權。"],
 ] as const) {
   test(`distinguishes differences from missing facts (${language})`, async ({
     page,
@@ -402,9 +424,9 @@ for (const [language, description] of [
     await fixture(page, (route) => reply(route, results()));
     await page.goto(`/?lang=${language}`);
     await submitWithEnter(page, "River water quality");
-    const choices = page.locator(".compare-choice input");
-    await choices.first().press("Space");
-    await choices.nth(1).press("Space");
+    const cards = page.locator(".result-card");
+    await switchCompared(cards.first());
+    await switchCompared(cards.nth(1));
     await page
       .getByRole("button", { name: labels[language].view })
       .last()
@@ -477,26 +499,31 @@ for (const width of [360, 768, 1280]) {
         }) => {
           const text = labels[language];
           const list = await showCards(page, language);
-          const first = list.getByRole("checkbox", { name: text.choice });
-          const second = list.locator(".compare-choice input").nth(1);
-          const positions = () =>
-            // A card that is still folded away has no position.
-            list.locator(".result-card:visible").evaluateAll((cards) =>
-              cards.map((card) => {
-                const rect = card.getBoundingClientRect();
-                return [rect.top + scrollY, rect.height];
-              }),
-            );
-          const before = await positions();
-          expect(before).toHaveLength(2);
-          await first.press("Space");
-          await expect(first).toBeChecked();
+          const cards = list.locator(".result-card:visible");
+          await expect(cards).toHaveCount(2);
+          for (const card of await cards.all()) await openDetails(card);
+          const first = comparisonButton(cards.first());
+          const second = comparisonButton(cards.nth(1));
+          await expect(first).toHaveAccessibleName(
+            /^(Add to comparison: |加入比較：)河川水質監測紀錄$/,
+          );
+          await expect(first).toHaveText(text.add);
+          await first.press("Enter");
+          await expect(first).toHaveText(text.remove);
+          await expect(cards.first()).toContainText(text.more);
+          await expect(cards.nth(1)).not.toContainText(text.more);
           await expect(list.locator(".comparison")).toHaveCount(0);
-          await second.press("Space");
+          // The first card can get another line, so the page scrolls along.
+          await second.focus();
+          const before = (await second.boundingBox())!;
+          await page.keyboard.press("Enter");
           await expect(list.locator(".comparison-status")).toHaveText(
             text.count,
           );
-          expect(await positions()).toEqual(before);
+          await expect(list.getByText(text.more, { exact: true })).toHaveCount(
+            0,
+          );
+          expect((await second.boundingBox())!.y).toBeCloseTo(before.y, 0);
           await page.keyboard.press("Tab");
           const view = list.getByRole("button", { name: text.view }).last();
           await expect(view).toBeFocused();
@@ -532,11 +559,8 @@ for (const width of [360, 768, 1280]) {
           });
           await expect(period.getByRole("cell")).toHaveText(
             language === "en"
-              ? [
-                  "2019–2025 · File name mentions 2026 (unconfirmed)",
-                  "2019–2025",
-                ]
-              : ["2019～2025 年 · 檔名提到 2026 年（待確認）", "2019～2025 年"],
+              ? ["2019–2025 · File names mention 2026", "2019–2025"]
+              : ["2019～2025 年 · 檔名提到 2026 年", "2019～2025 年"],
           );
           await expect(row.getByRole("cell")).toHaveText([
             "CC BY",
@@ -573,10 +597,11 @@ for (const width of [360, 768, 1280]) {
           await page.keyboard.press("Enter");
           await back.press("Enter");
           await expect(view).toBeFocused();
-          await expect(second).toBeChecked();
+          await expect(second).toHaveText(text.remove);
           await page.keyboard.press("Shift+Tab");
           await expect(second).toBeFocused();
           await page.keyboard.press("Space");
+          await expect(second).toHaveText(text.add);
           await expect(view).toHaveCount(0);
           await expect(dialog).toHaveCount(0);
           await expect(second).toBeFocused();
@@ -611,12 +636,15 @@ test("different reasons for blank cells are visible by keyboard", async ({
   await page.goto("/?lang=en");
   await submitWithEnter(page, "River water quality");
   const names = ["Untitled dataset", cards[1].title, cards[2].title];
-  for (const name of names)
-    await page
-      .getByRole("checkbox", { name: `Compare ${name}` })
-      .press("Space");
+  for (const [index, name] of names.entries()) {
+    const card = page.locator(".result-card").nth(index);
+    await switchCompared(card);
+    await expect(comparisonButton(card)).toHaveAccessibleName(
+      `Remove from comparison: ${name}`,
+    );
+  }
   await page
-    .getByRole("button", { name: "View comparison (3)" })
+    .getByRole("button", { name: "Compare these 3" })
     .last()
     .press("Enter");
   const table = page.getByRole("table");
@@ -642,14 +670,17 @@ test("three columns scroll on a phone and a fourth choice is blocked", async ({
   await page.setViewportSize({ width: 360, height: 800 });
   const panel = await showCards(page, "en");
   await panel.locator(".more-results-toggle").press("Enter");
-  const choices = panel.locator(".compare-choice input");
-  await choices.nth(2).press("Space");
-  await choices.nth(0).press("Space");
-  await choices.nth(1).press("Space");
-  await expect(choices.nth(3)).toBeDisabled();
+  const cards = panel.locator(".result-card");
+  for (const index of [2, 0, 1]) await switchCompared(cards.nth(index));
+  await openDetails(cards.nth(3));
+  const fourth = comparisonButton(cards.nth(3));
+  await expect(fourth).toHaveAttribute("aria-disabled", "true");
+  await expect(cards.nth(3)).toContainText("You can compare up to 3");
+  await fourth.press("Enter");
+  await expect(fourth).toHaveText("Add to comparison");
   const status = panel.getByRole("status").filter({ hasText: "3 of 3" });
   await expect(status).toBeVisible();
-  const view = panel.getByRole("button", { name: "View comparison (3)" });
+  const view = panel.getByRole("button", { name: "Compare these 3" });
   await view.last().press("Enter");
   const table = page.getByRole("table", { name: "Compare datasets" });
   await expect(table.getByRole("columnheader")).toHaveCount(4);
@@ -698,12 +729,14 @@ test("three columns scroll on a phone and a fourth choice is blocked", async ({
       return Math.round(arrow.left - title.right);
     });
   const cardLink = panel.locator(".card-title a").first();
-  expect(await gap(links.nth(1))).toBe(8);
-  expect(await gap(cardLink)).toBe(8);
+  expect(await gap(links.nth(1))).toBe(4);
+  expect(await gap(cardLink)).toBe(4);
   await expect(table.getByRole("columnheader").nth(1)).toContainText(
     "Unconfirmed: time, format",
   );
-  const files = table.getByRole("row").filter({ hasText: "Dataset files" });
+  const files = table
+    .getByRole("rowheader", { name: "Files", exact: true })
+    .locator("..");
   await expect(files.getByRole("cell").first()).toHaveText(
     "Files not public. Ask the publisher.",
   );
@@ -730,10 +763,13 @@ test("three columns scroll on a phone and a fourth choice is blocked", async ({
   await expect(links.last()).toBeInViewport();
   await expect(table.getByRole("rowheader").first()).toBeInViewport();
   await page.keyboard.press("Escape");
-  await choices.nth(0).press("Space");
-  await expect(choices.nth(3)).toBeEnabled();
-  await choices.nth(3).press("Space");
-  await expect(choices.nth(0)).toBeDisabled();
+  await switchCompared(cards.nth(0));
+  await expect(fourth).toHaveAttribute("aria-disabled", "false");
+  await switchCompared(cards.nth(3));
+  await expect(comparisonButton(cards.nth(0))).toHaveAttribute(
+    "aria-disabled",
+    "true",
+  );
   await view.last().press("Enter");
   await expect(table.getByRole("columnheader").last()).toContainText(
     "Water quality station 4",
@@ -771,9 +807,9 @@ test("save just the chosen datasets and their shared CSV fields", async ({
   });
   await page.goto("/?lang=en");
   await submitWithEnter(page, "River water quality");
-  const choices = page.locator(".compare-choice input");
-  await choices.nth(1).check();
-  await choices.first().check();
+  const shown = page.locator(".result-card");
+  await switchCompared(shown.nth(1));
+  await switchCompared(shown.first());
   await page.getByRole("button", { name: labels.en.view }).first().click();
   const dialog = page.getByRole("dialog");
   const meaning = dialog.getByRole("rowheader", { name: "What one row means" });
@@ -823,14 +859,45 @@ test("a new search clears even selections of the same datasets", async ({
   page,
 }) => {
   const panel = await showCards(page, "en");
-  const choices = panel.locator(".compare-choice input");
-  await choices.first().check();
-  await choices.nth(1).check();
+  const cards = panel.locator(".result-card");
+  await switchCompared(cards.first());
+  await switchCompared(cards.nth(1));
   await submitWithEnter(page, "River stations");
   await expect(page.locator(".message.assistant")).toHaveCount(2);
-  await expect(choices).toHaveCount(5);
-  await expect(page.locator(".compare-choice input:checked")).toHaveCount(0);
+  const names = page.locator(".result-card .card-actions button");
+  await expect(names.filter({ hasText: "Add to comparison" })).toHaveCount(5);
+  await expect(names.filter({ hasText: "Remove from" })).toHaveCount(0);
   await expect(page.locator(".comparison")).toHaveCount(0);
-  const earlier = page.locator(".previous-list .compare-choice");
-  await expect(earlier).toHaveCount(0);
+});
+
+test("the card and the comparison show the files of the asked year first", async ({
+  page,
+}) => {
+  const answer = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === "/api/turn" && response.ok(),
+  );
+  await page.goto("/");
+  await ask(page, "找 2023 年的逐年水位樣本");
+  // An open page of the last version accepts files only in this order.
+  const { result } = await (await answer).json();
+  const names = ["水位_2021.csv", "水位_2022-2024.csv", "水位_2023.csv"];
+  expect(
+    result.search.cards[0].resource_context.map(
+      ({ name }: { name: string }) => name,
+    ),
+  ).toEqual(names);
+  const wanted = [names[1], names[2], names[0]];
+  const cards = page.locator(".result-card");
+  await expect(cards.first().locator(".resource-name a")).toContainText(wanted);
+  await switchCompared(cards.nth(0));
+  await switchCompared(cards.nth(1));
+  await page.getByRole("button", { name: "比較這 2 筆" }).first().click();
+  const columns = page
+    .getByRole("dialog")
+    .getByRole("row")
+    .filter({ hasText: zhTW("", "").csvExcerpt });
+  await expect(columns.getByRole("cell").first()).toHaveText(
+    new RegExp(wanted.join(".*"), "su"),
+  );
 });

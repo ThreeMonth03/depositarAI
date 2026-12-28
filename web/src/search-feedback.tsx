@@ -106,28 +106,25 @@ export function CardFeedback({ dataset_id, rank }: CardTarget) {
   if (!feedback) return null;
   const state = feedback.states[rank];
   const sent = state?.action === "not_relevant";
+  const failed = state?.status === "failed";
 
   return (
-    <div className="card-feedback">
+    <>
       <button
         type="button"
+        className="text-action"
         aria-disabled={sent || state?.status === "pending"}
         onClick={() =>
           void feedback.submit({ action: "not_relevant", dataset_id, rank })
         }
       >
+        {sent && <span aria-hidden="true">✓ </span>}
         {sent ? messages.feedbackReported : messages.feedbackIrrelevant}
       </button>
-      <div
-        role="status"
-        className={state?.status === "failed" ? undefined : "sr-only"}
-      >
-        {sent
-          ? messages.feedbackReported
-          : state?.status === "failed"
-            ? messages.feedbackRetry
-            : ""}
-      </div>
-    </div>
+      <span role="status" className={failed ? undefined : "sr-only"}>
+        {sent && messages.feedbackReported}
+        {failed && messages.feedbackRetry}
+      </span>
+    </>
   );
 }

@@ -72,3 +72,27 @@ export async function askForError(page: Page, question: string) {
   await expect(page.locator(".message.user")).toHaveCount(count);
   await composerReady(page);
 }
+
+/** Show all that a result knows about its dataset. */
+export async function openDetails(card: Locator) {
+  // A card can hold others with the same data.
+  const toggle = card.locator(":scope > .card-toggle");
+  await toggle.press("Enter");
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+}
+
+export const comparisonButton = (card: Locator) =>
+  card.getByRole("button", {
+    name: /^(Add to|Remove from) comparison:|^(加入|移出)比較：/,
+  });
+
+/** Add a result to the comparison, or take it out again. */
+export async function switchCompared(card: Locator) {
+  const toggle = card.locator(":scope > .card-toggle");
+  if ((await toggle.getAttribute("aria-expanded")) === "false")
+    await openDetails(card);
+  const button = comparisonButton(card);
+  const before = await button.textContent();
+  await button.press("Enter");
+  await expect(button).not.toHaveText(before!);
+}

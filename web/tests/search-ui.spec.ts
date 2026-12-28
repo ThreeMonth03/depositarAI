@@ -211,11 +211,14 @@ for (const [device, viewport] of Object.entries(viewports)) {
     await page
       .getByRole("button", { name: "查看其他 3 筆可能相關的結果" })
       .click();
-    const toggles = page.getByRole("button", { name: /^展開描述：/ });
+    const toggles = page.getByRole("button", { name: /^詳細資料：/ });
     await expect(toggles).toHaveCount(5);
     await toggles.first().press("Enter");
     await expect(
-      page.getByRole("button", { name: `收合描述：${descriptionTitle}` }),
+      page.getByRole("button", {
+        name: `詳細資料：${descriptionTitle}`,
+        expanded: true,
+      }),
     ).toBeFocused();
     const axe = await new AxeBuilder({ page })
       .include(".results")
@@ -520,7 +523,8 @@ async function verifyResultBrand(
     .getByRole("heading", { name: title })
     .getByRole("link");
   await expect(titleLink).toHaveCSS("text-decoration-line", "none");
-  await expect(titleLink).toHaveCSS("font-weight", "700");
+  // Lighter than a word of the search, which is bold.
+  await expect(titleLink).toHaveCSS("font-weight", "600");
   const accent = await overview(page)
     .getByRole("heading")
     .evaluate((element) => getComputedStyle(element).color);
@@ -1101,32 +1105,24 @@ for (const [device, viewport] of Object.entries(viewports)) {
 
       const heading = page.getByRole("heading", { name: descriptionTitle });
       const card = page.getByRole("article").filter({ has: heading });
-      const button = card.getByRole("button", { name: /^(展開|收合)描述：/ });
-      const excerpt = card.getByText(longDescription, { exact: true });
-      const weak = page.getByRole("button", {
-        name: "查看其他 3 筆可能相關的結果",
+      const button = card.getByRole("button", {
+        name: `詳細資料：${descriptionTitle}`,
       });
+      const text = card.locator(".card-text", { hasText: longDescription });
       const clipped = () =>
-        excerpt.evaluate(
-          (element) => element.scrollHeight > element.clientHeight,
-        );
+        text.evaluate((element) => element.scrollHeight > element.clientHeight);
       await expect(button).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
       await expect(button).toHaveCSS("border-top-width", "0px");
-      for (const property of ["color", "font-size", "min-height"]) {
-        const value = await weak.evaluate(
-          (element, name) => getComputedStyle(element).getPropertyValue(name),
-          property,
-        );
-        await expect(button).toHaveCSS(property, value);
-      }
+      await expect(button).toHaveCSS("text-decoration-line", "underline");
+      await expect(button).toHaveCSS("font-size", "16px");
+      if (device === "mobile")
+        await expect(button).toHaveCSS("min-height", "44px");
       await expect(button).toHaveAttribute("aria-expanded", "false");
-      await expect(button).toHaveText("展開描述");
-      await expect(button).toHaveAccessibleName(
-        `展開描述：${descriptionTitle}`,
+      await expect(button).toHaveText("詳細資料▾");
+      const details = card.locator(
+        `[id="${await button.getAttribute("aria-controls")}"]`,
       );
-      const descriptionId = await button.getAttribute("aria-controls");
-      expect(descriptionId).toBeTruthy();
-      await expect(excerpt).toHaveAttribute("id", descriptionId!);
+      await expect(details).toBeHidden();
       expect(await clipped()).toBe(true);
       await verifyCitationLines(page);
       await page.mouse.move(0, 0);
@@ -1135,14 +1131,6 @@ for (const [device, viewport] of Object.entries(viewports)) {
 
       // The keyboard follows the card from top to bottom.
       await heading.getByRole("link").focus();
-      await page.keyboard.press("Tab");
-      const check = card.getByRole("link", { name: /^完整度說明：/ });
-      await expect(check).toBeFocused();
-      await page.keyboard.press("Tab");
-      const back = card.getByRole("link", { name: "回到 AI 摘要" });
-      await expect(back).toBeFocused();
-      await page.keyboard.press("Tab");
-      await expect(card.locator(".cite")).toBeFocused();
       await page.keyboard.press("Tab");
       await expect(button).toBeFocused();
       await expect(button).toHaveCSS("outline-style", "solid");
@@ -1154,10 +1142,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
 
       await page.keyboard.press("Enter");
       await expect(button).toHaveAttribute("aria-expanded", "true");
-      await expect(button).toHaveText("收合描述");
-      await expect(button).toHaveAccessibleName(
-        `收合描述：${descriptionTitle}`,
-      );
+      await expect(details).toBeVisible();
       await expect(button).toBeFocused();
       expect(await clipped()).toBe(false);
       await verifyDescriptionContrast(button, background);
@@ -1168,7 +1153,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
       await expect(button).toBeFocused();
       expect(await clipped()).toBe(true);
       await button.hover();
-      await expect(button).toHaveCSS("text-decoration-line", "underline");
+      await expect(button).toHaveCSS("text-decoration-thickness", "2px");
       await verifyDescriptionContrast(button, background);
       await button.click();
       await expect(button).toHaveAttribute("aria-expanded", "true");

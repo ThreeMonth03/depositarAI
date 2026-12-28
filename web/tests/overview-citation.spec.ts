@@ -243,19 +243,23 @@ for (const [lang, label] of [
     await target.press("Enter");
     const card = page.locator(".result-card");
     await expect(card).toBeFocused();
+    await expect(card.locator(".card-toggle")).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
     const previews = card.locator(".resource-context details");
     const marks = card.locator("[data-source-field=column]");
     await expect(previews.first()).not.toHaveAttribute("open");
     await expect(previews.last()).toHaveAttribute("open", "");
     await expect(marks).toHaveCount(1);
     await expect(previews.last().locator("[data-source-field]")).toHaveCount(1);
-    await card.locator('.card-marks a[href^="#"]').press("Enter");
+    await card.locator(':scope > a[href^="#"]').press("Enter");
     await expect(target).toBeFocused();
     await expect(marks).toHaveCount(0);
     await links.last().press("Enter");
     await expect(card.locator("[data-source-field=filename]")).toHaveCount(1);
     await expect(previews.first()).toHaveAttribute("open", "");
-    await card.locator('.card-marks a[href^="#"]').press("Enter");
+    await card.locator(':scope > a[href^="#"]').press("Enter");
     await expect(links.last()).toBeFocused();
     await previews.first().locator("summary").press("Enter");
     await expect(previews.first()).not.toHaveAttribute("open");

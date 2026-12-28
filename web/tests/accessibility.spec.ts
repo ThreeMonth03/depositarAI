@@ -3,7 +3,7 @@ import type { Locator, Page, Route, TestInfo } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import { privateAccess } from "./access-fixture";
-import { composerReady, searchEnded } from "./ask";
+import { composerReady, openDetails, searchEnded } from "./ask";
 import { contrast } from "./color-contrast";
 import { serveAccess } from "./fixture-replies";
 
@@ -316,7 +316,9 @@ test("a focused result is clear of the composer at high zoom", async ({
   await expect(composer).toHaveCSS("position", "sticky");
 
   // A press brings the input back to where the button is.
-  const button = page.locator(".card-feedback button").first();
+  const card = page.locator(".result-card").first();
+  await openDetails(card);
+  const button = card.getByRole("button", { name: "這筆不相關" });
   await link.focus();
   await button.evaluate((element) => element.scrollIntoView({ block: "end" }));
   await expect(composer).toHaveCSS("position", "static");
@@ -544,6 +546,22 @@ async function textContrast(control: Locator) {
   expect(contrast(color, background)).toBeGreaterThanOrEqual(4.5);
 }
 
+/** The words of a card stand on its surface, whatever their colour. */
+async function cardContrast(card: Locator) {
+  const surface = await card.evaluate(
+    (node) => getComputedStyle(node).backgroundColor,
+  );
+  const words = card.locator(
+    ".card-rank, .card-title a, .card-facts, .card-toggle, dt, .text-action",
+  );
+  const colors = await words.evaluateAll((nodes) =>
+    nodes.map((node) => getComputedStyle(node).color),
+  );
+  expect(new Set(colors).size).toBeGreaterThan(1);
+  for (const color of colors)
+    expect(contrast(color, surface)).toBeGreaterThanOrEqual(4.5);
+}
+
 for (const colorScheme of ["light", "dark"] as const) {
   test(`chip, filter and focused map zoom contrast in ${colorScheme} mode`, async ({
     page,
@@ -554,7 +572,10 @@ for (const colorScheme of ["light", "dark"] as const) {
     await page
       .getByRole("button", { name: "查看其他 3 筆可能相關的結果" })
       .click();
-    await textContrast(page.locator(".weak-label").first());
+    const section = page.getByRole("region", { name: "可能相關" });
+    await expect(section.locator(".result-card")).toHaveCount(3);
+    await openDetails(section.locator(".result-card").first());
+    await cardContrast(section.locator(".result-card").first());
     await ask(page, "只要 CSV");
     const control = page.getByRole("button", {
       name: "修改條件：CSV",

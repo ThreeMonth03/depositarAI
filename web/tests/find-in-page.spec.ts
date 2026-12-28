@@ -127,11 +127,11 @@ test("a text link reveals a file inside a folded duplicate", async ({
     "true",
   );
   await expect(list.locator(".card-rank:visible")).toHaveText([
-    "01",
-    "02",
-    "03",
-    "05",
-    "04",
+    "1.",
+    "2.",
+    "3.",
+    "5.",
+    "4.",
   ]);
   await expect(list.locator(".map-viewport, img")).toHaveCount(0);
 });

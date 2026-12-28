@@ -674,9 +674,9 @@ test("long descriptions expand as text, older result groups remain accessible", 
   });
   await ask(page, "氣候");
   const card = page.locator(".result-card").first();
-  await expect(card.locator(".excerpt")).toHaveClass(/clamped/);
-  await card.getByRole("button", { name: /展開.*描述/ }).click();
-  await expect(card.locator(".excerpt")).not.toHaveClass(/clamped/);
+  await expect(card.locator(".card-text")).toHaveClass(/clamped/);
+  await card.getByRole("button", { name: /^詳細資料：/ }).click();
+  await expect(card.locator(".card-text")).not.toHaveClass(/clamped/);
   await expect(card.locator(".excerpt")).toContainText("完整內容結尾");
   await ask(page, "只要 CSV");
   await expect(page.locator(".result-card:visible")).toHaveCount(4);

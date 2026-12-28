@@ -240,13 +240,13 @@ test("derived summary prefixes separate each source from its text in both langua
   page,
 }) => {
   const sources = [
-    ["remarks", "摘自資料集備註：", "From dataset notes:"],
+    ["remarks", "摘自資料集備註：", "From dataset notes: "],
     [
       "resource_description",
       "摘自資源說明：",
-      "From the resource description:",
+      "From the resource description: ",
     ],
-    ["archived_extract", "摘自檔案內容：", "From file contents:"],
+    ["archived_extract", "摘自檔案內容：", "From file contents: "],
   ] as const;
   const text = "Includes station coordinates and dates.";
   const cards = sampleCards(sources.length).map((card, index) => ({
@@ -263,7 +263,7 @@ test("derived summary prefixes separate each source from its text in both langua
     await expect(label).toBeVisible();
     expect(
       await label.evaluate((node) => node.parentElement!.textContent),
-    ).toBe(`${chinese} ${text}`);
+    ).toBe(chinese + text);
   }
   await page.getByRole("button", { name: "English", exact: true }).click();
   for (const [, , english] of sources) {
@@ -271,7 +271,7 @@ test("derived summary prefixes separate each source from its text in both langua
     await expect(label).toBeVisible();
     expect(
       await label.evaluate((node) => node.parentElement!.textContent),
-    ).toBe(`${english} ${text}`);
+    ).toBe(english + text);
   }
 });
 
