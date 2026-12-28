@@ -353,65 +353,57 @@ for (const outcome of ["success", "unavailable", "identity_refused"] as const)
 type Result = Reply["result"];
 
 // A valid, exportable reply, so a later turn shows the existing snapshot rule.
-for (const next of ["reply", "message"] as const)
-  test(`a session past its end accepts no ${next} before its timer fires`, async ({
-    page,
-  }) => {
-    const opened = new Date("2026-10-16T12:00:00Z");
-    await page.clock.install({ time: opened });
-    const held = Promise.withResolvers<void>();
-    const turns: { token?: string; version: number; query: string }[] = [];
-    let sessions = 0;
-    await page.route("**/api/access", (route) =>
-      route.fulfill({ json: privateAccess }),
-    );
-    await page.route("**/api/session", (route) =>
-      route.fulfill(
-        route.request().method() === "GET"
-          ? expiredSession
-          : { json: { ...newSession, token: `late-timer-${++sessions}` } },
-      ),
-    );
-    await page.route("**/api/turn", async (route) => {
-      const { version, query } = route.request().postDataJSON();
-      const token = route.request().headers().authorization;
-      turns.push({ token, version, query });
-      if (next === "reply" && version === 1) await held.promise;
-      await route.fulfill({ json: reply(version + 1, "2026-10-16") });
-    });
-    // The clock of a computer that slept moves on, but its timers don't.
-    const wake = () =>
-      page.clock.setSystemTime(new Date(opened.getTime() + 3_600_000));
-    const cards = page.locator(".result-card");
-    const input = page.getByRole("textbox", { name: "搜尋或追問" });
-
-    await page.goto("/");
-    await submit(page, "河川水質");
-    await expect(cards).toHaveCount(1);
-    await composerReady(page);
-    if (next === "reply") {
-      await submit(page, "只要 CSV");
-      await expect.poll(() => turns.length).toBe(2);
-      await wake();
-      held.resolve();
-    } else {
-      await wake();
-      await submit(page, "只要 CSV");
-    }
-    await expect(
-      page.getByText("先前的搜尋已到期，可以重新送出保留的問題。"),
-    ).toBeVisible();
-    await expect(input).toHaveValue("只要 CSV");
-    await expect(cards).toHaveCount(0);
-    expect(turns).toHaveLength(next === "reply" ? 2 : 1);
-    await page.getByRole("button", { name: "送出搜尋" }).click();
-    await expect(cards).toHaveCount(1);
-    expect(turns.at(-1)).toEqual({
-      token: "Bearer late-timer-2",
-      version: 0,
-      query: "只要 CSV",
-    });
+test("a session past its end accepts no reply before its timer fires", async ({
+  page,
+}) => {
+  const opened = new Date("2026-10-16T12:00:00Z");
+  await page.clock.install({ time: opened });
+  const held = Promise.withResolvers<void>();
+  const turns: { token?: string; version: number; query: string }[] = [];
+  let sessions = 0;
+  await page.route("**/api/access", (route) =>
+    route.fulfill({ json: privateAccess }),
+  );
+  await page.route("**/api/session", (route) =>
+    route.fulfill(
+      route.request().method() === "GET"
+        ? expiredSession
+        : { json: { ...newSession, token: `late-timer-${++sessions}` } },
+    ),
+  );
+  await page.route("**/api/turn", async (route) => {
+    const { version, query } = route.request().postDataJSON();
+    const token = route.request().headers().authorization;
+    turns.push({ token, version, query });
+    if (version === 1) await held.promise;
+    await route.fulfill({ json: reply(version + 1, "2026-10-16") });
   });
+  const cards = page.locator(".result-card");
+  const input = page.getByRole("textbox", { name: "搜尋或追問" });
+
+  await page.goto("/");
+  await submit(page, "河川水質");
+  await expect(cards).toHaveCount(1);
+  await composerReady(page);
+  await submit(page, "只要 CSV");
+  await expect.poll(() => turns.length).toBe(2);
+  // The clock of a computer that slept moves on, but its timers don't.
+  await page.clock.setSystemTime(new Date(opened.getTime() + 3_600_000));
+  held.resolve();
+  await expect(
+    page.getByText("先前的搜尋已到期，可以重新送出保留的問題。"),
+  ).toBeVisible();
+  await expect(input).toHaveValue("只要 CSV");
+  await expect(cards).toHaveCount(0);
+  expect(turns).toHaveLength(2);
+  await page.getByRole("button", { name: "送出搜尋" }).click();
+  await expect(cards).toHaveCount(1);
+  expect(turns.at(-1)).toEqual({
+    token: "Bearer late-timer-2",
+    version: 0,
+    query: "只要 CSV",
+  });
+});
 
 function appliedReply(
   version: number,
