@@ -1,0 +1,157 @@
+import shutil
+from unittest.mock import patch
+
+import pytest
+
+from depositarai.operations.deployment.install import namespace, run
+from depositarai.operations.deployment.refresh.record import FOLDER_LABEL
+
+from . import test_run
+from .test_run import installed, invoke, refused, space
+
+file, folder, machine = test_run.file, test_run.folder, test_run.machine
+
+
+@pytest.mark.parametrize(
+    "theirs",
+    [
+        ("secret", "password-of-another"),
+        ("configmap", "settings-of-another"),
+        ("persistentvolumeclaim", "data-of-another"),
+        # A release would delete this one.
+        ("pod", "image-pull"),
+    ],
+)
+def test_it_never_takes_a_namespace_with_other_things(
+    machine, folder, file, theirs
+):
+    machine.objects[theirs] = {}
+    reason = "the namespace depositarai has things of others"
+    assert reason in refused(file, machine)
+    assert not list(folder.iterdir())
+    # The key in this namespace can be the key of somebody else.
+    assert not machine.asked
+
+
+def test_it_never_takes_the_site_of_another_folder(machine, folder, file):
+    other = space(**{FOLDER_LABEL: "another"})
+    machine.objects["namespace", "depositarai"] = other
+    assert "has things of others" in refused(file, machine)
+    assert not list(folder.iterdir())
+
+
+@pytest.mark.parametrize("exists", [True, False])
+def test_two_folders_never_get_one_namespace(machine, file, exists):
+    """The other one is faster, after this one has looked."""
+    name = "namespace", "depositarai"
+    if not exists:
+        del machine.objects[name]
+        del machine.objects["secret", "model-key"]
+        text = file.read_text().replace("    keySecret: model-key\n", "")
+        file.write_text(text)
+
+    def race():
+        machine.objects[name] = space(**{FOLDER_LABEL: "another"})
+        machine.owners[FOLDER_LABEL] = "another"
+
+    machine.race = race
+    status, _, _ = invoke(file)
+    assert status == 1 and not machine.releases
+    assert (
+        machine.objects[name]["metadata"]["labels"][FOLDER_LABEL] == "another"
+    )
+    assert not machine.changes
+
+
+def test_one_folder_serves_one_site(machine, folder, file):
+    installed(file)
+    files = {path: path.stat().st_mtime_ns for path in folder.rglob("*")}
+    machine.releases.clear()
+    machine.changes.clear()
+    machine.objects["namespace", "depositarai-shadow"] = space()
+    reason = f"{folder} must be empty, or made for this namespace"
+    with (
+        patch.object(run, "NAMESPACE", "depositarai-shadow"),
+        patch.object(namespace, "NAMESPACE", "depositarai-shadow"),
+        patch.object(
+            namespace, "SCOPE", ("--namespace", "depositarai-shadow")
+        ),
+    ):
+        assert reason in refused(file, machine)
+    machine.objects["namespace", "kube-system"]["metadata"]["uid"] = "other"
+    assert reason in refused(file, machine)
+    assert files == {
+        path: path.stat().st_mtime_ns for path in folder.rglob("*")
+    }
+
+
+def test_a_new_cluster_gets_the_old_passwords(machine, folder, file):
+    """k3s lost its database, and the person said so."""
+    installed(file)
+    names = machine.releases[-1][1]["inputs"]
+    real = machine.real
+    machine.__init__()
+    machine.real = real
+    machine.objects["namespace", "kube-system"]["metadata"]["uid"] = "new"
+    assert "made for this namespace" in refused(file, machine)
+    (folder / "mark").write_text("new")
+    installed(file)
+    assert machine.releases[-1][1]["inputs"] == names
+    installed(file)
+
+
+def test_a_new_folder_takes_a_namespace_only_if_the_person_says_so(
+    machine, folder, file
+):
+    """After a repair, the namespace still has the Secrets of the old site."""
+    machine.objects["secret", "password-of-the-old-site"] = {}
+    assert "has things of others" in refused(file, machine)
+    (folder / "mark").write_text("new")
+    (folder / "mark").chmod(0o600)
+    installed(file)
+    assert ("secret", "password-of-the-old-site") in machine.objects
+
+
+def test_a_lost_folder_is_not_made_again(machine, folder, file):
+    installed(file)
+    shutil.rmtree(folder)
+    folder.mkdir(mode=0o700)
+    machine.releases.clear()
+    machine.changes.clear()
+    assert "must be empty, or made for this" in refused(file, machine)
+    assert not list(folder.iterdir())
+
+
+def test_the_first_folder_is_empty(machine, folder, file):
+    (folder / "models").mkdir(mode=0o700)
+    # A run was killed while it wrote its first file.
+    (folder / f".record-{'0' * 32}").touch()
+    installed(file)
+    shutil.rmtree(folder)
+    folder.mkdir(mode=0o700)
+    (folder / "letter.txt").touch()
+    machine.releases.clear()
+    machine.changes.clear()
+    assert "must be empty" in refused(file, machine)
+
+
+@pytest.mark.parametrize("name", ["dictionary", "private", "dictionary/en"])
+def test_a_link_in_the_folder_is_refused(
+    machine, folder, file, tmp_path, name
+):
+    installed(file)
+    machine.releases.clear()
+    machine.changes.clear()
+    theirs = tmp_path / "theirs"
+    theirs.mkdir(mode=0o700)
+    shutil.rmtree(folder / name)
+    (folder / name).symlink_to(theirs)
+    assert f"{folder / name} is a link" in refused(file, machine)
+    assert not list(theirs.iterdir())
+
+
+def test_install_disables_default_account_tokens(machine, file):
+    account = machine.objects["serviceaccount", "default"]
+    account["automountServiceAccountToken"] = True
+    installed(file)
+    assert account["automountServiceAccountToken"] is False

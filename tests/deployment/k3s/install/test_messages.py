@@ -196,7 +196,7 @@ def test_each_message_of_the_release_script_is_explained():
                 ("commands", "Service identity or selector"),
                 ("run", "invalid release read-back"),
                 ("run", "rollback Helm history"),
-                ("run", "target Helm images"),
+                ("rollout", "target Helm images"),
                 ("run", "planned API image"),
                 ("verify", "routed version mismatch"),
                 ("verify", "routed version baseline unavailable"),
