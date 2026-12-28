@@ -72,9 +72,8 @@ export function CsvPreview({
   descriptions?: { name: string; text: string }[];
 }) {
   const m = useMessages();
-  const { count, names, matches } = columnPreview(file, m);
+  const { count, names, matches, headings } = columnPreview(file, m);
   const meaning = rowMeaning(file, descriptions, m);
-  const headings = file.matching_columns?.map((index) => file.columns[index]);
   return (
     <>
       <details onToggle={revealMatch}>
@@ -97,16 +96,17 @@ export function CsvPreview({
           aria-label={m.csvExcerptLabel}
           {...source}
         >
-          {names.map((column, index) =>
-            matches.includes(index) ? (
+          {names.map((column, index) => {
+            const match = matches.indexOf(index);
+            return match >= 0 ? (
               <mark key={index}>
                 <span className="sr-only">{m.matchingColumn}</span>
-                <code>{column}</code>
+                <code>{headings?.[match]}</code>
               </mark>
             ) : (
               <code key={index}>{column}</code>
-            ),
-          )}
+            );
+          })}
         </div>
       </details>
       {meaning && <p>{meaning}</p>}

@@ -233,6 +233,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   columnPosition: (name: string, position: number) =>
     `${name} (Column ${String(position)})`,
   overviewRetry: "Try again",
+  overviewRetryNow: "You can try the AI summary again now.",
   overviewRetrying: "Writing the AI summary again.",
   weakerLabel: "Possible match",
   possibleMatches: "Possible matches",

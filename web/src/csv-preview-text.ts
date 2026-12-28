@@ -25,13 +25,24 @@ export function firstNames(file: CsvResourceContext, m: Messages) {
   return rest ? m.moreColumns(preview, String(rest)) : preview;
 }
 
+export function matchingHeadings(file: CsvResourceContext, m: Messages) {
+  const { columns, csv_layout: layout } = file;
+  return file.matching_columns?.map((index) =>
+    layout?.certain
+      ? m.columnPosition(columns[index], layout.positions[index])
+      : columns[index],
+  );
+}
+
 export function columnPreview(file: CsvResourceContext, m: Messages) {
   const { csv_layout: layout, columns, matching_columns = [] } = file;
+  const headings = matchingHeadings(file, m);
   if (!layout)
     return {
       count: m.namesShown(columns.length),
       names: columns,
       matches: matching_columns,
+      headings,
     };
 
   const { positions, column_count: total } = layout;
@@ -51,6 +62,7 @@ export function columnPreview(file: CsvResourceContext, m: Messages) {
         : count + " · " + m.namesShown(columns.length, true),
     names,
     matches,
+    headings,
   };
 }
 

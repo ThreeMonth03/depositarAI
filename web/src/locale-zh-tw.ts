@@ -235,6 +235,7 @@ const zhTW = (site: string, siteTitle: string) => ({
   columnPosition: (name: string, position: number) =>
     `${name}（第 ${String(position)} 欄）`,
   overviewRetry: "再試一次",
+  overviewRetryNow: "現在可以重新產生 AI 摘要了。",
   overviewRetrying: "正在重新產生 AI 摘要。",
   weakerLabel: "可能相關",
   possibleMatches: "可能相關",

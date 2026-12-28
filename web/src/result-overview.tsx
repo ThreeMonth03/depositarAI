@@ -4,6 +4,7 @@ import type { Card, OverviewSentence } from "./api/endpoints";
 import { safeDatasetUrl } from "./api/endpoints";
 import { useClipped } from "./clipped";
 import { CopyText } from "./copy-link";
+import { matchingHeadings } from "./csv-preview-text";
 import type { CsvResourceContext } from "./generated/public-types";
 import { citationStart } from "./graphemes";
 import { localize, useLocale, useMessages } from "./locale";
@@ -13,7 +14,11 @@ import type { OverviewView } from "./search/messages";
 import type { ResultSections } from "./search/result-sections";
 import { overviewAnchor } from "./search/turn-views";
 import { AnswerFeedback } from "./search-feedback";
-import { BusyNotice, useRetryCountdown } from "./search-progress";
+import {
+  BusyNotice,
+  RetryAnnouncement,
+  useRetryCountdown,
+} from "./search-progress";
 
 function matchingFiles(cards: Card[], { primary, relevant }: ResultSections) {
   const files = new Map<string, CsvResourceContext>();
@@ -46,15 +51,7 @@ export function WhereToLook({
         {files.map((file) => (
           <div className="resource-context" key={file.url}>
             <ResourceLanding resource={file} />{" "}
-            {file.matching_columns
-              ?.map((index) => {
-                const name = file.columns[index];
-                const layout = file.csv_layout;
-                return layout?.certain
-                  ? m.columnPosition(name, layout.positions[index])
-                  : name;
-              })
-              .join(m.listSeparator)}
+            {matchingHeadings(file, m)?.join(m.listSeparator)}
           </div>
         ))}
       </div>
@@ -96,10 +93,12 @@ function OverviewFooter({
   overview,
   cards,
   onRetry,
+  announce,
 }: {
   overview: OverviewView;
   cards: Card[];
   onRetry?: () => void;
+  announce: boolean;
 }) {
   const m = useMessages();
   const left = useRetryCountdown(
@@ -143,6 +142,9 @@ function OverviewFooter({
           >
             {m.overviewRetry}
           </button>
+          {announce && overview.until != null && (
+            <RetryAnnouncement left={left} message={m.overviewRetryNow} />
+          )}
         </>
       )}
     </p>
@@ -283,6 +285,7 @@ export function OverviewPanel({
           </>
         )}
         <OverviewFooter
+          announce={announce}
           cards={cards}
           key={overview.state === "failed" ? overview.until : undefined}
           overview={overview}
