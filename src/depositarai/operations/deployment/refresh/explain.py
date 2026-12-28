@@ -28,7 +28,10 @@ _ADVICE = {
     "version": "Excluded by version. Check the requested version.",
     "no_search": "No search ran.",
     "unavailable": "Search unavailable. Try again later.",
-    "no_hit": "No hit. Ask the publisher to check the title and description.",
+    "no_hit": (
+        "No hit. Check the words of the question, then the title and "
+        "description."
+    ),
     "vector_failed": (
         "No hit by words, and the search by meaning failed. "
         "Check the embedding model and try again."

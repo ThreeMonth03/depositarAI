@@ -21,7 +21,7 @@ line [`turn`](../reference/logs.md#fields-of-turn).
 | We didn’t search, because this didn’t look like a question about data.<br>這次沒有搜尋，因為這看起來不像在找資料。 | The [subject check](../reference/questions.md#when-a-message-is-refused) saw no question about data. The log has `off_topic`. | It is sometimes wrong. The button below the message searches anyway. After a list, there is no button, so choose **New search** first. |
 | We didn’t search, because the site can’t help with this request.<br>這次沒有搜尋，因為網站無法處理這個要求。 | The check found a private person, harm or a secret. The log has `unsafe`. | Other words can help. Five such refusals in three minutes [block the browser](alarms.md#public-entry-abuse-signal) for ten minutes. |
 | No results<br>沒有找到資料<br>No confirmed matches.<br>沒有確認符合條件的資料集 | Nothing fits the words and the filters, or the descriptions don't say whether it does. | `applied_conditions` has the filters. If one dataset is missing, [ask the site](#a-dataset-doesnt-appear). |
-| Only the search for words worked this time<br>這次只能比對你輸入的字詞<br>Only the words you typed were compared.<br>這次只比對了你輸入的詞 | The search by meaning failed, so `warnings` has `vector_recall_unavailable`. | See whether the Pods of the embedding model and the index [are ready](../operations.md#is-the-site-well). If they are, they were only busy. |
+| Only the search for words worked this time<br>這次只能比對你輸入的字詞<br>Only the words you typed were compared.<br>這次只比對了你輸入的詞 | The search by meaning failed, so `warnings` has `vector_recall_unavailable`. | See whether the Pods of the embedding model and the index [are ready](../operations.md#is-the-site-well). If they are, they may only have been busy. If it happens again, read their logs. |
 | No model sorted these results<br>這次沒有使用模型排序 | The reranker failed or was busy, so `warnings` has a code with `rerank_`. | The same for the Pod of the reranker. During a release, [this is normal](../reference/limits.md#when-two-versions-share-the-reranker). |
 | Your words couldn’t be translated this time.<br>這次無法翻譯你的搜尋詞 | The answer model gave no translation in time. | The same for the Pod of the answer model |
 | Part of the search didn’t work<br>Part of this search didn’t work<br>這次搜尋有一部分沒有完成<br>We can’t apply this filter right now<br>目前無法套用這項條件 | A filter wasn't applied, or a model didn't answer. | `warnings` says which part it was. |
@@ -48,8 +48,9 @@ After these messages, visitors can go on without you:
 
 ## A dataset doesn't appear
 
-Somebody asks why their dataset isn't in the results. This command asks the question again and says
-what happened to that dataset. [Set the names](../operations.md#names-in-the-commands) first, and use
+Somebody asks why their dataset isn't in the results. This command says what happens to that
+dataset. It asks the question as the first one of a new conversation, with today's date in Taipei, so
+write filters from before into it. [Set the names](../operations.md#names-in-the-commands) first, and use
 the same settings as for a [withdrawal](withdraw-a-dataset.md):
 
 ```sh
@@ -68,7 +69,7 @@ shell. `--dataset` takes the name in the address of the dataset, its ID or its e
 | `Withdrawn` | It is on [the list of withdrawn datasets](withdraw-a-dataset.md). |
 | `Excluded by …` | It doesn't meet this filter of the question. If it should, the publisher has to correct the description of the dataset. The next refresh reads it. |
 | `No hit by words, and the search by meaning failed` | See whether the Pod of the embedding model is ready, and try again. |
-| `No hit` | Neither its words nor its meaning are close to the question. A better title or description helps. |
+| `No hit` | It isn't among the first datasets that the search finds by words and by meaning. `Limit` says how many these are. Look at the words of the question first. If they fit, a better title or description helps. |
 | `Below the candidate cut`, `Below the ranking cut`, `Exact match missed the candidate cut` | Other datasets fit better. Nothing is wrong. |
 | `Outside the newest results` | The question asked for the newest datasets, and others are newer. |
 | `Beyond the page` | It is further down in the list. **Load more results** shows up to twenty, and so does `--top-k 20`. |

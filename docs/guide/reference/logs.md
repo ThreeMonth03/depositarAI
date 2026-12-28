@@ -128,7 +128,8 @@ before that point gives `turn_refused` without the question. Its `reason` is the
 such as `session_expired`, or says what was wrong with the text: `query length`, `query characters`
 for one without words, or `query invisible characters`. If the program couldn't take the whole
 request, it is `body_limit` for one that is too large, `turn_deadline` if the time for the search
-was over before it arrived, and `invalid_body` for any other cause. Only the website server knows
+was over before it arrived, and `invalid_body` for any other cause. A request with a wrong key or an
+invalid time limit has no such line, only its `status` in `request`. Only the website server knows
 what the visitor did afterwards, and writes `result_click` and `feedback`.
 
 ### Fields of `turn`

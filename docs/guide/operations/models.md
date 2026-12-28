@@ -33,8 +33,9 @@ A site like this doesn't have:
 - searches that visitors share with you to improve the site
 - the check for messages of people who want to hurt themselves. They get a search like any other.
 
-The log of searches has the chosen filters but not the words, because no model checks which
-messages must not be kept.
+The log of searches doesn't have the words, because no model checks which messages must not be kept.
+It has the filters only in the lines of a change in the filter bar, with `input_kind` as
+`condition_edit`.
 
 ## Use two cards in one machine
 

@@ -371,7 +371,7 @@ const zhTW = (site: string, siteTitle: string) => ({
   missingDatasetSubject: "搜尋找不到的資料集",
   catalogVersion: (version: string) => `資料集目錄版本：${version}`,
   searchReference: (code: string) =>
-    `搜尋的參考編號（在紀錄保存期間，我們能憑它找到你的問題和這次的結果）：${code}`,
+    `請補充你想找的資料。在紀錄保存期間，這個參考編號可以協助我們找到這次搜尋：${code}`,
   loadMoreResults: "載入更多結果",
   timeline: {
     summary: (count: number) => `比較涵蓋期間 · ${String(count)} 筆資料集`,
