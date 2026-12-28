@@ -24,7 +24,7 @@ python3 scripts/depositarai.py site
 | 名詞 | 意思 |
 | --- | --- |
 | 主機 | 執行整個網站的機器。主機上的 k3s 是小型的 Kubernetes，用來管理容器。 |
-| 前置機器 | [訪客唯一能連線的機器](operations/machine-in-front.md)（英文）。它將請求轉送到主機，並在維護期間顯示維護頁。舊告警和部分程式名稱仍使用 `office`。只供自己使用的網站沒有這台機器。 |
+| 前置機器 | [訪客唯一能連線的機器](operations/machine-in-front.md)（英文）。它將請求轉送到主機，並在維護期間顯示維護頁。只供自己使用的網站沒有這台機器。 |
 | Pod | 一個執行中的程式，例如搜尋 API 或網站伺服器。 |
 | slot | 一份資料集目錄，以及它專用的索引和搜尋 API。每晚更新時會建立新的 slot，完成後再將搜尋切換過去。第一個名為 `first`，舊站沿用 `seed`。所有 slot 使用相同的模型。 |
 | 發行 | 將新版程式部署到網站，英文稱為 release。發行由 Helm 執行。Helm 會保留最近十個版本，稱為 revision。 |
@@ -33,6 +33,26 @@ python3 scripts/depositarai.py site
 | Grafana | 從網站內部監看搜尋、模型和憑證的程式。 |
 
 各部分的作用詳見[運作方式](architecture.zh-TW.md)。
+
+<a id="old-words"></a>
+
+### 舊名稱
+
+部分程式、檔案和告警的名稱仍沿用較早的用詞：
+
+| 名稱中的字 | 意思 |
+| --- | --- |
+| `depositar-`、`depositar_` | depositar AI 這套軟體，而不是資料集目錄 depositar |
+| `office`、`vm` | 前置機器。只有 `office-origin` 在主機上執行，負責接收前置機器轉送的請求。 |
+| `bff` | 網站伺服器 |
+| `native` | 網站本身。`native-gateway` 是網站在內部使用的憑證，`WEB_NATIVE_PUBLIC_ORIGIN` 是網站對外的網址。 |
+| `scope` | 判斷訊息是否在找資料的[小型模型](reference/questions.md#when-a-message-is-refused)（英文） |
+| `filtered-embedding` | 比較意思所用的向量模型 |
+| `shadow` | 網站本身，例如網路規則 `shadow-dns`。它不是測試用的複本。 |
+| `eligibility` | [已移除的資料集](operations/withdraw-a-dataset.md)清單（英文） |
+| `visibility` | 每小時的檢查 |
+| `trace` | [訪客分享給你的搜尋](operations/visitor-data.md#let-visitors-share-a-search)（英文） |
+| `profile` | 程式從檔案讀到的內容，例如 `profile-resources` |
 
 <a id="is-the-site-well"></a>
 
@@ -330,4 +350,4 @@ Grafana 的告警信在結尾的 **Last Ping Body** 下方，另有一行文字�
 4. **[修改](operations/release.md#change-a-setting) `operator.email`。** 只有在原本填寫對方的信箱時才需要。
 5. **確認你能獨自操作。** 執行 `site`，再取得並歸還站台鎖。隔天早上[查看四項檢查](operations/alarms.zh-TW.md#read-both-checks)。
 
-<!-- English: 7b4ed1c6a5d6 -->
+<!-- English: 24c3479666ab -->

@@ -37,7 +37,7 @@ on the host: entry → website server → search API → index and models
 | Word | Meaning |
 | --- | --- |
 | Host | The machine that runs the whole site. It has k3s, a small Kubernetes, which manages containers. |
-| Machine in front | [The only machine that visitors reach](operations/machine-in-front.md). It passes requests on to the host, and shows the maintenance page. Some alarms and program names still use `office`. A site for yourself has none. |
+| Machine in front | [The only machine that visitors reach](operations/machine-in-front.md). It passes requests on to the host, and shows the maintenance page. A site for yourself has none. |
 | Pod | One running program, such as the search API or the website server |
 | Slot | A copy of the catalog with its own index and its own search API. The nightly refresh builds a new one and then moves the searches to it. The first one is called `first` (`seed` on older sites). All slots use the same models. |
 | Release | Putting a new version of the programs on the site. Helm does it, and keeps the last ten versions, which it calls revisions. |
@@ -46,6 +46,24 @@ on the host: entry → website server → search API → index and models
 | Grafana | The program that watches the search, models and certificates from inside |
 
 [How it works](architecture.md) explains the parts.
+
+### Old words
+
+Some names of programs, files and alarms are older than the words above:
+
+| In a name | Meaning |
+| --- | --- |
+| `depositar-`, `depositar_` | This software, depositar AI, and not the catalog depositar |
+| `office`, `vm` | The machine in front. Only `office-origin` runs on the host, where it takes the requests of this machine. |
+| `bff` | The website server |
+| `native` | The website. `native-gateway` is its certificate inside the site, and `WEB_NATIVE_PUBLIC_ORIGIN` its public address. |
+| `scope` | The [subject check](reference/questions.md#when-a-message-is-refused) |
+| `filtered-embedding` | The embedding model, for the search by meaning |
+| `shadow` | The site itself, as in the network rule `shadow-dns`. It is no copy for tests. |
+| `eligibility` | The list of [withdrawn datasets](operations/withdraw-a-dataset.md) |
+| `visibility` | The hourly check |
+| `trace` | [Searches that visitors share with you](operations/visitor-data.md#let-visitors-share-a-search) |
+| `profile` | What a program has read in a file, as in `profile-resources` |
 
 ## Is the site well?
 

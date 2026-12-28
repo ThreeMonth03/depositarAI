@@ -20,8 +20,8 @@ Each program writes these kinds of lines:
   question.
 - **Search events** say what somebody looked for and whether the search found it.
 
-Some names in these lines come from the code: `bff` is the website server, `scope` the
-[subject check](questions.md#when-a-message-is-refused), and `pool` everybody in the same network.
+Some names in these lines, such as `bff` and `scope`, are [old words](../operations.md#old-words).
+`pool` is everybody in the same network.
 
 A separate record exists only if a visitor agrees to it: a
 [shared search](#shared-searches), with everything that happened inside.
