@@ -37,7 +37,8 @@ from depositarai.operations.metadata_sync import storage
 from depositarai.operations.shared import kubernetes_yaml
 from depositarai.operations.shared.paths import repository_root
 from tests.deployment.k3s.test_capacity import scheduled_pod
-from tests.deployment.k3s.test_chart import helm
+
+from .chart import helm
 
 SLOT = "0123456789abcdef"
 FORMER_SLOT = "fedcba9876543210"

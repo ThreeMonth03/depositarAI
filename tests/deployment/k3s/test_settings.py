@@ -29,7 +29,9 @@ from depositarai.operations.deployment.release import helm_errors, settings
 from depositarai.operations.deployment.release.slot import stored_slot
 from depositarai.operations.shared import openssl
 from scripts.ci.source.catalog_recipe_output import build_sample
-from tests.deployment.k3s.test_my_site import render
+
+from .chart import helm
+from .test_my_site import render
 
 VALUES = {
     "inputs": {
@@ -1142,8 +1144,6 @@ def test_release_refuses_unknown_names_before_merging(tmp_path, capsys):
 
 
 def test_chart_faults_reach_the_operator_without_values():
-    from tests.deployment.k3s.test_chart import helm
-
     result = helm(
         "--set",
         "publicEntry.enabled=true,entry.origin=bad,operator.name=,"
@@ -1224,8 +1224,6 @@ def test_upgrade_reports_only_the_fixed_cause(
     ],
 )
 def test_chart_advice_keeps_values_private(options, message):
-    from tests.deployment.k3s.test_chart import helm
-
     result = helm("--set-string", options)
     advice = helm_errors.explain(result.stderr.encode())
     assert message in advice

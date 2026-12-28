@@ -40,28 +40,32 @@ from depositarai.website_backend import site_notice
 from depositarai.website_backend.origin import validate_origin
 from tests.support.handbook import commands_under
 
+from .chart import (
+    CHART,
+    DEPLOY,
+    FIXTURE,
+    GPU_MODELS,
+    LISTENER,
+    NAMESPACE,
+    assert_restricted,
+    helm,
+    validate,
+)
+
 ROOT = repository_root()
-DEPLOY = ROOT / "deploy"
-CHART = DEPLOY / "k3s/chart"
-SCHEMAS = DEPLOY / "k3s/schemas"
-FIXTURE = Path(__file__).with_name("values.yaml")
-NAMESPACE = "2027"  # A number in YAML, unless a template quotes it
 ORIGIN = "https://office.example.test"  # As in FIXTURE
-LISTENER = ("-f", str(FIXTURE.with_name("values-listener.yaml")))
 ASSETS = {
     "dns_service_ip": "203.0.113.53",
     "internal_cidrs": ["203.0.113.0/25"],
     "front_machine_peer": "192.0.2.7",
     "client_fingerprints": ["a" * 64],
 }
-KUBERNETES_VERSION = "1.36.0"
 DRAIN_ALLOWANCE_SECONDS = 130
 SERVING = {
     "conversation-api",
     "web",
     "web-nginx",
 }
-GPU_MODELS = {"answer-model", "reranker", "scope-model"}
 
 
 def prestop_sleep(container):
@@ -194,12 +198,6 @@ def rewrite_fixture(root, script):
     return result, calls, root / "aof-rewritten", manifest, active, orphans
 
 
-def cpu_millicores(quantity):
-    return (
-        int(quantity[:-1]) if quantity.endswith("m") else 1000 * int(quantity)
-    )
-
-
 # Each verb is one kubectl call of the refresh, the hourly check or the notice.
 REFRESH_RIGHTS = {
     "ClusterRole": {"nodes": {"list"}, "pods": {"list"}},
@@ -267,86 +265,8 @@ def refresh_questions(missing=""):
     )
 
 
-def helm(
-    *args, namespace=NAMESPACE, fixture=True, kube_version=KUBERNETES_VERSION
-):
-    values = ["--values", str(FIXTURE)] if fixture else []
-    return subprocess.run(
-        [
-            "helm",
-            "template",
-            "shadow",
-            str(CHART),
-            "--namespace",
-            namespace,
-            "--kube-version",
-            kube_version,
-            *values,
-            *args,
-        ],
-        capture_output=True,
-        text=True,
-        timeout=30,
-        check=False,
-    )
-
-
-def validate(manifests, extra_schemas=None):
-    extra = (
-        []
-        if extra_schemas is None
-        else [
-            "-schema-location",
-            str(Path(extra_schemas) / "{{.ResourceKind}}{{.KindSuffix}}.json"),
-        ]
-    )
-    return subprocess.run(
-        [
-            "kubeconform",
-            "-strict",
-            "-summary",
-            "-kubernetes-version",
-            KUBERNETES_VERSION,
-            "-schema-location",
-            str(SCHEMAS / "{{.ResourceKind}}{{.KindSuffix}}.json"),
-            *extra,
-        ],
-        input=manifests,
-        capture_output=True,
-        text=True,
-        timeout=30,
-        check=False,
-    )
-
-
 def cluster_policy():
     return entry_settings.K3sEntryPolicy(ORIGIN, Path("/fixture/tls"))
-
-
-def assert_restricted(case, pod):
-    """Refuse root and extra privileges in every container of the Pod."""
-    case.assertEqual(
-        "Strict", pod["securityContext"]["supplementalGroupsPolicy"]
-    )
-    case.assertTrue(pod["securityContext"]["runAsNonRoot"])
-    case.assertGreater(pod["securityContext"]["runAsUser"], 0)
-    case.assertGreater(pod["securityContext"]["runAsGroup"], 0)
-    case.assertEqual(
-        {"type": "RuntimeDefault"}, pod["securityContext"]["seccompProfile"]
-    )
-    for volume in pod["volumes"]:
-        if "secret" in volume and volume["name"] != "trace-notice":
-            case.assertEqual(0o440, volume["secret"]["defaultMode"])
-    for container in pod.get("initContainers", []) + pod["containers"]:
-        case.assertEqual(
-            {
-                "allowPrivilegeEscalation": False,
-                "readOnlyRootFilesystem": True,
-                "capabilities": {"drop": ["ALL"]},
-            },
-            container["securityContext"],
-            container["name"],
-        )
 
 
 class AssetsTests(unittest.TestCase):
