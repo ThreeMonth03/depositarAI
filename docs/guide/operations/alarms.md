@@ -384,10 +384,11 @@ same role failed within about five minutes. The API counts from zero after a res
 can be missed. Both model alarms use the
 [visibility check's metrics](withdraw-a-dataset.md#prepare-the-list).
 
-**First,** look at the role in **Search quality and use**. Compare `depositar_model_age_seconds`
-with `depositar_model_limit_seconds`. If `depositar_model_failed_total` rose, the server answered
-with errors (5xx) or a complete reply came too late. If `depositar_model_unconfirmed_total` rose,
-replies are missing. Read the server's log for that role.
+**First,** look at the role in **Search quality and use**. Compare
+`depositar_model_call_elapsed_seconds` with `depositar_model_limit_seconds`. If
+`depositar_model_failed_total` rose, the server answered with errors (5xx) or a complete reply came
+too late. If `depositar_model_unconfirmed_total` rose, replies are missing. Read the server's log
+for that role.
 
 **If it persists,** check an outside service's status and quota. For a local
 model, [check its Pod](#search-workload-has-unready-or-missing-pods) and

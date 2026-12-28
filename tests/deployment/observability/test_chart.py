@@ -756,27 +756,31 @@ class ChartTests(unittest.TestCase):
         group = yaml.safe_load(data["model-alerts.yaml"])["groups"][0]
         series = {
             "answer": {
-                "age_seconds": "0 20 21 0x23",
+                "call_elapsed_seconds": "0 20 21 0x23",
                 "limit_seconds": "0 5 5 0x23",
                 "unconfirmed_total": "0 0 0 1 1 1x20",
                 "failed_total": "0 0 0 0 1 1x20",
                 "off_gpu": "0 1 0 1 1 0x20",
             },
             # An earlier release of the API, and an API that started again.
-            "scope": {"unconfirmed_total": "0 1 2 2x22"},
+            "scope": {
+                "age_seconds": "0 20 0x22",
+                "unconfirmed_total": "0 1 2 2x22",
+            },
             "rerank": {
+                "call_elapsed_seconds": "0x24",
                 "unconfirmed_total": "0x24",
                 "failed_total": "5 0 1 1x22",
             },
         }
         for role in ("scope", "rerank"):
-            series[role] |= {"age_seconds": "0x24", "limit_seconds": "0x24"}
+            series[role]["limit_seconds"] = "0x24"
         checks = []
         for rule in group["rules"]:
             firing = {
                 "depositar-model-stalled": {
                     "answer": [2, *range(4, 23)],
-                    "scope": range(2, 21),
+                    "scope": range(1, 21),
                     "rerank": [],
                 },
                 "depositar-model-off-gpu": {"answer": [4]},
@@ -1269,7 +1273,7 @@ class ChartTests(unittest.TestCase):
         (calls,) = (
             panel
             for panel in product["panels"]
-            if "depositar_model_age_seconds" in str(panel["targets"])
+            if "depositar_model_call_elapsed_seconds" in str(panel["targets"])
         )
         self.assertIn("deadline", calls["title"])
         self.assertIn("depositar_model_limit_seconds", str(calls["targets"]))

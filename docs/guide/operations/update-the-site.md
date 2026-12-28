@@ -78,8 +78,8 @@ different.
 
 If you have the monitoring, update [the small one](monitoring.md#update-it) or [the full
 one](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/charts/observability/README.md#change-a-setting)
-too. If more alarms are on then, each of them needs [its check](alarms-by-e-mail.md#set-it-up) for
-the e-mails.
+too. Until then, its alarms can miss a number that the new version calls by another name. If more
+alarms are on afterwards, each of them needs [its check](alarms-by-e-mail.md#set-it-up) for the e-mails.
 
 The timer that deletes old logs covers only the namespace of your site. [Limit the
 logs](open-to-visitors.md#limit-the-logs-of-the-machine) shows how you add the monitoring, and

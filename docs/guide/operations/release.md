@@ -152,7 +152,7 @@ A release doesn't change the [machine in front](machine-in-front.md). [Make its 
 again](machine-in-front.md#change-the-settings-of-the-machine-in-front), and look at what is different.
 If you have the monitoring, update [the small one](monitoring.md#update-it) or [the full
 one](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/charts/observability/README.md#change-a-setting)
-too.
+too. Until then, its alarms can miss a number that the new version calls by another name.
 
 If visitors can [share searches](visitor-data.md#let-visitors-share-a-search), the timer that
 deletes these belongs to another account. Give it the new version yourself:

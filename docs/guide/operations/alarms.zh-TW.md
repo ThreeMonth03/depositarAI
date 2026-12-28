@@ -298,7 +298,7 @@ kubectl --namespace "$SITE_NAMESPACE" delete pod --selector app.kubernetes.io/co
 
 **意思。** 模型停止回應或發生錯誤：一次呼叫超過時限 15 秒以上，或同一用途在約五分鐘內失敗兩次。API 重新啟動後從零計數，可能漏計前後的失敗。兩個模型告警都使用[資料集公開狀態檢查的指標](withdraw-a-dataset.md#prepare-the-list)（英文）。
 
-**首先，** 在 **Search quality and use** 找出 `role`，並比較 `depositar_model_age_seconds` 和 `depositar_model_limit_seconds`。`depositar_model_failed_total` 增加表示伺服器回覆錯誤（5xx）或完整回覆在時限過後才送達。`depositar_model_unconfirmed_total` 增加表示沒有收到完整回覆。再查看該模型的伺服器紀錄。
+**首先，** 在 **Search quality and use** 找出 `role`，並比較 `depositar_model_call_elapsed_seconds` 和 `depositar_model_limit_seconds`。`depositar_model_failed_total` 增加表示伺服器回覆錯誤（5xx）或完整回覆在時限過後才送達。`depositar_model_unconfirmed_total` 增加表示沒有收到完整回覆。再查看該模型的伺服器紀錄。
 
 **如果仍未解決，** 請查看外部服務的狀態和使用額度。如果你使用本機模型，請[檢查它的 Pod](#search-workload-has-unready-or-missing-pods)，只有在模型停止回應時才重新啟動。
 
@@ -487,4 +487,4 @@ AI 摘要使用另一個請求 `POST /api/overview`。它的 `overview` 紀錄�
 
 [完成設定](alarms-by-e-mail.zh-TW.md)之前，告警只會顯示在 Grafana 中。該頁也說明如何傳送測試告警，以及如何更換 ping key。
 
-<!-- English: 5093074ca096 -->
+<!-- English: e83ca0c1b57b -->

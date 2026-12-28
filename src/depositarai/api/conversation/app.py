@@ -399,8 +399,8 @@ async def eligibility_metrics(
     metrics = (
         "# TYPE depositar_eligibility_checked_timestamp_seconds gauge\n"
         f"depositar_eligibility_checked_timestamp_seconds {checked}\n"
-        "# TYPE depositar_eligibility_entries gauge\n"
-        f"depositar_eligibility_entries {count}\n"
+        "# TYPE depositar_withdrawn_datasets gauge\n"
+        f"depositar_withdrawn_datasets {count}\n"
     )
     if slots is not None:
         if not settings.literal_search:

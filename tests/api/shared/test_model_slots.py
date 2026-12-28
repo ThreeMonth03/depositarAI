@@ -305,7 +305,7 @@ def test_each_server_has_one_slot(monkeypatch, addresses, shared):
 
 def test_scrape_describes_the_deadline_once():
     samples = ModelSlots().metrics()
-    help_line = "# HELP depositar_model_age_seconds "
+    help_line = "# HELP depositar_model_call_elapsed_seconds "
     assert samples.count(help_line) == 1
     assert (
         "nearest its deadline" in samples.split(help_line)[1].splitlines()[0]
@@ -336,7 +336,7 @@ def test_scrape_pairs_the_most_overdue_call_with_its_own_limit(monkeypatch):
             clock.return_value = 110
             with pytest.raises(BackendTimeout):
                 Context().run(call, 5)
-            assert 'age_seconds{role="answer"} 30\n' in slots.metrics()
+            assert 'elapsed_seconds{role="answer"} 30\n' in slots.metrics()
         else:
             waiting = CallDeadline(1000)
             changed = slots._slots["answer"]._changed
@@ -357,7 +357,7 @@ def test_scrape_pairs_the_most_overdue_call_with_its_own_limit(monkeypatch):
             assert waiting.stopped.is_set()
             clock.return_value = 130
             samples = slots.metrics()
-            assert 'age_seconds{role="answer"} 20\n' in samples
+            assert 'elapsed_seconds{role="answer"} 20\n' in samples
             assert 'limit_seconds{role="answer"} 5\n' in samples
         return reply
 
@@ -369,7 +369,7 @@ def test_scrape_pairs_the_most_overdue_call_with_its_own_limit(monkeypatch):
         "depositarai.api.shared.model_slots.UrllibTransport", transport
     )
     assert call(60) == reply
-    assert 'age_seconds{role="answer"} 0\n' in slots.metrics()
+    assert 'elapsed_seconds{role="answer"} 0\n' in slots.metrics()
     assert 'unconfirmed_total{role="answer"} 0\n' in slots.metrics()
 
 

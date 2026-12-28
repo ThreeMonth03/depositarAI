@@ -314,7 +314,7 @@ class WorkerReadinessTests(unittest.TestCase):
             with patch.object(asyncio, "to_thread", side_effect=TimeoutError):
                 failed = scrape()
                 self.assertIn('off_gpu{role="answer"} 1', failed)
-                self.assertIn("depositar_model_age_seconds", failed)
+                self.assertIn("depositar_model_call_elapsed_seconds", failed)
                 self.assertNotIn('off_gpu{role="scope"}', failed)
             with (
                 patch.dict("os.environ", SEARCH_API_SCOPE_USE=""),

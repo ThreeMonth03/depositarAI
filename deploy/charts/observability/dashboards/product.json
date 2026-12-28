@@ -504,7 +504,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "depositar_model_age_seconds",
+          "expr": "depositar_model_call_elapsed_seconds",
           "legendFormat": "{{role}} elapsed",
           "datasource": {"type": "prometheus", "uid": "observability-metrics"}
         },

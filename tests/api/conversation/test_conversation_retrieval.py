@@ -2874,7 +2874,7 @@ class WithdrawalTests(unittest.TestCase):
             "depositar_eligibility_checked_timestamp_seconds 1796472000\n",
             response.text,
         )
-        self.assertIn("depositar_eligibility_entries 1\n", response.text)
+        self.assertIn("depositar_withdrawn_datasets 1\n", response.text)
         self.assertEqual(
             401, self.fixture.client.get("/v1/version").status_code
         )
