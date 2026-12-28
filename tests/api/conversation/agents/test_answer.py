@@ -4,6 +4,7 @@ import asyncio
 import json
 import logging
 import threading
+from collections import deque
 from pathlib import Path
 from typing import ClassVar
 from unittest.mock import AsyncMock, Mock, patch
@@ -159,7 +160,7 @@ class Site(ConversationFixture):
 
     def __init__(self, *replies, agent="helper", chooser="model", **settings):
         super().__init__()
-        self.agent, self.replies, self.asked = agent, replies, []
+        self.agent, self.replies, self.asked = agent, deque(replies), []
         helper = {
             "title": {"zh": "幫手", "en": "Helper"},
             "when": "Somebody needs help.",
@@ -194,14 +195,19 @@ class Site(ConversationFixture):
                 raise self.agent
             return {"agent": self.agent}
         self.asked.append(payload)
-        reply = self.replies[min(len(self.asked), len(self.replies)) - 1]
+        if not self.replies:
+            pytest.fail("Unexpected agent request")
+        reply = self.replies.popleft()
         return reply(payload["payload"]) if callable(reply) else reply
 
     def ask(self, query="氣候觀測資料的說明", **fields):
         self.asked.clear()
         engine = ConversationEngine(SETTINGS, self, extensions=self.extensions)
         request = TurnRequest(query=query, **fields)
-        return asyncio.run(engine.turn(request, "test"))
+        try:
+            return asyncio.run(engine.turn(request, "test"))
+        finally:
+            assert not self.replies, "Unused agent replies"
 
     def operations(self):
         return [name for name, *_ in self.calls]
@@ -219,6 +225,13 @@ def use(*words):
 
 
 DONE = {"answer": "Here you are."}
+
+
+def test_the_script_must_match_every_agent_request():
+    with pytest.raises(pytest.fail.Exception, match="Unexpected agent"):
+        Site(use("hello")).ask()
+    with pytest.raises(AssertionError, match="Unused agent replies"):
+        Site(DONE, DONE).ask()
 
 
 def test_a_finished_tool_still_goes_through_answer():
@@ -255,7 +268,7 @@ def test_a_broken_hook_logs_its_name_and_asks_again(monkeypatch, caplog):
 
 def test_a_hook_that_takes_all_the_time_leads_to_a_search(monkeypatch):
     """The method answer must not start without any time left."""
-    now = [100.0]
+    now = [agents.time.monotonic()]
 
     def slow(self, turn):
         now[0] += agents.CHECK_S
@@ -337,7 +350,7 @@ def test_an_overlong_batch_runs_none_of_its_tools():
 def test_an_extra_reply_field_cannot_authorize_a_tool():
     Threads.seen.clear()
     call = {"tool": "threads", "input": {"word": "a"}}
-    site = Site({"uses": [call], "answer": "Done"}, DONE)
+    site = Site({"uses": [call], "answer": "Done"})
     assert site.ask().search
     assert Threads.seen == []
 
@@ -379,6 +392,7 @@ def test_a_python_tool_that_acted_before_timeout_runs_once(monkeypatch):
     site = Site(use("a", "a"), use("a", "b"), DONE)
     assert site.ask().answer
     assert effects == ["a", "b"]
+    site.replies.extend((use("a", "a"), use("a", "b"), DONE))
     assert site.ask().answer
     assert effects == ["a", "b", "a", "b"]
 
@@ -425,12 +439,8 @@ def test_two_failures_remove_only_that_tool_for_this_turn(monkeypatch):
 
     monkeypatch.setattr(Echo, "run", fail)
     other = {"tool": "threads", "input": {"word": "ok"}}
-    site = Site(
-        use("first"),
-        {"uses": [other, echo("second"), echo("third")]},
-        DONE,
-        steps=5,
-    )
+    second_reply = {"uses": [other, echo("second"), echo("third")]}
+    site = Site(use("first"), second_reply, DONE, steps=5)
     assert site.ask().answer
     assert seen == ["first", "second"]
     first, second, last = site.asked
@@ -453,6 +463,7 @@ def test_two_failures_remove_only_that_tool_for_this_turn(monkeypatch):
         "echo",
     ]
     assert site.last_steps()[-1]["failure"] == "withdrawn"
+    site.replies.extend((use("first"), second_reply, DONE))
     assert site.ask().answer
     assert seen == ["first", "second"] * 2
 
@@ -724,18 +735,21 @@ def test_even_the_eighth_long_result_has_a_start():
 
 
 def test_a_tool_that_hangs_stops_no_search():
-    site = Site({"uses": [{"tool": "hanging", "input": {}}]}, DONE, steps=1)
+    site = Site(steps=1)
+    batch = {"uses": [{"tool": "hanging", "input": {}}]}
     try:
         for _ in range(MAX_THREADS):
+            site.replies.extend((batch, DONE))
             assert site.ask().message == "Here you are."
             step = site.last_steps()[0]
             assert step["failure"] == "timeout"
             assert "may still be running" in step["error"]
+        site.replies.extend((batch, DONE))
         assert site.ask().message == "Here you are."
         step = site.last_steps()[0]
         assert step["failure"] == "busy"
         assert "did not start" in step["error"]
-        site.replies = (use("hello"), DONE)
+        site.replies.extend((use("hello"), DONE))
         assert site.ask().answer.displays[0].text == "hello"
         site.agent = "search"
         assert site.ask().search
@@ -774,7 +788,7 @@ def test_after_a_long_wait_the_agent_leaves_time_for_the_search(monkeypatch):
     short = agents.SEARCH_S + 0.05
     monkeypatch.setattr(context, "TURN_DEADLINE_S", short)
     monkeypatch.setattr(Hanging, "seconds", 30)
-    site = Site({"uses": [{"tool": "hanging", "input": {}}]}, DONE)
+    site = Site({"uses": [{"tool": "hanging", "input": {}}]})
     try:
         reply = site.ask()
     finally:
@@ -861,11 +875,11 @@ def test_the_tool_sees_only_relevant_cards_within_the_turn():
 
 
 def test_the_agent_uses_the_page_language_for_its_reply():
-    site = Site(DONE)
     for query, locale, language in (
         ("這有多高", "en", "en"),
         ("How tall?", "zh-TW", "zh"),
     ):
+        site = Site(DONE)
         site.ask(query, locale=locale)
         assert site.asked[0]["payload"]["language"] == language
 
@@ -877,6 +891,7 @@ def test_the_own_check_gets_the_message_its_language_and_the_steps():
         "How tall? en Here you are. echo hello"
     )
     assert site.asked[0]["payload"]["language"] == "en"
+    site.replies.extend((use("hello"), DONE))
     assert (
         site.ask("這有多高").message == "這有多高 zh Here you are. echo hello"
     )
@@ -939,7 +954,7 @@ def test_after_a_reply_in_another_form_the_site_searches(reply):
     ],
 )
 def test_no_agent_gets_what_a_judge_refuses(chooser, scope, opinion):
-    site = Site(DONE, chooser=chooser)
+    site = Site(chooser=chooser)
     site.scope = {"decision": scope}
     site.opinion = {"asks_for": opinion}
     if opinion is None:
@@ -964,7 +979,7 @@ def test_a_site_without_a_scope_model_has_one_judge(
     monkeypatch, chooser, opinion, answers
 ):
     monkeypatch.setenv("SEARCH_API_SCOPE_USE", "answer")
-    site = Site(DONE, chooser=chooser)
+    site = Site(*([DONE] if answers else []), chooser=chooser)
     site.opinion = {"asks_for": opinion}
     asked = "helper" if chooser == "visitor" else None
     assert (site.ask(agent=asked).answer is not None) is answers
@@ -1000,7 +1015,7 @@ def test_every_judge_of_the_site_has_to_agree(verdicts, harmless):
     ],
 )
 def test_a_message_that_is_surely_a_search_asks_for_no_agent(fields):
-    site = Site(DONE)
+    site = Site()
     assert site.ask(**fields).search
     assert CHOOSE not in site.operations()
 
@@ -1059,7 +1074,7 @@ def test_the_agent_knows_the_day_of_the_visitor(zone, now):
 
 
 def test_a_search_in_spite_of_a_refusal_reaches_no_agent():
-    site = Site(DONE, chooser="visitor")
+    site = Site(chooser="visitor")
     assert site.ask(scope_override=True, agent="helper").search
 
 
@@ -1067,20 +1082,21 @@ def test_a_search_in_spite_of_a_refusal_reaches_no_agent():
     "choice", ["search", "unknown", ["helper"], TimeoutError()]
 )
 def test_without_a_choice_the_site_searches(choice):
-    site = Site(DONE, agent=choice)
+    site = Site(agent=choice)
     assert site.ask().search
     assert STEP not in site.operations()
 
 
 def test_if_the_model_chooses_nobody_names_an_agent():
-    site = Site(DONE, agent="search")
+    site = Site(agent="search")
     assert site.ask(agent="helper").search
     assert CHOOSE in site.operations()
 
 
 def test_the_visitor_can_choose_and_then_no_model_does():
-    site = Site(DONE, chooser="visitor")
+    site = Site(chooser="visitor")
     assert site.ask().search
     assert site.ask(agent="unknown").search
+    site.replies.append(DONE)
     assert site.ask("只要 CSV", state=SHOWN, agent="helper").answer
     assert CHOOSE not in site.operations()

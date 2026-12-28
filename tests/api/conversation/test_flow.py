@@ -1303,7 +1303,9 @@ async def _substitute(name, turn, value):
 
 @pytest.mark.parametrize("opinion", ["distress", "nothing"])
 def test_replaced_judge_supplies_evidence_for_agents_and_privacy(opinion):
-    site = Site({"answer": "Open"})
+    site = Site()
+    if opinion != "distress":
+        site.replies.append({"answer": "Open"})
     step = site.extensions.steps["judge"]
 
     class Judge(Piece):
@@ -2063,7 +2065,7 @@ def test_piece_exception_respects_cancellation(error, caplog):
 
 @pytest.mark.parametrize("reason", ["unsafe", "distress", "off_topic"])
 def test_judge_before_a_site_answer(reason):
-    site = Site({"answer": "Open"})
+    site = Site()
     site.scope = {
         "decision": "unsafe" if reason == "unsafe" else "out_of_scope"
     }

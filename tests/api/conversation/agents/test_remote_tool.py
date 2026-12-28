@@ -316,6 +316,7 @@ def test_an_uncertain_call_is_not_repeated_with_equivalent_arguments(
     ]
     assert site.last_steps()[0]["input"] == first["input"]
     assert site.asked[-1]["payload"]["uses_left"] == 2
+    site.replies.extend([*replies, DONE])
     assert site.ask().answer
     assert len(effects) == 4
 

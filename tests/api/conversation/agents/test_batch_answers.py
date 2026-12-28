@@ -120,7 +120,7 @@ def test_an_interrupted_batch_records_only_finished_calls(
 def test_an_empty_proposal_is_checked_like_an_empty_answer(monkeypatch):
     monkeypatch.setattr(Direct, "after_tools", lambda self, turn: "")
     monkeypatch.setattr(Direct, "answer", lambda self, turn: turn.reply)
-    site = direct(use("hello"), DONE)
+    site = direct(use("hello"))
     assert site.ask().search
     assert len(site.asked) == 1
 
@@ -146,7 +146,7 @@ def test_the_hook_and_the_check_share_one_budget(monkeypatch, spent):
     monkeypatch.setattr(ForeignCode, "run", run)
     monkeypatch.setattr(Direct, "after_tools", offer)
     monkeypatch.setattr(answer, "time", Mock(monotonic=lambda: now[0]))
-    site = direct(use("hello"), DONE)
+    site = direct(use("hello"))
     reply = site.ask("How tall?")
     if spent == 5:
         assert reply.search
