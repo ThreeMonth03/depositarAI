@@ -6,16 +6,22 @@ from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler
 
 import pytest
+from pydantic import Field, create_model
 
-from depositarai.api.conversation.agents.ask import STEP
+from depositarai.api.conversation.agents.ask import STEP, step_prompt
 from depositarai.api.conversation.agents.foreign_code import ForeignCode
+from depositarai.api.conversation.agents.load import (
+    MAX_OFFER_CHARS,
+    checked_tool,
+    result_space,
+)
 from depositarai.api.conversation.conversation_backend import (
     ConversationBackend,
 )
 from depositarai.api.conversation.wire.agent_settings import SettingsError
 from depositarai.api.shared.answer_model import ReplyError
 from depositarai.api.shared.model_service import ModelService
-from depositarai.extension import Item, List
+from depositarai.extension import Form, Item, List
 from depositarai.model_policy import ANSWER_MODEL, ANSWER_MODEL_DIGEST
 from depositarai.transport.http import HTTPResponse
 from tests.api.conversation.test_conversation_backend import OurModel, dispatch
@@ -108,6 +114,36 @@ def test_an_ascii_remainder_still_takes_a_token(monkeypatch):
     monkeypatch.setattr(Echo, "purpose", fit + "x")
     with pytest.raises(SettingsError, match="fewer than 2000"):
         Site(**settings)
+
+
+def test_the_prompt_shows_the_default_of_a_field():
+    class Lookup(Echo):
+        class Input(Form):
+            word: str | None
+            limit: int = Field(3, alias="max-items")
+            page: int = 1
+
+    tool = checked_tool(Lookup(), None)
+    prompt = step_prompt("Help.", {"lookup": tool})
+    line = prompt.split("lookup: Return the word.\n")[1].splitlines()[0]
+    fields = json.loads(line)
+    assert fields["word"] == tool.form["properties"]["word"]
+    assert fields["max-items"] == {"type": "integer", "default": 3}
+    assert fields["page"] == {"type": "integer", "default": 1}
+    assert tool.form["properties"]["page"] == {"type": "integer"}
+
+
+def test_the_limit_of_the_offer_counts_what_the_model_reads(monkeypatch):
+    fields = {f"field_{n}": (int, 1000 + n) for n in range(30)}
+    monkeypatch.setattr(Echo, "Input", create_model("Many", **fields))
+    tool = checked_tool(Echo(), None)
+    size = len(step_prompt("", {"echo": tool})) - len(step_prompt("", {}))
+    purpose = Echo.purpose + "x" * (MAX_OFFER_CHARS - size)
+    monkeypatch.setattr(Echo, "purpose", purpose)
+    assert result_space("", {"echo": tool})
+    monkeypatch.setattr(Echo, "purpose", purpose + "x")
+    with pytest.raises(SettingsError, match="fewer tools"):
+        result_space("", {"echo": tool})
 
 
 def test_the_prompt_and_tool_fields_fit_together():

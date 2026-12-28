@@ -70,8 +70,8 @@ tables and lists below.
 TOOL_OFFER = """\
 Name all the uses you need in one reply, one for each thing the visitor
 asks about: {"uses": [{"tool": <name>, "input": {...}}, ...]}.
-Don't repeat a step. Use null for an unnamed value. Here are the tools and
-their input fields as JSON Schema:
+Don't repeat a step. For an unnamed value, use the default of its field or
+null. Here are the tools and their input fields as JSON Schema:
 """
 
 
@@ -165,10 +165,22 @@ def _batch_form(tools: Mapping[str, LoadedTool], remaining: int):
     return closed_object({"uses": uses})
 
 
+def _fields(tool: LoadedTool):
+    # The reply must name every field, so show the model what to write for
+    # one that the tool can do without. The reply form can't have defaults.
+    schema = tool.code.Input.model_json_schema(mode="serialization")
+    fields = {
+        name: {**form, "default": given["default"]}
+        if "default" in (given := schema["properties"][name])
+        else form
+        for name, form in tool.form.get("properties", {}).items()
+    }
+    return json.dumps(fields, ensure_ascii=False)
+
+
 def step_prompt(prompt: str, tools: Mapping[str, LoadedTool]):
     offer = TOOL_OFFER + "".join(
-        f"  - {name}: {t.code.purpose}\n    "
-        f"{json.dumps(t.form.get('properties', {}), ensure_ascii=False)}\n"
+        f"  - {name}: {t.code.purpose}\n    {_fields(t)}\n"
         for name, t in tools.items()
     )
     rules = RULES.format(offer=offer if tools else "")

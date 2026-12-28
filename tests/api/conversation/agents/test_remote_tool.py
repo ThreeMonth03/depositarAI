@@ -10,6 +10,7 @@ from types import SimpleNamespace
 import pytest
 import yaml
 
+from depositarai.api.conversation.agents.ask import step_prompt
 from depositarai.api.conversation.agents.load import load
 from depositarai.api.conversation.agents.remote_tool import read_result
 from depositarai.api.conversation.agents.use_tool import use_tool
@@ -366,6 +367,17 @@ def test_a_bad_list_leaves_room_for_other_fields(monkeypatch):
     first, second = step.error.splitlines()
     assert first.startswith("wrong input: kinds.0:")
     assert second.startswith("limit:")
+
+
+def test_the_prompt_shows_null_as_the_default_of_an_optional_argument():
+    tool = load(checked_settings(SETTINGS)).tools["find"]
+    prompt = step_prompt("Help.", {"find": tool})
+    line = prompt.split("find: Find a place.\n")[1].splitlines()[0]
+    fields = json.loads(line)
+    assert fields["the-name"] == tool.form["properties"]["the-name"]
+    assert fields["kinds"]["default"] is None
+    assert fields["limit"]["default"] is None
+    assert "default" not in tool.form["properties"]["kinds"]
 
 
 def test_optional_fields_can_be_left_out(monkeypatch):

@@ -1,6 +1,5 @@
 """Load the classes that the settings file names."""
 
-import json
 import os
 import sys
 from collections.abc import Callable, Mapping
@@ -292,10 +291,7 @@ def result_space(prompt: str, tools: Mapping[str, LoadedTool]):
             f"tools {fixed - instructions}, leaving fewer than 2000 "
             "characters for results. Use fewer tools or shorter texts"
         )
-    size = sum(
-        len(tool.code.purpose) + len(json.dumps(tool.form, ensure_ascii=False))
-        for tool in tools.values()
-    )
+    size = len(step_prompt(prompt, tools)) - len(step_prompt(prompt, {}))
     if size > MAX_OFFER_CHARS:
         raise SettingsError(
             f"tools: their purposes and fields have {size} characters, and "
