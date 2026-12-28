@@ -10,7 +10,7 @@ from urllib.parse import unquote, urlsplit
 from depositarai.api.shared.catalog_limits import MAX_CARD_LANGUAGES
 from depositarai.catalog.choices import CHOICES, Text
 from depositarai.catalog.coverage import filename_periods
-from depositarai.catalog.formats import file_urls
+from depositarai.catalog.formats import decode_upload, file_urls
 from depositarai.catalog.policy import MAX_CATALOG_LABEL, catalog_label
 from depositarai.catalog.query import MAX_TOP_K
 from depositarai.catalog.resources import (
@@ -536,12 +536,13 @@ def fallback(
     return {}
 
 
-def _basename(url: str):
+def _basename(url: str, uploads: set[str]):
     try:
         path = urlsplit(url).path
     except ValueError:
         return ""
-    return unquote(path.rsplit("/", 1)[-1])
+    segment = path.rsplit("/", 1)[-1]
+    return decode_upload(segment) if segment in uploads else unquote(segment)
 
 
 def _filenames(
@@ -554,9 +555,11 @@ def _filenames(
         if isinstance(name, str)
         and 0 < len(name) <= DISPLAY_STRING_LIMITS["resource_name"]
     )
+    uploads = {resource.get("upload_segment", "") for resource in resources}
+    basenames = (_basename(url, uploads) for url in urls)
     return [
         unicodedata.normalize("NFKC", name)
-        for name in (*names, *map(_basename, urls))
+        for name in (*names, *basenames)
         if name
     ]
 

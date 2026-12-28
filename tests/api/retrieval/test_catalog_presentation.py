@@ -321,6 +321,18 @@ class CatalogPresentationTests(unittest.TestCase):
         descriptions = card["presentation"]["file_descriptions"]
         self.assertEqual(["grid", "guide"], [f["name"] for f in descriptions])
 
+    def test_upload_year_uses_the_download_name(self):
+        segment = "Tide%25202021%252Ecsv"
+        self.metadata["resources"] = [
+            {
+                "name": "",
+                "description": "",
+                "upload_segment": segment,
+                "url": "https://example.test/" + segment,
+            }
+        ]
+        self.assertEqual([2021], self.presentation()["filename_years"])
+
     def test_file_name_ranges_cover_2018(self):
         low, high, _ = date_bounds("2018")
         for name in ("2015~2020.csv", "2015至2020.csv"):

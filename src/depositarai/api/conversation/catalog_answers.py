@@ -30,6 +30,7 @@ from depositarai.api.shared.answer_model import ReplyError, ask
 from depositarai.api.shared.catalog import (
     catalog_display_metadata,
     filename,
+    filename_text,
     lookups,
     sealed_bundle,
     withdrawals,
@@ -197,7 +198,9 @@ async def reference(settings: Settings, message: str):
             return ()
         index, withdrawn = found
         return tuple(
-            key for key in index.files.get(name, ()) if key not in withdrawn
+            owner.dataset_id
+            for owner in index.files.get(name, ())
+            if owner.dataset_id not in withdrawn
         )
     if not (kind := reference_kind(message)):
         return ()
@@ -838,6 +841,29 @@ def _rank_resources(
     ]
     ranked.sort(key=lambda item: item[:2], reverse=True)
     return [row for _, _, row in ranked]
+
+
+def link_stored_files(settings: Settings, cards: Sequence[Card], query: str):
+    """Show the name that led to this card on the verified resource link."""
+    owners = lookups(settings).files.get(filename(query), ())
+    uploads = {o.dataset_id: o.uploads for o in owners if o.uploads}
+    for card in cards:
+        links = [
+            link
+            for file in uploads.get(card.dataset_id, ())
+            if (link := _resource(card.url, file, {}).link)
+        ]
+        if len(links) == 1:
+            links[0].name = filename_text(query)
+        if links:
+            card.matched_resources = links
+            names = {
+                link.url: link.name for link in links if link.name != UNNAMED
+            }
+            for preview in card.resource_context:
+                if preview.url in names:
+                    preview.name = names[preview.url]
+    return bool(uploads)
 
 
 def resource_links(

@@ -25,8 +25,10 @@ export function datasetTitle(
 }
 
 export function fileTitle(name: string, url: string | undefined, m: Messages) {
-  if (url && !name.trim()) return m.openFileSource;
-  return fileName(name, m);
+  // The search API writes this in place of a missing name.
+  const label = name === "目錄未標示名稱" ? "" : name;
+  if (url && !label.trim()) return m.openFileSource;
+  return fileName(label, m);
 }
 
 /** Keep the ranked links in place, filling in previews by URL. */

@@ -7,15 +7,16 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any
+from urllib.parse import urlsplit
 
 from depositarai.ckan_ids import CKAN_UUID, DOI_TEXT
 from depositarai.serialization import canonical_json
 from depositarai.site import SITE
 
-from .formats import alternate_urls, file_urls
+from .formats import alternate_urls, file_url, file_urls
 from .metadata import STRING_LIMITS, _clean_unicode, ordered_resources
 from .public_values import citation_text
-from .resources import edition_labels
+from .resources import edition_labels, is_active
 from .search_terms import catalog_comparison_key, subject_terms
 
 _DOI = re.compile(DOI_TEXT, re.I | re.ASCII)
@@ -68,10 +69,18 @@ def _display_editions(raw: Mapping[str, Any]):
     )
 
 
+def _upload_segment(raw: Mapping[str, Any]):
+    if raw.get("url_type") != "upload" or not is_active(raw):
+        return ""
+    url = file_url(raw.get("url"))
+    return urlsplit(url).path.rsplit("/", 1)[-1] if url else ""
+
+
 def _display_resource(resource: Mapping[str, Any], raw: Mapping[str, Any]):
     return MappingProxyType(
         {
             **resource,
+            "upload_segment": _upload_segment(raw),
             "file_name": _display_string(
                 raw.get("file_name"), STRING_LIMITS["resource_name"]
             ),
@@ -220,6 +229,7 @@ def _file_evidence(resource: Mapping[str, Any]):
         resource["last_modified"],
         resource["size"],
         resource["file_name"] or "",
+        resource["upload_segment"],
         sorted(set(file_urls(resource))),
     )
 

@@ -221,10 +221,15 @@ def search_terms(text: str):
     )
 
 
+def specific_terms(text: str):
+    """Remove generic words, keeping even a single Chinese character."""
+    return search_terms(_GENERIC_TERMS.sub(" ", literal_text(text)))
+
+
 def subject_terms(text: str):
     return {
         term
-        for term in search_terms(_GENERIC_TERMS.sub(" ", literal_text(text)))
+        for term in specific_terms(text)
         if not _HAN.fullmatch(term) or len(term) == 2
     }
 
