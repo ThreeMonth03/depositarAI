@@ -24,6 +24,8 @@ from depositarai.operations.documents import (
     source,
 )
 
+from .operator_identity import IDENTITIES
+
 IMAGE = {
     "image_id": "sha256:" + "a" * 64,
     "source_sha256": "b" * 64,
@@ -701,7 +703,7 @@ class DerivationTests(unittest.TestCase):
             state.assert_not_called()
 
     def test_root_identity_refuses_before_state_or_source_validation(self):
-        for name in ("getuid", "getgid", "geteuid", "getegid"):
+        for name in IDENTITIES:
             with (
                 self.subTest(name=name),
                 patch.object(extractor.os, name, return_value=0),
