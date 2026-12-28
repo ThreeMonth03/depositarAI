@@ -47,7 +47,7 @@ step=release.images
 python3 -B -m depositarai.operations.image_registry > "$work/images.json"
 step=release.settings
 helm get values "$release" "${scope[@]}" -o json > "$work/installed.json" \
-  2> "$work/error" || grep -q 'release: not found' "$work/error" ||
+  2> "$work/error" || [[ $(< "$work/error") == 'Error: release: not found' ]] ||
   explain --read-values
 [[ -s $work/installed.json ]] || echo '{}' > "$work/installed.json"
 jq ${only_given:+-n} -f deploy/k3s/installed-values.jq "$work/installed.json" > "$work/values.json"

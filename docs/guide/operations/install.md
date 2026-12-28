@@ -63,7 +63,7 @@ invented, and a small program played the language models.
 | `install` again, without a change | 10 seconds |
 | One refresh, without its waits | 11 minutes, 5 of them for reading 30 files |
 
-A real refresh also waits, so that the searches move to the new catalog at 20:40 UTC.
+A real refresh also waits for the [scheduled switch](#the-refresh-at-night).
 
 We haven't tested smaller machines, or other graphics cards than [our
 own](../is-it-for-you.md#what-it-needs).
@@ -260,9 +260,10 @@ Give the folder or its `site.yaml`. The command needs Helm on your path, but no 
 models. It checks the form of each field path. Compare the paths with your CKAN records and check
 the counts after the download.
 
-The preview shows who can open the site, where questions go and when the catalog changes. Compare
-the CPU and memory requests and the disk space with your machine. If a line surprises you, change
-the settings before you install.
+The preview shows who can open the site, where questions go and when the catalog changes. It has
+the names, addresses and limits of your site, so that you can check them, but never a password, key
+or token. Compare the CPU and memory requests and the disk space with your machine. If a line
+surprises you, change the settings before you install.
 
 If it stops, correct the named settings and try again. [Messages and codes](messages.md)
 explains the errors. The installation repeats these checks before it changes the site.
@@ -356,9 +357,10 @@ asks them eight invented questions and explains what the answers mean.
 
 The catalog changes, and the site follows it. The first `install` starts two timers for that:
 
-- Every day at 19:30 UTC, the [nightly refresh](nightly-refresh.md) copies the metadata again and
-  prepares a new catalog. If this has worked, the searches move to it at 20:40, without a break. The
-  time is the same for every site.
+- Every day at 19:30 UTC (3:30 the next morning in Taiwan), the [nightly
+  refresh](nightly-refresh.md) copies the metadata again and prepares a new catalog. If this has
+  worked, the searches move to it at 20:40 UTC, without a break. No setting changes these times,
+  because other timers and checks rely on them.
 - Every hour, a check takes the datasets out of the search that are no longer public.
 
 The next morning, `status` in this file must be `refreshed` or `unchanged`:

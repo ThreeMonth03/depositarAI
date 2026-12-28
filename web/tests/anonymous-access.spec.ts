@@ -18,6 +18,7 @@ import {
   rejectedReply,
   submitRivers,
 } from "./access-fixture";
+import { results } from "./english-fixture";
 
 async function expectNoLogin(page: Page) {
   await expect(page.getByRole("link", { name: /登入|登出/ })).toHaveCount(0);
@@ -57,7 +58,7 @@ for (const [code, retryAfter, message] of [
     "本小時的搜尋次數已用完，請約 2 分鐘後再試。",
   ],
   ["guest_quota_exceeded", null, "本小時的搜尋次數已用完，請約 2 秒後再試。"],
-  ["rate_limited", "60", "送出搜尋的頻率較高。請約 1 分鐘後再試。"],
+  ["rate_limited", "60", "短時間內的搜尋太多，請約 1 分鐘後再試。"],
   [
     "network_quota_exceeded",
     "120",
@@ -145,6 +146,48 @@ test("the alert identifies the failed turn, not the open session", async ({
     alert.getByRole("button", { name: "重試這次搜尋" }),
   ).toBeEnabled();
 });
+
+const refusal = {
+  ...rejectedReply.result,
+  message: { code: "off_topic" as const, params: {} },
+};
+for (const [kind, result, found] of [
+  ["a refusal", refusal, true],
+  ["an empty list", results({ cards: [], relevant_count: null }), false],
+  [
+    "help in distress",
+    { ...refusal, message: { code: "distress" as const, params: {} } },
+    false,
+  ],
+  ["a recovered refusal", refusal, false],
+] as const)
+  test(`${kind} ${found ? "shows" : "has no"} reference to its log`, async ({
+    page,
+  }) => {
+    const lookup = kind === "a recovered refusal";
+    const reply = {
+      ...rejectedReply,
+      version: kind === "help in distress" ? 0 : 1,
+      result,
+    };
+    const headers = { "X-Request-ID": "0123456789abcdef".repeat(2) };
+    await page.route("**/api/**", (route) => {
+      const path = new URL(route.request().url()).pathname;
+      if (path === "/api/access")
+        return route.fulfill({ json: anonymousAccess });
+      if (path === "/api/turn")
+        return lookup ? route.abort() : route.fulfill({ headers, json: reply });
+      return route.request().method() === "GET"
+        ? route.fulfill({ headers, json: reply })
+        : route.fulfill({ json: newSession });
+    });
+    await page.goto("/");
+    await submitRivers(page);
+    const text = page.locator(".assistant .message-text").first();
+    await expect(text).not.toBeEmpty();
+    if (found) await expect(text).toContainText("（參考編號 0123456789ab）");
+    else await expect(page.locator("body")).not.toContainText("參考編號");
+  });
 
 for (const body of ['{"version":1}', "{"]) {
   test(`an unreadable successful reply keeps its check and reference (${body})`, async () => {
@@ -234,6 +277,18 @@ test("a refusal shows only a valid short request reference", async () => {
     }
   } finally {
     globalThis.fetch = original;
+  }
+});
+
+test("an answer of the site is never called a lost connection", () => {
+  const m = en("Example", "Example");
+  for (const [status, code, expected] of [
+    [421, "misdirected_request", m.requestRefused],
+    [404, "not_found", m.replyUnknown],
+    [500, "unavailable", m.replyUnknown],
+  ] as const) {
+    const { message } = classifySearchError(new ApiError(status, code));
+    expect(localize(message, m, "en")).toBe(expected);
   }
 });
 

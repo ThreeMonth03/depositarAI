@@ -1,6 +1,7 @@
 import type { Dispatch, ReactNode, SetStateAction } from "react";
 import { Fragment, useEffect, useLayoutEffect, useRef } from "react";
 
+import { withReference } from "./api/errors";
 import { inDistress } from "./api/turn";
 import type { SubmitEdit } from "./condition-editor";
 import { CopyButton, topicLink } from "./copy-link";
@@ -48,6 +49,17 @@ function topicOf(message?: SearchMessage) {
   return (message?.savedSearch ?? message?.result)?.state.topic;
 }
 
+/** A visitor can send this reference to ask why there was no search. */
+function forOperator(
+  text: string,
+  { result, requestId }: SearchMessage,
+  m: Messages,
+) {
+  // The logs have no line about a message of distress.
+  if (!text || inDistress(result)) return text;
+  return localize(withReference(text, requestId), m);
+}
+
 function turnText(
   source: SearchMessage,
   earlier: SearchMessage | undefined,
@@ -57,8 +69,11 @@ function turnText(
   const topic = topicOf(earlier);
   if (topic) return m.earlierSearchQuestion(topic);
   if (view) return view.sections.emptyMessage;
-  if (source.result) return renderNotice(source.result.message, m.notices);
-  return localize(source.localizedText ?? source.text, m);
+  if (!source.result) return localize(source.localizedText ?? source.text, m);
+  const text = renderNotice(source.result.message, m.notices);
+  return source.result.status === "rejected"
+    ? forOperator(text, source, m)
+    : text;
 }
 
 function ResultNavigation({ view }: { view: ResultView }) {

@@ -224,7 +224,7 @@ class ExtensionSettings(StrictModel):
         """Open the network only for what the page can name."""
         used = {name for tool in self.tools.values() for name in tool.services}
         unused = [
-            f"services.{name}: no tool uses it"
+            f"services.{name}: no tool uses it, and a search step can't"
             for name in self.services
             if name not in used
         ]

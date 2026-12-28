@@ -1,5 +1,7 @@
-# Each outcome in next leads to a later step or ends the turn. The first one is
-# the usual way. See MessagePiece and SummaryPiece in api/conversation/flow.py.
+# Each outcome under next leads to a row below, or to end for the reply. The
+# first one is the usual way. MessagePiece and SummaryPiece in
+# api/conversation/flow.py say how to write a step.
+# The flow.yaml of a site replaces whole lists. Copy each list that you change.
 message:
   - entry: {message: read, edit: edit}
   - id: read
@@ -27,30 +29,32 @@ message:
     next: {answered: end}
   - id: count
     class: depositarai.api.conversation.planning.CountCatalog
-    next: {answered: end, search_words: plain}
+    next: {answered: end, no_count: plain}
   - id: apply
     class: depositarai.api.conversation.actions.ApplyPlan
     next: {committed: search, needs_topic: end}
-  - &edit
-    id: edit
+  - id: edit
     class: depositarai.api.conversation.actions.EditConditions
     next: {edited: search}
-  # Insert a TurnResponse step here for a note about all returned cards.
   - id: search
     class: depositarai.api.conversation.execute.search.Search
     next: {reply: end}
-  # A degraded reply takes result_note, but no notices.
   - id: plain
     class: depositarai.api.conversation.execute.plain_search.PlainSearch
     next: {reply: end}
+  # Add a step for the results here, and write its id in place of end in search
+  # and plain.
 
-# With models.answer: null, only the filter bar can set conditions.
+# For a site without a language model (models.answer: null). There, only the
+# filter bar can set conditions.
 literal:
   - entry: {message: topic, edit: edit}
   - id: topic
     class: depositarai.api.conversation.actions.LiteralTopic
     next: {committed: search}
-  - *edit
+  - id: edit
+    class: depositarai.api.conversation.actions.EditConditions
+    next: {edited: search}
   - id: search
     class: depositarai.api.conversation.execute.search.LiteralSearch
     next: {reply: end}

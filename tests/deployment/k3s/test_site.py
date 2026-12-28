@@ -39,6 +39,7 @@ class Site:
         self.annotations = {}
         self.install = True
         self.enabled = True
+        self.hourly: bool | None = True
         self.denied = False
         self.deny_pods = False
         self.deny_switch = False
@@ -84,8 +85,13 @@ class Site:
         assert kwargs["env"]["KUBECONFIG"] == "/example/config"
         if tool == "systemctl":
             assert "show" in words
+            enabled = self.enabled
+            if "depositarai-k3s-visibility.timer" in words:
+                enabled = self.hourly
+                if enabled is None:
+                    raise subprocess.CalledProcessError(1, args)
             fields = {
-                "ActiveState": "active" if self.enabled else "inactive",
+                "ActiveState": "active" if enabled else "inactive",
                 "NextElapseUSecRealtime": "Sun 2026-01-04 19:30:00 UTC",
             }
             names = next(w for w in words if w.startswith("--property="))
@@ -194,11 +200,12 @@ class Site:
             env["SEARCH_API_RERANK_ENABLED"] = "0"
         pod = {
             "metadata": {
+                "name": f"{record.API}-0",
                 "labels": {
                     "app.kubernetes.io/name": "site",
                     "app.kubernetes.io/component": record.API,
                     record.SLOT: self.slot,
-                }
+                },
             },
             "status": {
                 "phase": "Running",
@@ -224,7 +231,7 @@ class Site:
             condition = {"type": "Ready", "status": str(ready)}
             pods.append(
                 {
-                    "metadata": {"labels": labels},
+                    "metadata": {"name": f"{name}-0", "labels": labels},
                     "status": {"conditions": [condition]},
                 }
             )
@@ -555,6 +562,21 @@ def test_disabled_install_has_no_unit_or_history(site, capsys):
     assert result["last_refresh"] is None
 
 
+@pytest.mark.parametrize(
+    ("hourly", "state"), [(False, "off"), (True, "on"), (None, None)]
+)
+def test_site_reads_the_hourly_timer_separately(site, capsys, hourly, state):
+    site.hourly = hourly
+    result = report(capsys)
+    assert result["timer"] == "on"
+    assert result["visibility_timer"] == state
+    assert cli.main(["site"]) == 0
+    output = capsys.readouterr().out
+    assert "Timer on" in output
+    assert f"Hourly check {state or 'unknown'}" in output
+    assert SECRET not in output
+
+
 def test_timer_still_running_with_disabled_settings(site, capsys):
     data = json.loads(site.config.read_bytes())
     del data["embedding"]
@@ -581,6 +603,7 @@ def test_private_settings_need_the_refresh_account(site, capsys, monkeypatch):
     assert result["refresh_root"] == str(site.root)
     assert result["catalog_day"] is None
     assert "sudo -Hu" in result["hint"]
+    assert 'env "PATH=$PATH" python3 ' in result["hint"]
 
 
 @pytest.mark.parametrize("saved", [False, True])
@@ -648,6 +671,49 @@ def test_wrong_site_does_not_supply_a_refresh(site, capsys):
 def test_lease_is_unknown_without_an_agreed_path(site, capsys, monkeypatch):
     monkeypatch.delenv("SITE_LEASE")
     assert report(capsys)["site_lease"] is None
+    usual = Path("/var/lib/depositarai-site.lock")
+    is_file = Path.is_file
+    for there in (True, False):
+        monkeypatch.setattr(
+            Path,
+            "is_file",
+            lambda path, there=there: (
+                there if path == usual else is_file(path)
+            ),
+        )
+        assert cli.main(["site"]) == 0
+        out = capsys.readouterr().out
+        assert ("Site lease unknown" in out) is not there
+        assert (str(usual) in out) is there
+
+
+@pytest.mark.parametrize("missing", ["kubectl", "helm"])
+def test_site_names_a_program_that_the_shell_cannot_find(
+    site, capsys, monkeypatch, missing
+):
+    run = site.run
+
+    def absent(args, **kwargs):
+        if args[0] == missing:
+            raise FileNotFoundError(2, "No such file", missing)
+        return run(args, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", absent)
+    hint = report(capsys, code=1)["hint"]
+    assert hint.startswith(f"{missing} isn't on your PATH")
+    assert "docs/guide/operations.md" in hint
+
+
+def test_site_lists_each_pod_that_is_not_ready(site, capsys):
+    ready = ("web", "web-nginx", "opensearch-search", "filtered-embedding")
+    site.health.update(dict.fromkeys(ready, True))
+    assert cli.main(["site"]) == 0
+    assert "Not ready" not in capsys.readouterr().out
+    site.health.update({"quota-redis": False, "session-redis": False})
+    assert cli.main(["site"]) == 0
+    out = capsys.readouterr().out
+    assert "Site: reachable" in out
+    assert "Not ready: quota-redis-0, session-redis-0\n" in out
 
 
 def test_denied_pods_keep_the_route_and_explain_the_gap(site, capsys):
@@ -655,7 +721,7 @@ def test_denied_pods_keep_the_route_and_explain_the_gap(site, capsys):
     result = report(capsys)
     assert result["slot"] == "seed"
     assert result["commit"] is None and result["catalog_day"] is None
-    assert "sudo" in result["hint"]
+    assert 'sudo env "PATH=$PATH" KUBECONFIG=' in result["hint"]
 
 
 def test_unverified_service_cannot_supply_a_date(site, capsys):
@@ -954,6 +1020,7 @@ def test_unready_model_is_named_for_its_task(site, capsys, model):
     assert cli.main(["site"]) == 0
     out = capsys.readouterr().out
     search, summary = out.split("Summary: ")
+    summary = summary.splitlines()[0]
     assert model in search
     if model == "answer-model":
         assert model in summary
@@ -974,6 +1041,7 @@ def test_separate_summary_and_shared_scope(site, capsys):
     assert cli.main(["site"]) == 0
     out = capsys.readouterr().out
     search, summary = out.split("Summary: ")
+    summary = summary.splitlines()[0]
     assert "answer-model" in search
     assert "scope-model" not in search
     assert "answer-model" not in summary

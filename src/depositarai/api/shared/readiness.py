@@ -9,6 +9,7 @@ from collections.abc import Callable
 
 from depositarai.api.shared.admission import FairQueue
 from depositarai.api.shared.backend import BackendFailure, BackendTimeout
+from depositarai.catalog import policy
 
 from .backend import LocalBackend
 
@@ -17,7 +18,6 @@ BACKEND_SECONDS = 25
 # Longest wait for a running turn before reporting busy. With the backend
 # deadline it stays inside a 30-second readiness request.
 WAIT_SECONDS = 4
-MAX_DOCUMENTS = 10000
 
 
 class BackendReadiness:
@@ -88,11 +88,16 @@ class BackendReadiness:
                 or set(value) - {"ready", "documents", "reranker_ready"}
                 or value["ready"] is not True
                 or type(value["documents"]) is not int
-                or not 1 <= value["documents"] <= MAX_DOCUMENTS
+                or value["documents"] < 1
                 or "reranker_ready" in value
                 and type(value["reranker_ready"]) is not bool
             ):
                 raise BackendFailure("invalid readiness result")
+            if value["documents"] > policy.MAX_DOCUMENTS:
+                raise BackendFailure(
+                    f"Catalog limit: {policy.MAX_DOCUMENTS} datasets, "
+                    f"found {value['documents']}"
+                )
             checked = self.clock()
             if (
                 not math.isfinite(checked)

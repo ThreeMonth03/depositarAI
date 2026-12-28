@@ -56,10 +56,11 @@ the words on the screen to the name, and from the name to the two files.
     web/src/locale-en.ts:  feedbackIrrelevant: "Report as not relevant",
     web/tests/english-ui.spec.ts:          first.getByRole("button", { name: "Report as not relevant" }),
     web/tests/english-ui.spec.ts:        ).toHaveText("Report as not relevant");
+    web/tests/feedback.spec.ts:  await card.getByRole("button", { name: "Report as not relevant" }).click();
     ```
 
-    The first line has the name of the text, `feedbackIrrelevant`. The others are a test
-    that expects these words.
+    The first line has the name of the text, `feedbackIrrelevant`. The others are in two test
+    files that expect these words.
 
 3. Search for the name. This finds the text in both languages, and the place in the code
    that shows the button:
@@ -77,7 +78,7 @@ the words on the screen to the name, and from the name to the two files.
 4. Change the text in `web/src/locale-en.ts`, for example to "Report that this isn't relevant".
    Both languages must say the same, and here the Chinese text is already right. If it weren't, you
    would change it in `web/src/locale-zh-tw.ts`.
-5. Change the words in the test in the same way.
+5. Change the words in both test files in the same way.
 6. Look at it. Stop the server with Ctrl+C, build the page, and start the server again:
 
     ```sh
@@ -87,10 +88,10 @@ the words on the screen to the name, and from the name to the two files.
 
 ## Test it
 
-Run the test file that step 2 found:
+Run the test files that step 2 found:
 
 ```sh
-make test TESTS=web/tests/english-ui.spec.ts
+make test TESTS="web/tests/english-ui.spec.ts web/tests/feedback.spec.ts"
 ```
 
 The first run downloads the container image and the packages, which takes some minutes.
@@ -132,7 +133,7 @@ make test TESTS=web/tests/privacy.spec.ts SHOTS="$(mktemp -d)"
 2. Let the tools correct the format of the files that you changed:
 
     ```sh
-    (cd web && npx prettier --write src/locale-en.ts tests/english-ui.spec.ts)
+    (cd web && npx prettier --write src/locale-en.ts tests/english-ui.spec.ts tests/feedback.spec.ts)
     ```
 
     For Python files and shell scripts, use `make format` instead.
@@ -158,8 +159,8 @@ make test TESTS=web/tests/privacy.spec.ts SHOTS="$(mktemp -d)"
     The English button now says "Report that this isn't relevant".
 
     ## Results
-    `make test TESTS=web/tests/english-ui.spec.ts` passes. I looked at the button in both
-    languages.
+    The tests in `english-ui.spec.ts` and `feedback.spec.ts` pass. I looked at the button in
+    both languages.
     ```
 
 The maintainer reads each pull request personally, so the first answer can take some days.
@@ -258,7 +259,9 @@ bash scripts/ci/install/packages.sh /absolute/private/depositarai dev
 ```
 
 From the repository root, run `python -m pytest FILE` for one offline test file.
-Repeat the first command when `dependencies/uv.lock` changes.
+Repeat the first command when `dependencies/uv.lock` changes. Some tests also need programs that
+this doesn't install, above all those in `tests/deployment`, which need Helm and kubeconform. Run
+them with `make test`, which has everything.
 
 [CONTRIBUTING.md]: https://github.com/ThreeMonth03/depositarAI/blob/main/CONTRIBUTING.md
 [map of the folders]: https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/REPOSITORY_LAYOUT.md

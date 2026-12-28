@@ -94,3 +94,21 @@ def test_host_units_match_operator_windows():
     assert now + timedelta(
         minutes=minutes
     ) == schedule.promote_end + timedelta(minutes=1)
+
+
+def test_the_first_night_in_the_guide_matches_the_timer():
+    guide = repository_root() / "docs/guide"
+    utc = STARTED.strftime("%H:%M")
+    taiwan = (STARTED + timedelta(hours=8)).strftime("%H:%M").lstrip("0")
+    switch = (STARTED + timing.PROMOTE_AFTER).strftime("%H:%M")
+    install = (guide / "operations/install.md").read_text()
+    assert f"{utc} UTC ({taiwan} the next morning in Taiwan)" in install
+    assert f"move to it at {switch} UTC" in install
+    assert f"every day at {utc} UTC" in install
+    for name in ("operations.md", "operations.zh-TW.md"):
+        page = (guide / name).read_text()
+        assert f"{utc}–" in page, name
+        assert f"{taiwan}–" in page, name
+    nightly = (guide / "operations/nightly-refresh.md").read_text()
+    assert f"| {utc} |" in nightly
+    assert f"| {switch} |" in nightly

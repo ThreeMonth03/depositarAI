@@ -31,6 +31,8 @@ class Mount:
     device: str
     kind: str
     readonly: bool = False
+    # Only root may enter the folders of k3s.
+    root_only: bool = False
 
 
 def _mounts() -> dict[Path, Mount]:
@@ -85,7 +87,13 @@ def _directory(path: Path, point: Mount) -> Iterator[int]:
     fd = os.open("/", flags)
     try:
         for part in path.parts[1:]:
-            child = os.open(part, flags, dir_fd=fd)
+            try:
+                child = os.open(part, flags, dir_fd=fd)
+            except PermissionError:
+                if not point.root_only:
+                    raise
+                # The disk is the same here, if no other mount follows.
+                break
             os.close(fd)
             fd = child
         info = Path(f"/proc/self/fdinfo/{fd}").read_text()
@@ -96,9 +104,12 @@ def _directory(path: Path, point: Mount) -> Iterator[int]:
         os.close(fd)
 
 
-def read_capacity(point: Mount) -> tuple[int, int, int, int, bool]:
-    with _directory(point.path, point) as fd:
-        fs = os.fstatvfs(fd)
+def read_capacity(point: Mount) -> tuple[int, int, int, int, bool] | None:
+    try:
+        with _directory(point.path, point) as fd:
+            fs = os.fstatvfs(fd)
+    except PermissionError:
+        return None
     return (
         fs.f_blocks,
         fs.f_bavail,
@@ -120,9 +131,10 @@ def _pressure(name: str, free: int, total: int) -> list[str]:
 
 def measure(point: Mount) -> list[str]:
     """Count reserved blocks as used, as the release guard does."""
-    blocks, free, files, slots, readonly = bounded_io(
-        lambda: read_capacity(point), timeout=TIMEOUT
-    )
+    capacity = bounded_io(lambda: read_capacity(point), timeout=TIMEOUT)
+    if capacity is None:
+        return ["unavailable"]
+    blocks, free, files, slots, readonly = capacity
     if blocks <= 0 or not 0 <= free <= blocks or not 0 <= slots <= files:
         raise ValueError
     if readonly or point.readonly:
@@ -160,6 +172,7 @@ def _inspect(
     point = _local(path, mounts)
     if point is None:
         return ["unavailable"] if name == "images" else []
+    point = replace(point, root_only=name in {"k3s", "images"})
     reasons = []
     for reason in measure(point):
         # A shared disk still needs the early warning for images.

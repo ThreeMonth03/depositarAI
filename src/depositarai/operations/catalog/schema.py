@@ -5,7 +5,7 @@ from copy import deepcopy
 from typing import Any
 
 from depositarai import private_io
-from depositarai.catalog import spatial
+from depositarai.catalog import policy, spatial
 from depositarai.catalog.embedding import DIMENSIONS
 from depositarai.conditions import index_fields as filters
 
@@ -161,7 +161,7 @@ def index_definition():
                 "number_of_shards": 1,
                 "number_of_replicas": 0,
                 "auto_expand_replicas": "0-0",
-                "max_result_window": 10000,
+                "max_result_window": policy.MAX_DOCUMENTS,
             },
             "analysis": analysis,
         },

@@ -13,7 +13,9 @@ refresh](nightly-refresh.md) is off, and it needs neither the site lease nor the
     as_refresh python3 -I -B scripts/depositarai.py withdrawals "$REFRESH_CONFIG" add --dataset-name roadside-trees
     ```
 
-3. It must print `"status": "withdrawn"`. Search for the dataset after a minute. With `skipped`,
+3. It must print `"status": "withdrawn"`. After a minute, [ask the
+   site](messages.md#a-dataset-doesnt-appear) for this dataset. **It is gone if** the answer says
+   `Withdrawn`. With `skipped`,
    another program has the lock of the refresh, so try again when it has ended. The hourly check
    needs up to 21 minutes, and the nightly refresh ends by 20:48 UTC. If you hold this lock
    yourself for a repair, let go of it. If the dataset can't stay visible that long, [show the
@@ -59,7 +61,7 @@ page](release.md#show-the-maintenance-page) until it is repaired.**
 
 The hourly check has the same causes. In `waiting_for_refresh`, its line counts the datasets that are
 public again but still hidden. `site` shows this number too, and `withdrawals "$REFRESH_CONFIG" list`
-names them. A night without changes keeps the previous catalog, so they wait longer.
+shows their IDs. A night without changes keeps the previous catalog, so they wait longer.
 
 If `k3s_refresh_catalog_file_failed` comes after the line of the command or of the check, visitors
 can't download the catalog as a file until the next check that works. With `older_file_not_deleted`,

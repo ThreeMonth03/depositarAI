@@ -1429,6 +1429,20 @@ def test_question_logs_keep_the_old_volume_and_retention():
     )
 
 
+def test_a_misspelled_name_stops_instead_of_keeping_the_default():
+    for option, name in (
+        ("questionLog.retentionDays=30", "questionLog"),
+        ("questionLogs.retentionDay=30", "retentionDay"),
+        ("access.retentionDay=30", "retentionDay"),
+        ("metrics.ingestionMiBPerSecond=1", "ingestionMiBPerSecond"),
+        ("grafana.healthchecks.secrets=ping", "secrets"),
+        ("productHealth.edgeTargets[0].servername=example.org", "servername"),
+    ):
+        result = render("--set", option)
+        assert result.returncode != 0, option
+        assert f"additional properties '{name}' not allowed" in result.stderr
+
+
 class DiskTests(unittest.TestCase):
     def test_digest_and_hard_volume_limit(self):
         fixture = b"synthetic db for verification only"

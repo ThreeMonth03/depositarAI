@@ -28,9 +28,34 @@ _FIELDS = (
     "scope_verdict",
     "second_opinion",
     "plan_action",
+    "planner_retry_reason",
+    "outcome",
+    "agent",
+    "tool",
     "rule",
 )
 _CODE = re.compile(r"[a-z0-9_.-]{1,64}")
+_EXCEPTION = re.compile("[A-Z][A-Za-z]{1,63}")
+# The program's own reasons that aren't codes. Any other text could have
+# words of a visitor.
+_REASONS = frozenset(
+    {
+        "client already admitted",
+        "network already waiting",
+        "waiting line full",
+        "waited too long",
+        "place and period without a subject",
+        "filters without a topic",
+        "unreadable reply",
+        "refinement without a change",
+        "topic from elsewhere",
+        "refused beside titles",
+        "unusable count",
+        "query length",
+        "query characters",
+        "query invisible characters",
+    }
+)
 
 
 def _measurements(values: object):
@@ -55,6 +80,30 @@ def _model_calls(values: object):
     }
 
 
+def _shown(field: str, value: str):
+    if _CODE.fullmatch(value) or value in _REASONS:
+        return value
+    if field in ("kind", "cause") and _EXCEPTION.fullmatch(value):
+        return value
+    return "hidden, see the log"
+
+
+def _list_summary(row: dict):
+    """Count the results and name the filters, without their values."""
+    conditions = row.get("applied_conditions")
+    result: dict[str, object] = {}
+    if isinstance(conditions, dict):
+        result["applied_conditions"] = [
+            name
+            for name, value in conditions.items()
+            if value is not None and _CODE.fullmatch(name)
+        ]
+    if isinstance(ids := row.get("dataset_ids"), list):
+        result["dataset_count"] = len(ids)
+    relevant = {"relevant_count": row.get("relevant_count")}
+    return result | _measurements(relevant)
+
+
 def _summary(row: dict):
     # Never copy a whole record. Search events may have raw text and
     # access records may contain an address or a browser fingerprint.
@@ -66,7 +115,7 @@ def _summary(row: dict):
     for field in _FIELDS:
         value = row.get(field)
         if isinstance(value, str):
-            result[field] = value if _CODE.fullmatch(value) else "omitted"
+            result[field] = _shown(field, value)
         elif type(value) is int and 100 <= value <= 599:
             result[field] = value
     upstream = row.get("upstream_request_id")
@@ -77,6 +126,10 @@ def _summary(row: dict):
         result["timing_ms"] = timing
     if models := _model_calls(row.get("model_calls")):
         result["model_calls"] = models
+    if sentences := _measurements(row.get("sentence_counts")):
+        result["sentence_counts"] = sentences
+    if row.get("has_search") is True:
+        result.update(_list_summary(row))
     if row.get("source") in ("api", "bff"):
         result["source"] = row["source"]
     return result

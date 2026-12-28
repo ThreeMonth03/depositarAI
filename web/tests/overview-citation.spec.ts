@@ -1,7 +1,13 @@
 import { expect, test } from "@playwright/test";
 
 import { decodeOverview } from "../src/api/turn";
-import { fixture, reply, results, sampleCards } from "./english-fixture";
+import {
+  fixture,
+  reply,
+  results,
+  sampleCards,
+  search,
+} from "./english-fixture";
 import { sendOverview } from "./fixture-replies";
 
 const first = "11111111-1111-4111-8111-111111111111";
@@ -138,3 +144,44 @@ for (const [lang, label] of [
     await expect(previews.first()).toHaveAttribute("open", "");
   });
 }
+
+test("a focused citation has an inner ring in forced colours", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({
+    forcedColors: "active",
+    colorScheme: "dark",
+    reducedMotion: "reduce",
+  });
+  await fixture(page, (route) => reply(route));
+  await page.goto("/?lang=en");
+  await search(page);
+  const panel = page.getByRole("region", { name: "AI summary" });
+  const source = panel.getByRole("link", { name: /^Source 1:/ });
+  await expect(source).toHaveText("1");
+  await page.evaluate(() => document.fonts.ready);
+  await panel.locator(".overview-title").focus();
+  await page.keyboard.press("Tab");
+  await expect(source).toBeFocused();
+  await expect(source).toBeInViewport({ ratio: 1 });
+  await expect(source).toHaveCSS("outline-style", "solid");
+  await expect(source).toHaveCSS("outline-width", "2px");
+  const ring = await source.evaluate((link) => {
+    const style = getComputedStyle(link);
+    return {
+      inset: -parseFloat(style.outlineOffset),
+      border: parseFloat(style.borderTopWidth),
+      visible: style.outlineColor !== style.backgroundColor,
+    };
+  });
+  expect(ring.inset).toBeGreaterThan(ring.border + 2);
+  expect(ring.visible).toBe(true);
+  // Include the clipping boundary and the space around the focused link.
+  await panel.screenshot({
+    path: "test-results/ui-preview/source-focus-forced-dark.png",
+    animations: "disabled",
+    caret: "hide",
+    scale: "css",
+  });
+});

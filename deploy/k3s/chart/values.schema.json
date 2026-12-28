@@ -27,6 +27,7 @@
         }
       ]
     },
+    "count": {"type": "integer", "minimum": 0},
     "amounts": {
       "type": "object",
       "additionalProperties": false,
@@ -146,10 +147,13 @@
     },
     "limits": {
       "type": "object",
-      "propertyNames": {
-        "enum": ["answer-model", "scope-model", "reranker", "filtered-embedding"]
-      },
-      "additionalProperties": {"$ref": "#/definitions/amounts"}
+      "additionalProperties": false,
+      "properties": {
+        "answer-model": {"$ref": "#/definitions/amounts"},
+        "scope-model": {"$ref": "#/definitions/amounts"},
+        "reranker": {"$ref": "#/definitions/amounts"},
+        "filtered-embedding": {"$ref": "#/definitions/amounts"}
+      }
     },
     "identity": {
       "type": "object",
@@ -395,8 +399,14 @@
         "withdrawals": {"const": "manual"},
         "files": {
           "type": "object",
-          "propertyNames": {"enum": ["per_night", "reread_per_night", "minutes", "mebibytes", "pause_seconds"]},
-          "additionalProperties": {"type": "integer", "minimum": 0}
+          "additionalProperties": false,
+          "properties": {
+            "per_night": {"$ref": "#/definitions/count"},
+            "reread_per_night": {"$ref": "#/definitions/count"},
+            "minutes": {"$ref": "#/definitions/count"},
+            "mebibytes": {"$ref": "#/definitions/count"},
+            "pause_seconds": {"$ref": "#/definitions/count"}
+          }
         }
       }
     },

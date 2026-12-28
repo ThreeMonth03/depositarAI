@@ -20,6 +20,15 @@ from depositarai.serialization import strict_json
 from .policy import MODE_OPEN_FILE, SUMMARY_MODE_FILE
 
 UNCONFIRMED = "Check the public address and run the command again."
+LOCKED = "The site folder is locked. Try again later.\n"
+# Nothing on the site's own machine is as fast, because it needs no lock.
+AT_ONCE = """\
+To shut visitors out now, run this on the machine in front. Set
+EDGE_TLS_VM_DIR there to the folder of the running proxy.
+  echo unknown > "${EDGE_TLS_VM_DIR:?}/maintenance"
+Then open the site from the computer of a visitor. It must answer with 503.
+A search that is already under way can still finish.
+"""
 
 
 def _change(switch: Mapping[str, Any], action: str):
@@ -257,7 +266,7 @@ def main():
     except ReleaseError as error:
         parser.exit(1, f"{error}\n")
     except BlockingIOError:
-        parser.exit(1, "The site folder is locked. Try again later.\n")
+        parser.exit(1, LOCKED + (AT_ONCE if action == "close" else ""))
     except (OSError, KeyError, TypeError, ValueError):
         parser.exit(1, UNCONFIRMED + "\n")
     return 0

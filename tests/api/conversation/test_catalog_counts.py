@@ -9,10 +9,14 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import yaml
+
 from depositarai.api.conversation import translation
+from depositarai.api.conversation.agents.load import DEFAULT
 from depositarai.api.conversation.context import TURN_DEADLINE_S, TurnContext
 from depositarai.api.conversation.engine import ConversationEngine
 from depositarai.api.conversation.execute.search import TRANSLATION_DEADLINE_S
+from depositarai.api.conversation.flow import MessagePiece, prepare
 from depositarai.api.conversation.message import Judged, MessageReading
 from depositarai.api.conversation.planning import (
     CountCatalog,
@@ -1738,6 +1742,16 @@ class CatalogQuestions(unittest.TestCase):
                     ["scope", "conversation_plan", "retrieve"],
                     [op for op, *_ in self.backend.calls],
                 )
+
+    # Remove after 2027-03-31, with the outcome "search_words".
+    def test_an_older_flow_searches_the_question_too(self):
+        flow = yaml.safe_load(DEFAULT.read_bytes())["message"]
+        [count] = [row for row in flow if row.get("id") == "count"]
+        count["next"] = {"answered": "end", "search_words": "plain"}
+        self.engine.extensions = replace(
+            self.engine.extensions, steps=prepare(flow, MessagePiece)
+        )
+        self.test_a_number_without_a_count_subject_searches_the_question()
 
     def test_a_lost_subject_searches_with_the_filters_in_force(self):
         from depositarai.website_backend.sessions import Session

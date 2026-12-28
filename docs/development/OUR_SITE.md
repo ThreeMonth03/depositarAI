@@ -449,6 +449,14 @@ that name and `depositarai` in the product namespace.
 
 <!-- Remove after 2027-03-31: nobody goes back that far any more. -->
 
+- [Take out by hand](../guide/operations/withdraw-a-dataset.md) each dataset that must stay hidden.
+  The earlier version shows it again as soon as the source says that it is public, even with the old
+  text.
+- Keep a copy of `files.json` from the refresh root. The earlier version forgets which files it has
+  tried. It also refuses `reread_per_night`, so use the settings of that time.
+- [Look at the date of the refresh
+  certificate](../guide/operations/k3s-update.md#4-see-that-it-worked) yourself. The earlier version
+  doesn't warn you.
 - If the commit has no `scripts/operations/k3s-release-tools.sh`, this host can't release it any
   more. Undo the change on `main` and release that. Until then, you can [go back by
   hand](../guide/operations/release-by-hand.md#go-back-by-hand).

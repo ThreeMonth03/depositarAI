@@ -24,10 +24,7 @@ def _names(schema: Any) -> Iterator[str]:
 
 
 def _setting(path: str, reason: str, locations: Mapping[str, str]) -> str:
-    if (
-        reason.startswith("invalid propertyName")
-        or "additional properties" in reason
-    ):
+    if "additional properties" in reason:
         # Only a simple key, never a pointer, URL or a pasted token.
         key = re.fullmatch(
             r"additional properties '([a-z][a-zA-Z0-9_-]{0,63})' not allowed",
@@ -38,8 +35,6 @@ def _setting(path: str, reason: str, locations: Mapping[str, str]) -> str:
             f" ({locations[key[1]]})" if key and key[1] in locations else ""
         )
         return f"{path}Unknown setting{name}{place}. Check the name."
-    if reason.startswith("value must be one of 'per_night'"):
-        return "Unknown file limit. Check refresh.files, e.g. per_night."
     if path.endswith("keySecret: "):
         return (
             f"{path}use the Kubernetes Secret name. "

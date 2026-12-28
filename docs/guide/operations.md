@@ -7,9 +7,11 @@ you do rarely has its own pages, such as [installing](operations/install.md),
 [Visitor data](operations/visitor-data.md) says what the site keeps about people, and how you
 delete it.
 
-**Start with this command** if you don't know the site well. It changes nothing:
+**Start with this command** if you don't know the site well. Type it on the host, in your checkout
+of the code. It changes nothing. The first line finds Helm and a Python that is new enough:
 
 ```sh
+export PATH=~/depositarai-tools/tools/bin:/var/lib/depositarai-release/tools/bin:$PATH
 python3 scripts/depositarai.py site
 ```
 
@@ -19,11 +21,9 @@ first line says which parts of this handbook are for you: those for `install`, o
 with `make release`. If the cluster has two sites, add `--namespace` and `--release`. All times are
 in UTC. The command doesn't look at the [machine in front](operations/machine-in-front.md).
 
-If your account may read the database of k3s, `site` also shows how large it is.
-[The disk alarm](operations/alarms.md#depositar-disk) says when that number matters.
-
 If it says `unknown` for the settings of the refresh, give their path after `site`. If the refresh has
-paused, `Reason` leads you to [what to do](operations/nightly-refresh.md#it-has-paused).
+paused, `Reason` leads you to [what to do](operations/nightly-refresh.md#it-has-paused). The last
+lines say [which parts of the site work](operations/messages.md#what-works-now).
 
 ## How the site is built
 
@@ -72,7 +72,8 @@ It runs every night, and [What runs when](#what-runs-when) has the times. Look a
 in `/var/lib/depositarai-refresh-status/last-run.json`. Look at `ended_at` too, which is
 when it ended, so that you know that this was last night. `last_success_at` is the last
 time that it worked. If the refresh refused to start, the reason is in `last-refusal.json`
-in the same folder. `site` shows the later of the two:
+in the same folder. `site` shows the last run. It shows the refusal only if it came on a later day
+in UTC:
 
 | Result | What it means | What to do |
 | --- | --- | --- |
@@ -136,12 +137,13 @@ host. Keep this first block filled in, in a file of your own, so that you only h
 [`site`](#look-after-the-site) prints most of the values:
 
 ```sh
+export PATH=/var/lib/depositarai-release/tools/bin:$PATH    # finds Helm and Python
 export KUBECONFIG=~/.kube/depositarai    # lets kubectl and helm into the cluster
 export SITE_NAMESPACE=  # "Namespace" in the output of site
 export HELM_RELEASE=    # "Release"
 export REFRESH_ROOT=    # "Folder", after the account of the refresh
 REFRESH_CONFIG=  # "Refresh settings"
-export SITE_LEASE=      # "Site lease", one absolute path for all of you
+export SITE_LEASE=/var/lib/depositarai-site.lock    # the same file for all of you
 OBS_NAMESPACE=   # where the monitoring runs, as in: helm list --all-namespaces
 OBS_RELEASE=     # its name in the same list
 ```
@@ -149,9 +151,10 @@ OBS_RELEASE=     # its name in the same list
 If the first line of `site` names `install`, take [its own block](operations/install.md#set-the-names)
 instead of these two, and read [what is different there](#on-a-site-from-install).
 
-`SITE_LEASE` can be any empty file that all of you can read. A path with `~` would be another file
-for each account, and then two people could each have a lease. Type `REFRESH_ROOT` yourself. Don't
-copy it from the settings of the refresh, because your shell would run what is in that file.
+If you have agreed on another file for `SITE_LEASE`, write that one, because with two files two people
+could each have a lease. If there is none yet, make it with
+`sudo install -m 0644 /dev/null "$SITE_LEASE"`. Type `REFRESH_ROOT` yourself. Don't copy it from the
+settings of the refresh, because your shell would run what is in that file.
 
 The second block is always the same. `COMMIT` is the version that the site runs now. `as_refresh`
 runs a command in the checkout of this version, with the account of the refresh:
@@ -168,7 +171,13 @@ as_refresh() {
 }
 ```
 
-On the machine in front, you need only `EDGE_TLS_VM_DIR`, the folder of the running proxy.
+<a id="on-the-machine-in-front"></a>On the machine in front, you need only `EDGE_TLS_VM_DIR`, the
+folder of the running proxy. The settings of its check name it. Type that path yourself:
+
+```sh
+grep ^EDGE_TLS_VM_DIR= ~/.config/depositarai/heartbeat-website.env
+EDGE_TLS_VM_DIR=    # the path after the = sign
+```
 
 Only root can read the file that k3s writes for `KUBECONFIG`. So make a copy for your account
 once, and a new one after each update of k3s. If your home folder is on network storage, take a
@@ -188,10 +197,10 @@ sudo install -m 600 -o "$(id -un)" /etc/rancher/k3s/k3s.yaml ~/.kube/depositarai
   `install`](operations/install.md#start-the-installation). You don't have to turn off a timer for
   it, because no refresh can start while it works.
 - **No maintenance page without a machine in front.** Where a page says that you show it, tell the
-  people who use the site, and end the command that [opens the way to
-  it](operations/install.md#open-a-way-to-the-site). Where it says that you take the page off, start
-  this command again. Leave out the check of the machine in front. The site lease and all other
-  steps stay the same.
+  people who use the site, and press Ctrl+C where `kubectl port-forward` [opens the way to
+  it](operations/install.md#open-a-way-to-the-site). `pgrep -af port-forward` prints nothing when all
+  of them have ended. Where it says that you take the page off, start this command again. Leave out
+  the check of the machine in front. The site lease and all other steps stay the same.
 - **The refresh runs from `~/depositarAI`,** with your own account. It does nothing if this code
   isn't the version of the site. So finish an [update](operations/update-the-site.md#get-a-new-version)
   on the day that you begin it. If `install` stops, start it again, or the next night has no refresh.
@@ -208,9 +217,9 @@ to do about each result. In short:
 
 1. **Prepare.** Open `tmux`, set the [names in the commands](#names-in-the-commands), and get
    the newest `main` as in [Prepare](operations/release.md#prepare).
-2. **See what would change.** This changes nothing on the site. It only lists the images and
-    settings that would be different. If you didn't expect one of them, stop and find out why. If
-    the image of a model is among them, [note some results
+2. **See what would change.** This downloads the images and changes nothing on the site. It lists
+    the images that would be different, and the names of the settings. If you didn't expect one of
+    them, stop and find out why. If the image of a model is among them, [note some results
     first](operations/release.md#when-the-image-of-a-model-changes):
 
     ```sh
@@ -229,7 +238,7 @@ to do about each result. In short:
     Then show the page, on the machine in front:
 
     ```sh
-    echo unknown >"$EDGE_TLS_VM_DIR/maintenance"
+    echo unknown >"${EDGE_TLS_VM_DIR:?}/maintenance"
     ```
 
     Open the website in a browser. Go on only when you see the maintenance page.
@@ -315,7 +324,7 @@ error code or a message that you don't know, look it up in
 | **Today** | [Log collection interrupted](operations/alarms.md#log-collection-interrupted) | For five minutes, the collector or one of the two log stores has been missing or down. |
 | **Today** | [Grafana](operations/alarms.md#grafana) | Nothing was heard from Grafana for 15 minutes. Until it is repaired, none of its alarms reaches you, so look at the site yourself. |
 | **Today** | [Dataset visibility check stale](operations/alarms.md#dataset-visibility-check-stale) | For three hours, nobody has checked which datasets are no longer public. |
-| **Today** | [`depositar-k3s-refresh`](operations/alarms.md#depositar-k3s-refresh) | The last refresh failed, waits for you, came late or didn't run, or none has worked for 50 hours. Look at it before the next one starts at 19:30 UTC, which is 3:30 in Taiwan. |
+| **Today** | [`depositar-k3s-refresh`](operations/alarms.md#depositar-k3s-refresh) | The last refresh failed, waits for you, came late or didn't run, or none has worked for 50 hours. Look at it before the next refresh starts. |
 | **Depends** | [`depositar-disk`](operations/alarms.md#depositar-disk) | Act today if a disk is nearly full or the host couldn't check it. If all codes end in `_warning`, act in the next few days. |
 | **Today** | [Product certificate source unreadable](operations/alarms.md#product-certificate-source-unreadable) | Check the Secret or entry named in the message. |
 | **Depends** | [Product certificate expires…](operations/alarms.md#product-certificate-expires-within-30-days) | A certificate of the site ends soon. With 30 days left, act within two weeks. With 7 days left, act today. From 14 days on, releases and the refresh stop. |
@@ -354,6 +363,54 @@ whether they reach you.
 4. To open again, look at `site`, [take the page off](operations/release.md#take-the-page-off), and
    search at once.
 
+## Change a key
+
+[`install`](operations/install.md) can make a new key for a site that it made, for example when
+somebody may have a copy of the folder `private`. The programs that use the key restart, so nobody
+can search for a few minutes.
+
+1. Go to the code of the version that the site runs, and [set the
+   names](operations/install.md#set-the-names). If your site has the public entry, close it, and wait
+   for `Entry closed.`:
+
+    ```sh
+    python3 scripts/depositarai.py entry close
+    ```
+
+2. Make the new key, here `edge-key`. At the end, you must see `The site now uses the new edge-key.`:
+
+    ```sh
+    python3 scripts/depositarai.py install --rotate edge-key ~/my-site/site.yaml
+    ```
+
+3. If you closed the entry, open it, and search once at the address of the site. If the page doesn't
+   come, `install` may have replaced a CA too. Then [make the Secret of the listener
+   again](operations/machine-in-front.md#make-the-certificates).
+
+    ```sh
+    python3 scripts/depositarai.py entry open
+    ```
+
+**If it stops,** run `install` without `--rotate` until it has finished. Do this also before you [go
+back to an older version](operations/update-the-site.md#go-back-to-the-version-before), which can't
+read a certificate that is only half replaced. Then change the key again, because the first attempt
+may have stopped before it made one.
+
+| Name | What it is | What else happens |
+| --- | --- | --- |
+| `session_redis_password` | The password of the store with the current searches | Visitors who came through the public entry lose their searches. |
+| `api_key` | The key of the search API | With the nightly refresh, you can't change it. |
+| `native-gateway` | A certificate inside the site | |
+| `edge-key` | The proof that a request came through the entry | |
+| `redis-password` | The password of the store with the quotas | |
+| `antibot-signing-key` | The signature under a passed browser check | Visitors must pass the check again. |
+| `guest-session-secret` | The signature that tells visitors apart | Visitors lose their searches, and their quotas start again. |
+| `public-edge`, `public-entry`, `public-edge-hop` | The certificates of the entry | |
+
+The names from `edge-key` on need the public entry. When it restarts, blocked browsers can come in
+again. An old certificate stays valid until it ends, so if somebody else has its key, [replace the
+CA](operations/certificates.md#replace-a-ca).
+
 ## When a colleague leaves
 
 Do this while you can still ask the colleague.
@@ -370,7 +427,8 @@ Do this while you can still ask the colleague.
    the reasons.
 3. **End the old access.** Remove the person's other accounts and SSH keys. A copy of the kubeconfig
    works for up to a year, so [close port 6443](operations/install.md#close-the-ports) to other
-   machines. Replace the [key of the model
+   machines. If the person could read the folder `private`, [change the keys of the
+   site](#change-a-key). Replace the [key of the model
    service](operations/models.md#replace-the-key-of-a-model-service), the [ping
    key](operations/alarms-by-e-mail.md#change-the-ping-key) and each
    [CA](operations/certificates.md#replace-a-ca) whose private key the person has.

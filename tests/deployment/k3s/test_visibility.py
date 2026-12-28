@@ -733,6 +733,8 @@ class VisibilityTests(unittest.TestCase):
         with patch.object(withdrawals, "MAX_CONFIRMATIONS", 1):
             report = self.check(["first"], [visibility.NOT_FOUND])
         self.assertEqual("incomplete", report["status"])
+        self.assertEqual("datasets_left", report["reason"])
+        self.assertIn("Run the check again", report["next_step"])
         self.assertEqual({IDS[1]: visibility.NOT_FOUND}, self.listed())
         self.assertNotIn(eligibility.CHECKED_AT, self.configmap["data"])
 
@@ -1105,3 +1107,12 @@ def test_the_handbook_has_an_answer_for_each_cause():
         r"^\| `(\w+)` \| \w[^|]+ \| [\w\[`][^|]+ \|$", re.MULTILINE
     )
     assert causes - set(row.findall(page.read_text())) == set()
+
+
+def test_a_recovery_has_an_answer_for_each_result_of_the_check():
+    results = {*watchdog.INCOMPLETE, "anomaly", "skipped", "failed"}
+    for page in ("recovery.md", "recovery.zh-TW.md"):
+        text = (PAGES / page).read_text()
+        rows = re.findall(r"^\| (`.+?) \| \S[^|]+ \|$", text, re.MULTILINE)
+        named = re.findall(r"`(\w+)`", " ".join(rows))
+        assert results - {*named} == set(), page

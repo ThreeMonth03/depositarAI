@@ -9,8 +9,11 @@ change first, and keep improvements of style in commits of their own.
 - Directories are domains, and filenames are responsibilities within them. For example,
   `deployment/public_entry/` contains the entry policy, the identity adapter and the quota rules.
 - A file repeats the word of its folder only if several files would have the same name otherwise.
-- Tests mirror the source: `tests/deployment/public_entry/test_profile.py`. Name shared fixtures
-  for their purpose.
+- Tests have the folders of the source: those of `src/depositarai/website_backend/` are in
+  `tests/website_backend/`. The programs for operators are the exception. Those of
+  `operations/catalog/`, `operations/deployment/` and `operations/metadata_sync/` have their tests
+  in `tests/catalog/`, `tests/deployment/` and `tests/metadata_sync/`. If you don't find the test of
+  a file, search `tests/` for its name. Name shared fixtures for their purpose.
 - Keep filenames that tools require, such as `__init__.py`, `Dockerfile`, the matching
   `Dockerfile.dockerignore`, and dependency locks.
 - `depositarai.py` stays the only file directly in `scripts/`. A command for operators is its

@@ -14,6 +14,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import pytest
+
 from depositarai.operations.deployment import (
     edge_tls_cli,
     edge_tls_ssh,
@@ -506,30 +508,33 @@ class NativeBudgetTests(unittest.TestCase):
             )
 
 
+def render_front_machine(monkeypatch, *options):
+    command = ["edge-tls", "render-front-machine", *options]
+    command += ["--public-origin", "https://example.org"]
+    command += ["--origin-name", "origin.test"]
+    command += ["--origin-address", "192.0.2.10", "--origin-port", "18443"]
+    monkeypatch.setattr(sys, "argv", command)
+    return edge_tls_cli.main()
+
+
 def test_front_machine_refuses_duplicate_settings(
     tmp_path, monkeypatch, capsys
 ):
     file = tmp_path / "site.yaml"
     file.write_text("page: {}\npage: {}\n")
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        [
-            "edge-tls",
-            "render-front-machine",
-            "--site",
-            str(file),
-            "--public-origin",
-            "https://example.org",
-            "--origin-name",
-            "origin.test",
-            "--origin-address",
-            "192.0.2.10",
-            "--origin-port",
-            "18443",
-            "--allow-client-cidr",
-            "192.0.2.1/32",
-        ],
-    )
-    assert edge_tls_cli.main() == 1
+    network = ("--allow-client-cidr", "192.0.2.1/32")
+    assert render_front_machine(monkeypatch, "--site", str(file), *network)
     assert "site.yaml: line 2: page" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "network", ["0.0.0.0/0", "2001:db8::/32", "192.0.2.1"]
+)
+def test_front_machine_says_what_a_network_looks_like(
+    monkeypatch, capsys, network
+):
+    assert render_front_machine(monkeypatch, "--allow-client-cidr", network)
+    shown = capsys.readouterr().err
+    assert "--allow-client-cidr: expected" in shown
+    assert "IPv4 network from /1 to /32" in shown
+    assert network not in shown

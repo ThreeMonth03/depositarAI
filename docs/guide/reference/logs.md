@@ -1,17 +1,17 @@
 # Logs and events
 
-The website server and the search API write one line of JSON to stdout for each request and for each
-event of a search. This page explains how you follow one search through these lines, what
+The website server and the search API write a line of JSON for each request and for each event of a
+search. This page explains how you follow one search through these lines, what
 the fields mean, and which words of a visitor are kept. How long the lines are kept is
 in [Visitor data](../operations/visitor-data.md).
 
 ## Follow one request
 
-An HTTP error can show the first 12 characters of `X-Request-ID`. For a refusal or an empty
-list, copy the header from the response in the browser's **Network** tab. Start with
-`request_id`. If the gateway or website proxy gives an `upstream_request_id`, follow both.
-Routine gateway lines may be absent from Loki. On a site with k3s,
-[Follow one request](../operations/alarms.md#follow-one-request) has the commands.
+An error, a refusal and a mail about a missing dataset show the first 12 characters of the
+`request_id`. [Follow one request](../operations/alarms.md#follow-one-request) has the command that
+finds its lines while they are kept. Without the reference, [the words and the
+time](../operations/visitor-data.md#find-it) lead to the question. If a line has an
+`upstream_request_id`, another part gave the request a new ID, so follow both.
 
 Each program writes these kinds of lines:
 
@@ -19,18 +19,21 @@ Each program writes these kinds of lines:
   question.
 - **Search events** say what somebody looked for and whether the search found it.
 
+Some names in these lines come from the code: `bff` is the website server, `scope` the
+[subject check](questions.md#when-a-message-is-refused), and `pool` everybody in the same network.
+
 A separate record exists only if a visitor agrees to it: a
 [shared search](#shared-searches), with everything that happened inside.
 
 ## Request lines
 
 The website and API give `event`, `route`, `status`, `duration_ms` and `request_id`.
-A request can have several lines. The last is `request`. Other lines may carry
-`source`, a network tag. In a [search event](#search-events), `source` names the writer.
+A request can have several lines. The last is `request`. If something unusual happened, `source` is
+a random name for the network of the visitor. In a [search event](#search-events), `source` names the
+program that wrote it.
 
 | `event` | Meaning |
 | --- | --- |
-| `source` | Network tag on an exceptional request line. For search events it names the writer. |
 | `request` | The request is done. |
 | `queue` | A search had to wait. |
 | `busy` | There was no place left, and the reply is 429. |
@@ -49,22 +52,41 @@ the puzzle for the browser ended. `deny` means that the entry refused the reques
 `unavailable` that the program behind it didn't answer. If the connection ended before a
 reply, `status` is empty.
 
-The network tag uses a random key in memory. Each program has its own key and changes
-it within a day. Compare tags only within that program and that period.
+Each program makes the name of a network with its own random key, and changes the key within a day.
+So compare these names only within one program and one day.
 
 If a program stops with an error, a line has `exception` with the kind of the error.
 The code is in [request_audit.py].
 
 ### Why a search failed
 
-The visitor gets the same general reply for every reason. The log of the search API says more, in a
-JSON warning with the same `request_id`, for example
+The visitor gets the same general reply for every reason. The search API writes a warning that says
+more, with the same `request_id`, for example
 `{"event":"conversation_failed","stage":"eligibility_unavailable","request_id":"…"}`.
-Warnings leave out the question. A `retrieval_degraded` warning with `stage: vector`
-means that keyword search continued without the vectors.
+A warning never has the question. The monitoring doesn't collect warnings. They are only in the
+log of the Pod, so read them before the next refresh or release replaces it.
+
+| `event` | What happened |
+| --- | --- |
+| `conversation_failed` | There was no search. `stage` says where it stopped. |
+| `conversation_degraded` | The site tried a plain search. [`cause`](../operations/alarms.md#many-searches-show-only-plain-results) says why. |
+| `conversation_unplanned` | The answer model gave no usable plan, so the program applied the filters of the message itself. |
+| `conversation_second_opinion_failed` | The answer model didn't judge the message, so the subject check decided alone. |
+| `conversation_translation_failed` | The search used only the words as they were typed, without a translation. |
+| `retrieval_degraded` | The embedding model didn't answer, so the search used only the words. |
+| `conversation_file_quotes_failed` | An answer about a dataset came without quotes from its files. |
+| `conversation_agent_failed`, `conversation_tool_failed` | [Your own agent](../operations/your-own-agents.md) or its tool failed. |
+| `overview_failed` | There was no AI summary. |
+| `model_reply_failed` | A model's reply was empty (`empty_stop`), too long (`length_stop`) or in the wrong form (`invalid_output`). The site may have asked again. |
+
+`kind` is the type of the error in Python. `BackendTimeout` means that a model or the index took too
+long.
 
 | `stage` | What failed |
 | --- | --- |
+| `scope` | The subject check. Look at its model. |
+| A name with `conversation_` | A call to the answer model, such as `conversation_plan` for the plan of the search |
+| `retrieval_pipeline`, `plain_search` | The search itself. `kind` says how. |
 | `eligibility_unavailable` | The API couldn't find out which datasets it may show. Look at the list of withdrawn datasets. |
 | `retrieval_unavailable` | The API got no usable list from the index. Look at OpenSearch. |
 | `condition_filter_unavailable` | The API couldn't check the conditions of the search for the datasets that it found. The index lacks the fields for them. |
@@ -114,8 +136,8 @@ did afterwards, and writes `result_click` and `feedback`.
 | `question_analysis` | The question, masked |
 | `question_raw` | The question as it was typed, only if you turned it on |
 | `status`, `reason` | As in the [API](api.md#what-comes-back). Also `error`, with the code as the reason, and `cancelled`. |
-| `scope_outcome` | `search`, `catalog_metadata` for an answer about one dataset, `out_of_scope` or `unsafe` |
-| `scope_verdict`, `second_opinion` | Only from the API: what the [subject check](questions.md#when-a-message-is-refused) and the answer model said. If the answer model does the subject check too, the first one follows from the second. |
+| `scope_outcome` | `search`, `out_of_scope` or `unsafe`. For an answer without a new search, it is the `reason`, such as `catalog_metadata`. It is `null` for other replies. |
+| `scope_verdict`, `second_opinion` | Only from the API: what the [subject check](questions.md#when-a-message-is-refused) and the answer model said, or `failed` if the answer model didn't answer. If the answer model does the subject check too, the first one follows from the second. |
 | `scope_override` | The visitor searched in spite of a refusal. |
 | `plan_action` | `new_search`, `refine`, `ask_about_identified_record` or `needs_file_contents` |
 | `applied_conditions` | The conditions of the search |

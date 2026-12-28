@@ -174,10 +174,8 @@ BASH_ONLY_SYNTAX = {
     "process substitution": r"[<>]\(",
     "source": r"(?m)(?:^|[;&|({]|\bthen|\bdo|\belse)\s*source\s",
 }
-# run-as-ci-user.sh runs the step file with Bash. offline.py executes the
-# shell command that follows it.
+# run-as-ci-user.sh runs the step file with Bash.
 BASH_WRAPPERS = ("bash scripts/ci/runner/run-as-ci-user.sh ",)
-COMMAND_WRAPPERS = ("python3 -B -m scripts.ci.runner.offline ",)
 # Options such as `-o pipefail` take a lowercase argument.
 BASH_COMMAND = re.compile(r"bash(?: -\S+(?: [a-z]+)?)* \{0\}")
 
@@ -193,8 +191,6 @@ def bash_only_syntax(script: str) -> list[str]:
 def runs_with_bash(shell: str | None) -> bool:
     if shell is None:
         return False
-    for wrapper in COMMAND_WRAPPERS:
-        shell = shell.removeprefix(wrapper)
     return (
         shell == "bash"
         or shell.startswith(BASH_WRAPPERS)
@@ -987,15 +983,9 @@ class WorkflowSyntaxTests(unittest.TestCase):
                 "bash scripts/ci/runner/run-as-ci-user.sh python-coverage {0}",
                 True,
             ),
-            (
-                "python3 -B -m scripts.ci.runner.offline "
-                "bash scripts/ci/runner/run-as-ci-user.sh {0}",
-                True,
-            ),
             (None, False),
             ("sh", False),
             ("sh -e {0}", False),
-            ("python3 -B -m scripts.ci.runner.offline sh -e {0}", False),
             ("python {0}", False),
             ("bash scripts/ci/other.sh {0}", False),
         ):
@@ -1045,10 +1035,7 @@ class WorkflowSyntaxTests(unittest.TestCase):
 
     def test_hosted_ci_image_product_tests_run_as_ci(self) -> None:
         jobs = workflow_job_steps("ci")
-        for job, wrapper in (
-            ("core-tests", ""),
-            ("k3s-offline", "python3 -B -m scripts.ci.runner.offline "),
-        ):
+        for job in ("core-tests", "k3s-offline"):
             with self.subTest(job=job):
                 (step,) = (
                     step
@@ -1056,7 +1043,7 @@ class WorkflowSyntaxTests(unittest.TestCase):
                     if step.get("run", "").startswith("bash scripts/ci/ci.sh")
                 )
                 self.assertEqual(
-                    f"{wrapper}bash scripts/ci/runner/run-as-ci-user.sh "
+                    "bash scripts/ci/runner/run-as-ci-user.sh "
                     "python-coverage {0}",
                     step["shell"],
                 )

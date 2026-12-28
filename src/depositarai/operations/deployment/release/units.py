@@ -234,8 +234,8 @@ def _properties_from_manager(raw: bytes, name: str, fields: Sequence[str]):
     return properties
 
 
-def timer_state(account: str | None):
-    """Read the actual next start, including a timer stopped for a release."""
+def timer_state(account: str | None, timer: str = TIMER):
+    """Read a timer's state and next start from the account's manager."""
     scope = ("--user", "--timestamp=utc")
     if account:
         scope += (f"--machine={account}@.host",)
@@ -244,12 +244,12 @@ def timer_state(account: str | None):
         "systemctl",
         scope,
         "show",
-        ("--property=" + ",".join(fields), TIMER),
+        ("--property=" + ",".join(fields), timer),
         timeout=20,
         log_stderr=False,
         env_extra={"LC_ALL": "C"},
     )
-    properties = _properties_from_manager(raw, TIMER, fields)
+    properties = _properties_from_manager(raw, timer, fields)
     state = properties["ActiveState"]
     if state == "inactive":
         return "off", None

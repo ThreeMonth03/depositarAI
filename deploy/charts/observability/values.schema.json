@@ -1,0 +1,83 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "$comment": "Only the names, so that a misspelled one stops. The templates check the values.",
+  "type": "object",
+  "additionalProperties": false,
+  "definitions": {
+    "store": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "retentionDays": {},
+        "quotaGiB": {},
+        "ingestionMiBPerSecond": {}
+      }
+    }
+  },
+  "properties": {
+    "collectLogs": {},
+    "collectCountry": {},
+    "storageClassName": {},
+    "productPodSelector": {},
+    "productNamespace": {},
+    "scrapeWithdrawals": {},
+    "scrapeEligibility": {"$comment": "Remove after 2027-03-31."},
+    "scrapeK3sCertificates": {},
+    "imageFilesystem": {"$comment": "A template says what replaces it."},
+    "apiServer": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {"address": {}, "port": {}}
+    },
+    "metrics": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {"retentionDays": {}, "quotaGiB": {}}
+    },
+    "questionLogs": {"$ref": "#/definitions/store"},
+    "qa": {"$comment": "Remove after 2027-03-31.", "$ref": "#/definitions/store"},
+    "access": {"$ref": "#/definitions/store"},
+    "geoip": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {"claimName": {}, "edition": {}, "sha256": {}}
+    },
+    "grafana": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "credentialsSecret": {},
+        "provisionAbuseAlerts": {},
+        "alertRulesConfigMap": {},
+        "quotaGiB": {},
+        "healthchecks": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {"secret": {}, "addresses": {}}
+        }
+      }
+    },
+    "images": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "alloy": {}, "loki": {}, "grafana": {}, "prometheus": {}, "python": {}
+      }
+    },
+    "productHealth": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "secretNames": {},
+        "edgeTargets": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "name": {}, "address": {}, "port": {}, "serverName": {}
+            }
+          }
+        }
+      }
+    }
+  }
+}

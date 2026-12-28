@@ -13,7 +13,8 @@ import {
 const reply = JSON.parse(readFileSync(0, "utf8"));
 
 test("contract 35 accepts a turn with every optional card field", () => {
-  // PublicTurnReply and its references from the generated schema on 75dbfd16.
+  // turn-35.json is the saved schema of a reply in contract 35. Never change it:
+  // a page that a visitor left open since then reads the replies of today.
   const schema = JSON.parse(readFileSync("turn-35.json", "utf8"));
   const validate = new Ajv({ allErrors: true }).compile(schema);
   assert.ok(validate(reply), JSON.stringify(validate.errors));

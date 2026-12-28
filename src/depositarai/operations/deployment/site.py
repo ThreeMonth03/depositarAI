@@ -22,7 +22,8 @@ from .release import commands, settings, start, verify
 
 ERRORS = inspection.ERRORS
 COMMAND = inspection.COMMAND
-CLUSTER_HINT = f"sudo env KUBECONFIG={start.KUBECONFIG} {COMMAND}"
+SUDO = f"sudo {inspection.KEEP_PATH}"
+CLUSTER_HINT = f"{SUDO} KUBECONFIG={start.KUBECONFIG} {COMMAND}"
 SUMMARY_MODES = {
     "manual": ", when a visitor asks for one",
     "automatic": ", for each search with good results",
@@ -194,6 +195,9 @@ def _live(
     label = "app.kubernetes.io/name"
     pods, routed = site_pods(scope, selector)
     health = report["health"]
+    health["not_ready"] = sorted(
+        _name(pod["metadata"]["name"]) for pod in pods if not _ready(pod)
+    )
     if label in selector:
         web = _component(pods, "web")
         nginx = _component(pods, "web-nginx")
@@ -274,6 +278,7 @@ def _health():
             "enabled",
             "reranker",
             "literal_search",
+            "not_ready",
         )
     )
 
@@ -349,7 +354,7 @@ def show_health(
     summary_mode: str = "",
     stream: TextIO | None = None,
 ):
-    """Show the same three lines after installation and in site."""
+    """Show the same lines after installation and in site."""
     failed = [
         name for name in ("web", "web-nginx") if health.get(name) is False
     ]
@@ -364,6 +369,8 @@ def show_health(
     if line.startswith("on "):
         line += SUMMARY_MODES.get(summary_mode, "")
     print(f"Summary: {line}", file=stream)
+    if waiting := health.get("not_ready"):
+        print(f"Not ready: {', '.join(waiting)}", file=stream)
 
 
 def installed(scope: Sequence[str]):
@@ -440,6 +447,7 @@ def _report(namespace: str, release: str, method: str, config: Path | None):
             "pending",
             "last_refresh",
             "timer",
+            "visibility_timer",
             "next_refresh",
             "entry",
             "summaries",
@@ -541,10 +549,11 @@ def _show(report: Mapping[str, Any]):
         f"Folder {field('refresh_root')}"
     )
     print(f"Refresh settings {field('refresh_config')}")
-    print(f"Site lease {field('site_lease')}")
+    lease = field("site_lease")
+    if candidate := report.get("lease_candidate"):
+        lease = f"not set. This machine has {candidate}."
+    print(f"Site lease {lease}")
     print(f"Disk  {field('disk')}")
-    if report.get("lease_candidate"):
-        print(f"Confirm the lock file {report['lease_candidate']}")
     print(f"Commit {field('commit')}  Released {field('since')}")
     print(f"Catalog {field('slot')}  Day {field('catalog_day')}")
     if report["pending"]:
@@ -563,6 +572,7 @@ def _show(report: Mapping[str, Any]):
         print("Timer off")
     else:
         print(f"Timer {field('timer')}  Next {field('next_refresh')}")
+    print(f"Hourly check {field('visibility_timer')}")
     print(f"Public entry {field('entry')}")
     health = report["health"]
     if health["api"] is False and report["summaries"] is not None:
@@ -588,7 +598,7 @@ def _choose(args: argparse.Namespace) -> dict[str, Any]:
         try:
             namespace = _configured_namespace(config, namespace)
         except PermissionError:
-            return {"hint": f"sudo {COMMAND} {shlex.quote(str(config))}"}
+            return {"hint": f"{SUDO} {COMMAND} {shlex.quote(str(config))}"}
         except FileNotFoundError:
             return {"hint": inspection.MISSING_SETTINGS}
         except ERRORS:
@@ -636,6 +646,8 @@ def main(argv: Sequence[str] | None = None):
     args = parser.parse_args(argv)
     try:
         report: dict[str, Any] = _choose(args)
+    except commands.MissingToolError as error:
+        report = {"hint": str(error)}
     except ERRORS:
         report = {"hint": f"Cannot read the cluster. Try {CLUSTER_HINT}"}
     if args.json:

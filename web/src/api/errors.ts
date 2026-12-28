@@ -131,13 +131,17 @@ export function classifySearchError(
   };
 }
 
+export function shortReference(requestId: string) {
+  return requestId.slice(0, 12);
+}
+
 export function withReference(
   message: LocalizedText,
   requestId?: string,
 ): LocalizedText {
   return (m, locale) =>
     localize(message, m, locale) +
-    (requestId ? m.requestReference(requestId.slice(0, 12)) : "");
+    (requestId ? m.requestReference(shortReference(requestId)) : "");
 }
 
 const retry = (message: LocalizedText): SearchErrorPolicy => ({
@@ -211,6 +215,7 @@ function refusalPolicy(error: ApiError, access: Access | null) {
   switch (error.status) {
     case 400:
     case 403:
+    case 421:
       return retry((m) => m.requestRefused);
     case 408:
       return retry((m) => m.turnNotAdmitted);
@@ -232,7 +237,7 @@ function refusalPolicy(error: ApiError, access: Access | null) {
     case 422:
       return invalidRequestPolicy(error);
     default:
-      return reset((m) => m.searchDisconnected);
+      return reset((m) => m.replyUnknown);
   }
 }
 

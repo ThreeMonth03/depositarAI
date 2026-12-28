@@ -32,6 +32,7 @@ export type SearchMessage = {
   localizedText?: LocalizedText;
   afterDistress?: boolean;
   result?: TurnResult;
+  requestId?: string;
   searchVersion?: number;
   savedSearch?: PublicSavedSearch;
   expandedResults?: "added" | "updated";

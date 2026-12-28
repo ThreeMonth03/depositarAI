@@ -240,7 +240,7 @@ class PlaceTests(ModelsCase):
             ("at '/models/scope/device'", setting("scope", device="gpu0")),
             ("at '/models/scope/device'", setting("scope", device="0;1")),
             (
-                "invalid propertyName 'web'",
+                "at '/limits': additional properties 'web' not allowed",
                 ("--set-string", "limits.web.cpu=2"),
             ),
             ("at '/placement'", ("--set", "placement.sharedGPU=true")),

@@ -2,39 +2,21 @@
 
 import gzip
 import json
-import os
 import re
-import subprocess
+import shlex
+import shutil
 import sys
 from pathlib import Path
-from textwrap import dedent
 
 from depositarai.trace.store import TraceStore
+from tests.deployment.guide_examples import OPENING, example, run
 from tests.trace.fixtures import IDENTIFIER, event
 
-GUIDE = Path("docs/guide/operations/visitor-data.md")
 STUBS = Path(__file__).parent / "fixtures/visitor_guide_stubs.sh"
 SESSION = "a" * 64
 BROWSER = "b" * 32
 UPSTREAM = "c" * 32
 IDS = "|".join((SESSION, BROWSER, UPSTREAM))
-
-
-def example(marker):
-    for block in GUIDE.read_text().split("```")[1::2]:
-        if marker in block:
-            return dedent(block.split("\n", 1)[1])
-    raise AssertionError(marker)
-
-
-def run(script, **env):
-    return subprocess.run(
-        ["bash", "-c", script],
-        env={"PATH": os.environ["PATH"], **env},
-        capture_output=True,
-        text=True,
-        check=False,
-    )
 
 
 def test_both_ids_find_current_and_rotated_source_files(tmp_path):
@@ -67,6 +49,86 @@ def test_both_ids_find_current_and_rotated_source_files(tmp_path):
     }
     assert run(script, ids=".*", **options).returncode != 0
     assert run(script, ids="d" * 32, **options).stdout == ""
+
+
+def test_only_a_closed_log_file_can_be_removed(tmp_path):
+    script = example("sudo rm --").replace("sudo rm", "rm")
+    for name, stays in (("0.log", True), ("0.log.20270120-080000", False)):
+        file = tmp_path / name
+        file.touch()
+        result = run(script, file=str(file))
+        assert result.returncode == 0
+        assert file.exists() == stays
+        assert ("still in use" in result.stdout) == stays
+    assert run(script).returncode != 0
+
+
+def test_the_made_up_log_shows_that_the_timer_deletes(tmp_path):
+    logs, unit = tmp_path / "pods", "depositarai-k3s-expiry.service"
+    for name in ("site_web", "other_pod"):
+        (logs / name / "part").mkdir(parents=True)
+        (logs / name / "part/0.log").touch()
+    real = logs / "site_web/part/0.log.20200101-000000"
+    real.write_text("kept")
+    install = example("depositarai-k3s-expiry.{", OPENING)
+    install = install.replace("cd ~/depositarAI", ":")
+    script = 'sudo() { "$@"; }\nsystemctl() { :; }\n' + install
+    result = run(
+        script.replace("/etc/systemd/system", str(tmp_path)),
+        SITE_NAMESPACE="site",
+    )
+    assert result.returncode == 0, result.stderr
+    (command,) = re.findall(
+        "^ExecStart=(.*)$", (tmp_path / unit).read_text(), re.MULTILINE
+    )
+    trial = example("2 days ago", OPENING)
+    kept = r"0\.log\n0\.log\.20200101-000000\n"
+    for start, listed in (
+        (command, kept),
+        ("false", ""),
+        (":", kept + r"(0\.log\.20200101-\w{6}\n)+"),
+    ):
+        # The unit runs this without a shell, so quote each word again.
+        start = shlex.join(shlex.split(start))
+        script = f'sudo() {{ "$@"; }}\nsystemctl() {{ {start}; }}\n{trial}'
+        result = run(
+            script.replace("/var/log/pods", str(logs)), SITE_NAMESPACE="site"
+        )
+        assert (result.returncode == 0) == (start != "false"), result.stderr
+        assert re.fullmatch(listed, result.stdout)
+        assert real.read_text() == "kept"
+
+
+def test_the_deletion_of_the_monitoring_can_fail(tmp_path):
+    volumes = [tmp_path / name for name in ("qa volume", "access")]
+    chunks = [volume / "chunks/fake/one/chunk" for volume in volumes]
+    for chunk in chunks:
+        chunk.parent.mkdir(parents=True)
+        chunk.touch()
+    env = {
+        "HOME": str(tmp_path),
+        "qa_volume": str(volumes[0]),
+        "access_volume": str(volumes[1]),
+    }
+
+    def shown(marker, **changed):
+        script = example(marker).replace("sudo ", "")
+        return sorted(run(script, **(env | changed)).stdout.splitlines())
+
+    note, look = "| tee ~/test-records", "<~/test-records"
+    deleted = ["The test records are deleted."]
+    assert shown(look) == []
+    names = sorted(map(str, chunks))
+    assert shown(note) == names
+    # Neither a file with a new time nor another record passes for a deletion.
+    assert shown(look) == names
+    shutil.rmtree(chunks[0].parents[1])
+    (chunks[1].parent / "new").touch()
+    assert shown(look) == [str(chunks[1])]
+    chunks[1].unlink()
+    assert shown(look) == deleted
+    assert shown(look, qa_volume="") == []
+    assert shown(look, access_volume=str(tmp_path / "gone")) == []
 
 
 def test_a_gateway_link_missing_from_loki_is_visible_on_the_host(tmp_path):

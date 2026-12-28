@@ -13,6 +13,7 @@ from collections.abc import Callable, Mapping
 from datetime import datetime, timedelta, timezone
 from functools import partial
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
 
 from depositarai import eligibility, private_io
@@ -24,7 +25,7 @@ from depositarai.operations.deployment.release.settings import get, stored
 from depositarai.operations.deployment.storage import VOLUMES
 from depositarai.operations.metadata_sync import cache
 from depositarai.operations.models.preparation import import_embedding
-from depositarai.operations.shared.openssl import expiry
+from depositarai.operations.shared.openssl import CERT_BEGIN, expiry
 from depositarai.operations.shared.paths import repository_root
 from depositarai.secrets import read_secret
 from depositarai.serialization import strict_json
@@ -162,6 +163,46 @@ def _missing(file: Path, left: timedelta):
         return True
 
 
+def key_file(private: Path, name: str):
+    """Return the file of a password, or of the key of a certificate."""
+    if name in PASSWORDS:
+        return private / name
+    group = "hop" if name in tls.ENTRY_HOP_PEERS else "site"
+    return private / group / f"{name}.key"
+
+
+def replace_key(private: Path, name: str):
+    """Write a new password, or a new key together with its certificate."""
+    file = key_file(private, name)
+    if name in PASSWORDS:
+        write(file, secrets.token_hex(32))
+        return
+    group = file.parent.name
+    peers = tls.ENTRY_HOP_PEERS if group == "hop" else tls.NATIVE_PEERS
+    with TemporaryDirectory(dir=private) as tmp:
+        new = Path(tmp) / "new"
+        ca = private / f"{group}-ca"
+        tls.issue_generation(ca, new, {name: peers[name]}, days=365)
+        # Two writes could leave a key with the certificate of another one.
+        # So one file takes both, and _leaf separates them.
+        pair = (new / file.name).read_text() + (
+            new / f"{name}.pem"
+        ).read_text()
+        write(file, pair)
+
+
+def _leaf(folder: Path, peer: str):
+    """Finish the change of a key, and tell whether its certificate ends."""
+    key = folder / f"{peer}.key"
+    pem = folder / f"{peer}.pem"
+    if key.exists():
+        body, marker, cert = key.read_bytes().partition(CERT_BEGIN)
+        if marker:
+            write(pem, (marker + cert).decode("ascii"))
+            write(key, body.decode("ascii"))
+    return _missing(pem, RENEW)
+
+
 def _certificates(private: Path):
     """Issue the certificates that are missing or end soon."""
     index = partial(
@@ -173,10 +214,10 @@ def _certificates(private: Path):
     issue = partial(tls.issue_generation, days=365)
     site = partial(issue, peers=tls.NATIVE_PEERS)
     hop = partial(issue, peers=tls.ENTRY_HOP_PEERS)
-    for name, root, create, issue, file in (
-        ("index", INDEX_CA, opensearch_tls.create_ca, index, "node.pem"),
-        ("site", "site-ca/ca.pem", authority, site, "public-entry.pem"),
-        ("hop", "hop-ca/ca.pem", authority, hop, "public-edge-hop.pem"),
+    for name, root, create, issue, peers in (
+        ("index", INDEX_CA, opensearch_tls.create_ca, index, ("node",)),
+        ("site", "site-ca/ca.pem", authority, site, tls.NATIVE_PEERS),
+        ("hop", "hop-ca/ca.pem", authority, hop, tls.ENTRY_HOP_PEERS),
     ):
         ca, folder = private / root, private / name
         if _missing(ca, RENEW_CA):
@@ -184,7 +225,7 @@ def _certificates(private: Path):
             if folder.exists():
                 shutil.rmtree(folder)
             _make(ca.parent, create)
-        if _missing(folder / file, RENEW):
+        if any(_leaf(folder, peer) for peer in peers):
             _make(folder, issue, ca.parent)
 
 

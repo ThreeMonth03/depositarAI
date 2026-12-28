@@ -7,22 +7,25 @@ deleted, and what you must do yourself:
 - Before you open the site: [set up the deletion](#set-up-the-deletion)
 - Once a month: [see that it is deleted](#see-that-it-is-deleted)
 - When a visitor writes to you: [somebody asks you to delete a
-  search](#somebody-asks-you-to-delete-a-search)
+  search](#somebody-asks-you-to-delete-a-search), or [asks for a copy](#somebody-asks-for-a-copy)
 
 ## What is kept, and for how long
 
 | Data | Where | How long |
 | --- | --- | --- |
-| A conversation: the questions, the conditions and the results | Session Redis. If the visitor shares the search with us, the memory of the website server instead. | 30 minutes plus up to five extensions of 30 minutes each, and about one hour longer on disk |
+| A conversation: the questions, the conditions and the results. With the public entry, also a code for the browser and one for the network. | Session Redis. If the visitor shares the search with us, the memory of the website server instead. | 30 minutes plus up to five extensions of 30 minutes each, and about one hour longer on disk |
 | How often a visitor or a network has searched | Quota Redis | Until the counter ends, and about one hour longer in the file on the disk |
 | The browser check, with the network address and the start of the browser's name | Memory of the program that checks (Anubis), never on the disk | At most 35 minutes |
 | One event for each search from the website server, and one from the search API. One for each AI summary, click and rating. The question is masked, or also kept in full if you turn that on. | Logs of the Pods | Three files of 10 MiB for each container. A full file is deleted within two days. The one that is still being written stays until it is full, or until the Pod is replaced. |
 | | Monitoring (Loki) | 1 year (365 days) |
 | Signs of abuse, and requests with network address and browser if you turn that on | Logs of the Pods | As above |
-| Requests at the [machine in front](machine-in-front.md) | Logs of its proxy, also of a stopped container | Three files of 10 MiB. The oldest one goes when the newest is full, and all of them when you remove the container. |
 | | Monitoring (Loki) | 6 months (180 days) |
+| Requests at the [machine in front](machine-in-front.md) | Logs of its proxy, also of a stopped container | Three files of 10 MiB. The oldest one goes when the newest is full, and all of them when you remove the container. |
 | A search that the visitor [shares with us](#let-visitors-share-a-search) | A folder of its own | 7 days |
 | Counts without persons: searches, errors, times, countries | Monitoring (Prometheus) | 13 months (395 days) |
+
+The periods of the monitoring and of shared searches are the defaults. [Your settings can change
+them](../reference/limits.md#limits-that-you-can-change).
 
 The search API also keeps translations and scores in memory for a while. What
 the browser of a visitor keeps is on the privacy page of the site, and only the visitor can delete
@@ -179,8 +182,8 @@ that the entry refused or found unusual.
     answer](#answer-the-person).
 
 2. **Confirm which questions to delete.** Ask whether the person means one answer or the whole
-    conversation. A conversation lasts at most three hours. In both stores, set the time from three
-    hours before the question to three hours after it. Find the conversation in **Questions and
+    conversation. A conversation lasts at most three hours. In both stores, set the time from
+    three hours before the question to three hours after it. Find the conversation in **Questions and
     feedback**:
 
     ```text
@@ -200,7 +203,7 @@ that the entry refused or found unusual.
     Follow both `request_id` and `upstream_request_id`. Routine gateway lines may survive only
     in the Pod logs. Before deleting anything, check the files in step 3 below. Repeat both searches
     and the file check with each new ID until the list stops growing. Record the count in each store
-    for the final list, including zero. Use **Instant** at the end of these six hours to count all
+    for the final list, including zero. Use **Instant** at the end of this interval to count all
     matches, even if Explore shows only the first lines:
 
     ```text
@@ -274,10 +277,20 @@ the other one was about.
         | [.request_id, .upstream_request_id] | @tsv'
     ```
 
-    Check what else each file contains before removing it. A file with `.log.` in its name is
-    closed. For a file ending in `.log`, [restart the part](release-by-hand.md#restart-one-part)
-    or wait for the next release. Check the new paths too. Go on only when the file search succeeds
-    and prints nothing.
+    Then delete each closed file, which has `.log.` in its name. All of it goes, with the records of
+    other people in it, so look first whether you still need one of them:
+
+    ```bash
+    if [[ ${file:?} == *.log.* ]]; then
+      sudo rm -- "$file"
+    else
+      echo "$file is still in use. Restart its part first."
+    fi
+    ```
+
+    For a file ending in `.log`, [restart the part](release-by-hand.md#restart-one-part) or wait for
+    the next release. Kubernetes then deletes the folder of the old Pod with this file. Repeat the
+    first command, and go on only when it succeeds and prints nothing.
 
 4. **Look at the machine in front,** if there is one. Its proxy logs the requests with their IDs, but
     without a question. Set `ids` there too, and `container` to each container of the proxy in turn,
@@ -306,8 +319,8 @@ the other one was about.
     kubectl --namespace "$OBS_NAMESPACE" port-forward "service/$OBS_RELEASE-obs-access" 3101:3100
     ```
 
-    In a third terminal, set `ids` again, and set `from_utc` and `to_utc` to the six hours around
-    the question, for example `2027-01-20T08:00:00Z`. This must print `204` twice:
+    In a third terminal, set `ids` again, and set `from_utc` and `to_utc` to the same interval
+    around the question, for example `2027-01-20T08:00:00Z`. This must print `204` twice:
 
     ```bash
     (
@@ -368,8 +381,24 @@ the other one was about.
   service outside, say also that this service may have received the question too, and that you can't
   delete it there.
 - **Not found:** say that no search fits these words and this time. Other words or a more exact time
-  can help, because we keep neither an account nor the network address with a search.
+  can help, because we keep no account with a search, and no network address either. Leave out the
+  part about the address if `observability_access` was on at that time.
 - **Refused:** say so. The privacy page doesn't promise a reason.
+
+## Somebody asks for a copy
+
+In Taiwan, people can also ask what you have about them, and for a copy. **Answer within 15 days.** If
+you need longer, you can take up to 15 more days once, but you must tell the person in writing why
+(Articles 10 and 13 of the same Act). Nobody has asked us yet, so these steps are untried.
+
+1. [Find the search](#find-it) as for a deletion. If the words and the time fit more than one, send
+   nothing, and ask for a more exact time.
+2. Copy only the lines of this search. Take out lines and numbers that belong to other people.
+3. If the person has shared the search and gives you its ID, `shared-searches export` [copies the
+   record](../reference/logs.md#read-a-record) into a new folder. Read it before you send anything,
+   and delete the folder afterwards.
+4. Say [how long you keep it](#what-is-kept-and-for-how-long), and which services got the question.
+   The page **Data and privacy** of your site names them.
 
 ## Somebody official asks about a search
 
@@ -508,12 +537,50 @@ passed, keep the site closed, collect no logs except for the test in step 3, and
    chart](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/charts/observability/README.md)
    with four [local volumes](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/charts/observability/README.md#local-volumes-on-one-node)
    or other bounded storage. Set `questionLogs.retentionDays=1` and `access.retentionDays=1`.
-   Search for a made-up topic and save the `X-Request-ID` and time. In Grafana, find that ID in
-   **Questions and feedback**. For a public entry, also record a test refusal in **Access and abuse**.
-   Two days later, search the same time range for each ID. Both searches must be empty. Check each
-   compactor's log for deletion and Prometheus for the counts. Then set the real times.
+   Then [see that it deletes](#test-the-deletion-of-the-monitoring), and set the real times.
 4. **Shared searches,** if visitors may share them: the test in step 4 of [the section
    above](#let-visitors-share-a-search).
 5. **The machine in front,** if there is one. Its proxy starts only if its own log is limited too.
    [Take the maintenance page off](machine-in-front.md#take-the-maintenance-page-off) after all
    other steps.
+
+### Test the deletion of the monitoring
+
+Nobody can come in yet, so make both records from the machine itself:
+
+1. Open [a way to the site](install.md#open-a-way-to-the-site), and search for a made-up topic. In
+   Grafana, [find this search](#find-it) in **Questions and feedback**.
+2. With the public entry, open the way to the listener again and set the names, as in [Check the
+    listener](machine-in-front.md#check-the-listener-without-visitors). Then ask for the home page
+    so often that the entry refuses some requests:
+
+    ```bash
+    curl --disable --noproxy '*' --connect-to ::127.0.0.1:18443 --cacert "$TEST_SERVER_CA" \
+      "${known[@]}" --parallel --parallel-max 20 --silent --output /dev/null \
+      --write-out '%{http_code}\n' "$PUBLIC_ORIGIN/?n=[1-300]" | sort | uniq -c
+    ```
+
+    Some answers must be `429`. In Grafana, **Access and abuse** must then have a line for
+    `{job="public-edge", event="rate_limit"}`.
+
+3. Three hours later, set `qa_volume` and `access_volume` as in [See that it is
+    deleted](#see-that-it-is-deleted). This notes the files that hold both records. It must print
+    some, and with the public entry some of each volume:
+
+    ```sh
+    sudo find "$qa_volume/chunks/fake" "$access_volume/chunks/fake" -type f | tee ~/test-records
+    ```
+
+4. Two days after the search, set the two names again, and look for these files. **Go on only if**
+    this prints `The test records are deleted.` Otherwise, it names the files that are still there,
+    or the folder that it can't read:
+
+    ```bash
+    test -s ~/test-records &&
+      sudo ls "${qa_volume:?}/chunks" "${access_volume:?}/chunks" >/dev/null &&
+      ! xargs -d '\n' sudo ls -d -- <~/test-records 2>/dev/null | grep . &&
+      echo "The test records are deleted."
+    ```
+
+An empty search in Grafana proves nothing, because Loki shows no record that is older than its
+period, even if the file is still there.

@@ -20,7 +20,7 @@ from depositarai.api.conversation.wire.types import (
 )
 from depositarai.api.retrieval.schemas import RetrievalText
 from depositarai.api.shared.schemas import StrictModel
-from depositarai.catalog.query import MAX_TOP_K
+from depositarai.catalog.query import DEFAULT_TOP_K, MAX_TOP_K
 from depositarai.query_text import checked_message
 
 from .session_limits import MAX_QUESTIONS
@@ -29,7 +29,7 @@ from .sessions import Session, SessionError, Sessions
 
 class TurnSettings(StrictModel):
     locale: InterfaceLocale | None = None
-    top_k: int = Field(default=5, ge=1, le=MAX_TOP_K)
+    top_k: int = Field(default=DEFAULT_TOP_K, ge=1, le=MAX_TOP_K)
     timezone: str = Field(default="Asia/Taipei", max_length=64)
     version: int = Field(ge=0, le=MAX_QUESTIONS)
 

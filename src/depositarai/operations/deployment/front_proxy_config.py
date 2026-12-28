@@ -14,10 +14,11 @@ VM_MAINTENANCE_HEADER = "X-DepositAR-Maintenance"
 
 
 class ClientAllowlistError(ValueError):
-    code = "edge_tls_vm_client_allowlist_invalid"
-
     def __init__(self):
-        super().__init__(self.code)
+        super().__init__(
+            "--allow-client-cidr: expected the first address and the prefix "
+            "of an IPv4 network from /1 to /32, such as 192.0.2.0/24"
+        )
 
 
 def _client_access(cidrs: Sequence[str]):

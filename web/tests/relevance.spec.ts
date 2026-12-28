@@ -279,7 +279,7 @@ test("explains the file-content limit and keeps the earlier results", async ({
   await ask(page, "颱風路徑");
   await ask(page, "裡面有寫到怎麼用 pandas 嗎？");
   await expect(lastAnswer(page).locator(".message-text")).toHaveText(
-    "我無法讀取檔案內容或計算檔案中的數值。可開啟資料集查看原始檔案。",
+    /^我無法讀取檔案內容或計算檔案中的數值。可開啟資料集查看原始檔案。（參考編號 [0-9a-f]{12}）$/,
   );
   await expect(page.locator(".results")).toHaveCount(1);
   await expect(results(page).locator(".result-card:visible")).toHaveCount(2);

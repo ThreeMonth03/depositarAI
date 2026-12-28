@@ -11,9 +11,8 @@ You add two things for that, and the code of the site stays as it is:
 The base classes are in
 [extension.py](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/extension.py).
 That file is all that your agents and tools may import from the site. It says what each method
-gets and returns. If you want to change the way that every message takes, for example with a step of
-your own before the search, read
-[How the search API handles a message](../reading-the-code.md#how-the-search-api-handles-a-message)
+gets and returns. If you want to change the search itself, for example the question that it gets or
+a line about its results, read [Add a step of your own](../reading-the-code.md#add-a-step-of-your-own)
 instead.
 
 ## What happens to a message
@@ -28,8 +27,8 @@ instead.
 
 If an agent fails, the site goes on as if it had no agents: it searches, or it refuses a message that
 isn't about data. If only a tool fails, the model reads why and can still answer. If a search step of
-your own raises an exception or returns an invalid reply, the visitor reads that the search is
-unavailable, and gets no results.
+your own fails, the visitor reads that the search is unavailable, and gets no results. In the log,
+`conversation_failed` names the step.
 
 ## The settings
 
@@ -136,14 +135,14 @@ agents() { python3 ~/depositarAI/scripts/depositarai.py agents "$@"; }
 
 | Command | What it does |
 | --- | --- |
-| `agents check extensions.yaml` | Checks the settings, your classes, and `flow.yaml` if the folder has one |
+| `agents check extensions.yaml` | Checks the settings, your classes, and your [search steps](../reading-the-code.md#add-a-step-of-your-own) if the folder has a `flow.yaml` |
 | `agents tool extensions.yaml convert '{"length": 3, "unit": "foot"}'` | Uses one tool. Shows what the model reads, and after `page:` what a visitor sees. |
 | `agents ask extensions.yaml "3 feet in metres?"` | Answers a message with your model service |
 | `agents choose extensions.yaml messages.yaml` | Counts how often the model chooses the right agent. `messages.yaml` has a list of messages for each agent, and one for `search`. |
 
-Read the lists `message`, `literal` and `summary`. Each names its source, the steps in order and
-their classes. `Missing from message: count` means your list leaves out our step `count`.
-If a class can't start, the terminal shows the error. The site logs only its kind and the name.
+`agents check` first prints the steps of a search, also if none is yours. `Missing from message: count`
+means that your `flow.yaml` leaves out our step `count`. If a class can't start, the terminal shows
+the error. The site logs only its kind and the name.
 
 Before you use `chooser: model`, and before you add an agent, count with at least 20 messages of each
 kind. An agent that takes searches away does more harm than one that misses a message.
@@ -208,7 +207,6 @@ use the name in `extensions.yaml`. Try the tool yourself, because `install` asks
   see them, so Kubernetes keeps them in a Secret. The folder can't have another folder in it. Files
   whose name starts with a dot stay on your machine.
 - **Agents and tools can import Python's standard library, `pydantic` and `depositarai.extension`.**
-  For search steps, see [the flow](../reading-the-code.md#how-the-search-api-handles-a-message).
   If a tool needs more, let it ask a service of your own.
 - **A tool finds a file of yours beside its code**, as in
   `Path(__file__).with_name("opening-hours.csv")`.

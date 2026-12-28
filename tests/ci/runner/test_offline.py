@@ -1,4 +1,4 @@
-"""Test the offline step shell and its socket filter."""
+"""Test the command that runs a check without a network."""
 
 import ctypes
 import os

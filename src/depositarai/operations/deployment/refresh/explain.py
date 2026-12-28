@@ -22,9 +22,13 @@ _ADVICE = {
     "withdrawn": "Withdrawn. Check the source and the withdrawal list.",
     "condition": "Excluded by {field}. Check the publisher's metadata.",
     "version": "Excluded by version. Check the requested version.",
-    "no_search": "No search ran. Check the question.",
+    "no_search": "No search ran.",
     "unavailable": "Search unavailable. Try again later.",
     "no_hit": "No hit. Ask the publisher to check the title and description.",
+    "vector_failed": (
+        "No hit by words, and the search by meaning failed. "
+        "Check the embedding model and try again."
+    ),
     "exact": "Exact match missed the candidate cut. No change needed.",
     "candidate": "Below the candidate cut. No change needed.",
     "ranking": "Below the ranking cut. No change needed.",
@@ -34,6 +38,18 @@ _ADVICE = {
     "unconfirmed": "Unconfirmed. Check the publisher's metadata.",
     "weaker": "Weaker match. Show weaker matches.",
     "folded": "Folded into another card. Open the duplicates.",
+}
+# Why there was no search, by the reason that the log also gives
+_WITHOUT_SEARCH = {
+    "off_topic": "The site saw no question about data.",
+    "unsafe": "The site refused the question.",
+    "distress": "The site showed where to get help.",
+    "missing_topic": "The site asked for a subject.",
+    "file_contents_unavailable": "The site can't look up values in files.",
+    "catalog_count": "The site counted datasets.",
+    "catalog_metadata": "The site answered about one dataset.",
+    "catalog_reference": "The site asked which dataset is meant.",
+    "agent_answer": "An agent answered.",
 }
 _FIELDS = {*CATALOG_FIELDS, "time", "place", "formats", "extensions"}
 
@@ -58,6 +74,12 @@ def _message(report: dict[str, Any]):
     field = report.get("condition")
     if reason == "condition" and field not in _FIELDS:
         raise ValueError
+    outcome = report.get("outcome")
+    if reason == "no_search" and outcome in _WITHOUT_SEARCH:
+        why = _WITHOUT_SEARCH[outcome]
+        if outcome == "catalog_count" and report.get("status") != "ok":
+            why = "The site couldn't count this and asked for other words."
+        return f"No search ran ({outcome}). {why}"
     prefix = ""
     if report.get("plain") is True:
         prefix = "Plain search. "

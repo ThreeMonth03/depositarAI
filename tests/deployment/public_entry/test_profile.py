@@ -56,7 +56,7 @@ class PublicEntryTests(unittest.TestCase):
         with (
             self.subTest(settings=settings),
             self.assertRaisesRegex(
-                PublicEntryError, "^public_entry_" + code + "$"
+                PublicEntryError, "^public_entry_" + code + ": "
             ),
         ):
             validate_entry_policy(settings)

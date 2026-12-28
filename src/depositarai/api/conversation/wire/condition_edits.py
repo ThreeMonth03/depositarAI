@@ -13,7 +13,11 @@ from depositarai.api.retrieval.schemas import (
 from depositarai.api.shared.dates import Interval
 from depositarai.api.shared.schemas import OMITTED, StrictModel
 from depositarai.catalog.choices import CatalogGroup
-from depositarai.catalog.query import MAX_QUERY_CHARS, MAX_TOP_K
+from depositarai.catalog.query import (
+    DEFAULT_TOP_K,
+    MAX_QUERY_CHARS,
+    MAX_TOP_K,
+)
 
 from .catalog_edits import GROUP_EDITS, CatalogInclude, CatalogValues
 from .file_edits import FormatValues, IncludeEdit
@@ -236,7 +240,7 @@ class ConditionEditRequest(StrictModel):
         exclude_if=lambda value: not value,
     )
     context: QueryContext | None = None
-    top_k: int = Field(default=5, ge=1, le=MAX_TOP_K)
+    top_k: int = Field(default=DEFAULT_TOP_K, ge=1, le=MAX_TOP_K)
 
     message_text = field_validator("previous_message")(checked_optional_query)
 

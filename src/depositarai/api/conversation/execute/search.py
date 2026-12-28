@@ -181,9 +181,9 @@ async def _rank(
     translation_failed: bool = False,
 ):
     request, state = turn.request, planned.state
-    if planned.search_words:
+    if planned.added_words:
         text = RetrievalText.model_validate(
-            {**text.model_dump(), "search_words": planned.search_words}
+            {**text.model_dump(), "search_words": planned.added_words}
         )
     expanded = text.expanded()
     prefixes: dict[str, str] = {}

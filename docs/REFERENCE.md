@@ -49,8 +49,9 @@ Leave out each line marked “Set by” in [values.yaml](../deploy/k3s/chart/val
 If you include one in your settings, `install` stops and names it. Some groups also have
 choices of your own, such as `inputs.catalogDownload` and `images.frontMachineListener`.
 
-If you install by hand, the chart names any missing values. All objects belong to the
-site's namespace. Here is what each generated value is for.
+If you install by hand, the chart names any missing values. If you delete the site's
+namespace, its PersistentVolumes stay, and with `refresh.user` also one ClusterRole and its
+binding, because these belong to no namespace. Here is what each generated value is for.
 
 | Value | What the commands supply |
 |---|---|

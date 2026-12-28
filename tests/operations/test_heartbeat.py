@@ -440,6 +440,37 @@ def test_network_parent_is_never_probed(disk, monkeypatch):
     assert paths.isdisjoint({root / "cache", root / "k3s/server/db"})
 
 
+def test_only_the_folders_of_k3s_may_be_closed_to_the_timer(disk, monkeypatch):
+    root, mounts = disk
+    for path in storage._paths(root, {}).values():
+        path.mkdir(parents=True, exist_ok=True)
+    closed = {"db", "containerd"}
+    opened = os.open
+
+    def deny(name, *args, **kwargs):
+        # Also when the tests run as root.
+        if name in closed:
+            raise PermissionError
+        return opened(name, *args, **kwargs)
+
+    monkeypatch.setattr(os, "open", deny)
+    capacity = SimpleNamespace(
+        f_blocks=100, f_bavail=90, f_files=100, f_favail=90, f_flag=0
+    )
+    monkeypatch.setattr(os, "fstatvfs", lambda fd: capacity)
+    own = mount(mount_id(root), "/", "8:1")
+    mounts.write_text(own)
+    assert storage.check(str(root)) == "ok"
+    # The database can be on a disk that this account can't measure.
+    mounts.write_text(own + mount(9, root / "k3s/server/db", "8:2"))
+    assert storage.check(str(root)) == "disk_k3s_unavailable"
+    mounts.write_text(own)
+    for folder in ("index", root.name):
+        closed.add(folder)
+        name = "site" if folder == root.name else folder
+        assert storage.check(str(root)) == f"disk_{name}_unavailable"
+
+
 def test_missing_or_linked_site_is_not_healthy(disk, monkeypatch):
     root, mounts = disk
     mounts.write_text(mount(mount_id(root), "/", "8:1"))

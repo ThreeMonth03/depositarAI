@@ -431,7 +431,7 @@ for (const code of ["challenge_required", "busy", "rate_limited"] as const) {
     await expect(page.getByRole("button", { name })).toBeVisible();
     if (code !== "challenge_required")
       await expect(activeAlert(page)).toContainText(
-        code === "busy" ? "服務正在處理其他搜尋" : "頻率較高",
+        code === "busy" ? "服務正在處理其他搜尋" : "短時間內的搜尋太多",
       );
     expect(visits).toEqual(["/verify"]);
     expect(turns).toBe(1);

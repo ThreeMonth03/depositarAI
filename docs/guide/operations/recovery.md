@@ -11,6 +11,7 @@ read its part in [Alarms](alarms.md) first. Otherwise, find your case:
 | The refresh stopped because `refresh.json` is missing or old. | [The record is lost or old](#the-record-is-lost-or-old) |
 | The refresh worked, but the new catalog is wrong. | [Leave a wrong catalog](#leave-a-wrong-catalog) |
 | A disk is full, or Redis doesn't start. | [Full storage](#full-storage) |
+| A graphics card fails. | [Use another model until you replace it](models.md#a-graphics-card-fails-or-is-replaced) |
 | The index is damaged. | [Build it again](#the-index-is-gone-or-damaged) |
 | The disk is gone. | [See what you lose](#what-cant-come-back), and then [start from nothing](#rebuild-from-empty-storage) |
 | A certificate has ended. | [Renew it](certificates.md#renew-a-certificate) |
@@ -96,12 +97,13 @@ serving_api() {
 }
 SAVED_API=$(mktemp) &&
   (set -o pipefail; serving_api | tee "$SAVED_API") &&
-  test -s "$SAVED_API" || { unset SAVED_API; false; }
+  test -s "$SAVED_API" || { rm -f -- "$SAVED_API"; unset SAVED_API; false; }
 ```
 
-It prints the ID of the Service, its whole selector, and the labels of the Pod that is ready. If
-there is none or more than one, for example during a release, it fails and saves nothing. After
-the repair, compare it in the same shell:
+It prints the ID of the Service, its whole selector, and the labels of the Pod that is ready. **If no
+API is ready, or more than one, it fails and saves nothing.** Then write down the slot, and repair the
+site without this comparison. After the repair, the slot must be the same, and the first block must
+show exactly one API with `true`. If you could save it, compare it in the same shell:
 
 ```bash
 test -s "${SAVED_API:-}" &&
@@ -155,15 +157,24 @@ If `retiring` names a slot, the next refresh finishes removing it. You can no lo
 
 If `pending` isn't `null`, do [the steps before a repair](#before-you-repair-something). Don't hold
 the lock, because the next command takes it. `REFRESH_CONFIG` is the [settings file of the
-refresh](nightly-refresh.md#check-it-without-running-it). First check the withdrawals:
+refresh](nightly-refresh.md#check-it-without-running-it). First take out the datasets that are no
+longer public. The old catalog can still show them:
 
 ```sh
 as_refresh python3 -I -B scripts/depositarai.py withdrawals "$REFRESH_CONFIG" check
 ```
 
-If the two APIs mount different lists, the check and the rollback both refuse. Keep the maintenance
-page up and correct both mounts to use the same `inputs.withdrawals` ConfigMap. Check again before
-you go back:
+This can take 20 minutes. `status` and `reason` in the result say how you go on:
+
+| Result | What to do |
+| --- | --- |
+| `incomplete` with `slot_pending` | Go on. This is the normal result here. The source was asked about every dataset. |
+| `incomplete` with `datasets_left` | There wasn't enough time for all datasets. Run the command again. |
+| `anomaly` | So many datasets are missing that the command took none of them out. [Look at the source, and accept the change](nightly-refresh.md#accept-a-large-change) if they are really gone. Then run the command again. If the source is wrong, wait until it is repaired. |
+| `skipped` | Another program has the lock. Wait for it, and run the command again. |
+| `failed` | If the source doesn't answer (`withdrawal_source_unavailable`), go on, because the hourly check asks it again. Otherwise, [repair the cause](withdraw-a-dataset.md#if-it-cant-be-taken-out), and run the command again. |
+
+Then go back:
 
 ```sh
 as_refresh python3 -I -B scripts/depositarai.py k3s-refresh "$REFRESH_CONFIG" --rollback
@@ -254,31 +265,66 @@ refresh pauses again. Both commands can also print one of these:
 
 ### The disk with the images
 
-A release needs room for its images: with 12 GB more, the disk must still be less than 80% full. If
-it gets a little fuller than that, k3s deletes images that no Pod uses. You need those to go back,
-and would have to download them again. So first make room. Until then, don't release, don't go back,
-don't look at [what would change](release.md#see-what-would-change), and don't import images,
-because all of these fill the disk.
+A release needs room for its images: with 12 GB more, the disk must still be less than 80 % full.
+From 85 % on, Kubernetes itself deletes images that no Pod uses, until the disk is at 80 % again. You
+need those to go back, and would have to download them again. With less than 5 % free, it also ends
+Pods. So first make room. Until then, don't release, don't go back, don't look at [what would
+change](release.md#see-what-would-change), and don't import images, because all of these fill the
+disk.
 
 1. This prints how full the disk is, and how many bytes are missing. If the node has all images of
-    the version already, write `check` in place of `reserve`, which leaves out the 12 GB. If the
-    settings of your k3s name another folder for the images, write that one:
+    the version already, write `check` in place of `reserve`, which leaves out the 12 GB. If your
+    images are on another disk, write a folder on that one:
 
     ```sh
     K3S_IMAGE_STORE=/var/lib/rancher/k3s
     python3 -I -B scripts/operations/image-filesystem.py reserve "$K3S_IMAGE_STORE"
     ```
 
-2. `findmnt --target "$K3S_IMAGE_STORE"` shows which disk it is. Set `CHECK_ROOT` to a folder on it,
-   and go down one level at a time:
+2. This lists the images that you can delete: no Pod uses them, and neither the version that runs
+    nor the one before needs them. It leaves out images without a name. [Step 3 of Go
+    back](release.md#go-back) shows the revisions of these two versions. If there is no version
+    before, write the same number twice:
+
+    ```bash
+    RUNNING=    # the Helm revision of the version that runs
+    BEFORE=     # the one of the version before
+    needed=$(mktemp) &&
+      helm get manifest "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" \
+        --revision "${RUNNING:?}" >"$needed" &&
+      helm get manifest "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" \
+        --revision "${BEFORE:?}" >>"$needed" &&
+      kubectl get pods,deployments,statefulsets,daemonsets,jobs,cronjobs \
+        --all-namespaces --output json >>"$needed" &&
+      sudo k3s crictl images --output json | jq -r --rawfile needed "$needed" '
+        .images[] | select(.pinned | not)
+        | ([.repoDigests[]? | split("@")[1]] +
+           [.repoTags[]? | ltrimstr("docker.io/") | ltrimstr("library/")]) as $names
+        | select($names != [])
+        | select(any(.id, $names[]; . as $name | $needed | contains($name)) | not)
+        | "\(.id)  \(.size | tonumber / 1e6 | floor) MB  \(.repoTags[0] // .repoDigests[0])"'
+    ```
+
+3. Delete them one at a time. `id` is the first word of the line, with `sha256:`. **Never delete
+    files below `/var/lib/rancher` yourself,** or k3s doesn't find its images any more:
+
+    ```sh
+    sudo k3s crictl --timeout 5m rmi "${id:?}"
+    ```
+
+    Images share parts, so the disk gets less room than the list says. After the first image, look at
+    the site before you go on.
+
+4. If this isn't enough, `findmnt --target "$K3S_IMAGE_STORE"` shows which disk it is. Set
+   `CHECK_ROOT` to a folder on it, and go down one level at a time:
 
     ```sh
     sudo du -x -h -d 1 -- "$CHECK_ROOT"
     ```
 
-3. Look for old caches of builds and tests, logs, models, and the catalogs of earlier nights. Delete
-   only what can be made again. Keep the images and the models of the version that runs and of the one
-   before. [Some of the catalogs are still in use](nightly-refresh.md#make-room-on-the-disk).
+    Look for old caches of builds and tests, logs, models, and the catalogs of earlier nights. Delete
+    only what can be made again. Keep the models of the version that runs and of the one before.
+    [Some of the catalogs are still in use](nightly-refresh.md#make-room-on-the-disk).
 
 ### The data of the site
 
@@ -333,6 +379,9 @@ Copy `refresh.json` after every night and after every refresh command you run by
 Even a failed switch can leave a new mark when the site goes back to the same catalog.
 Keep `refresh-settings.json` with the copy, and the [list of
 withdrawals](withdraw-a-dataset.md#prepare-the-list).
+
+If a copy stops with `No space left on device`, it isn't complete. Keep the older one, make room where
+the copies are, and copy again. The list and the record are small, so save them first.
 
 ## The index is gone or damaged
 

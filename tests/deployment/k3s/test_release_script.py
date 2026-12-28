@@ -68,13 +68,14 @@ def run(tmp_path):
     def release(
         *arguments,
         root=refresh,
+        labels=("shadow", "site"),
         last=(),
         locks=(),
         file="private.yaml",
         **changes,
     ):
         log.write_text("")
-        options = ("shadow", "site", root, "-f", file, *last)
+        options = (*labels, root, "-f", file, *last)
         result = subprocess.run(
             ["bash", str(SCRIPT), *arguments, *options],
             env=environment | changes,
@@ -324,7 +325,12 @@ def test_cached_images_need_no_reserve(run):
 def test_the_pod_only_downloads_the_published_images(run, tmp_path):
     result, commands = run("--pull-only")
     assert result.returncode == 0, result.stderr
-    assert "kubectl wait" in commands[-2]
+    assert commands[-2] == (
+        "kubectl wait pod/image-pull --namespace site --timeout=30m "
+        "--for=jsonpath={.status.phase}=Succeeded"
+    )
+    for deletion in (commands[-1], commands[-5]):
+        assert "--ignore-not-found --request-timeout=60s" in deletion
     assert "kubectl delete pod/image-pull" in commands[-1]
     assert not any("release.run" in line for line in commands)
     assert any(
@@ -353,6 +359,42 @@ def test_a_site_without_refresh_needs_no_slot(run):
         assert "--check-refresh-units" not in line
         assert "--active-refresh-slot" not in line
         assert "refresh.slot=" not in line
+
+
+def test_an_incomplete_request_cannot_start_a_release(run):
+    for labels in (("", "site"), ("shadow", "")):
+        result, commands = run(labels=labels)
+        assert result.returncode != 0
+        assert "git status" not in "\n".join(commands)
+
+
+@pytest.mark.parametrize(
+    "error", ["configuration not found", "cannot read release: not found"]
+)
+def test_only_the_missing_release_error_allows_a_first_install(run, error):
+    result, commands = run(root="", NO_VALUES=error)
+    assert result.returncode != 0
+    assert not any("kubectl create" in line for line in commands)
+
+
+def test_the_release_handles_spaces_in_its_work_folder(run, tmp_path):
+    scratch = tmp_path / "working files"
+    scratch.mkdir()
+    refresh = tmp_path / "refresh folder"
+    refresh.mkdir()
+    file = tmp_path / "more values.yaml"
+    result, commands = run(
+        TMPDIR=str(scratch),
+        root=refresh,
+        file=file,
+        EXPECTED_FILE=str(file),
+        EXPECTED_ROOT=str(refresh),
+        KUBECONFIG="private settings",
+        K3S_IMAGE_STORE="image store",
+    )
+    assert result.returncode == 0, result.stderr
+    assert any(line.startswith(RELEASE) for line in commands)
+    assert not list(scratch.iterdir())
 
 
 def test_a_site_pulls_only_the_images_of_its_parts(run, tmp_path):
@@ -398,6 +440,10 @@ def test_a_host_with_a_refresh_timer_needs_the_refresh_root(run, tmp_path):
         ({"REFRESH_RUNS": "1"}, "--check-refresh-units"),
         ({"PENDING": "1"}, "--active-refresh-slot"),
         ({"NO_POLICY": "1"}, "release.settings site"),
+        ({"BAD_REVISION": "1"}, "git rev-parse HEAD"),
+        ({"BAD_ARCHIVE": "1"}, "git archive"),
+        ({"NO_SLOT": "1"}, "--active-refresh-slot"),
+        ({"NO_NODES": "1"}, "kubectl delete pod/image-pull"),
         ({"VALUE_REFUSED": "1"}, "helm template"),
         ({"NO_SPACE": "1"}, "kubectl delete pod/image-pull"),
         ({"FULL_AT": "1"}, "kubectl delete pod/image-pull"),
@@ -415,6 +461,19 @@ def test_a_failed_check_stops_before_the_release(run, failure, last):
     )
     if "VALUE_REFUSED" in failure:
         assert "entry.origin must be" in result.stderr
+    if "PULL_FAILS" in failure:
+        assert any(
+            "kubectl describe pod/image-pull" in row for row in commands
+        )
+    for key, step in (
+        ("LOCAL_CHANGES", "checkout"),
+        ("NOT_PUBLISHED", "images"),
+        ("NO_NODES", "pull"),
+        ("EXPIRED", "certificates"),
+        ("FULL_AT", "upgrade" if failure.get("FULL_AT") == "2" else "pull"),
+    ):
+        if key in failure:
+            assert f"step=release.{step} " in result.stderr.splitlines()[-1]
     if commands[-1] == "git rev-parse HEAD":
         commands.pop()  # The last read supplies the support line.
     assert last in commands[-1]

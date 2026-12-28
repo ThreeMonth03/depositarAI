@@ -54,7 +54,8 @@ jobs:
         username: ${{ github.actor }}
         password: ${{ github.token }}
       # The runner owns the mounted workspace and action file commands.
-      options: --user 0
+      # As in make ci-dev, ended programs are collected.
+      options: --user 0 --init
       # Keep the temporary files of tests off the overlay root.
       volumes:
         - /tmp
@@ -166,7 +167,7 @@ jobs:
       - *packages
       - name: Run the tests with networking disabled
         id: k3s-offline
-        shell: python3 -B -m scripts.ci.runner.offline bash scripts/ci/runner/run-as-ci-user.sh python-coverage {0}
+        shell: bash scripts/ci/runner/run-as-ci-user.sh python-coverage {0}
         env:
           CI_COVERAGE: ${{ github.event_name == 'pull_request' }}
         run: bash scripts/ci/ci.sh k3s-offline
@@ -193,7 +194,7 @@ jobs:
       - *packages
       - name: Test the chart and the alert rules with networking disabled
         id: observability-offline
-        shell: python3 -B -m scripts.ci.runner.offline bash scripts/ci/runner/run-as-ci-user.sh {0}
+        shell: bash scripts/ci/runner/run-as-ci-user.sh {0}
         run: bash scripts/ci/ci.sh observability-offline
       # Loki and Alloy listen on the loopback address.
       - name: Test the producer pipeline and the alert queries
@@ -221,13 +222,16 @@ jobs:
         run: |
           bash scripts/ci/install/packages.sh "$RUNNER_TEMP/packages" checks
           bash scripts/ci/install/install-tool.sh helm "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: Download the country database
+        run: |
           source scripts/ci/install/install-common.sh
           download_verified "$country_db_url" "$country_db_sha256" "$RUNNER_TEMP/country.mmdb"
-          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+          # A check on another machine takes the file of the CI image.
+          echo "OBSERVABILITY_FIXTURE_MMDB=$RUNNER_TEMP/country.mmdb" >> "$GITHUB_ENV"
       - name: Start the monitoring images with the rendered chart
         env:
           CI_ENV: ${{ runner.temp }}/packages
-          OBSERVABILITY_FIXTURE_MMDB: ${{ runner.temp }}/country.mmdb
         run: bash scripts/ci/ci.sh observability-startup
 
   core-api:

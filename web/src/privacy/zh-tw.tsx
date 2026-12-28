@@ -564,8 +564,10 @@ const activeSearch = ({ features }: Facts) => ({
       <Details label="伺服器的存放方式">
         <p>
           伺服器也會暫存搜尋的編號
-          {features.sharing && "，以及你是否同意提供紀錄"}
-          。只有你自己的瀏覽器可以取用你的搜尋。
+          {features.sharing && "，以及你是否同意提供紀錄"}。
+          {features.public_entry &&
+            "另有訪客代碼和網路代碼，用來限制同時進行的搜尋數量。"}
+          只有你自己的瀏覽器可以取用你的搜尋。
         </p>
         <p>
           {features.sharing

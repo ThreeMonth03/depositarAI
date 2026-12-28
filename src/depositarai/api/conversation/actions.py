@@ -56,6 +56,7 @@ class LiteralTopic(MessagePiece[TurnRequest, TurnRequest]):
     Output: ClassVar[dict[str, type]] = {"committed": PlannedSearch}
 
     async def run(self, turn: TurnContext[TurnRequest], value: TurnRequest):
+        turn.use_message(value)
         state = SearchState(topic=value.query)
         if value.map_area:
             state = state.with_place(value.map_area, source="map")

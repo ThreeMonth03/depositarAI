@@ -61,6 +61,9 @@ class TurnContext(Generic[_Request]):
     shown_ids: Sequence[str] = ()
     crowded: bool = False
     scope_started: bool = False
+    # A step of a site can keep something here for a later one. Nothing else
+    # reads it, and it ends with the message.
+    step_data: dict[str, Any] = field(default_factory=dict)
     # Who judged the message and how, for the event log.
     verdicts: dict[str, str] = field(default_factory=dict)
     let_through: bool | None = None
@@ -96,11 +99,14 @@ class TurnContext(Generic[_Request]):
 
     @property
     def request(self) -> _Request:
-        """Return the incoming request until ReadMessage adopts its input."""
+        """Return the incoming request until use_message replaces it."""
         return self._request
 
     def use_message(self: "TurnContext[TurnRequest]", request: TurnRequest):
-        """Use the message that reached ReadMessage from here on."""
+        """Let all later steps see the message that a step has changed.
+
+        ReadMessage and LiteralTopic do this with the one that they get.
+        """
         # A rewrite changes the message, never the language of the page.
         if request.locale != self.locale:
             request = request.model_copy(update={"locale": self.locale})

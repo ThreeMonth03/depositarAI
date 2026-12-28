@@ -104,11 +104,11 @@ repair](recovery.md#when-you-are-done), and only then take the page off.
 
 ### depositar-k3s-refresh
 
-**What it means.** The nightly refresh didn't do its work, or it waits for you. The site still shows
-the catalog of the last good night.
+**What it means.** The nightly refresh didn't do its work, or it waits for you. The searches
+normally use the catalog from before. [`site`](../operations.md) shows its date.
 
-**Is it urgent?** Today, also if the searches work. The next refresh starts at 19:30 UTC, which is
-3:30 in Taiwan. Before that, [see whether a slot is still
+**Is it urgent?** Today, also if the searches work. Before the next refresh starts,
+[see whether a slot is still
 `pending`](recovery.md#finish-an-interrupted-refresh). With one, no refresh and no release starts,
 and the hourly check can only take datasets out if both slots use the same list. You can still take
 out a dataset by hand, as long as the command can tell which slot serves the searches.
@@ -122,10 +122,10 @@ shows how to read the log.
 | `code` | What to do |
 | --- | --- |
 | `refresh_space` | The disk has no room for a new catalog. `next_step` in the result says how much is missing. [Make room](nightly-refresh.md#make-room-on-the-disk) before the next night. |
-| `refresh_failed` | The last run failed, or it waits for you. The table that you have just read has the reasons. |
+| `refresh_failed` | The last run failed, or it waits for you. [These tables](nightly-refresh.md#see-whether-it-worked) have the reasons. |
 | `refresh_catalog_file_failed` | The refresh couldn't write the [file for downloads](nightly-refresh.md#offer-the-catalog-as-a-file). It tries again every hour. If it goes on, look at the space on the disk. [`site`](../operations.md) says since when. |
 | `files_reader_failed`, `files_reader_not_started`, `files_source_refused`, `files_step_failed` | The reading of files has stopped early for three nights. The word after `files_` is the [reason of the last night](nightly-refresh.md#files-of-new-datasets). [`site`](../operations.md) says since when. |
-| `refresh_overdue` | No run has ended for 26 hours. This is normal if you turned the timer off last night, and also [after a way back](#dataset-visibility-check-stale) to an older version. Otherwise, look at the timer with `as_refresh systemctl --user list-timers --all`. If its next run isn't at 19:30 UTC, [install it again](release.md#finish). If `install` made your site, start `install` again instead. |
+| `refresh_overdue` | No run has ended for 26 hours. If `site` shows `interrupted`, the last one was cut off, so [see whether a slot is `pending`](recovery.md#finish-an-interrupted-refresh). An overdue run is normal if you turned the timer off last night, and also [after a way back](#dataset-visibility-check-stale) to an older version. Otherwise, look at the timer with `as_refresh systemctl --user list-timers --all`. If its next run isn't at 19:30 UTC, [install it again](release.md#finish). If `install` made your site, start `install` again instead. |
 | `refresh_stale` | No run has worked for 50 hours. Read `reason` of each night. |
 | `refresh_unavailable` | The file with the result is missing or damaged. If the log says `k3s_refresh_status_write_failed`, the refresh couldn't write it. See that [its folder](nightly-refresh.md#the-folder-for-the-result) belongs to the account of the refresh. |
 
@@ -177,7 +177,7 @@ you get a recovery message and then a new alarm for the fault.
 | `disk_<folder>_blocks`, `disk_<folder>_inodes` | Free space or remove unneeded files on that disk. |
 | `disk_images_blocks_warning`, `disk_images_inodes_warning` | Make room before the next import. |
 | `disk_<folder>_readonly` | Check the disk and its mount. |
-| `disk_<folder>_timeout`, `disk_<folder>_unavailable` | Check the mount and the timer's access. |
+| `disk_<folder>_timeout`, `disk_<folder>_unavailable` | See whether the folder exists and its disk is mounted. The account of the timer must be able to enter the folders of the site and `status`. It doesn't need this for `k3s` and `images`. But if another disk is mounted inside their folders, only root can measure it. Then watch that disk yourself. |
 
 **If the disk holds images,** pause imports and releases until you [make room](recovery.md#the-disk-with-the-images).
 For `inodes`, use `df -i` on the folder and look for many small files.
@@ -313,7 +313,7 @@ night, two such answers can be enough.
 look also at those of the models. If one isn't ready, go on as
 [above](#search-workload-has-unready-or-missing-pods).
 
-**If that doesn't help,** take the `X-Request-ID` of a failed search, and [follow
+**If that doesn't help,** take the reference that a failed search shows, and [follow
 it](#follow-one-request) to the part that failed.
 
 ### Many searches show only plain results
@@ -562,12 +562,14 @@ For planned work, use the maintenance page instead. It can say when you expect t
 
 ## Follow one request
 
-Use the 12 characters of the reference shown with an HTTP error. For a refusal or an empty
-list, copy the full `X-Request-ID` from the response headers of `POST /api/turn` under **Network**
-in the browser's developer tools.
+An error and a refusal show a reference, such as `(Reference 5f0c9a4be1d2)`. These are the first 12
+characters of the ID of the request. Under an empty list, **Is a dataset missing here?** writes it
+into the mail. It leads to the question only while [the records are
+kept](visitor-data.md#what-is-kept-and-for-how-long). If you have only the words of the question and
+the time, [find the question](visitor-data.md#find-it) and take its `request_id`.
 
 On the host, check the cluster and namespace with [site](../operations.md). Set `request_id` to
-the reference or full ID and `from_utc` to a time before the request, such as
+the reference or the full ID and `from_utc` to a time before the request, such as
 `2026-12-21T08:00:00Z`. Then run:
 
 ```bash
@@ -581,11 +583,13 @@ parts on stderr and exits with 1 for incomplete logs. A private site can lack th
 and the listener. Check the skipped parts before drawing a conclusion.
 
 Read `job`, `event`, `status` and `duration_ms` together. Lines follow the order of the log reads.
+A value that could contain words of a visitor shows as `hidden, see the log`.
 If a line has an `upstream_request_id`, repeat the command with that ID. [Messages and
 codes](messages.md#the-entry-answers-with-an-error) explains the errors.
 
 - `ambiguous` means that two requests begin with these 12 characters. Use the full 32.
-- `unknown` means that no JSON line matched. Nginx also writes text errors. Read its log too.
+- `unknown` means that no JSON line matched. The lines can be deleted already. Nginx also writes
+  text errors, so read its log too.
 - For a previous slot or a crashed container, pipe `kubectl logs pod/<name>` into the same
   command with just the ID. Use `--previous` for the last crash. Older files are in
   `/var/log/pods` on the host. Pipe one file at a time into `request`. It joins split entries.
@@ -611,8 +615,8 @@ python3 scripts/depositarai.py request "$request_id" \
 | `model_calls.planner.service_ms` | The answer model worked on it. If `attempts` is 2, it had to [plan twice](../reference/logs.md#one-plan-or-two). |
 | The other numbers in `timing_ms` | They are the [steps of a search](../reference/limits.md#where-the-time-goes). |
 
-The AI summary comes with a request of its own, `POST /api/overview`. For this one, the logs have
-only `duration_ms`.
+The AI summary comes with a request of its own, `POST /api/overview`. Its line `overview` has the
+[`outcome`](../reference/logs.md#other-lines) and `duration_ms`, but not the time of each step.
 
 <a id="set-it-up"></a>
 <a id="send-a-test-alarm"></a>

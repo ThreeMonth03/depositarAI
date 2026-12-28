@@ -14,7 +14,7 @@ class Review(MessagePiece[MessageReading, TurnRequest]):
     Output: ClassVar = {"reviewed": MessageReading}
 
     async def run(self, turn: TurnContext[TurnRequest], value: MessageReading):
-        turn.backend.reviewed = value
+        turn.step_data["reviewed"] = value
         return "reviewed", value
 
 
@@ -23,6 +23,6 @@ class Decide(MessagePiece[MessageReading, TurnRequest]):
     Output: ClassVar = {"judged": Judged}
 
     async def run(self, turn: TurnContext[TurnRequest], value: MessageReading):
-        assert value is turn.backend.reviewed
+        assert value is turn.step_data["reviewed"]
         turn.verdicts["second_opinion"] = "data"
         return "judged", Judged(value, KINDS)

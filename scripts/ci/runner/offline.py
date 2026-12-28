@@ -1,4 +1,4 @@
-"""Run an offline fixture step without granting namespace capabilities."""
+"""Run a check without a network. It needs no rights over namespaces."""
 
 import ctypes
 import errno

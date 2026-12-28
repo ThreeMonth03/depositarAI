@@ -129,7 +129,9 @@ or which years they cover.
    to ten more results.
 
 If you see **Is a dataset missing here?** after an empty or weak list, the link
-opens a draft email with just the catalog version. Add your own example before sending.
+opens a draft email with the catalog version and the reference of your search. Your question isn't in
+it, so add what you were looking for before sending. While the site keeps its records, the reference
+lets the operator find your question. If you don't want that, delete the line.
 
 The site searches descriptions, not values. It can find out who measures the temperature of a
 river, but not how warm it was yesterday. After such a question, **Where to look** can name up to

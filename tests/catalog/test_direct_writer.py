@@ -16,7 +16,7 @@ from unittest.mock import Mock, patch
 from depositarai import private_io
 from depositarai.api.retrieval.index import IndexClient, load_binding
 from depositarai.api.shared.setup_errors import SetupError
-from depositarai.catalog import embedding, spatial
+from depositarai.catalog import embedding, policy, spatial
 from depositarai.catalog.index_name import catalog_index, valid_catalog_index
 from depositarai.conditions import index_fields as filters
 from depositarai.operations.catalog import (
@@ -868,6 +868,12 @@ class ContractTests(unittest.TestCase):
             ):
                 client.embed(["fixture"])
             request.assert_called_once()
+
+
+def test_one_search_can_return_the_whole_catalog():
+    with patch.object(policy, "MAX_DOCUMENTS", 10001):
+        index = schema.index_definition()["settings"]["index"]
+    assert index["max_result_window"] == 10001
 
 
 def test_both_title_analyzers_close_only_the_twd_gap():

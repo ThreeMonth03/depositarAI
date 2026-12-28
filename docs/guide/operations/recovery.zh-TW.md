@@ -10,6 +10,7 @@
 | 每晚更新因為 `refresh.json` 遺失或過舊而停止 | [更新紀錄遺失或過舊](#the-record-is-lost-or-old) |
 | 每晚更新成功，但新的資料集目錄有誤 | [停用有誤的資料集目錄](#leave-a-wrong-catalog) |
 | 磁碟已滿，或 Redis 無法啟動 | [儲存空間不足](#full-storage) |
+| 顯示卡故障 | [更換之前先改用其他模型](models.md#a-graphics-card-fails-or-is-replaced)（英文） |
 | 索引損壞 | [重新建立索引](#the-index-is-gone-or-damaged) |
 | 磁碟損壞或遺失 | 先查看[無法復原的內容](#what-cant-come-back)，再[從零重建](#rebuild-from-empty-storage) |
 | 憑證已經到期 | [更換憑證](certificates.md#renew-a-certificate)（英文） |
@@ -88,10 +89,10 @@ serving_api() {
 }
 SAVED_API=$(mktemp) &&
   (set -o pipefail; serving_api | tee "$SAVED_API") &&
-  test -s "$SAVED_API" || { unset SAVED_API; false; }
+  test -s "$SAVED_API" || { rm -f -- "$SAVED_API"; unset SAVED_API; false; }
 ```
 
-這個指令會顯示 Service 的 ID、完整的 selector，以及已就緒的 Pod 的標籤。如果沒有這樣的 Pod，或不只一個（例如正在發布新版本），指令會失敗，也不會儲存內容。修復之後，在同一個 shell 中比較：
+這個指令會顯示 Service 的 ID、完整的 selector，以及已就緒的 Pod 的標籤。**如果沒有任何 API 就緒，或不只一個，指令會失敗，也不會儲存內容。** 這時請改為記下 slot 的名稱，再開始修復。修復之後，slot 必須相同，而且第一段指令應只顯示一個狀態為 `true` 的 API。如果已經儲存，請在同一個 shell 中比較：
 
 ```bash
 test -s "${SAVED_API:-}" &&
@@ -131,13 +132,23 @@ sudo jq '{active: .active.slot, previous: .previous.slot, retiring: .retiring.sl
 
 如果 `retiring` 列出一個 slot，下次更新會完成移除作業。你已經無法換回這份資料集目錄。
 
-如果 `pending` 不是 `null`，請完成[修復之前的步驟](#before-you-repair-something)，但不要持有每晚更新的鎖，因為下一個指令會自行取得。`REFRESH_CONFIG` 是[每晚更新的設定檔](nightly-refresh.md#check-it-without-running-it)。請先檢查移除清單：
+如果 `pending` 不是 `null`，請完成[修復之前的步驟](#before-you-repair-something)，但不要持有每晚更新的鎖，因為下一個指令會自行取得。`REFRESH_CONFIG` 是[每晚更新的設定檔](nightly-refresh.md#check-it-without-running-it)。舊的資料集目錄可能還有已經不公開的資料集，因此請先移除這些資料集：
 
 ```sh
 as_refresh python3 -I -B scripts/depositarai.py withdrawals "$REFRESH_CONFIG" check
 ```
 
-如果兩個 API 掛載的清單不同，檢查和切回原本的資料集目錄都會失敗。請保留維護頁，修正掛載設定，讓兩個 API 使用同一個 `inputs.withdrawals` ConfigMap。再次檢查後再切回去：
+這個指令最多需要 20 分鐘。請查看結果中的 `status` 和 `reason`，再決定如何繼續：
+
+| 結果 | 處理方式 |
+| --- | --- |
+| `incomplete` 和 `slot_pending` | 可以繼續。這是此時的正常結果，每個資料集都已向來源確認。 |
+| `incomplete` 和 `datasets_left` | 時間不夠確認所有資料集。請再執行一次。 |
+| `anomaly` | 一次有太多資料集消失，因此指令沒有移除其中任何一個。請先查看來源，如果這些資料集確實已經移除，就[接受這次變更](nightly-refresh.md#accept-a-large-change)（英文），再執行一次。如果是來源出錯，請等到來源修復。 |
+| `skipped` | 另一個程式正在使用同一個鎖。請等它結束，再執行一次。 |
+| `failed` | 如果來源沒有回應（`withdrawal_source_unavailable`），可以繼續，因為每小時的檢查會再詢問來源。其他情形請先[排除原因](withdraw-a-dataset.md#if-it-cant-be-taken-out)（英文），再執行一次。 |
+
+接著切換回舊的資料集目錄：
 
 ```sh
 as_refresh python3 -I -B scripts/depositarai.py k3s-refresh "$REFRESH_CONFIG" --rollback
@@ -207,22 +218,51 @@ as_refresh python3 -I -B scripts/depositarai.py k3s-refresh "$REFRESH_CONFIG" --
 
 ### 存放映像的磁碟
 
-發行新版需要空間存放映像：再加入 12 GB 之後，磁碟的使用量仍須低於 80%。只要再增加一些，k3s 就會開始刪除沒有 Pod 使用的映像。退回舊版時需要這些映像，屆時就必須重新下載。因此請先清出空間。在那之前，不要發行、退回舊版、[查看變更的內容](release.md#see-what-would-change)或匯入映像，因為這些工作都會占用這個磁碟。
+發行新版需要空間存放映像：再加入 12 GB 之後，磁碟的使用量仍須低於 80%。使用量達到 85% 時，Kubernetes 會自行刪除沒有 Pod 使用的映像，直到降回 80%。退回舊版時需要這些映像，屆時就必須重新下載。可用空間低於 5% 時，Kubernetes 還會停止 Pod。因此請先清出空間。在那之前，不要發行、退回舊版、[查看變更的內容](release.md#see-what-would-change)或匯入映像，因為這些工作都會占用這個磁碟。
 
-1. 這個指令顯示磁碟的使用量，以及還差多少位元組。如果主機上已有該版本的所有映像，請將 `reserve` 改為 `check`，就不會計入這 12 GB。`K3S_IMAGE_STORE` 是存放映像的資料夾，如果 k3s 的設定指定了其他資料夾，請改為該資料夾：
+1. 這個指令顯示磁碟的使用量，以及還差多少位元組。如果主機上已有該版本的所有映像，請將 `reserve` 改為 `check`，就不會計入這 12 GB。如果映像存放在另一個磁碟，請將 `K3S_IMAGE_STORE` 改為該磁碟上的資料夾：
 
     ```sh
     K3S_IMAGE_STORE=/var/lib/rancher/k3s
     python3 -I -B scripts/operations/image-filesystem.py reserve "$K3S_IMAGE_STORE"
     ```
 
-2. 用 `findmnt --target "$K3S_IMAGE_STORE"` 查詢它位於哪一個磁碟。接著將 `CHECK_ROOT` 設為該磁碟上的資料夾，逐層查看：
+2. 這個指令列出可以刪除的映像，也就是沒有 Pod 使用，目前版本和前一個版本也都不需要的映像。沒有名稱的映像不會列出。這兩個版本的 revision 可以依照[退回舊版的第 3 步](release.md#go-back)（英文）查詢。如果沒有前一個版本，請填入相同的數字：
+
+    ```bash
+    RUNNING=    # 目前版本的 Helm revision
+    BEFORE=     # 前一個版本的 Helm revision
+    needed=$(mktemp) &&
+      helm get manifest "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" \
+        --revision "${RUNNING:?}" >"$needed" &&
+      helm get manifest "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" \
+        --revision "${BEFORE:?}" >>"$needed" &&
+      kubectl get pods,deployments,statefulsets,daemonsets,jobs,cronjobs \
+        --all-namespaces --output json >>"$needed" &&
+      sudo k3s crictl images --output json | jq -r --rawfile needed "$needed" '
+        .images[] | select(.pinned | not)
+        | ([.repoDigests[]? | split("@")[1]] +
+           [.repoTags[]? | ltrimstr("docker.io/") | ltrimstr("library/")]) as $names
+        | select($names != [])
+        | select(any(.id, $names[]; . as $name | $needed | contains($name)) | not)
+        | "\(.id)  \(.size | tonumber / 1e6 | floor) MB  \(.repoTags[0] // .repoDigests[0])"'
+    ```
+
+3. 逐一刪除這些映像，`id` 是每一行開頭的代碼，包含 `sha256:`。**絕對不要自行刪除 `/var/lib/rancher` 之下的檔案，** 否則 k3s 會找不到它的映像：
+
+    ```sh
+    sudo k3s crictl --timeout 5m rmi "${id:?}"
+    ```
+
+    各個映像共用部分檔案，因此實際騰出的空間會比清單上的小。刪除第一個映像之後，請先確認網站正常，再繼續刪除。
+
+4. 如果空間仍然不足，請用 `findmnt --target "$K3S_IMAGE_STORE"` 查詢映像位於哪一個磁碟。接著將 `CHECK_ROOT` 設為該磁碟上的資料夾，逐層查看：
 
     ```sh
     sudo du -x -h -d 1 -- "$CHECK_ROOT"
     ```
 
-3. 尋找建置和測試留下的快取、紀錄檔、模型，以及先前每晚更新留下的資料集目錄。只能刪除可以重新產生的內容，並且必須保留目前版本和前一個版本的映像與模型。刪除資料集目錄之前，須確認[哪些仍在使用](nightly-refresh.md#make-room-on-the-disk)。
+    尋找建置和測試留下的快取、紀錄檔、模型，以及先前每晚更新留下的資料集目錄。只能刪除可以重新產生的內容，並且必須保留目前版本和前一個版本的模型。刪除資料集目錄之前，須確認[哪些仍在使用](nightly-refresh.md#make-room-on-the-disk)。
 
 <a id="the-data-of-the-site"></a>
 
@@ -275,6 +315,8 @@ df -h "$data_path"
 
 每晚更新結束後，以及你每次手動執行更新指令後，都請備份 `refresh.json`。即使切換失敗，網站換回原本的資料集目錄時，仍可能留下新的切換記號。`refresh-settings.json` 和[移除清單](withdraw-a-dataset.md#prepare-the-list)（英文）也請一併備份。
 
+如果複製時出現 `No space left on device`，這份備份就不完整。請保留上一份備份，在存放備份的位置清出空間，再重新複製。清單和 `refresh.json` 都很小，請優先備份。
+
 <a id="the-index-is-gone-or-damaged"></a>
 
 ## 索引遺失或損壞
@@ -313,4 +355,4 @@ df -h "$data_path"
 7. 磁碟區已經更換，因此須確認[過期的資料仍會刪除](visitor-data.md#set-up-the-deletion)。
 8. 關閉維護頁，並立即搜尋一次。如果沒有結果，就重新顯示維護頁。
 
-<!-- English: 4d11c272b2b4 -->
+<!-- English: 4203ce5ebaf4 -->

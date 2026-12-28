@@ -69,6 +69,8 @@ type TurnResponse = {
   reply: unknown;
   summaryOnRequest: boolean;
   requestId?: string;
+  /** Leads to the log of the search. A lookup of its reply has another ID. */
+  turnId?: string;
 };
 type UncommittedTurn = {
   uncommitted: "failed" | "not_admitted" | "unknown";
@@ -618,7 +620,7 @@ export async function sendTurn(
   let protectedAttempt = mayResend;
   const send = async (protect: boolean) => {
     beforePost?.(turnLookup(submission, protect));
-    return readTurn(
+    const turn = await readTurn(
       await fetchApi(
         "/api/turn",
         body,
@@ -632,6 +634,7 @@ export async function sendTurn(
         signal,
       ),
     );
+    return { ...turn, turnId: turn.requestId };
   };
   const sendLegacy = () => {
     protectedAttempt = false;

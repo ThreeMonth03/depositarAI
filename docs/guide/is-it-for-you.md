@@ -7,6 +7,10 @@ depositar AI is worth a closer look.
 isn't ready for your visitors yet. The only catalog that depositar AI searches every day is
 depositar. Our site for it is a private test on a machine with four graphics cards.
 
+One person maintains the project, with the help of AI agents. You can ask questions on GitHub, but
+nobody can promise you an answer by a certain day, or a repair. Plan with somebody of your own who
+looks after your site.
+
 ## What your visitors get
 
 A usual search box finds the words that a visitor types. depositar AI also finds datasets
@@ -43,9 +47,9 @@ Both sizes are for one Linux machine (x86-64) with k3s, a small version of Kuber
 | Disk | 60 GB | About 70 GB: 22 for the models, 12 for the programs, and 35 for the search index and the sessions. Earlier versions of the catalog need some more, which we haven't measured. |
 
 We test the smaller size every week with invented datasets. Sizes in between may work, but we haven't
-tried them. However many people ask, a site answers one question at a time, and three more wait. When
-all places are taken, the page asks again by itself. A site with a separate subject model can answer a
-first question with a [plain search](architecture.md#from-a-question-to-a-list).
+tried them. A site answers one question at a time unless you allow more, and three more can wait.
+When all places are taken, the page tries again by itself. A site with a separate subject model can
+answer a first question with a [plain search](architecture.md#from-a-question-to-a-list).
 
 [Install the site](operations/install.md) takes about an hour of your time. After that, the machine
 computes for some hours. You don't need to know Kubernetes. For a site that is open to visitors, you

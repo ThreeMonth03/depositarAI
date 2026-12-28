@@ -37,8 +37,9 @@ test("a lifted limit names what can still appear in both languages", () => {
 });
 
 const copy = {
-  off_topic: "Tell us what public dataset you’re looking for.",
-  unsafe: "I can’t process that request.",
+  off_topic:
+    "We didn’t search, because this didn’t look like a question about data.",
+  unsafe: "We didn’t search, because the site can’t help with this request.",
   distress: "It sounds like things are very hard right now.",
   missing_topic: "What kind of dataset are you looking for?",
   conditions_omitted: "Not applied: CSV",
@@ -339,7 +340,7 @@ test("a recovered refusal follows the UI locale", async ({ page }) => {
     .getByRole("button", { name: "Switch to Chinese, 中文", exact: true })
     .click();
   await expect(
-    page.getByText("請描述你想找的公開資料集。", { exact: true }),
+    page.getByText("這次沒有搜尋，因為這看起來不像在找資料"),
   ).toBeVisible();
 });
 

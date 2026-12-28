@@ -2,17 +2,16 @@
 
 本頁說明維運網站時經常進行的工作：確認網站狀態、確認每晚更新是否成功、發行新版、退回舊版，以及處理告警。較少進行的工作另有專頁，例如[修復](operations/recovery.zh-TW.md)、[安裝](operations/install.md)和[憑證](operations/certificates.md)。網站保存哪些訪客資料，以及如何刪除，詳見[訪客資料](operations/visitor-data.md)。除了修復，這些頁面目前只有英文版。
 
-**如果你還不熟悉這個網站，請先執行以下指令。** 它不會變更任何內容：
+**如果你還不熟悉這個網站，請先在主機上切換到程式碼的資料夾，並執行以下指令。** 它不會變更任何內容。第一行讓 shell 找得到 Helm 和版本夠新的 Python：
 
 ```sh
+export PATH=~/depositarai-tools/tools/bin:/var/lib/depositarai-release/tools/bin:$PATH
 python3 scripts/depositarai.py site
 ```
 
 指令會列出網站目前的版本和資料集目錄、上次更新的結果、下次更新的時間、公開入口是否開放，以及其他指令需要的名稱。第一行會說明應閱讀手冊的哪些部分：以 `install` 安裝的網站，或以 `make release` 發行的網站。如果同一個叢集有兩個網站，請加上 `--namespace` 和 `--release`。所有時間都是 UTC。這個指令不會檢查[前置機器](operations/machine-in-front.md)（英文）。
 
-如果你的帳號可以讀取 k3s 的資料庫，`site` 也會列出它的大小。什麼時候需要注意這個數字，請見[磁碟空間告警](operations/alarms.zh-TW.md#depositar-disk)。
-
-如果每晚更新的設定顯示為 `unknown`，請在 `site` 之後加上設定檔的路徑。如果更新已暫停，請依照 `Reason` 查看[處理方式](operations/nightly-refresh.md#it-has-paused)（英文）。
+如果每晚更新的設定顯示為 `unknown`，請在 `site` 之後加上設定檔的路徑。如果更新已暫停，請依照 `Reason` 查看[處理方式](operations/nightly-refresh.md#it-has-paused)（英文）。最後幾行說明[網站的哪些部分可以使用](operations/messages.md#what-works-now)（英文）。
 
 ## 網站的組成
 
@@ -57,7 +56,7 @@ kubectl --namespace "$SITE_NAMESPACE" get pods
 
 ## 確認每晚更新是否成功
 
-每晚更新的時間見[自動執行的時間](#what-runs-when)。請查看 `/var/lib/depositarai-refresh-status/last-run.json` 中的 `status`，並以 `ended_at` 的結束時間確認這是昨晚的結果。`last_success_at` 是最近一次成功的時間。如果每晚更新拒絕開始，原因會寫在同一個資料夾的 `last-refusal.json`，而 `site` 會顯示兩者中較新的結果。`status` 有下列幾種：
+每晚更新的時間見[自動執行的時間](#what-runs-when)。請查看 `/var/lib/depositarai-refresh-status/last-run.json` 中的 `status`，並以 `ended_at` 的結束時間確認這是昨晚的結果。`last_success_at` 是最近一次成功的時間。如果每晚更新拒絕開始，原因會寫在同一個資料夾的 `last-refusal.json`。`site` 顯示最近一次執行的結果，只有拒絕的日期（UTC）比它晚時，才改為顯示拒絕的原因。`status` 有下列幾種：
 
 | 結果 | 意思 | 處理方式 |
 | --- | --- | --- |
@@ -116,19 +115,20 @@ sudo journalctl --since "3 days ago" _SYSTEMD_USER_UNIT=$unit + USER_UNIT=$unit
 維運頁面的指令使用相同的名稱。每次在主機上開啟新的 shell 時，請先設定這些名稱。第一段指令可以填好後存放在你們自己的維運筆記中，需要時直接貼上。大部分的值都可以從 `site` 的輸出取得：
 
 ```sh
+export PATH=/var/lib/depositarai-release/tools/bin:$PATH    # Helm 和 Python 的位置
 export KUBECONFIG=~/.kube/depositarai    # kubectl 和 helm 連線到叢集時使用的檔案
 export SITE_NAMESPACE=  # site 輸出中的 Namespace
 export HELM_RELEASE=    # Release
 export REFRESH_ROOT=    # 每晚更新的帳號之後的 Folder
 REFRESH_CONFIG=  # Refresh settings
-export SITE_LEASE=      # Site lease，所有維運人員都必須使用同一個絕對路徑
+export SITE_LEASE=/var/lib/depositarai-site.lock    # 站台鎖，所有維運人員都使用同一個檔案
 OBS_NAMESPACE=   # 監控所在的命名空間，查詢指令為 helm list --all-namespaces
 OBS_RELEASE=     # 監控的發行名稱，使用相同的指令查詢
 ```
 
 如果 `site` 的第一行寫著 `install`，請略過這兩段指令，改用[安裝頁的指令](operations/install.md#set-the-names)（英文），並閱讀[這類網站的差異](#on-a-site-from-install)。
 
-`SITE_LEASE` 可以是任何空白檔案，但所有維運人員都必須能讀取。不要使用以 `~` 開頭的路徑，因為每個帳號會因此使用不同的檔案，兩個人就可能同時取得站台鎖。`REFRESH_ROOT` 須自行輸入，不要從每晚更新的設定檔複製，否則 shell 會執行該檔案中的內容。
+如果你們的站台鎖是另一個檔案，請將 `SITE_LEASE` 改為該檔案。使用不同的檔案時，兩個人可能同時取得站台鎖。如果還沒有這個檔案，請執行 `sudo install -m 0644 /dev/null "$SITE_LEASE"` 建立。`REFRESH_ROOT` 須自行輸入，不要從每晚更新的設定檔複製，否則 shell 會執行該檔案中的內容。
 
 第二段指令不需要修改。`COMMIT` 是網站目前執行的版本。`as_refresh` 會以執行每晚更新的帳號，在這個版本的資料夾中執行指令：
 
@@ -144,7 +144,12 @@ as_refresh() {
 }
 ```
 
-在前置機器上，只需要設定 `EDGE_TLS_VM_DIR`，也就是執行中的 proxy 所使用的資料夾。
+<a id="on-the-machine-in-front"></a>在前置機器上，只需要設定 `EDGE_TLS_VM_DIR`，也就是執行中的 proxy 所使用的資料夾。網站檢查的設定檔中有這個路徑，請自行輸入：
+
+```sh
+grep ^EDGE_TLS_VM_DIR= ~/.config/depositarai/heartbeat-website.env
+EDGE_TLS_VM_DIR=    # 等號之後的路徑
+```
 
 `KUBECONFIG` 的檔案由 k3s 產生，只有 root 能讀取。首次使用和每次更新 k3s 後，請為你的帳號複製一份。如果你的家目錄位於網路儲存空間，請改用主機磁碟上的資料夾：
 
@@ -160,7 +165,7 @@ sudo install -m 600 -o "$(id -un)" /etc/rancher/k3s/k3s.yaml ~/.kube/depositarai
 以 [`install`](operations/install.md)（英文）安裝的網站，請使用[安裝頁的指令](operations/install.md#set-the-names)（英文）設定名稱。這類網站有三項差異：
 
 - **以 `install` 取代 `make release`。** 文件中寫 `make release` 的地方，請改為[執行 `install`](operations/install.md#start-the-installation)（英文）。執行期間不會開始每晚更新，因此不必先停用排程。
-- **沒有前置機器，就沒有維護頁。** 文件要求顯示維護頁時，請改為通知使用網站的人，並結束[連線到網站的指令](operations/install.md#open-a-way-to-the-site)（英文）。文件要求關閉維護頁時，再重新執行該指令。前置機器的檢查可以略過。站台鎖和其他步驟都不變。
+- **沒有前置機器，就沒有維護頁。** 文件要求顯示維護頁時，請改為通知使用網站的人，並在執行 `kubectl port-forward` [連線到網站](operations/install.md#open-a-way-to-the-site)（英文）的視窗按 Ctrl+C。全部結束之後，`pgrep -af port-forward` 不會顯示任何內容。文件要求關閉維護頁時，再重新執行該指令。前置機器的檢查可以略過。站台鎖和其他步驟都不變。
 - **每晚更新以你自己的帳號，在 `~/depositarAI` 中執行。** 這裡的程式碼必須與網站的版本相同，否則當晚不會執行每晚更新。因此[更新網站](operations/update-the-site.md#get-a-new-version)（英文）時，請在開始的當天完成。如果 `install` 中途停止，請再執行一次，否則當晚也不會執行。
 
 ## 發行新版
@@ -170,7 +175,7 @@ sudo install -m 600 -o "$(id -un)" /etc/rancher/k3s/k3s.yaml ~/.kube/depositarai
 發行約需十分鐘，期間訪客會看到維護頁。原因、完整步驟和各種結果的處理方式，詳見[發行與退回](operations/release.md#the-steps)（英文）。步驟摘要如下，其中的英文名稱都是該頁的小節：
 
 1. **準備。** 開啟 `tmux`，設定[指令中的名稱](#names-in-the-commands)，再依照 [Prepare](operations/release.md#prepare) 取得最新的 `main`。
-2. **確認變更的內容。** 這個步驟不會變更網站，只會列出將更換的映像和設定。如果出現預期之外的項目，就先停止並查明原因。如果包含模型的映像，請[先記下幾次搜尋的結果](operations/release.md#when-the-image-of-a-model-changes)：
+2. **確認變更的內容。** 這個步驟會下載映像，但不會變更網站。它會列出將更換的映像，以及將變更的設定名稱。如果出現預期之外的項目，就先停止並查明原因。如果包含模型的映像，請[先記下幾次搜尋的結果](operations/release.md#when-the-image-of-a-model-changes)：
 
     ```sh
     make release ARGS="--pull-only $SITE"
@@ -186,7 +191,7 @@ sudo install -m 600 -o "$(id -un)" /etc/rancher/k3s/k3s.yaml ~/.kube/depositarai
     接著在前置機器上執行下列指令，以顯示維護頁：
 
     ```sh
-    echo unknown >"$EDGE_TLS_VM_DIR/maintenance"
+    echo unknown >"${EDGE_TLS_VM_DIR:?}/maintenance"
     ```
 
     用瀏覽器開啟網站，確認出現維護頁後再繼續。
@@ -248,7 +253,7 @@ sudo install -m 600 -o "$(id -un)" /etc/rancher/k3s/k3s.yaml ~/.kube/depositarai
 | **當天處理** | [Log collection interrupted](operations/alarms.zh-TW.md#log-collection-interrupted) | 紀錄收集程式或兩個紀錄儲存服務之一，已有五分鐘沒有運作或找不到。 |
 | **當天處理** | [Grafana](operations/alarms.zh-TW.md#grafana) | 已有 15 分鐘沒有收到 Grafana 的回報。修復之前，Grafana 的告警都不會寄出，因此須自行查看網站是否正常。 |
 | **當天處理** | [Dataset visibility check stale](operations/alarms.zh-TW.md#dataset-visibility-check-stale) | 已有三小時沒有檢查哪些資料集不再公開。 |
-| **當天處理** | [`depositar-k3s-refresh`](operations/alarms.zh-TW.md#depositar-k3s-refresh) | 最近一次每晚更新失敗、暫停等待確認、延遲或沒有執行，或是已有 50 小時沒有成功。須在下一次每晚更新於臺灣時間凌晨 3:30 開始之前查看。 |
+| **當天處理** | [`depositar-k3s-refresh`](operations/alarms.zh-TW.md#depositar-k3s-refresh) | 最近一次每晚更新失敗、暫停等待確認、延遲或沒有執行，或是已有 50 小時沒有成功。請在下一次每晚更新開始前查看。 |
 | **視情況** | [`depositar-disk`](operations/alarms.zh-TW.md#depositar-disk) | 如果磁碟快滿了，或主機無法檢查磁碟，請在當天處理。如果所有代碼都以 `_warning` 結尾，請在幾天內處理。 |
 | **當天處理** | [Product certificate source unreadable](operations/alarms.zh-TW.md#product-certificate-source-unreadable) | 請檢查信中所列的 Secret 或入口。 |
 | **視情況** | [Product certificate expires…](operations/alarms.zh-TW.md#product-certificate-expires-within-30-days) | 網站的憑證即將到期。剩 30 天時，在兩週內處理。剩 7 天時，當天處理。從剩 14 天開始，就無法發行，每晚更新也會停止。 |
@@ -278,6 +283,45 @@ Grafana 的告警信在結尾的 **Last Ping Body** 下方，另有一行文字�
 3. 主機保持開機。顯示維護頁期間，每晚更新、每小時的檢查，以及過期搜尋紀錄的刪除都會照常進行。如果主機必須關機，請先完成[關機前的準備](operations/visitor-data.md#after-a-time-offline)，開機後再進行[重新啟動之後的檢查](operations/recovery.zh-TW.md#after-a-restart-of-the-machine)。
 4. 重新開放時，先用 `site` 查看網站的狀態，再[關閉維護頁](operations/release.md#take-the-page-off)，並立即搜尋一次。
 
+<a id="change-a-key"></a>
+
+## 更換金鑰
+
+如果網站以 [`install`](operations/install.md)（英文）安裝，你可以單獨更換一組金鑰，例如懷疑有人取得了 `private` 資料夾的複本時。使用這組金鑰的程式會重新啟動，因此會有幾分鐘無法搜尋。
+
+1. 切換到網站目前版本的程式碼資料夾，並[設定指令中的名稱](operations/install.md#set-the-names)（英文）。如果網站有公開入口，請先關閉，並等到出現 `Entry closed.`：
+
+    ```sh
+    python3 scripts/depositarai.py entry close
+    ```
+
+2. 產生新的金鑰，這裡以 `edge-key` 為例。結束時必須看到 `The site now uses the new edge-key.`：
+
+    ```sh
+    python3 scripts/depositarai.py install --rotate edge-key ~/my-site/site.yaml
+    ```
+
+3. 如果你關閉了入口，請重新開放，並從網站的網址搜尋一次。如果網頁無法開啟，可能是 `install` 也更換了 CA，請[重新建立接收連線的程式所用的 Secret](operations/machine-in-front.md#make-the-certificates)（英文）。
+
+    ```sh
+    python3 scripts/depositarai.py entry open
+    ```
+
+**如果中途停止，** 請執行不加 `--rotate` 的 `install`，直到完成為止。[退回舊版](operations/update-the-site.md#go-back-to-the-version-before)（英文）之前也必須先完成這一步，因為舊版無法讀取只更換了一半的憑證。完成後請再更換一次金鑰，因為上次可能在產生新金鑰之前就停止了。
+
+| 名稱 | 用途 | 其他影響 |
+| --- | --- | --- |
+| `session_redis_password` | 儲存目前搜尋的資料庫的密碼 | 從公開入口進入的訪客會失去目前的搜尋。 |
+| `api_key` | 搜尋 API 的金鑰 | 使用每晚更新的網站無法更換。 |
+| `native-gateway` | 網站內部使用的憑證 | |
+| `edge-key` | 證明請求來自公開入口 | |
+| `redis-password` | 儲存額度的資料庫的密碼 | |
+| `antibot-signing-key` | 通過瀏覽器驗證的簽章 | 訪客須重新通過驗證。 |
+| `guest-session-secret` | 識別每位訪客的簽章 | 訪客會失去目前的搜尋，額度也會重新計算。 |
+| `public-edge`、`public-entry`、`public-edge-hop` | 公開入口的憑證 | |
+
+從 `edge-key` 起的名稱只適用於有公開入口的網站。入口重新啟動後，遭到封鎖的瀏覽器可以再次進入。舊憑證在到期之前仍然有效，因此如果別人持有它的私鑰，請[更換 CA](operations/certificates.md#replace-a-ca)（英文）。
+
 <a id="when-a-colleague-leaves"></a>
 
 ## 維運人員離職時
@@ -286,8 +330,8 @@ Grafana 的告警信在結尾的 **Last Ping Body** 下方，另有一行文字�
 
 1. **找出以對方帳號執行的程式。** `site` 會顯示執行每晚更新的帳號。在主機和前置機器上執行 `ls /var/lib/systemd/linger`，可以列出哪些帳號的排程和通道不需要登入就會執行。請保留這類帳號，因為相關的程式和檔案都需要它。只要更換密碼和 SSH 金鑰即可。
 2. **接手對方保管的內容。** 包括[設定、金鑰和清單](operations/recovery.zh-TW.md#what-to-keep-elsewhere)，以及 Healthchecks 和模型服務的帳號。執行 `as_refresh python3 -I -B scripts/depositarai.py withdrawals "$REFRESH_CONFIG" list` 時，[手動移除的資料集](operations/withdraw-a-dataset.md)會標示為 `manual`，請向對方問清楚移除的原因。
-3. **停用原有的存取權限。** 刪除對方的其他帳號和 SSH 金鑰。kubeconfig 的複本最長一年內仍然有效，因此須[關閉 6443 連接埠](operations/install.md#close-the-ports)，不讓其他機器連線。接著更換[模型服務的金鑰](operations/models.md#replace-the-key-of-a-model-service)和 [ping key](operations/alarms-by-e-mail.zh-TW.md#change-the-ping-key)。如果對方持有某個 CA 的私鑰，也要[更換這個 CA](operations/certificates.md#replace-a-ca)。
+3. **停用原有的存取權限。** 刪除對方的其他帳號和 SSH 金鑰。kubeconfig 的複本最長一年內仍然有效，因此須[關閉 6443 連接埠](operations/install.md#close-the-ports)，不讓其他機器連線。如果對方能讀取 `private` 資料夾，請[更換網站的金鑰](#change-a-key)。接著更換[模型服務的金鑰](operations/models.md#replace-the-key-of-a-model-service)和 [ping key](operations/alarms-by-e-mail.zh-TW.md#change-the-ping-key)。如果對方持有某個 CA 的私鑰，也要[更換這個 CA](operations/certificates.md#replace-a-ca)。
 4. **[修改](operations/release.md#change-a-setting) `operator.email`。** 只有在原本填寫對方的信箱時才需要。
 5. **確認你能獨自操作。** 執行 `site`，再取得並歸還站台鎖。隔天早上[查看四項檢查](operations/alarms.zh-TW.md#read-both-checks)。
 
-<!-- English: 25ea6770e77a -->
+<!-- English: fc953c9a0bc3 -->

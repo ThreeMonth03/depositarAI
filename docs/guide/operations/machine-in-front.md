@@ -30,9 +30,14 @@ Settle these things with whoever runs the network:
 2. The one address from which its requests arrive at the site. Other machines may share this
    address. They have no certificate, so the listener turns them away.
 3. A firewall that lets only this address reach the port of the listener.
-4. Start with test networks such as `192.0.2.0/24`. Check that a network outside the list
-   can't enter. For all IPv4 addresses, list `0.0.0.0/1` and `128.0.0.0/1`. The machine refuses
-   `0.0.0.0/0` and IPv6 ranges. If it sees only a router's address, all visitors share one quota.
+4. Two networks for the tests, such as `192.0.2.0/24` and `198.51.100.0/24`, because the checks
+   compare them. Only they may come in until you [let everybody
+   in](open-to-visitors.md#let-everybody-in).
+5. The real addresses of the visitors must reach the machine in front. If it sees only the address
+   of a router, all visitors share one quota.
+6. The site has only IPv4. Don't publish an IPv6 address (an AAAA record) for its name, because
+   browsers try that one first. Visitors who have only IPv6 come in only if their provider
+   translates for them.
 
 ## Make the certificates
 
@@ -214,7 +219,7 @@ If another proxy runs already, visitors must see its maintenance page before you
 the page from its own folder, so `running_vm_dir` is the folder of the proxy that runs now:
 
 ```sh
-echo unknown > "$running_vm_dir/maintenance"
+echo unknown > "${running_vm_dir:?}/maintenance"
 curl --cacert "$front_machine_ca" --silent --show-error --output /dev/null --dump-header - "$public_origin/" |
   grep -Eic '^HTTP/[0-9.]+ 503|^X-DepositAR-Maintenance: planned'
 ```
@@ -241,6 +246,21 @@ front_machine_direct_compose pull &&
 front_machine_start_closed front_machine_direct_compose
 ```
 
+### Use your own reverse proxy
+
+We run only this Nginx, so nobody has tried another proxy. Print the settings with
+`render-front-machine` as above, and compare. Your proxy must do the same:
+
+- It knows the listener by `origin-ca.crt` and the name in `origin_dns`, and shows it `client.crt`.
+- It refuses every host name but yours. It sends yours as `Host` and `X-Forwarded-Host`.
+- It writes the address of the visitor into `X-Real-IP`, because quotas and blocks count by it. It
+  empties `X-Forwarded-For` and `Forwarded`, so that a visitor can't invent an address.
+- It gives each request a new `X-Request-ID` of 32 hexadecimal digits.
+- It waits as long for an answer as `proxy_read_timeout` says, and never sends a search again.
+- It has a maintenance page of its own, because the file `maintenance` works only here.
+
+Then do all [checks](#check-the-machine-in-front) before visitors come in.
+
 ### Take the maintenance page off
 
 Visitors still see the maintenance page. Take it off only when all of this is true:
@@ -260,9 +280,9 @@ If the site doesn't answer 60 seconds after that, [go back to the old
 folder](#go-back-to-the-old-folder). Otherwise:
 
 1. [Search like a visitor](#search-like-a-visitor). Each cookie in the browser must be `Secure`.
-2. Try the site from a computer in each network on the list, and from one that isn't on it. **Stop
-   the proxy if** the last one gets an answer. A router in front of the machine then hides the real
-   addresses.
+2. If the list has only networks for tests, try the site from a computer in each of them, and from
+   one outside. **Put the maintenance page back if** the last one gets an answer. A router in front
+   of the machine then hides the real addresses.
 3. Search from one network, from another one, and from the first one again, and run this on the
     machine of the site after each search. It prints a name for the network of the newest search.
     Nobody else may search meanwhile:

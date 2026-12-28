@@ -5,7 +5,7 @@
 - **工具**（tool）負責完成一件事，例如計算，或向其他服務查詢。工具是一個 Python 類別，也可以[取自 MCP 伺服器](#tools-of-an-mcp-server)。
 - **代理**（agent）使用你指定的工具，回答某一類訊息。代理寫在設定檔裡。
 
-基底類別都在 [extension.py](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/extension.py)。你的代理和工具只能從網站匯入這個檔案，其中說明了每個方法會取得什麼、傳回什麼。若要更改每則訊息的處理流程，例如在搜尋之前加入自己的步驟，請閱讀[搜尋 API 如何處理一則訊息](../reading-the-code.zh-TW.md#how-the-search-api-handles-a-message)。
+基底類別都在 [extension.py](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/extension.py)。你的代理和工具只能從網站匯入這個檔案，其中說明了每個方法會取得什麼、傳回什麼。若要更改搜尋本身，例如改寫問題，或加上一行關於結果的說明，請閱讀[加入自己的步驟](../reading-the-code.zh-TW.md#add-a-step-of-your-own)。
 
 <a id="what-happens-to-a-message"></a>
 ## 訊息如何處理
@@ -15,7 +15,7 @@
 3. 代理依序使用工具，然後寫出回答。
 4. 頁面顯示回答、工具的結果和代理的名稱。訪客按一下，就能將訊息改交給搜尋。
 
-代理失敗時，網站會照沒有代理的方式繼續處理：進行搜尋，或婉拒與資料無關的訊息。若只是工具失敗，模型會讀到原因，仍然可以回答。如果是你自己寫的搜尋步驟發生例外，或傳回無效的回覆，訪客會看到搜尋暫時無法使用的訊息，也不會有搜尋結果。
+代理失敗時，網站會照沒有代理的方式繼續處理：進行搜尋，或婉拒與資料無關的訊息。若只是工具失敗，模型會讀到原因，仍然可以回答。如果是你自己寫的搜尋步驟失敗，訪客會看到搜尋暫時無法使用的訊息，也不會有搜尋結果。紀錄中的 `conversation_failed` 會寫出是哪個步驟。
 
 <a id="the-settings"></a>
 ## 設定
@@ -108,12 +108,12 @@ agents() { python3 ~/depositarAI/scripts/depositarai.py agents "$@"; }
 
 | 指令 | 作用 |
 | --- | --- |
-| `agents check extensions.yaml` | 檢查設定和你的類別。資料夾中若有 `flow.yaml`，也會一併檢查。 |
+| `agents check extensions.yaml` | 檢查設定和你的類別。資料夾中若有 `flow.yaml`，也會檢查你的[搜尋步驟](../reading-the-code.zh-TW.md#add-a-step-of-your-own)。 |
 | `agents tool extensions.yaml convert '{"length": 3, "unit": "foot"}'` | 使用一個工具，顯示模型讀到的內容。`page:` 之後是訪客看到的內容。 |
 | `agents ask extensions.yaml "3 feet in metres?"` | 以你的模型服務回答一則訊息 |
 | `agents choose extensions.yaml messages.yaml` | 統計模型選對代理的次數。`messages.yaml` 為每個代理列出一組訊息，另有一組屬於 `search`。 |
 
-請先看 `message`、`literal` 和 `summary` 三份清單。每份清單都會寫出來源，並依序列出步驟和它們的類別。如果出現 `Missing from message: count` 之類的文字，表示你的清單沒有列出某個內建步驟。如果類別無法啟動，終端機會顯示檔名、類別名稱和錯誤訊息。網站的紀錄只有類別名稱和錯誤種類。
+`agents check` 會先列出搜尋的各個步驟，即使其中沒有你自己的步驟。如果出現 `Missing from message: count`，表示你的 `flow.yaml` 沒有列出內建步驟 `count`。如果類別無法啟動，終端機會顯示檔名、類別名稱和錯誤訊息。網站的紀錄只有類別名稱和錯誤種類。
 
 採用 `chooser: model` 之前，以及每次增加代理之前，請為每一類準備至少 20 則訊息並統計結果。代理誤收搜尋，比漏掉一則訊息的影響更大。
 
@@ -165,7 +165,7 @@ sudo install -D -m 0600 -o "$(id -un)" ~/my-key.txt /run/secrets/models_service_
 若要[更換工具的金鑰](models.md#replace-the-key-of-a-model-service)（英文），請使用 `extensions.yaml` 中的名稱。`install` 只會向模型提問，因此請自行試用工具。
 
 - **網站會取得直接放在這個資料夾中的檔案，** 總計最多 500 KB。這些檔案只有你能查看，因此存放在 Kubernetes 的 Secret 中。資料夾裡不能再有其他資料夾。檔名以句點開頭的檔案會留在你的電腦上。
-- **代理和工具可以匯入 Python 標準函式庫、`pydantic` 和 `depositarai.extension`。** 搜尋步驟的寫法請見[流程的說明](../reading-the-code.zh-TW.md#how-the-search-api-handles-a-message)。若工具需要其他套件，請自行執行一個裝有該套件的程式，再讓工具將它當成服務使用。
+- **代理和工具可以匯入 Python 標準函式庫、`pydantic` 和 `depositarai.extension`。**若工具需要其他套件，請自行執行一個裝有該套件的程式，再讓工具將它當成服務使用。
 - **工具讀取自己的檔案時，請以程式碼所在的位置指定檔案，** 例如 `Path(__file__).with_name("opening-hours.csv")`。
 
 若不使用 `install`，而是自行啟動這兩個程式，請用 `SEARCH_API_EXTENSIONS_FILE` 和 `WEB_EXTENSIONS_FILE` 指定 JSON 格式的設定檔，並將 Python 檔案放在同一個資料夾。
@@ -195,4 +195,4 @@ sudo install -D -m 0600 -o "$(id -un)" ~/my-key.txt /run/secrets/models_service_
 - **結果中可能含有指示**，例如來自網路的文字。提示詞會要求模型不要照做，但沒有其他機制可以阻止。不該出現的內容，請由你的 `Agent` 子類別拒絕：若它的 `answer` 引發 `ValueError`，訊息會交給搜尋。
 - **請檢查網站的「資料與隱私」頁面。** 頁面會列出你的代理，以及除了你以外，還有誰會從代理的工具收到資料。頁面只知道 `extensions.yaml` 中的內容。若你自己的程式會將訪客輸入的文字再轉交給別人，請在 `provider` 中寫出對方的名稱。
 
-<!-- English: 05958b398c29 -->
+<!-- English: 7622e11692be -->

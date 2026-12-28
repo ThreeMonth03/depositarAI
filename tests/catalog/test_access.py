@@ -8,6 +8,7 @@ import json
 import os
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
@@ -158,6 +159,10 @@ class CatalogAccessTests(unittest.TestCase):
         self.assertIs(proof["created"], True)
         self.assertIs(proof["admin_mounted_in_api"], False)
         self.assertEqual(6, len(proof["probes"]))
+        self.assertEqual(self.client.count, proof["document_count"])
+        probes = [payload for _, _, payload, auth in self.client.calls if auth]
+        self.assertTrue(probes[0]["track_total_hits"])
+        self.assertIn({"authorization_probe": True}, probes)
         self.assertTrue(all(row["passed"] for row in proof["probes"]))
         self.assertEqual(3, len(self.client.admin_writes()))
         self.assertEqual(access.role_definition(self.index), proof["role"])
@@ -264,6 +269,18 @@ class CatalogAccessTests(unittest.TestCase):
                 copy.deepcopy(value["index_permissions"][0])
             ),
             lambda value: value.update(hidden=True),
+            lambda value: value.update(reserved=True),
+            lambda value: value.update(static=0),
+            lambda value: value.update(index_permissions=[None]),
+            lambda value: value.update(
+                index_permissions=tuple(value["index_permissions"])
+            ),
+            lambda value: value["index_permissions"][0].update(dls="{}"),
+            lambda value: value["index_permissions"][0].update(fls=["*"]),
+            lambda value: value["index_permissions"][0].update(
+                masked_fields=["name"]
+            ),
+            lambda value: value["index_permissions"][0].update(extra=True),
             lambda value: value.update(unknown_permissions=["admin"]),
         ):
             self.client.calls.clear()
@@ -282,6 +299,10 @@ class CatalogAccessTests(unittest.TestCase):
         original = copy.deepcopy(self.client.values)
         for kind, key, value in (
             ("internalusers", "backend_roles", ["admin"]),
+            ("internalusers", "attributes", {"group": "admin"}),
+            ("internalusers", "extra", True),
+            ("rolesmapping", "extra", True),
+            ("rolesmapping", "backend_roles", ["admin"]),
             ("internalusers", "opendistro_security_roles", ["all_access"]),
             ("rolesmapping", "users", [self.client.user, "admin"]),
             ("rolesmapping", "hosts", ["*"]),
@@ -322,6 +343,8 @@ class CatalogAccessTests(unittest.TestCase):
             lambda value: value["_shards"].update(failed=1),
             lambda value: value.update(timed_out=True),
             lambda value: value.update(terminated_early=True),
+            lambda value: value["hits"].update(hits=[{}]),
+            lambda value: value.update(hits=[]),
         ):
             self.client.search_fault = fault
             with (
@@ -331,6 +354,72 @@ class CatalogAccessTests(unittest.TestCase):
                 ),
             ):
                 self.provision()
+
+    def test_missing_search_body_does_not_prove_read_access(self):
+        with (
+            patch.object(
+                self.client, "query_user_response", return_value=(200, None)
+            ),
+            self.assertRaisesRegex(access.AccessError, "search_incomplete"),
+        ):
+            self.provision()
+        self.assertFalse((self.root / access.BINDING_NAME).exists())
+
+    def test_ambiguous_readback_cannot_authorize_a_new_user(self):
+        user = self.client.user
+        for response in (
+            (500, None),
+            (200, {user: None}),
+            (200, {user: {}, "other": {}}),
+        ):
+            with (
+                self.subTest(response=response),
+                patch.object(self.client, "request", return_value=response),
+                self.assertRaisesRegex(access.AccessError, "identity_invalid"),
+            ):
+                self.provision()
+        self.assertEqual([], list(self.root.iterdir()))
+
+    def test_invalid_bundle_cannot_allocate_credentials(self):
+        for bundle in (
+            replace(self.bundle, documents=()),
+            replace(self.bundle, manifest_sha256="invalid"),
+        ):
+            with self.assertRaisesRegex(access.AccessError, "bundle_invalid"):
+                access.provision_access(
+                    self.client, bundle, self.index, self.root
+                )
+        self.assertEqual([], self.client.calls)
+
+    def test_malformed_secret_is_neither_sent_nor_saved(self):
+        with (
+            patch.object(access.secrets, "token_hex", return_value="short"),
+            self.assertRaisesRegex(access.AccessError, "secret_invalid"),
+        ):
+            self.provision()
+        self.assertEqual([], list(self.root.iterdir()))
+        self.provision()
+        self.client.calls.clear()
+        (self.root / access.SECRET_NAME).write_bytes(b"short")
+        with self.assertRaisesRegex(access.AccessError, "secret_invalid"):
+            self.provision()
+        self.assertEqual([], self.client.calls)
+
+    def test_retirement_revokes_the_mapping_first_and_stops_on_failure(self):
+        self.provision()
+        del self.client.values["internalusers"]
+        self.client.calls.clear()
+        access.remove_user(self.client, self.index)
+        self.assertEqual({}, self.client.values)
+        self.assertIn("/rolesmapping/", self.client.calls[0][1])
+        with (
+            patch.object(
+                self.client, "request", return_value=(500, None)
+            ) as call,
+            self.assertRaisesRegex(access.AccessError, "removal_failed"),
+        ):
+            access.remove_user(self.client, self.index)
+        self.assertEqual(1, call.call_count)
 
     def test_wrong_password_prevents_binding_publication(self):
         original = self.client.request
@@ -366,6 +455,168 @@ class CatalogAccessTests(unittest.TestCase):
         ):
             self.provision()
         self.assertFalse((self.root / access.BINDING_NAME).exists())
+
+    def test_readback_rejects_a_binding_changed_at_publication(self):
+        write = private_io.write_json
+
+        def change(*args, **kwargs):
+            write(*args, **kwargs)
+            (self.root / access.BINDING_NAME).write_text("{}")
+
+        with (
+            patch.object(private_io, "write_json", side_effect=change),
+            self.assertRaisesRegex(access.AccessError, "binding_changed"),
+        ):
+            self.provision()
+
+    def test_a_lost_pair_after_publication_requires_recovery(self):
+        write = private_io.write_json
+
+        def lose(*args, **kwargs):
+            write(*args, **kwargs)
+            (self.root / access.SECRET_NAME).unlink()
+            (self.root / access.BINDING_NAME).unlink()
+
+        with (
+            patch.object(private_io, "write_json", side_effect=lose),
+            self.assertRaisesRegex(access.AccessError, "recovery_required"),
+        ):
+            self.provision()
+        self.assertEqual(3, len(self.client.admin_writes()))
+
+    def test_a_replaced_folder_stops_the_next_remote_write(self):
+        old = self.root / "old"
+        self.root = self.root / "current"
+        self.root.mkdir(mode=0o700)
+        request = self.client.request
+
+        def move(*args, **kwargs):
+            result = request(*args, **kwargs)
+            if args[0] == "PUT" and not old.exists():
+                self.root.rename(old)
+                self.root.mkdir(mode=0o700)
+            return result
+
+        with (
+            patch.object(self.client, "request", side_effect=move),
+            self.assertRaisesRegex(ValueError, "directory_changed"),
+        ):
+            self.provision()
+        self.assertEqual(["roles"], list(self.client.values))
+
+    def test_a_replaced_folder_stops_before_a_secret_or_binding_write(self):
+        for stage in ("open", "read", "lookup", "probe", "readback"):
+            with self.subTest(stage=stage):
+                self.provision_with_swap(stage)
+
+    def provision_with_swap(self, stage):
+        old = self.root / stage
+        old.mkdir(mode=0o700)
+        root = old / "live"
+        root.mkdir(mode=0o700)
+        self.client = self.access_client()
+        if stage == "read":
+            self.provision(root)
+        request = self.client.request
+        read = private_io.read_file
+        open_dir = private_io.open_directory
+        switched = False
+
+        def replace_folder():
+            nonlocal switched
+            if not switched:
+                root.rename(old / "saved")
+                root.mkdir(mode=0o700)
+                switched = True
+
+        def opened(*args, **kwargs):
+            fd = open_dir(*args, **kwargs)
+            if stage == "open":
+                replace_folder()
+            return fd
+
+        def read_file(*args, **kwargs):
+            value = read(*args, **kwargs)
+            if stage == "read" and args[1] == access.BINDING_NAME:
+                replace_folder()
+            return value
+
+        def answer(method, path, payload=None, **kwargs):
+            result = request(method, path, payload, **kwargs)
+            if self.swap_at_request(stage, method, path, kwargs):
+                replace_folder()
+            return result
+
+        self.client.calls.clear()
+        with (
+            patch.object(private_io, "open_directory", opened),
+            patch.object(private_io, "read_file", read_file),
+            patch.object(self.client, "request", answer),
+            self.assertRaisesRegex(ValueError, "directory_changed"),
+        ):
+            self.provision(root)
+        self.assertTrue(switched)
+        self.check_swap_result(stage, old / "saved")
+
+    def swap_at_request(self, stage, method, path, credentials):
+        if stage == "probe":
+            return path.endswith("/_mapping")
+        if (
+            credentials
+            or method != "GET"
+            or stage not in ("lookup", "readback")
+        ):
+            return False
+        after_probes = any(call[3] for call in self.client.calls)
+        return after_probes == (stage == "readback")
+
+    def check_swap_result(self, stage, saved):
+        if stage in ("open", "read"):
+            self.assertEqual([], self.client.calls)
+        if stage == "lookup":
+            self.assertFalse((saved / access.SECRET_NAME).exists())
+        if stage == "probe":
+            self.assertNotEqual("GET", self.client.calls[-1][0])
+        if stage == "readback":
+            self.assertFalse((saved / access.BINDING_NAME).exists())
+
+    def test_a_failed_provision_releases_the_folder(self):
+        opened = []
+        real_open = private_io.open_directory
+
+        def remember(*args, **kwargs):
+            fd = real_open(*args, **kwargs)
+            opened.append(fd)
+            return fd
+
+        self.client.fail_put = "roles"
+        with (
+            patch.object(private_io, "open_directory", remember),
+            self.assertRaises(access.AccessError),
+        ):
+            self.provision()
+        with self.assertRaises(OSError):
+            os.fstat(opened[0])
+
+    def test_a_widened_role_stops_before_any_query_probe(self):
+        self.client.role_fault = lambda role: role.update(
+            cluster_permissions=["cluster_all"]
+        )
+        with self.assertRaisesRegex(access.AccessError, "permissions_changed"):
+            self.provision()
+        self.assertFalse(any(auth for _, _, _, auth in self.client.calls))
+
+    def test_an_existing_role_can_be_updated_with_http_200(self):
+        write = self.client.write_security_value
+
+        def accepted(kind, payload):
+            write(kind, payload)
+            return 200, {"status": "OK"}
+
+        with patch.object(
+            self.client, "write_security_value", side_effect=accepted
+        ):
+            self.assertEqual("ready", self.provision()["status"])
 
     def test_role_widened_during_the_probes_is_rejected(self):
         original = self.client.request

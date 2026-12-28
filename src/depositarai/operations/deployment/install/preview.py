@@ -1,4 +1,8 @@
-"""Describe the finished site with the same facts as Data and privacy."""
+"""Describe the finished site with the same facts as Data and privacy.
+
+An operator must check the names, addresses and limits, so the text shows
+them. It never shows a password, key or token.
+"""
 
 import math
 import os

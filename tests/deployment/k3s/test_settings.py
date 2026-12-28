@@ -600,13 +600,28 @@ def test_repeat_logo(folder):
 
 
 @pytest.mark.parametrize("start", ["normal"])
-def test_entry_lock(entry_switch, tmp_path):
-    with (
-        private_io.locked_directory(tmp_path),
-        patch("sys.argv", ["entry", "close"]),
-    ):
-        with pytest.raises(SystemExit, match="1"):
+def test_entry_lock(entry_switch, tmp_path, capsys):
+    guide = Path("docs/guide/operations/open-to-visitors.md").read_text()
+    at_once = 'echo unknown > "${EDGE_TLS_VM_DIR:?}/maintenance"'
+    assert at_once in guide
+    # Without the name, the shell would write below / and the site stay open.
+    pages = [page.read_text() for page in Path("docs").rglob("*.md")]
+    folders = re.findall(
+        r'^ *(?:echo|date) .*> ?"(.+)/maintenance"$', "\n".join(pages), re.M
+    )
+    assert len(folders) == 5
+    assert all(re.fullmatch(r"\$\{\w+:\?\}", name) for name in folders)
+    for action in ("close", "open"):
+        with (
+            private_io.locked_directory(tmp_path),
+            patch("sys.argv", ["entry", action]),
+            pytest.raises(SystemExit, match="1"),
+        ):
             mode.main()
+        shown = capsys.readouterr().err
+        assert "The site folder is locked" in shown
+        # The way that needs no lock closes the site. It can't open it.
+        assert (at_once in shown) == (action == "close")
     assert "open" in entry_switch[0]
 
 
@@ -670,6 +685,17 @@ def test_entry_missing_names(monkeypatch, capsys):
         with patch("sys.argv", ["entry", "close"]), pytest.raises(SystemExit):
             mode.main()
         assert key in capsys.readouterr().err
+
+
+def test_entry_names_a_missing_helm(monkeypatch, tmp_path, capsys):
+    monkeypatch.setenv("SITE_NAMESPACE", "site")
+    monkeypatch.setenv("HELM_RELEASE", "library")
+    monkeypatch.setenv("PATH", str(tmp_path))
+    with patch("sys.argv", ["entry", "close"]), pytest.raises(SystemExit):
+        mode.main()
+    error = capsys.readouterr().err
+    assert error.startswith("helm isn't on your PATH")
+    assert "settings" not in error
 
 
 @pytest.mark.parametrize("start", ["tightened"])
@@ -1186,6 +1212,11 @@ def test_upgrade_reports_only_the_fixed_cause(
         ),
         ("requests.web.cpu=999000m", "requests.web.cpu is too high"),
         ("requests.rerankre.cpu=1", "requests names an unknown container"),
+        ("limits.rerankre.cpu=1", "limits: Unknown setting rerankre."),
+        (
+            "refresh.files.pernight=1",
+            "refresh.files: Unknown setting pernight.",
+        ),
     ],
 )
 def test_chart_advice_keeps_values_private(options, message):
@@ -1262,6 +1293,58 @@ def test_release_names_only_retired_site_settings(tmp_path, capsys, preview):
     ]
     assert "sensitive" not in output
     assert "monitoring" not in output
+
+
+@pytest.mark.parametrize("flags", [(), ("--pull-only",)])
+def test_a_release_names_the_values_that_change(tmp_path, capsys, flags):
+    revision = "a" * 40
+    images = {"web": "web@old", "frontMachineListener": "edge@old"}
+    installed = {
+        "sourceRevision": revision,
+        "images": images,
+        "models": {"reranker": {"enabled": True}, "answer": {"model": "m"}},
+        "operator": {"name": "Library", "email": "old@example.org"},
+        "refresh": {"slot": "first"},
+        # Another spelling of the same site changes nothing.
+        "site": None,
+        "monitoring": True,
+        "requests": {"web": {"cpu": "1"}},
+    }
+    stored = tmp_path / "values.json"
+    stored.write_text(json.dumps(installed))
+    (tmp_path / "installed.json").write_text(json.dumps(installed))
+    (tmp_path / "images.json").write_text('{"images": {"web": "web@new"}}')
+    given = tmp_path / "site.yaml"
+    options = ["site", tmp_path, "--set-string", f"sourceRevision={'b' * 40}"]
+    options += ["-f", stored, "-f", given, "-f", tmp_path / "images.json"]
+
+    def names():
+        settings.main(*flags, *options)
+        shown = capsys.readouterr().out
+        assert "example.org" not in shown and "private" not in shown
+        return shown.split("Values that change (names only):\n")[1].split()
+
+    given.write_text("monitoringKeepsLogs: true\npage: {}\n")
+    assert names() == ["none"]
+    given.write_text(
+        "models: {reranker: {enabled: false}, answer: null}\n"
+        "operator: {email: new@example.org}\n"
+        "images: {frontMachineListener: edge@new}\n"
+        "inputs: {catalogDownload: private-claim}\n"
+        "requests: {web: null}\n"
+    )
+    assert names() == [
+        "images.frontMachineListener",
+        "inputs.catalogDownload",
+        "models.answer",
+        "models.answer.model",
+        "models.reranker.enabled",
+        "operator.email",
+        "requests.web",
+        "requests.web.cpu",
+    ]
+    settings.show_values({"a": 1, "b": [0]}, {"a": True, "b": [False]})
+    assert capsys.readouterr().out.split()[-2:] == ["a", "b"]
 
 
 def test_old_options_are_written_with_new_names(tmp_path):

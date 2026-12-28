@@ -58,7 +58,8 @@ class Judged(NamedTuple):
     read: MessageReading
     allowed_kinds: Sequence[str]
     exact_ids: Sequence[str] = ()
-    # If the planner fails, keep the original refusal of an overruled check.
+    # If the planner fails, nothing is searched. This refusal stays, unless
+    # the second opinion saw a question about data.
     refusal_if_no_plan: str | None = None
 
 

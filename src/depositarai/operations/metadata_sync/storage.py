@@ -220,8 +220,12 @@ def _old_runs(root_fd: int, runs_fd: int):
     in_use = set()
     if "latest.json" in os.listdir(root_fd):
         latest = read_record(root_fd, "latest.json")
-        observation = latest.get("source_observation", {})
-        in_use = {latest["run_id"], observation.get("evidence_run_id")}
+        in_use.add(latest["run_id"])
+        # A damaged pointer must not authorize deletion of its evidence.
+        if latest["schema_version"] != 1 or "source_observation" in latest:
+            in_use.add(latest["source_observation"]["evidence_run_id"])
+        if any(not RUN_ID.fullmatch(name) for name in in_use):
+            raise SyncError("invalid latest metadata cache pointer")
     with os.scandir(runs_fd) as entries:
         runs = [
             (entry.stat(follow_symlinks=False).st_mtime_ns, entry.name)

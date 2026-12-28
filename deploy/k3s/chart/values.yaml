@@ -29,8 +29,9 @@ site:
 page: {}
 
 # Where the site keeps its data and passwords.
-# Set the volume sizes in Mi or Gi before creating them. These sizes
-# reserve space in Kubernetes. They do not limit disk use on the host.
+# Set the volume sizes in Mi or Gi before the first installation. The
+# volumes belong to StatefulSets, where Kubernetes refuses another size
+# later. These sizes do not limit disk use on the host.
 storage:
   # Give install a folder on this machine. A final slash is optional.
   # For a first install it must be empty or contain only the models folder.
@@ -161,9 +162,12 @@ entry:
     settings: ""  # Set by release. The listener's ConfigMap.
 
 # Only for a listener. Give the limits you want to change. The others
-# keep the defaults, which install --check shows.
+# keep the defaults, which install --check shows. The commands install
+# and make release check these limits and give them to the entry. With
+# helm upgrade alone, they change nothing.
 # Searches: quota_per_guest, quota_per_network and quota_global within
-# quota_window_seconds. quota_guest_window_seconds,
+# quota_window_seconds. A guest is one browser. Whatever its quota, a
+# single conversation ends after 20 questions. quota_guest_window_seconds,
 # quota_network_window_seconds and quota_global_window_seconds give one
 # of them its own window.
 # New conversations: session_per_guest, session_per_network and
@@ -188,8 +192,9 @@ images: {}
 # Give only names here, never passwords.
 inputs:
   # Leave empty to hide the download. To offer the catalog as a file,
-  # turn on the nightly refresh and name its volume claim. Use cache
-  # with install. The file appears after a successful refresh.
+  # turn on the nightly refresh and write cache, the volume claim that
+  # install makes. The file appears after a successful refresh. Without
+  # install, name a claim that exists, because the chart cannot check it.
   catalogDownload: ""
   modelCache: ""  # Set by install.
   catalogBundle: ""  # Set by install.
@@ -217,7 +222,9 @@ inputs:
 # Install keeps the first day's catalog unless you turn on the refresh.
 # Always give enabled when you include refresh in site.yaml.
 # For a public site without the refresh, set withdrawals to manual
-# and remove withdrawn datasets yourself.
+# and remove withdrawn datasets yourself. Only install reads enabled,
+# withdrawals and files. Without install, you set up the timers and
+# their settings file yourself.
 refresh:
   # Set to true for the nightly update and the hourly check for
   # withdrawn datasets. Install requires this for an open listener
@@ -241,8 +248,10 @@ withdrawals:
   metricsNamespace: ""  # The Kubernetes namespace of the monitoring.
   metricsRelease: ""  # Its Helm release name.
 
-# Set to false if no monitoring collects logs. To stop collection,
-# change collectLogs in the monitoring chart.
+# Set to false if no monitoring collects logs. The privacy page then says
+# so, even while one collects them. So set it to true before monitoring
+# gets the first log of a visitor. To stop collection, change collectLogs
+# in the monitoring chart.
 monitoringKeepsLogs: true  # Changes only the privacy page.
 
 # Set to true once you have tested daily deletion of old logs.
@@ -284,14 +293,16 @@ sharedSearches:
 # Use its name, or frontMachineListener for the listener. Use a positive
 # number of cores such as "1" or thousandths of a core such as 250m.
 # Give memory in whole Mi or Gi. A request cannot exceed the limit.
-# Without a separate request Kubernetes reserves the full limit.
+# What you leave out here keeps cpuRequest and memoryRequest from
+# workloads.yaml. Without those, Kubernetes reserves the full limit.
 # Keep the requests in my-site/site.yaml for a small machine.
 requests: {}
 
 # The most CPU and memory a local model may use. Use the same units
 # as for requests. Only answer-model, scope-model, reranker and
 # filtered-embedding can change. For a larger model, try
-# {answer-model: {cpu: "16", memory: 32Gi}}.
+# {answer-model: {cpu: "16", memory: 32Gi}}. Kubernetes then reserves the
+# memory too, but not the CPU, unless requests says otherwise.
 limits: {}
 
 # Each limit starts at one. Raise it only if the machine or service

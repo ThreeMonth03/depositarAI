@@ -222,7 +222,9 @@ def test_a_service_without_a_tool_opens_no_network():
     service = {"address": "https://models.example", "provider": "Example"}
     with pytest.raises(SettingsError) as raised:
         loaded(services={"a": service})
-    assert raised.value.mistakes == ("services.a: no tool uses it",)
+    assert raised.value.mistakes == (
+        "services.a: no tool uses it, and a search step can't",
+    )
 
 
 def test_a_tool_can_not_use_an_unknown_service():
@@ -274,7 +276,7 @@ def test_the_form_has_all_fields_and_no_reference():
             "no_such_module.Tool",
             "tools.a: missing module no_such_module",
         ),
-        (f"{HERE}.Missing", "tools.a: ImportError: .*Missing"),
+        (f"{HERE}.Missing", "tools.a: test_load.py has no class Missing"),
         (f"{HERE}.Careful", "tools.a: .*Careful is no subclass of Tool"),
         (f"{HERE}.Broken", r"tools.a: .*constructor failed \(OSError\)"),
         (f"{HERE}.WithoutRun", "tools.a: the class has no method run"),

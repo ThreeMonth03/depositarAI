@@ -14,6 +14,7 @@ from unittest.mock import patch
 
 from depositarai.operations.deployment.refresh import record as refresh_record
 from depositarai.operations.deployment.release import preflight
+from depositarai.operations.shared import persistent_usage
 
 NOW = 2_000_000_000
 GIB = 1024**3
@@ -163,6 +164,113 @@ class PreflightTests(unittest.TestCase):
         self.evidence["cache"]["inode"] += 1
         self.check("preflight_evidence_incomplete")
 
+    def test_sparse_and_allocated_files_both_count_against_the_budget(self):
+        folder = self.cache / "models"
+        folder.mkdir()
+        model = folder / "model"
+        model.write_bytes(b"x")
+        (folder / "link").symlink_to(model)
+        with persistent_usage._usage_directory(self.cache) as fd:
+            self.assertEqual(0, persistent_usage.directory_bytes(fd, []))
+            self.assertEqual(1, persistent_usage.directory_bytes(fd))
+            allocated = sum(
+                item.stat().st_blocks * 512
+                for item in (self.cache, folder, model)
+            )
+            self.assertEqual(
+                allocated, persistent_usage.directory_bytes(fd, allocated=True)
+            )
+            self.assertEqual(0, persistent_usage.directory_bytes(fd, ["gone"]))
+            with (
+                patch.object(os, "stat", side_effect=PermissionError),
+                self.assertRaises(PermissionError),
+            ):
+                persistent_usage.directory_bytes(fd, ["models"])
+        with self.assertRaises(OSError):
+            os.fstat(fd)
+        report, _ = self.check("ok")
+        self.assertEqual(
+            2 * GIB + max(allocated, 1), report["capacity"]["projected_bytes"]
+        )
+        with model.open("wb") as stream:
+            stream.truncate(GIB)
+        report, _ = self.check("ok")
+        self.assertEqual(3 * GIB, report["capacity"]["projected_bytes"])
+
+    def test_invalid_volume_numbers_cannot_authorize_a_write(self):
+        for name in ("f_frsize", "f_files", "f_bavail", "f_favail"):
+            with patch.object(self.vfs, name, -1):
+                self.check("preflight_evidence_incomplete")
+
+    def test_directory_blocks_count_only_in_an_allocated_scan(self):
+        with persistent_usage._usage_directory(self.cache) as fd:
+            with patch.object(
+                os, "fstat", return_value=SimpleNamespace(st_blocks=8)
+            ):
+                self.assertEqual(0, persistent_usage.directory_bytes(fd))
+                self.assertEqual(
+                    4096, persistent_usage.directory_bytes(fd, allocated=True)
+                )
+
+    def test_a_failed_size_scan_closes_the_child_directory(self):
+        (self.cache / "nested").mkdir()
+        real_open = os.open
+        opened = []
+
+        def remember(*args, **kwargs):
+            fd = real_open(*args, **kwargs)
+            opened.append(fd)
+            return fd
+
+        with (
+            persistent_usage._usage_directory(self.cache) as fd,
+            patch.object(os, "open", remember),
+            patch.object(os, "listdir", side_effect=PermissionError),
+            self.assertRaises(PermissionError),
+        ):
+            persistent_usage.directory_bytes(fd, ["nested"])
+        with self.assertRaises(OSError):
+            os.fstat(opened[0])
+
+    def test_only_private_regular_evidence_within_the_limit_is_read(self):
+        path = self.evidence_path
+        path.write_bytes(b"{}")
+        path.chmod(0o644)
+        with self.assertRaises(ValueError):
+            preflight.read_evidence(path)
+        path.chmod(0o600)
+        with patch.object(preflight, "MAX_INPUT", 2):
+            self.assertEqual({}, preflight.read_evidence(path))
+            path.write_bytes(b"{} ")
+            with self.assertRaises(ValueError):
+                preflight.read_evidence(path)
+        path.parent.chmod(0o755)
+        with self.assertRaises(ValueError):
+            preflight.read_evidence(path)
+
+    def test_a_link_cannot_redirect_the_private_input(self):
+        target = self.cache / "input"
+        target.write_bytes(b"{}")
+        target.chmod(0o600)
+        self.evidence_path.symlink_to(target)
+        with self.assertRaises(OSError):
+            preflight.read_evidence(self.evidence_path)
+
+    def test_a_pipe_cannot_block_the_evidence_reader(self):
+        os.mkfifo(self.evidence_path, mode=0o600)
+        real_open = os.open
+
+        def open_input(name, flags, *args, **kwargs):
+            if name == self.evidence_path.name:
+                self.assertTrue(flags & os.O_NONBLOCK)
+            return real_open(name, flags, *args, **kwargs)
+
+        with (
+            patch.object(os, "open", open_input),
+            self.assertRaisesRegex(ValueError, "private evidence"),
+        ):
+            preflight.read_evidence(self.evidence_path)
+
     def test_storage_readonly_and_symlink_are_refused(self):
         self.vfs.f_flag = os.ST_RDONLY
         self.check("preflight_evidence_incomplete")
@@ -214,6 +322,7 @@ class PreflightTests(unittest.TestCase):
             self.assertEqual(1, self._run_cli())
         self.assertEqual(report, json.loads(output.getvalue()))
         self.assertEqual(0o600, self.refusal_path.stat().st_mode & 0o777)
+        self.assertTrue(self.refusal_path.read_bytes().endswith(b"\n"))
         self.assertEqual(
             owners, json.loads(self.refusal_path.read_text())["owners"]
         )

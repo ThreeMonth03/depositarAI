@@ -19,6 +19,7 @@ MAX_QUERY_BYTES = 4 * MAX_QUERY_CHARS
 MAX_QUERY_TERMS = 64
 
 
+DEFAULT_TOP_K = 5
 MAX_TOP_K = 20
 
 # Each branch checks a full window and, for an area, a second window.

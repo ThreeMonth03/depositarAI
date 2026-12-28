@@ -15,6 +15,7 @@ from copy import deepcopy
 from hashlib import sha256
 from io import StringIO
 from pathlib import Path
+from textwrap import dedent
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
@@ -1756,20 +1757,23 @@ class HelmTests(unittest.TestCase):
         ).read_text()
         self.check_archives(service, extended=False)
 
-    def test_update_guide_extends_expiry_only_to_the_named_pods(self):
-        page = (ROOT / "docs/guide/operations/update-the-site.md").read_text()
-        (paths,) = [
-            block.strip()
-            for block in page.split("```")[1::2]
-            if block.startswith("text\n") and "-path" in block
+    def test_the_guide_extends_expiry_only_to_the_named_pods(self):
+        page = ROOT / "docs/guide/operations/open-to-visitors.md"
+        (metrics,) = [
+            dedent(block.removeprefix("sh\n"))
+            for block in page.read_text().split("```")[1::2]
+            if "metrics_*" in block
         ]
-        service = (
-            DEPLOY / "systemd/depositarai-k3s-expiry.service"
-        ).read_text()
-        service = service.replace(
-            '-path "/var/log/pods/depositarai_*/*/*"',
-            paths.removeprefix("text\n").replace("\\\n", " "),
-        )
+        traefik = metrics.replace("metrics_*", "kube-system_traefik-*")
+        with tempfile.TemporaryDirectory() as tmp:
+            shutil.copy(DEPLOY / "systemd/depositarai-k3s-expiry.service", tmp)
+            script = 'sudo() { "$@"; }\nsystemctl() { :; }\n'
+            script += metrics + traefik
+            subprocess.run(
+                ["bash", "-ec", script.replace("/etc/systemd/system", tmp)],
+                check=True,
+            )
+            service = Path(tmp, "depositarai-k3s-expiry.service").read_text()
         self.check_archives(service, extended=True)
 
     def check_archives(self, service, *, extended):

@@ -82,6 +82,8 @@ MODULES = {
         "inspect, export, replay or delete shared searches",
     ),
 }
+# The host's own Python can be older. It then runs only some commands.
+PYTHON = (3, 12)
 # What the settings of the refresh say about the site. The rest of a site is
 # checked where it is read.
 SITE_NAMES = {
@@ -512,7 +514,17 @@ def _run_module(command: str, arguments: Sequence[str]):
     elif command.startswith("k3s-"):
         _name_site(arguments)
     sys.argv = [f"{sys.argv[0]} {command}", *arguments]
-    module = import_module(MODULES[command][0])
+    try:
+        module = import_module(MODULES[command][0])
+    except (AttributeError, ImportError, SyntaxError, TypeError):
+        if sys.version_info[:2] >= PYTHON:
+            raise
+        raise SystemExit(
+            f"{command} needs Python {'.'.join(map(str, PYTHON))} or newer. "
+            'Follow "Set the names" in docs/guide/operations/install.md. If '
+            'make release made your site, follow "Names in the commands" in '
+            "docs/guide/operations.md."
+        ) from None
     if command == "file-problems":
         # Use the same private settings read for the site and the report.
         return module.main(_set_site)

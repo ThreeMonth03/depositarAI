@@ -566,7 +566,7 @@ class Sessions:
     def search_anyway_token(
         self, session: Session, query: str, *, judged: bool
     ):
-        """Bind a first-turn refusal to its session, version and query."""
+        """Bind a refusal to its session, version and query."""
         return self._digest(
             f"search-anyway:{judged}:{session.client}:{session.version}:{query}"
         )

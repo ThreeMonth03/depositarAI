@@ -29,6 +29,7 @@ from depositarai.catalog.policy import (
     catalog_label,
 )
 from depositarai.catalog.query import (
+    DEFAULT_TOP_K,
     MAX_ALTERNATES,
     MAX_QUERY_CHARS,
     MAX_TOP_K,
@@ -269,7 +270,7 @@ class RetrievalText(StrictModel):
     """Validated primary and alternate text for retrieval and ranking."""
 
     query: str = Field(min_length=1, max_length=MAX_QUERY_CHARS)
-    # A site step can expand retrieval without changing the saved subject.
+    # From PlannedSearch.added_words. The saved subject doesn't have them.
     search_words: str | None = Field(
         default=None,
         min_length=1,
@@ -318,7 +319,7 @@ class RetrievalText(StrictModel):
 
 
 class RetrievalRequest(RetrievalText):
-    top_k: int = Field(default=5, ge=1, le=MAX_TOP_K)
+    top_k: int = Field(default=DEFAULT_TOP_K, ge=1, le=MAX_TOP_K)
     conditions: Conditions = Field(default_factory=Conditions)
 
     @field_validator("conditions")
@@ -508,7 +509,8 @@ class Card(StrictModel):
     snippet_truncated: Literal[True] | None = OMITTED
     organization_title: str
     citation: Citation | None = OMITTED
-    # Private BFF source selection. Older retrieval replies have no ID here.
+    # The id of the publisher in CKAN. Unlike its title, it never changes.
+    # The website removes it before it answers the browser.
     organization_id: str | None = Field(
         default=None, max_length=512, exclude_if=lambda value: not value
     )
@@ -712,8 +714,9 @@ class RetrievalResponse(StrictModel):
     more_relevant: bool | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
-    # Relevant cards form a prefix. The first may qualify by catalog evidence.
-    # Null when no reranker scores were applied.
+    # The first cards are the relevant ones, so take cards[:relevant_count].
+    # The page shows the others only after a click. The very first may qualify
+    # by catalog evidence. None without scores: then the page shows them all.
     relevant_count: int | None = Field(ge=0, le=MAX_TOP_K)
     # Reranker score of each card, in card order; null when the reranker
     # reported none. Only the website trace keeps them.
