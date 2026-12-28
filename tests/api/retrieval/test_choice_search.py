@@ -36,8 +36,10 @@ from depositarai.reranker.contract import rank_scores
 from tests.support.conversation_http import ConversationHTTPCase
 from tests.support.dataset_fixtures import (
     ConversationFixture,
+    condition_document,
     formats,
     in_memory,
+    result,
 )
 from tests.support.sealed_catalog_fixture import (
     SealedCatalogFixture,
@@ -55,6 +57,22 @@ LICENCES = {
     "unspecified": ("notspecified", False),
     "other": ("other", False),
 }
+
+
+def test_removal_example_uses_the_confirmed_format():
+    doc = result(1, 1.0)
+    doc["resource_formats"] = ["XLSX"]
+    meta = condition_document()
+    meta["resource_evidence"] = [
+        {
+            "declared": "CSV",
+            "extensions": ["xlsx"],
+            "content": "CSV",
+            "link": None,
+        }
+    ]
+    example = retrieval_backend._example("time", doc, meta)
+    assert example["resource_formats"] == ["CSV"]
 
 
 class IndexServer(index.IndexClient):

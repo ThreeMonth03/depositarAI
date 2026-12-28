@@ -434,7 +434,7 @@ def display_format(evidence: Mapping[str, Any]):
 def format_labels(document: Mapping[str, Any], metadata: Mapping[str, Any]):
     """Keep the public labels, replacing only signs settled by a reading."""
     labels = list(document["resource_formats"])
-    evidence = metadata.get("resource_evidence", ())
+    evidence = metadata.get("resource_evidence") or ()
     readings = [
         entry
         for entry in evidence

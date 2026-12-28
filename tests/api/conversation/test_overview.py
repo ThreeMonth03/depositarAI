@@ -416,6 +416,20 @@ def test_distinct_descriptions_are_counted_as_the_model_reads_them():
     ]
 
 
+def test_summary_uses_the_confirmed_format_instead_of_the_index_label():
+    doc = document(IDS[0], resource_formats=("XLSX",))
+    facts = conditions(None, None)
+    facts["resource_evidence"] = [
+        {
+            "declared": "CSV",
+            "extensions": ["xlsx"],
+            "content": "CSV",
+            "link": None,
+        }
+    ]
+    assert dataset_input(1, doc, facts)["formats"] == ["CSV"]
+
+
 def test_format_in_a_file_description_needs_the_full_clause():
     doc = document(IDS[0], notes="", resource_context=())
     facts = conditions(None, None)

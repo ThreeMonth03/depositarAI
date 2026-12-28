@@ -107,8 +107,8 @@ own:
   decimals each.
 - **Licence:** "License not specified" gets no point. Neither does a dataset that is only marked as
   open, because nobody can tell under which licence.
-- **File format:** The page names the same formats as the result. If the file contradicts the format
-  that the publisher gave, only the format of the file counts, for half a point.
+- **File format:** The page names the same formats as the result. A reading that confirms the
+  publisher's format earns a full point. If only the file gives the format, it earns half a point.
 
 The page suggests the licence first, then the description and the file format, because people need
 these three before all others.

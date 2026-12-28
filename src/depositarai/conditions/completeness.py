@@ -25,7 +25,7 @@ from depositarai.catalog.spatial import area_name
 from .predicates import project_time
 
 # Change it with the rules, so that nobody compares points of two versions.
-RULES_VERSION = 2
+RULES_VERSION = 1
 State = Literal["stated", "read", "missing", "unreadable"]
 POINTS: Mapping[State, float] = {
     "stated": 1,

@@ -109,7 +109,7 @@ def test_a_complete_description(site):
     assert "<strong>10</strong> / 10" in html
     assert "最後更新 2026-03-04" in html
     assert canonical_dataset_url("example-bay-water") in Reading(html).links
-    assert "評分規則第 2 版" in html
+    assert "評分規則第 1 版" in html
     assert "結構化資料" in html
     assert "發布者寫了 10 項。" in html.replace("\u00a0", " ")
     assert "先補" not in html
@@ -175,7 +175,7 @@ def test_texts_of_the_catalog_are_escaped_and_cut(site):
     assert "<li>observer</li>" in html
     assert "<li>remarks</li>" not in html
     assert "3 columns, the same" not in html
-    assert "Rules, version 2" in html
+    assert "Rules, version 1" in html
     assert html.count("<li>…</li>") == 1
 
 

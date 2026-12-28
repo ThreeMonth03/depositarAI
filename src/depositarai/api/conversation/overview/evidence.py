@@ -20,7 +20,7 @@ from depositarai.api.shared.catalog import withdrawals
 from depositarai.api.shared.config import Settings
 from depositarai.catalog import regions, resources, spatial
 from depositarai.catalog.bundle import CatalogBundle
-from depositarai.catalog.formats import canonical_format
+from depositarai.catalog.formats import canonical_format, format_labels
 from depositarai.catalog.search_terms import (
     catalog_comparison_key,
     column_search_terms,
@@ -269,7 +269,7 @@ def dataset_input(
                 "source": temporal.get("source", "metadata"),
             },
             "file_years": sorted(conditions["file_years"]),
-            "formats": _formats(document["resource_formats"]),
+            "formats": _formats(format_labels(document, conditions)),
             "tags": [
                 clean_publisher_label(tag) for tag in document["tags"][:12]
             ],

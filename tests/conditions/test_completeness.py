@@ -486,13 +486,17 @@ def test_columns(checks):
     }
 
 
-def test_a_reading_settles_a_disputed_format():
+@pytest.mark.parametrize("another_file", [False, True])
+def test_a_reading_settles_a_disputed_format(another_file):
     file = _file(
         url="https://example.org/sheet.xlsx",
         mimetype="application/vnd.openxmlformats-officedocument."
         "spreadsheetml.sheet",
     )
-    row = dataset(1, name="dataset-one", resources=[file])
+    resources = [file]
+    if another_file:
+        resources.append(_file("other.xlsx", id="b", format="XLSX"))
+    row = dataset(1, name="dataset-one", resources=resources)
     files = {row["id"]: [_resource_enrichment(resource_id=file["id"])]}
     with closing(SealedCatalogFixture([row], files=files)) as built:
         bundle = built.bundle
@@ -500,17 +504,36 @@ def test_a_reading_settles_a_disputed_format():
         meta = bundle.condition_metadata[row["id"]]
         display = bundle.display[row["id"]]
         assert doc["resource_formats"] == ("XLSX",)
-        item = completeness(doc, meta, display)["items"]["formats"]
-        assert (item.state, item.words.en) == ("stated", "CSV")
+        check = completeness(doc, meta, display)
+        assert check["rules"] == 1
+        item = check["items"]["formats"]
+        labels = ["CSV", "XLSX"] if another_file else ["CSV"]
+        assert (item.state, item.words.en) == ("stated", ", ".join(labels))
         card = catalog_card(
             doc, meta, 1, display=display, wanted_formats={"CSV"}
         )
-        assert card["resource_formats"] == ["CSV"]
+        assert card["resource_formats"] == labels
         assert card["format_match"] == {
             "name": "data.csv",
             "reason": "read",
             "format": "CSV",
         }
+
+
+def test_a_long_name_on_a_format_match_is_shortened_after_cleaning():
+    name = "水" * 161
+    file = _file(name, format="SHP", url="https://example.org/map.zip")
+    row = dataset(1, resources=[file])
+    with closing(SealedCatalogFixture([row])) as built:
+        bundle = built.bundle
+        card = catalog_card(
+            bundle.documents[0],
+            bundle.condition_metadata[row["id"]],
+            1,
+            display=bundle.display[row["id"]],
+            wanted_formats={"ZIP"},
+        )
+        assert card["format_match"]["name"] == name[:157] + "..."
 
 
 def test_the_first_matching_file_decides_whether_to_explain():
