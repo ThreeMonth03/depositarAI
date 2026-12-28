@@ -2,10 +2,14 @@
 {{- printf "%s-obs" (.Release.Name | trunc 43 | trimSuffix "-") -}}
 {{- end -}}
 
-{{- define "observability.groupPolicy" -}}
-{{- if semverCompare ">=1.35.0-0" .Capabilities.KubeVersion.Version -}}
-supplementalGroupsPolicy: Strict
-{{- end -}}
+{{- define "observability.podSecurity" -}}
+securityContext:
+  runAsNonRoot: true
+  runAsUser: 65532
+  runAsGroup: 65532
+  fsGroup: 65532
+  {{ if semverCompare ">=1.35.0-0" .Capabilities.KubeVersion.Version }}supplementalGroupsPolicy: Strict{{ end }}
+  seccompProfile: {type: RuntimeDefault}
 {{- end -}}
 
 {{- define "observability.apiIdentity" -}}

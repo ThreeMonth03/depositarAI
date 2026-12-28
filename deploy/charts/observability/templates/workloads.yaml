@@ -69,13 +69,7 @@ spec:
       {{- else if and (eq $component "metrics") $.Values.scrapeK3sCertificates }}
       serviceAccountName: {{ $name }}-k3s-certificates
       {{- end }}
-      securityContext:
-        runAsNonRoot: true
-        runAsUser: 65532
-        runAsGroup: 65532
-        fsGroup: 65532
-        {{- include "observability.groupPolicy" $ | nindent 8 }}
-        seccompProfile: {type: RuntimeDefault}
+      {{- include "observability.podSecurity" $ | nindent 6 }}
       {{- if or $volume $countries }}
       initContainers:
         - name: verify-input
