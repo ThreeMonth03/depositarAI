@@ -13,7 +13,9 @@ export function useCopy() {
       await navigator.clipboard.writeText(text);
       setOutcome("copied");
     } catch {
-      // A browser can refuse, for example inside another app.
+      // A browser can refuse, for example inside another app. It can do so at
+      // once, before the page has emptied the status.
+      await new Promise((resolve) => setTimeout(resolve));
       setOutcome("refused");
     }
   }

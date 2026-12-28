@@ -15,7 +15,11 @@ function Example({ language, code }: { language: string; code: string }) {
   const { outcome, copy } = useCopy();
   return (
     <div className="csv-example">
-      <button type="button" onClick={() => void copy(code)}>
+      <button
+        type="button"
+        disabled={outcome === "pending"}
+        onClick={() => void copy(code)}
+      >
         {m.copyCode(language)}
       </button>
       <span aria-live="polite">

@@ -341,13 +341,17 @@ test("a pending CSV copy reports its outcome in the current language", async ({
         });
       });
   });
-  await page.getByRole("button", { name: "複製 Python 程式碼" }).click();
+  const copy = page.getByRole("button", { name: "複製 Python 程式碼" });
+  await copy.click();
   await expect(page.locator("html")).toHaveAttribute("data-copying", "true");
+  // An older copy could end later and speak for the newer one.
+  await expect(copy).toBeDisabled();
   await page.getByRole("button", { name: "English", exact: true }).click();
   const example = page.locator(".csv-example").first();
   await expect(example.getByRole("button")).toHaveText("Copy Python");
   await page.evaluate(() => document.dispatchEvent(new Event("finish-copy")));
   await expect(example.locator("[aria-live]")).toHaveText("Copied");
+  await expect(example.getByRole("button")).toBeEnabled();
 });
 
 test("a screen reader hears each copy of the CSV example", async ({
@@ -391,6 +395,17 @@ test("a screen reader hears each copy of the CSV example", async ({
   await expect.poll(() => heard.jsonValue()).toEqual(["已複製"]);
   await copy.click();
   await expect.poll(() => heard.jsonValue()).toEqual(["已複製", "", "已複製"]);
+
+  // Without a clipboard, the browser refuses before the page can show anything.
+  await page.evaluate(() =>
+    Object.defineProperty(navigator, "clipboard", { value: undefined }),
+  );
+  const refused = "無法自動複製，請選取程式碼後自行複製。";
+  await copy.click();
+  await copy.click();
+  await expect
+    .poll(() => heard.jsonValue())
+    .toEqual(["已複製", "", "已複製", "", refused, "", refused]);
 });
 
 test("a row sentence already shown in a file description appears once", async ({
