@@ -1,9 +1,8 @@
 """Bounded operator HTTPS to a catalog OpenSearch peer.
 
-The host orchestrator must bind the IP and CA to sealed Docker/catalog evidence
-before constructing this client. This component does not discover Docker peers,
-grant deployment authority, accept a caller URL, or expose administrator
-output.
+The caller must check the address of the Service and its CA before constructing
+this client. This component does not look up Services, grant deployment
+authority, accept a caller URL, or expose administrator output.
 TLS still verifies the fixed OpenSearch hostname; connecting to its IP does not
 disable certificate verification. There are no redirects, proxies or retries.
 Payloads must come from the sealed projection/access builders, never an HTTP

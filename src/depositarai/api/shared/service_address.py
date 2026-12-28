@@ -1,4 +1,4 @@
-"""Resolve reviewed Docker peers to one private IPv4 address."""
+"""Find the private IPv4 address of a known Service of the site."""
 
 import ipaddress
 import socket
