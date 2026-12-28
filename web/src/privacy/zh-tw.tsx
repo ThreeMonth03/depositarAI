@@ -31,6 +31,7 @@ import {
   NoSharing,
   OutsideInShort,
   Period,
+  RecordsAndAddresses,
   SentOutside,
   SharedDays,
 } from "./parts";
@@ -70,24 +71,21 @@ const records = (facts: Facts) => ({
   ),
 });
 
-function account({ keepsAddresses, features }: Facts) {
+function account(facts: Facts) {
+  const { features } = facts;
   const recorded = `我們會記錄你的${features.literal_search ? "搜尋" : "提問"}、調整的條件、${features.ai_summary ? "AI 摘要的處理情形、" : ""}點選的資料集和回饋，用來改善搜尋品質。`;
-  if (keepsAddresses === false)
-    return (
-      <p data-promise="records-without-account">
-        {recorded}紀錄不包含帳號或 IP 位址。
-      </p>
-    );
   return (
-    <p data-promise="records-can-lead-to-address">
-      {recorded}
-      {keepsAddresses && (
+    <RecordsAndAddresses
+      facts={facts}
+      recorded={recorded}
+      withoutAddresses="紀錄不包含帳號或 IP 位址。"
+      withAddresses={
         <>
           紀錄不包含帳號，但可以透過連線紀錄查到 IP 位址，請參閱
           <a href="#connection">IP 位址與 Cookie</a>。
         </>
-      )}
-    </p>
+      }
+    />
   );
 }
 
