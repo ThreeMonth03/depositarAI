@@ -1,6 +1,6 @@
 """Internal retrieval inputs and the result embedded in a conversation turn."""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Annotated, Literal, get_args
 
 from pydantic import (
@@ -240,6 +240,17 @@ class CatalogCondition(StrictModel):
     def supported(self):
         checked_catalog_group(self.model_dump())
         return self
+
+
+def selected_labels(
+    group: CatalogCondition | Mapping[str, Sequence[str]] | None,
+) -> list[str]:
+    """Return labels in the order used by compact facet references."""
+    if isinstance(group, CatalogCondition):
+        group = dict(group)
+    if not group:
+        return []
+    return [*group.get("include", ()), *group.get("exclude", ())]
 
 
 @with_choices(CatalogCondition | None, OMITTED)
@@ -794,8 +805,7 @@ class RetrievalResponse(StrictModel):
             if name not in CATALOG_FIELDS or not isinstance(options, list):
                 expanded[name] = options
                 continue
-            group = getattr(applied, name, None)
-            labels = [*group.include, *group.exclude] if group else []
+            labels = selected_labels(getattr(applied, name, None))
             expanded[name] = [
                 _expand_selected_option(option, labels) for option in options
             ]
@@ -804,8 +814,9 @@ class RetrievalResponse(StrictModel):
     @model_validator(mode="after")
     def facets_count_returned_cards(self):
         for name, options in self.facets.items():
-            group = getattr(self.applied_conditions, name, None)
-            selected = {*group.include, *group.exclude} if group else set()
+            selected = set(
+                selected_labels(getattr(self.applied_conditions, name, None))
+            )
             if len({option.value for option in options}) != len(
                 options
             ) or any(
@@ -819,8 +830,9 @@ class RetrievalResponse(StrictModel):
     @model_validator(mode="after")
     def distinct_alternatives(self):
         for name, labels in self.alternatives.items():
-            group = getattr(self.applied_conditions, name, None)
-            selected = {*group.include, *group.exclude} if group else set()
+            selected = set(
+                selected_labels(getattr(self.applied_conditions, name, None))
+            )
             options = self.facets.get(name, [])
             used = selected | {option.value for option in options}
             if (

@@ -73,6 +73,7 @@ from tests.support.dataset_fixtures import (
     report,
     result,
 )
+from tests.support.web_support import plain_search
 
 CSV = {"formats": {"include": ["CSV"]}}
 # All tests share this session, so it must outlast a slow run of the suite.
@@ -313,6 +314,27 @@ class ConditionSchemaTests(unittest.IsolatedAsyncioTestCase):
             {"formats": {"mode": "all", "include": ["CSV"], "exclude": []}}
         )
         self.assertEqual(single.formats.mode, "any")
+
+    def test_zero_count_facets_and_alternatives_use_both_sides(self):
+        group = {"include": ["bay"], "exclude": ["hill"]}
+        reply = plain_search().model_dump()
+        reply["applied_conditions"] = {"publisher": group}
+        reply["facets"] = {"publisher": [{"selected": 1, "count": 0}]}
+        reply["alternatives"] = {"publisher": ["city"]}
+        parsed = RetrievalResponse.model_validate(reply)
+        self.assertEqual(parsed.facets["publisher"][0].value, "hill")
+
+        for label in ("bay", "hill"):
+            with self.subTest(label=label):
+                reply["facets"] = {"publisher": [{"value": label, "count": 0}]}
+                RetrievalResponse.model_validate(reply)
+                reply["facets"] = {}
+                reply["alternatives"] = {"publisher": [label]}
+                with self.assertRaisesRegex(
+                    ValidationError, "invalid catalog alternatives"
+                ):
+                    RetrievalResponse.model_validate(reply)
+                reply["alternatives"] = {"publisher": ["city"]}
 
     async def test_cards_name_exactly_the_applied_conditions(self):
         engine = RetrievalEngine(

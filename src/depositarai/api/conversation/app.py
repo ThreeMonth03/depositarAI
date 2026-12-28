@@ -22,6 +22,7 @@ from rest_framework.response import Response
 from depositarai.api.backend_operations import model_residency
 from depositarai.api.retrieval.engine import RetrievalEngine
 from depositarai.api.retrieval.facets import bounded_facets
+from depositarai.api.retrieval.schemas import selected_labels
 from depositarai.api.shared.admission import (
     CHARGED_HEADER,
     CLIENT_HEADER,
@@ -301,8 +302,7 @@ def _compact_selected_facets(
     """Reuse full selected labels already present in applied conditions."""
     compact = {}
     for field, options in facets.items():
-        group = (applied or {}).get(field) or {}
-        labels = [*group.get("include", ()), *group.get("exclude", ())]
+        labels = selected_labels((applied or {}).get(field))
         compact[field] = [
             {
                 "selected": labels.index(option["value"]),
