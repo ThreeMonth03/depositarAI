@@ -11,6 +11,7 @@ import pytest
 import tomllib
 import yaml
 
+from depositarai.api.conversation import flow, message, show_flow
 from depositarai.api.conversation.agents import answer, ask
 from depositarai.api.conversation.agents.load import DEFAULT
 from depositarai.operations.agents import cli
@@ -672,3 +673,66 @@ def test_check_explains_the_order_of_matching_steps(folder, run):
     assert code == 1
     assert '"plan" (row 4) must be below' in shown
     assert "but" not in shown
+
+
+def test_a_bad_row_still_reserves_its_name(folder, run):
+    plan = yaml.safe_load(DEFAULT.read_text())
+    plan["message"][1]["next"] = {}
+    plan["message"][2]["id"] = "read"
+    (folder / "flow.yaml").write_text(yaml.safe_dump(plan))
+    code, shown = run("check")
+    assert code == 1
+    assert "missing next.read" in shown
+    assert 'already used by "read" (row 2)' in shown
+
+
+def test_a_step_cannot_name_an_empty_usual_outcome(monkeypatch):
+    monkeypatch.setattr(message.JudgeMessage, "usual", "")
+    rows = yaml.safe_load(DEFAULT.read_text())["message"]
+    with pytest.raises(ValueError, match="usual"):
+        flow.prepare(rows, flow.MessagePiece)
+
+
+def test_the_picture_stops_at_an_unconnected_usual_outcome(monkeypatch):
+    monkeypatch.setattr(message.JudgeMessage, "usual", "agents")
+    rows = yaml.safe_load(DEFAULT.read_text())["message"]
+    del rows[2]["next"]["agents"]
+    del rows[3]
+    steps = flow.prepare(rows, flow.MessagePiece)
+    picture = show_flow.picture(steps, {})
+    assert "step_read ==> step_judge" in picture
+    assert "step_judge ==>" not in picture
+    assert "step_judge --> step_plan" in picture
+
+
+def test_a_site_can_send_its_usual_path_through_an_agent(monkeypatch):
+    monkeypatch.setattr(message.JudgeMessage, "usual", "agents")
+    rows = yaml.safe_load(DEFAULT.read_text())["message"]
+    steps = flow.prepare(rows, flow.MessagePiece)
+    picture = show_flow.picture(steps, {})
+    assert "step_judge ==> step_agents" in picture
+    assert "step_agents ==> step_plan" in picture
+
+
+def test_the_picture_uses_connected_outcomes_in_declaration_order(monkeypatch):
+    read = message.ReadMessage
+    monkeypatch.setattr(
+        read,
+        "Output",
+        {
+            **read.Output,
+            "early": message.TurnResponse,
+            "late": message.TurnResponse,
+            "optional_judgment": message.Judged,
+        },
+    )
+    monkeypatch.setattr(read, "optional", ("optional_judgment",))
+    monkeypatch.setattr(read, "usual", "read")
+    rows = yaml.safe_load(DEFAULT.read_text())["message"]
+    rows[1]["next"].update(late="end", early="end")
+    steps = flow.prepare(rows, flow.MessagePiece)
+    picture = show_flow.picture(steps, {})
+    assert "step_read -.->" not in picture
+    assert picture.index("Can end here: early") < picture.index(
+        "Can end here: late"
+    )
