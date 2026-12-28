@@ -4,7 +4,7 @@ import { AgentResults } from "./agents";
 import type { TurnResult } from "./api/endpoints";
 import { conditionFields, safeDatasetUrl } from "./api/endpoints";
 import type { SubmitEdit } from "./condition-editor";
-import { type RestoreAction, RestoreSearch } from "./earlier-results";
+import { type RestoreAction, UndoChange } from "./earlier-results";
 import type { PlaceChoice } from "./generated/public-types";
 import { getMessages, useMessages } from "./locale";
 import { areaLabel, isAreaPreference } from "./map-area";
@@ -345,7 +345,7 @@ export function ConditionChanges({
     text && (
       <p className={className}>
         <span className="condition-changes">{text}</span>
-        {undo && <RestoreSearch {...undo} undo={text} />}
+        {undo && <UndoChange {...undo} change={text} />}
       </p>
     )
   );

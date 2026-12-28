@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { useLayoutEffect, useRef } from "react";
 
 import type { SearchState } from "./api/endpoints";
@@ -23,17 +23,52 @@ export type RestoreAction = {
   onEdit: SubmitEdit;
 };
 
-export function RestoreSearch({
+function RestoreButton({
   source,
   disabled,
   onEdit,
-  undo,
-}: RestoreAction & { undo?: string }) {
+  ...button
+}: RestoreAction & ComponentProps<"button">) {
+  const state = searchState(source);
+  const version = source.searchVersion;
+  if (!state || !version) return null;
+  return (
+    <button
+      {...button}
+      type="button"
+      aria-disabled={disabled}
+      onClick={(event) => {
+        if (disabled) return;
+        event.currentTarget.focus({ preventScroll: true });
+        void onEdit({ op: "restore", version }, (messages) =>
+          messages.restoredSearch(describeSearch(state)),
+        );
+      }}
+    />
+  );
+}
+
+/** Take back a change of the conditions. The new results get the focus. */
+export function UndoChange({
+  change,
+  ...action
+}: RestoreAction & { change: string }) {
+  const m = useMessages();
+  return (
+    <RestoreButton
+      {...action}
+      className="restore-search undo-change"
+      aria-label={m.undoChangeLabel(change)}
+    >
+      {m.undoChange}
+    </RestoreButton>
+  );
+}
+
+export function RestoreSearch(action: RestoreAction) {
   const m = useMessages();
   const trigger = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
-    // After an undo, the heading of the new results takes the focus.
-    if (undo) return undefined;
     const button = trigger.current;
     return () => {
       // Withdrawing a shared record can drop a saved search mid-navigation.
@@ -43,34 +78,22 @@ export function RestoreSearch({
           ?.querySelector<HTMLElement>(".turn-heading")
           ?.focus();
     };
-  }, [undo]);
+  }, []);
+  const { source } = action;
   const state = searchState(source);
-  const version = source.searchVersion;
-  if (!state || !version) return null;
-  const description = describeSearch(state);
+  if (!state || !source.searchVersion) return null;
   return (
-    <button
+    <RestoreButton
+      {...action}
       ref={trigger}
-      className={
-        undo ? "restore-search undo-change" : "show-more-results restore-search"
-      }
-      type="button"
-      aria-disabled={disabled}
-      aria-label={
-        undo
-          ? m.undoChangeLabel(undo)
-          : m.restoreSearchLabel(version, description)
-      }
-      onClick={(event) => {
-        if (disabled) return;
-        event.currentTarget.focus({ preventScroll: true });
-        void onEdit({ op: "restore", version }, (messages) =>
-          messages.restoredSearch(describeSearch(state)),
-        );
-      }}
+      className="show-more-results restore-search"
+      aria-label={m.restoreSearchLabel(
+        source.searchVersion,
+        describeSearch(state),
+      )}
     >
-      {undo ? m.undoChange : m.restoreSearch}
-    </button>
+      {m.restoreSearch}
+    </RestoreButton>
   );
 }
 

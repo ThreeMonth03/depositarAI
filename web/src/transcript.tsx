@@ -195,22 +195,18 @@ function EditQuestion({
   question,
   disabled,
   fillQuery,
-  refused = false,
-}: Pick<Actions, "disabled" | "fillQuery"> & {
-  question: string;
-  refused?: boolean;
-}) {
+}: Pick<Actions, "disabled" | "fillQuery"> & { question: string }) {
   const m = useMessages();
   return (
     <button
       type="button"
-      className={refused ? "primary-action" : "edit-question"}
+      className="edit-question"
       disabled={disabled}
       onClick={() => {
         fillQuery(question);
       }}
     >
-      {refused ? m.editQuestion : m.editThisQuestion}
+      {m.editThisQuestion}
     </button>
   );
 }
@@ -246,12 +242,16 @@ function ReplyActions({
       {(offTopic || override) && (
         <div className="notice-actions">
           {offTopic && (
-            <EditQuestion
-              refused
-              question={previous.text}
+            <button
+              type="button"
+              className="primary-action"
               disabled={disabled}
-              fillQuery={fillQuery}
-            />
+              onClick={() => {
+                fillQuery(previous.text);
+              }}
+            >
+              {m.editQuestion}
+            </button>
           )}
           {override && (
             <button
