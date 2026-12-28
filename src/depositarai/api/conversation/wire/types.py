@@ -177,6 +177,69 @@ class EligibilityReply(StrictModel):
     status: Literal["eligible", "ineligible", "unavailable"]
 
 
+class DatasetRequest(StrictModel):
+    dataset_id: DatasetId
+
+
+class BothLanguages(StrictModel):
+    zh: str
+    en: str
+
+
+CheckedEntry = Literal[
+    "licence",
+    "notes",
+    "formats",
+    "time",
+    "place",
+    "process",
+    "tags",
+    "publisher",
+    "language",
+    "data_type",
+]
+
+
+class CheckedItem(StrictModel):
+    state: Literal["stated", "read", "missing", "unreadable"]
+    words: BothLanguages
+    source: Literal["", "title", "text", "files", "coordinates"]
+
+
+class FileColumns(StrictModel):
+    files: list[str]
+    columns: list[str]
+    count: int | None
+    named: bool
+
+
+class DatasetCheck(StrictModel):
+    """How complete the description of one dataset is."""
+
+    title: str
+    url: str
+    publisher: str
+    modified: str
+    file_count: int
+    rules: int
+    score: float
+    # All ten of them.
+    items: dict[CheckedEntry, CheckedItem] = Field(min_length=10)
+    missing: list[CheckedEntry]
+    tables: list[FileColumns]
+
+
+class DatasetReply(StrictModel):
+    status: Literal["ok", "not_found", "unavailable"]
+    check: DatasetCheck | None = None
+
+    @model_validator(mode="after")
+    def _has_a_check_if_ok(self):
+        if (self.status == "ok") != (self.check is not None):
+            raise ValueError("a check comes with ok, and only then")
+        return self
+
+
 class PreviousAnswer(StrictModel):
     """The message before, if an agent answered it."""
 

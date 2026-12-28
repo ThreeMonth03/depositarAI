@@ -8,9 +8,10 @@ from typing import Any, NamedTuple
 from urllib.parse import unquote, urlsplit
 
 from depositarai.api.shared.catalog_limits import MAX_CARD_LANGUAGES
-from depositarai.catalog.choices import CHOICES, Text
+from depositarai.catalog.choices import Text
 from depositarai.catalog.coverage import filename_periods
 from depositarai.catalog.formats import decode_upload, file_urls
+from depositarai.catalog.licences import LICENCE, card_licence, licence_name
 from depositarai.catalog.policy import MAX_CATALOG_LABEL, catalog_label
 from depositarai.catalog.query import MAX_TOP_K
 from depositarai.catalog.resources import (
@@ -113,7 +114,6 @@ _EDITION = re.compile(
     r"(?:版本|版次)\s*+(?:[:：]\s*+)?\d++(?:\.\d++)*+"
     rf")|{_EDITION_DIGITS}(?:\.\d++(?![{_HAN_EDITION_DIGIT}]))*+"
 )
-_LICENCE = next(choice for choice in CHOICES if choice.name == "licence")
 _LANGUAGE_FIELD = b',"language":'
 MAX_TURN_LANGUAGE_BYTES = MAX_TOP_K * (
     len(_LANGUAGE_FIELD)
@@ -783,35 +783,6 @@ def card_coverage(
     }
 
 
-def card_licence(
-    document: Mapping[str, Any], metadata: Mapping[str, Any]
-) -> dict[str, str] | None:
-    """Return the known ID or the publisher's words, including a CC version.
-
-    The values are those of the licence filter, so a card never names a
-    licence that the filter doesn't see. Without a value it is None.
-    """
-    # A group stands for several licences, so the licence itself goes first.
-    value = min(
-        metadata.get("licence", ()),
-        key=lambda label: label in _LICENCE.groups,
-        default=None,
-    )
-    if value is None:
-        return None
-    title = document["license_title"]
-    if value in _LICENCE.value_labels:
-        # CKAN's CC BY IDs name the family, but the title can name an edition.
-        if value.startswith("cc-by"):
-            label = _LICENCE.value_labels[value].en
-            if re.fullmatch(
-                rf"{label} \d+\.\d+(?: International)?", title, re.I
-            ):
-                return {"text": title}
-        return {"id": value}
-    return {"text": title or value}
-
-
 def licence_line(
     document: Mapping[str, Any], metadata: Mapping[str, Any]
 ) -> Text:
@@ -819,11 +790,8 @@ def licence_line(
     licence = card_licence(document, metadata)
     if licence is None:
         return NO_LICENCE
-    if "id" in licence:
-        name = _LICENCE.value_labels[licence["id"]]
-    else:
-        name = Text(licence["text"], licence["text"])
-    zh, en = _LICENCE.label
+    name = licence_name(licence)
+    zh, en = LICENCE.label
     return Text(f"{zh} — {name.zh}", f"{en} — {name.en}")
 
 
@@ -838,7 +806,7 @@ def validate_card_licence(value: Any) -> dict[str, str] | None:
         kind not in ("id", "text")
         or not text
         or not bounded_text(text, MAX_CATALOG_LABEL)
-        or (kind == "id" and text not in _LICENCE.value_labels)
+        or (kind == "id" and text not in LICENCE.value_labels)
     ):
         raise ValueError("invalid card licence")
     return {kind: text}

@@ -67,6 +67,26 @@ class ConversationHTTPTests(ConversationHTTPCase):
         )
         self.assertFalse(self.backend.calls)
 
+    def test_dataset_check_needs_the_key_and_a_whole_id(self):
+        headers = {"Authorization": "Bearer " + KEY}
+        known = "00000000-0000-0000-0000-000000000001"
+        body = {"dataset_id": known}
+        reply = self.client.post("/v1/dataset", json=body)
+        self.assertEqual(401, reply.status_code)
+        for wrong in ({}, {"dataset_id": "rain"}, {**body, "more": 1}):
+            reply = self.client.post(
+                "/v1/dataset", json=wrong, headers=headers
+            )
+            self.assertEqual(422, reply.status_code, wrong)
+        # These settings name a catalog that isn't there.
+        reply = self.client.post("/v1/dataset", json=body, headers=headers)
+        self.assertEqual(503, reply.status_code)
+        self.assertEqual(
+            {"status": "unavailable", "check": None}, reply.json()
+        )
+        self.assertIn("retry-after", reply.headers)
+        self.assertEqual([], self.backend.calls)
+
     def test_diagnostic_cannot_overflow_into_plain_search(self):
         async def run():
             engine = ConversationEngine(self.settings, self.backend)

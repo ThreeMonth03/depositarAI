@@ -171,7 +171,7 @@ def _record(number: int, name: str):
 
 
 class SealedCatalogFixture:
-    def __init__(self, records: Iterable[Mapping[str, Any]]):
+    def __init__(self, records: Iterable[Mapping[str, Any]], *, files=None):
         self.temporary = tempfile.TemporaryDirectory()
         base = Path(self.temporary.name)
         source = base / "source.jsonl"
@@ -190,14 +190,16 @@ class SealedCatalogFixture:
         source.chmod(0o600)
         output = base / "bundles"
         output.mkdir(mode=0o700)
-        result = builder.build_bundle(source, output)
+        result = builder.build_bundle(source, output, resource_context=files)
         self.path = Path(result["bundle_path"])
         manifest = self.path / MANIFEST_NAME
         self.manifest_sha256 = hashlib.sha256(
             manifest.read_bytes()
         ).hexdigest()
         self.bundle = CatalogBundle.load(
-            self.path, expected_manifest_sha256=self.manifest_sha256
+            self.path,
+            expected_manifest_sha256=self.manifest_sha256,
+            retain_display=True,
         )
 
     def close(self):

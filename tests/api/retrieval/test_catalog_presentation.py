@@ -12,7 +12,6 @@ from depositarai.api.retrieval.metadata import (
     DISPLAY_STRING_LIMITS,
     _display_text,
     card_coverage,
-    card_licence,
     card_presentation,
     file_matches_period,
     licence_line,
@@ -22,6 +21,7 @@ from depositarai.api.retrieval.results import catalog_card
 from depositarai.api.shared.catalog import catalog_display_metadata
 from depositarai.api.shared.config import Settings
 from depositarai.catalog import presentation
+from depositarai.catalog.licences import card_licence
 from depositarai.catalog.metadata import STRING_LIMITS
 from depositarai.catalog.presentation import repeated_descriptions
 from depositarai.conditions.predicates import date_bounds, project

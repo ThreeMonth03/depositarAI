@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any, Optional
 from depositarai.api.shared.catalog_limits import MAX_RETRIEVED
 from depositarai.catalog import spatial
 from depositarai.catalog.choices import CHOICES
+from depositarai.catalog.licences import card_licence
 from depositarai.catalog.policy import INFERRED_LANGUAGES
 from depositarai.catalog.query import normalize_query
 from depositarai.catalog.resources import (
@@ -27,7 +28,6 @@ from .metadata import (
     add_row_descriptions,
     bounded_text,
     card_coverage,
-    card_licence,
     card_presentation,
     card_time,
     period_links,

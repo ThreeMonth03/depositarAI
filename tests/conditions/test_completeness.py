@@ -1,0 +1,355 @@
+"""Judge invented descriptions by the rules that the page explains."""
+
+import json
+from contextlib import closing
+
+import pytest
+
+from depositarai.api.retrieval.results import catalog_card
+from depositarai.catalog.licences import licence_name
+from depositarai.conditions.completeness import _tables, completeness
+from tests.catalog.test_catalog_bundle import _resource_enrichment
+from tests.metadata_sync.sync_fixture import dataset
+from tests.support.sealed_catalog_fixture import SealedCatalogFixture
+
+TAIWAN = [[119.9, 21.8], [122.1, 21.8], [122.1, 25.4], [119.9, 25.4]]
+
+
+def _file(name="data.csv", **changes):
+    return {
+        "id": "00000000-0000-4000-9000-000000000001",
+        "name": name,
+        "format": "CSV",
+        **changes,
+    }
+
+
+# The change of a record, the entry, its state, the English words and where
+# the site found it. A tuple as the first value has the columns of a file.
+CASES = {
+    "no licence": ({"license_id": "notspecified"}, "licence", "missing"),
+    # The mark alone names no terms.
+    "open": (
+        {"license_id": "notspecified", "isopen": True},
+        "licence",
+        "missing",
+        "The publisher only marked it as open, without naming a licence.",
+    ),
+    # The title contradicts the ID, so a card names only the ID.
+    "other version": (
+        {"license_id": "cc-by-nc-sa", "license_title": "CC BY 4.0"},
+        "licence",
+        "stated",
+        "CC BY-NC-SA",
+    ),
+    "other terms": (
+        {"license_id": "cc-by", "license_title": "All rights reserved"},
+        "licence",
+        "stated",
+        "CC BY",
+    ),
+    "version": (
+        {"license_id": "cc-by", "license_title": "CC BY 4.0"},
+        "licence",
+        "stated",
+        "CC BY 4.0",
+    ),
+    "other": (
+        {"license_id": "other", "license_title": "Other Licenses"},
+        "licence",
+        "stated",
+        "Another licence",
+    ),
+    "own": ({"license_id": "house-rules"}, "licence", "stated", "house-rules"),
+    "title again": (
+        {"title": "River water", "notes": "River  Water."},
+        "notes",
+        "missing",
+    ),
+    "only a contact": (
+        {"notes": "me@example.org"},
+        "notes",
+        "stated",
+        "Given",
+    ),
+    "long": ({"notes": "水" * 90}, "notes", "stated", "水" * 60 + "…"),
+    "formats": (
+        {"resources": [_file(), _file("b", id="b", format="PDF")]},
+        "formats",
+        "stated",
+        "CSV, PDF",
+    ),
+    "extension": (
+        {
+            "resources": [
+                _file(format="", url="https://files.example.org/a.csv")
+            ]
+        },
+        "formats",
+        "read",
+        "CSV",
+        "files",
+    ),
+    # The name and the type of the file agree on CSV.
+    "contradicted format": (
+        {
+            "resources": [
+                _file(
+                    format="PDF",
+                    url="https://files.example.org/a.csv",
+                    mimetype="text/csv",
+                )
+            ]
+        },
+        "formats",
+        "read",
+        "CSV",
+        "files",
+    ),
+    "format of one file": (
+        {
+            "resources": [
+                _file(),
+                _file("b", id="b", format="", url="https://example.org/b.pdf"),
+            ]
+        },
+        "formats",
+        "stated",
+        "CSV, PDF",
+    ),
+    "unknown format": (
+        {"resources": [_file(format="")]},
+        "formats",
+        "missing",
+    ),
+    "no files": (
+        {"resources": []},
+        "formats",
+        "missing",
+        "This dataset has no files.",
+    ),
+    "start": ({"start_time": "2020"}, "time", "stated", "Since 2020"),
+    "end": ({"end_time": "2020-05"}, "time", "stated", "Until 2020-05"),
+    "one year": (
+        {"start_time": "2020", "end_time": "2020"},
+        "time",
+        "stated",
+        "2020",
+    ),
+    "wrong date": ({"start_time": "soon"}, "time", "unreadable"),
+    "year in the title": (
+        {"title": "民國110至112年"},
+        "time",
+        "read",
+        "2021 to 2023",
+        "title",
+    ),
+    # The name of a column doesn't tell the period.
+    "date column": (("date", "rain_mm"), "time", "missing"),
+    "shape": (
+        {
+            "spatial": json.dumps(
+                {"type": "Polygon", "coordinates": [[*TAIWAN, TAIWAN[0]]]}
+            )
+        },
+        "place",
+        "stated",
+        "Yilan, Hsinchu County, Miaoli, Changhua and 15 more",
+    ),
+    "abroad": (
+        {"x_min": 2, "y_min": 48, "x_max": 3, "y_max": 49},
+        "place",
+        "stated",
+        "Mapped area",
+    ),
+    "wrong shape": ({"spatial": "Taipei"}, "place", "unreadable"),
+    "town in the title": (
+        {"title": "臺北市北投區的溫泉"},
+        "place",
+        "read",
+        "Taipei",
+        "text",
+    ),
+    "coordinate columns": (
+        ("site", "decimalLatitude", "decimalLongitude"),
+        "place",
+        "read",
+        "decimalLatitude, decimalLongitude",
+        "coordinates",
+    ),
+    "both in one": (
+        ("測站", "經緯度"),
+        "place",
+        "read",
+        "經緯度",
+        "coordinates",
+    ),
+    "grid": (
+        ("測站", "X座標", "Y座標"),
+        "place",
+        "read",
+        "X座標, Y座標",
+        "coordinates",
+    ),
+    "one axis": (("site", "latitude"), "place", "missing"),
+    # A point in the sea has no town.
+    "values": (
+        ("1", "119.0512", "23.0034"),
+        "place",
+        "read",
+        "119.0512, 23.0034",
+        "coordinates",
+    ),
+    "other columns": (("site", "latency", "flat"), "place", "missing"),
+    "tags": (
+        {"tags": [{"name": "rain"}], "keywords": ["Q7925"]},
+        "tags",
+        "stated",
+        "rain",
+    ),
+    "only topics": (
+        {"keywords": ["Q7925", "Q42"]},
+        "tags",
+        "stated",
+        "2 Wikidata topics",
+    ),
+    "language": (
+        {"title": "河川水溫", "notes": "這份資料記錄河川的水溫。"},
+        "language",
+        "read",
+        "Chinese",
+        "text",
+    ),
+    "unknown language": (
+        {"language": ["tlh"]},
+        "language",
+        "stated",
+        "tlh",
+    ),
+    "data type": (
+        {"data_type": ["structured", "maps"]},
+        "data_type",
+        "stated",
+        "maps, Structured data",
+    ),
+    "process": (
+        {"process_step": "Read twice."},
+        "process",
+        "stated",
+        "Read twice.",
+    ),
+    "publisher": (
+        {"organization": {"title": "Rain Lab"}},
+        "publisher",
+        "stated",
+        "Rain Lab",
+    ),
+}
+
+
+@pytest.fixture(scope="module")
+def catalog():
+    """Build one catalog with a dataset for each case."""
+    rows, files = [], {}
+    blank = {"notes": "", "metadata_modified": "2026-01-02T00:00:00"}
+    for number, (name, case) in enumerate(CASES.items(), 1):
+        changes = case[0]
+        if isinstance(changes, tuple):
+            row = dataset(
+                number, name="dataset-one", resources=[_file()], notes=""
+            )
+            reading = _resource_enrichment(
+                resource_id=_file()["id"], columns=list(changes)
+            )
+            files[row["id"]] = [reading]
+        else:
+            row = dataset(number, **{**blank, **changes})
+        rows.append({**row, "name": name.replace(" ", "-")})
+        if row["id"] in files:
+            url = files[row["id"]][0]["context"]["url"]
+            files[row["id"]][0]["context"]["url"] = url.replace(
+                "dataset-one", rows[-1]["name"]
+            )
+    with closing(SealedCatalogFixture(rows, files=files)) as built:
+        bundle = built.bundle
+        yield {
+            name: (
+                bundle.by_id[row["id"]],
+                bundle.condition_metadata[row["id"]],
+                bundle.display[row["id"]],
+            )
+            for name, row in zip(CASES, rows, strict=True)
+        }
+
+
+@pytest.fixture(scope="module")
+def checks(catalog):
+    return {name: completeness(*parts) for name, parts in catalog.items()}
+
+
+@pytest.mark.parametrize("name", CASES)
+def test_entry(checks, name):
+    _, entry, state, *rest = CASES[name]
+    words, source = [*rest, "", ""][:2]
+    item = checks[name]["items"][entry]
+    assert (item.state, item.words.en, item.source) == (state, words, source)
+    # Both languages have words, or neither.
+    assert bool(item.words.zh) == bool(words)
+
+
+def test_points_and_the_order_of_what_is_missing(checks):
+    check = checks["year in the title"]
+    # A title with only years has no language.
+    assert check["score"] == 0.5
+    assert check["missing"] == [
+        *("licence", "notes", "formats", "place", "process", "tags"),
+        *("publisher", "language", "data_type"),
+    ]
+
+
+def test_columns(checks):
+    [table] = checks["date column"]["tables"]
+    assert table == {
+        "files": ["measurements.csv"],
+        "columns": ["date", "rain_mm"],
+        "count": 2,
+        "named": True,
+    }
+
+
+def test_the_page_names_licence_and_formats_like_the_card(checks, catalog):
+    for name, check in checks.items():
+        document, metadata, _ = catalog[name]
+        card = catalog_card(document, metadata, 1)
+        words = check["items"]["formats"].words
+        if card["resource_formats"]:
+            assert words.en == ", ".join(card["resource_formats"]), name
+        licence = check["items"]["licence"]
+        if licence.state == "stated":
+            assert licence.words == licence_name(card["licence"]), name
+        else:
+            assert card["licence"] in (None, {"id": "open"}), name
+
+
+def test_columns_of_files_with_another_layout_stay_apart():
+    columns = ["site", "rain"]
+    layouts = ((2, 2), (2, 2), (2, 3), (3, 2), None)
+    contexts = [
+        {
+            "name": f"{number}.csv",
+            "columns": columns,
+            **(
+                {"csv_layout": {"header_line": of[0], "column_count": of[1]}}
+                if of
+                else {}
+            ),
+        }
+        for number, of in enumerate(layouts)
+    ]
+    tables = _tables(contexts)
+    assert [(table["files"], table["count"]) for table in tables] == [
+        (["0.csv", "1.csv"], 2),
+        (["2.csv"], 3),
+        (["3.csv"], 2),
+        (["4.csv"], 2),
+    ]

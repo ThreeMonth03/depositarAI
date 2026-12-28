@@ -97,6 +97,7 @@ from depositarai.transport.version import (
 )
 
 from .conversation_backend import ConversationBackend
+from .dataset_check import check_dataset
 from .engine import ConversationEngine
 from .explain import ExplainRequest, explain
 from .overview.reply import OverviewEngine
@@ -117,7 +118,12 @@ from .wire.turn_replies import (
     turn_response_budget,
     turn_response_limit,
 )
-from .wire.types import EligibilityCheck, EligibilityReply, TurnRequest
+from .wire.types import (
+    DatasetRequest,
+    EligibilityCheck,
+    EligibilityReply,
+    TurnRequest,
+)
 
 _Payload = TypeVar(
     "_Payload", TurnRequest | ConditionEditRequest, OverviewRequest
@@ -436,6 +442,27 @@ class Version(PrivateView):
                 "eligibility": eligibility,
             }
         )
+
+
+class CheckDataset(PrivateView):
+    http_method_names: ClassVar[list[str]] = ["post"]
+    service_settings: Settings | None = None
+
+    async def post(self, request: Request):
+        settings = self.service_settings
+        assert settings is not None
+        try:
+            asked = DatasetRequest.model_validate(request.data)
+        except ValidationError:
+            return error_response(422, request.scope["state"]["request_id"])
+        reply = await asyncio.to_thread(
+            check_dataset, settings, asked.dataset_id
+        )
+        if reply.status == "unavailable":
+            return Response(
+                reply.model_dump(), status=503, headers=retry_headers(503)
+            )
+        return Response(reply.model_dump())
 
 
 class CheckEligibility(PrivateView):
@@ -801,6 +828,9 @@ def create_app(
             "v1/eligibility",
             CheckEligibility.as_view(service_settings=settings),
         ): "eligibility",
+        path(
+            "v1/dataset", CheckDataset.as_view(service_settings=settings)
+        ): "dataset",
         path(
             "readyz",
             Ready.as_view(readiness=readiness, retrieval=engine.search),
