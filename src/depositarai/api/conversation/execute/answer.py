@@ -2,6 +2,7 @@
 
 import asyncio
 import time
+from contextlib import suppress
 
 from depositarai.api.conversation import cues
 from depositarai.api.conversation.commit import pack_notices
@@ -15,6 +16,7 @@ from depositarai.api.retrieval.schemas import RetrievalResponse
 from depositarai.conditions.query import is_area_preference
 
 from . import card_order
+from .search import withdrawn_page
 from .version_file import version_answer
 
 FIRST_PAGE_CARDS = 10
@@ -23,20 +25,23 @@ FIRST_PAGE_CARDS = 10
 async def finish_reply(turn: TurnContext, reply: TurnResponse) -> TurnResponse:
     if isinstance(turn.request, TurnRequest):
         reply = _with_file_notice(turn.request, reply)
-        try:
+        with suppress(TimeoutError):
             async with asyncio.timeout(turn.deadline - time.monotonic()):
                 reply = await version_answer(
                     turn.request, reply, turn.settings
                 )
-        except TimeoutError:
-            pass
-    if reply.status != "ok" or reply.search is None:
+    found = reply.search
+    if reply.status != "ok" or found is None:
         return reply
     # A list without a subject stays in the order of its dates.
-    if reply.search.ranking == "catalog-selection":
-        search = card_order.order_as_shown(reply.search, turn.shown_ids)
-        return reply.model_copy(update={"search": search})
-    return await _ordered(turn, reply, reply.search)
+    if found.ranking == "catalog-selection":
+        search = card_order.order_as_shown(found, turn.shown_ids)
+        reply = reply.model_copy(update={"search": search})
+    else:
+        reply = await _ordered(turn, reply, found)
+    # Reading the version of a file or an area takes time, in which a
+    # dataset can be withdrawn.
+    return withdrawn_page(turn, found) or reply
 
 
 def _with_file_notice(request: TurnRequest, reply: TurnResponse):

@@ -14,7 +14,7 @@ import pytest
 from depositarai.api.conversation import catalog_answers, file_quotes
 from depositarai.api.conversation.context import TurnContext
 from depositarai.api.conversation.engine import ConversationEngine
-from depositarai.api.conversation.execute import periods, search
+from depositarai.api.conversation.execute import answer, periods, search
 from depositarai.api.conversation.message import ReadMessage
 from depositarai.api.conversation.turn.apply import apply_roles
 from depositarai.api.conversation.turn.roles import allowed_roles
@@ -34,6 +34,7 @@ from depositarai.api.shared.config import Settings
 from depositarai.api.shared.stages import STAGE_TRACE_HEADER
 from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.choices import CATALOG_FIELDS
+from depositarai.eligibility import EligibilityError
 from tests.api.conversation.test_file_quotes import entry
 from tests.support.conversation_http import CLOCK, ConversationHTTPCase
 from tests.support.dataset_fixtures import (
@@ -554,6 +555,31 @@ def test_a_later_withdrawal_during_link_lookup_blocks_the_reply(monkeypatch):
 
     monkeypatch.setattr(catalog_answers, "resource_links", links)
     reply = asyncio.run(engine.turn(request, "test"))
+    assert hidden and reply.status == "unavailable" and reply.search is None
+
+
+@pytest.mark.parametrize("outcome", ["withdrawn", "unreadable", "timeout"])
+def test_a_withdrawal_during_a_version_lookup_blocks_the_reply(
+    monkeypatch, outcome
+):
+    backend = ConversationFixture()
+    engine = ConversationEngine(backend.retrieval_settings, backend)
+    hidden = set()
+
+    def listed(_):
+        if hidden and outcome == "unreadable":
+            raise EligibilityError("eligibility_unavailable")
+        return SimpleNamespace(ids=hidden)
+
+    async def look_up(request, reply, settings):
+        hidden.add(reply.search.cards[1].dataset_id)
+        if outcome == "timeout":
+            raise TimeoutError
+        return reply
+
+    monkeypatch.setattr(search, "withdrawals", listed)
+    monkeypatch.setattr(answer, "version_answer", look_up)
+    reply = asyncio.run(engine.turn(TurnRequest(query="rain"), "test"))
     assert hidden and reply.status == "unavailable" and reply.search is None
 
 

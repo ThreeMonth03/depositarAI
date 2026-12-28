@@ -55,6 +55,7 @@ from depositarai.api.shared.backend_contract import before_deadline
 from depositarai.api.shared.catalog import withdrawals
 from depositarai.api.shared.session_cache import has_time_left
 from depositarai.conditions.clock import normalize_context
+from depositarai.eligibility import EligibilityError
 from depositarai.http_server.request_audit import log_diagnostic
 
 from .periods import CountTopic, _total, browse_search
@@ -249,6 +250,17 @@ def _refusal(turn: TurnContext, stage: str):
     return turn.response("unavailable", UNAVAILABLE)
 
 
+def withdrawn_page(turn: TurnContext, search: RetrievalResponse):
+    """Refuse a page with a withdrawn dataset, or without a readable list."""
+    try:
+        withdrawn = withdrawals(turn.settings).ids
+    except EligibilityError:
+        return _refusal(turn, RetrievalFailure.ELIGIBILITY)
+    if withdrawn.isdisjoint(card.dataset_id for card in search.cards):
+        return None
+    return _refusal(turn, RetrievalFailure.ELIGIBILITY)
+
+
 async def _found(
     turn: TurnContext,
     planned: PlannedSearch,
@@ -264,9 +276,8 @@ async def _found(
         await _suggest_removals(turn, search, planned.state.topic, text)
     if ranking_query == planned.state.topic:
         ranking_query = None
-    withdrawn = withdrawals(turn.settings).ids
-    if not withdrawn.isdisjoint(card.dataset_id for card in search.cards):
-        return _refusal(turn, RetrievalFailure.ELIGIBILITY)
+    if refusal := withdrawn_page(turn, search):
+        return refusal
     notices = list(planned.notices)
     if "condition_filter_unavailable" in search.warnings:
         notices.insert(0, condition_notices.unchecked_area(search))
