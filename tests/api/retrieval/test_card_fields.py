@@ -104,24 +104,32 @@ def test_a_card_and_the_filter_see_the_same_licence():
 class CardFieldTests(unittest.TestCase):
     def test_a_card_accepts_one_or_two_whole_file_names(self):
         long_name = "水" * 156 + ".csv"
-        for names in ([long_name], [long_name, "depth.csv"]):
+        for names in ([long_name], [long_name, "water depth.csv"]):
             copy = validate_card_presentation({"file_names": names})
             self.assertEqual(copy["file_names"], names)
             self.assertIsNot(copy["file_names"], names)
+
+        class Names(list):
+            pass
+
         for invalid in (
+            Names(["depth.csv"]),
             "ab",
             [],
             ["a", "b", "c"],
             ["depth.csv", " "],
             [""],
             [12],
-            [long_name + " "],
+            [long_name + "x"],
         ):
             with self.subTest(names=invalid), self.assertRaises(ValueError):
                 validate_card_presentation({"file_names": invalid})
 
     def test_file_names_obey_the_card_text_rules(self):
         for name in (
+            "water  depth.csv",
+            "water depth.csv ",
+            "Ｄepth.csv",
             "\u200b",
             "water\nlevels.csv",
             "水位\u202ecsv",
