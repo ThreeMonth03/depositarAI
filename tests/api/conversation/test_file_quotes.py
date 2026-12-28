@@ -373,6 +373,18 @@ def test_a_translated_question_finds_a_column_by_its_words(settings, reports):
     assert ranked[1] == "waterTempC"
 
 
+def test_the_reranker_reads_the_asked_columns_first(settings, monkeypatch):
+    names = [f"測站{n}" for n in range(30)]
+    columns = [*names, "水溫", "日期", "水深"]
+    row = entry("dataset-1", 1, "survey.csv", "CSV", columns)
+    files = {PONDS: [(row["context"], row["index_text"])]}
+    monkeypatch.setattr(file_quotes, "file_texts", lambda *_: files)
+    [passage] = offered_passages(settings, "有水深和水溫嗎？", PONDS)
+    assert passage.for_reranker == "、".join(["水溫", "水深", *names, "日期"])
+    # The page keeps the order of the file.
+    assert passage.quote.text == "、".join(columns)
+
+
 def test_the_kept_year_breaks_a_tie_between_column_passages(
     ask: Callable[..., TurnResponse], monkeypatch: pytest.MonkeyPatch
 ):

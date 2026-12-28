@@ -229,7 +229,8 @@ from the entry of the dataset, and [file_quotes.py] also looks into the
    Passages with a word of the translation then get every second place. If there is no time
    to translate, only the original words count.
 2. The reranker takes the 12 that fit the original question best. It reads both languages.
-   If it is off, busy or too slow, the shared words decide.
+   Of a long list of columns, it gets those with a word of the question first, because it
+   doesn't read to the end. If it is off, busy or too slow, the shared words decide.
 3. The answer model gets them with numbers, and returns up to three numbers.
 4. The page shows these passages as quotes, each with a link to its file. If the entry has an
    answer too, they stand below it.

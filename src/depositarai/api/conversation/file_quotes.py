@@ -110,6 +110,7 @@ class Passage(NamedTuple):
     names: int
     # Whether the passage itself has a word of the question.
     shared: bool
+    for_reranker: str
 
 
 def _select(ranked: list[Passage], limit: int, *, by_words: bool = False):
@@ -141,6 +142,15 @@ class Candidate(NamedTuple):
     place: int
     quote: FileQuote
     counts: tuple[int, int]
+    columns: Sequence[str]
+
+    def for_reranker(self, wanted: set[str]):
+        """Put the wanted columns first. The model cuts off a long list."""
+        names = sorted(
+            self.columns,
+            key=lambda name: wanted.isdisjoint(column_search_terms(name)),
+        )
+        return "、".join(names) or self.quote.text
 
 
 def _read(
@@ -168,9 +178,9 @@ def _read(
                 url=context["url"],
             )
             label = f"{record.title} {file.name} {file.format}"
-            if columns := context["columns"]:
+            names: Sequence[str] = public_value(context["columns"])
+            if names:
                 label += _COLUMN_WORDS
-                names = public_value(columns)
                 words = set().union(*map(column_search_terms, names))
                 parts = [("、".join(names), words)]
             else:
@@ -180,7 +190,7 @@ def _read(
                 ]
             label_words = search_terms(label)
             layout = context.get("csv_layout") or {}
-            counts = layout.get("column_count", 0), len(columns)
+            counts = layout.get("column_count", 0), len(names)
             for place, (part, words) in enumerate(parts):
                 quote = FileQuote(
                     dataset_id=record.dataset_id,
@@ -189,7 +199,7 @@ def _read(
                     text=part.strip(),
                 )
                 found.append(
-                    Candidate(label_words, words, place, quote, counts)
+                    Candidate(label_words, words, place, quote, counts, names)
                 )
     return found
 
@@ -244,6 +254,7 @@ def _rank(
             found[i].quote,
             *found[i].counts,
             shared=not found[i].words.isdisjoint(wanted[i]),
+            for_reranker=found[i].for_reranker(wanted[i]),
         )
         for i in best
     ]
@@ -288,7 +299,7 @@ async def best_passages(
         try:
             order, _ = await turn.retrieval.reranker.rank_passages(
                 [question] * len(offered),
-                [f"{_name(p.quote)}\n{p.quote.text}" for p in offered],
+                [f"{_name(p.quote)}\n{p.for_reranker}" for p in offered],
                 turn.call,
                 deadline - CHOICE_RESERVE_S,
             )
