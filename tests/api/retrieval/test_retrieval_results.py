@@ -86,6 +86,7 @@ class RetrievalResultTests(unittest.TestCase):
             "/dataset/abc",
             "../tables/river.csv",
             "tables/river.csv",
+            "river.csv",
             "#section",
             "?year=2024",
             "mailto:sample@example.test",
@@ -95,6 +96,8 @@ class RetrievalResultTests(unittest.TestCase):
             "https://example.test/a b",
             "https://river_data.test/abc",
             "https://水質.測試/資料",
+            "geo+map:pond",
+            '<./map> "Read"',
         ):
             with self.subTest(address=address):
                 notes = f"[欄位表]({address})"
@@ -121,6 +124,8 @@ class RetrievalResultTests(unittest.TestCase):
             "[x](https://example.test/a(b)",
             "[x](<https://example.test/a)",
             "[x](https://)",
+            "[x](note:)",
+            "[A.B](revised)",
             "[x](https://example.test/a",
             r"\[x](https://example.test/)",
         ):
@@ -134,6 +139,33 @@ class RetrievalResultTests(unittest.TestCase):
             {"snippet": "A B, mail"},
             results.card_snippet("[A](./a)[B](./b), [mail](mailto:a@b)"),
         )
+
+    def test_link_labels_preserve_their_words_and_neighbours(self):
+        long = "A" * 256
+        for notes, expected in (
+            ("[  Map  ](./a)", "Map"),
+            ("A[![ ](./icon)](./a)B", "A B"),
+            ("A[![](./icon)](./a)B", "A B"),
+            ("[__Map__](./a)2", "Map 2"),
+            ("[**Map** and key](./a)", "Map and key"),
+            (f"[**{long}**](./a)2", f"{long} 2"),
+            ("河[Map](./a)川", "河Map川"),
+            ("A[河](./a)B", "A河B"),
+            ("A[河Map](./a)B", "A河Map B"),
+            ("A[Map河](./a)B", "A Map河B"),
+            ("A,[Map](./a)!", "A,Map!"),
+            ("[Map](./a)+1", "Map +1"),
+        ):
+            with self.subTest(notes=notes):
+                self.assertEqual(
+                    {"snippet": expected}, results.card_snippet(notes)
+                )
+
+        # The label is read before the card strips general emphasis.
+        self.assertEqual(
+            results.link_labels(f"[__{long}__](./a)2"), f"{long} 2"
+        )
+        self.assertEqual(results.link_labels("A[ map ](./a)B"), "A map B")
 
     def test_emphasis_marks_go_only_around_words_that_they_touch(self):
         long = "水" * 256

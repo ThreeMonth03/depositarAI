@@ -42,6 +42,21 @@ class PublisherTextTests(unittest.TestCase):
                     record = published("River levels", notes)
                     self.assertEqual("Map", record["description"])
 
+    def test_a_link_cannot_pull_words_past_the_source_limit(self):
+        notes = "[Map](./" + "a" * 3980 + ")"
+        notes += " " * (4000 - len(notes)) + "Outside"
+        self.assertEqual("Map", published("River", notes)["description"])
+
+    def test_the_writer_reads_the_card_remarks_when_notes_repeat_the_title(
+        self,
+    ):
+        facts = conditions(None, None)
+        facts["remarks"] = "Daily [levels](./table)"
+        doc = document("fixture", title="River", notes="River")
+        self.assertEqual(
+            "Daily levels", dataset_input(1, doc, facts)["description"]
+        )
+
     def test_link_reading_is_confined_to_descriptions(self):
         link = "[Map](https://example.test/map)"
         record = published(
