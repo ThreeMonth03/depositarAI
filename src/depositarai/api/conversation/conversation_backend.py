@@ -21,6 +21,11 @@ def plan(payload: Mapping[str, Any]):
     result = generate(
         AnswerModelClient(ModelTransport("answer", keep_alive=-1)), request
     )
+    return plan_reply(request, result)
+
+
+def plan_reply(request: PlannerRequest, result: dict[str, Any]):
+    """Measure the reply and decide whether to pass it to the planner."""
     outcome = record_model_call(
         "conversation_plan", result, request.reply_schema
     )

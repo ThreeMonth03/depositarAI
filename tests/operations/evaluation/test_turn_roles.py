@@ -50,7 +50,13 @@ class FakePlanner:
     def generate(self, prompt, query, schema, **options):
         self.requests.append((json.loads(query), schema))
         status, text = self.outputs.pop(0)
-        return {"status": status, "visible_output": text, "model_http_ms": 7.5}
+        return {
+            "status": status,
+            "visible_output": text,
+            "model_http_ms": 7.5,
+            "done": True,
+            "done_reason": "length" if status == "incomplete" else "stop",
+        }
 
 
 def run(tmp_path, turns, planner, *options):
@@ -92,6 +98,26 @@ def test_writes_state_notices_and_raw_reply(tmp_path):
     sent = [request for request, _ in planner.requests]
     assert "never sent" not in json.dumps(sent)
     assert sent[1]["shown"] == {"1": "Otter sightings"}
+
+
+@pytest.mark.parametrize("production", [False, True])
+@pytest.mark.parametrize("cut", [False, True])
+def test_replay_uses_only_a_complete_plan_at_the_limit(production, cut):
+    raw = json.dumps(REPLIES[0])
+    planner = FakePlanner(
+        ("incomplete", raw[:-1] if cut else raw), ("ok", raw)
+    )
+    result = turn_roles.replay(
+        planner,
+        turn_roles.RecordedTurn(query=TURNS[0]["query"]),
+        production=production,
+    )
+    assert len(planner.requests) == (2 if production and cut else 1)
+    if cut and not production:
+        assert result["error"] == "planner_incomplete"
+    else:
+        assert result["state"]["topic"] == "水獺"
+        assert result.get("error") is None
 
 
 @pytest.mark.parametrize("production", [False, True])

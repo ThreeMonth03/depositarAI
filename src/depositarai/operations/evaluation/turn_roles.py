@@ -26,6 +26,7 @@ from depositarai.api.conversation.actions import apply_plan
 from depositarai.api.conversation.changes import condition_changes
 from depositarai.api.conversation.commit import PlannedSearch
 from depositarai.api.conversation.context import TurnContext
+from depositarai.api.conversation.conversation_backend import plan_reply
 from depositarai.api.conversation.message import Judged, MessageReading
 from depositarai.api.conversation.planning import (
     NoPlan,
@@ -203,9 +204,7 @@ class _Replay:
             )
             raise BackendFailure("planner call failed") from error
         else:
-            if result["status"] == "ok":
-                return {"reply": raw}
-            return {"error": "planner_incomplete"}
+            return plan_reply(request, result)
         finally:
             current_model_slots.reset(token)
             call.setdefault("model_ms", (time.monotonic() - start) * 1000)
@@ -296,10 +295,8 @@ def replay(
     )
     result = generate(planner, request, think=think)
     raw = result["visible_output"]
-    error, reply = None, Reply()
-    if result["status"] != "ok":
-        error = "planner_incomplete"
-    else:
+    error, reply = plan_reply(request, result).get("error"), Reply()
+    if not error:
         try:
             reply = read_reply(
                 raw, query, turn.state, mentions, shown, Reading(allowed)

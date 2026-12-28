@@ -186,7 +186,8 @@ and adds its wait. A missing measurement leaves the corresponding total
 
 With `scrapeWithdrawals`, Grafana also counts what the answer model sent
 back (`depositar_model_replies_total`), by stage and outcome. If a stage
-asks twice, both replies count.
+asks twice, both replies count. Here, “complete” means that the reply has
+the requested form.
 
 | Outcome | Meaning |
 | --- | --- |
