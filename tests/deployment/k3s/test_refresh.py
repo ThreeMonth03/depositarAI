@@ -129,6 +129,10 @@ class RefreshFixture(unittest.TestCase):
     seed_template = None
 
     @classmethod
+    def setUpClass(cls):
+        cls.enterClassContext(cls.shared_seed())
+
+    @classmethod
     @contextmanager
     def shared_seed(cls):
         """Build the starting catalog once, before any failure is armed."""
@@ -186,7 +190,8 @@ class RefreshFixture(unittest.TestCase):
         self.seed = copy.deepcopy(template.seed)
         # build_seed already verified this immutable snapshot. The refresh
         # still loads and verifies the private copy on disk.
-        self.bundle = template.bundle
+        # Keep the bundle's lazy lookups private too.
+        self.bundle = replace(template.bundle)
 
     def setUp(self):
         directory = TemporaryDirectory()
@@ -1719,10 +1724,6 @@ class NightlyCuts(RefreshFixture):
 
 
 class RefreshTests(RefreshFixture):
-    @classmethod
-    def setUpClass(cls):
-        cls.enterClassContext(cls.shared_seed())
-
     def test_an_unreachable_index_is_not_a_mismatch(self):
         self.extent(EXTENT_A)
         self.set_window()

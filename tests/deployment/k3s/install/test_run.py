@@ -5,6 +5,7 @@ Helm is real: it merges the settings, and renders what a release would install.
 
 import base64
 import copy
+import functools
 import io
 import itertools
 import json
@@ -1658,8 +1659,13 @@ def test_renewed_server_leaves_the_refresh_copy_expiring(
         )
 
 
-def test_two_runs_a_year_keep_all_certificates(machine, folder):
+def test_two_runs_a_year_keep_all_certificates(machine, folder, monkeypatch):
     """No release refuses one, also if each run comes a month late."""
+    # Only the date encoded in the PEM is fixed. Both programs still
+    # compare it with the clock of each simulated day.
+    expiry = functools.cache(openssl.expiry)
+    monkeypatch.setattr(inputs, "expiry", expiry)
+    monkeypatch.setattr(openssl, "expiry", expiry)
     gap, authorities = 184 + 31, set()
     for day in range(0, 12 * 365, gap):
         with later(machine, day):
