@@ -64,7 +64,8 @@ from tests.support.web_support import (
     FakeUpstream,
     plain_search,
 )
-from tests.website_backend.test_shared_sessions import full_search_reply
+
+from .search_replies import full_search_reply
 
 
 def test_a_follow_up_sends_the_applied_area_with_the_topic():

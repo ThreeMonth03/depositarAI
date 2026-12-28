@@ -67,7 +67,8 @@ from depositarai.website_backend.user_turn import (
 )
 from scripts.ci.source.freeze_contract import SCHEMAS, reader_schema
 from tests.support.web_support import SETTINGS, plain_search
-from tests.website_backend.test_shared_sessions import full_search_reply
+
+from .search_replies import full_search_reply, recovery_request
 
 QUESTIONS = Path(__file__).parents[2] / "web/tests/question-texts.json"
 
@@ -595,13 +596,7 @@ def test_recovery_checks_only_offers_with_examples(eligible):
     example = offers[0]["example"]
     if eligible is None:
         example.pop("dataset_id")
-    request = SimpleNamespace(
-        headers={
-            "authorization": "Bearer " + "a" * 43,
-            "X-Search-Turn": "0:" + "b" * 32,
-        },
-        scope={"state": {"owner": None}},
-    )
+    request = recovery_request()
     session = Session(1, version=1)
     store = SimpleNamespace(
         reconcile=AsyncMock(return_value=(session, "committed", saved))
@@ -638,13 +633,7 @@ def test_recovery_cannot_return_a_different_saved_reply():
             ]
         )
     )
-    request = SimpleNamespace(
-        headers={
-            "authorization": "Bearer " + "a" * 43,
-            "X-Search-Turn": "0:" + "b" * 32,
-        },
-        scope={"state": {"owner": None}},
-    )
+    request = recovery_request()
     upstream = SimpleNamespace(eligible=AsyncMock(return_value=True))
     response = asyncio.run(
         session_status(request, store, SearchTrace(SETTINGS, None), upstream)

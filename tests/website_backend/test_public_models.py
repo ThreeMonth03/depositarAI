@@ -43,8 +43,9 @@ from depositarai.website_backend.upstream import Upstream, UpstreamError
 from depositarai.website_backend.visitor_data import read_features
 from tests.support.dataset_fixtures import IDS
 from tests.support.web_support import SETTINGS
-from tests.website_backend.test_shared_sessions import full_search_reply
 from tests.website_backend.test_website_trace import MemorySink
+
+from .search_replies import full_search_reply, recovery_request
 
 
 def _count():
@@ -89,13 +90,7 @@ class PublicModelTests(unittest.TestCase):
         trace = SearchTrace(SETTINGS, None)
         session = Session(1, version=1)
         store = SimpleNamespace(reconcile=AsyncMock())
-        request = SimpleNamespace(
-            headers={
-                "authorization": "Bearer " + "a" * 43,
-                "X-Search-Turn": "0:" + "b" * 32,
-            },
-            scope={"state": {"owner": None}},
-        )
+        request = recovery_request()
         cards = full_search_reply().model_dump()["search"]["cards"]
         committed = {"status": "committed", "version": 1}
         for result, record in (
