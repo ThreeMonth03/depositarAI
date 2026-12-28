@@ -277,7 +277,11 @@ def export(
             for package in records:
                 record = public_record(package)
                 fields.update(list(record))
-                read = filters[record["id"].lower()] if filters else None
+                read = (
+                    filters[record["id"].lower()]
+                    if filters is not None
+                    else None
+                )
                 add_dataset(database, site, record, read)
                 count += 1
             database.executemany(

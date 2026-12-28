@@ -196,6 +196,35 @@ def test_a_failed_export_keeps_the_older_file(tmp_path):
     assert not (tmp_path / "catalog.sqlite.part").exists()
 
 
+def test_missing_filter_facts_cannot_replace_a_good_copy(tmp_path):
+    row = package(1, resources=[{"name": "rain.csv", "format": "CSV"}])
+    output = write(tmp_path, row)
+    before = output.read_bytes()
+    for filters in (
+        {},
+        {row["id"]: export.FilterFacts((2024, 2024), (), [])},
+    ):
+        with pytest.raises((KeyError, ValueError)):
+            export.export([row], output, filters=filters)
+        assert output.read_bytes() == before
+
+
+def test_filter_facts_follow_the_id_even_in_uppercase(tmp_path):
+    row = package(1, id="ABCD", resources=[{"format": "CSV"}])
+    facts = export.FilterFacts((2024, 2024), (), [({"CSV"}, True)])
+    output = tmp_path / "catalog.sqlite"
+    export.export([row], output, filters={"abcd": facts})
+    assert rows(output, "SELECT start_year FROM datasets") == [(2024,)]
+    assert rows(output, "SELECT value FROM site WHERE key='filter_facts'") == [
+        (1,)
+    ]
+    # The last dataset may have been withdrawn.
+    export.export([], output, filters={})
+    assert rows(output, "SELECT value FROM site WHERE key='filter_facts'") == [
+        (1,)
+    ]
+
+
 def test_contact_persons_and_addresses_stay_out(tmp_path):
     address = "somebody@example.test"
     output = write(

@@ -199,6 +199,11 @@ class LinkKindTests(unittest.TestCase):
 
 
 class FormatEvidenceTests(unittest.TestCase):
+    def test_a_format_without_a_known_alias_keeps_its_label(self):
+        row = {"format": "  Lab sheet  ", "url": ""}
+        evidence = formats.format_evidence(row)
+        self.assertEqual("Lab sheet", formats.display_format(evidence))
+
     def test_each_source_is_kept_separately(self):
         self.assertEqual(
             formats.format_evidence(

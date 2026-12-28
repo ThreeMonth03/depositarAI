@@ -4,6 +4,10 @@ import unittest
 from typing import Any
 from unittest.mock import patch
 
+from depositarai.api.conversation.wire.condition_edits import (
+    ConditionEditRequest,
+    SetConditionTime,
+)
 from depositarai.api.conversation.wire.file_edits import FormatConflict
 from depositarai.api.conversation.wire.turn_plan import TurnPlan
 from depositarai.api.conversation.wire.types import SearchState, TurnRequest
@@ -29,6 +33,19 @@ EDIT = {
 
 
 class ContractTests(unittest.TestCase):
+    def test_time_edits_keep_the_old_form_and_reject_other_date_roles(self):
+        years = {"group": "time", "start_year": 2024, "end_year": None}
+        state = {"topic": "Rain"}
+        edit = {"op": "add", "value": years}
+        old = ConditionEditRequest.model_validate(
+            {"state": state, "edit": edit}
+        )
+        self.assertEqual(edit, old.model_dump()["edit"])
+        for role in ("published", "modified", "record_period"):
+            period = {"start": "2024-02", "end": None, "role": role}
+            with self.subTest(role=role), self.assertRaises(ValueError):
+                SetConditionTime.model_validate({**years, "period": period})
+
     def test_pasted_message_keeps_meaningful_joins(self):
         for raw, expected in (
             ("\ufeff水\u200b質\u00ad資\u200d料", "水質資料"),

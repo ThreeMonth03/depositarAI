@@ -6,6 +6,7 @@ from typing import Any
 
 import pytest
 
+from depositarai.api.conversation.places.names import foreign_areas
 from depositarai.api.conversation.turn.apply import apply_roles
 from depositarai.api.conversation.turn.mentions import numbered, read_mentions
 from depositarai.api.conversation.turn.roles import allowed_roles
@@ -70,3 +71,9 @@ def test_the_countryside_of_a_foreign_place_stays_abroad(
 ):
     [mention] = numbered(read_mentions(text)).values()
     assert (mention.text, mention.values) == (place, ())
+
+
+def test_the_township_is_not_a_foreign_place_in_either_script():
+    assert foreign_areas("屏東縣琉球乡") == ()
+    assert foreign_areas("屏東縣琉球鄉") == ()
+    assert foreign_areas("琉球村的雨量") == ("琉球",)

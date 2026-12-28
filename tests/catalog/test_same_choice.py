@@ -70,7 +70,10 @@ DATASETS: dict[str, dict[str, Any]] = {
                 file("video", url="https://www.youtube.com/watch?v=1")
             ],
             "no files": [],
-            "one of two": [file("b", "PDF"), file("a", "CSV")],
+            "one of two": [
+                file("b", "PDF", description="Rain <b>chart</b>"),
+                file("a", "CSV"),
+            ],
             "two unlike files": [file("b", "PDF"), file("a", "other")],
         }.items()
     },
@@ -192,6 +195,8 @@ def test_each_file_has_its_own_formats(choices: Any):
         "a": ["CSV"],
         "b": ["PDF"],
     }
+    chart = next(file for file in files if file["name"] == "b")
+    assert chart["description"] == "Rain <b>chart</b>"
 
 
 def test_the_program_says_that_the_title_gives_the_years(
