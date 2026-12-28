@@ -858,7 +858,6 @@ class IndexBoundaryTests(unittest.TestCase):
 
     def test_a_catalog_selection_keeps_the_same_filename_evidence(self):
         from depositarai.api.retrieval.results import catalog_card
-        from depositarai.conditions.predicates import validate_conditions
 
         raw = _record(1, "stations")
         raw.update(start_time="2019", end_time="2025")

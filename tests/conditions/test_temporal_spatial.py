@@ -14,9 +14,12 @@ from depositarai.conditions.predicates import (
     checked_bbox,
     condition_fields,
     date_bounds,
+)
+from depositarai.conditions.query import (
+    classify_parts,
+    compile_filters,
     validate_conditions,
 )
-from depositarai.conditions.query import classify_parts, compile_filters
 from tests.support.dataset_fixtures import (
     classify,
     condition_document,

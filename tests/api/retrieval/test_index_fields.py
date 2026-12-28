@@ -70,6 +70,8 @@ def translated_filters(cond):
 class IndexFilterTests(unittest.TestCase):
     def test_only_certain_containment_is_labelled(self):
         for start, end, low, high in (
+            ("2018", "2024", "2020", "2024"),
+            ("2020", "2024", "2020", "2022"),
             ("2020", "2022", "2020-06", "2021"),
             ("2020", "2021", "2020-06", "2022"),
             ("2020", "2022", "2019", "2022-06"),
@@ -150,6 +152,16 @@ class IndexFilterTests(unittest.TestCase):
         )
         self.assertEqual(projected["extensions"], ["abc123"])
         self.assertIs(projected["extensions_complete"], True)
+
+    def test_query_accepts_indexed_and_supplemental_formats_together(self):
+        group = {"mode": "all", "include": ["CSV", "PNG"], "exclude": ["XML"]}
+        self.assertEqual(
+            validate_conditions({"formats": group})["formats"],
+            ("all", ("CSV", "PNG"), ("XML",)),
+        )
+        for value in ("unknown", ["CSV"], None):
+            with self.assertRaises(ValueError):
+                validate_conditions({"formats": {**group, "include": [value]}})
 
     def test_legacy_capture_recovers_supplemental_declared_formats(self):
         document = {"resource_declared_formats": [" .GEOTIF ", " CSV "]}

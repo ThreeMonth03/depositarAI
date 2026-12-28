@@ -19,7 +19,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import date
 from typing import Any, Literal, get_args
 
-from depositarai.catalog.choices import CATALOG_FIELDS, CHOICES, Choice
+from depositarai.catalog.choices import CHOICES, Choice
 from depositarai.catalog.formats import (
     EVIDENCE_SOURCES,
     LINK_KINDS,
@@ -328,35 +328,6 @@ def _project_formats(document: Mapping[str, Any]):
     return result
 
 
-def validate_conditions(conditions: Any):
-    """Only a bounded contract, never user/model-supplied filter AST or DSL."""
-    if not isinstance(conditions, dict) or set(conditions) - {
-        "time",
-        "bbox",
-        "formats",
-        "extensions",
-        *CATALOG_FIELDS,
-    }:
-        raise ValueError("unsupported condition fields")
-    result = {}
-    if "time" in conditions:
-        result["time"] = _checked_time(conditions["time"])
-    if "bbox" in conditions:
-        result["bbox"] = checked_bbox(conditions["bbox"])
-    if "formats" in conditions:
-        result["formats"] = _checked_group(conditions["formats"], _format)
-    if "extensions" in conditions:
-        result["extensions"] = _checked_group(
-            conditions["extensions"], _extension
-        )
-    result.update(
-        (field, checked_catalog_group(conditions[field]))
-        for field in CATALOG_FIELDS
-        if field in conditions
-    )
-    return result
-
-
 def checked_catalog_group(value: Any):
     mode, include, exclude = _checked_group(value, catalog_label)
     if mode != "any":
@@ -374,10 +345,6 @@ def _checked_time(value: Any):
     if low > high:
         raise ValueError("reversed query interval")
     return low, high
-
-
-def _format(value: Any):
-    return isinstance(value, str) and value in FORMATS
 
 
 def _extension(value: Any):

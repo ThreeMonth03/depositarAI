@@ -9,23 +9,24 @@ from collections.abc import Collection, Mapping
 from functools import partial
 from typing import Any, Literal, get_args
 
+from depositarai.catalog.choices import CATALOG_FIELDS
 from depositarai.catalog.names import one_of, read_names, word_key
 from depositarai.conditions.predicates import FORMATS as INDEX_FORMATS
 from depositarai.conditions.predicates import FormatName as IndexFormatName
 from depositarai.conditions.predicates import (
     _checked_group,
+    _checked_time,
     _classify_parts,
     _comparison,
     _compile_filters,
     _declared,
+    _extension,
     _format_terms,
     _logic,
     checked_bbox,
+    checked_catalog_group,
     format_state,
     resource_formats,
-)
-from depositarai.conditions.predicates import (
-    validate_conditions as _validate_index_conditions,
 )
 
 # Format names supported by the query-time capability over v8 indexes.
@@ -185,7 +186,17 @@ def checked_map_area(key: str):
 
 
 def validate_conditions(conditions: Any):
-    if isinstance(conditions, dict) and "place" in conditions:
+    if not isinstance(conditions, dict) or set(conditions) - {
+        "time",
+        "bbox",
+        "place",
+        "formats",
+        "extensions",
+        *CATALOG_FIELDS,
+    }:
+        raise ValueError("unsupported condition fields")
+    result = {}
+    if "place" in conditions:
         place = conditions["place"]
         if (
             not isinstance(place, str)
@@ -193,21 +204,28 @@ def validate_conditions(conditions: Any):
             or is_area_preference(place)
         ):
             raise ValueError("invalid place condition")
-        validated = validate_conditions(
-            {key: value for key, value in conditions.items() if key != "place"}
+        result["place"] = (
+            checked_map_area(place) if is_map_area(place) else place
         )
-        if is_map_area(place):
-            place = checked_map_area(place)
-        return {**validated, "place": place}
-    if not isinstance(conditions, dict) or "formats" not in conditions:
-        return _validate_index_conditions(conditions)
-    validated = _validate_index_conditions(
-        {key: value for key, value in conditions.items() if key != "formats"}
+    if "time" in conditions:
+        result["time"] = _checked_time(conditions["time"])
+    if "bbox" in conditions:
+        result["bbox"] = checked_bbox(conditions["bbox"])
+    if "formats" in conditions:
+        result["formats"] = _checked_group(
+            conditions["formats"],
+            lambda value: isinstance(value, str) and value in FORMATS,
+        )
+    if "extensions" in conditions:
+        result["extensions"] = _checked_group(
+            conditions["extensions"], _extension
+        )
+    result.update(
+        (field, checked_catalog_group(conditions[field]))
+        for field in CATALOG_FIELDS
+        if field in conditions
     )
-    validated["formats"] = _checked_group(
-        conditions["formats"], lambda value: value in FORMATS
-    )
-    return validated
+    return result
 
 
 def supplemental_formats(document: Mapping[str, Any]):
