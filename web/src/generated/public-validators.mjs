@@ -9404,7 +9404,8 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 					"remarks",
 					"process_step",
 					"resource_description",
-					"archived_extract"
+					"archived_extract",
+					"resource_name"
 				],
 				"title": "Source",
 				"type": "string"
@@ -9449,7 +9450,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 						}];
 						return false;
 					}
-					if (!(data0 === "remarks" || data0 === "process_step" || data0 === "resource_description" || data0 === "archived_extract")) {
+					if (!(data0 === "remarks" || data0 === "process_step" || data0 === "resource_description" || data0 === "archived_extract" || data0 === "resource_name")) {
 						validate202.errors = [{
 							instancePath: instancePath + "/source",
 							schemaPath: "#/properties/source/enum",

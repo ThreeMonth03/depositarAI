@@ -700,6 +700,7 @@ const en = (site: string, siteTitle: string): Messages => ({
     remarks: "From dataset notes:",
     resource_description: "From the resource description:",
     archived_extract: "From file contents:",
+    resource_name: "From file names:",
   },
   traceRetention: (period: string) =>
     `The record is kept for up to ${period}. Until then, you can ask us to delete it.`,

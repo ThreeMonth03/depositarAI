@@ -901,6 +901,19 @@ test("a long matched heading and its position fit a phone", async ({
 });
 
 for (const language of ["zh-TW", "en"] as const)
+  test(`file labels use the fallback line in ${language}`, async ({ page }) => {
+    const text = "Daily water levels.csv、Monthly salinity.csv";
+    await show(page, language, [
+      { presentation: { summary: { source: "resource_name", text } } },
+      { presentation: undefined },
+    ]);
+    const line = page.locator(".excerpt").filter({ hasText: text });
+    const label = language === "en" ? "From file names:" : "摘自檔案名稱：";
+    await expect(line.locator(".summary-source")).toHaveText(label);
+    await expect(line.locator("span")).toHaveText(text);
+  });
+
+for (const language of ["zh-TW", "en"] as const)
   test(`processing steps fold once in ${language}`, async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 800 });
     const text = "逐月彙整。 <b>原文</b>";

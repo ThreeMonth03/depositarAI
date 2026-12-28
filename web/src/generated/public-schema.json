@@ -1256,7 +1256,8 @@
             "remarks",
             "process_step",
             "resource_description",
-            "archived_extract"
+            "archived_extract",
+            "resource_name"
           ],
           "title": "Source",
           "type": "string"

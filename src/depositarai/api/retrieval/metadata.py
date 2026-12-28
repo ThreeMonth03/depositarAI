@@ -7,6 +7,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from typing import Any, NamedTuple
 from urllib.parse import unquote, urlsplit
 
+from depositarai.api.shared.catalog import filename
 from depositarai.api.shared.catalog_limits import MAX_CARD_LANGUAGES
 from depositarai.catalog.choices import Text
 from depositarai.catalog.coverage import filename_periods
@@ -68,6 +69,7 @@ SUMMARY_LABELS = {
     "process_step": ("摘自處理步驟", "From processing steps"),
     "resource_description": ("摘自資源說明", "From resource descriptions"),
     "archived_extract": ("摘自檔案內容", "From archived file contents"),
+    "resource_name": ("摘自檔案名稱", "From file names"),
 }
 NO_LICENCE = Text("沒有標示授權", "No licence listed")
 # A title can follow an angle-bracketed address. In a bare address keep
@@ -539,6 +541,43 @@ def _file_descriptions(
     return list(shown.values())
 
 
+def omit_file_labels(card: dict[str, Any]):
+    presentation = card.get("presentation") or {}
+    if presentation.get("summary", {}).get("source") == "resource_name":
+        rest = presentation.copy()
+        del rest["summary"]
+        if rest:
+            card["presentation"] = rest
+        else:
+            del card["presentation"]
+
+
+def _file_labels(title: str, metadata: Mapping[str, Any], topic: str):
+    """Name up to two files that say more than the title."""
+    subject = subject_terms(topic)
+    known = subject_terms(title)
+    ranked = {}
+    for file in metadata.get("resources", ()):
+        name = _display_text(file["name"], MAX_SUMMARY_CHARS)
+        stem = filename(name).rpartition(".")[0] or name
+        if not catalog_label(stem) or citation_text(name) != name:
+            continue
+        words = subject_terms(stem)
+        added = len(words - known)
+        if added >= 2:
+            # Many files begin with the title, which the card shows above.
+            rest = name.removeprefix(title).lstrip(" -_:：")
+            ranked[rest] = (not subject & words, -added)
+
+    shown: list[str] = []
+    for name in sorted(ranked, key=ranked.__getitem__):
+        if len("、".join([*shown, name])) <= MAX_SUMMARY_CHARS:
+            shown.append(name)
+        if len(shown) == 2:
+            break
+    return "、".join(shown)
+
+
 def publisher_remarks(
     document: Mapping[str, Any], metadata: Mapping[str, Any]
 ):
@@ -592,6 +631,9 @@ def fallback(
             document.get("metadata_modified"),
             interval,
         )
+        if not text:
+            source = "resource_name"
+            text = _file_labels(title, metadata, topic)
     if text:
         return {
             "summary": {

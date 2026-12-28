@@ -215,7 +215,11 @@ class PdfResourceContext(PublicResourceContext):
 
 class PublicCardSummary(PublicModel):
     source: Literal[
-        "remarks", "process_step", "resource_description", "archived_extract"
+        "remarks",
+        "process_step",
+        "resource_description",
+        "archived_extract",
+        "resource_name",
     ]
     text: str = Field(min_length=1, max_length=320)
 

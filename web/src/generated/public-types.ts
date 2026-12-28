@@ -245,7 +245,11 @@ export type Value4 = string;
 export type Url1 = string;
 export type Notes = PublicCardNote[];
 export type Source1 =
-  "remarks" | "process_step" | "resource_description" | "archived_extract";
+  | "remarks"
+  | "process_step"
+  | "resource_description"
+  | "archived_extract"
+  | "resource_name";
 export type Text10 = string;
 export type Name3 = string;
 export type Text11 = string;

@@ -572,9 +572,76 @@ class CatalogPresentationTests(unittest.TestCase):
             [item.get("one_row") for item in contexts],
         )
 
+    def test_labels_rank_by_topic_then_new_words_then_catalog_order(self):
+        self.document["resource_context"] = []
+        names = [
+            "河口水溫.csv",
+            "每日鹽度變化",
+            "每月鹽度變化",
+            "河口潮汐.csv",
+            "河口風速.csv",
+        ]
+        self.metadata["resources"] = [
+            {"name": name, "description": ""} for name in names
+        ]
+        card = card_presentation(
+            self.document, self.metadata, self.coverage, topic="潮汐"
+        )
+        self.assertEqual(
+            {"source": "resource_name", "text": "河口潮汐.csv、每日鹽度變化"},
+            card["summary"],
+        )
+
+    def test_only_whole_unmasked_labels_with_two_new_words_count(self):
+        self.document.update(
+            title="River levels", notes="", resource_context=[]
+        )
+        names = [
+            "River levels",
+            "River levels.csv",
+            ".pdf",
+            "River levels daily.csv",
+            "daily [email removed] levels",
+            "weekly rainfall ...[truncated]",
+            "weekly rainfall " + "x" * 320,
+            "daily salinity.csv",
+        ]
+        self.metadata["resources"] = [
+            {"name": name, "description": ""} for name in names
+        ]
+        self.assertEqual(
+            {"source": "resource_name", "text": names[-1]},
+            self.presentation()["summary"],
+        )
+        self.metadata["resources"].pop()
+        self.assertNotIn("summary", self.presentation())
+
+    def test_a_label_leaves_out_the_title_that_it_begins_with(self):
+        self.document.update(
+            title="River levels", notes="", resource_context=[]
+        )
+        self.metadata["resources"] = [
+            {"name": "River levels - planning form.pdf", "description": ""},
+            {"name": "River levels", "description": ""},
+        ]
+        self.assertEqual(
+            "planning form.pdf", self.presentation()["summary"]["text"]
+        )
+
+    def test_a_second_label_must_fit_whole_and_be_distinct(self):
+        self.document["resource_context"] = []
+        first = "daily salinity " + "x" * 290
+        names = [first, first, "monthly water depth", "rain gauge"]
+        self.metadata["resources"] = [
+            {"name": name, "description": ""} for name in names
+        ]
+        self.assertEqual(
+            first + "、rain gauge", self.presentation()["summary"]["text"]
+        )
+
     def test_fallback_order_and_original_description(self):
         resource = {
-            "name": "測站",
+            "name": "測站水位",
             "description": "水庫集水區與河口監測的長期資料收錄與統整",
         }
         self.metadata["resources"].append(resource)
@@ -612,6 +679,11 @@ class CatalogPresentationTests(unittest.TestCase):
         summary = self.presentation()["summary"]["text"]
         self.assertLessEqual(len(summary), 320)
         self.assertNotIn("https", summary)
+        self.document["resource_context"][0]["excerpt"] = ""
+        self.assertEqual(
+            {"source": "resource_name", "text": resource["name"]},
+            self.presentation()["summary"],
+        )
         self.assertEqual(" 河口資料。 ", self.document["notes"])
         self.document["notes"] = "發布者描述的測站資料"
         self.assertNotIn("summary", self.presentation())

@@ -635,6 +635,7 @@ const zhTW = (site: string, siteTitle: string) => ({
     remarks: "摘自資料集備註：",
     resource_description: "摘自資源說明：",
     archived_extract: "摘自檔案內容：",
+    resource_name: "摘自檔案名稱：",
   },
   traceRetention: (period: string) =>
     `紀錄最多保存 ${period}，期間內可以要求刪除。`,

@@ -431,6 +431,19 @@ def test_shared_file_evidence_does_not_choose_a_preview():
     assert "resource_id" not in item
 
 
+def test_file_labels_on_a_card_are_not_description_evidence():
+    doc = dict(document(IDS[0], notes="", resource_context=()))
+    doc["presentation"] = {
+        "summary": {"source": "resource_name", "text": "Daily salinity.csv"}
+    }
+    facts = conditions(None, None)
+    facts["resource_names"] = [("Daily salinity.csv", "CSV")]
+    record = dataset_input(1, doc, facts)
+    assert record["description"] == ""
+    assert not record["resources"]
+    assert "Daily salinity" not in str(record)
+
+
 def test_summary_uses_the_same_remarks_as_the_card():
     from depositarai.api.retrieval.metadata import fallback
 

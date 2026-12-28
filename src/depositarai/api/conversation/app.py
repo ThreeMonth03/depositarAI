@@ -22,6 +22,7 @@ from rest_framework.response import Response
 from depositarai.api.backend_operations import model_residency
 from depositarai.api.retrieval.engine import RetrievalEngine
 from depositarai.api.retrieval.facets import bounded_facets
+from depositarai.api.retrieval.metadata import omit_file_labels
 from depositarai.api.shared.admission import (
     CHARGED_HEADER,
     CLIENT_HEADER,
@@ -149,6 +150,7 @@ def _downgrade_offers(search: dict[str, Any], version: int):
     for card in search.get("cards", ()):
         if version < FORMAT_MATCH_VERSION:
             card.pop("format_match", None)
+            omit_file_labels(card)
         if version < PLACE_RELATION_VERSION:
             card.pop("place_relation", None)
     if version < ALTERNATIVES_VERSION:
