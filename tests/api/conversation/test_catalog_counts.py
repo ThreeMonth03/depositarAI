@@ -1796,21 +1796,105 @@ class CatalogQuestions(unittest.TestCase):
                 )
                 self.assertIn("No dataset matches", reply.message)
 
+    def test_new_subject_counts_and_opens_only_its_own_matches(self):
+        self._titles(["潮汐 tides foxes", "海岸 coast", "潮汐 tides foxes"])
+        for saved, query, topic, basis in (
+            ("海岸", "有幾筆潮汐資料？", "潮汐", "「潮汐」"),
+            ("coast", "How many tide datasets?", "tide", "“tide”"),
+            ("coast", "How many datasets about foxes?", "foxes", "“foxes”"),
+            ("海岸", "有幾筆潮汐資料是 CSV？", "潮汐", "「潮汐」"),
+            ("coast", "How many CSV datasets on tides?", "tides", "“tides”"),
+        ):
+            with self.subTest(query=query):
+                state = SearchState(topic=saved, formats={"include": ["PDF"]})
+                roles = {"1": "only"} if "CSV" in query else {}
+                reply = self.ask(query, topic=topic, state=state, roles=roles)
+                self.assertEqual(state, reply.state)
+                self.assertIn(basis, reply.message)
+                self.assertNotIn("PDF", reply.message)
+                self.assertEqual(bool(roles), "CSV" in reply.message)
+                indices = [2] if roles else [0, 2]
+                self.assertIn(str(len(indices)), reply.message)
+                page = self.open_count(reply)
+                self.assertEqual(reply.message, page.followup_notice)
+                self.assertCountEqual(
+                    [self.bundle.documents[i]["dataset_id"] for i in indices],
+                    [card.dataset_id for card in page.search.cards],
+                )
+
+    def test_followup_scope_compares_whole_subjects(self):
+        for saved, query, topic, within in (
+            ("河川水質監測", "有幾筆水質資料？", "水質", False),
+            ("river tides", "How many tide datasets?", "tide", False),
+            ("水質", "河川水質有幾筆？", "河川水質", False),
+            ("tides", "How many river tides datasets?", "river tides", False),
+            ("水質", "有幾筆水質資料集？", "水質資料集", True),
+            ("tides", "How many tides datasets?", "tides datasets", True),
+            ("潮汐", "有幾筆潮汐資料？", "潮汐", True),
+            ("coast", "How many datasets about tides?", "tide", False),
+            ("海岸", "臺南有幾筆潮汐資料？", "潮汐", False),
+            ("潮汐", "那 2023 年有幾筆？", None, True),
+            ("tides", "How many in 2023?", None, True),
+            ("潮汐", "其中有幾筆潮汐資料？", "潮汐", True),
+            ("tides", "How many of these are tide datasets?", "tide", True),
+        ):
+            with self.subTest(query=query):
+                state = SearchState(topic=saved, formats={"include": ["PDF"]})
+                filtered = "2023" in query or "臺南" in query
+                roles = {"1": "include"} if filtered else {}
+                reply = self.ask(query, topic=topic, state=state, roles=roles)
+                self.assertEqual(state, reply.state)
+                self.assertEqual(within, "PDF" in reply.message)
+                for word in (saved if within else topic).split():
+                    self.assertIn(word, reply.message)
+
+    def test_references_and_values_cannot_start_an_independent_count(self):
+        state = SearchState(topic="rain", formats={"include": ["PDF"]})
+        read = MessageReading(state, (), False)
+        for query, topic in (
+            ("其中有幾筆海岸資料？", "海岸"),
+            ("這些有幾筆海岸資料？", "海岸"),
+            ("裡面有幾筆海岸資料？", "海岸"),
+            ("How many of these are coast datasets?", "coast"),
+            ("How many of them are coast datasets?", "coast"),
+            ("How many coast datasets among them?", "coast"),
+            ("How many stations are in this dataset?", "stations"),
+            ("資料裡有幾個測站？", "測站"),
+            ("搜尋結果中有幾筆海岸資料？", "海岸"),
+            ("這十筆有幾筆是海岸資料？", "海岸"),
+            ("加上海岸有幾筆？", "海岸"),
+            ("那海岸資料有幾筆？", "海岸"),
+            ("How many coast datasets are in these results?", "coast"),
+            ("If I add coast, how many datasets are left?", "coast"),
+            ("How many data points are in the coast dataset?", "coast"),
+            ("這個資料集有幾筆觀測值？", "觀測值"),
+            ("有幾筆觀測值？", "觀測值"),
+            ("有幾筆資料？", "資料"),
+            ('How many datasets about "rains"?', "rains"),
+        ):
+            with self.subTest(query=query):
+                request = TurnRequest(query=query, state=state)
+                plan = Reply("count", topic=topic)
+                self.assertIsNone(count_scope(request, read, plan))
+
     def test_independent_count_leaves_current_search_in_place(self):
         state = SearchState(topic="rain", formats={"include": ["CSV"]})
         for row in self.bundle.documents:
             row.update(title="Earthquake", notes="")
-        reply = self.ask(
-            "How many earthquake datasets in Tainan in 2020?",
-            topic="earthquake",
-            state=state,
-            roles={"1": "include", "2": "include"},
-        )
-        self.assertIn("4 datasets", reply.message)
-        self.assertIn("Tainan", reply.message)
-        self.assertIn("2020", reply.message)
-        self.assertNotIn("CSV", reply.message)
-        self.assertEqual(state, reply.state)
+        # With a place and a period, the question is complete, even about the
+        # subject of the page.
+        for shown in (state, state.model_copy(update={"topic": "earthquake"})):
+            reply = self.ask(
+                "How many earthquake datasets in Tainan in 2020?",
+                topic="earthquake",
+                state=shown,
+                roles={"1": "include", "2": "include"},
+            )
+            self.assertIn("4 datasets", reply.message)
+            self.assertIn("Tainan", reply.message)
+            self.assertIn("2020", reply.message)
+            self.assertNotIn("CSV", reply.message)
+            self.assertEqual(shown, reply.state)
         self.backend.plan = {"kind": "count"}
         reply = self.run_turn(
             query="How many datasets are in the whole catalog?", state=state
@@ -1830,6 +1914,16 @@ class CatalogQuestions(unittest.TestCase):
                     self.assertEqual("clarification_required", reply.status)
                     self.assertIn(topic, reply.message)
                     self.assertIn(hint, reply.message)
+
+        for query, topic in (
+            ("不要潮汐，有幾筆資料？", "潮汐"),
+            ("Not tides. How many datasets?", "tides"),
+        ):
+            with self.subTest(query=query):
+                state = SearchState(topic="rain", formats={"include": ["PDF"]})
+                reply = self.ask(query, topic=topic, state=state)
+                self.assertEqual("clarification_required", reply.status)
+                self.assertEqual(state, reply.state)
 
     def test_signed_format_is_an_additional_test(self):
         state = SearchState(topic="rain", formats={"include": ["PDF"]})
@@ -2062,7 +2156,10 @@ class CatalogQuestions(unittest.TestCase):
             ("潮汐呢？", None, "zh-TW"),
             ("潮汐呢？", "水鳥", "zh-TW"),
             ("How about tides?", "tides", "en"),
-            ("How many datasets about foxes?", "foxes", "en"),
+            ("How many stations are there?", "stations", "en"),
+            ("有幾個測站？", "測站", "zh-TW"),
+            ("How many datasets about foxes?", "fox nests", "en"),
+            ("有幾筆潮汐資料？", "潮汐預報", "zh-TW"),
             ("How many datasets about foxes?", None, "en"),
         ):
             with self.subTest(query=query):

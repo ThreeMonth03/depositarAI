@@ -206,8 +206,9 @@ Look at `status` first:
 For `catalog_count`, show `message` and keep the state and current list. The
 count covers the whole catalog before pagination. “How many of these have
 CSV?” adds CSV to the current filters. A preferred place affects only the order.
-A question with its own topic, place and year starts from the whole catalog,
-as does “How many datasets are in the whole catalog?”
+A question with a new topic, such as “How many tide datasets are there?”, starts
+from the whole catalog, as does a question with its own topic, place and year.
+If other words could point at the shown list, a search answers instead.
 
 With the header `X-Depositar-Turn-Contract: 39`, the reply can include `count_selection`
 when at least one match is certain and the filters fit in one search. To list
