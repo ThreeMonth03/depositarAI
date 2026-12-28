@@ -6,8 +6,9 @@ import json
 import unittest
 from unittest.mock import Mock
 
+from depositarai.api.shared.model_replies import measure_model_call
 from depositarai.api.shared.stage_contract import TurnStages
-from depositarai.api.shared.stages import capture_stages, measure_model_call
+from depositarai.api.shared.stages import capture_stages
 from depositarai.model_policy import PLANNER_MODEL, PLANNER_MODEL_DIGEST
 from depositarai.ollama import OPTIONS, AnswerModelClient
 from depositarai.transport.http import HTTPResponse
@@ -124,7 +125,10 @@ class OllamaTests(unittest.TestCase):
         self.assertEqual(
             results[0]["visible_output"], results[1]["visible_output"]
         )
-        self.assertEqual({"model_http_ms", "visible_characters"}, set(second))
+        self.assertEqual(
+            {"model_http_ms", "visible_characters", "used"}, set(second)
+        )
+        self.assertEqual(1, second["used"])
         self.assertEqual(
             {
                 **second,

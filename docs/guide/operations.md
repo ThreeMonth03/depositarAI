@@ -317,7 +317,7 @@ error code or a message that you don't know, look it up in
 | **Now** | [Search workload has unready…](operations/alarms.md#search-workload-has-unready-or-missing-pods) | A program of the search isn't ready. After a restart, this ends by itself within minutes. |
 | **Now** | [Half or more of edge turn responses…](operations/alarms.md#half-or-more-of-edge-turn-responses-are-5xx) | At least half of the answers to searches are errors of the server (5xx). Searches that fail in another way don't count. |
 | **Now** | [Many searches show only plain results](operations/alarms.md#many-searches-show-only-plain-results) | In half an hour, at least three searches, and at least half of those that needed the answer model, had to do without it. The model may hang, or too many people search at once. |
-| **Now** | [Model call overdue or completion uncertain](operations/alarms.md#model-call-overdue-or-completion-uncertain) | A model call is overdue or two calls may still be running. |
+| **Now** | [Model call overdue or completion uncertain](operations/alarms.md#model-call-overdue-or-completion-uncertain) | A model call is overdue, or two calls for the same role failed within about five minutes. |
 | **Today** | [Model missing from GPU](operations/alarms.md#model-missing-from-gpu) | Check how much of the model is on the card and its context length. |
 | **Today** | [Log collection interrupted](operations/alarms.md#log-collection-interrupted) | For five minutes, the collector or one of the two log stores has been missing or down. |
 | **Today** | [Grafana](operations/alarms.md#grafana) | Nothing was heard from Grafana for 15 minutes. Until it is repaired, none of its alarms reaches you, so look at the site yourself. |

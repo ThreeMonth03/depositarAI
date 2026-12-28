@@ -29,10 +29,18 @@ from depositarai.api.shared.admission import Busy
 from depositarai.api.shared.backend import BackendFailure, BackendTimeout
 from depositarai.api.shared.config import Settings
 from depositarai.api.shared.model_calls import ModelCalls
-from depositarai.api.shared.model_slots import model_caller
+from depositarai.api.shared.model_slots import (
+    ModelSlots,
+    current_model_slots,
+    model_caller,
+)
 from depositarai.catalog.query import normalize_query
 from depositarai.http_server.app_events import AppEventSink
-from tests.api.conversation.test_conversation_backend import OurModel, dispatch
+from tests.api.conversation.test_conversation_backend import (
+    REPLIES,
+    OurModel,
+    dispatch,
+)
 from tests.support.conversation_http import (
     CLOCK,
     ConversationHTTPCase,
@@ -42,6 +50,7 @@ from tests.support.dataset_fixtures import (
     PLAN,
     SHOWN_RECORDS,
     ConversationFixture,
+    FixtureError,
     RoleChoice,
     browse_bundle,
 )
@@ -124,7 +133,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
         ):
             with self.subTest(extras=extras):
                 self.backend.calls.clear()
-                self.backend.plan = {**PLAN, **extras}
+                self.backend.plan = {**PLAN, **extras, "outside_schema": True}
                 value = self.send(query="找氣候 CSV").json()
                 self.assert_searched_plainly(value, "找氣候 CSV")
 
@@ -165,7 +174,11 @@ class ConversationHTTPTests(ConversationHTTPCase):
         ]
         self.assertEqual(topic, retrieval["query"])
         # One more character is refused, although it would be trimmed.
-        self.backend.plan = {**PLAN, "topic": " " + written}
+        self.backend.plan = {
+            **PLAN,
+            "topic": " " + written,
+            "outside_schema": True,
+        }
         self.assertEqual("degraded", self.send(query=query).json()["status"])
 
     def test_conditions_without_a_subject_list_the_catalog(self):
@@ -371,10 +384,10 @@ class ConversationHTTPTests(ConversationHTTPCase):
         )
 
     def test_a_question_means_the_list_on_the_page_in_doubt(self):
-        asked = {"kind": "record_question", "record": 1}
+        asked = {"kind": "record_question"}
         for given in (
             {"words": None, "list": "水鳥"},
-            {"words": "first", "list": "tram"},
+            {"words": "first", "list": "tram", "outside_schema": True},
             # The question never says so.
             {"words": None, "list": "bus"},
             {"words": "the bus list", "list": "bus"},
@@ -408,7 +421,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
         with patch.object(planning, "ANSWER_TIMEOUT_S", 120):
             result, messages = self.planned_turn(
                 "Who made the first one?",
-                {"kind": "record_question", "record": 1},
+                {"kind": "record_question"},
                 earlier_topics=["bus"],
             )
         self.assertEqual(1, len(messages))
@@ -482,7 +495,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
         self.assertEqual("unsafe", value["reason"])
 
         # A refusal that no question without titles confirms doesn't count.
-        broken = {"kind": "x"}
+        broken = {"kind": "x", "outside_schema": True}
         for replies in ((refused, broken), (broken, refused)):
             value, asked = self.planned_turn("只要冬天的", *replies)
             self.assertEqual(2, len(asked))
@@ -506,7 +519,12 @@ class ConversationHTTPTests(ConversationHTTPCase):
     def test_a_reply_outside_the_schema_keeps_the_titles(self):
         value, asked = self.planned_turn(
             "只要冬天飛來的",
-            {"kind": "refine", "topic": "火山", "place": "x"},
+            {
+                "kind": "refine",
+                "topic": "火山",
+                "place": "x",
+                "outside_schema": True,
+            },
             {"kind": "refine", "topic": "冬天飛來的水鳥"},
         )
         self.assertEqual([{"1": CENSUS}] * 2, shown_in(asked))
@@ -720,7 +738,12 @@ class ConversationHTTPTests(ConversationHTTPCase):
 
     def test_a_reply_outside_the_schema_still_ends_a_follow_up(self):
         state = SearchState(topic="水鳥", formats=format_state(["CSV"]))
-        self.backend.plan = {"kind": "refine", "topic": "火山", "place": "x"}
+        self.backend.plan = {
+            "kind": "refine",
+            "topic": "火山",
+            "place": "x",
+            "outside_schema": True,
+        }
         with self.assertLogs("depositarai.api.conversation"):
             reply = self.send(query="只要冬天的", state=state.model_dump())
         self.assertEqual(503, reply.status_code)
@@ -805,7 +828,10 @@ class PlanningBoundaryTests(unittest.TestCase):
 
         async def answer(operation, payload, timeout):
             if operation == "conversation_plan":
-                self.backend.plan = left.pop(0)
+                plan = left.pop(0)
+                if isinstance(plan, OurModel):
+                    return dispatch(operation, payload, plan)
+                self.backend.plan = plan
             return await call(operation, payload, timeout)
 
         with (
@@ -825,6 +851,101 @@ class PlanningBoundaryTests(unittest.TestCase):
         self.assertEqual([], left)
         self.assertLessEqual(len(planner_requests(self.backend)), 2)
         return result
+
+    def test_counting_each_reply_preserves_the_search_and_its_retry(self):
+        query = "氣候"
+        good = self.scripted_turn(query, PLAN, first_search=True)
+        failed = {"error": "planner_incomplete"}
+        plain = self.scripted_turn(query, failed, failed, first_search=True)
+        for outcome, (stop, content, thinking) in REPLIES.items():
+            model = OurModel(content, stop, thinking)
+            slots = ModelSlots()
+            token = current_model_slots.set(slots)
+            self.addCleanup(current_model_slots.reset, token)
+            calls = ModelCalls()
+            used = outcome == "used"
+            attempts = 1 if used else 2
+            with (
+                self.subTest(outcome=outcome),
+                model_caller(None, calls),
+            ):
+                actual = self.scripted_turn(
+                    query, *([model] * attempts), first_search=True
+                )
+                expected = good if used else plain
+                timings = {"timing_ms": True, "search": {"timing_ms"}}
+                self.assertEqual(
+                    expected.model_dump(exclude=timings),
+                    actual.model_dump(exclude=timings),
+                )
+                self.assertEqual(attempts, len(model.requests))
+                self.assertEqual(
+                    None if used else "unreadable reply", calls.retry_reason
+                )
+                self.assertIn(
+                    f'outcome="{outcome}"}} {attempts}\n', slots.metrics()
+                )
+
+    def test_each_second_request_keeps_its_first_doubt(self):
+        refine = {"kind": "refine"}
+        cases = {
+            planning.PlannerRetry.POSSIBLE_SEARCH: (
+                "Sorry, Taipei 2020",
+                refine,
+            ),
+            planning.PlannerRetry.NO_TOPIC: (
+                "CSV, river levels",
+                {"kind": "new_search"},
+            ),
+            planning.PlannerRetry.UNREADABLE: (
+                "氣候",
+                {"error": "planner_incomplete"},
+            ),
+            planning.PlannerRetry.NO_CHANGE: ("只要冬天的", refine),
+            planning.PlannerRetry.FOREIGN_TOPIC: (
+                "只要冬天的",
+                {**refine, "topic": CENSUS},
+            ),
+            planning.PlannerRetry.REFUSED_WITH_TITLES: (
+                "只要冬天的",
+                {"kind": "unsafe"},
+            ),
+            planning.PlannerRetry.UNUSABLE_COUNT: (
+                "How many people visited Taijiang National Park last year?",
+                {
+                    "kind": "count",
+                    "topic": "people visited Taijiang National Park",
+                },
+            ),
+        }
+        self.assertEqual(set(planning.PlannerRetry), cases.keys())
+        for reason, (query, first) in cases.items():
+            calls = ModelCalls()
+            with self.subTest(reason=reason), model_caller(None, calls):
+                self.scripted_turn(
+                    query,
+                    first,
+                    {"error": "planner_incomplete"},
+                    first_search=reason
+                    in {
+                        planning.PlannerRetry.NO_TOPIC,
+                        planning.PlannerRetry.UNUSABLE_COUNT,
+                    },
+                )
+                self.assertEqual(reason, calls.retry_reason)
+                self.assertEqual(2, calls.snapshot()["planner"]["attempts"])
+
+    def test_no_test_can_script_an_impossible_reply(self):
+        query = "第一筆是誰做的？"
+        for plan in (
+            {"kind": "record_question", "record": 1},
+            {"kind": "record_question", "outside_schema": True},
+        ):
+            with (
+                self.subTest(plan=plan),
+                self.assertRaises(FixtureError),
+            ):
+                self.scripted_turn(query, plan)
 
     def test_retry_removes_counts_and_keeps_the_park_and_year(self):
         query = "How many people visited Taijiang National Park last year?"
@@ -893,13 +1014,17 @@ class PlanningBoundaryTests(unittest.TestCase):
         query = "How many herons did the survey find in Tainan in 2020?"
         first = {"kind": "count", "topic": "herons"}
         for second in (
-            first,
+            {**first, "outside_schema": True},
             {"kind": "clarify"},
             {"kind": "unsafe"},
-            {"kind": "record_question"},
+            {"kind": "record_question", "outside_schema": True},
             {"kind": "new_search", "topic": "how many"},
             {"kind": "new_search", "topic": "herons owls"},
-            {"kind": "new_search", "roles": {"3": "include"}},
+            {
+                "kind": "new_search",
+                "roles": {"3": "include"},
+                "outside_schema": True,
+            },
             {"kind": "new_search", "topic": "unrelated"},
             {"kind": "new_search", "roles": {"1": "unsure", "2": "unsure"}},
             {"error": "planner_incomplete"},
@@ -949,7 +1074,7 @@ class PlanningBoundaryTests(unittest.TestCase):
         self.engine.search.facets.bundle = browse_bundle()
         query = "How many people live in Tainan?"
         for topic in (None, "Tainan"):
-            for role in ("include", "near", "unsure", "remove", "exclude"):
+            for role in ("include", "near", "unsure", "exclude"):
                 with self.subTest(topic=topic, role=role):
                     result = self.scripted_turn(
                         query,
@@ -1010,8 +1135,9 @@ class PlanningBoundaryTests(unittest.TestCase):
                     {"kind": "count", "topic": topic},
                     first_search=True,
                 )
-                self.assertIsNone(
-                    planner_requests(self.backend)[1]["second_try"]
+                self.assertEqual(
+                    "possible_search",
+                    planner_requests(self.backend)[1]["second_try"],
                 )
                 self.assertEqual("degraded", result.status)
                 self.assertEqual(SearchState(topic=query), result.state)
@@ -1080,7 +1206,11 @@ class PlanningBoundaryTests(unittest.TestCase):
         )
         self.assertEqual("ok", result.status)
         self.assertEqual("台江國家公園", result.state.topic)
-        for bad in (first, {"kind": "unsafe"}, BackendTimeout()):
+        for bad in (
+            {**first, "outside_schema": True},
+            {"kind": "unsafe"},
+            BackendTimeout(),
+        ):
             with self.subTest(bad=bad):
                 refused = self.scripted_turn(
                     query, first, bad, first_search=True, context=None
@@ -1169,7 +1299,7 @@ class PlanningBoundaryTests(unittest.TestCase):
     def test_only_a_second_reply_with_a_topic_replaces_the_first(self):
         first = {"kind": "new_search", "roles": {"CSV": "include"}}
         for second in (
-            {**first, "roles": {"CSV": "exclude"}},
+            {**first, "roles": {"CSV": "unsure"}},
             {**first, "topic": "unrelated"},
             {"kind": "unsafe"},
             {"kind": "clarify"},
@@ -1240,6 +1370,18 @@ class PlanningBoundaryTests(unittest.TestCase):
             ["CSV"], result.state.model_dump()["formats"]["include"]
         )
         self.assertEqual("ask_about_identified_record", result.plan.action)
+
+    def test_a_second_try_never_repeats_the_request(self):
+        plan = {"kind": "refine", "roles": {"1": "include", "2": "include"}}
+        with (
+            patch.object(
+                planning,
+                "_second_try",
+                lambda _, titles, __: planning._Try(titles),
+            ),
+            self.assertRaisesRegex(FixtureError, "repeats the first"),
+        ):
+            self.scripted_turn("Sorry, Taipei 2020", plan, plan)
 
     @patch.object(FacetLabels, "supports_place", True)
     def test_a_failed_reread_keeps_the_first_correction(self):

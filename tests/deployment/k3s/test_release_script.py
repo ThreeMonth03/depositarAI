@@ -177,6 +177,7 @@ def test_root_releases_from_a_checkout_that_only_root_can_change(
     assert "--uid=root " in unit
     assert "--property=StateDirectory=depositarai-release " in unit
     assert "RuntimeMaxSec=80min" in unit
+    assert "--setenv=K3S_IMAGE_STORE=/images " in unit
     assert "note=$$HOME" in "\n".join(commands)
     [release] = [line for line in commands if line.startswith(RELEASE)]
     assert "note=$HOME" not in release

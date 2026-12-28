@@ -221,6 +221,14 @@ class AreaPreferenceRankingTests(ConversationHTTPCase):
                 )
                 self.assertTrue(normalize_query(text.query).endswith(last))
 
+    def test_a_place_joins_each_translation_that_has_room(self):
+        long = "ox " * 63 + "eel"
+        text = RetrievalText(query="鰻魚", query_en=[long, "eel"])
+        for code, name in (("10004", "County"), ("10018", "City")):
+            found = with_preferred_area(text, f"prefer:{code}")
+            self.assertEqual("新竹 鰻魚", found.query)
+            self.assertEqual([long, f"Hsinchu {name} eel"], found.query_en)
+
     def test_a_county_in_its_other_spelling_is_not_added_again(self):
         for query in ("台南市河川水質", "臺南河川水質"):
             with self.subTest(query=query):

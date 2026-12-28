@@ -9,7 +9,7 @@ import { getMessages, getSiteAddress } from "../src/locale";
 import { createResultExport } from "../src/search/export";
 import {
   manualEdit,
-  questionForSearch,
+  originalQuestion,
   repeatResult,
   selectTurns,
   undoTarget,
@@ -54,7 +54,7 @@ test("editing a restored search uses its filters after reload", () => {
   const restored = {
     ...listMessage(2),
     result,
-    question: questionForSearch([saved], { text: "", edit }),
+    question: originalQuestion([saved], { text: "", edit }),
     editedFilters: manualEdit([saved], edit),
   };
   const view = selectTurns([saved, restored]).results.get("2");
@@ -278,17 +278,17 @@ test("the question follows its search through edits and restores", () => {
       result: results(),
     },
   ];
-  expect(questionForSearch(searches, { text: "Only in May" })).toBe(
+  expect(originalQuestion(searches, { text: "Only in May" })).toBe(
     "Only in May",
   );
   expect(
-    questionForSearch(searches, {
+    originalQuestion(searches, {
       text: "Remove CSV",
       edit: { op: "remove", id: "id" },
     }),
   ).toBe(second);
   expect(
-    questionForSearch(searches, {
+    originalQuestion(searches, {
       text: "Load more",
       edit: { op: "repeat" },
     }),
@@ -297,8 +297,8 @@ test("the question follows its search through edits and restores", () => {
     text: "Go back",
     edit: { op: "restore" as const, version: 1 },
   };
-  expect(questionForSearch(searches, restore)).toBe(first);
-  expect(questionForSearch([searches[1]], restore)).toBeUndefined();
+  expect(originalQuestion(searches, restore)).toBe(first);
+  expect(originalQuestion([searches[1]], restore)).toBeUndefined();
 
   const removal = { ...listMessage(3), question: second, editedFilters: true };
   removal.result = results({ cards: [], applied_conditions: null });

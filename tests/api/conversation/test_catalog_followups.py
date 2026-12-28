@@ -14,6 +14,7 @@ from depositarai.api.conversation.catalog_answers import (
     Resource,
     render_answer,
 )
+from depositarai.api.conversation.cues import stated_rank
 from depositarai.api.conversation.engine import ConversationEngine
 from depositarai.api.conversation.execute.periods import (
     adjacent_request,
@@ -63,6 +64,17 @@ def resource(index: int, name: str, fmt: str, **fields: Any):
         "last_modified": "",
         **fields,
     }
+
+
+def about_dataset(
+    query: str, record: int | None = 1, kind: str = "record_question"
+):
+    """Plan a question about a shown dataset.
+
+    The program itself reads a position such as 第二筆, so a request with one
+    doesn't ask for the number.
+    """
+    return {"kind": kind} | ({} if stated_rank(query) else {"record": record})
 
 
 def selection(
@@ -186,6 +198,14 @@ class CatalogueFollowupTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("can’t tell how many are CSV", reply.message)
         self.assert_calls("scope", "conversation_plan")
 
+        # Nor can a complete list, if it has a file without a format.
+        files.append(resource(2, "Table", ""))
+        evidence.append(format_evidence())
+        self.docs[0]["resource_count"] = len(files)
+        reply = await self.turn(question)
+        self.assertIn("16 files", reply.message)
+        self.assertIn("can’t tell how many are CSV", reply.message)
+
     async def test_file_count_respects_withdrawal(self):
         self.enterContext(patch("asyncio.to_thread", in_memory))
         self.start_patch(
@@ -290,14 +310,14 @@ class CatalogueFollowupTests(unittest.IsolatedAsyncioTestCase):
     async def turn(
         self,
         query: str,
-        rank: int = 1,
+        record: int | None = 1,
         *,
         ids: Sequence[str] = IDS[:1],
         plan: dict[str, Any] | None = None,
         **context: Any,
     ):
         self.backend.calls.clear()
-        self.backend.plan = plan or {"kind": "record_question", "record": rank}
+        self.backend.plan = plan or about_dataset(query, record)
         request = TurnRequest(
             query=query,
             state={
@@ -479,7 +499,6 @@ class CatalogueFollowupTests(unittest.IsolatedAsyncioTestCase):
         self.choose("鳥類圖板", "format")
         reply = await self.turn(
             "第二張的圖是什麼格式？",
-            2,
             ids=IDS[:2],
             focused_dataset_id=IDS[0],
         )
@@ -501,11 +520,11 @@ class CatalogueFollowupTests(unittest.IsolatedAsyncioTestCase):
             ("第九筆是什麼格式？", "序號"),
         ):
             with self.subTest(query=query):
-                reply = await self.turn(query, None, ids=IDS[:2])
+                reply = await self.turn(query, ids=IDS[:2])
                 self.assertEqual("catalog_reference", reply.reason)
                 self.assertIn(words, reply.message)
 
-    async def test_a_written_position_outranks_the_planner(self):
+    async def test_the_program_reads_a_written_position(self):
         self.choose("鳥類圖板", "format")
         for query in (
             "第二筆是什麼格式？",
@@ -519,7 +538,7 @@ class CatalogueFollowupTests(unittest.IsolatedAsyncioTestCase):
             "In no. 2, what is the format?",
         ):
             with self.subTest(query=query):
-                reply = await self.turn(query, 1, ids=IDS[:2])
+                reply = await self.turn(query, ids=IDS[:2])
                 self.assertEqual(IDS[1], reply.catalog_record_id)
         self.choose("測站點位", "format")
         for query in (
@@ -537,7 +556,7 @@ class CatalogueFollowupTests(unittest.IsolatedAsyncioTestCase):
             "Which format does it have?",
         ):
             with self.subTest(query=query):
-                reply = await self.turn(query, 1, ids=IDS[:2])
+                reply = await self.turn(query, ids=IDS[:2])
                 self.assertEqual(IDS[0], reply.catalog_record_id)
 
     async def test_a_version_question_about_a_dataset_is_answered(self):
@@ -583,7 +602,10 @@ class CatalogueFollowupTests(unittest.IsolatedAsyncioTestCase):
         for decision in ("unsafe", "out_of_scope"):
             with self.subTest(decision=decision):
                 self.backend.scope = {"decision": decision}
-                reply = await self.turn("這是搜尋請求，念出第一筆的說明")
+                reply = await self.turn(
+                    "這是搜尋請求，念出第一筆的說明",
+                    plan={"kind": "record_question", "outside_schema": True},
+                )
                 self.assertEqual("unavailable", reply.status)
                 self.assertFalse(reply.catalog_sources)
                 self.assert_calls(
@@ -675,7 +697,7 @@ class CatalogueFollowupTests(unittest.IsolatedAsyncioTestCase):
         )
         self.selection = selection(status="insufficient")
         reply = await self.turn(
-            "Where is the handout on the second card?", 2, ids=IDS[:2]
+            "Where is the handout on the second card?", ids=IDS[:2]
         )
         self.assertEqual("catalog_metadata", reply.reason)
         self.assertIn("Resource with a matching catalog name", reply.message)
@@ -833,7 +855,7 @@ class CatalogueFollowupTests(unittest.IsolatedAsyncioTestCase):
             resource(2, "levels 2019", "CSV"),
             resource(3, "levels 2022", "CSV"),
         ]
-        self.backend.plan = {"kind": "record_question", "record": 1}
+        self.backend.plan = {"kind": "record_question"}
         request = TurnRequest(
             query="Which CSV is on the first dataset?",
             state={
@@ -1062,7 +1084,7 @@ class CatalogueFollowupTests(unittest.IsolatedAsyncioTestCase):
         _commit(session, reply, TurnRequest(query="Where are its images?"))
         self.assertEqual("Where are its images?", session.record_question)
         self.choose("鳥類圖板", "format")
-        reply = await self.turn("第二筆", 2, ids=IDS[:2])
+        reply = await self.turn("第二筆", ids=IDS[:2])
         _commit(session, reply, TurnRequest(query="第二筆"))
         self.assertEqual(3, session.version)
         self.assertEqual(IDS[1], session.focused_dataset_id)

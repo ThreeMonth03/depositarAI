@@ -2,8 +2,9 @@
 
 import json
 import os
+from types import SimpleNamespace
 from typing import get_args
-from unittest.mock import ANY, patch
+from unittest.mock import ANY, Mock, patch
 
 import pytest
 
@@ -16,7 +17,16 @@ from depositarai.api.conversation import (
 )
 from depositarai.api.conversation.turn.ask import planner_request
 from depositarai.api.conversation.wire.types import SearchState
-from depositarai.api.shared import model_transport
+from depositarai.api.shared import (
+    backend_contract,
+    model_slots,
+    model_transport,
+)
+from depositarai.api.shared.backend_contract import (
+    BackendTimeout,
+    CallDeadline,
+)
+from depositarai.api.shared.model_slots import ModelSlots, current_model_slots
 from depositarai.api.shared.stage_contract import TurnStages
 from depositarai.api.shared.stages import ModelStage, capture_stages
 from depositarai.model_policy import PLANNER_MODEL, PLANNER_MODEL_DIGEST
@@ -31,11 +41,11 @@ NUMBERS = {"type": "integer", "enum": [1, 2]}
 class OurModel:
     """Give one reply, and keep the requests as they leave the process."""
 
-    def __init__(self, reply, done_reason="stop"):
+    def __init__(self, reply, done_reason="stop", thinking=""):
         self.requests = []
         self.models = [{"name": PLANNER_MODEL, "digest": PLANNER_MODEL_DIGEST}]
         self.value = {
-            "message": {"content": reply},
+            "message": {"content": reply, "thinking": thinking},
             "done": True,
             "done_reason": done_reason,
         }
@@ -152,6 +162,95 @@ TASKS = {
 
 def test_a_measurement_knows_every_task():
     assert conversation_backend.MODEL_TASKS.keys() == set(get_args(ModelStage))
+
+
+PLAN_TEXT = '{"topic":"氣候","kind":"new_search","roles":{}}'
+REPLIES = {
+    "used": ("stop", PLAN_TEXT, ""),
+    "complete_at_limit": ("length", PLAN_TEXT, ""),
+    "cut_at_limit": ("length", PLAN_TEXT[:-1], ""),
+    "thinking_only": ("stop", " \n", "PRIVATE"),
+    "empty": ("stop", "", ""),
+    "wrapped": ("stop", f"```json\n{PLAN_TEXT}\n```", ""),
+    "invalid_json": ("stop", "PRIVATE", ""),
+    "outside_schema": ("stop", '{"topic":"PRIVATE"}', ""),
+}
+
+
+@pytest.mark.parametrize(
+    ("outcome", "reply"),
+    [
+        *REPLIES.items(),
+        ("wrapped", ("stop", json.dumps(PLAN_TEXT), "")),
+        ("invalid_json", ("stop", "```\n{}\n```", "")),
+        ("outside_schema", ("stop", json.dumps("{}"), "")),
+        ("outside_schema", ("stop", "null", "")),
+        ("cut_at_limit", ("length", PLAN_TEXT + " " * 8192, "")),
+        ("cut_at_limit", ("length", "", "PRIVATE")),
+    ],
+)
+def test_each_planner_reply_is_counted_once(outcome, reply, caplog):
+    task = "conversation_plan"
+    request = planner_request("氣候", SearchState(), (), {}).model_dump()
+    stop, content, thinking = reply
+    slots = ModelSlots()
+    token = current_model_slots.set(slots)
+    try:
+        for private in (False, True):
+            with capture_stages(private, metrics=private) as trace:
+                dispatch(task, request, OurModel(content, stop, thinking))
+    finally:
+        current_model_slots.reset(token)
+    stages = TurnStages.model_validate(trace.turn_data())
+    [call] = stages.model_calls[task]
+    assert call[outcome] == 1
+    samples = slots.metrics()
+    assert [
+        line
+        for line in samples.splitlines()
+        if line.startswith("depositar_model_replies_total")
+    ] == [
+        f'depositar_model_replies_total{{stage="{task}",'
+        f'outcome="{outcome}"}} 2'
+    ]
+    for text in (samples, caplog.text, stages.model_dump_json()):
+        assert "PRIVATE" not in text
+        assert "氣候" not in text
+
+
+@pytest.mark.parametrize("cancel_at", [None, 4, 5])
+def test_discarded_replies_have_no_planner_outcome(monkeypatch, cancel_at):
+    clock = Mock(return_value=100)
+    for module in (backend_contract, model_slots):
+        monkeypatch.setattr(module, "time", SimpleNamespace(monotonic=clock))
+    slots = ModelSlots(answer=2)
+    deadline = CallDeadline(5)
+    model = OurModel(PLAN_TEXT)
+
+    def send(request, **kwargs):
+        if cancel_at is not None:
+            clock.return_value = 100 + cancel_at
+            deadline.cancel()
+        clock.return_value = 106
+        return model.send(request, **kwargs)
+
+    def transport(*, on_connect):
+        on_connect(Mock())
+        return Mock(send=send)
+
+    monkeypatch.setattr(model_slots, "UrllibTransport", transport)
+    token = current_model_slots.set(slots)
+    try:
+        request = planner_request("氣候", SearchState(), (), {}).model_dump()
+        with pytest.raises(BackendTimeout):
+            deadline.run(dispatch, "conversation_plan", request, model)
+    finally:
+        current_model_slots.reset(token)
+    samples = slots.metrics()
+    failed = int(cancel_at != 4)
+    assert f'failed_total{{role="answer"}} {failed}\n' in samples
+    assert 'unconfirmed_total{role="answer"} 0\n' in samples
+    assert "depositar_model_replies_total{" not in samples
 
 
 def test_wire_order_lets_the_planner_write_topic_before_deciding_kind():

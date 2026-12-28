@@ -15,7 +15,7 @@ import type { resumeSearch } from "./resume-after-reload";
 import { useSharedSearch } from "./shared-search";
 import {
   manualEdit,
-  questionForSearch,
+  originalQuestion,
   repeatResult,
   searchNeedsHelp,
 } from "./turn-views";
@@ -237,7 +237,7 @@ export function useConversation() {
       editedFilters: manualEdit(conversation.messages, attempt.edit),
       question:
         result.search && attempt.text !== undefined
-          ? questionForSearch(conversation.messages, {
+          ? originalQuestion(conversation.messages, {
               text: attempt.text,
               edit: attempt.edit,
             })

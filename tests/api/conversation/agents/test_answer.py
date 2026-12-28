@@ -16,6 +16,7 @@ from depositarai.api.conversation.agents import answer as agents
 from depositarai.api.conversation.agents.catalog_search import CatalogSearch
 from depositarai.api.conversation.agents.foreign_code import MAX_THREADS
 from depositarai.api.conversation.agents.load import load
+from depositarai.api.conversation.agents.use_tool import as_data
 from depositarai.api.conversation.engine import ConversationEngine
 from depositarai.api.conversation.scope import SCOPE_TIMEOUT_S
 from depositarai.api.conversation.wire.agent_settings import checked_settings
@@ -250,7 +251,7 @@ def test_a_later_use_can_read_a_result_and_spend_the_last_slot():
         assert uses["maxItems"] == limit
         assert len(uses["items"]["anyOf"]) == 4
         assert answer["required"] == ["answer"]
-        assert f"You have {limit} uses left" in request["prompt"]
+        assert request["payload"]["uses_left"] == limit
     assert last["schema"]["required"] == ["answer"]
     assert '"uses"' not in last["prompt"]
 
@@ -432,6 +433,34 @@ def test_a_result_reaches_the_model_also_if_it_is_zero_or_long():
     assert long["result"]["note"] == "the rest is too long"
 
 
+def test_a_long_table_keeps_whole_rows():
+    rows = [[f'"{n}"', "水" * 100] for n in range(50)]
+    table = Table(columns=["number", "text"], rows=rows)
+    whole = as_data(table, 20_000)
+    assert whole == {"columns": table.columns, "rows": rows}
+    size = len(json.dumps(whole, ensure_ascii=False))
+    assert as_data(table, size) == whole
+    cut = as_data(table, size - 1)
+    assert cut["rows"] == rows[: len(cut["rows"])]
+    assert cut["note"] == f"the first {len(cut['rows'])} of 50 rows"
+    assert len(json.dumps(cut, ensure_ascii=False)) < size
+    assert as_data(table, 100) == {
+        "columns": table.columns,
+        "rows": [],
+        "note": "the first 0 of 50 rows",
+    }
+
+
+def test_a_wide_table_never_sends_a_partial_row_or_heading():
+    rows = [["水" * 200] * 8 for _ in range(2)]
+    columns = [str(n) for n in range(8)]
+    table = Table(columns=columns, rows=rows)
+    empty = {"rows": [], "note": "the first 0 of 2 rows"}
+    assert as_data(table, 1000) == {"columns": columns, **empty}
+    table = Table(columns=["欄" * 200] * 8, rows=rows)
+    assert as_data(table, 1000) == empty
+
+
 def test_the_whole_message_fits_even_with_escaped_previews():
     site = Site(use("huge"), use("wide", "long"), use("last"), DONE, steps=4)
     answer = site.ask().answer
@@ -441,7 +470,9 @@ def test_the_whole_message_fits_even_with_escaped_previews():
     assert isinstance(last, Text)
     assert last.text == "last"
     results = [step["result"] for step in site.last_steps()]
-    assert results[1]["start"].startswith('{"columns":')
+    rows = results[1]["rows"]
+    assert 0 < len(rows) < 10
+    assert results[1]["note"] == f"the first {len(rows)} of 10 rows"
     assert results[2]["start"].startswith('"xxx')
     assert results[3] == {"text": "last"}
     assert table.rows == [["x" * 200]] * 10
@@ -454,7 +485,7 @@ def test_even_the_eighth_long_result_has_a_start():
     site = Site(*(use(word) for word in words), DONE, steps=8)
     site.ask()
     results = [step["result"] for step in site.last_steps()]
-    assert all(result["start"] for result in results)
+    assert all(result.get("start") or result["rows"] for result in results)
     used = sum(len(json.dumps(r, ensure_ascii=False)) for r in results)
     assert used <= agents.MAX_RESULTS_CHARS
 

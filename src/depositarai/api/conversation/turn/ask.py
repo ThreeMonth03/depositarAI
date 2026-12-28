@@ -159,7 +159,7 @@ ODS as well, any year is fine
 用 ODS 代替 PDF，只要有機的
 {"topic":"有機的","kind":"refine","record":null,"roles":{"1":"only",
 "2":"remove"}}
-第二筆是誰做的
+八煙那筆是誰做的
 {"topic":null,"kind":"record_question","record":2,"roles":{}}
 And dams?
 {"topic":"dams","kind":"replace","record":null,"roles":{}}
@@ -240,6 +240,12 @@ as the topic, or null if it has none.
     "no_topic": """
 Your first reply to this message had no topic. Write its words that describe
 the data as the topic, or null if it has none.
+""",
+    # It names a place and a period, and has other words.
+    "possible_search": """
+Your first reply to this message did not search for a topic. Write its words
+that describe the data as the topic. Write null if it has none, and for a
+correction or a question about the shown datasets.
 """,
 }
 
@@ -426,14 +432,8 @@ def read_reply(
     :raises ValueError: when nothing of the reply may be used.
     """
     raw = strict_json(text.encode())
-    # A recorded reply can still carry the old, bounded record choice.
-    ranked = isinstance(raw, dict) and "record" not in raw
     schema = reply_schema(
-        state,
-        mentions,
-        shown,
-        allowed=reading.allowed,
-        query=query if ranked else "",
+        state, mentions, shown, allowed=reading.allowed, query=query
     )
     if not matches_schema(raw, schema):
         raise ValueError("the reply does not match the schema")
@@ -689,7 +689,9 @@ class PlannerRequest(StrictModel):
     which_list: bool = False
     # The model answers the same question in the same way, so a second try
     # tells it what was wrong with the first one.
-    second_try: Literal["unusable", "unchanged", "no_topic"] | None = None
+    second_try: (
+        Literal["unusable", "unchanged", "no_topic", "possible_search"] | None
+    ) = None
 
 
 def planner_request(

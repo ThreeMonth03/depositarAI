@@ -50,12 +50,12 @@ from depositarai.api.shared.admission import (
     RERANK_REPLAY_FIELD,
 )
 from depositarai.api.shared.config import Settings
+from depositarai.api.shared.model_replies import measure_model_call
 from depositarai.api.shared.stages import (
     MAX_STAGE_BYTES,
     STAGE_METRICS_HEADER,
     STAGE_TRACE_HEADER,
     capture_stages,
-    measure_model_call,
 )
 from depositarai.eligibility import EligibilityError
 from depositarai.extension import Table
@@ -2078,8 +2078,10 @@ class ConsentedWebsiteTests(unittest.TestCase):
                 session_redis_host="session-redis",
                 session_redis_password_file=Path("/unused-session-password"),
             )
+            upstream = EngineUpstream()
+            upstream.roles = {}
             client = ASGITestClient(
-                create_app(settings, EngineUpstream(), self.sessions)
+                create_app(settings, upstream, self.sessions)
             )
             self.addCleanup(client.close)
             _, default_headers = self.session(client, capture=False)

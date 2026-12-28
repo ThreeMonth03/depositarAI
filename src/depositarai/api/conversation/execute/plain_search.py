@@ -76,9 +76,8 @@ class PlainSearch(MessagePiece[NoPlan]):
         if search.status != "ok":
             return "reply", retrieval_failure(turn, search)
         if continuing:
-            with observe_stage("Commit"):
-                turn.plan = executed_plan(previous, state, "refine")
-                record_commit(Action.CONTINUE, previous, state, [])
+            turn.plan = executed_plan(previous, state, "refine")
+            turn.pending_commit = Action.CONTINUE, ()
             return "reply", turn.response(
                 "ok",
                 f"找到 {len(search.cards)} 筆資料集。",

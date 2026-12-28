@@ -23,7 +23,7 @@ from depositarai.api.conversation.wire.condition_edits import (
     ConditionEditRequest,
 )
 from depositarai.api.conversation.wire.types import SearchState, TurnRequest
-from depositarai.api.retrieval import query
+from depositarai.api.retrieval import index, query
 from depositarai.api.retrieval.conditions import (
     executable_conditions,
     public_conditions,
@@ -78,6 +78,13 @@ def _sealed(catalog):
     bundle, withdrawn = catalog
     with (
         patch.object(periods, "sealed_bundle", return_value=bundle),
+        patch.object(
+            periods,
+            "area_members",
+            side_effect=lambda _, place: index.code_area_members(
+                bundle.condition_metadata, place
+            ),
+        ),
         patch.object(
             periods, "withdrawals", return_value=SimpleNamespace(ids=withdrawn)
         ),

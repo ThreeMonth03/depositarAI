@@ -20,7 +20,11 @@ import { HelpNote, helpPlace } from "./crisis-lines";
 import { isEnter } from "./enter-key";
 import { examplesFor, getSiteAddress, localize, useMessages } from "./locale";
 import { takeLinkedQuestion } from "./search/question-link";
-import { MAX_QUERY_LENGTH, questionStatus } from "./search/question-texts";
+import {
+  MAX_QUERY_LENGTH,
+  previousQuestion,
+  questionStatus,
+} from "./search/question-texts";
 import { useSearchSession } from "./search/session";
 import { followUpPlaceholder, selectTurns } from "./search/turn-views";
 import { SearchAccess, SiteNoticeBanner } from "./search-access";
@@ -266,7 +270,7 @@ function useSearchFocus(
     linked.current = question;
     if (alternate?.text === question) box.setText(swap());
     else if (alternate?.isDraft && untouched) box.setText(question);
-    else box.setText(swap({ text: question, isDraft: false }));
+    else box.setText(swap(previousQuestion({ text: question })));
   });
 
   useEffect(() => {
@@ -456,7 +460,7 @@ function ResetActions({
   return (
     <>
       {resetButton}
-      {notice?.reset?.restart && (
+      {notice?.reset?.keep && (
         <button ref={restart} onClick={onRestart}>
           {m.restartKeepQuestion}
         </button>
@@ -581,7 +585,6 @@ function SearchApp() {
       className="reset"
       onClick={() => {
         focus.expectReset();
-        setAgent(undefined);
         reset();
       }}
     >
@@ -722,16 +725,7 @@ function SearchApp() {
             focus.expectReset();
             reset(true);
           }}
-          onRetry={() => {
-            const query = notice?.retry?.query;
-            if (
-              query &&
-              !query.edit &&
-              composer.current?.getText() === query.text
-            )
-              composer.current.setText("");
-            retry();
-          }}
+          onRetry={retry}
         />
       </>
     );

@@ -14,8 +14,9 @@ from depositarai.api.conversation.wire.public_replies import OverviewRequest
 from depositarai.api.shared.backend import BackendFailure
 from depositarai.api.shared.catalog import sealed_bundle
 from depositarai.api.shared.config import Settings
+from depositarai.api.shared.model_replies import measure_model_call
 from depositarai.api.shared.model_transport import ModelTransport
-from depositarai.api.shared.stages import current_trace, measure_model_call
+from depositarai.api.shared.stages import current_trace
 from depositarai.eligibility import EligibilityError
 from depositarai.http_server.request_audit import log_diagnostic
 from depositarai.ollama import AnswerModelClient

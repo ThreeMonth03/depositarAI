@@ -6,8 +6,9 @@ from typing import Any
 from depositarai.ollama import AnswerModelClient
 from depositarai.serialization import strict_json
 
+from .model_replies import measure_model_call
 from .model_transport import ModelTransport
-from .stages import ModelStage, measure_model_call
+from .stages import ModelStage
 
 
 class ReplyError(ValueError):

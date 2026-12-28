@@ -121,10 +121,11 @@ def _input(form: type[_Input], given: dict[str, Any]) -> _Input:
 
 
 def as_data(result: Any, size: int):
-    """Return a result as JSON data, or the start of its text if it is long.
+    """Return a result as JSON data, or its start if it is long.
 
     :raises TypeError: for a result that JSON can't hold.
     """
+    is_table = isinstance(result, Table)
     if isinstance(result, BaseModel):
         display = isinstance(result, Text | Table | List)
         result = result.model_dump(
@@ -133,6 +134,8 @@ def as_data(result: Any, size: int):
     text = json.dumps(result, ensure_ascii=False, allow_nan=False)
     if len(text) <= size:
         return json.loads(text)
+    if is_table:
+        return _first_rows(result, size)
     preview = {"start": "", "note": "the rest is too long"}
     left = size - len(json.dumps(preview))
     # The JSON text becomes a string, so quotes and backslashes cost two.
@@ -142,3 +145,14 @@ def as_data(result: Any, size: int):
             preview["start"] = text[:index]
             break
     return preview
+
+
+def _first_rows(table: dict[str, Any], size: int):
+    """Keep the whole rows that fit, and say how many there are."""
+    rows = table["rows"]
+    for count in range(len(rows) - 1, -1, -1):
+        note = f"the first {count} of {len(rows)} rows"
+        cut = {**table, "rows": rows[:count], "note": note}
+        if len(json.dumps(cut, ensure_ascii=False)) <= size:
+            return cut
+    return {"rows": [], "note": f"the first 0 of {len(rows)} rows"}

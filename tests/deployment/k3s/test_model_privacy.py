@@ -194,7 +194,7 @@ def conversation(settings: Settings, models: Models):
     if settings.literal_search:
         return
     summarize(models, result, QUESTION)
-    models.plan = {"kind": "record_question", "record": 1}
+    models.plan = {"kind": "record_question", "list": TOPIC}
     models.catalog_answer["status"] = "needs_file_contents"
     models.file_quotes = {"status": "found", "passages": [1]}
     question = request.model_copy(

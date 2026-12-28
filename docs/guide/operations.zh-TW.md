@@ -242,7 +242,7 @@ sudo install -m 600 -o "$(id -un)" /etc/rancher/k3s/k3s.yaml ~/.kube/depositarai
 | **立即處理** | [Search workload has unready…](operations/alarms.zh-TW.md#search-workload-has-unready-or-missing-pods) | 搜尋所需的程式尚未就緒。如果程式剛重新啟動，幾分鐘內會自行恢復。 |
 | **立即處理** | [Half or more of edge turn responses…](operations/alarms.zh-TW.md#half-or-more-of-edge-turn-responses-are-5xx) | 至少一半的搜尋回應是伺服器錯誤（5xx）。其他類型的失敗不計入。 |
 | **立即處理** | [Many searches show only plain results](operations/alarms.zh-TW.md#many-searches-show-only-plain-results) | 半小時內，至少有三次搜尋未能使用回答模型，而且占需要該模型的搜尋一半以上。模型可能停止回應，也可能是同時搜尋的人數過多。 |
-| **立即處理** | [Model call overdue or completion uncertain](operations/alarms.zh-TW.md#model-call-overdue-or-completion-uncertain) | 模型呼叫逾時，或有兩次呼叫可能仍在執行。 |
+| **立即處理** | [Model call overdue or completion uncertain](operations/alarms.zh-TW.md#model-call-overdue-or-completion-uncertain) | 模型呼叫逾時，或同一用途在約五分鐘內有兩次呼叫失敗。 |
 | **當天處理** | [Model missing from GPU](operations/alarms.zh-TW.md#model-missing-from-gpu) | 請確認模型有多少載入 GPU，並檢查上下文長度。 |
 | **當天處理** | [Log collection interrupted](operations/alarms.zh-TW.md#log-collection-interrupted) | 紀錄收集程式或兩個紀錄儲存服務之一，已有五分鐘沒有運作或找不到。 |
 | **當天處理** | [Grafana](operations/alarms.zh-TW.md#grafana) | 已有 15 分鐘沒有收到 Grafana 的回報。修復之前，Grafana 的告警都不會寄出，因此須自行查看網站是否正常。 |
@@ -328,4 +328,4 @@ Grafana 的告警信在結尾的 **Last Ping Body** 下方，另有一行文字�
 4. **[修改](operations/release.md#change-a-setting) `operator.email`。** 只有在原本填寫對方的信箱時才需要。
 5. **確認你能獨自操作。** 執行 `site`，再取得並歸還站台鎖。隔天早上[查看四項檢查](operations/alarms.zh-TW.md#read-both-checks)。
 
-<!-- English: b62d70afd88e -->
+<!-- English: da5b331ba871 -->

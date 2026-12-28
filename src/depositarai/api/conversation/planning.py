@@ -104,7 +104,7 @@ class _Try:
 
 def _second_try(doubt: str, titles: dict[int, str], state: SearchState):
     if doubt == PlannerRetry.POSSIBLE_SEARCH:
-        return _Try(titles)
+        return _Try(titles, note="possible_search")
     if doubt == PlannerRetry.NO_TOPIC:
         return _Try(titles, note="no_topic")
     if doubt == PlannerRetry.NO_CHANGE:

@@ -241,7 +241,7 @@ class ConditionMessageTests(ConversationHTTPCase):
         ):
             with self.subTest(query):
                 self.backend.calls.clear()
-                self.backend.plan = EXCLUDES_YEAR
+                self.backend.plan = {**EXCLUDES_YEAR, "outside_schema": True}
                 status, _, value = self.outcome(query, BIRDS)
                 self.assertEqual("ok", status, value)
                 self.assertEqual(
@@ -677,7 +677,7 @@ class ConditionMessageTests(ConversationHTTPCase):
             (
                 {"error": "planner_incomplete"},
                 {"kind": "new_search", "topic": "火山"},
-                {"kind": "refine", "topic": None},
+                {"kind": "refine", "topic": None, "outside_schema": True},
             )
         )
         for query in ("地震觀測站", "volcano gas", "潮間帶照片"):

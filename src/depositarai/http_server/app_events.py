@@ -41,21 +41,24 @@ _INTERNATIONAL_EMAIL = re.compile(
 # an old permit is A to D, so "in 20240101" stays a date.
 _TAIWAN_ID = re.compile(
     r"(?<![a-z0-9])[a-z](?:[ -]*[1289][ -]*|[ ]*[a-d][ ]*)"
-    r"[0-9]{8}(?![a-z0-9])",
+    r"(?:[0-9]{8}|"
+    # Station A1 is no ID before "2024-01-01" or "2019-2020".
+    r"(?!(?:19|20)[0-9]{2}[ -](?:(?:19|20)[0-9]{2}|[0-9]{2}[ -][0-9]{2})\b)"
+    r"[0-9](?:[ -]?[0-9]){7})(?![a-z0-9])",
     re.IGNORECASE | re.ASCII,
 )
 _PHONE = re.compile(
     r"(?<![0-9])(?:"
-    r"(?:\+886[ .-]*(?:\(0\)[ .-]*)?|0)"
-    r"(?:9[0-9]{2}[ .-]*[0-9]{3}[ .-]*[0-9]{3}|"
-    r"(?:[2-8][0-9]?|80[09]|900)[ .-]*[0-9]{3,4}[ .-]*[0-9]{3,4}|"
-    r"8[23]6[ .-]*[0-9]{5})|"
-    r"\(09[0-9]{2}\)[ .-]*[0-9]{3}[ .-]*[0-9]{3}|"
-    r"\(0(?:[2-8][0-9]?|80[09]|900)\)[ .-]*[0-9]{3,4}[ .-]*[0-9]{3,4}|"
-    r"\(08[23]6\)[ .-]*[0-9]{5}|"
-    r"\+[1-9](?:[ .()-]*[0-9]){7,14}|"
-    r"(?:\([2-9][0-9]{2}\)[ .-]*|[2-9][0-9]{2}[ .-])"
-    r"[0-9]{3}[ .-][0-9]{4}"
+    r"(?:\+886[ ./-]*(?:\(0\)[ ./-]*)?|0)"
+    r"(?:9[0-9]{2}[ ./-]*[0-9]{3}[ ./-]*[0-9]{3}|"
+    r"(?:[2-8][0-9]?|80[09]|900)[ ./-]*[0-9]{3,4}[ ./-]*[0-9]{3,4}|"
+    r"8[23]6[ ./-]*[0-9]{5})|"
+    r"\(09[0-9]{2}\)[ ./-]*[0-9]{3}[ ./-]*[0-9]{3}|"
+    r"\(0(?:[2-8][0-9]?|80[09]|900)\)[ ./-]*[0-9]{3,4}[ ./-]*[0-9]{3,4}|"
+    r"\(08[23]6\)[ ./-]*[0-9]{5}|"
+    r"\+[1-9](?:[ ./()-]*[0-9]){7,14}|"
+    r"(?:\([2-9][0-9]{2}\)[ ./-]*|[2-9][0-9]{2}[ ./-])"
+    r"[0-9]{3}[ ./-][0-9]{4}"
     r")(?![0-9])"
 )
 
@@ -79,6 +82,15 @@ def _adjacent_dates(text: str, match: re.Match[str]):
     )
 
 
+def _phones(text: str):
+    """Try every start, because one number can begin in the match before it."""
+    match = _PHONE.search(text)
+    while match:
+        if not _adjacent_dates(text, match):
+            yield match.span()
+        match = _PHONE.search(text, match.start() + 1)
+
+
 def _spans(text: str):
     for match in _EMAIL.finditer(text):
         yield *match.span(), "[EMAIL]"
@@ -90,9 +102,8 @@ def _spans(text: str):
             yield *match.span(), "[EMAIL]"
     for match in _TAIWAN_ID.finditer(text):
         yield *match.span(), "[TAIWAN_ID]"
-    for match in _PHONE.finditer(text):
-        if not _adjacent_dates(text, match):
-            yield *match.span(), "[PHONE]"
+    for span in _phones(text):
+        yield *span, "[PHONE]"
 
 
 def redact(text: str) -> str:

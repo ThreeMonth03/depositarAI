@@ -12,7 +12,6 @@ from depositarai.api.conversation.agents.catalog_search import SEARCH_MODELS
 from depositarai.api.conversation.commit import (
     PlannedSearch,
     pack_notices,
-    record_commit,
 )
 from depositarai.api.conversation.context import TurnContext
 from depositarai.api.conversation.flow import MessagePiece
@@ -55,6 +54,7 @@ from depositarai.api.shared.backend_contract import before_deadline
 from depositarai.api.shared.catalog import withdrawals
 from depositarai.api.shared.session_cache import has_time_left
 from depositarai.conditions.clock import normalize_context
+from depositarai.eligibility import EligibilityError
 from depositarai.http_server.request_audit import log_diagnostic
 
 from .periods import CountTopic, _total, browse_search
@@ -88,15 +88,13 @@ class Search(MessagePiece[PlannedSearch]):
         turn.stage = "retrieval_pipeline"
         reply = await self._search(turn, value)
         if reply.status == "ok":
-            record_commit(
-                value.plan.action,
-                turn.request.state,
-                reply.state,
-                [*value.omitted, "place"]
-                if reply.search
+            omitted = value.omitted
+            if (
+                reply.search
                 and "condition_filter_unavailable" in reply.search.warnings
-                else value.omitted,
-            )
+            ):
+                omitted = [*omitted, "place"]
+            turn.pending_commit = value.plan.action, omitted
         return "reply", reply
 
     async def _search(self, turn: TurnContext, planned: PlannedSearch):
@@ -249,6 +247,17 @@ def _refusal(turn: TurnContext, stage: str):
     return turn.response("unavailable", UNAVAILABLE)
 
 
+def withdrawn_page(turn: TurnContext, search: RetrievalResponse):
+    """Refuse a page with a withdrawn dataset, or without a readable list."""
+    try:
+        withdrawn = withdrawals(turn.settings).ids
+    except EligibilityError:
+        return _refusal(turn, RetrievalFailure.ELIGIBILITY)
+    if withdrawn.isdisjoint(card.dataset_id for card in search.cards):
+        return None
+    return _refusal(turn, RetrievalFailure.ELIGIBILITY)
+
+
 async def _found(
     turn: TurnContext,
     planned: PlannedSearch,
@@ -264,9 +273,8 @@ async def _found(
         await _suggest_removals(turn, search, planned.state.topic, text)
     if ranking_query == planned.state.topic:
         ranking_query = None
-    withdrawn = withdrawals(turn.settings).ids
-    if not withdrawn.isdisjoint(card.dataset_id for card in search.cards):
-        return _refusal(turn, RetrievalFailure.ELIGIBILITY)
+    if refusal := withdrawn_page(turn, search):
+        return refusal
     notices = list(planned.notices)
     if "condition_filter_unavailable" in search.warnings:
         notices.insert(0, condition_notices.unchecked_area(search))

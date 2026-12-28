@@ -726,30 +726,68 @@ class ChartTests(unittest.TestCase):
         expr = rules["depositar-model-off-gpu"]["data"][0]["model"]["expr"]
         self.assertIn("unless depositar_model_off_gpu", expr)
 
+    def test_model_alarm_keeps_the_sample_before_the_first_failure(self):
+        result = render("--set", "scrapeWithdrawals=true")
+        data = chart_files(list(kubernetes_yaml.objects(result.stdout)))
+        config = yaml.safe_load(data["prometheus.yaml"])
+        interval = int(config["global"]["scrape_interval"].removesuffix("s"))
+        group = yaml.safe_load(data["model-alerts.yaml"])["groups"][0]
+        expr = group["rules"][0]["data"][0]["model"]["expr"]
+        for counter in ("failed", "unconfirmed"):
+            name = f"depositar_model_{counter}_total"
+            match = re.search(rf"min_over_time\({name}\[(\d+)([ms])\]\)", expr)
+            assert match
+            window = int(match[1]) * (60 if match[2] == "m" else 1)
+            # Samples at 15 and 300 already include failures at 10 and 290.
+            times = range(0, 301, interval)
+            samples = [
+                int(t >= 10) + int(t >= 290) for t in times if t > 300 - window
+            ]
+            self.assertEqual(samples[-1] - min(samples), 2)
+            self.assertEqual(window, 300 + interval)
+            # A reset followed by one failure must not raise the alarm.
+            reset = [5, 0, 1]
+            self.assertEqual(reset[-1] - min(reset), 1)
+
     @unittest.skipUnless(shutil.which("promtool"), "local promtool required")
     def test_model_alarms(self):
         result = render("--set", "scrapeWithdrawals=true")
         data = chart_files(list(kubernetes_yaml.objects(result.stdout)))
         group = yaml.safe_load(data["model-alerts.yaml"])["groups"][0]
         series = {
-            "age_seconds": "0 20 21 0x23",
-            "limit_seconds": "0 5 5 0x23",
-            "unconfirmed_total": "0 0 0 1 2 2x20",
-            "off_gpu": "0 1 0 1 1 0x20",
+            "answer": {
+                "age_seconds": "0 20 21 0x23",
+                "limit_seconds": "0 5 5 0x23",
+                "unconfirmed_total": "0 0 0 1 1 1x20",
+                "failed_total": "0 0 0 0 1 1x20",
+                "off_gpu": "0 1 0 1 1 0x20",
+            },
+            # An earlier release of the API, and an API that started again.
+            "scope": {"unconfirmed_total": "0 1 2 2x22"},
+            "rerank": {
+                "unconfirmed_total": "0x24",
+                "failed_total": "5 0 1 1x22",
+            },
         }
+        for role in ("scope", "rerank"):
+            series[role] |= {"age_seconds": "0x24", "limit_seconds": "0x24"}
         checks = []
-        labels = '{role="answer"}'
         for rule in group["rules"]:
             firing = {
-                "depositar-model-stalled": [2, *range(4, 22)],
-                "depositar-model-off-gpu": [4],
+                "depositar-model-stalled": {
+                    "answer": [2, *range(4, 23)],
+                    "scope": range(2, 21),
+                    "rerank": [],
+                },
+                "depositar-model-off-gpu": {"answer": [4]},
             }[rule["uid"]]
             checks.extend(
                 {
                     "expr": rule["data"][0]["model"]["expr"],
                     "eval_time": f"{15 * i}s",
                     "exp_samples": [
-                        {"labels": labels, "value": int(i in firing)}
+                        {"labels": f'{{role="{role}"}}', "value": int(i in on)}
+                        for role, on in firing.items()
                     ],
                 }
                 for i in range(25)
@@ -759,8 +797,12 @@ class ChartTests(unittest.TestCase):
         fixture = {
             "interval": "15s",
             "input_series": [
-                {"series": f"depositar_model_{key}{labels}", "values": values}
-                for key, values in series.items()
+                {
+                    "series": f'depositar_model_{key}{{role="{role}"}}',
+                    "values": values,
+                }
+                for role, samples in series.items()
+                for key, values in samples.items()
             ],
             "promql_expr_test": checks,
         }
@@ -1231,6 +1273,10 @@ class ChartTests(unittest.TestCase):
         )
         self.assertIn("deadline", calls["title"])
         self.assertIn("depositar_model_limit_seconds", str(calls["targets"]))
+        (replies,) = product["panels"][-1]["targets"]
+        self.assertIn("depositar_model_replies_total", replies["expr"])
+        self.assertIn("sum by (stage, outcome)", replies["expr"])
+        self.assertEqual("{{stage}} {{outcome}}", replies["legendFormat"])
 
     def test_dashboard_json_and_private_data_paths(self):
         for file in ("product.json", "country.json", "defenses.json"):

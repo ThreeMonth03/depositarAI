@@ -493,7 +493,7 @@
       "id": 13,
       "type": "timeseries",
       "title": "Call nearest its deadline by model role",
-      "description": "The API reports elapsed time and the limit of the same call. Both are zero when idle. Enable scrapeWithdrawals to see these times.",
+      "description": "The API reports elapsed time and the limit of the same call. Both are zero when idle. Enable scrapeWithdrawals to see both.",
       "datasource": {
         "type": "prometheus",
         "uid": "observability-metrics"
@@ -511,6 +511,26 @@
           "refId": "B",
           "expr": "depositar_model_limit_seconds",
           "legendFormat": "{{role}} limit",
+          "datasource": {"type": "prometheus", "uid": "observability-metrics"}
+        }
+      ]
+    },
+    {
+      "id": 14,
+      "type": "timeseries",
+      "title": "Replies of the answer model per hour",
+      "description": "By stage and outcome. A stage that asks twice counts two replies. Enable scrapeWithdrawals to see them.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "observability-metrics"
+      },
+      "gridPos": {"h": 8, "w": 24, "x": 0, "y": 56},
+      "fieldConfig": {"defaults": {"unit": "short"}, "overrides": []},
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (stage, outcome) ((increase(depositar_model_replies_total[1h]) or 0 * first_over_time(depositar_model_replies_total[1h])) + (first_over_time(depositar_model_replies_total[1h]) unless depositar_model_replies_total offset 1h or 0 * first_over_time(depositar_model_replies_total[1h])))",
+          "legendFormat": "{{stage}} {{outcome}}",
           "datasource": {"type": "prometheus", "uid": "observability-metrics"}
         }
       ]

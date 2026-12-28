@@ -123,13 +123,14 @@ export function importExamples(
     `print(f"${m.csvRows("{len(rows)}")}", header, rows)`,
   ];
   const r = [
+    `failed <- ${read}`,
     'rows <- tryCatch(read.table("data.csv",',
     `    fileEncoding="${rEncoding[encoding]}",`,
     `    sep=${sep}, skip=${skip}, header=TRUE, quote='"', nrows=${limit},`,
     '    comment.char="", colClasses="character", na.strings=NULL,',
     "    fill=FALSE, check.names=FALSE, row.names=NULL,",
     "    blank.lines.skip=FALSE),",
-    `    error=function(e) stop(${read}))`,
+    "    error=function(e) stop(failed))",
     `if (ncol(rows) != ${width}) stop(${mismatch})`,
     `if (nrow(rows) < 2) stop(${short})`,
     `cat(sprintf("${m.csvRows("%d")}\\n", nrow(rows)))`,

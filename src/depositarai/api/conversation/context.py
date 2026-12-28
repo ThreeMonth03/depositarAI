@@ -77,6 +77,10 @@ class TurnContext(Generic[_Request]):
     # A failed search still reports the plan.
     plan: CommittedPlan | None = None
     latest_first: bool = False
+    # Action and omitted conditions, until the final eligibility check.
+    pending_commit: tuple[str, Sequence[str]] | None = field(
+        default=None, init=False
+    )
     # Keep the page language even when a step replaces the message.
     locale: InterfaceLocale | None = field(init=False)
 

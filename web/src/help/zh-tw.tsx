@@ -7,7 +7,7 @@ import {
   Value,
 } from "../page-parts";
 import type { HelpFacts } from "./facts";
-import { address, choiceTexts, wholeUnits } from "./facts";
+import { address, choiceTexts, largestUnit } from "./facts";
 
 export const labels = { find: "搜尋資料", catalog: "下載完整目錄" };
 
@@ -191,7 +191,7 @@ export const searchLimits = (allowance: HelpFacts["allowance"]) => ({
 
 /** 「每小時」 for one hour, and 「每 2 小時」 for two. */
 function period(seconds: number) {
-  const { amount, unit } = wholeUnits(seconds);
+  const { amount, unit } = largestUnit(seconds);
   const text = inUnit("zh-TW", amount, unit);
   return amount === 1 ? text.replace(/^1\s*/, "") : ` ${text}`;
 }

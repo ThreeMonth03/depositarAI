@@ -301,7 +301,10 @@ folder](#go-back-to-the-old-folder). Otherwise:
 
 ## Search like a visitor
 
-This opens the site in a real browser, passes the browser check, searches, and clicks on a result.
+This opens the site in a real browser, passes the browser check, types a question, presses Enter,
+and clicks on the first result. If an AI summary comes, it also clicks on one of its sources. It
+loads nothing from the pages that the results link to. The statistics count it like a visitor.
+
 Do it after each switch, release and way back. You need a Linux computer that can reach the site and
 trusts its certificate. Install the tools once, in the checkout:
 
@@ -319,12 +322,13 @@ node scripts/operations/public-entry-smoke.cjs --entry "$public_origin" --output
   'river water quality' 'air quality in 2024'
 ```
 
-It exits with 0 if all is well, and with 1 if the entry, a search or the click failed. With
-`monitoring_unknown`, the website [doesn't know the
-periods](visitor-data.md#what-visitors-can-read-about-it) that its page shows to
-visitors. 2 means that the tool itself failed, which says nothing about the site. Each run makes a
-folder with a screenshot of each search and `summary.json`. With the `interaction_request_id` in it,
-you can [follow the click through the logs](alarms.md#follow-one-request).
+It exits with 0 if all is well, and with 1 if the entry, a search or a click failed, or if a
+question has no results. The `reason` in `summary.json` says which. With `monitoring_unknown`, the
+website [doesn't know the periods](visitor-data.md#what-visitors-can-read-about-it) that its page
+shows to visitors. 2 means that the tool itself failed, which says nothing about the site. Each run
+makes a folder with a screenshot of each search and `summary.json`. With the
+`interaction_request_id` in it, you can [follow the click through the
+logs](alarms.md#follow-one-request).
 
 ## Change the settings of the machine in front
 

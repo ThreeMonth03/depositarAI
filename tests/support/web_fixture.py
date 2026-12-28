@@ -16,6 +16,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from depositarai.api.conversation.app import create_app as gpu_app
+from depositarai.api.conversation.turn.ask import MAX_TOPIC_CHARS
 from depositarai.api.retrieval.index import code_area_members
 from depositarai.api.retrieval.metadata import card_licence
 from depositarai.api.retrieval.retrieval_backend import condition_report
@@ -137,6 +138,7 @@ def _conversation_plan(payload):
         for condition in given["conditions"].values():
             query = query.replace(condition["phrase"], " ")
         topic = _ASKING.sub("", query.strip()).strip(" ，,。？?")
+        topic = topic[:MAX_TOPIC_CHARS]
     return {"kind": "new_search", "topic": topic or None, "roles": roles}
 
 

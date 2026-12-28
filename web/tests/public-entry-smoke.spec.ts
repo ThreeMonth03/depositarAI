@@ -1,0 +1,51 @@
+import { createRequire } from "node:module";
+
+import type { Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+
+const smoke = createRequire(import.meta.url)(
+  "../../scripts/operations/public-entry-smoke.cjs",
+);
+
+/** Do what the command does for one question, on the site of these tests. */
+async function visit(page: Page, query: string) {
+  const entry = new URL(test.info().project.use.baseURL!);
+  const report: Record<string, unknown> = { notices: [] };
+  const outside: unknown[] = [];
+  page.context().on("requestfailed", (request) => {
+    outside.push([request.url(), request.failure()?.errorText]);
+  });
+  await smoke.search(page, entry, query, report);
+  await smoke.useResults(page, entry, report);
+  return { report, outside };
+}
+
+test("the smoke check uses the results as a visitor does", async ({ page }) => {
+  const { report, outside } = await visit(page, "颱風路徑");
+  expect(report).toEqual({
+    notices: [],
+    card_count: 5,
+    default_visible_count: 2,
+    interaction_request_id: expect.stringMatching(/^[a-f0-9]{32}$/),
+    summary_source_opened: true,
+  });
+  const link = page.locator(".result-card .card-title a").first();
+  // The check itself stopped this request. Nothing asked for the address.
+  expect(outside).toEqual([
+    [await link.getAttribute("href"), "net::ERR_FAILED"],
+  ]);
+  expect(page.context().pages()).toEqual([page]);
+});
+
+test("the smoke check needs no summary", async ({ page }) => {
+  const { report } = await visit(page, "找河川水質");
+  expect(report).toMatchObject({ summary_source_opened: false });
+});
+
+test("the smoke check reports a question without results at once", async ({
+  page,
+}) => {
+  await expect(visit(page, "找 2090 年的氣候資料")).rejects.toThrow(
+    "no_results",
+  );
+});

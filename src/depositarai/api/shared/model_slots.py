@@ -28,6 +28,7 @@ from .backend_contract import (
 )
 from .model_calls import ModelCalls, current_calls, planning
 from .model_service import server
+from .stages import ReplyOutcome
 
 LOGGER = logging.getLogger(__name__)
 # The caller still returns on its original deadline. This extra bounded read
@@ -72,6 +73,7 @@ class Waiter:
 class ModelLease:
     hold_seconds: float = 0
     unconfirmed: bool = False
+    failed: bool = False
 
 
 class ModelSlot:
@@ -202,6 +204,12 @@ class ModelSlots:
         self._lock = Lock()
         self._running: dict[ModelLease, tuple[str, float, float]] = {}
         self._unconfirmed: Counter[str] = Counter()
+        self._failed: Counter[str] = Counter()
+        self._replies: Counter[tuple[str, ReplyOutcome]] = Counter()
+
+    def record_reply(self, stage: str, outcome: ReplyOutcome):
+        with self._lock:
+            self._replies[stage, outcome] += 1
 
     def metrics(self):
         """Report the call nearest its deadline, or furthest past it."""
@@ -227,7 +235,21 @@ class ModelSlots:
                         f"{expires - started}\n",
                         f"depositar_model_unconfirmed_total{label} "
                         f"{self._unconfirmed[role]}\n",
+                        f"depositar_model_failed_total{label} "
+                        f"{self._failed[role]}\n",
                     )
+                )
+            samples.extend(
+                (
+                    "# HELP depositar_model_replies_total Answer model "
+                    "replies by stage and outcome.\n",
+                    "# TYPE depositar_model_replies_total counter\n",
+                )
+            )
+            for (stage, outcome), count in self._replies.items():
+                samples.append(
+                    f'depositar_model_replies_total{{stage="{stage}",'
+                    f'outcome="{outcome}"}} {count}\n'
                 )
         return "".join(samples)
 
@@ -290,6 +312,8 @@ class ModelSlots:
                         del self._running[lease]
                         if lease.unconfirmed:
                             self._unconfirmed[role] += 1
+                        if lease.failed:
+                            self._failed[role] += 1
                     held_model.reset(token)
         finally:
             if calls is not None:
@@ -322,6 +346,12 @@ def _elsewhere(request: HTTPRequest):
     hang up can't occupy one.
     """
     return request.url.endswith("/chat/completions")
+
+
+def _server_failed(role: str, response: HTTPResponse):
+    if response.status < 500 or role != "rerank":
+        return response.status >= 500
+    return strict_json(response.body) != {"error": "busy"}
 
 
 def _terminal(role: str, request: HTTPRequest, response: HTTPResponse):
@@ -365,13 +395,12 @@ def _unconfirmed(
     lease: ModelLease,
     role: str,
     body: bytes | None,
-    deadline: CallDeadline,
+    cancelled_early: bool,
     drain_seconds: float,
 ):
     if drain_seconds:
         lease.hold_seconds = _unconfirmed_hold_seconds(role, body)
-    elif deadline.stopped.is_set():
-        # The visitor left and the slot is free.
+    if cancelled_early:
         return
     lease.unconfirmed = True
     log_diagnostic(
@@ -414,14 +443,23 @@ def _exchange(
             request, timeout=timeout + drain_seconds, max_bytes=max_bytes
         )
         confirmed = _elsewhere(request) or _terminal(role, request, response)
-        deadline.remaining()
-        if time.monotonic() >= expires:
+        late = time.monotonic() >= expires
+        if confirmed and deadline.cancelled_at >= expires:
+            lease.failed = late or _server_failed(role, response)
+        if late:
             raise BackendTimeout("model exchange deadline exceeded")
+        deadline.remaining()
     except TimeoutError:
         raise BackendTimeout("model exchange deadline exceeded") from None
     finally:
         if committed and not confirmed:
-            _unconfirmed(lease, role, request.body, deadline, drain_seconds)
+            _unconfirmed(
+                lease,
+                role,
+                request.body,
+                deadline.cancelled_at < expires,
+                drain_seconds,
+            )
     return response
 
 

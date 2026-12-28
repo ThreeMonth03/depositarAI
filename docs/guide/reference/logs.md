@@ -179,7 +179,23 @@ The API also counts `scope`, other calls to `answer`, `embedding` and
 `rerank` separately. Calls can overlap. A failed wait counts as an attempt
 and adds its wait. A missing measurement leaves the corresponding total
 `null`. The website has no measurements of its own. Grafana shows the
-95th percentile of measured planner times and second plans by reason.
+95th percentile of measured planner times and second plans by reason
+(`depositar_planner_retries_total`).
+
+With `scrapeWithdrawals`, Grafana also counts what the answer model sent
+back (`depositar_model_replies_total`), by stage and outcome. If a stage
+asks twice, both replies count.
+
+| Outcome | Meaning |
+| --- | --- |
+| `used` | The reply has the requested form. The planner can still ask again, for example because the topic came from a title. |
+| `cut_at_limit` | The model ran out of tokens in the middle of the reply. |
+| `complete_at_limit` | The model ran out of tokens, but the reply is complete. The API doesn't use it. |
+| `thinking_only` | The model thought, and wrote nothing. |
+| `empty` | The model wrote nothing at all. |
+| `wrapped` | The JSON is right, but stands in a Markdown block or in quotation marks. The API doesn't use it. |
+| `invalid_json` | The reply is no JSON. |
+| `outside_schema` | The reply is JSON, but not in the requested form. |
 
 ### Clicks and ratings
 

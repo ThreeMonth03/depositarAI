@@ -771,7 +771,7 @@ class WebHTTPTests(unittest.TestCase):
             first = self.turn(query="河岸植物清冊")
             self.assertEqual(200, first.status_code)
             self.assertNotIn("previous_dataset_ids", calls[0])
-            backend.plan = {"kind": "record_question", "record": 2}
+            backend.plan = {"kind": "record_question"}
             self.headers["X-Search-Turn"] = "1:" + "a" * 32
             second = self.turn(query="Is the second record CSV?", version=1)
             reply = second.json()["result"]

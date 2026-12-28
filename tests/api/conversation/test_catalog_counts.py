@@ -49,6 +49,13 @@ async def in_memory(function, *args, **kwargs):
     return function(*args, **kwargs)
 
 
+def count_once(topic=None, **fields):
+    """Count, and fail in the second try, which offers no count."""
+    first = {"kind": "count", "topic": topic, **fields}
+    failed = {"error": "planner_incomplete"}
+    return lambda payload: failed if payload["second_try"] else first
+
+
 class CatalogQuestions(unittest.TestCase):
     def setUp(self):
         self.enterContext(patch("asyncio.to_thread", in_memory))
@@ -851,11 +858,7 @@ class CatalogQuestions(unittest.TestCase):
         self.assertEqual("near:10008090", page.state.place)
 
     def test_a_place_does_not_license_an_invented_subject(self):
-        self.backend.plan = {
-            "kind": "count",
-            "topic": "invented",
-            "roles": {"1": "include"},
-        }
+        self.backend.plan = count_once("invented", roles={"1": "include"})
         reply = self.run_turn(
             query="How many water quality datasets near Sun Moon Lake?"
         )
@@ -1163,7 +1166,7 @@ class CatalogQuestions(unittest.TestCase):
         page = self.open_count(count, size=1, expand=True)
         self.assertEqual(state.formats, page.state.formats)
         self.assertEqual("county:67000", page.state.place)
-        self.backend.plan = {"kind": "refine", "roles": {"1": "only"}}
+        self.backend.plan = {"kind": "refine", "roles": {"1": "include"}}
         later = self.run_turn(query="only 2020", state=page.state)
         self.assertEqual(state.formats, later.state.formats)
         self.assertEqual(page.state.place, later.state.place)
@@ -1436,12 +1439,12 @@ class CatalogQuestions(unittest.TestCase):
         ):
             for topic in (None, "catalog"):
                 with self.subTest(query=query, topic=topic):
-                    self.backend.plan = {"kind": "count", "topic": topic}
+                    self.backend.plan = count_once(topic)
                     reply = self.run_turn(query=query)
                     self.assertIsNotNone(reply.search)
                     self.assertTrue(reply.search.cards)
                     self.assertEqual(SearchState(topic=query), reply.state)
-        self.backend.plan = {"kind": "count"}
+        self.backend.plan = count_once()
         reply = self.run_turn(query="How many in the catalog?")
         self.assertIsNotNone(reply.search)
         reply = self.ask(
@@ -1994,11 +1997,7 @@ class CatalogQuestions(unittest.TestCase):
             ("台南有多少人口？", "zh-TW"),
         ):
             with self.subTest(query=query):
-                self.backend.plan = {
-                    "kind": "count",
-                    "topic": None,
-                    "roles": {"1": "include"},
-                }
+                self.backend.plan = count_once(roles={"1": "include"})
                 self.backend.calls.clear()
                 reply = self.run_turn(query=query, locale=locale)
                 self.assertEqual("degraded", reply.status)
@@ -2108,7 +2107,7 @@ class CatalogQuestions(unittest.TestCase):
             ("台南有多少人口？", "人口"),
         ):
             with self.subTest(query=query, topic=topic):
-                self.backend.plan = {"kind": "count", "topic": topic}
+                self.backend.plan = count_once(topic)
                 reply = self.run_turn(query=query)
                 self.assertTrue(reply.search.cards)
                 self.assertEqual(SearchState(topic=query), reply.state)
@@ -2157,7 +2156,7 @@ class CatalogQuestions(unittest.TestCase):
         ):
             with self.subTest(query=query):
                 numbered = {str(n): role for n, role in enumerate(roles, 1)}
-                self.backend.plan = {"kind": "count", "roles": numbered}
+                self.backend.plan = count_once(roles=numbered)
                 self.backend.calls.clear()
                 reply = self.run_turn(query=query)
                 self.assertEqual("clarification_required", reply.status)
@@ -2204,31 +2203,29 @@ class CatalogQuestions(unittest.TestCase):
         for name, tail in (("Bay Lab", "CSV only"), ("East Lab", "and CSV")):
             with self.subTest(name=name):
                 query = f"How many datasets published by {name} {tail}?"
-                self.backend.plan = {
-                    "kind": "count",
-                    "roles": {
-                        f"published by {name}": "include",
-                        "CSV": "include",
-                    },
-                }
+                self.backend.plan = count_once()
                 reply = self.run_turn(query=query)
                 if name == "Bay Lab":
                     self.assertIn("Bay Lab", reply.message)
                     self.assertIn("1 dataset matches: ", reply.message)
                 else:
-                    self.assertEqual("degraded", reply.status)
+                    self.assertEqual("clarification_required", reply.status)
                     self.assertNotIn("dataset matches", reply.message)
-                    self.assertIn(name, reply.state.topic)
+                    self.assertIn(name, reply.message)
 
     def test_unsettled_format_does_not_become_a_catalog_total(self):
-        self.backend.plan = {"kind": "count", "roles": {"CSV": "unsure"}}
+        self.backend.plan = count_once(roles={"CSV": "unsure"})
         reply = self.run_turn(query="How many datasets have a CSV file?")
         self.assertEqual("degraded", reply.status)
         self.assertTrue(reply.search.cards)
         self.assertIsNone(reply.state.formats)
 
     def test_the_model_cannot_supply_the_number(self):
-        self.backend.plan = {"kind": "count", "total": 9000}
+        self.backend.plan = {
+            "kind": "count",
+            "total": 9000,
+            "outside_schema": True,
+        }
         reply = self.run_turn(query="How many datasets are there?")
         self.assertEqual("degraded", reply.status)
         self.assertNotIn("9000", reply.message)

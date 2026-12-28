@@ -1,6 +1,7 @@
 """Ask for the steps of an agent over HTTP, as gpt-oss 20B replies."""
 
 import json
+import os.path
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler
 
@@ -131,10 +132,15 @@ def test_each_request_offers_only_the_uses_left(monkeypatch):
         assert allowed == answer
         assert batch["properties"]["uses"]["maxItems"] == left
         prompt = request["messages"][0]["content"]
-        assert f"You have {left} uses left." in prompt
+        given = json.loads(request["messages"][1]["content"])
+        assert given["uses_left"] == left
         assert '"word": {"type": "string"}' in prompt
+    # The service has read all of the first request but its last two fields.
+    before, after = [r["messages"] for r in (first, second)]
+    assert before[0] == after[0]
+    shared = os.path.commonprefix([before[1]["content"], after[1]["content"]])
+    assert shared.endswith('"steps": [')
     prompt = last["messages"][0]["content"]
-    assert "uses left" not in prompt
     assert '"uses"' not in prompt
     assert "input fields" not in prompt
     assert "echo:" not in prompt
