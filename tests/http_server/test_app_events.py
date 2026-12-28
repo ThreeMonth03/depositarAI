@@ -413,6 +413,34 @@ class AppEventTests(unittest.TestCase):
                 self.assertTrue(sink.queue.empty())
                 signal.assert_not_called()
 
+    def test_separated_contacts_and_public_numbers(self):
+        for value, expected in (
+            ("身分證 A1 2345 6789", "身分證 [TAIWAN_ID]"),
+            ("Q8-1-2-3-4-5-6-7-8", "[TAIWAN_ID]"),
+            ("AB 12-34 56-78", "[TAIWAN_ID]"),
+            ("Tel 0912/000/000", "Tel [PHONE]"),
+            ("(02)/0000/0000", "[PHONE]"),
+            ("+886/912/000/000", "[PHONE]"),
+        ):
+            with self.subTest(value=value):
+                self.assertEqual(redact(value), expected)
+        for value in (
+            "2024/01/01",
+            "01/02/2024",
+            "2023/12-2024/02",
+            "2024-01-01",
+            "2024-01-01T12:30:00Z",
+            "dataset-1234567890",
+            "map-Q8123456780",
+            "23.456789, 121.234567",
+            "NT$1,234,567",
+            "in 20240101",
+            "v1.2.3",
+            "version 2024/01/02",
+        ):
+            with self.subTest(value=value):
+                self.assertEqual(redact(value), value)
+
     def test_masked_patterns_and_plain_dates(self):
         cases = (
             ("測試ｆｉｘｔｕｒｅ＠example.test地址", "測試[EMAIL]地址"),
@@ -498,6 +526,14 @@ class AppEventTests(unittest.TestCase):
             self.assertEqual(redact(numbers).split("、"), masked, day)
             dates = f"{digits} {day} {day:%Y/%m/%d}"
             self.assertEqual(redact(dates), dates)
+
+    def test_a_period_after_a_station_code_stays(self):
+        for period in ("2024-01-01", "2024 01 01", "2019-2020", "2019 2020"):
+            for code in ("A1", "Q1", "測站 b2", "T1-"):
+                text = f"{code} {period} 水溫"
+                self.assertEqual(redact(text), text)
+        for number in ("A1 2345 6789", "A1 2020 6789", "A-1-2024-1111"):
+            self.assertEqual(redact(number), "[TAIWAN_ID]")
 
     def test_every_phone_number_is_masked_after_a_date(self):
         phones = (
