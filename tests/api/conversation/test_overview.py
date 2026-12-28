@@ -2178,6 +2178,18 @@ class GenerateTests(unittest.TestCase):
         result = overview.generate(self.payload(), planner, self.settings)
         self.assertEqual("unavailable", result["status"])
 
+    def test_a_complete_summary_at_the_limit_is_unavailable(self):
+        text = json.dumps({"datasets": [draft(1, "收錄水溫")]})
+        model = OurModel(text, "length")
+        with (
+            patch.dict(os.environ, SEARCH_API_ANSWER_ADDRESS=ADDRESS),
+            patch.object(
+                model_transport, "UrllibTransport", return_value=model
+            ),
+        ):
+            reply = overview.generate(self.payload(), settings=self.settings)
+        self.assertEqual("unavailable", reply["status"])
+
     def test_output_that_is_not_the_requested_object_fails(self):
         for output in ("[]", "{}", '{"datasets": {}}', "{", '{"a": 1}'):
             planner = SimpleNamespace(

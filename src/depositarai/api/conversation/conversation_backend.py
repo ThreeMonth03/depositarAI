@@ -21,8 +21,10 @@ def plan(payload: Mapping[str, Any]):
     result = generate(
         AnswerModelClient(ModelTransport("answer", keep_alive=-1)), request
     )
-    record_model_call("conversation_plan", result, request.reply_schema)
-    if result["status"] != "ok":
+    outcome = record_model_call(
+        "conversation_plan", result, request.reply_schema
+    )
+    if result["status"] != "ok" and outcome != "complete_at_limit":
         return {"error": "planner_incomplete"}
     return {"reply": result["visible_output"]}
 

@@ -5,11 +5,14 @@ import os.path
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler
 
+import pytest
+
 from depositarai.api.conversation.agents.ask import STEP
 from depositarai.api.conversation.agents.foreign_code import ForeignCode
 from depositarai.api.conversation.conversation_backend import (
     ConversationBackend,
 )
+from depositarai.api.shared.answer_model import ReplyError
 from depositarai.api.shared.model_service import ModelService
 from depositarai.model_policy import PLANNER_MODEL, PLANNER_MODEL_DIGEST
 from depositarai.transport.http import HTTPResponse
@@ -147,6 +150,15 @@ def test_each_request_offers_only_the_uses_left(monkeypatch):
     assert '{"answer": "..."}' in prompt
     history = json.loads(last["messages"][1]["content"])["steps"]
     assert [step["input"]["word"] for step in history] == ["one", "two"]
+
+
+def test_an_agent_cannot_use_a_complete_answer_at_the_limit():
+    site = Site({"answer": "Hello."}, steps=2)
+    site.ask("Hello?")
+    [question] = site.asked
+    model = OurModel('{"answer":"Hello."}', "length")
+    with pytest.raises(ReplyError):
+        dispatch(STEP, question, model)
 
 
 def test_a_service_wraps_the_choice_and_returns_the_whole_batch():

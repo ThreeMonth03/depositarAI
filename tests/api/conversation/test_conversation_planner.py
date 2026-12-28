@@ -25,10 +25,12 @@ from depositarai.api.conversation.wire.types import (
     TurnRequest,
 )
 from depositarai.api.retrieval.facets import FacetLabels
+from depositarai.api.shared import model_transport
 from depositarai.api.shared.admission import Busy
 from depositarai.api.shared.backend import BackendFailure, BackendTimeout
 from depositarai.api.shared.config import Settings
 from depositarai.api.shared.model_calls import ModelCalls
+from depositarai.api.shared.model_service import ModelService
 from depositarai.api.shared.model_slots import (
     ModelSlots,
     current_model_slots,
@@ -37,6 +39,8 @@ from depositarai.api.shared.model_slots import (
 from depositarai.catalog.query import normalize_query
 from depositarai.http_server.app_events import AppEventSink
 from tests.api.conversation.test_conversation_backend import (
+    ADDRESS,
+    PLAN_TEXT,
     REPLIES,
     OurModel,
     dispatch,
@@ -852,17 +856,44 @@ class PlanningBoundaryTests(unittest.TestCase):
         return result
 
     def test_counting_each_reply_preserves_the_search_and_its_retry(self):
+        self.check_replies(REPLIES)
+
+    def test_a_hosted_planner_has_the_same_limit_and_retry(self):
+        wrapped = '{"reply":' + PLAN_TEXT + "}"
+        replies = {
+            "used": ("stop", wrapped, ""),
+            "complete_at_limit": ("length", wrapped, ""),
+            "cut_at_limit": ("length", wrapped[:-1], ""),
+        }
+        service = ModelService(ADDRESS, "test")
+        with patch.object(
+            model_transport.ModelService,
+            "from_environment",
+            return_value=service,
+        ):
+            self.check_replies(replies)
+
+    def test_a_topic_from_elsewhere_still_gets_a_second_read(self):
+        model = OurModel(PLAN_TEXT.replace("氣候", "火山"), "length")
+        calls = ModelCalls()
+        with model_caller(None, calls):
+            result = self.scripted_turn("氣候", model, PLAN, first_search=True)
+        self.assertEqual("氣候", result.state.topic)
+        self.assertEqual(1, len(model.requests))
+        self.assertEqual("topic from elsewhere", calls.retry_reason)
+
+    def check_replies(self, replies):
         query = "氣候"
         good = self.scripted_turn(query, PLAN, first_search=True)
         failed = {"error": "planner_incomplete"}
         plain = self.scripted_turn(query, failed, failed, first_search=True)
-        for outcome, (stop, content, thinking) in REPLIES.items():
+        for outcome, (stop, content, thinking) in replies.items():
             model = OurModel(content, stop, thinking)
             slots = ModelSlots()
             token = current_model_slots.set(slots)
             self.addCleanup(current_model_slots.reset, token)
             calls = ModelCalls()
-            used = outcome == "used"
+            used = outcome in {"used", "complete_at_limit"}
             attempts = 1 if used else 2
             with (
                 self.subTest(outcome=outcome),

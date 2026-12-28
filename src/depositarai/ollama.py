@@ -119,14 +119,16 @@ class AnswerModelClient:
         message = raw.get("message", {})
         visible = message.get("content") or ""
         thinking = message.get("thinking")
+        done = raw.get("done") is True
         complete = (
-            raw.get("done") is True
+            done
             and raw.get("done_reason") == "stop"
             and bool(visible.strip())
             and len(visible) <= MAX_VISIBLE_CHARS
         )
         return {
             "status": "ok" if complete else "incomplete",
+            "done": done,
             "visible_output": visible[:MAX_VISIBLE_CHARS],
             "visible_characters": len(visible),
             "thinking_characters": len(thinking)
