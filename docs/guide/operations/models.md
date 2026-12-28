@@ -365,7 +365,7 @@ again before that, or for one hour at most.
 
 | `device` | Meaning |
 |---|---|
-| empty | For the embedding, the CPU. For the others, the [GPU plug-in](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/OUR_SITE.md#hand-out-the-graphics-cards) chooses two cards for the answer model and one for each of the others. This needs the `depositarai-nvidia` RuntimeClass and both node labels `depositarai-gpu-handoff` and `depositarai-gpu-product` set to `approved`. |
+| empty | For the embedding, the CPU. For the others, the [GPU plug-in](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/OUR_SITE.md#hand-out-the-graphics-cards) chooses two cards for the answer model and one for each of the others. This works only with four cards, so name them on any other machine. It also needs the `depositarai-nvidia` RuntimeClass and both node labels `depositarai-gpu-handoff` and `depositarai-gpu-product` set to `approved`. |
 | `"0"`, `"1,2"`, `GPU-…` | The cards with these numbers or names, as `nvidia-smi -L` lists them. Several models can share one. |
 | `all` | All cards. For the reranker, this works only on a machine with one card. |
 | `cpu` | No card. The present image of the reranker can't do this. |

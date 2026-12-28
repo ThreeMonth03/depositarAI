@@ -139,7 +139,8 @@ make test TESTS=web/tests/privacy.spec.ts SHOTS="$(mktemp -d)"
     (cd web && npx prettier --write src/locale-en.ts tests/english-ui.spec.ts tests/feedback.spec.ts)
     ```
 
-    For Python files and shell scripts, use `make format` instead.
+    For Python files and shell scripts, use `make format` instead. It needs Docker, and corrects all
+    of them, not only yours.
 
 3. Commit, and send the branch to your fork:
 

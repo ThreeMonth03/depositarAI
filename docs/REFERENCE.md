@@ -41,7 +41,8 @@ uses a model service, keeps the site private and turns on the nightly refresh.
 
 `install` calls the namespace and the Helm release `depositarai`. For other names, set the variables
 `SITE_NAMESPACE` and `HELM_RELEASE` before you start it, and never change them later. Any namespace
-works, except for `default`.
+works, except for `default`. If you use the GPU plug-in, [add yours to its
+list](development/OUR_SITE.md#hand-out-the-graphics-cards) too.
 
 ### What the commands fill in
 
