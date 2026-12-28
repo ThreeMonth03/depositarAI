@@ -2,7 +2,7 @@ import { useState } from "react";
 
 import { AgentResults } from "./agents";
 import type { TurnResult } from "./api/endpoints";
-import { safeDatasetUrl } from "./api/endpoints";
+import { conditionFields, safeDatasetUrl } from "./api/endpoints";
 import type { SubmitEdit } from "./condition-editor";
 import { type RestoreAction, RestoreSearch } from "./earlier-results";
 import type { PlaceChoice } from "./generated/public-types";
@@ -11,7 +11,6 @@ import { areaLabel, isAreaPreference } from "./map-area";
 import { ResourceLanding } from "./result-cards";
 import {
   conditionChanges,
-  FIELDS,
   gaps,
   stateParts,
   wantedLabel,
@@ -288,11 +287,12 @@ function AboutResult({
     return <p className="result-context condition-caption">{caption}</p>;
   const counts = search.condition_counts;
   const wanted = applied
-    ? FIELDS.filter(
-        (field) =>
-          applied[field] &&
-          (field !== "place" || !isAreaPreference(applied.place)),
-      )
+    ? conditionFields
+        .filter(
+          (field) =>
+            applied[field] &&
+            (field !== "place" || !isAreaPreference(applied.place)),
+        )
         .map((field) => wantedLabel(field, applied))
         .filter(Boolean)
         .join(m.listSeparator)
