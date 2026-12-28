@@ -423,6 +423,43 @@ def _notes(metadata: Mapping[str, Any], publisher: str):
     return notes
 
 
+def card_fields(
+    document: Mapping[str, Any],
+    metadata: Mapping[str, Any],
+    display: Mapping[str, Any] | None,
+    *,
+    wanted_formats: set[str] | None,
+    interval: tuple[int, int] | None,
+    topic: str = "",
+):
+    """Return what a card shows beyond the text of the source record."""
+    projected = project(metadata)
+    time = card_time(projected, interval)
+    fields = {
+        "licence": card_licence(document, metadata),
+        "temporal_coverage": card_coverage(metadata, projected=projected),
+        "language": list(metadata.get("language", ())),
+        "resource_context": mutable_json(document["resource_context"]),
+    }
+    if inferred := metadata.get("inferred_language"):
+        fields["inferred_language"] = inferred
+    if display:
+        add_row_descriptions(fields["resource_context"], display["resources"])
+        if presentation := card_presentation(
+            document,
+            display,
+            fields["temporal_coverage"],
+            topic=topic,
+            wanted_formats=wanted_formats,
+            time=time,
+            evidence=metadata.get("resource_evidence", ()),
+        ):
+            fields["presentation"] = presentation
+    elif time.outside_coverage:
+        fields["presentation"] = {"filename_years": time.outside_coverage}
+    return fields
+
+
 def catalog_card(
     document: Mapping[str, Any],
     metadata: Mapping[str, Any],
@@ -434,29 +471,14 @@ def catalog_card(
     place: str | None = None,
 ):
     """Render a directly selected sealed record in the normal card shape."""
-    projected = project(metadata)
-    time = card_time(projected, interval)
-    row = {
-        **document,
-        "licence": card_licence(document, metadata),
-        "temporal_coverage": card_coverage(metadata, projected=projected),
-        "language": list(metadata.get("language", ())),
-        "resource_context": mutable_json(document["resource_context"]),
-    }
-    if inferred := metadata.get("inferred_language"):
-        row["inferred_language"] = inferred
-    if display:
-        add_row_descriptions(row["resource_context"], display["resources"])
-        row["presentation"] = card_presentation(
-            document,
-            display,
-            row["temporal_coverage"],
-            wanted_formats=wanted_formats,
-            time=time,
-            evidence=metadata.get("resource_evidence", ()),
-        )
-    elif time.outside_coverage:
-        row["presentation"] = {"filename_years": time.outside_coverage}
+    fields = card_fields(
+        document,
+        metadata,
+        display,
+        wanted_formats=wanted_formats,
+        interval=interval,
+    )
+    row = {**document, **fields}
     card = _card(row, rank)
     add_card_facts(card, row, metadata, place, interval)
     return card

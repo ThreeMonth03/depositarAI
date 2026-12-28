@@ -16,6 +16,7 @@ from depositarai.api.retrieval import (
     candidates,
     facets,
     index,
+    results,
     retrieval_backend,
 )
 from depositarai.api.shared import catalog
@@ -412,7 +413,7 @@ def test_a_count_that_asks_back_gives_its_status(site):
 
 def test_folded_duplicate(site, monkeypatch):
     monkeypatch.setattr(
-        index,
+        results,
         "card_presentation",
         lambda *args, **kwargs: {"duplicate_key": "a" * 64},
     )
