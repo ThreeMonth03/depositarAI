@@ -25,7 +25,11 @@ started=$SECONDS
 npm run build -- --configLoader native
 printf 'Build: %s s\n' "$((SECONDS - started))"
 # Named specs run one after the other, so no spec has to run before them.
-if (($#)); then set -- --workers 1 --no-deps "$@"; fi
+if (($#)); then
+  set -- --workers 1 --no-deps "$@"
+elif [[ -n ${WEB_SPEC_SHARD:-} ]]; then # On GitHub, two machines share the specs.
+  set -- --shard "$WEB_SPEC_SHARD"
+fi
 started=$SECONDS
 status=0
 npm test -- "$@" || status=$?

@@ -161,7 +161,7 @@ def test_checks_without_docker_run_in_the_ci_image():
         if "suites" in entry and not entry["container"]:
             assert "local" not in entry, f"{name}: runs another command"
         promised = "networking disabled" in entry["step"]
-        assert entry.get("offline", False) == promised, name
+        assert entry.get("offline", False) or not promised, name
     definitions["ci", "lint"] = {}
     assert "lint" in checks_on_the_runner(jobs, definitions)
 

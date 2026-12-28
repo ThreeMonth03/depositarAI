@@ -97,6 +97,15 @@ step = "Run the tests of this suite"
 command = "bash scripts/ci/runner/run-pytest.sh core-host-contracts"
 container = false
 
+[jobs.k3s-install]
+suites = ["pytest/k3s-install"]
+workflow = "ci"
+job = "core-tests"
+step = "Run the tests of this suite"
+command = "bash scripts/ci/runner/run-pytest.sh k3s-install"
+offline = true
+container = false
+
 [jobs.k3s-offline]
 suites = ["pytest/k3s-offline"]
 workflow = "ci"
@@ -128,6 +137,7 @@ needs = [
   "core-host",
   "core-host-api",
   "core-host-contracts",
+  "k3s-install",
   "k3s-offline",
 ]
 local = { command = "bash scripts/ci/source/report-python-coverage.sh --local" }

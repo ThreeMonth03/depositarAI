@@ -51,6 +51,7 @@ FILES = {
     "tests/api/new_area/test_api.py": ("core-host-api", PASSING),
     "tests/ci/test_ci.py": ("core-host-contracts", PASSING),
     "tests/deployment/k3s/test_k3s.py": ("k3s-offline", PASSING),
+    "tests/deployment/k3s/install/test_install.py": ("k3s-install", PASSING),
     "tests/deployment/observability/test_charts.py": (
         "observability-offline",
         PASSING,
