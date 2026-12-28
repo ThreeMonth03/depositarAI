@@ -144,7 +144,7 @@ def _browser_search(search: dict[str, Any], key_file: Path, current: bool):
             {
                 key: value
                 for key, value in card.items()
-                if key != "place_relation"
+                if key not in {"place_relation", "format_match"}
             }
             for card in search.get("cards", ())
         ]

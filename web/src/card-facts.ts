@@ -31,6 +31,16 @@ export function fileTitle(name: string, url: string | undefined, m: Messages) {
   return fileName(label, m);
 }
 
+export function formatMatch(card: Card, m: Messages) {
+  const match = card.format_match;
+  if (!match) return undefined;
+  const { name, reason, format, declared } = match;
+  return {
+    name: fileName(name, m),
+    text: m.formatReason[reason](format, declared ?? ""),
+  };
+}
+
 /** Keep the ranked links in place, filling in previews by URL. */
 export function cardFiles(card: Card) {
   const files = new Map<string, ResourceLink | ResourceContext>();

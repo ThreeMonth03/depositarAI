@@ -317,7 +317,7 @@ def _display_formats(
             if (
                 label := formats.display_format(
                     formats.format_evidence(
-                        resource, profiled.get(resource["id"])
+                        resource, profiled.get(resource["id"]), for_index=True
                     )
                 )
             )

@@ -486,6 +486,74 @@ def test_columns(checks):
     }
 
 
+def test_a_reading_settles_a_disputed_format():
+    file = _file(
+        url="https://example.org/sheet.xlsx",
+        mimetype="application/vnd.openxmlformats-officedocument."
+        "spreadsheetml.sheet",
+    )
+    row = dataset(1, name="dataset-one", resources=[file])
+    files = {row["id"]: [_resource_enrichment(resource_id=file["id"])]}
+    with closing(SealedCatalogFixture([row], files=files)) as built:
+        bundle = built.bundle
+        doc = bundle.documents[0]
+        meta = bundle.condition_metadata[row["id"]]
+        display = bundle.display[row["id"]]
+        assert doc["resource_formats"] == ("XLSX",)
+        item = completeness(doc, meta, display)["items"]["formats"]
+        assert (item.state, item.words.en) == ("stated", "CSV")
+        card = catalog_card(
+            doc, meta, 1, display=display, wanted_formats={"CSV"}
+        )
+        assert card["resource_formats"] == ["CSV"]
+        assert card["format_match"] == {
+            "name": "data.csv",
+            "reason": "read",
+            "format": "CSV",
+        }
+
+
+def test_the_first_matching_file_decides_whether_to_explain():
+    archive = _file(
+        "map", id="b", format="SHP", url="https://example.org/map.zip"
+    )
+    plain = _file("boundaries", id="a", format="SHP")
+    dispute = _file(
+        "sheet",
+        id="c",
+        url="https://example.org/sheet.xlsx",
+        mimetype="application/vnd.openxmlformats-officedocument."
+        "spreadsheetml.sheet",
+    )
+    row = dataset(1, resources=[dispute, archive, plain])
+    with closing(SealedCatalogFixture([row])) as built:
+        bundle = built.bundle
+        doc = bundle.documents[0]
+        meta = bundle.condition_metadata[row["id"]]
+        display = bundle.display[row["id"]]
+
+        def match(*wanted):
+            return catalog_card(
+                doc, meta, 1, display=display, wanted_formats=set(wanted)
+            ).get("format_match")
+
+        assert match() is None
+        assert match("SHP", "ZIP") is None
+        assert match("CSV") is None
+        assert match("ZIP", "XLSX") == {
+            "name": "map",
+            "reason": "archive",
+            "format": "ZIP",
+            "declared": "SHP",
+        }
+        assert match("XLSX") == {
+            "name": "sheet",
+            "reason": "conflict",
+            "format": "XLSX",
+            "declared": "CSV",
+        }
+
+
 def test_the_page_names_licence_and_formats_like_the_card(checks, catalog):
     for name, check in checks.items():
         document, metadata, _ = catalog[name]

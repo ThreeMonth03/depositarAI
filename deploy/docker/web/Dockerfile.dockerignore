@@ -35,6 +35,7 @@
 !src/depositarai/catalog/choices.py
 !src/depositarai/catalog/formats.py
 !src/depositarai/catalog/policy.py
+!src/depositarai/catalog/public_values.py
 !src/depositarai/catalog/query.py
 !src/depositarai/catalog/geometry_limits.py
 !src/depositarai/catalog/geometry.py

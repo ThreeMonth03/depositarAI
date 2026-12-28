@@ -8,6 +8,7 @@ import {
   cardPeriod,
   datasetLanguage,
   fileTitle,
+  formatMatch,
 } from "../src/card-facts";
 import {
   columnPreview,
@@ -57,6 +58,33 @@ const csv: CsvResourceContext = {
   columns: [],
   excerpt: "",
 };
+test("the card names the file and translates only the server's reason", () => {
+  const card = sampleCards(1)[0];
+  const english = en("", "");
+  const chinese = zhTW("", "");
+  expect(formatMatch(card, english)).toBeUndefined();
+  const file = { name: "boundaries", format: "ZIP", declared: "SHP" };
+  card.format_match = { ...file, reason: "archive" };
+  expect(formatMatch(card, english)).toEqual({
+    name: file.name,
+    text: "ZIP · the catalog says SHP",
+  });
+  expect(formatMatch(card, chinese)?.text).toBe("ZIP 壓縮檔，目錄標示 SHP");
+  card.format_match = {
+    name: "table",
+    reason: "conflict",
+    format: "XLSX",
+    declared: "CSV",
+  };
+  expect(formatMatch(card, english)?.text).toBe(
+    "The catalog says CSV, the file name says XLSX",
+  );
+  expect(formatMatch(card, chinese)?.text).toBe("目錄標示 CSV，檔名是 XLSX");
+  card.format_match = { name: "table", reason: "read", format: "CSV" };
+  expect(formatMatch(card, english)?.text).toBe("Read as CSV");
+  expect(formatMatch(card, chinese)?.text).toBe("已讀出 CSV 內容");
+});
+
 test("a format match keeps an unnamed preview in English", () => {
   const name = "目錄未標示名稱";
   const card = {

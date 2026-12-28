@@ -27,6 +27,7 @@ from depositarai.api.retrieval.schemas import (
     CitationDOI,
     CitationText,
     CsvLayout,
+    FormatMatch,
     PlaceRelation,
     PublicFilterSuggestion,
 )
@@ -294,6 +295,7 @@ class PublicCard(PublicModel):
     licence: PublicNamedLicence | PublicOwnLicence | None | MISSING = MISSING
     file_count: Annotated[int, Field(ge=0)] | MISSING = MISSING
     resource_formats: list[str]
+    format_match: FormatMatch | MISSING = MISSING
     metadata_modified: str | MISSING = MISSING
     temporal_coverage: PublicCoverage
     coverage_counties: (

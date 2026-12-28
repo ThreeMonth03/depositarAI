@@ -14,7 +14,7 @@ from typing import Any, Literal, NamedTuple
 
 from depositarai.catalog.choices import CHOICES, Text
 from depositarai.catalog.coordinates import points
-from depositarai.catalog.formats import declared_format
+from depositarai.catalog.formats import declared_format, format_labels
 from depositarai.catalog.licences import LICENCE, card_licence, licence_name
 from depositarai.catalog.public_values import citation_text
 from depositarai.catalog.regions import ENGLISH_COUNTIES
@@ -25,7 +25,7 @@ from depositarai.catalog.spatial import area_name
 from .predicates import project_time
 
 # Change it with the rules, so that nobody compares points of two versions.
-RULES_VERSION = 1
+RULES_VERSION = 2
 State = Literal["stated", "read", "missing", "unreadable"]
 POINTS: Mapping[State, float] = {
     "stated": 1,
@@ -259,7 +259,7 @@ def _licence(document: Mapping[str, Any], metadata: Mapping[str, Any]):
 
 def _formats(document: Mapping[str, Any], metadata: Mapping[str, Any]):
     # A card shows these labels, too.
-    item = _labels(document["resource_formats"], {})
+    item = _labels(format_labels(document, metadata), {})
     if item.state == "missing":
         return (
             item

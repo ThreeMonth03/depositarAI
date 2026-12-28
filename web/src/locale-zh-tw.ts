@@ -396,6 +396,13 @@ const zhTW = (site: string, siteTitle: string) => ({
   coverageTime: (label: string) => `資料涵蓋時間：${label}`,
   coverageArea: (label: string) => `資料涵蓋地區：${label}`,
   cardFormat: (label: string) => `格式：${label}`,
+  formatReason: {
+    archive: (format: string, declared: string) =>
+      `${format} 壓縮檔，目錄標示 ${declared}`,
+    conflict: (format: string, declared: string) =>
+      `目錄標示 ${declared}，檔名是 ${format}`,
+    read: (format: string) => `已讀出 ${format} 內容`,
+  },
   areaMore: (label: string, count: number) => `${label}，另有 ${count} 處`,
   mappedArea: "有地理範圍",
   showCoverage: "顯示涵蓋範圍",

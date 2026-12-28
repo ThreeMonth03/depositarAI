@@ -501,6 +501,25 @@ class Citation(StrictModel):
 PlaceRelation = Literal["town", "nearby", "county_only", "unknown", "outside"]
 
 
+FormatCode = Annotated[str, Field(pattern=r"^[A-Z0-9]{1,12}$")]
+
+
+class FormatMatch(StrictModel):
+    name: str = Field(max_length=MAX_RESOURCE_NAME_CHARS)
+    reason: Literal["archive", "conflict", "read"]
+    format: FormatCode
+    declared: FormatCode | None = OMITTED
+
+    @model_validator(mode="after")
+    def signs(self):
+        if self.reason == "read":
+            if self.declared is None and self.format in ("CSV", "PDF"):
+                return self
+        elif self.declared and self.declared != self.format:
+            return self
+        raise ValueError("invalid format match")
+
+
 class Card(StrictModel):
     rank: int
     dataset_id: str
@@ -521,6 +540,7 @@ class Card(StrictModel):
         default=None, exclude_if=lambda value: value is None
     )
     resource_formats: list[str]
+    format_match: FormatMatch | None = OMITTED
     metadata_modified: str
     temporal_coverage: TemporalCoverage
     time_relation: Literal["covers", "inside", "partial"] | None = Field(
@@ -826,6 +846,10 @@ class RetrievalResponse(StrictModel):
             checked = card.condition_status != "not_checked"
             if checked != bool(fields) or set(card.condition_parts) != fields:
                 raise ValueError("card condition parts mismatch")
+            if card.format_match and not (
+                applied and applied.formats and applied.formats.include
+            ):
+                raise ValueError("format match without a requested format")
         return self
 
     def reordered(self, order: Sequence[int]):

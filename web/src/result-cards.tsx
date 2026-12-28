@@ -27,6 +27,7 @@ import {
   datasetTitle,
   fileName,
   fileTitle,
+  formatMatch,
   lacksFiles,
   licenceText,
   noteText,
@@ -613,6 +614,7 @@ function CardDetails({
   const m = useMessages();
   const { summary } = card.presentation ?? {};
   const process = processingSteps(card);
+  const match = formatMatch(card, m);
   return (
     <>
       {summary && summary.source !== "process_step" && (
@@ -643,6 +645,11 @@ function CardDetails({
       <CardResources card={card} reportClick={reportClick} />
       <MissingLinks card={card} />
       <CardCoverage card={card} applied={applied} />
+      {match && (
+        <p className="format-match" title={`${match.name} · ${match.text}`}>
+          <span>{match.name}</span> · {match.text}
+        </p>
+      )}
     </>
   );
 }

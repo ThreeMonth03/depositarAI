@@ -10,9 +10,10 @@ from urllib.parse import unquote, urlsplit
 from depositarai.api.shared.catalog_limits import MAX_CARD_LANGUAGES
 from depositarai.catalog.choices import Text
 from depositarai.catalog.coverage import filename_periods
-from depositarai.catalog.formats import decode_upload, file_urls
+from depositarai.catalog.formats import decode_upload, file_urls, format_reason
 from depositarai.catalog.licences import LICENCE, card_licence, licence_name
 from depositarai.catalog.policy import MAX_CATALOG_LABEL, catalog_label
+from depositarai.catalog.public_values import citation_text
 from depositarai.catalog.query import MAX_TOP_K
 from depositarai.catalog.resources import (
     MAX_COLUMN_TOTAL_CHARS,
@@ -461,6 +462,24 @@ def _file_description(file: Mapping[str, Any], title: str):
     )
     if text:
         return name, text
+    return None
+
+
+def first_format_match(
+    metadata: Mapping[str, Any],
+    files: Sequence[Mapping[str, Any]],
+    wanted: set[str],
+):
+    """Stop at the first positive match, even when it needs no explanation."""
+    for entry, file in zip(metadata.get("resource_evidence", ()), files):
+        if wanted.isdisjoint(resource_formats(entry)[0]):
+            continue
+        if reason := format_reason(entry):
+            name = _display_text(
+                file.get("file_name") or file["name"], MAX_RESOURCE_NAME_CHARS
+            )
+            return {"name": citation_text(name), **reason}
+        break
     return None
 
 

@@ -698,6 +698,23 @@ def test_town_relation_reaches_only_readers_that_know_it():
     )
 
 
+def test_only_contract_40_and_the_current_page_receive_the_format_match():
+    data = full_search_reply().model_dump()
+    match = {"name": "measurements", "reason": "read", "format": "CSV"}
+    data["search"]["cards"][0]["format_match"] = match
+    reply = TurnResponse.model_validate(data)
+    for version in (39, 40):
+        sent = _sent(reply, version)
+        _validate(version, "TurnResponse", sent)
+        card = sent["search"]["cards"][0]
+        assert card.get("format_match") == (match if version == 40 else None)
+    assert "format_match" not in _page(sent)["search"]["cards"][0]
+    assert (
+        _page(sent, current=True)["search"]["cards"][0]["format_match"]
+        == match
+    )
+
+
 def test_a_website_without_the_header_gets_the_oldest_form():
     for reply in _replies():
         assert _sent(reply) == _sent(reply, OLDEST_VERSION)
