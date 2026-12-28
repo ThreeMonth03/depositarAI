@@ -1188,7 +1188,7 @@ class PublicEntryConcurrencyTests(PublicEntryRuntimeFixture):
 
 class PublicEntryTracePolicyTests(PublicEntryRuntimeFixture):
     web_environment: ClassVar[dict[str, str]] = {
-        "WEB_TRACE_ROOT": "/tmp/public-trace-fixture"
+        "WEB_SHARED_SEARCHES_ROOT": "/tmp/public-trace-fixture"
     }
 
     def test_public_gateway_without_persistent_capture_keeps_search(self):

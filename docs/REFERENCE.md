@@ -98,7 +98,8 @@ binding, because these belong to no namespace. Here is what each generated value
 | `WEB_SESSION_REDIS_HOST`, `WEB_SESSION_REDIS_PASSWORD_FILE` | none | Redis for the sessions. Without it they are in memory and end with the process. |
 | `WEB_EXTENSIONS_FILE` | none | The same file as `SEARCH_API_EXTENSIONS_FILE`. The website reads only the names of the agents. |
 | `WEB_PROJECTED_NOTICE_ROOT` | none | Folder with the [notice of the site](guide/operations/release.md#tell-visitors-about-the-work) |
-| `WEB_TRACE_ROOT`, other `WEB_TRACE_*` | off | [Shared searches](guide/reference/logs.md#limits-of-a-record) and their limits |
+| `WEB_SHARED_SEARCHES_ROOT` | none | Folder for [shared searches](guide/operations/visitor-data.md#let-visitors-share-a-search). Without it, visitors can't share one. |
+| `WEB_TRACE_*` | in the code | The [limits of a shared search](guide/reference/logs.md#limits-of-a-record), such as `WEB_TRACE_TTL_SECONDS` |
 
 Both programs read their service key from `/run/secrets/api_key`, take
 `SOURCE_REVISION` from the chart, and have two switches for

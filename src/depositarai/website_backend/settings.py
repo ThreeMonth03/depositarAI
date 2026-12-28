@@ -76,7 +76,8 @@ class WebSettings:
             or self.trace_root == Path("/")
         ):
             raise ValueError(
-                "WEB_TRACE_ROOT: expected an absolute path without .."
+                "WEB_SHARED_SEARCHES_ROOT: expected an absolute path "
+                "without .."
             )
         scheme, _, peer = self.upstream.partition("://")
         https = scheme.lower() == "https"
@@ -132,8 +133,8 @@ class WebSettings:
             if upstream_ca_file
             else None,
             trace_root=(
-                Path(os.environ["WEB_TRACE_ROOT"])
-                if os.environ.get("WEB_TRACE_ROOT")
+                Path(os.environ["WEB_SHARED_SEARCHES_ROOT"])
+                if os.environ.get("WEB_SHARED_SEARCHES_ROOT")
                 else None
             ),
             trace_limits=trace_limits(os.environ),

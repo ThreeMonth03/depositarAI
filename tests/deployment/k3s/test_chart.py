@@ -2070,7 +2070,11 @@ class SiteChartTests(unittest.TestCase):
     def test_trace_is_off_by_default(self):
         result = helm()
         self.assertEqual(result.returncode, 0, result.stderr)
-        for value in ("WEB_TRACE_ROOT", "search-traces", "trace-notice"):
+        for value in (
+            "WEB_SHARED_SEARCHES_ROOT",
+            "search-traces",
+            "trace-notice",
+        ):
             self.assertNotIn(value, result.stdout)
 
     def test_web_mounts_live_notice_without_trace_storage(self):
@@ -2179,7 +2183,8 @@ class SiteChartTests(unittest.TestCase):
         self.assertTrue(mounts["/site-notice"]["readOnly"])
         self.assertEqual(mounts["/site-notice"]["subPath"], "site-notice")
         self.assertIn(
-            {"name": "WEB_TRACE_ROOT", "value": "/recordings"}, web["env"]
+            {"name": "WEB_SHARED_SEARCHES_ROOT", "value": "/recordings"},
+            web["env"],
         )
         self.assertIn(
             {"name": "WEB_SESSION_REDIS_HOST", "value": "session-redis"},
@@ -2211,7 +2216,7 @@ class SiteChartTests(unittest.TestCase):
                 for value in (
                     "search-traces",
                     "trace-notice",
-                    "WEB_TRACE_ROOT",
+                    "WEB_SHARED_SEARCHES_ROOT",
                 ):
                     self.assertNotIn(value, template)
 

@@ -71,7 +71,7 @@ class ConfigurationTests(unittest.TestCase):
             ("WEB_UPSTREAM_CA_FILE", "geheim.pem"),
             ("WEB_PUBLIC_ORIGIN", "https://geheim.test"),
             ("WEB_PUBLIC_ORIGIN", "https://geheim.test/path"),
-            ("WEB_TRACE_ROOT", "geheim"),
+            ("WEB_SHARED_SEARCHES_ROOT", "geheim"),
         ):
             variables = {**good, name: value}
             if value is None:
@@ -141,7 +141,7 @@ class TraceSettingsTests(unittest.TestCase):
             {
                 "WEB_ORIGIN": ORIGIN,
                 "WEB_UPSTREAM": SETTINGS.upstream,
-                "WEB_TRACE_ROOT": "/private/traces",
+                "WEB_SHARED_SEARCHES_ROOT": "/private/traces",
                 "WEB_TRACE_QUEUE_ITEMS": "2",
             },
             clear=True,

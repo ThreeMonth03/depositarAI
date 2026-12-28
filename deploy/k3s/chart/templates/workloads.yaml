@@ -229,7 +229,7 @@ spec:
         {{- end }}
         {{- end }}
         {{- if $trace }}
-        {{- $_ := set $contract.env "WEB_TRACE_ROOT" $.Values.sharedSearches.directory }}
+        {{- $_ := set $contract.env "WEB_SHARED_SEARCHES_ROOT" $.Values.sharedSearches.directory }}
         {{- end }}
         {{- include "depositarai.container" (dict "root" $ "name" $name "contract" $contract "trace" $trace "preStopSeconds" $preStopSeconds) | nindent 8 }}
         {{- range $key, $_ := $contract.mounts }}

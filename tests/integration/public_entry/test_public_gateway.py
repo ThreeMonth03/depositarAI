@@ -633,7 +633,9 @@ class NativePublicTraceTests(NativePublicGatewayFixture):
         cls.trace_root = root / "traces"
         cls.trace_root.mkdir(mode=0o700)
         web = services["release-a"]
-        web["environment"]["WEB_TRACE_ROOT"] = "/run/depositar/traces"
+        web["environment"]["WEB_SHARED_SEARCHES_ROOT"] = (
+            "/run/depositar/traces"
+        )
         web["volumes"].append(f"{cls.trace_root}:/run/depositar/traces")
         cls.configure_capture_allowances(root, services, web)
 
