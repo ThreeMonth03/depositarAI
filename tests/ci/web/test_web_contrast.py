@@ -22,7 +22,7 @@ class WebContrastTests(unittest.TestCase):
         return status, output.getvalue()
 
     def test_lowered_light_contrast_fails_without_changing_dark(self):
-        status, output = self.check("--ink: #152a24;", "--ink: var(--canvas);")
+        status, output = self.check("--ink: #1e2521;", "--ink: var(--canvas);")
         self.assertEqual(status, 1)
         self.assertIn("FAIL light --ink / --canvas", output)
         self.assertIn("1.00:1 < 4.5:1", output)
@@ -30,11 +30,17 @@ class WebContrastTests(unittest.TestCase):
         self.assertIn(f"dark: {count}/{count} contrast pairs passed", output)
 
     def test_missing_token_fails_even_when_dark_supplies_it(self):
-        status, output = self.check("--ink: #152a24;", "")
+        status, output = self.check("--ink: #1e2521;", "")
         self.assertEqual(status, 1)
         self.assertIn("missing token --ink", output)
 
     def test_resolves_a_chain_of_dark_overrides(self):
-        tokens = web_contrast.palette(web_contrast.STYLESHEETS)["dark"]
-        tokens["alias"] = "var(--map-selection)"
-        self.assertEqual(web_contrast.resolve(tokens, "alias"), "a0dfbf")
+        palettes = web_contrast.palette(web_contrast.STYLESHEETS)
+        for tokens in palettes.values():
+            tokens["alias"] = "var(--map-selection)"
+        light, dark = (
+            web_contrast.resolve(palettes[mode], "alias")
+            for mode in ("light", "dark")
+        )
+        self.assertEqual(dark, palettes["dark"]["accent"].lstrip("#"))
+        self.assertNotEqual(light, dark)

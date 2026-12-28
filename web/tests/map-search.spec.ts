@@ -4,6 +4,7 @@ import { expect, test } from "@playwright/test";
 import { boxKey } from "../src/map-area";
 import { pauseClock, privateAccess } from "./access-fixture";
 import { composerReady, pressEnter } from "./ask";
+import { paletteColor } from "./color-contrast";
 import { conditions, fixture, reply, results } from "./english-fixture";
 import { serveAccess } from "./fixture-replies";
 
@@ -457,10 +458,11 @@ test("drawing applies to the current result and keeps the two result groups", as
   await expect(boxButton(page)).toBeEnabled();
   await expect(map(page).locator(".map-selection").first()).toBeVisible();
   const selection = map(page).locator(".map-selection").first();
-  await page.emulateMedia({ colorScheme: "light" });
-  await expect(selection).toHaveCSS("stroke", "rgb(22, 100, 77)");
-  await page.emulateMedia({ colorScheme: "dark" });
-  await expect(selection).toHaveCSS("stroke", "rgb(160, 223, 191)");
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme });
+    const accent = await paletteColor(page, "--accent");
+    await expect(selection).toHaveCSS("stroke", accent);
+  }
   await page.emulateMedia({ forcedColors: "active" });
   await expect(selection).toHaveCSS("fill", "none");
   await expect(selection).toHaveCSS("stroke-width", "3px");
