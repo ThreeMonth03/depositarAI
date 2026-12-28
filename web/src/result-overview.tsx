@@ -1,7 +1,8 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 
 import type { Card, OverviewSentence } from "./api/endpoints";
 import { safeDatasetUrl } from "./api/endpoints";
+import { useClipped } from "./clipped";
 import { CopyText } from "./copy-link";
 import type { CsvResourceContext } from "./generated/public-types";
 import { citationStart } from "./graphemes";
@@ -82,24 +83,12 @@ function statusText(overview: OverviewView, m: ReturnType<typeof useMessages>) {
 function useOverviewPreview(ready: boolean) {
   const summary = useRef<HTMLParagraphElement>(null);
   const [expanded, setExpanded] = useState(false);
-  const [overflowing, setOverflowing] = useState(false);
-  useEffect(() => {
-    const shown = summary.current;
-    if (!ready || expanded || !shown) return undefined;
-    const observer = new ResizeObserver(() => {
-      setOverflowing(shown.scrollHeight > shown.clientHeight);
-    });
-    observer.observe(shown);
-    return () => {
-      observer.disconnect();
-    };
-  }, [expanded, ready]);
-
+  const clipped = useClipped(summary, ready && !expanded);
   return {
     summary,
     expanded,
     setExpanded,
-    canExpand: ready && (expanded || overflowing),
+    canExpand: ready && (expanded || clipped),
   };
 }
 
