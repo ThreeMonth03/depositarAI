@@ -32,7 +32,7 @@ from depositarai.api.shared.dates import Interval
 from depositarai.api.shared.schemas import StrictModel
 from depositarai.catalog.errors import BundleError
 from depositarai.catalog.public_values import public_value
-from depositarai.catalog.search_terms import search_terms
+from depositarai.catalog.search_terms import column_search_terms, search_terms
 from depositarai.http_server.request_audit import log_diagnostic
 from depositarai.query_text import read_query
 from depositarai.reranker.contract import MAX_CANDIDATES, REQUEST_DEADLINE_S
@@ -131,6 +131,8 @@ def _select(ranked: list[Passage], limit: int):
 
 
 class Candidate(NamedTuple):
+    # The words of the title and the file name, and those of the passage.
+    label: set[str]
     words: set[str]
     place: int
     quote: FileQuote
@@ -161,22 +163,30 @@ def _read(
                 format=context["format"],
                 url=context["url"],
             )
-            label = f"{record.title} {file.name} {file.format} "
-            parts = _PASSAGE.findall(public_value(text))
+            label = f"{record.title} {file.name} {file.format}"
             if columns := context["columns"]:
                 label += _COLUMN_WORDS
-                parts = ["、".join(public_value(columns))]
+                names = public_value(columns)
+                words = set().union(*map(column_search_terms, names))
+                parts = [("、".join(names), words)]
+            else:
+                parts = [
+                    (part, search_terms(part))
+                    for part in _PASSAGE.findall(public_value(text))
+                ]
+            label_words = search_terms(label)
             layout = context.get("csv_layout") or {}
             counts = layout.get("column_count", 0), len(columns)
-            for place, part in enumerate(parts):
-                words = search_terms(label + part)
+            for place, (part, words) in enumerate(parts):
                 quote = FileQuote(
                     dataset_id=record.dataset_id,
                     dataset_title=record.title,
                     file=file,
                     text=part.strip(),
                 )
-                found.append(Candidate(words, place, quote, counts))
+                found.append(
+                    Candidate(label_words, words, place, quote, counts)
+                )
     return found
 
 
@@ -201,11 +211,9 @@ def _rank(
     asked = search_terms(question)
     translated = search_terms(" ".join(forms))
     # The words of a title say nothing about one passage.
-    other = {
-        i for i in other if translated & search_terms(found[i].quote.text)
-    }
+    other = {i for i in other if translated & found[i].words}
     matches = [
-        p.words & (asked | translated if i in other else asked)
+        (p.label | p.words) & (asked | translated if i in other else asked)
         for i, p in enumerate(found)
     ]
     # A word counts less if many passages have it. Without a shared word,

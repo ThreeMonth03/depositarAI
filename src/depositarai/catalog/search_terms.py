@@ -278,3 +278,8 @@ def column_terms(words: Sequence[str]):
             else:
                 terms.add(term)
     return terms
+
+
+def column_search_terms(name: str):
+    """Find waterTempC by its whole name and by the words a card reads."""
+    return search_terms(name) | column_terms(column_words(name))

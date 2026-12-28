@@ -325,6 +325,54 @@ def test_a_pdf_hit_links_its_passage_only_in_the_catalog_that_read_it(
     assert file_quotes.OPERATION not in operations(backend)
 
 
+def first_table(
+    settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+    question: str,
+    *names: str,
+):
+    """Which of two tables stands first for a question, by its name."""
+    tables = {"other": ["站名", "日期"], "asked": list(names)}
+    files = [
+        entry("dataset-1", number, f"{name}.csv", "CSV", columns)
+        for number, (name, columns) in enumerate(tables.items(), 1)
+    ]
+    texts = [(file["context"], file["index_text"]) for file in files]
+    monkeypatch.setattr(file_quotes, "file_texts", lambda *_: {PONDS: texts})
+    return shown(settings, question, PONDS)[0].file.name
+
+
+@pytest.mark.parametrize(
+    ("question", "names"),
+    [
+        ("Is there a water temperature?", ["site", "waterTempC"]),
+        ("Is there a watertempc?", ["site", "waterTempC"]),
+        # The first name stood without a space after our own words. The
+        # card leaves out a single letter, so nothing else finds this one.
+        ("Is there an x?", ["x", "site"]),
+        ("Is there PM 2.5?", ["site", "PM2.5"]),
+    ],
+)
+def test_a_question_finds_a_column_by_its_words(
+    settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+    question: str,
+    names: list[str],
+):
+    first = first_table(settings, monkeypatch, question, *names)
+    assert first == "asked.csv"
+
+
+def test_a_translated_question_finds_a_column_by_its_words(settings, reports):
+    for number in range(100):
+        reports(f"Station {number} was cleaned.")
+    row = entry("dataset-1", 2, "ponds.csv", "CSV", ["waterTempC"])
+    file_quotes.file_texts()[PONDS].append((row["context"], "waterTempC"))
+    ranked = ranked_for_two_languages(settings, "水溫", "water temperature")
+    # Both languages take turns.
+    assert ranked[1] == "waterTempC"
+
+
 def test_the_kept_year_breaks_a_tie_between_column_passages(
     ask: Callable[..., TurnResponse], monkeypatch: pytest.MonkeyPatch
 ):
