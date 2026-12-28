@@ -57,6 +57,15 @@ class PromotionTests(unittest.TestCase):
         self.assertTrue(journal.rejected(self.state, "c" * 64))
         self.assertEqual(100 - ROLLBACK_RESERVE, self.cluster.deadline)
 
+    def test_a_rollback_with_nothing_pending_still_checks_the_route(self):
+        self.state.pop("pending")
+        args = (self.cluster, self.cfg, self.state, self.save, self.progress)
+        result = refresh._manual(*args, rollback=True, restore=False)
+        self.assertEqual({"status": "nothing_pending"}, result)
+        self.cluster.verify_route.assert_called_once_with(self.active, "one")
+        self.cluster.switch.assert_not_called()
+        self.save.assert_not_called()
+
     def test_return_rejects_the_catalog_that_was_left(self):
         self.state["returning"] = 1
         promotion.promote(

@@ -28,7 +28,10 @@ from depositarai.transport.version import COUNT_SELECTION_VERSION
 from depositarai.website_backend.boundary import internal_error, problem
 from depositarai.website_backend.public_models import PublicConditionIds
 from depositarai.website_backend.public_reply import browser_turn, public_reply
-from depositarai.website_backend.session_status import session_status
+from depositarai.website_backend.session_status import (
+    has_catalog_total,
+    session_status,
+)
 from depositarai.website_backend.sessions import (
     SavedReply,
     Session,
@@ -192,6 +195,20 @@ class PublicModelTests(unittest.TestCase):
         _settle(session, reply, TurnRequest(query="How many?"))
         self.assertIsNone(session.pending_count)
         self.assertNotIn("count_version", _project_result(session, reply))
+
+    def test_only_a_page_with_a_total_depends_on_the_whole_catalog(self):
+        """Any other page can come back while its own datasets are shown."""
+        browse = {"ranking": "catalog-selection"}
+        found = {"ranking": "opensearch-haystack-rrf"}
+        notice = {"followup_notice": "5 datasets match."}
+        for result, total in (
+            ({"catalog_count": True}, True),
+            ({"search": browse, **notice}, True),
+            ({"search": browse}, False),
+            ({"search": found, **notice}, False),
+        ):
+            with self.subTest(result=result):
+                self.assertEqual(total, has_catalog_total(result))
 
     def test_a_count_can_open_at_the_first_supported_contract(self):
         upstream = Upstream(SETTINGS)

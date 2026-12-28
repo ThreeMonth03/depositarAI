@@ -90,6 +90,19 @@ class EventTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "missing stage status"):
             validate_event(value)
 
+    def test_only_a_browse_can_change_a_filter_without_a_topic(self):
+        value = event(2, score=None)
+        value["input"]["query"] = ""
+        with self.assertRaisesRegex(ValueError, "trace_query_missing"):
+            validate_event(value)
+        before, after = value["state_before"], value["state_after"]
+        for state in (before, after, value["output"]["state"]):
+            state.update(topic="", browse=True)
+        value["output"]["search"].update(
+            ranking="catalog-selection", filter_scope="catalog_selection"
+        )
+        validate_event(value)
+
     def test_events_with_and_without_a_ranking_are_readable(self):
         rounded = event(2)
         rounded["timing_ms"]["backend_total"] = 0.0

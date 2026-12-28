@@ -186,6 +186,14 @@ class CatalogueFollowupTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("can’t tell how many are CSV", reply.message)
         self.assert_calls("scope", "conversation_plan")
 
+        # Nor can a complete list, if it has a file without a format.
+        files.append(resource(2, "Table", ""))
+        evidence.append(format_evidence())
+        self.docs[0]["resource_count"] = len(files)
+        reply = await self.turn(question)
+        self.assertIn("16 files", reply.message)
+        self.assertIn("can’t tell how many are CSV", reply.message)
+
     async def test_file_count_respects_withdrawal(self):
         self.enterContext(patch("asyncio.to_thread", in_memory))
         self.start_patch(

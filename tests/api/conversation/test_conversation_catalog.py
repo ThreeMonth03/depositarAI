@@ -14,7 +14,12 @@ import pytest
 from depositarai.api.conversation import catalog_answers, file_quotes
 from depositarai.api.conversation.context import TurnContext
 from depositarai.api.conversation.engine import ConversationEngine
-from depositarai.api.conversation.execute import answer, periods, search
+from depositarai.api.conversation.execute import (
+    answer,
+    periods,
+    search,
+    version_file,
+)
 from depositarai.api.conversation.message import ReadMessage
 from depositarai.api.conversation.turn.apply import apply_roles
 from depositarai.api.conversation.turn.roles import allowed_roles
@@ -34,6 +39,7 @@ from depositarai.api.shared.config import Settings
 from depositarai.api.shared.stages import STAGE_TRACE_HEADER
 from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.choices import CATALOG_FIELDS
+from depositarai.catalog.coverage import dated_versions
 from depositarai.eligibility import EligibilityError
 from tests.api.conversation.test_file_quotes import entry
 from tests.support.conversation_http import CLOCK, ConversationHTTPCase
@@ -80,6 +86,9 @@ def test_a_passage_and_an_absence_cannot_both_be_the_answer(monkeypatch):
             file_quotes.answer(turn, [record], question, about_files=True)
         )
         assert (reply is None) == bool(passages)
+    turn.backend.file_quotes = {"status": "found", "passages": []}
+    answer = file_quotes.answer(turn, [record], question, about_files=True)
+    assert asyncio.run(answer) is None
 
 
 def test_quotes_and_file_counts_keep_card_order(monkeypatch):
@@ -581,6 +590,70 @@ def test_a_withdrawal_during_a_version_lookup_blocks_the_reply(
     monkeypatch.setattr(answer, "version_answer", look_up)
     reply = asyncio.run(engine.turn(TurnRequest(query="rain"), "test"))
     assert hidden and reply.status == "unavailable" and reply.search is None
+
+
+VERSIONS = [
+    {"id": IDS[0], "format": "CSV", "name": "pond_v20251203"},
+    {"id": IDS[1], "format": "CSV", "name": "pond_v20260108"},
+    {"id": IDS[2], "format": "PDF", "name": "pond_v20260112"},
+    # Nobody knows which format this one has.
+    {"id": IDS[3], "format": "", "name": "pond_v20260308"},
+]
+
+
+@pytest.mark.parametrize(
+    ("query", "shown", "without", "found"),
+    [
+        ("最新版本 CSV", 1, None, "pond_v20260108"),
+        ("最新版本 PDF", 1, None, "pond_v20260112"),
+        ("最新版本", 1, "PDF", "pond_v20260108"),
+        ("最新版本 PDF", 1, "PDF", None),
+        ("2025-12 snapshot?", 1, None, "pond_v20251203"),
+        ("上個月的版本呢？", 1, None, "pond_v20251203"),
+        # Two formats, or two datasets, leave open which file is meant.
+        ("最新版本", 1, None, None),
+        ("最新版本 CSV", 2, None, None),
+        ("What is in the file?", 1, None, None),
+    ],
+)
+def test_a_follow_up_names_the_file_of_the_dataset_on_the_page(
+    monkeypatch, query, shown, without, found
+):
+    turn = _file_turn("rain")
+    formats = format_state(exclude=[without]) if without else None
+    state = SearchState(topic="rain", formats=formats)
+    page = asyncio.run(
+        ConversationEngine(turn.settings, turn.backend).turn(
+            turn.request, "test"
+        )
+    ).model_copy(update={"state": state})
+    key, url = page.search.cards[0].dataset_id, page.search.cards[0].url
+    versions = {"dated_versions": dated_versions(url, VERSIONS)}
+    files = [{**row, "url": "https://example.test/pond"} for row in VERSIONS]
+    monkeypatch.setattr(
+        catalog_answers,
+        "sealed_bundle",
+        lambda _: SimpleNamespace(condition_metadata={key: versions}),
+    )
+    monkeypatch.setattr(
+        version_file,
+        "catalog_display_metadata",
+        lambda *_: {key: {"resources": files}},
+    )
+    request = TurnRequest(
+        query=query,
+        context={
+            "reference_time": "2026-01-01T01:00:00+08:00",
+            "timezone": "Asia/Taipei",
+        },
+        previous_search={"query": "rain"},
+        previous_dataset_ids=[c.dataset_id for c in page.search.cards[:shown]],
+    )
+    reply = asyncio.run(
+        version_file.version_answer(request, page, turn.settings)
+    )
+    version = reply.version_resource
+    assert (version and version.name) == found
 
 
 def test_a_reopened_empty_count_reports_the_current_total(monkeypatch):

@@ -571,6 +571,23 @@ def test_topic_translation_propagates_cancellation():
         asyncio.run(topic_forms(turn, "reef"))
 
 
+def test_a_translation_is_reused_only_in_its_own_session():
+    async def translate():
+        words = "珊瑚礁", "礁石", "礁岩"
+        call = AsyncMock(side_effect=[{"topic_zh": word} for word in words])
+        turn = Mock(deadline=float("inf"), call=call)
+        turn.retrieval.session_cache = SessionCache()
+        expiry = int(wall_time() * 1000) + 60_000
+        one, two = (ScoreCacheSessionKey(name, expiry) for name in "ab")
+        found = []
+        for session in (one, two, None, one):
+            turn.session = session
+            found += await topic_forms(turn, "reef")
+        assert found == [*words, words[0]]
+
+    asyncio.run(translate())
+
+
 class TranslationWorkerTests(unittest.TestCase):
     REQUEST: ClassVar[dict[str, str]] = {"topic": "coral reef survey"}
 

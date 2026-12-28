@@ -170,6 +170,7 @@ class PlainSearchTests(unittest.IsolatedAsyncioTestCase):
         ):
             reply = await self.engine().turn(self.request(), "test")
         self.assertEqual("degraded", reply.status)
+        self.assertEqual("BackendFailure", reply._log_codes["cause"])
         limits = {op: seconds for op, _, seconds in self.backend.calls}
         self.assertEqual(2, limits["conversation_plan"])
         self.assertEqual(12, limits["retrieve"])
