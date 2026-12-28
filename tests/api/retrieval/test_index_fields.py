@@ -6,17 +6,21 @@ import itertools
 import unittest
 from copy import deepcopy
 from datetime import date
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 from uuid import UUID
 
 from hypothesis import given
 from hypothesis import strategies as st
 
+from depositarai.api.retrieval import index as retrieval
 from depositarai.api.retrieval import query as compiler
 from depositarai.api.retrieval.index import (
     IndexClient,
     outside_choices,
     place_state,
 )
+from depositarai.catalog import spatial
 from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.policy import (
     CATALOG_LABEL,
@@ -142,6 +146,28 @@ class IndexFilterTests(unittest.TestCase):
         )["query"]
         self.assertEqual(lexical["bool"]["filter"], exact["bool"]["filter"])
         self.assertEqual(exact["bool"]["must"], [{"terms": {"url": [url]}}])
+
+    def test_map_exact_recall_keeps_named_datasets_inside_and_unknown(self):
+        client = IndexClient.__new__(IndexClient)
+        client.bundle = Mock(bundle_id="a" * 64)
+        client.excluded = frozenset()
+        client.map_area = True
+        place = "county:63000"
+        client.area_filter = retrieval.area_filter(place)
+        client.exact_urls = ("one", "two", "three")
+        with patch.object(client, "_checked_hits", return_value=[]) as search:
+            client.exact_recall("rain", {"place": place})
+        query = search.call_args.args[0]["query"]
+        row = self._flat_catalog_doc(condition_document())
+        row[spatial.PROVENANCE] = "unknown"
+        for url, county, kept in (
+            ("one", "63000", True),
+            ("two", None, True),
+            ("three", "65000", False),
+        ):
+            row["url"] = url
+            row[spatial.INFERRED_COUNTY] = county
+            self.assertEqual(kept, evaluate(query, row))
 
     def test_mapping_and_projection_are_explicit_and_do_not_mutate(self):
         source = condition_document("2020", "2024-02", formats=["csv", "PDF"])
@@ -640,6 +666,16 @@ class IndexFilterTests(unittest.TestCase):
         self.assertEqual(
             {(b, a) for b, a, _ in seen if b != a}, {("outside", "unknown")}
         )
+
+    def test_a_title_spanning_the_query_needs_no_index_exception(self):
+        row = condition_document(title=("2024", "2024"))
+        bundle = SimpleNamespace(condition_metadata={"titled": row})
+        with patch.object(retrieval, "sealed_bundle", return_value=bundle):
+            periods = retrieval._title_periods(Mock())
+        cond = {"time": {"start": "2024-05", "end": "2024-05"}}
+        filters = compiler.condition_filter(cond, title_periods=periods)
+        self.assertNotIn("titled", str(filters))
+        self.assertTrue(evaluate(filters, self._flat_catalog_doc(row)))
 
     def test_title_periods_agree_in_both_prefilters_and_the_recheck(self):
         # Every branch filter and both compiled filters give the state the

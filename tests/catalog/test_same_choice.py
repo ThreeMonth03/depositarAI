@@ -198,6 +198,14 @@ def test_the_offline_program_gives_the_answer_of_the_page(
     assert offline(choices, **filters)[name] == state
 
 
+def test_only_a_complete_period_can_come_from_the_title(choices: Any):
+    _, names, program = choices
+    _, _, items = program["read_catalog"]()
+    assert {
+        names[item["id"]] for item in items if program["from_title"](item)
+    } == {"a year in the title", "two years in the title", "a distant file"}
+
+
 def test_each_file_has_its_own_formats(choices: Any):
     """The sealed catalog has the files of a dataset in another order."""
     _, names, program = choices
