@@ -217,7 +217,7 @@ def _short_fields(data: dict[str, Any], size: int):
             if _length(cut) <= size:
                 return cut
     cut = {**data, longest: "", "cut": f"{longest}: only its start"}
-    if (left := size - _length(cut)) < 0:
+    if (left := size - _length(cut)) < 1:
         return None
     text = (
         value
