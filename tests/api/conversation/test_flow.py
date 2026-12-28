@@ -66,6 +66,7 @@ from depositarai.api.conversation.wire.types import (
     ShownRecord,
     TurnRequest,
 )
+from depositarai.api.shared.admission import FairQueue
 from depositarai.api.shared.backend import BackendFailure
 from depositarai.api.shared.catalog import CatalogLookups
 from depositarai.operations.shared.paths import repository_root
@@ -73,6 +74,7 @@ from depositarai.website_backend.turn import _overview_query
 from tests.api.conversation import test_conversation_retrieval as retrieval
 from tests.api.conversation import test_overview as overview
 from tests.api.conversation.agents.test_answer import SETTINGS, Site
+from tests.fixtures.site_flow.judge import Refuse
 from tests.support.dataset_fixtures import (
     CONDITIONS,
     IDS,
@@ -285,7 +287,7 @@ def test_a_site_judge_cannot_call_the_subject_model_twice(tmp_path):
 
 
 def test_a_full_queue_without_a_subject_model_returns_busy(monkeypatch):
-    from depositarai.api.shared.admission import Busy, FairQueue
+    from depositarai.api.shared.admission import Busy
 
     monkeypatch.setenv("SEARCH_API_SCOPE_USE", "answer")
     backend = ConversationFixture()
@@ -599,7 +601,7 @@ def test_one_list_can_be_copied_alone(tmp_path, name):
     [alone] = re.findall(rf"^{name}:\n(?:[ #].*\n|\n)+", text, re.M)
     (tmp_path / "flow.yaml").write_text(alone)
     site = load.load(load.read_settings(None), tmp_path)
-    assert site.flow_overrides == {name: ()}
+    assert site.flow_overrides == {name: load.FlowOverride()}
 
 
 def _guide_symbols(path: Path):
@@ -1340,28 +1342,88 @@ def test_file_question_in_distress_gets_only_help(monkeypatch):
     assert not reply.notices
 
 
-def test_added_words_do_not_change_the_topic_or_plan(monkeypatch):
+class Synonyms(MessagePiece[PlannedSearch]):
+    Input = PlannedSearch
+    Output: ClassVar = {"expanded": PlannedSearch}
+
+    async def run(self, turn, value):
+        return "expanded", replace(value, added_words="氣象")
+
+
+@pytest.fixture
+def with_synonyms(tmp_path, monkeypatch):
+    monkeypatch.delenv("SEARCH_API_SCOPE_USE", raising=False)
     monkeypatch.setattr(asyncio, "to_thread", in_memory)
-    backend = ConversationFixture()
+    plan = rows()
+    steps = {row["id"]: row for row in plan[1:]}
+    steps["apply"]["next"]["committed"] = "synonyms"
+    steps["edit"]["next"]["edited"] = "synonyms"
+    plan.insert(
+        plan.index(steps["search"]),
+        {
+            "id": "synonyms",
+            "class": f"{__name__}.Synonyms",
+            "next": {"expanded": "search"},
+        },
+    )
+    (tmp_path / "flow.yaml").write_text(yaml.safe_dump({"message": plan}))
+    return site_engine(tmp_path, monkeypatch=monkeypatch)
+
+
+def test_a_local_refusal_skips_synonyms_and_all_backend_calls(
+    with_synonyms, monkeypatch
+):
+    site = with_synonyms
+    judge = site.extensions.steps["judge"].piece
+    monkeypatch.setattr(judge, "run", Refuse().run)
+    result = route(site, "氣候")
+    result.check(("plan", "refused"), forbidden=["synonyms", "search"])
+    assert result.reply.status == "rejected"
+    assert not site.backend.calls
+    assert not site.backend.opinion_calls
+    site.backend.retrieve.assert_not_called()
+
+
+def test_a_model_refusal_stops_at_the_judge(with_synonyms):
+    site = with_synonyms
+    site.backend.scope = {"decision": "unsafe"}
+    result = route(site, "氣候")
+    result.check(("judge", "refused"), forbidden=["synonyms", "search"])
+    assert [op for op, *_ in site.backend.calls] == ["scope"]
+    assert [op for op, *_ in site.backend.opinion_calls] == [
+        "conversation_second_opinion"
+    ]
+
+
+def test_a_count_skips_synonyms(with_synonyms):
+    site = with_synonyms
+    site.backend.plan = {"kind": "count"}
+    result = route(site, "How many datasets?")
+    result.check(
+        ("plan", "count"), ("count", "answered"), forbidden=["synonyms"]
+    )
+    assert result.reply.reason == "catalog_count"
+
+
+def test_a_full_queue_skips_synonyms(with_synonyms):
+    site = with_synonyms
+    site.slots = FairQueue(waiting=0)
+    site.slots.used = site.slots.capacity
+    result = route(site, "氣候")
+    result.check(
+        ("judge", "judged"), ("plain", "reply"), forbidden=["plan", "synonyms"]
+    )
+    assert result.reply.status == "degraded"
+
+
+def test_added_words_do_not_change_the_topic_or_plan(with_synonyms):
+    engine = with_synonyms
+    backend = engine.backend
     backend.english = {"topic_en": ["climate", "weather", "Climate!"]}
-    engine = ConversationEngine(SETTINGS, backend)
-    step = engine.extensions.steps["apply"]
-
-    class Synonyms(MessagePiece[PlannedSearch]):
-        Input = PlannedSearch
-        Output: ClassVar = {"expanded": PlannedSearch}
-
-        async def run(self, turn, value):
-            return "expanded", replace(value, added_words="氣象")
-
-    engine.extensions.steps["apply"] = step._replace(
-        targets={**step.targets, "committed": "synonyms"}
-    )
-    engine.extensions.steps["synonyms"] = step._replace(
-        piece=Synonyms(), targets={"expanded": "search"}
-    )
     request = TurnRequest(query="氣候")
-    reply = asyncio.run(engine.turn(request, "test"))
+    result = route(engine, "氣候")
+    result.check(("apply", "committed"), ("synonyms", "expanded"))
+    reply = result.reply
     assert reply.state.topic == "氣候"
     assert reply.plan.apply(request.state) == reply.state
     assert reply.retrieval_text.query == "氣候"
@@ -1370,10 +1432,6 @@ def test_added_words_do_not_change_the_topic_or_plan(monkeypatch):
     assert words["your_words"] == "氣候"
     assert words["translation"] == "climate"
     assert words["also_looked_for"] == ["氣象", "weather"]
-    step = engine.extensions.steps["edit"]
-    engine.extensions.steps["edit"] = step._replace(
-        targets={"edited": "synonyms"}
-    )
     assert reply.retrieval_text.search_words == "氣象"
     for edit in ({"op": "restore", "state": reply.state}, {"op": "repeat"}):
         backend.calls.clear()
