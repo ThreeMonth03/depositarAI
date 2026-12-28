@@ -361,6 +361,7 @@ class CatalogPresentationTests(unittest.TestCase):
             }
             for year in range(2019, 2023)
         ]
+        self.metadata["resources"][0]["name"] = "levels 2019 and 2050.csv"
         document["resource_context"] = [
             csv_context(
                 document["url"], IDS[i], f"levels {year}.csv", [str(year)]

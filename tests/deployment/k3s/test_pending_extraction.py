@@ -20,10 +20,12 @@ from http.client import InvalidURL
 from http.server import BaseHTTPRequestHandler
 from io import StringIO
 from pathlib import Path
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
 import pytest
 
+from depositarai import private_io
 from depositarai.catalog.build import normalize
 from depositarai.catalog.errors import CatalogError
 from depositarai.operations.catalog import chunks
@@ -36,7 +38,11 @@ from depositarai.operations.deployment.refresh import (
 from depositarai.operations.deployment.refresh import (
     cluster as refresh_cluster,
 )
-from depositarai.operations.documents import pending_extraction
+from depositarai.operations.documents import (
+    extractor,
+    file_turns,
+    pending_extraction,
+)
 from depositarai.operations.metadata_sync import (
     evidence,
     storage,
@@ -47,11 +53,39 @@ from depositarai.operations.metadata_sync.errors import MetadataSourceError
 from depositarai.operations.metadata_sync.profiles import ProfileSelection
 from depositarai.site import SITE
 from tests.deployment.k3s.test_refresh import RefreshFixture
+from tests.metadata_sync.fixtures import Response
 from tests.metadata_sync.sync_fixture import dataset
 
 READER_IP = "192.0.2.12"
 ROBOTS = SITE.address + "/robots.txt"
 IMAGE = "example/resource-extractor@sha256:" + "e" * 64
+
+
+# Version 4 of the reader has written these two to files.json.
+TOO_SLOW_FOR_VERSION_4 = {
+    f"00000000-0000-4000-8000-00000000000{number}": {
+        "attempts": 3,
+        "day": "2026-12-09",
+        "encoding": "utf-8",
+        "fingerprint": fingerprint,
+        "guessed": False,
+        "reader_version": 4,
+        "reason": "reader-timeout",
+        "reread": False,
+        "status": "failed",
+        "tries": 3,
+    }
+    for number, fingerprint in (
+        (
+            1,
+            "1426a05fc5424fd5ca4e26ef602f2bbb720d49343a515f4a8478446b0942ac08",
+        ),
+        (
+            2,
+            "ce5a7ee1b4e187244aeabcf322d63b6d5dd07ddfcd1bf71bcbb7d460bea4b613",
+        ),
+    )
+}
 
 
 class KilledError(BaseException):
@@ -108,6 +142,7 @@ class PendingExtractionFixture(RefreshFixture):
         self.contents = {}
         self.requests = []
         self.reads = []
+        self.reader_deadlines = []
         self.reader_scales = []
         self.reader_starts = True
         # So many questions stay without an answer, because it starts again.
@@ -118,6 +153,7 @@ class PendingExtractionFixture(RefreshFixture):
         self.use_patch(sync, "time", self.time)
         self.use_patch(evidence, "time", self.time)
         self.use_patch(pending_extraction, "time", self.time)
+        self.use_patch(reader, "time", self.time)
         self.use_patch(pending_extraction, "datetime", self.clock)
         self.clock.now.side_effect = lambda _: self.wall
 
@@ -127,7 +163,7 @@ class PendingExtractionFixture(RefreshFixture):
         for entry in entries:
             self.contents[entry["url"]] = b"content of " + entry["id"].encode()
 
-    def read_page(self, request, deadline, *, kind, limit):
+    def read_page(self, request, deadline, *, kind, limit, received=None):
         self.assertIsNone(kind)
         if f"//{READER_IP}:" in request.full_url:
             return self.ask_reader(request, deadline)
@@ -141,6 +177,7 @@ class PendingExtractionFixture(RefreshFixture):
         if isinstance(content, Exception):
             raise content
         self.assertLessEqual(len(content), limit)
+        received.extend(content)
         return content
 
     def ask_reader(self, request, deadline):
@@ -153,6 +190,7 @@ class PendingExtractionFixture(RefreshFixture):
         if request.full_url.endswith("/healthz"):
             return b"{}"
         self.reads.append(request.full_url.split("/read/")[1])
+        self.reader_deadlines.append(deadline)
         answer = self.answer(request.data)
         return answer if type(answer) is bytes else json.dumps(answer).encode()
 
@@ -297,6 +335,7 @@ class GoodNightTests(PendingExtractionFixture):
                 "reread": 0,
                 "kept": 0,
                 "partial": 0,
+                "time_cut": 0,
                 "empty": 0,
                 "unknown_columns": 0,
                 "unreadable": 0,
@@ -324,7 +363,7 @@ class GoodNightTests(PendingExtractionFixture):
         # The catalog of the site has both now.
         for entry in self.tried().values():
             self.assertEqual(
-                pending_extraction.READER_VERSION, entry["reader_version"]
+                file_turns.READER_VERSION, entry["reader_version"]
             )
         self.assertEqual("cp950", self.tried()[table["id"]]["encoding"])
 
@@ -363,7 +402,7 @@ class RereadTests(PendingExtractionFixture):
         self.answer = lambda raw: report_of(
             raw, columns=["site", "level"], csv_read=facts, rows_observed=2
         )
-        with patch.object(pending_extraction, "READER_VERSION", 2):
+        with patch.object(file_turns, "READER_VERSION", 2):
             self.night()
         self.cfg["files"] = {"reread_per_night": 0}
         self.night(16)
@@ -388,7 +427,7 @@ class RereadTests(PendingExtractionFixture):
         first, second = (file_entry(n, format="CSV") for n in (2, 3))
         self.add_files(first, second)
         self.answer = lambda raw: report_of(raw, columns=["Title"])
-        with patch.object(pending_extraction, "READER_VERSION", 1):
+        with patch.object(file_turns, "READER_VERSION", 1):
             self.night()
         new = file_entry(1, format="CSV")
         self.rows[-1]["resources"].append(new)
@@ -433,6 +472,27 @@ class RereadTests(PendingExtractionFixture):
         self.night(16)
         self.assertEqual([], self.requests)
 
+    def test_only_a_time_cut_marks_a_long_pdf_for_a_later_reader(self):
+        first, second = file_entry(1), file_entry(2)
+        self.add_files(first, second)
+
+        def answer(raw):
+            cut = raw == self.contents[first["url"]]
+            fields = {"time_cut": True} if cut else {}
+            return report_of(raw, "A" * 200, text_truncated=True, **fields)
+
+        self.answer = answer
+        result, _ = self.night()
+        self.assertEqual(1, result["files"]["time_cut"])
+        tried = self.tried()
+        self.assertTrue(tried[first["id"]]["time_cut"])
+        self.assertNotIn("time_cut", tried[second["id"]])
+        self.night(16)
+        self.assertEqual([], self.requests)
+        with patch.dict(file_turns.NEWEST, PDF=6):
+            self.night(17)
+        self.assertEqual([ROBOTS, first["url"]], [u for u, _ in self.requests])
+
     def test_rereads_keep_shorter_text_and_lost_columns(self):
         pdf, csv = file_entry(1), file_entry(2, format="CSV")
         self.add_files(pdf, csv)
@@ -441,7 +501,7 @@ class RereadTests(PendingExtractionFixture):
             if pdf["id"].encode() in raw
             else report_of(raw, columns=["A B C", "D"])
         )
-        with patch.object(pending_extraction, "READER_VERSION", 1):
+        with patch.object(file_turns, "READER_VERSION", 1):
             self.night()
         old = self.texts()
         self.answer = lambda raw: (
@@ -462,7 +522,7 @@ class RereadTests(PendingExtractionFixture):
         self.add_files(shorter, empty, protected)
         self.add_files(broken)
         self.cfg["files"] = {"reread_per_night": 4}
-        with patch.object(pending_extraction, "READER_VERSION", 1):
+        with patch.object(file_turns, "READER_VERSION", 1):
             self.night()
         self.assertEqual(4, len(self.texts()))
         for file in files:
@@ -499,7 +559,7 @@ class RereadTests(PendingExtractionFixture):
 
     def test_unchanged_reread_leaves_room_for_a_new_file(self):
         self.add_files(file_entry(1))
-        with patch.object(pending_extraction, "READER_VERSION", 1):
+        with patch.object(file_turns, "READER_VERSION", 1):
             self.night()
         result, _ = self.night(16)
         self.assertEqual("unchanged", result["status"])
@@ -526,7 +586,7 @@ class RereadTests(PendingExtractionFixture):
     def test_a_bad_reread_keeps_the_old_text(self):
         pdf = file_entry(1)
         self.add_files(pdf)
-        with patch.object(pending_extraction, "READER_VERSION", 1):
+        with patch.object(file_turns, "READER_VERSION", 1):
             self.night()
         old = self.texts()
         self.answer = lambda raw: report_of(
@@ -543,14 +603,14 @@ class RereadTests(PendingExtractionFixture):
         pdf = file_entry(1)
         self.add_files(pdf)
         self.answer = lambda raw: report_of(raw, "Cover")
-        with patch.object(pending_extraction, "READER_VERSION", 3):
+        with patch.object(file_turns, "READER_VERSION", 3):
             self.night(1)
 
         def answer(raw):
             raise TimeoutError
 
         self.answer = answer
-        with patch.object(pending_extraction, "READER_VERSION", 4):
+        with patch.object(file_turns, "READER_VERSION", 4):
             self.night(2)
             self.night(3)
         self.assertEqual(2, self.tried()[pdf["id"]]["tries"])
@@ -564,7 +624,7 @@ class RereadTests(PendingExtractionFixture):
         self.answer = lambda raw: report_of(
             raw, status="empty_text", may_require_ocr=True
         )
-        with patch.object(pending_extraction, "READER_VERSION", 1):
+        with patch.object(file_turns, "READER_VERSION", 1):
             self.night()
         self.cfg["files"] = {"reread_per_night": 0}
         self.night(16)
@@ -574,6 +634,59 @@ class RereadTests(PendingExtractionFixture):
         self.assertEqual(1, result["files"]["reread"])
         self.night(18)
         self.assertEqual([], self.requests)
+
+    def test_an_old_pdf_parse_error_gets_one_more_try(self):
+        pdf = file_entry(1)
+        self.add_files(pdf)
+        old = TOO_SLOW_FOR_VERSION_4[pdf["id"]] | {
+            "attempts": 1,
+            "status": "unreadable",
+            "reason": "parse_error",
+        }
+        path = self.root / pending_extraction.MEMORY
+        path.write_text(json.dumps({"tried": {pdf["id"]: old}}))
+        path.chmod(0o600)
+        self.answer = Mock(side_effect=TimeoutError)
+        result, _ = self.night()
+        self.assertEqual(1, result["files"]["reread"])
+        entry = self.tried()[pdf["id"]]
+        self.assertEqual((3, 2), (entry["tries"], entry["attempts"]))
+        self.night(24)
+        self.assertEqual([], self.requests)
+
+    def test_a_file_that_was_too_slow_for_version_4_gets_one_more_try(self):
+        first, second = file_entry(1), file_entry(2)
+        self.add_files(first)
+        self.add_files(second)
+        path = self.root / pending_extraction.MEMORY
+        path.write_text(json.dumps({"tried": TOO_SLOW_FOR_VERSION_4}))
+        path.chmod(0o600)
+
+        def stopped(raw):
+            raise TimeoutError
+
+        self.answer = stopped
+        self.cfg["files"] = {"reread_per_night": 0}
+        self.night()
+        self.assertEqual([], self.requests)
+        self.cfg["files"] = {"reread_per_night": 1}
+        asked = []
+        for day in range(16, 28):
+            self.night(day)
+            asked += [(day, url) for url, _ in self.requests[1:]]
+        self.assertEqual([(16, second["url"]), (17, first["url"])], asked)
+        # A text that an earlier version found doesn't take this try away.
+        old = TOO_SLOW_FOR_VERSION_4[first["id"]]
+        text = {"context": {"format": "PDF"}, "index_text": "A" * 200}
+        today = date(2026, 12, 15)
+        self.assertIs(
+            True,
+            file_turns._priority(text, old, "PDF", old["fingerprint"], today),
+        )
+        for file in (first, second):
+            entry = self.tried()[file["id"]]
+            self.assertEqual("reader-timeout", entry["reason"])
+            self.assertEqual((3, 4), (entry["tries"], entry["attempts"]))
 
 
 class BadNightTests(PendingExtractionFixture):
@@ -870,6 +983,85 @@ class BadNightTests(PendingExtractionFixture):
         self.assertEqual(1, result["files"]["read"])
         self.assertEqual(1, len(self.texts()))
 
+    def test_a_large_file_gets_more_time_for_its_download(self):
+        large = file_entry(1, size=extractor.MAX_INPUT_BYTES)
+        self.add_files(large)
+        self.cfg["files"] = {"minutes": 2}
+        result, _ = self.night()
+        self.assertEqual("time_up", result["files"]["stopped_by"])
+
+        self.cfg["files"] = {}
+        seconds = {}
+
+        def read_page(request, deadline, **options):
+            seconds[request.full_url] = deadline - self.tick
+            return self.read_page(request, deadline, **options)
+
+        self.use_patch(transport, "read_page", read_page)
+        result, _ = self.night(16)
+        self.assertEqual(1, result["files"]["read"])
+        self.assertAlmostEqual(25, seconds[ROBOTS])
+        self.assertAlmostEqual(100, seconds[large["url"]])
+
+    def test_a_small_file_fits_after_a_large_one_that_does_not(self):
+        small = file_entry(1)
+        # It has changed last, so it comes first.
+        large = file_entry(2, size=extractor.MAX_INPUT_BYTES)
+        self.add_files(small, large)
+        self.cfg["files"] = {"minutes": 2}
+        result, _ = self.night()
+        self.assertEqual("time_up", result["files"]["stopped_by"])
+        self.assertEqual(1, result["files"]["waiting"])
+        self.assertEqual([ROBOTS, small["url"]], [u for u, _ in self.requests])
+        self.assertEqual({small["id"]}, self.tried().keys())
+
+    def test_the_oldest_file_that_fits_gets_the_first_turn(self):
+        large = file_entry(1, size=extractor.MAX_INPUT_BYTES)
+        self.cfg["files"] = {"minutes": 2, "per_night": 1}
+        for file in (large, file_entry(2), file_entry(3)):
+            self.add_files(file)
+        self.night()
+        self.assertEqual({file_entry(2)["id"]}, self.tried().keys())
+
+    def test_a_slow_disk_takes_no_try_from_a_file(self):
+        first, second = file_entry(2), file_entry(1)
+        self.add_files(first, second)
+        self.cfg["files"] = {"minutes": 2}
+        gone = MetadataSourceError("", http_status=404)
+        self.contents = dict.fromkeys(self.contents, gone)
+        self.night()
+        self.assertEqual(2, len(self.requests[1:]))
+        before = self.tried()
+
+        write = private_io.write_file
+
+        def slowly(fd, name, *args, **options):
+            self.tick += 60 if name == pending_extraction.MEMORY else 0
+            return write(fd, name, *args, **options)
+
+        self.use_patch(private_io, "write_file", slowly)
+        result, _ = self.night(16)
+        self.assertEqual("time_up", result["files"]["stopped_by"])
+        self.assertEqual(2, result["files"]["waiting"])
+        self.assertEqual([ROBOTS], [url for url, _ in self.requests])
+        self.assertEqual(before, self.tried())
+
+    def test_the_reader_has_to_answer_before_the_night_ends(self):
+        self.add_files(file_entry(1))
+        self.cfg["files"] = {"minutes": 2}
+
+        def slowly(request, deadline, **options):
+            content = self.read_page(request, deadline, **options)
+            # A little longer than a download may take.
+            self.tick += 80 if request.full_url in self.contents else 0
+            return content
+
+        self.use_patch(transport, "read_page", slowly)
+        self.night()
+        # The file for robots comes 10 seconds after the start.
+        started = self.requests[0][1] - 10
+        self.assertEqual([started + 120], self.reader_deadlines)
+
     def test_a_lost_text_is_a_change_of_its_dataset(self):
         for number in range(1, 9):
             self.add_files(file_entry(number))
@@ -1118,15 +1310,22 @@ class NextNightTests(PendingExtractionFixture):
         self.assertEqual(1, len(self.texts()))
 
     def test_a_scan_is_asked_for_once_and_a_failed_file_three_times(self):
-        self.add_files(file_entry(1), file_entry(2))
-        scan, broken = self.rows[-1]["resources"]
+        scan, broken, stopped = map(file_entry, (1, 2, 3))
+        blank = file_entry(4, format="CSV")
+        self.add_files(scan, broken, stopped)
+        self.add_files(blank)
 
         def answer(raw):
-            if scan["id"].encode() in raw:
-                return report_of(
-                    raw, "", status="empty_text", may_require_ocr=True
-                )
-            raise TimeoutError
+            if broken["id"].encode() in raw:
+                raise TimeoutError
+            if blank["id"].encode() in raw:
+                # More than 10,000 blank rows
+                kind = {"detected_mime": "text/csv", "text_truncated": True}
+            else:
+                # The reader ran out of time before it came to any text.
+                late = stopped["id"].encode() in raw
+                kind = {"may_require_ocr": True, "text_truncated": late}
+            return report_of(raw, status="empty_text", **kind)
 
         self.answer = answer
         asked = {}
@@ -1134,12 +1333,22 @@ class NextNightTests(PendingExtractionFixture):
             self.night(day)
             for url, _ in self.requests[1:]:
                 asked.setdefault(url, []).append(day)
-        self.assertEqual({scan["url"]: [1], broken["url"]: [1, 2, 9]}, asked)
-        self.assertEqual("empty", self.tried()[scan["id"]]["status"])
-        self.assertEqual(3, self.tried()[broken["id"]]["attempts"])
         self.assertEqual(
-            "reader-timeout", self.tried()[broken["id"]]["reason"]
+            {
+                blank["url"]: [1],
+                scan["url"]: [1],
+                broken["url"]: [1, 2, 9],
+                stopped["url"]: [1, 2, 9],
+            },
+            asked,
         )
+        for file in (blank, scan):
+            self.assertEqual("empty", self.tried()[file["id"]]["status"])
+        for file in (broken, stopped):
+            entry = self.tried()[file["id"]]
+            self.assertEqual("failed", entry["status"])
+            self.assertEqual("reader-timeout", entry["reason"])
+            self.assertEqual(3, entry["attempts"])
 
         scan["last_modified"] = "2026-12-20T00:00:00"
         self.night(13)
@@ -1205,7 +1414,7 @@ def test_a_reader_that_sends_byte_by_byte_is_cut_off(monkeypatch):
         monkeypatch.setattr(socket, "getaddrinfo", lambda *_, **__: found)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         with pytest.raises(MetadataSourceError):
-            pod.read(b"%PDF", "PDF", "utf-8")
+            pod.read(b"%PDF", "PDF", "utf-8", time.monotonic() + 60)
         assert ends.get(timeout=60) == "cut off"
         server.shutdown()
 
@@ -1218,7 +1427,7 @@ def entries(*files):
 
 
 def names(due):
-    return [resource["name"] for _, resource, _, _ in due]
+    return [file[2]["name"] for _, _, file in due]
 
 
 @pytest.mark.parametrize(
@@ -1236,7 +1445,7 @@ def test_newest_instant_goes_first(older, newer, renamed):
     )
     second = file_entry(2, last_modified="2026-12-14T" + newer)
     for files in (entries([first, second]), entries([first], [second])):
-        due = pending_extraction.waiting(files, {}, {}, date(2026, 12, 15))
+        due = file_turns.waiting(files, {}, {}, date(2026, 12, 15))
         assert names(due) == ["File 2", "File 1"]
 
 
@@ -1276,11 +1485,11 @@ def test_only_suspicious_old_results_wait_for_the_new_reader():
     for n, signals in ((1, {"guessed": True}), (5, {"page_count": 2})):
         resource = file_entry(n, format="CSV" if n == 1 else "PDF")
         tried[resource["id"]] = {
-            "fingerprint": pending_extraction.fingerprint(resource),
+            "fingerprint": file_turns.fingerprint(resource),
             "reader_version": 1,
             **signals,
         }
-    due = pending_extraction.waiting(files, texts, tried, today)
+    due = file_turns.waiting(files, texts, tried, today)
     assert names(due) == ["File 4", "File 5", "File 2", "File 1"]
 
 
@@ -1299,10 +1508,10 @@ def test_a_new_reader_opens_only_what_it_can_read_better(
     version, file_format, certain, again
 ):
     """Version 5 changed only the CSV files that no version was sure of."""
-    assert pending_extraction.READER_VERSION == 5
+    assert file_turns.READER_VERSION == 5
     file = file_entry(1, format=file_format)
     tried = {
-        "fingerprint": pending_extraction.fingerprint(file),
+        "fingerprint": file_turns.fingerprint(file),
         "reader_version": version,
         "page_count": 1,
     }
@@ -1313,22 +1522,26 @@ def test_a_new_reader_opens_only_what_it_can_read_better(
             "csv_layout": {"certain": certain},
         }
     texts = {"dataset-0": [{"context": context, "index_text": "A" * 60}]}
-    due = pending_extraction.waiting(
+    due = file_turns.waiting(
         entries([file]), texts, {file["id"]: tried}, date(2026, 12, 15)
     )
-    assert [item[-1] for item in due] == ([again] if again else [])
+    assert [priority[0] for priority, _, _ in due] == (
+        [again] if again else []
+    )
 
 
-def test_an_unreadable_pdf_waits_for_a_reader_of_pdfs():
+@pytest.mark.parametrize("reason", ["protected", "unsupported_format"])
+def test_an_unreadable_pdf_waits_for_a_reader_of_pdfs(reason):
     for file_format, count in (("CSV", 1), ("PDF", 0)):
         file = file_entry(1, format=file_format)
         attempt = {
-            "fingerprint": pending_extraction.fingerprint(file),
+            "fingerprint": file_turns.fingerprint(file),
             "reader_version": 4,
             "status": "unreadable",
-            "tries": pending_extraction.NO_MORE_TRIES,
+            "reason": reason,
+            "tries": file_turns.NO_MORE_TRIES,
         }
-        due = pending_extraction.waiting(
+        due = file_turns.waiting(
             entries([file]), {}, {file["id"]: attempt}, date(2026, 12, 15)
         )
         assert len(due) == count
@@ -1338,18 +1551,18 @@ def test_new_reader_retries_unknown_columns_once():
     table = file_entry(1, format="CSV")
     files = entries([table])
     attempt = {
-        "fingerprint": pending_extraction.fingerprint(table),
+        "fingerprint": file_turns.fingerprint(table),
         "reader_version": 2,
         "status": "unknown_columns",
-        "tries": pending_extraction.NO_MORE_TRIES,
+        "tries": file_turns.NO_MORE_TRIES,
     }
     tried = {table["id"]: attempt}
     today = date(2026, 12, 15)
-    due = pending_extraction.waiting(files, {}, tried, today)
+    due = file_turns.waiting(files, {}, tried, today)
     assert names(due) == ["File 1"]
-    assert due[0][-1] is True
-    attempt["reader_version"] = pending_extraction.READER_VERSION
-    assert not pending_extraction.waiting(files, {}, tried, today)
+    assert due[0][0][0] is True
+    attempt["reader_version"] = file_turns.READER_VERSION
+    assert not file_turns.waiting(files, {}, tried, today)
 
 
 def test_csv_layout_evidence_precedes_text_length_for_the_same_bytes():
@@ -1409,7 +1622,7 @@ def test_new_files_come_before_retries_in_older_memory(tmp_path):
     files = entries([old, newer, fresh], [other])
     tried = {
         file["id"]: {
-            "fingerprint": pending_extraction.fingerprint(file),
+            "fingerprint": file_turns.fingerprint(file),
             "day": "2026-12-15",
             "tries": 1,
             "status": "failed",
@@ -1420,10 +1633,61 @@ def test_new_files_come_before_retries_in_older_memory(tmp_path):
     path.write_text(json.dumps({"tried": tried}))
     path.chmod(0o600)
     with pending_extraction._memory(tmp_path) as (memory, _):
-        due = pending_extraction.waiting(
+        due = file_turns.waiting(
             files, {}, memory["tried"], date(2026, 12, 16)
         )
     assert names(due) == ["File 2", "File 1", "File 9", "File 8"]
+
+
+def test_every_byte_that_arrives_counts_for_the_night(monkeypatch):
+    now = [0.0]
+    clock = SimpleNamespace(
+        monotonic=lambda: now[0],
+        sleep=lambda seconds: now.append(now.pop() + seconds),
+    )
+    monkeypatch.setattr(transport, "time", clock)
+
+    class SlowResponse(Response):
+        def read1(self, size):
+            part = super().read1(size)
+            now.append(now.pop() + 20)
+            return part
+
+    kib = 1024
+    size = "Content-Length"
+    answers = iter(
+        [
+            Response(b"", []),
+            Response(bytes(200 * kib), []),
+            # The connection breaks.
+            Response(bytes(100 * kib), [], headers={size: str(300 * kib)}),
+            # The time is over after two parts of 64 KiB.
+            SlowResponse(bytes(200 * kib), []),
+            Response(b"", [], headers={size: str(700 * kib)}),
+            # One byte more tells that the file is too large.
+            Response(bytes(2**21), []),
+        ]
+    )
+    connection = Mock()
+    connection.getresponse.side_effect = answers
+    monkeypatch.setattr(transport, "_PageConnection", lambda *_: connection)
+
+    limits = pending_extraction.Limits(mebibytes=1)
+    site = pending_extraction._Site(limits, 1000)
+    seen = []
+    for _ in range(5):
+        try:
+            code = len(site.get("https://example.org/a.pdf", kib)) // kib
+        except MetadataSourceError as error:
+            code = error.code
+        seen.append((code, site.bytes_left))
+    assert seen == [
+        (200, 824 * kib),
+        ("source_connection_failed", 724 * kib),
+        ("timeout", 596 * kib),
+        ("source_page_limit", 596 * kib),
+        ("source_page_limit", -1),
+    ]
 
 
 def test_each_dataset_gets_its_turn_and_keeps_its_room():
@@ -1444,7 +1708,7 @@ def test_each_dataset_gets_its_turn_and_keeps_its_room():
             },
         ]
     }
-    due = pending_extraction.waiting(files, texts, {}, today)
+    due = file_turns.waiting(files, texts, {}, today)
     assert names(due) == ["File 7", "File 9", "File 6", "File 5", "File 4"]
 
 
@@ -1454,7 +1718,7 @@ def test_each_dataset_gets_its_turn_and_keeps_its_room():
         {"format": "XLSX"},
         {"size": None},
         {"size": 0},
-        {"size": 16 * 1024**2 + 1},
+        {"size": extractor.MAX_INPUT_BYTES + 1},
         {"last_modified": None},
         {"last_modified": "yesterday"},
         {"url": "https://example.org/dataset/d/1.pdf"},
@@ -1464,7 +1728,7 @@ def test_each_dataset_gets_its_turn_and_keeps_its_room():
 )
 def test_a_file_that_the_catalog_cannot_keep_is_never_asked_for(changes):
     files = entries([file_entry(1, **changes)])
-    assert not pending_extraction.waiting(files, {}, {}, date(2026, 12, 15))
+    assert not file_turns.waiting(files, {}, {}, date(2026, 12, 15))
 
 
 @pytest.mark.parametrize(
@@ -1479,6 +1743,14 @@ def test_a_file_that_the_catalog_cannot_keep_is_never_asked_for(changes):
 def test_encodings_of_csv_files(content, encoding):
     assert pending_extraction._encoding(content, "CSV") == encoding
     assert pending_extraction._encoding(content, "PDF") == "utf-8"
+
+
+def test_only_the_beginning_decides_the_encoding():
+    limit = 2**24
+    head = b"x" * (limit - 1)
+    for rest in (b"x\xff", "水".encode() + b"\xff"):
+        assert pending_extraction._encoding(head + rest, "CSV") == "utf-8"
+    assert pending_extraction._encoding(head + b"\xff", "CSV") == "cp950"
 
 
 @pytest.mark.parametrize(

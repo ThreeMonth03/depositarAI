@@ -25,7 +25,7 @@ import java.util.stream.Stream;
  */
 public final class Service {
     private static final int PORT = 8002;
-    private static final long MAX_INPUT = 16L * 1024 * 1024;
+    private static final long MAX_INPUT = 64L * 1024 * 1024;
     private static final int MAX_REPORT = 512 * 1024;
     private static final long MAX_SECONDS = 25;
     private static final byte[] NOTHING = {'{', '}'};
@@ -72,8 +72,10 @@ public final class Service {
             // This fails if fewer bytes come than Content-Length says.
             Files.copy(exchange.getRequestBody(), input);
             status = 500;
+            // With two copies of the largest PDF in /tmp and both Java programs, a full
+            // heap still leaves a fifth of the 2 GiB of the container.
             Process parser = new ProcessBuilder(
-                    Path.of(System.getProperty("java.home"), "bin", "java").toString(), "-Xmx1400m",
+                    Path.of(System.getProperty("java.home"), "bin", "java").toString(), "-Xmx1300m",
                     "-Djava.io.tmpdir=" + folder, "-Duser.home=" + folder,
                     "-Dlog4j2.configurationFile=/opt/depositarai-extractor/log4j2.xml",
                     "-cp", System.getProperty("java.class.path"), Main.class.getName(),

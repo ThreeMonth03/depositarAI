@@ -331,7 +331,8 @@ resource-extractor:
   memoryRequest: 512Mi
   port: 8002
   http: /healthz
-  tmp: 128Mi
+  # A PDF file lies here twice while it is read, and a file may have 64 MiB.
+  tmp: 192Mi
   command:
     # Both programs need about 50 threads. The limit counts all threads of this user
     # on the node, and only this Pod has the user.

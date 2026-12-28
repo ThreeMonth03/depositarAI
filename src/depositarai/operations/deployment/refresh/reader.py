@@ -92,22 +92,26 @@ class Reader:
         again. The address stays the same.
         """
         try:
-            return bool(self._ask("/healthz", 5, 100))
+            return bool(self._ask("/healthz", time.monotonic() + 5, 100))
         except (OSError, ValueError, HTTPException):
             return False
 
-    def read(self, raw: bytes, file_format: str, encoding: str):
+    def read(
+        self, raw: bytes, file_format: str, encoding: str, deadline: float
+    ):
         """Return the report of the Pod, which nobody has checked yet."""
         path = f"/read/{file_format}/{encoding}/first_record"
         limit = extractor.MAX_REPORT_BYTES
-        return strict_json(
-            self._ask(path, pending_extraction.READ_SECONDS, limit, raw)
-        )
+        longest = time.monotonic() + pending_extraction.READ_SECONDS
+        return strict_json(self._ask(path, min(deadline, longest), limit, raw))
 
     def _ask(
-        self, path: str, seconds: float, limit: int, body: bytes | None = None
+        self,
+        path: str,
+        deadline: float,
+        limit: int,
+        body: bytes | None = None,
     ):
-        deadline = time.monotonic() + seconds
         url = self.address + path
         return transport.fetch_bytes(url, deadline, limit=limit, body=body)
 

@@ -29,7 +29,7 @@ class CollectTests(unittest.TestCase):
         self.calls.clear()
         pages = iter(pages)
 
-        def fetch(after_id, count, deadline):
+        def fetch(after_id, count, deadline, *, only_id=False):
             self.calls.append((after_id, count, deadline))
             page = next(pages)
             if isinstance(page, Exception):
@@ -388,6 +388,21 @@ class CollectTests(unittest.TestCase):
         self.assertEqual(500, asked[0])
         self.assertEqual([500, 250, 125, 63, 31, 16], asked[1:7])
         self.assertLessEqual(len(asked), 4 + 12)
+
+    def test_id_only_retry_cannot_override_a_withdrawal(self):
+        for flags in ({"private": True}, {"state": "deleted"}):
+            with self.subTest(flags=flags):
+                item = {"id": dataset()["id"], **flags}
+                pages = [
+                    MetadataSourceError("", code="source_page_limit"),
+                    {"count": 1, "results": [item]},
+                    {"count": 0, "results": []},
+                ]
+                with self.assertRaises(MetadataSourceError) as caught:
+                    self.collect(pages)
+                self.assertEqual(
+                    "source_record_invalid", caught.exception.code
+                )
 
     def test_large_records_that_fit_into_smaller_pages_are_read(self):
         sizes = dict.fromkeys(range(601, 610), 8_000)

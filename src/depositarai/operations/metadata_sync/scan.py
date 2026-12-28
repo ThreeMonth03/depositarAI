@@ -79,9 +79,10 @@ class _Pages:
                 self.crowded = 0
                 page = self.fetch(cursor, 1, deadline, only_id=True)
                 count, items = _page_items(page, 1, None)
-                # The request already leaves out records that aren't public.
+                # The short reply can leave these two fields out, because the
+                # request asks for public records. If it has them, they count.
                 public = {"private": False, "state": "active"}
-                return count, [{**item, **public} for item in items], True
+                return count, [{**public, **item} for item in items], True
             count, items = _page_items(page, rows, self.losses)
             self.crowded = max(0, self.crowded - len(items))
             return count, items, False

@@ -12,6 +12,8 @@ from depositarai.api.conversation.wire.condition_edits import (
     ConditionEditRequest,
 )
 from depositarai.api.conversation.wire.types import SearchState, TurnRequest
+from depositarai.api.retrieval import candidates
+from depositarai.api.retrieval.schemas import RetrievalRequest
 from depositarai.api.shared.admission import FairQueue, ScoreCacheSessionKey
 from depositarai.api.shared.catalog import clear, lookups, public_keys
 from depositarai.api.shared.catalog_limits import MAX_PUBLIC_KEYS
@@ -23,6 +25,7 @@ from tests.api.retrieval.test_choice_search import (
     IndexServer,
     SealedSearch,
 )
+from tests.support.dataset_fixtures import formats
 
 # Index requests, embedding batches, texts embedded, planner, translator,
 # reranker. Each row counts only the indicated turn, in the same session.
@@ -303,6 +306,27 @@ class FileReferenceTests(SealedSearch):
             ["scope", "retrieve"], [op for op, *_ in self.backend.calls]
         )
         self.assertNotIn("exact_ids", self.backend.calls[-1][1])
+
+
+class WithdrawalTests(SealedSearch):
+    def test_a_withdrawn_publisher_cannot_be_suggested(self):
+        self.publish(
+            {
+                name: {
+                    "title": "Rain",
+                    "organization": {"title": name, "id": name, "name": name},
+                }
+                for name in ("bay", "hill", "city")
+            }
+        )
+        _, withdrawn, _ = self.engine.search.facets.bundle.by_id
+        request = RetrievalRequest(
+            query="Rain", conditions={"publisher": formats(["bay"])}
+        )
+        with patch.object(candidates, "withdrawals") as listed:
+            listed.return_value.ids = {withdrawn}
+            result = asyncio.run(self.engine.search.search(request, "a" * 32))
+        self.assertEqual(["city"], result["alternatives"]["publisher"])
 
 
 class SearchWorkTests(SealedSearch):

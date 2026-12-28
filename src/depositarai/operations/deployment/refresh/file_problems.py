@@ -82,16 +82,13 @@ def _safe_name(value: str):
 
 
 def _findings(file: dict[str, Any], tried: Mapping[str, Any]):
-    from depositarai.operations.documents import pending_extraction
+    from depositarai.operations.documents import file_turns
 
     causes = []
     if _address_problem(file.get("url") or ""):
         causes.append("address")
     entry = tried.get(file.get("id") or "")
-    if (
-        not entry
-        or pending_extraction.fingerprint(file) != entry["fingerprint"]
-    ):
+    if not entry or file_turns.fingerprint(file) != entry["fingerprint"]:
         return causes, {
             "last_try": None,
             "attempts": None,

@@ -6,6 +6,7 @@ catalog. A dataset can then be found by the contents of its files.
 
 from __future__ import annotations
 
+import codecs
 import hashlib
 import json
 import os
@@ -16,7 +17,7 @@ import urllib.robotparser
 from collections.abc import Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timezone
 from http.client import HTTPException, InvalidURL
 from pathlib import Path
 from typing import Any, Protocol
@@ -28,22 +29,17 @@ from depositarai.catalog.build import normalize
 from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.errors import CatalogError
 from depositarai.operations import refresh_policy
-from depositarai.operations.documents import enrichment, extractor
+from depositarai.operations.documents import (
+    enrichment,
+    extractor,
+    file_turns,
+)
 from depositarai.operations.metadata_sync import transport
 from depositarai.operations.metadata_sync.errors import MetadataSourceError
 from depositarai.operations.shared.digests import canonical_json_sha256
 from depositarai.serialization import strict_json
 from depositarai.site import SITE
 
-# A file that failed gets its next tries after so many days. Then it waits
-# until its entry changes at the source.
-NEXT_TRIES = (1, 7)
-# The catalog binds each text to the exact image. Only a change in what
-# the reader can recover should reopen old results, even across image builds.
-READER_VERSION = 5
-# Version 5 reads only some CSV files in another way.
-_NEWEST = {"CSV": READER_VERSION, "PDF": 4}
-NO_MORE_TRIES = len(NEXT_TRIES) + 1
 FAILURES_IN_A_ROW = 3
 # Allow a second group of files, even if the first three links are gone.
 FAILURES_PER_NIGHT = 6
@@ -94,83 +90,13 @@ class _Reader(Protocol):
 
     def wait(self) -> None: ...
     def answers(self) -> bool: ...
-    def read(self, raw: bytes, file_format: str, encoding: str) -> Any: ...
+    def read(
+        self, raw: bytes, file_format: str, encoding: str, deadline: float
+    ) -> Any: ...
 
 
 class StoppedError(Exception):
     """The reading ends early. The message is the reason for the result."""
-
-
-def fingerprint(resource: Mapping[str, Any]):
-    """Name this version of a file, or None if it can't be in the catalog."""
-    identity = enrichment.carry_identity(resource)
-    if (
-        identity is None
-        or not 0 < identity[0]["declared_size"] <= extractor.MAX_INPUT_BYTES
-    ):
-        return None
-    return canonical_json_sha256(identity)
-
-
-def _is_due(entry: Mapping[str, Any], today: date):
-    if not entry:
-        return True
-    if entry["tries"] >= NO_MORE_TRIES:
-        return False
-    pause = timedelta(days=NEXT_TRIES[entry["tries"] - 1])
-    return today >= date.fromisoformat(entry["day"]) + pause
-
-
-def _suspicious(text: Mapping[str, Any], tried: Mapping[str, Any]):
-    context = text["context"]
-    if context["format"] == "CSV":
-        layout = context.get("csv_layout")
-        # Before version 4, a reader could be sure of a table that strict
-        # CSV rejects. Version 5 can find another first line if version 4
-        # wasn't sure.
-        if layout is not None:
-            return tried.get("reader_version", 1) < 4 or not layout["certain"]
-        # A BOM-less UTF-16 header may have survived as spaced letters.
-        spaced = any(
-            len(name.split()) >= 3
-            and all(len(word) == 1 for word in name.split())
-            for name in context["columns"]
-        )
-        return len(context["columns"]) == 1 or spaced or tried.get("guessed")
-    # Older reports had no page count. A short cover can hide a scan.
-    pages = tried.get("page_count", 1)
-    return (
-        tried.get("may_require_ocr") or len(text["index_text"]) < 128 * pages
-    )
-
-
-def _has_newest_try(tried: Mapping[str, Any], file_format: str):
-    """Whether the last try used the newest reader for this format."""
-    return tried.get("reader_version", 1) >= _NEWEST[file_format]
-
-
-def _priority(
-    text: Mapping[str, Any] | None,
-    tried: Mapping[str, Any],
-    file_format: str,
-    fingerprint: str,
-    today: date,
-) -> bool | None:
-    """Return whether this is a reread, or None when it should wait."""
-    if tried.get("fingerprint") != fingerprint:
-        tried = {}
-    if not _has_newest_try(tried, file_format):
-        if text is not None:
-            if _suspicious(text, tried):
-                return True
-            return None
-        if tried.get("status") in {"empty", "unreadable", "unknown_columns"}:
-            return True
-    elif text is not None and tried.get("status") != "failed":
-        return None
-    if not _is_due(tried, today):
-        return None
-    return text is not None or bool(tried.get("reread"))
 
 
 def _keep_csv_layout(
@@ -212,147 +138,6 @@ def _keep_previous(
     )
 
 
-def _changed_at(resource: Mapping[str, Any]):
-    """Order by the latest valid instant, including an optional rename."""
-    changed = enrichment.file_timestamp(resource["last_modified"])
-    if changed is None:
-        raise ValueError("admitted file needs a valid last_modified")
-    renamed = enrichment.file_timestamp(resource.get("metadata_modified"))
-    return max(changed, renamed) if renamed else changed
-
-
-_File = tuple[datetime, str, Mapping[str, Any], str]
-_Groups = dict[tuple[bool, bool], list[_File]]
-_Turn = tuple[tuple[bool, bool], int, _File]
-
-
-def _turns(
-    due: _Groups,
-    known: Mapping[str, Any],
-    seen: set[str],
-    byte_limit: int | None,
-):
-    room = resources.MAX_RESOURCES - len(known)
-    for priority, group in sorted(due.items()):
-        group.sort(key=lambda item: item[0], reverse=True)
-        # A file that can never fit tonight mustn't occupy a slot ahead
-        # of a smaller file from the same dataset.
-        if byte_limit is not None:
-            group.sort(key=lambda item: item[2]["size"] > byte_limit)
-        start = len(seen) if priority == (False, False) else 0
-        for turn, item in enumerate(group, start):
-            if item[2]["id"] not in known:
-                if not room:
-                    continue
-                room -= 1
-            yield priority, turn, item
-
-
-def _order(
-    found: list[_Turn],
-    tried: Mapping[str, Mapping[str, Any]],
-    most: int | None,
-):
-    def order(item: _Turn):
-        priority, turn, (changed, _, resource, _) = item
-        if not any(priority):
-            return priority, "", turn
-        previous = tried.get(resource["id"], {})
-        day = previous.get("day", changed.date().isoformat())
-        return priority, day, turn
-
-    found.sort(key=lambda item: item[2][0], reverse=True)
-    found.sort(key=order)
-    if most is not None and len(found) > most and not any(found[0][0]):
-        first_round = found[0][:2]
-        oldest = next(
-            item for item in reversed(found) if item[:2] == first_round
-        )
-        found.remove(oldest)
-        found.insert(0, oldest)
-    return [(*item[1:], priority[0]) for priority, _, item in found]
-
-
-def waiting(
-    files: Mapping[str, Mapping[str, Mapping[str, Any]]],
-    texts: dict[str, list[dict[str, Any]]],
-    tried: Mapping[str, Mapping[str, Any]],
-    today: date,
-    *,
-    byte_limit: int | None = None,
-    reread: bool = True,
-    most: int | None = None,
-):
-    """List the files that could be read tonight, in their order.
-
-    Count past turns for new files. Within retries and rereads, the oldest
-    attempt comes first. The nightly limit decides how to share the turns.
-
-    :param files: The entries of the files at the source, by dataset.
-    :param texts: The texts that the catalog has already, by dataset.
-    """
-    found: list[_Turn] = []
-    for dataset_id, entries in files.items():
-        known = {
-            item["context"]["resource_id"]: item
-            for item in texts.get(dataset_id, [])
-        }
-        seen = set(known)
-        due: _Groups = {}
-        for identifier, resource in entries.items():
-            current = fingerprint(resource)
-            if not current:
-                continue
-            previous = tried.get(identifier, {})
-            if previous.get("fingerprint") == current:
-                seen.add(identifier)
-            again = _priority(
-                known.get(identifier),
-                previous,
-                resource["format"].strip().upper(),
-                current,
-                today,
-            )
-            if again is not None and (reread or not again):
-                retry = not again and previous.get("fingerprint") == current
-                due.setdefault((again, retry), []).append(
-                    (_changed_at(resource), dataset_id, resource, current)
-                )
-        found.extend(_turns(due, known, seen, byte_limit))
-
-    return _order(found, tried, most)
-
-
-_Due = tuple[str, Mapping[str, Any], str, bool]
-
-
-def _night_order(
-    files: Sequence[_Due],
-    tried: Mapping[str, Any],
-    today: date,
-    most: int,
-    bytes_left: int,
-):
-    if len(files) <= most:
-        return files
-
-    # Give the oldest new file, retry and reread an early turn so a full
-    # night or a failure cutoff can't crowd them out. Rotate on tiny limits.
-    heads: dict[tuple[bool, bool], _Due] = {}
-    for item in files:
-        _, resource, current, again = item
-        if resource["size"] <= bytes_left:
-            # A changed file counts as new, as in waiting().
-            previous = tried.get(resource["id"], {})
-            retry = not again and previous.get("fingerprint") == current
-            heads.setdefault((again, retry), item)
-    first = list(heads.values())
-    if len(first) > most:
-        start = today.toordinal() % len(first)
-        first = first[start:] + first[:start]
-    return first + [item for item in files if item not in first]
-
-
 class _Site:
     """Ask the source for one file at a time, as its robots.txt allows."""
 
@@ -372,48 +157,61 @@ class _Site:
     def allows(self, url: str):
         return self.rules.can_fetch(transport.USER_AGENT, url)
 
-    def get(self, url: str):
-        raw = self.pace.fetch(
-            transport.fetch_file,
-            url,
-            deadline=self.deadline,
-            limit=extractor.MAX_INPUT_BYTES,
-        )
-        self.bytes_left -= len(raw)
-        return raw
+    def get(self, url: str, size: int = 0):
+        received = bytearray()
+        try:
+            return self.pace.fetch(
+                transport.fetch_file,
+                url,
+                deadline=self.deadline,
+                limit=min(extractor.MAX_INPUT_BYTES, self.bytes_left),
+                size=size,
+                received=received,
+            )
+        finally:
+            # A file that fails has used the connection too.
+            self.bytes_left -= len(received)
 
-    def has_time(self):
+    def has_time(self, size: int):
         needed = (
-            self.pace.seconds + transport.FILE_TIMEOUT_SECONDS + READ_SECONDS
+            self.pace.seconds + transport.file_seconds(size) + READ_SECONDS
         )
         return time.monotonic() + needed < self.deadline
 
 
 def _encoding(raw: bytes, file_format: str):
     """Tell the encodings apart that CSV files from Taiwan have."""
-    if file_format == "CSV":
-        if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
-            return "utf-16"
-        try:
-            raw.decode("utf-8")
-        except UnicodeDecodeError:
-            return "cp950"
+    if file_format != "CSV" or raw.startswith(codecs.BOM_UTF8):
+        return "utf-8"
+    if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return "utf-16"
+
+    # The reader uses no more characters than this. The last one can be cut.
+    start = raw[: 16 * 1024**2]
+    try:
+        codecs.getincrementaldecoder("utf-8")().decode(start)
+    except UnicodeDecodeError:
+        return "cp950"
     return "utf-8"
 
 
 def _entry(
-    reader: _Reader,
-    raw: bytes,
+    answer: Any,
+    image: str,
     digest: str,
     resource: Mapping[str, Any],
     dataset_url: str,
     manifest_sha256: str,
     attempt: dict[str, Any],
 ):
-    """Return what came out of a file, and its entry for the catalog."""
+    """Return what came out of a file, and its entry for the catalog.
+
+    :param answer: What the reader has said. Nobody has checked it yet.
+    :param image: The digest of the reader's image.
+    """
     file_format = resource["format"].strip().upper()
     report = extractor.validate_report(
-        reader.read(raw, file_format, attempt["encoding"]),
+        answer,
         expected_format=file_format,
         header_policy="first_record",
     )
@@ -422,6 +220,8 @@ def _entry(
     if "page_count" in report:
         attempt["page_count"] = report["page_count"]
         attempt["may_require_ocr"] = report["may_require_ocr"]
+    if report.get("time_cut"):
+        attempt["time_cut"] = True
     if report["status"] in {"unsupported_format", "parse_error"}:
         attempt["reason"] = (
             "protected"
@@ -429,6 +229,13 @@ def _entry(
             else report["status"]
         )
         return "unreadable", None
+    if (
+        file_format == "PDF"
+        and report["status"] == "empty_text"
+        and report["text_truncated"]
+    ):
+        # The reader stopped before it came to any text.
+        raise TimeoutError
     text = normalize.resource_profile_content(
         file_format,
         name=resource.get("name") or "",
@@ -455,11 +262,11 @@ def _entry(
         **evidence.get("private", {}),
         "source_manifest_sha256": manifest_sha256,
         "content_sha256": digest,
-        "extractor_image_id": reader.image,
+        "extractor_image_id": image,
         # In the texts from November, these are the digests of a larger report
         # and of the reader's source. No program compares them.
         "profile_sha256": canonical_json_sha256(report),
-        "extractor_source_sha256": reader.image.removeprefix("sha256:"),
+        "extractor_source_sha256": image.removeprefix("sha256:"),
         "acquired_at": int(time.time()),
         "truncated": report["text_truncated"] or text["truncated"],
     }
@@ -564,7 +371,10 @@ def attempt_count(entry: Mapping[str, Any]):
     """Older terminal entries may have reached the ceiling on the first try."""
     if "attempts" in entry:
         return entry["attempts"]
-    if entry["status"] == "failed" or entry["tries"] < NO_MORE_TRIES:
+    if (
+        entry["status"] == "failed"
+        or entry["tries"] < file_turns.NO_MORE_TRIES
+    ):
         return entry["tries"]
     return None
 
@@ -588,12 +398,15 @@ def _validate_attempt(entry: Mapping[str, Any]):
             continue
         if type(number) is not int or number < 1:
             raise ValueError
-    if "tries" not in entry or entry["tries"] > NO_MORE_TRIES:
+    if "tries" not in entry or entry["tries"] > file_turns.NO_MORE_TRIES:
         raise ValueError
     pages = entry.get("page_count", 1)
     if type(pages) is not int or pages < 0:
         raise ValueError
-    if type(entry.get("may_require_ocr", False)) is not bool:
+    if any(
+        type(entry.get(field, False)) is not bool
+        for field in ("may_require_ocr", "time_cut")
+    ):
         raise ValueError
     _validate_reason(entry)
 
@@ -660,6 +473,7 @@ class PendingExtraction:
             (
                 "read",
                 "partial",
+                "time_cut",
                 "empty",
                 "unknown_columns",
                 "unreadable",
@@ -684,12 +498,12 @@ class PendingExtraction:
         :param built: The new catalog, with all records but without texts.
         """
         started = time.monotonic()
-        deadline = min(deadline, started + self.limits.minutes * 60)
+        self.deadline = min(deadline, started + self.limits.minutes * 60)
         stopped_by = {}
         try:
             with _memory(self.root) as (self.memory, self.save):
                 try:
-                    self._read(routed_bundle, built, texts, deadline)
+                    self._read(routed_bundle, built, texts)
                 finally:
                     if not self.counts["read"] and not self._removed:
                         self.memory.pop("catalog", None)
@@ -710,7 +524,6 @@ class PendingExtraction:
         routed_bundle: tuple[Path, CatalogBundle],
         built: Mapping[str, Any],
         texts: dict[str, list[dict[str, Any]]],
-        deadline: float,
     ):
         # The last night read files, but its catalog didn't get to the site.
         # Tonight goes without, in case the files were the reason.
@@ -720,14 +533,13 @@ class PendingExtraction:
         new = built["bundle_path"], built["manifest_sha256"]
         files = enrichment.snapshot_resources(*new)
         self._forget(files)
-        due = waiting(
+        due = file_turns.waiting(
             files,
             texts,
             self.memory["tried"],
             self.today,
             byte_limit=self.limits.mebibytes * 1024**2,
             reread=bool(self.limits.reread_per_night),
-            most=self.limits.per_night,
         )
         self.counts["waiting"] = len(due)
         if not due:
@@ -749,15 +561,15 @@ class PendingExtraction:
         room = min(max(len(after) // 25, LEAST), 160) - len(changed)
         if room <= 0:
             raise StoppedError("many_changes")
-        if time.monotonic() + START_SECONDS > deadline:
+        if time.monotonic() + START_SECONDS > self.deadline:
             raise StoppedError("time_up")
         self.reader.wait()
         try:
-            site = _Site(self.limits, deadline)
+            site = _Site(self.limits, self.deadline)
         except _ERRORS:
             self.causes["robots"] = 1
             raise StoppedError("source_refused") from None
-        due = [item for item in due if site.allows(item[1]["url"])]
+        due = [item for item in due if site.allows(item[2][2]["url"])]
         self.counts["waiting"] = len(due)
         if not due:
             self.causes["robots"] = 1
@@ -776,54 +588,75 @@ class PendingExtraction:
             for entries in files.values()
             for key, resource in entries.items()
             if key in tried
-            and tried[key]["fingerprint"] == fingerprint(resource)
+            and tried[key]["fingerprint"] == file_turns.fingerprint(resource)
         }
 
-    def _wait_for_reader(self, site: _Site):
+    def _begin(
+        self,
+        site: _Site,
+        resource: Mapping[str, Any],
+        fingerprint: str,
+        reread: bool,
+    ):
+        """Count a try, or return False if the time is too short for it."""
+        identifier, size = resource["id"], resource["size"]
+        if not site.has_time(size):
+            return False
         # The last file can have ended the service, which then comes back.
         while not self.reader.answers():
-            if not site.has_time():
+            if not site.has_time(0):
                 raise StoppedError("reader_failed")
             time.sleep(2)
-        if not site.has_time():
-            raise StoppedError("time_up")
+        before = self.memory["tried"].get(identifier)
+        self._write_down(resource, fingerprint, reread)
+        if site.has_time(size):
+            return True
+        # The waiting or a slow disk took the time. Nobody has asked for the
+        # file, so it keeps its tries.
+        del self.memory["tried"][identifier]
+        if before:
+            self.memory["tried"][identifier] = before
+        return False
 
     def _read_all(
         self,
-        files: Sequence[_Due],
+        files: Sequence[file_turns.Turn],
         site: _Site,
         texts: dict[str, list[dict[str, Any]]],
         corpus: Mapping[str, Mapping[str, Any]],
         manifest_sha256: str,
         most: int,
     ):
-        previous = None
-        consecutive = 0
+        reasons = []
+        too_late = False
         rereads_left = self.limits.reread_per_night
-        ordered = _night_order(
-            files, self.memory["tried"], self.today, most, site.bytes_left
-        )
-        for dataset_id, resource, fingerprint, again in ordered:
+        ordered = file_turns.night_order(files, self.today, most, site)
+        for (again, _), _, file in ordered:
+            _, dataset_id, resource, fingerprint = file
             if not most:
-                break
-            if again and not rereads_left:
-                continue
-            if resource["size"] > site.bytes_left:
+                return
+            if resource["size"] > site.bytes_left or (
+                again and not rereads_left
+            ):
                 continue
             if self.counts["failed"] >= FAILURES_PER_NIGHT:
                 raise StoppedError("many_failures")
-            self._wait_for_reader(site)
-            self._write_down(resource, fingerprint, again)
+            if not self._begin(site, resource, fingerprint, again):
+                # A smaller file may still fit.
+                too_late = True
+                continue
             most -= 1
             rereads_left -= int(again)
             self.counts["waiting"] -= 1
             reason = self._try_file(
                 site, resource, corpus[dataset_id], texts, manifest_sha256
             )
-            consecutive = consecutive + 1 if reason == previous else 1
-            previous = reason
-            if reason and consecutive == FAILURES_IN_A_ROW:
+            reasons.append(reason)
+            last = reasons[-FAILURES_IN_A_ROW:]
+            if reason and last == [reason] * FAILURES_IN_A_ROW:
                 raise StoppedError(reason)
+        if too_late:
+            raise StoppedError("time_up")
 
     def _try_file(
         self,
@@ -835,7 +668,7 @@ class PendingExtraction:
     ):
         entry = self.memory["tried"][resource["id"]]
         try:
-            raw = site.get(resource["url"])
+            raw = site.get(resource["url"], resource["size"])
         except _ERRORS as error:
             entry["reason"] = _download_failure(error, entry)
             stop = "source_refused" if _source_failure(entry) else None
@@ -861,22 +694,26 @@ class PendingExtraction:
         file_format = resource["format"].strip().upper()
         before = self.memory["tried"].get(identifier, {})
         same = before.get("fingerprint") == fingerprint
-        # Even a successful read spends a try when its catalog fails.
+        # Even a successful read spends a try when its catalog fails. A new
+        # version gives only one more try to a file that was too slow.
         retry = same and (
-            _has_newest_try(before, file_format)
+            file_turns.has_newest_try(before, file_format)
             or (before.get("status") == "failed" and not reread)
+            or file_turns.extra_try(before, file_format)
         )
         # A terminal result sets tries to NO_MORE_TRIES even on its first
         # night. The actual count belongs to the observation, not the queue.
         attempts = attempt_count(before) if same else 0
         self.memory["tried"][identifier] = {
             "fingerprint": fingerprint,
-            "reader_version": READER_VERSION,
+            "reader_version": file_turns.READER_VERSION,
             "reread": reread,
             "status": "failed",
             "reason": "interrupted",
             "attempts": attempts + 1 if attempts is not None else None,
-            "tries": before["tries"] + 1 if retry else 1,
+            "tries": min(before["tries"] + 1, file_turns.NO_MORE_TRIES)
+            if retry
+            else 1,
             "day": self.today.isoformat(),
         }
         self.memory["catalog"] = self.manifest_sha256
@@ -917,27 +754,28 @@ class PendingExtraction:
         digest = hashlib.sha256(raw).hexdigest()
         dataset_id = dataset["dataset_id"]
         previous = self._previous(texts, dataset_id, resource["id"], digest)
-        encoding = _encoding(raw, resource["format"].strip().upper())
+        file_format = resource["format"].strip().upper()
+        encoding = _encoding(raw, file_format)
         entry["encoding"] = encoding
         entry["guessed"] = encoding == "cp950" or (
-            encoding == "utf-8"
-            and b"\0" in raw
-            and resource["format"].strip().upper() == "CSV"
+            encoding == "utf-8" and b"\0" in raw and file_format == "CSV"
         )
         status, text = _entry(
-            self.reader,
-            raw,
+            self.reader.read(raw, file_format, encoding, self.deadline),
+            self.reader.image,
             digest,
             resource,
             dataset["url"],
             manifest_sha256,
             entry,
         )
+        if entry.get("time_cut"):
+            self.counts["time_cut"] += 1
         if previous and _keep_previous(previous, text):
             self.counts["kept"] += 1
             entry["status"] = status
             entry["profile_sha256"] = previous["profile_sha256"]
-            entry["tries"] = NO_MORE_TRIES
+            entry["tries"] = file_turns.NO_MORE_TRIES
             if not text:
                 self.counts[status] += 1
             return
@@ -952,6 +790,6 @@ class PendingExtraction:
             if entry.get("may_require_ocr"):
                 self.counts["partial"] += 1
         else:
-            entry["tries"] = NO_MORE_TRIES
+            entry["tries"] = file_turns.NO_MORE_TRIES
         entry["status"] = status
         self.counts[status] += 1

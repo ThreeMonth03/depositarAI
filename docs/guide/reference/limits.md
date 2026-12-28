@@ -225,6 +225,7 @@ These limits protect the machine. A change of them needs a new release. The file
 | `TURN_TIMEOUT` | How long the website server waits for the search API | `website_backend/upstream.py` |
 | `OVERVIEW_WAITING`, `OVERVIEW_WAIT_SECONDS` | The line for the summary | `website_backend/app.py` |
 | `REQUEST_DEADLINE_S` | The reranker, with all its attempts | `reranker/contract.py` |
+| `MAX_INPUT_BYTES` | A PDF or CSV file that the [nightly refresh](../operations/nightly-refresh.md#files-of-new-datasets) reads: 64 MiB | `operations/documents/extractor.py` |
 
 The time limits lie inside each other, so that the inner program always gives up first
 and can still answer. `tests/deployment/test_request_layers.py` checks this for the

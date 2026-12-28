@@ -23,6 +23,8 @@ _Result = TypeVar("_Result")
 
 MAX_PAGE_BYTES = 8 * 1024**2
 FILE_TIMEOUT_SECONDS = 25
+# A larger file gets more time, so 5.4 Mbit/s are enough for every file.
+FILE_BYTES_IN_TIME = 16 * 1024**2
 # The delay for depositar. Other sites must allow this rate too.
 REQUEST_INTERVAL_SECONDS = 10
 USER_AGENT = "depositar-public-metadata-sync/1"
@@ -48,8 +50,12 @@ def response_body(
     deadline: float,
     kind: str | None,
     limit: int,
+    raw: bytearray,
 ):
-    """Read one bounded response before its owning context closes."""
+    """Read one bounded response before its owning context closes.
+
+    :param raw: Gets the bytes as they arrive, also if this fails later.
+    """
     if response.status != 200:
         raise MetadataSourceError(
             "unexpected CKAN HTTP status",
@@ -70,7 +76,6 @@ def response_body(
         raise MetadataSourceError(
             "CKAN page exceeds its byte limit", code="source_page_limit"
         )
-    raw = bytearray()
     while True:
         remaining_time(deadline)
         chunk = response.read1(min(65536, limit + 1 - len(raw)))
@@ -146,6 +151,7 @@ def _request_body(
     deadline: float,
     kind: str | None = "application/json",
     limit: int | None = None,
+    received: bytearray | None = None,
 ):
     connection.request(
         request.get_method(),
@@ -160,7 +166,9 @@ def _request_body(
                 code="source_http_5xx",
                 http_status=response.status,
             )
-        return response_body(response, deadline, kind, limit or MAX_PAGE_BYTES)
+        limit = MAX_PAGE_BYTES if limit is None else limit
+        raw = bytearray() if received is None else received
+        return response_body(response, deadline, kind, limit, raw)
 
 
 def read_page(
@@ -169,6 +177,7 @@ def read_page(
     *,
     kind: str | None = "application/json",
     limit: int | None = None,
+    received: bytearray | None = None,
 ):
     connection = _PageConnection(
         urllib.parse.urlsplit(request.full_url), deadline
@@ -179,7 +188,7 @@ def read_page(
         try:
             try:
                 body = _request_body(
-                    connection, request, deadline, kind, limit
+                    connection, request, deadline, kind, limit, received
                 )
             finally:
                 connection.finish()
@@ -225,19 +234,42 @@ def request_for(url: str, accept: str, body: bytes | None = None):
 
 
 def fetch_bytes(
-    url: str, deadline: float, *, limit: int, body: bytes | None = None
+    url: str,
+    deadline: float,
+    *,
+    limit: int,
+    body: bytes | None = None,
+    received: bytearray | None = None,
 ):
     """Return an answer of any type, or give up exactly at the deadline."""
     request = request_for(url, "*/*", body)
-    return bytes(read_page(request, deadline, kind=None, limit=limit))
+    return bytes(
+        read_page(request, deadline, kind=None, limit=limit, received=received)
+    )
 
 
-def fetch_file(url: str, deadline: float, *, limit: int):
-    """Return the bytes of one file from the site."""
-    deadline = min(deadline, time.monotonic() + FILE_TIMEOUT_SECONDS)
+def file_seconds(size: int):
+    """Return how long the download of a file of this size may take."""
+    return FILE_TIMEOUT_SECONDS * max(1, size / FILE_BYTES_IN_TIME)
+
+
+def fetch_file(
+    url: str,
+    deadline: float,
+    *,
+    limit: int,
+    size: int = 0,
+    received: bytearray | None = None,
+):
+    """Return the bytes of one file from the site.
+
+    :param size: The size that the site names. It only sets the time.
+    :param received: Gets the bytes as they arrive, also if this fails later.
+    """
+    deadline = min(deadline, time.monotonic() + file_seconds(size))
     # CKAN can give a Unicode path with some parts already escaped.
     target = urllib.parse.quote(url, safe=":/%:@!$&'()*+,;=")
-    return fetch_bytes(target, deadline, limit=limit)
+    return fetch_bytes(target, deadline, limit=limit, received=received)
 
 
 class Pace:
