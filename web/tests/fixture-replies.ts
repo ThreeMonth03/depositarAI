@@ -41,6 +41,15 @@ function wire(name: string, value: unknown, expectedPath?: string) {
   return json;
 }
 
+export function busy(route: Route, code = "busy", seconds = 1) {
+  return route.fulfill({
+    status: 429,
+    headers: { "Retry-After": String(seconds) },
+    contentType: "application/json",
+    body: JSON.stringify({ error: { code } }),
+  });
+}
+
 export function sendAccess(route: Route, access: unknown) {
   const json = wire("PublicAccess", access);
   if (!isPublicAccess(json)) throw new Error("Invalid access reply");

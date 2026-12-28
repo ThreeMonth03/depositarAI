@@ -8,7 +8,10 @@ import type {
 import {
   activeAlert,
   anonymousAccess,
+  catalogAccess,
+  exhaustRetries,
   expiredSession,
+  pauseClock,
   privateAccess,
 } from "./access-fixture";
 import {
@@ -19,8 +22,8 @@ import {
   submit,
   submitWithEnter,
 } from "./ask";
-import { sendAccess, serveAccess } from "./fixture-replies";
-import { observeLateReply } from "./late-reply";
+import { busy as busyReply, sendAccess, serveAccess } from "./fixture-replies";
+import { observeLateReply, reconnect } from "./late-reply";
 
 const session = {
   token: "recovery-test-session",
@@ -740,13 +743,84 @@ test("a restored page can search before the old turn finishes", async ({
   }
 });
 
+test("a lost retry clears the catalog offer during and after lookup", async ({
+  page,
+}) => {
+  await pauseClock(page);
+  await serveAccess(page, catalogAccess(true));
+  const lookup = Promise.withResolvers<void>();
+  const bodies: unknown[] = [];
+  await page.route("**/api/session", async (route) => {
+    if (route.request().method() !== "GET") return route.continue();
+    await lookup.promise;
+    return route.fulfill({ json: { status: "failed" } });
+  });
+  await page.route("**/api/turn", (route) => {
+    bodies.push(route.request().postDataJSON());
+    if (bodies.length <= 4) return busyReply(route);
+    if (bodies.length === 5) return route.abort("connectionreset");
+    return route.continue();
+  });
+  await page.goto("/");
+  await submit(page, "氣候");
+  await exhaustRetries(page);
+  const alert = page.locator(".state-notice");
+  const link = alert.locator('a[href="/catalog"]');
+  const retry = alert.getByRole("button", { name: "重試這次搜尋" });
+  await expect(link).toBeVisible();
+  await page.clock.runFor(1000);
+  await retry.click();
+  const requested = page.waitForRequest(
+    (request) =>
+      request.method() === "GET" && request.url().endsWith("/api/session"),
+  );
+  await reconnect(page, 625);
+  await requested;
+  await expect(link).toHaveCount(0);
+  lookup.resolve();
+  await expect(retry).toBeEnabled();
+  await expect(link).toHaveCount(0);
+  await retry.click();
+  await expect(page.locator(".results")).toHaveCount(1);
+  expect(bodies).toHaveLength(6);
+  for (const body of bodies) expect(body).toEqual(bodies[0]);
+});
+
+test("reload hides the busy offer while access is pending", async ({
+  page,
+}) => {
+  await pauseClock(page);
+  await serveAccess(page, catalogAccess(true));
+  await page.route("**/api/turn", (route) => busyReply(route));
+  await page.goto("/");
+  await submit(page, "氣候");
+  await exhaustRetries(page);
+  const link = page.locator('.state-notice a[href="/catalog"]');
+  await expect(link).toBeVisible();
+  const access = Promise.withResolvers<void>();
+  await page.route("**/api/access", async (route) => {
+    await access.promise;
+    return sendAccess(route, catalogAccess(false));
+  });
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await expect(page.locator(".access-status")).toBeVisible();
+  await expect(link).toHaveCount(0);
+  access.resolve();
+  await composerReady(page);
+  await expect(link).toHaveCount(0);
+});
+
 test("a 204 without proof offers another read, never another POST", async ({
   page,
 }) => {
+  await pauseClock(page);
+  await serveAccess(page, catalogAccess(true));
+  const release = Promise.withResolvers<void>();
   const calls: string[] = [];
-  await page.route("**/api/session", (route) => {
+  await page.route("**/api/session", async (route) => {
     if (route.request().method() !== "GET") return route.continue();
     calls.push("GET");
+    if (calls.length === 3) await release.promise;
     return route.fulfill({ status: 204 });
   });
   await page.route("**/api/turn", (route) => {
@@ -757,12 +831,20 @@ test("a 204 without proof offers another read, never another POST", async ({
   await page.goto("/");
   const box = page.getByRole("textbox", { name: "搜尋或追問" });
   await submitWithEnter(page, "氣候資料");
+  await reconnect(page, 625);
   await expect(activeAlert(page)).toContainText(
     "無法確認網站是否已回覆這個問題",
   );
   const check = page.getByRole("button", { name: "查看搜尋結果" });
   await check.click();
+  await expect(activeAlert(page)).toHaveText("正在確認這次搜尋，請稍候。");
+  const link = page.locator('.state-notice a[href="/catalog"]');
+  await expect(link).toHaveCount(0);
+  release.resolve();
   await expect(check).toBeEnabled();
+  await expect(activeAlert(page)).toContainText(
+    "無法確認網站是否已回覆這個問題",
+  );
   await expect(box).toHaveValue("氣候資料");
   expect(calls).toEqual(["POST", "GET", "GET"]);
 });
