@@ -4,8 +4,8 @@ from collections.abc import Mapping
 from typing import Any
 
 from depositarai.api.retrieval.retrieval_backend import RetrievalBackend
+from depositarai.api.shared.model_replies import record_model_call
 from depositarai.api.shared.model_transport import ModelTransport
-from depositarai.api.shared.stages import record_model_call
 from depositarai.ollama import AnswerModelClient
 
 from . import catalog_answers, file_quotes, second_opinion, translation

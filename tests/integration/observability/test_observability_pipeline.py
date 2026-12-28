@@ -445,8 +445,8 @@ class ProductDashboardTests(unittest.TestCase):
             (10, 0, [("{" + f'retry="{PlannerRetry.UNREADABLE}"' + "}", 1)]),
             (11, 0, [('{outcome="shown"}', 1)]),
             (
-                13,
-                2,
+                14,
+                0,
                 [
                     ('{stage="conversation_plan",outcome="cut_at_limit"}', 1),
                     ('{stage="conversation_plan",outcome="used"}', 1),

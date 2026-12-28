@@ -10,7 +10,6 @@ from dataclasses import dataclass
 from heapq import heappop, heappush
 from socket import SHUT_RDWR, SHUT_WR, socket
 from threading import Condition, Lock
-from typing import Literal
 
 from depositarai.http_server.request_audit import log_diagnostic
 from depositarai.serialization import strict_json
@@ -29,6 +28,7 @@ from .backend_contract import (
 )
 from .model_calls import ModelCalls, current_calls, planning
 from .model_service import server
+from .stages import ReplyOutcome
 
 LOGGER = logging.getLogger(__name__)
 # The caller still returns on its original deadline. This extra bounded read
@@ -42,16 +42,6 @@ MAX_FIXED_OUTPUT_TOKENS = 2048
 CHAT_ROLES = {"scope", "answer", "summary"}
 READINESS_WAIT_SECONDS = 4
 MAX_WAITERS = 8
-ReplyOutcome = Literal[
-    "used",
-    "complete_at_limit",
-    "cut_at_limit",
-    "thinking_only",
-    "empty",
-    "wrapped",
-    "invalid_json",
-    "outside_schema",
-]
 model_network: ContextVar[str | None] = ContextVar(
     "model_network", default=None
 )

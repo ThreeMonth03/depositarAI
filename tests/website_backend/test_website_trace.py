@@ -50,12 +50,12 @@ from depositarai.api.shared.admission import (
     RERANK_REPLAY_FIELD,
 )
 from depositarai.api.shared.config import Settings
+from depositarai.api.shared.model_replies import measure_model_call
 from depositarai.api.shared.stages import (
     MAX_STAGE_BYTES,
     STAGE_METRICS_HEADER,
     STAGE_TRACE_HEADER,
     capture_stages,
-    measure_model_call,
 )
 from depositarai.eligibility import EligibilityError
 from depositarai.extension import Table
