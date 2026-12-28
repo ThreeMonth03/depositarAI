@@ -126,6 +126,21 @@ class ReviewTests(unittest.TestCase):
                 result = refresh_policy.next_step({"reason": reason})
                 self.assertTrue(result.get("next_step"))
 
+    def test_whoever_accepts_a_change_sees_the_lost_entries_first(self):
+        loss = {"count": 10, "shared": 1000, "examples": ["a", "b", "c"]}
+        result = {
+            "status": "paused",
+            "reason": "refresh_changed_limit",
+            "lost_entries": {"time": loss},
+        }
+        step = refresh_policy.next_step(result)["next_step"]
+        self.assertLess(
+            step.index("time 10/1000 (a, b, c)"), step.index("k3s-difference")
+        )
+        # Another failure needs its own repair, not a look at the source.
+        result = {**result, "status": "failed", "reason": "blocked"}
+        self.assertNotIn("time", refresh_policy.next_step(result)["next_step"])
+
     def test_file_reasons_have_the_same_advice_in_both_forms(self):
         for reason in refresh_policy.FILE_REASONS:
             direct = refresh_policy.next_step({"reason": reason})

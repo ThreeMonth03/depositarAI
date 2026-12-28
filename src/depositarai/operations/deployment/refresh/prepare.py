@@ -172,6 +172,7 @@ def prepare_catalog(
             ),
         )
     progress.files = report["resource_profiles"].get("files")
+    progress.lost_entries = report["diff"].get("lost_entries")
     checks = report["source_count_checks"]
     [*_, last] = checks
     progress.oversized_record_ids = last.get("oversized_record_ids")

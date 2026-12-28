@@ -3,16 +3,135 @@ services."""
 
 from __future__ import annotations
 
+from dataclasses import replace
+from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
+from depositarai.catalog.bundle import CatalogBundle
 from depositarai.operations import refresh_policy
-from depositarai.operations.metadata_sync import (
-    comparison,
-)
+from depositarai.operations.metadata_sync import comparison
 from tests.metadata_sync.sync_fixture import SyncFixture, dataset
 
 
 class ComparisonTests(SyncFixture):
+    def test_other_entries_and_file_advice(self):
+        self.rows = [
+            dataset(
+                n,
+                title="臺北市北投區的溫泉",
+                notes="這份資料記錄河川的水溫。",
+                organization={"title": "Rain Lab"},
+                data_type=["structured"],
+                language=["zho"],
+                license_id="cc-by",
+                license_title="CC-BY 4.0",
+                resources=[{"name": "data.csv", "format": "CSV"}],
+                x_min=2,
+                y_min=48,
+                x_max=3,
+                y_max=49,
+            )
+            for n in range(1, 11)
+        ]
+        baseline = self.baseline(self.sync())
+        for row in self.rows:
+            row.update(
+                organization={},
+                data_type=[],
+                language=[],
+                license_id="",
+                license_title="",
+                resources=[],
+                x_min=None,
+                y_min=None,
+                x_max=None,
+                y_max=None,
+            )
+        losses = self.sync(baseline=baseline)["diff"]["lost_entries"]
+        self.assertEqual(
+            set(losses),
+            {
+                "publisher",
+                "data_type",
+                "language",
+                "licence",
+                "formats",
+                "place",
+            },
+        )
+        files = {"stopped_by": "reader_failed"}
+        advice = refresh_policy.next_step(
+            {"files": files, "lost_entries": losses}
+        )
+        self.assertEqual("files_reader_failed", advice["reason"])
+        self.assertIn("couldn't read the files", advice["next_step"])
+        self.assertIn("language 10/10", advice["next_step"])
+
+    def test_losses_use_only_shared_ids_and_both_limits(self):
+        self.rows = [
+            dataset(n, title="Rain 2020", start_time="2020", notes="Details")
+            for n in range(1, 1002)
+        ]
+        baseline = self.baseline(self.sync())
+        for row in self.rows[:10]:
+            row.pop("start_time")
+        for row in self.rows[:9]:
+            row["notes"] = ""
+        self.rows[-1] = dataset(1002, notes="")
+        diff = self.sync(baseline=baseline)["diff"]
+        self.assertEqual(
+            {
+                "time": {
+                    "count": 10,
+                    "shared": 1000,
+                    "examples": [row["id"] for row in self.rows[:3]],
+                }
+            },
+            diff["lost_entries"],
+        )
+        self.rows.insert(-1, dataset(1001, start_time="2020"))
+        diff = self.sync(baseline=baseline)["diff"]
+        self.assertNotIn("lost_entries", diff)
+
+    def test_the_warning_never_stops_the_comparison(self):
+        self.rows = [dataset(n, start_time="2020") for n in range(1, 11)]
+        old = self.sync()
+        for row in self.rows:
+            row.pop("start_time")
+        new = self.sync()
+        before, after = (
+            CatalogBundle.load(
+                Path(report["bundle_path"]),
+                expected_manifest_sha256=report["manifest_sha256"],
+                retain_display=True,
+            )
+            for report in (old, new)
+        )
+        self.assertEqual(
+            {"time"}, set(comparison.compare(before, after)["lost_entries"])
+        )
+        # Another recipe reads the same record differently, and not every
+        # caller loads the texts of the cards.
+        for other in (
+            replace(before, recipe_version=before.recipe_version - 1),
+            replace(before, display={}),
+        ):
+            diff = comparison.compare(other, after)
+            self.assertNotIn("lost_entries", diff)
+            self.assertEqual(10, len(diff["changed"]))
+        with (
+            mock.patch.object(
+                comparison, "description_items", side_effect=KeyError("secret")
+            ),
+            self.assertLogs(level="WARNING") as logs,
+        ):
+            diff = comparison.compare(before, after)
+        self.assertNotIn("lost_entries", diff)
+        self.assertEqual(10, len(diff["changed"]))
+        self.assertIn("KeyError", logs.output[0])
+        self.assertNotIn("secret", logs.output[0])
+
     def test_new_and_changed_datasets_are_classified_by_id(self):
         first = self.sync()
         # A rename keeps the UUID, so it is a change, not a removal plus an
@@ -145,6 +264,7 @@ class ComparisonTests(SyncFixture):
             return SimpleNamespace(
                 documents=documents,
                 presentation={},
+                display={},
                 condition_metadata={
                     str(n): {"licence": ("open",) if n < count else ()}
                     for n in range(201)

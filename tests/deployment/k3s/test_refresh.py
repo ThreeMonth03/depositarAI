@@ -4361,6 +4361,58 @@ class LargeRecord(bytes):
         return 20 * 1024**2
 
 
+class FieldLossTests(RefreshFixture):
+    document_count = 12
+
+    def prepare_rows(self):
+        super().prepare_rows()
+        for row in self.rows:
+            row.update(
+                start_time="2024-01-01",
+                license_id="cc-by",
+                license_title="CC-BY 4.0",
+                tags=[{"name": "rain"}],
+                organization={"title": "雨量站 Rain Lab"},
+                process_step="Read twice",
+            )
+
+    def test_losses_warn_but_the_catalog_goes_live(self):
+        for row in self.rows[:10]:
+            row.update(
+                start_time="2024/01/01",
+                notes="",
+                subjects=row.pop("tags"),
+                organization={"title": "Rain Lab"},
+                process_step="",
+            )
+        self.set_window()
+        code, result = self.run_cli("--record-scheduled-result")
+        self.assertEqual((0, "refreshed"), (code, result["status"]))
+        self.assertEqual(
+            result["bundle_id"], self.state()["active"]["bundle_id"]
+        )
+        examples = [row["id"] for row in self.rows[:3]]
+        expected = {
+            name: {"count": 10, "shared": 12, "examples": examples}
+            for name in ("time", "notes", "tags", "process")
+        }
+        saved = json.loads((self.root / "last-run.json").read_bytes())
+        for outcome in (result, saved, refresh_status.last_refresh()):
+            self.assertEqual(expected, outcome["lost_entries"])
+        self.assertEqual(result["next_step"], saved["next_step"])
+        self.assertIn("10/12", saved["next_step"])
+        self.assertEqual("ok", refresh_status.check())
+
+    def test_ordinary_night_has_no_warning(self):
+        for row in self.rows:
+            row.update(title="New title", license_title="CC-BY 3.0")
+        self.set_window()
+        code, result = self.run_cli("--record-scheduled-result")
+        self.assertEqual((0, "refreshed"), (code, result["status"]))
+        self.assertNotIn("lost_entries", result)
+        self.assertNotIn("next_step", result)
+
+
 class VectorReuseLimitTests(RefreshFixture):
     document_count = 20
 

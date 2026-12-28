@@ -88,7 +88,9 @@ class Baseline:
 
     def __post_init__(self):
         catalog = CatalogBundle.load(
-            real_path(self.path), expected_manifest_sha256=self.manifest_sha256
+            real_path(self.path),
+            expected_manifest_sha256=self.manifest_sha256,
+            retain_display=True,
         )
         object.__setattr__(self, "catalog", catalog)
 

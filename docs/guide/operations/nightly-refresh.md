@@ -35,7 +35,7 @@ Use the following tables for the details of a particular night.
 
 | `status` | What it means | What to do |
 | --- | --- | --- |
-| `refreshed`, `unchanged` | It worked. With `unchanged`, there was nothing new for the search. | Nothing, unless `reason` starts with `files_`. Then it couldn't read [the files of new datasets](#files-of-new-datasets). |
+| `refreshed`, `unchanged` | It worked. With `unchanged`, there was nothing new for the search. | Nothing, unless there is a `next_step`. It names trouble with [the files of new datasets](#files-of-new-datasets) or [entries that many datasets lost](#entries-that-many-datasets-lost). |
 | `skipped` | With `already_started`, it had started that day and was cut off early. It starts only once a day. The next table has the other reasons. | [See whether a slot is `pending`](recovery.md#finish-an-interrupted-refresh). If not, there is nothing to do, as long as `last_success_at` is less than 50 hours old. |
 | `deferred` | There wasn't enough time or room for the new slot. | Nothing, if `last_success_at` is less than 50 hours old. Otherwise read `reason` in the log: `prepare_deadline` and `promotion_window_missed` are about time, and `scheduler_capacity` is about CPU, memory or GPUs. If a new site has no room in its second night, start `install` again. It stops the first search API, which nothing uses any more. |
 | `paused` | The refresh waits for you. | Look up `reason` [below](#it-has-paused). |
@@ -67,6 +67,22 @@ in the order of the night:
 | `prepare_candidate`, `retire_previous`, `stage_candidate` | It wrote the new catalog, deleted the slot before last, and built the new index. | The Pods `opensearch-search` and `filtered-embedding`, and the room on the disk |
 | `deploy_candidate`, `candidate_readiness` | It started the new search API. | `kubectl describe pod` of the newest `conversation-api` |
 | `wait_for_promotion` to `commit`, `recover` | It moved the searches, or went back. | Whether there is [a `pending` slot](recovery.md#finish-an-interrupted-refresh) |
+
+### Entries that many datasets lost
+
+When a source starts to write its dates or licences in another way, nothing fails. The datasets
+only lose their period or licence in the search. So the refresh counts how many datasets no longer
+state an entry that they stated the night before. From 10 datasets and 1 % on, it warns you. The
+warning alone doesn't stop the refresh, and the next night no longer shows it.
+
+`time 40/3699` in `next_step` means that 40 of 3,699 datasets no longer state a period. Open the
+three named datasets at the source:
+
+- The publishers have removed the period: there is nothing to do.
+- The period is still there in another form: this version can't read that form. Please [open an
+  Issue](https://github.com/ThreeMonth03/depositarAI/issues) with the old and the new form.
+
+The names are the fields of [the report on descriptions](#see-how-complete-the-descriptions-are).
 
 ### It has paused
 
@@ -384,8 +400,8 @@ the example settings say. The refresh runs as your account, and its root is the 
 
 ### The folder for the result
 
-Everybody may read this folder, because it holds only the status of the last run, its times, and why
-it stopped. It must belong to the
+Everybody may read this folder. It holds the last result, including counts and public dataset IDs
+for lost entries. It must belong to the
 account that runs the refresh. If this is yours:
 
 ```sh

@@ -259,6 +259,29 @@ def report(capsys, *args: str, code: int = 0):
     return json.loads(out)
 
 
+def test_site_shows_losses_without_copying_private_text(site, capsys):
+    examples = [f"00000000-0000-4000-8000-{n:012d}" for n in range(3)]
+    loss = {"count": 10, "shared": 1000, "examples": examples}
+    status.record(
+        {
+            "status": "refreshed",
+            "lost_entries": {
+                "notes": {**loss, "detail": SECRET},
+                SECRET: loss,
+                "tags": {**loss, "examples": [SECRET, *examples[1:]]},
+            },
+        }
+    )
+    assert SECRET not in status.STATUS_FILE.read_text()
+    last = report(capsys)["last_refresh"]
+    assert last["lost_entries"] == {"notes": loss}
+    assert cli.main(["site"]) == 0
+    output = capsys.readouterr().out
+    assert "notes" in output and "10/1000" in output
+    assert all(key in output for key in examples)
+    assert SECRET not in output
+
+
 def test_site_reports_waiting_without_printing_ids(site, capsys, monkeypatch):
     key = "00000000-0000-4000-8000-000000000001"
     entries = {
