@@ -151,6 +151,15 @@ def rejected(state: Mapping[str, Any], digest: str):
     )
 
 
+def serves_restored(state: Mapping[str, Any]):
+    """Say if the site still serves the catalog that an operator restored.
+
+    Older journals don't name its slot. Then it is the active one.
+    """
+    slot = state["active"]["slot"]
+    return "rejected" in state and state.get("restored_slot", slot) == slot
+
+
 def rollback_catalog(state: Mapping[str, Any]) -> Mapping[str, Any] | None:
     """A release can change again, but a rejected copy stays rejected."""
     previous = state.get("previous")

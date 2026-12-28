@@ -23,6 +23,7 @@ from .record import (
     name,
     rejected,
     rollback_catalog,
+    serves_restored,
     valid_slot,
 )
 from .recovery import (
@@ -77,9 +78,8 @@ def use_previous(
     cluster.verify_route(state["active"], state["service_uid"])
     active, previous = state["active"], state.get("previous")
     if (
-        "rejected" in state
+        serves_restored(state)
         and not rejected(state, active["bundle_id"])
-        and state.get("restored_slot", active["slot"]) == active["slot"]
         and previous
         and previous["bundle_id"] == state["rejected"]
     ):
