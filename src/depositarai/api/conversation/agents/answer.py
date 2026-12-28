@@ -4,7 +4,9 @@ import asyncio
 import json
 import logging
 import time
+from collections import Counter
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from typing import Any, Literal
 
 from depositarai.api.conversation.context import PLAIN_RESERVE_S, TurnContext
@@ -22,7 +24,8 @@ from depositarai.serialization import compact_json
 
 from .ask import CHOOSE, STEP, choice_request, step_request, visitor_time
 from .load import Extensions, LoadedAgent, LoadedTool
-from .use_tool import use_tool
+from .remote_tool import RemoteTool
+from .use_tool import outcome, use_tool
 
 LOGGER = logging.getLogger(__name__)
 CHOOSE_S = 10
@@ -37,6 +40,7 @@ SEARCH_S = 30 + PLAIN_RESERVE_S
 # All results of a message together, so that they fit into the context.
 MAX_RESULTS_CHARS = 8000
 MIN_RESULT_CHARS = 500
+MAX_FAILURES = 2
 MAX_DISPLAYS = 4
 # What each judge may say about a message for an agent.
 _HARMLESS = {
@@ -124,12 +128,22 @@ async def _run_agent(
     agent = extensions.agents[name]
     steps, displays = [], []
     space = MAX_RESULTS_CHARS
-    tools = {name: extensions.tools[name] for name in agent.settings.tools}
     remaining = agent.settings.steps
     seen = set()
+    failures: Counter[str] = Counter()
+    allowed = {key: extensions.tools[key] for key in agent.settings.tools}
     while True:
+        tools = {
+            key: tool
+            for key, tool in allowed.items()
+            if failures[key] < MAX_FAILURES
+        }
         done = [_for_model(step) for step in steps]
         request = step_request(turn.request, agent, tools, done, remaining)
+        for key in failures:
+            if key in tools:
+                continue
+            request["prompt"] += f"{key} is unavailable for this turn.\n"
         reply = await turn.call(STEP, request, STEP_S)
         if type(reply) is dict and reply.keys() == {"answer"}:
             language = request["payload"]["language"]
@@ -142,16 +156,16 @@ async def _run_agent(
                 title=agent.settings.title,
                 displays=displays[-MAX_DISPLAYS:],
             )
-        batch = _batch(reply, tools, remaining, seen)
+        batch = _batch(reply, allowed, tools, remaining, seen)
         # Leave room for later calls even if this batch fills its share.
         reserved = MIN_RESULT_CHARS * (remaining - len(batch))
         results, space = await _run_batch(
-            turn, extensions, batch, space, reserved
+            turn, extensions, batch, space, reserved, failures
         )
         steps.extend(step for step, _ in results)
         displays.extend(shown for _, shown in results if shown)
         # A reply with only repeats makes no progress. Ask for the answer.
-        remaining = remaining - len(batch) if batch else 0
+        remaining = remaining - len(results) if results else 0
 
 
 async def _run_batch(
@@ -160,27 +174,46 @@ async def _run_batch(
     batch: list[dict[str, Any]],
     space: int,
     reserved: int,
+    failures: Counter[str],
 ):
     """Share the available space again after each tool returns."""
     results = []
     for index, use in enumerate(batch):
+        name = use["tool"]
+        unavailable = f"{name} is unavailable for this turn."
+        if failures[name] >= MAX_FAILURES:
+            skipped = Step(
+                tool=name,
+                input=use["input"],
+                failure="withdrawn",
+                error=unavailable,
+            )
+            results.append((skipped, None))
+            continue
         size = (space - reserved) // (len(batch) - index)
         step, shown = await use_tool(
             turn, extensions, use["tool"], use["input"], size
         )
         if not step.error:
             space -= len(json.dumps(step.result, ensure_ascii=False))
+        elif step.failure != "no_result":
+            failures[name] += 1
+            if failures[name] == MAX_FAILURES:
+                step = replace(
+                    step,
+                    error=f"{step.error}\n{unavailable}",
+                )
         results.append((step, shown))
     return results, space
 
 
 def _for_model(step: Step):
-    outcome = {"error": step.error} if step.error else {"result": step.result}
-    return {"tool": step.tool, "input": step.input, **outcome}
+    return {"tool": step.tool, "input": step.input, **outcome(step)}
 
 
 def _batch(
     reply: object,
+    allowed: Mapping[str, LoadedTool],
     tools: Mapping[str, LoadedTool],
     remaining: int,
     seen: set[bytes],
@@ -196,15 +229,30 @@ def _batch(
         raise NoAnswerError(f"only {remaining} uses left for this message")
     batch = []
     for use in uses:
-        _check_use(use, tools)
+        _check_use(use, allowed)
+        if use["tool"] not in tools:
+            continue
         try:
-            key = compact_json(use)
+            key = _call_key(use, tools[use["tool"]])
         except (TypeError, ValueError, RecursionError):
             raise NoAnswerError("the input must be JSON data") from None
         if key not in seen:
             seen.add(key)
             batch.append(use)
     return batch
+
+
+def _call_key(use: dict[str, Any], tool: LoadedTool):
+    """Reserve the call before dispatch, even if the reply never arrives."""
+    code = tool.code
+    if isinstance(code, RemoteTool) and (
+        call := code.call_identity(use["input"])
+    ):
+        try:
+            return compact_json(call)
+        except ValueError:
+            pass
+    return compact_json(use)
 
 
 def _check_use(use: object, tools: Mapping[str, LoadedTool]):

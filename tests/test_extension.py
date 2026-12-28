@@ -22,7 +22,9 @@ PUBLIC = {
     "Service": ("(*, address: str, key: str = '') -> None", {}),
     "Step": (
         "(*, tool: str, input: dict[str, Any], result: Any = None, "
-        "error: str = '') -> None",
+        "error: str = '', failure: Literal['', 'timeout', 'refused', "
+        "'wrong_input', 'unreachable', 'failed', 'no_result', "
+        "'withdrawn'] = '') -> None",
         {},
     ),
     "Table": (

@@ -2131,20 +2131,22 @@ class GenerateTests(unittest.TestCase):
         self.assertEqual(1, len(planner.calls))
 
     def test_worker_checks_the_selected_sources_before_replying(self):
+        check = overview.checked_sentences
+
         def withdraw(*args, **options):
+            result = check(*args, **options)
             self.listing.write_bytes(
                 eligibility.encode(
                     1, {IDS[1]: {"evidence": "manual", "observed_at": AT}}
                 )
             )
-            return FakePlanner(draft(2, "收錄水溫")).generate(*args, **options)
+            return result
 
-        with capture_stages(True) as trace:
-            reply = overview.generate(
-                self.payload(),
-                SimpleNamespace(generate=withdraw),
-                self.settings,
-            )
+        with (
+            capture_stages(True) as trace,
+            patch.object(overview, "checked_sentences", withdraw),
+        ):
+            reply = self.generate(draft(2, "收錄水溫"))
         self.assertEqual("unavailable", reply["status"])
         self.assertEqual([], reply["sentences"])
         self.assertEqual({"kept": 1}, reply["sentence_counts"])

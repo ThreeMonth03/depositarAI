@@ -322,6 +322,37 @@ def test_a_tool_that_fails_says_why(run, name, given, words):
     assert (code, words in shown) == (1, True), shown
 
 
+def test_the_operator_sees_the_failure_and_withdrawal(
+    folder, run, monkeypatch
+):
+    async def dispatch(self, operation, payload, timeout):
+        return self.dispatch(operation, payload)
+
+    async def inline(self, function, *args, seconds):
+        return function(*args)
+
+    monkeypatch.setattr(cli.Models, "call", dispatch)
+    monkeypatch.setattr(
+        "depositarai.api.conversation.agents.foreign_code.ForeignCode.run",
+        inline,
+    )
+    code, shown = run("tool", "measure", "{}")
+    assert code == 1
+    assert '"failure": "wrong_input"' in shown
+    replies = """\
+- uses:
+  - {tool: measure, input: {}}
+  - {tool: measure, input: {other: 1}}
+  - {tool: measure, input: {word: pond}}
+- {answer: I cannot count to 4.}
+"""
+    code, shown = play(folder, run, replies)
+    assert code == 0
+    assert shown.count('"failure": "wrong_input"') == 2
+    assert "measure is unavailable for this turn." in shown
+    assert '"failure": "withdrawn"' in shown
+
+
 def test_a_search_finds_invented_datasets(run):
     for query, title in (
         ("rainfall in schools", "Rainfall at school weather stations"),

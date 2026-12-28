@@ -154,6 +154,18 @@ class Tool:
         raise NotImplementedError
 
 
+Failure = Literal[
+    "",
+    "timeout",
+    "refused",
+    "wrong_input",
+    "unreachable",
+    "failed",
+    "no_result",
+    "withdrawn",
+]
+
+
 @dataclass(frozen=True, kw_only=True)
 class Step:
     """One use of a tool, as the model read it.
@@ -167,6 +179,7 @@ class Step:
     result: Any = None
     # Says why there is no result.
     error: str = ""
+    failure: Failure = ""
 
 
 @dataclass(frozen=True, kw_only=True)

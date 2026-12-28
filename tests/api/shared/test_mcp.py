@@ -80,6 +80,22 @@ def exchange(monkeypatch):
     return play_replies
 
 
+@pytest.mark.parametrize(
+    ("code", "status", "kind"),
+    [
+        (-32602, 200, "wrong_input"),
+        (-32601, 404, "refused"),
+        (-32603, 200, "failed"),
+        (-32603, 500, "failed"),
+    ],
+)
+def test_error_kind_follows_the_rpc_code(exchange, code, status, kind):
+    address, _ = exchange(error(code, status))
+    with pytest.raises(mcp.McpError) as caught:
+        ask(address)
+    assert caught.value.failure == kind
+
+
 @pytest.mark.parametrize("wrong", [0, 2, True, 1.0, "1", None])
 @pytest.mark.parametrize("old", [False, True])
 def test_a_result_must_answer_this_call(exchange, old, wrong):

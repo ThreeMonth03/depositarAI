@@ -36,7 +36,7 @@ from depositarai.api.conversation.agents.answer import (
 )
 from depositarai.api.conversation.agents.classes import operator_diagnostics
 from depositarai.api.conversation.agents.load import Extensions, load
-from depositarai.api.conversation.agents.use_tool import use_tool
+from depositarai.api.conversation.agents.use_tool import outcome, use_tool
 from depositarai.api.conversation.agents.yaml_settings import Loader, read_yaml
 from depositarai.api.conversation.context import TurnContext
 from depositarai.api.conversation.engine import ConversationEngine
@@ -185,7 +185,7 @@ def try_tool(extensions: Extensions, name: str, text: str):
     step, display = asyncio.run(
         use_tool(_turn(name), extensions, name, given, MAX_RESULTS_CHARS)
     )
-    print_json("The model reads", step.error or step.result)
+    print_json("The model reads", outcome(step) if step.error else step.result)
     if step.error:
         return 1
     if display is None:
