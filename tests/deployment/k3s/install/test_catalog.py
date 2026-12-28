@@ -46,6 +46,7 @@ from depositarai.operations.metadata_sync import (
 )
 from depositarai.operations.metadata_sync.errors import MetadataSourceError
 from depositarai.operations.shared import source_identity
+from depositarai.operations.shared.digests import canonical_json_sha256
 from depositarai.site import SITE
 from depositarai.transport.http import HTTPResponse, UrllibTransport
 from tests.catalog.test_access import AccessClient
@@ -357,6 +358,10 @@ def test_the_first_build_ends_with_a_read_only_user(folder, record, server):
     assert server.users.password == password(work)
     binding = json.loads((work / access.BINDING_NAME).read_text())
     assert binding["index"] == server.index.index
+    service = json.loads((work / catalog.SERVICE).read_text())
+    assert done["runtime_sha256"] == canonical_json_sha256(service)
+    # A second invocation must accept the original receipt as it stands.
+    assert build(folder, record)[1] == done
 
 
 def test_a_second_build_changes_nothing(folder, record, server):

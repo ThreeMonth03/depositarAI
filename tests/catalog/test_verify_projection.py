@@ -635,6 +635,19 @@ class CatalogVectorVerificationTests(unittest.TestCase):
         self.assertEqual(0, report["pending_count"])
         self.assertEqual(768, report["vector_dimension"])
         self.assertEqual(101, report["vector_chunk_count"])
+        # A reader of a completed build must recognize the earlier receipts.
+        self.assertEqual(
+            report["vectors_sha256"],
+            "03375043e9a1eb75547066ff258f2dfa4f8a641d5ee1c193eb4f8c140e7c58c2",
+        )
+        self.assertEqual(
+            report["inventory_sha256"],
+            "472ed6b746f4f6811a7ded2eed5321859f7b391db9078d376bcdb7b2641c8580",
+        )
+        self.assertEqual(
+            report["after_state_sha256"],
+            "1c4b6ddc9bfb2fd634f002a29f06fe463bcb644936f1d8e156d33b8f40b07e92",
+        )
         for name in (
             "inventory_verified",
             "acl_verified",
