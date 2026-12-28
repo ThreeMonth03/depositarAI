@@ -200,6 +200,14 @@ class Turn:
 class Agent:
     """Checks the reply of the model. The settings file has all the rest."""
 
+    def after_tools(self, turn: Turn) -> str | None:
+        """Offer an answer after a successful batch, or None to ask again.
+
+        The reply is empty. The steps include earlier batches. Your answer
+        method checks the text just as it checks a reply of the model.
+        """
+        return None
+
     def answer(self, turn: Turn) -> str:
         """Return the words that the page shows.
 

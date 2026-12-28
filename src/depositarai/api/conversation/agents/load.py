@@ -143,6 +143,9 @@ def load(
             handler = create(agent.path, Agent) if agent.path else Agent()
             if agent.path:
                 check_call(agent.path, handler.answer, "answer", "turn")
+                check_call(
+                    agent.path, handler.after_tools, "after_tools", "turn"
+                )
             agents[name] = LoadedAgent(agent, handler)
             _check_offer(
                 [tools[tool] for tool in agent.tools if tool in tools]

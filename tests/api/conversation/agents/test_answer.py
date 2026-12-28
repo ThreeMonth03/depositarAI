@@ -129,6 +129,13 @@ class Strict(Agent):
         )
 
 
+class Direct(Strict):
+    def after_tools(self, turn):
+        if turn.steps[-1].result.get("text") == "wait":
+            return None
+        return "\x00ready"
+
+
 class Follows(Agent):
     def answer(self, turn):
         return turn.previous
@@ -209,6 +216,29 @@ def use(*words):
 
 
 DONE = {"answer": "Here you are."}
+
+
+def test_a_finished_tool_still_goes_through_answer():
+    site = Site(use("hello"), **{"class": f"{HERE}.Direct"})
+    reply = site.ask("How tall?")
+    assert reply.message == "How tall? en ready echo hello"
+    assert reply.answer.displays == [Text(text="hello")]
+    assert len(site.asked) == 1
+
+
+@pytest.mark.parametrize(
+    "batch", [use("wait"), use("empty", "hello"), use("hello", "hello")]
+)
+def test_a_declined_or_failed_batch_asks_again(batch):
+    site = Site(batch, DONE, **{"class": f"{HERE}.Direct"})
+    site.ask()
+    assert len(site.asked) == 2
+
+
+def test_the_check_can_refuse_a_direct_answer():
+    site = Site(use("a", "b"), **{"class": f"{HERE}.Direct"})
+    assert site.ask().search
+    assert len(site.asked) == 1
 
 
 def test_configured_title_is_kept_as_validated():

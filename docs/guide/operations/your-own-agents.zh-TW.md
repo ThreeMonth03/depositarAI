@@ -45,7 +45,7 @@ agents:
 | `prompt` | 告訴代理的模型該做什麼。網站會補充工具的用法，並要求模型以網頁的語言回答。請求沒有註明網頁的語言時，則使用訊息的語言。 |
 | 代理的 `tools` | 可以使用的工具名稱，沒有則寫 `[]`。`catalog_search` 會搜尋你的資料集目錄，不必另外列在上方的 `tools`。 |
 | `steps` | 代理處理一則訊息時最多可以使用幾次工具：1 到 8 次，省略時為 4 次 |
-| 代理的 `class` | `Agent` 的子類別，用來檢查模型的每則回答，或直接由程式寫出回答 |
+| 代理的 `class` | `Agent` 的子類別，用來檢查每則回答。這一批工具都成功執行後，你可以用 `after_tools` 直接給出回答，或回傳 `None` 讓代理再問模型。 |
 
 **採用 `model` 時，建議一開始最多設定三個代理。** 代理愈多，模型愈常選錯。以下是我們在 2026 年 12 月以自己的回答模型 gpt-oss 20B 測得的結果：
 
@@ -118,6 +118,20 @@ agents() { python3 ~/depositarAI/scripts/depositarai.py agents "$@"; }
 採用 `chooser: model` 之前，以及每次增加代理之前，請為每一類準備至少 20 則訊息並統計結果。代理誤收搜尋，比漏掉一則訊息的影響更大。
 
 `agents ask` 也可以不使用模型：`--agent units --replies replies.yaml` 會依序採用檔案中的回覆。試用時，`catalog_search` 只會找到四個虛構的資料集。
+
+你可以在程式碼庫中用 pytest 試試看。測試會實際執行工具。
+
+    from pathlib import Path
+    from tests.support.site_flow import route, site_engine
+
+    def test_units():
+        site = site_engine(Path("agents"))
+        site.backend.agent_choice = {"agent": "units"}
+        args = {"length": 3, "unit": "foot"}
+        use = {"uses": [{"tool": "convert", "input": args}]}
+        result = route(site, "3 feet in metres?", use, {"answer": "0.914 m"})
+        result.check(("read", "read"), ("agents", "answered"),
+                     forbidden=["plan"], calls=[("convert", args)])
 
 `agents ask` 和 `agents choose` 從環境變數取得模型的位址，內容與網站設定中 `models` 之下的相同：
 

@@ -12,7 +12,13 @@ from depositarai import extension
 # Review changes here as an author of a subclass and as a caller. Keep
 # reading the old form and document the change in the release notes.
 PUBLIC = {
-    "Agent": ("()", {"answer": "(self, turn: Turn) -> str"}),
+    "Agent": (
+        "()",
+        {
+            "answer": "(self, turn: Turn) -> str",
+            "after_tools": "(self, turn: Turn) -> str | None",
+        },
+    ),
     "Form": ("() -> None", {}),
     "Item": ("(*, text: str, note: str = '', url: str = '') -> None", {}),
     "List": (

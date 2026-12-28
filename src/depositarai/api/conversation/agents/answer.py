@@ -132,7 +132,8 @@ async def _run_agent(
     seen = set()
     failures: Counter[str] = Counter()
     allowed = {key: extensions.tools[key] for key in agent.settings.tools}
-    while True:
+    text = None
+    while text is None:
         tools = {
             key: tool
             for key, tool in allowed.items()
@@ -141,21 +142,15 @@ async def _run_agent(
         done = [_for_model(step) for step in steps]
         request = step_request(turn.request, agent, tools, done, remaining)
         for key in failures:
-            if key in tools:
-                continue
-            request["prompt"] += f"{key} is unavailable for this turn.\n"
+            if key not in tools:
+                request["prompt"] += f"{key} is unavailable for this turn.\n"
         reply = await turn.call(STEP, request, STEP_S)
+        language = request["payload"]["language"]
         if type(reply) is dict and reply.keys() == {"answer"}:
-            language = request["payload"]["language"]
             text = await _run_answer_check(
                 turn, agent, reply["answer"], steps, language
             )
-            return turn.agent_answer(
-                text,
-                agent=name,
-                title=agent.settings.title,
-                displays=displays[-MAX_DISPLAYS:],
-            )
+            continue
         batch = _batch(reply, allowed, tools, remaining, seen)
         # Leave room for later calls even if this batch fills its share.
         reserved = MIN_RESULT_CHARS * (remaining - len(batch))
@@ -164,8 +159,22 @@ async def _run_agent(
         )
         steps.extend(step for step, _ in results)
         displays.extend(shown for _, shown in results if shown)
+        if (
+            type(agent.code).after_tools is not Agent.after_tools
+            and len(results) == len(reply["uses"])
+            and not any(step.failure for step, _ in results)
+        ):
+            text = await _run_answer_check(
+                turn, agent, "", steps, language, after_tools=True
+            )
         # A reply with only repeats makes no progress. Ask for the answer.
         remaining = remaining - len(results) if results else 0
+    return turn.agent_answer(
+        text,
+        agent=name,
+        title=agent.settings.title,
+        displays=displays[-MAX_DISPLAYS:],
+    )
 
 
 async def _run_batch(
@@ -272,8 +281,10 @@ async def _run_answer_check(
     reply: object,
     steps: Sequence[Step],
     language: Literal["zh", "en"],
+    *,
+    after_tools: bool = False,
 ):
-    """Let the agent judge the reply of its model."""
+    """Check the reply, or let the agent propose one after a batch."""
     if type(reply) is not str:
         raise NoAnswerError("the answer of the model is no text")
     message, previous = turn.request.query, turn.request.previous_answer
@@ -287,15 +298,22 @@ async def _run_answer_check(
     )
     try:
         return await agent.threads.run(
-            _shown, agent.code, seen, seconds=CHECK_S
+            _shown, agent.code, seen, after_tools, seconds=CHECK_S
         )
     except Exception as error:
         # The code of an operator can raise anything.
         raise NoAnswerError("the method answer") from error
 
 
-def _shown(code: Agent, seen: Turn):
+def _shown(code: Agent, seen: Turn, after_tools: bool):
     """Return the answer by the same rules as a text from a tool."""
+    if after_tools:
+        proposed = code.after_tools(seen)
+        if proposed is None:
+            return None
+        if type(proposed) is not str:
+            raise ValueError("after_tools must return text or None")
+        seen = replace(seen, reply=proposed)
     text = code.answer(seen)
     if isinstance(text, str):
         text = text.strip()[:MAX_REPLY_CHARS]
