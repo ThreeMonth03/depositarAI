@@ -192,6 +192,12 @@ def valid_slot(slot: str):
     return slot in FIRST_SLOTS or re.fullmatch(GENERATION, slot) is not None
 
 
+def committed_slot(state: Mapping[str, Any]):
+    """Return the active slot, or None while a switch is under way."""
+    slot = state["active"]["slot"]
+    return slot if "pending" not in state and valid_slot(slot) else None
+
+
 def name(slot: str):
     """Return the API Deployment for this slot. The first has no suffix."""
     return API if slot in FIRST_SLOTS else f"{API}-{slot}"
