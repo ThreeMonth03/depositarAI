@@ -5,8 +5,10 @@ share a verified read-only copy. A different binding replaces the cached copy.
 Optional facet preload can still verify independently without taking the lock.
 """
 
+import re
 import threading
-from collections.abc import Mapping
+import unicodedata
+from collections.abc import Iterable, Mapping
 from functools import lru_cache
 from pathlib import Path
 from types import MappingProxyType
@@ -16,11 +18,17 @@ from depositarai import eligibility
 from depositarai.api.shared import setup_errors
 from depositarai.api.shared.identifiers import public_key_index
 from depositarai.catalog.bundle import CatalogBundle
-from depositarai.catalog.formats import EXTENSION_FORMATS
+from depositarai.catalog.formats import EXTENSION_FORMATS, decode_upload
 from depositarai.catalog.layout import RESOURCE_CONTEXT_NAME
 from depositarai.catalog.manifest import verified_rows
 from depositarai.catalog.presentation import public_key
-from depositarai.catalog.search_terms import literal_text
+from depositarai.catalog.public_values import citation_text
+from depositarai.catalog.resources import (
+    MAX_RESOURCE_NAME_CHARS,
+    resource_text,
+)
+from depositarai.catalog.search_terms import literal_text, specific_terms
+from depositarai.ckan_ids import CKAN_UUID
 
 from .catalog_limits import MAX_PUBLIC_KEYS
 from .config import Settings
@@ -97,14 +105,24 @@ def _file_texts(path: Path, manifest_sha256: str):
     )
 
 
-def filename(text: str):
-    """Return a complete basename with a known extension, or an empty key."""
-    name = literal_text(text)
+def filename_text(text: str):
+    """Keep the spelling the visitor used, without enclosing quotes."""
+    name = unicodedata.normalize("NFKC", text).strip()
     if name[:1] + name[-1:] in ('""', "''", "“”", "‘’", "「」", "『』"):
         name = name[1:-1].strip()
+    return decode_upload(name) if "%" in name else name
+
+
+def filename(text: str):
+    """Return a complete basename with a known extension, or an empty key."""
+    return _filename_key(filename_text(text))
+
+
+def _filename_key(text: str):
+    name = literal_text(text)
     stem, _, suffix = name.rpartition(".")
     if (
-        stem.strip()
+        stem
         and suffix in EXTENSION_FORMATS
         and "/" not in name
         and "\\" not in name
@@ -113,28 +131,81 @@ def filename(text: str):
     return ""
 
 
-def _file_index(rows: Mapping[str, Mapping[str, Any]]):
-    owners: dict[str, tuple[str, ...]] = {}
-    overflow: set[str] = set()
-    for identifier, row in rows.items():
-        for name, _ in row["resource_names"]:
-            key = filename(name)
-            if not key or key in overflow:
+def _stored_filename(file: Mapping[str, Any]):
+    """Accept only a complete, distinctive stored basename."""
+    if not file["upload_segment"] or "@" in file["format"]:
+        return ""
+    try:
+        name = decode_upload(file["upload_segment"])
+        resource_text(name, MAX_RESOURCE_NAME_CHARS)
+    except ValueError:
+        return ""
+    if re.search(r"[%?#:]", name) or citation_text(name) != name:
+        return ""
+    key = _filename_key(name)
+    stem = key.rpartition(".")[0].strip()
+    if stem == "download" or CKAN_UUID.fullmatch(stem):
+        return ""
+    if not any(
+        char.isalpha() for term in specific_terms(stem) for char in term
+    ):
+        return ""
+    return key
+
+
+class FileOwner(NamedTuple):
+    dataset_id: str
+    uploads: tuple[Mapping[str, Any], ...] = ()
+
+
+def _file_owners(entries: Iterable[tuple[str, FileOwner]]):
+    owners: dict[str, dict[str, FileOwner]] = {}
+    for key, owner in entries:
+        if key:
+            group = owners.setdefault(key, {})
+            if len(group) > MAX_PUBLIC_KEYS:
                 continue
-            previous = owners.get(key, ())
-            if identifier in previous:
-                continue
-            if len(previous) == MAX_PUBLIC_KEYS:
-                overflow.add(key)
-                del owners[key]
-            else:
-                owners[key] = (*previous, identifier)
-    return MappingProxyType(owners)
+            current = group.setdefault(owner.dataset_id, owner)
+            if current is not owner and len(current.uploads) < 3:
+                group[owner.dataset_id] = FileOwner(
+                    owner.dataset_id, current.uploads + owner.uploads
+                )
+    return owners
+
+
+def _file_index(bundle: CatalogBundle):
+    labels = _file_owners(
+        (_filename_key(name), FileOwner(identifier))
+        for identifier, row in bundle.condition_metadata.items()
+        for name, _ in row["resource_names"]
+    )
+    stored = _file_owners(
+        (
+            _stored_filename(file),
+            FileOwner(
+                identifier,
+                (file,)
+                if isinstance(file["id"], str)
+                and CKAN_UUID.fullmatch(file["id"].lower())
+                else (),
+            ),
+        )
+        for identifier, row in bundle.display.items()
+        for file in row["resources"]
+    )
+    # Labels reserve their keys even when they have too many owners.
+    return MappingProxyType(
+        {
+            key: tuple(group.values())
+            for key, group in (stored | labels).items()
+            if len(group) <= MAX_PUBLIC_KEYS
+        }
+    )
 
 
 class CatalogLookups(NamedTuple):
     keys: Mapping[str, tuple[str, str] | None]
-    files: Mapping[str, tuple[str, ...]]
+    files: Mapping[str, tuple[FileOwner, ...]]
 
 
 @lru_cache(maxsize=1)
@@ -142,7 +213,7 @@ def _lookups(settings: Settings):
     bundle = sealed_bundle(settings)
     return CatalogLookups(
         public_key_index(bundle.documents, bundle.identifiers, bundle.display),
-        _file_index(bundle.condition_metadata),
+        _file_index(bundle),
     )
 
 

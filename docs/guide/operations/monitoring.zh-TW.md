@@ -157,7 +157,7 @@ helm get values "$OBS_RELEASE" --namespace "$OBS_NAMESPACE" --output yaml |
   helm template "$OBS_RELEASE" deploy/charts/observability --namespace "$OBS_NAMESPACE" -f - \
     --kube-version "$(kubectl version --output json | jq -r .serverVersion.gitVersion)" |
   sed -n 's/^ *image: "\(.*\)"$/\1/p' | sort -u |
-  xargs -n 1 sudo "$(command -v k3s)" crictl pull
+  xargs -n 1 sudo "$(command -v k3s)" crictl pull &&
 helm upgrade "$OBS_RELEASE" deploy/charts/observability --namespace "$OBS_NAMESPACE" \
   --reset-then-reuse-values --wait --timeout 3m
 ```
@@ -179,4 +179,4 @@ kubectl --namespace "$OBS_NAMESPACE" rollout status "statefulset/$OBS_RELEASE-ob
 
 最後一行出現 `complete`，就表示舊版本已恢復運作。
 
-<!-- English: 979a9000119d -->
+<!-- English: 5c3760ebf3fc -->

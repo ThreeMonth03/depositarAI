@@ -25,19 +25,58 @@ class RemoteTool(Tool):
         self.seconds = settings.seconds or Tool.seconds
         self.Input = _form(settings.input)
 
-    def run(self, request: Form, *, deadline: float = float("inf")):
+    def validate_input(self, given: dict[str, Any]):
+        """Wrap one scalar only when the entire repaired form fits."""
+        try:
+            return self.Input.model_validate(given)
+        except ValidationError:
+            candidates = [
+                name
+                for name, field in self.settings.input.items()
+                if field.many
+                and type(given.get(name)) in (str, int, float, bool)
+            ]
+            if len(candidates) != 1:
+                raise
+            [name] = candidates
+            try:
+                return self.Input.model_validate(
+                    {**given, name: [given[name]]}, strict=True
+                )
+            except ValidationError:
+                pass
+            raise
+
+    def call_identity(self, given: dict[str, Any]):
+        """Identify the call by what reaches the server, if the form fits."""
+        try:
+            request = self.validate_input(given)
+        except ValidationError:
+            return None
+        # A null optional field and an omitted one send the same arguments.
         service = self.services[self.settings.mcp]
-        deadline = min(deadline, time.monotonic() + self.seconds)
+        return (
+            service.address,
+            service.key,
+            self.settings.tool,
+            self.arguments(request),
+        )
+
+    def arguments(self, request: Form):
         values = request.model_dump(by_alias=True)
-        arguments = {
+        return {
             name: value
             for name, value in values.items()
             if value is not None or not self.settings.input[name].optional
         }
+
+    def run(self, request: Form, *, deadline: float = float("inf")):
+        service = self.services[self.settings.mcp]
+        deadline = min(deadline, time.monotonic() + self.seconds)
         result = Server(service.address, service.key, deadline).ask(
             "tools/call",
             name=self.settings.tool,
-            arguments=arguments,
+            arguments=self.arguments(request),
         )
         return read_result(result)
 

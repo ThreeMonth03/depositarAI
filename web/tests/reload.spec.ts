@@ -12,7 +12,7 @@ import {
   resumeSearch,
 } from "../src/search/resume-after-reload";
 import { activeAlert } from "./access-fixture";
-import { composerReady, earlierSearch } from "./ask";
+import { composerReady, earlierSearch, keepQuestion } from "./ask";
 import {
   advance,
   fixture,
@@ -843,7 +843,7 @@ test("a malformed recovered answer shows its reference", async ({ page }) => {
   await expect(activeAlert(page)).toContainText("Reference bbbbbbbbbbbb");
 });
 
-test("a new search keeps the question that another tab held up", async ({
+test("a question that another tab held up can move to a new search", async ({
   page,
 }) => {
   const question = "Only stations in Yilan since 2020";
@@ -870,7 +870,7 @@ test("a new search keeps the question that another tab held up", async ({
   await sendQuestion(page, "Rain");
   await expect(page.locator(".results")).toHaveCount(1);
   await sendQuestion(page, question);
-  const restart = page.getByRole("button", { name: "Start a new search" });
+  const restart = keepQuestion(page);
   await expect(restart).toBeEnabled();
   await expect(advance(page)).toHaveValue(question);
   await restart.click();

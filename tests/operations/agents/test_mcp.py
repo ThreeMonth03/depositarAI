@@ -124,7 +124,8 @@ def test_the_operator_reads_why_a_server_did_nothing(server, tmp_path, capsys):
     assert cli.main(["tool", str(file), "find", "{}", *at]) == 1
     assert capsys.readouterr().out == (
         "why: the tool find failed: it is no MCP server, or it fails "
-        '(HTTP 500)\nThe model reads: "the tool failed"\n'
+        '(HTTP 500)\nThe model reads: {"error": "the tool failed", '
+        '"failure": "failed"}\n'
     )
 
 

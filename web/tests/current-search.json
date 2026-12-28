@@ -87,5 +87,28 @@
     },
     "en": "rain, both .csv and .xls and .pdf and .zip, excluding .json",
     "zh-TW": "rain，同時有 副檔名 .csv 和 .xls 和 .pdf 和 .zip，不含副檔名 .json"
+  },
+  {
+    "state": {
+      "topic": "rain",
+      "time": { "start": "2024-02", "end": "2024-02" },
+      "place": "county:63000050"
+    },
+    "en": "rain, only in 臺北市中正區, 2024-02",
+    "zh-TW": "rain，只限臺北市中正區，2024 年 2 月"
+  },
+  {
+    "state": {
+      "topic": "rain",
+      "time": { "start": "2024-02", "end": "2025-12" },
+      "place": "near:10017010"
+    },
+    "en": "rain, near 基隆市中正區, 2024-02 to 2025-12",
+    "zh-TW": "rain，基隆市中正區附近，2024 年 2 月至2025 年 12 月"
+  },
+  {
+    "state": { "topic": "rain", "place": "prefer:63000050" },
+    "en": "rain, 臺北市中正區",
+    "zh-TW": "rain，臺北市中正區"
   }
 ]

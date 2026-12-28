@@ -256,6 +256,28 @@ test("a filter the question cannot carry is named before copying", async ({
   );
 });
 
+for (const [topic, why] of [
+  ["", "There’s no question to copy."],
+  ["水".repeat(500), "The question is too long to copy."],
+])
+  test(`a search that can’t be copied says so: ${why}`, async ({ page }) => {
+    await fixture(page, (route) => {
+      // A drawn area has no name that a question could carry.
+      const place = "bbox:120.0000000,23.0000000,121.0000000,24.0000000";
+      const drawn = { time: null, formats: null, place };
+      const result = results({
+        applied_conditions: topic ? conditions : drawn,
+      });
+      result.state.topic = topic;
+      return reply(route, result);
+    });
+    await page.goto("/?lang=en");
+    await submitWithEnter(page, "rain");
+    await page.getByRole("button", { name: "Copy current search" }).click();
+    await expect(page.getByText(why)).toBeVisible();
+    await expect(page.locator(".copy-preview")).toHaveCount(0);
+  });
+
 test("the page shows the link if the browser refuses to copy it", async ({
   page,
   baseURL,

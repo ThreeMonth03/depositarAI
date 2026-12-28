@@ -11,7 +11,7 @@ import {
   serializeResultExport,
 } from "../src/search/export";
 import { privateAccess } from "./access-fixture";
-import { submitWithEnter } from "./ask";
+import { ask, submitWithEnter } from "./ask";
 import {
   conditions,
   fixture,
@@ -211,24 +211,32 @@ test("Zebra Library names every page before access", async ({
   }
 });
 
-test("a site without examples lets you edit an off-topic question", async ({
+test("a refused question can be edited or searched, not the one before it", async ({
   page,
 }) => {
-  await fixture(page, (route) =>
-    reply(route, {
+  const sent: string[] = [];
+  await fixture(page, (route) => {
+    sent.push(route.request().postDataJSON().query);
+    if (sent.length !== 2) return reply(route);
+    return reply(route, {
       ...results(),
       status: "rejected",
       search: null,
       message: { code: "off_topic", params: {} },
-    }),
-  );
+      search_anyway: "a".repeat(64),
+    });
+  });
   await serveAccess(page, { ...privateAccess, site });
   await page.goto("/?lang=en");
   await expect(page.locator(".home-title")).toHaveText(site.title!);
   const input = page.getByRole("textbox");
+  await ask(page, "rivers");
   await submitWithEnter(page, "Name a café");
   await page.getByRole("button", { name: "Edit your question" }).click();
   await expect(input).toHaveValue("Name a café");
+  await page.getByRole("button", { name: "Search for “Name a café”" }).click();
+  await expect(page.locator(".message.assistant")).toHaveCount(3);
+  expect(sent).toEqual(["rivers", "Name a café", "Name a café"]);
 });
 
 test("the page takes over another site that the website names", async ({

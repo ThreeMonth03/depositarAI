@@ -261,6 +261,23 @@ def _external_file_name(parts: SplitResult, values: tuple[str, ...]):
     )
 
 
+def decode_upload(segment: str):
+    """Decode a download name for lookup and display, outside recipe 6."""
+    for depth in range(6):
+        # CKAN can cut a stored name at 100 characters, even within an escape.
+        if len(segment) == 100:
+            return ""
+        if "%" not in segment:
+            return unicodedata.normalize("NFKC", segment)
+        if depth == 5:
+            break
+        try:
+            segment = unquote(segment, errors="strict")
+        except UnicodeDecodeError:
+            return ""
+    return ""
+
+
 def file_extensions(url: Any):
     """Literal extensions named by a resource URL path, last part first.
 

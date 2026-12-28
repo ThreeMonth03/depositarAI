@@ -410,20 +410,19 @@ def main(argv: Sequence[str] | None = None):
     return storage_preflight(args)
 
 
+def _refresh_record(root: Path):
+    with (
+        refresh_record.as_owner(root),
+        private_io.opened_directory(root) as fd,
+    ):
+        return refresh_record.read_record(fd)
+
+
 def _active_refresh_slot(root: Path):
     try:
-        with (
-            refresh_record.as_owner(root),
-            private_io.opened_directory(root) as fd,
-        ):
-            state = refresh_record.read_record(fd)
-        if "pending" not in state:
-            slot = state["active"]["slot"]
-            if refresh_record.valid_slot(slot):
-                return slot
+        return refresh_record.committed_slot(_refresh_record(root))
     except (KeyError, OSError, RecursionError, TypeError, ValueError):
         return None
-    return None
 
 
 def _slot_refusal():
@@ -450,21 +449,20 @@ def _refresh_slot_matches(
     root: Path,
     get_resource: Callable[[str, str], Mapping[str, Any]],
 ):
-    slot = _active_refresh_slot(root)
-    if slot is None:
-        return False
     api, label = refresh_record.API, refresh_record.SLOT
     try:
+        state = _refresh_record(root)
+        slot = refresh_record.committed_slot(state)
         [candidate] = [
             row
             for row in workloads
             if row["kind"] == "Service" and row["metadata"]["name"] == api
         ]
-        if candidate["spec"]["selector"][label] != slot:
+        if slot is None or candidate["spec"]["selector"][label] != slot:
             return False
-        live = get_resource("service", api)
-        return live["spec"]["selector"][label] == slot
+        refresh_record.require_current(state, get_resource("service", api))
     except (
+        AttributeError,
         KeyError,
         OSError,
         RecursionError,
@@ -473,6 +471,7 @@ def _refresh_slot_matches(
         subprocess.SubprocessError,
     ):
         return False
+    return True
 
 
 def release_tls_preflight(

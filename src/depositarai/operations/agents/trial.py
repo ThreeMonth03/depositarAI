@@ -70,7 +70,7 @@ class Trial(Models):
         if operation == STEP:
             steps = payload["payload"]["steps"]
             for step in steps[self.printed :]:
-                print_json("tool", step.get("result", step.get("error")))
+                print_json("tool", step.get("result", step))
             self.printed = len(steps)
         if operation == STEP and self.replies == []:
             raise NoAnswerError("the file has no more replies")

@@ -88,6 +88,16 @@ def alarms(manifest):
     return promised(manifest.read_text())[1]
 
 
+def images(manifest):
+    return {
+        container["image"]
+        for item in objects(manifest.read_text())
+        if item["kind"] in ("Deployment", "StatefulSet")
+        for pod in [item["spec"]["template"]["spec"]]
+        for container in pod.get("initContainers", []) + pod["containers"]
+    }
+
+
 def with_secrets(follow, settings, site=SECRETS):
     line = follow(commands_under(README, ALARMS), site=site)
     settings.write_text(settings.read_text() + line)
@@ -129,6 +139,24 @@ def test_an_update_turns_on_what_the_new_version_brings(
     with_secrets(follow, settings)
     follow(commands_under(README, "Change a setting"))
     assert len(alarms(installed)) == 14
+
+
+def test_an_update_gets_the_images_of_the_new_settings(
+    follow, settings, tmp_path
+):
+    installed = tmp_path / "installed.yaml"
+    follow(
+        commands_under(SMALL, "1. Let it read the numbers"),
+        commands_under(SMALL, "5. Install it"),
+    )
+    small = images(installed)
+    follow(commands_under(README, "Install it"))
+    pulled = follow(commands_under(README, "Change a setting"))
+    # The logs need programs that the small monitoring doesn't have.
+    assert images(installed) > small
+    assert {line.split()[-1] for line in pulled.splitlines()} == images(
+        installed
+    )
 
 
 @pytest.mark.parametrize(

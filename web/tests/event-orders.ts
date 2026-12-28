@@ -12,8 +12,21 @@ type Search = {
   answers: Map<string, Reply>;
   ended?: boolean;
 };
+type Question = {
+  words: string;
+  toAgent: boolean;
+  // A draft was never sent. An answer that is due comes after a reload. A
+  // question is over when another took its place, and forgotten when the
+  // visitor pressed "New search".
+  state: "draft" | "sent" | "answered" | "due" | "over" | "forgotten";
+  // How often the page may still send it.
+  posts: number;
+  search?: Search;
+  attempt?: string;
+};
 type Request = {
   name: string;
+  isPost?: boolean;
   search?: Search;
   attempt?: string;
   answer: () => Answer;
@@ -35,9 +48,10 @@ type Options = {
 
 /**
  * Try every order of what the visitor, the website and the time can do, up to
- * `length` steps, each in a new copy of the real page. After each step, a
- * question without an answer must be on the page. Return the shortest order
- * that breaks a promise of the page, in words that a person can repeat.
+ * `length` steps, each in a new copy of the real page. After each step, check
+ * where every question is: in the box, behind the switch, on its way, answered
+ * or forgotten. Return the shortest order that breaks a promise of the page,
+ * in words that a person can repeat.
  *
  * It runs in the browser, so it can't use anything from outside itself.
  */
@@ -62,13 +76,13 @@ export async function tryOrders(options: Options) {
     let intervals = new Map<number, () => void>();
     let timers = new Map<number, { at: number; run: () => void }>();
     let nextId = 0;
-    let asked = 0;
-    let presses = 0;
     let fault = "";
+    // What the visitor left in the box. Nothing else may change it.
+    let left: Question | undefined;
+    let lastSent: Question | undefined;
+    const questions: Question[] = [];
     const searches: Search[] = [];
     const happened = new Set<string>();
-    // The questions that have to be on the page, and whether they were sent.
-    const unanswered = new Map<string, boolean>();
     const stores = { sessionStorage: store(), localStorage: store() };
 
     function store() {
@@ -77,6 +91,7 @@ export async function tryOrders(options: Options) {
         getItem: (key: string) => values.get(key) ?? null,
         setItem: (key: string, value: string) => values.set(key, value),
         removeItem: (key: string) => values.delete(key),
+        toString: () => [...values.values()].join(),
       };
     }
 
@@ -112,9 +127,21 @@ export async function tryOrders(options: Options) {
       });
     }
 
-    function receiveQuestion(request: Request, version: number, query: string) {
+    function receiveQuestion(
+      request: Request,
+      version: number,
+      { query, agent }: { query: string; agent?: string },
+    ) {
       const { search, attempt } = request;
-      request.name = `“${query}”`;
+      Object.assign(request, { name: `“${query}”`, isPost: true });
+      const question = questions.find(({ words }) => words === query)!;
+      const { state, toAgent } = question;
+      check(
+        state === "sent" && question.posts-- > 0,
+        `The page sent “${query}” by itself.`,
+      );
+      check(!!agent === toAgent, `“${query}” went to the wrong place.`);
+      Object.assign(question, { search, attempt });
       check(
         !search?.running,
         "The page sent two questions of a search at once.",
@@ -171,8 +198,8 @@ export async function tryOrders(options: Options) {
         request.name = "the check who may search";
         request.answer = () => [200, options.access];
       } else if (path === "/api/turn") {
-        const { query } = JSON.parse(String(init.body));
-        receiveQuestion(request, Number(version), query);
+        const body = JSON.parse(String(init.body));
+        receiveQuestion(request, Number(version), body);
       } else if (init.method === "POST") {
         request.name = "the request for a search";
         request.answer = openSearch;
@@ -188,11 +215,25 @@ export async function tryOrders(options: Options) {
       }
     }
 
+    /** The page knows now that the website never worked on the question. */
+    function allowRepeat(
+      { isPost, attempt }: Request,
+      status: number,
+      headers: object,
+    ) {
+      const question = questions.find((other) => other.attempt === attempt);
+      const isUnread =
+        options.access.mode === "private" && "X-Search-Turn-Status" in headers;
+      if (question && ((isPost && status === 429) || isUnread))
+        question.posts = 1;
+    }
+
     function fetch(path: string, init: RequestInit) {
       return new page.Promise((resolve, reject) => {
         const request = {
           resolve(status: number, body: unknown = null, headers = {}) {
             close();
+            allowRepeat(request, status, headers);
             const text = JSON.stringify(body);
             resolve({
               ok: status < 400,
@@ -312,41 +353,88 @@ export async function tryOrders(options: Options) {
     const box = () => page.document.querySelector("textarea")!;
     const main = () => page.document.querySelector("main")!;
     const isWaiting = () => !!main().querySelector(".search-progress");
+    const isChecking = () => !!main().querySelector(".access-status");
+    const inBox = () => questions.find(({ words }) => words === box().value);
+    const isForAgent = () =>
+      !!main().querySelector(".agent-choice [aria-pressed=true]");
+    const retry = "Try this search again";
 
     /** Remember the first fault. */
     function check(isRight: boolean, words: string) {
       if (!isRight) fault ||= words;
     }
 
+    /** Whether the page shows the question as a message that it still works on,
+     * or that has a button to send it again. While the page loads a search
+     * again, it has no messages yet and hides the switch.
+     */
+    function isPending(words: string) {
+      const shown = [...main().querySelectorAll(".message.user .message-text")];
+      const last = shown.at(-1)?.textContent;
+      if (isWaiting() || isChecking()) return !last || last === words;
+      return last === words && main().textContent!.includes(retry);
+    }
+
+    function lookFor(question: Question) {
+      const { words, state } = question;
+      const behind = main().querySelector(".switch-question span");
+      const slots = [box().value, behind?.textContent].filter(
+        (text) => text === words,
+      ).length;
+      const isPosted = requests.some(
+        ({ isPost, attempt }) => isPost && attempt === question.attempt,
+      );
+      if (state === "draft")
+        check(slots === 1, `The page lost the draft “${words}”.`);
+      if (state === "sent") {
+        check(
+          slots === 1 || (!slots && isPending(words)),
+          `“${words}” has no answer, and the page lost it.`,
+        );
+        check(!slots || !isPosted, `“${words}” is on its way and in the box.`);
+      }
+      if (state === "answered")
+        check(!slots, `“${words}” has its answer, and is there to send again.`);
+      if (state === "forgotten")
+        check(
+          !(main().textContent! + box().value).includes(words),
+          `The page still knows “${words}” after a new search.`,
+        );
+    }
+
     function look() {
-      const text = main().textContent + "\n" + box().value;
-      for (const [, question, id] of text.matchAll(
+      for (const [, words, id] of main().textContent!.matchAll(
         /Answer to “([^”]*)”, search (\d)/g,
       )) {
-        unanswered.delete(question);
+        const question = questions.find((other) => other.words === words)!;
+        if (question.state !== "forgotten") question.state = "answered";
         check(
           !searches[Number(id) - 1].ended,
           "An ended search has an answer.",
         );
       }
-      for (const question of unanswered.keys())
-        check(
-          text.includes(question),
-          `“${question}” has no answer, and the page lost it.`,
-        );
-      const total = searches.reduce(
-        (sum, { answers }) => sum + answers.size,
-        0,
+      for (const question of questions) lookFor(question);
+      const current = inBox();
+      check(
+        !left || left === current || !/draft|sent/.test(left.state),
+        `The page took “${left?.words}” out of the box.`,
       );
-      check(total <= presses, "The page sent a question by itself.");
+      check(
+        !current || current.toAgent === isForAgent(),
+        `“${current?.words}” would go to the wrong place.`,
+      );
+      check(
+        !Object.values(stores).join().includes("question"),
+        "The browser stores a question.",
+      );
       check(
         !isWaiting() || !box().disabled,
         "Nobody can write the next question in the meantime.",
       );
+      left = current;
     }
 
-    /** Let everything end well that has begun. */
-    async function finishAll() {
+    async function comeToRest() {
       for (let n = 0; !fault && (requests.length || isSoon()); n++) {
         check(n < 100, "The page never comes to rest.");
         const [request] = requests;
@@ -354,6 +442,26 @@ export async function tryOrders(options: Options) {
         else wait();
         await runTasks();
         look();
+      }
+    }
+
+    /** Another tab that asks in the same search replaces the answer. */
+    const hasNewestAnswer = ({ search, attempt }: Question) =>
+      isOpen(search) &&
+      search.answers.get(attempt!)?.version === search.version;
+
+    /** Let everything end well that has begun. */
+    async function finishAll() {
+      await comeToRest();
+      // If the page couldn't load the answer, it offers to try again.
+      const again = pressing().find(([words]) =>
+        /(Try|Check) again/.test(words),
+      );
+      if (again && questions.some(({ state }) => state === "due")) {
+        await again[1]();
+        await runTasks();
+        look();
+        await comeToRest();
       }
       check(
         !isWaiting(),
@@ -363,6 +471,11 @@ export async function tryOrders(options: Options) {
         !box().disabled || pressing().length > 0,
         "Nobody can go on from here.",
       );
+      for (const question of questions)
+        check(
+          question.state !== "due" || !hasNewestAnswer(question),
+          `The answer to “${question.words}” didn't come after the reload.`,
+        );
     }
 
     // ---- What can happen ---------------------------------------------------
@@ -370,26 +483,29 @@ export async function tryOrders(options: Options) {
     const submit = () =>
       main().querySelector<HTMLButtonElement>(".composer button")!;
 
-    function press(button: HTMLButtonElement) {
-      presses++;
-      button.click();
-    }
-
     function write() {
       const field = box();
-      unanswered.delete(field.value);
-      const text = `question ${++asked}`;
-      unanswered.set(text, false);
-      Reflect.set(page.HTMLTextAreaElement.prototype, "value", text, field);
+      const before = inBox();
+      if (before) before.state = "over";
+      left = undefined;
+      const words = `question ${questions.length + 1}`;
+      const toAgent = isForAgent();
+      questions.push({ words, toAgent, state: "draft", posts: 0 });
+      Reflect.set(page.HTMLTextAreaElement.prototype, "value", words, field);
       field.dispatchEvent(new page.Event("input", { bubbles: true }));
     }
 
-    function send() {
+    function expectPost(question: Question) {
       // A new question takes the place of the one before it.
-      for (const [question, wasSent] of unanswered)
-        if (wasSent) unanswered.delete(question);
-      unanswered.set(box().value, true);
-      press(submit());
+      if (lastSent?.state === "sent") lastSent.state = "over";
+      Object.assign(question, { state: "sent", posts: 1 });
+      lastSent = question;
+      left = undefined;
+    }
+
+    function send() {
+      expectPost(inBox()!);
+      submit().click();
     }
 
     async function ask() {
@@ -400,8 +516,8 @@ export async function tryOrders(options: Options) {
 
     function writing(): Step[] {
       const steps: Step[] = [];
-      const next = `“question ${asked + 1}”`;
-      if (!box().disabled && asked < 3) {
+      const next = `“question ${questions.length + 1}”`;
+      if (!box().disabled && questions.length < 3) {
         steps.push([`Write ${next}.`, write]);
         if (!isWaiting()) steps.push([`Ask ${next}.`, ask]);
       }
@@ -409,9 +525,30 @@ export async function tryOrders(options: Options) {
       return steps;
     }
 
+    /** What a button ends for a question. Nothing is sent without a press. */
+    function endBefore(question: Question, name: string, isReset: boolean) {
+      question.posts = 0;
+      // No answer of the search before is due any more.
+      if (/new search/i.test(name)) question.search = undefined;
+      if (isReset) question.state = "forgotten";
+      else if (question.state === "due" && /^St(op|art)/.test(name))
+        question.state = "over";
+    }
+
+    function press(button: HTMLButtonElement, name: string) {
+      const isReset = button.className === "reset";
+      const current = inBox();
+      for (const question of questions) endBefore(question, name, isReset);
+      if (name === retry && lastSent) expectPost(lastSent);
+      if (button.closest(".agent-choice")) {
+        if (current) current.toAgent = !current.toAgent;
+      } else if (button.className === "switch-question") left = undefined;
+      button.click();
+    }
+
     function pressing(): Step[] {
       const buttons = page.document.querySelectorAll<HTMLButtonElement>(
-        ":is(.reset, .switch-question, .notice-actions button, .search-progress button):enabled",
+        ":is(.reset, .switch-question, .agent-choice button, .access-unavailable button, .notice-actions button, .search-progress button):enabled",
       );
       return Array.from(buttons, (button) => {
         const name = Array.from(button.childNodes, (node) =>
@@ -420,8 +557,7 @@ export async function tryOrders(options: Options) {
         return [
           `Press “${name}”.`,
           () => {
-            if (button.className === "reset") unanswered.clear();
-            press(button);
+            press(button, name);
           },
         ];
       });
@@ -441,6 +577,15 @@ export async function tryOrders(options: Options) {
           () => {
             first.answer();
             first.lose();
+          },
+        ],
+        [
+          `The website takes too long to answer ${name}.`,
+          async () => {
+            while (requests.includes(first) && timers.size) {
+              wait();
+              await runTasks();
+            }
           },
         ],
       ];
@@ -479,10 +624,28 @@ export async function tryOrders(options: Options) {
       steps.push([
         "Reload the page.",
         () => {
-          // The browser empties the box, and the website keeps no question.
-          unanswered.clear();
           leave();
+          // The browser empties the box, and stores no question. The website
+          // has the answer if it got the question.
+          for (const question of questions) {
+            const { state } = question;
+            question.posts = 0;
+            if (state === "draft") question.state = "over";
+            if (state === "sent")
+              question.state = hasNewestAnswer(question) ? "due" : "over";
+          }
+          left = undefined;
           return load("reload");
+        },
+      ]);
+      steps.push([
+        "Go to another page, and come back.",
+        () => {
+          for (const question of questions) question.posts = 0;
+          for (const type of ["pagehide", "pageshow"])
+            page.dispatchEvent(
+              new page.PageTransitionEvent(type, { persisted: true }),
+            );
         },
       ]);
       if (!search.running)
@@ -535,8 +698,10 @@ export async function tryOrders(options: Options) {
           main().innerHTML,
           box().value,
           box().disabled,
-          [...unanswered, ...happened],
-          [asked, now],
+          questions.map(({ words, toAgent, state, posts }) => [
+            [words, toAgent, state, posts],
+          ]),
+          [...happened, now],
           requests.map(({ name }) => name),
           Array.from(timers.values(), ({ at }) => at),
           searches.map(({ version, running, ended: isEnded }) => [

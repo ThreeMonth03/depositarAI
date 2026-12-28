@@ -3069,10 +3069,10 @@ class RefreshTests(RefreshFixture):
 
     def test_the_download_includes_the_text_of_public_files(self):
         self.set_window()
-        self.run_cli()
         module = refresh_export
         record = self.rows[0]
         record["resources"] = [{"id": "file"}]
+        self.run_cli()
         with (
             patch.object(module.export, "read_records", return_value=[record]),
             patch.object(
@@ -3097,12 +3097,12 @@ class RefreshTests(RefreshFixture):
 
     def test_same_filename_keeps_only_the_public_datasets_columns(self):
         self.set_window()
-        self.run_cli()
         removed, kept = self.rows[:2]
         for row, key in ((removed, "old"), (kept, "new")):
             row["resources"] = [
                 {"id": key, "name": "data.csv", "format": "CSV"}
             ]
+        self.run_cli()
         self.withdrawn[removed["id"]] = {
             "evidence": "manual",
             "observed_at": "2026-07-01T00:00:00Z",

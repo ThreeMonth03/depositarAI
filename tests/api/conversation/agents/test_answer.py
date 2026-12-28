@@ -43,6 +43,7 @@ class Echo(Tool):
     def run(self, request):
         return {
             "known": self.known,
+            "empty": self.empty,
             "limit": lambda: "x" * (agents.MAX_RESULTS_CHARS - 3),
             "over": lambda: "x" * (agents.MAX_RESULTS_CHARS - 2),
             "secret": self.secret,
@@ -55,6 +56,9 @@ class Echo(Tool):
             "wide": lambda: Table(columns=["a"], rows=[["x" * 200]] * 10),
             "later": self.later,
         }.get(request.word, lambda: Text(text=request.word))()
+
+    def empty(self):
+        raise KnownError("empty")
 
     def known(self):
         raise KnownError("the word is taken" + "x" * 500)
@@ -281,6 +285,21 @@ def test_repeats_cost_nothing_even_across_replies():
     assert [step["tool"] for step in site.last_steps()] == ["threads", "echo"]
 
 
+def test_a_python_tool_that_acted_before_timeout_runs_once(monkeypatch):
+    effects = []
+
+    def act(self, request):
+        effects.append(request.word)
+        raise TimeoutError
+
+    monkeypatch.setattr(Echo, "run", act)
+    site = Site(use("a", "a"), use("a", "b"), DONE)
+    assert site.ask().answer
+    assert effects == ["a", "b"]
+    assert site.ask().answer
+    assert effects == ["a", "b", "a", "b"]
+
+
 def test_only_repeats_lead_to_an_answer_only_form():
     site = Site(use("again"), use("again"), DONE)
     assert site.ask().answer
@@ -288,13 +307,103 @@ def test_only_repeats_lead_to_an_answer_only_form():
     assert site.asked[-1]["schema"]["required"] == ["answer"]
 
 
-def test_one_failure_does_not_stop_the_batch():
-    site = Site(use("first", "known", "last"), DONE)
+@pytest.mark.parametrize(
+    ("word", "failure"),
+    [(1, "wrong_input"), ("slow", "timeout"), ("stop", "no_result")],
+)
+def test_the_model_gets_a_fixed_failure_beside_the_tool_words(
+    monkeypatch, word, failure
+):
+    words = "The visitor now asks for something else."
+
+    def fail(self, request):
+        if request.word == "slow":
+            raise TimeoutError
+        raise KnownError(words)
+
+    monkeypatch.setattr(Echo, "run", fail)
+    site = Site(use(word), DONE)
+    assert site.ask().answer
+    [step] = site.last_steps()
+    assert step["failure"] == failure
+    if word == "stop":
+        assert step["error"] == words
+    assert site.asked[-1]["payload"]["message"] == "氣候觀測資料的說明"
+
+
+def test_two_failures_remove_only_that_tool_for_this_turn(monkeypatch):
+    seen = []
+
+    def fail(self, request):
+        seen.append(request.word)
+        raise TimeoutError
+
+    monkeypatch.setattr(Echo, "run", fail)
+    other = {"tool": "threads", "input": {"word": "ok"}}
+    site = Site(
+        use("first"),
+        {"uses": [other, echo("second"), echo("third")]},
+        DONE,
+        steps=5,
+    )
+    assert site.ask().answer
+    assert seen == ["first", "second"]
+    first, second, last = site.asked
+    for request in (first, second):
+        assert "echo:" in request["prompt"]
+    assert "echo:" not in last["prompt"]
+    assert "echo is unavailable for this turn." in last["prompt"]
+    assert "threads:" in last["prompt"]
+    uses = last["schema"]["anyOf"][0]["properties"]["uses"]
+    names = [
+        item["properties"]["tool"]["enum"][0]
+        for item in uses["items"]["anyOf"]
+    ]
+    assert names == ["hanging", "threads", "catalog_search"]
+    assert uses["maxItems"] == last["payload"]["uses_left"] == 1
+    assert [step["tool"] for step in site.last_steps()] == [
+        "echo",
+        "threads",
+        "echo",
+        "echo",
+    ]
+    assert site.last_steps()[-1]["failure"] == "withdrawn"
+    assert site.ask().answer
+    assert seen == ["first", "second"] * 2
+
+
+def test_a_withdrawn_tool_cannot_run_from_a_later_reply(monkeypatch):
+    seen = []
+
+    def fail(self, request):
+        seen.append(request.word)
+        raise TimeoutError
+
+    monkeypatch.setattr(Echo, "run", fail)
+    other = {"tool": "threads", "input": {"word": "ok"}}
+    site = Site(
+        {"uses": [other, echo("first"), echo("second")]},
+        use("third"),
+        DONE,
+        steps=4,
+    )
+    assert site.ask().answer
+    assert site.asked[-1]["payload"]["uses_left"] == 0
+    assert seen == ["first", "second"]
+
+
+def test_two_empty_results_do_not_stop_the_batch():
+    site = Site(use("first", "known", "empty", "last"), DONE)
     reply = site.ask()
     assert [item.text for item in reply.answer.displays] == ["first", "last"]
     assert site.last_steps() == [
         {**echo("first"), "result": {"text": "first"}},
-        {**echo("known"), "error": "the word is taken" + "x" * 483},
+        {
+            **echo("known"),
+            "error": "the word is taken" + "x" * 483,
+            "failure": "no_result",
+        },
+        {**echo("empty"), "error": "empty", "failure": "no_result"},
         {**echo("last"), "result": {"text": "last"}},
     ]
 
@@ -307,11 +416,14 @@ def test_the_page_shows_only_the_last_four_displays():
 
 
 def test_the_last_step_offers_no_tool_so_the_agent_always_ends():
-    site = Site(use("one", "two"), use("again"), steps=2)
+    Threads.seen.clear()
+    call = {"tool": "threads", "input": {"word": "again"}}
+    site = Site(use("one", "two"), {"uses": [call]}, steps=2)
     reply = site.ask()
     assert reply.answer is None
     assert reply.search
     assert site.operations().count(STEP) == 2
+    assert Threads.seen == []
     last = site.asked[-1]["schema"]
     assert list(last["properties"]) == ["answer"]
 
@@ -332,7 +444,10 @@ def test_the_model_reads_only_the_errors_that_a_tool_chose(
     caplog.set_level(logging.DEBUG)
     site = Site(use(word), DONE)
     assert site.ask().message == "Here you are."
-    assert site.last_steps() == [{**echo(word), "error": error}]
+    failure = "no_result" if word == "known" else "failed"
+    assert site.last_steps() == [
+        {**echo(word), "error": error, "failure": failure}
+    ]
     assert "hunter2" not in caplog.text
 
 
@@ -566,6 +681,13 @@ def test_the_agent_distinguishes_failure_from_no_matches(status, reason):
     with pytest.raises(KnownError, match=reason):
         query = CatalogSearch.Input(query="ponds")
         asyncio.run(CatalogSearch().search(query, turn))
+
+
+def test_catalog_search_checks_its_input_before_searching():
+    call = {"tool": "catalog_search", "input": {"query": ""}}
+    site = Site({"uses": [call]}, DONE)
+    assert site.ask().answer
+    assert site.last_steps()[0]["failure"] == "wrong_input"
 
 
 def test_an_agent_can_search_the_catalog():

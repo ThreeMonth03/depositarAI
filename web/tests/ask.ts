@@ -8,6 +8,13 @@ export function newSearch(page: Page, locale: "en" | "zh-TW" = "zh-TW") {
   });
 }
 
+/** The only button for a new search that keeps the texts of the box. */
+export function keepQuestion(page: Page) {
+  return page.getByRole("button", {
+    name: "Start a new search and keep your question",
+  });
+}
+
 export function earlierSearch(page: Page, version: number) {
   return page.getByRole("button", {
     name: new RegExp(`^Search again · 1 question \\(number ${version}\\):`),

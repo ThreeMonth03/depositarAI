@@ -1141,9 +1141,41 @@ def test_server_reuses_unchanged_data_and_reopens_replacements(
     assert ask("search_datasets")["isError"]
 
 
+def drop_filter_facts(db):
+    db.execute("ALTER TABLE datasets DROP COLUMN file_years")
+    db.execute("ALTER TABLE files DROP COLUMN formats")
+    db.execute("ALTER TABLE files DROP COLUMN formats_complete")
+
+
+def test_an_older_copy_keeps_its_reading(catalog, tmp_path):
+    path = write(
+        tmp_path,
+        package(1, title="113年度雨量", metadata_modified="2026"),
+        package(2, start_time="2024", end_time="unreadable"),
+        package(3, start_time="2024", end_time="2022"),
+        package(4, start_time="2023", end_time="2025"),
+        package(5, start_time="2020", end_time="2020"),
+        package(6, resources=[file("a.zip", "SHP"), file("b.zip", "")]),
+    )
+    with closing(sqlite3.connect(path)) as db, db:
+        drop_filter_facts(db)
+    catalog["validate"](path)
+    search = catalog["search_datasets"]
+    result = search(year=2024)
+    assert [item["id"] for item in result["items"]] == ["id-0004"]
+    # Nobody can tell the years of 1, 2, 3 and 6.
+    assert result["uncertain"] == 4
+    result = search(format="SHP")
+    assert [item["id"] for item in result["items"]] == ["id-0006"]
+    # Only the file without a declared format can be a ZIP file.
+    result = search(format="ZIP")
+    assert (result["matched"], result["uncertain"]) == (0, 1)
+
+
 def test_old_file_and_cli(catalog, tmp_path):
     path = tmp_path / "catalog.sqlite"
     with closing(sqlite3.connect(path)) as db, db:
+        drop_filter_facts(db)
         db.execute(
             "DELETE FROM site WHERE key IN ('schema_version','snapshot_id')"
         )

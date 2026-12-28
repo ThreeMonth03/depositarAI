@@ -41,6 +41,23 @@ class ProvenanceTests(unittest.TestCase):
             ["pH", "eventDate"], original[0]["context"]["columns"]
         )
 
+    def test_a_preview_belongs_to_one_file_of_its_own_dataset(self):
+        context = self.entry()["context"]
+        water, rain = map(resources.canonical_dataset_url, ("water", "rain"))
+        self.assertTrue(
+            provenance.matches_resource(context, {"format": "csv"}, water)
+        )
+        for resource, dataset in (
+            (None, water),
+            ({"format": None}, water),
+            ({"format": "PDF"}, water),
+            ({"format": "csv"}, rain),
+        ):
+            with self.subTest(resource=resource, dataset=dataset):
+                self.assertFalse(
+                    provenance.matches_resource(context, resource, dataset)
+                )
+
     def test_private_provenance_types_and_public_text_agreement(self):
         original = self.entry()
         for changes in (

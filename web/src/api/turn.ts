@@ -39,7 +39,12 @@ type CatalogGroup = Exclude<
 
 export type ConditionValue =
   | { group: "place"; area: string }
-  | { group: "time"; start_year: number | null; end_year: number | null }
+  | {
+      group: "time";
+      start_year: number | null;
+      end_year: number | null;
+      period?: { start: string | null; end: string | null };
+    }
   | { group: "formats_include"; mode: "any" | "all"; values: string[] }
   | { group: "formats_exclude" | CatalogGroup; values: string[] };
 

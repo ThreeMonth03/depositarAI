@@ -9,7 +9,10 @@ from depositarai.api.conversation.dates.civil_dates import (
 )
 from depositarai.api.conversation.turn.apply import apply_roles
 from depositarai.api.conversation.turn.mentions import read_mentions
-from depositarai.api.conversation.turn.roles import plain_roles
+from depositarai.api.conversation.turn.roles import (
+    allowed_roles,
+    plain_roles,
+)
 from depositarai.api.conversation.wire.types import SearchState
 from depositarai.conditions.predicates import date_bounds
 
@@ -130,6 +133,14 @@ def test_fallback_and_commit(query, phrase, first, last):
 )
 def test_written_year_ranges(query, phrase, first, last):
     check_period(query, phrase, (first, last))
+
+
+def test_a_date_of_publication_leaves_the_covered_year_alone():
+    query = "rain covering 2019 but published in 2020"
+    covered, published = read_mentions(query, CLOCK)
+    assert covered.values == ("2019", "2019")
+    assert "include" in allowed_roles(covered, SearchState())
+    assert not published.values
 
 
 def test_nearest_owns_only_its_own_recency_word():

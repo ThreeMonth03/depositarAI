@@ -4,6 +4,7 @@ import asyncio
 import json
 import logging
 import time
+from collections.abc import Callable
 from typing import Any, TypeVar
 
 from pydantic import BaseModel, ValidationError
@@ -11,7 +12,9 @@ from pydantic import BaseModel, ValidationError
 from depositarai.api.conversation.context import TurnContext
 from depositarai.api.conversation.wire.agent_settings import field_faults
 from depositarai.api.shared.backend_contract import parent_deadline
+from depositarai.api.shared.mcp import McpError
 from depositarai.extension import (
+    Failure,
     Form,
     List,
     Step,
@@ -26,9 +29,20 @@ from .catalog_search import CatalogSearch
 from .load import Extensions
 from .remote_tool import RemoteTool
 
+LOGGER = logging.getLogger(__name__)
+
 _Input = TypeVar("_Input", bound=Form)
 
-LOGGER = logging.getLogger(__name__)
+
+def outcome(step: Step):
+    """Give the model and the operator the same result or failure."""
+    if step.error:
+        return {"error": step.error, "failure": step.failure}
+    return {"result": step.result}
+
+
+class _WrongInputError(ToolError):
+    """The form failed before the tool could run."""
 
 
 async def use_tool(
@@ -44,13 +58,13 @@ async def use_tool(
     """
     tool = extensions.tools[name]
     result, shown, error = None, None, ""
+    failure: Failure = ""
     started = time.monotonic()
     try:
         if isinstance(tool.code, CatalogSearch):
             async with asyncio.timeout(tool.seconds):
-                found = await tool.code.search(
-                    _input(tool.code.Input, given), turn
-                )
+                request = _input(tool.code.Input.model_validate, given)
+                found = await tool.code.search(request, turn)
             result = as_data(found, size)
         else:
             end = min(parent_deadline.get(), started + tool.seconds)
@@ -60,12 +74,19 @@ async def use_tool(
         if isinstance(found, Text | Table | List):
             shown = found
     except ToolError as raised:
+        failure = (
+            "wrong_input"
+            if isinstance(raised, _WrongInputError)
+            else "no_result"
+        )
         error = str(raised)[:500] or "the tool has no result"
     except TimeoutError:
+        failure = "timeout"
         error = "the tool took too long"
     except Exception as raised:  # noqa: BLE001
         # The code of an operator can raise anything. The log and the model
         # get no text of it, because it can hold a message or a key.
+        failure = raised.failure if isinstance(raised, McpError) else "failed"
         error = "the tool failed"
         log_diagnostic(
             LOGGER,
@@ -78,7 +99,10 @@ async def use_tool(
     spent = (time.monotonic() - started) * 1000
     before = turn.timing.get("conversation_tools", 0)
     turn.timing["conversation_tools"] = round(before + spent, 3)
-    return Step(tool=name, input=given, result=result, error=error), shown
+    step = Step(
+        tool=name, input=given, result=result, error=error, failure=failure
+    )
+    return step, shown
 
 
 def _run_tool(code: Tool, given: dict[str, Any], size: int, end: float):
@@ -87,8 +111,13 @@ def _run_tool(code: Tool, given: dict[str, Any], size: int, end: float):
     The fields of a form can have checks of the operator, and a huge result
     takes time, too.
     """
+    validate = (
+        code.validate_input
+        if isinstance(code, RemoteTool)
+        else code.Input.model_validate
+    )
+    request = _input(validate, given)
     try:
-        request = _input(code.Input, given)
         if isinstance(code, RemoteTool):
             found = code.run(request, deadline=end)
         else:
@@ -105,9 +134,11 @@ def _run_tool(code: Tool, given: dict[str, Any], size: int, end: float):
     return found, as_data(found, size)
 
 
-def _input(form: type[_Input], given: dict[str, Any]) -> _Input:
+def _input(
+    validate: Callable[[dict[str, Any]], _Input], given: dict[str, Any]
+) -> _Input:
     try:
-        return form.model_validate(given)
+        return validate(given)
     except ValidationError as error:
         # Let the model correct several fields in one use. A long list
         # of errors in one field can otherwise fill the whole message.
@@ -117,7 +148,7 @@ def _input(form: type[_Input], given: dict[str, Any]) -> _Input:
             if len(first) == 5:
                 break
         details = "\n".join(first.values())
-        raise ToolError(f"wrong input: {details}") from None
+        raise _WrongInputError(f"wrong input: {details}") from None
 
 
 def as_data(result: Any, size: int):

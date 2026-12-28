@@ -7,6 +7,7 @@ import {
   cardFiles,
   cardPeriod,
   datasetLanguage,
+  fileTitle,
 } from "../src/card-facts";
 import {
   columnPreview,
@@ -56,6 +57,20 @@ const csv: CsvResourceContext = {
   columns: [],
   excerpt: "",
 };
+test("a format match keeps an unnamed preview in English", () => {
+  const name = "目錄未標示名稱";
+  const card = {
+    ...sampleCards(1)[0],
+    matched_resources: [{ name, url: csv.url, format: csv.format }],
+    resource_context: [{ ...csv, name: "" }],
+  };
+  const [file] = cardFiles(card);
+  expect(file.name).toBe("");
+  for (const label of [file.name, name]) {
+    expect(fileTitle(label, file.url, en("", ""))).toBe("View source file");
+  }
+});
+
 test("a preview keeps the place of its matched link", () => {
   const second = {
     ...csv,

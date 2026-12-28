@@ -10,12 +10,16 @@ import time
 from codecs import BOM_UTF8
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
 from depositarai.serialization import strict_json
-from depositarai.transport.http import HTTPRequest, UrllibTransport
+from depositarai.transport.http import (
+    HTTPRequest,
+    ResponseLengthError,
+    UrllibTransport,
+)
 
 from . import mcp_2025
 
@@ -30,11 +34,18 @@ _META = {
 }
 
 
+McpFailure = Literal["unreachable", "refused", "wrong_input", "failed"]
+
+
 class McpError(Exception):
     """Says why a server gave no result, sometimes in the words of the server.
 
     So it is for the operator, and never for the log of the site.
     """
+
+    def __init__(self, message: str, failure: McpFailure = "failed"):
+        super().__init__(message)
+        self.failure: McpFailure = failure
 
 
 class _Error(BaseModel):
@@ -165,9 +176,15 @@ class Server:
             )
         except TimeoutError:
             raise
+        except ResponseLengthError:
+            raise McpError(
+                f"invalid length or more than {self.max_bytes // 1024} KB"
+            ) from None
         except OSError:
             raise McpError(
-                f"no answer, or one with more than {self.max_bytes // 1024} KB"
+                "no answer, or one with more than "
+                f"{self.max_bytes // 1024} KB",
+                "unreachable",
             ) from None
         reply = stream.reply or _find_reply(
             response.body, expected_id, refused=response.status >= 400
@@ -266,7 +283,14 @@ def _find_reply(
 def _result(answer: Answer) -> dict[str, Any]:
     result = answer.reply.result
     if result is None:
-        raise McpError(_reason(answer))
+        reason = _reason(answer)
+        if answer.reply.error and answer.reply.error.code == -32602:
+            raise McpError(reason, "wrong_input")
+        if answer.reply.error and answer.reply.error.code == -32603:
+            raise McpError(reason)
+        if answer.status in {401, 403, 429} or answer.reply.error:
+            raise McpError(reason, "refused")
+        raise McpError(reason)
     if not answer.complete:
         raise McpError("it asks a question back, which nobody can answer")
     return result

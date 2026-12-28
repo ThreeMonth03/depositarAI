@@ -1,6 +1,6 @@
 ---
 name: ckan-catalog
-description: Find, count and compare public CKAN datasets offline. Check publishers, declared years, CSV headers and PDF excerpts in a downloaded catalog.
+description: Find, count and compare public CKAN datasets offline. Check publishers, years, CSV headers and PDF excerpts in a downloaded catalog.
 ---
 
 # CKAN catalog
@@ -64,9 +64,21 @@ requires every name in the same file. The file's `link` and
   the dataset covers something else. Check the title and description
   before calling it the subject.
 - All filters are optional. Use a year or an overlapping range
-  (`--year 2022 2024` or `"year":[2022,2024]`). Only declared dates count.
-  Use exact `publisher`, `licence`, `language` or `data_type` values
-  (`--data-type` on the command line). Use canonical formats such as CSV.
+  (`--year 2022 2024` or `"year":[2022,2024]`). For "since 2020", end the
+  range with 9999. Use exact `publisher`, `licence`, `language` or
+  `data_type` values (`--data-type` on the command line). Use canonical
+  formats such as CSV.
+- The year and format filters choose the same datasets as on the site:
+  - `period` has the dates as the publisher wrote them, `years` what the
+    filter compares. If `period` is empty and `years` isn't, say that the
+    title gives the years. Dates that make no sense leave `years` empty.
+  - If only one end is known, it must lie in the range to confirm a match.
+  - `file_years` has other years from file names. They never confirm a
+    match, but one in the range leaves the dataset uncertain.
+  - `format` is what the publisher declares. `formats` also counts the
+    file's address and content, so a zipped shapefile is SHP and ZIP.
+  - An older copy has no `filter_facts` in `site`. Its filters know only
+    the declared dates and formats.
 - `matched` counts datasets once. Report `uncertain` separately. A missing
   date can prevent a year check. Without `format` or a column filter, an
   unread file alone adds no candidate. With either filter, a missing header or
@@ -99,6 +111,9 @@ Open the file read-only. `SELECT * FROM site` gives the source, date,
 `datasets` and `files` keep cleaned records in `raw` JSON. See
 `field_use` for fields and `labels` for lists. `files.format` is the
 publisher's spelling. Version 2 adds `canonical_format` where recognized.
+If `site` has `filter_facts`, `start_year`, `end_year`, `file_years` and
+`files.formats` are what the filters compare. `formats_complete` is 0 if
+the file can have another format.
 For CKAN uploads, `files.link` can use the short download route. The
 publisher's URL stays in `files.raw`.
 Join `file_contents` to `files` on both dataset and file ID.

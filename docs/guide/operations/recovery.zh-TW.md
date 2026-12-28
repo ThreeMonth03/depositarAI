@@ -163,7 +163,7 @@ as_refresh python3 -I -B scripts/depositarai.py k3s-refresh "$REFRESH_CONFIG" --
 
 ## 更新紀錄遺失或過舊
 
-每晚更新將紀錄存放在 `refresh.json`，內容包含目前使用的資料集目錄、前一份目錄、你停用過的目錄，以及上次切換目錄的記號。如果這個檔案遺失，或內容早於上次切換，每晚更新、每小時的檢查和 `--use-previous` 都會停止，以免停用過的目錄在無人察覺的情況下重新上線。搜尋不受影響。
+每晚更新將紀錄存放在 `refresh.json`，內容包含目前使用的資料集目錄、前一份目錄、你停用過的目錄，以及上次切換目錄的記號。如果這個檔案遺失，或內容早於上次切換，每晚更新、每小時的檢查、`--use-previous` 和發行都會停止，以免停用過的目錄在無人察覺的情況下重新上線。搜尋不受影響。
 
 1. 完成[修復之前](#before-you-repair-something)的步驟。
 2. 將最新的 `refresh.json` 和 `refresh-settings.json` 放回更新資料夾。擁有者須與資料夾相同，權限為 `0600`。`active` 指定的目錄資料夾也必須存在。
@@ -355,4 +355,4 @@ kubectl --namespace "$SITE_NAMESPACE" scale statefulset/quota-redis --replicas=0
 7. 磁碟區已經更換，因此須確認[過期的資料仍會刪除](visitor-data.md#set-up-the-deletion)。
 8. 關閉維護頁，並立即搜尋一次。如果沒有結果，就重新顯示維護頁。
 
-<!-- English: ec496a0076c1 -->
+<!-- English: 3f0996ae8bbe -->

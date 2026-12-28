@@ -9,9 +9,12 @@ import {
 import { tryOrders } from "./event-orders";
 import { status } from "./trace-fixture";
 
+const agents = [{ name: "units", title: { zh: "單位換算", en: "Units" } }];
+
 test.describe.configure({ mode: "parallel" });
 
-// One more step multiplies the time by about five.
+// One more step multiplies the time by about five. The human check opens another
+// page, and a filter needs results, so question-box.spec.ts tries those two.
 for (const { name, ...options } of [
   {
     name: "a question on its way",
@@ -36,6 +39,23 @@ for (const { name, ...options } of [
     answered: false,
     steps: /^(Write|Ask|Send|Press)/,
     length: 7,
+  },
+  {
+    name: "the texts while a search loads again",
+    access: privateAccess,
+    session: newSession,
+    answered: true,
+    steps:
+      /^(Write|Ask|Press|Go|Reload)|^The website answers [^,]*(?<! first)\.$/,
+    length: 4,
+  },
+  {
+    name: "two texts for two places",
+    access: { ...anonymousAccess, agents },
+    session: newSession,
+    answered: false,
+    steps: /^(Write|Ask|Send|Press)/,
+    length: 6,
   },
 ])
   test(`no order of events loses or repeats ${name}`, async ({

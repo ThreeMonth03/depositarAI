@@ -8,6 +8,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import pytest
+
 from depositarai import eligibility, site
 from depositarai.api.conversation.overview import ask as overview
 from depositarai.api.conversation.overview import sentences
@@ -212,20 +214,90 @@ def test_source_fields_follow_only_the_kept_checks():
             assert "field" not in item
 
 
-def test_a_column_that_the_model_does_not_see_is_not_called_absent():
-    names = [f"欄位{n}" for n in range(20)] + ["鹽度"]
-    file = {"format": "CSV", "name": "測站.csv", "columns": names}
-    record = dataset_input(
+def _tables(*headers):
+    files = [
+        {
+            "format": "CSV",
+            "name": f"{i}.csv",
+            "columns": names,
+            "excerpt": "",
+        }
+        for i, names in enumerate(headers)
+    ]
+    return dataset_input(
         1,
-        document(IDS[0], resource_context=[{**file, "excerpt": ""}]),
+        document(IDS[0], resource_context=files),
         conditions(None, None),
     )
+
+
+@pytest.mark.parametrize("position", range(21))
+@pytest.mark.parametrize(
+    ("question", "name"),
+    [("找海水鹽度資料", "鹽度"), ("water salinity", "Salinity")],
+)
+def test_the_writer_sees_the_asked_column_at_every_position(
+    position, question, name
+):
+    names = [f"field{i}" for i in range(20)]
+    names.insert(position, name)
+    record = _tables(names)
+    [sent] = json.loads(overview.model_input(question, [record]))["datasets"]
+    expected = names[:16] if position < 16 else [*names[:15], name]
+    assert sent["resources"][0]["columns"] == expected
+
+
+def test_the_writer_does_not_change_the_checks_or_absent_words():
+    names = [f"欄位{n}" for n in range(20)] + ["鹽度"]
+    record = _tables(names)
+    before = list(sentences._fields(record))
+    absent = sentences.absent_words("鹽度與濁度", record)
     [sent] = json.loads(overview.model_input("鹽度與濁度", [record]))[
         "datasets"
     ]
-    assert sent["resources"][0]["columns"] == names[:16]
+    assert sent["resources"][0]["columns"] == [*names[:15], "鹽度"]
+    assert list(sentences._fields(record)) == before
+    assert record["resources"][0].more_columns == names[16:]
+    assert sent["not_in_record"] == absent
     assert "鹽度" not in "".join(sent["not_in_record"])
     assert "濁度" in "".join(sent["not_in_record"])
+
+
+@pytest.mark.parametrize(("size", "question"), [(16, "salt"), (21, "rain")])
+def test_the_writer_keeps_the_same_bytes_without_a_selection(size, question):
+    record = _tables([f"field{i}" for i in range(size - 1)] + ["salt"])
+    original = {
+        key: value
+        for key, value in record.items()
+        if key not in {"coverage", "file_years"}
+    }
+    if absent := sentences.absent_words(question, record):
+        original["not_in_record"] = absent
+    expected = {"request": question, "datasets": [original]}
+    assert overview.model_input(question, [record]) == json.dumps(
+        expected, ensure_ascii=False
+    )
+
+
+def test_each_file_keeps_its_own_matches_in_file_order():
+    common = [f"water {i}" for i in range(18)]
+    first = [*common, "waterTemperatureC"]
+    second = [*common[:15], "PM2.5", "PM2.5 unit", *common[15:]]
+    record = _tables(first, second)
+    question = "water temperature PM2.5"
+    [sent] = json.loads(overview.model_input(question, [record]))["datasets"]
+    a, b = sent["resources"]
+    assert a["columns"] == [*common[:15], "waterTemperatureC"]
+    assert b["columns"] == [*common[:14], "PM2.5", "PM2.5 unit"]
+
+
+def test_a_shared_value_and_flag_stay_together_at_the_cut():
+    names = [f"station {i}" for i in range(15)]
+    names += ["station PM2.5", "station PM2.5 flag", "other"]
+    record = _tables(names)
+    sent = json.loads(overview.model_input("station PM2.5 flag", [record]))
+    columns = sent["datasets"][0]["resources"][0]["columns"]
+    assert columns == [*names[:14], *names[15:17]]
 
 
 def test_file_descriptions_reach_the_writer_and_the_checks():
@@ -2131,20 +2203,22 @@ class GenerateTests(unittest.TestCase):
         self.assertEqual(1, len(planner.calls))
 
     def test_worker_checks_the_selected_sources_before_replying(self):
+        check = overview.checked_sentences
+
         def withdraw(*args, **options):
+            result = check(*args, **options)
             self.listing.write_bytes(
                 eligibility.encode(
                     1, {IDS[1]: {"evidence": "manual", "observed_at": AT}}
                 )
             )
-            return FakePlanner(draft(2, "收錄水溫")).generate(*args, **options)
+            return result
 
-        with capture_stages(True) as trace:
-            reply = overview.generate(
-                self.payload(),
-                SimpleNamespace(generate=withdraw),
-                self.settings,
-            )
+        with (
+            capture_stages(True) as trace,
+            patch.object(overview, "checked_sentences", withdraw),
+        ):
+            reply = self.generate(draft(2, "收錄水溫"))
         self.assertEqual("unavailable", reply["status"])
         self.assertEqual([], reply["sentences"])
         self.assertEqual({"kept": 1}, reply["sentence_counts"])

@@ -13,8 +13,8 @@ of its files. Select a title to open the page of the dataset on depositar, where
 files and the terms of use.
 
 If you know the name of a file, write only the complete name, such as "water_quality_2024.csv". The
-dataset that has this file comes first. If more than three datasets have a file of that name, the
-site searches for its words instead.
+name that a file got when you downloaded it works too. The dataset that has this file comes first.
+If more than three datasets have a file of that name, the site searches for its words instead.
 
 The site keeps your questions, and some sites also send them to an AI service of another company.
 [What happens to your question](#what-happens-to-your-question) says more.

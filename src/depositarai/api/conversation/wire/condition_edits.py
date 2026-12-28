@@ -68,6 +68,8 @@ class SetConditionTime(StrictModel):
     group: Literal["time"]
     start_year: ConditionYear | None
     end_year: ConditionYear | None
+    # The same bounds, if one of them has a month or a day.
+    period: Interval | None = OMITTED
 
     @model_validator(mode="after")
     def ordered_bounds(self):
@@ -79,10 +81,17 @@ class SetConditionTime(StrictModel):
             and self.start_year > self.end_year
         ):
             raise ValueError("reversed years")
+        if period := self.period:
+            years = (self.start_year, self.end_year)
+            bounds = (period.start, period.end)
+            if tuple(b and int(b[:4]) for b in bounds) != years:
+                raise ValueError("a period of other years")
+            if period.role != "coverage":
+                raise ValueError("only the coverage can be edited")
         return self
 
     def interval(self):
-        return Interval(
+        return self.period or Interval(
             start=None
             if self.start_year is None
             else f"{self.start_year}-01-01",

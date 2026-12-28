@@ -18,6 +18,7 @@ import { BUSY_RETRY_ATTEMPTS, retryWhileBusy } from "../api/turn";
 import type { LocalizedText } from "../locale";
 import { setSite } from "../locale";
 import { siteFeaturesOf } from "../site-features";
+import type { QuestionBox } from "./question-box";
 import type { PendingQuery } from "./verification";
 import {
   canAutomaticallyVerify,
@@ -48,24 +49,20 @@ type Verification = {
 export function useAccess({
   showHelp,
   boxText,
+  box,
   sendWhenReady,
-  draftForCheck,
-  agent,
   hasConversation,
   endSearch,
   onReady,
-  fillBox,
   resend,
 }: {
   showHelp: boolean;
   boxText: () => string | undefined;
+  box: QuestionBox;
   sendWhenReady: string | undefined;
-  draftForCheck: (query: string) => string | undefined;
-  agent?: string;
   hasConversation: boolean;
   endSearch: (error?: LocalizedText, returning?: boolean) => void;
   onReady: () => void;
-  fillBox: (query: string, agent?: string, followUp?: string) => void;
   resend: (pending: PendingQuery) => void;
 }) {
   const [status, setStatus] = useState<AccessStatus>("checking");
@@ -89,13 +86,12 @@ export function useAccess({
   }, []);
   const endCurrentSearch = useEffectEvent(endSearch);
   const ready = useEffectEvent(onReady);
-  const restoreText = useEffectEvent(fillBox);
   const resendQuery = useEffectEvent(resend);
   const verifyAccess = useEffectEvent(() => {
     requireCheck({
       interrupted: hasConversation,
       query: sendWhenReady === boxText() ? sendWhenReady?.trim() : undefined,
-      agent,
+      agent: box.agent,
     });
   });
   const verifyAutomatically = useEffectEvent((attempt: Verification) => {
@@ -187,7 +183,7 @@ export function useAccess({
   // On a slow line the check can take seconds to replace the page.
   const isLeaving = verification?.phase === "leaving";
   const saveTyped = useEffectEvent(() => {
-    updateVerificationText({ draft: boxText() ?? "", agent }, draftForCheck);
+    updateVerificationText(textsOfBox(), box.besides);
   });
   useEffect(() => {
     if (!isLeaving) return undefined;
@@ -205,12 +201,11 @@ export function useAccess({
     const pending = takeVerificationText();
     if (!pending || mode === "private") return;
     const redirected = returnedFromVerification();
-    const restoreDraft = (
-      query: string,
-      toAgent?: string,
-      followUp?: string,
-    ) => {
-      restoreText(query, toAgent, followUp);
+    const keepDraft = () => {
+      const { agent } = pending;
+      if ("draft" in pending)
+        box.show({ text: pending.draft, agent }, pending.behind ?? null);
+      else box.put({ text: pending.query, agent }, pending.followUp);
       if (status === "verify" || !redirected)
         setVerification({
           phase: "required",
@@ -219,7 +214,7 @@ export function useAccess({
         });
     };
     if ("draft" in pending) {
-      if (boxText() === undefined) restoreDraft(pending.draft, pending.agent);
+      if (boxText() === undefined) keepDraft();
       return;
     }
     if (
@@ -228,7 +223,7 @@ export function useAccess({
       !redirected ||
       !canReplay(pending)
     ) {
-      restoreDraft(pending.query, pending.agent, pending.followUp);
+      keepDraft();
       return;
     }
     returning.current = pending;
@@ -238,28 +233,33 @@ export function useAccess({
       returning.current = null;
       if (claimed && location.pathname === "/" && canReplay(pending)) {
         resendQuery(pending);
-      } else restoreDraft(pending.query, pending.agent, pending.followUp);
+      } else keepDraft();
     });
   });
   useLayoutEffect(() => {
     if (canRestore && requests === latestRequest.current) restore();
   }, [status, mode, canRestore, requests]);
 
+  function textsOfBox() {
+    const { text: draft, agent } = box.read();
+    const behind = box.alternate ?? undefined;
+    return draft || behind ? { draft, agent, behind } : null;
+  }
+
   function leaveForCheck(
     attempt: Verification,
     automatic: boolean,
-    typed = boxText(),
+    draft = textsOfBox(),
   ) {
-    const text = attempt.query
+    const { query, capture, agent } = attempt;
+    const text = query
       ? {
-          query: attempt.query,
-          capture: attempt.capture,
-          agent: attempt.agent,
-          followUp: draftForCheck(attempt.query),
+          query,
+          capture,
+          agent,
+          followUp: box.besides({ text: query, agent }),
         }
-      : typed
-        ? { draft: typed, agent }
-        : undefined;
+      : draft;
     const outcome = startVerification(automatic, text);
     setVerification({
       ...attempt,
@@ -280,7 +280,7 @@ export function useAccess({
 
   function confirmVerification() {
     if (verification?.phase === "storage-unavailable")
-      leaveForCheck({ ...verification, query: undefined }, false, "");
+      leaveForCheck({ ...verification, query: undefined }, false, null);
   }
 
   function cancelVerification() {

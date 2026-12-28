@@ -402,15 +402,22 @@ class ReleaseSlotTests(unittest.TestCase):
         selector = {} if slot is None else {refresh_record.SLOT: slot}
         return {
             "kind": "Service",
-            "metadata": {"name": refresh_record.API, "namespace": "fixture"},
+            "metadata": {
+                "name": refresh_record.API,
+                "namespace": "fixture",
+                "uid": "fixture",
+            },
             "spec": {"selector": selector},
         }
 
-    def release(self, candidate, live):
+    def release(self, candidate, live, *, switch=None):
         self.render.write_text(json.dumps(self.service(candidate)))
-        self.kubectl.return_value.stdout = json.dumps(
-            self.service(live)
-        ).encode()
+        service = self.service(live)
+        if switch:
+            service["metadata"]["annotations"] = {
+                refresh_record.SWITCH: switch
+            }
+        self.kubectl.return_value.stdout = json.dumps(service).encode()
         return self.invoke(
             "--release-tls",
             str(self.render),
@@ -480,6 +487,35 @@ class ReleaseSlotTests(unittest.TestCase):
 
     def test_pending_record_is_blocked_even_when_slots_agree(self):
         self.write_record(self.promoted, pending={"slot": "f" * 16})
+        self.assert_slot_refusal(self.release(self.promoted, self.promoted))
+
+    def test_a_replaced_service_cannot_reuse_the_same_slot(self):
+        self.write_record(self.promoted, service_uid="replaced")
+        self.assert_slot_refusal(self.release(self.promoted, self.promoted))
+        self.tls.assert_not_called()
+
+    def test_a_switch_back_to_the_same_slot_needs_the_latest_record(self):
+        self.write_record(
+            self.promoted,
+            catalog_switch={"slot": self.promoted, "id": "earlier"},
+        )
+        self.assert_slot_refusal(
+            self.release(self.promoted, self.promoted, switch="later")
+        )
+        self.tls.assert_not_called()
+
+    def test_the_last_switch_or_an_older_record_without_one_is_enough(self):
+        last = {"slot": self.promoted, "id": "last"}
+        for saved in ({"catalog_switch": last}, {}):
+            with self.subTest(saved=saved):
+                self.write_record(self.promoted, **saved)
+                self.assertEqual(
+                    (0, {"status": "ready", "code": "ok"}),
+                    self.release(self.promoted, self.promoted, switch="last"),
+                )
+
+    def test_a_damaged_switch_is_blocked(self):
+        self.write_record(self.promoted, catalog_switch="damaged")
         self.assert_slot_refusal(self.release(self.promoted, self.promoted))
 
     def test_missing_record_is_blocked_even_when_slots_agree(self):

@@ -22,9 +22,9 @@ from depositarai.operations.deployment.refresh.record import (
     MAX_BYTES,
     STATE,
     as_owner,
+    committed_slot,
     initial_catalog,
     read_record,
-    valid_slot,
 )
 from depositarai.operations.metadata_sync import storage
 from depositarai.operations.shared import source_identity
@@ -34,11 +34,7 @@ from .commands import ReleaseError, _require
 
 def active_record(record: Mapping[str, Any]):
     """Return the serving catalog. No switch may be under way."""
-    slot = record["active"]["slot"]
-    _require(
-        "pending" not in record and valid_slot(slot),
-        "refresh journal active slot",
-    )
+    _require(committed_slot(record), "refresh journal active slot")
     return record["active"]
 
 

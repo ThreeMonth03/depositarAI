@@ -596,6 +596,7 @@ test("different reasons for blank cells are visible by keyboard", async ({
     card.resource_formats = ["CSV"];
     card.licence = null;
   }
+  cards[0].title = " ";
   cards[0].file_count = 0;
   cards[0].resource_formats = [];
   cards[1].resource_formats = ["PDF"];
@@ -609,8 +610,11 @@ test("different reasons for blank cells are visible by keyboard", async ({
   );
   await page.goto("/?lang=en");
   await submitWithEnter(page, "River water quality");
-  const choices = page.locator(".compare-choice input");
-  for (const index of [0, 1, 2]) await choices.nth(index).press("Space");
+  const names = ["Untitled dataset", cards[1].title, cards[2].title];
+  for (const name of names)
+    await page
+      .getByRole("checkbox", { name: `Compare ${name}` })
+      .press("Space");
   await page
     .getByRole("button", { name: "View comparison (3)" })
     .last()

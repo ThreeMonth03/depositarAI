@@ -99,6 +99,10 @@ class ResponseLengthError(OSError):
     """The response body conflicts with its declared length."""
 
 
+class ResponseTooLargeError(ResponseLengthError):
+    """The response exceeded the caller's byte limit."""
+
+
 class HTTPTransport(Protocol):
     def send(
         self, request: HTTPRequest, *, timeout: float, max_bytes: int
@@ -253,7 +257,7 @@ class UrllibTransport:
                 return b"".join(parts), True
         body = b"".join(parts)
         if len(body) > max_bytes:
-            raise OSError("Ollama response exceeded its cap")
+            raise ResponseTooLargeError("Ollama response exceeded its cap")
         return body, False
 
     def send(

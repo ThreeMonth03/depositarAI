@@ -75,7 +75,8 @@ _TERRITORIES = set(_territories())
 _ENGLISH_TERRITORIES = {name for name in _TERRITORIES if name[0].isascii()}
 _FOREIGN_WORD = re.compile(
     rf"(?<!\w){one_of(_ENGLISH_TERRITORIES)}(?!\w)"
-    rf"|{one_of(_TERRITORIES - _ENGLISH_TERRITORIES)}",
+    # 琉球 is abroad, and 琉球鄉 a township in Taiwan.
+    rf"|(?!琉球[鄉乡]){one_of(_TERRITORIES - _ENGLISH_TERRITORIES)}",
     re.I,
 )
 

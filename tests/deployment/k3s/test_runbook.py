@@ -2,6 +2,7 @@
 
 import ast
 import fcntl
+import json
 import os
 import re
 import shlex
@@ -9,6 +10,7 @@ import subprocess
 import tempfile
 import unittest
 from datetime import date, datetime, timedelta, timezone
+from functools import partial
 from pathlib import Path
 
 from depositarai.operations.deployment.refresh.record import start_on
@@ -104,6 +106,25 @@ def run_at(now, shell):
         timeout=5,
         check=False,
     )
+
+
+def in_checkout(home, command, **names):
+    """Run commands for a person whose home has this ~/depositarAI."""
+    return subprocess.run(
+        ["bash", "-euo", "pipefail", "-c", command],
+        cwd=f"{home}/depositarAI",
+        env=os.environ | {"HOME": home} | names,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=True,
+    ).stdout.splitlines()
+
+
+COMMIT = (
+    "git -c user.name=test -c user.email=test@example.org"
+    " -c commit.gpgsign=false commit --quiet -m test"
+)
 
 
 class RunbookTests(unittest.TestCase):
@@ -318,33 +339,40 @@ class RunbookTests(unittest.TestCase):
                         result.stdout.splitlines(),
                     )
 
+    def test_only_a_checkout_of_the_running_version_is_kept(self):
+        recipe = commands_under("update-the-site.md", "Keep what runs now")
+        with tempfile.TemporaryDirectory() as home:
+            bash = partial(in_checkout, home)
+            program = Path(home, "depositarAI/scripts/depositarai.py")
+            program.parent.mkdir(parents=True)
+            program.write_text("import os\nprint(os.environ['SITE'])\n")
+            Path(home, "my-site").mkdir()
+            Path(home, "my-site/site.yaml").touch()
+            bash(f"git init --quiet && git add . && {COMMIT}")
+            [commit] = bash("git rev-parse HEAD")
+            for other in ("0" * 40, None):
+                with (
+                    self.subTest(other=other),
+                    self.assertRaises(subprocess.CalledProcessError),
+                ):
+                    bash(recipe, SITE=json.dumps({"commit": other}))
+            self.assertEqual([], list(Path(home).glob("my-site-before.*")))
+            [copy] = bash(recipe, SITE=json.dumps({"commit": commit}))
+            self.assertEqual(f"{commit}\n", Path(copy, "commit").read_text())
+            self.assertTrue(Path(copy, "site/site.yaml").exists())
+
     def test_the_way_back_finds_the_copy_and_both_recipes(self):
         title = "Go back to the version before"
         recipe = "src/depositarai/catalog/build/identity.py"
         with tempfile.TemporaryDirectory() as home:
-
-            def bash(command, **names):
-                return subprocess.run(
-                    ["bash", "-euo", "pipefail", "-c", command],
-                    cwd=f"{home}/depositarAI",
-                    env=os.environ | {"HOME": home} | names,
-                    capture_output=True,
-                    text=True,
-                    timeout=30,
-                    check=True,
-                ).stdout.splitlines()
-
+            bash = partial(in_checkout, home)
             file = Path(home, "depositarAI", recipe)
             file.parent.mkdir(parents=True)
             bash("git init --quiet")
             commits = []
             for number in (6, 7):
                 file.write_text(f"RECIPE_VERSION = {number}\n")
-                bash("git add src")
-                bash(
-                    "git -c user.name=test -c user.email=test@example.org"
-                    " -c commit.gpgsign=false commit --quiet -m test"
-                )
+                bash(f"git add src && {COMMIT}")
                 commits += bash("git rev-parse HEAD")
                 copy = Path(home, f"my-site-before.{9 - number}")
                 copy.mkdir()

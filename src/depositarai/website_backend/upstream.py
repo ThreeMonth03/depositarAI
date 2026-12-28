@@ -421,10 +421,14 @@ class Upstream:
         """Leave out what an API of the previous release would refuse."""
         edit = payload.get("edit") or {}
         state = payload.get("state") or {}
-        group = edit.get("group") or (edit.get("value") or {}).get("group", "")
+        value = edit.get("value") or {}
+        group = edit.get("group") or value.get("group", "")
         texts = ("retrieval_text", "previous_search")
+        # Both came with one contract. An older API would rank the count,
+        # and search the whole years of the period.
+        newest = any((payload.get("count_selection"), value.get("period")))
         if not (
-            payload.get("count_selection")
+            newest
             or payload.get("locale")
             or payload.get("earlier_topics")
             or state.get("place_choices")
@@ -438,7 +442,7 @@ class Upstream:
         ):
             return payload
         version = await self._contract()
-        if version < COUNT_SELECTION_VERSION and "count_selection" in payload:
+        if version < COUNT_SELECTION_VERSION and newest:
             raise UpstreamError(422)
         if version >= TURN_LOCALE_VERSION:
             return payload

@@ -72,6 +72,7 @@ class ComparisonTests(SyncFixture):
             {"last_modified": "2026-02-01"},
             {"id": "00000000-0000-4000-8000-000000000010"},
             {"url": "https://example.org/archive.csv"},
+            {"url_type": "upload"},
             {"file_name": "samples_2025.csv"},
             {"edition": "2"},
             {"original_url": "https://example.org/old.csv"},

@@ -32,7 +32,7 @@ from depositarai.api.shared.dates import Interval
 from depositarai.api.shared.schemas import StrictModel
 from depositarai.catalog.errors import BundleError
 from depositarai.catalog.public_values import public_value
-from depositarai.catalog.search_terms import search_terms
+from depositarai.catalog.search_terms import column_search_terms, search_terms
 from depositarai.http_server.request_audit import log_diagnostic
 from depositarai.query_text import read_query
 from depositarai.reranker.contract import MAX_CANDIDATES, REQUEST_DEADLINE_S
@@ -108,29 +108,35 @@ class Passage(NamedTuple):
     # A table can have more columns than the names that we keep.
     columns: int
     names: int
+    # Whether the passage itself has a word of the question.
+    shared: bool
 
 
-def _select(ranked: list[Passage], limit: int):
-    """Reserve each dataset's best passage, then fill in rank order.
+def _select(ranked: list[Passage], limit: int, *, by_words: bool = False):
+    """Take the best passage of each dataset, then of each other file.
 
-    When there are more datasets than places, their best passages compete
-    for the places. Keep the original ranking for the next step.
+    Repeats fill the places that are left. Better passages come first in
+    each group. The result keeps the order of the ranking.
+
+    :param by_words: take a passage without a word of the question only
+        after all that have one. The reranker doesn't need this, because it
+        also finds an answer in other words.
     """
-    if len(ranked) <= limit:
-        return ranked
-    first: dict[str, int] = {}
-    rest: list[int] = []
-    for position, passage in enumerate(ranked):
+    seen: set[str | tuple[str, str]] = set()
+    turns: list[tuple[bool, bool, bool]] = []
+    for passage in ranked:
         dataset_id = passage.quote.dataset_id
-        if dataset_id in first:
-            rest.append(position)
-        else:
-            first[dataset_id] = position
-    selected = [*first.values(), *rest][:limit]
-    return [ranked[i] for i in sorted(selected)]
+        file = dataset_id, passage.quote.file.url
+        unlike = by_words and not passage.shared
+        turns.append((dataset_id in seen, unlike, file in seen))
+        seen.update((dataset_id, file))
+    best = sorted(range(len(ranked)), key=turns.__getitem__)[:limit]
+    return [ranked[i] for i in sorted(best)]
 
 
 class Candidate(NamedTuple):
+    # The words of the title and the file name, and those of the passage.
+    label: set[str]
     words: set[str]
     place: int
     quote: FileQuote
@@ -161,22 +167,30 @@ def _read(
                 format=context["format"],
                 url=context["url"],
             )
-            label = f"{record.title} {file.name} {file.format} "
-            parts = _PASSAGE.findall(public_value(text))
+            label = f"{record.title} {file.name} {file.format}"
             if columns := context["columns"]:
                 label += _COLUMN_WORDS
-                parts = ["、".join(public_value(columns))]
+                names = public_value(columns)
+                words = set().union(*map(column_search_terms, names))
+                parts = [("、".join(names), words)]
+            else:
+                parts = [
+                    (part, search_terms(part))
+                    for part in _PASSAGE.findall(public_value(text))
+                ]
+            label_words = search_terms(label)
             layout = context.get("csv_layout") or {}
             counts = layout.get("column_count", 0), len(columns)
-            for place, part in enumerate(parts):
-                words = search_terms(label + part)
+            for place, (part, words) in enumerate(parts):
                 quote = FileQuote(
                     dataset_id=record.dataset_id,
                     dataset_title=record.title,
                     file=file,
                     text=part.strip(),
                 )
-                found.append(Candidate(words, place, quote, counts))
+                found.append(
+                    Candidate(label_words, words, place, quote, counts)
+                )
     return found
 
 
@@ -201,12 +215,13 @@ def _rank(
     asked = search_terms(question)
     translated = search_terms(" ".join(forms))
     # The words of a title say nothing about one passage.
-    other = {
-        i for i in other if translated & search_terms(found[i].quote.text)
-    }
+    other = {i for i in other if translated & found[i].words}
+    wanted = [
+        asked | translated if i in other else asked for i in range(len(found))
+    ]
     matches = [
-        p.words & (asked | translated if i in other else asked)
-        for i, p in enumerate(found)
+        (p.label | p.words) & words
+        for p, words in zip(found, wanted, strict=True)
     ]
     # A word counts less if many passages have it. Without a shared word,
     # the beginning of each file comes first.
@@ -223,7 +238,15 @@ def _rank(
         (i for i in best if i not in other), (i for i in best if i in other)
     )
     best = [i for pair in pairs for i in pair if i is not None]
-    ranked = [Passage(i, found[i].quote, *found[i].counts) for i in best]
+    ranked = [
+        Passage(
+            i,
+            found[i].quote,
+            *found[i].counts,
+            shared=not found[i].words.isdisjoint(wanted[i]),
+        )
+        for i in best
+    ]
     return _select(ranked, MAX_RANKED)
 
 
@@ -273,7 +296,7 @@ async def best_passages(
         except (BackendFailure, Busy, TypeError, ValueError) as error:
             _log_failure(turn, error, "rerank")
     if chosen is None:
-        chosen = _select(offered, MAX_PASSAGES)
+        chosen = _select(offered, MAX_PASSAGES, by_words=True)
     return sorted(chosen, key=attrgetter("place"))
 
 

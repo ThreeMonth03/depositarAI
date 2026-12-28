@@ -66,6 +66,7 @@ function SearchComposer({
   disabled,
   drafting,
   placeholder,
+  setFilled,
   onSubmit,
 }: {
   control: RefObject<Composer | null>;
@@ -74,13 +75,18 @@ function SearchComposer({
   disabled: boolean;
   drafting: Search["drafting"];
   placeholder: string;
+  setFilled: Search["setFilled"];
   onSubmit: (text: string) => void;
 }) {
   const m = useMessages();
   const input = useRef<HTMLTextAreaElement>(null);
   const composing = useRef(false);
-  const [text, setText] = useState<string>();
+  const [text, showText] = useState<string>();
   const { sendWhenReady, setSendWhenReady } = queue;
+  function setText(value: string) {
+    showText(value);
+    setFilled(!!value);
+  }
   function endComposition() {
     composing.current = false;
   }
@@ -323,6 +329,7 @@ function SearchBox({
   agents,
   agent,
   setAgent,
+  setFilled,
   disabled,
   submit,
   hasConversation,
@@ -337,6 +344,7 @@ function SearchBox({
   agents: Access["agents"];
   agent?: string;
   setAgent: Search["setAgent"];
+  setFilled: Search["setFilled"];
   disabled: boolean;
   submit: Search["submit"];
   hasConversation: boolean;
@@ -379,6 +387,7 @@ function SearchBox({
           disabled={disabled}
           drafting={drafting}
           placeholder={prompt()}
+          setFilled={setFilled}
           onSubmit={(text) => void submit(text)}
         />
         {agents && (
@@ -417,6 +426,7 @@ function SearchBox({
 
 type NoticeProps = {
   notice: Search["notice"];
+  canKeepText: boolean;
   resetButton?: ReactNode;
   disabled: boolean;
   deletionWarning: boolean;
@@ -450,6 +460,7 @@ function SearchNotice(props: NoticeProps) {
 
 function ResetActions({
   notice,
+  canKeepText,
   resetButton,
   restart,
   checkingReply,
@@ -460,7 +471,7 @@ function ResetActions({
   return (
     <>
       {resetButton}
-      {notice?.reset?.keep && (
+      {canKeepText && (
         <button ref={restart} onClick={onRestart}>
           {m.restartKeepQuestion}
         </button>
@@ -552,6 +563,8 @@ function SearchApp() {
     drafting,
     alternate,
     swap,
+    canKeepText,
+    setFilled,
     editQuestion,
     disabled: composerDisabled,
     retry,
@@ -718,6 +731,7 @@ function SearchApp() {
         {notice && help && !help.reply && <HelpNote />}
         <SearchNotice
           notice={notice}
+          canKeepText={canKeepText}
           resetButton={!showReset && resetButton()}
           disabled={composerDisabled}
           deletionWarning={deletionWarning}
@@ -806,6 +820,7 @@ function SearchApp() {
                 agents={accessInfo?.agents}
                 agent={agent}
                 setAgent={setAgent}
+                setFilled={setFilled}
                 disabled={composerDisabled}
                 submit={submit}
                 hasConversation={hasConversation}

@@ -266,9 +266,7 @@ async def _found(
     ranking_query: str | None = None,
     words: SearchWords | None = None,
 ):
-    search = await link_resources(
-        turn.settings, turn.request, search, planned.state
-    )
+    search = await link_resources(turn.settings, turn.request, search, planned)
     if text is not None and not planned.exact_ids:
         await _suggest_removals(turn, search, planned.state.topic, text)
     if ranking_query == planned.state.topic:

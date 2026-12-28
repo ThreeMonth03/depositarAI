@@ -973,6 +973,27 @@ def test_an_old_api_cannot_open_a_count_as_a_ranked_search():
     post.assert_not_awaited()
 
 
+def test_an_old_api_cannot_widen_a_month_to_its_year():
+    upstream = Upstream(SETTINGS)
+    month = {"start": "2024-02", "end": "2024-02"}
+    years = {"group": "time", "start_year": 2024, "end_year": 2024}
+
+    def sent(version, **fields):
+        info = {"conversation_contract_version": version}
+        payload = {
+            "state": {"topic": "Rain"},
+            "edit": {"op": "add", "value": {**years, **fields}},
+        }
+        with patch.object(upstream, "_version", AsyncMock(return_value=info)):
+            assert asyncio.run(upstream._turn_payload(payload)) == payload
+
+    sent(COUNT_SELECTION_VERSION, period=month)
+    sent(COUNT_SELECTION_VERSION - 1)
+    with pytest.raises(UpstreamError) as error:
+        sent(COUNT_SELECTION_VERSION - 1, period=month)
+    assert error.value.status == 422
+
+
 def test_an_old_api_cannot_silently_drop_a_file_access_filter():
     upstream = Upstream(SETTINGS)
     info = {"conversation_contract_version": OLDEST_VERSION}

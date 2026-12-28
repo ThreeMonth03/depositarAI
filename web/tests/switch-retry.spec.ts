@@ -974,18 +974,20 @@ for (const outcome of outcomes) {
       await expect(page.locator(".results")).toHaveCount(0);
     } else {
       lookup.resolve();
+      const behind = page.locator(".switch-question");
       if (outcome === "ready") {
         await expect(page.locator(".results")).toHaveCount(1);
         await expect(page.getByText("已停止等待", { exact: true })).toHaveCount(
           0,
         );
+        await expect(behind).toHaveCount(0);
       } else {
         await expect(activeAlert(page)).toContainText(
           "搜尋已經開始，但沒有完成",
         );
+        await expect(behind).toContainText("氣候資料");
       }
       await expect(input(page)).toHaveValue("只看去年");
-      await expect(page.locator(".switch-question")).toContainText("氣候資料");
     }
     expect(exchanges).toEqual([exchanges[0], `GET ${attemptOf(exchanges[0])}`]);
   });

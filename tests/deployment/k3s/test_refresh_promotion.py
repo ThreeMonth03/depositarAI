@@ -1,7 +1,7 @@
 """Check the journal and route after a failed switch."""
 
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from depositarai.operations import refresh_policy
 from depositarai.operations.deployment.refresh import (
@@ -161,6 +161,16 @@ class PromotionTests(unittest.TestCase):
         self.assertEqual(3, self.cluster.switch.call_count)
         self.assertIn("pending", self.state)
         self.save.assert_not_called()
+
+    def test_a_stopped_api_gets_its_whole_start_before_the_route_returns(self):
+        self.cluster.deadline = 100
+        self.cluster.get.return_value = {"spec": {"replicas": 0}}
+        self.cluster.target.return_value = ("pod", "address")
+        with patch.object(recovery, "set_api_replicas"):
+            recovery.warm_rollback_target(self.cluster, self.state)
+        wait = self.cluster.call.call_args.kwargs["timeout"]
+        self.assertEqual(recovery.API_ROLLOUT_SECONDS, wait)
+        self.assertEqual(100 + wait, self.cluster.deadline)
 
     def test_the_live_slot_cannot_be_scaled_down(self):
         self.assertFalse(

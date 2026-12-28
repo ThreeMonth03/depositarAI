@@ -116,6 +116,27 @@ def test_quotes_and_file_counts_keep_card_order(monkeypatch):
     assert reply.message.index("Ponds") < reply.message.index("Rivers")
 
 
+@pytest.mark.parametrize("question", ["Hills", "survey", "columns"])
+def test_a_table_is_found_by_its_title_name_or_kind(monkeypatch, question):
+    records = [
+        ShownRecord(rank=1, dataset_id=IDS[0], title="Ponds"),
+        ShownRecord(rank=2, dataset_id=IDS[1], title="Hills"),
+    ]
+    texts = entry("ponds", 1, "notes", "PDF", "Rainfall")
+    names = ["測站", "電話 0912-345-678"]
+    table = entry("hills", 2, "survey", "CSV", names)
+    files = {
+        row.dataset_id: [(file["context"], file["index_text"])]
+        for row, file in zip(records, (texts, table), strict=True)
+    }
+    monkeypatch.setattr(file_quotes, "file_texts", lambda *_: files)
+    found = file_quotes._read(_file_turn(question).settings, records)
+    passage = file_quotes._rank(found, question, set(), ())[0].quote
+    assert passage.text.startswith("測站")
+    # The page and the model get no phone number from a header.
+    assert "0912" not in passage.text
+
+
 def test_only_passages_in_the_other_language_use_the_translation(monkeypatch):
     turn = _file_turn("How deep?")
     turn.backend.translation = {"topic_zh": "水深"}

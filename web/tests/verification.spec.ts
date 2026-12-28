@@ -150,7 +150,10 @@ test("verification keeps the question and the draft while the box is locked", as
   await retryButton(page).click();
   await expect(page).toHaveURL(/\/verify$/);
   const saved = await stored(page, queryKey);
-  expect(JSON.parse(saved!)).toMatchObject({ query: "A", followUp: "B" });
+  expect(JSON.parse(saved!)).toMatchObject({
+    query: "A",
+    followUp: { text: "B" },
+  });
 });
 
 test("verification replays only the question and restores the draft", async ({

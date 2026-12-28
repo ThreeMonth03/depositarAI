@@ -33,6 +33,7 @@ from depositarai.api.conversation.engine import ConversationEngine
 from depositarai.api.conversation.flow import MessagePiece, Piece, prepare
 from depositarai.api.conversation.message import (
     Judged,
+    JudgeMessage,
     MessageReading,
     rejected,
 )
@@ -232,6 +233,32 @@ def test_literal_search_has_no_summary_or_overflow_to_the_judge():
 
     asyncio.run(ask())
     assert not backend.calls and not backend.opinion_calls
+
+
+class DoubleJudge(JudgeMessage):
+    async def run(self, turn, value):
+        result = await super().run(turn, value)
+        await turn.call("scope", {}, 1)
+        return result
+
+
+def test_a_site_judge_cannot_call_the_subject_model_twice(tmp_path):
+    from depositarai.api.shared.admission import Busy
+
+    plan = rows()
+    judge = next(row for row in plan if row.get("id") == "judge")
+    judge["class"] = f"{__name__}.DoubleJudge"
+    (tmp_path / "flow.yaml").write_text(yaml.safe_dump({"message": plan}))
+    engine = site_engine(tmp_path)
+
+    async def ask():
+        async with engine.slots.claim("a"):
+            with pytest.raises(Busy) as caught:
+                await engine.turn(TurnRequest(query="氣候"), "test", "a")
+            assert caught.value.charged
+
+    asyncio.run(ask())
+    assert [op for op, *_ in engine.backend.calls] == ["scope"]
 
 
 def test_a_full_queue_without_a_subject_model_returns_busy(monkeypatch):

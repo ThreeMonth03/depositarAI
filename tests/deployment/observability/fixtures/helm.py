@@ -12,6 +12,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import yaml
+
 HOME = Path(os.environ["HOME"])
 OPTIONS, MANIFEST = HOME / "installed.json", HOME / "installed.yaml"
 WITHOUT_VALUE = {"--install", "--wait", "--reset-then-reuse-values"}
@@ -54,9 +56,28 @@ def upgrade(*words):
         )
 
 
+def user_values():
+    """Merge the installed settings as Helm does, one level deep."""
+    merged = {}
+    words = json.loads(OPTIONS.read_text())
+    for flag, given in zip(words[::2], words[1::2], strict=True):
+        if flag == "-f":
+            settings = yaml.safe_load(Path(given).read_text())
+        else:
+            name, _, text = given.partition("=")
+            settings = {name: text}
+        for name, setting in settings.items():
+            if isinstance(setting, dict):
+                merged[name] = merged.get(name, {}) | setting
+            else:
+                merged[name] = setting
+    return json.dumps(merged)
+
+
 action = sys.argv[1:3]
 if action == ["get", "values"]:
-    print(os.environ["SITE_VALUES"])
+    of_site = sys.argv[3] == os.environ["HELM_RELEASE"]
+    print(os.environ["SITE_VALUES"] if of_site else user_values())
 elif action == ["get", "manifest"]:
     print(MANIFEST.read_text())
 elif action[0] == "upgrade":

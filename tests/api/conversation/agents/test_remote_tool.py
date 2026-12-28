@@ -18,10 +18,16 @@ from depositarai.api.conversation.wire.agent_settings import (
     checked_settings,
 )
 from depositarai.api.shared.backend_contract import before_deadline
-from depositarai.extension import Table, ToolError
+from depositarai.extension import Service, Table, ToolError
 from depositarai.operations.agents import mcp
-from depositarai.transport.http import UrllibTransport
+from depositarai.transport.http import (
+    HTTPResponse,
+    ResponseTooLargeError,
+    UrllibTransport,
+)
 from tests.support.mcp_server import play, reply, result
+
+from .test_answer import DONE, Site
 
 SETTINGS = {
     "services": {
@@ -178,6 +184,176 @@ def test_imported_required_null_reaches_the_server(monkeypatch):
     assert call({"year": 2020}).error == ""
     assert call({}).error.startswith("wrong input: year:")
     assert sent == [{"year": None}, {"year": 2020}]
+
+
+@pytest.mark.parametrize(
+    ("given", "expected"),
+    [
+        ({"kinds": "lake"}, {"kinds": ["lake"]}),
+        ({"kinds": "lake", "other": "park"}, None),
+        ({"kinds": ["lake", "park"]}, {"kinds": ["lake", "park"]}),
+        ({"kinds": None}, {}),
+        ({"kinds": "sea"}, None),
+        ({"kinds": {"name": "lake"}}, None),
+        ({"kinds": "lake", "limit": "many"}, None),
+        ({"kinds": "lake", "limit": "3"}, None),
+        ({"kinds": "lake", "extra": 1}, None),
+        ({"years": 2024}, {"years": [2024]}),
+        ({"years": True}, None),
+        ({"years": 2024, "kinds": "lake"}, None),
+    ],
+)
+def test_only_a_valid_single_item_repairs_an_mcp_list(
+    monkeypatch, given, expected
+):
+    sent = []
+
+    def ask(self, method, **params):
+        sent.append(params["arguments"])
+        return {"content": []}
+
+    monkeypatch.setattr(mcp.Server, "ask", ask)
+    settings = checked_settings(SETTINGS)
+    fields = settings.tools["find"].input
+    fields["other"] = fields["kinds"]
+    fields["years"] = fields["limit"].model_copy(update={"many": True})
+    extensions = load(settings)
+    turn = SimpleNamespace(request_id="r-1", timing={})
+
+    async def inline(function, *args, seconds):
+        return function(*args)
+
+    monkeypatch.setattr(extensions.tools["find"].threads, "run", inline)
+    given = {"the-name": "Pond", **given}
+    step, _ = asyncio.run(use_tool(turn, extensions, "find", given, 500))
+    if expected is None:
+        assert step.error.startswith("wrong input: ")
+        assert sent == []
+    else:
+        assert not step.error
+        assert sent == [{"the-name": "Pond", **expected}]
+
+
+@pytest.mark.parametrize("value", ["nan", "inf"])
+def test_nonfinite_arguments_do_not_end_the_agent(monkeypatch, value):
+    settings = checked_settings(SETTINGS)
+    settings.tools["find"].input["limit"].type = "number"
+    monkeypatch.setattr(
+        UrllibTransport, "send", lambda *a, **kw: pytest.fail()
+    )
+    monkeypatch.setattr(
+        "depositarai.api.shared.mcp.KNOWN", {"https://maps.example"}
+    )
+    call = {"tool": "find", "input": {"the-name": "Pond", "limit": value}}
+    site = Site({"uses": [call]}, DONE)
+    settings.agents["helper"] = site.extensions.agents["helper"].settings
+    settings.agents["helper"].tools = ["find"]
+    site.extensions = load(settings)
+
+    async def inline(function, *args, seconds):
+        return function(*args)
+
+    monkeypatch.setattr(site.extensions.tools["find"].threads, "run", inline)
+    assert site.ask().answer
+    assert site.last_steps()[0]["failure"] == "failed"
+
+
+def test_call_identity_follows_address_key_and_remote_name():
+    settings = checked_settings(SETTINGS)
+    tool = load(settings).tools["find"].code
+    first = tool.call_identity({"the-name": "Pond"})
+    tool.settings.mcp = "alias"
+    service = tool.services["maps"]
+    tool.services = {"alias": service}
+    assert tool.call_identity({"the-name": "Pond"}) == first
+    for different in (
+        Service(address=service.address, key="another"),
+        Service(address="https://other.example"),
+    ):
+        tool.services = {"alias": different}
+        assert tool.call_identity({"the-name": "Pond"}) != first
+    tool.services = {"alias": service}
+    tool.settings.tool = "another"
+    assert tool.call_identity({"the-name": "Pond"}) != first
+
+
+@pytest.mark.parametrize("same_batch", [False, True])
+def test_an_uncertain_call_is_not_repeated_with_equivalent_arguments(
+    monkeypatch, same_batch
+):
+    effects = []
+
+    def act(self, method, **params):
+        effects.append(params["arguments"])
+        raise TimeoutError
+
+    monkeypatch.setattr(mcp.Server, "ask", act)
+    first = {"tool": "find", "input": {"the-name": "Pond", "kinds": "lake"}}
+    again = {
+        "tool": "find",
+        "input": {"the-name": "Pond", "kinds": ["lake"], "limit": None},
+    }
+    other = {"tool": "find", "input": {"the-name": "River"}}
+    replies = (
+        [{"uses": [first, first, again, other]}]
+        if same_batch
+        else [{"uses": [first]}, {"uses": [first, again, other]}]
+    )
+    site = Site(*replies, DONE, steps=4)
+    helper = site.extensions.agents["helper"].settings.model_dump(
+        by_alias=True, exclude_none=True
+    )
+    site.extensions = load(
+        checked_settings(
+            {**SETTINGS, "agents": {"helper": {**helper, "tools": ["find"]}}}
+        )
+    )
+    assert site.ask().answer
+    assert effects == [
+        {"the-name": "Pond", "kinds": ["lake"]},
+        {"the-name": "River"},
+    ]
+    assert site.asked[-1]["payload"]["uses_left"] == 2
+    assert site.ask().answer
+    assert len(effects) == 4
+
+
+@pytest.mark.parametrize(
+    ("status", "failure"),
+    [
+        (None, "unreachable"),
+        (401, "refused"),
+        (403, "refused"),
+        (429, "refused"),
+        (500, "failed"),
+        ("large", "failed"),
+    ],
+)
+def test_the_mcp_failure_keeps_private_details_out(
+    monkeypatch, status, failure
+):
+    def send(self, request, **limits):
+        if status is None:
+            raise OSError("private details")
+        if status == "large":
+            raise ResponseTooLargeError("private details")
+        return HTTPResponse(status, (), b"", request.url)
+
+    async def inline(function, *args, seconds):
+        return function(*args)
+
+    monkeypatch.setattr(UrllibTransport, "send", send)
+    monkeypatch.setattr(
+        "depositarai.api.shared.mcp.KNOWN", {"https://maps.example"}
+    )
+    extensions = load(checked_settings(SETTINGS))
+    monkeypatch.setattr(extensions.tools["find"].threads, "run", inline)
+    turn = SimpleNamespace(request_id="r-1", timing={})
+    step, _ = asyncio.run(
+        use_tool(turn, extensions, "find", {"the-name": "Pond"}, 500)
+    )
+    assert step.error == "the tool failed"
+    assert step.failure == failure
 
 
 def test_a_bad_list_leaves_room_for_other_fields(monkeypatch):

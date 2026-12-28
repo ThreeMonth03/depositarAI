@@ -221,10 +221,15 @@ def search_terms(text: str):
     )
 
 
+def specific_terms(text: str):
+    """Remove generic words, keeping even a single Chinese character."""
+    return search_terms(_GENERIC_TERMS.sub(" ", literal_text(text)))
+
+
 def subject_terms(text: str):
     return {
         term
-        for term in search_terms(_GENERIC_TERMS.sub(" ", literal_text(text)))
+        for term in specific_terms(text)
         if not _HAN.fullmatch(term) or len(term) == 2
     }
 
@@ -273,3 +278,8 @@ def column_terms(words: Sequence[str]):
             else:
                 terms.add(term)
     return terms
+
+
+def column_search_terms(name: str):
+    """Find waterTempC by its whole name and by the words a card reads."""
+    return search_terms(name) | column_terms(column_words(name))

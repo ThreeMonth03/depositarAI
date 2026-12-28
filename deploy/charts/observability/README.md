@@ -88,19 +88,23 @@ characters. For another kind of storage, set `storageClassName`.
 
 ## Change a setting
 
-Write it into the file with your settings, and update the monitoring. Its Pods start again, and the
-site goes on. The first file turns on what a new version has added:
+Write it into the file with your settings. This gets the images, and then updates the monitoring: its
+Pods start again, and the site goes on. The first file turns on what a new version has added:
 
 ```sh
-helm upgrade "$OBS_RELEASE" deploy/charts/observability --namespace "$OBS_NAMESPACE" \
-  --reset-then-reuse-values -f deploy/k3s/values-observability.yaml -f "$OBS_SITE_VALUES" \
-  --wait --timeout 5m
+options=(deploy/charts/observability --namespace "$OBS_NAMESPACE"
+  -f deploy/k3s/values-observability.yaml -f "$OBS_SITE_VALUES")
+helm get values "$OBS_RELEASE" --namespace "$OBS_NAMESPACE" --output yaml |
+  helm template "$OBS_RELEASE" -f - "${options[@]}" \
+    --kube-version "$(kubectl version --output json | jq -r .serverVersion.gitVersion)" |
+  sed -n 's/^ *image: "\(.*\)"$/\1/p' | sort -u |
+  xargs -n 1 sudo "$(command -v k3s)" crictl pull &&
+helm upgrade "$OBS_RELEASE" "${options[@]}" --reset-then-reuse-values --wait --timeout 5m
 ```
 
 Whatever isn't in the file stays as it was installed. So to take a setting back, write its default
 from [values.yaml](values.yaml) into the file, and don't just delete the line. **A shorter
-`retentionDays` also deletes the older data,** soon after the update and for good. For a new version
-of the chart, [get its images first](../../../docs/guide/operations/monitoring.md#update-it).
+`retentionDays` also deletes the older data,** soon after the update and for good.
 
 ### Alarms about certificates and searches
 

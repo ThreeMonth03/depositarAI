@@ -170,7 +170,7 @@ helm get values "$OBS_RELEASE" --namespace "$OBS_NAMESPACE" --output yaml |
   helm template "$OBS_RELEASE" deploy/charts/observability --namespace "$OBS_NAMESPACE" -f - \
     --kube-version "$(kubectl version --output json | jq -r .serverVersion.gitVersion)" |
   sed -n 's/^ *image: "\(.*\)"$/\1/p' | sort -u |
-  xargs -n 1 sudo "$(command -v k3s)" crictl pull
+  xargs -n 1 sudo "$(command -v k3s)" crictl pull &&
 helm upgrade "$OBS_RELEASE" deploy/charts/observability --namespace "$OBS_NAMESPACE" \
   --reset-then-reuse-values --wait --timeout 3m
 ```

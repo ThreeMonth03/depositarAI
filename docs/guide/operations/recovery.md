@@ -193,8 +193,8 @@ It moves the searches back to the old catalog and checks that it answers. **It w
 
 The refresh keeps its record in `refresh.json`: which catalog answers the searches, which one came
 before, and which ones you rejected. It also notes the last switch between two catalogs. If the
-file is missing or comes from before that switch, the refresh, the hourly check and `--use-previous`
-stop, so that a rejected catalog can't come back unnoticed. The searches go on.
+file is missing or comes from before that switch, the refresh, the hourly check, `--use-previous` and
+a release stop, so that a rejected catalog can't come back unnoticed. The searches go on.
 
 1. Do [the steps before a repair](#before-you-repair-something).
 2. Put the newest copies of `refresh.json` and `refresh-settings.json` back into the refresh root,

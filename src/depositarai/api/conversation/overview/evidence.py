@@ -2,7 +2,9 @@
 
 import re
 import unicodedata
+from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
+from math import fsum
 from typing import Any, NamedTuple
 
 from depositarai import site
@@ -19,7 +21,12 @@ from depositarai.api.shared.config import Settings
 from depositarai.catalog import regions, resources, spatial
 from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.formats import canonical_format
-from depositarai.catalog.search_terms import catalog_comparison_key
+from depositarai.catalog.search_terms import (
+    catalog_comparison_key,
+    column_search_terms,
+    literal_text,
+    search_terms,
+)
 from depositarai.eligibility import EligibilityError
 
 from .publisher_text import (
@@ -71,6 +78,36 @@ class Preview(dict[str, Any]):
         )
         self.more_columns = columns[16:]
         self.resource_id: str | None = resource.get("resource_id") or None
+
+    def for_writer(self, request: str):
+        """Show the columns that the visitor asks about before any others."""
+        if not self.more_columns:
+            return self
+        limit = len(self["columns"])
+        names = self["columns"] + self.more_columns
+        labels = list(map(literal_text, names))
+        asked = search_terms(request)
+        matches = [column_search_terms(name) & asked for name in names]
+        common = Counter(word for words in matches for word in words)
+        scores = [fsum(1 / common[w] for w in words) for words in matches]
+        order = sorted(range(len(names)), key=scores.__getitem__, reverse=True)
+
+        # Keep a value beside a matching extension such as its unit or flag.
+        chosen: set[int] = set()
+        for i in order:
+            group = {i}
+            for j in (i - 1, i + 1):
+                if (
+                    0 <= j < len(names)
+                    and matches[i] & matches[j]
+                    and labels[max(i, j)].startswith(labels[min(i, j)])
+                ):
+                    group.add(j)
+            if len(chosen | group) <= limit:
+                chosen.update(group)
+        remaining = [i for i in order if i not in chosen]
+        chosen.update(remaining[: limit - len(chosen)])
+        return {**self, "columns": [names[i] for i in sorted(chosen)]}
 
 
 def _files(document: Mapping[str, Any], conditions: Mapping[str, Any]):

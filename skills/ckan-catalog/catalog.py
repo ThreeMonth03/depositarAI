@@ -27,7 +27,8 @@ BROKEN = "Check the catalog and download it again."
 REF = "Use a ref from search_datasets."
 YEAR = "Use a year such as 2024 for 民國113年, or a range such as 2020–2024."
 FILES = """
-SELECT f.dataset_id, f.name, f.link, {format} AS format, c.kind, c.columns,
+SELECT f.dataset_id, f.name, f.link, {format} AS format, {formats} AS formats,
+       {formats_complete} AS formats_complete, c.kind, c.columns,
        {complete} AS header_complete, c.text, f.description, f.size, f.raw
 FROM files f LEFT JOIN file_contents c
 ON f.dataset_id = c.dataset_id AND f.id = c.file_id
@@ -35,7 +36,8 @@ ORDER BY f.dataset_id, f.id
 """
 DATASETS = """
 SELECT id, title, link, organization AS publisher, license AS licence,
-       start, "end", start_year, end_year, description, raw
+       start, "end", start_year, end_year, {file_years} AS file_years,
+       description, raw
 FROM datasets ORDER BY id
 """
 LABELS = "SELECT dataset_id, kind, value FROM labels"
@@ -80,22 +82,26 @@ def metadata(db):
     return site
 
 
-def files_query(site):
-    if site.get("schema_version", 1) == 1:
-        return FILES.format(
-            format="coalesce(c.kind, f.format)", complete="NULL"
-        )
-    return FILES.format(
-        format="coalesce(f.canonical_format, f.format)",
-        complete="c.header_complete",
+def queries(site):
+    """Read NULL for what an older copy doesn't have."""
+    older = site.get("schema_version", 1) == 1
+    names = ("formats", "formats_complete", "file_years")
+    facts = {n: n if "filter_facts" in site else "NULL" for n in names}
+    files = FILES.format(
+        format="coalesce(c.kind, f.format)"
+        if older
+        else "coalesce(f.canonical_format, f.format)",
+        complete="NULL" if older else "c.header_complete",
+        **facts,
     )
+    return files, DATASETS.format(**facts)
 
 
 def validate(path):
     with closing(connect(path)) as db:
         site = metadata(db)
         db.execute("SELECT field, datasets FROM field_use LIMIT 0")
-        for query in (files_query(site), DATASETS, LABELS):
+        for query in (*queries(site), LABELS):
             db.execute(query + " LIMIT 0")
         count = db.execute("SELECT count(*) FROM datasets").fetchone()[0]
         check = db.execute("PRAGMA quick_check").fetchone()
@@ -201,10 +207,18 @@ def hits(terms, **fields):
     return result
 
 
-def read_files(db, site):
+def read_formats(file):
+    if file["formats"] is not None:
+        return json.loads(file["formats"]), bool(file["formats_complete"])
+    # In an older copy, only the declared format counts.
+    declared = [file["format"]] if file["format"] else []
+    return declared, bool(declared)
+
+
+def read_files(db, query):
     files = defaultdict(list)
     db.row_factory = sqlite3.Row
-    for row in db.execute(files_query(site)):
+    for row in db.execute(query):
         file = dict(row)
         record = json.loads(file.pop("raw") or "{}")
         file["last_modified"] = (
@@ -214,6 +228,7 @@ def read_files(db, site):
             if file[key] in (None, ""):
                 del file[key]
         file["format"] = file["format"] or file["kind"]
+        file["formats"], file["formats_complete"] = read_formats(file)
         file["columns_seen"] = json.loads(file.pop("columns") or "[]")
         file["column_collisions"] = collisions(file["columns_seen"])
         file["unknown"] = unknown(file)
@@ -228,15 +243,17 @@ def read_catalog():
         labels = defaultdict(lambda: defaultdict(list))
         for key, kind, value in db.execute(LABELS):
             labels[key][kind].append(value)
-        files = read_files(db, site)
+        files_query, datasets_query = queries(site)
+        files = read_files(db, files_query)
         items = []
-        for index, row in enumerate(db.execute(DATASETS), 1):
+        for index, row in enumerate(db.execute(datasets_query), 1):
             item = dict(row)
             key = item["id"]
             record = json.loads(item.pop("raw"))
             item["ref"] = f"{snapshot}:{index}"
             item["years"] = [item.pop("start_year"), item.pop("end_year")]
             item["period"] = [item.pop("start"), item.pop("end")]
+            item["file_years"] = json.loads(item["file_years"] or "null")
             item["files"] = files[key]
             item["license_id"] = record.get("license_id")
             for name in ("language", "data_type"):
@@ -268,13 +285,19 @@ def server_reader():
     return read
 
 
+def has_format(file, wanted):
+    """Return None if nobody can tell."""
+    if wanted in map(fold, file["formats"]):
+        return True
+    return False if file["formats_complete"] else None
+
+
 def unknown(file):
-    fmt = fold(file["format"])
-    if not fmt:
+    if not file["formats_complete"]:
         return "format_missing"
-    if fmt == "csv" and not file["columns_seen"]:
+    if has_format(file, "csv") and not file["columns_seen"]:
         return "header_missing"
-    if fmt == "pdf" and not file["text"]:
+    if has_format(file, "pdf") and not file["text"]:
         return "text_missing"
     if file["columns_seen"] and file["header_complete"] != 1:
         if file["header_complete"] == 0:
@@ -316,20 +339,27 @@ def inspect_dataset(ref, read=read_catalog, *, allow_id=False):
     raise ValueError(REF)
 
 
-def overlap(years, period):
-    first, last = years
-    low, high = period
+def overlap(wanted, item):
+    first, last = wanted
+    low, high = item["years"]
     if low is not None and high is not None and low > high:
         return None
+    named = item["file_years"]
     if low is not None and low > last or high is not None and high < first:
-        return False
-    return None if None in period else True
+        # A wanted year in a file name leaves the dataset uncertain.
+        return None if any(first <= y <= last for y in named or ()) else False
+    if None not in item["years"]:
+        return True
+    # One end is enough if it lies in the wanted years. In an older copy,
+    # the other one can be there and unreadable.
+    inside = any(y is not None and first <= y <= last for y in (low, high))
+    return True if inside and named is not None else None
 
 
 def dataset_filters(item, query):
     missing = set()
     if "year" in query:
-        covered = overlap(query["year"], item["years"])
+        covered = overlap(query["year"], item)
         if covered is False:
             return None
         if covered is None:
@@ -365,24 +395,34 @@ def matching_columns(columns, query):
 
 def file_filters(file, query, parent):
     reason = file["unknown"]
-    fmt = fold(file["format"])
-    if query.get("format") and fmt and fmt != query["format"]:
+    present = "format" not in query or has_format(file, query["format"])
+    if present is False:
         return None
     columns = file["columns_seen"]
     matched = matching_columns(columns, query)
     if matched is None:
-        if file["kind"] == "PDF" or fmt not in ("", "csv"):
+        if file["kind"] == "PDF" or has_format(file, "csv") is False:
             return None
         return reason
     terms = query.get("terms", [])
     found = hits(
         terms, name=[file["name"]], columns=columns, pdf=[file["text"]]
     )
-    if (terms and not (found or parent)) or (not fmt and "format" in query):
+    if (terms and not (found or parent)) or present is None:
         return reason
-    fields = ("name", "link", "format", "column_collisions")
+    fields = ("name", "link", "format", "formats", "column_collisions")
     evidence = {key: file[key] for key in fields}
     return dict(evidence, hits=found, columns_matched=matched)
+
+
+def lacks_files(item, query, parent):
+    """As on the site, a dataset without files leaves its format open."""
+    return (
+        not item["files"]
+        and item["file_years"] is not None
+        and query.keys().isdisjoint(COLUMN_MODES)
+        and bool(parent or "terms" not in query)
+    )
 
 
 def match(item, query):
@@ -393,7 +433,8 @@ def match(item, query):
     labels = [v for values in item["labels"].values() for v in values]
     fields = {"title": [item["title"]], "description": [item["description"]]}
     parent = hits(terms, labels=labels, **fields)
-    matches, reasons = [], set()
+    matches = []
+    reasons = {"files_missing"} if lacks_files(item, query, parent) else set()
     for file in item["files"]:
         result = file_filters(file, query, parent)
         if isinstance(result, dict):
@@ -698,6 +739,8 @@ def print_item(item):
     print(item["ref"], item["title"], item["link"])
     print("ID", item["id"])
     period = " – ".join(str(v or "?") for v in item["period"])
+    if not any(item["period"]) and None not in item["years"]:
+        period = "{} – {} (from the title)".format(*item["years"])
     print("Publisher", item["publisher"] or "?", "Period", period)
     print("Licence", item["licence"] or "?")
     for field in ("unknown", "hits"):
@@ -708,7 +751,8 @@ def print_item(item):
 
 
 def print_file(file):
-    print(" ", file["name"], file["format"], file["link"])
+    formats = "/".join(file["formats"]) or file["format"]
+    print(" ", file["name"], formats, file["link"])
     for field in ("description", "size", "last_modified"):
         if field in file:
             print("  ", field, file[field])

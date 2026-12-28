@@ -463,7 +463,12 @@ again when it is missing or no longer right.
 In version 2, `site` gives the `schema_version` and a fresh `snapshot_id` for each copy.
 The program uses that ID to detect old references. In `files`, `canonical_format` gives
 the recognized format beside the publisher's spelling. For example, `text/csv` gives
-`CSV`. The years in `datasets` come from the declared start and end.
+`CSV`.
+
+The filters for years and formats choose the same datasets as on the page, because the file also has
+what the page reads from a record: `start_year`, `end_year` and `file_years` in `datasets`, `formats`
+and `formats_complete` in `files`. The dates and the format as the publisher wrote them stand beside
+these.
 
 The file has what the site publishes, and what the refresh read from CSV and PDF files. Contact
 persons, e-mail addresses and telephone numbers are left out as far as the program recognises them.
@@ -476,3 +481,5 @@ contents of files:
 ```sh
 PYTHONPATH=src python3.13 -m depositarai.catalog.export records.jsonl --site https://ckan.example.org
 ```
+
+In such a file, the program compares only the declared dates and formats.

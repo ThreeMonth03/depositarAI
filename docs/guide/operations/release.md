@@ -137,12 +137,13 @@ as_refresh python3 -B -m depositarai.operations.deployment.release.run --refresh
 ```
 
 If something doesn't fit, it stops, and one or both timers stay off. Repair the cause and run it
-again. Check the commit with [`site`](../operations.md) and give back the lease with `exec 8<&-`.
-You can delete an old checkout in
-`/var/lib/depositarai-release` when no unit names it.
+again. Check the commit with [`site`](../operations.md).
 
 A release doesn't change the [machine in front](machine-in-front.md). [Make its settings
 again](machine-in-front.md#change-the-settings-of-the-machine-in-front), and look at what is different.
+If you have the monitoring, update [the small one](monitoring.md#update-it) or [the full
+one](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/charts/observability/README.md#change-a-setting)
+too.
 
 If visitors can [share searches](visitor-data.md#let-visitors-share-a-search), the timer that
 deletes these belongs to another account. Give it the new version yourself:
@@ -158,6 +159,9 @@ sudo systemctl daemon-reload && sudo systemctl start "$TRACE_UNIT"
 If it is a user unit in `~/.config/systemd/user`, run the same `sed` on that file and use
 `systemctl --user`, as its account and without `sudo`. `systemctl list-timers 'depositarai*'` shows
 its name.
+
+Now give back the lease with `exec 8<&-`. You can delete an old checkout in
+`/var/lib/depositarai-release` when no unit names it.
 
 ## How it ended
 
@@ -184,9 +188,11 @@ gone, do [Release](#release) again. If the command keeps failing, [go back by
 hand](release-by-hand.md#go-back-by-hand). When the good one runs, [take the page
 off](#take-the-page-off), and leave it off only if a search has good results.
 
-This turns the timer on without a new release:
+This turns the timer on without a new release, and sets `COMMIT` to the version that runs:
 
 ```sh
+COMMIT=$(helm get values "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" --output json |
+  jq -r .sourceRevision)
 as_refresh systemctl --user enable --now depositarai-k3s-refresh.timer
 ```
 
@@ -295,9 +301,11 @@ once.
 
 6. [See what would change](#see-what-would-change), [release](#release) and [take the page
    off](#take-the-page-off), and give back the lease. Don't take the lease a second time: this shell
-   has it. Leave out [Finish](#finish), because both timers stay off until there is a corrected
-   version. Meanwhile, [take out a dataset yourself](withdraw-a-dataset.md) if you hear that it is no
-   longer public.
+   has it. If you changed the [machine in
+   front](machine-in-front.md#change-the-settings-of-the-machine-in-front) after the release, put its
+   `nginx.conf.before` back and load it. Leave out [Finish](#finish), because both timers stay off
+   until there is a corrected version. Meanwhile, [take out a dataset
+   yourself](withdraw-a-dataset.md) if you hear that it is no longer public.
 7. When there is a corrected version, release it with all steps. [Finish](#finish) turns the timer of
    the refresh on. The one of the hourly check needs a command of its own:
 
