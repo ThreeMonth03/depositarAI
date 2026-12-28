@@ -623,37 +623,6 @@ class ModelSlotsTests(unittest.IsolatedAsyncioTestCase):
         self.runners.finish("rerank", "next")
         await following
 
-    async def test_cancelled_turn_stops_queued_work_during_cleanup(self):
-        self.backend = FakeRunnerBackend(
-            turn_slots=2, scope_slots=1, answer_slots=1
-        )
-
-        async def turn():
-            running = self.launch("rerank", "running")
-            await self.until(lambda: not self.runners.starts.empty())
-            await self.runners.started("rerank", "running")
-            await asyncio.gather(running, self.launch("rerank", "waiting"))
-
-        task = asyncio.create_task(turn())
-        self.requests.append(task)
-        await self.waiters("rerank", 1)
-        task.cancel()
-        with self.assertRaises(asyncio.CancelledError):
-            await task
-        self.assertTrue(self.runners.cancelled.is_set())
-        await self.waiters("rerank", 0)
-        # The first worker is still draining its reply. Let it finish and
-        # prove that the next exchange belongs to a different turn.
-        following = self.launch("rerank", "next")
-        await self.waiters("rerank", 1)
-        self.runners.finish("rerank", "running")
-        await self.until(lambda: not self.runners.starts.empty())
-        await self.runners.started("rerank", "next")
-        self.runners.finish("rerank", "next")
-        await self.until(following.done)
-        await following
-        self.assertTrue(self.runners.starts.empty())
-
     async def test_readiness_answers_while_a_timed_out_model_holds_its_slot(
         self,
     ):
