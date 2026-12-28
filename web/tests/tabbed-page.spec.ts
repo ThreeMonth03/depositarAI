@@ -233,7 +233,6 @@ test("a text link opens the closed group that holds the text", async ({
     location.hash = "#:~:text=監控儀表板上的事件註記";
   });
   await expect(currentTab(page)).toHaveText("資料明細");
-  // The text is also inside details that were closed.
   await expect(page.getByText("監控儀表板上的事件註記")).toBeInViewport();
   await expect(page).toHaveURL("/privacy#all-data");
   expect(await shownSections(page)).toEqual(pages["/privacy"].sections[2]);
@@ -248,8 +247,6 @@ for (const path of paths)
     expect(await shownSections(page)).toEqual(pages[path].sections.flat());
     for (const section of pages[path].sections.flat())
       await expect(page.locator(`h2#${section}`)).toBeVisible();
-    for (const details of await page.locator(".page-details > div").all())
-      await expect(details).toBeVisible();
     await expect(page.locator(".page-tabs")).toBeHidden();
     await expect(page.getByRole("contentinfo")).toBeHidden();
     await expect(page.getByRole("banner").getByRole("button")).toBeHidden();

@@ -12,7 +12,7 @@ import { address, choiceTexts, largestUnit } from "./facts";
 export const labels = { find: "Find data", catalog: "Full catalog" };
 
 // Only a browser knows the address that the link needs.
-export const usage = (example?: string, literal?: boolean) => ({
+export const usage = ({ example, literal, hasSearch }: HelpFacts) => ({
   id: "usage",
   heading: "Find data",
   content: (
@@ -26,7 +26,7 @@ export const usage = (example?: string, literal?: boolean) => ({
           {example ? ", for example:" : "."}
         </p>
       )}
-      <ExampleLink question={example} />
+      <ExampleLink question={example} hasSearch={hasSearch} />
       {literal ? (
         <p>
           Above the results, you can choose a period or draw an area on the map.

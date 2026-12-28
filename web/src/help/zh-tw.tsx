@@ -12,7 +12,7 @@ import { address, choiceTexts, largestUnit } from "./facts";
 export const labels = { find: "搜尋資料", catalog: "下載完整目錄" };
 
 // Only a browser knows the address that the link needs.
-export const usage = (example?: string, literal?: boolean) => ({
+export const usage = ({ example, literal, hasSearch }: HelpFacts) => ({
   id: "usage",
   heading: "搜尋資料",
   content: (
@@ -25,7 +25,7 @@ export const usage = (example?: string, literal?: boolean) => ({
           {example ? "，例如：" : "。"}
         </p>
       )}
-      <ExampleLink question={example} />
+      <ExampleLink question={example} hasSearch={hasSearch} />
       {literal ? (
         <p>
           搜尋後，你可以在結果上方選擇期間，或在地圖上框選地區。重新搜尋時，這些條件會清除。這個網站不會翻譯你輸入的文字，也不會回答問題。

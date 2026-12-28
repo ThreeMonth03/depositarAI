@@ -6,22 +6,6 @@ import { Table, Value } from "../page-parts";
 import type { Facts, Service, Title } from "./facts";
 import { mentioned, periodOfDays } from "./facts";
 
-/** What only some readers need. It opens in print and for a text search. */
-export function Details({
-  label,
-  children,
-}: {
-  label: string;
-  children: ReactNode;
-}) {
-  return (
-    <details className="page-details">
-      <summary>{label}</summary>
-      <div>{children}</div>
-    </details>
-  );
-}
-
 /** How long the monitoring keeps something, with the exact days if wanted. */
 export function Period({
   of: name,

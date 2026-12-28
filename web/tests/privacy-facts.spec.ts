@@ -490,9 +490,9 @@ for (const locale of locales) {
       const contents =
         locale === "en"
           ? [
-              "the masked question and the filters",
-              "how many of its sentences",
-              "your earlier choice",
+              "The masked question and the filters",
+              "How many of its sentences",
+              "Your earlier choice",
             ]
           : [
               "遮蔽後的提問和套用的條件",
@@ -613,9 +613,7 @@ for (const locale of locales) {
     });
 
     await test.step("the default search storage", async () => {
-      const details = page.locator(
-        'section[aria-labelledby="sessions"] details',
-      );
+      const details = page.locator('section[aria-labelledby="sessions"]');
       await expect(details).toContainText(storage.memory);
       await expect(details).toContainText(storage.cache);
     });
@@ -733,16 +731,14 @@ for (const locale of locales) {
   }) => {
     await openPage(page, withoutSharing, locale);
     await test.step("only ordinary searches use Redis", async () => {
-      const details = page.locator(
-        'section[aria-labelledby="sessions"] details',
-      );
+      const details = page.locator('section[aria-labelledby="sessions"]');
       await expect(details).toContainText(storage.redis);
       await expect(details).not.toContainText(storage.memory);
       await expect(details).toContainText(storage.cache);
     });
     const texts = [
       await page.locator("main").innerText(),
-      ...(await page.locator("details").allTextContents()),
+      ...(await page.locator(".page-card section").allTextContents()),
     ].join();
     expect(texts).toContain(locale === "en" ? "Redis" : "搜尋的編號。");
     expect(texts).not.toMatch(
@@ -775,9 +771,7 @@ for (const locale of locales) {
       [withoutEntry, 0],
     ] as const) {
       await openPage(page, state, locale);
-      const stored = page.locator(
-        'section[aria-labelledby="sessions"] details',
-      );
+      const stored = page.locator('section[aria-labelledby="sessions"]');
       await expect(stored).toContainText("Redis");
       await expect(stored.filter({ hasText: words })).toHaveCount(count);
     }
