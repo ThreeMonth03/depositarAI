@@ -83,7 +83,13 @@ from tests.support.dataset_fixtures import (
     report,
 )
 from tests.support.handbook import commands_under
-from tests.support.site_flow import search, site_engine, summarize
+from tests.support.site_flow import (
+    Route,
+    route,
+    search,
+    site_engine,
+    summarize,
+)
 
 CHINESE_WORDS = repository_root() / "docs/guide/flow.zh-TW.yaml"
 SITE_FLOW = repository_root() / "tests/fixtures/site_flow"
@@ -299,13 +305,13 @@ def test_message_paths(tmp_path, monkeypatch, capsys):
     monkeypatch.delenv("SEARCH_API_SCOPE_USE", raising=False)
     monkeypatch.setattr(asyncio, "to_thread", in_memory)
     engine = site_engine(tmp_path)
-    path = _message_path(engine, "氣候", monkeypatch)
+    path = _message_path(route(engine, "氣候"))
     assert path == (
         "read —read→ judge —judged→ plan —planned→ "
         "apply —committed→ search —reply→ ok"
     )
     engine.backend.scope = {"decision": "unsafe"}
-    refused = _message_path(engine, "氣候", monkeypatch)
+    refused = _message_path(route(engine, "氣候"))
     assert refused == "read —read→ judge —refused→ unsafe"
     with capsys.disabled():
         print("", path, refused, sep="\n")
@@ -320,19 +326,9 @@ def test_message_paths(tmp_path, monkeypatch, capsys):
         ]
 
 
-def _message_path(engine, query, monkeypatch):
-    visited = []
-    with monkeypatch.context() as patch:
-        for step in engine.extensions.steps.values():
-            original = step.piece.run
-
-            async def visit(turn, value, run=original):
-                result = await run(turn, value)
-                visited.append(f"{turn.step} —{result[0]}→")
-                return result
-
-            patch.setattr(step.piece, "run", visit)
-        reply = asyncio.run(engine.turn(TurnRequest(query=query), "test"))
+def _message_path(result: Route):
+    visited = [f"{name} —{port}→" for name, port in result.steps]
+    reply = result.reply
     ending = reply.reason if reply.reason != "none" else reply.status
     return " ".join([*visited, ending])
 
@@ -377,32 +373,76 @@ def test_a_sites_own_count_keeps_its_answer(monkeypatch):
     assert [op for op, *_ in backend.calls].count("conversation_plan") == 1
 
 
-def test_previous_site_keeps_counting_after_its_rewrite(monkeypatch):
-    monkeypatch.setattr(asyncio, "to_thread", in_memory)
+@pytest.fixture
+def previous_site(monkeypatch):
+    monkeypatch.delenv("SEARCH_API_SCOPE_USE", raising=False)
     monkeypatch.setattr(sys, "path", sys.path.copy())
-    folder = SITE_FLOW.parent / "previous_site"
-    engine = site_engine(folder, monkeypatch=monkeypatch)
-    try:
-        engine.backend.plan = {"kind": "count"}
-        request = TurnRequest(query="How many  datasets?")
-        result = asyncio.run(engine.turn(request, "test"))
-        assert result.reason == "catalog_count"
-        calls = {op: payload for op, payload, *_ in engine.backend.calls}
-        assert "conversation_choose_agent" in calls
-        assert calls["scope"]["literal_query"] == "How many datasets?"
-        engine.backend.calls.clear()
-        engine.search.facets.bundle = browse_bundle()
-        query = "How many herons did the survey find in Tainan in 2020?"
-        result = asyncio.run(engine.turn(TurnRequest(query=query), "test"))
-        assert result.status == "clarification_required"
-        assert result.reason == "catalog_count"
-        assert [op for op, *_ in engine.backend.calls].count(
-            "conversation_plan"
-        ) == 1
-    finally:
-        sys.modules.pop("old_step", None)
-        sys.modules.pop("old_agent", None)
-        sys.modules.pop("old_tools", None)
+    yield site_engine(
+        SITE_FLOW.parent / "previous_site", monkeypatch=monkeypatch
+    )
+    for name in ("old_step", "old_agent", "old_tools"):
+        sys.modules.pop(name, None)
+
+
+def test_site_route_checks_order_forbidden_steps_and_exact_calls(
+    previous_site,
+):
+    site = previous_site
+    site.backend.agent_choice = {"agent": "units"}
+    args = {"length": 3, "unit": "foot"}
+    use = {"tool": "convert", "input": args}
+    batch = {"uses": [use, use]}
+    done = {"answer": "0.914 metres"}
+    query = "3 feet in metres?"
+    result = route(site, query, batch, done)
+    read, judge = ("read", "read"), ("judge", "agents")
+    result.check(
+        read,
+        ("agents", "answered"),
+        forbidden=["plan"],
+        calls=[("convert", args)],
+    )
+    assert result.reply.answer.agent == "units"
+    assert result.steps[0] == ("tidy", "ready")
+    for required in [(judge, read), (read, read), (("read", "other"),)]:
+        with pytest.raises(AssertionError):
+            result.check(*required, calls=result.calls)
+    with pytest.raises(AssertionError):
+        result.check(forbidden=["judge"], calls=result.calls)
+    for calls in ([], result.calls * 2, [("convert", {})]):
+        with pytest.raises(AssertionError):
+            result.check(calls=calls)
+    with pytest.raises(AssertionError, match="missing"):
+        route(site, query, batch)
+    with pytest.raises(AssertionError, match="unused"):
+        route(site, query, batch, done, done)
+    site.backend.scope = {"decision": "unsafe"}
+    refused = route(site, query)
+    refused.check(("judge", "refused"), forbidden=["agents", "plan"])
+    assert refused.reply.reason == "unsafe"
+
+
+def test_previous_site_keeps_counting_after_its_rewrite(
+    previous_site, monkeypatch
+):
+    monkeypatch.setattr(asyncio, "to_thread", in_memory)
+    engine = previous_site
+    engine.backend.plan = {"kind": "count"}
+    request = TurnRequest(query="How many  datasets?")
+    result = asyncio.run(engine.turn(request, "test"))
+    assert result.reason == "catalog_count"
+    calls = {op: payload for op, payload, *_ in engine.backend.calls}
+    assert "conversation_choose_agent" in calls
+    assert calls["scope"]["literal_query"] == "How many datasets?"
+    engine.backend.calls.clear()
+    engine.search.facets.bundle = browse_bundle()
+    query = "How many herons did the survey find in Tainan in 2020?"
+    result = asyncio.run(engine.turn(TurnRequest(query=query), "test"))
+    assert result.status == "clarification_required"
+    assert result.reason == "catalog_count"
+    assert [op for op, *_ in engine.backend.calls].count(
+        "conversation_plan"
+    ) == 1
 
 
 def test_without_count_the_original_planner_browses_by_format(monkeypatch):
@@ -721,8 +761,8 @@ def test_sorted_next_keys_keep_the_picture_and_the_turn(tmp_path, monkeypatch):
     (tmp_path / "flow.yaml").write_text(yaml.safe_dump(plan, sort_keys=True))
     default = ConversationEngine(SETTINGS, ConversationFixture())
     sorted_site = site_engine(tmp_path)
-    assert _message_path(sorted_site, "氣候", monkeypatch) == _message_path(
-        default, "氣候", monkeypatch
+    assert _message_path(route(sorted_site, "氣候")) == _message_path(
+        route(default, "氣候")
     )
     assert show_flow(tmp_path).strip() == picture(
         default.extensions.steps, default.extensions.summary
@@ -1116,8 +1156,9 @@ def test_operator_file_inserts_and_replaces_pieces(operator, monkeypatch):
     monkeypatch.setattr(asyncio, "to_thread", in_memory)
     backend = ConversationFixture()
     engine = ConversationEngine(SETTINGS, backend, extensions=operator)
-    reply = asyncio.run(engine.turn(TurnRequest(query="氣候資料"), "test"))
-    assert reply.status == "ok"
+    result = route(engine, "氣候資料")
+    result.check(("read", "read"), ("review", "reviewed"), ("judge", "judged"))
+    assert result.reply.status == "ok"
     assert not backend.opinion_calls
     assert [call[0] for call in backend.calls] == [
         "conversation_plan",
@@ -2047,9 +2088,8 @@ def _check_rejected_overview(monkeypatch, backend, request):
     assert not reply.sentences
 
 
-def test_previous_site_picture_follows_the_steps(monkeypatch):
-    monkeypatch.setattr(sys, "path", sys.path.copy())
-    site = site_engine(SITE_FLOW.parent / "previous_site").extensions
+def test_previous_site_picture_follows_the_steps(previous_site):
+    site = previous_site.extensions
     for words, label in (
         (None, "queue full"),
         (yaml.safe_load(CHINESE_WORDS.read_text()), "排隊名額已滿"),
