@@ -125,6 +125,20 @@ class RecordedModel:
         return OurModel(json.dumps(step["reply"])).send(request, **limits)
 
 
+def _sent_conditions(expected: dict[str, Any]):
+    """Write the years and formats of a case as the index gets them."""
+    sent = {}
+    if time := expected.get("time"):
+        sent["time"] = {
+            "start": f"{time['start']}-01-01",
+            "end": f"{time['end']}-12-31",
+        }
+    if formats := expected.get("formats"):
+        both = {"mode": "any", "include": [], "exclude": []}
+        sent["formats"] = both | formats
+    return sent
+
+
 def _replay(case: dict[str, Any], schemas, tmp_path: Path, refresh: bool):
     model = RecordedModel(case["steps"], schemas, refresh)
     backend = ConversationFixture()
@@ -183,7 +197,9 @@ def _replay(case: dict[str, Any], schemas, tmp_path: Path, refresh: bool):
         assert result.status == "ok"
         commit.assert_called_once()
         assert result.plan.apply(previous) == result.state
-        assert [op for op, _, _ in backend.calls].count("retrieve") == 1
+        # The page shows the state, so a lost filter would be invisible there.
+        [sent] = [body for op, body, _ in backend.calls if op == "retrieve"]
+        assert sent["conditions"] == _sent_conditions(case["expected"])
 
 
 def _write_digests(path: Path, original: str, cases: list[dict[str, Any]]):
