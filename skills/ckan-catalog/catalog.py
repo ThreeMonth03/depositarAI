@@ -114,25 +114,30 @@ def download_advice(error):
     return "Check SITE and retry the download."
 
 
-def require_https(url):
+def require_https(url, may_be_local=True):
     # Nobody can change a reply on the way from the same computer.
     address = urlsplit(url)
     local = address.hostname in ("localhost", "127.0.0.1", "::1")
-    schemes = ("http", "https") if local else ("https",)
+    schemes = ("http", "https") if local and may_be_local else ("https",)
     if address.scheme not in schemes or not address.hostname:
         raise ValueError("Use the site's full HTTPS address.")
 
 
 class SecureRedirects(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
-        require_https(newurl)
+        require_https(newurl, may_be_local=req.type == "http")
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
 def download(site):
     url = site.rstrip("/") + "/catalog.sqlite.gz"
     require_https(url)
-    opener = urllib.request.build_opener(SecureRedirects)
+    proxies = urllib.request.getproxies()
+    # A proxy could read and change what comes without HTTPS.
+    proxies.pop("http", None)
+    opener = urllib.request.build_opener(
+        SecureRedirects, urllib.request.ProxyHandler(proxies)
+    )
     request = urllib.request.Request(url)
     with suppress(OSError, ValueError, TypeError):
         saved, checksum, tag = json.loads(ETAG.read_text())

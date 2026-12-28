@@ -13,8 +13,10 @@ from datetime import datetime
 from email.message import Message
 from functools import partial
 from http.client import IncompleteRead
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from io import BytesIO
 from pathlib import Path
+from threading import Thread
 from types import SimpleNamespace
 from urllib.error import HTTPError, URLError
 
@@ -784,16 +786,22 @@ def test_download_needs_https(catalog, monkeypatch, site):
         catalog["download"](site)
 
 
+LOCAL = "http://127.0.0.1:18083/catalog.sqlite.gz"
+
+
 @pytest.mark.parametrize(
-    ("target", "allowed"),
+    ("site", "target", "allowed"),
     [
-        ("https://files.example.test/catalog.sqlite.gz", True),
-        ("http://example.test/catalog.sqlite.gz", False),
-        ("ftp://example.test/catalog.sqlite.gz", False),
+        (SITE, "https://files.example.test/catalog.sqlite.gz", True),
+        (SITE, "http://example.test/catalog.sqlite.gz", False),
+        (SITE, "ftp://example.test/catalog.sqlite.gz", False),
+        (SITE, LOCAL, False),
+        (LOCAL, "http://localhost:18083/catalog.sqlite.gz", True),
+        (LOCAL, "http://example.test/catalog.sqlite.gz", False),
     ],
 )
-def test_a_redirect_keeps_https(catalog, target, allowed):
-    request = catalog["urllib"].request.Request(SITE)
+def test_a_redirect_keeps_https(catalog, site, target, allowed):
+    request = catalog["urllib"].request.Request(site)
     follow = partial(
         catalog["SecureRedirects"]().redirect_request,
         request,
@@ -818,6 +826,28 @@ def test_a_trial_on_this_computer_needs_no_https(
     response.headers = Message()
     serve(monkeypatch, catalog, lambda *_, **__: response)
     done = catalog["download"]("http://127.0.0.1:18083/")
+    assert done == "Catalog downloaded."
+
+
+def test_plain_http_never_leaves_this_computer(catalog, monkeypatch, tmp_path):
+    data = gzip.compress((tmp_path / "catalog.sqlite").read_bytes())
+
+    class Site(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def log_message(self, format, *args):
+            """Keep the test quiet."""
+
+    monkeypatch.setenv("http_proxy", "http://127.0.0.1:1")
+    for name in ("no_proxy", "NO_PROXY"):
+        monkeypatch.delenv(name, raising=False)
+    with HTTPServer(("127.0.0.1", 0), Site) as server:
+        Thread(target=server.handle_request, daemon=True).start()
+        done = catalog["download"](f"http://127.0.0.1:{server.server_port}")
     assert done == "Catalog downloaded."
 
 
