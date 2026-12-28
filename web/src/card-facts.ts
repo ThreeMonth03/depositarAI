@@ -4,12 +4,29 @@ import type { Messages } from "./locale-zh-tw";
 import { areaLabel } from "./map-area";
 import { coverageLabel, languageLabel, valueLabel } from "./result-conditions";
 
+/** What a text calls a dataset. */
+export function datasetName(title: string, m: Messages) {
+  return title.trim() || m.untitledDataset;
+}
+
+/** What a text calls a file. */
+export function fileName(name: string, m: Messages) {
+  return name.trim() || m.unnamedFile;
+}
+
+/** The words of a link. Without a name, they say what it opens. */
 export function datasetTitle(
   title: string,
   url: string | undefined,
   m: Messages,
 ) {
-  return title.trim() || (url ? m.viewDataset : m.untitledDataset);
+  if (url && !title.trim()) return m.viewDataset;
+  return datasetName(title, m);
+}
+
+export function fileTitle(name: string, url: string | undefined, m: Messages) {
+  if (url && !name.trim()) return m.openFileSource;
+  return fileName(name, m);
 }
 
 /** Keep the ranked links in place, filling in previews by URL. */

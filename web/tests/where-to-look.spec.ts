@@ -122,6 +122,22 @@ for (const [lang, first, other, followup, title, column, button] of [
   });
 }
 
+test("a file without a name still has words to click", async ({ page }) => {
+  await fixture(page, (route) => {
+    const result = valueResults("Water temperature");
+    result.search!.cards[0].resource_context[0].name = " ";
+    result.notices = [{ code: "value_not_answered", params: {} }];
+    return reply(route, result);
+  });
+  await page.goto("/?lang=en");
+  await ask(page, "What was the average water temperature in Taipei?");
+  const links = page
+    .getByRole("region", { name: "Where to look" })
+    .getByRole("link");
+  await expect(links.first()).toHaveAccessibleName("View source file");
+  await expect(links.nth(1)).toHaveAccessibleName("water-1.csv");
+});
+
 test("no matching header leaves only the manual summary offer", async ({
   page,
 }) => {

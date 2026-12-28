@@ -1,4 +1,5 @@
 import type { Card } from "./api/endpoints";
+import { datasetName } from "./card-facts";
 import { coverageAxis } from "./coverage-axis";
 import { useMessages } from "./locale";
 import { cardAnchor, textLanguage } from "./result-cards";
@@ -22,7 +23,7 @@ export function CoverageTimeline({
   const row = (index: number, mark?: (typeof axis.marks)[number]) => {
     const card = cards[index];
     const rank = index + 1;
-    const title = card.title.trim() || m.untitledDataset;
+    const title = datasetName(card.title, m);
     const period = card.temporal_coverage;
     return (
       <button

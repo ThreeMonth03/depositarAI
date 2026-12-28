@@ -4,7 +4,13 @@ import { expect, test } from "@playwright/test";
 import { reportInteraction } from "../src/api/endpoints";
 import { privateAccess } from "./access-fixture";
 import { composerReady } from "./ask";
-import { fixture, reply, results, search } from "./english-fixture";
+import {
+  fixture,
+  reply,
+  results,
+  sampleCards,
+  search,
+} from "./english-fixture";
 
 test("feedback waits for the site's decision on the proof", async () => {
   const original = globalThis.fetch;
@@ -183,6 +189,45 @@ for (const [size, viewport] of Object.entries({
     ).toBeDisabled();
   });
 }
+
+test("a middle click on any link of a card counts as opening it", async ({
+  page,
+  context,
+}) => {
+  const dataset = "https://data.depositar.io/dataset/water-0";
+  await context.route(dataset + "**", (route) => route.abort());
+  const cards = sampleCards(1);
+  cards[0].url = dataset;
+  cards[0].matched_resources = [
+    { name: "stations.pdf", format: "PDF", url: dataset + "/resource/a" },
+  ];
+  const id = "11111111-1111-4111-8111-111111111111";
+  cards[0].resource_context = [
+    {
+      resource_id: id,
+      name: "stations.csv",
+      format: "CSV",
+      url: `${dataset}/resource/${id}`,
+      columns: ["Station"],
+      excerpt: "",
+    },
+  ];
+  await fixture(page, (route) =>
+    reply(route, results({ cards, relevant_count: 1 })),
+  );
+  await page.goto("/?lang=en");
+  await search(page);
+  const card = page.locator(".result-card");
+  for (const name of [cards[0].title, "stations.pdf", "stations.csv"]) {
+    const sent = page.waitForRequest("**/api/interactions");
+    await card.getByRole("link", { name }).click({ button: "middle" });
+    expect((await sent).postDataJSON()).toMatchObject({
+      action: "result_click",
+      dataset_id: "water-0",
+      rank: 1,
+    });
+  }
+});
 
 test("places answer feedback after the results when there is no overview", async ({
   page,

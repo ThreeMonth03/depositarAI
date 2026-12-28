@@ -23,7 +23,10 @@ import {
   cardPeriod,
   countyNames,
   datasetLanguage,
+  datasetName,
   datasetTitle,
+  fileName,
+  fileTitle,
   lacksFiles,
   licenceText,
   noteText,
@@ -87,13 +90,42 @@ function UnknownNote({
 }
 
 // A break after an underscore keeps the file name intact when copied.
-function fileName(name: string) {
+function breakable(name: string) {
   return name.split(/(?<=_)(?=[\p{L}\p{N}])/u).map((part, index) => (
     <Fragment key={index}>
       {index > 0 && <wbr />}
       {part}
     </Fragment>
   ));
+}
+
+/** Open a page of the catalog in a new tab. A middle click counts as well. */
+function CatalogLink({
+  href,
+  title,
+  onOpen,
+  children,
+}: {
+  href: string;
+  title?: string;
+  onOpen?: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <a
+      href={href}
+      title={title}
+      target="_blank"
+      rel="noopener noreferrer"
+      onClick={onOpen}
+      onAuxClick={(event) => {
+        if (event.button === 1) onOpen?.();
+      }}
+    >
+      {children}
+      <span aria-hidden="true">↗</span>
+    </a>
+  );
 }
 
 export function ResourceLanding({
@@ -103,20 +135,14 @@ export function ResourceLanding({
   resource: ResourceLink;
   onOpen?: () => void;
 }) {
+  const m = useMessages();
   const href = safeDatasetUrl(resource.url);
-  if (!href) return <span>{fileName(resource.name)}</span>;
+  const name = breakable(fileTitle(resource.name, href, m));
+  if (!href) return <span>{name}</span>;
   return (
-    <a
-      href={href}
-      target="_blank"
-      rel="noopener noreferrer"
-      onClick={onOpen}
-      onAuxClick={(event) => {
-        if (event.button === 1) onOpen?.();
-      }}
-    >
-      {fileName(resource.name)} <span aria-hidden="true">↗</span>
-    </a>
+    <CatalogLink href={href} onOpen={onOpen}>
+      {name}{" "}
+    </CatalogLink>
   );
 }
 
@@ -142,30 +168,21 @@ function ResourcePreview({
   const column = useSourceField("column", resource.resource_id);
   const excerpt = useSourceField("excerpt", resource.resource_id);
   const format = useSourceField("format");
+  const name = (
+    <span {...(resource.name.trim() && filename)}>
+      {breakable(fileTitle(resource.name, url, m))}
+    </span>
+  );
   return (
     <div className="resource-context">
       <div className="resource-name">
         <span {...format}>{resource.format}</span>
         {url ? (
-          <a
-            href={url}
-            title={resource.name}
-            target="_blank"
-            rel="noopener noreferrer"
-            onClick={onOpen}
-            onAuxClick={(event) => {
-              if (event.button === 1) onOpen();
-            }}
-          >
-            <span {...(resource.name.trim() && filename)}>
-              {fileName(resource.name.trim() || m.openFileSource)}
-            </span>{" "}
-            <span aria-hidden="true">↗</span>
-          </a>
+          <CatalogLink href={url} title={resource.name} onOpen={onOpen}>
+            {name}{" "}
+          </CatalogLink>
         ) : (
-          <span {...(resource.name.trim() && filename)}>
-            {fileName(resource.name)}
-          </span>
+          name
         )}
       </div>
       {resource.format === "CSV" ? (
@@ -376,18 +393,9 @@ export function DatasetLink({
   const url = safeDatasetUrl(card.url);
   if (!url) return <CardTitle {...{ card, matchTopic }} />;
   return (
-    <a
-      href={url}
-      target="_blank"
-      rel="noopener noreferrer"
-      onClick={onOpen}
-      onAuxClick={(event) => {
-        if (event.button === 1) onOpen?.();
-      }}
-    >
+    <CatalogLink href={url} onOpen={onOpen}>
       <CardTitle {...{ card, matchTopic, url }} />
-      <span aria-hidden="true">↗</span>
-    </a>
+    </CatalogLink>
   );
 }
 
@@ -558,7 +566,7 @@ function CardDescription({
         aria-controls={description}
         aria-label={m.descriptionAction(
           expanded ? m.collapseDescription : action,
-          card.title.trim() || m.untitledDataset,
+          datasetName(card.title, m),
         )}
         onClick={() => {
           setExpanded(!expanded);
@@ -582,7 +590,7 @@ function MissingLinks({ card }: { card: Card }) {
           </summary>
           <ul>
             {names.map((name, index) => (
-              <li key={index}>{name || m.unnamedFile}</li>
+              <li key={index}>{fileName(name, m)}</li>
             ))}
           </ul>
         </details>

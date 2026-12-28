@@ -2,6 +2,7 @@ import type { RefObject } from "react";
 import { useId, useState } from "react";
 
 import type { Card, ReportInteraction } from "./api/endpoints";
+import { datasetName } from "./card-facts";
 import {
   comparisonDescription,
   comparisonNotes,
@@ -34,7 +35,7 @@ export function CompareChoice({
       <label>
         <input
           type="checkbox"
-          aria-label={text.choose(card.title.trim() || m.untitledDataset)}
+          aria-label={text.choose(datasetName(card.title, m))}
           checked={selected}
           disabled={!selected && !canSelect}
           onChange={onChange}
