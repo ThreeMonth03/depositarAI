@@ -67,19 +67,22 @@ from depositarai.api.retrieval.results import _card
 from depositarai.api.retrieval.schemas import RetrievalResponse
 from depositarai.api.shared.admission import (
     Busy,
+    ConcurrencyLimit,
     FairQueue,
     ScoreCacheSessionKey,
 )
 from depositarai.api.shared.backend import MAX_WORKER_BYTES, LocalBackend
 from depositarai.api.shared.config import Settings
 from depositarai.catalog.choices import CATALOG_FIELDS
+from depositarai.http_server.app_events import TurnEvent
 from depositarai.http_server.application import Application
 from depositarai.operations.shared.paths import repository_root
 from depositarai.reranker.contract import rank_scores
 from depositarai.serialization import compact_json
+from depositarai.trace.worker import TraceSink
 from depositarai.website_backend import site_notice
 from depositarai.website_backend import upstream as api
-from depositarai.website_backend.app import create_app
+from depositarai.website_backend.app import _turn, create_app
 from depositarai.website_backend.boundary import WebBoundary, problem
 from depositarai.website_backend.identity import EdgeIdentity
 from depositarai.website_backend.interactions import (
@@ -97,6 +100,7 @@ from depositarai.website_backend.public_reply import (
     data_version,
     filter_headers,
 )
+from depositarai.website_backend.session_status import _can_replay
 from depositarai.website_backend.sessions import (
     SavedReply,
     Session,
@@ -104,6 +108,7 @@ from depositarai.website_backend.sessions import (
     Sessions,
 )
 from depositarai.website_backend.settings import WebSettings
+from depositarai.website_backend.trace import SearchTrace
 from depositarai.website_backend.turn import _commit_catalog_turn, _settle
 from depositarai.website_backend.upstream import (
     Upstream,
@@ -676,6 +681,11 @@ class WebHTTPTests(unittest.TestCase):
                 self.assertEqual(
                     "invalid_request", reply.json()["error"]["code"]
                 )
+        hidden = self.turn(query="河川\u2060水質")
+        self.assertEqual(422, hidden.status_code)
+        self.assertEqual(
+            "invisible_characters", hidden.json()["error"]["code"]
+        )
         self.assertEqual([], self.upstream.calls)
         reply = self.turn(query="🌊 河川水質")
         self.assertEqual(200, reply.status_code)
@@ -1897,6 +1907,7 @@ class WebHTTPTests(unittest.TestCase):
         reply = self.turn(query="測試訊息", version=1).json()
         self.assertEqual("distress", reply["result"]["message"]["code"])
         self.assertEqual(1, reply["version"])
+        self.assertNotIn("search_anyway", reply["result"])
         self.assertNotIn("interaction", reply)
         after = vars(self.store.get(self.token))
         moving = {
@@ -3505,6 +3516,80 @@ class WebAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 saved = self.store.get(token).saved_reply
                 self.assertEqual(bool(last_check), bool(saved.count_snapshot))
 
+    async def test_recovered_count_pages_check_unseen_withdrawals(self):
+        from tests.api.conversation.test_catalog_counts import in_memory
+
+        backend = ConversationFixture()
+        backend.plan = {"kind": "count", "topic": None}
+        engine = ConversationEngine(
+            Settings("a" * 40, "b" * 64, Path("catalog"), Path("key")),
+            backend,
+        )
+
+        async def answer(payload, *_args, **_options):
+            request = (
+                ConditionEditRequest if "edit" in payload else TurnRequest
+            ).model_validate(payload)
+            return await engine.turn(request, "test")
+
+        initial = ("b" * 64, "c" * 64)
+        changed = (initial[0], "d" * 64)
+        token = self.store.create()
+        request = SimpleNamespace(
+            scope={
+                "state": {
+                    "access": SimpleNamespace(network=None),
+                    "owner": None,
+                }
+            },
+            headers={"authorization": "Bearer " + token},
+        )
+        trace = SearchTrace(SETTINGS, TraceSink(None, SETTINGS.trace_limits))
+        slots = ConcurrencyLimit(1)
+
+        async def send(version, **data):
+            request.headers["X-Search-Turn"] = f"{version}:" + "a" * 32
+            response = await _turn(
+                user_turn({"version": version, "top_k": 1, **data}),
+                request,
+                self.upstream,
+                self.store,
+                self.store,
+                slots,
+                trace,
+                "a" * 40,
+                TurnEvent("request", "session", data.get("query")),
+            )
+            self.assertEqual(200, response.status_code, response.data)
+            return response.data["result"]
+
+        with (
+            patch.object(asyncio, "to_thread", in_memory),
+            patch.object(self.upstream, "turn", answer),
+            patch.object(
+                self.upstream, "catalog_snapshot", return_value=initial
+            ) as snapshot,
+            patch(
+                "depositarai.api.conversation.execute.periods.sealed_bundle",
+                return_value=browse_bundle(),
+            ),
+        ):
+            count = await send(0, query="How many datasets?")
+            self.assertEqual(1, count["count_version"])
+            for version, edit in enumerate(
+                [{"op": "restore", "version": 1}, {"op": "repeat"}], 1
+            ):
+                snapshot.return_value = initial
+                result = await send(version, edit=edit)
+                self.assertEqual(1, len(result["search"]["cards"]))
+                self.assertIn("5", result["followup_notice"])
+                saved = self.store.get(token).saved_reply
+                self.assertTrue(await _can_replay(saved, self.upstream))
+                snapshot.return_value = changed
+                self.assertFalse(await _can_replay(saved, self.upstream))
+                saved.count_snapshot = None
+                self.assertFalse(await _can_replay(saved, self.upstream))
+
     async def test_count_recovery_checks_both_sides_of_the_turn(self):
         initial = ("b" * 64, "c" * 64)
         changed = (initial[0], "d" * 64)
@@ -4285,8 +4370,6 @@ class TransportTests(unittest.TestCase):
     def test_count_recovery_requires_the_original_catalog_and_withdrawals(
         self,
     ):
-        from depositarai.website_backend.session_status import _can_replay
-
         current = ["b" * 64, "c" * 64]
 
         def handle(request: httpx.Request):

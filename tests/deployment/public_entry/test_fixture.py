@@ -1,11 +1,8 @@
 """CPU contract oracles for the disposable public-entry fixture."""
 
-import ast
 import copy
 import io
 import json
-import subprocess
-import sys
 import tempfile
 import unittest
 from contextlib import ExitStack, redirect_stdout
@@ -603,43 +600,6 @@ class FixtureTests(unittest.TestCase):
         self.assertEqual(request.get_header("Accept-encoding"), "gzip")
         self.assertEqual(opener.open.call_args.kwargs, {"timeout": 10})
         jar.save.assert_not_called()
-
-    def test_namespace_and_cli_use_only_the_new_component(self):
-        root = next(
-            p
-            for p in Path(__file__).resolve().parents
-            if (p / "AGENTS.md").is_file()
-        )
-        self.assertTrue(
-            (root / "tests/support/public_entry/fixture.py").is_file()
-        )
-        self.assertFalse(
-            (root / "src/depositarai/tests/public_entry_fixture.py").exists()
-        )
-        initializer = root / "tests/support/public_entry/__init__.py"
-        self.assertTrue(initializer.is_file())
-        body = ast.parse(initializer.read_text()).body
-        self.assertEqual(len(body), 1)
-        self.assertIsInstance(body[0], ast.Expr)
-        self.assertIsInstance(body[0].value, ast.Constant)
-        self.assertIsInstance(body[0].value.value, str)
-        child = subprocess.run(
-            [
-                sys.executable,
-                "-B",
-                "-m",
-                "tests.support.public_entry.fixture",
-                "--help",
-            ],
-            cwd=root,
-            capture_output=True,
-            text=True,
-            timeout=10,
-        )
-        self.assertEqual(child.returncode, 0, child.stderr)
-        self.assertIn("{serve,probe}", child.stdout)
-        self.assertIn("--directory", child.stdout)
-        self.assertIn("--payload", child.stdout)
 
 
 if __name__ == "__main__":

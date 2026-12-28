@@ -12,7 +12,11 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from depositarai.api.retrieval import query as compiler
-from depositarai.api.retrieval.index import IndexClient, outside_choices
+from depositarai.api.retrieval.index import (
+    IndexClient,
+    outside_choices,
+    place_state,
+)
 from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.policy import (
     CATALOG_LABEL,
@@ -20,7 +24,7 @@ from depositarai.catalog.policy import (
     CATALOG_VIRTUAL_HOST,
 )
 from depositarai.conditions import index_fields as index
-from depositarai.conditions.predicates import project
+from depositarai.conditions.predicates import project, time_relation
 from depositarai.conditions.query import (
     compile_filters,
     supplemental_formats,
@@ -64,6 +68,29 @@ def translated_filters(cond):
 
 
 class IndexFilterTests(unittest.TestCase):
+    def test_only_certain_containment_is_labelled(self):
+        for start, end, low, high in (
+            ("2020", "2022", "2020-06", "2021"),
+            ("2020", "2021", "2020-06", "2022"),
+            ("2020", "2022", "2019", "2022-06"),
+            ("2020", "2022", "2021", None),
+        ):
+            coverage = {"start": start, "end": end, "status": "complete"}
+            asked = {"start": low, "end": high}
+            self.assertIsNone(time_relation(coverage, asked))
+        coverage["source"] = "title"
+        asked = {"start": "2021", "end": "2021"}
+        self.assertIsNone(time_relation(coverage, asked))
+
+    def test_a_point_outside_a_box_stays_outside_in_a_partial_district(self):
+        box = "bbox:121.5640000,25.0330000,121.5650000,25.0340000"
+        row = {
+            "extent": {"provenance": "file_coordinates", "codes": ["63000020"]}
+        }
+        self.assertEqual("outside", place_state("a", row, frozenset(), box))
+        row["extent"]["provenance"] = "inferred_region"
+        self.assertEqual("unknown", place_state("a", row, frozenset(), box))
+
     def test_a_format_match_cannot_replace_a_missing_topic(self):
         row = condition_document(formats=["CSV"])
         record = self._flat_catalog_doc(row) | {"title": "rainfall"}

@@ -26,6 +26,7 @@ from depositarai.conditions.query import CHINESE_REGIONS, FORMATS
 
 from .dates.calendar_cache import _memoize_for_turn
 from .dates.calendar_eras import NUMBER_WORD, number
+from .format_wording import FORMAT_WORD
 from .places.names import foreign_areas
 from .places.romanizations import PATTERN as ROMANIZATIONS
 
@@ -99,10 +100,20 @@ _COMPARISON_PAIR = re.compile(
     r"(?=\s*(?:[嗎吗呢,.!?。]|$))|(?!))))",
     re.I,
 )
+_FILE = r"(?:[檔档]案|\bfiles?\b)"
+_FILE_COUNT = re.compile(
+    rf"(?:{_NUMBER_QUESTION})\s*個?\s*"
+    rf"(?:(?P<format>{FORMAT_WORD.pattern})\s*)?"
+    rf"(?P<file>{_FILE}|$)\s*"
+    # "How many files are from 2020?" asks about the files themselves.
+    r"(?:$|do(?:es)?\b.+\bhave$|(?:(?:are|is)\s+)?(?:there\s*)?"
+    r"(?:in\b(?:(?!\b(?:are|is|have|has|with|from)\b).)*)?$)",
+    re.I,
+)
 _COMPARISON_GENERIC_NAMES = re.compile(
-    r"[資资]料集?|[數数][據据]|[檔档]案|[結结]果|[數数]值|[這这那哪][個个些]|"
+    rf"[資资]料集?|[數数][據据]|{_FILE}|[結结]果|[數数]值|[這这那哪][個个些]|"
     r"[你我他她][們们]|以及|或者|而且|但是|如果|是否|什[麼么]|"
-    r"a|an|the|this|that|these|those|it|they|and|or|data|datasets?|files?|"
+    r"a|an|the|this|that|these|those|it|they|and|or|data|datasets?|"
     rf"{_COMPARISON_METRIC}|{_COMPARISON_SUFFIX}",
     re.I,
 )
@@ -573,6 +584,15 @@ def asks_direct_value(text: str):
 def announces_search(text: str):
     """Whether the words before a subject only ask for another search."""
     return bool(_EXPLICIT_FOLLOWUP_SEARCH.fullmatch(text.strip(" ,，")))
+
+
+def file_count_format(text: str):
+    """Return the counted format, an empty string for all files, or None."""
+    text = _without_quoted_text(_normalized(text)).rstrip(" ?。")
+    match = _FILE_COUNT.search(text)
+    if not match or FORMAT_WORD.search(text, match.end("file")):
+        return None
+    return match["format"] or ("" if match["file"] else None)
 
 
 def requests_file_rows(text: str):

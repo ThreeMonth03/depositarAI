@@ -101,9 +101,11 @@ class PlaceTests(ModelsCase):
         )
         self.assertNotIn("nvidia.com/gpu", text)
         self.assertNotIn("conversation-api-to-reranker", text)
-        self.assert_refused(
-            "With models.answer: null", *SITE, *literal, *outside("scope")
-        )
+        service = "agents.services.maps.address=https://maps.example"
+        for needs_a_model in (outside("scope"), ("--set-string", service)):
+            self.assert_refused(
+                "With models.answer: null", *SITE, *literal, *needs_a_model
+            )
 
     def test_without_a_setting_no_model_moves(self):
         for profile in PROFILES:
@@ -365,6 +367,11 @@ class SummaryTests(ModelsCase):
         ):
             with self.subTest(options=options):
                 self.assert_refused(reason, *options)
+
+    def test_without_an_address_nothing_asks_for_a_card(self):
+        result = helm(*on_cards(), *outside("summary", address=""))
+        self.assertIn("but address is empty", result.stderr)
+        self.assertNotIn("models.summary.device", result.stderr)
 
 
 class SubjectCheckTests(ModelsCase):

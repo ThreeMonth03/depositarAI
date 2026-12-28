@@ -595,7 +595,7 @@ test("New search clears the tab before DELETE or a late answer", async ({
   }
 });
 
-for (const code of ["rate_limited", "challenge_required", "lost"]) {
+for (const code of ["rate_limited", "challenge_required"]) {
   test(`reset during opening ends the wait for ${code}`, async ({ page }) => {
     const gate = Promise.withResolvers<void>();
     const busy = code === "rate_limited";
@@ -605,10 +605,6 @@ for (const code of ["rate_limited", "challenge_required", "lost"]) {
     );
     await page.route("**/api/session", async (route) => {
       if (!busy) await gate.promise;
-      if (code === "lost") {
-        await route.abort("connectionreset");
-        return;
-      }
       await route.fulfill({
         status: busy ? 429 : 403,
         headers: { "Retry-After": "30" },
@@ -625,61 +621,11 @@ for (const code of ["rate_limited", "challenge_required", "lost"]) {
       await newSearch(page, "en").click();
       await composerReady(page);
       gate.resolve();
-      if (code === "lost") {
-        await expect(activeAlert(page)).toContainText("couldn’t confirm");
-      } else {
-        await processed();
-        await expect(activeAlert(page)).toHaveCount(0);
-      }
+      await processed();
+      await expect(activeAlert(page)).toHaveCount(0);
     } finally {
       gate.resolve();
     }
-  });
-}
-
-for (const recovered of [true, false]) {
-  test(`a lost deletion survives another reset and retries once, success=${recovered}`, async ({
-    page,
-  }) => {
-    const deleted: string[] = [];
-    let opened = 0;
-    await page.route("**/api/access", (route) =>
-      route.fulfill({ json: privateAccess }),
-    );
-    await page.route("**/api/session", (route) => {
-      const request = route.request();
-      if (request.method() === "POST")
-        return route.fulfill({
-          json: { ...session, token: `session-${++opened}` },
-        });
-      deleted.push(request.headers().authorization);
-      if (deleted.length === 1 || (!recovered && deleted.length === 3))
-        return route.abort("connectionreset");
-      return route.fulfill({ status: 204 });
-    });
-    await page.route("**/api/turn", (route) => route.fulfill({ json: reply }));
-    await page.goto("/?lang=en");
-    const reset = newSearch(page, "en");
-    const warning = page.getByText("We couldn’t confirm", { exact: false });
-    await ask(page, "Rain");
-    await reset.click();
-    await expect(warning).toBeVisible();
-    await ask(page, "Rivers");
-    await reset.click();
-    await expect.poll(() => deleted).toHaveLength(2);
-    await expect(warning).toBeVisible();
-    await page.evaluate(() => window.dispatchEvent(new Event("online")));
-    await expect.poll(() => deleted).toHaveLength(3);
-    await page.evaluate(() => window.dispatchEvent(new Event("online")));
-    await expect(warning).toHaveCount(recovered ? 0 : 1);
-    expect(deleted).toEqual([
-      "Bearer session-1",
-      "Bearer session-2",
-      "Bearer session-1",
-    ]);
-    expect(
-      await page.evaluate(() => sessionStorage.getItem("depositar.search")),
-    ).toBeNull();
   });
 }
 

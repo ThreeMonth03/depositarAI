@@ -24,8 +24,10 @@ deleted, and what you must do yourself:
 | A search that the visitor [shares with us](#let-visitors-share-a-search) | A folder of its own | 7 days |
 | Counts without persons: searches, errors, times, countries | Monitoring (Prometheus) | 13 months (395 days) |
 
-The periods of the monitoring and of shared searches are the defaults. [Your settings can change
-them](../reference/limits.md#limits-that-you-can-change).
+The periods of the monitoring are the defaults, and you can only [make them
+shorter](../reference/limits.md#limits-that-you-can-change). The seven days of a shared search are
+fixed. **A shorter period also deletes the older
+data,** soon after the update and for good.
 
 The search API also keeps translations and scores in memory for a while. What
 the browser of a visitor keeps is on the privacy page of the site, and only the visitor can delete
@@ -58,7 +60,7 @@ so that no sentence there becomes wrong because of a setting:
 | Whether visitors can download the catalog file | `inputs.catalogDownload` in the same values |
 | Whether there are a human check with its cookies, limits for each visitor and blocks | `publicEntry.enabled` in the same values |
 | Whether visitors can [share a search](#let-visitors-share-a-search) | `sharedSearches.enabled` in the same values, if the site has a language model |
-| Whether it counts countries | It does if `collectCountry` is on there, and also if `observability_access` is on. With addresses in the logs, the monitoring counts the countries from them. |
+| Whether it counts countries | `collectCountry` in the settings of the monitoring |
 
 If this ConfigMap is missing, the page says that it can't show the periods at the moment, or whether
 countries are counted. This happens when the monitoring is older than the site, so [update the
@@ -84,8 +86,9 @@ its time in `at`:
 | In the line | What it means |
 | --- | --- |
 | `commit` | The version of the site |
-| `raw_questions`, `addresses` | Whether the logs also got the questions in full, and the network addresses |
-| `monitoring` | For how many days the monitoring kept its data. `null` means that there was none. If the name is missing, the site didn't know the days. |
+| `raw_questions` and `addresses` in `records` | Whether the logs also got the questions in full, and the network addresses |
+| `monitoring` in `records` | For how many days the monitoring kept its data. `null` means that there was none. If the name is missing, the site didn't know the days. |
+| `ai_services` | For each language model, who ran it. `null` is a model of your own. If the name is missing, the site had none if `literal_search` in `features` is `true`. Otherwise the line doesn't say it, so look at your notes. The services of [your agents](your-own-agents.md#other-services) aren't here, so write those down yourself. |
 | `retention_days` | For how many days a shared search was kept |
 | `features` | Which parts the site had. If the name is missing, it had all of them. |
 
@@ -103,8 +106,7 @@ python3 scripts/depositarai.py visitor-data --record "$SITE_NAMESPACE" |
 
 The journal deletes its old lines at some time. So copy these lines into a file now and then, and
 [keep it elsewhere](recovery.md#what-to-keep-elsewhere). The command reads them from a file in the
-same way. A new setting changes only new logs: if you turn the questions in full off, the older lines
-still have them.
+same way. If you turn the questions in full off, the older lines still have them.
 
 ## See that it is deleted
 
@@ -115,7 +117,7 @@ Look once a month, and after each restart of the machine. Run these commands on 
 systemctl list-timers 'depositarai-*'
 kubectl --namespace "$SITE_NAMESPACE" get pods session-redis-0 quota-redis-0
 sudo find /var/log/pods -path "/var/log/pods/${SITE_NAMESPACE:?}_*" \
-  -name '*.log.*' -mtime +2
+  -name '*.log.*' -mmin +2880
 ```
 
 1. `depositarai-k3s-expiry.timer` must have run in the last 24 hours, and have a next time. If
@@ -124,8 +126,8 @@ sudo find /var/log/pods -path "/var/log/pods/${SITE_NAMESPACE:?}_*" \
 2. Both Redis Pods must show `1/1`. Each one writes a new file without the old data every hour, and
    isn't ready any more if this hasn't worked for two hours. A site without the public entry has no
    `quota-redis-0`.
-3. The last command must print nothing. It looks for log files that should have gone already. If the
-   timer covers more namespaces, run the command for each of them.
+3. The last command must print nothing. It looks for full log files that are older than 48 hours. If
+   the timer covers more namespaces, run the command for each of them.
 
 For the monitoring, first see in which folders its volumes are. Set `qa_volume` to the folder of the
 question log claim ending in `-qa-0`, and `access_volume` to that of `-access-0`.
@@ -176,10 +178,10 @@ that the entry refused or found unusual.
 
     **Never type a name or a number of the person,** because Loki writes your query into its own
     log. If the question has no harmless word, leave out `|= "水質"`, and read all questions of that
-    time. A telephone number or an e-mail address shows as `[PHONE]` or `[EMAIL]`, and you can look
-    for that. Some searches have [no words in the log](../reference/logs.md#which-words-are-kept),
-    and a message about distress has no line at all. If nothing fits, go on with [your
-    answer](#answer-the-person).
+    time. An e-mail address shows as `[EMAIL]`, and a telephone number as `[PHONE]` if it begins with
+    `+` or is a Taiwanese one with the `0` in front. You can look for that. Some searches have [no
+    words in the log](../reference/logs.md#which-words-are-kept), and a message about distress has no
+    line at all. If nothing fits, go on with [your answer](#answer-the-person).
 
 2. **Confirm which questions to delete.** Ask whether the person means one answer or the whole
     conversation. A conversation lasts at most three hours. In both stores, set the time from
@@ -391,14 +393,17 @@ In Taiwan, people can also ask what you have about them, and for a copy. **Answe
 you need longer, you can take up to 15 more days once, but you must tell the person in writing why
 (Articles 10 and 13 of the same Act). Nobody has asked us yet, so these steps are untried.
 
-1. [Find the search](#find-it) as for a deletion. If the words and the time fit more than one, send
-   nothing, and ask for a more exact time.
-2. Copy only the lines of this search. Take out lines and numbers that belong to other people.
-3. If the person has shared the search and gives you its ID, `shared-searches export` [copies the
-   record](../reference/logs.md#read-a-record) into a new folder. Read it before you send anything,
-   and delete the folder afterwards.
-4. Say [how long you keep it](#what-is-kept-and-for-how-long), and which services got the question.
-   The page **Data and privacy** of your site names them.
+- **A shared search:** its ID is the proof, because only the page of this visitor showed it.
+  `shared-searches export` [copies the record](../reference/logs.md#read-a-record) into a new folder.
+  Read it before you send it, and delete the folder afterwards.
+- **Any other record: don't send it.** Nothing in it says whose it is, and somebody else can know the
+  words and the time of a question too. So nobody can prove that a search was theirs. An address in
+  the logs proves it no better, because many people can share one.
+
+In both cases, say [what you keep and for how long](#what-is-kept-and-for-how-long), that no account
+and no name is with it, and which services got the questions. The page **Data and privacy** of your
+site has all of this. Say also that the person can [ask you to delete a
+search](#somebody-asks-you-to-delete-a-search).
 
 ## Somebody official asks about a search
 
@@ -406,9 +411,9 @@ The police or a court may want to know who made a certain search. This is what t
 what they don't:
 
 - **What was asked, and when.** You can find a question by its words, with its time, its conditions,
-  its results and the clicks. Telephone numbers, e-mail addresses and identity numbers in it are
-  masked, unless your site also keeps the question in full. All searches of one conversation belong
-  together for up to three hours.
+  its results and the clicks. E-mail addresses, the numbers of Taiwanese IDs and [many telephone
+  numbers](../reference/logs.md#which-words-are-kept) in it are masked, unless your site also keeps
+  the question in full. All searches of one conversation belong together for up to three hours.
 - **Not who it was.** There is no account and no name. Two conversations of one person aren't
   connected.
 - **Perhaps the network address.** By default, no log of the site has it. Only if
@@ -537,7 +542,9 @@ passed, keep the site closed, collect no logs except for the test in step 3, and
    chart](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/charts/observability/README.md)
    with four [local volumes](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/charts/observability/README.md#local-volumes-on-one-node)
    or other bounded storage. Set `questionLogs.retentionDays=1` and `access.retentionDays=1`.
-   Then [see that it deletes](#test-the-deletion-of-the-monitoring), and set the real times.
+   Then [see that it deletes](#test-the-deletion-of-the-monitoring), and [change
+   them](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/charts/observability/README.md#change-a-setting)
+   to the real periods.
 4. **Shared searches,** if visitors may share them: the test in step 4 of [the section
    above](#let-visitors-share-a-search).
 5. **The machine in front,** if there is one. Its proxy starts only if its own log is limited too.
@@ -555,6 +562,7 @@ Nobody can come in yet, so make both records from the machine itself:
     so often that the entry refuses some requests:
 
     ```bash
+    known=(--cert "$TEST_CLIENT_CRT" --key "$TEST_CLIENT_KEY")
     curl --disable --noproxy '*' --connect-to ::127.0.0.1:18443 --cacert "$TEST_SERVER_CA" \
       "${known[@]}" --parallel --parallel-max 20 --silent --output /dev/null \
       --write-out '%{http_code}\n' "$PUBLIC_ORIGIN/?n=[1-300]" | sort | uniq -c
@@ -572,14 +580,10 @@ Nobody can come in yet, so make both records from the machine itself:
     ```
 
 4. Two days after the search, set the two names again, and look for these files. **Go on only if**
-    this prints `The test records are deleted.` Otherwise, it names the files that are still there,
-    or the folder that it can't read:
+    this shows the two folders, and says `No such file or directory` for every file of the list:
 
-    ```bash
-    test -s ~/test-records &&
-      sudo ls "${qa_volume:?}/chunks" "${access_volume:?}/chunks" >/dev/null &&
-      ! xargs -d '\n' sudo ls -d -- <~/test-records 2>/dev/null | grep . &&
-      echo "The test records are deleted."
+    ```sh
+    xargs -d '\n' sudo ls -d "${qa_volume:?}/chunks" "${access_volume:?}/chunks" <~/test-records
     ```
 
 An empty search in Grafana proves nothing, because Loki shows no record that is older than its

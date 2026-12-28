@@ -258,6 +258,9 @@ def _manual(
     rollback: bool,
     restore: bool,
 ):
+    if rollback and "pending" not in state:
+        cluster.verify_route(state["active"], state["service_uid"])
+        return {"status": "nothing_pending"}
     if rollback:
         progress.stage = "recover"
         warm_rollback_target(cluster, state)

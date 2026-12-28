@@ -26,8 +26,8 @@ image from a branch of this repository, and then starts your checks again.
 | Python, Node and uv, and single programs such as Helm or Trivy | `scripts/ci/install/tools.env` | You |
 | Packages of the operating system | `scripts/ci/install/os-packages/`, one list for each distribution | You |
 
-`tests/ci/source/test_versions.py` and the `lint` check fail if a version stands anywhere else,
-or if two places disagree.
+`tests/ci/source/test_versions.py` and the `lint` check fail if one of these versions stands in a
+second place, or if two places disagree.
 
 ## Update a version
 

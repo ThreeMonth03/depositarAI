@@ -6,7 +6,7 @@ from hypothesis import strategies as st
 
 from depositarai.api.conversation.overview.evidence import dataset_input
 from depositarai.api.conversation.overview.sentences import checked_sentences
-from tests.api.conversation.test_overview import shown, text
+from tests.api.conversation.test_overview import dataset, shown, text
 from tests.support.overview_fixtures import conditions, document, draft
 
 
@@ -128,6 +128,14 @@ def test_a_unit_cannot_come_from_the_next_field():
     assert result == "〈測站5〉。"
 
 
+def test_a_calendar_era_stays_with_its_own_year():
+    for description, year in (("112年", "112"), ("民國 112年", "2023")):
+        for claim in ("112", "2023"):
+            words = f"收錄{claim}年的資料"
+            result = text(words, title="民國", description=description)
+            assert (words in result) == (claim == year)
+
+
 def test_a_column_with_a_unit_is_still_supported():
     assert "收錄" in text("收錄距離（公里）的資料", description="距離（公里）")
     assert "收錄" in text("收錄5的資料", description="距離5公里")
@@ -232,6 +240,42 @@ def test_only_an_unambiguous_reversal_costs_the_explanation():
         assert claim in text(claim, True, description=description)
 
 
+def test_two_readings_in_one_year_leave_the_pair_ambiguous():
+    for a, b in ((2020, 2021), (2021, 2020)):
+        report = f"{a}年5站，{a}年8站，{b}年7站"
+        words = f"記錄{a}年7站，{b}年5站，{b}年8站"
+        assert words in text(words, description=report)
+
+
+def test_both_station_labels_must_agree_across_files():
+    files = [
+        {"excerpt": "Station A 12, station B 30"},
+        {"excerpt": "Station A 30, station C 12"},
+    ]
+    for station, kept in (("B", False), ("C", True)):
+        words = f"reports station A 30, station {station} 12"
+        result = text(words, True, title="Rain", resources=files)
+        assert (words in result) == kept
+
+
+def test_a_year_also_in_an_unseen_filename_has_no_single_source():
+    record = dataset(description="2024年", file_years=[2024])
+    words = "收錄 2024 年的資料"
+    [item] = shown(draft(1, words), datasets=[record])
+    assert words in item["text"]
+    assert "field" not in item
+
+
+def test_a_format_alone_cannot_describe_a_file():
+    result = text("收錄雨量，PDF", description="PDF")
+    assert "收錄雨量" in result and "PDF" not in result
+
+
+def test_three_separate_file_years_stay_separate():
+    result = text("收錄雨量", file_years=[2018, 2020, 2023])
+    assert "2018、2020、2023" in result
+
+
 @pytest.mark.parametrize(
     "claim", ["reports rainfall in pdfs", "收錄 PDFs 的雨量", "收錄 swat 模擬"]
 )
@@ -284,6 +328,7 @@ def test_file_years_at_both_ends_are_already_covered(query):
         ("臺北市、臺中市、大安區", "記錄臺北市大安區雨量"),
         ("臺北市、宜蘭縣、大安區", "記錄臺北市大安區雨量"),
         ("臺北市、基隆市、中山區", "記錄臺北市中山區雨量"),
+        ("大安區", "記錄臺北市雨量"),
     ],
 )
 def test_a_shared_district_needs_unambiguous_evidence(description, claim):
@@ -291,3 +336,66 @@ def test_a_shared_district_needs_unambiguous_evidence(description, claim):
         claim, claim.isascii(), claim, title="Tides", description=description
     )
     assert claim not in result
+
+
+def test_a_county_does_not_resolve_an_ambiguous_river_across_fields():
+    words = "記錄臺北市大安河雨量"
+    assert words not in text(words, title="臺北市", description="大安河")
+
+
+def test_a_denial_of_a_place_needs_no_positive_evidence():
+    words = "記錄嘉義市雨量，未提及臺南市"
+    assert words in text(words, title="雨量", description="嘉義市")
+
+
+def test_a_county_on_a_multi_county_card_can_support_a_place():
+    facts = conditions(None, None)
+    facts["extent"] = {
+        "provenance": "inferred_region",
+        "codes": ["10008070", "67000010"],
+    }
+    record = dataset_input(1, document("a"), facts, place="county:65000100")
+    words = "收錄南投縣雨量"
+    [item] = shown(draft(1, words), datasets=[record])
+    assert words in item["text"] and item["field"] == "place"
+    assert "部分" in item["text"]
+    words = "收錄中部雨量"
+    [item] = shown(draft(1, words), datasets=[record])
+    assert words not in item["text"]
+
+
+def test_a_cut_inside_a_region_keeps_only_the_years_source():
+    title = "the northern part of Taiwan"
+    record = dataset(title=title, description="2019 rainfall")
+    words = f"shows 2019 rainfall in {title} Oxford"
+    [item] = shown(draft(1, words), datasets=[record], english=True)
+    assert "in the northern part." in item["text"]
+    assert item["field"] == "description"
+
+
+def test_a_confirmed_partial_match_can_lead_the_summary():
+    first = draft(1, "收錄雨量")
+    assert not shown(first, confirmed_sources=[2])
+    second = draft(2, "收錄水溫", "partly")
+    items = shown(first, second, confirmed_sources=[2])
+    assert [item["sources"] for item in items] == [[1], [2]]
+
+
+def test_a_long_table_keeps_only_its_own_description():
+    key = "00000000-0000-4000-8000-000000000001"
+    file = {
+        "resource_id": key,
+        "name": "rain.csv",
+        "format": "CSV",
+        "columns": [f"欄{i}" for i in range(17)],
+        "excerpt": "",
+    }
+    facts = conditions(None, None)
+    facts["resource_descriptions"] = [
+        (key, "rain.csv", "收錄 30 站"),
+        ("", key, "收錄 40 站"),
+    ]
+    record = dataset_input(1, document("a", resource_context=[file]), facts)
+    for words, source in (("收錄 30 站", key), ("收錄 40 站", None)):
+        [item] = shown(draft(1, words), datasets=[record])
+        assert words in item["text"] and item.get("resource_id") == source

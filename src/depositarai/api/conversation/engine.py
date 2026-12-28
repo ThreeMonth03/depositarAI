@@ -1,7 +1,6 @@
 """Run one conversation turn: read it, plan the search and run it."""
 
 import asyncio
-import logging
 import time
 from contextlib import AsyncExitStack
 
@@ -15,7 +14,6 @@ from depositarai.api.shared.backend import (
     LocalBackend,
 )
 from depositarai.api.shared.config import Settings
-from depositarai.http_server.request_audit import log_diagnostic
 
 from .agents.load import Extensions, extensions_from_environment
 from .context import TurnContext
@@ -32,7 +30,6 @@ from .wire.public_replies import UNAVAILABLE
 from .wire.turn_replies import TurnResponse
 from .wire.types import TurnRequest
 
-LOGGER = logging.getLogger(__name__)
 _QUEUE_CAUSES = {
     "client already admitted",
     "network already waiting",
@@ -144,10 +141,8 @@ class ConversationEngine:
                 or not has_separate_subject(self.backend)
             ):
                 raise
-            log_diagnostic(
-                LOGGER,
+            turn.log_failure(
                 "conversation_degraded",
-                turn.request_id,
                 cause=str(busy) if str(busy) in _QUEUE_CAUSES else "busy",
             )
             await stack.enter_async_context(
@@ -193,11 +188,8 @@ class ConversationEngine:
                 error.charged = turn.scope_started
                 raise
             # After admission, a 429 would refund an attempt that already ran.
-            # Exception text can contain the question or model output.
-            log_diagnostic(
-                LOGGER,
+            turn.log_failure(
                 "conversation_failed",
-                turn.request_id,
                 stage=turn.stage,
                 kind=type(error).__name__,
                 step=turn.step,

@@ -52,7 +52,7 @@ const records = (facts: Facts) => ({
   content: (
     <>
       {account(facts)}
-      {!facts.features.literal_search && maskedInShort(facts.keepsOriginals)}
+      {!facts.features.literal_search && maskedInShort(facts)}
       {!facts.features.literal_search && (
         <p>
           While a search is active, the server also holds the original words of
@@ -98,13 +98,18 @@ function account({ keepsAddresses, features }: Facts) {
   );
 }
 
-function maskedInShort(keepsOriginals: Facts["keepsOriginals"]) {
+function maskedInShort({ keepsOriginals, services }: Facts) {
   if (keepsOriginals === false)
     return (
       <p data-promise="masked-before-saving">
-        Before we save them, we mask email addresses, phone numbers, and the
-        numbers of Taiwanese IDs and residence permits in their usual forms.
-        Nothing else is masked, so please don’t enter names or street addresses.
+        Before we save them, we mask the usual forms of email addresses, the
+        numbers of Taiwanese IDs and residence permits, Taiwanese phone numbers
+        that begin with “0”, and phone numbers that begin with “+”. Other phone
+        numbers can stay readable, for example those without an area code. Names
+        and street addresses are never masked, so please don’t enter them.
+        {services?.length
+          ? " What an outside service gets isn’t masked either."
+          : ""}
       </p>
     );
   return (
@@ -211,9 +216,10 @@ const connection = (facts: Facts) => ({
   content: (
     <>
       {addressUse(facts)}
-      <p data-promise="cookies-only-for-access">
-        Cookies are used only to keep out automated programs and count
-        questions. They last for <Limit name="passHours" /> at most.
+      <p data-promise="cookies-for-access">
+        Cookies keep out automated programs, count your questions, make sure
+        that nobody else can open your search, and remember which page led you
+        here. They last for <Limit name="passHours" /> at most.
       </p>
     </>
   ),
@@ -589,7 +595,7 @@ const searchEvents = ({ keepsOriginals, days, features }: Facts) => ({
 
 function masked(keepsOriginals: Facts["keepsOriginals"]) {
   const formats =
-    "Text in a question or filter that looks like an email address, a phone number, or the number of a Taiwanese ID or residence permit is masked first";
+    "Text in a question or filter is masked first if it looks like an email address, the number of a Taiwanese ID or residence permit, a Taiwanese phone number that begins with “0”, or a phone number that begins with “+”";
   if (keepsOriginals === false)
     return (
       <p data-promise="only-masked-kept">
@@ -628,15 +634,15 @@ const activeSearch = ({ features }: Facts) => ({
           about one dataset, it may hold that question too.
         </p>
       )}
-      <p>
+      <p data-promise="new-search-clears">
         So that you can return to earlier results, it also holds the topics
         {features.literal_search
           ? " and filters"
           : ", filters and translations"}{" "}
         of your last searches, at most five. “New search” clears them
-        {features.sharing && ", and so does deleting a shared record"}. If the
-        site can’t be reached at that moment, they stay until the search
-        expires.
+        {features.sharing && ", and so does deleting a shared record"}. If you
+        close the page before this is done, or if the site can’t be reached,
+        they stay until the search expires.
       </p>
       <p data-promise="search-expires">
         <SearchDuration /> A finished reply is held for up to{" "}
@@ -785,7 +791,7 @@ const accessLogs = ({ keepsAddresses, accessKept, days, features }: Facts) => ({
   ),
 });
 
-const abuse = ({ days }: Facts) => ({
+const abuse = {
   id: "abuse-audit",
   heading: "Abuse and temporary blocks",
   content: (
@@ -793,9 +799,9 @@ const abuse = ({ days }: Facts) => ({
       <p>
         To prevent abuse, the site counts unusual requests for a short time.
         After several failed checks, questions beyond your own limit or unsafe
-        requests, it can block you for <Limit name="abuseBlockMinutes" />.
-        {days !== null &&
-          " If the same question is sent many times, the maintainers get a notice, but nobody is blocked."}
+        requests, it can block you for <Limit name="abuseBlockMinutes" />. If
+        the same question is sent many times, the site only makes a note of it,
+        and nobody is blocked.
       </p>
       <Details label="How traffic is recognized, counted and recorded">
         <p>
@@ -821,7 +827,7 @@ const abuse = ({ days }: Facts) => ({
       </Details>
     </>
   ),
-});
+};
 
 const logFiles = ({ days, accessKept }: Facts) => ({
   id: "source-logs",

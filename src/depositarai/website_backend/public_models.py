@@ -83,6 +83,7 @@ ErrorCode = Literal[
     "invalid_request",
     "invalid_search_anyway",
     "invalid_timezone",
+    "invisible_characters",
     "json_required",
     "length_required",
     "method_not_allowed",

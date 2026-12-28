@@ -381,6 +381,12 @@ http {
         location @invalid_request { return 400 '{"error":{"code":"invalid_request"}}'; }
         location @request_timeout { return 408 '{"error":{"code":"request_timeout"}}'; }
         location @body_limit { return 413 '{"error":{"code":"body_limit"}}'; }
+        location @bad_gateway {
+            return 502 '{"error":{"code":"bad_gateway"}}';
+        }
+        location @gateway_timeout {
+            return 504 '{"error":{"code":"gateway_timeout"}}';
+        }
         location @unavailable {
             set $entry_retry_after 2;
             return 503 '{"error":{"code":"service_unavailable"}}';

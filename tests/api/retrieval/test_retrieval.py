@@ -892,7 +892,17 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
             ),
         ):
             self.backend.rerank = value
-            result = await self.search()
+            with self.assertLogs("depositarai.api.retrieval") as logs:
+                result = await self.search()
+            (line,) = (json.loads(row.getMessage()) for row in logs.records)
+            self.assertEqual(
+                ("retrieval_degraded", "rerank", "test"),
+                (line["event"], line["stage"], line["request_id"]),
+            )
+            self.assertEqual(
+                warning == "rerank_timeout", line["kind"] == "BackendTimeout"
+            )
+            self.assertNotIn("PRIVATE", str(line))
             self.assertEqual(result["cards"], original)
             self.assertEqual(result["status"], "ok")
             self.assertEqual(result["ranking"], "opensearch-haystack-rrf")

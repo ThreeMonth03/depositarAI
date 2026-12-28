@@ -48,7 +48,10 @@ def machine(tmp_path):
     """Run commands of the page with Helm, but without Kubernetes and sudo."""
     kubectl = Path(__file__).parents[1] / "fixtures/monitoring_kubectl.sh"
     shutil.copy(kubectl, tmp_path / "kubectl")
-    for name, body in {"sudo": 'echo "$*"', "helm": HELM}.items():
+    # sudo doesn't look where k3s is, so it needs the path.
+    sudo = '[[ $1 == /*/k3s ]] && echo "k3s ${*:2}"'
+    programs = {"sudo": sudo, "k3s": "", "helm": HELM}
+    for name, body in programs.items():
         (tmp_path / name).write_text(f"#!/bin/bash\n{body}\n")
         (tmp_path / name).chmod(0o755)
     (tmp_path / "my-site").mkdir()

@@ -12,6 +12,7 @@ from depositarai.api.conversation.execute.ranking_text import (
 from depositarai.api.retrieval.facets import FacetLabels
 from depositarai.api.retrieval.schemas import RetrievalText
 from depositarai.api.shared import catalog
+from depositarai.catalog.query import normalize_query
 from depositarai.reranker.contract import rank_scores
 from tests.support.conversation_http import ConversationHTTPCase
 from tests.support.dataset_fixtures import facet_bundle, report, result
@@ -201,12 +202,24 @@ class AreaPreferenceRankingTests(ConversationHTTPCase):
                 self.assertCountEqual(["D", "E", "G"], order[:3])
                 self.assertEqual(len(SUBJECT_MATCHES), order.index("C"))
 
-    def test_a_name_before_64_words_is_no_error(self):
-        words = " ".join(["ox"] * 64)
-        text = with_preferred_area(
-            RetrievalText(query=words), f"prefer:{YUNLIN}"
-        )
-        self.assertEqual(f"Yunlin {words}", text.query)
+    def test_a_place_gives_way_to_the_end_of_a_long_topic(self):
+        for topic, last, name in (
+            ("ox " * 62 + "eel", "ox eel", "Yunlin"),
+            ("ox " * 63 + "eel", "ox eel", None),
+            ("ox-" * 63 + "eel", "ox eel", None),
+            ("水" * 507 + "鰻魚", "鰻魚", "雲林"),
+            ("水" * 510 + "鰻魚", "鰻魚", None),
+            # One character that the index reads as four.
+            ("水" * 505 + "㍿鰻", "鰻", None),
+        ):
+            with self.subTest(length=len(topic), name=name):
+                text = with_preferred_area(
+                    RetrievalText(query=topic), f"prefer:{YUNLIN}"
+                )
+                self.assertEqual(
+                    f"{name} {topic}" if name else topic, text.query
+                )
+                self.assertTrue(normalize_query(text.query).endswith(last))
 
     def test_a_county_in_its_other_spelling_is_not_added_again(self):
         for query in ("台南市河川水質", "臺南河川水質"):

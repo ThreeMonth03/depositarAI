@@ -218,20 +218,34 @@ def test_the_messages_about_visitors_are_explained(file, words, rows):
     assert any(covers(row, words) for row in rows)
 
 
-def test_each_sentence_for_a_visitor_is_on_the_page_of_the_site():
+def test_the_page_and_the_table_for_visitors_have_the_same_messages():
     _, section = (
         (GUIDE / "operations/messages.md")
         .read_text()
         .split("# A visitor asks about a message\n", 1)
     )
-    [table, *_] = re.findall(r"(?:^\|.*\n)+", section, re.M)
+    section, *_ = section.split("\n## ", 1)
+    sentences = [
+        sentence
+        for table in re.findall(r"(?:^\|.*\n)+", section, re.M)
+        for row in table.splitlines()[2:]
+        for sentence in row[2:].split(" | ")[0].split("<br>")
+    ]
+    page = ROOT / "web/src"
     texts = [
-        (ROOT / f"web/src/locale-{locale}.ts").read_text()
+        (page / f"locale-{locale}.ts").read_text()
         for locale in ("en", "zh-tw")
     ]
-    for row in table.splitlines()[2:]:
-        for sentence in row[2:].split(" | ")[0].split("<br>"):
-            assert any(sentence in text for text in texts), sentence
+    for sentence in sentences:
+        assert any(sentence in text for text in texts), sentence
+    # The errors, without the parts that several of them share
+    errors = re.findall(r"\bm\.(\w+)", (page / "api/errors.ts").read_text())
+    for key in {*errors} - {"requestReference", "retryHint"}:
+        for text in texts:
+            [entry] = re.findall(
+                rf"^  {key}:.*?;?(?=^  \w+[:,])", text, re.M | re.S
+            )
+            assert any(sentence in entry for sentence in sentences), entry
 
 
 @pytest.mark.parametrize("advice", _ADVICE.values())

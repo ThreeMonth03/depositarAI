@@ -252,27 +252,71 @@ class RunbookTests(unittest.TestCase):
 
     def test_only_images_that_nothing_needs_are_offered_for_deletion(self):
         unused = [
-            "sha256:oldest5555555  1500 MB  "
-            "example.org/site/api@sha256:revision-5",
-            "sha256:tagged6666666  1500 MB  docker.io/example/tool:v1",
+            f"sha256:{name}  1500 MB  {image}"
+            for name, image in (
+                ("oldest5555555", "example.org/site/api@sha256:revision-5"),
+                ("tagged6666666", "docker.io/example/tool:v1"),
+                ("prefix777777", "docker.io/example/off:v"),
+                ("other8888888", "example.org/example/off:v2"),
+            )
         ]
-        stubs = "HELM_RELEASE=fixture SITE_NAMESPACE=fixture\n"
-        stubs += read_fixture("node_images.sh")
+        stubs = read_fixture("node_images.sh")
         for page, title in (
             ("recovery.md", "The disk with the images"),
             ("recovery.zh-TW.md", "存放映像的磁碟"),
         ):
-            recipe = commands_under(page, title, "bash")
+            recipe = commands_under(page, title, block=2)
             recipe = recipe.replace("RUNNING= ", "RUNNING=7 ")
-            for before, expected in (("6", unused), ("", [])):
-                with self.subTest(page=page, before=before):
+            both = recipe.replace("BEFORE= ", "BEFORE=6 ")
+            for empty, command in (
+                ("", both),
+                ("", recipe),
+                ("helm 7", both),
+                ("helm 6", both),
+                ("kubectl", both),
+                ("sudo", both),
+            ):
+                works = command == both and not empty
+                with self.subTest(page=page, empty=empty, works=works):
                     result = run_at(
                         "2026-12-15 19:55:00",
-                        stubs
-                        + recipe.replace("BEFORE= ", f"BEFORE={before} "),
+                        f"EMPTY={shlex.quote(empty)}\n{stubs}{command}",
                     )
-                    self.assertEqual(expected, result.stdout.splitlines())
-                    self.assertEqual(not before, result.returncode != 0)
+                    self.assertEqual(
+                        unused if works else [], result.stdout.splitlines()
+                    )
+                    self.assertEqual(works, result.returncode == 0)
+                    self.assertEqual(works, not result.stderr)
+
+    def test_an_empty_volume_for_the_quotas_deletes_only_their_files(self):
+        for page, title in (
+            ("recovery.md", "The data of the site"),
+            ("recovery.zh-TW.md", "網站的資料"),
+        ):
+            recipe = commands_under(page, title, block=2)
+            for known in (True, False):
+                with (
+                    self.subTest(page=page, known=known),
+                    tempfile.TemporaryDirectory() as folder,
+                ):
+                    files = Path(folder) / "appendonlydir"
+                    files.mkdir()
+                    (files / "appendonly.aof.manifest").touch()
+                    stubs = read_fixture("quota_volume.sh")
+                    result = run_at(
+                        "2026-12-15 19:55:00",
+                        f"VOLUME={shlex.quote(folder) if known else ''}\n"
+                        + stubs
+                        + recipe,
+                    )
+                    self.assertEqual(known, result.returncode == 0)
+                    self.assertEqual(known, not files.exists())
+                    self.assertTrue(Path(folder).exists())
+                    steps = ["scale 0", "deleted"]
+                    self.assertEqual(
+                        steps + ["scale 1"] * known,
+                        result.stdout.splitlines(),
+                    )
 
     def test_the_way_back_finds_the_copy_and_both_recipes(self):
         title = "Go back to the version before"

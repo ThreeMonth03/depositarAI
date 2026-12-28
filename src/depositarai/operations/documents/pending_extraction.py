@@ -538,7 +538,6 @@ class PendingExtraction:
             texts,
             self.memory["tried"],
             self.today,
-            byte_limit=self.limits.mebibytes * 1024**2,
             reread=bool(self.limits.reread_per_night),
         )
         self.counts["waiting"] = len(due)
@@ -575,7 +574,13 @@ class PendingExtraction:
             self.causes["robots"] = 1
             raise StoppedError("source_refused")
         most = min(self.limits.per_night, room)
-        self._read_all(due, site, texts, corpus, new[1], most)
+        try:
+            self._read_all(due, site, texts, corpus, new[1], most)
+        finally:
+            self.counts["waiting"] = sum(
+                file_turns.has_room(texts.get(dataset_id, []), identifier)
+                for identifier, dataset_id in self._untried.items()
+            )
 
     def _forget(
         self,
@@ -627,6 +632,7 @@ class PendingExtraction:
         manifest_sha256: str,
         most: int,
     ):
+        self._untried = {file[2]["id"]: file[1] for _, _, file in files}
         reasons = []
         too_late = False
         rereads_left = self.limits.reread_per_night
@@ -635,8 +641,11 @@ class PendingExtraction:
             _, dataset_id, resource, fingerprint = file
             if not most:
                 return
-            if resource["size"] > site.bytes_left or (
-                again and not rereads_left
+            retained = texts.get(dataset_id, [])
+            if (
+                not file_turns.has_room(retained, resource["id"])
+                or resource["size"] > site.bytes_left
+                or (again and rereads_left <= 0)
             ):
                 continue
             if self.counts["failed"] >= FAILURES_PER_NIGHT:
@@ -647,7 +656,7 @@ class PendingExtraction:
                 continue
             most -= 1
             rereads_left -= int(again)
-            self.counts["waiting"] -= 1
+            del self._untried[resource["id"]]
             reason = self._try_file(
                 site, resource, corpus[dataset_id], texts, manifest_sha256
             )
@@ -769,8 +778,6 @@ class PendingExtraction:
             manifest_sha256,
             entry,
         )
-        if entry.get("time_cut"):
-            self.counts["time_cut"] += 1
         if previous and _keep_previous(previous, text):
             self.counts["kept"] += 1
             entry["status"] = status
@@ -787,6 +794,8 @@ class PendingExtraction:
             normalize.resource_enrichment(dataset, known, {}, sealed=True)
             texts[dataset_id] = known
             entry["profile_sha256"] = text["profile_sha256"]
+            if entry.get("time_cut"):
+                self.counts["time_cut"] += 1
             if entry.get("may_require_ocr"):
                 self.counts["partial"] += 1
         else:

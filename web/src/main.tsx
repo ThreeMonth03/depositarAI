@@ -530,7 +530,8 @@ function SearchApp() {
     deletionWarning,
     trace,
     hasSession,
-    canOpenCount,
+    isOwnRecord,
+    countVersion,
     withdrawTrace,
     notice,
     checkingReply,
@@ -665,6 +666,7 @@ function SearchApp() {
               trace={trace.status}
               error={trace.error ? m[trace.error] : ""}
               hasSession={hasSession}
+              isOwnRecord={isOwnRecord}
               locked={isRunning || mustReset}
               withdrawing={trace.isWithdrawing}
               withdraw={withdrawTrace}
@@ -748,7 +750,7 @@ function SearchApp() {
         turns={turns}
         setOpenResults={setOpenResults}
         versions={versions}
-        canOpenCount={canOpenCount}
+        countVersion={countVersion}
         progress={progress}
         phase={phase}
         helpReply={help?.reply}

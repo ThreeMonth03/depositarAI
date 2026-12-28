@@ -1,4 +1,4 @@
-import type { Locator, Page } from "@playwright/test";
+import type { Locator } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import {
@@ -11,36 +11,17 @@ import { composerReady, newSearch, submitWithEnter } from "./ask";
 import { results } from "./english-fixture";
 import { sendTurn } from "./fixture-replies";
 import { observeLateReply, observeRequests } from "./late-reply";
-import { installTrace, noticeVersion, status } from "./trace-fixture";
-
-function installAPI(page: Page) {
-  const fixture = {
-    operator: { name: "Example Operator", email: "privacy@example.test" },
-  };
-  return installTrace(page, fixture.operator);
-}
-
-async function submit(page: Page, text = "氣候資料") {
-  await page.getByRole("textbox", { name: "搜尋或追問" }).fill(text);
-  await page.getByRole("button", { name: "送出搜尋" }).click();
-}
-
-async function shareSearch(page: Page) {
-  await page.goto("/");
-  await openTrace(page);
-  await choice(page).check();
-  await submit(page);
-  await openTrace(page);
-  await expect(completedReplies(page)).toHaveCount(1);
-}
-
-const completedReplies = (page: Page) =>
-  page.locator(".assistant").filter({ hasText: "合成搜尋回覆" });
-
-const choice = (page: Page) =>
-  page.getByRole("checkbox", { name: "我已了解，並同意提供這次搜尋的紀錄" });
-
-const traceDisclosure = (page: Page) => page.locator(".trace-choice > summary");
+import {
+  choice,
+  completedReplies,
+  installAPI,
+  noticeVersion,
+  openTrace,
+  shareSearch,
+  status,
+  submit,
+  traceDisclosure,
+} from "./trace-fixture";
 
 test("public opt-in continues the search when the recording allowance is used", async ({
   page,
@@ -87,9 +68,6 @@ test("a server that doesn’t know the words of the page still searches", async 
   ]);
   expect(state.turns).toHaveLength(1);
 });
-
-const openTrace = (page: Page) =>
-  page.locator(".trace-choice:not([open]) > summary").click();
 
 for (const [chosen, name] of [
   [false, "records without a choice"],
@@ -161,7 +139,7 @@ for (const code of ["session_store_unavailable", "a_later_code"]) {
     await choice(page).check();
     await submit(page);
     await expect(activeAlert(page)).toContainText("這次無法提供紀錄");
-    await expect(newSearch(page)).toBeEnabled();
+    await newSearch(page).click();
     await openTrace(page);
     await expect(choice(page)).not.toBeChecked();
     expect(state.turns).toEqual([]);
@@ -220,24 +198,15 @@ test("a search that removes the sharing panel leaves focus on Help", async ({
   page,
 }) => {
   await installAPI(page);
-  const pending = Promise.withResolvers<void>();
-  await page.route("**/api/session", async (route) => {
-    await pending.promise;
-    await route.fallback();
-  });
   await page.goto("/");
-  const input = page.getByRole("textbox", { name: "搜尋或追問" });
-  await input.fill("氣候資料");
-  await submitWithEnter(page);
-  try {
-    const trigger = traceDisclosure(page);
-    await trigger.press("Enter");
-    await expect(trigger).toBeFocused();
-    await expect(choice(page)).toBeDisabled();
-  } finally {
-    pending.resolve();
-  }
-  await expect(traceDisclosure(page)).toHaveCount(0);
+  await page.getByRole("textbox", { name: "搜尋或追問" }).fill("氣候資料");
+  const trigger = traceDisclosure(page);
+  await trigger.press("Enter");
+  await expect(trigger).toBeFocused();
+  await page
+    .getByRole("search")
+    .evaluate((form: HTMLFormElement) => form.requestSubmit());
+  await expect(trigger).toHaveCount(0);
   await expect(completedReplies(page)).toHaveCount(1);
   await expect(page.locator(".help-link")).toBeFocused();
 });
@@ -550,6 +519,8 @@ test("failed reset keeps withdrawal access without claiming deletion", async ({
 }) => {
   const api = await installAPI(page);
   api.failDelete = true;
+  // The page doesn't ask again while its clock stands still.
+  await pauseClock(page);
   await shareSearch(page);
   await newSearch(page).click();
   await openTrace(page);
@@ -561,7 +532,15 @@ test("failed reset keeps withdrawal access without claiming deletion", async ({
   await expect(page.locator(".trace-state")).not.toContainText("已刪除");
   await submit(page, "新的搜尋");
   await expect(completedReplies(page)).toHaveCount(1);
+  await openTrace(page);
+  api.failWithdraw = true;
+  await page.getByRole("button", { name: "重試撤回" }).click();
+  await expect(page.locator(".trace-error")).toContainText("後再搜尋");
+  await expect(page.getByRole("textbox")).toBeDisabled();
+  api.failWithdraw = false;
+  // A new search still goes on without waiting for the earlier one.
   await newSearch(page).click();
+  await composerReady(page);
   await openTrace(page);
   await expect(page.locator(".trace-id")).toContainText("a".repeat(32));
   api.deletion = "pending";
@@ -602,6 +581,24 @@ for (const deleted of [false, true])
     await expect(completedReplies(page)).toHaveCount(1);
     expect(api.sessionBodies[1]).toEqual({});
   });
+
+test("the search that runs now has no button for an earlier record", async ({
+  page,
+}) => {
+  const api = await installAPI(page);
+  const gate = Promise.withResolvers<void>();
+  api.holdDelete = gate.promise;
+  api.deletion = "pending";
+  await shareSearch(page);
+  await newSearch(page).click();
+  await submit(page, "新的搜尋");
+  await expect(completedReplies(page)).toHaveCount(1);
+  gate.resolve();
+  await openTrace(page);
+  await expect(page.locator(".trace-state")).toContainText("還在等候刪除");
+  await expect(page.locator(".trace-state")).toContainText("請聯絡維護者");
+  await expect(page.locator(".trace-withdraw")).toHaveCount(0);
+});
 
 test("a withdrawal during a new search asks for no second deletion", async ({
   page,
@@ -722,6 +719,7 @@ for (const reason of ["expiry", "account restoration"] as const)
         );
       });
     await expect(page.locator(".message")).toHaveCount(0);
+    if (reason === "expiry") await newSearch(page).click();
     await openTrace(page);
     await expect(choice(page)).not.toBeChecked();
   });

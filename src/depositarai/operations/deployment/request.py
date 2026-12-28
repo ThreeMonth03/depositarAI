@@ -88,6 +88,12 @@ def _shown(field: str, value: str):
     return "hidden, see the log"
 
 
+def _warnings(codes: object):
+    if not isinstance(codes, list):
+        return []
+    return [_shown("warnings", code) for code in codes if type(code) is str]
+
+
 def _list_summary(row: dict):
     """Count the results and name the filters, without their values."""
     conditions = row.get("applied_conditions")
@@ -122,12 +128,14 @@ def _summary(row: dict):
     if isinstance(upstream, str) and _ID.fullmatch(upstream):
         result["upstream_request_id"] = upstream
     result.update(_measurements({"duration_ms": row.get("duration_ms")}))
-    if timing := _measurements(row.get("timing_ms")):
-        result["timing_ms"] = timing
-    if models := _model_calls(row.get("model_calls")):
-        result["model_calls"] = models
-    if sentences := _measurements(row.get("sentence_counts")):
-        result["sentence_counts"] = sentences
+    for name, read in (
+        ("warnings", _warnings),
+        ("timing_ms", _measurements),
+        ("model_calls", _model_calls),
+        ("sentence_counts", _measurements),
+    ):
+        if value := read(row.get(name)):
+            result[name] = value
     if row.get("has_search") is True:
         result.update(_list_summary(row))
     if row.get("source") in ("api", "bff"):

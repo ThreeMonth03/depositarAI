@@ -2,7 +2,7 @@
 # Run the website session tests in the built image against a real Redis.
 
 session_unittest() {
-  local project_dir=$1 class=$2 gid
+  local project_dir=$1 suite=$2 gid
   gid=$(id -g)
   shift 2
   "${session_engine[@]}" run --pull never --rm --name "$session_project-test" --network "${session_project}_private" \
@@ -16,7 +16,7 @@ session_unittest() {
     --mount "type=bind,src=$project_dir/tests,dst=/app/tests,readonly" \
     --mount "type=bind,src=$project_dir/src/depositarai,dst=/app/depositarai,readonly" \
     "$@" depositar-search-web:ci python -B -m unittest_proof \
-    "tests.website_backend.test_shared_sessions.$class"
+    "tests.website_backend.$suite"
 }
 
 run_shared_sessions() {
@@ -30,14 +30,15 @@ run_shared_sessions() {
   store_compose=("${session_engine[@]}" compose --env-file /dev/null -f "$session_fixture/compose.json")
   python3 -B -m scripts.ci.web.web_sessions "$session_fixture" "$session_project"
   "${store_compose[@]}" up --detach --no-recreate --no-build --pull never --wait --wait-timeout 60
-  session_unittest "$project_dir" SharedSessionsTests
+  session_unittest "$project_dir" test_redis_scripts.RedisScriptTests
+  session_unittest "$project_dir" test_shared_sessions.SharedSessionsTests
   mkdir -m 700 "$session_fixture/checkpoint"
   checkpoint_options=(
     -e DEPOSITAR_TEST_SESSION_RESTART_FILE=/checkpoint/token
     --mount "type=bind,src=$session_fixture/checkpoint,dst=/checkpoint"
   )
-  session_unittest "$project_dir" RestartCheckpointWriteTests "${checkpoint_options[@]}"
+  session_unittest "$project_dir" test_shared_sessions.RestartCheckpointWriteTests "${checkpoint_options[@]}"
   "${store_compose[@]}" restart --timeout 10 session-redis
   "${store_compose[@]}" up --detach --no-recreate --no-build --pull never --wait --wait-timeout 60
-  session_unittest "$project_dir" RestartCheckpointReadTests "${checkpoint_options[@]}"
+  session_unittest "$project_dir" test_shared_sessions.RestartCheckpointReadTests "${checkpoint_options[@]}"
 }

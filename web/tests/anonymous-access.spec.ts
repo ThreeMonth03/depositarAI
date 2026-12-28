@@ -151,20 +151,60 @@ const refusal = {
   ...rejectedReply.result,
   message: { code: "off_topic" as const, params: {} },
 };
+const nothing = { cards: [], relevant_count: null };
+const unranked = results({
+  warnings: ["rerank_fallback"],
+  relevant_count: null,
+});
+const omitted = {
+  code: "conditions_omitted" as const,
+  params: { labels: [{ kind: "literal" as const, value: "免費" }] },
+};
 for (const [kind, result, found] of [
   ["a refusal", refusal, true],
-  ["an empty list", results({ cards: [], relevant_count: null }), false],
+  [
+    "a question about the subject",
+    {
+      ...refusal,
+      status: "clarification_required" as const,
+      message: { code: "missing_topic" as const, params: {} },
+    },
+    true,
+  ],
+  ["an empty list", results(nothing), false],
+  [
+    "an empty list without a search by meaning",
+    results({ ...nothing, warnings: ["vector_recall_unavailable"] }),
+    true,
+  ],
+  ["a list", results(), false],
+  [
+    "a list with a filter left out",
+    { ...results(), notices: [omitted] },
+    false,
+  ],
+  ["a list in the order of the index", unranked, true],
+  [
+    "a plain search",
+    {
+      ...results({ applied_conditions: null, relevant_count: null }),
+      status: "degraded" as const,
+      message: { code: "degraded" as const, params: {} },
+    },
+    true,
+  ],
   [
     "help in distress",
     { ...refusal, message: { code: "distress" as const, params: {} } },
     false,
   ],
   ["a recovered refusal", refusal, false],
+  ["a recovered list in the order of the index", unranked, false],
 ] as const)
   test(`${kind} ${found ? "shows" : "has no"} reference to its log`, async ({
     page,
   }) => {
-    const lookup = kind === "a recovered refusal";
+    const lookup = kind.startsWith("a recovered");
     const reply = {
       ...rejectedReply,
       version: kind === "help in distress" ? 0 : 1,
@@ -183,10 +223,11 @@ for (const [kind, result, found] of [
     });
     await page.goto("/");
     await submitRivers(page);
-    const text = page.locator(".assistant .message-text").first();
-    await expect(text).not.toBeEmpty();
-    if (found) await expect(text).toContainText("（參考編號 0123456789ab）");
-    else await expect(page.locator("body")).not.toContainText("參考編號");
+    const text = page.locator(".assistant").locator(".message-text, .results");
+    await expect(text.first()).not.toBeEmpty();
+    await expect(page.getByText("參考編號")).toHaveCount(found ? 1 : 0);
+    if (found)
+      await expect(text.first()).toContainText("（參考編號 0123456789ab）");
   });
 
 for (const body of ['{"version":1}', "{"]) {

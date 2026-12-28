@@ -49,12 +49,16 @@ Each file name is fixed. Folders have the mode 0700, and files 0600:
 
 | File | Where | What it is |
 | --- | --- | --- |
-| `server.crt`, `server.key` | Machine in front | The certificate of the website for its public host name |
-| `office-ca.crt` | Machine in front | The CA of that certificate |
+| `server.crt`, `server.key` | Machine in front | The certificate of the website for its public host name. If its CA uses intermediate certificates, they follow in the same file. |
+| `office-ca.crt` | Machine in front | The root certificate of that CA. Nginx doesn't read it, but the checks on this page do. |
 | `client.crt`, `client.key` | Machine in front | With these, it proves to the listener who it is. |
 | `origin-ca.crt` | Machine in front | The CA of the listener's certificate |
 | `server.crt`, `server.key` | Secret `entry.proxy.tls` | The listener's certificate. Its name differs from the public host name. |
 | `vm-ca.crt` | Secret `entry.proxy.tls` | The CA of `client.crt` |
+| `office-hop-ca.pem`, `office-origin-hop.pem`, `office-origin-hop.key` | Secret `entry.proxy.tls` | With these, the listener proves to the entry who it is. `install` makes them in `private/hop`. The Secret has a copy, which nobody renews, so [make it again](#renew-the-certificates) before they end. |
+
+A public CA such as Let's Encrypt gives you the first file complete, as `fullchain.pem`. You find its
+root certificate on its website.
 
 These commands make a CA of your own and the two certificates between the machines. Run them in a
 checkout of the code. `LINK_CA` is a new folder for the CA, and `NEW_FILES` an empty folder with the
@@ -179,7 +183,7 @@ commit that the site runs, and a new folder for each set of files. Set these nam
 | Name | What it is |
 | --- | --- |
 | `EDGE_TLS_VM_DIR` | The new folder, with the [certificates of this machine](#make-the-certificates) in it |
-| `EDGE_TLS_VM_BIND`, `EDGE_TLS_PUBLIC_PORT` | The address and port that visitors open |
+| `EDGE_TLS_VM_BIND`, `EDGE_TLS_PUBLIC_PORT` | The address and port that visitors open. Only `https` works there, and nothing answers at port 80. |
 | `public_origin` | The address in the browser, for example `https://search.example.org` |
 | `origin_address`, `origin_port` | The address and port of the listener |
 | `origin_dns` | The name in the listener's certificate, here `listener.example.org` |
@@ -220,13 +224,12 @@ the page from its own folder, so `running_vm_dir` is the folder of the proxy tha
 
 ```sh
 echo unknown > "${running_vm_dir:?}/maintenance"
-curl --cacert "$front_machine_ca" --silent --show-error --output /dev/null --dump-header - "$public_origin/" |
-  grep -Eic '^HTTP/[0-9.]+ 503|^X-DepositAR-Maintenance: planned'
+curl --cacert "$front_machine_ca" --silent --show-error --output /dev/null --dump-header - "$public_origin/"
 ```
 
-**Go on only if** this prints `2`. Stop the old proxy with its own Compose file and its own
-`EDGE_TLS_VM_DIR`, and keep its folder. Then make the settings of Nginx and start. If your site has a
-[title of its own](another-ckan-site.md#the-title-the-logo-and-the-examples), copy its `site.yaml` to
+**Go on only if** the answer is `503` and has the line `X-DepositAR-Maintenance: planned`. Stop the
+old proxy with its own Compose file and its own `EDGE_TLS_VM_DIR`, and keep its folder. Then make the
+settings of Nginx and start. If your site has a [title of its own](another-ckan-site.md#the-title-the-logo-and-the-examples), copy its `site.yaml` to
 this machine, install `python3-yaml`, and add `--site` with the path of the copy to
 `render-front-machine`. The maintenance page then shows this title:
 
@@ -362,14 +365,14 @@ file.
       "$vm_compose" exec -T edge nginx -s reload -c /run/edge-tls/nginx.conf
     ```
 
-4. Look at the answer of the site. This must print `2`, or `1` for a name with `--no-hsts`:
+4. Look at the answer of the site. It must be `200` and, except for a name with `--no-hsts`, have
+    the line `Strict-Transport-Security: max-age=86400`:
 
     ```sh
-    curl --cacert "$front_machine_ca" --silent --show-error --output /dev/null --dump-header - "$public_origin/healthz" |
-      grep -Eic '^HTTP/[0-9.]+ 200|^Strict-Transport-Security: max-age=86400'
+    curl --cacert "$front_machine_ca" --silent --show-error --output /dev/null --dump-header - "$public_origin/healthz"
     ```
 
-    If it prints less, copy `nginx.conf.before` to `nginx.conf` and load it again.
+    If it is another one, copy `nginx.conf.before` to `nginx.conf` and load it again.
 
 For another network, keep an SSH connection to this machine open, and then try the site from each
 network. For another address of the site, make a new folder with new certificates, and leave the
@@ -418,7 +421,7 @@ trust both CAs:
 | --- | --- |
 | `server.crt` on the machine in front | [Start the proxy](#set-up-the-machine) with the new folder. |
 | `client.crt` | [Change the settings](release.md#change-a-setting) of the site, with the fingerprints of the old **and** the new one in `entry.proxy.clientFingerprints`, and with both CAs in `vm-ca.crt` if the CA changes. Start the proxy with the new folder. When it works, take the old fingerprint out of the settings. |
-| `server.crt` of the listener | If its CA changes, put both into `origin-ca.crt` on the machine in front first. Then make a new Secret, and [write its name](release.md#change-a-setting) into `entry.proxy.tls`. |
+| `server.crt` of the listener, or its three files from `private/hop` | If the CA of `server.crt` changes, put both into `origin-ca.crt` on the machine in front first. Then [make a new Secret](#make-the-certificates), and [write its name](release.md#change-a-setting) into `entry.proxy.tls`. |
 
 If the site doesn't answer 60 seconds after you stopped the old proxy, [start the old
 folder](#go-back-to-the-old-folder) at once. So check before that its certificates are still valid.

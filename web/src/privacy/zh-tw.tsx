@@ -54,7 +54,7 @@ const records = (facts: Facts) => ({
   content: (
     <>
       {account(facts)}
-      {!facts.features.literal_search && maskedInShort(facts.keepsOriginals)}
+      {!facts.features.literal_search && maskedInShort(facts)}
       {!facts.features.literal_search && (
         <p>搜尋進行時，伺服器會另外暫存提問的原文，直到搜尋到期。</p>
       )}
@@ -91,11 +91,12 @@ function account({ keepsAddresses, features }: Facts) {
   );
 }
 
-function maskedInShort(keepsOriginals: Facts["keepsOriginals"]) {
+function maskedInShort({ keepsOriginals, services }: Facts) {
   if (keepsOriginals === false)
     return (
       <p data-promise="masked-before-saving">
-        符合常見格式的電子郵件、電話號碼、臺灣身分證字號和居留證號，會在儲存前遮蔽。姓名、地址等其他內容不會遮蔽，請避免輸入。
+        符合常見格式的電子郵件、臺灣身分證字號和居留證號，以及以「0」開頭的臺灣電話號碼和以「+」開頭的電話號碼，會在儲存前遮蔽。其他電話號碼可能不會遮蔽，例如省略區碼的號碼。姓名和地址一律不會遮蔽，請避免輸入。
+        {services?.length ? "傳送給外部服務的內容也不會遮蔽。" : ""}
       </p>
     );
   return (
@@ -185,8 +186,9 @@ const connection = (facts: Facts) => ({
   content: (
     <>
       {addressUse(facts)}
-      <p data-promise="cookies-only-for-access">
-        Cookie 只用於排除自動程式和計算提問次數，最長保留{" "}
+      <p data-promise="cookies-for-access">
+        Cookie
+        用於排除自動程式、計算提問次數、防止他人開啟你的搜尋，以及記住你從哪一頁連到本網站，最長保留{" "}
         <Limit name="passHours" />。
       </p>
     </>
@@ -519,7 +521,7 @@ const searchEvents = ({ keepsOriginals, days, features }: Facts) => ({
 
 function masked(keepsOriginals: Facts["keepsOriginals"]) {
   const formats =
-    "提問和條件中，符合電子郵件、電話號碼、臺灣身分證字號或居留證號格式的內容會先遮蔽";
+    "提問和條件中，符合電子郵件、臺灣身分證字號或居留證號格式的內容，以及以「0」開頭的臺灣電話號碼和以「+」開頭的電話號碼，會先遮蔽";
   if (keepsOriginals === false)
     return (
       <p data-promise="only-masked-kept">
@@ -550,11 +552,11 @@ const activeSearch = ({ features }: Facts) => ({
           為了讓你繼續提問，並在連線中斷後取回結果，伺服器會暫存目前的條件、結果和最近一次的回覆，以及最近一次搜尋的提問原文。詢問個別資料集時，也可能包括該次提問。
         </p>
       )}
-      <p>
+      <p data-promise="new-search-clears">
         為了讓你回到先前的結果，伺服器也會暫存最近幾次搜尋的主題、條件
         {!features.literal_search && "和譯文"}，最多五次。按「新搜尋」
         {features.sharing && "或刪除自願提供的紀錄"}
-        時，這些內容會一併清除。如果當時無法連上網站，這些內容會保留到搜尋到期為止。
+        時，這些內容會一併清除。如果你在刪除完成前關閉頁面，或當時無法連上網站，這些內容會保留到搜尋到期為止。
       </p>
       <p data-promise="search-expires">
         <SearchDuration />
@@ -691,15 +693,15 @@ const accessLogs = ({ keepsAddresses, accessKept, days, features }: Facts) => ({
   ),
 });
 
-const abuse = ({ days }: Facts) => ({
+const abuse = {
   id: "abuse-audit",
   heading: "異常流量與暫時封鎖",
   content: (
     <>
       <p>
         為了防止濫用，網站會短暫計算異常的請求。驗證失敗、超過個人的次數上限，或提出不安全的要求達到一定次數時，可能暫時封鎖{" "}
-        <Limit name="abuseBlockMinutes" />。
-        {days !== null && "重複送出相同的提問只會通知維護者，不會封鎖。"}
+        <Limit name="abuseBlockMinutes" />
+        。重複送出相同的提問只會留下紀錄，不會封鎖。
       </p>
       <Details label="辨識、計數和記錄方式">
         <p>
@@ -720,7 +722,7 @@ const abuse = ({ days }: Facts) => ({
       </Details>
     </>
   ),
-});
+};
 
 const logFiles = ({ days, accessKept }: Facts) => ({
   id: "source-logs",

@@ -2,6 +2,7 @@
 
 import asyncio
 import hashlib
+import logging
 import time
 from collections.abc import Awaitable, Callable, Collection, Sequence
 from contextlib import nullcontext
@@ -25,6 +26,7 @@ from depositarai.api.shared.session_cache import (
     has_time_left,
 )
 from depositarai.api.shared.stages import current_trace, stage_status
+from depositarai.http_server.request_audit import log_diagnostic
 from depositarai.reranker.contract import (
     LOCK_WAIT_S,
     MODEL_ID,
@@ -41,8 +43,29 @@ from .replay import record_group
 from .results import ValidatedSearch
 from .search_run import SearchRun
 
+LOGGER = logging.getLogger(__name__)
+
 # Pauses before asking the shared reranker again after it answered busy.
 RERANK_BUSY_PAUSES_S = (0.25, 0.5, 1.0)
+
+
+def _record_failure(result: dict[str, Any], error: Exception):
+    """Say in the reply and in the log why the index chose the order."""
+    if isinstance(error, BackendTimeout):
+        warning = "rerank_timeout"
+    elif isinstance(error, (Busy, BackendBusy)):
+        warning = "rerank_busy"
+    else:
+        stage_status("rerank", "failed")
+        warning = "rerank_unavailable"
+    result["warnings"].append(warning)
+    log_diagnostic(
+        LOGGER,
+        "retrieval_degraded",
+        result["request_id"],
+        stage="rerank",
+        kind=type(error).__name__,
+    )
 
 
 def _remaining(deadline: float) -> float:
@@ -308,13 +331,8 @@ class Reranker:
             )
             result.update(ranking="nvidia-rerank", rerank_status="applied")
             stage_status("rerank", "executed")
-        except BackendTimeout:
-            result["warnings"].append("rerank_timeout")
-        except (Busy, BackendBusy):
-            result["warnings"].append("rerank_busy")
-        except (BackendFailure, ValueError, TypeError):
-            stage_status("rerank", "failed")
-            result["warnings"].append("rerank_unavailable")
+        except (Busy, BackendFailure, ValueError, TypeError) as error:
+            _record_failure(result, error)
         if (trace := current_trace.get()) is not None:
             trace.ranked(found.rows, result.get("_scores", {}))
         return found

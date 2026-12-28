@@ -1,7 +1,8 @@
 # Shared policy for the Ruff version pinned in dependencies/uv.lock.
 line-length = 79
 indent-width = 4
-# Keep the baseline used before Ruff raised its default Python version.
+# The site runs Python 3.13. But the programs that pyproject.toml lists under
+# "host-python" start with the Python of the host, which can be 3.9.
 target-version = "py39"
 
 [lint]
@@ -62,8 +63,6 @@ docstring-code-format = false
 # These files have functions older than the limit of seven parameters.
 # The hook ruff-parameters lets none of them have more than 13.
 "scripts/ci/runner/ci_image.py" = ["PLR0913"]
-# Existing files with untyped parameters. Remove ANN001 as each is typed.
-# Keep the reranker/server.py exceptions for the next image change.
 "src/depositarai/api/retrieval/query.py" = ["PLR0913"]
 "src/depositarai/operations/capacity.py" = ["PLR0913"]
 "src/depositarai/operations/catalog/access.py" = ["PLR0913"]
@@ -76,11 +75,13 @@ docstring-code-format = false
 "src/depositarai/operations/documents/batches.py" = ["PLR0913"]
 "src/depositarai/operations/documents/controller.py" = ["PLR0913"]
 "src/depositarai/operations/documents/derivation.py" = ["PLR0913"]
+"src/depositarai/website_backend/app.py" = ["PLR0913"]
+"src/depositarai/website_backend/turn.py" = ["PLR0913"]
+# Existing files with untyped parameters. Remove ANN001 as each is typed.
+# Keep the reranker/server.py exceptions for the next image change.
 "src/depositarai/reranker/contract.py" = ["ANN001"]
 "src/depositarai/reranker/model.py" = ["ANN001"]
 "src/depositarai/reranker/server.py" = ["ANN001", "N818", "TRY300"]
-"src/depositarai/website_backend/app.py" = ["PLR0913"]
-"src/depositarai/website_backend/turn.py" = ["PLR0913"]
 
 [lint.pyupgrade]
 # Deferred annotations can still be evaluated at runtime on Python 3.9.

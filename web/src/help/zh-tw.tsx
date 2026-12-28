@@ -1,6 +1,11 @@
 import { inUnit } from "../duration";
-import { Limit, SearchDuration, Table, Value } from "../page-parts";
-import { linkToSearch } from "../search/question-link";
+import {
+  ExampleLink,
+  Limit,
+  SearchDuration,
+  Table,
+  Value,
+} from "../page-parts";
 import type { HelpFacts } from "./facts";
 import { address, choiceTexts, wholeUnits } from "./facts";
 
@@ -20,14 +25,7 @@ export const usage = (example?: string, literal?: boolean) => ({
           {example ? "，例如：" : "。"}
         </p>
       )}
-      {example && (
-        <p className="page-example">
-          <strong>{example}</strong>
-          <a href={linkToSearch(example)} target="_blank" rel="noopener">
-            使用這個例子
-          </a>
-        </p>
-      )}
+      <ExampleLink question={example} />
       {literal ? (
         <p>
           搜尋後，你可以在結果上方選擇期間，或在地圖上框選地區。重新搜尋時，這些條件會清除。這個網站不會翻譯你輸入的文字，也不會回答問題。
@@ -227,13 +225,6 @@ export const catalog = (site: string) => ({
           </a>
         </li>
       </ul>
-      <p>
-        如果要分享這份目錄，可以使用它的
-        <a href={address.page} target="_blank" rel="noopener">
-          下載頁面
-        </a>
-        。
-      </p>
       <h3>目錄的內容</h3>
       <p>
         目錄包含每個資料集的標題、說明、發布者和檔案清單，以及部分 CSV

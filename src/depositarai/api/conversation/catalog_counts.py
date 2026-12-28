@@ -13,6 +13,7 @@ from depositarai.api.retrieval.schemas import (
     ExtensionCondition,
     FormatCondition,
 )
+from depositarai.api.retrieval.search_run import RetrievalFailure
 from depositarai.api.shared.dates import Interval
 from depositarai.api.shared.stages import Action, record_planning
 from depositarai.catalog.choices import CATALOG_FIELDS, CHOICES, Choice
@@ -43,7 +44,12 @@ from .message import Judged, MessageReading
 from .notices import area_label, omitted_notice
 from .places.matching import stated_places
 from .translation import needs_translation
-from .turn.apply import apply_roles, as_browse
+from .turn.apply import (
+    apply_roles,
+    as_browse,
+    topic_anchors,
+    with_anchor_names,
+)
 from .turn.ask import Reply, planner_slots
 from .turn.mentions import (
     MAX_MENTIONS,
@@ -411,9 +417,12 @@ def _count_filters(
         return "refuse"
     if set(applied.placed.values()) - {"state", "topic"}:
         return "refuse"
-    if applied.state.topic != core:
+    # Only the names that a search adds may extend the checked subject.
+    # Compare before truncation so that no part of the subject can disappear.
+    anchors = topic_anchors(mentions.values())
+    if applied.state.topic != with_anchor_names(core, anchors):
         return "refuse"
-    return applied.state.updated({"topic": topic})
+    return applied.state.updated({"topic": with_anchor_names(topic, anchors)})
 
 
 async def _count_forms(turn: TurnContext[TurnRequest], count: _CountScope):
@@ -604,6 +613,9 @@ class CountCatalog(MessagePiece[PlannerDecision, TurnRequest]):
                 turn, read, reply, scope, lang
             )
         except EligibilityError:
+            turn.log_failure(
+                "conversation_failed", stage=RetrievalFailure.ELIGIBILITY
+            )
             return "answered", turn.response(
                 "unavailable", _COUNT_UNAVAILABLE[lang], reason="catalog_count"
             )

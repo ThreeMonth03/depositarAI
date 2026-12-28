@@ -2,7 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import type { Reply } from "../src/api/endpoints";
-import { searchEnded } from "./ask";
+import { ask, composerReady, newSearch, searchEnded } from "./ask";
 import {
   advance,
   fixture,
@@ -253,6 +253,7 @@ function observeLayoutShifts() {
 
 declare global {
   interface Window {
+    headerHeights: number[];
     resultsLayoutShifts: ReturnType<typeof observeLayoutShifts>;
   }
 }
@@ -523,3 +524,36 @@ for (const [viewport, size] of Object.entries({
     });
   });
 }
+
+for (const locale of ["zh-TW", "en"] as const)
+  test(`a question and a reload leave the header its height in ${locale}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 360, height: 800 });
+    await page.addInitScript(() => {
+      window.headerHeights = [];
+      const seen = new ResizeObserver(([entry]) => {
+        const height = Math.round(entry!.borderBoxSize[0]!.blockSize);
+        if (window.headerHeights.at(-1) !== height)
+          window.headerHeights.push(height);
+      });
+      new MutationObserver(() => {
+        for (const header of document.querySelectorAll(".site-header"))
+          seen.observe(header);
+      }).observe(document, { childList: true, subtree: true });
+    });
+    // Slow replies draw each state of the header.
+    await page.route("**/api/{access,session}", async (route) => {
+      await pause(150);
+      await route.fallback();
+    });
+    await page.goto(`/?lang=${locale}`);
+    await expect(page.locator(".trace-choice")).toBeVisible();
+    await ask(page, locale === "en" ? "climate data" : "氣候資料");
+    await expect(page.locator(".trace-choice")).toHaveCount(0);
+    expect(await page.evaluate(() => window.headerHeights)).toHaveLength(1);
+    await page.reload();
+    await expect(newSearch(page, locale)).toBeVisible();
+    await composerReady(page);
+    expect(await page.evaluate(() => window.headerHeights)).toHaveLength(1);
+  });

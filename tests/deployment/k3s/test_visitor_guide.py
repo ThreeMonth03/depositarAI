@@ -2,10 +2,11 @@
 
 import gzip
 import json
+import os
 import re
 import shlex
-import shutil
 import sys
+import time
 from pathlib import Path
 
 from depositarai.trace.store import TraceStore
@@ -99,36 +100,48 @@ def test_the_made_up_log_shows_that_the_timer_deletes(tmp_path):
         assert real.read_text() == "kept"
 
 
+def test_a_log_file_that_missed_the_timer_is_found(tmp_path):
+    unit = Path("deploy/systemd/depositarai-k3s-expiry.service").read_text()
+    (age,) = re.findall(r"-mmin \+(\d+)", unit)
+    # The timer runs once a day, so a file can wait for it that much longer.
+    longest = int(age) + 24 * 60
+    folder = tmp_path / "site_web/web"
+    folder.mkdir(parents=True)
+    for name, minutes in (("0.log.old", 60), ("0.log.next", -60)):
+        (folder / name).touch()
+        then = time.time() - 60 * (longest + minutes)
+        os.utime(folder / name, (then, then))
+    (folder / "0.log").touch()
+    script = example("list-timers").split("sudo ")[1]
+    script = script.replace("/var/log/pods", str(tmp_path))
+    result = run(script, SITE_NAMESPACE="site")
+    assert result.stdout.split() == [str(folder / "0.log.old")]
+
+
 def test_the_deletion_of_the_monitoring_can_fail(tmp_path):
     volumes = [tmp_path / name for name in ("qa volume", "access")]
     chunks = [volume / "chunks/fake/one/chunk" for volume in volumes]
     for chunk in chunks:
         chunk.parent.mkdir(parents=True)
         chunk.touch()
-    env = {
-        "HOME": str(tmp_path),
-        "qa_volume": str(volumes[0]),
-        "access_volume": str(volumes[1]),
-    }
-
-    def shown(marker, **changed):
-        script = example(marker).replace("sudo ", "")
-        return sorted(run(script, **(env | changed)).stdout.splitlines())
-
-    note, look = "| tee ~/test-records", "<~/test-records"
-    deleted = ["The test records are deleted."]
-    assert shown(look) == []
-    names = sorted(map(str, chunks))
-    assert shown(note) == names
+    env = {"HOME": str(tmp_path), "LC_ALL": "C"}
+    env |= {"qa_volume": str(volumes[0]), "access_volume": str(volumes[1])}
+    note = example("| tee ~/test-records").replace("sudo ", "")
+    look = example("<~/test-records").replace("sudo ", "")
+    names = set(map(str, chunks))
+    assert set(run(note, **env).stdout.splitlines()) == names
+    folders = {str(volume / "chunks") for volume in volumes}
     # Neither a file with a new time nor another record passes for a deletion.
-    assert shown(look) == names
-    shutil.rmtree(chunks[0].parents[1])
+    assert set(run(look, **env).stdout.splitlines()) == folders | names
+    chunks[0].unlink()
     (chunks[1].parent / "new").touch()
-    assert shown(look) == [str(chunks[1])]
-    chunks[1].unlink()
-    assert shown(look) == deleted
-    assert shown(look, qa_volume="") == []
-    assert shown(look, access_volume=str(tmp_path / "gone")) == []
+    result = run(look, **env)
+    assert set(result.stdout.splitlines()) == folders | {str(chunks[1])}
+    assert result.stderr.count("No such file or directory") == 1
+    # Without its volume, a file that is gone shows nothing.
+    volumes[0].rename(tmp_path / "elsewhere")
+    assert str(volumes[0] / "chunks") not in run(look, **env).stdout
+    assert run(look, **(env | {"qa_volume": ""})).stdout == ""
 
 
 def test_a_gateway_link_missing_from_loki_is_visible_on_the_host(tmp_path):

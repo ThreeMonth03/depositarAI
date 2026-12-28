@@ -363,6 +363,8 @@ async def answer(
         _log_failure(turn, error, OPERATION)
         return None
     found = choice.status == "found"
+    if found != bool(chosen):
+        return None
     if not found and not (choice.status == "not_found" and about_files):
         return None
     shown = [

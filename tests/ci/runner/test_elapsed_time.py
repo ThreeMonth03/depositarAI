@@ -48,10 +48,10 @@ def elapsed_assertions(function, clocks):
     nodes = list(ast.walk(function))
     samples = assigned_names(nodes, lambda node: clock_call(node, clocks))
 
-    def elapsed(node):
+    def offset(node, operator):
         return (
             isinstance(node, ast.BinOp)
-            and isinstance(node.op, ast.Sub)
+            and isinstance(node.op, operator)
             and any(
                 clock_call(operand, clocks)
                 or isinstance(operand, ast.Name)
@@ -60,7 +60,11 @@ def elapsed_assertions(function, clocks):
             )
         )
 
+    def elapsed(node):
+        return offset(node, ast.Sub)
+
     measured = assigned_names(nodes, elapsed)
+    deadlines = assigned_names(nodes, lambda node: offset(node, ast.Add))
     for node in nodes:
         if isinstance(node, ast.Assert):
             expression = node.test
@@ -72,9 +76,15 @@ def elapsed_assertions(function, clocks):
             expression = node
         else:
             continue
-        if any(
-            elapsed(part) or isinstance(part, ast.Name) and part.id in measured
-            for part in ast.walk(expression)
+        parts = list(ast.walk(expression))
+        names = {part.id for part in parts if isinstance(part, ast.Name)}
+        compares_deadline = names & deadlines and any(
+            clock_call(part, clocks) for part in parts
+        )
+        if (
+            names & measured
+            or compares_deadline
+            or any(elapsed(part) for part in parts)
         ):
             yield node.lineno
 
@@ -101,4 +111,4 @@ def test_no_test_limits_real_elapsed_time():
 
 def test_an_elapsed_limit_is_reported():
     source = TEST_ROOT / "ci/fixtures/elapsed_time_probe.py"
-    assert sorted(violations(source.read_bytes())) == [8, 9]
+    assert sorted(violations(source.read_bytes())) == [8, 9, 12]

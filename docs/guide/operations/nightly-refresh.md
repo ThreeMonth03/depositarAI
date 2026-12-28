@@ -20,7 +20,7 @@ same list. You can still [take out a dataset](withdraw-a-dataset.md) yourself.
 | until 20:35 | It reads the source twice, builds the new slot and checks it. |
 | 20:40 | It checks the new slot again, and moves the searches to it. |
 | 20:45 | The last moment for going back to the old slot |
-| 20:46 | systemd stops a refresh that still runs. |
+| 20:46–20:48 | systemd stops a refresh that still runs, 76 minutes after its start. |
 
 Don't release, repair or test during this time. [What runs when](../operations.md#what-runs-when)
 has the exact limits, also in Taiwanese time.
@@ -184,7 +184,7 @@ what came out:
 | `unreadable` | Files that aren't what their format says, or that have a mistake inside |
 | `failed` | Files that couldn't be downloaded or read. They get a second try after a day, and a third one after a week. |
 | `causes` | Why they failed, for example `{"not-found": 3}`. A problem with `robots.txt` gives `{"robots": 1}` before any file gets a try. |
-| `waiting` | Files left for later nights. The number can grow when a retry is due. |
+| `waiting` | Files that a later night may read. The number can grow when a retry is due. When a dataset has the text of three files, its other files no longer wait. |
 
 If it ended early, `stopped_by` says why. The last four also stand as `reason` in `last-run.json`,
 with `files_` before them:
@@ -439,9 +439,10 @@ dataset](withdraw-a-dataset.md) needs nothing else:
 
 ## Offer the catalog as a file
 
-Visitors can download the whole catalog and search it with their own tools. The home page then links
-to the page `/catalog`, also without JavaScript. The page has the file `catalog.sqlite.gz`, its size
-and date, the guide and the local search program. To turn this on, name the claim of the cache once.
+Visitors can download the whole catalog and search it with their own tools. Help then has a part with
+the file `catalog.sqlite.gz`, the guide and the local search program. The page `/catalog` has the
+same without JavaScript, and also the size and the date of the file. A program that reads the home
+page finds the link to it there. To turn this on, name the claim of the cache once.
 On a site from `install`, write `inputs: {catalogDownload: cache}` into `~/my-site/site.yaml`, and
 start `install` again. On another site, do it in a [release](release.md). `CACHE_CLAIM` is the
 `cache_claim` of the settings:

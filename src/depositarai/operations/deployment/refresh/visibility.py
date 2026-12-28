@@ -64,8 +64,10 @@ CAUSES = {
 # Why a check without a fault isn't "checked", and what to do then.
 INCOMPLETE = {
     "slot_pending": (
-        "This is normal while a slot is pending. The list has every dataset "
-        "that the source confirmed as gone. Go on with the rollback."
+        "The last refresh was cut off. Finish it "
+        "(see docs/guide/operations/recovery.md"
+        "#finish-an-interrupted-refresh). During these steps, this result is "
+        "normal: every dataset was checked."
     ),
     "datasets_left": (
         "There was no time to ask the source about all datasets. "
@@ -403,7 +405,11 @@ def _manual(
         if dataset_id not in catalog:
             raise withdrawals.WithdrawalError("withdrawal_dataset_unknown")
         return (
-            {"status": "withdrawn"},
+            {
+                "status": "withdrawn",
+                "dataset_id": dataset_id,
+                "dataset_name": catalog[dataset_id].name,
+            },
             withdrawals.manual_withdrawal(
                 previous, dataset_id, now=time.time()
             ),

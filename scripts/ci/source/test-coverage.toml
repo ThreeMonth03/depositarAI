@@ -10,6 +10,7 @@ omit = [
   "tests/integration/**",
   "tests/deployment/observability/**",
   "tests/deployment/images/test_api_start.py",
+  "tests/website_backend/test_redis_scripts.py",
   "tests/website_backend/test_shared_sessions.py",
 ]
 # A double that nobody may call.

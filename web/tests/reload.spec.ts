@@ -12,8 +12,14 @@ import {
   resumeSearch,
 } from "../src/search/resume-after-reload";
 import { activeAlert } from "./access-fixture";
-import { earlierSearch } from "./ask";
-import { fixture, results } from "./english-fixture";
+import { composerReady, earlierSearch } from "./ask";
+import {
+  advance,
+  fixture,
+  results,
+  search as sendQuestion,
+} from "./english-fixture";
+import { sendTurn as answerTurn } from "./fixture-replies";
 
 const trace = {
   enabled: false,
@@ -835,4 +841,40 @@ test("an expired reply for an offered summary keeps the earlier searches", async
 test("a malformed recovered answer shows its reference", async ({ page }) => {
   await reloadHistory(page, `:1:10:${"a".repeat(32)}`);
   await expect(activeAlert(page)).toContainText("Reference bbbbbbbbbbbb");
+});
+
+test("a new search keeps the question that another tab held up", async ({
+  page,
+}) => {
+  const question = "Only stations in Yilan since 2020";
+  const conflict = {
+    status: 409,
+    json: { error: { code: "session_changed" } },
+  };
+  await fixture(page, (route) =>
+    route.request().postDataJSON().version
+      ? route.fulfill(conflict)
+      : answerTurn(route, {
+          version: 1,
+          search_versions: [1],
+          context_used: { reference_date: "2026-12-25", timezone: "UTC" },
+          result: results({ relevant_count: null }),
+        }),
+  );
+  await page.route("**/api/session", (route) =>
+    route.request().method() === "GET"
+      ? route.fulfill(conflict)
+      : route.fallback(),
+  );
+  await page.goto("/?lang=en");
+  await sendQuestion(page, "Rain");
+  await expect(page.locator(".results")).toHaveCount(1);
+  await sendQuestion(page, question);
+  const restart = page.getByRole("button", { name: "Start a new search" });
+  await expect(restart).toBeEnabled();
+  await expect(advance(page)).toHaveValue(question);
+  await restart.click();
+  await expect(page.locator(".message")).toHaveCount(0);
+  await expect(advance(page)).toHaveValue(question);
+  await composerReady(page);
 });

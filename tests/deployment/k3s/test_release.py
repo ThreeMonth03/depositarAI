@@ -388,6 +388,8 @@ class FakeCommands:
                     "DEPOSITAR_APP_EVENTS_RAW_TEXT": "1",
                     "WEB_ENTRY_KEEPS_ADDRESSES": "1",
                     "WEB_OPERATOR_EMAIL": "private",
+                    "WEB_ANSWER_PROVIDER": "Example Models",
+                    "WEB_SCOPE_PROVIDER": "own",
                 }.items()
             )
             return row
@@ -1183,6 +1185,10 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(REVISION, record["commit"])
         self.assertEqual(3, record["retention_days"])
         self.assertFalse(record["features"]["public_entry"])
+        # Somebody can ask later who got the questions of that day.
+        self.assertEqual(
+            {"answer": "Example Models", "scope": None}, record["ai_services"]
+        )
         self.assertEqual(
             {
                 "addresses": True,
@@ -1417,13 +1423,45 @@ class ReleaseTests(unittest.TestCase):
 
         self.change = change
         fake, code, _, err = self.run_release("failed")
-        self.assertEqual(1, code)
+        self.assertEqual(release.HALFWAY, code)
         self.assertIn(
             "release_rollback=failed (Helm and the search API had different "
             "versions before this release)",
             err,
         )
         self.assertEqual({OLD}, images(fake.live[ROUTED]))
+
+    def test_no_failure_of_a_half_finished_site_says_what_runs(self):
+        for finished in ("Helm", "the search API"):
+
+            def change(fake, finished=finished):
+                half = deployment(release.API, NEW, revision=REVISION)
+                if finished == "Helm":
+                    fake.current = fake.history[6] = fake.status(
+                        6, "deployed", NEW, half
+                    )
+                else:
+                    api = release._api_container(fake.live[ROUTED])
+                    api["image"] = NEW
+                fake.add_standby()
+                requests = release._api_container(fake.applied)["resources"]
+                requests["requests"]["cpu"] = "3"
+
+            with self.subTest(finished=finished):
+                self.change = change
+                fake, code, _, err = self.run_release("helm-first")
+                self.assertIn("scheduler capacity", err)
+                self.assertEqual([], fake.mutations)
+                self.assertEqual(release.HALFWAY, code)
+
+    def test_an_unexpected_error_during_the_change_says_that_too(self):
+        for error in (BrokenPipeError(), RuntimeError()):
+            with (
+                self.subTest(error=error),
+                patch.object(release, "record", side_effect=error),
+            ):
+                _, code, _, _ = self.run_release("helm-first")
+                self.assertEqual(release.HALFWAY, code)
 
     def test_a_release_stops_the_api_of_the_day_before(self):
         self.change = FakeCommands.add_standby
@@ -1531,7 +1569,7 @@ class ReleaseTests(unittest.TestCase):
     def assert_reports_a_changed_site(self, after_helm):
         with patch.object(self, "after_helm", after_helm):
             fake, code, out, err = self.run_release("helm-first")
-        self.assertEqual(1, code)
+        self.assertEqual(release.HALFWAY, code)
         self.assertEqual(7, fake.current["version"])
         self.assertIn("Helm upgraded but refresh binding update failed", err)
         self.assertNotIn("release_receipt", out)
@@ -1631,7 +1669,7 @@ class ReleaseTests(unittest.TestCase):
         ):
             with self.subTest(mode=mode):
                 fake, code, out, err = self.run_release(mode, promoted=True)
-                self.assertEqual(1, code)
+                self.assertEqual(release.HALFWAY, code)
                 self.assertIn(guard, err)
                 self.assertIn("release_slot_sync=failed", out)
                 self.assertEqual(["slot-sync"], [m[0] for m in fake.mutations])
@@ -2051,7 +2089,7 @@ class ReleaseTests(unittest.TestCase):
                 fake, code, _, err = self.run_release(
                     "helm-first", answers=(503, answer)
                 )
-                self.assertEqual(1, code)
+                self.assertEqual(release.HALFWAY, code)
                 self.assertIn("release_rollback=failed", err)
                 self.assertIn("rollback version check", err)
                 self.assertEqual([], fake.answers)
@@ -2065,7 +2103,7 @@ class ReleaseTests(unittest.TestCase):
                 fake, code, _, err = self.run_release(
                     "helm-first", answers=(503, BASELINE)
                 )
-                self.assertEqual(1, code)
+                self.assertEqual(release.HALFWAY, code)
                 self.assertEqual(8, fake.current["version"])
                 self.assertIn("release_rollback=failed", err)
                 self.assertIn("routed version baseline unavailable", err)
@@ -2074,7 +2112,7 @@ class ReleaseTests(unittest.TestCase):
         fake, code, _, err = self.run_release(
             "helm-first", answers=(503, *([VERSION] * 100))
         )
-        self.assertEqual(1, code)
+        self.assertEqual(release.HALFWAY, code)
         self.assertIn("release_rollback=failed", err)
         self.assertIn("routed version budget", err)
         self.assertEqual(8, fake.current["version"])
@@ -2186,7 +2224,9 @@ class ReleaseTests(unittest.TestCase):
         ):
             with self.subTest(mode=mode):
                 _, code, _, err = self.run_release(mode, answers=(503,))
-                self.assertEqual(1, code)
+                self.assertEqual(
+                    1 if outcome == "succeeded" else release.HALFWAY, code
+                )
                 self.assertEqual(
                     f"Helm finished, but {failure} and rollback {outcome}.",
                     err.splitlines()[-1],
@@ -2197,7 +2237,7 @@ class ReleaseTests(unittest.TestCase):
 
     def test_a_failed_rollback_guard_performs_zero_rollback_mutations(self):
         fake, code, _, err = self.run_release("guard-fails")
-        self.assertEqual(1, code)
+        self.assertEqual(release.HALFWAY, code)
         self.assertIn("release_rollback=refused (rollback Helm history)", err)
         self.assertEqual([("upgrade", NEW), (ROUTED, NEW)], fake.mutations)
 
@@ -2211,7 +2251,7 @@ class ReleaseTests(unittest.TestCase):
         ):
             with self.subTest(mode=mode):
                 fake, code, _, err = self.run_release(mode)
-                self.assertEqual(1, code)
+                self.assertEqual(release.HALFWAY, code)
                 self.assertIn(f"release_rollback=refused ({guard})", err)
                 self.assertEqual(
                     [("upgrade", NEW), (ROUTED, NEW)], fake.mutations
@@ -2228,7 +2268,7 @@ class ReleaseTests(unittest.TestCase):
 
     def test_rollback_waits_for_the_annotation_rollout(self):
         fake, code, _, err = self.run_release("seed-rollout-unfinished")
-        self.assertEqual(1, code)
+        self.assertEqual(release.HALFWAY, code)
         self.assertIn(
             f"release_rollback=failed (Deployment {release.API} "
             "annotations rollout)",
@@ -2389,13 +2429,13 @@ class ReleaseTests(unittest.TestCase):
         self,
     ):
         fake, code, _, err = self.run_release("no-revision")
-        self.assertEqual(1, code)
+        self.assertEqual(release.HALFWAY, code)
         self.assertEqual([("upgrade", NEW)], fake.mutations)
         self.assertIn("release_rollback=refused (rollback Helm revision)", err)
 
     def assert_full_rollback(self, mode, *, result="ok"):
         fake, code, _, err = self.run_release(mode)
-        self.assertEqual(1, code)
+        self.assertEqual(1 if result == "ok" else release.HALFWAY, code)
         self.assertIn(f"release_rollback={result}", err)
         self.assertEqual(
             [

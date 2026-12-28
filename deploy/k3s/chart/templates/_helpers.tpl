@@ -105,9 +105,13 @@
 {{- end -}}
 {{- end -}}
 
-{{/* The site file as text, also if the values have it as a table */}}
+{{/* The site file as text. A table may leave out what CKAN has by default. */}}
 {{- define "depositarai.site" -}}
-{{- if kindIs "map" .Values.site }}{{ toJson .Values.site }}{{ else }}{{ .Values.site | default "" }}{{ end -}}
+{{- if kindIs "map" .Values.site -}}
+{{- merge (deepCopy .Values.site) (dict "filter" "" "types" list "fields" dict) | toJson -}}
+{{- else -}}
+{{- .Values.site | default "" -}}
+{{- end -}}
 {{- end -}}
 
 {{/* Like Site.source(), leave the page title to the website. */}}

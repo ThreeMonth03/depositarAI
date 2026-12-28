@@ -96,7 +96,8 @@ helm template "$OBS_RELEASE" deploy/charts/observability --namespace "$OBS_NAMES
   --kube-version "$(kubectl version --output json | jq -r .serverVersion.gitVersion)" \
   -f deploy/k3s/values-metrics.yaml -f "$OBS_SITE_VALUES" \
   --set-string "productNamespace=$SITE_NAMESPACE" |
-  sed -n 's/^ *image: "\(.*\)"$/\1/p' | sort -u | xargs -n 1 sudo k3s crictl pull
+  sed -n 's/^ *image: "\(.*\)"$/\1/p' | sort -u |
+  xargs -n 1 sudo "$(command -v k3s)" crictl pull
 ```
 
 ## 5. Install it
@@ -168,7 +169,8 @@ install it. The settings, the password and the disks stay:
 helm get values "$OBS_RELEASE" --namespace "$OBS_NAMESPACE" --output yaml |
   helm template "$OBS_RELEASE" deploy/charts/observability --namespace "$OBS_NAMESPACE" -f - \
     --kube-version "$(kubectl version --output json | jq -r .serverVersion.gitVersion)" |
-  sed -n 's/^ *image: "\(.*\)"$/\1/p' | sort -u | xargs -n 1 sudo k3s crictl pull
+  sed -n 's/^ *image: "\(.*\)"$/\1/p' | sort -u |
+  xargs -n 1 sudo "$(command -v k3s)" crictl pull
 helm upgrade "$OBS_RELEASE" deploy/charts/observability --namespace "$OBS_NAMESPACE" \
   --reset-then-reuse-values --wait --timeout 3m
 ```

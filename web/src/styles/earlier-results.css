@@ -32,18 +32,19 @@
   background: var(--subtle);
 }
 
+.message > .show-more-results,
 .previous-results > .show-more-results {
   margin-inline: 0;
   max-width: 100%;
 }
 
 /* The button shares the line, so that a new reply moves the page less. */
-.message > .show-more-results {
+.message > .restore-search {
   float: inline-end;
   margin: 0 0 0 var(--space-2);
 }
 
-.message > .show-more-results + .previous-results > summary {
+.message > .restore-search + .previous-results > summary {
   /* Beside the button, not under it, so that a tap anywhere opens the list. */
   display: flow-root list-item;
   min-height: var(--target);

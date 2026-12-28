@@ -72,7 +72,8 @@ as `Judged`, with the separate subject model alone. If that allows it, the step 
 searches by words and meaning without planned conditions. A rule for every message belongs in
 `send_turn_and_update_session` in [website turn.py].
 
-This command draws the picture from `flow.yaml` and the first sentence of each class:
+In the [Python environment](development.md#set-up-the-python-checkout), this command draws the picture
+from `flow.yaml` and the first sentence of each class:
 
 ```sh
 PYTHONPATH=src python -m depositarai.api.conversation.show_flow
@@ -98,7 +99,7 @@ Both times, somebody asks for 「氣候」 (climate), and stand-ins answer for t
 Each arrow carries the result that a step returned, one of those under `next` in `flow.yaml`. The
 first message ends with a list of datasets. For the second, the stand-in for the subject model
 says that the message is unsafe: `JudgeMessage` refuses it, and no later step runs. After you
-change a step, run the test again to see where a message goes now.
+change a step of this repository, run the test again to see where a message goes now.
 
 In the picture, the thick line follows the usual results: this is an ordinary search. A frame
 stands for a file, and a click on a step opens it.
@@ -230,6 +231,7 @@ class CountOurs(MessagePiece):
     async def run(self, turn, value):
         if value.search is None:
             return "counted", value
+        # The page shows these at once, and the others after a click.
         relevant = value.search.cards[: value.search.relevant_count]
         count = sum(card.organization_id == OURS for card in relevant)
         note = (
@@ -240,7 +242,7 @@ class CountOurs(MessagePiece):
         return "counted", value.model_copy(update={"result_note": note})
 ```
 
-`org-1` is a publisher in the tests. Your own `id` is in the reply of your CKAN to
+Replace `org-1` by the `id` of your institute. It is in the reply of your CKAN to
 `/api/3/action/organization_show?id=NAME`.
 
 1. Copy the list `message` from [flow.yaml] into a `flow.yaml` in the same folder, or `literal` if
@@ -260,35 +262,34 @@ class CountOurs(MessagePiece):
         next: {counted: end}
     ```
 
-3. Check the folder with [the command `agents`](operations/your-own-agents.md#try-it). It also needs
-   an `extensions.yaml`, with only `{}` if your site has no agents. You should see
-   `ours: our_datasets.CountOurs` in the list `message (flow.yaml)`:
+3. Check the folder, in the [Python environment](development.md#set-up-the-python-checkout) and from
+   the root of the repository. The folder also needs an `extensions.yaml`, with only `{}` if your site
+   has no agents. You should see `ours: our_datasets.CountOurs` in the list `message (flow.yaml)`:
 
     ```sh
-    agents check ~/my-site/agents/extensions.yaml
+    python scripts/depositarai.py agents check ~/my-site/agents/extensions.yaml
     ```
 
 4. Write a test into `~/my-site/test_our_datasets.py`. [site_flow.py] runs the real steps with your
-   folder. Only the models and the catalog are stand-ins:
+   folder. Only the models and the catalog are stand-ins. For the list `literal`, write
+   `site_engine(…, literal=True)`:
 
     ```python
-    import asyncio
     from pathlib import Path
 
-    from depositarai.api.conversation.wire.types import TurnRequest
-    from tests.support.site_flow import site_engine
+    from tests.support.site_flow import search, site_engine
 
 
-    def test_the_line_counts_our_datasets():
+    def test_the_line_counts_our_datasets(monkeypatch):
         site = site_engine(Path.home() / "my-site/agents")
-        question = TurnRequest(query="氣候", locale="en")
-        reply = asyncio.run(site.turn(question, "test"))
+        # The invented datasets are from org-1 to org-5.
+        monkeypatch.setattr("our_datasets.OURS", "org-1")
+        _, reply = search(site, "氣候", locale="en")
         note = "Datasets from our institute in this list: 1"
         assert reply.result_note == note
     ```
 
-5. Run it from the root of the repository, in the [Python
-   environment](development.md#set-up-the-python-checkout):
+5. Run it at the same place:
 
     ```sh
     python -m pytest ~/my-site/test_our_datasets.py
@@ -298,11 +299,50 @@ Then [give the files to the site](operations/your-own-agents.md#give-the-files-t
 classes of the search can change with every version, unlike `depositarai.extension`. So run your test
 again before each update.
 
-`MessagePiece` in [flow.py] says where else a step can stand, for example to change the question or to
-look for synonyms too.
+`MessagePiece` in [flow.py] says where else a step can stand, for example to look for synonyms too.
 
 **A step can't ask a service of yours.** The site opens its network only for the tools of agents. Put
 the data into a file beside your code, and start `install` again whenever it changes.
+
+#### Change the question
+
+[short_names.py] writes out the short name of a project, so that a search for "WQ-7" looks for "water
+quality monitoring". It has two steps. `ForSearch` stands before `ReadMessage`. The AI summary of a
+new search gets the words as the visitor typed them, so `ForSummary` changes them again before
+`CollectRecords`. Copy the file into your folder, put your names into `NAMES`, and begin both lists of
+your `flow.yaml` like this:
+
+```yaml
+message:
+  - entry: {message: names, edit: edit}
+  - id: names
+    class: short_names.ForSearch
+    next: {written_out: read}
+  # Then all rows of message, from read on
+
+summary:
+  - id: names
+    class: short_names.ForSummary
+    next: {written_out: collect}
+  # Then all rows of summary
+```
+
+In `literal`, `ForSearch` leads to `topic`, and there is no summary. Write this test into
+`~/my-site/test_short_names.py`. It checks the question that our steps and the summary get:
+
+```python
+from pathlib import Path
+
+from tests.support.site_flow import search, site_engine, summarize
+
+
+def test_both_read_the_long_name(monkeypatch):
+    site = site_engine(Path.home() / "my-site/agents")
+    monkeypatch.setattr("short_names.NAMES", {"WQ-7": "water quality"})
+    for ask in (search, summarize):
+        question, _ = ask(site, "WQ-7")
+        assert question == "water quality"
+```
 
 ### From the sentence to the conditions
 
@@ -359,7 +399,8 @@ page, even if the search API returned it as the third.
 
 ### The AI summary
 
-For a relevant card the page usually sends `POST /api/overview` after the list arrives.
+In the code, the AI summary is called overview. For a relevant card the page usually sends
+`POST /api/overview` after the list arrives.
 With `X-Search-Summary: manual` on the turn reply, it waits for **Generate AI summary**.
 The click sends `manual: true`. The website checks the live setting again before using the
 one offer, so an older page gets a quiet 409 while the offer stays available.
@@ -602,3 +643,4 @@ replies. There is no database, no `manage.py` and no admin page. Start with
 [flow.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/flow.py
 [flow.yaml]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/flow.yaml
 [site_flow.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/support/site_flow.py
+[short_names.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/api/conversation/fixtures/short_names.py

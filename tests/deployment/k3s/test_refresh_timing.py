@@ -1,5 +1,6 @@
 """Check the start and promotion windows against the timer."""
 
+import re
 from configparser import ConfigParser
 from datetime import date, datetime, timedelta
 from unittest.mock import patch
@@ -94,6 +95,31 @@ def test_host_units_match_operator_windows():
     assert now + timedelta(
         minutes=minutes
     ) == schedule.promote_end + timedelta(minutes=1)
+
+
+def test_the_guide_leaves_the_site_alone_until_systemd_stops_the_refresh():
+    root = repository_root()
+    service = ConfigParser()
+    service.read(
+        root / "deploy/systemd/depositarai-k3s-refresh.service.example"
+    )
+    minutes = int(service["Service"]["TimeoutStartSec"].removesuffix("min"))
+    late = STARTED + timedelta(minutes=2)
+    assert timing.window(late - timedelta(seconds=1))
+    assert not timing.window(late)
+    limits = STARTED - timedelta(minutes=5), late + timedelta(minutes=minutes)
+    expected = tuple(limit.strftime("%H:%M") for limit in limits)
+    window = r"(\d\d:\d\d) (?:to|and|到) (\d\d:\d\d) UTC"
+    found = [
+        (path.name, times)
+        for path in (root / "docs/guide").rglob("*.md")
+        for times in re.findall(window, path.read_text())
+    ]
+    assert found
+    assert not [row for row in found if row[1] != expected]
+    nightly = (root / "docs/guide/operations/nightly-refresh.md").read_text()
+    assert f"{expected[1]} | systemd stops" in nightly
+    assert f"{minutes} minutes after its start" in nightly
 
 
 def test_the_first_night_in_the_guide_matches_the_timer():

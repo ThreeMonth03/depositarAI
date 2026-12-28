@@ -350,9 +350,10 @@ class WebsiteScriptTests(unittest.TestCase):
         result, calls = self.run_job(COMMON, "redis-client")
         self.assert_status(result, 0)
         commands = docker_calls(calls, "--host")
-        inspect, first, retry, up, suite, write, restart, ready, read, down = (
+        inspect, first, retry, up, *suites, restart, ready, read, down = (
             commands
         )
+        scripts, suite, write = suites
         self.assertEqual(inspect[4:6], ["image", "inspect"])
         self.assertEqual(first[4:], ["pull", inspect[-1]])
         self.assertEqual(
@@ -362,13 +363,12 @@ class WebsiteScriptTests(unittest.TestCase):
         self.assertEqual(first, retry)
         self.assertTrue(all(args[:4] == inspect[:4] for args in commands))
         for args, name in (
-            (suite, "SharedSessionsTests"),
-            (write, "RestartCheckpointWriteTests"),
-            (read, "RestartCheckpointReadTests"),
+            (scripts, "test_redis_scripts.RedisScriptTests"),
+            (suite, "test_shared_sessions.SharedSessionsTests"),
+            (write, "test_shared_sessions.RestartCheckpointWriteTests"),
+            (read, "test_shared_sessions.RestartCheckpointReadTests"),
         ):
-            self.assertEqual(
-                f"tests.website_backend.test_shared_sessions.{name}", args[-1]
-            )
+            self.assertEqual(f"tests.website_backend.{name}", args[-1])
             self.assertIn("--read-only", args)
             self.assertRegex(args[args.index("--tmpfs") + 1], r"^/tmp:rw,")
         self.assertEqual(

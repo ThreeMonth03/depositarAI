@@ -15,6 +15,10 @@ from depositarai.serialization import strict_json
 
 from .cluster import APIStatusError, Cluster
 
+_NEW_SEARCH = (
+    "This searches anew, with today's date in Taipei and without earlier "
+    "filters. If the visitor had others, write them into the question."
+)
 # Only these words and bounded numbers from the API may reach the terminal.
 _ADVICE = {
     "missing": "Missing from catalog. Check the name or wait for tonight.",
@@ -101,6 +105,8 @@ def _arguments():
 
 def main():
     args = _arguments()
+    # Say it before somebody types the question.
+    print(_NEW_SEARCH, flush=True)
     try:
         config = strict_json(args.config.read_bytes())
         question = args.question

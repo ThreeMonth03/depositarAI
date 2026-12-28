@@ -712,7 +712,7 @@ class ColleagueSearchTests(unittest.TestCase):
                 "depositarai.api.conversation.catalog_answers.sealed_bundle"
             ) as bundle,
             patch(
-                "depositarai.api.conversation.catalog_answers.catalog_display_metadata",
+                "depositarai.api.conversation.execute.version_file.catalog_display_metadata",
                 return_value={
                     IDS[0]: {
                         "resources": [

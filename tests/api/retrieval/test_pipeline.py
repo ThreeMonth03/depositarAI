@@ -49,6 +49,13 @@ class PipelineTests(unittest.TestCase):
             if shared == 20:
                 self.assertEqual(2, len(set(full[:40]) - set(pool)))
 
+    def test_a_two_slot_map_keeps_an_unknown_behind_two_matches(self):
+        hits = [("a", 3.0), ("b", 2.0), ("c", 1.0)]
+        pool = pipeline._fuse(
+            [hits, hits], 2, frozenset("ab"), reserve_unknown=True
+        )
+        self.assertEqual(["a", "c"], [hit.id for hit in pool])
+
     def test_leaders_follow_id_and_area_reservations(self):
         lists = [[(key, 1.0) for key in "abcde"], [("f", 1.0)]]
         pool = pipeline._fuse(lists, 3, frozenset("d"), exact_ids=("e",))

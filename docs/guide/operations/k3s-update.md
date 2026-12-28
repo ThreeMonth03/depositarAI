@@ -23,7 +23,7 @@ first needs the steps of k3s for this,** before you add `--secrets-encryption` o
 `secrets-encryption: true` to its settings. See how it is with yours:
 
 ```sh
-sudo k3s secrets-encrypt status
+sudo "$(command -v k3s)" secrets-encrypt status
 ```
 
 If it says `Disabled`, follow [the steps for an existing

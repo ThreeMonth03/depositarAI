@@ -481,7 +481,9 @@ def test_two_sites_require_selection(site, capsys):
 def test_cluster_denied(site, capsys):
     site.denied = True
     result = report(capsys, code=1)
-    assert "sudo" in result["hint"]
+    # Either k3s doesn't run, or this account may not ask it.
+    assert "sudo systemctl status k3s\n" in result["hint"]
+    assert "sudo env" in result["hint"].splitlines()[-1]
     assert "commit" not in result
 
 

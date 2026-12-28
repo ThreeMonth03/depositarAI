@@ -14,6 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from depositarai.operations.shared.paths import repository_root
 
+from . import outcome
 from .commands import Support
 
 UNIT = "depositarai-k3s-release"
@@ -25,14 +26,17 @@ TIME_LIMIT = "80min"
 SCRIPT = repository_root() / "scripts/operations/k3s-release-checkout.sh"
 
 
-def unit_command(arguments: Sequence[str]):
-    """Build the systemd command that runs the release."""
-    images = os.environ.get("K3S_IMAGE_STORE", "/var/lib/rancher/k3s")
+def _commit():
     revision = subprocess.run(
         ("git", "rev-parse", "HEAD"), check=True, stdout=subprocess.PIPE
     )
-    commit = revision.stdout.decode().strip()
-    program = (SCRIPT.read_text(), "bash", commit, REPOSITORY, *arguments)
+    return revision.stdout.decode().strip()
+
+
+def unit_command(arguments: Sequence[str]):
+    """Build the systemd command that runs the release."""
+    images = os.environ.get("K3S_IMAGE_STORE", "/var/lib/rancher/k3s")
+    program = (SCRIPT.read_text(), "bash", _commit(), REPOSITORY, *arguments)
     return [
         *("sudo", "systemd-run", "--quiet", "--collect", "--wait"),
         f"--unit={UNIT}",
@@ -73,7 +77,20 @@ def main(*arguments: str):
         status = 130
     if status and not reported:
         Support("release.launch").report(status)
+        if len(arguments) > 1 and arguments[0] != "--pull-only":
+            _show_result(status)
     return status
+
+
+def _show_result(status: int):
+    if status == 130:
+        print(
+            "Result: the release goes on without this shell, if it had begun. "
+            "See docs/guide/operations/release.md#if-your-shell-was-closed.",
+            file=sys.stderr,
+        )
+        return
+    outcome.show("release.launch", status)
 
 
 def _launch(arguments: Sequence[str]):

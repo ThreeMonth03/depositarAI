@@ -649,7 +649,13 @@ def main(argv: Sequence[str] | None = None):
     except commands.MissingToolError as error:
         report = {"hint": str(error)}
     except ERRORS:
-        report = {"hint": f"Cannot read the cluster. Try {CLUSTER_HINT}"}
+        report = {
+            "hint": (
+                "Cannot read the cluster. See whether k3s runs: "
+                "sudo systemctl status k3s\n"
+                f"If it does, try {CLUSTER_HINT}"
+            )
+        }
     if args.json:
         print(json.dumps(report, ensure_ascii=False))
     elif "method" in report:

@@ -47,7 +47,9 @@ make release ARGS="--pull-only $SITE"
 ```
 
 **Look:** do you expect these images and settings to change? If the image of a model is in the list,
-first read [When the image of a model changes](#when-the-image-of-a-model-changes).
+first read [When the image of a model changes](#when-the-image-of-a-model-changes). A new version may
+also restart programs whose image stays the same. If this includes the language models, the release
+takes some minutes longer.
 
 ### Show the maintenance page
 
@@ -103,7 +105,9 @@ as_refresh systemctl --user disable --now depositarai-k3s-refresh.timer
 make release ARGS="$SITE"
 ```
 
-**If the last result is `release_receipt`,** go on. If not, look it up under [How it
+The command says at its end what happened, in a line that begins with `Result:`.
+
+**If it says `the new version runs`,** go on. If not, look it up under [How it
 ended](#how-it-ended).
 
 ### Compare the models
@@ -137,6 +141,9 @@ again. Check the commit with [`site`](../operations.md) and give back the lease 
 You can delete an old checkout in
 `/var/lib/depositarai-release` when no unit names it.
 
+A release doesn't change the [machine in front](machine-in-front.md). [Make its settings
+again](machine-in-front.md#change-the-settings-of-the-machine-in-front), and look at what is different.
+
 If visitors can [share searches](visitor-data.md#let-visitors-share-a-search), the timer that
 deletes these belongs to another account. Give it the new version yourself:
 
@@ -152,32 +159,29 @@ If it is a user unit in `~/.config/systemd/user`, run the same `sed` on that fil
 `systemctl --user`, as its account and without `sudo`. `systemctl list-timers 'depositarai*'` shows
 its name.
 
-On the maintainers' own site, also [write down the release on
-GitHub](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/OUR_SITE.md#write-down-each-release).
-
 ## How it ended
 
-**Look at every try of this release, not only at the last one.** Once `refresh binding update failed`
-has come, the new version runs, whatever a later try says. Then use that row of the table.
+The line that begins with `Result:` says what this release did to the site.
 
-| Last result in the output | The site runs | What to do |
-| --- | --- | --- |
-| `release_receipt` | the version that you have just released | Go on with [Compare the models](#compare-the-models). |
-| An error, and none of the lines below | the version from before this release | Nothing has changed. [Messages and codes](messages.md#a-release-refuses-to-start) explains the error. Go on [below the table](#the-version-from-before-still-runs). |
-| `release_rollback=ok` | the version from before this release | For a refreshed slot, the search API confirmed the previous revision, catalog digest and conversation contract. Go on [below the table](#the-version-from-before-still-runs). |
-| `release_slot_sync=failed` | the version from before this release, but Helm is in the middle of it | Leave the page, the timer and the lease as they are, and don't run `helm rollback`. Do [Release](#release) again. It goes on where it stopped. |
-| `refresh binding update failed` | the version that you have just released | Leave page, timer and lease. Do [Release](#release) again until it prints `release_receipt`. The version stays, even if this stops with another error. |
-| Any other `release_rollback`, or `timeout` after 80 minutes | unknown | Leave page, timer and lease, and [go back by hand](release-by-hand.md#go-back-by-hand). |
+| `Result:` | What to do |
+| --- | --- |
+| `the new version runs` | Go on with [Compare the models](#compare-the-models). |
+| `the site is as it was before this release` | The release changed nothing, or it went back by itself. Go on [below the table](#the-site-is-as-it-was-before). |
+| `it isn't sure which version runs` | Leave page, timer and lease. Repair [what the error names](messages.md#a-release-refuses-to-start), and do [Release](#release) again. It goes on where it stopped. If the release doesn't succeed then either, [go back by hand](release-by-hand.md#go-back-by-hand). But if `release_slot_sync=failed` stands above, the version from before still answers, so don't run `helm rollback`. |
 
-### The version from before still runs
+### The site is as it was before
 
-**After a new version,** it is the good one. Take the page off and search at once. With results,
-turn the timer on and give back the lease. Without, show the page again and [go back by
-hand](release-by-hand.md#go-back-by-hand).
+**If the release before this one ended with `it isn't sure`,** that is still so. Do what the table
+says about it.
 
-**On the way back, it is the bad one, so leave the page on.** When the cause of the error is gone,
-do [Release](#release) again. If the command keeps failing, [go back by
-hand](release-by-hand.md#go-back-by-hand). After `release_receipt`, [take the page
+**After a new version,** the good one still runs. [Messages and
+codes](messages.md#a-release-refuses-to-start) explains the error. Take the page off and search at
+once. With results, turn the timer on and give back the lease. Without, show the page again and [go
+back by hand](release-by-hand.md#go-back-by-hand).
+
+**On the way back, the bad one still runs, so leave the page on.** When the cause of the error is
+gone, do [Release](#release) again. If the command keeps failing, [go back by
+hand](release-by-hand.md#go-back-by-hand). When the good one runs, [take the page
 off](#take-the-page-off), and leave it off only if a search has good results.
 
 This turns the timer on without a new release:
@@ -197,7 +201,8 @@ sudo journalctl -eu depositarai-k3s-release
 ```
 
 Then set the [names in the commands](../operations.md#names-in-the-commands), take the lease again,
-and look up the result in the table above.
+and look up the line with `Result:` in the table above. If there is none, take the row `it isn't
+sure`.
 
 ## Go back
 
@@ -205,32 +210,19 @@ and look up the result in the table above.
 `install`](update-the-site.md#go-back-to-the-version-before) too. An older `make release` can refuse
 the settings that a newer `install` has stored.
 
-A new release of an earlier commit uses the current settings. Helm restores its own
-saved values after a failed release or when you [go back by hand](release-by-hand.md#go-back-by-hand). On the maintainers' own site, [a version from
-before the end of
-2026](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/OUR_SITE.md#going-back-to-a-commit-from-before-the-end-of-2026)
-needs other steps, so read these first.
-
-<a id="before-you-go-back"></a>
-
-**Keep the settings of the version you want back.** Until 2027-03-31, the commands
-read old names and tell you which ones to use. If both names disagree, keep one.
-The earlier chart needs its own keys, Pod labels and first catalog slot. If it
-doesn't know the stored names, [go back by hand](release-by-hand.md#go-back-by-hand)
-with its own Helm revision.
+**You needn't save any settings.** The older version gets those of today. If it doesn't know one of
+them, the release says `Unknown setting` and changes nothing. Then [go back by
+hand](release-by-hand.md#go-back-by-hand), because that also brings back the settings of that time.
 
 **Is it the program, a setting or the catalog?**
 
 - Bad since the release: it is the program, and you are right here.
 - Bad since you changed a setting: [change it back](#change-a-setting) with the version that runs
   now. An older version may not bring it to the search API.
-- Good after the release, and bad since the nightly refresh. If only the catalog is wrong,
-  [leave it](recovery.md#leave-a-wrong-catalog). To change both, continue below.
-
-If the recipe changed, the earlier program may be unable to read the new catalog.
-The refresh [asks before deleting an older copy](nightly-refresh.md#it-has-paused).
-The first catalog stays, but after the second changed night `--use-previous` can no
-longer reach it. So choose the catalog while the new program still runs.
+- Good after the release, and bad since the nightly refresh: it is the catalog, so [leave
+  it](recovery.md#leave-a-wrong-catalog). To change both, continue below.
+- Only the summaries are wrong. Type `python3 scripts/depositarai.py entry manual` first. The search
+  stays open, and [a summary comes only after a click](alarms.md#close-or-limit-the-entry).
 
 **What time is it?** From 19:25 to 20:48 UTC, which is 3:25 to 4:48 in Taiwan, do only the first
 step, and wait with the others until the nightly refresh has ended. At any other time, begin at
@@ -251,9 +243,11 @@ once.
     Repeat the second command until it prints `inactive` or `failed` twice. `activating` means that
     one of them still works.
 
-3. Find the version before. This prints one line for each version, with its commit at the end:
+3. Find the version before. This prints a line for each version, with the time at which it came and
+    its commit:
 
     ```sh
+    git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
     helm history "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" --output json |
       jq -r '.[] | "\(.revision) \(.status) \(.updated)"' |
       while read -r revision state; do
@@ -270,37 +264,40 @@ once.
     GOOD_COMMIT=    # the commit at the end of that line
     ```
 
-4. **Choose the catalog.** This prints the recipe of both versions. The old one can read the serving
-    catalog if you see two lines with the same number at the end:
+    Two lines with the same commit differ only in the settings. If the site was still good with the
+    earlier one, stop here and [change the setting back](#change-a-setting).
+
+4. **Choose the catalog.** Each catalog has a recipe, the number of the program that built it. An
+    older version may not understand a catalog with a higher number. This prints the recipe of both
+    versions, at the end of each line:
 
     ```sh
     git grep '^RECIPE_VERSION' "${GOOD_COMMIT:?}" "$COMMIT" -- src/depositarai/catalog/build/identity.py
     ```
 
-    - Only the program is wrong. Keep the serving catalog if the old version can read it.
-    - The program and catalog are wrong before the first refresh. The release still uses
-      the old catalog. Skip `--use-previous`. Go back with that catalog, then correct
-      the source and refresh it with the corrected version.
-    - A refresh has switched to a newer recipe. If you need the earlier recipe, [restore
-      the previous catalog](recovery.md#restore-the-previous-catalog) now. Continue only
-      after `restored` or `already_restored`. If that copy is gone, stop. Use a version
-      that can read the serving catalog or [rebuild](recovery.md#rebuild-from-empty-storage)
-      with the settings and code you need.
+    - The numbers are the same, or no refresh has ended since the release: keep the serving catalog.
+      [`site`](../operations.md) shows its day.
+    - The numbers differ, and a refresh has ended since: [restore the previous
+      catalog](recovery.md#restore-the-previous-catalog) now, while the new program still runs. Go on
+      only after `restored` or `already_restored`. If that copy is gone, stop. Use a version that can
+      read the serving catalog, or [rebuild](recovery.md#rebuild-from-empty-storage).
+    - The catalog is wrong too: after a refresh, restore it in the same way. Before the first
+      refresh, go back with it, and refresh it with the corrected version.
 
 5. Take this commit instead of the newest `main`:
 
     ```sh
-    git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main &&
-      git switch --detach "${GOOD_COMMIT:?}" && COMMIT=$GOOD_COMMIT && echo "Going back to $COMMIT"
+    git switch --detach "${GOOD_COMMIT:?}" && COMMIT=$GOOD_COMMIT && echo "Going back to $COMMIT"
     ```
 
     **Go on only if** the last line is `Going back to` and this commit. Otherwise, you would release
     what is checked out now, perhaps the bad version.
 
-6. Do the steps from [See what would change](#see-what-would-change) through [Take the page
-   off](#take-the-page-off), and give back the lease. Leave out [Finish](#finish), because both timers
-   stay off until there is a corrected version. Meanwhile, nothing takes datasets out of the search
-   that are no longer public, so [do it yourself](withdraw-a-dataset.md) if you hear of one.
+6. [See what would change](#see-what-would-change), [release](#release) and [take the page
+   off](#take-the-page-off), and give back the lease. Don't take the lease a second time: this shell
+   has it. Leave out [Finish](#finish), because both timers stay off until there is a corrected
+   version. Meanwhile, [take out a dataset yourself](withdraw-a-dataset.md) if you hear that it is no
+   longer public.
 7. When there is a corrected version, release it with all steps. [Finish](#finish) turns the timer of
    the refresh on. The one of the hourly check needs a command of its own:
 

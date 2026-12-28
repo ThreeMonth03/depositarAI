@@ -5,9 +5,10 @@ from typing import Any, TypeVar
 
 from depositarai.reranker.contract import MAX_CANDIDATES
 
-# A 0.30-logit window includes the 0.261 gap between the top river scores
-# in #1052's English trace and excludes the 0.484 gap from the last soil
-# match to the place-only card.
+# Datasets whose scores differ by less than this count as equal. Measured only
+# with depositar's catalog and this reranker, so measure it again for others.
+# In #1052, 0.261 separated two good matches for a river, and 0.484 a match
+# for soil from a dataset that had only the place.
 RERANK_TIE_GAP = 0.30
 
 Candidate = TypeVar("Candidate")

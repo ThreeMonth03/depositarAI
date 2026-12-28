@@ -2,6 +2,7 @@
 
 from collections import Counter
 from contextlib import contextmanager
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -252,14 +253,14 @@ def test_reference_count_reads_only_the_named_datasets():
 
 
 def test_opening_a_reference_count_keeps_one_card_per_eligible_owner():
-    catalog = _catalog([(["CSV"], None, None, False)] * 3)
+    catalog = _catalog([(["CSV"], None, None, False)] * 4)
     bundle, withdrawn = catalog
-    first, second, third = bundle.by_id
+    first, second, third, _ = bundle.by_id
     withdrawn.add(second)
     topic = periods.CountTopic(
         reference_ids=(first, first, second, "absent", third)
     )
-    state = SearchState(topic="report.csv")
+    state = SearchState(topic="report.csv", formats=formats(["CSV"]))
     request = ConditionEditRequest(state=state, edit={"op": "repeat"})
     with _sealed(catalog):
         answer, total = periods.count_catalog(
@@ -400,9 +401,90 @@ def test_a_nested_period_does_not_shorten_the_years_in_a_count():
     assert "2019–2024" in answer
 
 
+def test_only_confirmed_rows_supply_years_and_publisher_totals():
+    catalog = _catalog(
+        [(["CSV"], "2020", "2020", False)] * 3
+        + [([""], "2021", "2021", False)]
+    )
+    records = catalog[0].condition_metadata.values()
+    for row, name in zip(records, ("A", "A", "B", "C"), strict=True):
+        row["publisher"] = [name]
+    state = SearchState(browse=True, formats=formats(["CSV"]))
+    with _sealed(catalog):
+        for kind, kept, absent in (
+            ("years", "2020", "2021"),
+            ("top_publisher", "A (2)", "B"),
+        ):
+            answer, count = periods.count_catalog(
+                SETTINGS, state, periods.CountTopic(), kind, 1, "CSV"
+            )
+            assert count == 3 and kept in answer and absent not in answer
+
+
+def test_ten_groups_fit_without_a_truncation_notice():
+    rows = [([], str(y), str(y), False) for y in range(2000, 2020, 2)]
+    catalog = _catalog([*rows, rows[0]])
+    for i, row in enumerate(catalog[0].condition_metadata.values()):
+        row["publisher"] = [f"Lab {i}"] if i < 10 else []
+    with _sealed(catalog):
+        for kind in ("years", "top_publisher"):
+            answer, _ = periods.count_catalog(
+                SETTINGS, SearchState(), periods.CountTopic(), kind, 1, ""
+            )
+            assert "first 10" not in answer
+            assert ("2018" if kind == "years" else "Lab 9") in answer
+
+
+def test_a_restored_record_invalidates_the_count_and_its_page():
+    catalog = _catalog([(["CSV"], None, None, False)] * 2)
+    state = SearchState(browse=True)
+    request = ConditionEditRequest(state=state, edit={"op": "repeat"})
+    topic = periods.CountTopic(("River",))
+    hidden = SimpleNamespace(ids={next(iter(catalog[0].by_id))})
+    visible = SimpleNamespace(ids=set())
+    with (
+        _sealed(catalog),
+        patch.object(periods, "withdrawals", side_effect=[hidden, visible]),
+        pytest.raises(EligibilityError),
+    ):
+        periods.count_catalog(SETTINGS, state, topic, "count", 1, "River")
+    with (
+        _sealed(catalog),
+        patch.object(
+            periods, "withdrawals", side_effect=[hidden, visible, visible]
+        ),
+    ):
+        assert (
+            periods.browse_search(
+                SETTINGS, request, state, "test", None, topic, Counter()
+            )
+            is None
+        )
+
+
+def test_an_unknown_only_page_keeps_the_warning():
+    catalog = _catalog([([""], None, None, False)])
+    page = _page(catalog, SearchState(browse=True, formats=formats(["CSV"])))
+    assert page.condition_counts.unknown == 1
+    assert "unknown_condition_results_retained" in page.warnings
+
+
 def test_an_unavailable_previous_area_cannot_be_dropped_from_a_count():
     catalog = _catalog([(["CSV"], None, None, False)])
     previous = SearchState(topic="river", place="county:67000")
+    state = SearchState(
+        browse=True, place=previous.place, formats=formats(["CSV"])
+    )
+    request = ConditionEditRequest(state=state, edit={"op": "repeat"})
+    with (
+        _sealed(catalog),
+        patch.object(periods, "area_members", side_effect=ValueError),
+    ):
+        args = (SETTINGS, request, state, "test", None)
+        assert (
+            periods.browse_search(*args, periods.CountTopic(), Counter())
+            is None
+        )
     with (
         _sealed(catalog),
         patch.object(periods, "area_members", side_effect=ValueError),
@@ -445,3 +527,40 @@ def test_a_named_file_sets_the_base_year(question):
     assert periods.adjacent_resources(
         question, rows, record, [], *direction
     ) == [(rows[1], "version_date")]
+    for side in ("start", "end"):
+        partial = {"temporal": {side: "2023"}}
+        assert periods.adjacent_resources(
+            "previous year", rows, partial, [], -1, "year"
+        ) == [(rows[1], "version_date")]
+
+    rows = [
+        replace(
+            rows[0], name=f"{name}_{day}.csv", version_date=day, family=name
+        )
+        for name, day in (
+            ("rain", "2024-01-01"),
+            ("rain", "2024-01-03"),
+            ("tide", "2024-01-01"),
+            ("tide", "2024-01-02"),
+        )
+    ]
+    assert periods.adjacent_resources(
+        "next period after rain_2024-01-01.csv", rows, {}, [], 1, "period"
+    ) == [(rows[1], "version_date")]
+
+
+def test_a_second_withdrawal_during_card_rendering_blocks_the_page():
+    catalog = _catalog([(["CSV"], None, None, False)] * 2)
+    state = SearchState(browse=True)
+    request = ConditionEditRequest(state=state, edit={"op": "repeat"})
+    first, second = _ids(_page(catalog, state))
+    assert first > second
+    changes = [SimpleNamespace(ids=ids) for ids in (set(), {second})]
+    with (
+        _sealed(catalog),
+        patch.object(periods, "withdrawals", side_effect=changes),
+    ):
+        assert (
+            periods.browse_search(SETTINGS, request, state, "test", None)
+            is None
+        )

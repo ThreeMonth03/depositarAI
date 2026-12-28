@@ -95,6 +95,7 @@ loki.process "access" {
     values = { event = "event", route = "route" }
   }
 
+  // Begin of collectCountry: the chart leaves this part out without it.
   // The first-hop edge's optional traffic record gives one country
   // observation per kept request, including sampled limit decisions.
   stage.match {
@@ -130,6 +131,7 @@ loki.process "access" {
       }
     }
   }
+  // End of collectCountry.
 
   stage.match {
     selector = "{job=\"public-edge\",event!~\"edge_traffic|abuse_block_started|abuse_signal|rate_limit\"}"

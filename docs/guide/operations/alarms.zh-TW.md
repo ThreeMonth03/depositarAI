@@ -67,13 +67,13 @@ sudo journalctl --no-pager -n 3 _SYSTEMD_USER_UNIT="depositarai-heartbeat@$check
 
     結果應為 `active`。如果不是，就用 `systemctl --user restart` 加上相同的名稱重新啟動通道，再用 `journalctl --user -n 20 -u` 加上這個名稱查看停止的原因。proxy 和通道隨時都可以重新啟動，每晚更新期間也可以。
 
-3. **主機上的程式。** 如果前置機器顯示自己的 502 或 504 錯誤頁，代表主機沒有回應。如果主機曾經關機，就依照[主機重新啟動之後](recovery.zh-TW.md#after-a-restart-of-the-machine)處理。否則找出[尚未就緒的 Pod](#search-workload-has-unready-or-missing-pods)，尤其是 `office-origin`、`public-edge` 或 `web-nginx`。
+3. **主機上的程式。** 如果前置機器顯示自己的 502 或 504 錯誤頁，代表主機沒有回應，頁面標題是「服務暫時無法使用」。如果主機曾經關機，就依照[主機重新啟動之後](recovery.zh-TW.md#after-a-restart-of-the-machine)處理。否則找出[尚未就緒的 Pod](#search-workload-has-unready-or-missing-pods)，尤其是 `office-origin`、`public-edge` 或 `web-nginx`。
 
 <a id="why-is-the-maintenance-page-on"></a>
 
 #### 查明顯示維護頁的原因
 
-查明原因前，請保留維護頁。請用 [`site`](../operations.zh-TW.md) 查詢發行時間，並比對維護頁開始顯示的時間和主機上次啟動的時間：
+查明原因前，請保留維護頁。請先查看 [`site`](../operations.zh-TW.md) 的 `Public entry`。如果是 `closed`，代表有人執行過 `entry close`。請先問明原因，再[重新開放入口](#close-or-limit-the-entry)。其他情形的維護頁來自前置機器上的檔案，請比對這個檔案的時間、`site` 顯示的發行時間，以及主機上次啟動的時間：
 
 ```sh
 ls -l "$EDGE_TLS_VM_DIR/maintenance"    # 在前置機器上：由誰、在何時顯示維護頁
@@ -99,7 +99,7 @@ uptime --since                          # 在主機上：何時啟動
 | `refresh_failed` | 最近一次每晚更新失敗，或正在等待你確認。[這些表格](nightly-refresh.md#see-whether-it-worked)（英文）列出各種原因。 |
 | `refresh_catalog_file_failed` | 每晚更新無法寫入[供下載的目錄檔案](nightly-refresh.md#offer-the-catalog-as-a-file)，之後每小時會再試一次。如果持續失敗，請檢查磁碟空間。執行 [`site`](../operations.zh-TW.md) 可以查看從何時開始失敗。 |
 | `files_reader_failed`、`files_reader_not_started`、`files_source_refused`、`files_step_failed` | 檔案讀取已連續三晚提前停止。`files_` 後面的文字是[最近一晚的原因](nightly-refresh.md#files-of-new-datasets)。執行 [`site`](../operations.zh-TW.md) 可以查看從何時開始。 |
-| `refresh_overdue` | 已有 26 小時沒有任何每晚更新結束。如果 `site` 顯示 `interrupted`，代表最近一次更新中途被切斷，請確認[是否還有 `pending` 的 slot](recovery.zh-TW.md#finish-an-interrupted-refresh)。如果你在前一晚停止了排程，或[網站已退回舊版](#dataset-visibility-check-stale)，屬於正常情形。否則用 `as_refresh systemctl --user list-timers --all` 檢查排程。如果下次執行的時間不是 19:30 UTC，也就是臺灣時間凌晨 3:30，就[重新安裝排程](release.md#finish)。以 `install` 安裝的網站則重新執行 `install`。 |
+| `refresh_overdue` | 已有 26 小時沒有任何每晚更新結束。如果 `site` 顯示 `interrupted`，代表最近一次更新中途被切斷，請確認[是否還有 `pending` 的 slot](recovery.zh-TW.md#finish-an-interrupted-refresh)。如果你在前一晚停止了排程，或[網站已退回舊版](#dataset-visibility-check-stale)，屬於正常情形。否則用 `as_refresh systemctl --user --timestamp=utc list-timers --all` 檢查排程。如果下次執行的時間不是 19:30 UTC，也就是臺灣時間凌晨 3:30，就[重新安裝排程](release.md#finish)。以 `install` 安裝的網站則重新執行 `install`。 |
 | `refresh_stale` | 每晚更新已有 50 小時沒有成功。查看每晚紀錄中的 `reason`。 |
 | `refresh_unavailable` | 存放結果的檔案遺失或損壞。如果紀錄中有 `k3s_refresh_status_write_failed`，代表每晚更新無法寫入這個檔案。確認[該資料夾](nightly-refresh.md#the-folder-for-the-result)屬於執行每晚更新的帳號。 |
 
@@ -128,7 +128,7 @@ uptime --since                          # 在主機上：何時啟動
 
 **意思。** 磁碟快滿了，或主機無法檢查磁碟。使用量達 80% 時，`disk_index_blocks` 表示索引所在的磁碟空間不足，`disk_index_inodes` 表示能再建立的檔案數量不多。如果多個資料夾共用一個磁碟，每種不足的情況只會列出第一個資料夾。
 
-**是否緊急？** 請在當天處理。磁碟滿了，搜尋或下一次更新可能會停止。如果所有代碼都以 `_warning` 結尾，你可以在幾天內處理。存放映像的磁碟使用量達 75% 時，檢查會回報 `disk_images_blocks_warning` 或 `disk_images_inodes_warning`。如果警告後又發生故障，你會先收到恢復通知，再收到故障告警。
+**是否緊急？** 請在當天處理。磁碟滿了，搜尋或下一次更新可能會停止。如果所有代碼都以 `_warning` 結尾，你可以在幾天內處理。存放映像的磁碟使用量達 75% 時，檢查會回報 `disk_images_blocks_warning` 或 `disk_images_inodes_warning`。如果警告後又發生故障，你會先收到恢復通知，再收到故障告警。存放映像的磁碟使用量低於 75% 時，告警就會解除，其他磁碟則是低於 80%。
 
 **首先，** 在主機上執行 `python3 scripts/depositarai.py site`。`Disk` 這一行的代碼和[上方的檢查](#depositar-office-vm)使用 `check=disk` 時相同。代碼會指出是哪個資料夾：
 
@@ -258,18 +258,12 @@ kubectl --namespace "$SITE_NAMESPACE" logs "$pod" --previous
 
 **是否緊急？** 是，須立即處理。訪客仍可看到結果，但品質較差。如果模型已經停止回應，情況不會自行恢復。
 
-**首先，** 查看信中的原因。`queue` 表示同時搜尋的人太多，等候的名額已滿或等候逾時。`planner` 表示回答模型沒有擬出搜尋計畫，請在主機上設定[指令中的名稱](../operations.zh-TW.md#names-in-the-commands)，再統計已完成的簡易搜尋。`conversation_degraded` 只記錄嘗試，之後仍可能遭到拒絕，因此請依請求編號對照它的 `turn`：
+**首先，** 查看信中的原因。`queue` 表示同時搜尋的人太多，等候的名額已滿或等候逾時。`planner` 表示回答模型沒有擬出搜尋計畫，請在主機上設定[指令中的名稱](../operations.zh-TW.md#names-in-the-commands)，再依原因統計簡易搜尋的次數：
 
 ```sh
 kubectl --namespace "$SITE_NAMESPACE" logs --since 30m --tail=-1 \
   --selector app.kubernetes.io/component=conversation-api |
-  jq -Rnr '
-    [inputs | fromjson? | select(.request_id and
-      (.event == "conversation_degraded" or (.event == "turn" and .source == "api")))]
-    | group_by(.request_id)[]
-    | select(any(.[]; .event == "turn" and .status == "degraded" and .has_search == true))
-    | first(.[] | select(.event == "conversation_degraded") | .cause)
-  ' | sort | uniq -c
+  jq -Rr 'fromjson? | select(.event == "turn" and .status == "degraded") | .cause' | sort | uniq -c
 ```
 
 | 原因 | 意思和處理方式 |
@@ -326,7 +320,7 @@ k3s 本身的憑證告警詳見[更新 k3s](k3s-update.md#the-alarm)（英文）
 
 **是否緊急？** 請在當天處理。修復之前，這張憑證即將到期時不會有提醒。
 
-**首先，** 確認 `productHealth.secretNames` 或 `productHealth.edgeTargets` 中的名稱。若是 Secret，請確認其中仍有憑證。若是入口，請檢查位址和連接埠。接著[查看哪些憑證即將到期](certificates.md#see-what-expires)。
+**首先，** 確認 `productHealth.secretNames` 或 `productHealth.edgeTargets` 中的名稱。若是 Secret，請用[這個指令](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/charts/observability/README.md#alarms-about-certificates-and-searches)（英文）列出正確的名稱，並確認其中仍有憑證。若是入口，請檢查位址和連接埠。接著[查看哪些憑證即將到期](certificates.md#see-what-expires)。
 
 ### Product certificate expires within 30 days
 
@@ -338,7 +332,7 @@ k3s 本身的憑證告警詳見[更新 k3s](k3s-update.md#the-alarm)（英文）
 
 **首先，** [查看哪些憑證即將到期](certificates.md#see-what-expires)，再[更換憑證](certificates.md#renew-a-certificate)。
 
-**如果仍未解決，** 代表監控仍在檢查舊的 Secret。請將新的 Secret 名稱寫入 `productHealth.secretNames`。
+**如果仍未解決，** 代表監控仍在檢查舊的 Secret。請[改用新的 Secret 名稱](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/charts/observability/README.md#alarms-about-certificates-and-searches)（英文）。
 
 ### Dataset visibility check stale
 
@@ -442,7 +436,7 @@ python3 scripts/depositarai.py entry manual
 
 ## 追蹤一次請求
 
-發生錯誤或提問遭到拒絕時，頁面會顯示參考編號，例如「（參考編號 5f0c9a4be1d2）」，也就是請求編號的前 12 個字元。清單是空的時候，訪客點選「這裡少了你要的資料集嗎？」，編號就會寫進信件。只有在[紀錄保存期間](visitor-data.md#what-is-kept-and-for-how-long)（英文），才能憑它找到問題。如果你只知道問題的字詞和時間，請先[找出那個問題](visitor-data.md#find-it)（英文），再使用它的 `request_id`。
+發生錯誤、提問遭到拒絕、網站反問訪客，或搜尋有一部分沒有完成時，頁面會顯示參考編號，例如「（參考編號 5f0c9a4be1d2）」，也就是請求編號的前 12 個字元。訪客點選「這裡少了你要的資料集嗎？」，編號就會寫進信件。只有在[紀錄保存期間](visitor-data.md#what-is-kept-and-for-how-long)（英文），才能憑它找到問題。如果你只知道問題的字詞和時間，請先[找出那個問題](visitor-data.md#find-it)（英文），再使用它的 `request_id`。
 
 請先在主機上用 [site](../operations.zh-TW.md) 確認叢集和 namespace。接著將 `request_id` 設為前 12 個字元或完整編號，將 `from_utc` 設為請求之前的時間，例如 `2026-12-21T08:00:00Z`，再執行下列指令：
 
@@ -453,7 +447,7 @@ python3 scripts/depositarai.py request "$request_id" \
 
 指令會讀取目前提供搜尋的 Pod，每晚更新之後也一樣。執行的帳號必須能讀取 `conversation-api` 這個 Service、列出 Pod，並讀取它們的紀錄。如果略過了部分紀錄，指令會列出名稱並以狀態碼 1 結束。下結論之前，請先查看略過的部分。僅供內部使用的網站可能沒有公開入口和接收連線的 Pod。
 
-紀錄依讀取順序排列。如果某個內容可能包含訪客輸入的文字，指令會顯示 `hidden, see the log`，請直接查看紀錄。請一起查看 `job`、`event`、`status` 和 `duration_ms`。錯誤代碼的意思，詳見[訊息與代碼](messages.md#the-entry-answers-with-an-error)（英文）。如果紀錄中有 `upstream_request_id`，請用該編號再執行一次指令。
+紀錄依讀取順序排列。如果某個內容可能包含訪客輸入的文字，指令會顯示 `hidden, see the log`，請直接查看紀錄。條件只列出名稱，搜尋結果只列出筆數，完整內容在 [`turn` 紀錄](../reference/logs.md#fields-of-turn)（英文）裡。請一起查看 `job`、`event`、`status` 和 `duration_ms`。錯誤代碼的意思，詳見[訊息與代碼](messages.md#the-entry-answers-with-an-error)（英文）。如果紀錄中有 `upstream_request_id`，請用該編號再執行一次指令。
 
 - `ambiguous` 表示有兩筆請求的前 12 個字元相同，請改用完整的 32 個字元。
 - `unknown` 表示沒有任何 JSON 格式的紀錄包含這個編號，紀錄也可能已經刪除。該部分仍可能收到過請求，因為 Nginx 的錯誤訊息是一般文字，因此也請查看它的紀錄。
@@ -493,4 +487,4 @@ AI 摘要使用另一個請求 `POST /api/overview`。它的 `overview` 紀錄�
 
 [完成設定](alarms-by-e-mail.zh-TW.md)之前，告警只會顯示在 Grafana 中。該頁也說明如何傳送測試告警，以及如何更換 ping key。
 
-<!-- English: 9de55a779bfe -->
+<!-- English: 9b2ba180f155 -->

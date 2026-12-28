@@ -1,4 +1,5 @@
 import type { Page, Request, Route } from "@playwright/test";
+import { expect } from "@playwright/test";
 
 import type { TracePolicy, TraceStatus } from "../src/api/endpoints";
 import type {
@@ -224,3 +225,34 @@ export async function installTrace(
   });
   return state;
 }
+
+export function installAPI(page: Page) {
+  const operator = { name: "Example Operator", email: "privacy@example.test" };
+  return installTrace(page, operator);
+}
+
+export async function submit(page: Page, text = "氣候資料") {
+  await page.getByRole("textbox", { name: "搜尋或追問" }).fill(text);
+  await page.getByRole("button", { name: "送出搜尋" }).click();
+}
+
+export async function shareSearch(page: Page) {
+  await page.goto("/");
+  await openTrace(page);
+  await choice(page).check();
+  await submit(page);
+  await openTrace(page);
+  await expect(completedReplies(page)).toHaveCount(1);
+}
+
+export const completedReplies = (page: Page) =>
+  page.locator(".assistant").filter({ hasText: "合成搜尋回覆" });
+
+export const choice = (page: Page) =>
+  page.getByRole("checkbox", { name: "我已了解，並同意提供這次搜尋的紀錄" });
+
+export const traceDisclosure = (page: Page) =>
+  page.locator(".trace-choice > summary");
+
+export const openTrace = (page: Page) =>
+  page.locator(".trace-choice:not([open]) > summary").click();

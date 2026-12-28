@@ -25,6 +25,9 @@ from depositarai.api.conversation.app import create_app as create_api
 from depositarai.api.conversation.engine import ConversationEngine
 from depositarai.api.conversation.overview.evidence import dataset_input
 from depositarai.api.conversation.overview.sentences import checked_sentences
+from depositarai.api.conversation.wire.condition_edits import (
+    ConditionEditRequest,
+)
 from depositarai.api.conversation.wire.public_replies import MESSAGES
 from depositarai.api.conversation.wire.turn_plan import (
     CatalogTurnPlan,
@@ -90,6 +93,7 @@ from depositarai.website_backend.upstream import (
     Upstream,
     UpstreamError,
 )
+from depositarai.website_backend.user_turn import upstream_turn, user_turn
 from depositarai.website_backend.visitor_data import Operator
 from tests.support.asgi_client import ASGITestClient
 from tests.support.dataset_fixtures import (
@@ -584,6 +588,84 @@ class QuestionOrders(unittest.IsolatedAsyncioTestCase):
             await self.task
 
     question = ("send", "receive", "publish")
+
+    async def test_a_shared_count_opens_a_browse_without_a_question(self):
+        from tests.api.conversation.test_catalog_counts import in_memory
+        from tests.support.dataset_fixtures import browse_bundle
+
+        token = self.sessions.create(
+            capture=True,
+            consented_at="2026-01-01T00:00:00Z",
+            consent_version=NOTICE_VERSION,
+        )
+        session = self.sessions.get(token)
+        trace = SearchTrace(SETTINGS, self.sink)
+        context = {"reference_time": "2026-01-01T00:00:00Z", "timezone": "UTC"}
+        backend = ConversationFixture()
+        backend.plan = {
+            "kind": "count",
+            "topic": None,
+            "roles": {"CSV": "include"},
+        }
+        engine = ConversationEngine(
+            Settings("a" * 40, "b" * 64, Path("catalog"), Path("key")),
+            backend,
+        )
+
+        async def answer(payload, *_args, **_options):
+            request = (
+                ConditionEditRequest if "edit" in payload else TurnRequest
+            ).model_validate(payload)
+            return await engine.turn(request, "test")
+
+        with (
+            patch.object(asyncio, "to_thread", in_memory),
+            patch.object(self.upstream, "turn", answer),
+            patch(
+                "depositarai.api.conversation.execute.periods.sealed_bundle",
+                return_value=browse_bundle(),
+            ) as bundle,
+        ):
+            opening = {"edit": {"op": "restore", "version": 1}, "version": 1}
+            for data, status in (
+                ({"query": "How many CSV datasets?", "version": 0}, 200),
+                (opening, 503),
+                (opening, 200),
+            ):
+                turn = upstream_turn(
+                    user_turn(data), session, self.sessions, context
+                )
+                bundle.side_effect = OSError if status == 503 else None
+                response, _ = await send_turn_and_update_session(
+                    turn,
+                    session,
+                    self.upstream,
+                    trace,
+                    context,
+                    problem,
+                    event=TurnEvent("request", "session", turn.query),
+                )
+                self.assertEqual(status, response.status_code)
+        self.assertEqual([], self.sink.gaps)
+        count, failed, opened = self.sink.events
+        self.assertEqual("unavailable", failed["output"]["status"])
+        self.assertEqual("catalog_count", count["output"]["reason"])
+        self.assertEqual("", opened["input"]["query"])
+        self.assertTrue(opened["state_after"]["browse"])
+        self.assertEqual("new_search", opened["execution"]["plan"]["action"])
+        self.assertEqual(opened, validate_event(opened))
+        invalid = copy.deepcopy(opened)
+        invalid["output"]["search"]["ranking"] = "opensearch-haystack-rrf"
+        with self.assertRaisesRegex(ValueError, "trace_query_missing"):
+            validate_event(invalid)
+        for key in ("state_after", "output"):
+            invalid = copy.deepcopy(opened)
+            state = (
+                invalid[key] if key == "state_after" else invalid[key]["state"]
+            )
+            state["formats"] = None
+            with self.assertRaisesRegex(ValueError, "trace_replay_mismatch"):
+                validate_event(invalid)
 
     async def test_withdrawal_at_every_position(self):
         for order in orders(self.question, ("withdraw",)):

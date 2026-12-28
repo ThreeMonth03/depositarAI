@@ -1590,6 +1590,21 @@ def test_reads_places_with_every_possible_area(query, expected):
         ("nationwide frog counts", [("place", "nationwide")]),
         ("取消地區限制", [("place", "取消地區限制")]),
         ("什麼時候都可以", [("time", "什麼時候都可以")]),
+        ("show all formats", [("formats", "all formats")]),
+        (
+            "show all formats and all years",
+            [("formats", "all formats"), ("time", "all years")],
+        ),
+        (
+            "no format limit and no date limit",
+            [("formats", "no format limit"), ("time", "no date limit")],
+        ),
+        (
+            "不限年份和不限格式",
+            [("time", "不限年份"), ("formats", "不限格式")],
+        ),
+        ("rivers from all years", [("time", "all years")]),
+        ("顯示所有格式", [("formats", "所有格式")]),
         ("都不限", [("all", "都不限")]),
         ("取消所有條件", [("all", "取消所有條件")]),
         ("clear all filters", [("all", "clear all filters")]),

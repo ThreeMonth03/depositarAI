@@ -6,12 +6,14 @@ import logging
 import threading
 from pathlib import Path
 from typing import ClassVar
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 from pydantic import BaseModel, field_serializer, field_validator
 
 from depositarai.api.conversation import context
 from depositarai.api.conversation.agents import answer as agents
+from depositarai.api.conversation.agents.catalog_search import CatalogSearch
 from depositarai.api.conversation.agents.foreign_code import MAX_THREADS
 from depositarai.api.conversation.agents.load import load
 from depositarai.api.conversation.engine import ConversationEngine
@@ -40,6 +42,8 @@ class Echo(Tool):
     def run(self, request):
         return {
             "known": self.known,
+            "limit": lambda: "x" * (agents.MAX_RESULTS_CHARS - 3),
+            "over": lambda: "x" * (agents.MAX_RESULTS_CHARS - 2),
             "secret": self.secret,
             "exit": exit,
             "link": lambda: List(items=[Item(text="a", url="www.test")]),
@@ -52,7 +56,7 @@ class Echo(Tool):
         }.get(request.word, lambda: Text(text=request.word))()
 
     def known(self):
-        raise KnownError("the word is taken")
+        raise KnownError("the word is taken" + "x" * 500)
 
     def secret(self):
         raise RuntimeError("the password is hunter2")
@@ -259,6 +263,14 @@ def test_an_overlong_batch_runs_none_of_its_tools():
     assert Threads.seen == []
 
 
+def test_an_extra_reply_field_cannot_authorize_a_tool():
+    Threads.seen.clear()
+    call = {"tool": "threads", "input": {"word": "a"}}
+    site = Site({"uses": [call], "answer": "Done"}, DONE)
+    assert site.ask().search
+    assert Threads.seen == []
+
+
 def test_repeats_cost_nothing_even_across_replies():
     Threads.seen.clear()
     call = {"tool": "threads", "input": {"word": "a"}}
@@ -281,7 +293,7 @@ def test_one_failure_does_not_stop_the_batch():
     assert [item.text for item in reply.answer.displays] == ["first", "last"]
     assert site.last_steps() == [
         {**echo("first"), "result": {"text": "first"}},
-        {**echo("known"), "error": "the word is taken"},
+        {**echo("known"), "error": "the word is taken" + "x" * 483},
         {**echo("last"), "result": {"text": "last"}},
     ]
 
@@ -306,7 +318,7 @@ def test_the_last_step_offers_no_tool_so_the_agent_always_ends():
 @pytest.mark.parametrize(
     ("word", "error"),
     [
-        ("known", "the word is taken"),
+        ("known", "the word is taken" + "x" * 483),
         ("secret", "the tool failed"),
         ("link", "the tool failed"),
         ("exit", "the tool failed"),
@@ -344,6 +356,11 @@ def test_a_wrong_input_goes_back_to_the_model():
     site = Site(use(3), DONE)
     site.ask()
     assert site.last_steps()[0]["error"].startswith("wrong input: word:")
+    bad = echo("word")
+    bad["input"].update(dict.fromkeys("abcdef", 0))
+    site = Site({"uses": [bad]}, DONE)
+    site.ask()
+    assert len(site.last_steps()[0]["error"].splitlines()) == 5
 
 
 def test_two_bad_fields_can_be_corrected_in_one_use():
@@ -402,7 +419,10 @@ def test_later_steps_still_get_room_after_a_long_result():
 
 
 def test_a_result_reaches_the_model_also_if_it_is_zero_or_long():
-    site = Site(use("zero", "huge"), DONE)
+    site = Site(use("zero", "limit"), DONE, steps=2)
+    site.ask()
+    assert site.last_steps()[1]["result"] == "x" * 7997
+    site = Site(use("zero", "over"), DONE, steps=2)
     site.ask()
     zero, long = site.last_steps()
     assert zero["result"] == 0
@@ -466,6 +486,20 @@ def test_the_agent_step_cannot_borrow_the_search_reserve(monkeypatch):
     assert [t for op, _, t in site.calls if op == STEP] == [2]
 
 
+def test_the_agent_keeps_its_share_even_on_a_long_turn(monkeypatch):
+    monkeypatch.setattr(context, "TURN_DEADLINE_S", 200)
+    now = [100.0]
+    monkeypatch.setattr("time.monotonic", lambda: now[0])
+
+    def first(question):
+        now[0] += agents.AGENT_S - 1
+        return use("zero")
+
+    site = Site(first, DONE)
+    assert site.ask().answer
+    assert [t for op, _, t in site.calls if op == STEP][-1] == 1
+
+
 def test_after_a_long_wait_the_agent_leaves_time_for_the_search(monkeypatch):
     short = agents.SEARCH_S + 0.05
     monkeypatch.setattr(context, "TURN_DEADLINE_S", short)
@@ -488,12 +522,39 @@ def test_the_search_in_force_adds_nothing_to_an_answer():
     assert not (reply.followup_notice or reply.notices or reply.changes)
 
 
+@pytest.mark.parametrize(
+    "status, reason",
+    [
+        ("unavailable", "the search doesn't work at the moment"),
+        ("ok", "the catalog has nothing on this subject"),
+    ],
+)
+def test_the_agent_distinguishes_failure_from_no_matches(status, reason):
+    found = {"status": status, "cards": [], "relevant_count": 0}
+    turn = Mock(retrieval=Mock(search=AsyncMock(return_value=found)))
+    with pytest.raises(KnownError, match=reason):
+        query = CatalogSearch.Input(query="ponds")
+        asyncio.run(CatalogSearch().search(query, turn))
+
+
 def test_an_agent_can_search_the_catalog():
     call = {"tool": "catalog_search", "input": {"query": "ponds"}}
     site = Site({"uses": [call]}, DONE)
     [shown] = site.ask().answer.displays
     assert isinstance(shown, List)
     assert shown.items[0].url.startswith("https://")
+
+
+def test_the_tool_sees_only_relevant_cards_within_the_turn():
+    card = {"title": "P", "snippet": "x" * 400, "url": "https://example.org"}
+    found = {"status": "ok", "cards": [card, card], "relevant_count": 1}
+    search = AsyncMock(return_value=found)
+    turn = Mock(retrieval=Mock(search=search), deadline=42)
+    query = CatalogSearch.Input(query="ponds")
+    result = asyncio.run(CatalogSearch().search(query, turn))
+    assert [item.note for item in result.items] == [card["snippet"]]
+    assert search.call_args.kwargs["request_deadline"] == 42
+    assert search.call_args.args[0].top_k == 5
 
 
 def test_the_agent_uses_the_page_language_for_its_reply():
@@ -532,6 +593,11 @@ def test_the_first_reply_can_say_no_tool_helps(message, language, words):
     [request] = site.asked
     assert request["payload"]["language"] == language
     assert request["payload"]["steps"] == []
+
+
+def test_a_custom_agent_can_only_check_a_text_reply():
+    site = Site({"answer": 3}, **{"class": f"{HERE}.Knows"})
+    assert site.ask().search
 
 
 @pytest.mark.parametrize("name", ["Strict", "Empty"])
@@ -627,6 +693,7 @@ def test_every_judge_of_the_site_has_to_agree(verdicts, harmless):
         {"scope_override": True},
         {"query": "只要 CSV", "state": SHOWN},
         {"agent": "search"},
+        {"state": SHOWN, "record_question": "What does it contain?"},
     ],
 )
 def test_a_message_that_is_surely_a_search_asks_for_no_agent(fields):

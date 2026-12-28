@@ -21,6 +21,7 @@ from depositarai.api.shared import model_service
 from depositarai.operations.deployment.refresh import record as refresh
 from depositarai.operations.deployment.release.run import Release
 from depositarai.operations.shared import kubernetes_yaml
+from depositarai.operations.shared.paths import repository_root
 from depositarai.transport.http import ADDRESS
 from tests.deployment.k3s.test_chart import (
     CHART,
@@ -36,6 +37,7 @@ from .test_run import installed, refused, render, replace_key, templates
 # The machine, the settings of the site and its folder
 file, folder, machine = test_run.file, test_run.folder, test_run.machine
 EXAMPLE = Path(__file__).parents[1] / "fixtures/agents"
+STEP = repository_root() / "tests/api/conversation/fixtures/our_datasets.py"
 
 
 @pytest.fixture
@@ -50,6 +52,12 @@ def agents(tmp_path, file, machine):
         settings.write(f"agents: {{folder: {agents}}}\n")
     machine.objects["secret", "maps-key"] = {"data": {"key": "a2V5LTE="}}
     return agents
+
+
+def without_a_language_model(file):
+    site = yaml.safe_load(file.read_text())
+    site["models"] = {"answer": None}
+    file.write_text(yaml.safe_dump(site))
 
 
 def deployment(text, name):
@@ -104,6 +112,14 @@ def start(spec, secrets, root):
     return {row["name"]: row["value"] for row in main["env"]}
 
 
+def secrets_of(machine):
+    return {
+        name: row
+        for (kind, name), row in machine.objects.items()
+        if kind == "secret"
+    }
+
+
 def new_slot(spec, _before):
     """Return the API that the nightly refresh starts."""
     slot = {"slot": "b" * 16, "bundle_id": "c" * 64, "manifest": "d" * 64}
@@ -147,11 +163,7 @@ def test_the_site_reads_what_the_operator_wrote(
     assert validate(text).returncode == 0
     for pod in test_run.pods(text).values():
         assert_restricted(unittest.TestCase(), pod)
-    secrets = {
-        name: row
-        for (kind, name), row in machine.objects.items()
-        if kind == "secret"
-    }
+    secrets = secrets_of(machine)
     name = "conversation-api"
     spec = slot(deployment(text, name), deployment(before, name))
     api, web = tmp_path / "api", tmp_path / "web"
@@ -174,6 +186,57 @@ def test_the_site_reads_what_the_operator_wrote(
     [places, parrot] = read_settings(f"{web}{path}").data_users(None)["agents"]
     assert places["providers"] == ["Example Maps"]
     assert parrot == {"title": {"zh": "鸚鵡", "en": "Parrot"}, "providers": []}
+
+
+def test_a_site_without_a_language_model_runs_its_own_steps(
+    machine, file, tmp_path, monkeypatch
+):
+    monkeypatch.setattr(load.sys, "path", load.sys.path.copy())
+    monkeypatch.delitem(load.sys.modules, "our_datasets", raising=False)
+    steps = file.parent / "agents"
+    steps.mkdir()
+    shutil.copy(STEP, steps)
+    (steps / "extensions.yaml").write_text("{}")
+    plan = yaml.safe_load(load.DEFAULT.read_bytes())["literal"]
+    plan[-1]["next"] = {"reply": "ours"}
+    ours = {"id": "ours", "class": "our_datasets.CountOurs"}
+    plan.append({**ours, "next": {"counted": "end"}})
+    (steps / "flow.yaml").write_text(yaml.safe_dump({"literal": plan}))
+    with file.open("a") as settings:
+        settings.write(f"agents: {{folder: {steps}}}\n")
+    without_a_language_model(file)
+    del machine.objects["secret", "model-key"]
+    status, out, err = test_run.invoke(file, "--check")
+    assert (status, err) == (0, "")
+    assert "literal (flow.yaml)" in out
+    installed(file)
+    text = render(tmp_path, machine.releases[-1][1], file)
+    assert validate(text).returncode == 0
+    api = deployment(text, "conversation-api")
+    env = start(api, secrets_of(machine), tmp_path / "api")
+    assert env["SEARCH_API_LITERAL_SEARCH"] == "1"
+    file = f"{tmp_path / 'api'}{env[load.VARIABLE]}"
+    monkeypatch.setenv(load.VARIABLE, file)
+    found = load.extensions_from_environment(literal=True)
+    assert [*found.steps] == ["topic", "edit", "search", "ours"]
+    # Without a model, there is no agent that the website could name.
+    [web] = deployment(text, "web")["template"]["spec"]["containers"]
+    assert "EXTENSIONS_FILE" not in str(web)
+
+
+@pytest.mark.parametrize("left_out", ["agents", "services", None])
+def test_agents_need_a_language_model(machine, file, agents, left_out):
+    settings = yaml.safe_load((agents / "extensions.yaml").read_bytes())
+    if left_out == "services":
+        # An agent can also do without a service.
+        settings = {"agents": {"parrot": settings["agents"]["parrot"]}}
+        settings["agents"]["parrot"]["tools"] = []
+    elif left_out:
+        del settings[left_out]
+    (agents / "extensions.yaml").write_text(yaml.safe_dump(settings))
+    without_a_language_model(file)
+    error = refused(file, machine)
+    assert "no agent can answer. Write only {} into extensions.yaml" in error
 
 
 def test_only_the_named_services_can_be_reached(

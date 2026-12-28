@@ -82,8 +82,8 @@ models:
   # Add summary only to use a separate service for it.
   # The embedding model compares meanings and runs on the CPU by default.
 
-# agents: {folder: agents} adds your own agents and tools, as in
-# docs/guide/operations/your-own-agents.md. Left out: the site only searches.
+# agents: {folder: agents} adds your own agents, tools and search steps, as
+# in docs/guide/operations/your-own-agents.md. Left out: the built-in search.
 
 # Only this machine can open the site. Before you set enabled to true,
 # follow docs/guide/operations/open-to-visitors.md.

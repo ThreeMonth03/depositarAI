@@ -11,6 +11,7 @@
 {{- $volume = include "observability.questionLogs" $ | fromJson }}
 {{- end }}
 {{- $loki := has $component (list "qa" "access") }}
+{{- $countries := and (eq $component "alloy") $.Values.collectCountry }}
 {{- $port := get $ports $component }}
 {{- $id := printf "%s-%s" $name $component }}
 {{- $image := get $.Values.images (ternary "loki" (ternary "prometheus" $component (eq $component "metrics")) $loki) }}
@@ -57,10 +58,8 @@ spec:
         app.kubernetes.io/component: {{ $component }}
       annotations:
         checksum/config: {{ include (print $.Template.BasePath "/config.yaml") $ | sha256sum }}
-        {{- if eq $component "alloy" }}
-        {{- if $.Values.collectCountry }}
+        {{- if $countries }}
         checksum/country: {{ $.Files.Get "files/country.alloy" | sha256sum }}
-        {{- end }}
         checksum/geoip: {{ $.Values.geoip.sha256 }}
         {{- end }}
     spec:
@@ -77,6 +76,7 @@ spec:
         fsGroup: 65532
         {{- include "observability.groupPolicy" $ | nindent 8 }}
         seccompProfile: {type: RuntimeDefault}
+      {{- if or $volume $countries }}
       initContainers:
         - name: verify-input
           image: {{ $.Values.images.python | quote }}
@@ -99,6 +99,7 @@ spec:
             {{- else }}
             - {name: geoip, mountPath: /geoip, readOnly: true}
             {{- end }}
+      {{- end }}
       containers:
         - name: {{ $component }}
           image: {{ required (printf "image for %s is required" $component) $image | quote }}
@@ -120,7 +121,7 @@ spec:
             - --config.file=/etc/obs/prometheus.yaml
             - --storage.tsdb.path=/data
           {{- else if eq $component "alloy" }}
-          args: [run, --disable-reporting, "--server.http.listen-addr=:12345", --storage.path=/data, {{ ternary "/etc/obs" "/etc/obs/config.alloy" $.Values.collectCountry }}]
+          args: [run, --disable-reporting, "--server.http.listen-addr=:12345", --storage.path=/data, {{ ternary "/etc/obs" "/etc/obs/config.alloy" $countries }}]
           env:
             - name: PRODUCT_NAMESPACE
               value: {{ $.Values.productNamespace | quote }}
@@ -193,8 +194,10 @@ spec:
             - {name: k3s-certificates, mountPath: /var/run/k3s-certificates, readOnly: true}
             {{- end }}
             {{- end }}
-            {{- if eq $component "alloy" }}
+            {{- if $countries }}
             - {name: geoip, mountPath: /geoip, readOnly: true}
+            {{- end }}
+            {{- if eq $component "alloy" }}
             - name: identity
               mountPath: /var/run/secrets/kubernetes.io/serviceaccount
               readOnly: true
@@ -218,7 +221,7 @@ spec:
         - name: tmp
           emptyDir: {sizeLimit: 64Mi}
         - name: config
-          {{- if and (eq $component "alloy") $.Values.collectCountry }}
+          {{- if $countries }}
           projected:
             sources:
               - configMap: {name: {{ $name }}-config}
@@ -237,6 +240,8 @@ spec:
                   items:
                     - path: namespace
                       fieldRef: {fieldPath: metadata.namespace}
+        {{- end }}
+        {{- if $countries }}
         - name: geoip
           persistentVolumeClaim:
             claimName: {{ $.Values.geoip.claimName | quote }}

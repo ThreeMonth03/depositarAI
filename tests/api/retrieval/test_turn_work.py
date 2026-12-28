@@ -15,17 +15,19 @@ from depositarai.api.conversation.wire.types import SearchState, TurnRequest
 from depositarai.api.retrieval import candidates
 from depositarai.api.retrieval.schemas import RetrievalRequest
 from depositarai.api.shared.admission import FairQueue, ScoreCacheSessionKey
+from depositarai.api.shared.backend_contract import before_deadline
 from depositarai.api.shared.catalog import clear, lookups, public_keys
 from depositarai.api.shared.catalog_limits import MAX_PUBLIC_KEYS
 from depositarai.catalog import embedding
 from depositarai.catalog.errors import BundleError
 from depositarai.eligibility import EligibilityError
+from depositarai.reranker.contract import MODEL_REVISION
 from tests.api.retrieval.test_choice_search import (
     MAP,
     IndexServer,
     SealedSearch,
 )
-from tests.support.dataset_fixtures import formats
+from tests.support.dataset_fixtures import formats, ranked_with_digests
 
 # Index requests, embedding batches, texts embedded, planner, translator,
 # reranker. Each row counts only the indicated turn, in the same session.
@@ -173,6 +175,17 @@ class FileReferenceTests(SealedSearch):
                     )
                 )
                 self.assertCountEqual(owners, ids(more)[: len(owners)])
+
+    def test_a_file_reference_keeps_its_filters_without_removal_advice(self):
+        request = ConditionEditRequest(
+            state=SearchState(topic=self.filename, formats=formats(["PDF"])),
+            edit={"op": "repeat"},
+            previous_message=self.filename,
+            previous_dataset_ids=[self.owners[1]],
+        )
+        reply = self.runner.run(self.engine.turn(request, "test"))
+        self.assertEqual([], ids(reply))
+        self.assertFalse(reply.search.filter_suggestions)
 
     def test_two_owners_lead_the_same_reply(self):
         reply = self.runner.run(
@@ -462,6 +475,60 @@ class SearchWorkTests(SealedSearch):
         self.check_work("Restore the first search")
         self.assertEqual(ids(first), ids(restored))
         self.assertEqual(first.state, restored.state)
+
+    def test_a_missing_model_digest_cannot_join_verified_scores(self):
+        request = RetrievalRequest(query="rain")
+        search = self.engine.search.search
+        first = self.runner.run(search(request, "test", self.session))
+        self.assertEqual("applied", first["rerank_status"])
+        with patch(
+            "tests.api.retrieval.test_choice_search.rank_scores",
+            side_effect=ranked_with_digests,
+        ):
+            changed = RetrievalRequest(query="rain", query_zh="水質")
+            page = self.runner.run(search(changed, "test", self.session))
+        self.assertEqual("fallback", page["rerank_status"])
+        self.assertIsNone(page["rerank_scores"])
+
+    def test_an_order_only_group_stops_score_reuse_in_the_next_group(self):
+        rank = self.engine.search.reranker.rank_passages
+        scope = (self.session, "catalog")
+        calls = []
+
+        async def model(operation, payload, timeout):
+            calls.append(payload["query"])
+            if len(calls) == 1:
+                return ranked_with_digests([1])
+            return {"order": [0], "model_revision": MODEL_REVISION}
+
+        end = float("inf")
+        self.runner.run(rank(["rain"], ["river"], model, end, scope))
+        with self.assertRaises(ValueError):
+            self.runner.run(
+                rank(["水", "rain"], ["河", "river"], model, end, scope)
+            )
+        self.assertEqual(["rain", "水", "rain"], calls)
+
+    def test_the_parent_deadline_also_limits_cached_rankings(self):
+        request = RetrievalRequest(query="rain")
+        search = self.engine.search.search
+        self.runner.run(search(request, "test", self.session))
+        now = [100.0]
+        original = self.backend.call
+
+        async def recall(*args):
+            reply = await original(*args)
+            now[0] = 102.0
+            return reply
+
+        with (
+            patch("time.monotonic", lambda: now[0]),
+            patch.object(self.backend, "call", recall),
+            before_deadline(101.0),
+        ):
+            page = asyncio.run(search(request, "test", self.session))
+        self.assertEqual("fallback", page["rerank_status"])
+        self.assertIn("rerank_timeout", page["warnings"])
 
     def test_retry_reuses_translation_after_a_failed_index_request(self):
         original = IndexServer._search

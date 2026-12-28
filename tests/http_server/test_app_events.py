@@ -12,6 +12,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from depositarai.api.retrieval.schemas import CatalogCondition, Conditions
+from depositarai.api.shared.backend import BackendFailure
 from depositarai.api.shared.schemas import Feedback
 from depositarai.http_server import app_events
 from depositarai.http_server.app_events import (
@@ -28,9 +29,19 @@ from depositarai.http_server.request_audit import (
     correlation_headers,
 )
 from depositarai.website_backend.app import create_app
+from depositarai.website_backend.interactions import (
+    AnswerFeedback,
+    interaction_proofs,
+    record_interaction,
+)
+from depositarai.website_backend.sessions import SessionError, Sessions
 from depositarai.website_backend.upstream import Upstream
 from tests.support.asgi_client import ASGITestClient
-from tests.support.dataset_fixtures import KEY, ConversationHTTPFixture
+from tests.support.dataset_fixtures import (
+    KEY,
+    ConversationHTTPFixture,
+    report,
+)
 from tests.support.web_support import ORIGIN, SETTINGS, FakeUpstream
 
 QUESTION = "  氣候資料  fixture@example.test  "
@@ -44,11 +55,28 @@ def records(stream):
 
 
 class TurnSignalTests(unittest.IsolatedAsyncioTestCase):
+    async def test_only_the_answered_session_accepts_its_feedback(self):
+        store = Sessions()
+        first, answer = await store.open(None)
+        second, other = await store.open(None)
+        answer.advance_turn()
+        other.advance_turn()
+        proof = interaction_proofs(answer, {})["answer"]
+        feedback = AnswerFeedback(action="helpful", version=1, proof=proof)
+        with self.assertRaises(SessionError):
+            await record_interaction(
+                None, store, second, None, feedback, REQUEST_ID
+            )
+        await record_interaction(
+            None, store, first, None, feedback, REQUEST_ID
+        )
+
     async def test_disconnect_after_headers_cancels_an_unfinished_reply(self):
         async def app(scope, receive, send):
             del scope
             await send({"type": "http.response.start", "status": 200})
             await receive()
+            raise RuntimeError("disconnected")
 
         async def receive():
             return {"type": "http.disconnect"}
@@ -86,7 +114,12 @@ class TurnSignalTests(unittest.IsolatedAsyncioTestCase):
             self.fail("The response already started")
 
         scope = {"type": "http", "path": "/turn", "headers": []}
-        await RequestAudit(app, {}, failure)(scope, None, send)
+        with self.assertLogs("depositar.abuse", "WARNING") as logs:
+            await RequestAudit(app, {}, failure)(scope, None, send)
+        self.assertEqual(
+            "RuntimeError", json.loads(logs.records[0].message)["exception"]
+        )
+        self.assertNotIn("interrupted", logs.output[0])
         self.assertEqual(
             [message["type"] for message in sent],
             [
@@ -246,6 +279,7 @@ class AppEventTests(unittest.TestCase):
                     plan=None,
                     timing_ms={},
                     log_without_question=False,
+                    warning_codes=[],
                     search=SimpleNamespace(
                         applied_conditions=None, cards=[], relevant_count=None
                     )
@@ -288,6 +322,7 @@ class AppEventTests(unittest.TestCase):
                         search=None,
                         timing_ms={},
                         log_without_question=True,
+                        warning_codes=[],
                     )
                 )
                 event.applied_conditions = Conditions.model_construct(
@@ -323,6 +358,7 @@ class AppEventTests(unittest.TestCase):
             search=None,
             timing_ms={},
             log_without_question=True,
+            warning_codes=[],
         )
         for require_session in (False, True):
             for error in (None, RuntimeError, CancelledError):
@@ -356,6 +392,13 @@ class AppEventTests(unittest.TestCase):
             ("電話（０２） 0000-0000", "電話[PHONE]"),
             ("備用 +886 (0) 912 000 000", "備用 [PHONE]"),
             ("海外 +1 (202) 555-0100", "海外 [PHONE]"),
+            ("馬祖 0836-00000", "馬祖 [PHONE]"),
+            ("免付費 0809-000-000", "免付費 [PHONE]"),
+            ("馬祖 (0836)00000", "馬祖 [PHONE]"),
+            ("免付費 (0809) 000-000", "免付費 [PHONE]"),
+            ("手機 (0912) 000-000", "手機 [PHONE]"),
+            # The privacy page warns of a number without its area code.
+            ("電話 0000-0000", "電話 0000-0000"),
             ("2024-05-06 CSV", "2024-05-06 CSV"),
         )
         for value, expected in cases:
@@ -475,6 +518,7 @@ class AppEventTests(unittest.TestCase):
                 ),
                 timing_ms={"total": 12.5},
                 log_without_question=False,
+                warning_codes=["rerank_busy"],
             )
         )
         for keep_raw in (False, True):
@@ -496,6 +540,7 @@ class AppEventTests(unittest.TestCase):
                 self.assertEqual(row["status"], "ok")
                 self.assertEqual(row["scope_outcome"], "search")
                 self.assertEqual(row["plan_action"], "refine")
+                self.assertEqual(row["warnings"], ["rerank_busy"])
                 self.assertEqual(
                     row["question_analysis"], "  氣候資料  [EMAIL]  "
                 )
@@ -684,6 +729,23 @@ class EventHTTPTests(unittest.TestCase):
                         expected.append(
                             (reply.headers["X-Request-ID"], reason)
                         )
+                # Their conversation is gone, or never was.
+                for token, fields, status, reason in (
+                    ("x" * 43, {}, 410, "session_expired"),
+                    ("", {}, 401, "session_required"),
+                    ("x" * 43, {"timezone": "x"}, 422, "invalid_timezone"),
+                ):
+                    reply = bff.post(
+                        "/api/turn",
+                        json={"query": "private", "version": 1, **fields},
+                        headers={
+                            "Origin": ORIGIN,
+                            "Authorization": "Bearer " + token,
+                        },
+                    )
+                    self.assertEqual(reply.status_code, status)
+                    self.assertEqual(reply.json()["error"]["code"], reason)
+                    expected.append((reply.headers["X-Request-ID"], reason))
             api.client.close()
         self.assertNotIn("private", output.getvalue())
         self.assertEqual(
@@ -823,6 +885,68 @@ class EventHTTPTests(unittest.TestCase):
         self.assertIsNone(answer["rank"])
         self.assertNotIn("previous_action", answer)
         self.assertEqual(replacement["previous_action"], "helpful")
+
+    def test_both_turn_lines_tell_an_empty_list_from_a_failed_part(self):
+        empty = report("氣候", count=0)
+        for case, broken, warnings in (
+            ("nothing found", {"retrieval": empty}, []),
+            (
+                "no search by meaning",
+                {"retrieval": {**empty, "vector_fallback": True}},
+                ["vector_recall_unavailable"],
+            ),
+            ("no reranker", {"fail": "rerank"}, ["rerank_unavailable"]),
+            (
+                "no translation",
+                {"fail": "conversation_translate"},
+                ["translation_unavailable"],
+            ),
+        ):
+            with self.subTest(case):
+                api, bff = self.turn_lines("找氣候資料", **broken)
+                self.assertEqual(
+                    [warnings] * 2, [api["warnings"], bff["warnings"]]
+                )
+                self.assertTrue(api["has_search"] and bff["has_search"])
+        for line in self.turn_lines("找氣候資料，不要宜蘭"):
+            self.assertEqual(["place_exclusion_unapplied"], line["warnings"])
+
+    def test_the_turn_line_of_the_api_says_where_a_search_stopped(self):
+        plain = "BackendFailure"
+        for broken, status, stage, cause in (
+            ({"plan": BackendFailure("private")}, "degraded", None, plain),
+            ({"fail": "retrieve"}, "error", "retrieval_unavailable", None),
+        ):
+            with self.subTest(broken):
+                api, bff = self.turn_lines("找氣候資料", **broken)
+                self.assertEqual((stage, cause), (api["stage"], api["cause"]))
+                self.assertEqual(status, bff["status"])
+                self.assertEqual({None}, {bff["stage"], bff["cause"]})
+
+    def turn_lines(self, query, **broken):
+        """Search once, and return the lines of the API and the website."""
+        output = StringIO()
+        with (
+            redirect_stdout(output),
+            patch.dict(os.environ, {"DEPOSITAR_APP_EVENTS": "1"}),
+        ):
+            api = ConversationHTTPFixture(self)
+            for name, value in broken.items():
+                setattr(api.backend, name, value)
+            settings = replace(SETTINGS, key_file=api.key_file)
+            with ASGITestClient(
+                create_app(settings, FixtureUpstream(settings, api.client))
+            ) as bff:
+                origin = {"Origin": ORIGIN}
+                opened = bff.post("/api/session", json={}, headers=origin)
+                token = opened.json()["token"]
+                bff.post(
+                    "/api/turn",
+                    json={"query": query, "version": 0},
+                    headers={**origin, "Authorization": "Bearer " + token},
+                )
+            api.client.close()
+        return sorted(records(output), key=lambda row: row["source"])
 
     def test_events_disabled_still_accepts_search_and_feedback(self):
         rows, _, _ = self.exercise("0")

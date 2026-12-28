@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import httpx
@@ -19,13 +20,19 @@ from depositarai.website_backend.public_models import (
     PublicSavedSearch,
 )
 from depositarai.website_backend.redis_sessions import RedisSessions, _decode
-from depositarai.website_backend.session_status import _condition_editor
+from depositarai.website_backend.session_limits import MAX_TURN_ATTEMPTS
+from depositarai.website_backend.session_status import (
+    _condition_editor,
+    session_status,
+)
 from depositarai.website_backend.sessions import (
+    SavedReply,
     Session,
     SessionError,
     Sessions,
     encode_session,
 )
+from depositarai.website_backend.trace import SearchTrace
 from depositarai.website_backend.user_turn import upstream_turn, user_turn
 from tests.support.dataset_fixtures import IDS
 from tests.support.web_fixture import CATALOG_ROWS
@@ -46,26 +53,150 @@ def test_an_ordinary_record_omits_the_new_count_fields():
     assert "pending_count" not in record
 
 
+def test_same_search_in_two_sessions_keeps_separate_edit_and_retry_rights():
+    store = Sessions()
+    first, second = (store.get(store.create()) for _ in range(2))
+    retry = store.search_anyway_token(first, "Rain", judged=True)
+    question = user_turn(
+        {"version": 0, "query": "Rain", "search_anyway": retry}
+    )
+    upstream_turn(question, first, store, None)
+    with pytest.raises(SessionError):
+        upstream_turn(question, second, store, None)
+
+    for session in (first, second):
+        session.state = SearchState(topic="Rain", formats={"include": ["PDF"]})
+        session.advance_turn()
+    chip = store.condition_ids(first)["formats_include"]
+    edit = user_turn({"version": 1, "edit": {"op": "remove", "id": chip}})
+    upstream_turn(edit, first, store, None)
+    with pytest.raises(SessionError):
+        upstream_turn(edit, second, store, None)
+
+
+def test_redis_only_resumes_the_search_for_its_owner():
+    async def run():
+        store = RedisSessions("example.test", "fixture")
+        owner = "guest:" + "a" * 64
+        record = Session(0, owner=store._identity(owner), version=1)
+        record.state = SearchState(topic="Rain")
+        record.remember_search()
+        record.last_attempt = record.snapshot_id = "d" * 32
+        raw = encode_session(record, shared=True)
+        row = [raw, None, b"0:" + b"c" * 32 + b":", 100, 100, b"0"]
+        replies = [row] * 4 + [None, row]
+        with patch.object(store, "_script", side_effect=replies):
+            restored = await store.read("token", owner)
+            assert restored.history[0].state.topic == "Rain"
+            for other in (None, "guest:" + "b" * 64):
+                with pytest.raises(SessionError, match="session_expired"):
+                    await store.read("token", other)
+            _, status, _ = await store.reconcile("token", owner, 1, ["c" * 32])
+            assert status == "not_admitted"
+            row[1] = b"d" * 32
+            with patch.object(store, "_read_snapshot", return_value=None):
+                with pytest.raises(SessionError, match="busy"):
+                    await store.reconcile("token", owner, 0, ["d" * 32])
+        await store.close()
+
+    asyncio.run(run())
+
+
+def test_recovery_keeps_the_owners_version_and_the_original_revision():
+    async def run():
+        store = Sessions()
+        token, session = await store.open("first")
+        trace = SearchTrace(SETTINGS, None)
+        request = SimpleNamespace(
+            headers=httpx.Headers({"Authorization": "Bearer " + token}),
+            scope={"state": {"owner": "first", "operator": True}},
+        )
+        api = upstream.Upstream(SETTINGS)
+        fresh = await session_status(request, store, trace, api)
+        assert "resume" not in fresh.data
+        attempt = "a" * 32
+        async with store.turn(token, 0, "first", attempt=attempt):
+            session.advance_turn()
+            session.last_attempt = attempt
+            session.saved_reply = SavedReply(
+                revision="b" * 40, result={"message": "Rain"}, context_used={}
+            )
+        for value, code in (
+            ("0:" + "c" * 32, "session_changed"),
+            ("0:" + attempt + ",1:" + attempt, "invalid_request"),
+            ("v2:0:" + attempt + ",0:" + attempt, "invalid_request"),
+        ):
+            request.headers["X-Search-Turn"] = value
+            with pytest.raises(SessionError, match=code):
+                await session_status(request, store, trace, api)
+        request.headers["X-Search-Turn"] = "0:" + attempt
+        reply = await session_status(request, store, trace, api)
+        assert reply.data["result"]["message"] == "Rain"
+        assert reply["X-BFF-Revision"] == "b" * 40
+        request.scope["state"]["owner"] = "second"
+        with pytest.raises(SessionError, match="session_expired"):
+            await session_status(request, store, trace, api)
+
+    asyncio.run(run())
+
+
+def test_only_the_refused_attempt_can_retry_before_the_next_turn():
+    async def run():
+        store = Sessions()
+        token, session = await store.open(None)
+        failed, refused = "a" * 32, "b" * 32
+        async with store.turn(token, 0, None, attempt=failed):
+            pass
+        async with store.turn(token, 0, None, attempt=refused):
+            session.upstream_busy = True
+        for attempts, status in (
+            ([failed, refused], "failed"),
+            ([refused, failed], "not_admitted"),
+        ):
+            _, outcome, _ = await store.reconcile(token, None, 0, attempts)
+            assert outcome == status
+        with pytest.raises(SessionError, match="attempt_failed"):
+            store.begin(token, 0, attempt=failed)
+        for index in range(MAX_TURN_ATTEMPTS - 1):
+            async with store.turn(token, 0, None, attempt=f"{index:032x}"):
+                pass
+        with pytest.raises(SessionError, match="attempt_capacity"):
+            store.begin(token, 0, attempt=refused)
+        async with store.turn(token, 0, None, protect_attempt=False):
+            session.advance_turn()
+        _, outcome, _ = await store.reconcile(token, None, 1, [failed])
+        assert outcome == "not_admitted"
+
+    asyncio.run(run())
+
+
 def test_a_partial_reply_cannot_pass_as_a_complete_document(monkeypatch):
     factory = httpx.AsyncClient
     api = upstream.Upstream(SETTINGS)
 
-    def read(body):
+    def read(reply, budget=8):
         transport = httpx.MockTransport(
-            lambda _: httpx.Response(200, content=body)
+            lambda _: asyncio.sleep(0, result=reply)
         )
         monkeypatch.setattr(
             httpx,
             "AsyncClient",
             lambda **options: factory(transport=transport, **options),
         )
-        return asyncio.run(api._exchange("/v1/version", None, 2, 8))
+        return asyncio.run(api._exchange("/v1/version", None, 2, budget))
 
     monkeypatch.setattr(upstream, "read_secret", lambda _: "a" * 64)
-    raw, _ = read(b"{}")
-    assert raw == b"{}"
+    assert read(httpx.Response(200, content=b"{}"))[0] == b"{}"
     with pytest.raises(upstream.UpstreamError):
-        read(b"{} ")
+        read(httpx.Response(200, content=b"{} "))
+    with pytest.raises(upstream.UpstreamError) as busy:
+        read(httpx.Response(429, headers={"X-Depositar-Turn-Charged": "1"}))
+    assert busy.value.charged
+    # The allowance ends before the exchange or as it starts.
+    for budget, start in ((upstream.READ_MARGIN_SECONDS, 0), (8, 8)):
+        monkeypatch.setattr(upstream, "monotonic", iter([0, start]).__next__)
+        with pytest.raises(upstream.UpstreamError):
+            read(httpx.Response(200), budget)
 
 
 def test_a_cancelled_loser_cannot_return_the_winners_offer():

@@ -28,6 +28,7 @@ In `src/depositarai/`, a folder imports only from those below it in this table. 
 | `api/` | The search API. `conversation/` reads a message and answers it, and `retrieval/` searches the index. The messages between the servers are in `conversation/wire/`. |
 | `conditions/`, `reranker/` | The conditions of a search, and how a dataset is compared with them. The service that sorts the results. |
 | `extension.py` | [All that the agents and tools of an operator may import](../guide/operations/your-own-agents.md). A change here breaks their code. |
+| `words/` | No code, only what people write for a month, a county, a format or a licence, with one folder for each language |
 | `catalog/`, `http_server/` | Building, checking and reading the catalog file. What both web servers share. |
 | `transport/` and single files | Requests, settings, secrets and private files |
 

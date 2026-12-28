@@ -549,6 +549,49 @@ test("a count opens its own list with one restore", async ({ page }) => {
   );
 });
 
+test("a count can be opened until the server has answered another question", async ({
+  page,
+}) => {
+  let answered = 0;
+  await fixture(page, async (route) => {
+    const { version, edit } = route.request().postDataJSON();
+    const failing = [2, 3].includes(++answered);
+    if (failing)
+      return route.fulfill({
+        status: 503,
+        json: { error: { code: "upstream_unavailable" } },
+      });
+    if (version)
+      expect([version, edit]).toEqual([1, { op: "restore", version: 1 }]);
+    return sendReply(route, {
+      ...(version
+        ? results({ cards: sampleCards(1), relevant_count: null })
+        : textReply("ok", "有 1 筆資料集符合：格式 CSV。")),
+      ...(!version && { catalog_count: true, count_version: 1 }),
+    });
+  });
+  await ask(page, "有幾筆 CSV 資料集？");
+  const open = page.getByRole("button", { name: /查看符合的資料集/ });
+  await expect(open).toBeEnabled();
+  await page.getByRole("textbox").fill("有幾筆在宜蘭？");
+  await submitWithEnter(page);
+  await expect(activeAlert(page)).toContainText("暫時無法");
+  await expect(open).toBeEnabled();
+  const button = (await open.boundingBox())!;
+  const question = (await page.locator(".message").last().boundingBox())!;
+  expect(button.y + button.height).toBeLessThanOrEqual(question.y);
+  await page.screenshot({
+    path: "test-results/ui-preview/count-after-refusal.png",
+  });
+  await open.click();
+  await expect.poll(() => answered).toBe(3);
+  await expect(activeAlert(page)).toContainText("暫時無法");
+  await expect(open).toBeEnabled();
+  await open.click();
+  await expect(page.locator(".result-card")).toHaveCount(1);
+  await expect(open).toHaveCount(0);
+});
+
 test("a count of a withdrawn search can’t open its datasets", async ({
   page,
 }) => {

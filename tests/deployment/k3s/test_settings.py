@@ -1210,6 +1210,10 @@ def test_upgrade_reports_only_the_fixed_cause(
             "models.answer.address=https://example.org:99999",
             "models.answer.address needs a port",
         ),
+        (
+            "models.summary.model=MARKER_MARKER",
+            "models.summary: set api too.",
+        ),
         ("requests.web.cpu=999000m", "requests.web.cpu is too high"),
         ("requests.rerankre.cpu=1", "requests names an unknown container"),
         ("limits.rerankre.cpu=1", "limits: Unknown setting rerankre."),

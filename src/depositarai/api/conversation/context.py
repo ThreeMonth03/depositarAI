@@ -1,5 +1,6 @@
 """Hold what one conversation turn needs from its arrival to its reply."""
 
+import logging
 import time
 from collections.abc import Sequence
 from dataclasses import KW_ONLY, dataclass, field
@@ -13,6 +14,7 @@ from depositarai.api.shared.admission import Busy, ScoreCacheSessionKey
 from depositarai.api.shared.backend import call_before
 from depositarai.api.shared.backend_contract import parent_deadline
 from depositarai.extension import MAX_REPLY_CHARS, List, Table, Text
+from depositarai.http_server.request_audit import log_diagnostic
 
 if TYPE_CHECKING:
     from .agents.load import Extensions
@@ -22,6 +24,8 @@ from .wire.condition_edits import ConditionEditRequest
 from .wire.turn_plan import CommittedPlan
 from .wire.turn_replies import AgentAnswer, TurnResponse
 from .wire.types import InterfaceLocale, TurnRequest
+
+LOGGER = logging.getLogger(__name__)
 
 Request = TurnRequest | ConditionEditRequest
 
@@ -66,6 +70,8 @@ class TurnContext(Generic[_Request]):
     step_data: dict[str, Any] = field(default_factory=dict)
     # Who judged the message and how, for the event log.
     verdicts: dict[str, str] = field(default_factory=dict)
+    # Where the search stopped, and why it had no plan.
+    failure_codes: dict[str, str] = field(default_factory=dict)
     let_through: bool | None = None
 
     # A failed search still reports the plan.
@@ -146,6 +152,17 @@ class TurnContext(Generic[_Request]):
             before = self.timing.get(operation, 0)
             self.timing[operation] = before + _elapsed_ms(started)
 
+    def log_failure(self, event: str, **codes: str | None):
+        """Write a warning, and keep its codes for the turn's own line.
+
+        The monitoring keeps that line and not the warning. Text of an
+        exception can contain the question or model output.
+        """
+        log_diagnostic(LOGGER, event, self.request_id, **codes)
+        for name in ("stage", "cause"):
+            if code := codes.get(name):
+                self.failure_codes[name] = code
+
     def answer(
         self,
         text: str,
@@ -225,7 +242,7 @@ class TurnContext(Generic[_Request]):
             log_without_question=self.private,
             **fields,
         )
-        reply._verdicts = self.verdicts
+        reply._log_codes = self.verdicts | self.failure_codes
         reply._let_through = self.let_through
         return reply
 

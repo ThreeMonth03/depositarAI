@@ -113,7 +113,9 @@ def check_site(file: Path, *, preview: bool):
         agents.warn_about_names(file.parent)
         if folder and Path(folder) != file.parent:
             agents.warn_about_names(Path(folder))
-    files, services, overrides = agents.read(folder, quiet=preview)
+    files, services, overrides = agents.read(
+        folder, literal=not values["models"].get("answer"), quiet=preview
+    )
     made = _example(values, files, services)
     phases = _render_phases(values, made)
     return values, files, services, phases, overrides

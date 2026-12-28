@@ -767,6 +767,8 @@ class ResourceEvidenceTests(unittest.TestCase):
         )
 
     def test_content_profile_is_its_own_source(self):
+        conflict = resource(upload("scan.pdf"), "CSV", "PDF")
+        self.assertEqual(self.state(formats(["CSV"]), conflict), "outside")
         profiled = resource(upload("measurements"), "", "PDF")
         projected = project(evidence_document(profiled))
         self.assertTrue(projected["format_PDF"])

@@ -58,6 +58,7 @@ def test_headers_refuse_a_body_before_it_is_read(limit, headers, status):
         ),
         (9, SENT, b"{} ", 400),
         (9, SENT, b"{", 400),
+        (9, {**JSON, b"content-length": "3"}, b"{}", 400),
         (9, {**JSON, b"content-length": "0"}, b"", 400),
         (9, {**JSON, b"content-length": "3"}, b"NaN", 400),
         (9, SENT, b"\xff\xff", 400),

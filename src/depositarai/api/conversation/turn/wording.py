@@ -352,13 +352,17 @@ _ITEM = rf"(?:{_NAME}|{_LIMIT}|{_LINK})"
 # 任何 and 什麼 govern what follows: 中部地區任何年份 keeps the place.
 _GOVERNS = rf"(?:什[麼么]|哪|任[何意]|{_ALL_OF}|\b(?:any|what|which))"
 _GOVERNED = rf"\s*+{_ITEM}?(?:(?!{_GOVERNS}){_ITEM}\s*+)*+"
-_COMMAND = rf"(?:{_LIFT_BEFORE}\s*+)++{_GOVERNED}{_LIFT_AFTER}*+"
+# The second 不限 of 不限格式和不限年份 belongs to the name behind it.
+_COMMAND = (
+    rf"(?:{_LIFT_BEFORE}\s*+)++{_GOVERNED}"
+    rf"(?:(?!(?:{_BOTH_SIDES})\s*(?:{_NAME})){_LIFT_AFTER})*+"
+)
 _LIFT_RUN = re.compile(
     rf"{_COMMAND}"
-    rf"(?!\d)(?=$|[^\w\s]|[^\x00-\x7f]|(?<=\s)(?:for|in|of|from|with|but|any)\b"
-    rf"|(?<![\x00-\x7f]))"
+    rf"(?!\d)(?=$|[^\w\s]|[^\x00-\x7f]|(?<![\x00-\x7f])|(?<=\s)"
+    rf"(?:(?:for|in|of|from|with|but|except)\b|{_LIFT_BEFORE}))"
     rf"|{_WHOLE}|(?P<open>{_COMMAND})"
-    rf"|(?P<names>{_LINK}{{0,4}}(?:{_NAME}){_GOVERNED})"
+    rf"|(?P<names>(?:(?!{_ALL_OF}){_LINK}){{0,4}}(?:{_NAME}){_GOVERNED})"
     rf"(?P<after>{_LIFT_AFTER}++)?",
     re.I,
 )

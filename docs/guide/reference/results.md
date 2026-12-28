@@ -139,7 +139,7 @@ one:
    the first `top_k` of them. If the search has a map area, only the cards on the page count.
 
 A dataset that only one search finds far down in its list can get lost in the second
-step. That is the reason for 40 instead of 20.
+step. That is why the reranker reads more datasets than it keeps.
 
 If the search by meaning is too slow, the search by words goes on alone. If the
 reranker fails or is too slow, the order of the second step stays. The reply of the
@@ -168,7 +168,8 @@ results worse, but it never changes the topic or the conditions that the visitor
 
 A dataset is relevant if its score passes two limits: a fixed one, and one relative to
 the best score of this search. The constants `CALIBRATED_RELEVANCE_FLOOR` and
-`RELEVANCE_MARGIN` in [schemas.py] set them.
+`RELEVANCE_MARGIN` in [schemas.py] set them. We measured them only with the datasets of
+depositar, so [judge the results](quality.md#judge-results) if you search another catalog.
 
 One dataset can be relevant with a lower score, and then it stands first. There are two cases:
 

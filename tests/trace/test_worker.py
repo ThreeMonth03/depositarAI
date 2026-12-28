@@ -260,6 +260,9 @@ class WorkerTests(unittest.TestCase):
             self.assertFalse(write.finished.is_set())
             self.assertEqual(self.sink.enqueue(event(2)), "revoked")
             self.assertEqual(
+                "revoked", self.sink.enqueue({**event(2), "epoch": 1})
+            )
+            self.assertEqual(
                 self.sink.status(IDENTIFIER)["deletion_status"], "pending"
             )
             write.release.set()

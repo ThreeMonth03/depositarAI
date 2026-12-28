@@ -233,6 +233,20 @@ def test_upload_refusals_keep_their_status_and_code():
             assert not re.search(rf"error_page [\d ]*\b{status} \d", text)
 
 
+def test_entry_preserves_gateway_failures_for_turn_recovery():
+    errors = read("deploy/config/public-entry/antibot/errors.conf")
+    entry = servers()["entry"]
+    for status, code in ((502, "bad_gateway"), (504, "gateway_timeout")):
+        assert f"error_page {status} = @{code};" in errors
+        handler = entry.split(f"location @{code} {{", 1)[1]
+        body = handler.split(f"return {status} '", 1)[1].split("'")[0]
+        assert json.loads(body) == {"error": {"code": code}}
+    assert "error_page 500 503 = @unavailable;" in errors
+    for name in ("maintenance_json", "maintenance_html", "unavailable"):
+        handler = entry.split(f"location @{name} {{", 1)[1]
+        assert "return 503 " in handler.split("\n        }", 1)[0]
+
+
 def test_gateway_reports_a_lost_upstream_at_both_listeners():
     nginx = json.loads(servers()["gateway"])["nginx_config"]
     tls_server = nginx["http_configuration_snippet"].split("listen ", 2)[2]
@@ -258,6 +272,87 @@ def test_gateway_uses_separate_listeners_and_limits_for_each_phase():
         assert limits["connect"] == 3
         assert limits["send"] == 5
         assert limits["read"] == 128
+
+
+# The rows of "Limits for the speed": the server, and the zones in which it
+# counts one address and everybody.
+SPEED_LIMITS = {
+    "Machine in front, connections": ("office", "vm_peer", "vm_total"),
+    "Machine in front, requests": ("office", "vm_http_rate vm_requests", ""),
+    "Machine in front, scripts and styles": (
+        "office",
+        "vm_file_rate vm_file_requests",
+        "vm_file_total",
+    ),
+    "Listener on the host, connections": ("origin", "", "origin_total"),
+    "Browser check, connections": (
+        "entry",
+        "connections_ip",
+        "connections_global",
+    ),
+    "Browser check, requests": ("entry", "entry_ip", "entry_global"),
+    "Browser check, new searches, overviews, conversations and ratings": (
+        "entry",
+        "expensive_ip",
+        "",
+    ),
+    "Browser check, scripts and styles": (
+        "entry",
+        "files_ip",
+        "files_global file_connections",
+    ),
+    "Browser check, the catalog file": (
+        "entry",
+        "catalog_ip catalog_downloads_ip",
+        "catalog_downloads",
+    ),
+}
+
+
+def zone_numbers(text, zone):
+    """Return each number of a zone once, written as in the guide."""
+    rates = re.findall(rf"zone={zone}:\S+ rate=(\d+)r/([sm]);", text)
+    counts = re.findall(
+        rf"limit_(?:req zone={zone} burst=|conn {zone} )(\d+)\b", text
+    )
+    found = [f"{number} per {unit}" for number, unit in rates]
+    found += [f"{int(number):,}" for number in counts]
+    assert found, zone
+    return [*dict.fromkeys(found)]
+
+
+def test_the_guide_has_the_speed_limits_of_the_servers():
+    configs = servers()
+    expected = {
+        row: [
+            [
+                number
+                for zone in zones.split()
+                for number in zone_numbers(configs[server], zone)
+            ]
+            for zones in cells
+        ]
+        for row, (server, *cells) in SPEED_LIMITS.items()
+    }
+    routes = json.loads(configs["routes"].removesuffix("#END\n"))["routes"]
+    limits = [route["plugins"].get("limit-req", {}) for route in routes]
+    [quota] = {
+        (f"{limit['rate']} per s", str(limit["burst"]))
+        for limit in limits
+        if limit.get("key") == "http_x_depositar_client_network"
+    }
+    expected["Quotas (APISIX), requests to the API"] = [[*quota], []]
+
+    page = read("docs/guide/reference/limits.md")
+    section = page.split("\n### Limits for the speed\n")[1].split("\n## ")[0]
+    lines = re.findall(r"^\|(.+?)\|(.+?)\|(.+)\|$", section, re.M)
+    rows = {
+        name.strip(): [
+            re.findall(r"\d+(?:,\d{3})?(?: per [sm])?", cell) for cell in cells
+        ]
+        for name, *cells in lines[2:]
+    }
+    assert rows == expected
 
 
 def test_the_fallback_link_opens_the_configured_catalog_in_english():

@@ -102,8 +102,7 @@
   font-size: var(--text-sm);
 }
 
-.site-footer a,
-.catalog-download a {
+.site-footer a {
   display: inline-flex;
   min-height: var(--target);
   align-items: center;
@@ -112,8 +111,7 @@
   text-decoration: none;
 }
 
-.site-footer a:hover,
-.catalog-download a:hover {
+.site-footer a:hover {
   color: var(--accent);
   text-decoration: underline;
 }

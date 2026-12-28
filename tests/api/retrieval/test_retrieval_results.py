@@ -395,6 +395,15 @@ class RetrievalResultTests(unittest.TestCase):
             [{"condition": "file_access", "value": "none"}], card["notes"]
         )
 
+    def test_only_a_nearby_search_labels_a_neighbour_as_nearby(self):
+        code = "63000010"
+        neighbor = next(iter(results.spatial.areas()[code][1]))
+        row = {"extent": {"provenance": "geometry", "codes": [neighbor]}}
+        for kind, expected in (("county", "outside"), ("near", "nearby")):
+            self.assertEqual(
+                expected, results.place_relation(row, f"{kind}:{code}")
+            )
+
     def test_a_single_hit_must_still_have_a_positive_score(self):
         with self.assertRaises(ResultError):
             results.validate_result(result(1, 0))

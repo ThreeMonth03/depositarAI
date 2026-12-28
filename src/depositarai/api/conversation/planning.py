@@ -1,7 +1,6 @@
 """Decide what the visitor wants."""
 
 import asyncio
-import logging
 import time
 from dataclasses import dataclass, replace
 from enum import StrEnum
@@ -16,7 +15,6 @@ from depositarai.api.shared.backend import (
 from depositarai.api.shared.backend_contract import before_deadline
 from depositarai.api.shared.model_calls import planner_attempt
 from depositarai.api.shared.stages import Action, record_planning, stage_status
-from depositarai.http_server.request_audit import log_diagnostic
 
 from . import catalog_answers, cues
 from .catalog_counts import CountCatalog as CountCatalog
@@ -65,7 +63,6 @@ from .wire.types import (
     TurnRequest,
 )
 
-LOGGER = logging.getLogger(__name__)
 # One planner generation; well under the turn deadline.
 PLAN_TIMEOUT_S = 60
 LIST_TIMEOUT_S = 15
@@ -256,9 +253,15 @@ class PlanSearch(MessagePiece[Judged, TurnRequest]):
             and not value.read.condition_mentions
             and cues.asks_file_contents(request.query)
         )
-        if reply.kind == "record_question" or about_files:
-            rank = cues.stated_rank(request.query) or reply.record
+        rank = cues.stated_rank(request.query) if records else None
+        if (
+            rank
+            and reply.kind in {"count", "refine"}
+            and cues.file_count_format(request.query) is not None
+        ):
             return "about_a_dataset", Question(records, rank)
+        if reply.kind == "record_question" or about_files:
+            return "about_a_dataset", Question(records, rank or reply.record)
         outcome = "count" if reply.kind in COUNT_KINDS else "planned"
         return outcome, PlannerDecision(value, reply)
 
@@ -276,12 +279,7 @@ class PlanSearch(MessagePiece[Judged, TurnRequest]):
         except PlanUnavailableError as error:
             if not (read.edits_only and read.state.has_search):
                 raise
-            log_diagnostic(
-                LOGGER,
-                "conversation_unplanned",
-                turn.request_id,
-                cause=str(error),
-            )
+            turn.log_failure("conversation_unplanned", cause=str(error))
             known = read.condition_mentions[:MAX_MENTIONS]
             roles = plain_roles(turn.request.query, known, read.state)
             return Reply("refine", roles=roles)

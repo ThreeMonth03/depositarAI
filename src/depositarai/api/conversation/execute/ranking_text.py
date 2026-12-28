@@ -6,6 +6,7 @@ is the only evidence for a dataset without structured coverage.
 """
 
 import asyncio
+import unicodedata
 from collections.abc import Sequence
 
 from depositarai.api.conversation.dates.calendar_masking import QUOTED_TITLE
@@ -21,7 +22,11 @@ from depositarai.api.shared import catalog
 from depositarai.api.shared.config import Settings
 from depositarai.catalog import spatial
 from depositarai.catalog.errors import BundleError
-from depositarai.catalog.query import MAX_QUERY_CHARS, normalize_query
+from depositarai.catalog.query import (
+    MAX_QUERY_CHARS,
+    MAX_QUERY_TERMS,
+    normalize_query,
+)
 from depositarai.catalog.regions import ENGLISH_COUNTIES
 from depositarai.catalog.search_terms import literal_text, phrase_pattern
 from depositarai.conditions.query import is_area_preference
@@ -53,7 +58,11 @@ def with_preferred_area(
     *,
     prefixes: dict[str, str] | None = None,
 ) -> RetrievalText:
-    """Put the name of a preferred area before each form of the subject."""
+    """Put the name of a preferred area before each form of the subject.
+
+    A subject so long that the name would push out its end stays alone. The
+    area still orders the results by their coverage.
+    """
     if place is None or not is_area_preference(place):
         return text
     chinese, english = area_names(place.partition(":")[2])
@@ -62,7 +71,9 @@ def with_preferred_area(
         name = english if needs_translation(form) else chinese
         if not name or literal_text(name) in literal_text(form):
             return form
-        ranked = f"{name} {form}"[:MAX_QUERY_CHARS]
+        if not _has_room(name, form):
+            return form
+        ranked = f"{name} {form}"
         if prefixes is not None:
             prefixes[normalize_query(ranked)] = normalize_query(name)
         return ranked
@@ -71,6 +82,17 @@ def with_preferred_area(
         query=named(text.query),
         query_zh=text.query_zh and named(text.query_zh),
         query_en=[named(form) for form in text.query_en],
+    )
+
+
+def _has_room(name: str, subject: str):
+    """Return False if a search would no longer read the whole subject."""
+    text = f"{name} {subject}"
+    words = [normalize_query(part).split() for part in (name, subject)]
+    return (
+        max(len(text), len(unicodedata.normalize("NFKC", text)))
+        <= MAX_QUERY_CHARS
+        and sum(map(len, words)) <= MAX_QUERY_TERMS
     )
 
 

@@ -144,6 +144,58 @@ class CatalogueFollowupTests(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(mock.stop)
         return mock.start()
 
+    async def test_a_ranked_file_count_keeps_its_card(self):
+        self.enterContext(patch("asyncio.to_thread", in_memory))
+        self.docs[0]["resource_count"] = len(self.resources[IDS[0]])
+        for kind in ("count", "refine"):
+            with self.subTest(kind=kind):
+                reply = await self.turn(
+                    "How many CSV files are in number 1?",
+                    plan={"kind": kind},
+                )
+                self.assertEqual("catalog_metadata", reply.reason)
+                self.assertIn("5 files. CSV files: 1.", reply.message)
+                self.assert_calls("scope", "conversation_plan")
+
+    async def test_a_new_file_search_leaves_the_cards(self):
+        self.enterContext(patch("asyncio.to_thread", in_memory))
+        reply = await self.turn(
+            "How many files do you have about rivers?",
+            plan={"kind": "new_search", "topic": "rivers"},
+        )
+        self.assertIsNotNone(reply.search)
+        self.assertEqual("new_search", reply.plan.action)
+
+    async def test_counts_use_all_files_and_respect_the_card_total(self):
+        self.enterContext(patch("asyncio.to_thread", in_memory))
+        files = self.resources[IDS[0]]
+        evidence = self.bundle.condition_metadata[IDS[0]]["resource_evidence"]
+        for n in range(10):
+            files.append(resource(2, f"Table {n}", "CSV"))
+            evidence.append(format_evidence(declared="CSV"))
+        self.docs[0]["resource_count"] = len(files)
+        question = "How many CSV files does the first dataset have?"
+        reply = await self.turn(question)
+        self.assertIn("15 files. CSV files: 11.", reply.message)
+        self.assert_calls("scope", "conversation_plan")
+
+        # A short list can't establish that the other files are not CSV.
+        self.docs[0]["resource_count"] = 20
+        reply = await self.turn(question)
+        self.assertIn("20 files", reply.message)
+        self.assertIn("can’t tell how many are CSV", reply.message)
+        self.assert_calls("scope", "conversation_plan")
+
+    async def test_file_count_respects_withdrawal(self):
+        self.enterContext(patch("asyncio.to_thread", in_memory))
+        self.start_patch(
+            "depositarai.api.conversation.catalog_answers.still_eligible"
+        ).return_value = False
+        reply = await self.turn("第一筆有幾個檔案？")
+        self.assertEqual("catalog_reference", reply.reason)
+        self.assertIsNone(reply.catalog_record_id)
+        self.assertNotIn("檔案", reply.message)
+
     async def test_a_place_in_a_record_question_keeps_the_catalog_answer(
         self,
     ):

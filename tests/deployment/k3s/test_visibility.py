@@ -178,7 +178,18 @@ class VisibilityTests(unittest.TestCase):
     def check_name_withdrawal(self, options):
         code, output, message = self.run_cli(*options)
         self.assertEqual(0, code)
-        self.assertEqual("withdrawn", json.loads(output)["status"])
+        # Taking it back needs the ID, and the name shows the right one.
+        self.assertEqual(
+            {
+                "status": "withdrawn",
+                "dataset_id": IDS[1],
+                "dataset_name": "roadside-trees",
+            },
+            {
+                key: json.loads(output)[key]
+                for key in ("status", "dataset_id", "dataset_name")
+            },
+        )
         self.assertEqual(1, len(message.splitlines()))
         self.assertIn("minute", message)
         listed = self.configmap["data"][eligibility.FILE_NAME]

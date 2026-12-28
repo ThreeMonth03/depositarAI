@@ -2189,7 +2189,10 @@ class RefreshTests(RefreshFixture):
         saved = archive.read_bytes()
         for hour in (10, 22):
             self.wall = self.wall.replace(hour=hour)
-            self.assertEqual(1, self.run_cli("--rollback")[0])
+            with patch.object(
+                self.cluster, "verify_route", side_effect=TimeoutError
+            ):
+                self.assertEqual(1, self.run_cli("--rollback")[0])
             self.assertEqual(saved, archive.read_bytes())
 
     def test_a_different_service_cannot_inherit_the_journal(self):
@@ -2749,7 +2752,7 @@ class RefreshTests(RefreshFixture):
                 self.assertEqual("incomplete", result["status"])
                 # Exit 1 alone would stop somebody who finishes the refresh.
                 self.assertEqual("slot_pending", result["reason"])
-                self.assertIn("Go on with the rollback", result["next_step"])
+                self.assertIn("Finish it", result["next_step"])
                 self.assertIsNone(publish.call_args.kwargs["checked_at"])
                 self.assertEqual(1, result["waiting_for_refresh"])
                 listed = publish.call_args.args[3]
@@ -3609,6 +3612,12 @@ class RefreshTests(RefreshFixture):
         self.assert_rolled_back()
         self.assertEqual([candidate["slot"], "seed"], self.patches)
         self.assertIn((SEED_POD_IP, "seed", "/readyz"), self.probes[-3:])
+        # The answer can get lost, so somebody types the command again.
+        journal, asked = self.state(), len(self.probes)
+        code, report = self.run_cli("--rollback")
+        self.assertEqual((0, "nothing_pending"), (code, report["status"]))
+        self.assertEqual(journal, self.state())
+        self.assertGreater(len(self.probes), asked)
         self.assertEqual(candidate, self.state()["previous"])
         self.assertEqual(0, self.replicas[candidate["slot"]])
 

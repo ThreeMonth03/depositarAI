@@ -52,7 +52,8 @@ the refresh works](../operations.md#what-runs-when):
 
 ### When you are done
 
-1. [Compare what is running](#see-what-is-running) with what you saved.
+1. [Compare what is running](#see-what-is-running) with what you saved. If you moved the searches to
+   another catalog on purpose, or built the site again, leave this out: the next step checks it.
 2. Let go of the lock, and [check the refresh](nightly-refresh.md#check-it-without-running-it). This
    passes only if the searches go to the right catalog, and exactly one API answers them.
 3. Take the maintenance page off, and search at once. If there are no results, show the page again.
@@ -111,8 +112,7 @@ test -s "${SAVED_API:-}" &&
   echo "The same API gets the searches."
 ```
 
-**Stop if** the last line is missing. Only if you moved the searches to another slot on purpose, the
-name of the slot may differ. If you built the site again, there is nothing to compare.
+**Stop if** the last line is missing.
 
 ## After a restart of the machine
 
@@ -155,8 +155,9 @@ sudo jq '{active: .active.slot, previous: .previous.slot, retiring: .retiring.sl
 
 If `retiring` names a slot, the next refresh finishes removing it. You can no longer go back to it.
 
-If `pending` isn't `null`, do [the steps before a repair](#before-you-repair-something). Don't hold
-the lock, because the next command takes it. `REFRESH_CONFIG` is the [settings file of the
+If `pending` isn't `null`, do [the steps before a repair](#before-you-repair-something), also if the
+site works, because the searches move to another copy. Don't hold the lock, because the next command
+takes it. `REFRESH_CONFIG` is the [settings file of the
 refresh](nightly-refresh.md#check-it-without-running-it). First take out the datasets that are no
 longer public. The old catalog can still show them:
 
@@ -180,9 +181,9 @@ Then go back:
 as_refresh python3 -I -B scripts/depositarai.py k3s-refresh "$REFRESH_CONFIG" --rollback
 ```
 
-It moves the searches back to the old catalog and checks that it answers. If it doesn't print
-`rolled_back`, read `stage` and `exception`, repair the cause, and run it again. **After
-`rolled_back`,** there are two ways to go on:
+It moves the searches back to the old catalog and checks that it answers. **It worked if** it prints
+`rolled_back`, or `nothing_pending` when you run it once more. Otherwise, read `stage` and
+`exception`, repair the cause, and run it again. Then there are two ways to go on:
 
 - **The machine has restarted:** leave the page on, and go on with step 5 of [After a restart of the
   machine](#after-a-restart-of-the-machine).
@@ -274,46 +275,34 @@ disk.
 
 1. This prints how full the disk is, and how many bytes are missing. If the node has all images of
     the version already, write `check` in place of `reserve`, which leaves out the 12 GB. If your
-    images are on another disk, write a folder on that one:
+    images are on another disk, first set `K3S_IMAGE_STORE` to a folder on that one:
 
     ```sh
-    K3S_IMAGE_STORE=/var/lib/rancher/k3s
+    K3S_IMAGE_STORE=${K3S_IMAGE_STORE:-/var/lib/rancher/k3s}
     python3 -I -B scripts/operations/image-filesystem.py reserve "$K3S_IMAGE_STORE"
     ```
 
-2. This lists the images that you can delete: no Pod uses them, and neither the version that runs
-    nor the one before needs them. It leaves out images without a name. [Step 3 of Go
-    back](release.md#go-back) shows the revisions of these two versions. If there is no version
-    before, write the same number twice:
+2. This lists candidates: images that no Pod uses, and that neither the version that runs nor the one
+    before needs. It leaves out images without a name. [Step 3 of Go back](release.md#go-back) shows
+    the revisions of these two versions. If there is no version before, write the same number twice:
 
-    ```bash
+    ```sh
     RUNNING=    # the Helm revision of the version that runs
     BEFORE=     # the one of the version before
-    needed=$(mktemp) &&
-      helm get manifest "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" \
-        --revision "${RUNNING:?}" >"$needed" &&
-      helm get manifest "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" \
-        --revision "${BEFORE:?}" >>"$needed" &&
-      kubectl get pods,deployments,statefulsets,daemonsets,jobs,cronjobs \
-        --all-namespaces --output json >>"$needed" &&
-      sudo k3s crictl images --output json | jq -r --rawfile needed "$needed" '
-        .images[] | select(.pinned | not)
-        | ([.repoDigests[]? | split("@")[1]] +
-           [.repoTags[]? | ltrimstr("docker.io/") | ltrimstr("library/")]) as $names
-        | select($names != [])
-        | select(any(.id, $names[]; . as $name | $needed | contains($name)) | not)
-        | "\(.id)  \(.size | tonumber / 1e6 | floor) MB  \(.repoTags[0] // .repoDigests[0])"'
+    bash scripts/operations/unused-images.sh "$RUNNING" "$BEFORE"
     ```
+
+    Other programs on this host can need an image too. Delete only what you know.
 
 3. Delete them one at a time. `id` is the first word of the line, with `sha256:`. **Never delete
     files below `/var/lib/rancher` yourself,** or k3s doesn't find its images any more:
 
     ```sh
-    sudo k3s crictl --timeout 5m rmi "${id:?}"
+    sudo "$(command -v k3s)" crictl --timeout 5m rmi "${id:?}"
     ```
 
     Images share parts, so the disk gets less room than the list says. After the first image, look at
-    the site before you go on.
+    the site before you go on. The alarm of this disk ends below 75 %.
 
 4. If this isn't enough, `findmnt --target "$K3S_IMAGE_STORE"` shows which disk it is. Set
    `CHECK_ROOT` to a folder on it, and go down one level at a time:
@@ -322,8 +311,8 @@ disk.
     sudo du -x -h -d 1 -- "$CHECK_ROOT"
     ```
 
-    Look for old caches of builds and tests, logs, models, and the catalogs of earlier nights. Delete
-    only what can be made again. Keep the models of the version that runs and of the one before.
+    Look for logs, models, and the catalogs of earlier nights. Delete only what can be made again.
+    Keep the models of the version that runs and of the one before.
     [Some of the catalogs are still in use](nightly-refresh.md#make-room-on-the-disk).
 
 ### The data of the site
@@ -339,15 +328,27 @@ df -h "$data_path"
 |---|---:|---|
 | Quotas (`quota-redis`) | 512 MiB to start and to rewrite its file, 112 MiB for one file | Redis doesn't start, or the entry refuses new searches. |
 | Open conversations (`session-redis`) | 512 MiB. Nothing enforces it. | New searches fail when the disk is full. |
-| Model files | 64 GiB | [The check](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/OUR_SITE.md#check-a-shared-host) warns above 80 % and refuses another copy above 95 %. |
+| Model files | 64 GiB. Nothing enforces it. | You can't copy another model. |
 | Folder of `stage-catalog` (`--state-root`) | 16 MiB and 128 reports | `stage-catalog` stops with `product_operation_failed` and `ValueError`. |
 | Searches that visitors shared | 100 MiB | No new ones are stored. The search goes on. |
 
 **If a Redis store grows,** it can't write its new, smaller file, which it does once an hour. Its
 log says why. Never delete a file under a running Redis.
 
-**If `quota-redis` doesn't start any more,** give it an empty volume. Everybody then has the full
-quota again, and nothing else is lost.
+**If `quota-redis` doesn't start any more,** delete its files. Everybody then has the full quota
+again, and nothing else is lost. If a command fails, those after it don't run. Repair the cause, and
+run all of them again:
+
+```sh
+kubectl --namespace "$SITE_NAMESPACE" scale statefulset/quota-redis --replicas=0 &&
+  kubectl --namespace "$SITE_NAMESPACE" wait --for=delete pod/quota-redis-0 --timeout=5m &&
+  volume=$(kubectl --namespace "$SITE_NAMESPACE" get pvc/data-quota-quota-redis-0 \
+    --output 'jsonpath={.spec.volumeName}') &&
+  quota=$(kubectl get "pv/${volume:?}" \
+    --output 'jsonpath={.spec.local.path}{.spec.hostPath.path}') &&
+  sudo rm -rf -- "${quota:?}/appendonlydir" &&
+  kubectl --namespace "$SITE_NAMESPACE" scale statefulset/quota-redis --replicas=1
+```
 
 **If `session-redis` has lost its data,** first see whether it has the right volume. [Messages and
 codes](messages.md#a-line-in-a-log) explains the lines in its log.

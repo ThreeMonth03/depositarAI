@@ -25,7 +25,8 @@ before the end.
 
 **Did `install` make your site?** Then the certificates of the entry, the website and the index are
 valid for a year, and their CAs for ten years. The command replaces both long before they end, so it
-is enough to [start it twice a year](update-the-site.md#renew-the-certificates). You need the
+is enough to [start it twice a year](update-the-site.md#renew-the-certificates). The new ones have new
+names, so [write them into the settings of the monitoring](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/charts/observability/README.md#alarms-about-certificates-and-searches). You need the
 commands on this page only for the listener and the address of the machine in front. If the nightly
 refresh is on, you may also need those for [an ended
 certificate](#replace-an-ended-certificate-of-the-index) or [a new CA](#replace-a-ca) of the index.
@@ -56,9 +57,6 @@ and, when known, the date.
 | `certificate_chain_unavailable` | Check the connection to the index and the chain it sends. |
 | `k3s_tls_mounts_missing`, `k3s_tls_release_input_invalid` | Check the namespace, the manifest and the certificate mounts. |
 | `k3s_release_refresh_slot_mismatch` | [Check which slot serves the searches](recovery.md#see-what-is-running). |
-
-If you use monitoring, compare the names yourself with `productHealth.secretNames` after
-a change. Update the monitoring when a Secret changes its name.
 
 For the address of the site, set `site_host` to its host name, and use a computer that can open it:
 
@@ -123,9 +121,8 @@ the folders of the two CAs, and `NEW_FILES` is an empty folder with mode 0700.
     ```
 
 5. [See what expires](#see-what-expires) again. The new Secrets must not be in the list.
-6. Write the new names into `productHealth.secretNames` in the settings file of the monitoring, and
-   [update it](alarms-by-e-mail.md#set-it-up). The e-mails come only for the Secrets that are named
-   there.
+6. [Write the new names into the settings of the monitoring](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/charts/observability/README.md#alarms-about-certificates-and-searches).
+   The e-mails come only for the Secrets that are named there.
 
 If the release fails, the site goes back to the old Secrets by itself. If you see a problem later,
 do step 4 again with the old names.

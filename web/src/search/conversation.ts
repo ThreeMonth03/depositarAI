@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
-import type { ReportInteraction, Session, TraceStatus } from "../api/endpoints";
+import type { ReportInteraction, Session } from "../api/endpoints";
 import { reportInteraction } from "../api/endpoints";
 import { inDistress, overviewSources } from "../api/turn";
 import type { PublicTurnReply as Reply } from "../generated/public-types";
@@ -102,10 +102,10 @@ export function useConversation() {
     return open.current?.session === opened;
   }
 
-  function clear(traceStatus: TraceStatus | null) {
+  function clear() {
     open.current = null;
     activeExport.current = null;
-    recording.clear(traceStatus);
+    recording.clear();
     overviews.forget();
     setConversation((prev) => emptyConversation(prev.epoch + 1));
   }

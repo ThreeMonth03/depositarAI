@@ -6,6 +6,7 @@ import { request } from "../api/http";
 import {
   decodeResetReply,
   decodeTraceReply,
+  recoveryDelay,
   retryWhileBusy,
 } from "../api/turn";
 import limits from "../generated/limits";
@@ -21,45 +22,51 @@ const refusals: Partial<Record<CaptureStatus, LocalizedText>> = {
 type Target = { token: string; expiresAt: number; session?: Session };
 type Opening = Promise<Session & { expiresAt: number }>;
 
-function disconnected(error: unknown) {
-  return (
-    error instanceof TypeError ||
-    (error instanceof DOMException && error.name === "TimeoutError")
-  );
-}
+const RETRY_MAX_SECONDS = 60;
 
-async function deleteSession(current: Target, signal: AbortSignal) {
-  const response = await retryWhileBusy(
-    () =>
-      request<unknown>(
+/** Only the site can say that a search is deleted. Until it does, ask again
+ * at growing intervals, but never after the search has ended.
+ */
+function deleteSession(
+  { token, expiresAt, session }: Target,
+  signal: AbortSignal,
+  unconfirmed: () => void,
+) {
+  const trace = session?.trace;
+  let seconds = 1;
+  return retryWhileBusy(
+    async () => {
+      const response = await request<unknown>(
         "/api/session",
         undefined,
-        current.token,
+        token,
         "DELETE",
         10_000,
         signal,
-      ),
-    () => !signal.aborted && Date.now() < current.expiresAt,
+      );
+      if (!trace?.shared_search_id) return null;
+      const cleared = decodeResetReply(response, trace);
+      if (cleared.enabled) throw new Error("trace_not_stopped");
+      return cleared;
+    },
+    () => !signal.aborted && Date.now() < expiresAt,
     Infinity,
     undefined,
-    current.expiresAt - Date.now(),
-    (error) =>
-      error instanceof ApiError &&
-      error.status === 429 &&
-      error.code === "session_busy"
-        ? Math.max(1, error.retryAfterSeconds ?? 2)
-        : null,
+    expiresAt - Date.now(),
+    (error) => {
+      if (searchEnded(error)) return null;
+      // A question that still runs only delays the deletion.
+      if (!(error instanceof ApiError && error.code === "session_busy"))
+        unconfirmed();
+      seconds = Math.min(seconds * 2, RETRY_MAX_SECONDS);
+      return Math.max(recoveryDelay(error, seconds), seconds);
+    },
     signal,
+    true,
   );
-  signal.throwIfAborted();
-  const trace = current.session?.trace;
-  if (!trace?.shared_search_id) return null;
-  const cleared = decodeResetReply(response, trace);
-  if (cleared.enabled) throw new Error("trace_not_stopped");
-  return cleared;
 }
 
-/** Each retired search has its own deadline and at most one online retry. */
+/** Each search that a new one replaces is deleted in the background. */
 export function useDeletion() {
   const pending = useRef(new Set<AbortController>());
   const [warnings, setWarnings] = useState(0);
@@ -83,21 +90,9 @@ export function useDeletion() {
     const active = pending.current;
     active.add(controller);
     const generation = recording.generation();
-    const owns = () => generation === recording.generation();
     let shared: Session | undefined;
     let warned = false;
     let timer: ReturnType<typeof setTimeout>;
-
-    function finish(last?: TraceStatus | null) {
-      if (signal.aborted) return;
-      controller.abort();
-      if (shared) recording.endDeletion(shared, last ?? undefined);
-      if (warned) setWarnings((count) => count - 1);
-    }
-
-    function expire() {
-      finish();
-    }
 
     signal.addEventListener(
       "abort",
@@ -108,43 +103,24 @@ export function useDeletion() {
       { once: true },
     );
 
-    function warn() {
+    function finish(last?: TraceStatus | null) {
+      if (signal.aborted) return;
+      controller.abort();
+      if (shared) recording.endDeletion(shared, last ?? undefined);
+      if (warned) setWarnings((count) => count - 1);
+    }
+
+    function endAt(expiresAt: number) {
+      timer = setTimeout(() => {
+        finish();
+      }, expiresAt - Date.now());
+    }
+
+    function unconfirmed() {
       if (warned || signal.aborted) return;
       warned = true;
       setWarnings((count) => count + 1);
-    }
-
-    function failed(target: Target, error: unknown, retry: boolean) {
-      if (signal.aborted) return;
-      if (searchEnded(error)) {
-        finish();
-        return;
-      }
-      warn();
       if (shared) recording.blockAfterReset(shared);
-      if (!retry && disconnected(error)) {
-        window.addEventListener(
-          "online",
-          () => {
-            void remove(target, true);
-          },
-          { once: true, signal },
-        );
-      }
-    }
-
-    async function remove(target: Target, retry = false) {
-      if (Date.now() >= target.expiresAt) {
-        finish();
-        return;
-      }
-      try {
-        signal.throwIfAborted();
-        const last = await deleteSession(target, signal);
-        finish(last);
-      } catch (error) {
-        failed(target, error, retry);
-      }
     }
 
     async function openedTarget(
@@ -154,25 +130,34 @@ export function useDeletion() {
         const session = await requested;
         return { token: session.token, expiresAt: session.expiresAt, session };
       } catch (error) {
-        if (!disconnected(error) || signal.aborted) finish();
+        // Without a refusal that the page can read, a search may be open.
+        if (error instanceof ApiError) finish();
         else {
-          timer = setTimeout(expire, limits.searchMinutes * 60_000);
-          warn();
+          unconfirmed();
+          endAt(Date.now() + limits.searchMinutes * 60_000);
         }
         return undefined;
       }
     }
 
+    function keepRecord({ session }: Target) {
+      if (generation !== recording.generation()) return;
+      if (!session?.trace?.shared_search_id) return;
+      shared = session;
+      recording.retainForWithdrawal(session);
+    }
+
     async function retire() {
       const target = opening ? await openedTarget(opening) : saved;
       if (!target || signal.aborted) return;
-      timer = setTimeout(expire, target.expiresAt - Date.now());
-      if (owns() && target.session?.trace?.shared_search_id) {
-        shared = target.session;
-        recording.retainForWithdrawal(shared);
-      }
+      endAt(target.expiresAt);
+      keepRecord(target);
       if (withdrawal) await withdrawal;
-      await remove(target);
+      try {
+        finish(await deleteSession(target, signal, unconfirmed));
+      } catch (error) {
+        if (searchEnded(error)) finish();
+      }
     }
     void retire();
   }
@@ -180,15 +165,27 @@ export function useDeletion() {
   return { start, warning: warnings > 0 };
 }
 
-/** Withdrawing a shared search deletes what the site saved of it. The status
- * on the page can still be about the search before this one.
+/** The version whose count can still open its datasets. Withdrawing a shared
+ * search deletes what the site saved of it. The status on the page can still
+ * be about the search before this one.
  */
-export function keepsLists(
+export function openCountVersion(
   opened: { session: Session } | null,
   isWithdrawing: boolean,
 ) {
   const deletion = opened?.session.trace?.deletion_status ?? "none";
-  return !isWithdrawing && deletion === "none";
+  if (isWithdrawing || deletion !== "none") return undefined;
+  return opened?.session.version;
+}
+
+/** Whether the page still holds the key of the search that this record is of. */
+export function isOwnRecord(
+  closing: Session | undefined,
+  opened: { session: Session } | null,
+  record: TraceStatus | null,
+) {
+  const own = (closing ?? opened?.session)?.trace?.shared_search_id;
+  return !!own && own === record?.shared_search_id;
 }
 
 /** A shared search: the visitor's choice, and what became of it. */
@@ -212,13 +209,25 @@ export function useSharedSearch(isOpen: (session: Session) => boolean) {
     return ++generation.current;
   }
 
-  function clear(last: TraceStatus | null) {
+  function clear() {
     begin();
     setChosen(false);
+    busy.current = undefined;
+    setWithdrawing(false);
+    if (retiring.current) {
+      // Its number and the button stay until the deletion settles or that
+      // search has ended. It doesn't stop the visitor from searching.
+      setError((last) => last && "traceResetUnconfirmed");
+      return;
+    }
+    setStatus(null);
+    setError("");
+  }
+
+  /** Nothing is left to do about the record of an earlier search. */
+  function release() {
     retiring.current = undefined;
     setClosing(undefined);
-    setStatus(last);
-    setError("");
     busy.current = undefined;
     setWithdrawing(false);
   }
@@ -293,7 +302,7 @@ export function useSharedSearch(isOpen: (session: Session) => boolean) {
     const started = begin();
     const owns = () =>
       generation.current === started &&
-      (isOpen(current) || closing === current);
+      (isOpen(current) || retiring.current === current);
     setWithdrawing(true);
     setError("");
     try {
@@ -307,8 +316,7 @@ export function useSharedSearch(isOpen: (session: Session) => boolean) {
       const response = decodeTraceReply(await busy.current);
       if (!owns()) return;
       if (response.enabled) throw new Error("trace_not_stopped");
-      retiring.current = undefined;
-      setClosing(undefined);
+      release();
       current.trace = response;
       setStatus(response);
       setChosen(false);
@@ -333,10 +341,12 @@ export function useSharedSearch(isOpen: (session: Session) => boolean) {
       begin,
       generation: () => generation.current,
       clear,
+      // Somebody else may use the page now.
+      forgetDeletion: release,
       update,
       confirm,
       restore: (saved: TraceStatus | undefined) => {
-        setStatus(saved ?? null);
+        if (!closing) setStatus(saved ?? null);
         setChosen(!!saved?.enabled);
       },
       withdraw,
@@ -354,8 +364,7 @@ export function useSharedSearch(isOpen: (session: Session) => boolean) {
       },
       endDeletion: (current: Session, last?: TraceStatus) => {
         if (retiring.current !== current) return;
-        retiring.current = undefined;
-        setClosing(undefined);
+        release();
         setError("");
         if (last) setStatus(last);
         else if (current.trace)

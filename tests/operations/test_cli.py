@@ -43,45 +43,30 @@ def test_an_old_python_is_named_instead_of_a_traceback(monkeypatch):
     assert '"Set the names"' in str(stopped.value)
 
 
-def test_alarm_counts_only_completed_fallbacks():
-    records_by_page = []
+def test_alarm_counts_the_plain_results_by_cause():
+    turn = {"event": "turn", "source": "api"}
+    rows = [
+        # The site found no place for this one, so there was no result.
+        {"event": "conversation_degraded", "cause": "busy"},
+        turn | {"status": "degraded", "cause": "waited too long"},
+        turn | {"status": "ok", "cause": "unreadable reply"},
+    ]
     for suffix in ("", ".zh-TW"):
         guide = ROOT / f"docs/guide/operations/alarms{suffix}.md"
         script = next(
             block
             for block in guide.read_text().split("```")[1::2]
-            if "conversation_degraded" in block
+            if ".cause" in block
         )
-        records_by_page.append(script.split("jq ", 1)[1])
-    records = [
-        {"request_id": "a", "event": "conversation_degraded", "cause": "busy"},
-        {"request_id": "b", "event": "conversation_degraded", "cause": "busy"},
-        {
-            "request_id": "b",
-            "event": "turn",
-            "source": "api",
-            "status": "degraded",
-            "has_search": True,
-        },
-        {
-            "request_id": "c",
-            "event": "turn",
-            "source": "api",
-            "status": "ok",
-            "has_search": True,
-        },
-    ]
-    for query in records_by_page:
-        for events in (records, records[::-1]):
-            result = subprocess.run(
-                ["bash", "-c", "jq " + query],
-                input="\n".join(map(json.dumps, events)),
-                capture_output=True,
-                text=True,
-                check=True,
-                timeout=10,
-            )
-            assert result.stdout.split() == ["1", "busy"]
+        result = subprocess.run(
+            ["bash", "-c", "jq " + script.split("jq ", 1)[1]],
+            input="plain text\n" + "\n".join(map(json.dumps, rows)),
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=10,
+        )
+        assert result.stdout.split() == ["1", "waited", "too", "long"]
 
 
 def test_slow_search_keeps_the_incomplete_log_status():
@@ -561,6 +546,12 @@ class CLIStartupTests(unittest.TestCase):
         self.assertNotIn(
             "dataset_count", self.read_event(**(turn | {"has_search": False}))
         )
+        failed = ["rerank_unavailable", "Private words", ["nested"]]
+        self.assertEqual(
+            {"warnings": ["rerank_unavailable", "hidden, see the log"]},
+            self.read_event(warnings=failed),
+        )
+        self.assertEqual({}, self.read_event(warnings=[]))
         summary = {"outcome": "none", "sentence_counts": {"number": 2}}
         self.assertEqual(summary, self.read_event(**summary))
 

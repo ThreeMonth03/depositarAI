@@ -156,7 +156,10 @@ class Tool:
 
 @dataclass(frozen=True, kw_only=True)
 class Step:
-    """One use of a tool, as the model read it."""
+    """One use of a tool, as the model read it.
+
+    A step of the search is a MessagePiece in api/conversation/flow.py.
+    """
 
     tool: str
     input: dict[str, Any]

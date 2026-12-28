@@ -396,6 +396,20 @@ class CatalogPresentationTests(unittest.TestCase):
         self.assertEqual("2022", show()["presentation"]["summary"]["text"])
         self.assertEqual("2020", document["resource_context"][0]["columns"][0])
 
+    def test_the_card_keeps_both_limits_of_the_file_years(self):
+        self.document["metadata_modified"] = "2098-01-01"
+        self.metadata["resources"] = [
+            {"name": "1950.csv", "description": ""},
+            {"name": "2099.csv", "description": ""},
+        ]
+        self.assertEqual([1950, 2099], self.presentation()["filename_years"])
+        for year in (1950, 2099):
+            meta = condition_document("2000", "2001", file_years=[year])
+            card = catalog_card(
+                result(1, 1), meta, 1, interval=date_bounds(str(year))[:2]
+            )
+            self.assertEqual([year], card["presentation"]["filename_years"])
+
     def test_short_description_and_filename_year_are_separate(self):
         self.metadata["resources"] = [
             {"name": "2021.csv", "description": "河口逐日鹽度"},
@@ -479,6 +493,12 @@ class CatalogPresentationTests(unittest.TestCase):
             {"resource_id": str(i), "format": "CSV"}
             for i in reversed(range(len(files)))
         ]
+        contexts.extend(
+            [
+                {"resource_id": "0", "format": "JSON"},
+                {"resource_id": "missing", "format": "CSV"},
+            ]
+        )
         presentation_metadata.add_row_descriptions(contexts, files)
         self.assertEqual(
             [
@@ -487,6 +507,8 @@ class CatalogPresentationTests(unittest.TestCase):
                 None,
                 "每一列代表一筆水溫紀錄。",
                 "Each row represents one station.",
+                None,
+                None,
             ],
             [item.get("one_row") for item in contexts],
         )

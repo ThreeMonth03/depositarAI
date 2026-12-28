@@ -32,7 +32,7 @@ export const english = {
           ],
           [
             "Visitor cookie",
-            "Counts your questions. It holds a visitor code, a quota group and an expiry time, all encrypted.",
+            "Counts your questions, and makes sure that nobody else can open your search. It holds a visitor code, a quota group and an expiry time, all encrypted.",
             <>
               <Limit name="passHours" /> at most
             </>,
@@ -108,7 +108,7 @@ export const chinese = {
           ],
           [
             "訪客 Cookie",
-            "計算提問次數，包含加密的訪客代碼、額度群組和到期時間",
+            "計算提問次數並防止他人開啟你的搜尋，包含加密的訪客代碼、額度群組和到期時間",
             <>
               最長 <Limit name="passHours" />
             </>,

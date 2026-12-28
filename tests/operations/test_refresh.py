@@ -7,7 +7,7 @@ from pathlib import Path
 from depositarai.operations import refresh_policy
 from depositarai.operations.metadata_sync import sync
 from tests.metadata_sync.fixtures import keyset_page
-from tests.operations.test_stage_catalog import dataset
+from tests.metadata_sync.test_stage_catalog import dataset
 
 
 class RefreshTests(unittest.TestCase):

@@ -17,6 +17,7 @@ class CountOurs(MessagePiece):
     async def run(self, turn, value):
         if value.search is None:
             return "counted", value
+        # The page shows these at once, and the others after a click.
         relevant = value.search.cards[: value.search.relevant_count]
         count = sum(card.organization_id == OURS for card in relevant)
         note = (

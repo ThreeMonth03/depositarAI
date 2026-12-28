@@ -2622,6 +2622,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 				"invalid_request",
 				"invalid_search_anyway",
 				"invalid_timezone",
+				"invisible_characters",
 				"json_required",
 				"length_required",
 				"method_not_allowed",
@@ -2676,7 +2677,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 					}];
 					return false;
 				}
-				if (!(data0 === "attempt_capacity" || data0 === "attempt_failed" || data0 === "authentication_required" || data0 === "body_limit" || data0 === "busy" || data0 === "capture_unavailable" || data0 === "host_denied" || data0 === "invalid_condition_edit" || data0 === "invalid_condition_id" || data0 === "invalid_request" || data0 === "invalid_search_anyway" || data0 === "invalid_timezone" || data0 === "json_required" || data0 === "length_required" || data0 === "method_not_allowed" || data0 === "not_found" || data0 === "origin_denied" || data0 === "overview_unavailable" || data0 === "public_entry_contract_changed" || data0 === "earlier_search_unavailable" || data0 === "request_timeout" || data0 === "session_busy" || data0 === "session_capacity" || data0 === "session_changed" || data0 === "session_expired" || data0 === "session_required" || data0 === "session_store_unavailable" || data0 === "turn_limit" || data0 === "unavailable" || data0 === "upstream_unavailable")) {
+				if (!(data0 === "attempt_capacity" || data0 === "attempt_failed" || data0 === "authentication_required" || data0 === "body_limit" || data0 === "busy" || data0 === "capture_unavailable" || data0 === "host_denied" || data0 === "invalid_condition_edit" || data0 === "invalid_condition_id" || data0 === "invalid_request" || data0 === "invalid_search_anyway" || data0 === "invalid_timezone" || data0 === "invisible_characters" || data0 === "json_required" || data0 === "length_required" || data0 === "method_not_allowed" || data0 === "not_found" || data0 === "origin_denied" || data0 === "overview_unavailable" || data0 === "public_entry_contract_changed" || data0 === "earlier_search_unavailable" || data0 === "request_timeout" || data0 === "session_busy" || data0 === "session_capacity" || data0 === "session_changed" || data0 === "session_expired" || data0 === "session_required" || data0 === "session_store_unavailable" || data0 === "turn_limit" || data0 === "unavailable" || data0 === "upstream_unavailable")) {
 					validate91.errors = [{
 						instancePath: instancePath + "/code",
 						schemaPath: "#/properties/code/enum",

@@ -54,7 +54,7 @@ const promises = [
   "deletion deletion-on-request",
   "deletion shared-record-can-go",
   "connection address-not-kept",
-  "connection cookies-only-for-access",
+  "connection cookies-for-access",
   "processing no-outside-service",
   "test-records ordinary-record-anyway",
   "test-records one-shared-search",
@@ -63,6 +63,7 @@ const promises = [
   "test-records delete-by-mail",
   "all-data deleted-early",
   "search-events only-masked-kept",
+  "sessions new-search-clears",
   "sessions search-expires",
   "search-links link-leaves-no-record",
   "cookies check-only-in-memory",
@@ -83,7 +84,6 @@ const addressesKept = {
   "records records-without-account": "records records-can-lead-to-address",
   "connection address-not-kept": "connection address-kept",
   "access-logs logs-without-address": "access-logs logs-without-questions",
-  // The monitoring counts them from these logs, whatever its own setting is.
   "country-counts country-totals-only":
     "country-counts country-totals-beside-addresses",
 };
@@ -156,7 +156,7 @@ const sites: Record<string, Site> = {
     },
     instead: { "country-counts country-totals-only": "" },
   },
-  "that counts countries only from its logs": {
+  "that keeps addresses and counts no countries": {
     answer: {
       records: {
         ...records,
@@ -164,7 +164,7 @@ const sites: Record<string, Site> = {
         monitoring: { ...monitoring, countries: false },
       },
     },
-    instead: addressesKept,
+    instead: { ...addressesKept, "country-counts country-totals-only": "" },
   },
   "without monitoring": {
     answer: { records: { ...records, monitoring: null } },
@@ -218,7 +218,7 @@ const sites: Record<string, Site> = {
     instead: {
       ...entryMissing,
       "connection address-not-kept": "",
-      "connection cookies-only-for-access": "",
+      "connection cookies-for-access": "",
     },
   },
   "that has closed its public entry": {
@@ -434,8 +434,6 @@ for (const locale of locales) {
     const words =
       locale === "en"
         ? {
-            "masked-before-saving": "Nothing else is masked",
-            "cookies-only-for-access": "24 hours at most",
             "check-only-in-memory": "never written to disk",
             "counters-without-address":
               "first 24 bits for IPv4, and the first 48 bits for IPv6",
@@ -444,8 +442,6 @@ for (const locale of locales) {
             "last-log-file": "until the container is replaced or removed",
           }
         : {
-            "masked-before-saving": "姓名、地址等其他內容不會遮蔽",
-            "cookies-only-for-access": "最長保留 24 小時",
             "check-only-in-memory": "不會寫入磁碟",
             "counters-without-address": "IPv4 取前 24 位元，IPv6 取前 48 位元",
             "blocks-only-in-memory": "只存放在記憶體",

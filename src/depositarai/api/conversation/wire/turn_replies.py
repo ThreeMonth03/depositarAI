@@ -45,7 +45,7 @@ from depositarai.extension import List, Table, Text
 
 from .agent_settings import AgentTitle, Name
 from .condition_edits import removable_conditions
-from .notice_codes import NoticeDetails, NoticeString
+from .notice_codes import NoticeDetails, NoticeString, notice_details
 from .turn_plan import CatalogTurnPlan, CommittedPlan
 from .types import ConditionChanges, CountSelection, DatasetId, SearchState
 
@@ -107,6 +107,9 @@ WITHOUT_SEARCH: set[Reason] = {
     "agent_answer",
 }
 
+
+# Notices about a filter that the search didn't apply.
+UNAPPLIED_FILTERS = ("conditions_omitted", "place_exclusion_unapplied")
 
 MAX_TURN_RESPONSE_BYTES = 1024 * 1024
 # Before decoding, only the largest possible metadata allowance is known.
@@ -180,7 +183,7 @@ class TurnResponse(StrictModel):
     """
 
     _stage_trace: dict | None = PrivateAttr(default=None)
-    _verdicts: dict[str, str] = PrivateAttr(default_factory=dict)
+    _log_codes: dict[str, str] = PrivateAttr(default_factory=dict)
     _let_through: bool | None = PrivateAttr(default=None)
     # degraded: the planner was absent, so the latest text ran through CPU
     # search alone. New replies commit the literal topic with retrieval_text.
@@ -251,6 +254,16 @@ class TurnResponse(StrictModel):
     # The edits applied to the state, or the question about a shown record.
     # Only the website trace keeps it.
     plan: CommittedPlan | None = None
+
+    @property
+    def warning_codes(self) -> list[str]:
+        """Name for the log what the page can call incomplete."""
+        codes: list[str] = [*self.search.warnings] if self.search else []
+        if self.search_words and self.search_words.translation_unavailable:
+            codes.append("translation_unavailable")
+        details = self.notice_details or notice_details(self) or {}
+        given = {notice.get("code") for notice in details.get("notices", ())}
+        return codes + [code for code in UNAPPLIED_FILTERS if code in given]
 
     @model_validator(mode="after")
     def search_has_its_plan(self):

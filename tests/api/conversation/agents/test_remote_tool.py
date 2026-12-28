@@ -254,6 +254,8 @@ def test_plain_rows_are_a_table(found):
 @pytest.mark.parametrize(
     "found",
     [
+        0,
+        [],
         {"total": 3},
         {"places": ROWS, "total": 120},
         {"result": []},
@@ -306,6 +308,11 @@ def test_the_model_reads_all_texts(parts, read):
 def test_an_image_alone_is_no_result():
     with pytest.raises(ToolError, match="^1 images, sounds or files are left"):
         read_result({"content": [IMAGE]})
+
+
+def test_a_failed_call_keeps_its_error_even_with_rows():
+    with pytest.raises(ToolError):
+        read_result({"isError": True, "structuredContent": ROWS})
 
 
 def test_a_tool_needs_its_service():

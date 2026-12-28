@@ -1,9 +1,15 @@
 #!/usr/bin/env bash
 # Stand in for the programs that k3s-release.sh runs, and log each command.
 command="${0##*/} $*"
+end() { # End with a status, or stop the whole release with a signal.
+  [[ $1 =~ ^[0-9]+$ ]] || kill -s "$1" 0
+  exit "$1"
+}
 case $command in
   *release.helm_errors*) exec "${REAL_PYTHON:?}" "$@" ;;
-  *release.commands\ *) PYTHONPATH=$PWD/src exec "${REAL_PYTHON:?}" "$@" ;;
+  *release.commands\ * | *release.outcome\ *)
+    PYTHONPATH=$PWD/src exec "${REAL_PYTHON:?}" "$@"
+    ;;
   'k3s --version') version=${K3S_VERSION-} ;;
   'helm version --short') version=${HELM_VERSION-} ;;
   'nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits') version=${CARDS-} ;;
@@ -111,7 +117,7 @@ case $command in
     ;;
   'kubectl create '*) cat "${!#}" > "$COMMAND_LOG.pod" ;;
   'kubectl delete '*) [[ ! -e $COMMAND_LOG.pod ]] || exit "${CLEANUP_FAILS:-0}" ;;
-  'kubectl wait '*) exit "${PULL_FAILS:-0}" ;;
+  'kubectl wait '*) end "${PULL_FAILS:-0}" ;;
   *release.run\ shadow*)
     [[ -z ${EXPECTED_ROOT-} || $6 == "$EXPECTED_ROOT" ]] || exit 1
     if [[ -n ${K3S_INCUMBENT_REVISION-} ]]; then
@@ -119,6 +125,7 @@ case $command in
     fi
     printf '%s\n' "${K3S_RELEASE_REVISION-} after ${K3S_INCUMBENT_REVISION-}" \
       "${KUBECONFIG-}"
+    end "${RELEASE_FAILS:-0}"
     ;;
   'id -u')
     echo "${CALLER_UID:-1000}"; exit "${ID_FAILS:-0}"

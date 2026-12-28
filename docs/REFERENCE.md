@@ -16,14 +16,14 @@ uses a model service, keeps the site private and turns on the nightly refresh.
 | `operator` | For visitors, give your name and an email address for questions about their data. Add an HTTPS address in `security` for security reports or use the same email address. |
 | `site` | [The CKAN catalog](guide/operations/another-ckan-site.md) to search. Give its settings here or as JSON. Without them the site searches depositar. |
 | `page` | [The title, logo, language and examples](guide/operations/another-ckan-site.md#the-title-the-logo-and-the-examples) that visitors see. |
-| `storage.folder` | A folder on this machine for data and passwords. For a first install it must be empty or contain only the `models` folder with [your model files](../deploy/models/README.md). |
+| `storage.folder` | A folder on this machine for data and passwords. For a first install it must be empty or contain only the `models` folder with [your model files](../deploy/models/README.md). Keep the folder and the sizes under `storage` afterwards. |
 | `placement` | If you use Kubernetes labels, give their values in `dataNodeLabel` and `gpuNodeLabel`. For named cards, change `gpuRuntimeClass` only if your machine uses a name other than `nvidia`. |
 | `models` | [Where each model runs](guide/operations/models.md). The example uses the answer model for the subject check and skips the reranker and AI summary. |
-| `identity.embeddingManifest` | For your own embedding model, give the SHA-256 of its manifest, the file that lists its parts. Otherwise `install` uses the model we chose. |
-| `agents.folder` | The folder with [your own agents and tools](guide/operations/your-own-agents.md#give-the-files-to-the-site), if you have any. |
+| `identity.embeddingManifest` | Leave it empty, and `install` uses the model we chose. The programs accept only the embedding models that they name, so your own model needs [a change of the code](development/MAINTAINING.md#adopt-or-change-a-model). Then give the SHA-256 of its manifest, the file that lists its parts. |
+| `agents.folder` | The folder with [your own agents, tools and search steps](guide/operations/your-own-agents.md#give-the-files-to-the-site), if you have any. |
 | `publicEntry.enabled` | Keep `false` until you [open the site to visitors](guide/operations/open-to-visitors.md). The chart defaults to `true`. |
 | `entry.origin`, `entry.proxy` | The HTTPS address visitors open and the settings of the [listener](guide/operations/machine-in-front.md#set-up-the-listener), the program that accepts requests from the machine in front. |
-| `entryPolicy` | [Limits on searches and new conversations](guide/reference/limits.md#quotas). Omitted limits use the defaults. Run `install --check` to see them. |
+| `entryPolicy` | For a site with a listener, the [limits on searches and new conversations](guide/reference/limits.md#quotas). Omitted limits use the defaults, which `install --check` then shows. |
 | `images.frontMachineListener` | For a listener, give the full name and digest of the `public-edge` image. The release keeps this version until you change it. |
 | `inputs.catalogDownload` | Set to `cache` with `install` to [offer the catalog as a file](guide/operations/nightly-refresh.md#offer-the-catalog-as-a-file). Leave it empty to hide the download. |
 | `refresh.enabled` | Set to `true` for the [nightly refresh](guide/operations/install.md#the-refresh-at-night) and hourly check for withdrawn datasets. Without it the site keeps the first day's catalog. For visitors, `install` requires this switch or `refresh.withdrawals: manual` if you remove withdrawn datasets by hand. |

@@ -101,6 +101,32 @@ def test_each_dataset_gets_a_text_before_second_files(monkeypatch):
     assert simulate(monkeypatch, bulk=True)[1] == 17
 
 
+def test_every_dataset_gets_a_first_turn_across_file_classes():
+    today = date(2026, 1, 20)
+    new = list(map(file_entry, (1, 2, 3)))
+    retry, old = file_entry(4), file_entry(5)
+    tried = {item["id"]: _empty_long_ago(1, item) for item in (retry, old)}
+    tried[retry["id"]].update(status="failed", tries=1)
+    files = entries(new, [retry], [old])
+    due = file_turns.waiting(files, {}, tried, today)
+    site = SimpleNamespace(bytes_left=2**30, has_time=lambda size: True)
+    for most in (3, 5):
+        ordered = file_turns.night_order(due, today, most, site)
+        assert [item[2][2] for item in ordered[:3]] == [new[-1], retry, old]
+
+
+def test_a_dataset_with_two_classes_gets_one_turn_in_the_first_round():
+    today = date(2026, 1, 20)
+    retry, old, other = map(file_entry, (1, 2, 3))
+    tried = {item["id"]: _empty_long_ago(1, item) for item in (retry, old)}
+    tried[retry["id"]].update(status="failed", tries=1)
+    files = entries([retry, old], [other], [file_entry(4)])
+    due = file_turns.waiting(files, {}, tried, today)
+    site = SimpleNamespace(bytes_left=2**30, has_time=lambda size: True)
+    ordered = file_turns.night_order(due, today, 3, site)
+    assert {item[2][1] for item in ordered[:3]} == set(files)
+
+
 def test_a_changed_file_does_not_take_the_turn_of_a_retry():
     today = date(2026, 1, 20)
     items = [file_entry(number) for number in range(1, 41)]
