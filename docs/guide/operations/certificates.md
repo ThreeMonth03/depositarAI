@@ -56,7 +56,6 @@ and, when known, the date.
 | `certificate_input_invalid` | Check the certificate in the named file or CA bundle. |
 | `certificate_chain_unavailable` | Check the connection to the index and the chain it sends. |
 | `k3s_tls_mounts_missing`, `k3s_tls_release_input_invalid` | Check the namespace, the manifest and the certificate mounts. |
-| `k3s_release_refresh_slot_mismatch` | [Check which slot serves the searches](recovery.md#see-what-is-running). |
 
 For the address of the site, set `site_host` to its host name, and use a computer that can open it:
 

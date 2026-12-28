@@ -31,18 +31,23 @@ git tag --points-at "$commit" --list 'v*'
 ## Keep what runs now
 
 Do this before each new version, and before you change a setting. It copies your settings and notes
-the commit, so that you can [go back](#go-back-to-the-version-before). **Stop if** `git rev-parse
-HEAD` isn't the commit that the site runs:
+the commit that the site runs, so that you can [go back](#go-back-to-the-version-before):
 
 ```sh
-backup=$(mktemp -d "$HOME/my-site-before.XXXXXXXX") &&
+cd ~/depositarAI &&
+  commit=$(python3 scripts/depositarai.py site --json | jq -er .commit) &&
+  test "$commit" = "$(git rev-parse HEAD)" &&
+  backup=$(mktemp -d "$HOME/my-site-before.XXXXXXXX") &&
   cp -a ~/my-site "$backup/site" &&
-  git -C ~/depositarAI rev-parse HEAD > "$backup/commit" &&
-  printf '%s\n' "$backup"
+  echo "$commit" > "$backup/commit" &&
+  echo "$backup"
 ```
 
-The last line prints the new folder. If your settings are still in `~/my-site.yaml`, first make the
-folder `~/my-site`, and move the file there as `site.yaml`, together with the files that it names.
+The last line prints the new folder. **If it prints none,** your checkout isn't the version that the
+site runs. Type `git switch --detach "$commit"`, and start again.
+
+If your settings are still in `~/my-site.yaml`, first make the folder `~/my-site`, and move the file
+there as `site.yaml`, together with the files that it names.
 
 ## Get a new version
 
@@ -62,7 +67,8 @@ python3 scripts/depositarai.py install ~/my-site/site.yaml
 ```
 
 **The site can stop answering for some minutes,** because a new version may restart every program,
-and the language models take the longest to load.
+and the language models take the longest to load. If `install` stops, start it again, or the next
+night has no refresh.
 
 If visitors use your site, then [write down the settings](visitor-data.md#what-was-in-force). If a
 [machine in front](machine-in-front.md) leads to it, `install` doesn't change that machine. [Make its
@@ -100,8 +106,9 @@ each copy, the newest first:
 ls -t ~/my-site-before.*/commit | xargs grep -H .
 ```
 
-`backup` is the newest folder whose commit isn't the one that [`site`](../operations.md) prints. If
-there is none, [take the settings from Helm](#no-copy-of-the-settings) before you go on:
+`git -C ~/depositarAI rev-parse HEAD` prints the commit of the new version. `backup` is the newest
+folder with another one. If there is none, [take the settings from
+Helm](#no-copy-of-the-settings) before you go on:
 
 ```sh
 backup=    # the folder, without /commit
@@ -135,9 +142,9 @@ backup=    # the folder, without /commit
     - The program and catalog are wrong before the first refresh. The release still uses
       the old catalog. Skip `--use-previous`. If the catalog itself needs rebuilding, use
       the old version and its settings in step 5.
-    - A refresh has switched to a newer recipe. If you need the old recipe, [restore the
-      previous catalog](recovery.md#restore-the-previous-catalog) now. Continue only after
-      `restored` or `already_restored`. If that copy is gone, rebuild in step 5.
+    - A refresh has switched since, and the new catalog is wrong or the old version can't read
+      it. [Restore the previous catalog](recovery.md#restore-the-previous-catalog) now. Continue
+      only after `restored` or `already_restored`. If that copy is gone, rebuild in step 5.
 
 4. Copy the settings from before, and set `refresh: {enabled: false}` in the copy so that the
    timers stay off.
@@ -164,6 +171,9 @@ backup=    # the folder, without /commit
 
 **It worked if** the last lines say `Site: reachable (web and web-nginx ready)`, and a search gives
 results.
+If you changed the [machine in
+front](machine-in-front.md#change-the-settings-of-the-machine-in-front) for the new version, put its
+`nginx.conf.before` back and load it.
 If you showed a maintenance page, [take it off](release.md#take-the-page-off). Otherwise,
 open the way in again. Give back the lease with `exec 8<&-`.
 Leave both timers off until you have a corrected version. Nothing takes datasets out of the search then that are no

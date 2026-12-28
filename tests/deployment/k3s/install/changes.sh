@@ -11,10 +11,11 @@ go_back() { # The version before runs on the same data, and then the new one aga
   local before
   names
   before=$(git -C "$HOME/depositarAI" rev-parse main)
-  # What the page asks for before each new version, as it was then
+  # That version never ran here, so make the copy that somebody would have of it.
   settings "$before"
-  git -C "$HOME/depositarAI" switch --quiet --detach "$before"
-  follow 'Keep what runs now' update-the-site.md
+  backup=$(mktemp -d "$HOME/my-site-before.XXXXXXXX")
+  cp -a "$HOME/my-site" "$backup/site"
+  echo "$before" > "$backup/commit"
   settings origin/main
   follow 'Go back to the version before' update-the-site.md | grep "/commit:$before$"
   # The test knows the folder, and this site has no timers to stop.
@@ -23,6 +24,8 @@ go_back() { # The version before runs on the same data, and then the new one aga
   follow 'Go back to the version before' update-the-site.md 6
   runs "$before"
   search 路燈 before
+  follow 'Keep what runs now' update-the-site.md
+  [[ $(< "$backup/commit") == "$before" ]]
   follow 'Get a new version' update-the-site.md
   runs origin/main
   search

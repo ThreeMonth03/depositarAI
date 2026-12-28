@@ -49,7 +49,7 @@ def machine(tmp_path):
     kubectl = Path(__file__).parents[1] / "fixtures/monitoring_kubectl.sh"
     shutil.copy(kubectl, tmp_path / "kubectl")
     # sudo doesn't look where k3s is, so it needs the path.
-    sudo = '[[ $1 == /*/k3s ]] && echo "k3s ${*:2}"'
+    sudo = '[[ $1 == /*/k3s && ! -v NO_IMAGE ]] && echo "k3s ${*:2}"'
     programs = {"sudo": sudo, "k3s": "", "helm": HELM}
     for name, body in programs.items():
         (tmp_path / name).write_text(f"#!/bin/bash\n{body}\n")
@@ -115,6 +115,23 @@ def test_an_update_keeps_the_installed_settings(machine, manifest, tmp_path):
     *pulls, upgrade = machine(commands("Update it")).splitlines()
     assert pulls == first
     assert "--reset-then-reuse-values" in upgrade
+
+
+@pytest.mark.parametrize(
+    ("page", "heading"),
+    [
+        ("monitoring.md", "Update it"),
+        (
+            "../../../deploy/charts/observability/README.md",
+            "Change a setting",
+        ),
+    ],
+)
+def test_no_update_starts_without_its_images(machine, page, heading):
+    # The shell of an operator goes on after a failure.
+    block = ("set +eo pipefail", commands_under(page, heading))
+    assert "helm upgrade" in machine(*block)
+    assert "helm upgrade" not in machine(*block, check=False, NO_IMAGE="yes")
 
 
 def test_the_way_is_closed_without_other_programs(machine):
