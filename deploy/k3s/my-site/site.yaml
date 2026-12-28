@@ -93,9 +93,9 @@ publicEntry: {enabled: false}
 # every hour. Without this line the site keeps the first day's catalog.
 refresh: {enabled: true}
 
-# No monitoring collects the logs. Without this line the privacy page
-# says that monitoring keeps logs.
-monitoringKeepsLogs: false  # Changes only the privacy page.
+# The privacy page says that no monitoring keeps logs. Set this to true
+# before you collect them. It changes only the page.
+monitoringKeepsLogs: false
 
 # Kubernetes reserves this CPU and memory for each part. These amounts
 # fit the example without cards on a machine with 16 GB. Here 250m means

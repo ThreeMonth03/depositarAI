@@ -260,12 +260,12 @@ monitoring:
   namespace: ""  # The Kubernetes namespace of the monitoring.
   release: ""  # Its Helm release name.
 
-# Set to false if no monitoring collects logs. The privacy page then says
-# so, even while one collects them. So set it to true before monitoring
-# gets the first log of a visitor. To stop collection, change collectLogs
-# in the monitoring chart. To keep questions for fewer days, change
-# questionLogs.retentionDays there.
-monitoringKeepsLogs: true  # Changes only the privacy page.
+# What the privacy page says about the logs. This changes only the page.
+# With false it says that no monitoring keeps logs, even while one does.
+# So set it to true before the monitoring gets the first log of a visitor.
+# In the monitoring chart, collectLogs stops the collection itself, and
+# questionLogs.retentionDays says for how long questions stay.
+monitoringKeepsLogs: true
 
 # Set to true once you have tested daily deletion of old logs.
 # A public entry or full questions in logs require this confirmation.

@@ -30,7 +30,7 @@ uses a model service, keeps the site private and turns on the nightly refresh.
 | `refresh.files` | [How much a night may read](guide/operations/nightly-refresh.md#how-much-a-night-may-read). Set `per_night` to 0 to skip files. |
 | `refresh.user` | Only for a separate account, give the Kubernetes user that needs rights to refresh the catalog. |
 | `monitoring` | The `namespace` and the Helm `release` of [the monitoring](guide/operations/monitoring.md). It may then read the numbers of the search API, which its alarms about withdrawn datasets and models need. |
-| `monitoringKeepsLogs` | Set to `false` if no monitoring collects logs. This changes only what the privacy page says. |
+| `monitoringKeepsLogs` | What the privacy page says about logs in the monitoring, `false` if it collects none. This changes only the page. [`collectLogs`](../deploy/charts/observability/values.yaml) of the monitoring stops the collection itself. |
 | `logCleanupConfirmed` | Set to `true` once you have tested [daily deletion of old logs](guide/operations/visitor-data.md#set-up-the-deletion). A public entry or full questions in logs require it. |
 | `rawQuestionEvents` | Set to `true` only if you need to keep the original question beside the masked one. |
 | `countryCollector` | To count visits by country, name the namespace and Helm release of the monitoring with the country collector. |
@@ -61,10 +61,10 @@ binding, because these belong to no namespace. Here is what each generated value
 | `agents.services`, `inputs.agents`, `inputs.serviceKeys` | The services from `extensions.yaml`, the Secret with the agent files and the names of the copies of service keys. |
 | `entry.proxy.settings`, `countryCollector.entrySettings` | The settings of the listener and the entry settings for the country collector. |
 | `images` | The release supplies the images of the site except for `frontMachineListener`. |
-| `inputs.modelCache`, `catalogBundle`, `catalogDictionary` | Names of the storage claims for models, the catalog and the dictionary. |
+| `inputs.modelCache`, `inputs.catalogBundle`, `inputs.catalogDictionary` | Names of the storage claims for models, the catalog and the dictionary. |
 | `inputs.*Credentials`, `inputs.*TLS` | Names of Secrets. [workloads.yaml](../deploy/k3s/chart/workloads.yaml) lists the files in them. |
-| `inputs.catalogSettings`, `queryBinding`, `withdrawals`, `notice`, `entryMode` | Names of ConfigMaps, the settings that Kubernetes supplies as files. `queryBinding` tells the API which index to search. `withdrawals` lists [withdrawn datasets](guide/operations/withdraw-a-dataset.md#prepare-the-list). |
-| `inputs.entrySettings`, `gatewaySettings`, `sessionsSettings` | Names of the settings for the entry, website and conversations. Always omit these with `install`. A release by hand without a listener can use your own ConfigMaps. |
+| `inputs.catalogSettings`, `inputs.queryBinding`, `inputs.withdrawals`, `inputs.notice`, `inputs.entryMode` | Names of ConfigMaps, the settings that Kubernetes supplies as files. `inputs.queryBinding` tells the API which index to search. `inputs.withdrawals` lists [withdrawn datasets](guide/operations/withdraw-a-dataset.md#prepare-the-list). |
+| `inputs.entrySettings`, `inputs.gatewaySettings`, `inputs.sessionsSettings` | Names of the settings for the entry, website and conversations. Always omit these with `install`. A release by hand without a listener can use your own ConfigMaps. |
 | `refresh.slot`, `refresh.firstSlot` | The names of the copy that answers searches and the first copy of the catalog. |
 | `onlyIndex`, `prepared`, `nameOverride` | Whether to start only the index and embedding model, whether the files are ready and which name to keep for an existing site. |
 | `sourceRevision`, `inputChecksums` | The commit of the release and file hashes that restart programs when their files change. |
