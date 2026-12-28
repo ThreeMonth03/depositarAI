@@ -78,6 +78,7 @@ under `warnings`, `stage` and `cause`.
 | `retrieval_degraded` | With `vector` as the `stage`, the search by meaning failed, so only the words counted. The embedding model or the index gave no usable answer in time, or had no place left. With `rerank`, the reranker failed, so the two searches chose the order. |
 | `conversation_file_quotes_failed` | A step in the files of a dataset failed. If `stage` is `rerank` or `translate`, the words of the question chose the passages. Otherwise the answer came without quotes. |
 | `conversation_agent_failed`, `conversation_tool_failed` | [Your own agent](../operations/your-own-agents.md) or its tool failed. |
+| `conversation_agent_batch_interrupted` | The time of the question ran out while an agent used its tools. `completed` names those that had finished. |
 | `overview_failed` | There was no AI summary. |
 | `model_reply_failed` | A model's reply was empty (`empty_stop`), the site rejected it at the token limit (`length_stop`) or it had the wrong form (`invalid_output`). The site may have asked again. |
 

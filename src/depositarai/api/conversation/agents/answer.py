@@ -6,6 +6,7 @@ import logging
 import time
 from collections import Counter
 from collections.abc import Mapping, Sequence
+from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import replace
 from typing import Any, Literal
@@ -19,7 +20,15 @@ from depositarai.api.shared.backend_contract import (
     BackendFailure,
     before_deadline,
 )
-from depositarai.extension import MAX_REPLY_CHARS, Agent, Step, Text, Turn
+from depositarai.extension import (
+    MAX_REPLY_CHARS,
+    Agent,
+    List,
+    Step,
+    Table,
+    Text,
+    Turn,
+)
 from depositarai.http_server.request_audit import log_diagnostic
 from depositarai.serialization import compact_json
 
@@ -177,6 +186,28 @@ async def _run_agent(
     )
 
 
+@contextmanager
+def _log_if_cancelled(
+    turn: TurnContext[TurnRequest], results: Sequence[tuple[Step, object]]
+):
+    """Name the tools that finished. A cancelled batch gives no results."""
+    try:
+        yield
+    except asyncio.CancelledError:
+        completed = [
+            {"tool": step.tool, "outcome": step.failure or "ok"}
+            for step, _ in results
+            if step.failure not in {"withdrawn", "busy"}
+        ]
+        log_diagnostic(
+            LOGGER,
+            "conversation_agent_batch_interrupted",
+            turn.request_id,
+            completed=completed,
+        )
+        raise
+
+
 async def _run_batch(
     turn: TurnContext[TurnRequest],
     extensions: Extensions,
@@ -187,35 +218,36 @@ async def _run_batch(
     seen: set[bytes],
 ):
     """Share the available space again after each tool returns."""
-    results = []
-    for index, (key, use) in enumerate(batch.items()):
-        name = use["tool"]
-        unavailable = f"{name} is unavailable for this turn."
-        if failures[name] >= MAX_FAILURES:
-            skipped = Step(
-                tool=name,
-                input=use["input"],
-                failure="withdrawn",
-                error=unavailable,
-            )
-            results.append((skipped, None))
-            continue
-        size = (space - reserved) // (len(batch) - index)
-        step, shown = await use_tool(
-            turn, extensions, use["tool"], use["input"], size
-        )
-        if step.failure != "busy":
-            seen.add(key)
-        if not step.error:
-            space -= len(json.dumps(step.result, ensure_ascii=False))
-        elif step.failure != "no_result":
-            failures[name] += 1
-            if failures[name] == MAX_FAILURES:
-                step = replace(
-                    step,
-                    error=f"{step.error}\n{unavailable}",
+    results: list[tuple[Step, Text | Table | List | None]] = []
+    with _log_if_cancelled(turn, results):
+        for index, (key, use) in enumerate(batch.items()):
+            name = use["tool"]
+            unavailable = f"{name} is unavailable for this turn."
+            if failures[name] >= MAX_FAILURES:
+                skipped = Step(
+                    tool=name,
+                    input=use["input"],
+                    failure="withdrawn",
+                    error=unavailable,
                 )
-        results.append((step, shown))
+                results.append((skipped, None))
+                continue
+            size = (space - reserved) // (len(batch) - index)
+            step, shown = await use_tool(
+                turn, extensions, use["tool"], use["input"], size
+            )
+            if step.failure != "busy":
+                seen.add(key)
+            if not step.error:
+                space -= len(json.dumps(step.result, ensure_ascii=False))
+            elif step.failure != "no_result":
+                failures[name] += 1
+                if failures[name] == MAX_FAILURES:
+                    step = replace(
+                        step,
+                        error=f"{step.error}\n{unavailable}",
+                    )
+            results.append((step, shown))
     return results, space
 
 

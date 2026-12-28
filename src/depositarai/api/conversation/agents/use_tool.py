@@ -104,6 +104,8 @@ async def use_tool(
             kind=type(raised).__name__,
         )
         extensions.explain(f"the tool {name} failed", raised)
+    if failure:
+        _end_cancelled_call()
     spent = (time.monotonic() - started) * 1000
     before = turn.timing.get("conversation_tools", 0)
     turn.timing["conversation_tools"] = round(before + spent, 3)
@@ -111,6 +113,12 @@ async def use_tool(
         tool=name, input=given, result=result, error=error, failure=failure
     )
     return step, shown
+
+
+def _end_cancelled_call():
+    """End the turn also if the cleanup of a cancelled call has failed."""
+    if (task := asyncio.current_task()) and task.cancelling():
+        raise asyncio.CancelledError from None
 
 
 def _run_tool(code: Tool, given: dict[str, Any], size: int, end: float):
