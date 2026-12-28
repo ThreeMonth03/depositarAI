@@ -56,7 +56,7 @@ def _kind(path: str, body: bytes):
     """Name a request by the start of its instructions, never its question."""
     try:
         first = json.loads(body)["messages"][0]
-        if first["role"] == "system":
+        if first["role"] == "system" and isinstance(first["content"], str):
             return f"{path} {' '.join(first['content'].split())[:90]}"
     except (ValueError, LookupError, TypeError):
         pass  # The embedding and the reranker have no instructions.
@@ -86,12 +86,20 @@ class ModelReplay:
         with self.lock:
             first = key not in self.calls
             if first:
-                self.calls[key] = Future()
+                kind = _kind(*key[1:])
                 self.counts["new"] += 1
-                self.new_by_kind[_kind(*key[1:])] += 1
+                self.new_by_kind[kind] += 1
+                self.calls[key] = Future()
             call = self.calls[key]
         if first:
-            call.set_result(self._send(key, headers))
+            try:
+                reply = self._send(key, headers)
+            except BaseException as error:
+                with self.lock:
+                    del self.calls[key]
+                call.set_exception(error)
+                raise
+            call.set_result(reply)
         # The same request at the same time waits here for the one reply.
         reply = call.result()
         with self.lock:

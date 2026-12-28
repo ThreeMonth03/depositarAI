@@ -4,7 +4,7 @@ import json
 from concurrent.futures import ThreadPoolExecutor
 from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, HTTPServer
-from threading import Event, Thread
+from threading import Thread
 
 import pytest
 
@@ -121,16 +121,41 @@ def test_a_failed_reply_is_asked_again_and_never_recorded(run, model, broken):
     assert run("replay", bodies=[ASK])[2] == replies[1:]
 
 
-def test_the_same_request_at_the_same_time_asks_the_model_once():
-    again = Event()
+def test_non_text_instructions_do_not_leave_a_pending_request():
+    replay = model_replay.ModelReplay()
+    body = b'{"messages":[{"role":"system","content":[]}]}'
+    key = "POST", "/api/chat", body
+    assert replay.ask(key).status == 409
+    assert replay.report()["new_by_kind"] == {"/api/chat": 1}
+    assert not replay.calls
+    assert model_replay.decode(model_replay.encode(replay)) == {}
 
+
+def test_an_unexpected_send_failure_wakes_waiters_and_allows_retry():
     class Model:
         def send(self, request, **_):
-            if pool_calls:
-                again.set()
-            else:
-                pool_calls.append(pool.submit(replay.ask, key))
-                assert not again.wait(0.2)
+            if not pending:
+                pending.append(replay.calls[key])
+                raise RuntimeError("interrupted")
+            return HTTPResponse(200, (), b"reply", request.url)
+
+    key = "POST", "/rerank", b"{}"
+    pending = []
+    replay = model_replay.ModelReplay("http://model.test", Model())
+    with pytest.raises(RuntimeError, match="interrupted"):
+        replay.ask(key)
+    assert pending[0].done()
+    with pytest.raises(RuntimeError, match="interrupted"):
+        pending[0].result()
+    assert not replay.calls
+    assert replay.ask(key).body == b"reply"
+
+
+def test_the_same_request_at_the_same_time_asks_the_model_once():
+    class Model:
+        def send(self, request, **_):
+            assert not pool_calls
+            pool_calls.append(pool.submit(replay.ask, key))
             return HTTPResponse(200, (), b"reply", request.url)
 
     key = "POST", "/rerank", b"{}"
