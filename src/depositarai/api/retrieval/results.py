@@ -30,6 +30,7 @@ from .metadata import (
     card_coverage,
     card_presentation,
     card_time,
+    link_labels,
     period_links,
     validate_card_licence,
     validate_card_presentation,
@@ -70,9 +71,6 @@ _MAX_SNIPPET_SOURCE_CHARS = 4 * MAX_SNIPPET_CHARS
 _MARKDOWN_HEADING = re.compile(
     r"(?m)^\s{0,3}#{1,6}[ \t]*(?=(?:\*{1,3}|_{1,3})?\w)"
     r"|(?<=\s)#{2,6}(?=\s)"
-)
-_MARKDOWN_LINK = re.compile(
-    r"(?<!\\)!?\[([^\[\]\n]*)\]\((?:[^()\n]|\([^()\n]*\))+\)"
 )
 _MARKDOWN_EMPHASIS = re.compile(
     r"(?<!\w)(\*{1,3}|_{1,3}|~~|`)(?=\S)(.{0,255}?\S)\1(?!\w)"
@@ -289,7 +287,7 @@ def _validated_rows(
 
 def card_snippet(notes: str, title: str = "") -> dict[str, str | bool]:
     text = _MARKDOWN_HEADING.sub("", notes[:_MAX_SNIPPET_SOURCE_CHARS])
-    text = _MARKDOWN_LINK.sub(r"\1", text)
+    text = link_labels(text)
     text = _MARKDOWN_EMPHASIS.sub(r"\2", text).strip()
     text = re.sub(r" {2,}", " ", text)
     if (

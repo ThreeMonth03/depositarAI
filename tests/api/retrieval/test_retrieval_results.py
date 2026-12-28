@@ -81,6 +81,22 @@ class RetrievalResultTests(unittest.TestCase):
             results.card_snippet(notes),
         )
 
+    def test_only_complete_web_links_lose_their_destinations(self):
+        for text in (
+            "[試辦](未核定)",
+            "[x](#section)",
+            "[x](https://)",
+            "[x](https://example.test/a",
+            "[x](https://example.test/a b)",
+            r"\[x](https://example.test/)",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual({"snippet": text}, results.card_snippet(text))
+        self.assertEqual(
+            {"snippet": "A map B"},
+            results.card_snippet("A[map](HTTP://example.test)B"),
+        )
+
     def test_emphasis_marks_go_only_around_words_that_they_touch(self):
         long = "水" * 256
         for notes, expected in (

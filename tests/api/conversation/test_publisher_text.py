@@ -18,6 +18,39 @@ def published(title, notes, **fields):
 
 
 class PublisherTextTests(unittest.TestCase):
+    def test_contacts_in_and_around_links_stay_out_of_the_description(self):
+        url = "https://example.test/map"
+        for contact in (
+            "sample@example.test",
+            "0912-345-678",
+            "+886223456789",
+        ):
+            for notes in (
+                f"[Map {contact}]({url})",
+                f"[Map]({url}?contact={contact})",
+                f"[Map]({url}){contact}",
+            ):
+                with self.subTest(notes=notes):
+                    record = published("River levels", notes)
+                    self.assertEqual("Map", record["description"])
+
+    def test_link_reading_is_confined_to_descriptions(self):
+        link = "[Map](https://example.test/map)"
+        record = published(
+            link,
+            link,
+            tags=(link,),
+            resource_context=[
+                {"name": link, "format": "PDF", "columns": [], "excerpt": link}
+            ],
+        )
+        self.assertEqual("Map", record["description"])
+        self.assertEqual("[Map]( )", record["title"])
+        self.assertEqual(["[Map]( )"], record["tags"])
+        file = record["resources"][0]
+        self.assertEqual("[Map]( )", file["name"])
+        self.assertEqual("[Map]( )", file["excerpt"])
+
     def test_contacts_are_removed_from_publisher_evidence(self):
         for locale, title, contacts in (
             (

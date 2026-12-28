@@ -5,6 +5,8 @@ import unicodedata
 from bisect import bisect_left, bisect_right
 from itertools import accumulate
 
+from depositarai.api.retrieval.metadata import link_labels
+
 # Fold full-width forms for matching while preserving retained characters.
 _WIDE_ASCII = {code: code - 0xFEE0 for code in range(0xFF01, 0xFF5F)}
 _HOST_LABEL = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
@@ -205,6 +207,11 @@ def clean_publisher_text(text: str, limit: int | None = None):
     """Remove contacts and labelled notices from publisher evidence."""
     retained = " ".join(_without_notices(text[:_MAX_SOURCE_CHARS]))
     return without_contacts(" ".join(retained.split())[:limit])
+
+
+def clean_description(text: str, limit: int | None = None):
+    """Read link labels before contact removal and truncation."""
+    return clean_publisher_text(link_labels(text[:_MAX_SOURCE_CHARS]), limit)
 
 
 def clean_publisher_label(text: str, limit: int | None = _MAX_LABEL_CHARS):

@@ -69,6 +69,40 @@ SUMMARY_LABELS = {
     "archived_extract": ("摘自檔案內容", "From archived file contents"),
 }
 NO_LICENCE = Text("沒有標示授權", "No licence listed")
+_WEB_LINK = re.compile(
+    r"(?<!\\)(!?)\[([^\[\]\\\n]{0,512})\]\(https?://"
+    r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*"
+    r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?::[0-9]{1,5})?"
+    r'(?:[/?#](?:[^\s()"<>]|\([^\s()"<>]{1,256}\)){0,2048})?'
+    r'(?: "[^"\n]{0,256}")?\)',
+    re.IGNORECASE | re.ASCII,
+)
+_STRONG = re.compile(r"(\*\*|__)([^*_]{1,256})\1")
+
+
+def _link_label(match: re.Match[str]) -> str:
+    label = match[2].strip()
+    if not label:
+        return "" if match[1] else match[0]
+    if strong := _STRONG.fullmatch(label):
+        label = strong[2]
+    # Keep neighbouring Latin words and contact details apart.
+    before = match.string[max(0, match.start() - 1) : match.start()]
+    after = match.string[match.end() : match.end() + 1]
+    if before.isascii() and before.isalnum() and label[0].isascii():
+        label = " " + label
+    if label[-1].isascii() and (
+        after == "+" or after.isascii() and after.isalnum()
+    ):
+        label += " "
+    return label
+
+
+def link_labels(text: str) -> str:
+    """Keep the labels of complete web links in a reading copy of prose."""
+    return _WEB_LINK.sub(_link_label, text)
+
+
 # Scan each scheme or email run from its start. A scheme can begin after
 # leading digits or punctuation. Preserve that prefix and let an email
 # starting there take precedence over the later scheme.
@@ -279,6 +313,8 @@ def _display_text(value: object, maximum: int):
 def _independent_text(
     value: object, maximum: int, *labels: str, minimum: int = 1
 ):
+    if isinstance(value, str) and len(value) <= maximum:
+        value = link_labels(value)
     text = _display_text(value, maximum)
     key = catalog_comparison_key(text)
     if (

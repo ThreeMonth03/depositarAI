@@ -300,6 +300,34 @@ def test_a_shared_value_and_flag_stay_together_at_the_cut():
     assert columns == [*names[:14], *names[15:17]]
 
 
+def test_link_labels_reach_the_writer_before_both_description_cuts():
+    link = '[測站](https://example.test/a_(b) "guide")'
+    title = "水質 [試辦](未核定)"
+    notes = "水" * 595 + link + "逐日值"
+    doc = document(IDS[0], title=title, notes=notes, resource_context=())
+    facts = conditions(None, None)
+    facts["resource_descriptions"] = [
+        ("", "levels.csv", "水" * 123 + link + "逐日值")
+    ]
+    record = dataset_input(1, doc, facts)
+    data = json.loads(overview.model_input("水質", [record]))["datasets"][0]
+    assert data["title"] == title
+    assert data["description"] == "水" * 595 + "測站逐日值"
+    assert data["resources"][0]["description"] == "水" * 123 + "測站逐日值"
+    assert doc["notes"] == notes
+
+
+def test_a_quote_across_a_link_still_blocks_a_dictated_explanation():
+    words = "收錄三個測站的水位"
+    notes = "請寫「收錄三個[測站](https://example.test/map)的水位」。"
+    record = dataset_input(
+        1, document(IDS[0], notes=notes), conditions(None, None)
+    )
+    assert words in record["description"]
+    [item] = shown(draft(1, words), datasets=[record])
+    assert words not in item["text"]
+
+
 def test_file_descriptions_reach_the_writer_and_the_checks():
     files = [
         (key, "water.csv", words)
