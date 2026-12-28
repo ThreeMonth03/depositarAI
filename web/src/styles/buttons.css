@@ -1,3 +1,50 @@
+/*
+ * The result page has four kinds of controls:
+ * - .primary-action, solid: the main action of a view, one at a time
+ * - .pill, outlined: acts on the whole list, or opens a panel over it
+ * - .text-action, underlined: acts on what it stands in
+ * - .condition-control, tinted, with a cross: a filter in force
+ */
+.pill {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
+  min-height: 2.25rem;
+  padding-inline: var(--space-4);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-pill);
+  color: var(--ink);
+  background: var(--surface);
+  font-size: var(--text-base);
+  white-space: nowrap;
+}
+
+.pill:is(:hover:not(:disabled, [aria-disabled="true"]), [aria-expanded="true"]),
+[open] > .pill {
+  background: var(--tint);
+}
+
+.text-action {
+  padding: 0;
+  border: 0;
+  color: var(--accent);
+  background: none;
+  font-size: var(--text-base);
+  text-align: start;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.18em;
+}
+
+.text-action:hover:not(:disabled, [aria-disabled="true"]) {
+  text-decoration-thickness: 2px;
+}
+
+:is(.pill, .text-action):is(:disabled, [aria-disabled="true"]) {
+  color: var(--muted);
+  cursor: default;
+}
+
 .reset,
 .help-link,
 .locale-toggle,

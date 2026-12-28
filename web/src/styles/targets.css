@@ -12,6 +12,8 @@
     padding-inline: var(--space-1);
   }
 
+  .pill,
+  .text-action,
   .card-title a,
   .condition-action,
   .condition-tools .condition-chip,
