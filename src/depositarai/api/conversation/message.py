@@ -13,6 +13,7 @@ from depositarai.api.shared.backend import (
     observe_stage,
 )
 from depositarai.api.shared.model_service import checked_by_answer_model
+from depositarai.api.shared.model_slots import ModelSlots
 from depositarai.api.shared.stages import Action, record_planning, stage_status
 from depositarai.http_server.request_audit import log_diagnostic
 
@@ -134,9 +135,14 @@ class ReadMessage(MessagePiece[TurnRequest, TurnRequest]):
         return mention
 
 
-def has_separate_subject(backend: LocalBackend):
+def has_separate_subject(backend: LocalBackend | None = None):
     """Overflow may use only a subject model independent of the answer."""
-    slots = getattr(backend, "model_slots", None)
+    # The diagram has no running backend. Group the site's servers as at start.
+    slots = (
+        ModelSlots()
+        if backend is None
+        else getattr(backend, "model_slots", None)
+    )
     return not checked_by_answer_model() and (
         not slots or slots.separate_scope()
     )

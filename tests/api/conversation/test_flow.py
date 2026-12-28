@@ -20,6 +20,7 @@ import yaml
 
 from depositarai.api.conversation import catalog_answers
 from depositarai.api.conversation.agents import load
+from depositarai.api.conversation.agents.classes import operator_diagnostics
 from depositarai.api.conversation.agents.load import (
     DEFAULT,
     VARIABLE,
@@ -142,16 +143,22 @@ def test_a_list_for_messages_begins_with_its_entries(first):
 
 
 @pytest.mark.parametrize("name", ["message", "literal"])
-@pytest.mark.parametrize("key", ["id", "next", "extra"])
+@pytest.mark.parametrize("key", ["id", "next", "private_key"])
 def test_only_entry_belongs_in_the_first_row(tmp_path, name, key):
     plan = yaml.safe_load(DEFAULT.read_bytes())[name]
     plan[0][key] = "EXAMPLE_PRIVATE_TEXT"
     (tmp_path / "flow.yaml").write_text(yaml.safe_dump({name: plan}))
     with pytest.raises(
-        SettingsError, match=f"flow.yaml: {name}: row 1: {key}: use only entry"
+        SettingsError, match="row 1: .*use only entry"
     ) as caught:
         load.load(load.read_settings(None), tmp_path)
+    assert "private_key" not in str(caught.value)
     assert "EXAMPLE_PRIVATE_TEXT" not in str(caught.value)
+    with (
+        operator_diagnostics(),
+        pytest.raises(SettingsError, match=f'"{key}": use only entry'),
+    ):
+        load.load(load.read_settings(None), tmp_path)
 
 
 def test_old_flow_reports_entry_and_moved_class_together(tmp_path):
@@ -175,6 +182,12 @@ def test_step_for_the_wrong_list_fails_at_start():
     plan[1]["class"] = f"{WriteDrafts.__module__}.WriteDrafts"
     with pytest.raises(SettingsError, match="row 2.*MessagePiece"):
         prepare(plan, MessagePiece)
+
+
+def test_usual_must_name_an_outcome(monkeypatch):
+    monkeypatch.setattr(PlanSearch, "usual", "planed")
+    with pytest.raises(SettingsError, match="row 5: .*usual.*planned"):
+        prepare(rows(), MessagePiece)
 
 
 def test_literal_search_pins_public_identifiers(monkeypatch):
@@ -434,8 +447,11 @@ def test_a_judged_flow_requires_one_plain_step(extra):
                 "next": {"answered": "end"},
             },
         )
-    with pytest.raises(SettingsError, match="NoPlan"):
+    with pytest.raises(SettingsError, match="NoPlan") as caught:
         prepare(plan, MessagePiece)
+    if extra:
+        assert f"row {len(plan) - 1}" in str(caught.value)
+        assert f"row {len(plan)}" in str(caught.value)
 
 
 class Stop(MessagePiece):
@@ -721,6 +737,13 @@ def test_diagram_follows_the_crowded_restart_by_type(tmp_path):
     assert "step_decide -.->|queue full| step_fallback" in shown
     assert shown.count("-.->") == 1
     assert "step_plan -->|no plan| step_fallback" in shown
+
+
+def test_shared_model_server_has_no_crowded_route(monkeypatch):
+    for role in ("SCOPE", "ANSWER"):
+        monkeypatch.setenv(f"SEARCH_API_{role}_ADDRESS", "https://models.test")
+    site = extensions_from_environment()
+    assert "-.->" not in picture(site.steps, site.summary)
 
 
 def test_the_diagram_names_missing_summary_rows(tmp_path):
@@ -1456,9 +1479,9 @@ def test_picture_and_judge_use_the_same_setting(monkeypatch):
     monkeypatch.setenv("SEARCH_API_SCOPE_USE", "answer")
     backend = ConversationFixture()
     engine = ConversationEngine(SETTINGS, backend)
-    assert "scope" not in picture(
-        engine.extensions.steps, engine.extensions.summary
-    )
+    shown = picture(engine.extensions.steps, engine.extensions.summary)
+    assert "scope" not in shown
+    assert "-.->" not in shown
     asyncio.run(engine.turn(TurnRequest(query="氣候"), "test"))
     assert not any(op == "scope" for op, *_ in backend.calls)
 
@@ -1568,7 +1591,11 @@ def test_failed_step_logs_only_the_contract(caplog, returned, expected):
     [
         ("pass", "method run"),
         ("def run(self, turn, value): pass", "async def run"),
-        ("async def run(self, turn): pass", "too many positional arguments"),
+        ("async def run(self, turn): pass", "check the arguments"),
+        (
+            "async def run(self, turn, value, EXAMPLE_PRIVATE_TEXT): pass",
+            "check the arguments",
+        ),
         (
             "async def run(self, turn, value): pass\n"
             "    possible_model = ('summary',)",
@@ -1610,6 +1637,8 @@ def test_invalid_methods_fail_at_start(tmp_path, monkeypatch, code, error):
         ) as caught:
             extensions_from_environment()
         assert "EXAMPLE_PRIVATE_TEXT" not in str(caught.value)
+        assert "bad_step" not in str(caught.value)
+        assert "Bad" not in str(caught.value)
     finally:
         sys.modules.pop("bad_step", None)
 
@@ -2138,3 +2167,20 @@ def test_bad_connections_keep_file_text_out_of_service_errors(tmp_path):
     assert "row 2: next.read" in str(caught.value)
     assert "MessageReading" in str(caught.value)
     assert "row 3" in str(caught.value)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"id": "private_source"},
+        {"private_key": 1},
+        {"next": {"private_outcome": "end"}},
+    ],
+)
+def test_wrong_names_stay_out_of_service_errors(change):
+    plan = rows()
+    plan[1]["id"] = "private_source"
+    plan[2].update(change)
+    with pytest.raises(SettingsError) as caught:
+        prepare(plan, MessagePiece)
+    assert "private_" not in str(caught.value)

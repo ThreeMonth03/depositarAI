@@ -171,10 +171,18 @@ def _check_types(piece: Piece):
             raise SettingsError("Output keys must be nonempty names")
         if not isinstance(kind, type):
             raise SettingsError("Output values must be types")
+    if piece.usual is not None and (
+        not isinstance(piece.usual, str) or piece.usual not in outputs
+    ):
+        raise SettingsError(f"usual: choose one of {', '.join(outputs)}")
 
 
 def _row(
-    row: object, steps: dict[str, PlacedPiece[_Turn]], base: type[Piece[_Turn]]
+    row: object,
+    steps: dict[str, PlacedPiece[_Turn]],
+    base: type[Piece[_Turn]],
+    seen: dict[str, int],
+    index: int,
 ) -> None:
     if not isinstance(row, dict):
         raise SettingsError("each step needs id, class and next")
@@ -184,10 +192,15 @@ def _row(
             "id: start with a lowercase letter, "
             "then use lowercase letters, digits or _"
         )
-    if name in steps or name == "end":
+    if name == "end":
         raise SettingsError("id: choose a unique name other than end")
-    if row.keys() - {"id", "class", "next"}:
-        raise SettingsError("use only id, class and next")
+    if name in seen:
+        first = _destination(name, seen[name])
+        raise SettingsError(f"id: already used by {first}, choose another")
+    seen[name] = index
+    extra = row.keys() - {"id", "class", "next"}
+    if extra:
+        raise SettingsError(f"{_unknown(extra)}: use only id, class and next")
     piece = _piece(row.get("class"), base)
     targets = _check_outcomes(name, piece, row.get("next"))
     steps[name] = PlacedPiece(piece, targets)
@@ -195,6 +208,13 @@ def _row(
 
 def _row_name(name: str) -> str:
     return f'row "{name}", ' if operator_diagnostics_enabled() else ""
+
+
+def _unknown(keys: set[Any], kind: str = "key") -> str:
+    if not operator_diagnostics_enabled():
+        return f"unknown {kind}"
+    names = sorted(json.dumps(str(key), ensure_ascii=False) for key in keys)
+    return f"unknown {kind} {', '.join(names)}"
 
 
 def _destination(name: str, row: int) -> str:
@@ -212,8 +232,10 @@ def _check_outcomes(name: str, piece: Piece, targets: Any):
     if missing or extra:
         problems = [f"missing next.{port}" for port in sorted(missing)]
         if extra:
-            problems.append(f"unknown outcomes: {len(extra)}")
+            problems.append(_unknown(extra, "outcome"))
         names = ", ".join(piece.Output)
+        if piece.optional:
+            names += f" (optional {', '.join(piece.optional)})"
         raise SettingsError(f"{place}{', '.join(problems)}, use only {names}")
     return targets.copy()
 
@@ -230,6 +252,7 @@ def prepare(
     # with its first step.
     begin = 1 if start else 2
     steps: dict[str, PlacedPiece[_Turn]] = {}
+    seen: dict[str, int] = {}
     mistakes: list[str] = []
     links = {}
     if start is None:
@@ -237,7 +260,7 @@ def prepare(
             links = _entry_links(rows[0])
     for index, row in enumerate(rows[begin - 1 :], begin):
         with collect_mistakes(f"row {index}", mistakes):
-            _row(row, steps, base)
+            _row(row, steps, base, seen, index)
     if mistakes:
         raise SettingsError(*mistakes)
     if start is None:
@@ -253,15 +276,8 @@ def prepare(
 
 
 def _entry_links(row: object):
-    if isinstance(row, dict):
-        for key in row:
-            if key != "entry":
-                name = (
-                    key
-                    if isinstance(key, str) and key.isidentifier()
-                    else "key"
-                )
-                raise SettingsError(f"{name}: use only entry")
+    if isinstance(row, dict) and (extra := row.keys() - {"entry"}):
+        raise SettingsError(f"{_unknown(extra)}: use only entry")
     links = row.get("entry") if isinstance(row, dict) else None
     if not isinstance(links, dict) or links.keys() != _ENTRIES.keys():
         raise SettingsError("begin with entry: {message: STEP, edit: STEP}")
@@ -311,10 +327,15 @@ def _check_message(steps: dict[str, PlacedPiece]):
                 )
 
     judged = any(Judged in s.piece.Output.values() for s in steps.values())
-    if judged and sum(s.piece.Input is NoPlan for s in steps.values()) != 1:
+    plain = [
+        _destination(name, row)
+        for row, (name, step) in enumerate(steps.items(), 2)
+        if step.piece.Input is NoPlan
+    ]
+    if judged and len(plain) != 1:
         raise SettingsError(
             "For a full queue, a flow returning Judged needs exactly "
-            "one step with Input = NoPlan."
+            f"one step with Input = NoPlan. Found {', '.join(plain) or 'none'}"
         )
 
 
@@ -337,7 +358,7 @@ def _check(steps: dict[str, PlacedPiece[_Turn]], finish: type, begin: int):
                 or steps[target].piece.Input is not given
             ):
                 problem = _connection_error(
-                    steps, later, given, target, finish
+                    steps, later, given, target, finish, begin
                 )
                 raise SettingsError(f"{place}next.{port}: {problem}")
             reached.add(target)
@@ -349,6 +370,7 @@ def _connection_error(
     given: type,
     target: object,
     finish: type,
+    begin: int,
 ) -> str:
     show = operator_diagnostics_enabled()
     choices = [
@@ -365,13 +387,17 @@ def _connection_error(
     elif target not in steps:
         reason = "no row has this id"
         if show:
-            reason = f"no row has the id {json.dumps(target)}"
+            reason = (
+                f"no row has the id {json.dumps(target, ensure_ascii=False)}"
+            )
     else:
         takes = steps[target].piece.Input
-        label = f'"{target}"' if show else "the target"
+        label = _destination(target, begin + list(steps).index(target))
         kind = takes.__name__ if isinstance(takes, type) else str(takes)
         reason = f"{label} takes {kind}"
         if target not in later.values():
+            if takes is given:
+                return f"{label} must be below this row"
             reason += " and must be below this row"
     return (
         f"gives {given.__name__}, but {reason}, "

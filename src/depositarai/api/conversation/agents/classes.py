@@ -51,10 +51,11 @@ def check_call(
     asynchronous: bool = False,
 ) -> None:
     """Check the actual positional call, including binding to the instance."""
-    module, _, cls = path.rpartition(".")
-    file = _file(module)
-    method = f".{name}" if name else ""
-    call = f"{file}: {cls}{method}({', '.join(arguments)})"
+    call = name or "constructor"
+    if operator_diagnostics_enabled():
+        module, _, cls = path.rpartition(".")
+        method = f".{name}" if name else ""
+        call = f"{_file(module)}: {cls}{method}({', '.join(arguments)})"
     if not callable(function):
         raise SettingsError(f"{call}: define a method")
     if inspect.iscoroutinefunction(function) != asynchronous:
@@ -70,7 +71,10 @@ def check_call(
     except TypeError as error:
         # Only the binding error belongs here. Never print defaults or
         # exceptions raised by the operator's code in a site log.
-        raise SettingsError(f"{call}: {error}") from None
+        detail = "check the arguments with agents check"
+        if operator_diagnostics_enabled():
+            detail = str(error)
+        raise SettingsError(f"{call}: {detail}") from None
 
 
 def _file(module: str) -> str:

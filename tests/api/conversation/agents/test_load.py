@@ -142,10 +142,10 @@ def test_a_bad_call_stops_the_api_before_a_turn(
         settings = {"agents": {"helper": agent}}
     (tmp_path / "extensions.json").write_text(json.dumps(settings))
     try:
-        with pytest.raises(
-            SettingsError, match=rf"bad_calls.py: Broken\.{method}\("
-        ):
+        with pytest.raises(SettingsError, match=method) as caught:
             load.extensions_from_environment()
+        assert "bad_calls" not in str(caught.value)
+        assert "Broken" not in str(caught.value)
     finally:
         sys.modules.pop("bad_calls", None)
 

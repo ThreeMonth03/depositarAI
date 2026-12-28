@@ -618,9 +618,9 @@ def test_check_reports_flow_mistakes(folder, run, filename, contents, error):
     ("connection", "reason"),
     [
         ({}, "missing next.read"),
-        ({"raed": "judge"}, "unknown outcome"),
-        ({"read": "judeg"}, "no row has"),
-        ({"read": "plan"}, '"plan" takes Judged'),
+        ({"raed": "judge"}, "raed"),
+        ({"read": "判斷"}, '"判斷"'),
+        ({"read": "plan"}, '"plan" (row 5) takes Judged'),
         ({"read": "read"}, "must be below"),
         ({"read": []}, "list"),
         ({"read": "end"}, "end takes TurnResponse"),
@@ -638,3 +638,37 @@ def test_check_explains_the_broken_arrow(folder, run, connection, reason):
         assert "next.read" in shown
         assert "MessageReading" in shown
         assert '"judge"' in shown
+
+
+@pytest.mark.parametrize(
+    ("index", "change", "expected"),
+    [
+        (2, {"id": "read"}, ("read", "row 2", "row 3")),
+        (2, {"private_key": 1}, ("private_key", "only id")),
+        (
+            4,
+            {"next": {"planed": "apply"}},
+            ("planed", "planned", "optional count"),
+        ),
+    ],
+)
+def test_only_the_operator_sees_wrong_names(
+    folder, run, index, change, expected
+):
+    plan = yaml.safe_load(DEFAULT.read_text())
+    plan["message"][index].update(change)
+    (folder / "flow.yaml").write_text(yaml.safe_dump(plan))
+    code, shown = run("check")
+    assert code == 1
+    assert all(word in shown for word in expected)
+
+
+def test_check_explains_the_order_of_matching_steps(folder, run):
+    plan = yaml.safe_load(DEFAULT.read_text())
+    rows = plan["message"]
+    rows[3], rows[4] = rows[4], rows[3]
+    (folder / "flow.yaml").write_text(yaml.safe_dump(plan))
+    code, shown = run("check")
+    assert code == 1
+    assert '"plan" (row 4) must be below' in shown
+    assert "but" not in shown

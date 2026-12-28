@@ -20,7 +20,7 @@ from .agents.classes import operator_diagnostics
 from .agents.load import load
 from .agents.yaml_settings import read_yaml
 from .flow import MessagePiece, Piece, PlacedPiece, SummaryPiece, first_step
-from .message import Judged
+from .message import Judged, has_separate_subject
 from .planning import NoPlan
 from .wire.agent_settings import ExtensionSettings
 from .wire.types import TurnRequest
@@ -73,7 +73,8 @@ def picture(
             draw.arrow(entry, f"step_{name}", thick=entry == "message")
     main = first_step(steps, TurnRequest)
     draw.steps("step", MessagePiece, steps, main, "reply")
-    draw.crowded(steps, main)
+    if has_separate_subject():
+        draw.crowded(steps, main)
     if summary:
         first = next(iter(summary))
         draw.door("overview", "AI summary")

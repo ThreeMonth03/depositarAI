@@ -74,7 +74,7 @@ read —read→ judge —refused→ unsafe
 
 兩次的訊息都是「氣候」，模型和搜尋索引則由事先準備好的回覆代替。箭頭上的字是該步驟傳回的結果，也就是 `flow.yaml` 中 `next` 下的其中一項。第一則訊息最後得到資料集清單。第二則訊息則假設主題模型認為內容不安全，因此 `JudgeMessage` 拒絕回答，後面的步驟都不會執行。更改本專案的步驟之後，你可以再執行一次測試，看看訊息現在會走哪條路線。
 
-粗線表示一般搜尋的路線，虛線箭頭表示排隊名額已滿時的簡易搜尋。每個色框代表一個檔案，按一下步驟就能開啟該檔案。
+粗線表示一般搜尋的路線。排隊名額已滿時，如果主題模型接受第一個問題，搜尋引擎就會沿著虛線箭頭，以 `NoPlan` 重新開始，執行簡易搜尋。每個色框代表一個檔案，按一下步驟就能開啟該檔案。
 
 ```mermaid
 ---
@@ -557,4 +557,4 @@ make test TESTS="tests/website_backend tests/deployment/public_entry \
 [site_flow.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/support/site_flow.py
 [short_names.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/api/conversation/fixtures/short_names.py
 
-<!-- English: 5a0d847327b5 -->
+<!-- English: 9f3afce4f7d4 -->
