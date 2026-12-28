@@ -249,7 +249,7 @@ class WriterTests(unittest.TestCase):
         )
         context = {
             "bundle": replace(self.bundle, embedding_identity=recorded),
-            "compose": {},
+            "embedding": {},
         }
         with self.assertRaisesRegex(
             CatalogBuildError, "catalog_vector_inputs_changed"
@@ -771,7 +771,7 @@ class ContractTests(unittest.TestCase):
         # for more threads.
         self.enterContext(patch.object(os, "cpu_count", return_value=4))
         embed = writer.slot_embedding(
-            {"service": {"active": True}, "compose": {}},
+            {"service": {"active": True}, "embedding": {}},
             time.monotonic() + 200,
         )
         fields = {"dataset_id": "fixture", "title": "水質"}

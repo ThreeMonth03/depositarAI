@@ -101,6 +101,7 @@ monitoringKeepsLogs: false
 # fit the example without cards on a machine with 16 GB. Here 250m means
 # a quarter of a CPU core. Mi and Gi mean mebibytes and gibibytes.
 # Keep each request at or below the limit in chart/workloads.yaml.
+# filtered-embedding is the embedding model, for the search by meaning.
 requests:
   web: {cpu: 250m, memory: 256Mi}
   web-nginx: {cpu: 50m, memory: 64Mi}

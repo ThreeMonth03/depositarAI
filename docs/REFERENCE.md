@@ -29,7 +29,7 @@ uses a model service, keeps the site private and turns on the nightly refresh.
 | `refresh.enabled` | Set to `true` for the [nightly refresh](guide/operations/install.md#the-refresh-at-night) and hourly check for withdrawn datasets. Without it the site keeps the first day's catalog. For visitors, `install` requires this switch or `refresh.withdrawals: manual` if you remove withdrawn datasets by hand. |
 | `refresh.files` | [How much a night may read](guide/operations/nightly-refresh.md#how-much-a-night-may-read). Set `per_night` to 0 to skip files. |
 | `refresh.user` | Only for a separate account, give the Kubernetes user that needs rights to refresh the catalog. |
-| `monitoring` | The `namespace` and the Helm `release` of [the monitoring](guide/operations/monitoring.md). It may then read the numbers of the search API, which its alarms about withdrawn datasets and models need. |
+| `monitoringAccess` | The `namespace` and the Helm `release` of [the monitoring](guide/operations/monitoring.md). It may then read the numbers of the search API, which its alarms about withdrawn datasets and models need. |
 | `monitoringKeepsLogs` | What the privacy page says about logs in the monitoring, `false` if it collects none. This changes only the page. [`collectLogs`](../deploy/charts/observability/values.yaml) of the monitoring stops the collection itself. |
 | `logCleanupConfirmed` | Set to `true` once you have tested [daily deletion of old logs](guide/operations/visitor-data.md#set-up-the-deletion). A public entry or full questions in logs require it. |
 | `rawQuestionEvents` | Set to `true` only if you need to keep the original question beside the masked one. |
@@ -142,8 +142,10 @@ reaches the models and OpenSearch. The API also asks for the service key on ever
 `/healthz` and `/metrics`.
 
 A browser reaches only the entry. Through it come the files of the page, `/healthz`,
-`/trace-policy.json` and the [routes under `/api/`](guide/reference/website-api.md). The
-website's Nginx answers `/v1/` with 404.
+`/trace-policy.json` and the [routes under `/api/`](guide/reference/website-api.md). The privacy page
+reads `/trace-policy.json`: which records the site keeps, who runs it, and on which terms visitors
+can [share a search](guide/operations/visitor-data.md#let-visitors-share-a-search). The website's
+Nginx answers `/v1/` with 404.
 
 ## The downloaded list of results
 

@@ -376,7 +376,7 @@ def slot_embedding(context: Mapping[str, Any], deadline: float):
             timeout=seconds,
         )
 
-    manifest = embedding.catalog_manifest(context["compose"])
+    manifest = embedding.catalog_manifest(context["embedding"])
     return SlotEmbedding(request, manifest)
 
 

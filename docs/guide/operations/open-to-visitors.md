@@ -219,7 +219,8 @@ machine of the site itself may reach it, with certificates for a test:
       frontMachineListener: the image from step 2
     ```
 
-4. Start `install` again, and open a way to the listener:
+4. Start `install` again, and open a way to the listener. Kubernetes calls it by its
+   [old name](../operations.md#old-words) `office-origin`:
 
     ```sh
     kubectl --namespace "$SITE_NAMESPACE" port-forward --address 127.0.0.1 \
