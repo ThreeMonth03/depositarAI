@@ -55,8 +55,10 @@ summary {
   outline-offset: var(--space-1);
 }
 
+/* The page itself moves the focus to a heading, which is no control. */
 .pointer-navigation-focus:focus,
 h1[tabindex="-1"]:focus,
+.turn-heading:focus,
 .page-card h2:focus {
   outline: none;
 }
