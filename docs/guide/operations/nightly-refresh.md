@@ -270,9 +270,9 @@ as_refresh python3 -I -B scripts/depositarai.py catalog-report "$REFRESH_CONFIG"
 ```
 
 With `--dataset` and an ID, you see one dataset, with the same words and points as its page at
-`/dataset/` and the ID. With `--csv`, a spreadsheet can read the counts. **From the publisher** gives
-a point and **Found by the site** half a point. **Unreadable** gives none, because the publisher
-wrote something that isn't a date or a shape, for example. You can tell the publisher about it.
+`/dataset/` and the ID. With `--csv`, a spreadsheet can read the counts. **Given** gives a point and
+**Found by the site** half a point. **Unreadable** gives none, because the entry isn't a date or a
+shape, for example. You can tell the publisher about it.
 [A link from your CKAN site](another-ckan-site.md#a-link-from-your-ckan-site) shows the publishers
 the way to the page.
 

@@ -6,6 +6,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from depositarai.api.shared.catalog_limits import MAX_MATCHING_COLUMNS
 from depositarai.api.shared.stages import current_trace, first_dataset_rank
 from depositarai.catalog.names import WORDS, word_lines
 from depositarai.catalog.query import HAN
@@ -329,7 +330,7 @@ class ColumnQuery:
         indices = dict.fromkeys(
             i for form in self.forms for i in form.strongest(names)
         )
-        return sorted(list(indices)[:3])
+        return sorted(list(indices)[:MAX_MATCHING_COLUMNS])
 
     def _eligible(self, name: str, unit: str, units: set[str]):
         code = name.strip()

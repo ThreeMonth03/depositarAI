@@ -214,6 +214,8 @@ const given: Partial<Card>[] = [
 ];
 
 const bylines = (page: Page) => page.locator(".results .card-source");
+// The last part of each line leads to the page of the dataset.
+const pageLink = { "zh-TW": " · 完整度說明", en: " · Description check" };
 
 async function show(
   page: Page,
@@ -244,7 +246,7 @@ for (const language of ["zh-TW", "en"] as const)
     await show(page, language, given);
     await expect(bylines(page)).toHaveText(
       texts[language].facts.map(
-        (facts) => `River Monitoring Center · ${facts}`,
+        (facts) => `River Monitoring Center · ${facts}${pageLink[language]}`,
       ),
     );
     await expect(bylines(page).locator("b")).toHaveCount(0);
@@ -412,7 +414,9 @@ test("a long publisher wraps but its file count stays together", async ({
     {},
   ]);
   const source = bylines(page).first();
-  await expect(source).toHaveText(publisher + "\u00a0· 3\u00a0個檔案");
+  await expect(source).toHaveText(
+    `${publisher} · 3 個檔案${pageLink["zh-TW"]}`,
+  );
   await expect(source).toHaveCSS("word-break", "normal");
   const count = source.locator(".card-file-count");
   await expect(count).toHaveCSS("white-space", "nowrap");
@@ -444,7 +448,8 @@ test("words of a publisher never pass as a licence that the site knows", async (
   ]);
   await expect(bylines(page)).toHaveText(
     ["cc-by", "open", "cc-zero", "newer-licence"].map(
-      (text) => `River Monitoring Center · Licence: ${text} · 1 file`,
+      (text) =>
+        `River Monitoring Center · Licence: ${text} · 1 file${pageLink.en}`,
     ),
   );
 });
@@ -458,9 +463,9 @@ test("a missing fact is left out, and only null means no licence", async ({
     { licence: null, file_count: undefined },
   ]);
   await expect(bylines(page)).toHaveText([
-    "River Monitoring Center",
-    "River Monitoring Center · 2 files",
-    "River Monitoring Center · No licence listed",
+    `River Monitoring Center${pageLink.en}`,
+    `River Monitoring Center · 2 files${pageLink.en}`,
+    `River Monitoring Center · No licence listed${pageLink.en}`,
   ]);
 });
 
@@ -741,9 +746,15 @@ test("gaps and duplicate names preserve the matched header indices", () => {
     expect(
       columnPreview({ ...file, csv_layout: undefined }, m).matches,
     ).toEqual([0, 3]);
-    expect(
-      columnPreview({ ...file, matching_columns: undefined }, m).matches,
-    ).toEqual([]);
+    const plain = columnPreview({ ...file, matching_columns: undefined }, m);
+    expect(plain.matches).toEqual([]);
+    expect(plain.headings).toBeUndefined();
+    const three = columnPreview({ ...file, matching_columns: [0, 2, 3] }, m);
+    expect(three.headings).toEqual([
+      m.columnPosition(columns[0], 2),
+      m.columnPosition(columns[2], 7),
+      m.columnPosition(columns[3], 8),
+    ]);
     expect(firstNames(file, m)).toContain(columns[0]);
     expect(importGuide(file, m)?.text).toContain(columns[0]);
   }

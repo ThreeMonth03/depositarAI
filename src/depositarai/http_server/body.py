@@ -8,6 +8,8 @@ from asgiref.typing import ASGIReceiveCallable, ASGIReceiveEvent
 
 from depositarai.serialization import strict_json
 
+TURN_HEADER = "X-Search-Turn"
+
 # With two values, nobody could tell which one counts.
 _SINGLE_HEADERS = frozenset(
     {
@@ -17,7 +19,7 @@ _SINGLE_HEADERS = frozenset(
         b"host",
         b"origin",
         b"x-depositar-remaining-ms",
-        b"x-search-turn",
+        TURN_HEADER.lower().encode("ascii"),
     }
 )
 _LENGTH = re.compile(r"0|[1-9][0-9]{0,7}")

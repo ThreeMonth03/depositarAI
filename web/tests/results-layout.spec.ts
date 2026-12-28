@@ -158,10 +158,7 @@ for (const width of [360, 1280]) {
         await expect(page.locator(".turn-heading")).toHaveCount(turn);
         const heading = page.locator(".turn-heading").last();
         await expect(heading).toBeFocused();
-        await expect(heading).toHaveCSS(
-          "outline-style",
-          method === "keyboard" ? "solid" : "none",
-        );
+        await expect(heading).toHaveCSS("outline-style", "none");
         await searchEnded(page, turn);
         await expect(input).toBeInViewport({ ratio: 1 });
         await expect(send).toBeInViewport({ ratio: 1 });

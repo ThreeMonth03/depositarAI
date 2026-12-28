@@ -31,7 +31,7 @@ _ENTRIES = {
     "publisher": "Publisher",
 }
 _STATES = {
-    "stated": "From the publisher",
+    "stated": "Given",
     "read": "Found by the site",
     "missing": "Missing",
     "unreadable": "Unreadable",

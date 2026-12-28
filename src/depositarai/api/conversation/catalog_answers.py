@@ -27,9 +27,7 @@ from .catalog_records import (
     _compact,
 )
 from .format_wording import stated_formats
-
-MAX_CITATIONS = 8
-
+from .wire.turn_replies import MAX_CITATIONS
 
 _LEADING_LABEL = re.compile(r"^(?:\[([^]\n]+)\]|\(([^)\n]+)\)|【([^】\n]+)】)")
 

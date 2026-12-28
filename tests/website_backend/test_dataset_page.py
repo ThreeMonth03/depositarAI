@@ -18,6 +18,7 @@ from depositarai import eligibility
 from depositarai.api.conversation import app as api
 from depositarai.api.conversation import dataset_check
 from depositarai.api.conversation.wire.types import DatasetCheck
+from depositarai.api.retrieval.index import condition_parts
 from depositarai.catalog.resources import canonical_dataset_url
 from depositarai.http_server import request_audit
 from depositarai.website_backend import app as website
@@ -109,9 +110,9 @@ def test_a_complete_description(site):
     assert "<strong>10</strong> / 10" in html
     assert "最後更新 2026-03-04" in html
     assert canonical_dataset_url("example-bay-water") in Reading(html).links
-    assert "評分規則第 1 版" in html
+    assert "評分規則第 1 版" in html.replace("\u00a0", " ")
     assert "結構化資料" in html
-    assert "發布者寫了 10 項。" in html.replace("\u00a0", " ")
+    assert "已填 10 項。" in html.replace("\u00a0", " ")
     assert "先補" not in html
     found = entries(html)
     assert list(found) == [
@@ -136,7 +137,7 @@ def test_gaps_name_what_to_add_first(site):
     html = site.get(f"/dataset/{GAPS}?lang=en").text
     assert '<html lang="en">' in html
     assert "<strong>2.5</strong> / 10" in html
-    counts = "1 from the publisher, 3 found by this site, 6 missing."
+    counts = "1 given, 3 found by this site, 6 missing."
     assert counts in html.replace("\u00a0", " ")
     assert "Add “Licence” first" in html
     assert "With it, the score is at least 3.5." in html
@@ -163,6 +164,23 @@ def test_gaps_name_what_to_add_first(site):
     assert "Not given." not in first
 
 
+def test_unconfirmed_year_agrees_with_the_title_on_the_dataset_page():
+    with closing(DescribedDatasets()) as catalog:
+        bundle = catalog.bundle
+        query = {"time": {"start": "2024", "end": "2024"}}
+        row = bundle.condition_metadata[GAPS]
+        assert condition_parts(GAPS, row, query, None)["time"] == "unknown"
+        check = dataset_check._check(bundle, GAPS)
+        assert check is not None
+        page = dataset_page._Page("en", "/dataset/x")
+        html = page.check(check).decode()
+    assert entries(html)["Period"] == (
+        "read",
+        "Found in the title: 2023. The publisher hasn't confirmed it.",
+        "0.5",
+    )
+
+
 def test_texts_of_the_catalog_are_escaped_and_cut(site):
     html = site.get(f"/dataset/{LONG}?lang=en").text
     assert "&quot;unverified&quot;" in html
@@ -175,7 +193,7 @@ def test_texts_of_the_catalog_are_escaped_and_cut(site):
     assert "<li>observer</li>" in html
     assert "<li>remarks</li>" not in html
     assert "3 columns, the same" not in html
-    assert "Rules, version 1" in html
+    assert "Rules, version 1" in html.replace("\u00a0", " ")
     assert html.count("<li>…</li>") == 1
 
 
@@ -514,7 +532,7 @@ def test_the_gateway_may_send_the_language(site, tmp_path):
         path = f"{NATIVE_PUBLIC_PREFIX}/dataset/{COMPLETE}?lang=zh-TW"
         reply = client.get(path, headers=headers)
         assert reply.status_code == 200
-        assert "說明完整度" in reply.text
+        assert "完整度說明" in reply.text
         # The address of the visitor, without the prefix of the gateway.
         assert f"/dataset/{COMPLETE}?lang=en" in Reading(reply.text).links
         duplicate = [*headers.items(), ("Host", headers["Host"])]

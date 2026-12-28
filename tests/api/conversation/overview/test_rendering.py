@@ -7,6 +7,7 @@ import pytest
 from depositarai.api.conversation.overview import rendering
 from depositarai.api.conversation.overview.evidence import dataset_input
 from depositarai.api.conversation.wire.public_replies import OverviewSentence
+from depositarai.api.retrieval.index import condition_parts
 from tests.api.conversation.test_overview import dataset, shown, text
 from tests.support.dataset_fixtures import IDS, condition_document
 from tests.support.overview_fixtures import document, draft
@@ -281,6 +282,25 @@ class RenderingTests(unittest.TestCase):
                 self.assertEqual(
                     f"〈綠島溪流水質〉{expected}。", text(explanation)
                 )
+
+    def test_another_title_year_cannot_lead_a_confirmed_summary(self):
+        facts = condition_document(title=("2019", "2020"))
+        query = {"time": {"start": "2023", "end": "2023"}}
+        parts = condition_parts(IDS[0], facts, query, None)
+        self.assertEqual(parts["time"], "unknown")
+        record = dataset_input(1, document(IDS[0], title="Rain"), facts)
+        self.assertFalse(
+            shown(
+                draft(1, "records rain"),
+                datasets=[record],
+                confirmed_sources=[],
+                english=True,
+            )
+        )
+        self.assertIn(
+            "title says 2019–2020",
+            rendering.sentence(record, None, "rain", english=True),
+        )
 
     def test_title_period_is_distinct_from_the_year_in_a_file_name(self):
         facts = condition_document(title=("1980", "2017"), file_years=[2021])

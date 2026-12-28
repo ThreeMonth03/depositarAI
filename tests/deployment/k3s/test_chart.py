@@ -33,6 +33,10 @@ from depositarai.operations.deployment import (
     tls,
 )
 from depositarai.operations.deployment.public_entry import redis_disk
+from depositarai.operations.deployment.public_entry.policy import (
+    MODE_OPEN_FILE,
+    SUMMARY_MODE_FILE,
+)
 from depositarai.operations.deployment.release import commands, preflight
 from depositarai.operations.deployment.release import run as release
 from depositarai.operations.shared import kubernetes_yaml
@@ -514,6 +518,7 @@ WRITABLE_MOUNTS = {
     "session-redis": {"template data-sessions": {"/data": None}},
     "quota-redis": {"template data-quota": {"/data": None}},
 }
+ENTRY_MODE_MOUNT = str(Path(MODE_OPEN_FILE).parent)
 CONTAINER_MOUNTS = {
     "web": {
         "memory private-files": files(
@@ -524,9 +529,7 @@ CONTAINER_MOUNTS = {
         ),
         "claim test-catalog-cache": {"/download": "download"},
         "config test-notice": {"/run/site-notice": None},
-        "config test-entry-mode": {
-            "/etc/depositar-public-entry-mode/current": None
-        },
+        "config test-entry-mode": {ENTRY_MODE_MOUNT: None},
         "config monitoring-records": {"/run/monitoring": None},
     },
     "conversation-api": {
@@ -595,9 +598,7 @@ CONTAINER_MOUNTS = {
         ),
     },
     "public-edge": {
-        "config test-entry-mode": {
-            "/etc/depositar-public-entry-mode/current": None
-        },
+        "config test-entry-mode": {ENTRY_MODE_MOUNT: None},
         "config test-entry-settings": {
             **files(
                 "/etc/nginx",
@@ -615,9 +616,7 @@ CONTAINER_MOUNTS = {
         ),
     },
     "public-entry": {
-        "config test-entry-mode": {
-            "/etc/depositar-public-entry-mode/current": None
-        },
+        "config test-entry-mode": {ENTRY_MODE_MOUNT: None},
         "config test-entry-settings": {
             **files("/etc/depositar", "apisix-start.sh"),
             **files("/usr/local/apisix/conf", "apisix.yaml", "config.yaml"),
@@ -852,6 +851,12 @@ class HelmTests(unittest.TestCase):
             for pod in cls.pods.values()
             for c in pod["containers"]
         }
+
+    def test_the_website_reads_the_summary_switch_the_operator_sets(self):
+        _, web = self.containers["web"]
+        env = {row["name"]: row["value"] for row in web["env"]}
+        self.assertEqual(SUMMARY_MODE_FILE, env["WEB_SUMMARY_MODE_FILE"])
+        self.assertEqual(ENTRY_MODE_MOUNT, str(Path(SUMMARY_MODE_FILE).parent))
 
     def test_only_rolling_serving_deployments_drain(self):
         rolling, recreated = drained_deployments(self, self.objects)

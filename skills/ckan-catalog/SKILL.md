@@ -81,6 +81,8 @@ decade of its period.
   - `period` has the dates as the publisher wrote them, `years` what the
     filter compares. If `period` is empty and `years` isn't, say that the
     title gives the years. Dates that make no sense leave `years` empty.
+  - A title gives the year only roughly. A range that misses it by one year
+    before or up to three years after leaves the dataset uncertain.
   - If only one end is known, it must lie in the range to confirm a match.
   - `file_years` has other years from file names. They never confirm a
     match, but one in the range leaves the dataset uncertain.

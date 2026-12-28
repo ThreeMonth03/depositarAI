@@ -230,6 +230,8 @@ function CardSource({ card }: { card: Card }) {
           <span className="card-file-count">{m.fileCount(files)}</span>
         </>
       )}
+      {"\u00a0· "}
+      <DescriptionCheck card={card} />
     </span>
   );
 }
@@ -755,7 +757,6 @@ export function ResultCard({
           <CardSource card={card} />
           <span className="card-marks">
             {summaryHref && <a href={summaryHref}>{m.backToOverview}</a>}
-            <DescriptionCheck card={card} />
             <Cite card={card} />
             {weak && <span className="weak-label">{m.weakerLabel}</span>}
             <span className="card-rank">{String(rank).padStart(2, "0")}</span>

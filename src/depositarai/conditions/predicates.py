@@ -34,7 +34,7 @@ FormatName = Literal[
     "CSV", "PDF", "XLSX", "ZIP", "JSON", "GEOJSON", "SHP", "JPEG", "TIFF"
 ]
 FORMATS: tuple[FormatName, ...] = get_args(FormatName)
-MAX_CATALOG_VALUES = 4
+MAX_GROUP_VALUES = 4
 MIN_DAY, MAX_DAY = date.min.toordinal(), date.max.toordinal()
 _FORMAT_TOKEN = re.compile(r"[A-Z][A-Z0-9]{0,11}")
 # Declared values that name a link or nothing, not one concrete file format.
@@ -107,7 +107,7 @@ def project_time(document: Mapping[str, Any]):
     declared date, or an unreadable one, keeps the title out.
     """
     temporal = document["temporal"]
-    result = {"time_source": "metadata"}
+    result: dict[str, Any] = {"time_source": "metadata"}
     result.update(_coverage_fields(temporal["start"], temporal["end"]))
     title = _title_coverage(document)
     if result["time_status"] == "absent" and title is not None:
@@ -358,7 +358,7 @@ def _extension(value: Any):
 def _group_list(values: Any, valid: Callable[[Any], bool]):
     if (
         not isinstance(values, list)
-        or len(values) > MAX_CATALOG_VALUES
+        or len(values) > MAX_GROUP_VALUES
         or not all(valid(value) for value in values)
         or len(set(values)) != len(values)
     ):
@@ -429,7 +429,20 @@ def queried_file_years(
     ]
 
 
-def _time_filters(low: int, high: int):
+# A title can name a project year. Observations usually fall between
+# the year before the project and three years after it.
+TITLE_YEARS_BEFORE = 1
+TITLE_YEARS_AFTER = 3
+
+
+def _near_title(title: tuple[int, int], wanted: tuple[int, int]):
+    return (
+        title[0] - TITLE_YEARS_BEFORE <= wanted[1]
+        and title[1] + TITLE_YEARS_AFTER >= wanted[0]
+    )
+
+
+def _time_filters(titles: Mapping[str, tuple[int, int]], low: int, high: int):
     c, logic = _comparison, _logic
     # A start somewhere in 2022 can fall after June, so June is uncertain.
     # A June start proves overlap even without an end.
@@ -453,14 +466,22 @@ def _time_filters(low: int, high: int):
         for side in ("start", "end")
     )
     match = logic("OR", overlap, *endpoints)
+    wanted = query_years(low, high)
+    title_ids = [
+        key
+        for key, period in titles.items()
+        if (period[0] > high or period[1] < low)
+        and _near_title(query_years(*period), wanted)
+    ]
     outside = logic(
         "AND",
         c("time_status", "in", ["complete", "partial"]),
+        *([c("_id", "not in", title_ids)] if title_ids else []),
         # No out-of-coverage file year inside the query's years.
         c(
             "file_years_outside_coverage",
             "not between",
-            list(query_years(low, high)),
+            list(wanted),
         ),
         logic(
             "OR",
@@ -557,10 +578,11 @@ def choice_state(
 def _compile_filters(
     query: Mapping[str, Any],
     format_terms: _FormatTerms,
+    titles: Mapping[str, tuple[int, int]],
 ):
     parts = []
     if "time" in query:
-        parts.append(_time_filters(*query["time"]))
+        parts.append(_time_filters(titles, *query["time"]))
     if "bbox" in query:
         parts.append(_bbox_filters(query["bbox"]))
     if "formats" in query:
@@ -619,6 +641,11 @@ def _time_state(meta: Mapping[str, Any], low: int, high: int):
     ):
         # A file-name year in the query withholds the mismatch; file-name
         # years never create a match.
+        if meta["time_source"] == "title" and _near_title(
+            query_years(meta["start_lo"], meta["end_hi"]),
+            query_years(low, high),
+        ):
+            return "unknown"
         if queried_file_years(meta, (low, high)):
             return "unknown"
         return "outside"

@@ -344,7 +344,8 @@ test("the first Tab skips to the box even with results", async ({ page }) => {
   await expect(query(page)).toBeFocused();
   await page.keyboard.insertText("颱風路徑");
   await page.keyboard.press("Enter");
-  await expectFocusMark(page.locator(".turn-heading"));
+  await expect(page.locator(".turn-heading")).toBeFocused();
+  await expect(page.locator(".turn-heading")).toBeInViewport();
   await query(page).fill("只要 CSV");
   await page.locator(".turn-heading").focus();
   await tabTo(page, skip, true);
@@ -388,7 +389,7 @@ test("keyboard order, focus, disclosures and citations at 390px", async ({
   await page.keyboard.press("Enter");
 
   const turn = page.getByRole("heading", { name: /^搜尋結果/ });
-  await expectFocusMark(turn);
+  await expect(turn).toBeFocused();
   await expect(summary(page).getByRole("link")).toHaveCount(2);
   const citation = summary(page).getByRole("link").first();
   await expect(citation).toHaveAccessibleName(/^來源：第 1 筆「.+」$/);

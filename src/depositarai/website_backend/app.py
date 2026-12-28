@@ -39,6 +39,7 @@ from depositarai.http_server.application import (
     application,
     route_classes,
 )
+from depositarai.http_server.body import TURN_HEADER
 from depositarai.http_server.request_audit import (
     mark_event,
     mark_refusal,
@@ -64,6 +65,7 @@ from .interactions import (
     record_interaction,
 )
 from .public_reply import (
+    SUMMARY_HEADER,
     browser_turn,
     current_page,
     filter_headers,
@@ -143,7 +145,7 @@ class WebsiteView(APIView):
                     current=current_page(request),
                 )
                 if state["summary_on_request"]:
-                    response["X-Search-Summary"] = "manual"
+                    response[SUMMARY_HEADER] = "manual"
             else:
                 response.data = public_reply(
                     shape, response.data, request=request
@@ -282,7 +284,7 @@ async def _turn(
     revision: str,
     event: TurnEvent,
 ):
-    header = request.headers.get("X-Search-Turn")
+    header = request.headers.get(TURN_HEADER)
     attempt = read_attempt(header) if header is not None else None
     if attempt is not None and attempt[0] != payload.version:
         return problem(422, "invalid_request")

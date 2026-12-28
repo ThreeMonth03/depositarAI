@@ -19,7 +19,11 @@ from depositarai.catalog.search_terms import (
 )
 from depositarai.conditions.predicates import resource_formats
 
-from .card_fields import DISPLAY_STRING_LIMITS, MAX_SUMMARY_CHARS
+from .card_fields import (
+    DISPLAY_STRING_LIMITS,
+    MAX_FILES_IN_SUMMARY,
+    MAX_SUMMARY_CHARS,
+)
 from .file_years import _names_period, file_matches_period
 
 # A title can follow an angle-bracketed address. In a bare address keep
@@ -297,7 +301,7 @@ def _file_descriptions(
                 "text": excerpt,
             },
         )
-        if len(shown) == 2:
+        if len(shown) == MAX_FILES_IN_SUMMARY:
             break
     return list(shown.values())
 
@@ -329,7 +333,7 @@ def _file_names(title: str, metadata: Mapping[str, Any], topic: str):
         ):
             name = name[gap.end() :]
         ranked.setdefault(name, (not subject & words, -added))
-    return sorted(ranked, key=ranked.__getitem__)[:2]
+    return sorted(ranked, key=ranked.__getitem__)[:MAX_FILES_IN_SUMMARY]
 
 
 def publisher_remarks(

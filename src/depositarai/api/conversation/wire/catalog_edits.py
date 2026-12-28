@@ -13,7 +13,7 @@ from depositarai.api.retrieval.schemas import (
 from depositarai.api.shared.schemas import StrictModel
 from depositarai.catalog.choices import CATALOG_FIELDS
 from depositarai.catalog.policy import catalog_label
-from depositarai.conditions.predicates import MAX_CATALOG_VALUES
+from depositarai.conditions.predicates import MAX_GROUP_VALUES
 
 from .file_edits import (
     ExtensionEdit,
@@ -32,7 +32,7 @@ def _catalog_values(values: list[CatalogLabel]):
 
 CatalogValues = Annotated[
     list[CatalogLabel],
-    Field(min_length=1, max_length=MAX_CATALOG_VALUES),
+    Field(min_length=1, max_length=MAX_GROUP_VALUES),
     AfterValidator(_catalog_values),
 ]
 

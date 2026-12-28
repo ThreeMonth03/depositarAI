@@ -12,7 +12,11 @@ from depositarai.conditions.predicates import (
     query_years,
 )
 
-from .card_fields import DISPLAY_STRING_LIMITS, MAX_FILENAME_YEAR
+from .card_fields import (
+    DISPLAY_STRING_LIMITS,
+    MAX_FILENAME_YEAR,
+    MIN_FILENAME_YEAR,
+)
 
 
 def _names_period(
@@ -71,11 +75,16 @@ def _filenames(
     ]
 
 
+# Without a modification date, allow the full range the card can show.
+# The catalog allows one year after the modification year.
+_FALLBACK_YEAR = str(MAX_FILENAME_YEAR - 1)
+
+
 def _filename_years(names: list[str], modified: str | None):
     # The card lists only named years, even for a range.
     years = {
         year
-        for span in filename_periods(names, modified or "2098")
+        for span in filename_periods(names, modified or _FALLBACK_YEAR)
         for year in span
     }
     return sorted(year for year in years if year <= MAX_FILENAME_YEAR)
@@ -93,7 +102,7 @@ def file_matches_period(
     names = _filenames([file], file_urls(file))
     return any(
         start <= last and first <= min(end, MAX_FILENAME_YEAR)
-        for start, end in filename_periods(names, modified or "2098")
+        for start, end in filename_periods(names, modified or _FALLBACK_YEAR)
     )
 
 
@@ -108,6 +117,6 @@ def card_time(projected: Mapping[str, Any], interval: tuple[int, int] | None):
     outside = [
         year
         for year in queried_file_years(projected, interval)
-        if 1950 <= year <= MAX_FILENAME_YEAR
+        if MIN_FILENAME_YEAR <= year <= MAX_FILENAME_YEAR
     ]
     return CardTime(interval, outside)

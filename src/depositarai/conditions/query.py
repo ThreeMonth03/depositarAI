@@ -268,6 +268,7 @@ def compile_filters(
     conditions: Mapping[str, Any],
     *,
     format_keys: Mapping[str, list[str]] | None = None,
+    title_periods: Mapping[str, tuple[int, int]] | None = None,
 ):
     """Produce disjoint match/outside filters; unknown is their complement.
 
@@ -275,7 +276,9 @@ def compile_filters(
     because index.outside_choices leaves their datasets out by ID.
     """
     terms = partial(_query_format_terms, format_keys=format_keys or {})
-    return _compile_filters(validate_conditions(conditions), terms)
+    return _compile_filters(
+        validate_conditions(conditions), terms, title_periods or {}
+    )
 
 
 def classify_parts(

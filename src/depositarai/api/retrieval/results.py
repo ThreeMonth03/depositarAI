@@ -14,7 +14,7 @@ from depositarai.catalog import spatial
 from depositarai.catalog.choices import CHOICES
 from depositarai.catalog.formats import format_labels
 from depositarai.catalog.licences import card_licence
-from depositarai.catalog.policy import INFERRED_LANGUAGES
+from depositarai.catalog.policy import INFERRED_LANGUAGES, SHA256_RE
 from depositarai.catalog.query import normalize_query
 from depositarai.catalog.resources import (
     card_resources,
@@ -74,9 +74,6 @@ _MARKDOWN_HEADING = re.compile(
 _MARKDOWN_EMPHASIS = re.compile(
     r"(?<!\w)(\*{1,3}|_{1,3}|~~|`)(?=\S)(.{0,255}?\S)\1(?!\w)"
 )
-
-
-_HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
 
 
 METADATA_FIELDS = (
@@ -261,10 +258,10 @@ def _validated_rows(
     if (
         type(report.get("manifest_sha256")) is not str
         or report["manifest_sha256"] != manifest_sha256
-        or _HEX64_RE.fullmatch(report["manifest_sha256"]) is None
+        or SHA256_RE.fullmatch(report["manifest_sha256"]) is None
         or type(query_sha256) is not str
         or query_sha256 != expected_query_sha256
-        or _HEX64_RE.fullmatch(query_sha256) is None
+        or SHA256_RE.fullmatch(query_sha256) is None
         or type(report.get("conditions")) is not dict
         or report["conditions"] != conditions
         or type(report.get("ranking")) is not str

@@ -280,6 +280,8 @@ class CardTextTests(CardPresentationFixture):
             "River levels.csv",
             ".pdf",
             "River levels daily.csv",
+            "River levels daily.db",
+            "River levels daily.jsonl",
             "daily [email removed] rainfall",
             "daily rainfall [e-mail removed]",
             "daily rainfall [phone number removed]",
@@ -295,8 +297,43 @@ class CardTextTests(CardPresentationFixture):
             ),
         )
 
+    def test_file_names_rank_before_shortening_and_ignore_extensions(self):
+        names = ["weekly stages.csv", "daily depths.csv", "River daily depths"]
+        self.assertEqual(
+            ["daily depths", "weekly stages.csv"],
+            self.file_names("River", names, "River"),
+        )
+        self.assertEqual(
+            ["weekly stages.csv", "daily depths.csv"],
+            self.file_names("River", names, "csv"),
+        )
+
+    def test_the_first_file_keeps_its_rank_after_title_removal(self):
+        names = [
+            "weekly levels.csv",
+            "River daily depth.csv",
+            "daily depth.csv",
+        ]
+        self.assertEqual(
+            ["daily depth.csv", "weekly levels.csv"],
+            self.file_names("River", names, "River"),
+        )
+
+    def test_whole_names_can_fill_the_card_limit(self):
+        name = "水位" * 78 + ".csv"
+        self.assertEqual([name], self.file_names("River", [name, name + "x"]))
+
     def test_a_file_name_leaves_out_the_title_that_it_begins_with(self):
         for title, name, shown in (
+            ("River", "River_daily depth.csv", "daily depth.csv"),
+            ("River", "River：daily depth.csv", "daily depth.csv"),
+            ("River", "River: [daily depth].csv", "[daily depth].csv"),
+            ("River", "Other daily rainfall.csv", "Other daily rainfall.csv"),
+            (
+                "Rain 2019",
+                "Rain 2019-٢٠٢٠ daily gauge.csv",
+                "Rain 2019-٢٠٢٠ daily gauge.csv",
+            ),
             (
                 "River levels",
                 "River levels - planning form.pdf",

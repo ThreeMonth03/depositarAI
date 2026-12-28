@@ -40,6 +40,7 @@ from depositarai.api.shared.schemas import (
     FeedbackAction,
     StrictModel,
 )
+from depositarai.catalog.policy import SHA256_RE
 from depositarai.catalog.query import MAX_QUERY_CHARS, MAX_TOP_K
 from depositarai.limits import LIMITS
 from depositarai.website_backend.public_models import ErrorCode
@@ -310,7 +311,7 @@ class Session:
         raise SessionError(409, "session_changed")
 
 
-Digest = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+Digest = Annotated[str, Field(pattern=SHA256_RE.pattern)]
 TurnId = Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")]
 
 

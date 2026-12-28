@@ -14,16 +14,22 @@ from depositarai.api.conversation.wire.turn_plan import (
 from depositarai.api.conversation.wire.turn_replies import WITHOUT_SEARCH
 from depositarai.api.conversation.wire.types import SearchState
 from depositarai.api.retrieval.schemas import (
+    CardConditionStatus,
     ConditionCounts,
     ConditionName,
+    ConditionPart,
     Conditions,
+    FilterScope,
     QueryContext,
+    Ranking,
+    RerankStatus,
+    SearchStatus,
     TemporalCoverage,
     valid_relevance_prefix,
 )
 from depositarai.api.shared.schemas import StrictModel
 from depositarai.api.shared.stage_contract import OverviewStage, TurnStages
-from depositarai.catalog.policy import InferredLanguage
+from depositarai.catalog.policy import SHA256_RE, InferredLanguage
 from depositarai.catalog.query import MAX_QUERY_CHARS, MAX_TOP_K
 from depositarai.limits import LIMITS
 from depositarai.reranker.contract import validate_replay
@@ -140,25 +146,23 @@ class TraceCard(StrictModel):
     inferred_language: InferredLanguage | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
-    condition_status: Literal["match", "unknown", "not_checked"]
-    condition_parts: dict[ConditionName, Literal["match", "unknown"]]
+    condition_status: CardConditionStatus
+    condition_parts: dict[ConditionName, ConditionPart]
     rerank_score: Annotated[float, Field(allow_inf_nan=False)] | None
 
 
 class TraceSearch(StrictModel):
     request_id: str = Field(max_length=128)
     revision: str = Field(max_length=128)
-    catalog_manifest_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
-    status: Literal["ok", "unavailable"]
+    catalog_manifest_sha256: str = Field(pattern=SHA256_RE.pattern)
+    status: SearchStatus
     cards: list[TraceCard] = Field(max_length=MAX_TOP_K)
-    ranking: Literal[
-        "opensearch-haystack-rrf", "nvidia-rerank", "catalog-selection"
-    ]
-    rerank_status: Literal["disabled", "not_run", "applied", "fallback"]
+    ranking: Ranking
+    rerank_status: RerankStatus
     candidate_count: int = Field(ge=0, le=MAX_TOP_K)
     condition_counts: ConditionCounts
     warnings: list[str] = Field(max_length=32)
-    filter_scope: Literal["none", "index_prefilter", "catalog_selection"]
+    filter_scope: FilterScope
     parsed_conditions: Conditions
     applied_conditions: Conditions | None
     relevant_count: int | None = Field(ge=0, le=MAX_TOP_K)
@@ -219,8 +223,8 @@ class TraceOutput(StrictModel):
 class TraceIdentities(StrictModel):
     bff_revision: str | None = Field(pattern=r"^[0-9a-f]{40}$")
     backend_revision: str | None = Field(pattern=r"^[0-9a-f]{40}$")
-    catalog_manifest_sha256: str | None = Field(pattern=r"^[0-9a-f]{64}$")
-    capture_config_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    catalog_manifest_sha256: str | None = Field(pattern=SHA256_RE.pattern)
+    capture_config_sha256: str = Field(pattern=SHA256_RE.pattern)
     model_identity: None = None
 
 

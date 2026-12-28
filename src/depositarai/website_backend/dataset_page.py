@@ -194,14 +194,13 @@ class _Page:
         return self.html(title, f"<h1>{title}</h1><p>{text}</p>")
 
     def check(self, check: DatasetCheck):
-        kind = self.say("說明完整度", "Description check")
+        kind = self.say("完整度說明", "Description check")
         title = check.title or self.say("未命名資料集", "Untitled dataset")
         publisher = check.publisher or self.say(
             "未註明發布單位", "No publisher given"
         )
         updated = self.say("最後更新", "Last updated")
         source = self.say(f"在 {self.site} 開啟", f"Open on {self.site}")
-        rules = _RULES.format(self.say("zh-TW/", ""))
         size = ' class="long"' if len(title) > _LONG_TITLE else ""
         return self.html(
             f"{title} · {kind}",
@@ -215,10 +214,7 @@ class _Page:
 <section><h2>{self.say("十個項目", "Ten entries")}</h2>
 {"".join(self._group(check, *group) for group in _GROUPS)}</section>
 <section><h2>{self.say("檔案裡有什麼", "What the files contain")}</h2>
-{self._files(check)}</section>
-<p class="edition">
-{self.say(f"評分規則第 {check.rules} 版", f"Rules, version {check.rules}")}<br>
-<a href="{rules}">{self.say("分數怎麼算", "How the score works")}</a></p>""",
+{self._files(check)}</section>""",
         )
 
     def _score(self, check: DatasetCheck):
@@ -232,8 +228,8 @@ class _Page:
         counts = (
             (
                 states.count("stated"),
-                "發布者寫了 {} 項",
-                "{} from the publisher",
+                "已填 {} 項",
+                "{} given",
             ),
             (
                 states.count("read"),
@@ -252,10 +248,21 @@ class _Page:
             "分數只看說明寫得多完整，不代表資料的品質。",
             "The score is about the description, not the quality of the data.",
         )
+        fair = self.say(
+            "本站用同一套公開規則檢查所有資料集，發布者不參與評分。",
+            "This site checks all datasets by the same public rules. "
+            "Publishers take no part in it.",
+        )
+        address = _RULES.format(self.say("zh-TW/", ""))
+        rules = self.say(
+            f"評分規則第{_NO_BREAK}{check.rules}{_NO_BREAK}版",
+            f"Rules, version{_NO_BREAK}{check.rules}",
+        )
         return f"""<section class="score">
 <p class="number"><strong>{check.score:g}</strong> / 10</p>
 <div><div class="strip" aria-hidden="true">{strip}</div>
 <p>{legend}</p><p class="note">{note}</p></div>
+<p class="basis">{fair} <a href="{address}">{rules}</a></p>
 </section>"""
 
     def _first(self, check: DatasetCheck):

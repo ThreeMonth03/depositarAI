@@ -104,12 +104,24 @@ class TitlePeriodTests(unittest.TestCase):
     def test_absent_coverage_takes_the_title_period(self):
         for title, query, until, expected in (
             (("2025-05", "2025-05"), "2023", "2023", "outside"),
+            (("2025-05", "2025-05"), "2024-01-01", "2024-01-01", "unknown"),
+            (
+                ("2024-02-29", "2024-02-29"),
+                "2027-12-31",
+                "2027-12-31",
+                "unknown",
+            ),
+            (("2024-02-29", "2024-02-29"), "2028", "2028", "outside"),
+            (("2019", "2020"), "2023", "2023", "unknown"),
+            (("2019", "2020"), "2024", "2024", "outside"),
+            (("2019", "2020"), None, "2017", "outside"),
             (("2025-05", "2025-05"), "2025", "2025", "match"),
             (("2025-05", "2025-05"), "2025-05-10", "2025-05-10", "unknown"),
             (("2019", "2020"), "2020", "2020", "match"),
             (("2019", "2020"), "2020-06", "2020-06", "unknown"),
-            (("2019", "2020"), "2021", None, "outside"),
-            (("2019", "2020"), None, "2018", "outside"),
+            (("2019", "2020"), "2021", None, "unknown"),
+            (("2019", "2020"), None, "2018", "unknown"),
+            (("2021-01-14", "2021-01-14"), "2021-02", "2021-02", "unknown"),
             (("2021-01-14", "2021-01-14"), "2021-01", "2021-01", "match"),
         ):
             with self.subTest(title=title, query=(query, until)):
@@ -140,16 +152,15 @@ class TitlePeriodTests(unittest.TestCase):
                 self.assertEqual(titled, plain)
                 self.assertEqual(titled["time_source"], "metadata")
 
-    def test_file_years_withhold_a_title_mismatch(self):
-        # 113年度 with 2023 report files: a 2023 query is unknown, not
-        # outside; years the query misses keep the mismatch.
+    def test_file_years_withhold_even_a_distant_title_mismatch(self):
         title = ("2024", "2024")
         for years, query, expected in (
-            ((), "2023", "outside"),
+            ((), "2023", "unknown"),
             ((2023,), "2023", "unknown"),
+            ((2022,), "2022", "unknown"),
             ((2023,), "2022", "outside"),
             ((2023,), "2024", "match"),
-            ((2024,), "2023", "outside"),
+            ((2024,), "2023", "unknown"),
         ):
             with self.subTest(years=years, query=query):
                 self.assertEqual(

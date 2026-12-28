@@ -43,6 +43,11 @@ DATASETS: dict[str, dict[str, Any]] = {
     "an unreadable end": period("2024", "bad"),
     "nothing": {},
     "a year in the title": {"title": "113年度雨量"},
+    "two years in the title": {"title": "108–109年度雨量"},
+    "a distant file": {
+        "title": "108年度雨量",
+        **period(None, None, "2024.csv"),
+    },
     "a wide range in the title": {"title": "２０２１–２０２３年度 rain"},
     "a title beside a start": {"title": "113年度雨量", **period("2021", None)},
     "a file of 2024": period("2020", "2020", "rain_2024.csv"),
@@ -162,6 +167,13 @@ def test_both_choose_the_same_formats(choices: Any, name: str):
 @pytest.mark.parametrize(
     ("filters", "name", "state"),
     [
+        ({"year": 2023}, "a year in the title", "unknown"),
+        ({"year": 2023}, "two years in the title", "unknown"),
+        ({"year": 2024}, "two years in the title", "outside"),
+        ({"year": 2024}, "a distant file", "unknown"),
+        ({"year": 2022}, "a year in the title", "outside"),
+        ({"year": 2020}, "two years in the title", "match"),
+        ({"year": 2020}, "a title beside a start", "outside"),
         ({"year": 2024}, "a year in the title", "match"),
         ({"year": 2024}, "spaces", "match"),
         ({"year": 2024}, "no such day", "unknown"),

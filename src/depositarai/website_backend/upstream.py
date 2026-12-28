@@ -65,6 +65,7 @@ from depositarai.api.shared.stages import (
     STAGE_TRACE_HEADER,
     cited_datasets,
 )
+from depositarai.catalog.policy import SHA256_RE
 from depositarai.http_server.app_events import EVENT_SESSION_HEADER
 from depositarai.http_server.request_audit import (
     REQUEST_ID_HEADER,
@@ -478,7 +479,7 @@ class Upstream:
             manifest = version["catalog_manifest_sha256"]
             withdrawals = version["eligibility"]["sha256"]
             for digest in (manifest, withdrawals):
-                if not re.fullmatch(r"[0-9a-f]{64}", digest):
+                if not SHA256_RE.fullmatch(digest):
                     return None
         except (KeyError, TypeError, UpstreamError):
             return None

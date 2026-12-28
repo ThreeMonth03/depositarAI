@@ -1,5 +1,7 @@
+from depositarai.api.retrieval.card_fields import MIN_FILENAME_YEAR
 from depositarai.api.retrieval.file_years import file_matches_period
 from depositarai.api.retrieval.results import catalog_card
+from depositarai.catalog.coverage import FIRST_FILE_YEAR
 from depositarai.conditions.predicates import date_bounds
 from tests.api.retrieval.fixtures.presentation import CardPresentationFixture
 from tests.support.dataset_fixtures import (
@@ -51,6 +53,7 @@ class FileYearTests(CardPresentationFixture):
                 )
 
     def test_the_card_keeps_both_limits_of_the_file_years(self):
+        self.assertEqual(FIRST_FILE_YEAR, MIN_FILENAME_YEAR)
         self.document["metadata_modified"] = "2098-01-01"
         self.metadata["resources"] = [
             {"name": "1950.csv", "description": ""},

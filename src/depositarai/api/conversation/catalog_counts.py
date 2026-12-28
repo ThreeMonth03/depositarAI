@@ -95,6 +95,14 @@ _COUNT_UNAVAILABLE = (
     "I can’t verify which datasets to count. Please try again later.",
 )
 _WHOLE_CATALOG = re.compile(r"\bwhole catalog\b|整個資料集目錄")
+_DATASETS = r"\bdata(?:sets?)?\b|資料集?"
+# What a question for the whole catalog says beside its subject and its
+# conditions. Any other word can point at the datasets on the page.
+_ASKS_ONLY = re.compile(
+    rf"(?:\bhow many\b|{_DATASETS}|"
+    r"\b(?:are|there|about|on|do|you|have)\b|"
+    r"(?:幾|多少)\s*[筆個]?|[有是共的]|[\s\W])+"
+)
 _TOTAL = re.compile(
     rf"{_WHOLE_CATALOG.pattern}|"
     r"目錄|你們|這個網站|一共|總共|目前|資料(?!庫)集?|"
@@ -147,7 +155,30 @@ def _independent_count(
         ).items()
         if item.values and reply.roles.get(key) in {"include", "from", "until"}
     }
-    return bool(reply.topic and {"place", "time"} <= fields)
+    if reply.topic and {"place", "time"} <= fields:
+        return True
+    return _new_subject(request.query, read, reply)
+
+
+def _new_subject(query: str, read: MessageReading, reply: Reply):
+    """Tell "how many tide datasets?" from "how many of these?"."""
+    if QUOTED_TITLE.search(query):
+        return False
+    if _scope_topic(query, read.state, reply) is not None:
+        return False
+    if _scope_topic(query, None, reply) in {None, ""}:
+        return False
+    beside = " ".join(words_beside(query, read.condition_mentions))
+    beside = cues.literal_text(beside)
+    for word in _subject_words(count_subject(reply.topic or "")):
+        beside = _topic_pattern(word).sub(" ", beside, count=1)
+    # 「有幾筆觀測值？」 can ask for the rows of a file.
+    of_datasets = re.search(_DATASETS, beside) or re.search(r"筆\W*$", query)
+    return bool(_ASKS_ONLY.fullmatch(beside) and of_datasets)
+
+
+def _subject_words(topic: str):
+    return cues.literal_text(_unquoted(topic)).split()
 
 
 def _refuses_topic(query: str, read: MessageReading, topic: str):
@@ -199,7 +230,7 @@ def _missing_subject(query: str, read: MessageReading, topic: str):
     # Removing the condition can leave a gap before the dataset noun.
     # Keep 個 in subjects such as 個人所得 and 個案研究.
     words = re.sub(
-        r"(?:(?:其中|這些)\s*有?\s*)?(?:幾筆|"
+        r"(?:(?:其中|這些)\s*有?\s*)?(?:(?:幾|多少)\s*筆|"
         r"有?(?:幾|多少)\s*[個个筆笔](?=\s*(?:資料集?|是|\W|$)))",
         " ",
         words,
@@ -214,21 +245,28 @@ def _unquoted(text: str):
 
 def _scope_topic(query: str, current: SearchState | None, reply: Reply):
     topic = reply.topic or ""
+    quoted = bool(quoted_phrases(query, _unquoted(topic)))
     if current is None:
         if _TOTAL.fullmatch(topic):
             return ""
+        asked = cues.literal_text(_unquoted(query))
         if topic and (
             not catalog_label(topic)
-            or cues.literal_text(_unquoted(topic))
-            not in cues.literal_text(_unquoted(query))
+            or not all(
+                _topic_pattern(word, exact=quoted).search(asked)
+                for word in _subject_words(topic)
+            )
         ):
             return None
         return topic
-    if topic and cues.literal_text(phrase_core(_unquoted(topic))) != (
-        cues.literal_text(phrase_core(_unquoted(current.topic)))
-    ):
-        return None
-    return current.topic
+    if not topic:
+        return current.topic
+    given = cues.literal_text(count_subject(phrase_core(_unquoted(topic))))
+    saved = count_subject(phrase_core(_unquoted(current.topic)))
+    pattern = _topic_pattern(given, exact=quoted)
+    if pattern.fullmatch(cues.literal_text(saved)):
+        return current.topic
+    return None
 
 
 class _CountScope(NamedTuple):
@@ -284,7 +322,7 @@ def _needs_search(query: str, read: MessageReading, reply: Reply, topic: str):
     if reply.topic and stated_places(reply.topic).get(reply.topic):
         return True
     if not topic or topic == read.state.topic:
-        return _missing_subject(query, read, topic)
+        return _missing_subject(query, read, topic and (reply.topic or topic))
     # A quantity in the data does not become a dataset count just because
     # the planner supplied the words of the quantity as the topic.
     return bool(

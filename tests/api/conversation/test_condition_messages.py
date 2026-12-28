@@ -79,6 +79,32 @@ def test_browsing_by_year_keeps_unknown_coverage_after_matches():
     assert search.cards[-1].condition_parts == {"time": "unknown"}
 
 
+def test_browsing_another_year_keeps_the_title_period_on_the_card():
+    bundle = browse_bundle()
+    key = bundle.documents[0]["dataset_id"]
+    bundle.condition_metadata[key] = condition_document(title=("2019", "2020"))
+    state = SearchState.model_validate(
+        {"browse": True, "time": {"start": "2023", "end": "2023"}}
+    )
+    settings = SimpleNamespace(revision="a" * 40, eligibility_root=None)
+    with patch(
+        "depositarai.api.conversation.execute.periods.sealed_bundle",
+        return_value=bundle,
+    ):
+        search = browse_search(
+            settings, TurnRequest(query="2023", top_k=5), state, "test", None
+        )
+    assert search is not None
+    [card] = [c for c in search.cards if c.dataset_id == key]
+    assert card.condition_parts == {"time": "unknown"}
+    assert card.temporal_coverage.model_dump() == {
+        "start": "2019",
+        "end": "2020",
+        "source": "title",
+        "status": "complete",
+    }
+
+
 def test_map_browse_counts_a_partial_district_as_unconfirmed():
     bundle = browse_bundle()
     named, point = bundle.documents[:2]

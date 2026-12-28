@@ -12,7 +12,11 @@ from pydantic import (
     model_validator,
 )
 
-from depositarai.api.shared.catalog_limits import MAX_CARD_LANGUAGES
+from depositarai.api.shared.catalog_limits import (
+    MAX_CARD_LANGUAGES,
+    MAX_MATCHED_RESOURCES,
+    MAX_MATCHING_COLUMNS,
+)
 from depositarai.api.shared.schemas import OMITTED, StrictModel, with_choices
 from depositarai.catalog.choices import (
     CATALOG_FIELDS,
@@ -51,7 +55,7 @@ from depositarai.catalog.resources import (
 from depositarai.ckan_ids import DOI_TEXT, UUID_PATTERN
 from depositarai.conditions.clock import normalize_context
 from depositarai.conditions.predicates import (
-    MAX_CATALOG_VALUES,
+    MAX_GROUP_VALUES,
     checked_catalog_group,
     combine,
 )
@@ -180,8 +184,12 @@ class FormatCondition(_ValueGroup):
     """Formats named by a resource's declared format, file extension or
     profiled content."""
 
-    include: list[FormatName] = Field(default_factory=list, max_length=4)
-    exclude: list[FormatName] = Field(default_factory=list, max_length=4)
+    include: list[FormatName] = Field(
+        default_factory=list, max_length=MAX_GROUP_VALUES
+    )
+    exclude: list[FormatName] = Field(
+        default_factory=list, max_length=MAX_GROUP_VALUES
+    )
 
     @model_validator(mode="after")
     def supported(self):
@@ -199,8 +207,12 @@ ExtensionName = Annotated[
 class ExtensionCondition(_ValueGroup):
     """Literal file-name extensions, matched exactly, e.g. "csv.gz"."""
 
-    include: list[ExtensionName] = Field(default_factory=list, max_length=4)
-    exclude: list[ExtensionName] = Field(default_factory=list, max_length=4)
+    include: list[ExtensionName] = Field(
+        default_factory=list, max_length=MAX_GROUP_VALUES
+    )
+    exclude: list[ExtensionName] = Field(
+        default_factory=list, max_length=MAX_GROUP_VALUES
+    )
 
     @model_validator(mode="after")
     def supported(self):
@@ -218,10 +230,10 @@ class CatalogCondition(StrictModel):
 
     mode: Literal["any"] = "any"
     include: list[CatalogLabel] = Field(
-        default_factory=list, max_length=MAX_CATALOG_VALUES
+        default_factory=list, max_length=MAX_GROUP_VALUES
     )
     exclude: list[CatalogLabel] = Field(
-        default_factory=list, max_length=MAX_CATALOG_VALUES
+        default_factory=list, max_length=MAX_GROUP_VALUES
     )
 
     @model_validator(mode="after")
@@ -387,7 +399,7 @@ class ResourceContext(StrictModel):
     matching_columns: list[Annotated[int, Field(ge=0)]] | None = Field(
         default=None,
         min_length=1,
-        max_length=3,
+        max_length=MAX_MATCHING_COLUMNS,
         exclude_if=lambda value: value is None,
     )
 
@@ -404,6 +416,8 @@ class ResourceContext(StrictModel):
 
 
 # Applied conditions a card is labelled for.
+ConditionPart = Literal["match", "unknown"]
+CardConditionStatus = Literal["match", "unknown", "not_checked"]
 ConditionName = Literal["time", "place", "formats", "extensions", CatalogField]
 
 
@@ -577,11 +591,13 @@ class Card(StrictModel):
     )
     resource_context: list[ResourceContext] = Field(max_length=MAX_RESOURCES)
     matched_resources: list[ResourceLink] = Field(
-        default_factory=list, max_length=3, exclude_if=lambda value: not value
+        default_factory=list,
+        max_length=MAX_MATCHED_RESOURCES,
+        exclude_if=lambda value: not value,
     )
-    condition_status: Literal["match", "unknown", "not_checked"]
+    condition_status: CardConditionStatus
     # Per applied condition; outside results never reach a card.
-    condition_parts: dict[ConditionName, Literal["match", "unknown"]] = Field(
+    condition_parts: dict[ConditionName, ConditionPart] = Field(
         default_factory=dict
     )
 
@@ -699,19 +715,25 @@ class RemovalCounts(StrictModel):
     suggestions: list[FilterSuggestion] = Field(max_length=MAX_SUGGESTIONS)
 
 
+SearchStatus = Literal["ok", "unavailable"]
+Ranking = Literal[
+    "opensearch-haystack-rrf", "nvidia-rerank", "catalog-selection"
+]
+RerankStatus = Literal["disabled", "not_run", "applied", "fallback"]
+FilterScope = Literal["none", "index_prefilter", "catalog_selection"]
+
+
 class RetrievalResponse(StrictModel):
     api_version: Literal["1"] = "1"
     request_id: str
     revision: str
     catalog_manifest_sha256: str
     mode: Literal["ai"] = "ai"
-    status: Literal["ok", "unavailable"]
+    status: SearchStatus
     decision: Literal["search"] = "search"
     cards: list[Card]
-    ranking: Literal[
-        "opensearch-haystack-rrf", "nvidia-rerank", "catalog-selection"
-    ]
-    rerank_status: Literal["disabled", "not_run", "applied", "fallback"]
+    ranking: Ranking
+    rerank_status: RerankStatus
     candidate_count: int = Field(ge=0, le=MAX_TOP_K)
     warnings: list[str]
     timing_ms: dict[str, float]
@@ -730,7 +752,7 @@ class RetrievalResponse(StrictModel):
         max_length=MAX_SUGGESTIONS,
         exclude_if=lambda value: value is None,
     )
-    filter_scope: Literal["none", "index_prefilter", "catalog_selection"]
+    filter_scope: FilterScope
     condition_counts: ConditionCounts
     more_relevant: bool | None = Field(
         default=None, exclude_if=lambda value: value is None

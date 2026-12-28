@@ -45,14 +45,19 @@ DAYS = st.dates(date(2020, 1, 1), date(2020, 1, 6))
 PERIOD = st.tuples(DAYS, DAYS).map(sorted)
 
 
-def time_filters(queries):
+def time_filters(queries, *, title_periods=None):
     """Compile each period once for all the records it will search."""
     for period in queries:
         cond = {"time": period}
         args = ("水質", cond, "a" * 64)
-        lexical = compiler.retrieval_query(*args, branch="lexical")
+        lexical = compiler.retrieval_query(
+            *args, branch="lexical", title_periods=title_periods
+        )
         vector = compiler.retrieval_query(
-            *args, branch="vector", vector=[0.1] * 768
+            *args,
+            branch="vector",
+            vector=[0.1] * 768,
+            title_periods=title_periods,
         )
         nested = vector["query"]["bool"]["must"][0]["nested"]
         outer = lexical["query"]["bool"]["filter"][0]
@@ -60,10 +65,12 @@ def time_filters(queries):
         yield cond, [f["bool"]["filter"][1] for f in (outer, inner)]
 
 
-def translated_filters(cond):
+def translated_filters(cond, *, title_periods=None):
     return {
         name: compiler._translate(node)
-        for name, node in compile_filters(cond).items()
+        for name, node in compile_filters(
+            cond, title_periods=title_periods
+        ).items()
     }
 
 
@@ -639,9 +646,23 @@ class IndexFilterTests(unittest.TestCase):
         # reference classifier computes from the same projection.
         dates = (None, "2019", "2024-06", "invalid")
         titles = (None, ("2025-05", "2025-05"), ("2019", "2020"))
+        periods = {
+            "2025-05": (
+                date(2025, 5, 1).toordinal(),
+                date(2025, 5, 31).toordinal(),
+            ),
+            "2019": (
+                date(2019, 1, 1).toordinal(),
+                date(2020, 12, 31).toordinal(),
+            ),
+        }
+        cond = {"time": {"start": "2025", "end": "2025"}}
+        outside = compile_filters(cond, title_periods=periods)["outside"]
+        self.assertNotIn("meta._id", str(outside))
         years = ((), (2023,))
         queries = (
             {"start": "2023", "end": "2023"},
+            {"start": "2024", "end": "2024"},
             {"start": "2025", "end": "2025"},
             {"start": "2025-05-10", "end": "2025-05-10"},
             {"start": "2020", "end": "2020"},
@@ -650,8 +671,10 @@ class IndexFilterTests(unittest.TestCase):
         )
         seen = set()
         filters = [
-            (cond, prefilters, translated_filters(cond))
-            for cond, prefilters in time_filters(queries)
+            (cond, prefilters, translated_filters(cond, title_periods=periods))
+            for cond, prefilters in time_filters(
+                queries, title_periods=periods
+            )
         ]
         for start, end, found in itertools.product(dates, dates, years):
             initial = condition_fields(
@@ -663,6 +686,11 @@ class IndexFilterTests(unittest.TestCase):
                 )
                 meta = condition_fields(doc)
                 flat = self._flat_catalog_doc(doc)
+                flat["_id"] = (
+                    title[0]
+                    if title and meta["time_source"] == "title"
+                    else "other"
+                )
                 for cond, prefilters, compiled in filters:
                     state = classify(meta, cond)
                     before = classify(initial, cond)
@@ -672,8 +700,7 @@ class IndexFilterTests(unittest.TestCase):
                     ):
                         self.assert_prefilters(prefilters, flat, state)
                         self.assert_translated(compiled, flat, state)
-        # A title only turns an absent coverage's unknown into a match or a
-        # mismatch; declared dates keep every state.
+        # A title resolves some unknowns and leaves nearby periods uncertain.
         changed = {(absent, b, a) for absent, b, a in seen if b != a}
         self.assertEqual(
             changed,

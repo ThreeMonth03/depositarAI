@@ -339,6 +339,10 @@ def inspect_dataset(ref, read=read_catalog, *, allow_id=False):
     raise ValueError(REF)
 
 
+def from_title(item):
+    return not any(item["period"]) and None not in item["years"]
+
+
 def overlap(wanted, item):
     first, last = wanted
     low, high = item["years"]
@@ -346,8 +350,11 @@ def overlap(wanted, item):
         return None
     named = item["file_years"]
     if low is not None and low > last or high is not None and high < first:
-        # A wanted year in a file name leaves the dataset uncertain.
-        return None if any(first <= y <= last for y in named or ()) else False
+        # A wanted year in a file name, or one close to that of the title,
+        # leaves the dataset uncertain.
+        near = from_title(item) and low - 1 <= last and high + 3 >= first
+        in_file = any(first <= y <= last for y in named or ())
+        return None if near or in_file else False
     if None not in item["years"]:
         return True
     # One end is enough if it lies in the wanted years. In an older copy,
@@ -820,7 +827,7 @@ def print_item(item):
     print(item["ref"], item["title"], item["link"])
     print("ID", item["id"])
     period = " – ".join(str(v or "?") for v in item["period"])
-    if not any(item["period"]) and None not in item["years"]:
+    if from_title(item):
         period = "{} – {} (from the title)".format(*item["years"])
     print("Publisher", item["publisher"] or "?", "Period", period)
     print("Licence", item["licence"] or "?")

@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 import { decodeOverview } from "../src/api/turn";
-import { getSiteAddress } from "../src/locale";
+import { getMessages, getSiteAddress } from "../src/locale";
 import { summaryText } from "../src/search/export";
 import { submitWithEnter } from "./ask";
 import {
@@ -101,6 +101,42 @@ test("copied sentences identify the specific file of the cited card", () => {
   const unsafe = summaryText([{ ...depth, resource_id: first }], cards);
   expect(unsafe).toContain("Depth. [1]\n  water.csv (1)\n");
   expect(unsafe).not.toContain(files[0].url);
+});
+
+test("a file citation in a copy counts only equal displayed names", () => {
+  const cards = sampleCards(1);
+  const file = (resource_id: string, name: string, url = "") => ({
+    resource_id,
+    name,
+    url,
+    format: "CSV" as const,
+    columns: ["Depth"],
+    excerpt: "" as const,
+  });
+  const unnamed = "目錄未標示名稱";
+  const base = getSiteAddress() + "/dataset/water/resource/";
+  const third = "33333333-3333-4333-8333-333333333333";
+  cards[0].resource_context = [
+    file(first, unnamed, base + first),
+    file(second, "A  B.csv"),
+    file(third, "A B.csv"),
+  ];
+  const cite = (resource_id: string) => ({
+    text: "Depth.",
+    sources: [1],
+    field: "column" as const,
+    resource_id,
+  });
+  const copied = summaryText([cite(first), cite(third)], cards);
+  expect(copied).toContain("  " + getMessages().openFileSource + "\n");
+  expect(copied).toContain("  A B.csv (2)\n");
+  cards[0].resource_context[1] = file(second, unnamed);
+  const distinct = summaryText([cite(second), cite(third)], cards);
+  expect(distinct).toContain("  " + getMessages().unnamedFile + "\n");
+  expect(distinct).toContain("  A B.csv\n");
+  cards[0].resource_context[0] = file(first, "A B.csv");
+  cards[0].resource_context[1] = file(second, "A B.csv");
+  expect(summaryText([cite(third)], cards)).toContain("  A B.csv (3)\n");
 });
 
 test("only one cited card can have a named source field", () => {

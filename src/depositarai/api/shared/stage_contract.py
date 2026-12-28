@@ -20,6 +20,7 @@ from .stages import (
     MAX_MODEL_CALLS,
     MAX_OVERVIEW_CANDIDATES,
     MAX_OVERVIEW_INPUTS,
+    MAX_SENTENCE_SOURCES,
     TURN_STAGES,
     Action,
     ConditionOutcome,
@@ -185,7 +186,9 @@ class OverviewCandidate(StrictModel):
     @model_validator(mode="after")
     def accepted_sources(self):
         if self.decision in ACCEPTED_OVERVIEW and (
-            not self.sources or len(self.sources) > 3 or None in self.sources
+            not self.sources
+            or len(self.sources) > MAX_SENTENCE_SOURCES
+            or None in self.sources
         ):
             raise ValueError("accepted overview requires valid citations")
         return self

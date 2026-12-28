@@ -500,7 +500,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   checkConditions: (names: string[]) =>
     `Unconfirmed: ${names.map((name) => name.toLowerCase()).join(", ")}`,
   someConditionsUnknown: "Some filters couldn’t be confirmed",
-  timeTitleImprecise: "The title’s year is too broad",
+  timeTitleOnly: "The title’s year doesn’t confirm the period",
   placeMissing: "No area is listed that could be confirmed",
   placeFromText: "Only a place name is given, not where exactly",
   someFormatsMissing: "Some file formats are unknown",
