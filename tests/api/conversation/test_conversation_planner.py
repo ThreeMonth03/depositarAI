@@ -2,12 +2,14 @@
 
 import asyncio
 import json
+import time
 import unittest
 from itertools import count
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
-from depositarai.api.conversation import context, planning
+from depositarai.api.conversation import context, engine, planning
 from depositarai.api.conversation.conversation_backend import (
     plan as worker_plan,
 )
@@ -24,10 +26,15 @@ from depositarai.api.conversation.wire.types import (
     ShownRecord,
     TurnRequest,
 )
+from depositarai.api.retrieval import search_run
 from depositarai.api.retrieval.facets import FacetLabels
 from depositarai.api.shared import model_transport
 from depositarai.api.shared.admission import Busy
 from depositarai.api.shared.backend import BackendFailure, BackendTimeout
+from depositarai.api.shared.backend_contract import (
+    before_deadline,
+    parent_deadline,
+)
 from depositarai.api.shared.config import Settings
 from depositarai.api.shared.model_calls import ModelCalls
 from depositarai.api.shared.model_service import ModelService
@@ -854,6 +861,43 @@ class PlanningBoundaryTests(unittest.TestCase):
         self.assertEqual([], left)
         self.assertLessEqual(len(planner_requests(self.backend)), 2)
         return result
+
+    def test_both_plans_cost_time_even_when_the_first_is_unusable(self):
+        now = time.monotonic()
+        end = now + 30
+        clock = SimpleNamespace(monotonic=lambda: now)
+        budgets = []
+
+        def answer(payload):
+            nonlocal now
+            budgets.append(round(parent_deadline.get() - now, 3))
+            if payload["second_try"] is None:
+                now += 6
+                return {"error": "planner_incomplete"}
+            now += 9
+            return PLAN
+
+        with (
+            patch.object(engine, "time", clock),
+            patch.object(context, "time", clock),
+            patch.object(planning, "time", clock),
+            patch.object(search_run, "time", clock),
+            before_deadline(end),
+        ):
+            result = self.scripted_turn(
+                "氣候", answer, answer, first_search=True
+            )
+        self.assertEqual("ok", result.status)
+        self.assertEqual("氣候", result.state.topic)
+        self.assertEqual([20, 14], budgets)
+        self.assertEqual(15_000, result.timing_ms["conversation_plan"])
+        self.assertEqual(15_000, result.timing_ms["total"])
+        [remaining] = [
+            timeout
+            for op, _, timeout in self.backend.calls
+            if op == "retrieve"
+        ]
+        self.assertEqual(15, round(remaining, 3))
 
     def test_counting_each_reply_preserves_the_search_and_its_retry(self):
         self.check_replies(REPLIES)

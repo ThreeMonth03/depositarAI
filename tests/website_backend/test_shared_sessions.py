@@ -402,6 +402,51 @@ class SessionSchemaTests(unittest.TestCase):
                 )
 
 
+def previous_release(attempt, state):
+    # Version 5 from the previous writer, with a compressed turn.
+    session = {
+        "owner": None,
+        "network": None,
+        "schema_version": 5,
+        "state": state,
+        "retrieval_text": None,
+        "version": 1,
+        "has_previous_results": False,
+        "previous_dataset_ids": [],
+        "focused_dataset_id": None,
+        "record_question": None,
+        "message": None,
+        "overview": None,
+        "overview_version": None,
+        "client": "3" * 32,
+        "last_attempt": attempt,
+        "snapshot_id": "1" * 32,
+    }
+    raw = json.dumps(session, separators=(",", ":")).encode()
+    saved = {
+        "revision": "a" * 40,
+        "result": {
+            "status": "degraded",
+            "message": "Example",
+            "state": SearchState.model_validate(state).model_dump(),
+            "search": {
+                **plain_search().model_dump(),
+                "api_version": "1-draft",
+            },
+            "reason": "none",
+            "timing_ms": {},
+            "revision": "a" * 40,
+            "notices": [],
+        },
+        "context_used": {
+            "reference_date": "2026-01-02",
+            "timezone": "Asia/Taipei",
+        },
+    }
+    packed = zlib.compress(json.dumps(saved).encode())
+    return raw, packed
+
+
 def lose_reply(execute, script, *, after, error=RedisTimeoutError):
     """Lose one response, before or after the write."""
     lost = False
@@ -502,12 +547,16 @@ class ClaimTests(unittest.IsolatedAsyncioTestCase):
         store=None,
         version=0,
         query="水質",
+        edit=None,
     ):
         headers = {"Authorization": "Bearer " + "a" * 43}
         if attempt:
             headers["X-Search-Turn"] = f"v2:{version}:" + attempt
         request = SimpleNamespace(
-            data={"query": query, "version": version},
+            data={
+                "version": version,
+                **({"edit": edit} if edit else {"query": query}),
+            },
             headers=httpx.Headers(headers),
             scope={
                 "state": {
@@ -528,6 +577,106 @@ class ClaimTests(unittest.IsolatedAsyncioTestCase):
             self.events,
         )
 
+    @staticmethod
+    def lookup(attempt):
+        token = "a" * 43
+        return SimpleNamespace(
+            headers=httpx.Headers(
+                {
+                    "Authorization": "Bearer " + token,
+                    "X-Search-Turn": f"v2:0:{attempt}",
+                }
+            ),
+            scope={"state": {"owner": None}},
+        )
+
+    async def test_crash_between_commit_and_reply_keeps_the_search(self):
+        upstream = Upstream()
+        attempt = "a" * 32
+        self.store.redis.execute_command = lose_reply(
+            self.command,
+            redis_sessions._SAVE_SNAPSHOT,
+            after=False,
+            error=asyncio.CancelledError,
+        )
+        # A dead worker cannot run the lease release in its finally block.
+        with (
+            mock.patch.object(self.store, "_release_claim"),
+            self.assertRaises(asyncio.CancelledError),
+        ):
+            await self.turn(upstream, "first", attempt=attempt)
+        self.assertIsNotNone(self.claim)
+        self.assertIsNone(self.snapshot)
+        committed = _decode(self.raw)
+        self.assertEqual(1, committed.version)
+        self.assertEqual(attempt, committed.last_attempt)
+        self.assertEqual(self.claim.decode(), committed.snapshot_id)
+        lookup = self.lookup(attempt)
+        with self.assertRaises(SessionError) as busy:
+            await session_status(lookup, self.other, self.trace, upstream)
+        self.assertEqual(
+            (429, "busy"), (busy.exception.status, busy.exception.code)
+        )
+
+        self.claim = None  # The lease expires.
+        found = await session_status(lookup, self.other, self.trace, upstream)
+        self.assertEqual({"status": "committed", "version": 1}, found.data)
+        duplicate = await self.turn(
+            upstream, "repeat", attempt=attempt, store=self.other
+        )
+        self.assertEqual(409, duplicate.status_code)
+        self.assertEqual("session_changed", duplicate.data["error"]["code"])
+        self.assertEqual(1, len(upstream.calls))
+
+        edited = await self.turn(
+            upstream,
+            "next",
+            version=1,
+            attempt="b" * 32,
+            query="只要 CSV",
+            store=self.other,
+        )
+        self.assertEqual(200, edited.status_code)
+        self.assertEqual(2, edited.data["version"])
+        state = edited.data["result"]["state"]
+        self.assertEqual("河川水質", state["topic"])
+        self.assertEqual(["CSV"], state["formats"]["include"])
+        self.assertEqual(2, len(upstream.calls))
+        self.assertEqual(
+            committed.state.model_dump(), upstream.calls[1]["state"]
+        )
+
+    async def test_a_previous_release_search_accepts_a_year_edit(self):
+        attempt = "2" * 32
+        self.raw, self.snapshot = previous_release(
+            attempt,
+            {
+                "topic": "water",
+                "formats": {"include": ["CSV"]},
+                "time": {"start": "2021", "end": "2021"},
+            },
+        )
+        upstream = Upstream()
+        saved = await session_status(
+            self.lookup(attempt), self.other, self.trace, upstream
+        )
+        edit = {
+            "op": "update",
+            "id": saved.data["condition_editor"]["ids"]["time"],
+            "value": {"group": "time", "start_year": 2024, "end_year": 2024},
+        }
+        reply = await self.turn(
+            upstream, "edit", version=1, attempt="b" * 32, edit=edit
+        )
+        self.assertEqual(200, reply.status_code, reply.data)
+        self.assertEqual(2, reply.data["version"])
+        state = _decode(self.raw).state
+        self.assertEqual(state.model_dump(), reply.data["result"]["state"])
+        self.assertEqual("water", state.topic)
+        self.assertEqual(["CSV"], state.formats.include)
+        self.assertEqual("2024-01-01", state.time.start)
+        self.assertEqual("2024-12-31", state.time.end)
+
     async def test_committed_without_a_reply_in_both_stores(self):
         attempt = "a" * 32
         token = "a" * 43
@@ -541,15 +690,7 @@ class ClaimTests(unittest.IsolatedAsyncioTestCase):
         memory.items[token] = record
         # Redis published the snapshot ID before the optional reply.
         self.raw = _encode(replace(record, snapshot_id="c" * 32), shared=True)
-        lookup = SimpleNamespace(
-            headers=httpx.Headers(
-                {
-                    "Authorization": "Bearer " + token,
-                    "X-Search-Turn": "v2:0:" + attempt,
-                }
-            ),
-            scope={"state": {"owner": None}},
-        )
+        lookup = self.lookup(attempt)
         for store in (memory, self.other):
             with self.subTest(store=type(store).__name__):
                 upstream = FakeUpstream()
@@ -1418,48 +1559,8 @@ class RedisCommandTests(unittest.IsolatedAsyncioTestCase):
             disconnect.assert_awaited_once()
 
     async def test_previous_release_session_and_saved_reply(self):
-        # Version 5 from the previous writer, with a compressed turn.
         attempt = "2" * 32
-        session = {
-            "owner": None,
-            "network": None,
-            "schema_version": 5,
-            "state": {"topic": "water"},
-            "retrieval_text": None,
-            "version": 1,
-            "has_previous_results": False,
-            "previous_dataset_ids": [],
-            "focused_dataset_id": None,
-            "record_question": None,
-            "message": None,
-            "overview": None,
-            "overview_version": None,
-            "client": "3" * 32,
-            "last_attempt": attempt,
-            "snapshot_id": "1" * 32,
-        }
-        raw = json.dumps(session, separators=(",", ":")).encode()
-        saved = {
-            "revision": "a" * 40,
-            "result": {
-                "status": "degraded",
-                "message": "Example",
-                "state": SearchState(topic="water").model_dump(),
-                "search": {
-                    **plain_search().model_dump(),
-                    "api_version": "1-draft",
-                },
-                "reason": "none",
-                "timing_ms": {},
-                "revision": "a" * 40,
-                "notices": [],
-            },
-            "context_used": {
-                "reference_date": "2026-01-02",
-                "timezone": "Asia/Taipei",
-            },
-        }
-        packed = zlib.compress(json.dumps(saved).encode())
+        raw, packed = previous_release(attempt, {"topic": "water"})
         store = RedisSessions("example.test", "fixture")
         self.addAsyncCleanup(store.close)
         request = SimpleNamespace(

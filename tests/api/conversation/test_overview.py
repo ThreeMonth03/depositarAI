@@ -18,6 +18,7 @@ from depositarai.api.conversation.wire.public_replies import (
     OVERVIEW_COUNTS_HEADER,
     OverviewSentence,
 )
+from depositarai.api.retrieval.results import card_snippet
 from depositarai.api.shared import catalog, model_transport
 from depositarai.api.shared.stages import (
     MAX_OVERVIEW_CANDIDATES,
@@ -2241,6 +2242,43 @@ class GenerateTests(unittest.TestCase):
         planner = FakePlanner()
         overview.generate(self.payload(), planner, self.settings)
         self.assertEqual(1, len(planner.calls))
+
+    def test_card_evidence_reaches_the_writer_until_withdrawal(self):
+        fact = "紫藻孢子"
+        record = document(IDS[1], notes=f"每週採集{fact}。")
+        self.bundle.by_id[IDS[1]] = record
+        card = card_snippet(record["notes"], record["title"])
+        self.assertIn(fact, card["snippet"])
+
+        payload = self.payload(query="藻類調查")
+        writer = FakePlanner(draft(1, f"採集{fact}"))
+        reply = overview.generate(payload, writer, self.settings)
+        [(_, sent, _, _)] = writer.calls
+        self.assertNotIn(fact, sent["request"])
+        self.assertIn(fact, sent["datasets"][0]["description"])
+        self.assertNotIn(fact, str(sent["datasets"][1]))
+        self.assertIn(fact, reply["sentences"][0]["text"])
+
+        def withdraw(*args, **options):
+            result = writer.generate(*args, **options)
+            self.listing.write_bytes(
+                eligibility.encode(
+                    1, {IDS[1]: {"evidence": "manual", "observed_at": AT}}
+                )
+            )
+            return result
+
+        late = overview.generate(
+            payload, SimpleNamespace(generate=withdraw), self.settings
+        )
+        self.assertEqual("unavailable", late["status"])
+        self.assertNotIn(fact, str(late))
+
+        writer.calls.clear()
+        with self.assertRaises(eligibility.EligibilityError) as withdrawn:
+            overview.generate(payload, writer, self.settings)
+        self.assertEqual([], writer.calls)
+        self.assertNotIn(fact, str(withdrawn.exception))
 
     def test_worker_checks_the_selected_sources_before_replying(self):
         check = overview.checked_sentences
