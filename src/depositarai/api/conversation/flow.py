@@ -39,6 +39,7 @@ class Piece(ABC, Generic[_Turn, _Value]):
     In flow.yaml, give the step an id and its class (file.Class). For each
     key in Output, next names a row below with exactly this Input type, or
     end for a reply. An optional outcome may be absent. See connected.
+    The diagram uses the first sentence of your class docstring.
 
     At startup the loader calls __init__ once per step without arguments.
     Read a file beside your code there, with Path(__file__).with_name(...).
@@ -59,7 +60,8 @@ class Piece(ABC, Generic[_Turn, _Value]):
     async def run(self, turn: _Turn, value: _Value) -> tuple[str, object]:
         """Return one of the outcomes and its value.
 
-        This runs in the event loop. Put slow synchronous work in a thread.
+        The runner awaits run(turn, value) once per visit. Let cancellation
+        through. Put slow synchronous work in a thread.
         """
 
 
@@ -72,6 +74,11 @@ class MessagePiece(
     None for older callers. turn.step_data keeps something for a later step,
     and turn.answer() makes a reply that needs no search. For a type checker,
     MessagePiece[Value, Request] names the types of value and turn.request.
+
+    ConversationEngine sets one deadline for the queue and all steps.
+    An unexpected error gives the visitor an unavailable reply. The log
+    names the step and exception type. Classes from depositarai.api can
+    change with each release, so run your tests again before updating.
 
     A step of a site usually stands in one of these places:
 
@@ -90,7 +97,8 @@ class MessagePiece(
 
     - Before Search, to look for more words, such as synonyms. Take and
       return a PlannedSearch (commit.py), and lead ApplyPlan and
-      EditConditions to the step. Return replace(value, added_words=text).
+      EditConditions to the step. Use dataclasses.replace to return
+      replace(value, added_words=text) without changing the topic.
     - After Search and PlainSearch, to say something about the results. Take
       and return a TurnResponse (wire/turn_replies.py), and set result_note
       for a line below the AI summary. The datasets are value.search.cards,
