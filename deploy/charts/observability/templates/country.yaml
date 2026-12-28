@@ -30,16 +30,8 @@ spec:
   policyTypes: [Ingress]
   ingress:
     - from:
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: {{ .Values.productNamespace | quote }}
-          podSelector:
-            matchLabels:
-              app.kubernetes.io/component: public-edge
-            matchExpressions:
-              - key: app.kubernetes.io/name
-                operator: In
-                values: [depositarai, depositarai-shadow]
+        {{- include "observability.productPeer" (dict "root" $
+            "component" "public-edge") | nindent 8 }}
       ports:
         - {port: 1514, protocol: UDP}
 {{- end }}

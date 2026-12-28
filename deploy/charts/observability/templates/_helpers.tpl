@@ -201,3 +201,17 @@ allowPrivilegeEscalation: false
 readOnlyRootFilesystem: true
 capabilities: {drop: [ALL]}
 {{- end -}}
+
+{{- define "observability.productPeer" -}}
+{{- /* Older sites keep the second name, as in productPodSelector. */ -}}
+- namespaceSelector:
+    matchLabels:
+      kubernetes.io/metadata.name: {{ .root.Values.productNamespace | quote }}
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: {{ .component }}
+    matchExpressions:
+      - key: app.kubernetes.io/name
+        operator: In
+        values: [depositarai, depositarai-shadow]
+{{- end -}}
