@@ -38,11 +38,15 @@ from 2020 to 2025, and then only for CSV files:
 topic stays the same. For a question back or a refusal, add `status` and `reason`.
 Other conditions, such as `organizations`, look like `formats`.
 
-For winter waterbirds, you can add `"topic_concepts": [["wintertime", "winter"],
-["waterbirds", "aquatic birds"]]` to `expected`. The subject must use one form from
-each list, in either order. The check ignores case and spaces. A missing concept
-or extra words give `topic_mismatch`. Without this key, the model can choose its
-own wording.
+Without more, any subject passes, even a wrong one. To check it too, add the words that it must have
+to `expected`. Each list holds the accepted forms of one word:
+
+```json
+"topic_concepts": [["wintertime", "winter"], ["waterbirds", "aquatic birds"]]
+```
+
+The order of the words, capital letters and spaces don't matter. `topic_mismatch` means that the
+subject lacks one of the words, or has others too.
 
 Save the plan as `plan.json` in a folder outside the repository that only you can read.
 Below, `private_dir` is the path of this folder. After
@@ -121,11 +125,11 @@ five got worse. So `first_card` compares them question by question:
 - `missing_baseline` and `missing_candidate` list the questions without any result, and `unknown`
   those where nobody has decided whether the first card is right. They don't count. Neither do
   questions without a known relevant dataset.
-- Six gains in one conversation give one vote. Each conversation votes by the direction of its
-  average change. Two gains and a loss give one vote for the candidate. Ties give no vote.
-  `independent_conversations` counts the conversations that voted.
-- `p_value` says how often chance alone would split those votes at least this unevenly if each
-  side were equally likely to win. The test assumes that the conversations are independent.
+- `votes` counts conversations, because the questions of one conversation depend on each other. Each
+  conversation has one vote, for the version that got more of its first cards right. Without a
+  difference, it doesn't vote.
+- `p_value` says how often chance alone would split the votes at least this unevenly, if a vote for
+  either version were equally likely.
 
 If a capture doesn't have the questions of the plan, the comparison stops, and
 `question_set_mismatch` lists what is missing or different.

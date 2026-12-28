@@ -81,7 +81,7 @@ class ComparisonTests(unittest.TestCase):
             self.assertEqual(6, first["compared"])
             self.assertEqual(0, first["unchanged"])
             self.assertEqual(1, first["p_value"])
-            self.assertEqual(1, first["independent_conversations"])
+            self.assertEqual(1, first["votes"])
 
     def test_first_card_equal_totals_hide_swaps(self):
         pool = {"reed": "relevant", "moss": "irrelevant"}
@@ -119,7 +119,7 @@ class ComparisonTests(unittest.TestCase):
                 {"id": str(n), "turns": [survey([right], None)]}
             )
         first = compare(before, after, plan_for(before))["first_card"]
-        self.assertEqual(5, first["independent_conversations"])
+        self.assertEqual(5, first["votes"])
         self.assertEqual(2 * (1 + 5) / 32, first["p_value"])
 
     def test_six_separate_gains_and_a_tied_conversation(self):
@@ -137,7 +137,7 @@ class ComparisonTests(unittest.TestCase):
         self.assertEqual(7, len(first["gains"]))
         self.assertEqual(1, len(first["losses"]))
         self.assertEqual(0.03125, first["p_value"])
-        self.assertEqual(6, first["independent_conversations"])
+        self.assertEqual(6, first["votes"])
 
     def test_duplicate_question_cannot_vote_twice(self):
         run = capture(survey(["reed"], {"reed": "relevant"}))
@@ -176,7 +176,7 @@ class ComparisonTests(unittest.TestCase):
         self.assertEqual([{"case": "climate", "turn": 3}], first["unknown"])
         self.assertEqual(1, first["compared"])
         self.assertEqual(1, first["unchanged"])
-        self.assertEqual(0, first["independent_conversations"])
+        self.assertEqual(0, first["votes"])
         self.assertEqual(1, first["p_value"])
 
     def test_first_card_skips_questions_without_a_right_dataset(self):
@@ -608,7 +608,7 @@ class ComparisonTests(unittest.TestCase):
         )
         self.assertAlmostEqual(1 / 3, report["cases"][0]["difference"])
         self.assertAlmostEqual(-2 / 9, report["difference"])
-        self.assertEqual(2, report["first_card"]["independent_conversations"])
+        self.assertEqual(2, report["first_card"]["votes"])
         # The three draws can all be the short case or all the long case.
         self.assertEqual([-1, 1 / 3], report["bootstrap_95"])
 

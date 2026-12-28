@@ -484,7 +484,7 @@ class FirstCards:
             "candidate": both + gains,
             "compared": unchanged + gains + losses,
             "unchanged": unchanged,
-            "independent_conversations": wins + defeats,
+            "votes": wins + defeats,
             "p_value": _sign_test(wins, defeats),
             **{
                 name: self.ids[name]
