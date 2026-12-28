@@ -10,6 +10,8 @@ from pathlib import Path
 import pytest
 
 from depositarai.api.conversation.agents import load
+from depositarai.api.conversation.agents.ask import STEP
+from depositarai.api.conversation.agents.foreign_code import ForeignCode
 from depositarai.api.conversation.agents.yaml_settings import read_yaml
 from depositarai.api.conversation.wire.agent_settings import checked_settings
 from depositarai.api.conversation.wire.turn_replies import (
@@ -17,12 +19,14 @@ from depositarai.api.conversation.wire.turn_replies import (
     TurnResponse,
 )
 from depositarai.api.conversation.wire.types import PreviousAnswer, SearchState
+from depositarai.api.shared.model_slots import ModelSlots, current_model_slots
 from depositarai.website_backend.app import create_app
 from depositarai.website_backend.public_reply import browser_turn
 from depositarai.website_backend.redis_sessions import _decode
 from depositarai.website_backend.sessions import Session, encode_session
 from depositarai.website_backend.settings import WebSettings
-from tests.api.conversation.agents.test_answer import Site
+from tests.api.conversation.agents.test_answer import Echo, Site, use
+from tests.api.conversation.test_conversation_backend import OurModel, dispatch
 from tests.support.asgi_client import ASGITestClient
 from tests.support.web_support import ORIGIN, SETTINGS, FakeUpstream
 
@@ -36,6 +40,56 @@ AGENTS = {
     }
 }
 HEADERS = {"X-Depositar-Access-Version": "3", "Origin": ORIGIN}
+
+
+@pytest.mark.parametrize("outcome", ["invalid_json", "used"])
+def test_a_printed_call_is_only_text(monkeypatch, tmp_path, outcome):
+    async def inline(self, function, *args, seconds):
+        return function(*args)
+
+    def fail(*args):
+        pytest.fail("the printed call ran")
+
+    monkeypatch.setattr(ForeignCode, "run", inline)
+    monkeypatch.setattr(Echo, "run", fail)
+    call = "<tool_call>" + json.dumps(use("<b>hello</b>")) + "</tool_call>"
+    content = json.dumps({"answer": call}) if outcome == "used" else call
+    model = OurModel(content)
+
+    class Trial(Site):
+        async def call(self, operation, payload, timeout):
+            if operation == STEP:
+                return dispatch(operation, payload, model)
+            return await super().call(operation, payload, timeout)
+
+    slots = ModelSlots()
+    token = current_model_slots.set(slots)
+    try:
+        reply = Trial().ask()
+    finally:
+        current_model_slots.reset(token)
+    assert len(model.requests) == 1
+    assert (
+        f'depositar_model_replies_total{{stage="{STEP}",'
+        f'outcome="{outcome}"}} 1\n'
+    ) in slots.metrics()
+    page = browser_turn(
+        {
+            "version": 1,
+            "context_used": {
+                "reference_date": "2026-10-28",
+                "timezone": "Asia/Taipei",
+            },
+            "result": reply.model_dump(),
+        },
+        tmp_path / "unused",
+    )["result"]
+    if outcome == "used":
+        assert page["message"] == {"text": call}
+        assert page["answer"]["displays"] == []
+    else:
+        assert reply.answer is None
+        assert call not in json.dumps(page)
 
 
 def test_the_previous_site_still_corrects_the_model(tmp_path, monkeypatch):
