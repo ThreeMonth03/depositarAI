@@ -176,6 +176,13 @@ class Session:
     expires_at_ms: int = 0
     feedback: dict[str, FeedbackAction] = field(default_factory=dict)
 
+    def remaining_seconds(self, now: float):
+        """Return the time left on a live session, or raise at expiry."""
+        remaining = self.expires - now
+        if remaining <= 0:
+            raise SessionError(410, "session_expired")
+        return remaining
+
     def remember_search(self, count_selection: CountSelection | None = None):
         """Keep the active list even when the visitor has cleared history."""
         self.current_count = count_selection
@@ -634,9 +641,7 @@ class Sessions:
 
     def needs_extension(self, session: Session, count: int, now: float):
         """A second tab or a retry can read the same extension once."""
-        remaining = session.expires - now
-        if remaining <= 0:
-            raise SessionError(410, "session_expired")
+        remaining = session.remaining_seconds(now)
         if session.busy:
             raise SessionError(429, "session_busy")
         if count == session.extensions - 1:

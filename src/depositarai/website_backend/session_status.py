@@ -157,27 +157,21 @@ async def change_session(
         choice.extensions,
     )
     trace.extend_reservation(session)
-    remaining = session.expires - sessions.clock()
-    if remaining <= 0:
-        raise SessionError(410, "session_expired")
     return Response(
         {
             "extension": {
                 "extensions": session.extensions,
-                "expires_in": remaining,
+                "expires_in": session.remaining_seconds(sessions.clock()),
             },
         }
     )
 
 
 def _resume(session: Session, sessions: Sessions):
-    remaining = session.expires - sessions.clock()
-    if remaining <= 0:
-        raise SessionError(410, "session_expired")
     return {
         "extensions": session.extensions,
         "version": session.version,
-        "expires_in": remaining,
+        "expires_in": session.remaining_seconds(sessions.clock()),
         "max_turns": sessions.max_turns,
         "searches": [
             {"version": saved.version, "state": saved.state.model_dump()}
