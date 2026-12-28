@@ -37,9 +37,5 @@ spec:
       app.kubernetes.io/component: metrics
   policyTypes: [Egress]
   egress:
-    - to:
-        - ipBlock:
-            cidr: {{ printf "%s/32" .Values.apiServer.address | quote }}
-      ports:
-        - {port: {{ int .Values.apiServer.port }}, protocol: TCP}
+    {{- include "observability.apiServerEgress" . | nindent 4 }}
 {{- end }}

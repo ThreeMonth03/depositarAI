@@ -215,3 +215,11 @@ capabilities: {drop: [ALL]}
         operator: In
         values: [depositarai, depositarai-shadow]
 {{- end -}}
+
+{{- define "observability.apiServerEgress" -}}
+- to:
+    - ipBlock:
+        cidr: {{ printf "%s/32" .Values.apiServer.address | quote }}
+  ports:
+    - {port: {{ int .Values.apiServer.port }}, protocol: TCP}
+{{- end -}}

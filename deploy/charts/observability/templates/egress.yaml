@@ -102,11 +102,7 @@ spec:
   policyTypes: [Egress]
   egress:
     # The k3s policy sees the Kubernetes Service backend after DNAT.
-    - to:
-        - ipBlock:
-            cidr: {{ printf "%s/32" .Values.apiServer.address | quote }}
-      ports:
-        - {port: {{ int .Values.apiServer.port }}, protocol: TCP}
+    {{- include "observability.apiServerEgress" . | nindent 4 }}
 {{- end }}
 ---
 apiVersion: networking.k8s.io/v1
@@ -156,11 +152,7 @@ spec:
       app.kubernetes.io/component: product-health
   policyTypes: [Egress]
   egress:
-    - to:
-        - ipBlock:
-            cidr: {{ printf "%s/32" .Values.apiServer.address | quote }}
-      ports:
-        - {port: {{ int .Values.apiServer.port }}, protocol: TCP}
+    {{- include "observability.apiServerEgress" . | nindent 4 }}
     {{- range .Values.productHealth.edgeTargets }}
     - to:
         - ipBlock:
