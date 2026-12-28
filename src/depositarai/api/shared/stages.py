@@ -175,6 +175,9 @@ class DatasetSearchExplanation:
 
     dataset_id: str
     terms: Sequence[str] = ()
+    words: set[str] = field(default_factory=set)
+    tail: dict[tuple[str, str], int] = field(default_factory=dict)
+    fusion_rank: int | None = None
     filters: Mapping[str, Any] = field(default_factory=dict)
     parts: Mapping[str, str] = field(default_factory=dict)
     withdrawn: bool = False
@@ -186,6 +189,18 @@ class DatasetSearchExplanation:
     pool_rank: int | None = None
     card_rank: int | None = None
     ranking_text: str | None = None
+
+    def record_tail(
+        self,
+        query: str,
+        branch: str,
+        hits: Sequence[tuple[str, float]],
+        limit: int,
+    ):
+        for rank, (key, _) in enumerate(hits[limit:], limit + 1):
+            if key == self.dataset_id:
+                self.tail[query, branch] = rank
+                break
 
 
 class StageTrace:

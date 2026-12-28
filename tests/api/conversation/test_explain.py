@@ -11,7 +11,11 @@ import pytest
 from depositarai.api.conversation.app import create_app
 from depositarai.api.conversation.engine import ConversationEngine
 from depositarai.api.conversation.execute import search
-from depositarai.api.conversation.explain import ExplainRequest, explain
+from depositarai.api.conversation.explain import (
+    ExplainRequest,
+    _describe_forms,
+    explain,
+)
 from depositarai.api.retrieval import (
     candidates,
     facets,
@@ -19,13 +23,24 @@ from depositarai.api.retrieval import (
     results,
     retrieval_backend,
 )
+from depositarai.api.retrieval.index import IndexClient
 from depositarai.api.shared import catalog
 from depositarai.api.shared.admission import Busy, FairQueue
 from depositarai.api.shared.config import Settings
-from depositarai.api.shared.stages import current_trace, first_dataset_rank
+from depositarai.api.shared.stages import (
+    DatasetSearchExplanation,
+    StageTrace,
+    current_trace,
+    first_dataset_rank,
+)
 from depositarai.reranker.contract import rank_scores
 from tests.support.dataset_fixtures import KEY, ConversationFixture, in_memory
-from tests.support.sealed_catalog_fixture import SealedCatalogFixture, _record
+from tests.support.sealed_catalog_fixture import (
+    SealedCatalogFixture,
+    _record,
+    index_response,
+    indexed_documents,
+)
 
 
 def test_first_dataset_rank_counts_from_one_and_stops_at_first_match():
@@ -36,10 +51,11 @@ def test_first_dataset_rank_counts_from_one_and_stops_at_first_match():
 
 @pytest.fixture(scope="module")
 def built():
-    records = [_record(i, f"rain-{i}") for i in range(1, 7)]
+    records = [_record(i, f"rain-{i}") for i in range(1, 64)]
     records[0]["title"] = "Nova 4.2 translations"
     records[1]["title"] = "River"
     records[1]["notes"] = "River readings"
+    records[5]["notes"] = "Rain gauge"
     catalog_copy = SealedCatalogFixture(records)
     yield catalog_copy
     catalog.clear()
@@ -72,7 +88,7 @@ def site(monkeypatch, built, tmp_path):
     backend.english = {"topic_en": ["rain"]}
     backend.ids = sorted(built.bundle.by_id)
     backend.hits = {}
-    backend.scores = [4, 3, 2, 1, 0, -1]
+    backend.scores = list(range(4, 4 - len(backend.ids), -1))
     titles = [built.bundle.by_id[key]["title"] for key in backend.ids]
     backend.withdrawn = set()
     backend.traces = []
@@ -223,10 +239,11 @@ def test_withdrawn_stops_before_search(site):
 
 def test_excluded_before_recall(site):
     site.plan["roles"] = {"PDF": "include"}
-    assert run(site, query="找雨量資料，只要 PDF") == {
-        "reason": "condition",
-        "condition": "formats",
-    }
+    report = run(site, query="找雨量資料，只要 PDF")
+    assert report["reason"] == "condition"
+    assert report["condition"] == "formats"
+    # The words have no part in this answer.
+    assert "forms" not in report
 
 
 def test_explain_refuses_the_full_line_without_a_subject_check(site):
@@ -240,7 +257,8 @@ def test_explain_refuses_the_full_line_without_a_subject_check(site):
 def test_publisher_exclusion_uses_the_selected_condition(site):
     site.plan["roles"] = {"1": "exclude"}
     result = run(site, query="rain not published by 研究室")
-    assert result == {"reason": "condition", "condition": "publisher"}
+    assert result["reason"] == "condition"
+    assert result["condition"] == "publisher"
 
 
 def test_unknown_publisher_does_not_explain_a_loss(site):
@@ -250,38 +268,198 @@ def test_unknown_publisher_does_not_explain_a_loss(site):
 
 
 def test_no_hit(site):
-    assert run(site, "rain-6") == {"reason": "no_hit", "limit": 4}
+    site.hits["雨量", "lexical"] = [0]
+    site.hits["雨量", "vector"] = [0]
+    site.hits["snow", "lexical"] = [0]
+    site.hits["snow", "vector"] = [0]
+    site.english = {"topic_en": ["snow"]}
+    report = run(site, "River")
+    assert report["reason"] == "no_words"
+    assert [row["words"] for row in report["forms"]] == [["雨量"], ["snow"]]
+    assert all(not row["matched"] for row in report["forms"])
+
+
+@pytest.mark.parametrize(
+    ("reason", "expected"),
+    [("exact", "exact"), ("version", "version"), ("no_hit", "no_words")],
+)
+def test_missing_words_explain_only_a_missing_hit(reason, expected):
+    evidence = DatasetSearchExplanation("a", terms=["snow"], recall_limit=4)
+    evidence.vector_used = True
+    report = {"reason": reason}
+    _describe_forms(StageTrace(), evidence, report)
+    assert report["reason"] == expected
+    assert report["forms"][0]["reason"] == "no_words"
+
+
+def test_words_present_without_a_hit(site):
+    report = run(site, "rain-6")
+    assert report["forms"][0]["matched"] == []
+    assert report["forms"][1]["matched"] == ["rain"]
+
+
+@pytest.fixture
+def native_site(site, built, monkeypatch):
+    site.requests = []
+    client = IndexClient.__new__(IndexClient)
+    client.bundle = built.bundle
+    client.by_id = built.bundle.by_id
+    client.excluded = frozenset()
+    client.binding = {"index": "fixture"}
+    queries = []
+
+    def embed(forms):
+        queries.extend(forms)
+        return [[float(i)] * 768 for i in range(1, len(forms) + 1)]
+
+    sources = [row for _, row in indexed_documents(built.bundle)]
+
+    def search_index(body):
+        site.requests.append(body)
+        ranked = body["query"]["bool"]["must"][0]
+        if "nested" in ranked:
+            knn = ranked["nested"]["query"]["knn"]
+            vector = next(iter(knn.values()))["vector"]
+            key = queries[int(vector[0]) - 1], "vector"
+        else:
+            key = ranked["multi_match"]["query"], "lexical"
+        selected = [sources[i] for i in site.hits.get(key, [])]
+        response = index_response(
+            selected[: body["size"]], index_name="fixture"
+        )
+        response["hits"]["total"]["value"] = len(selected)
+        return response
+
+    client._search = search_index
+    client.embed = embed
+    monkeypatch.setattr(index, "IndexClient", lambda *_: client)
+    return site
+
+
+def test_cut_and_missing_forms_do_not_enter_fusion(native_site):
+    site = native_site
+    site.hits["雨量", "lexical"] = list(range(21))
+    site.hits["雨量", "vector"] = list(range(20))
+    site.english = {"topic_en": ["rain", "rainfall"]}
+    report = run(site, "rain-21", top=20)
+    assert report["reason"] == "list_cut"
+    assert report["list_limit"] == 20
+    assert [row["reason"] for row in report["forms"]] == [
+        "list_cut",
+        "no_hit",
+        "no_words",
+    ]
+    assert report["forms"][0]["bm25"] == 21
+    assert report["forms"][2]["words"] == ["rainfall"]
+    assert all(body["size"] > 20 for body in site.requests)
+    assert len(site.traces[0].rrf) == 20
+    assert site.ids[20] not in str(site.traces[0].turn_data())
+
+
+def test_visitor_keeps_the_original_requests(native_site):
+    site = native_site
+    site.hits["雨量", "lexical"] = list(range(21))
+    site.hits["雨量", "vector"] = list(range(20))
+    request = ExplainRequest(dataset="rain-21", query="找雨量資料", top_k=20)
+    asyncio.run(site.engine.turn(request.initial_turn(), "visitor"))
+    assert len(site.requests) == 4
+    assert all(body["size"] == 20 for body in site.requests)
+    assert all(body["track_total_hits"] for body in site.requests)
+    queries = [body["query"]["bool"]["must"][0] for body in site.requests]
+    assert [
+        query["multi_match"]["query"]
+        for query in queries
+        if "multi_match" in query
+    ] == ["雨量", "rain"]
+    assert sum("nested" in query for query in queries) == 2
+
+
+def test_cut_in_one_form_and_reranked_in_another(native_site):
+    site = native_site
+    site.hits["雨量", "lexical"] = list(range(21))
+    site.hits["rain", "vector"] = [20, 0, 1, 2]
+    report = run(site, "rain-21")
+    original, translation = report["forms"]
+    assert original["reason"] == "list_cut"
+    assert original["bm25"] == 21
+    assert translation["reason"] == "ranking"
+    assert translation["vector"] == 1
+    assert report["joined_rank"] <= 4
+    assert report["rank"] > report["limit"] == 2
+
+
+def test_join_reserves_leaders_before_filling_the_forty(site):
+    site.hits.update(
+        {
+            ("雨量", "lexical"): list(range(20)),
+            ("雨量", "vector"): list(range(20, 40)),
+            ("rain", "lexical"): list(range(40, 60)),
+            ("rain", "vector"): list(range(40, 60)),
+        }
+    )
+    report = run(site, "rain-31", top=20)
+    assert report["reason"] == "candidate"
+    assert report["rank"] == 42
+    assert report["limit"] == 40
+    assert report["forms"][0]["vector"] == 11
+    assert report["forms"][0]["reason"] == "candidate"
+    assert report["forms"][1]["reason"] == "no_hit"
+    assert len(site.traces[0].rrf) == 40
+
+
+def test_a_reserved_leader_survives_beyond_rank_forty(site):
+    site.english = {"topic_en": ["rain", "rainfall"]}
+    site.hits["雨量", "lexical"] = list(range(20))
+    site.hits["雨量", "vector"] = list(range(20, 40))
+    for branch in ("lexical", "vector"):
+        site.hits["rain", branch] = list(range(20, 40))
+        site.hits["rainfall", branch] = list(range(40, 60))
+    report = run(site, "rain-1", top=20)
+    assert site.traces[0].explanation.fusion_rank == 41
+    assert report["reason"] == "shown"
+    assert report["joined_rank"] == 40
+    assert report["forms"][0]["reason"] == "shown"
+    assert report["forms"][2]["reason"] == "no_words"
 
 
 def test_no_hit_without_the_vectors_says_so(site):
     site.vector_failure = True
-    assert run(site, "rain-6") == {"reason": "vector_failed", "limit": 4}
+    report = run(site, "rain-6")
+    assert report["reason"] == "vector_failed"
+    assert all(row["vector"] is None for row in report["forms"])
 
 
 def test_candidate_limit(site):
-    assert run(site, "rain-5") == {
-        "reason": "candidate",
-        "rank": 5,
-        "limit": 4,
-    }
+    report = run(site, "rain-5")
+    assert report["reason"] == "candidate"
+    assert report["rank"] == 5
+    assert report["joined_limit"] == 4
+    assert report["joined_rank"] is None
 
 
 def test_ranking_limit(site):
-    assert run(site, "rain-3") == {"reason": "ranking", "rank": 3, "limit": 2}
+    site.scores = [4, 3, 1, 5]
+    report = run(site, "rain-3")
+    assert report["reason"] == "ranking"
+    assert report["rank"] == 4
+    assert report["limit"] == 2
+    assert report["joined_rank"] == 3
+    assert all(row["reason"] == "ranking" for row in report["forms"])
 
 
 def test_page_limit_and_translation(site):
-    assert run(site, "River") == {"reason": "page", "rank": 2, "limit": 1}
+    report = run(site, "River")
+    assert report["reason"] == "page"
+    assert report["rank"] == 2
+    assert report["limit"] == 1
     assert site.traces[0].explanation.ranking_text == "rain"
 
 
 def test_weaker(site):
     site.scores = [4, -12, -13, -14]
-    assert run(site, site.ids[1], top=2) == {
-        "reason": "weaker",
-        "rank": 2,
-        "limit": 2,
-    }
+    report = run(site, site.ids[1], top=2)
+    assert report["reason"] == "weaker"
+    assert report["rank"] == report["limit"] == 2
 
 
 def test_each_form_and_final_place(site, caplog):
@@ -308,9 +486,12 @@ def test_each_form_and_final_place(site, caplog):
 
 def test_version(site):
     site.plan["topic"] = "Nova 5.0 translations"
-    assert run(
-        site, query="Find Nova 5.0 translations. Exclude 4.x builds."
-    ) == {"reason": "version"}
+    assert (
+        run(site, query="Find Nova 5.0 translations. Exclude 4.x builds.")[
+            "reason"
+        ]
+        == "version"
+    )
 
 
 def test_fallback_is_not_a_rerank(site):
@@ -412,8 +593,6 @@ def test_folded_duplicate(site, monkeypatch):
         "card_presentation",
         lambda *args, **kwargs: {"duplicate_key": "a" * 64},
     )
-    assert run(site, "rain-2", top=2) == {
-        "reason": "folded",
-        "rank": 2,
-        "limit": 2,
-    }
+    report = run(site, "rain-2", top=2)
+    assert report["reason"] == "folded"
+    assert report["rank"] == report["limit"] == 2
