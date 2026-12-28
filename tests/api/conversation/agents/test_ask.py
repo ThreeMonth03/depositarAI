@@ -24,7 +24,12 @@ from depositarai.api.shared.model_service import ModelService
 from depositarai.extension import Form, Item, List
 from depositarai.model_policy import ANSWER_MODEL, ANSWER_MODEL_DIGEST
 from depositarai.transport.http import HTTPResponse
-from tests.api.conversation.test_conversation_backend import OurModel, dispatch
+from tests.api.conversation.test_conversation_backend import (
+    EXPECTED_MODEL,
+    OPTIONS,
+    OurModel,
+    dispatch,
+)
 from tests.support.loopback import serve_loopback
 
 from .test_answer import Echo, Site, use
@@ -277,6 +282,10 @@ def test_each_request_offers_only_the_uses_left(monkeypatch):
     first, second, last = [json.loads(body) for _, body in transport.requests]
     answer = last["format"]
     assert answer["required"] == ["answer"]
+    for request in (first, second, last):
+        assert request["options"] == OPTIONS
+        assert request["think"] == "low"
+        assert request["model"] == EXPECTED_MODEL
     for request, left in ((first, 2), (second, 1)):
         batch, allowed = request["format"]["anyOf"]
         assert allowed == answer

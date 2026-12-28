@@ -30,7 +30,11 @@ from depositarai.api.conversation.wire.types import (
 from depositarai.api.shared.config import Settings
 from depositarai.api.shared.json_schema import matches_schema
 from depositarai.transport.http import HTTPRequest
-from tests.api.conversation.test_conversation_backend import OurModel, dispatch
+from tests.api.conversation.test_conversation_backend import (
+    OurModel,
+    dispatch,
+    request_body,
+)
 from tests.support.dataset_fixtures import (
     IDS,
     SHOWN_RECORDS,
@@ -90,6 +94,19 @@ def test_a_recorded_turn_commits_the_same_search(turn):
     assert plan.apply(previous) == applied.state
 
 
+def _changed_part(raw: bytes, sent, step, schema):
+    prompt = sent["messages"][0]["content"]
+    expected = request_body(prompt, step["message"], schema)
+    fields = json.loads(expected)
+    for option, value in fields["options"].items():
+        if value != sent.get("options", {}).get(option):
+            return f"options.{option}"
+    for key, value in fields.items():
+        if json.dumps(value) != json.dumps(sent.get(key)):
+            return key
+    return "system prompt" if raw == expected else "body encoding or order"
+
+
 class RecordedModel:
     """Compare each HTTP question before consuming its invented reply."""
 
@@ -111,11 +128,17 @@ class RecordedModel:
         assert [system["role"], user["role"]] == ["system", "user"]
         if step.get("same_search"):
             assert json.loads(user["content"])["search"] == self.first_search
-        assert user["content"] == json.dumps(
-            step["message"], ensure_ascii=False
-        )
         name = step["schema"]
-        assert body["format"] == self.schemas[name], name
+        digest = hashlib.sha256(request.body).hexdigest()
+        if self.refresh:
+            assert user["content"] == json.dumps(
+                step["message"], ensure_ascii=False
+            )
+            assert body["format"] == self.schemas[name], name
+            step["body_sha256"] = digest
+        elif digest != step["body_sha256"]:
+            part = _changed_part(request.body, body, step, self.schemas[name])
+            pytest.fail(f"{name} planner request changed in {part}")
         if matches_schema(step["reply"], body["format"]) == step.get(
             "outside_schema", False
         ):
@@ -123,10 +146,6 @@ class RecordedModel:
             pytest.fail(f"{name}: unexpected reply schema result")
         if "correction" in step:
             assert system["content"].endswith("".join(step["correction"]))
-        digest = hashlib.sha256(system["content"].encode()).hexdigest()
-        if self.refresh:
-            step["prompt_sha256"] = digest
-        assert digest == step["prompt_sha256"]
         self.pending.popleft()
         return OurModel(json.dumps(step["reply"])).send(request, **limits)
 
@@ -211,10 +230,10 @@ def _replay(case: dict[str, Any], schemas, tmp_path: Path, refresh: bool):
 def _write_digests(path: Path, original: str, cases: list[dict[str, Any]]):
     """Change only the digest of each request, in the order it was asked."""
     digests = iter(
-        step["prompt_sha256"] for case in cases for step in case["steps"]
+        step["body_sha256"] for case in cases for step in case["steps"]
     )
     updated = re.sub(
-        r'("prompt_sha256":\s*")[0-9a-f]{64}"',
+        r'("body_sha256":\s*")[0-9a-f]{64}"',
         lambda match: match[1] + next(digests) + '"',
         original,
     )
@@ -239,7 +258,7 @@ def test_only_a_marked_reply_can_break_the_sent_schema(tmp_path: Path):
 def test_recorded_planner_requests_and_replies(tmp_path: Path):
     """Only a run of the real model tells whether its answers are still right.
 
-    After an intended prompt change, run this test with
+    After an intended request change, run this test with
     REFRESH_PLANNER_DIGESTS=1 and review the changed digests in git diff.
     """
     path = Path(__file__).parents[3] / "fixtures" / "planner-turns.json"
