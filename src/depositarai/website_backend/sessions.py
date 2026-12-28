@@ -379,6 +379,15 @@ def encode_session(session: Session, *, shared: bool = False) -> bytes:
         record.history = record.history[1:]
 
 
+def decode_session(raw: bytes):
+    try:
+        record = RedisRecord.model_validate_json(raw)
+    except ValueError:
+        raise SessionError(410, "session_expired") from None
+    fields = {name: getattr(record, name) for name in SESSION_FIELDS}
+    return Session(expires=0, **fields)
+
+
 class Sessions:
     """Hold live search sessions within site, owner and network bounds.
 

@@ -3,6 +3,7 @@
 # The image owns these packages and ships every module in them.
 !src/depositarai/http_server/*.py
 !src/depositarai/website_backend/*.py
+!src/depositarai/website_backend/redis_lua/*.lua
 
 # The other packages belong to the API, the catalog or operators. The web image
 # borrows only the modules it imports; list a new one here when it needs it.

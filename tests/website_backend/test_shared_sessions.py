@@ -50,14 +50,13 @@ from depositarai.catalog.formats import MAX_EXTENSION_CHARS
 from depositarai.conditions.predicates import FORMATS
 from depositarai.http_server.request_audit import RequestAudit
 from depositarai.secrets import read_secret
-from depositarai.website_backend import redis_sessions, sessions
+from depositarai.website_backend import redis_scripts, redis_sessions, sessions
 from depositarai.website_backend.app import _observe_website_turn, create_app
 from depositarai.website_backend.public_models import PublicSearch
 from depositarai.website_backend.public_reply import browser_turn, public_reply
 from depositarai.website_backend.redis_sessions import (
     KEY_PREFIX,
     RedisSessions,
-    _decode,
 )
 from depositarai.website_backend.session_limits import (
     REDIS_MAX_MEMORY,
@@ -74,6 +73,7 @@ from depositarai.website_backend.sessions import (
     SavedReply,
     Session,
     SessionError,
+    decode_session,
 )
 from depositarai.website_backend.sessions import encode_session as _encode
 from depositarai.website_backend.stores import capture_store, session_store
@@ -223,7 +223,7 @@ class SessionSchemaTests(unittest.TestCase):
                     overview_version=3,
                     snapshot_id="1" * 32,
                 )
-                self.assertEqual(saved, _decode(_encode(saved)))
+                self.assertEqual(saved, decode_session(_encode(saved)))
 
     def test_history_is_bounded_by_count_and_encoded_bytes(self):
         session = Session(0)
@@ -235,7 +235,7 @@ class SessionSchemaTests(unittest.TestCase):
             session.remember_search()
         raw = _encode(session)
         self.assertEqual([3, 4, 5, 6, 7], [s.version for s in session.history])
-        self.assertEqual(session, _decode(raw))
+        self.assertEqual(session, decode_session(raw))
         for search in json.loads(raw)["history"]:
             self.assertEqual(
                 {"version", "state", "retrieval_text"}, search.keys()
@@ -243,7 +243,7 @@ class SessionSchemaTests(unittest.TestCase):
         with mock.patch.object(
             sessions, "MAX_SESSION_STATE_BYTES", len(raw) - 1
         ):
-            trimmed = _decode(_encode(session))
+            trimmed = decode_session(_encode(session))
         self.assertEqual([4, 5, 6, 7], [s.version for s in trimmed.history])
         self.assertEqual(session, trimmed)
         self.assertEqual(7, trimmed.version)
@@ -362,9 +362,11 @@ class SessionSchemaTests(unittest.TestCase):
         session.remember_search()
         raw = _encode(session)
         with self.assertRaises(SessionError):
-            _decode(raw)
+            decode_session(raw)
         session.owner = "b" * 64
-        self.assertEqual(session, _decode(_encode(session, shared=True)))
+        self.assertEqual(
+            session, decode_session(_encode(session, shared=True))
+        )
 
     def test_extension_count_stays_out_of_schema_five(self):
         session = Session(0, version=1)
@@ -373,13 +375,13 @@ class SessionSchemaTests(unittest.TestCase):
         after = _encode(session, shared=True)
         self.assertEqual(before, after)
         self.assertEqual(5, json.loads(after)["schema_version"])
-        self.assertEqual(1, _decode(after).version)
+        self.assertEqual(1, decode_session(after).version)
 
     def test_an_older_record_has_no_history(self):
         session = Session(1, version=3, state=SearchState(topic="水"))
         old = json.loads(_encode(session))
         self.assertNotIn("history", old)
-        saved = _decode(json.dumps(old).encode())
+        saved = decode_session(json.dumps(old).encode())
         self.assertEqual((), saved.history)
         with self.assertRaises(SessionError):
             saved.saved_search(1)
@@ -395,7 +397,7 @@ class SessionSchemaTests(unittest.TestCase):
         ):
             with self.subTest(changed=changed):
                 with self.assertRaises(SessionError) as caught:
-                    _decode(json.dumps(changed).encode())
+                    decode_session(json.dumps(changed).encode())
                 self.assertEqual(
                     (410, "session_expired"),
                     (caught.exception.status, caught.exception.code),
@@ -494,11 +496,11 @@ class ClaimTests(unittest.IsolatedAsyncioTestCase):
         return await self.script(script, values[:count], *values[count:])
 
     async def script(self, script, keys, *args):
-        if script == redis_sessions._READ_TURN:
+        if script == redis_scripts.READ_TURN:
             return [self.raw, self.claim, self.ledger, 999999, 60000, b"0"]
-        if script == redis_sessions._CLAIM:
+        if script == redis_scripts.CLAIM:
             return self.claim_turn(*args)
-        if script == redis_sessions._UPDATE:
+        if script == redis_scripts.UPDATE:
             if self.claim != args[2].encode():
                 return -1
             if self.raw != args[0]:
@@ -506,13 +508,13 @@ class ClaimTests(unittest.IsolatedAsyncioTestCase):
             self.raw = args[1]
             self.ledger = None
             return 1
-        if script == redis_sessions._SAVE_SNAPSHOT:
+        if script == redis_scripts.SAVE_SNAPSHOT:
             self.assertEqual(self.claim, args[0].encode())
             self.snapshot = args[1]
             return 1
-        if script == redis_sessions._TAKE_HELP:
+        if script == redis_scripts.TAKE_HELP:
             return None
-        self.assertEqual(script, redis_sessions._RELEASE)
+        self.assertEqual(script, redis_scripts.RELEASE)
         self.releasing.set()
         await self.resume_release.wait()
         return self.release_turn(*args)
@@ -595,7 +597,7 @@ class ClaimTests(unittest.IsolatedAsyncioTestCase):
         attempt = "a" * 32
         self.store.redis.execute_command = lose_reply(
             self.command,
-            redis_sessions._SAVE_SNAPSHOT,
+            redis_scripts.SAVE_SNAPSHOT,
             after=False,
             error=asyncio.CancelledError,
         )
@@ -607,7 +609,7 @@ class ClaimTests(unittest.IsolatedAsyncioTestCase):
             await self.turn(upstream, "first", attempt=attempt)
         self.assertIsNotNone(self.claim)
         self.assertIsNone(self.snapshot)
-        committed = _decode(self.raw)
+        committed = decode_session(self.raw)
         self.assertEqual(1, committed.version)
         self.assertEqual(attempt, committed.last_attempt)
         self.assertEqual(self.claim.decode(), committed.snapshot_id)
@@ -670,7 +672,7 @@ class ClaimTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(200, reply.status_code, reply.data)
         self.assertEqual(2, reply.data["version"])
-        state = _decode(self.raw).state
+        state = decode_session(self.raw).state
         self.assertEqual(state.model_dump(), reply.data["result"]["state"])
         self.assertEqual("water", state.topic)
         self.assertEqual(["CSV"], state.formats.include)
@@ -801,7 +803,7 @@ class ClaimTests(unittest.IsolatedAsyncioTestCase):
                 upstream = Upstream()
                 self.store.redis.execute_command = lose_reply(
                     self.command,
-                    redis_sessions._CLAIM,
+                    redis_scripts.CLAIM,
                     after=True,
                     error=error,
                 )
@@ -829,7 +831,7 @@ class ClaimTests(unittest.IsolatedAsyncioTestCase):
         async def replace_lease(*args):
             nonlocal original
             result = await self.command(*args)
-            if args[:2] == ("EVAL", redis_sessions._CLAIM):
+            if args[:2] == ("EVAL", redis_scripts.CLAIM):
                 original = self.claim
                 self.claim = b"newer"
                 raise RedisTimeoutError
@@ -846,7 +848,7 @@ class ClaimTests(unittest.IsolatedAsyncioTestCase):
         attempt = "a" * 32
         self.store.redis.execute_command = lose_reply(
             self.command,
-            redis_sessions._CLAIM,
+            redis_scripts.CLAIM,
             after=True,
             error=asyncio.CancelledError,
         )
@@ -862,7 +864,7 @@ class ClaimTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(after=after):
                 self.ledger = f"0:{failed}:".encode()
                 self.store.redis.execute_command = lose_reply(
-                    self.command, redis_sessions._RELEASE, after=after
+                    self.command, redis_scripts.RELEASE, after=after
                 )
                 upstream = Upstream()
                 upstream.error = UpstreamError(429)
@@ -878,14 +880,14 @@ class ClaimTests(unittest.IsolatedAsyncioTestCase):
     async def test_refund_retry_cannot_release_a_new_owner(self):
         async def replace_lease(*args):
             result = await self.command(*args)
-            if args[:2] == ("EVAL", redis_sessions._RELEASE):
+            if args[:2] == ("EVAL", redis_scripts.RELEASE):
                 self.claim = b"newer"
                 self.ledger = b"0:" + b"b" * 32 + b":"
             return result
 
         self.store.redis.execute_command = lose_reply(
             replace_lease,
-            redis_sessions._RELEASE,
+            redis_scripts.RELEASE,
             after=True,
             error=RedisConnectionError,
         )
@@ -901,7 +903,7 @@ class ClaimTests(unittest.IsolatedAsyncioTestCase):
     async def test_lost_release_after_commit_keeps_the_reply(self):
         attempt = "a" * 32
         self.store.redis.execute_command = lose_reply(
-            self.command, redis_sessions._RELEASE, after=False
+            self.command, redis_scripts.RELEASE, after=False
         )
         result = await self.turn(Upstream(), "first", attempt=attempt)
         self.assertEqual(200, result.status_code)
@@ -914,7 +916,7 @@ class ClaimTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_release_stops_after_one_retry(self):
         async def unavailable(command, script, count, *values):
-            if script == redis_sessions._RELEASE:
+            if script == redis_scripts.RELEASE:
                 self.released.append(values[count].encode())
                 raise RedisTimeoutError
             return await self.command(command, script, count, *values)
@@ -941,7 +943,7 @@ class ClaimTests(unittest.IsolatedAsyncioTestCase):
         upstream = Upstream()
         self.store.redis.execute_command = lose_reply(
             self.command,
-            redis_sessions._UPDATE,
+            redis_scripts.UPDATE,
             after=after,
             error=error,
         )
@@ -958,7 +960,7 @@ class ClaimTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_timeout_cannot_reclaim_a_replaced_lease(self):
         async def replace_lease(*args):
-            if args[:2] == ("EVAL", redis_sessions._UPDATE):
+            if args[:2] == ("EVAL", redis_scripts.UPDATE):
                 self.claim = b"newer"
                 raise RedisTimeoutError
             return await self.command(*args)
@@ -967,13 +969,13 @@ class ClaimTests(unittest.IsolatedAsyncioTestCase):
         response = await self.turn(Upstream(), "first", attempt="a" * 32)
         self.assertEqual(409, response.status_code)
         self.assertEqual(b"newer", self.claim)
-        self.assertEqual(0, _decode(self.raw).version)
+        self.assertEqual(0, decode_session(self.raw).version)
         self.assertIsNone(self.snapshot)
 
     async def test_another_snapshot_cannot_confirm_a_lost_update(self):
         async def replace_snapshot(*args):
-            if args[:2] == ("EVAL", redis_sessions._UPDATE):
-                current = _decode(self.raw)
+            if args[:2] == ("EVAL", redis_scripts.UPDATE):
+                current = decode_session(self.raw)
                 current.advance_turn()
                 current.snapshot_id = "f" * 32
                 self.raw = _encode(current, shared=True)
@@ -1272,7 +1274,7 @@ class RedisCommandTests(unittest.IsolatedAsyncioTestCase):
         command, keys, before, after, warning, added, capacity = (
             script.await_args_list[1].args
         )
-        self.assertEqual(redis_sessions._EXTEND, command)
+        self.assertEqual(redis_scripts.EXTEND, command)
         self.assertEqual(6, len(keys))
         self.assertEqual(raw, before)
         self.assertEqual(raw, extended[0])
@@ -2121,7 +2123,7 @@ return values
                 token = await self.start(self.a)
                 calls = len(self.upstream_a.calls)
                 command = lose_reply(
-                    redis.execute_command, redis_sessions._UPDATE, after=after
+                    redis.execute_command, redis_scripts.UPDATE, after=after
                 )
                 with mock.patch.object(redis, "execute_command", command):
                     response = await self.turn(
@@ -2624,14 +2626,14 @@ return values
     async def test_redis_snapshot_write_failure_preserves_commit(self):
         from redis.exceptions import ResponseError
 
-        from depositarai.website_backend.redis_sessions import _SAVE_SNAPSHOT
+        from depositarai.website_backend.redis_scripts import SAVE_SNAPSHOT
 
         token = await self.start(self.a)
         redis = self.store_a.redis
         execute = redis.execute_command
 
         async def fail_snapshot(*command):
-            if command[:2] == ("EVAL", _SAVE_SNAPSHOT):
+            if command[:2] == ("EVAL", SAVE_SNAPSHOT):
                 raise ResponseError("snapshot write refused")
             return await execute(*command)
 
@@ -3146,9 +3148,9 @@ return held
 
         with self.assertRaises(NoPermissionError):
             await self.store_a.redis.zrevrange("depositar:session:", 0, -1)
-        older = redis_sessions._CREATE.replace("'ZRANGE'", "'ZREVRANGE'")
-        self.assertNotEqual(redis_sessions._CREATE, older)
-        with mock.patch.object(redis_sessions, "_CREATE", older):
+        older = redis_scripts.CREATE.replace("'ZRANGE'", "'ZREVRANGE'")
+        self.assertNotEqual(redis_scripts.CREATE, older)
+        with mock.patch.object(redis_scripts, "CREATE", older):
             own = [await self.open_owned(self.store_a) for _ in range(2)]
             with self.assertRaises(SessionError) as refused:
                 await self.open_owned(self.store_a)
