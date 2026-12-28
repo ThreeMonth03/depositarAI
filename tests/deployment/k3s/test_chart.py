@@ -24,6 +24,7 @@ import yaml
 from depositarai.api.retrieval.index import load_binding
 from depositarai.catalog.index_name import catalog_index, scoped_query_user
 from depositarai.conditions import index_fields
+from depositarai.limits import LIMITS
 from depositarai.model_policy import SCOPE_MODEL, SCOPE_MODEL_DIGEST
 from depositarai.operations.deployment import (
     certificate_check,
@@ -1603,7 +1604,10 @@ class HelmTests(unittest.TestCase):
             else:
                 merged[key] = value
         host["kubelet-arg"].extend(
-            ["container-log-max-size=10Mi", "container-log-max-files=3"]
+            [
+                f"container-log-max-size={LIMITS['logFileMebibytes']}Mi",
+                f"container-log-max-files={LIMITS['logFiles']}",
+            ]
         )
         self.assertEqual(merged, host)
 
@@ -1614,22 +1618,6 @@ class HelmTests(unittest.TestCase):
         install = commands_under("install.md", "Install Kubernetes")
         self.assertIs(host.get("secrets-encryption"), True)
         self.assertIn("--secrets-encryption", shlex.split(install))
-
-    def test_container_logs_have_size_and_file_limits(self):
-        host = yaml.safe_load(
-            (DEPLOY / "k3s/host/k3s-config.yaml").read_text()
-        )
-        self.assertLessEqual(
-            {"container-log-max-size=10Mi", "container-log-max-files=3"},
-            set(host["kubelet-arg"]),
-        )
-        expected = {
-            "driver": "local",
-            "options": {"max-size": "10m", "max-file": "3"},
-        }
-        compose = json.loads((DEPLOY / "edge-tls/vm.compose.json").read_text())
-        for service in compose["services"].values():
-            self.assertEqual(service["logging"], expected)
 
     def test_idle_expiry_is_scheduled_independently_of_writers(self):
         units = DEPLOY / "systemd"

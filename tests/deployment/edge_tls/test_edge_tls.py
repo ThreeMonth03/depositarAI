@@ -16,6 +16,7 @@ from unittest.mock import patch
 
 import pytest
 
+from depositarai.limits import LIMITS
 from depositarai.operations.deployment import (
     edge_tls_cli,
     edge_tls_ssh,
@@ -442,7 +443,10 @@ class VmRunbookTests(unittest.TestCase):
                 ("ready", None, 0, ["up", "retention"]),
             ):
                 with self.subTest(stage=stage, option=missing):
-                    options = {"max-size": "10m", "max-file": "3"}
+                    options = {
+                        "max-size": f"{LIMITS['logFileMebibytes']}m",
+                        "max-file": str(LIMITS["logFiles"]),
+                    }
                     rendered = {"driver": "local", "options": options.copy()}
                     inspected = {"Type": "local", "Config": options.copy()}
                     if stage == "render":
