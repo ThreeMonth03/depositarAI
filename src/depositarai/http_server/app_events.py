@@ -37,9 +37,10 @@ _INTERNATIONAL_EMAIL = re.compile(
     r"(?:[.。][\w-]+)+"
 )
 # National IDs and both residence permit formats, including mistyped
-# check digits. Keep the same boundaries for all three.
+# check digits. Keep the same boundaries for all three. The second letter of
+# an old permit is A to D, so "in 20240101" stays a date.
 _TAIWAN_ID = re.compile(
-    r"(?<![a-z0-9])[a-z](?:[ -]*[1289][ -]*|[ ]*[a-z][ ]*)"
+    r"(?<![a-z0-9])[a-z](?:[ -]*[1289][ -]*|[ ]*[a-d][ ]*)"
     r"[0-9]{8}(?![a-z0-9])",
     re.IGNORECASE | re.ASCII,
 )
@@ -85,8 +86,7 @@ def _spans(text: str):
         if plain is None or "." in address[plain.end() :]:
             yield *match.span(), "[EMAIL]"
     for match in _TAIWAN_ID.finditer(text):
-        if not _is_date(match[0][-8:]):
-            yield *match.span(), "[TAIWAN_ID]"
+        yield *match.span(), "[TAIWAN_ID]"
     for match in _PHONE.finditer(text):
         if not _adjacent_dates(text, match):
             yield *match.span(), "[PHONE]"

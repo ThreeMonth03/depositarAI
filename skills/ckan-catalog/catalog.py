@@ -114,11 +114,25 @@ def download_advice(error):
     return "Check SITE and retry the download."
 
 
+def require_https(url):
+    # Nobody can change a reply on the way from the same computer.
+    address = urlsplit(url)
+    local = address.hostname in ("localhost", "127.0.0.1", "::1")
+    schemes = ("http", "https") if local else ("https",)
+    if address.scheme not in schemes or not address.hostname:
+        raise ValueError("Use the site's full HTTPS address.")
+
+
+class SecureRedirects(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        require_https(newurl)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
 def download(site):
     url = site.rstrip("/") + "/catalog.sqlite.gz"
-    address = urlsplit(url)
-    if address.scheme not in ("http", "https") or not address.hostname:
-        raise ValueError("Use the site's full HTTPS address.")
+    require_https(url)
+    opener = urllib.request.build_opener(SecureRedirects)
     request = urllib.request.Request(url)
     with suppress(OSError, ValueError, TypeError):
         saved, checksum, tag = json.loads(ETAG.read_text())
@@ -126,7 +140,7 @@ def download(site):
             request.add_header("If-None-Match", tag)
     try:
         with (
-            urllib.request.urlopen(request, timeout=60) as response,
+            opener.open(request, timeout=60) as response,
             tempfile.TemporaryDirectory(dir=".") as folder,
         ):
             path = Path(folder) / DB

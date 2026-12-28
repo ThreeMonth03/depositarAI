@@ -11,9 +11,11 @@ import sys
 from contextlib import closing
 from datetime import datetime
 from email.message import Message
+from functools import partial
 from http.client import IncompleteRead
 from io import BytesIO
 from pathlib import Path
+from types import SimpleNamespace
 from urllib.error import HTTPError, URLError
 
 import pytest
@@ -30,6 +32,13 @@ QUERY = json.loads(commands_under(SKILL, "CKAN catalog", "json"))
 
 class Response(BytesIO):
     headers: Message
+
+
+def serve(monkeypatch, catalog, receive):
+    opener = SimpleNamespace(open=receive)
+    monkeypatch.setattr(
+        catalog["urllib"].request, "build_opener", lambda *_: opener
+    )
 
 
 def file(name, fmt="CSV"):
@@ -434,7 +443,7 @@ def test_the_skill_commands(catalog, tmp_path, monkeypatch, capsys):
         response.headers = Message()
         return response
 
-    monkeypatch.setattr(catalog["urllib"].request, "urlopen", receive)
+    serve(monkeypatch, catalog, receive)
 
     def run(command, *options):
         python, *args = shlex.split(command)
@@ -758,10 +767,57 @@ def test_download_explains_the_failure(
             raise error
         return BytesIO(gzip.compress(newer.read_bytes()))
 
-    monkeypatch.setattr(catalog["urllib"].request, "urlopen", receive)
+    serve(monkeypatch, catalog, receive)
     with pytest.raises(ValueError, match=hint):
         catalog["download"](SITE)
     assert path.read_bytes() == old
+
+
+@pytest.mark.parametrize(
+    "site",
+    ["http://example.test", "ftp://example.test", "example.test", "https://"],
+)
+def test_download_needs_https(catalog, monkeypatch, site):
+    serve(monkeypatch, catalog, lambda *_, **__: pytest.fail("a request"))
+    with pytest.raises(ValueError, match="HTTPS"):
+        catalog["download"](site)
+
+
+@pytest.mark.parametrize(
+    ("target", "allowed"),
+    [
+        ("https://files.example.test/catalog.sqlite.gz", True),
+        ("http://example.test/catalog.sqlite.gz", False),
+        ("ftp://example.test/catalog.sqlite.gz", False),
+    ],
+)
+def test_a_redirect_keeps_https(catalog, target, allowed):
+    request = catalog["urllib"].request.Request(SITE)
+    follow = partial(
+        catalog["SecureRedirects"]().redirect_request,
+        request,
+        None,
+        302,
+        "Found",
+        Message(),
+        target,
+    )
+    if allowed:
+        assert follow().full_url == target
+    else:
+        with pytest.raises(ValueError, match="HTTPS"):
+            follow()
+
+
+def test_a_trial_on_this_computer_needs_no_https(
+    catalog, monkeypatch, tmp_path
+):
+    data = gzip.compress((tmp_path / "catalog.sqlite").read_bytes())
+    response = Response(data)
+    response.headers = Message()
+    serve(monkeypatch, catalog, lambda *_, **__: response)
+    done = catalog["download"]("http://127.0.0.1:18083/")
+    assert done == "Catalog downloaded."
 
 
 @pytest.mark.parametrize("operation", ["write_text", "replace"])
@@ -794,7 +850,7 @@ def test_validator_failure_keeps_a_successful_download(
             raise OSError
         return original(file, *args, **kwargs)
 
-    monkeypatch.setattr(catalog["urllib"].request, "urlopen", receive)
+    serve(monkeypatch, catalog, receive)
     monkeypatch.setattr(Path, operation, fail_cache)
     assert catalog["download"](SITE) == "Catalog downloaded."
     assert path.read_bytes() == new
@@ -819,7 +875,7 @@ def test_download_stops_on_refusal_or_missing_file(
     def refused(request, timeout):
         raise HTTPError(request.full_url, status, "", headers, None)
 
-    monkeypatch.setattr(catalog["urllib"].request, "urlopen", refused)
+    serve(monkeypatch, catalog, refused)
     with pytest.raises(ValueError, match=hint):
         catalog["download"](SITE)
     assert path.read_bytes() == old
@@ -844,7 +900,7 @@ def test_download_is_atomic_and_conditional(
         response.headers = headers
         return response
 
-    monkeypatch.setattr(catalog["urllib"].request, "urlopen", receive)
+    serve(monkeypatch, catalog, receive)
     download = catalog["download"]
     for bad in (data[:-2], gzip.compress(b"not sqlite")):
         data, good = bad, data
@@ -859,7 +915,7 @@ def test_download_is_atomic_and_conditional(
         requests.append(request)
         raise HTTPError(request.full_url, status, "", headers, None)
 
-    monkeypatch.setattr(catalog["urllib"].request, "urlopen", refused)
+    serve(monkeypatch, catalog, refused)
     status = 304
     download(SITE)
     assert requests[-1].get_header("If-none-match") == '"new"'
@@ -1094,9 +1150,7 @@ def test_wrong_tables_keep_the_previous_copy(catalog, tmp_path, monkeypatch):
     with closing(sqlite3.connect(tmp_path / "partial")) as db, db:
         db.execute("CREATE TABLE site (key, value)")
     data = gzip.compress((tmp_path / "partial").read_bytes())
-    monkeypatch.setattr(
-        catalog["urllib"].request, "urlopen", lambda *a, **kw: BytesIO(data)
-    )
+    serve(monkeypatch, catalog, lambda *a, **kw: BytesIO(data))
     with pytest.raises(ValueError):
         catalog["download"](SITE)
     assert path.read_bytes() == old
@@ -1119,7 +1173,7 @@ def test_instructions_are_data_and_search_never_opens_links(
     def forbidden(*args, **kwargs):
         pytest.fail("The local tools must never fetch a link.")
 
-    monkeypatch.setattr(catalog["urllib"].request, "urlopen", forbidden)
+    serve(monkeypatch, catalog, forbidden)
     search = catalog["search_datasets"]
     result = search(terms=["instructions"])
     (item,) = result["items"]
@@ -1147,9 +1201,7 @@ def test_download_invalidates_both_handles(catalog, monkeypatch, tmp_path):
     write(tmp_path, package(2))
     response = Response(data)
     response.headers = Message()
-    monkeypatch.setattr(
-        catalog["urllib"].request, "urlopen", lambda *a, **kw: response
-    )
+    serve(monkeypatch, catalog, lambda *a, **kw: response)
     catalog["download"](SITE)
     assert search()["snapshot"] == old["snapshot"]
     latest = write(tmp_path, package(3)).read_bytes()
