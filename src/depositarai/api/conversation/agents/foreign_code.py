@@ -15,6 +15,14 @@ from typing import Any
 MAX_THREADS = 4
 
 
+class ThreadsBusyError(TimeoutError):
+    """No thread was free, so the call never started."""
+
+
+class ThreadTimeoutError(TimeoutError):
+    """The caller stopped waiting, but the thread may still be running."""
+
+
 class ForeignCode:
     def __init__(self):
         self.running = 0
@@ -24,11 +32,11 @@ class ForeignCode:
     ) -> Any:
         """Return the result of a function in the code of the operator.
 
-        :raises TimeoutError: if it takes too long, or if older calls still
-            hang.
+        :raises ThreadsBusyError: if no thread is free.
+        :raises ThreadTimeoutError: if the wait for the thread expires.
         """
         if self.running >= MAX_THREADS:
-            raise TimeoutError
+            raise ThreadsBusyError
         loop = asyncio.get_running_loop()
         outcome = loop.create_future()
 
@@ -58,5 +66,11 @@ class ForeignCode:
         # The API doesn't wait for such a thread when it stops.
         Thread(target=work, daemon=True).start()
         self.running += 1
-        async with asyncio.timeout(seconds):
-            return await outcome
+        limit = asyncio.timeout(seconds)
+        try:
+            async with limit:
+                return await outcome
+        except TimeoutError:
+            if limit.expired():
+                raise ThreadTimeoutError from None
+            raise

@@ -27,6 +27,7 @@ from depositarai.extension import (
 from depositarai.http_server.request_audit import log_diagnostic
 
 from .catalog_search import CatalogSearch
+from .foreign_code import ThreadsBusyError, ThreadTimeoutError
 from .load import Extensions
 from .remote_tool import RemoteTool
 
@@ -81,6 +82,12 @@ async def use_tool(
             else "no_result"
         )
         error = str(raised)[:500] or "the tool has no result"
+    except ThreadsBusyError:
+        failure = "busy"
+        error = "all threads of this tool are busy. The call did not start."
+    except ThreadTimeoutError:
+        failure = "timeout"
+        error = "the tool took too long and may still be running"
     except TimeoutError:
         failure = "timeout"
         error = "the tool took too long"

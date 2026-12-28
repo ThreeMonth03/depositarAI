@@ -413,7 +413,7 @@ def test_the_model_reads_why_a_tool_failed_but_no_other_words(use, caplog):
 
 def test_a_server_that_hangs_ends_like_a_slow_tool(use):
     step, _, _ = use({**result({}), "open": 3})
-    assert step.error == "the tool took too long"
+    assert step.error == "the tool took too long and may still be running"
 
 
 ROWS = [{"name": "Pond", "area": 1.5}, {"name": "Lake", "deep": True}]

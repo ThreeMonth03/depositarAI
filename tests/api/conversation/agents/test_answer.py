@@ -358,6 +358,8 @@ def test_the_model_gets_a_fixed_failure_beside_the_tool_words(
     assert site.ask().answer
     [step] = site.last_steps()
     assert step["failure"] == failure
+    if word == "slow":
+        assert step["error"] == "the tool took too long"
     if word == "stop":
         assert step["error"] == words
     assert site.asked[-1]["payload"]["message"] == "氣候觀測資料的說明"
@@ -670,9 +672,15 @@ def test_even_the_eighth_long_result_has_a_start():
 def test_a_tool_that_hangs_stops_no_search():
     site = Site({"uses": [{"tool": "hanging", "input": {}}]}, DONE, steps=1)
     try:
-        for _ in range(MAX_THREADS + 1):
+        for _ in range(MAX_THREADS):
             assert site.ask().message == "Here you are."
-        assert site.last_steps()[0]["error"] == "the tool took too long"
+            step = site.last_steps()[0]
+            assert step["failure"] == "timeout"
+            assert "may still be running" in step["error"]
+        assert site.ask().message == "Here you are."
+        step = site.last_steps()[0]
+        assert step["failure"] == "busy"
+        assert "did not start" in step["error"]
         site.replies = (use("hello"), DONE)
         assert site.ask().answer.displays[0].text == "hello"
         site.agent = "search"

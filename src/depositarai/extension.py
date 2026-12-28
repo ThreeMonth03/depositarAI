@@ -157,6 +157,7 @@ class Tool:
 Failure = Literal[
     "",
     "timeout",
+    "busy",
     "refused",
     "wrong_input",
     "unreachable",
