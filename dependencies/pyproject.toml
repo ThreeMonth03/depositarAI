@@ -89,7 +89,7 @@ docs = [
 
 lint = [
     "complexipy==9.0.0",
-    "ruff==0.17.7",
+    "ruff==0.17.8",
     "tomli==2.5.0; python_version < \"3.11\"",
     "vulture==2.16",
 ]
@@ -99,7 +99,7 @@ lint-ci = [
     "click==8.5.1",
     "grimp==3.21",
     "import-linter==2.17",
-    "markdown-it-py==4.3.0",
+    "markdown-it-py==4.4.0",
     "mdurl==0.1.2",
     "pathspec==1.1.1",
     "pre-commit==4.7.0",
