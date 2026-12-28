@@ -51,16 +51,12 @@ from .turn.apply import (
     with_anchor_names,
 )
 from .turn.ask import Reply, planner_slots
-from .turn.mentions import (
-    MAX_MENTIONS,
-    own_words,
-    says_more,
-    words_beside,
-)
+from .turn.mention_parts import MAX_MENTIONS
 from .turn.roles import (
     COUNT_KINDS,
     KINDS,
 )
+from .turn.topic_text import own_words, says_more, words_beside
 from .turn.wording import refusal
 from .wire.turn_replies import TurnResponse
 from .wire.types import (

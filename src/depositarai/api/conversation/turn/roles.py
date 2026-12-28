@@ -13,7 +13,8 @@ from depositarai.catalog.choices import CATALOG_FIELDS, CHOICES
 from depositarai.conditions.predicates import date_bounds
 
 from .file_polarity import may_refuse
-from .mentions import Mention, numbered, words_beside
+from .mention_parts import Mention, numbered
+from .topic_text import words_beside
 
 COUNT_KINDS = ("count", "top_publisher", "years")
 SEARCH_KINDS = ("new_search", "refine")

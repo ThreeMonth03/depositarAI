@@ -22,16 +22,14 @@ from .agents import answer as agents
 from .agents.catalog_search import SEARCH_MODELS
 from .context import TurnContext
 from .flow import MessagePiece
-from .turn.mentions import (
-    Mention,
-    committed_year,
-    only_conditions,
-    read_mentions,
-)
+from .turn.mention_parts import Mention
+from .turn.mentions import read_mentions
+from .turn.period_mentions import committed_year
 from .turn.roles import (
     KINDS,
     OVERRULED_KINDS,
 )
+from .turn.topic_text import only_conditions
 from .wire.public_replies import MESSAGES
 from .wire.turn_replies import TurnResponse
 from .wire.types import SearchState, TurnRequest

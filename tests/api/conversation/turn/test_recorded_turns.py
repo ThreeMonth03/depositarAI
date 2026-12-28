@@ -15,11 +15,9 @@ import pytest
 from depositarai.api.conversation import actions
 from depositarai.api.conversation.engine import ConversationEngine
 from depositarai.api.conversation.turn.apply import apply_roles
-from depositarai.api.conversation.turn.mentions import (
-    committed_year,
-    numbered,
-    read_mentions,
-)
+from depositarai.api.conversation.turn.mention_parts import numbered
+from depositarai.api.conversation.turn.mentions import read_mentions
+from depositarai.api.conversation.turn.period_mentions import committed_year
 from depositarai.api.conversation.turn.roles import allowed_roles
 from depositarai.api.conversation.wire.turn_plan import executed_plan
 from depositarai.api.conversation.wire.types import (

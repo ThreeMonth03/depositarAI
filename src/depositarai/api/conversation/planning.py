@@ -43,18 +43,14 @@ from .turn.ask import (
     read_list,
     read_reply,
 )
-from .turn.mentions import (
-    MAX_MENTIONS,
-    Mention,
-    may_name_subject,
-    says_more,
-)
+from .turn.mention_parts import MAX_MENTIONS, Mention
 from .turn.roles import (
     COUNT_KINDS,
     KINDS,
     SEARCH_KINDS,
     plain_roles,
 )
+from .turn.topic_text import may_name_subject, says_more
 from .wire.public_replies import MESSAGES
 from .wire.turn_replies import TurnResponse
 from .wire.types import (

@@ -30,7 +30,7 @@ from depositarai.api.conversation.turn.mentions import read_mentions
 from depositarai.catalog.names import WORDS
 from depositarai.catalog.regions import lookup_query_place
 from depositarai.operations.shared.paths import repository_root
-from tests.api.conversation.turn.test_mentions import CLOCK
+from tests.api.conversation.fixtures.mentions import CLOCK
 
 
 def examples(root: Path = WORDS):

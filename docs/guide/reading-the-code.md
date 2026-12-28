@@ -364,6 +364,7 @@ so it can't invent one.
 | What happens | Function | File |
 | --- | --- | --- |
 | `ReadMessage` finds these phrases | `read_mentions` | [mentions.py] |
+| It reads periods, file formats, and which conditions to keep or lift | `_times`, `_files`, `kept_fields`, `lifted_fields` | [period_mentions.py], [file_mentions.py], [condition_names.py] |
 | `JudgeMessage` asks two models whether this is a search for data | `classify`, `asks_for` | [scope.py], [second_opinion.py] |
 | `PlanSearch` asks the answer model for the roles and the topic | `planner_request`, `read_reply` | [ask.py] |
 | `ApplyPlan` applies the roles to the search | `apply_roles` | [apply.py] |
@@ -460,7 +461,7 @@ show the cases that are known already. `make test TESTS=…` runs them.
 
 | What you see | Look here first | Tests |
 | --- | --- | --- |
-| Above the results, another year, place or format than the visitor wrote | `read_mentions` in [mentions.py] | `tests/api/conversation/turn/test_mentions.py` |
+| Above the results, another year, place or format than the visitor wrote | `read_mentions` in [mentions.py] | `tests/api/conversation/turn` |
 | The right condition, but it replaced another one or was left out | `apply_roles` in [apply.py], then the prompt in [ask.py] | `tests/api/conversation/turn` |
 | A dataset of another year in the list | `_time_state` in [predicates.py] | `tests/conditions` |
 | A normal question was refused | Check both votes in `JudgeMessage` in [message.py] and the plan in [planning.py]. A failed plan can restore a refusal. | `tests/api/conversation/test_second_opinion.py` |
@@ -599,6 +600,9 @@ replies. There is no database, no `manage.py` and no admin page. Start with
 [actions.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/actions.py
 [engine.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/engine.py
 [mentions.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/turn/mentions.py
+[period_mentions.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/turn/period_mentions.py
+[file_mentions.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/turn/file_mentions.py
+[condition_names.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/turn/condition_names.py
 [words]: https://github.com/ThreeMonth03/depositarAI/tree/main/src/depositarai/words
 [plain_search.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/execute/plain_search.py
 [search.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/execute/search.py

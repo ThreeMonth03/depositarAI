@@ -35,7 +35,7 @@ from depositarai.query_text import checked_query
 from depositarai.serialization import strict_json
 
 from .file_polarity import may_refuse
-from .mentions import MAX_MENTIONS, Mention, numbered, own_words, words_beside
+from .mention_parts import MAX_MENTIONS, Mention, numbered
 from .place_mentions import names_place
 from .roles import (
     COUNT_KINDS,
@@ -45,7 +45,13 @@ from .roles import (
     allowed_roles,
     keeps,
 )
-from .topic_text import corrected_words, linked_subject, switched_words
+from .topic_text import (
+    corrected_words,
+    linked_subject,
+    own_words,
+    switched_words,
+    words_beside,
+)
 from .wording import (
     count_refusals,
     is_connecting,

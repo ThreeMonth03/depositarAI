@@ -17,13 +17,13 @@ from depositarai.api.conversation.turn.apply import (
     without_open_names,
 )
 from depositarai.api.conversation.turn.ask import Reading, read_reply
-from depositarai.api.conversation.turn.mentions import (
+from depositarai.api.conversation.turn.mention_parts import (
     MAX_MENTIONS,
     Mention,
-    committed_year,
     numbered,
-    read_mentions,
 )
+from depositarai.api.conversation.turn.mentions import read_mentions
+from depositarai.api.conversation.turn.period_mentions import committed_year
 from depositarai.api.conversation.turn.roles import (
     KINDS,
     ROLES,

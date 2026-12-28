@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 import pytest
 
-from depositarai.api.conversation.turn import mentions
+from depositarai.api.conversation.turn import file_mentions
 from depositarai.api.conversation.turn.apply import apply_roles
 from depositarai.api.conversation.turn.mentions import read_mentions
 from depositarai.api.conversation.turn.roles import (
@@ -365,7 +365,7 @@ def test_without_the_planner_a_refused_value_is_no_wish(value):
 
 @pytest.mark.parametrize("query", ["2020 nicht als PDF", "2020年 PDFで"])
 def test_unread_words_withhold_only_the_format(query: str):
-    with patch.object(mentions, "_THIRD_LANGUAGE", True):
+    with patch.object(file_mentions, "_THIRD_LANGUAGE", True):
         items = read_mentions(query)
     roles = plain_roles(query, items, FIRST)
     assert roles == {"1": "include", "2": "unsure"}
@@ -397,7 +397,7 @@ def test_unread_words_withhold_only_the_format(query: str):
     ],
 )
 def test_only_what_we_read_settles_the_formats_of_a_list(query, cues):
-    with patch.object(mentions, "_THIRD_LANGUAGE", True):
+    with patch.object(file_mentions, "_THIRD_LANGUAGE", True):
         items = read_mentions(query)
     assert [item.cue for item in items] == cues
 
@@ -416,7 +416,7 @@ def test_only_what_we_read_settles_the_formats_of_a_list(query, cues):
 def test_explicit_roles_and_other_fields_stay_fixed(
     query: str, expected: tuple[str, ...]
 ):
-    with patch.object(mentions, "_THIRD_LANGUAGE", True):
+    with patch.object(file_mentions, "_THIRD_LANGUAGE", True):
         [item] = read_mentions(query)
     assert allowed_roles(item, FIRST) == expected
 

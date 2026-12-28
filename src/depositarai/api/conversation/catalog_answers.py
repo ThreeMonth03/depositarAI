@@ -58,7 +58,7 @@ from depositarai.eligibility import EligibilityError
 from . import cues
 from .file_versions import filename_version
 from .format_wording import stated_formats
-from .turn.wording import names_choice
+from .turn.condition_names import names_choice
 from .wire.types import ShownRecord, TurnRequest
 
 MAX_EVIDENCE = 12

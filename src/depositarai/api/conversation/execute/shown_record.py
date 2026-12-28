@@ -9,10 +9,8 @@ from depositarai.api.conversation import catalog_answers, cues, file_quotes
 from depositarai.api.conversation.catalog_answers import Evidence
 from depositarai.api.conversation.context import TurnContext
 from depositarai.api.conversation.translation import needs_translation
-from depositarai.api.conversation.turn.mentions import (
-    Mention,
-    read_mentions,
-)
+from depositarai.api.conversation.turn.mention_parts import Mention
+from depositarai.api.conversation.turn.mentions import read_mentions
 from depositarai.api.conversation.wire.public_replies import MESSAGES
 from depositarai.api.conversation.wire.turn_plan import CatalogTurnPlan
 from depositarai.api.conversation.wire.turn_replies import TurnResponse

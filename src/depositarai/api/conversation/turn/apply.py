@@ -43,11 +43,9 @@ from depositarai.catalog.query import MAX_QUERY_CHARS
 from depositarai.conditions.predicates import date_bounds
 from depositarai.conditions.query import is_area_preference
 
-from .mentions import (
-    Mention,
-    numbered,
-    read_mentions,
-)
+from .mention_parts import Mention, numbered
+from .mentions import read_mentions
+from .period_mentions import YEARLESS
 from .place_mentions import names_place
 from .roles import (
     SEARCH_KINDS,
@@ -68,7 +66,6 @@ from .topic_text import (
     without_place_name,
     without_signed_lists,
 )
-from .wording import YEARLESS
 
 # "order" sorts the results without limiting them. A notice names the rest:
 # "topic" and "text" only look for the phrase, "text" because no filter can
