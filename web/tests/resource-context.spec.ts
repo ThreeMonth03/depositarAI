@@ -350,6 +350,49 @@ test("a pending CSV copy reports its outcome in the current language", async ({
   await expect(example.locator("[aria-live]")).toHaveText("Copied");
 });
 
+test("a screen reader hears each copy of the CSV example", async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await mockSearch(page, [
+    {
+      ...csv,
+      csv_layout: {
+        encoding: "utf-8",
+        separator: ",",
+        header_line: 1,
+        column_count: 3,
+        positions: [1, 2, 3],
+        certain: true,
+      },
+    },
+  ]);
+  await ask(page);
+  await page.getByText("開啟這個檔案").click();
+  const example = page.locator(".csv-example").first();
+  // It reads what changes, so the same word has to come again.
+  const heard = await example
+    .locator("[aria-live]")
+    .evaluateHandle((region) => {
+      const texts: string[] = [];
+      new MutationObserver(() => texts.push(region.textContent)).observe(
+        region,
+        {
+          childList: true,
+          characterData: true,
+          subtree: true,
+        },
+      );
+      return texts;
+    });
+  const copy = example.getByRole("button", { name: "複製 Python 程式碼" });
+  await copy.click();
+  await expect.poll(() => heard.jsonValue()).toEqual(["已複製"]);
+  await copy.click();
+  await expect.poll(() => heard.jsonValue()).toEqual(["已複製", "", "已複製"]);
+});
+
 test("a row sentence already shown in a file description appears once", async ({
   page,
 }) => {

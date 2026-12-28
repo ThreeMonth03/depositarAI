@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 
 import type { Card, OverviewSentence } from "./api/endpoints";
 import { safeDatasetUrl } from "./api/endpoints";
-import { CopyButton } from "./copy-link";
+import { CopyText } from "./copy-link";
 import type { CsvResourceContext } from "./generated/public-types";
 import { citationStart } from "./graphemes";
 import { localize, useLocale, useMessages } from "./locale";
@@ -132,7 +132,11 @@ function OverviewFooter({
       <div className="overview-footer">
         <AnswerFeedback />
         {overview.state === "ready" && (
-          <CopyButton summary={summaryText(overview.sentences, cards)} />
+          <CopyText
+            text={summaryText(overview.sentences, cards)}
+            label={m.copySummary}
+            labelByHand={m.copySummaryByHand}
+          />
         )}
       </div>
     );

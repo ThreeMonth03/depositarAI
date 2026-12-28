@@ -4,7 +4,7 @@ import { Fragment, useEffect, useLayoutEffect, useRef } from "react";
 import { withReference } from "./api/errors";
 import { inDistress } from "./api/turn";
 import type { SubmitEdit } from "./condition-editor";
-import { CopyButton, topicLink } from "./copy-link";
+import { CopyCurrentSearch, topicLink } from "./copy-link";
 import { HelpLines, HelpNote, helpText, searchHasHelp } from "./crisis-lines";
 import {
   describeSearch,
@@ -41,7 +41,7 @@ function copyControls(
     return null;
   if (searchHasHelp(source)) return null;
   return source.result?.status === "ok" ? (
-    <CopyButton current={source.result} />
+    <CopyCurrentSearch result={source.result} />
   ) : null;
 }
 
