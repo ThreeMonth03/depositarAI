@@ -255,13 +255,9 @@ test("public guest requests send the same-origin guest cookie and keep the searc
   await page.route("**/api/**", (route) => {
     const path = new URL(route.request().url()).pathname;
     calls.push({ path, headers: route.request().headers() });
+    if (path === "/api/access") return sendAccess(route, anonymousAccess);
     return route.fulfill({
-      json:
-        path === "/api/access"
-          ? anonymousAccess
-          : path === "/api/session"
-            ? newSession
-            : rejectedReply,
+      json: path === "/api/session" ? newSession : rejectedReply,
     });
   });
   await page.goto("/");
@@ -293,13 +289,9 @@ test("private mode keeps the existing search flow without login or eager session
   await page.route("**/api/**", (route) => {
     const path = new URL(route.request().url()).pathname;
     calls.push(path);
+    if (path === "/api/access") return sendAccess(route, privateAccess);
     return route.fulfill({
-      json:
-        path === "/api/access"
-          ? privateAccess
-          : path === "/api/session"
-            ? newSession
-            : rejectedReply,
+      json: path === "/api/session" ? newSession : rejectedReply,
     });
   });
   await page.goto("/");
@@ -348,9 +340,8 @@ test("a lost search session requires reset without offering a login route in pri
         status: 401,
         json: { error: { code: "session_required" } },
       });
-    return route.fulfill({
-      json: path === "/api/access" ? privateAccess : newSession,
-    });
+    if (path === "/api/access") return sendAccess(route, privateAccess);
+    return route.fulfill({ json: newSession });
   });
   await page.goto("/");
   await submitRivers(page);
@@ -733,13 +724,9 @@ test("guest mode lets visitors search immediately with a compact mobile layout",
   await page.route("**/api/**", (route) => {
     const path = new URL(route.request().url()).pathname;
     calls.push(path);
+    if (path === "/api/access") return sendAccess(route, anonymousAccess);
     return route.fulfill({
-      json:
-        path === "/api/access"
-          ? anonymousAccess
-          : path === "/api/session"
-            ? newSession
-            : searchReply,
+      json: path === "/api/session" ? newSession : searchReply,
     });
   });
   await page.setViewportSize({ width: 320, height: 780 });
@@ -860,15 +847,15 @@ test("identity changes discard the old conversation and use a fresh session", as
     const request = route.request();
     const path = new URL(request.url()).pathname;
     if (path === "/api/access")
-      return route.fulfill({
-        json:
-          turns.length < 2
-            ? anonymousAccess
-            : {
-                ...anonymousAccess,
-                principal: { kind: "guest", id: "d".repeat(64) },
-              },
-      });
+      return sendAccess(
+        route,
+        turns.length < 2
+          ? anonymousAccess
+          : {
+              ...anonymousAccess,
+              principal: { kind: "guest", id: "d".repeat(64) },
+            },
+      );
     if (path === "/api/session")
       return route.fulfill({
         json: { ...newSession, token: `identity-session-${++sessions}` },

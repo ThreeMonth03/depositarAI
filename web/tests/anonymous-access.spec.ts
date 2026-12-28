@@ -33,13 +33,9 @@ test("anonymous mode lets guests search without any login or logout link", async
   await page.route("**/api/**", (route) => {
     const path = new URL(route.request().url()).pathname;
     calls.push(path);
+    if (path === "/api/access") return sendAccess(route, anonymousAccess);
     return route.fulfill({
-      json:
-        path === "/api/access"
-          ? anonymousAccess
-          : path === "/api/session"
-            ? newSession
-            : rejectedReply,
+      json: path === "/api/session" ? newSession : rejectedReply,
     });
   });
   await page.goto("/");
@@ -130,9 +126,10 @@ test("the alert identifies the failed turn, not the open session", async ({
         headers: { "X-Request-ID": id },
         json: { error: { code: "invalid_request" } },
       });
+    if (path === "/api/access") return sendAccess(route, anonymousAccess);
     return route.fulfill({
       headers: { "X-Request-ID": "a".repeat(32) },
-      json: path === "/api/access" ? anonymousAccess : newSession,
+      json: newSession,
     });
   });
   await page.goto("/");

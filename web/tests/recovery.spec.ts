@@ -94,13 +94,9 @@ test("invalid successful session replies never allocate a turn or arm an invalid
   await page.route("**/api/**", (route) => {
     const path = new URL(route.request().url()).pathname;
     calls.push(`${route.request().method()} ${path}`);
+    if (path === "/api/access") return sendAccess(route, privateAccess);
     return route.fulfill({
-      json:
-        path === "/api/access"
-          ? privateAccess
-          : path === "/api/session"
-            ? { ...session, ...changed }
-            : reply,
+      json: path === "/api/session" ? { ...session, ...changed } : reply,
     });
   });
   await page.goto("/");
@@ -724,7 +720,8 @@ test("a restored page can search before the old turn finishes", async ({
     });
     await expect(input).toBeEnabled();
     const next = page.waitForRequest("**/api/turn");
-    await submitWithEnter(page, "新問題");
+    await input.fill("新問題");
+    await input.press("Enter");
     expect((await next).postDataJSON().version).toBe(0);
     await expect(page.locator(".result-card")).toBeVisible();
     release();

@@ -21,6 +21,7 @@ import {
   privateAccess,
 } from "./access-fixture";
 import { ask, composerReady, newSearch, submit } from "./ask";
+import { sendAccess } from "./fixture-replies";
 import {
   DATA_A,
   DATA_B,
@@ -552,7 +553,7 @@ async function mockWebsite(page: Page, options: MockOptions = {}) {
     const path = new URL(request.url()).pathname;
     calls.push(`${request.method()} ${path}`);
     if (path === "/api/access")
-      return route.fulfill({ json: options.access?.() ?? privateAccess });
+      return sendAccess(route, options.access?.() ?? privateAccess);
     if (path === "/api/session") {
       if (request.method() === "DELETE")
         return route.fulfill({

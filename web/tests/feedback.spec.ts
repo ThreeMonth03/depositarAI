@@ -190,7 +190,7 @@ for (const [size, viewport] of Object.entries({
   });
 }
 
-test("a middle click on any link of a card counts as opening it", async ({
+test("a middle click on the dataset or a file of a card counts as opening it", async ({
   page,
   context,
 }) => {

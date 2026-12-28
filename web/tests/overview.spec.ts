@@ -169,7 +169,10 @@ test("sends the interface locale and renders the English overview", async ({
   const sent = page.waitForRequest(
     (request) => new URL(request.url()).pathname === "/api/overview",
   );
-  await submit(page, "颱風路徑");
+  await page
+    .getByRole("textbox", { name: "Search or ask a follow-up" })
+    .fill("颱風路徑");
+  await page.getByRole("button", { name: "Search", exact: true }).click();
   expect((await sent).postDataJSON()).toEqual({ version: 1, locale: "en" });
   const panel = page.getByRole("region", { name: "AI summary" });
   await expect(panel).toContainText(
