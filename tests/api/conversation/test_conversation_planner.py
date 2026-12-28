@@ -862,7 +862,7 @@ class PlanningBoundaryTests(unittest.TestCase):
         self.assertLessEqual(len(planner_requests(self.backend)), 2)
         return result
 
-    def test_both_plans_cost_time_even_when_the_first_is_unusable(self):
+    def timed_plans(self, first_seconds):
         now = time.monotonic()
         end = now + 30
         clock = SimpleNamespace(monotonic=lambda: now)
@@ -872,21 +872,37 @@ class PlanningBoundaryTests(unittest.TestCase):
             nonlocal now
             budgets.append(round(parent_deadline.get() - now, 3))
             if payload["second_try"] is None:
-                now += 6
+                now += first_seconds
                 return {"error": "planner_incomplete"}
             now += 9
             return PLAN
 
+        self.backend.plan = answer
         with (
+            patch("asyncio.to_thread", in_memory),
+            patch(
+                "depositarai.api.conversation.execute.periods.sealed_bundle",
+                return_value=browse_bundle(),
+            ),
             patch.object(engine, "time", clock),
             patch.object(context, "time", clock),
             patch.object(planning, "time", clock),
             patch.object(search_run, "time", clock),
             before_deadline(end),
         ):
-            result = self.scripted_turn(
-                "氣候", answer, answer, first_search=True
+            result = asyncio.run(
+                self.engine.turn(TurnRequest(query="氣候"), "test")
             )
+        return result, budgets
+
+    def test_retry_needs_time_for_another_plan_as_long_as_the_first(self):
+        for first, expected in ((11, [20]), (10, [20, 10])):
+            with self.subTest(first=first):
+                _, budgets = self.timed_plans(first)
+                self.assertEqual(expected, budgets)
+
+    def test_both_plans_cost_time_even_when_the_first_is_unusable(self):
+        result, budgets = self.timed_plans(6)
         self.assertEqual("ok", result.status)
         self.assertEqual("氣候", result.state.topic)
         self.assertEqual([20, 14], budgets)
