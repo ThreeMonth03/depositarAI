@@ -68,19 +68,20 @@ class ComparisonTests(unittest.TestCase):
 
     def test_first_card_all_gains_or_all_losses(self):
         pool = {"reed": "relevant", "moss": "irrelevant"}
-        before = capture(*(survey(["moss"], pool, n) for n in range(1, 5)))
-        after = capture(*(survey(["reed"], None, n) for n in range(1, 5)))
+        before = capture(*(survey(["moss"], pool, n) for n in range(1, 7)))
+        after = capture(*(survey(["reed"], None, n) for n in range(1, 7)))
         plan = plan_for(before)
-        ids = [{"case": "climate", "turn": n} for n in range(1, 5)]
+        ids = [{"case": "climate", "turn": n} for n in range(1, 7)]
         for old, new, direction in (
             (before, after, "gains"),
             (after, before, "losses"),
         ):
             first = compare(old, new, plan)["first_card"]
             self.assertEqual(ids, first[direction])
-            self.assertEqual(4, first["compared"])
+            self.assertEqual(6, first["compared"])
             self.assertEqual(0, first["unchanged"])
-            self.assertEqual(2 / 16, first["p_value"])
+            self.assertEqual(1, first["p_value"])
+            self.assertEqual(1, first["independent_conversations"])
 
     def test_first_card_equal_totals_hide_swaps(self):
         pool = {"reed": "relevant", "moss": "irrelevant"}
@@ -108,10 +109,35 @@ class ComparisonTests(unittest.TestCase):
         pool = {"reed": "relevant", "moss": "irrelevant"}
         old = ["moss", "moss", "moss", "moss", "reed"]
         new = ["reed", "reed", "reed", "reed", "moss"]
-        before = capture(*(survey([k], pool, n) for n, k in enumerate(old, 1)))
-        after = capture(*(survey([k], None, n) for n, k in enumerate(new, 1)))
+        before = capture(survey([old[0]], pool))
+        after = capture(survey([new[0]], None))
+        for n, (left, right) in enumerate(zip(old[1:], new[1:], strict=True)):
+            before["cases"].append(
+                {"id": str(n), "turns": [survey([left], pool)]}
+            )
+            after["cases"].append(
+                {"id": str(n), "turns": [survey([right], None)]}
+            )
         first = compare(before, after, plan_for(before))["first_card"]
+        self.assertEqual(5, first["independent_conversations"])
         self.assertEqual(2 * (1 + 5) / 32, first["p_value"])
+
+    def test_six_separate_gains_and_a_tied_conversation(self):
+        pool = {"reed": "relevant", "moss": "irrelevant"}
+        before = capture(survey(["moss"], pool), survey(["reed"], pool, 2))
+        after = capture(survey(["reed"], None), survey(["moss"], None, 2))
+        for n in range(6):
+            before["cases"].append(
+                {"id": str(n), "turns": [survey(["moss"], pool)]}
+            )
+            after["cases"].append(
+                {"id": str(n), "turns": [survey(["reed"], None)]}
+            )
+        first = compare(before, after, plan_for(before))["first_card"]
+        self.assertEqual(7, len(first["gains"]))
+        self.assertEqual(1, len(first["losses"]))
+        self.assertEqual(0.03125, first["p_value"])
+        self.assertEqual(6, first["independent_conversations"])
 
     def test_duplicate_question_cannot_vote_twice(self):
         run = capture(survey(["reed"], {"reed": "relevant"}))
@@ -150,6 +176,7 @@ class ComparisonTests(unittest.TestCase):
         self.assertEqual([{"case": "climate", "turn": 3}], first["unknown"])
         self.assertEqual(1, first["compared"])
         self.assertEqual(1, first["unchanged"])
+        self.assertEqual(0, first["independent_conversations"])
         self.assertEqual(1, first["p_value"])
 
     def test_first_card_skips_questions_without_a_right_dataset(self):
@@ -581,6 +608,7 @@ class ComparisonTests(unittest.TestCase):
         )
         self.assertAlmostEqual(1 / 3, report["cases"][0]["difference"])
         self.assertAlmostEqual(-2 / 9, report["difference"])
+        self.assertEqual(2, report["first_card"]["independent_conversations"])
         # The three draws can all be the short case or all the long case.
         self.assertEqual([-1, 1 / 3], report["bootstrap_95"])
 
