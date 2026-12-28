@@ -66,6 +66,17 @@ CASES = {
         "notes",
         "missing",
     ),
+    "title and little more": (
+        {"title": "2024 bird survey", "notes": "Bird survey, v2"},
+        "notes",
+        "missing",
+    ),
+    "short, but new": (
+        {"title": "2024 bird survey", "notes": "Owls"},
+        "notes",
+        "stated",
+        "Owls",
+    ),
     "only a contact": (
         {"notes": "me@example.org"},
         "notes",
@@ -192,6 +203,14 @@ CASES = {
         "coordinates",
     ),
     "one axis": (("site", "latitude"), "place", "missing"),
+    "one axis in Chinese": (("測站", "緯度座標"), "place", "missing"),
+    "each axis in Chinese": (
+        ("測站", "經度座標", "緯度座標"),
+        "place",
+        "read",
+        "緯度座標, 經度座標",
+        "coordinates",
+    ),
     # A point in the sea has no town.
     "values": (
         ("1", "119.0512", "23.0034"),
@@ -333,16 +352,21 @@ def test_the_page_names_licence_and_formats_like_the_card(checks, catalog):
 
 def test_columns_of_files_with_another_layout_stay_apart():
     columns = ["site", "rain"]
-    layouts = ((2, 2), (2, 2), (2, 3), (3, 2), None)
+    # The line of the names, the number of columns, and where the names stand.
+    layouts = (
+        (2, 2, [1, 2]),
+        (2, 2, [1, 2]),
+        (2, 3, [1, 2]),
+        (3, 2, [1, 2]),
+        (2, 3, [1, 3]),
+        None,
+    )
+    keys = "header_line", "column_count", "positions"
     contexts = [
         {
             "name": f"{number}.csv",
             "columns": columns,
-            **(
-                {"csv_layout": {"header_line": of[0], "column_count": of[1]}}
-                if of
-                else {}
-            ),
+            **({"csv_layout": dict(zip(keys, of))} if of else {}),
         }
         for number, of in enumerate(layouts)
     ]
@@ -351,5 +375,6 @@ def test_columns_of_files_with_another_layout_stay_apart():
         (["0.csv", "1.csv"], 2),
         (["2.csv"], 3),
         (["3.csv"], 2),
-        (["4.csv"], 2),
+        (["4.csv"], 3),
+        (["5.csv"], 2),
     ]

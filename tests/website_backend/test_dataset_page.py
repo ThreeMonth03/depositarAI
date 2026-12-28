@@ -142,7 +142,7 @@ def test_gaps_name_what_to_add_first(site):
     )
     assert (
         found["Language"][1]
-        == f"Found in the title or the description: Chinese. {end}"
+        == f"Found in the text of the record: Chinese. {end}"
     )
     assert found["Description"][::2] == ("missing", "0")
     assert found["Licence"][1].startswith("Not given. Nobody knows")

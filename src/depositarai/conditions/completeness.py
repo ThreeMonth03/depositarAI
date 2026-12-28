@@ -9,6 +9,7 @@ complete description, so the points say nothing about the data.
 import re
 import unicodedata
 from collections.abc import Iterable, Mapping, Sequence
+from difflib import SequenceMatcher
 from typing import Any, Literal, NamedTuple
 
 from depositarai.catalog.choices import CHOICES, Text
@@ -149,10 +150,20 @@ def _labels(values: Sequence[str], names: Mapping[str, Text]):
 
 
 def _notes(document: Mapping[str, Any]):
-    notes, title = document["notes"], document["title"]
-    if catalog_comparison_key(notes) == catalog_comparison_key(title):
+    notes = document["notes"]
+    if _repeats(notes, document["title"]):
         return Item("missing")
     return _stated(notes)
+
+
+def _repeats(notes: str, title: str):
+    """Tell whether a description adds at most two characters to the title."""
+    notes, title = map(catalog_comparison_key, (notes, title))
+    if len(notes) > len(title) + 2:
+        return False
+    same = SequenceMatcher(None, notes, title, autojunk=False)
+    parts = [part.size for part in same.get_matching_blocks()]
+    return len(notes) - sum(size for size in parts if size > 1) <= 2
 
 
 def _tags(document: Mapping[str, Any], metadata: Mapping[str, Any]):
@@ -213,9 +224,12 @@ def _coordinates(contexts: Sequence[Mapping[str, Any]]):
     """Find columns for both axes, or both in a row without names."""
     for context in contexts:
         columns = context["columns"]
-        names = [c for c in columns if _COORDINATE.search(c)][:2] or [
-            next(filter(axis.search, columns), "") for axis in _AXES
-        ]
+        names = [
+            column
+            for column in columns
+            if _COORDINATE.search(column)
+            and not any(axis.search(column) for axis in _AXES)
+        ][:2] or [next(filter(axis.search, columns), "") for axis in _AXES]
         if all(names):
             return _listed(Text(name, name) for name in dict.fromkeys(names))
         for pair in zip(columns, columns[1:]):
@@ -266,7 +280,8 @@ def _tables(contexts: Sequence[Mapping[str, Any]]):
             # Without a layout, the catalog may have cut the columns off.
             known = len(columns) if len(columns) < MAX_COLUMNS else None
             count = layout.get("column_count", known)
-            key = columns, count, layout.get("header_line")
+            places = tuple(layout.get("positions", ()))
+            key = columns, count, layout.get("header_line"), places
             groups.setdefault(key, []).append(citation_text(context["name"]))
     return [
         {
@@ -275,7 +290,7 @@ def _tables(contexts: Sequence[Mapping[str, Any]]):
             "count": count,
             "named": not _is_data(columns),
         }
-        for (columns, count, _), files in groups.items()
+        for (columns, count, *_), files in groups.items()
     ]
 
 

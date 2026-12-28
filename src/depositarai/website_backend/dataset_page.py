@@ -112,7 +112,7 @@ _ITEMS = {
 _FOUND = {
     "title": Text("本站從標題讀到：", "Found in the title: "),
     "text": Text(
-        "本站從標題或說明讀到：", "Found in the title or the description: "
+        "本站從這筆資料的文字讀到：", "Found in the text of the record: "
     ),
     "files": Text("本站從檔案讀到：", "Found in the files: "),
     "coordinates": Text("檔案裡有座標：", "The files have coordinates: "),
