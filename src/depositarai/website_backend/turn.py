@@ -255,7 +255,7 @@ async def send_turn_and_update_session(
             response = problem(503, "upstream_unavailable")
         else:
             _settle(session, result, turn)
-            if not (result.is_catalog_turn or result.log_without_question):
+            if not result.log_without_question:
                 _link_overview(session, snapshot)
             projected = _project_result(session, result)
             response = WebsiteResponse(

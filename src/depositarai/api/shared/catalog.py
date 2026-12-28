@@ -122,7 +122,7 @@ def _filename_key(text: str):
     name = literal_text(text)
     stem, _, suffix = name.rpartition(".")
     if (
-        stem.strip()
+        stem
         and suffix in EXTENSION_FORMATS
         and "/" not in name
         and "\\" not in name
