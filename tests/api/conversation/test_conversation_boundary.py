@@ -22,6 +22,7 @@ from depositarai.api.shared.admission import Busy, FairQueue
 from depositarai.api.shared.config import Settings
 from depositarai.api.shared.middleware import BoundaryMiddleware
 from depositarai.api.shared.readiness import BackendReadiness
+from depositarai.http_server.app_events import AppEventSink
 from depositarai.http_server.body import bounded_body
 from tests.support.dataset_fixtures import (
     IDS,
@@ -432,14 +433,20 @@ class ConversationASGITests(unittest.IsolatedAsyncioTestCase):
         async def downstream(scope, receive, send):
             self.fail("Dispatched after expiry")
 
+        events = AppEventSink("api")
         self.app = BoundaryMiddleware(
-            downstream, self.settings.key_file, routes={"/v1/turn": "turn"}
+            downstream,
+            self.settings.key_file,
+            routes={"/v1/turn": "turn"},
+            events=events,
         )
         scope = self.scope()
         scope["headers"].append((b"x-depositar-remaining-ms", b"50"))
         with patch("time.monotonic", side_effect=lambda: now):
             result = await self.exchange(scope, receive)
         self.assertEqual(503, self.response(result)[0])
+        _, refused = events.queue.get_nowait()
+        self.assertEqual("turn_deadline", refused.fields(False)["reason"])
 
     async def test_summary_worker_gets_only_the_remaining_milliseconds(self):
         async def downstream(scope, receive, send):

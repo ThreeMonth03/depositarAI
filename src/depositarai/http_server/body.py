@@ -23,12 +23,17 @@ _SINGLE_HEADERS = frozenset(
 _LENGTH = re.compile(r"0|[1-9][0-9]{0,7}")
 
 
+# With 503, the time of the turn was over before the body was there.
+_REASONS = {413: "body_limit", 503: "turn_deadline"}
+
+
 class BodyError(ValueError):
-    """A refused request body with the HTTP status that explains it."""
+    """A refused request body, with its HTTP status and reason for the log."""
 
     def __init__(self, status: int):
         super().__init__("Invalid request body")
         self.status = status
+        self.reason = _REASONS.get(status, "invalid_body")
 
 
 def request_headers(raw: Iterable[tuple[bytes, bytes]]):
