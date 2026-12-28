@@ -9,6 +9,7 @@ from contextlib import redirect_stdout, suppress
 from dataclasses import replace
 from datetime import date, timedelta
 from io import StringIO
+from itertools import product
 from threading import Event
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -497,6 +498,25 @@ class AppEventTests(unittest.TestCase):
             self.assertEqual(redact(numbers).split("、"), masked, day)
             dates = f"{digits} {day} {day:%Y/%m/%d}"
             self.assertEqual(redact(dates), dates)
+
+    def test_every_phone_number_is_masked_after_a_date(self):
+        phones = (
+            "0912-000-000",
+            "0912 000 000",
+            "0912.000.000",
+            "049-000-0000",
+            "0800-000-000",
+            "202-555-0100",
+        )
+        for day, style, phone in product(
+            DAYS, ("%Y-%m-%d ", "%Y/%m/%d ", "%Y-%m ", "%m/%d "), phones
+        ):
+            text = f"{day:{style}}{phone}"
+            before, mask, after = redact(text).partition("[PHONE]")
+            # The mask may cover the day, but no digit of the number stays.
+            self.assertEqual((mask, after), ("[PHONE]", ""), text)
+            self.assertTrue(f"{day:{style}}".startswith(before), text)
+        self.assertEqual(redact("+81 3 0000 0000 0912-000-000"), "[PHONE]")
 
     def test_residence_numbers_use_the_same_boundaries_as_national_ids(self):
         for number in (

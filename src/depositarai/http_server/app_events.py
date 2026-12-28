@@ -79,6 +79,15 @@ def _adjacent_dates(text: str, match: re.Match[str]):
     )
 
 
+def _phones(text: str):
+    """Try every start, because one number can begin in the match before it."""
+    match = _PHONE.search(text)
+    while match:
+        if not _adjacent_dates(text, match):
+            yield match.span()
+        match = _PHONE.search(text, match.start() + 1)
+
+
 def _spans(text: str):
     for match in _EMAIL.finditer(text):
         yield *match.span(), "[EMAIL]"
@@ -90,9 +99,8 @@ def _spans(text: str):
             yield *match.span(), "[EMAIL]"
     for match in _TAIWAN_ID.finditer(text):
         yield *match.span(), "[TAIWAN_ID]"
-    for match in _PHONE.finditer(text):
-        if not _adjacent_dates(text, match):
-            yield *match.span(), "[PHONE]"
+    for span in _phones(text):
+        yield *span, "[PHONE]"
 
 
 def redact(text: str) -> str:
