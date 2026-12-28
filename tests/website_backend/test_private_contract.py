@@ -711,6 +711,14 @@ def test_only_contract_40_receives_the_names_of_files():
         )
         assert shown["filename_years"] == [2020]
 
+    data = reply.model_dump()
+    presentation = data["search"]["cards"][0]["presentation"]
+    data["search"]["cards"][0]["presentation"] = {
+        "file_names": presentation["file_names"]
+    }
+    only = type(reply).model_validate(data)
+    assert "presentation" not in _sent(only, 39)["search"]["cards"][0]
+
 
 def test_only_contract_40_and_the_current_page_receive_the_format_match():
     reply = full_search_reply()

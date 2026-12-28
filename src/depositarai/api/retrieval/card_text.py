@@ -303,8 +303,8 @@ def _file_descriptions(
 
 
 _EXTENSION = re.compile(r"\.[A-Za-z0-9]{2,5}$")
-# "Rainfall 2019-2020" goes on with the years of the title "Rainfall 2019".
-_AFTER_TITLE = re.compile(r"(?!(?<=\d)-\d)[\s_:-]+(?=\S)")
+# "Rainfall 2019 - 2020" goes on with the years of the title "Rainfall 2019".
+_AFTER_TITLE = re.compile(r"(?!(?<=\d)[\s_:-]+\d)[\s_:-]+(?=\S)")
 
 
 def _file_names(title: str, metadata: Mapping[str, Any], topic: str):

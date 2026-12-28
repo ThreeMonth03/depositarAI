@@ -315,6 +315,16 @@ class CardTextTests(CardPresentationFixture):
                 "Rainfall 2019-2020 daily gauge.csv",
             ),
             (
+                "雨量2019",
+                "雨量２０１９ － ２０２０每日測站.csv",
+                "雨量2019 - 2020每日測站.csv",
+            ),
+            (
+                "Rainfall 2019",
+                "Rainfall 2019_01_02 daily gauge.csv",
+                "Rainfall 2019_01_02 daily gauge.csv",
+            ),
+            (
                 "Rainfall 2019",
                 "Rainfall 2019-daily gauge.csv",
                 "daily gauge.csv",
