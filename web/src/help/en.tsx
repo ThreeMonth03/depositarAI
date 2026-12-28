@@ -174,8 +174,8 @@ export const results = (literal?: boolean) => ({
     <>
       <p>
         Select “Download results list” to save it as CSV or JSON. It includes
-        the collapsed results. “Cite” beside a dataset saves a file for programs
-        that manage references, such as Zotero.
+        the collapsed results. “Download citation”, under “Details” in a result,
+        saves a file for programs that manage references, such as Zotero.
       </p>
       {literal ? (
         <p>

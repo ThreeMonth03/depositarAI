@@ -84,9 +84,9 @@ name any terms either, ask the publisher before you use the data.
 
 ## See how complete a description is
 
-**Description check** in a result opens a page about its description. The page shows what is
-given for ten entries, and tells the publisher which missing one to add first. A program counts the
-points by fixed rules, without an AI model:
+**Description check**, under **Details** in a result, opens a page about its description. The page
+shows what is given for ten entries, and tells the publisher which missing one to add first. A
+program counts the points by fixed rules, without an AI model:
 
 | Points | When |
 | --- | --- |
@@ -187,15 +187,16 @@ latest list. **Search again · 1 question** runs an earlier search again with it
 you load the page again. Save what you want to keep:
 
 - **Download results list** saves the list as a CSV or JSON file, with a link to each dataset.
-- **Download comparison** saves the table of the two or three datasets that you compare as a
-  text file, with their links and room for your notes. **Days in common** includes both ends: a period that ends
-  on March 14 and one that starts on March 1 share March 1 to 14. The table uses only the dates
-  that the publishers declared. If one of them gives only a month or a year, it names the months
-  or years in common instead, and the periods may still share no day. If two CSV files have a
-  column with the same name, check the units and what a row stands for before you join them.
-- **Cite** beside a dataset saves a file for programs that manage references, such as Zotero. Look
-  up the year of publication on the dataset's page. The catalog knows only the date of the last
-  change.
+- **Add to comparison**, under **Details** in a result, puts two or three datasets side by side.
+  **Download comparison** saves the table as a text file, with the links and room for your notes.
+  **Days in common** includes both ends: a period that ends on March 14 and one that starts on March
+  1 share March 1 to 14. The table uses only the dates that the publishers declared. If one of them
+  gives only a month or a year, it names the months or years in common instead, and the periods may
+  still share no day. If two CSV files have a column with the same name, check the units and what a
+  row stands for before you join them.
+- **Download citation**, under **Details** in a result, saves a file for programs that manage
+  references, such as Zotero. Look up the year of publication on the dataset's page. The catalog
+  knows only the date of the last change.
 - **Copy link** makes a link with your first question. **Copy current search** writes one new
   question from the topic and the filters you have now, and tells you which filters it can't
   express. Whoever opens the link finds the question in the search box, can change it, and has
