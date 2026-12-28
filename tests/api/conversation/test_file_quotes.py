@@ -201,10 +201,18 @@ def operations(backend: ConversationFixture):
 def search_projection(
     root: Path, bundle, term: str, monkeypatch: pytest.MonkeyPatch
 ):
-    projection = ProjectionClient(bundle)
-    verify_projection.verify_vectors(projection, bundle, INDEX)
     (path,) = (root / "bundles").glob("sha256-*")
     settings = Settings("a" * 40, bundle.manifest_sha256, path, path / "key")
+    backend = projected_backend(settings, bundle, term, monkeypatch)
+    engine = ConversationEngine(settings, backend)
+    result = asyncio.run(engine.turn(TurnRequest(query=term), "test"))
+    assert result.status == "ok"
+    return engine, backend, result
+
+
+def projected_backend(settings, bundle, term, monkeypatch):
+    projection = ProjectionClient(bundle)
+    verify_projection.verify_vectors(projection, bundle, INDEX)
 
     def search(_client, body):
         # Only the lexical transport is simulated. Match the actual field
@@ -238,10 +246,7 @@ def search_projection(
     backend.retrieve.side_effect = index.retrieve_from_index
     backend.retrieval_settings = settings
     backend.plan = {"kind": "new_search", "topic": term}
-    engine = ConversationEngine(settings, backend)
-    result = asyncio.run(engine.turn(TurnRequest(query=term), "test"))
-    assert result.status == "ok"
-    return engine, backend, result
+    return backend
 
 
 def public_file_reply(engine, backend, hit, term: str):
