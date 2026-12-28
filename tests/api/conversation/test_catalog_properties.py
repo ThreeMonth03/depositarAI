@@ -231,6 +231,80 @@ def test_a_classifier_next_to_an_english_word_still_counts_the_catalog():
     assert scope == SearchState()
 
 
+@pytest.mark.parametrize(
+    ("query", "topic", "expected"),
+    [
+        ("How many river datasets?", "river tides", None),
+        ("How many data datasets?", "data", "data"),
+        ("How many data datasets?", "datasets", None),
+        ("How many tide datasets?", "tide data", None),
+        ("How many tides tides datasets?", "tides", None),
+        ("How many tide datasets?", "tide datasets", "tide"),
+        ("How many river datasets do you have?", "rivers", "rivers"),
+        ("How many datasets are there about tides?", "tide", "tide"),
+        ("How many datasets about tides?", "TIDES", "TIDES"),
+        ("How many datasets about tides?", "tides dataset", "tides"),
+        ("How many datasets about river tides?", "tides river", "tides river"),
+        ("有幾筆臺灣資料？", "台灣", "台灣"),
+        ("潮汐資料有多少？", "潮汐", "潮汐"),
+        ("潮汐資料共有多少筆？", "潮汐", "潮汐"),
+        ("有幾筆潮汐資料集？", "潮汐資料集", "潮汐"),
+        ("How many datasets about a.bx?", "a.bx", None),
+    ],
+)
+def test_new_count_scope_checks_every_word(
+    query: str, topic: str, expected: str | None
+):
+    state = SearchState(topic="rain", formats=formats(["PDF"]))
+    request = TurnRequest(query=query, state=state)
+    reading = MessageReading(state, (), False)
+    scope = planning.count_scope(request, reading, Reply("count", topic=topic))
+    assert scope == (SearchState(topic=expected) if expected else None)
+
+
+@pytest.mark.parametrize(
+    ("saved", "query", "topic"),
+    [
+        ("river datasets", "How many river datasets?", "river"),
+        ("about river", "How many river datasets?", "river"),
+        ("river", "How many datasets about river?", "about river"),
+        ("River", "How many river datasets?", "river"),
+        ("open data", 'How many datasets about "open data"?', "open data"),
+        ("潮汐", "有多少 筆潮汐資料？", "潮汐"),
+        ("潮汐", "潮汐有多少 筆？", "潮汐"),
+    ],
+)
+def test_a_repeated_subject_keeps_the_saved_scope(
+    saved: str, query: str, topic: str
+):
+    state = SearchState(topic=saved, formats=formats(["PDF"]))
+    request = TurnRequest(query=query, state=state)
+    reading = MessageReading(state, (), False)
+    scope = catalog_counts._count_decision(
+        request, reading, Reply("count", topic=topic)
+    )
+    assert isinstance(scope, catalog_counts._CountScope)
+    assert scope.within == state
+
+
+def test_a_count_with_an_unwritten_subject_cannot_skip_a_place_choice():
+    state = SearchState.model_validate(
+        {
+            "topic": "rain",
+            "place_choices": {
+                "Town": {
+                    "topic": "rain",
+                    "areas": ["county:10002", "county:10004"],
+                }
+            },
+        }
+    )
+    request = TurnRequest(query="How many tide datasets?", state=state)
+    reading = MessageReading(state, (), False)
+    plan = Reply("count", topic="tide data")
+    assert catalog_counts._count_decision(request, reading, plan) == "refuse"
+
+
 def test_file_editions_keep_a_family_but_cannot_invent_a_date():
     legacy = "2020-01-01"
     name = "tide_２０２４-０２-２９_v1.csv"
