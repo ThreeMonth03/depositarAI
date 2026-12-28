@@ -12,10 +12,10 @@ import re
 import sqlite3
 import sys
 from collections import Counter
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 from urllib.parse import quote
 from uuid import uuid4
 
@@ -30,11 +30,12 @@ CREATE TABLE datasets (
   id TEXT PRIMARY KEY, name TEXT, title TEXT, description TEXT, link TEXT,
   organization TEXT, author TEXT, license TEXT, start TEXT, "end" TEXT,
   start_year INTEGER, end_year INTEGER, created TEXT, modified TEXT,
-  file_count INTEGER, raw TEXT);
+  file_count INTEGER, raw TEXT, file_years TEXT);
 CREATE TABLE files (
   id TEXT COLLATE NOCASE, dataset_id TEXT COLLATE NOCASE, name TEXT,
   description TEXT, link TEXT, format TEXT, size INTEGER, raw TEXT,
-  canonical_format TEXT);
+  canonical_format TEXT, formats TEXT,
+  formats_complete INTEGER CHECK (formats_complete IN (0, 1)));
 CREATE TABLE file_contents (
   dataset_id TEXT, file_id TEXT, file TEXT, kind TEXT, columns TEXT,
   header_complete INTEGER CHECK (header_complete IN (0, 1)), text TEXT);
@@ -43,6 +44,21 @@ CREATE TABLE field_use (field TEXT PRIMARY KEY, datasets INTEGER);
 CREATE INDEX files_dataset ON files (dataset_id);
 CREATE INDEX labels_value ON labels (kind, value);
 """
+
+
+class FilterFacts(NamedTuple):
+    """What the filters of the site read from a dataset.
+
+    The offline program only compares them, so that both choose the same.
+    """
+
+    # The first and the last year. None is an end that nobody can tell.
+    years: tuple[int | None, int | None]
+    # Years in file names outside of these. They leave a dataset uncertain.
+    file_years: Sequence[int]
+    # The formats of each file, and whether it can have no other.
+    # The files are in the order of the record.
+    formats: Sequence[tuple[Collection[str], bool]]
 
 
 def read_records(path: str | Path):
@@ -145,7 +161,10 @@ def record_labels(record: Mapping[str, Any]):
 
 
 def add_dataset(
-    database: sqlite3.Connection, site: str, record: dict[str, Any]
+    database: sqlite3.Connection,
+    site: str,
+    record: dict[str, Any],
+    facts: FilterFacts | None,
 ):
     files = record.pop("resources", [])
     identity = record["id"]
@@ -165,24 +184,30 @@ def add_dataset(
         record.get("license_title") or record.get("license_id"),
         start,
         end,
-        year(start),
-        year(end),
+        *(facts.years if facts else (year(start), year(end))),
         record.get("metadata_created"),
         record.get("metadata_modified"),
         len(files),
         json.dumps(record, ensure_ascii=False),
+        json.dumps(facts.file_years) if facts else None,
     )
     database.execute(
-        "INSERT INTO datasets VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        "INSERT INTO datasets VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         plain(row),
     )
     database.executemany(
         "INSERT INTO labels VALUES (?,?,?)",
         ((identity, *label) for label in record_labels(record)),
     )
+    formats = [(None, None)] * len(files)
+    if facts:
+        formats = [(json.dumps(sorted(f)), c) for f, c in facts.formats]
     database.executemany(
-        "INSERT INTO files VALUES (?,?,?,?,?,?,?,?,?)",
-        (plain(file_row(site, identity, name, item)) for item in files),
+        "INSERT INTO files VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+        (
+            plain((*file_row(site, identity, name, item), *read))
+            for item, read in zip(files, formats, strict=True)
+        ),
     )
 
 
@@ -233,10 +258,14 @@ def export(
     contents: Iterable[
         tuple[str, str | None, bool | None, str | None, str, str]
     ] = (),
+    filters: Mapping[str, FilterFacts] | None = None,
 ):
     """Write the file, and replace an older one only on success.
 
     Contents of a file that the records don't have are left out.
+
+    :param filters: what the filters of the site read, by dataset ID.
+        Without it, the program compares the declared dates and formats.
     """
     site, fields, count = site.rstrip("/"), Counter(), 0
     built = datetime.now(timezone.utc).isoformat(timespec="seconds")
@@ -248,7 +277,8 @@ def export(
             for package in records:
                 record = public_record(package)
                 fields.update(list(record))
-                add_dataset(database, site, record)
+                read = filters[record["id"].lower()] if filters else None
+                add_dataset(database, site, record, read)
                 count += 1
             database.executemany(
                 "INSERT INTO file_contents SELECT dataset_id, id, name, ?, ?,"
@@ -264,6 +294,8 @@ def export(
             }
             if site == SITE.address:
                 facts["name"] = SITE.name["en"]
+            if filters is not None:
+                facts["filter_facts"] = 1
             database.executemany(
                 "INSERT INTO field_use VALUES (?,?)", fields.items()
             )

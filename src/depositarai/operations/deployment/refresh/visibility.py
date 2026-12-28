@@ -179,7 +179,7 @@ class Dataset(NamedTuple):
     presentation: str
 
 
-def catalog_datasets(active: Mapping[str, Any]):
+def catalog_bundle(active: Mapping[str, Any]):
     bundle = CatalogBundle.load(
         Path(active["bundle_path"]),
         expected_manifest_sha256=active["manifest"],
@@ -187,6 +187,11 @@ def catalog_datasets(active: Mapping[str, Any]):
     refresh_cluster.check(
         bundle.bundle_id == active["bundle_id"] and bundle.documents
     )
+    return bundle
+
+
+def catalog_datasets(active: Mapping[str, Any]):
+    bundle = catalog_bundle(active)
     return {
         key: Dataset(
             row["name"],

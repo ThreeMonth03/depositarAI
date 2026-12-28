@@ -9,15 +9,17 @@ import sqlite3
 import subprocess
 import sys
 import time
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from contextlib import ExitStack, closing
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
 from depositarai import eligibility, private_io
 from depositarai.catalog import export
 from depositarai.catalog.layout import RESOURCE_CONTEXT_NAME
+from depositarai.catalog.metadata import ordered_resources
+from depositarai.conditions.predicates import project, resource_formats
 from depositarai.operations.shared.paths import repository_root
 from depositarai.serialization import strict_json
 
@@ -105,6 +107,49 @@ def _failed(detail: str):
     status.record_download(failed=True)
 
 
+def filter_facts(metadata: Mapping[str, Any]):
+    """Keep what the filters of the site read from a sealed dataset."""
+    fields = project(metadata)
+    start, end = (
+        date.fromordinal(fields[side + "_lo"]).year
+        if fields["time_status"] in ("complete", "partial")
+        and fields[side + "_known"]
+        else None
+        for side in ("start", "end")
+    )
+    return export.FilterFacts(
+        (start, end),
+        fields["file_years_outside_coverage"],
+        [resource_formats(entry) for entry in metadata["resource_evidence"]],
+    )
+
+
+def _in_sealed_order(record: Mapping[str, Any]):
+    """Put the files of a record into the order of the sealed evidence."""
+    files = ordered_resources(record.get("resources") or (), {}, record["id"])
+    return {**record, "resources": [raw for _, raw in files]}
+
+
+def write_copy(
+    folder: Path,
+    sealed: Mapping[str, Mapping[str, Any]],
+    withdrawn: Collection[str],
+    output: Path,
+):
+    """Write a verified catalog as SQLite, with what the filters read."""
+    records = export.read_records(folder / "source.jsonl.gz")
+    return export.export(
+        (
+            _in_sealed_order(record)
+            for record in records
+            if record["id"].lower() not in withdrawn
+        ),
+        output,
+        contents=export.read_contents(folder / RESOURCE_CONTEXT_NAME),
+        filters={key: filter_facts(row) for key, row in sealed.items()},
+    )
+
+
 def _write(config: Mapping[str, Any], fd: int, *, keep_current: bool):
     # The hourly check also imports this module.
     from depositarai.operations.deployment.refresh import visibility
@@ -129,13 +174,9 @@ def _write(config: Mapping[str, Any], fd: int, *, keep_current: bool):
             return
         target.unlink(missing_ok=True)
     bundle = Path(active["bundle_path"])
-    records = export.read_records(bundle / "source.jsonl.gz")
+    sealed = visibility.catalog_bundle(active).condition_metadata
     try:
-        count = export.export(
-            (r for r in records if r["id"].lower() not in withdrawn),
-            plain,
-            contents=export.read_contents(bundle / RESOURCE_CONTEXT_NAME),
-        )
+        count = write_copy(bundle, sealed, withdrawn, plain)
         _check_reader(plain, count)
         part = _compress(plain, target)
     finally:

@@ -1,0 +1,205 @@
+"""The page and the offline program choose the same datasets."""
+
+import json
+import runpy
+from itertools import combinations_with_replacement
+from pathlib import Path
+from typing import Any, get_args
+
+import pytest
+
+from depositarai.api.retrieval.index import condition_parts
+from depositarai.catalog.build.builder import build_bundle
+from depositarai.catalog.bundle import CatalogBundle
+from depositarai.conditions.predicates import FormatName
+from depositarai.operations.deployment.refresh.export import write_copy
+
+from .test_export import SKILL
+
+
+def file(name: str, kind: str = "", **fields: str):
+    url = f"https://example.test/{name}"
+    return {"name": name, "format": kind, "url": url, **fields}
+
+
+def period(start: str | None, end: str | None, *names: str):
+    """Leave a missing end out, as CKAN does."""
+    dates = {"start_time": start, "end_time": end}
+    fields: dict[str, Any] = {k: v for k, v in dates.items() if v is not None}
+    if names:
+        fields["resources"] = [file(name) for name in names]
+    return fields
+
+
+DATASETS: dict[str, dict[str, Any]] = {
+    "both ends": period("2022-05", "2023-02-28"),
+    "a start": period("2022", None),
+    "an end": period(None, "2023-06"),
+    "a far end": period("2025", "9999"),
+    "spaces": period(" 2024 ", " 2024 "),
+    "no such day": period("2024-02-30", "2024-02-30"),
+    "a wrong order": period("2024", "2022"),
+    "a wrong order in a year": period("2024-10", "2024-02"),
+    "an unreadable end": period("2024", "bad"),
+    "nothing": {},
+    "a year in the title": {"title": "113年度雨量"},
+    "a wide range in the title": {"title": "２０２１–２０２３年度 rain"},
+    "a title beside a start": {"title": "113年度雨量", **period("2021", None)},
+    "a file of 2024": period("2020", "2020", "rain_2024.csv"),
+    "a file of 2023": period("2020", "2020", "２０２３ rain", "a.csv"),
+    "a day in a file name": period("2020", "2020", "rain20240101.csv"),
+    "a plan": period("2020", "2020", "rain_2050.csv"),
+    "a lot number": period("2020", "2020", "rain_9999.csv"),
+    "no last change": {
+        **period("2020", "2020", "rain_2024.csv"),
+        "metadata_modified": "",
+    },
+    **{
+        name: {"resources": files}
+        for name, files in {
+            "a MIME type": [file("rain", "text/csv")],
+            "a zipped shapefile": [file("a.zip", "SHP")],
+            "a shapefile named ZIP": [file("a.shp", "ZIP")],
+            "a wrong format": [file("a.csv", "PDF", mimetype="text/csv")],
+            "a doubtful format": [file("a.csv", "PDF")],
+            "a map": [file("a.tif", "GeoTIFF")],
+            "the address": [file("rain.csv")],
+            "neither": [file("rain")],
+            "other": [file("rain", "other")],
+            "a web page": [
+                file("video", url="https://www.youtube.com/watch?v=1")
+            ],
+            "no files": [],
+            "one of two": [file("b", "PDF"), file("a", "CSV")],
+            "two unlike files": [file("b", "PDF"), file("a", "other")],
+        }.items()
+    },
+}
+
+
+@pytest.fixture(scope="module")
+def choices(tmp_path_factory: pytest.TempPathFactory):
+    """Let both choose from the same records, each named by what it has."""
+    root = tmp_path_factory.mktemp("choices")
+    packages = [
+        {
+            "id": f"00000000-0000-4000-8000-{number:012d}",
+            "name": f"rain-{number}",
+            "title": "rain",
+            "type": "dataset",
+            "private": False,
+            "state": "active",
+            "metadata_modified": "2026-01-01",
+            **fields,
+        }
+        for number, fields in enumerate(DATASETS.values())
+    ]
+    source = root / "source.jsonl"
+    source.write_text("".join(json.dumps(p) + "\n" for p in packages))
+    (root / "bundle").mkdir(mode=0o700)
+    built = build_bundle(source, root / "bundle")
+    folder = Path(built["bundle_path"])
+    sealed = CatalogBundle.load(
+        folder, expected_manifest_sha256=built["manifest_sha256"]
+    ).condition_metadata
+    write_copy(folder, sealed, (), root / "catalog.sqlite")
+    names = dict(zip((p["id"] for p in packages), DATASETS, strict=True))
+    with pytest.MonkeyPatch.context() as patch:
+        patch.chdir(root)
+        program = runpy.run_path(str(SKILL.with_name("catalog.py")))
+        yield sealed, names, program
+
+
+def page(choices: Any, **conditions: Any):
+    sealed, names, _ = choices
+    [name] = conditions
+    return {
+        names[key]: condition_parts(key, row, conditions, None)[name]
+        for key, row in sealed.items()
+    }
+
+
+def offline(choices: Any, **filters: Any):
+    _, names, program = choices
+    states, cursor = dict.fromkeys(DATASETS, "outside"), None
+    while True:
+        found = program["search_datasets"](
+            limit=10, cursor=cursor, include_uncertain=True, **filters
+        )
+        for item in found["items"]:
+            state = "unknown" if item["unknown"] else "match"
+            states[names[item["id"]]] = state
+        cursor = found["next"]
+        if cursor is None:
+            return states
+
+
+RANGES = [
+    *combinations_with_replacement(range(2019, 2028), 2),
+    (2024, 9999),
+    (2025, 9999),
+    (1000, 2020),
+]
+
+
+def test_both_choose_the_same_years(choices: Any):
+    for first, last in RANGES:
+        time = {"start": str(first), "end": str(last)}
+        assert offline(choices, year=[first, last]) == page(
+            choices, time=time
+        ), (first, last)
+
+
+@pytest.mark.parametrize("name", get_args(FormatName))
+def test_both_choose_the_same_formats(choices: Any, name: str):
+    wanted = {"mode": "any", "include": [name], "exclude": []}
+    assert offline(choices, format=name) == page(choices, formats=wanted)
+
+
+@pytest.mark.parametrize(
+    ("filters", "name", "state"),
+    [
+        ({"year": 2024}, "a year in the title", "match"),
+        ({"year": 2024}, "spaces", "match"),
+        ({"year": 2024}, "no such day", "unknown"),
+        ({"year": 2024}, "a wrong order in a year", "unknown"),
+        ({"year": 2024}, "an unreadable end", "unknown"),
+        ({"year": [2025, 9999]}, "a wrong order", "unknown"),
+        ({"year": 2024}, "a file of 2024", "unknown"),
+        ({"year": [2024, 9999]}, "a plan", "outside"),
+        ({"year": [2024, 9999]}, "a lot number", "outside"),
+        ({"format": "ZIP"}, "a zipped shapefile", "match"),
+        ({"format": "SHP"}, "a shapefile named ZIP", "match"),
+        ({"format": "PDF"}, "a wrong format", "outside"),
+        ({"format": "CSV"}, "a wrong format", "match"),
+        ({"format": "CSV"}, "no files", "unknown"),
+        ({"format": "CSV"}, "other", "unknown"),
+    ],
+)
+def test_the_offline_program_gives_the_answer_of_the_page(
+    choices: Any, filters: dict[str, Any], name: str, state: str
+):
+    """Hold on to the answers, so that both can't be wrong together."""
+    assert offline(choices, **filters)[name] == state
+
+
+def test_each_file_has_its_own_formats(choices: Any):
+    """The sealed catalog has the files of a dataset in another order."""
+    _, names, program = choices
+    [key] = [key for key, name in names.items() if name == "one of two"]
+    files = program["inspect_dataset"](key, allow_id=True)["files"]
+    assert {file["name"]: file["formats"] for file in files} == {
+        "a": ["CSV"],
+        "b": ["PDF"],
+    }
+
+
+def test_the_program_says_that_the_title_gives_the_years(
+    choices: Any, capsys: pytest.CaptureFixture[str]
+):
+    *_, program = choices
+    result = program["search_datasets"](year=[2022, 2024], limit=10)
+    program["human"](result)
+    text = capsys.readouterr().out
+    assert "Period 2024 – 2024 (from the title)" in text
+    assert "Period 2022-05 – 2023-02-28\n" in text
