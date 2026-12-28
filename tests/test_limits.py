@@ -20,6 +20,7 @@ from depositarai.api.conversation.wire.condition_edits import (
 from depositarai.api.conversation.wire.types import TurnRequest
 from depositarai.api.retrieval.schemas import RetrievalRequest
 from depositarai.api.shared.admission import (
+    CHARGED_HEADER,
     PLAIN_WAIT_SECONDS,
     SEARCH_CAPACITY,
     SEARCH_PRIVATE_RESERVE,
@@ -34,6 +35,7 @@ from depositarai.catalog.query import (
     MAX_TOP_K,
 )
 from depositarai.eligibility import MAX_DATASETS
+from depositarai.http_server.body import TURN_HEADER
 from depositarai.limits import LIMITS
 from depositarai.operations.deployment.public_entry.policy import (
     QUOTA_DEFAULTS,
@@ -47,6 +49,11 @@ from depositarai.scope_classifier import (
     OllamaScopeClassifier,
 )
 from depositarai.trace.limits import TraceLimits
+from depositarai.website_backend.identity import QUOTA_NONCE, QUOTA_REFUND
+from depositarai.website_backend.public_reply import (
+    SUMMARY_HEADER,
+    TURN_STATUS_HEADER,
+)
 from depositarai.website_backend.user_turn import UserTurn
 from tests.support.asgi_client import ASGITestClient
 
@@ -288,6 +295,26 @@ def test_other_files_repeat_the_limit(limit, path, pattern, factor):
     assert found == [str(expected)], (
         f"{path}: {limit} expected {expected}, found {found}"
     )
+
+
+def test_turn_headers_reach_their_readers():
+    turn = (ROOT / "web/src/api/turn.ts").read_text()
+    http = (ROOT / "web/src/api/http.ts").read_text()
+    for header in (SUMMARY_HEADER, TURN_STATUS_HEADER):
+        assert f'headers.get("{header}")' in turn
+    assert f'headers.get("{CHARGED_HEADER}")' in http
+    assert turn.count(f'"{TURN_HEADER}":') == 2
+
+    edge = ROOT / ENTRY / "antibot"
+    assert f'"{TURN_HEADER.lower()}"' in (edge / "request.js").read_text()
+    nginx = (edge / "nginx.conf.template").read_text()
+    variable = TURN_HEADER.lower().replace("-", "_")
+    assert f"proxy_set_header {TURN_HEADER} $http_{variable};" in nginx
+
+    lua = ROOT / "src/depositarai/operations/deployment/public_entry"
+    refund = (lua / "quota_refund.lua").read_text()
+    assert f'local PROOF = "{QUOTA_REFUND}"' in refund
+    assert f'local NONCE = "{QUOTA_NONCE.decode().title()}"' in refund
 
 
 def test_the_generated_limits_match_the_server():

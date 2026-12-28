@@ -23,6 +23,7 @@ from depositarai.api.shared.catalog import (
     sealed_bundle,
     withdrawals,
 )
+from depositarai.api.shared.catalog_limits import MAX_MATCHED_RESOURCES
 from depositarai.api.shared.config import Settings
 from depositarai.api.shared.dates import Interval
 from depositarai.catalog.choices import CHOICES, Text
@@ -378,5 +379,5 @@ def resource_links(
         )
         links = [row.link for row in resources if row.link]
         if links:
-            matches[document["dataset_id"]] = links[:3]
+            matches[document["dataset_id"]] = links[:MAX_MATCHED_RESOURCES]
     return matches

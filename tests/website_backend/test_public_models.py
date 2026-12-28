@@ -7,7 +7,7 @@ compares them.
 import asyncio
 import unittest
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 from pydantic import ValidationError
 
@@ -36,9 +36,13 @@ from depositarai.http_server.app_events import EVENT_SESSION_HEADER
 from depositarai.trace.contract import CaptureChoice
 from depositarai.transport.version import COUNT_SELECTION_VERSION
 from depositarai.website_backend.boundary import internal_error, problem
-from depositarai.website_backend.public_models import PublicConditionIds
+from depositarai.website_backend.public_models import (
+    PublicConditionEditor,
+    PublicConditionIds,
+)
 from depositarai.website_backend.public_reply import browser_turn, public_reply
 from depositarai.website_backend.session_status import (
+    _condition_editor,
     has_catalog_total,
     session_status,
 )
@@ -74,6 +78,13 @@ def _count():
 
 
 class PublicModelTests(unittest.TestCase):
+    def test_editor_accepts_what_the_website_sends(self):
+        sessions = Mock()
+        sessions.condition_ids.return_value = {}
+        sent = _condition_editor(Mock(), sessions)
+        editor = PublicConditionEditor.model_validate(sent)
+        self.assertEqual(sent, editor.model_dump(exclude_unset=True))
+
     def test_format_match_needs_a_positive_filter(self):
         search = full_search_reply().search.model_dump()
         applied = search["applied_conditions"]

@@ -34,7 +34,7 @@ FormatName = Literal[
     "CSV", "PDF", "XLSX", "ZIP", "JSON", "GEOJSON", "SHP", "JPEG", "TIFF"
 ]
 FORMATS: tuple[FormatName, ...] = get_args(FormatName)
-MAX_CATALOG_VALUES = 4
+MAX_GROUP_VALUES = 4
 MIN_DAY, MAX_DAY = date.min.toordinal(), date.max.toordinal()
 _FORMAT_TOKEN = re.compile(r"[A-Z][A-Z0-9]{0,11}")
 # Declared values that name a link or nothing, not one concrete file format.
@@ -358,7 +358,7 @@ def _extension(value: Any):
 def _group_list(values: Any, valid: Callable[[Any], bool]):
     if (
         not isinstance(values, list)
-        or len(values) > MAX_CATALOG_VALUES
+        or len(values) > MAX_GROUP_VALUES
         or not all(valid(value) for value in values)
         or len(set(values)) != len(values)
     ):

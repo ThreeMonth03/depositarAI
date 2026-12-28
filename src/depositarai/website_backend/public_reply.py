@@ -1,7 +1,6 @@
 """Project browser response fields at the website boundary."""
 
 import hmac
-import re
 from collections.abc import Mapping, MutableMapping
 from pathlib import Path
 from typing import Any, get_args
@@ -9,6 +8,8 @@ from typing import Any, get_args
 from django.http.response import ResponseHeaders
 from rest_framework.request import Request
 
+from depositarai.api.shared.admission import CHARGED_HEADER
+from depositarai.catalog.policy import SHA256_RE
 from depositarai.secrets import read_secret
 from depositarai.website_backend.public_models import (
     PublicAccess,
@@ -24,6 +25,11 @@ from depositarai.website_backend.public_models import (
     PublicTurnReply,
     PublicWarning,
 )
+
+from .identity import QUOTA_REFUND
+
+SUMMARY_HEADER = "X-Search-Summary"
+TURN_STATUS_HEADER = "X-Search-Turn-Status"
 
 PUBLIC_RESPONSES: dict[str, type[PublicModel]] = {
     "health": PublicHealth,
@@ -44,10 +50,10 @@ _HEADERS = {
     "retry-after",
     "vary",
     "www-authenticate",
-    "x-depositar-quota-refund",
-    "x-depositar-turn-charged",
-    "x-search-turn-status",
-    "x-search-summary",
+    QUOTA_REFUND.lower(),
+    CHARGED_HEADER.lower(),
+    TURN_STATUS_HEADER.lower(),
+    SUMMARY_HEADER.lower(),
 }
 _WARNINGS = dict.fromkeys(
     (
@@ -115,9 +121,7 @@ def filter_headers(headers: ResponseHeaders | MutableMapping[str, str]):
 
 def data_version(manifest: object, key: str):
     """Identify one catalog under the site's private service key."""
-    if not isinstance(manifest, str) or not re.fullmatch(
-        r"[a-f0-9]{64}", manifest
-    ):
+    if not isinstance(manifest, str) or not SHA256_RE.fullmatch(manifest):
         return None
     return (
         "data-"

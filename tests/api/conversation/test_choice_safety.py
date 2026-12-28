@@ -38,7 +38,7 @@ from depositarai.api.shared.stage_contract import (
 from depositarai.api.shared.stages import ConditionOutcome
 from depositarai.catalog.choices import CATALOG_FIELDS, CHOICES, Choice
 from depositarai.catalog.policy import MAX_CATALOG_LABEL, MAX_FACET_OPTIONS
-from depositarai.conditions.predicates import MAX_CATALOG_VALUES, choice_state
+from depositarai.conditions.predicates import MAX_GROUP_VALUES, choice_state
 from tests.support.conversation_http import CLOCK, ConversationHTTPCase
 from tests.support.dataset_fixtures import KEY, ConversationFixture
 from tests.support.overview_fixtures import conditions, document, draft
@@ -175,7 +175,7 @@ class LimitTests(ConversationHTTPCase):
         return self.status(query="找潮位", context=CLOCK, state=state)
 
     def test_a_group_has_few_and_short_values(self):
-        most = [f"value {n}" for n in range(MAX_CATALOG_VALUES)]
+        most = [f"value {n}" for n in range(MAX_GROUP_VALUES)]
         for choice in CHOICES:
             for side in ("include", "exclude"):
                 for values, code in (
@@ -190,7 +190,7 @@ class LimitTests(ConversationHTTPCase):
                         self.assertEqual(code, self.search(**groups))
 
     def test_all_groups_share_one_limit(self):
-        long = [f"{n}" * MAX_CATALOG_LABEL for n in range(MAX_CATALOG_VALUES)]
+        long = [f"{n}" * MAX_CATALOG_LABEL for n in range(MAX_GROUP_VALUES)]
         for choice in CHOICES:
             for other in {*CATALOG_FIELDS} - {choice.name}:
                 groups = {choice.name: group(long), other: group(long)}

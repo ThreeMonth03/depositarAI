@@ -14,12 +14,13 @@ from depositarai.api.conversation.wire.condition_edits import (
     MAX_CONDITION_YEAR,
     MIN_CONDITION_YEAR,
 )
-from depositarai.api.conversation.wire.file_edits import MAX_FORMAT_VALUES
-from depositarai.conditions.predicates import MAX_CATALOG_VALUES
+from depositarai.conditions.predicates import MAX_GROUP_VALUES
 from depositarai.conditions.query import FORMATS
+from depositarai.http_server.body import TURN_HEADER
 from depositarai.trace.contract import WithdrawChoice
 
 from .interactions import interaction_proofs
+from .public_reply import TURN_STATUS_HEADER
 from .sessions import ExtendChoice, SavedReply, Session, SessionError, Sessions
 from .trace import SearchTrace
 from .turn import WebsiteResponse
@@ -36,8 +37,8 @@ def _condition_editor(session: Session, sessions: Sessions):
     return {
         "ids": sessions.condition_ids(session),
         "formats": list(FORMATS),
-        "max_formats": MAX_FORMAT_VALUES,
-        "max_catalog_values": MAX_CATALOG_VALUES,
+        "max_formats": MAX_GROUP_VALUES,
+        "max_catalog_values": MAX_GROUP_VALUES,
         "min_year": MIN_CONDITION_YEAR,
         "max_year": MAX_CONDITION_YEAR,
     }
@@ -188,7 +189,7 @@ async def session_status(
     upstream: Upstream,
 ):
     token, owner = session_token(request), request.scope["state"]["owner"]
-    header = request.headers.get("X-Search-Turn")
+    header = request.headers.get(TURN_HEADER)
     if header is None:
         session = await sessions.read(token, owner)
         data = {"trace": trace.status(session)}
@@ -201,7 +202,7 @@ async def session_status(
     )
     if status == "not_admitted":
         return Response(
-            status=204, headers={"X-Search-Turn-Status": "not_admitted"}
+            status=204, headers={TURN_STATUS_HEADER: "not_admitted"}
         )
     if status == "failed":
         return Response({"status": status, "trace": trace.status(session)})

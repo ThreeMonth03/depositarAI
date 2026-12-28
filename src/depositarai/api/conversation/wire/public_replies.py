@@ -6,8 +6,12 @@ from pydantic import Field, PrivateAttr, field_validator, model_validator
 
 from depositarai.api.shared.schemas import OMITTED, StrictModel
 from depositarai.api.shared.stage_contract import OverviewDecision
-from depositarai.api.shared.stages import MAX_OVERVIEW_INPUTS
+from depositarai.api.shared.stages import (
+    MAX_OVERVIEW_INPUTS,
+    MAX_SENTENCE_SOURCES,
+)
 from depositarai.catalog import spatial
+from depositarai.catalog.policy import SHA256_RE
 from depositarai.ckan_ids import UUID_PATTERN
 from depositarai.site import BUILT_IN, SITE
 
@@ -18,6 +22,7 @@ OverviewLanguage = InterfaceLocale
 
 MAX_OVERVIEW_DATASETS = MAX_OVERVIEW_INPUTS
 MAX_OVERVIEW_SENTENCE_CHARS = 400
+MAX_OVERVIEW_SENTENCES = 3
 
 
 class OverviewRequest(StrictModel):
@@ -40,7 +45,7 @@ class OverviewRequest(StrictModel):
         pattern=r"^(?:county|near|prefer):[0-9]{5}(?:[0-9]{3})?$",
         exclude_if=lambda value: value is None,
     )
-    catalog_manifest_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    catalog_manifest_sha256: str = Field(pattern=SHA256_RE.pattern)
     dataset_ids: list[DatasetId] = Field(
         min_length=1, max_length=MAX_OVERVIEW_DATASETS
     )
@@ -98,7 +103,7 @@ SourceField = Literal[
 class OverviewSentence(StrictModel):
     text: str = Field(min_length=1, max_length=MAX_OVERVIEW_SENTENCE_CHARS)
     # 1-based positions in OverviewRequest.dataset_ids.
-    sources: list[int] = Field(min_length=1, max_length=3)
+    sources: list[int] = Field(min_length=1, max_length=MAX_SENTENCE_SOURCES)
 
     field: SourceField | None = OMITTED
     resource_id: str | None = Field(
@@ -144,7 +149,9 @@ def sentence_counts(value: object):
 
 class OverviewContent(StrictModel):
     status: Literal["ok", "none", "unavailable"]
-    sentences: list[OverviewSentence] = Field(max_length=3)
+    sentences: list[OverviewSentence] = Field(
+        max_length=MAX_OVERVIEW_SENTENCES
+    )
 
     @model_validator(mode="after")
     def sentences_need_ok(self):

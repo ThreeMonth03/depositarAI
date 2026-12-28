@@ -20,6 +20,7 @@ from depositarai.api.conversation.wire.types import (
 )
 from depositarai.api.retrieval.schemas import RetrievalText
 from depositarai.api.shared.schemas import StrictModel
+from depositarai.catalog.policy import SHA256_RE
 from depositarai.catalog.query import DEFAULT_TOP_K, MAX_TOP_K
 from depositarai.query_text import checked_message
 
@@ -37,7 +38,7 @@ class TurnSettings(StrictModel):
 class UserTurn(TurnSettings):
     map_area: MapArea | None = None
     query: Annotated[str, AfterValidator(checked_message)]
-    search_anyway: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    search_anyway: str | None = Field(default=None, pattern=SHA256_RE.pattern)
     agent: Name | None = None
 
 

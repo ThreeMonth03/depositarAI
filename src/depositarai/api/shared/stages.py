@@ -103,6 +103,7 @@ TURN_STAGES = get_args(StageName)
 MAX_OVERVIEW_CANDIDATES = 12
 MAX_DRAFT_SOURCES = 12
 MAX_OVERVIEW_INPUTS = 5
+MAX_SENTENCE_SOURCES = 3
 
 
 current_trace: ContextVar["StageTrace | None"] = ContextVar(

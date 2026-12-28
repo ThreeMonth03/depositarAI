@@ -12,6 +12,9 @@ from collections import Counter
 from collections.abc import Iterator, Mapping, Sequence
 from typing import Any
 
+from depositarai.api.conversation.wire.public_replies import (
+    MAX_OVERVIEW_SENTENCES,
+)
 from depositarai.api.shared.stage_contract import OverviewDecision
 from depositarai.api.shared.stages import current_trace
 from depositarai.catalog.formats import canonical_format
@@ -34,7 +37,6 @@ from .rendering import (
     sentence,
 )
 
-MAX_SENTENCES = 3
 MAX_EXPLANATION_CHARS = 200
 # False: an English summary gives a Chinese record no explanation.
 EXPLAINS_CHINESE_RECORDS_IN_ENGLISH = True
@@ -165,7 +167,7 @@ def _select(
     closest = [x for x in ranked if x[0]["match"] not in _MATCHES][:1]
     for shown in (matches, closest):
         if shown and is_confirmed(shown[0]):
-            return shown[:MAX_SENTENCES], shown is closest
+            return shown[:MAX_OVERVIEW_SENTENCES], shown is closest
     return [], False
 
 
@@ -426,7 +428,7 @@ def _verdicts(
     """Pair each draft with its verdict, in the order of the reply."""
     for draft, reason in shown:
         yield draft, "metadata_fallback" if reason else "kept"
-    full = len(shown) == MAX_SENTENCES
+    full = len(shown) == MAX_OVERVIEW_SENTENCES
     limit = "sentence_limit" if full else "no_confirmed_source"
     for draft, reason in checked:
         if reason:

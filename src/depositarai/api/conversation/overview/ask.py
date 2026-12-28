@@ -10,7 +10,10 @@ from typing import Any, ClassVar, NamedTuple
 
 from depositarai.api.conversation.agents.load import default_summary
 from depositarai.api.conversation.flow import PlacedPiece, SummaryPiece, run
-from depositarai.api.conversation.wire.public_replies import OverviewRequest
+from depositarai.api.conversation.wire.public_replies import (
+    MAX_OVERVIEW_SENTENCES,
+    OverviewRequest,
+)
 from depositarai.api.shared.backend import BackendFailure
 from depositarai.api.shared.catalog import sealed_bundle
 from depositarai.api.shared.config import Settings
@@ -28,7 +31,6 @@ from .record_text import absent_words
 from .reply import SummaryReply
 from .sentences import (
     MAX_EXPLANATION_CHARS,
-    MAX_SENTENCES,
     checked_sentences,
 )
 
@@ -111,7 +113,11 @@ def schema(count: int):
         "match": {"type": "string", "enum": ["yes", "partly", "no"]},
     }
     entry = {"type": "object", "properties": fields, "required": list(fields)}
-    entries = {"type": "array", "minItems": 1, "maxItems": MAX_SENTENCES}
+    entries = {
+        "type": "array",
+        "minItems": 1,
+        "maxItems": MAX_OVERVIEW_SENTENCES,
+    }
     return {
         "type": "object",
         "properties": {"datasets": {**entries, "items": entry}},

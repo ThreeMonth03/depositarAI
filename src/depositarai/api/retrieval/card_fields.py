@@ -1,6 +1,5 @@
 """Validate, size and project the card fields shared with the website."""
 
-import re
 import unicodedata
 from collections.abc import Iterable, Mapping
 from typing import Any
@@ -8,7 +7,11 @@ from typing import Any
 from depositarai.api.shared.catalog_limits import MAX_CARD_LANGUAGES
 from depositarai.catalog.choices import Text
 from depositarai.catalog.licences import LICENCE, card_licence, licence_name
-from depositarai.catalog.policy import MAX_CATALOG_LABEL, catalog_label
+from depositarai.catalog.policy import (
+    MAX_CATALOG_LABEL,
+    SHA256_RE,
+    catalog_label,
+)
 from depositarai.catalog.query import MAX_TOP_K
 from depositarai.catalog.resources import MAX_RESOURCE_NAME_CHARS
 from depositarai.catalog.search_terms import catalog_comparison_key
@@ -33,11 +36,13 @@ MAX_CARD_PRESENTATION_BYTES = 10 * 1024
 COVERAGE_KEYS = frozenset({"start", "end", "status"})
 COVERAGE_SOURCES = ("metadata", "title")
 MAX_SUMMARY_CHARS = 320
+MAX_FILES_IN_SUMMARY = 2
 # A sealed dataset can carry 256 resource rows.
 MAX_MISSING_LINKS = 256
 MAX_MISSING_NAME_CHARS = 80
+MIN_FILENAME_YEAR = 1950
 MAX_FILENAME_YEAR = 2099
-MAX_FILENAME_YEARS = 150
+MAX_FILENAME_YEARS = MAX_FILENAME_YEAR - MIN_FILENAME_YEAR + 1
 MAX_MISSING_NAMES_CHARS = 1600
 MAX_TURN_PRESENTATION_BYTES = MAX_TOP_K * MAX_CARD_PRESENTATION_BYTES
 MAX_CITATION_TEXT = 512
@@ -133,7 +138,7 @@ def _valid_summary(value: object):
 def _valid_file_descriptions(value: object):
     return (
         type(value) is list
-        and 1 <= len(value) <= 2
+        and 1 <= len(value) <= MAX_FILES_IN_SUMMARY
         and all(
             type(item) is dict
             and set(item) == {"name", "text"}
@@ -152,7 +157,8 @@ def _valid_years(value: object):
         type(value) is list
         and 1 <= len(value) <= MAX_FILENAME_YEARS
         and all(
-            type(year) is int and 1950 <= year <= MAX_FILENAME_YEAR
+            type(year) is int
+            and MIN_FILENAME_YEAR <= year <= MAX_FILENAME_YEAR
             for year in value
         )
         and value == sorted(set(value))
@@ -162,7 +168,7 @@ def _valid_years(value: object):
 def _valid_file_names(value: object):
     return (
         type(value) is list
-        and 1 <= len(value) <= 2
+        and 1 <= len(value) <= MAX_FILES_IN_SUMMARY
         and all(
             bounded_text(name, MAX_RESOURCE_NAME_CHARS)
             and name
@@ -182,7 +188,7 @@ def _valid_missing_links(value: object):
 
 
 def _valid_duplicate_key(value: object):
-    return type(value) is str and re.fullmatch(r"[0-9a-f]{64}", value)
+    return type(value) is str and SHA256_RE.fullmatch(value)
 
 
 PRESENTATION_FIELDS = {

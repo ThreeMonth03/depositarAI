@@ -30,7 +30,7 @@ from depositarai.catalog.resources import (
 from depositarai.catalog.search_terms import literal_text, specific_terms
 from depositarai.ckan_ids import CKAN_UUID
 
-from .catalog_limits import MAX_PUBLIC_KEYS
+from .catalog_limits import MAX_MATCHED_RESOURCES, MAX_PUBLIC_KEYS
 from .config import Settings
 
 _bundle_lock = threading.Lock()
@@ -166,7 +166,10 @@ def _file_owners(entries: Iterable[tuple[str, FileOwner]]):
             if len(group) > MAX_PUBLIC_KEYS:
                 continue
             current = group.setdefault(owner.dataset_id, owner)
-            if current is not owner and len(current.uploads) < 3:
+            if (
+                current is not owner
+                and len(current.uploads) < MAX_MATCHED_RESOURCES
+            ):
                 group[owner.dataset_id] = FileOwner(
                     owner.dataset_id, current.uploads + owner.uploads
                 )

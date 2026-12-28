@@ -1,6 +1,8 @@
 """Validate public resource cards and their CKAN landing links."""
 
+import re
 import unittest
+from pathlib import Path
 from urllib.parse import quote
 
 from depositarai.catalog import metadata, resources
@@ -143,6 +145,28 @@ class ResourceContextTests(unittest.TestCase):
         )
         with self.assertRaises(ValueError):
             resources.validate_resource_context([another, item])
+
+    def test_the_browser_uses_the_same_confirmed_csv_readings(self):
+        page = Path("web/src/api/turn.ts").read_text()
+        layout = page.split("function validLayout(", 1)[1].split("\n}", 1)[0]
+        [last] = re.findall(r"header_line <= (\d+) &&", layout)
+        self.assertEqual(resources.MAX_CHECKED_LINE, int(last))
+        excluded = set(re.findall(r'encoding !== "([^"]+)"', layout))
+        for encoding in resources.CSV_ENCODINGS:
+            settings = {
+                "encoding": encoding,
+                "separator": ",",
+                "header_line": int(last),
+                "column_count": 2,
+                "certain": True,
+            }
+            if encoding in excluded:
+                with self.assertRaisesRegex(ValueError, "unconfirmed"):
+                    resources.validate_csv_read(settings)
+            else:
+                self.assertEqual(
+                    settings, resources.validate_csv_read(settings)
+                )
 
     def test_layout_has_one_position_for_each_visible_column(self):
         item = self.context()

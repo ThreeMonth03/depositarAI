@@ -13,12 +13,11 @@ from depositarai.api.retrieval.schemas import (
 from depositarai.api.shared.schemas import StrictModel
 from depositarai.catalog.formats import MAX_EXTENSION_CHARS, literal_extension
 from depositarai.catalog.names import format_key, format_names
+from depositarai.conditions.predicates import MAX_GROUP_VALUES
 from depositarai.conditions.query import (
     FORMATS,
     FormatName,
 )
-
-MAX_FORMAT_VALUES = 4
 
 FORMAT_WORDS = {
     kind: {format_key(word): values for word, values in names.items()}
@@ -128,7 +127,7 @@ FormatValues = Annotated[
     list[FormatName],
     Field(
         min_length=1,
-        max_length=MAX_FORMAT_VALUES,
+        max_length=MAX_GROUP_VALUES,
         json_schema_extra={"uniqueItems": True},
     ),
     AfterValidator(_unique),
@@ -157,7 +156,6 @@ ExtensionText = Annotated[
         pattern=r"^\.?[A-Za-z0-9]{1,16}(?:\.[A-Za-z0-9]{1,16}){0,2}$",
     ),
 ]
-MAX_EXTENSION_VALUES = 4
 
 
 def _canonical_extensions(values: list[str]):
@@ -169,7 +167,7 @@ ExtensionValues = Annotated[
     list[ExtensionText],
     Field(
         min_length=1,
-        max_length=MAX_EXTENSION_VALUES,
+        max_length=MAX_GROUP_VALUES,
         json_schema_extra={"uniqueItems": True},
     ),
     AfterValidator(_canonical_extensions),

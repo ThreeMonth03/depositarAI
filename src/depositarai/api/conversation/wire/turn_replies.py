@@ -61,7 +61,9 @@ class VersionResource(StrictModel):
         return checked_resource_url(value, "invalid version resource URL")
 
 
+MAX_CITATIONS = 8
 MAX_QUOTES = 3
+MAX_QUOTE_CHARS = MAX_COLUMN_TOTAL_CHARS + MAX_COLUMNS
 
 
 class FileQuote(StrictModel):
@@ -70,9 +72,7 @@ class FileQuote(StrictModel):
     dataset_id: DatasetId
     dataset_title: str = Field(max_length=250)
     file: ResourceLink
-    text: str = Field(
-        min_length=1, max_length=MAX_COLUMN_TOTAL_CHARS + MAX_COLUMNS
-    )
+    text: str = Field(min_length=1, max_length=MAX_QUOTE_CHARS)
 
 
 class AgentAnswer(StrictModel):
@@ -220,7 +220,9 @@ class TurnResponse(StrictModel):
         default=None, exclude_if=lambda value: value is None
     )
     catalog_sources: list[ResourceLink] | None = Field(
-        default=None, max_length=8, exclude_if=lambda value: value is None
+        default=None,
+        max_length=MAX_CITATIONS,
+        exclude_if=lambda value: value is None,
     )
     catalog_record_id: DatasetId | None = Field(
         default=None, exclude_if=lambda value: value is None

@@ -11,30 +11,62 @@ from depositarai.api.conversation.wire.agent_settings import AgentTitle, Name
 from depositarai.api.conversation.wire.notice_codes import PublicNotice
 from depositarai.api.conversation.wire.public_replies import (
     MAX_OVERVIEW_SENTENCE_CHARS,
+    MAX_OVERVIEW_SENTENCES,
     OverviewLanguage,
     SourceField,
 )
 from depositarai.api.conversation.wire.turn_replies import (
+    MAX_CITATIONS,
+    MAX_QUOTE_CHARS,
+    MAX_QUOTES,
     AgentAnswer,
     ResultNote,
     SearchWords,
 )
 from depositarai.api.conversation.wire.types import MAX_SAVED_SEARCHES
+from depositarai.api.retrieval.card_fields import (
+    MAX_FILENAME_YEAR,
+    MAX_FILENAME_YEARS,
+    MAX_FILES_IN_SUMMARY,
+    MAX_MISSING_LINKS,
+    MAX_MISSING_NAME_CHARS,
+    MAX_SUMMARY_CHARS,
+    MIN_FILENAME_YEAR,
+)
 from depositarai.api.retrieval.schemas import (
     MAX_SUGGESTIONS,
     AlternativeLabels,
+    CardConditionStatus,
     CatalogLabel,
     CitationDOI,
     CitationText,
+    ConditionPart,
     CsvLayout,
     FormatMatch,
     PlaceRelation,
     PublicFilterSuggestion,
 )
+from depositarai.api.shared.catalog_limits import (
+    MAX_CARD_LANGUAGES,
+    MAX_MATCHED_RESOURCES,
+    MAX_MATCHING_COLUMNS,
+)
 from depositarai.api.shared.schemas import with_choices
+from depositarai.api.shared.stages import MAX_SENTENCE_SOURCES
 from depositarai.catalog.choices import CatalogField
+from depositarai.catalog.policy import SHA256_RE
 from depositarai.catalog.query import MAX_TOP_K
+from depositarai.catalog.resources import (
+    MAX_COLUMN_CHARS,
+    MAX_COLUMNS,
+    MAX_EXCERPT_CHARS,
+    MAX_RESOURCE_NAME_CHARS,
+    MAX_RESOURCES,
+    MAX_ROW_CHARS,
+    MAX_URL_CHARS,
+)
 from depositarai.ckan_ids import UUID_PATTERN
+from depositarai.conditions.predicates import MAX_GROUP_VALUES
 from depositarai.conditions.query import PLACE_KEY
 from depositarai.trace.contract import (
     CaptureStatus,
@@ -58,7 +90,7 @@ class PublicModel(BaseModel):
 
 
 Hex32 = Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")]
-Hex64 = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+Hex64 = Annotated[str, Field(pattern=SHA256_RE.pattern)]
 Date = Annotated[str, Field(pattern=r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")]
 Place = Annotated[str, Field(pattern=PLACE_KEY)]
 Provider = Annotated[str, Field(min_length=1)]
@@ -108,14 +140,14 @@ ErrorCode = Literal[
 
 class ValueGroup(PublicModel):
     mode: Literal["any", "all"]
-    include: list[str] = Field(max_length=4)
-    exclude: list[str] = Field(max_length=4)
+    include: list[str] = Field(max_length=MAX_GROUP_VALUES)
+    exclude: list[str] = Field(max_length=MAX_GROUP_VALUES)
 
 
 class CatalogGroup(ValueGroup):
     mode: Literal["any"]
-    include: list[CatalogLabel] = Field(max_length=4)
-    exclude: list[CatalogLabel] = Field(max_length=4)
+    include: list[CatalogLabel] = Field(max_length=MAX_GROUP_VALUES)
+    exclude: list[CatalogLabel] = Field(max_length=MAX_GROUP_VALUES)
 
 
 @with_choices(CatalogGroup | None, None)
@@ -172,16 +204,16 @@ class PublicCoverage(DateRange):
 
 
 class PublicResourceLink(PublicModel):
-    name: str = Field(max_length=160)
+    name: str = Field(max_length=MAX_RESOURCE_NAME_CHARS)
     format: str = Field(max_length=40)
-    url: str = Field(max_length=2048)
+    url: str = Field(max_length=MAX_URL_CHARS)
 
 
 class PublicFileQuote(PublicModel):
     dataset_id: str
     dataset_title: str
     file: PublicResourceLink
-    text: str = Field(max_length=2080)
+    text: str = Field(max_length=MAX_QUOTE_CHARS)
 
 
 class PublicResourceContext(PublicResourceLink):
@@ -190,18 +222,19 @@ class PublicResourceContext(PublicResourceLink):
 
 class CsvResourceContext(PublicResourceContext):
     format: Literal["CSV"]
-    columns: list[Annotated[str, Field(max_length=128, pattern=r"\S")]] = (
-        Field(min_length=1, max_length=32)
-    )
+    columns: list[
+        Annotated[str, Field(max_length=MAX_COLUMN_CHARS, pattern=r"\S")]
+    ] = Field(min_length=1, max_length=MAX_COLUMNS)
     excerpt: Literal[""]
     csv_layout: CsvLayout | MISSING = MISSING
-    one_row: Annotated[str, Field(max_length=320, pattern=r"\S")] | MISSING = (
-        MISSING
-    )
+    one_row: (
+        Annotated[str, Field(max_length=MAX_ROW_CHARS, pattern=r"\S")]
+        | MISSING
+    ) = MISSING
     matching_columns: (
         Annotated[
-            list[Annotated[int, Field(ge=0, le=31)]],
-            Field(min_length=1, max_length=3),
+            list[Annotated[int, Field(ge=0, le=MAX_COLUMNS - 1)]],
+            Field(min_length=1, max_length=MAX_MATCHING_COLUMNS),
         ]
         | MISSING
     ) = MISSING
@@ -210,58 +243,66 @@ class CsvResourceContext(PublicResourceContext):
 class PdfResourceContext(PublicResourceContext):
     format: Literal["PDF"]
     columns: list[str] = Field(max_length=0)
-    excerpt: str = Field(max_length=320, pattern=r"\S")
+    excerpt: str = Field(max_length=MAX_EXCERPT_CHARS, pattern=r"\S")
 
 
 class PublicCardSummary(PublicModel):
     source: Literal[
         "remarks", "process_step", "resource_description", "archived_extract"
     ]
-    text: str = Field(min_length=1, max_length=320)
+    text: str = Field(min_length=1, max_length=MAX_SUMMARY_CHARS)
 
 
 class PublicFileDescription(PublicModel):
-    name: str = Field(min_length=1, max_length=160)
-    text: str = Field(min_length=1, max_length=320)
+    name: str = Field(min_length=1, max_length=MAX_RESOURCE_NAME_CHARS)
+    text: str = Field(min_length=1, max_length=MAX_SUMMARY_CHARS)
 
 
 class PublicCardPresentation(PublicModel):
     summary: PublicCardSummary | MISSING = MISSING
     file_descriptions: (
         Annotated[
-            list[PublicFileDescription], Field(min_length=1, max_length=2)
+            list[PublicFileDescription],
+            Field(min_length=1, max_length=MAX_FILES_IN_SUMMARY),
         ]
         | MISSING
     ) = MISSING
     # The names of up to two files, if there is no other text.
     file_names: (
         Annotated[
-            list[Annotated[str, Field(min_length=1, max_length=160)]],
-            Field(min_length=1, max_length=2),
+            list[
+                Annotated[
+                    str,
+                    Field(min_length=1, max_length=MAX_RESOURCE_NAME_CHARS),
+                ]
+            ],
+            Field(min_length=1, max_length=MAX_FILES_IN_SUMMARY),
         ]
         | MISSING
     ) = MISSING
     filename_years: (
         Annotated[
-            list[Annotated[int, Field(ge=1950, le=2099)]],
-            Field(max_length=150),
+            list[
+                Annotated[
+                    int, Field(ge=MIN_FILENAME_YEAR, le=MAX_FILENAME_YEAR)
+                ]
+            ],
+            Field(max_length=MAX_FILENAME_YEARS),
         ]
         | MISSING
     ) = MISSING
     missing_links: (
         Annotated[
-            list[Annotated[str, Field(max_length=80)]],
-            Field(max_length=256),
+            list[Annotated[str, Field(max_length=MAX_MISSING_NAME_CHARS)]],
+            Field(max_length=MAX_MISSING_LINKS),
         ]
         | MISSING
     ) = MISSING
     duplicate_key: Hex64 | MISSING = MISSING
     process_step: (
-        Annotated[str, Field(min_length=1, max_length=320)] | MISSING
+        Annotated[str, Field(min_length=1, max_length=MAX_SUMMARY_CHARS)]
+        | MISSING
     ) = MISSING
-
-
-ConditionPart = Literal["match", "unknown"]
 
 
 @with_choices(ConditionPart | MISSING, MISSING)
@@ -283,7 +324,7 @@ class PublicOwnLicence(PublicModel):
 class PublicCardNote(PublicModel):
     condition: CatalogField
     value: CatalogLabel
-    url: Annotated[str, Field(max_length=2048)] | MISSING = MISSING
+    url: Annotated[str, Field(max_length=MAX_URL_CHARS)] | MISSING = MISSING
 
 
 class PublicCitation(PublicModel):
@@ -317,17 +358,21 @@ class PublicCard(PublicModel):
     place_relation: PlaceRelation | MISSING = MISSING
     notes: list[PublicCardNote] | MISSING = MISSING
     presentation: PublicCardPresentation | MISSING = MISSING
-    language: Annotated[list[CatalogLabel], Field(max_length=32)] | MISSING = (
-        MISSING
-    )
+    language: (
+        Annotated[list[CatalogLabel], Field(max_length=MAX_CARD_LANGUAGES)]
+        | MISSING
+    ) = MISSING
     inferred_language: Literal["zho", "eng"] | MISSING = MISSING
     matched_resources: (
-        Annotated[list[PublicResourceLink], Field(max_length=3)] | MISSING
+        Annotated[
+            list[PublicResourceLink], Field(max_length=MAX_MATCHED_RESOURCES)
+        ]
+        | MISSING
     ) = MISSING
     resource_context: list[CsvResourceContext | PdfResourceContext] = Field(
-        max_length=3
+        max_length=MAX_RESOURCES
     )
-    condition_status: Literal["match", "unknown", "not_checked"]
+    condition_status: CardConditionStatus
     condition_parts: PublicConditionParts
     file_access: Literal["available", "on_request", "none"] | MISSING = MISSING
     time_relation: Literal["covers", "inside", "partial"] | MISSING = MISSING
@@ -422,11 +467,13 @@ class PublicTurnResult(PublicModel):
     result_note: ResultNote | MISSING = MISSING
     followup_notice: PublicNotice | MISSING = MISSING
     catalog_sources: (
-        Annotated[list[PublicResourceLink], Field(max_length=8)] | MISSING
+        Annotated[list[PublicResourceLink], Field(max_length=MAX_CITATIONS)]
+        | MISSING
     ) = MISSING
-    quotes: Annotated[list[PublicFileQuote], Field(max_length=3)] | MISSING = (
-        MISSING
-    )
+    quotes: (
+        Annotated[list[PublicFileQuote], Field(max_length=MAX_QUOTES)]
+        | MISSING
+    ) = MISSING
     answer: AgentAnswer | MISSING = MISSING
     version_resource: PublicVersionResource | MISSING = MISSING
     comparison_visible_count: (
@@ -571,14 +618,16 @@ class PublicOverviewSentence(PublicModel):
         min_length=1, max_length=MAX_OVERVIEW_SENTENCE_CHARS, pattern=r"\S"
     )
     sources: list[Annotated[int, Field(ge=1, le=MAX_TOP_K)]] = Field(
-        min_length=1, max_length=3
+        min_length=1, max_length=MAX_SENTENCE_SOURCES
     )
 
 
 class PublicOverview(PublicModel):
     output_language: OverviewLanguage | MISSING = MISSING
     status: Literal["ok", "none"]
-    sentences: list[PublicOverviewSentence] = Field(max_length=3)
+    sentences: list[PublicOverviewSentence] = Field(
+        max_length=MAX_OVERVIEW_SENTENCES
+    )
 
 
 class PublicOverviewReply(PublicModel):
