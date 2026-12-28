@@ -426,6 +426,7 @@ function SearchBox({
 
 type NoticeProps = {
   notice: Search["notice"];
+  catalogFile: boolean;
   canKeepText: boolean;
   resetButton?: ReactNode;
   disabled: boolean;
@@ -437,6 +438,16 @@ type NoticeProps = {
   onRestart: () => void;
   onRetry: () => void;
 };
+
+function busyCatalogLink(props: NoticeProps, label: string) {
+  if (!props.catalogFile || props.checkingReply || !props.notice?.retry?.busy)
+    return null;
+  return (
+    <p>
+      <a href="/catalog">{label}</a>
+    </p>
+  );
+}
 
 function SearchNotice(props: NoticeProps) {
   const m = useMessages();
@@ -451,6 +462,7 @@ function SearchNotice(props: NoticeProps) {
   return (
     <div className={text ? `state-notice ${tone}` : "sr-only"}>
       <p role="alert">{text}</p>
+      {busyCatalogLink(props, m.busyCatalog)}
       {notice && (
         <NoticeActions {...props} notice={notice} key={notice.retry?.until} />
       )}
@@ -731,6 +743,7 @@ function SearchApp() {
         {notice && help && !help.reply && <HelpNote />}
         <SearchNotice
           notice={notice}
+          catalogFile={siteFeaturesOf(accessInfo?.trace_policy).catalog_file}
           canKeepText={canKeepText}
           resetButton={!showReset && resetButton()}
           disabled={composerDisabled}

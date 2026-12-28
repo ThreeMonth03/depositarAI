@@ -660,6 +660,8 @@ const en = (site: string, siteTitle: string): Messages => ({
   rateLimit: (seconds: number) =>
     "Too many searches in a short time." + retryHint(seconds),
   searchBusy: "Search is busy, so nothing has changed. Try again in a moment.",
+  busyCatalog:
+    "You can also download the catalog and search it on your computer",
   searchAnywayExpired:
     "“Search anyway” has expired. Enter your question again.",
   conditionExpired: "Your filters changed or expired. Start a new search.",

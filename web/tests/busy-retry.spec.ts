@@ -545,6 +545,43 @@ for (const [name, access] of [["guest", anonymousAccess]] as const) {
   });
 }
 
+for (const [lang, label] of [
+  ["zh-TW", "也可以下載目錄，在自己的電腦上搜尋"],
+  ["en", "You can also download the catalog and search it on your computer"],
+  ["en", ""],
+] as const) {
+  test(`busy notice in ${lang} with catalog file ${Boolean(label)}`, async ({
+    page,
+  }) => {
+    await pauseClock(page);
+    await serveAccess(page, {
+      ...privateAccess,
+      trace_policy: {
+        available: false,
+        consent_version: "search-trace-v3",
+        retention_days: 3,
+        features: {
+          ai_summary: true,
+          catalog_file: Boolean(label),
+          public_entry: false,
+          sharing: false,
+        },
+      },
+    });
+    await page.route("**/api/turn", (route) => busy(route));
+    await page.goto(`/?lang=${lang}`);
+    await submit(page, "氣候");
+    await exhaustRetries(page);
+    const alert = page.locator(".state-notice");
+    await expect(alert.getByRole("alert")).toContainText(
+      lang === "en" ? "Search is busy" : "服務正在處理其他搜尋",
+    );
+    const link = alert.locator('a[href="/catalog"]');
+    if (label) await expect(link).toHaveText(label);
+    else await expect(link).toHaveCount(0);
+  });
+}
+
 for (const access of [anonymousAccess, privateAccess]) {
   test(`${access.mode}: a search that stays busy stops retrying and leaves the choice to the user`, async ({
     page,
