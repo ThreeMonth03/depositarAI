@@ -763,6 +763,12 @@ class ChartTests(unittest.TestCase):
                 "failed_total": "0 0 0 0 1 1x20",
                 "off_gpu": "0 1 0 1 1 0x20",
             },
+            # The last healthy sample is still in the window when the
+            # next scrape expects a GPU sample but doesn't have one.
+            "missing": {
+                "gpu_expected": "1x24",
+                "off_gpu": "0 stale 0x22",
+            },
             # An earlier release of the API, and an API that started again.
             "scope": {
                 "age_seconds": "0 20 0x22",
@@ -784,14 +790,22 @@ class ChartTests(unittest.TestCase):
                     "scope": range(1, 21),
                     "rerank": [],
                 },
-                "depositar-model-off-gpu": {"answer": [4]},
+                "depositar-model-off-gpu": {"answer": [4], "missing": [1]},
             }[rule["uid"]]
             checks.extend(
                 {
                     "expr": rule["data"][0]["model"]["expr"],
                     "eval_time": f"{15 * i}s",
                     "exp_samples": [
-                        {"labels": f'{{role="{role}"}}', "value": int(i in on)}
+                        {
+                            "labels": (
+                                '{__name__="depositar_model_gpu_expected",'
+                                'role="missing"}'
+                                if role == "missing" and i == 1
+                                else f'{{role="{role}"}}'
+                            ),
+                            "value": int(i in on),
+                        }
                         for role, on in firing.items()
                     ],
                 }
