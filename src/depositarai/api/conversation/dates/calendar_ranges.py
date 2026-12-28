@@ -12,6 +12,7 @@ from .calendar_masking import (
     TOKEN_START,
     mask_parenthetical_breaks,
     same_clause,
+    with_breaks,
     without_quoted_titles,
     without_titles,
 )
@@ -337,6 +338,7 @@ def _mark_year(value: str):
 
 
 def _english_mixed_edits(text: str):
+    text = with_breaks(text)
     open_period = _OPEN_ENGLISH_MONTH.search(text)
     for match in _ENGLISH_MIXED_RANGE.finditer(text):
         first, last = match.groups()

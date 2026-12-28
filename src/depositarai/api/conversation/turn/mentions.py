@@ -18,6 +18,7 @@ from depositarai.api.conversation.dates.calendar_masking import (
     TOKEN_START,
     catalog_date_clause,
     same_clause,
+    with_breaks,
     without_quantities,
     without_titles,
 )
@@ -231,7 +232,7 @@ def read_mentions(
         return ()
     query = checked_query(query)
     text = places.with_traditional_names(query)
-    text, origin = _with_civil_dates(text, context, year)
+    text, origin = _with_civil_dates(with_breaks(text), context, year)
     if publisher_names is None:
         publisher_names = names_from_labels(publisher_labels)
     found = _found(text, context, publisher_names)

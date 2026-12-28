@@ -8,13 +8,17 @@ import pytest
 from depositarai.api.conversation.dates import time
 from depositarai.api.conversation.dates.calendar_eras import fiscal_year_offset
 from depositarai.api.conversation.dates.calendar_masking import (
+    with_breaks,
     without_quantities,
 )
 from depositarai.api.conversation.dates.civil_dates import stated_years
 from depositarai.api.conversation.places.matching import _near_place
 from depositarai.api.conversation.turn import time_cues
 from depositarai.api.conversation.turn.apply import apply_roles
-from depositarai.api.conversation.turn.file_polarity import file_polarity
+from depositarai.api.conversation.turn.file_polarity import (
+    file_polarity,
+    nearby_refusal,
+)
 from depositarai.api.conversation.turn.mention_parts import Found, unread
 from depositarai.api.conversation.turn.mentions import (
     MAX_MENTIONS,
@@ -22,7 +26,11 @@ from depositarai.api.conversation.turn.mentions import (
     read_mentions,
 )
 from depositarai.api.conversation.turn.roles import allowed_roles
-from depositarai.api.conversation.turn.wording import lifted_fields, periods
+from depositarai.api.conversation.turn.wording import (
+    lifted_fields,
+    periods,
+    subject_refusals,
+)
 from depositarai.api.conversation.wire.types import SearchState
 from depositarai.catalog.publishers import names_from_labels
 from depositarai.catalog.query import MAX_QUERY_CHARS
@@ -2162,6 +2170,10 @@ def test_unread_items_look_at_each_found_span_once():
         ("不是 SHP", "但不要 CC BY"),
         ("SHP 不要", "但是 ODS 可以"),
         ("取消高雄", "但格式照舊"),
+        ("取消臺北", "但林務署發布的"),
+        ("林務署發布的", "但取消臺北"),
+        ("不要 2019 年", "但臺北也可以"),
+        ("不要 ZIP", " 但其他格式都行"),
         ("remove Hualien", " but keep GeoJSON"),
         ("clear 2018", " but add .zip"),
         ("only SHP files", " but no KML"),
@@ -2177,7 +2189,6 @@ def test_but_ends_a_clause_as_a_comma_does(first, second):
 @pytest.mark.parametrize(
     ("query", "cue"),
     [
-        ("花蓮不但有 SHP，還有 ODS", ""),
         ("2019 年不但有水質，還有雨量", ""),
         ("ODS 非但沒有，SHP 也沒有", "unclear_refusal"),
         ("拿掉花蓮的但丁特展", ""),
@@ -2189,6 +2200,37 @@ def test_but_ends_a_clause_as_a_comma_does(first, second):
 )
 def test_a_longer_word_with_but_in_it_is_not_cut(query, cue):
     assert read(query)[0][-1] == cue
+
+
+@pytest.mark.parametrize(
+    ("query", "cues"),
+    [
+        ("臺北不但有 PDF，還有 CSV", ["", "", "added"]),
+        ("還有 CSV，臺北不但有 PDF", ["added", "", ""]),
+    ],
+)
+def test_not_only_refuses_nothing(query, cues):
+    assert [cue for *_, cue in read(query)] == cues
+    before, after = with_breaks(query).split("PDF")
+    assert not nearby_refusal(before, after, is_last=True)
+
+
+@pytest.mark.parametrize(
+    ("query", "names"),
+    [
+        ("不要但丁也不要莫內", ["但丁", "莫內"]),
+        ("不要莫內也不要但丁", ["莫內", "但丁"]),
+        ("海龜，不要照片但不要莫內", ["照片", "莫內"]),
+        ("exclude photos but exclude maps", ["photos", "maps"]),
+    ],
+)
+def test_each_of_two_refused_subjects_counts(query, names):
+    found = [query[slice(*span)] for span, _ in subject_refusals(query)]
+    assert [name.strip() for name in found] == names
+
+
+def test_a_quoted_title_beside_a_refused_place_ends_nothing():
+    assert read("不要「愛但不說」臺北的")[-1][-1] == "exclude"
 
 
 def test_a_refused_name_with_but_in_it_stays_refused():
@@ -2206,6 +2248,23 @@ def test_a_refused_name_with_but_in_it_stays_refused():
 def test_all_but_a_file_asks_for_that_file(query):
     [(_, _, _, cue)] = read(query)
     assert cue == "refused_twice"
+
+
+def test_an_english_publisher_ends_before_but():
+    query = "published by Water Bureau but keep Taipei"
+    found = read_mentions(query, publisher_labels=["Water Bureau"])
+    assert [(item.field, item.cue) for item in found] == [
+        ("publisher", ""),
+        ("place", "keep"),
+    ]
+
+
+def test_two_extensions_before_but_belong_together():
+    assert [cue for *_, cue in read("only .csv and .pdf but not .zip")] == [
+        "together",
+        "together",
+        "exclude",
+    ]
 
 
 def test_a_publisher_after_but_is_noticed_without_a_comma():

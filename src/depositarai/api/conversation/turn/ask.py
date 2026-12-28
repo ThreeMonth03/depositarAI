@@ -16,6 +16,7 @@ from depositarai.api.conversation.cues import (
 from depositarai.api.conversation.dates.calendar_masking import (
     DATE_CLAUSE,
     same_clause,
+    with_breaks,
 )
 from depositarai.api.conversation.notices import area_label, period_label
 from depositarai.api.conversation.wire.types import EVERY_DATASET, SearchState
@@ -593,6 +594,7 @@ def _subject_change(
     proposed, current = _words(topic), _words(subject)
     if _related(proposed, current) or _related(current, _words(query)):
         return default
+    query = with_breaks(query)
     before, found, after = query.casefold().partition(topic.casefold())
     if not found or count_refusals(before, after):
         return default

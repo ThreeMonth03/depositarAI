@@ -145,16 +145,14 @@ _OTHER_THAN = (
     r"(?:不是|非|(?<!有)[沒没][有附]|(?:n[’']t|\b(?:not|non|without))"
     r"(?:\W+(?:an?|as|in|the))*)\W*$"
 )
-_ALL = r"(?:thing|\b(?:all|files?|formats?|types?))"
 _EXCEPT = re.compile(
     r"除了|\b除(?!外)|[以之除]外|\b(?:except(?:ing)?|(?:other|rather)\s+than"
     r"|(?:apart|aside)\s+from|besides|unless)\b"
-    rf"|{_ALL}\s+but\b"
+    r"|(?:thing|\b(?:all|files?|formats?|types?))\s+but\b"
     rf"|(?:\bif\b|[若如])(?=.*{_OTHER_THAN})",
     re.I,
 )
 _COMPLEMENT = re.compile(rf"{_EXCEPT.pattern}|{_OTHER_THAN}", re.I)
-_ALL_BUT = re.compile(rf"({_ALL})\s+but(?=(?:\s+(?:an?|the))?\s*$)", re.I)
 _EXCLUSION = re.compile(r"排除|exclu\w+", re.I)
 _OPTIONAL = re.compile(
     r"(?:\bwhether\s+or\s+not|\bregardless\s+of(?:\s+whether)?|"
@@ -275,17 +273,9 @@ def overriding_cue(
     return "unclear_refusal" if any(map(_REFUSAL.search, rest)) else ""
 
 
-def _phrase(before: str, after: str):
-    """Return the words of the clause on both sides of a value.
-
-    In "no files but CSV", the word means "except" and ends no clause.
-    """
-    return same_clause(_ALL_BUT.sub(r"\1 except", before), after)
-
-
 def _all_but(before: str, after: str):
     """Return the words around 除了 PDF or 不是 PDF, or nothing."""
-    phrase = _phrase(before, after)
+    phrase = same_clause(before, after)
     rest = tuple(_COMPLEMENT.sub(" ", side) for side in phrase)
     return () if rest == phrase else rest
 
@@ -302,7 +292,7 @@ def refused_twice(before: str, after: str):
         return count_refusals(*same_clause(before, after)) > 1
     if any(re.search(_REJECTS, side, re.I) for side in rest):
         return True
-    if any(map(_EXCEPT.search, _phrase(before, after))):
+    if any(map(_EXCEPT.search, same_clause(before, after))):
         rest = [_EXCEPT.sub(" ", side) for side in (before, after)]
     return count_refusals(*rest) > 0
 

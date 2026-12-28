@@ -35,7 +35,7 @@ from depositarai.eligibility import EligibilityError
 from . import catalog_answers, cues
 from .commit import unread_exclusions
 from .context import TurnContext
-from .dates.calendar_masking import QUOTED_TITLE
+from .dates.calendar_masking import QUOTED_TITLE, with_breaks
 from .execute.periods import CountTopic, count_catalog
 from .execute.ranking_text import area_names, quoted_phrases
 from .execute.search import topic_forms
@@ -162,7 +162,7 @@ def _refuses_topic(query: str, read: MessageReading, topic: str):
         return False
     subject = cues.literal_text(phrase_core(topic))
     for part in words_beside(query, read.condition_mentions):
-        text = cues.literal_text(part)
+        text = with_breaks(cues.literal_text(part))
         for match in re.finditer(re.escape(subject), text):
             if (
                 refusal(text[: match.start()], text[match.end() :])

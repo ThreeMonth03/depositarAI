@@ -20,6 +20,7 @@ from .dates.calendar import corrected_range_notice, reading_notices
 from .dates.calendar_masking import (
     TOKEN_END,
     TOKEN_START,
+    with_breaks,
     without_quoted_titles,
 )
 from .dates.civil_dates import compares_quantities
@@ -172,7 +173,7 @@ def _is_without_effect(
     if applied.state != previous or "order" in applied.placed.values():
         return False
     if len(mentions) == 1 and mentions[0].cue == "keep":
-        before, after = words_beside(query, mentions)
+        before, after = words_beside(with_breaks(query), mentions)
         if keeps_value(before, after):
             return False
     return says_more(query, previous.topic, mentions)
