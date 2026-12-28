@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from heapq import heappop, heappush
 from socket import SHUT_RDWR, SHUT_WR, socket
 from threading import Condition, Lock
+from typing import Literal
 
 from depositarai.http_server.request_audit import log_diagnostic
 from depositarai.serialization import strict_json
@@ -41,6 +42,16 @@ MAX_FIXED_OUTPUT_TOKENS = 2048
 CHAT_ROLES = {"scope", "answer", "summary"}
 READINESS_WAIT_SECONDS = 4
 MAX_WAITERS = 8
+ReplyOutcome = Literal[
+    "used",
+    "complete_at_limit",
+    "cut_at_limit",
+    "thinking_only",
+    "empty",
+    "wrapped",
+    "invalid_json",
+    "outside_schema",
+]
 model_network: ContextVar[str | None] = ContextVar(
     "model_network", default=None
 )
@@ -204,6 +215,11 @@ class ModelSlots:
         self._running: dict[ModelLease, tuple[str, float, float]] = {}
         self._unconfirmed: Counter[str] = Counter()
         self._failed: Counter[str] = Counter()
+        self._replies: Counter[tuple[str, ReplyOutcome]] = Counter()
+
+    def record_reply(self, stage: str, outcome: ReplyOutcome):
+        with self._lock:
+            self._replies[stage, outcome] += 1
 
     def metrics(self):
         """Report the call nearest its deadline, or furthest past it."""
@@ -232,6 +248,18 @@ class ModelSlots:
                         f"depositar_model_failed_total{label} "
                         f"{self._failed[role]}\n",
                     )
+                )
+            samples.extend(
+                (
+                    "# HELP depositar_model_replies_total Answer model "
+                    "replies by stage and outcome.\n",
+                    "# TYPE depositar_model_replies_total counter\n",
+                )
+            )
+            for (stage, outcome), count in self._replies.items():
+                samples.append(
+                    f'depositar_model_replies_total{{stage="{stage}",'
+                    f'outcome="{outcome}"}} {count}\n'
                 )
         return "".join(samples)
 
@@ -330,14 +358,10 @@ def _elsewhere(request: HTTPRequest):
     return request.url.endswith("/chat/completions")
 
 
-def _server_failed(role: str, response: HTTPResponse, cancelled_early: bool):
+def _server_failed(role: str, response: HTTPResponse):
     if response.status < 500 or role != "rerank":
         return response.status >= 500
-    error = strict_json(response.body)
-    # The ranker also reports a batch that we cancelled as a timeout.
-    return error != {"error": "busy"} and not (
-        cancelled_early and error == {"error": "timeout"}
-    )
+    return strict_json(response.body) != {"error": "busy"}
 
 
 def _terminal(role: str, request: HTTPRequest, response: HTTPResponse):
@@ -386,8 +410,7 @@ def _unconfirmed(
 ):
     if drain_seconds:
         lease.hold_seconds = _unconfirmed_hold_seconds(role, body)
-    elif cancelled_early:
-        # The visitor left and the slot is free.
+    if cancelled_early:
         return
     lease.unconfirmed = True
     log_diagnostic(
@@ -430,13 +453,12 @@ def _exchange(
             request, timeout=timeout + drain_seconds, max_bytes=max_bytes
         )
         confirmed = _elsewhere(request) or _terminal(role, request, response)
-        if confirmed:
-            lease.failed = _server_failed(
-                role, response, deadline.cancelled_at < expires
-            )
-        deadline.remaining()
-        if time.monotonic() >= expires:
+        late = time.monotonic() >= expires
+        if confirmed and deadline.cancelled_at >= expires:
+            lease.failed = late or _server_failed(role, response)
+        if late:
             raise BackendTimeout("model exchange deadline exceeded")
+        deadline.remaining()
     except TimeoutError:
         raise BackendTimeout("model exchange deadline exceeded") from None
     finally:

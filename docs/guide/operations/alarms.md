@@ -379,14 +379,14 @@ is used up.
 ### Model call overdue or completion uncertain
 
 **What it means.** A model hangs or fails: one call is over 15 seconds past its limit, or two for the
-same role failed within five minutes. The API counts from zero after a restart, so failures around it
+same role failed within about five minutes. The API counts from zero after a restart, so failures around it
 can be missed. Both model alarms use the
 [visibility check's metrics](withdraw-a-dataset.md#prepare-the-list).
 
 **First,** look at the role in **Search quality and use**. Compare `depositar_model_age_seconds`
 with `depositar_model_limit_seconds`. If `depositar_model_failed_total` rose, the server answered
-with errors (5xx). If `depositar_model_unconfirmed_total` rose, replies are missing. Read the
-server's log for that role.
+with errors (5xx) or a complete reply came too late. If `depositar_model_unconfirmed_total` rose,
+replies are missing. Read the server's log for that role.
 
 **If it persists,** check an outside service's status and quota. For a local
 model, [check its Pod](#search-workload-has-unready-or-missing-pods) and

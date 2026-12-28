@@ -29,10 +29,18 @@ from depositarai.api.shared.admission import Busy
 from depositarai.api.shared.backend import BackendFailure, BackendTimeout
 from depositarai.api.shared.config import Settings
 from depositarai.api.shared.model_calls import ModelCalls
-from depositarai.api.shared.model_slots import model_caller
+from depositarai.api.shared.model_slots import (
+    ModelSlots,
+    current_model_slots,
+    model_caller,
+)
 from depositarai.catalog.query import normalize_query
 from depositarai.http_server.app_events import AppEventSink
-from tests.api.conversation.test_conversation_backend import OurModel, dispatch
+from tests.api.conversation.test_conversation_backend import (
+    REPLIES,
+    OurModel,
+    dispatch,
+)
 from tests.support.conversation_http import (
     CLOCK,
     ConversationHTTPCase,
@@ -820,7 +828,10 @@ class PlanningBoundaryTests(unittest.TestCase):
 
         async def answer(operation, payload, timeout):
             if operation == "conversation_plan":
-                self.backend.plan = left.pop(0)
+                plan = left.pop(0)
+                if isinstance(plan, OurModel):
+                    return dispatch(operation, payload, plan)
+                self.backend.plan = plan
             return await call(operation, payload, timeout)
 
         with (
@@ -840,6 +851,89 @@ class PlanningBoundaryTests(unittest.TestCase):
         self.assertEqual([], left)
         self.assertLessEqual(len(planner_requests(self.backend)), 2)
         return result
+
+    def test_counting_each_reply_preserves_the_search_and_its_retry(self):
+        query = "氣候"
+        good = self.scripted_turn(query, PLAN, first_search=True)
+        failed = {"error": "planner_incomplete"}
+        plain = self.scripted_turn(query, failed, failed, first_search=True)
+        for outcome, (stop, content, thinking) in REPLIES.items():
+            model = OurModel(content, stop, thinking)
+            slots = ModelSlots()
+            token = current_model_slots.set(slots)
+            self.addCleanup(current_model_slots.reset, token)
+            calls = ModelCalls()
+            used = outcome == "used"
+            attempts = 1 if used else 2
+            with (
+                self.subTest(outcome=outcome),
+                model_caller(None, calls),
+            ):
+                actual = self.scripted_turn(
+                    query, *([model] * attempts), first_search=True
+                )
+                expected = good if used else plain
+                timings = {"timing_ms": True, "search": {"timing_ms"}}
+                self.assertEqual(
+                    expected.model_dump(exclude=timings),
+                    actual.model_dump(exclude=timings),
+                )
+                self.assertEqual(attempts, len(model.requests))
+                self.assertEqual(
+                    None if used else "unreadable reply", calls.retry_reason
+                )
+                self.assertIn(
+                    f'outcome="{outcome}"}} {attempts}\n', slots.metrics()
+                )
+
+    def test_each_second_request_keeps_its_first_doubt(self):
+        refine = {"kind": "refine"}
+        cases = {
+            planning.PlannerRetry.POSSIBLE_SEARCH: (
+                "Sorry, Taipei 2020",
+                refine,
+            ),
+            planning.PlannerRetry.NO_TOPIC: (
+                "CSV, river levels",
+                {"kind": "new_search"},
+            ),
+            planning.PlannerRetry.UNREADABLE: (
+                "氣候",
+                {"error": "planner_incomplete"},
+            ),
+            planning.PlannerRetry.NO_CHANGE: ("只要冬天的", refine),
+            planning.PlannerRetry.FOREIGN_TOPIC: (
+                "只要冬天的",
+                {**refine, "topic": CENSUS},
+            ),
+            planning.PlannerRetry.REFUSED_WITH_TITLES: (
+                "只要冬天的",
+                {"kind": "unsafe"},
+            ),
+            planning.PlannerRetry.UNUSABLE_COUNT: (
+                "How many people visited Taijiang National Park last year?",
+                {
+                    "kind": "count",
+                    "topic": "people visited Taijiang National Park",
+                },
+            ),
+        }
+        self.assertEqual(set(planning.PlannerRetry), cases.keys())
+        for reason, (query, first) in cases.items():
+            calls = ModelCalls()
+            with self.subTest(reason=reason), model_caller(None, calls):
+                self.scripted_turn(
+                    query,
+                    first,
+                    {"error": "planner_incomplete"},
+                    first_search=reason
+                    in {
+                        planning.PlannerRetry.NO_TOPIC,
+                        planning.PlannerRetry.UNUSABLE_COUNT,
+                    },
+                )
+                self.assertEqual(reason, calls.retry_reason)
+                self.assertEqual(2, calls.snapshot()["planner"]["attempts"])
 
     def test_no_test_can_script_an_impossible_reply(self):
         query = "第一筆是誰做的？"

@@ -124,7 +124,10 @@ class OllamaTests(unittest.TestCase):
         self.assertEqual(
             results[0]["visible_output"], results[1]["visible_output"]
         )
-        self.assertEqual({"model_http_ms", "visible_characters"}, set(second))
+        self.assertEqual(
+            {"model_http_ms", "visible_characters", "used"}, set(second)
+        )
+        self.assertEqual(1, second["used"])
         self.assertEqual(
             {
                 **second,

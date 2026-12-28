@@ -82,39 +82,71 @@ def test_only_a_confirmed_rejection_frees_a_model(
 
 
 @pytest.mark.parametrize(
-    "url,turns,expected",
+    "path,turns,hold",
     [
-        ("https://example.test/chat/completions", 1, 0),
-        ("https://example.test/chat/completions", 2, 0),
-        ("https://example.test/api/chat", 1, 0),
-        ("https://example.test/api/chat", 2, 1),
+        ("chat/completions", 1, False),
+        ("chat/completions", 2, False),
+        ("api/chat", 1, False),
+        ("api/chat", 2, True),
     ],
 )
-def test_cancellation_counts_only_when_the_slot_stays_held(
-    monkeypatch, url, turns, expected
+def test_early_departure_never_counts_for_the_alarm(
+    monkeypatch, path, turns, hold
 ):
+    clock = Mock(return_value=100)
+    for module in (backend_contract, model_slots):
+        monkeypatch.setattr(module, "time", SimpleNamespace(monotonic=clock))
     slots = ModelSlots(turns=turns)
     deadline = CallDeadline(5)
 
     def transport(*, on_connect):
         on_connect(Mock())
+        clock.return_value = deadline.expires - 1
         deadline.cancel()
-        raise BackendTimeout("cancelled")
+        raise OSError("read interrupted")
 
-    monkeypatch.setattr(
-        "depositarai.api.shared.model_slots.UrllibTransport", transport
-    )
-    with pytest.raises(BackendTimeout):
+    monkeypatch.setattr(model_slots, "UrllibTransport", transport)
+    with pytest.raises(OSError):
         slots.exchange(
             "answer",
-            HTTPRequest("POST", url, ()),
+            HTTPRequest("POST", f"https://example.test/{path}", ()),
             timeout=5,
             max_bytes=32,
             deadline=deadline,
         )
-    assert (
-        f'unconfirmed_total{{role="answer"}} {expected}\n' in slots.metrics()
-    )
+    samples = slots.metrics()
+    assert 'failed_total{role="answer"} 0\n' in samples
+    assert 'unconfirmed_total{role="answer"} 0\n' in samples
+    assert bool(slots._slots["answer"]._held_until) == hold
+
+
+@pytest.mark.parametrize("cancel", [False, True])
+def test_late_terminal_reply_fails_once_and_frees_slot(monkeypatch, cancel):
+    clock = Mock(return_value=100)
+    for module in (backend_contract, model_slots):
+        monkeypatch.setattr(module, "time", SimpleNamespace(monotonic=clock))
+    slots = ModelSlots(answer=2)
+    deadline = CallDeadline(5)
+    request = HTTPRequest("POST", "https://example.test/api/chat", ())
+
+    def transport(*, on_connect):
+        on_connect(Mock())
+        clock.return_value = deadline.expires
+        if cancel:
+            deadline.cancel()
+        clock.return_value += 1
+        reply = HTTPResponse(200, (), b'{"done":true}', request.url)
+        return Mock(send=Mock(return_value=reply))
+
+    monkeypatch.setattr(model_slots, "UrllibTransport", transport)
+    with pytest.raises(BackendTimeout):
+        slots.exchange(
+            "answer", request, timeout=5, max_bytes=32, deadline=deadline
+        )
+    samples = slots.metrics()
+    assert 'failed_total{role="answer"} 1\n' in samples
+    assert 'unconfirmed_total{role="answer"} 0\n' in samples
+    assert not slots._slots["answer"]._held_until
 
 
 def test_a_call_that_hangs_until_its_deadline_counts(monkeypatch):
@@ -145,15 +177,15 @@ def test_a_call_that_hangs_until_its_deadline_counts(monkeypatch):
     [
         ("rerank", "rank", 504, "timeout", False, 1),
         ("rerank", "rank", 504, "timeout", True, 0),
-        ("rerank", "rank", 503, "ranking_unavailable", True, 1),
+        ("rerank", "rank", 503, "ranking_unavailable", True, 0),
         ("rerank", "rank", 503, "busy", False, 0),
-        ("answer", "api/chat", 503, "worker", True, 1),
+        ("answer", "api/chat", 503, "worker", True, 0),
         ("answer", "api/chat", 404, "no model", False, 0),
         ("scope", "v1/chat/completions", 500, "upstream", False, 1),
         ("answer", "v1/chat/completions", 429, "quota", False, 0),
     ],
 )
-def test_an_error_of_the_server_counts_also_after_the_visitor_left(
+def test_server_errors_count_only_for_active_calls(
     monkeypatch, role, path, status, error, cancelled, failed
 ):
     slots = ModelSlots(turns=2)

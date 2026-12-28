@@ -419,6 +419,16 @@ class ProductDashboardTests(unittest.TestCase):
                 "_x59 1",
             ),
             ("overviews_total", 'outcome="shown"', "_x57 1x2"),
+            (
+                "model_replies_total",
+                'stage="conversation_plan",outcome="cut_at_limit"',
+                "_x59 1",
+            ),
+            (
+                "model_replies_total",
+                'stage="conversation_plan",outcome="used"',
+                "4x57 0 1x1",
+            ),
         ]
         checks = [
             (1, 0, [("{}", 2)]),
@@ -434,6 +444,14 @@ class ProductDashboardTests(unittest.TestCase):
             ),
             (10, 0, [("{" + f'retry="{PlannerRetry.UNREADABLE}"' + "}", 1)]),
             (11, 0, [('{outcome="shown"}', 1)]),
+            (
+                13,
+                2,
+                [
+                    ('{stage="conversation_plan",outcome="cut_at_limit"}', 1),
+                    ('{stage="conversation_plan",outcome="used"}', 1),
+                ],
+            ),
         ]
         self.check_queries(series, checks, counts=True)
 

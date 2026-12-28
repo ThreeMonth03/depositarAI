@@ -1870,7 +1870,8 @@ class GenerateTests(unittest.TestCase):
         )
         calls = trace.overview_data(IDS[:2], "ok")["model_calls"]
         self.assertEqual(
-            [{"model_http_ms": 12.5}], calls["conversation_overview"]
+            [{"model_http_ms": 12.5, "used": 1}],
+            calls["conversation_overview"],
         )
         [(prompt, query, schema, think)] = planner.calls
         self.assertEqual("low", think)

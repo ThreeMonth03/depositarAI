@@ -726,6 +726,29 @@ class ChartTests(unittest.TestCase):
         expr = rules["depositar-model-off-gpu"]["data"][0]["model"]["expr"]
         self.assertIn("unless depositar_model_off_gpu", expr)
 
+    def test_model_alarm_keeps_the_sample_before_the_first_failure(self):
+        result = render("--set", "scrapeWithdrawals=true")
+        data = chart_files(list(kubernetes_yaml.objects(result.stdout)))
+        config = yaml.safe_load(data["prometheus.yaml"])
+        interval = int(config["global"]["scrape_interval"].removesuffix("s"))
+        group = yaml.safe_load(data["model-alerts.yaml"])["groups"][0]
+        expr = group["rules"][0]["data"][0]["model"]["expr"]
+        for counter in ("failed", "unconfirmed"):
+            name = f"depositar_model_{counter}_total"
+            match = re.search(rf"min_over_time\({name}\[(\d+)([ms])\]\)", expr)
+            assert match
+            window = int(match[1]) * (60 if match[2] == "m" else 1)
+            # Samples at 15 and 300 already include failures at 10 and 290.
+            times = range(0, 301, interval)
+            samples = [
+                int(t >= 10) + int(t >= 290) for t in times if t > 300 - window
+            ]
+            self.assertEqual(samples[-1] - min(samples), 2)
+            self.assertEqual(window, 300 + interval)
+            # A reset followed by one failure must not raise the alarm.
+            reset = [5, 0, 1]
+            self.assertEqual(reset[-1] - min(reset), 1)
+
     @unittest.skipUnless(shutil.which("promtool"), "local promtool required")
     def test_model_alarms(self):
         result = render("--set", "scrapeWithdrawals=true")
@@ -752,8 +775,8 @@ class ChartTests(unittest.TestCase):
         for rule in group["rules"]:
             firing = {
                 "depositar-model-stalled": {
-                    "answer": [2, *range(4, 22)],
-                    "scope": range(2, 20),
+                    "answer": [2, *range(4, 23)],
+                    "scope": range(2, 21),
                     "rerank": [],
                 },
                 "depositar-model-off-gpu": {"answer": [4]},
@@ -1250,6 +1273,10 @@ class ChartTests(unittest.TestCase):
         )
         self.assertIn("deadline", calls["title"])
         self.assertIn("depositar_model_limit_seconds", str(calls["targets"]))
+        (replies,) = product["panels"][-1]["targets"]
+        self.assertIn("depositar_model_replies_total", replies["expr"])
+        self.assertIn("sum by (stage, outcome)", replies["expr"])
+        self.assertEqual("{{stage}} {{outcome}}", replies["legendFormat"])
 
     def test_dashboard_json_and_private_data_paths(self):
         for file in ("product.json", "country.json", "defenses.json"):
