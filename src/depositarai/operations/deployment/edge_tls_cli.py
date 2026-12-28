@@ -30,15 +30,24 @@ def main():
     # Remove after 2027-03-31: runbooks call the front proxy a VM.
     front = commands.add_parser("render-front-machine", aliases=["render-vm"])
     front.add_argument(
-        "--transport", choices=tls.TRANSPORTS, default=tls.DIRECT
+        "--transport",
+        choices=tls.TRANSPORTS,
+        default=tls.DIRECT,
+        help="how to reach the origin server",
     )
     front.add_argument(
         "--front-machine-bind-address",
         "--vm-bind-address",
         help="IPv4 address of the machine in front in ssh-reverse mode",
     )
-    front.add_argument("--site", type=Path)
-    front.add_argument("--public-origin", required=True)
+    front.add_argument(
+        "--site", type=Path, help="site settings for the page title"
+    )
+    front.add_argument(
+        "--public-origin",
+        required=True,
+        help="public HTTPS origin of the site",
+    )
     front.add_argument(
         "--allow-client-cidr",
         action="append",
@@ -46,9 +55,20 @@ def main():
         help="approved client IPv4 CIDR, repeat for each range",
     )
     _hsts_argument(front)
-    front.add_argument("--origin-name", required=True)
-    front.add_argument("--origin-address", required=True)
-    front.add_argument("--origin-port", type=int, required=True)
+    front.add_argument(
+        "--origin-name",
+        required=True,
+        help="name to verify in the origin certificate",
+    )
+    front.add_argument(
+        "--origin-address", required=True, help="address of the origin server"
+    )
+    front.add_argument(
+        "--origin-port",
+        type=int,
+        required=True,
+        help="HTTPS port of the origin server",
+    )
     inventory = commands.add_parser(
         "inventory-front-machine",
         aliases=["inventory-vm"],
@@ -56,10 +76,19 @@ def main():
     )
     inventory.set_defaults(action="inventory-front-machine")
     inventory.add_argument(
-        "--front-machine-dir", "--vm-dir", type=Path, required=True
+        "--front-machine-dir",
+        "--vm-dir",
+        type=Path,
+        required=True,
+        help="folder of certificates and keys on the front machine",
     )
     reverse = commands.add_parser("run-reverse")
-    reverse.add_argument("--settings", type=Path, required=True)
+    reverse.add_argument(
+        "--settings",
+        type=Path,
+        required=True,
+        help="settings file for the reverse SSH tunnel",
+    )
     options = parser.parse_args()
     try:
         if options.action == "inventory-front-machine":

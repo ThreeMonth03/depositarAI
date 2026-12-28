@@ -53,7 +53,11 @@ def main():
     parser = argparse.ArgumentParser()
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("day", nargs="?", type=date.fromisoformat)
-    group.add_argument("--record", metavar="NAMESPACE")
+    group.add_argument(
+        "--record",
+        metavar="NAMESPACE",
+        help="print current visitor data settings for this namespace",
+    )
     args = parser.parse_args()
     if args.record:
         return record(args.record)

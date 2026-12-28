@@ -12,6 +12,7 @@ import os
 import re
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import contextmanager
+from enum import Enum
 from pathlib import Path
 from typing import Any
 
@@ -48,8 +49,23 @@ ERROR_CODES = frozenset(
 )
 
 
+class PathFault(Enum):
+    RELATIVE = "Use an absolute path."
+    INDIRECT = "Use a path without symbolic links or .. components."
+    GIT = "Choose a path without a .git component."
+    REPOSITORY = "Choose a folder outside the Git repository."
+
+
 class ProfileError(ValueError):
     """A profile boundary failed; the message is a fixed diagnostic code."""
+
+    fault: PathFault | None = None
+
+
+def _path_error(fault: PathFault):
+    error = ProfileError("document_state_path_invalid")
+    error.fault = fault
+    return error
 
 
 def digest(value: Any):
@@ -58,13 +74,14 @@ def digest(value: Any):
 
 def _external_root(path: str | Path):
     path = Path(path)
-    if (
-        not path.is_absolute()
-        or path.resolve() != path
-        or ".git" in path.parts
-        or any((parent / ".git").exists() for parent in (path, *path.parents))
-    ):
-        raise ProfileError("document_state_path_invalid")
+    if not path.is_absolute():
+        raise _path_error(PathFault.RELATIVE)
+    if path.resolve() != path:
+        raise _path_error(PathFault.INDIRECT)
+    if ".git" in path.parts:
+        raise _path_error(PathFault.GIT)
+    if any((parent / ".git").exists() for parent in (path, *path.parents)):
+        raise _path_error(PathFault.REPOSITORY)
     return path
 
 

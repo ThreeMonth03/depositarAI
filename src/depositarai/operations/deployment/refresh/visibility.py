@@ -631,10 +631,15 @@ def _arguments():
         action.set_defaults(command=command)
         if command == WITHDRAW:
             dataset = action.add_mutually_exclusive_group(required=True)
-            dataset.add_argument("--dataset-id")
-            dataset.add_argument("--dataset-name")
+            dataset.add_argument("--dataset-id", help="ID of the dataset")
+            dataset.add_argument(
+                "--dataset-name",
+                help="exact name of the dataset in the catalog",
+            )
         elif command == RESTORE:
-            action.add_argument("--dataset-id", required=True)
+            action.add_argument(
+                "--dataset-id", required=True, help="ID of the dataset"
+            )
     return parser.parse_args()
 
 

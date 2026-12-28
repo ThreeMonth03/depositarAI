@@ -42,26 +42,61 @@ def _parser():
     # Prune shared searches at their recorded expiry, normally seven days.
     for name in ("inspect", "export", "delete", "prune", "quality"):
         command = commands.add_parser(name)
-        command.add_argument("--root", type=Path, required=True)
-        command.add_argument("--limits", type=Path)
+        command.add_argument(
+            "--root",
+            type=Path,
+            required=True,
+            help="private folder of shared searches",
+        )
+        command.add_argument(
+            "--limits", type=Path, help="JSON file of storage limits"
+        )
         if name not in {"inspect", "prune"}:
-            command.add_argument(*identifier, required=True)
+            command.add_argument(
+                *identifier, required=True, help="ID of the shared search"
+            )
         elif name == "inspect":
-            command.add_argument(*identifier)
+            command.add_argument(*identifier, help="ID of the shared search")
         if name in {"export", "quality"}:
-            command.add_argument("--output", type=Path, required=True)
+            command.add_argument(
+                "--output",
+                type=Path,
+                required=True,
+                help="new folder for the output",
+            )
         if name == "quality":
-            command.add_argument("--plan", type=Path, required=True)
-            command.add_argument("--case", required=True)
-            command.add_argument("--bundle", type=Path, required=True)
-            command.add_argument("--expected-manifest-sha256")
+            command.add_argument(
+                "--plan",
+                type=Path,
+                required=True,
+                help="JSON file of quality test cases",
+            )
+            command.add_argument(
+                "--case", required=True, help="case ID in the test plan"
+            )
+            command.add_argument(
+                "--bundle",
+                type=Path,
+                required=True,
+                help="catalog bundle for this search",
+            )
+            command.add_argument(
+                "--expected-manifest-sha256",
+                help="SHA-256 of the bundle manifest",
+            )
             command.add_argument("--manifest", help=argparse.SUPPRESS)
     diagnostic = commands.add_parser("replay")
     source = diagnostic.add_mutually_exclusive_group(required=True)
-    source.add_argument("--root", type=Path)
-    source.add_argument("--export", type=Path)
-    diagnostic.add_argument("--limits", type=Path)
-    diagnostic.add_argument(*identifier)
+    source.add_argument(
+        "--root", type=Path, help="private folder of shared searches"
+    )
+    source.add_argument(
+        "--export", type=Path, help="folder of an exported shared search"
+    )
+    diagnostic.add_argument(
+        "--limits", type=Path, help="JSON file of storage limits"
+    )
+    diagnostic.add_argument(*identifier, help="ID of the shared search")
     return parser
 
 

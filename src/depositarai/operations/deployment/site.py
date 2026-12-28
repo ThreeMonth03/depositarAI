@@ -641,9 +641,11 @@ def main(argv: Sequence[str] | None = None):
     parser.add_argument(
         "config", type=Path, nargs="?", help="refresh settings file"
     )
-    parser.add_argument("--namespace")
-    parser.add_argument("--release")
-    parser.add_argument("--json", action="store_true")
+    parser.add_argument("--namespace", help="select a site by namespace")
+    parser.add_argument("--release", help="select a site by Helm release")
+    parser.add_argument(
+        "--json", action="store_true", help="print the report as JSON"
+    )
     args = parser.parse_args(argv)
     try:
         report: dict[str, Any] = _choose(args)

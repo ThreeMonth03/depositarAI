@@ -76,13 +76,23 @@ def _report(
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--input", type=Path)
+    parser.add_argument(
+        "--input", type=Path, help="JSON capture of search replies"
+    )
     parser.add_argument(
         "--compare", type=Path, help="compare this capture with --input"
     )
-    parser.add_argument("--plan", type=Path)
-    parser.add_argument("--bundle", type=Path)
-    parser.add_argument("--expected-manifest-sha256")
+    parser.add_argument(
+        "--plan", type=Path, help="JSON test cases and expected results"
+    )
+    parser.add_argument(
+        "--bundle",
+        type=Path,
+        help="catalog bundle to check against the capture",
+    )
+    parser.add_argument(
+        "--expected-manifest-sha256", help="SHA-256 of the bundle manifest"
+    )
     parser.add_argument("--manifest", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     input_path: Path | None = args.input
