@@ -19,6 +19,7 @@ from depositarai.api.conversation.dates.calendar_masking import (
     with_breaks,
 )
 from depositarai.api.conversation.notices import area_label, period_label
+from depositarai.api.conversation.translation import MAX_TOPIC_CHARS
 from depositarai.api.conversation.wire.types import EVERY_DATASET, SearchState
 from depositarai.api.retrieval.schemas import (
     CatalogCondition,
@@ -63,7 +64,6 @@ from .wording import (
 # other module has to know it.
 REPLACE = "replace"
 _SEARCHES = (*SEARCH_KINDS, REPLACE)
-MAX_TOPIC_CHARS = 256
 MAX_SHOWN_RECORDS = 20
 MAX_TITLE_CHARS = 128
 _WORD = re.compile(r"[a-z0-9]+|[^\W\d_a-z]")
