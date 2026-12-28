@@ -526,6 +526,11 @@ class FileReferenceTests(SealedSearch):
         for topic in (self.filename, self.owners[1]):
             state = SearchState(topic=topic)
             question = TurnRequest(query="How many of these?", state=state)
+            for name in ("lookups", "withdrawals"):
+                with patch.object(catalog_answers, name, side_effect=OSError):
+                    reply = self.runner.run(self.engine.turn(question, "no"))
+                self.assertEqual("unavailable", reply.status)
+                self.assertIsNone(reply.count_selection)
             count = self.runner.run(self.engine.turn(question, "count"))
             selection = count.count_selection
             self.assertTrue(selection.reference)

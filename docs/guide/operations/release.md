@@ -53,9 +53,6 @@ first read [When the image of a model changes](#when-the-image-of-a-model-change
 also restart programs whose image stays the same. If this includes the language models, the release
 takes some minutes longer.
 
-If the report shows `office_origin_template_changed: true`, the listener for the machine in
-front has changed. Its restart can briefly interrupt access.
-
 ### Show the maintenance page
 
 Take the site lease in this shell. It is a lock on a file, and only whoever holds it may change the
@@ -110,6 +107,9 @@ sudo kill -HUP "${other_shell:?}"
 as_refresh systemctl --user disable --now depositarai-k3s-refresh.timer
 make release ARGS="$SITE"
 ```
+
+If its report shows `"office_origin_template_changed": true`, the listener for the machine in front
+restarts too, and the site doesn't answer for a moment.
 
 The command says at its end what happened, in a line that begins with `Result:`.
 

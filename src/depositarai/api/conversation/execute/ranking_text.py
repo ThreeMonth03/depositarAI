@@ -48,8 +48,8 @@ def subject_text(
     if state.unapplied_time:
         # Text search still finds a lunar date that no filter can hold.
         date = state.unapplied_time.text
-        if _has_room(query, date):
-            query = f"{query} {date}"
+        if not query or _has_room(query, date):
+            query = f"{query} {date}".lstrip()
     return RetrievalText(query=query, query_zh=chinese, query_en=list(english))
 
 

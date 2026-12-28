@@ -221,6 +221,8 @@ class AreaPreferenceRankingTests(ConversationHTTPCase):
                 text = subject_text(state, None, [])
                 suffix = " " + date if fits else ""
                 self.assertEqual(state.topic + suffix, text.query)
+        alone = SearchState(unapplied_time={"calendar": "lunar", "text": date})
+        self.assertEqual(date, subject_text(alone, None, []).query)
 
     def test_a_place_gives_way_to_the_end_of_a_long_topic(self):
         for topic, last, name in (

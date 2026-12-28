@@ -655,10 +655,12 @@ class CountCatalog(MessagePiece[PlannerDecision, TurnRequest]):
         reference_ids = await catalog_answers.reference(
             turn.settings, scope.topic
         )
+        if reference_ids is None:
+            raise EligibilityError("the catalog can't be read")
         forms, failed = (
             ((), False) if reference_ids else await _count_forms(turn, count)
         )
-        subject = CountTopic(forms, reference_ids or (), count.quoted)
+        subject = CountTopic(forms, reference_ids, count.quoted)
         within = count.within
         if within and is_area_preference(within.place):
             within = within.with_place(None)

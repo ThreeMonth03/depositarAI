@@ -336,7 +336,7 @@ one.
 | `refresh_index_mismatch` | Nightly refresh | The active index doesn't match the catalog. Check both, and [recover the index](recovery.md#the-index-is-gone-or-damaged) if it is damaged. |
 | `k3s_visibility_blocked` | `depositarai-k3s-visibility.service`, or the command that takes out a dataset | The dataset can still be found. `cause` says what stopped the program, and [this table](withdraw-a-dataset.md#if-it-cant-be-taken-out) says what to do. |
 | `withdrawal_dataset_ambiguous` | The command that takes out a dataset | Several datasets have this name, so [use the ID](withdraw-a-dataset.md#if-it-cant-be-taken-out). |
-| `withdrawal_already_manual` | The command that takes out a dataset | An earlier command has taken the dataset out, and visitors don't find it any more. You have nothing to do. |
+| `withdrawal_already_manual` | The command that takes out a dataset | An earlier command has put the dataset on the list. [Ask the site](#a-dataset-doesnt-appear) for it, to see that visitors don't find it any more. |
 | `datasets_left` | `depositarai-k3s-visibility.service`, or the command `withdrawals … check` | There wasn't enough time to ask the source about all datasets. The next check continues. During a repair, run the command again. |
 | `slot_pending` | The same | The last refresh was cut off. [Finish it](recovery.md#finish-an-interrupted-refresh). |
 | `--allow-client-cidr: expected …` | Command `render-front-machine` | A line in `front_machine_client_cidrs_file` isn't an IPv4 network with its first address. Correct it, for example to `192.0.2.0/24`. [Two lines](open-to-visitors.md#let-everybody-in) let everybody in. |

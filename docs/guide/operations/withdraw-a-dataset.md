@@ -41,7 +41,9 @@ page](release.md#show-the-maintenance-page) until it is repaired.**
 
 | `reason` | What to do |
 | --- | --- |
-| `withdrawal_already_manual` | Nothing. An earlier command has taken the dataset out. |
+| `withdrawal_already_manual` | An earlier command has put the dataset on the list. Go on with step 3 above, and ask the site for it. |
+| `withdrawal_not_listed` | You typed `remove`, and the dataset isn't on the list. Compare the ID with `list`. |
+| `withdrawal_source_unavailable` | You typed `check`, and the source didn't answer. The hourly check asks it again. |
 | `withdrawal_dataset_unknown`, `withdrawal_dataset_invalid` | The catalog has no dataset with this name or ID. Compare it with the address at the source. |
 | `withdrawal_dataset_ambiguous` | Several datasets in the catalog have this name. Write `--dataset-id` and the ID in place of `--dataset-name` and the name. At the source, `/api/3/action/package_show?id=` with the name shows it as `id`. |
 | `withdrawal_list_full` | The list already holds 10,000 datasets. `list` in place of `add` and the name shows them. Look for one that the source shows again, whose old text may be shown and whose `reason` isn't `manual`. Bring it back with `remove`, and run the command again. |

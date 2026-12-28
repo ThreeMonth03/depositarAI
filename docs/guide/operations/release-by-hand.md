@@ -26,13 +26,14 @@ repair](recovery.md#before-you-repair-something), with the lock on the refresh r
 - The node has no room for a second Pod of this part.
 
 Set `INCUMBENT_CHART` to the path of the chart that is installed. This is `deploy/k3s/chart` in a
-checkout of the commit that runs. Set `DEPLOYMENT` to the part, for example `web`. For the listener,
-this is `office-origin`, and the option is `restartNonce.frontMachineListener=$nonce`:
+checkout of the commit that runs. Set `DEPLOYMENT` to the part, for example `web`, and `PART` to the
+same name. Only the listener has two names: `DEPLOYMENT=office-origin` and
+`PART=frontMachineListener`.
 
 ```bash
 nonce=$(date -u +%Y%m%dT%H%M%S%NZ)
 helm upgrade "$HELM_RELEASE" "$INCUMBENT_CHART" --namespace "$SITE_NAMESPACE" \
-  --reuse-values --set-string "restartNonce.$DEPLOYMENT=$nonce" \
+  --reuse-values --set-string "restartNonce.$PART=$nonce" \
   --atomic --wait --timeout 5m --history-max 10 &&
   kubectl --namespace "$SITE_NAMESPACE" rollout status "deployment/$DEPLOYMENT" --timeout=5m
 ```
