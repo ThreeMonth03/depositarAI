@@ -9,7 +9,6 @@ from typing import Any, get_args
 from django.http.response import ResponseHeaders
 from rest_framework.request import Request
 
-from depositarai.api.retrieval.metadata import omit_file_labels
 from depositarai.secrets import read_secret
 from depositarai.website_backend.public_models import (
     PublicAccess,
@@ -149,8 +148,6 @@ def _browser_search(search: dict[str, Any], key_file: Path, current: bool):
             }
             for card in search.get("cards", ())
         ]
-        for card in search["cards"]:
-            omit_file_labels(card)
         search.pop("alternatives", None)
         if not search.get("cards"):
             search.pop("filter_suggestions", None)

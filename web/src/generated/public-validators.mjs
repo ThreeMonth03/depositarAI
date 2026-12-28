@@ -9404,8 +9404,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 					"remarks",
 					"process_step",
 					"resource_description",
-					"archived_extract",
-					"resource_name"
+					"archived_extract"
 				],
 				"title": "Source",
 				"type": "string"
@@ -9450,7 +9449,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 						}];
 						return false;
 					}
-					if (!(data0 === "remarks" || data0 === "process_step" || data0 === "resource_description" || data0 === "archived_extract" || data0 === "resource_name")) {
+					if (!(data0 === "remarks" || data0 === "process_step" || data0 === "resource_description" || data0 === "archived_extract")) {
 						validate202.errors = [{
 							instancePath: instancePath + "/source",
 							schemaPath: "#/properties/source/enum",
@@ -9706,18 +9705,27 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 						var valid0 = _errs2 === errors;
 					} else var valid0 = true;
 					if (valid0) {
-						if (data.filename_years !== void 0) {
-							let data3 = data.filename_years;
+						if (data.file_names !== void 0) {
+							let data3 = data.file_names;
 							const _errs5 = errors;
 							if (errors === _errs5) {
 								if (Array.isArray(data3)) {
-									if (data3.length > 150) {
+									if (data3.length > 2) {
 										validate201.errors = [{
-											instancePath: instancePath + "/filename_years",
-											schemaPath: "#/properties/filename_years/maxItems",
+											instancePath: instancePath + "/file_names",
+											schemaPath: "#/properties/file_names/maxItems",
 											keyword: "maxItems",
-											params: { limit: 150 },
-											message: "must NOT have more than 150 items"
+											params: { limit: 2 },
+											message: "must NOT have more than 2 items"
+										}];
+										return false;
+									} else if (data3.length < 1) {
+										validate201.errors = [{
+											instancePath: instancePath + "/file_names",
+											schemaPath: "#/properties/file_names/minItems",
+											keyword: "minItems",
+											params: { limit: 1 },
+											message: "must NOT have fewer than 1 items"
 										}];
 										return false;
 									} else {
@@ -9725,43 +9733,36 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 										for (let i1 = 0; i1 < len1; i1++) {
 											let data4 = data3[i1];
 											const _errs7 = errors;
-											if (!(typeof data4 == "number" && !(data4 % 1) && !isNaN(data4) && isFinite(data4))) {
-												validate201.errors = [{
-													instancePath: instancePath + "/filename_years/" + i1,
-													schemaPath: "#/properties/filename_years/items/type",
-													keyword: "type",
-													params: { type: "integer" },
-													message: "must be integer"
-												}];
-												return false;
-											}
 											if (errors === _errs7) {
-												if (typeof data4 == "number" && isFinite(data4)) {
-													if (data4 > 2099 || isNaN(data4)) {
+												if (typeof data4 === "string") {
+													if (func1(data4) > 160) {
 														validate201.errors = [{
-															instancePath: instancePath + "/filename_years/" + i1,
-															schemaPath: "#/properties/filename_years/items/maximum",
-															keyword: "maximum",
-															params: {
-																comparison: "<=",
-																limit: 2099
-															},
-															message: "must be <= 2099"
+															instancePath: instancePath + "/file_names/" + i1,
+															schemaPath: "#/properties/file_names/items/maxLength",
+															keyword: "maxLength",
+															params: { limit: 160 },
+															message: "must NOT have more than 160 characters"
 														}];
 														return false;
-													} else if (data4 < 1950 || isNaN(data4)) {
+													} else if (func1(data4) < 1) {
 														validate201.errors = [{
-															instancePath: instancePath + "/filename_years/" + i1,
-															schemaPath: "#/properties/filename_years/items/minimum",
-															keyword: "minimum",
-															params: {
-																comparison: ">=",
-																limit: 1950
-															},
-															message: "must be >= 1950"
+															instancePath: instancePath + "/file_names/" + i1,
+															schemaPath: "#/properties/file_names/items/minLength",
+															keyword: "minLength",
+															params: { limit: 1 },
+															message: "must NOT have fewer than 1 characters"
 														}];
 														return false;
 													}
+												} else {
+													validate201.errors = [{
+														instancePath: instancePath + "/file_names/" + i1,
+														schemaPath: "#/properties/file_names/items/type",
+														keyword: "type",
+														params: { type: "string" },
+														message: "must be string"
+													}];
+													return false;
 												}
 											}
 											if (!(_errs7 === errors)) break;
@@ -9769,8 +9770,8 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 									}
 								} else {
 									validate201.errors = [{
-										instancePath: instancePath + "/filename_years",
-										schemaPath: "#/properties/filename_years/type",
+										instancePath: instancePath + "/file_names",
+										schemaPath: "#/properties/file_names/type",
 										keyword: "type",
 										params: { type: "array" },
 										message: "must be array"
@@ -9781,18 +9782,18 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 							var valid0 = _errs5 === errors;
 						} else var valid0 = true;
 						if (valid0) {
-							if (data.missing_links !== void 0) {
-								let data5 = data.missing_links;
+							if (data.filename_years !== void 0) {
+								let data5 = data.filename_years;
 								const _errs9 = errors;
 								if (errors === _errs9) {
 									if (Array.isArray(data5)) {
-										if (data5.length > 256) {
+										if (data5.length > 150) {
 											validate201.errors = [{
-												instancePath: instancePath + "/missing_links",
-												schemaPath: "#/properties/missing_links/maxItems",
+												instancePath: instancePath + "/filename_years",
+												schemaPath: "#/properties/filename_years/maxItems",
 												keyword: "maxItems",
-												params: { limit: 256 },
-												message: "must NOT have more than 256 items"
+												params: { limit: 150 },
+												message: "must NOT have more than 150 items"
 											}];
 											return false;
 										} else {
@@ -9800,27 +9801,43 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 											for (let i2 = 0; i2 < len2; i2++) {
 												let data6 = data5[i2];
 												const _errs11 = errors;
+												if (!(typeof data6 == "number" && !(data6 % 1) && !isNaN(data6) && isFinite(data6))) {
+													validate201.errors = [{
+														instancePath: instancePath + "/filename_years/" + i2,
+														schemaPath: "#/properties/filename_years/items/type",
+														keyword: "type",
+														params: { type: "integer" },
+														message: "must be integer"
+													}];
+													return false;
+												}
 												if (errors === _errs11) {
-													if (typeof data6 === "string") {
-														if (func1(data6) > 80) {
+													if (typeof data6 == "number" && isFinite(data6)) {
+														if (data6 > 2099 || isNaN(data6)) {
 															validate201.errors = [{
-																instancePath: instancePath + "/missing_links/" + i2,
-																schemaPath: "#/properties/missing_links/items/maxLength",
-																keyword: "maxLength",
-																params: { limit: 80 },
-																message: "must NOT have more than 80 characters"
+																instancePath: instancePath + "/filename_years/" + i2,
+																schemaPath: "#/properties/filename_years/items/maximum",
+																keyword: "maximum",
+																params: {
+																	comparison: "<=",
+																	limit: 2099
+																},
+																message: "must be <= 2099"
+															}];
+															return false;
+														} else if (data6 < 1950 || isNaN(data6)) {
+															validate201.errors = [{
+																instancePath: instancePath + "/filename_years/" + i2,
+																schemaPath: "#/properties/filename_years/items/minimum",
+																keyword: "minimum",
+																params: {
+																	comparison: ">=",
+																	limit: 1950
+																},
+																message: "must be >= 1950"
 															}];
 															return false;
 														}
-													} else {
-														validate201.errors = [{
-															instancePath: instancePath + "/missing_links/" + i2,
-															schemaPath: "#/properties/missing_links/items/type",
-															keyword: "type",
-															params: { type: "string" },
-															message: "must be string"
-														}];
-														return false;
 													}
 												}
 												if (!(_errs11 === errors)) break;
@@ -9828,8 +9845,8 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 										}
 									} else {
 										validate201.errors = [{
-											instancePath: instancePath + "/missing_links",
-											schemaPath: "#/properties/missing_links/type",
+											instancePath: instancePath + "/filename_years",
+											schemaPath: "#/properties/filename_years/type",
 											keyword: "type",
 											params: { type: "array" },
 											message: "must be array"
@@ -9840,28 +9857,58 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 								var valid0 = _errs9 === errors;
 							} else var valid0 = true;
 							if (valid0) {
-								if (data.duplicate_key !== void 0) {
-									let data7 = data.duplicate_key;
+								if (data.missing_links !== void 0) {
+									let data7 = data.missing_links;
 									const _errs13 = errors;
 									if (errors === _errs13) {
-										if (typeof data7 === "string") {
-											if (!pattern3.test(data7)) {
+										if (Array.isArray(data7)) {
+											if (data7.length > 256) {
 												validate201.errors = [{
-													instancePath: instancePath + "/duplicate_key",
-													schemaPath: "#/properties/duplicate_key/pattern",
-													keyword: "pattern",
-													params: { pattern: "^[0-9a-f]{64}$" },
-													message: "must match pattern \"^[0-9a-f]{64}$\""
+													instancePath: instancePath + "/missing_links",
+													schemaPath: "#/properties/missing_links/maxItems",
+													keyword: "maxItems",
+													params: { limit: 256 },
+													message: "must NOT have more than 256 items"
 												}];
 												return false;
+											} else {
+												const len3 = data7.length;
+												for (let i3 = 0; i3 < len3; i3++) {
+													let data8 = data7[i3];
+													const _errs15 = errors;
+													if (errors === _errs15) {
+														if (typeof data8 === "string") {
+															if (func1(data8) > 80) {
+																validate201.errors = [{
+																	instancePath: instancePath + "/missing_links/" + i3,
+																	schemaPath: "#/properties/missing_links/items/maxLength",
+																	keyword: "maxLength",
+																	params: { limit: 80 },
+																	message: "must NOT have more than 80 characters"
+																}];
+																return false;
+															}
+														} else {
+															validate201.errors = [{
+																instancePath: instancePath + "/missing_links/" + i3,
+																schemaPath: "#/properties/missing_links/items/type",
+																keyword: "type",
+																params: { type: "string" },
+																message: "must be string"
+															}];
+															return false;
+														}
+													}
+													if (!(_errs15 === errors)) break;
+												}
 											}
 										} else {
 											validate201.errors = [{
-												instancePath: instancePath + "/duplicate_key",
-												schemaPath: "#/properties/duplicate_key/type",
+												instancePath: instancePath + "/missing_links",
+												schemaPath: "#/properties/missing_links/type",
 												keyword: "type",
-												params: { type: "string" },
-												message: "must be string"
+												params: { type: "array" },
+												message: "must be array"
 											}];
 											return false;
 										}
@@ -9869,34 +9916,25 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 									var valid0 = _errs13 === errors;
 								} else var valid0 = true;
 								if (valid0) {
-									if (data.process_step !== void 0) {
-										let data8 = data.process_step;
-										const _errs15 = errors;
-										if (errors === _errs15) {
-											if (typeof data8 === "string") {
-												if (func1(data8) > 320) {
+									if (data.duplicate_key !== void 0) {
+										let data9 = data.duplicate_key;
+										const _errs17 = errors;
+										if (errors === _errs17) {
+											if (typeof data9 === "string") {
+												if (!pattern3.test(data9)) {
 													validate201.errors = [{
-														instancePath: instancePath + "/process_step",
-														schemaPath: "#/properties/process_step/maxLength",
-														keyword: "maxLength",
-														params: { limit: 320 },
-														message: "must NOT have more than 320 characters"
-													}];
-													return false;
-												} else if (func1(data8) < 1) {
-													validate201.errors = [{
-														instancePath: instancePath + "/process_step",
-														schemaPath: "#/properties/process_step/minLength",
-														keyword: "minLength",
-														params: { limit: 1 },
-														message: "must NOT have fewer than 1 characters"
+														instancePath: instancePath + "/duplicate_key",
+														schemaPath: "#/properties/duplicate_key/pattern",
+														keyword: "pattern",
+														params: { pattern: "^[0-9a-f]{64}$" },
+														message: "must match pattern \"^[0-9a-f]{64}$\""
 													}];
 													return false;
 												}
 											} else {
 												validate201.errors = [{
-													instancePath: instancePath + "/process_step",
-													schemaPath: "#/properties/process_step/type",
+													instancePath: instancePath + "/duplicate_key",
+													schemaPath: "#/properties/duplicate_key/type",
 													keyword: "type",
 													params: { type: "string" },
 													message: "must be string"
@@ -9904,8 +9942,47 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 												return false;
 											}
 										}
-										var valid0 = _errs15 === errors;
+										var valid0 = _errs17 === errors;
 									} else var valid0 = true;
+									if (valid0) {
+										if (data.process_step !== void 0) {
+											let data10 = data.process_step;
+											const _errs19 = errors;
+											if (errors === _errs19) {
+												if (typeof data10 === "string") {
+													if (func1(data10) > 320) {
+														validate201.errors = [{
+															instancePath: instancePath + "/process_step",
+															schemaPath: "#/properties/process_step/maxLength",
+															keyword: "maxLength",
+															params: { limit: 320 },
+															message: "must NOT have more than 320 characters"
+														}];
+														return false;
+													} else if (func1(data10) < 1) {
+														validate201.errors = [{
+															instancePath: instancePath + "/process_step",
+															schemaPath: "#/properties/process_step/minLength",
+															keyword: "minLength",
+															params: { limit: 1 },
+															message: "must NOT have fewer than 1 characters"
+														}];
+														return false;
+													}
+												} else {
+													validate201.errors = [{
+														instancePath: instancePath + "/process_step",
+														schemaPath: "#/properties/process_step/type",
+														keyword: "type",
+														params: { type: "string" },
+														message: "must be string"
+													}];
+													return false;
+												}
+											}
+											var valid0 = _errs19 === errors;
+										} else var valid0 = true;
+									}
 								}
 							}
 						}
@@ -9929,6 +10006,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 		"props": {
 			"summary": true,
 			"file_descriptions": true,
+			"file_names": true,
 			"filename_years": true,
 			"missing_links": true,
 			"duplicate_key": true,

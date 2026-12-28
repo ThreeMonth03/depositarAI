@@ -7,7 +7,6 @@ from collections.abc import Iterable, Mapping, Sequence
 from typing import Any, NamedTuple
 from urllib.parse import unquote, urlsplit
 
-from depositarai.api.shared.catalog import filename
 from depositarai.api.shared.catalog_limits import MAX_CARD_LANGUAGES
 from depositarai.catalog.choices import Text
 from depositarai.catalog.coverage import filename_periods
@@ -69,8 +68,9 @@ SUMMARY_LABELS = {
     "process_step": ("摘自處理步驟", "From processing steps"),
     "resource_description": ("摘自資源說明", "From resource descriptions"),
     "archived_extract": ("摘自檔案內容", "From archived file contents"),
-    "resource_name": ("摘自檔案名稱", "From file names"),
 }
+_EXTENSION = re.compile(r"\.[A-Za-z0-9]{2,5}$")
+_AFTER_TITLE = re.compile(r"[\s_:-]+(?=\S)")
 NO_LICENCE = Text("沒有標示授權", "No licence listed")
 # A title can follow an angle-bracketed address. In a bare address keep
 # balanced parentheses together, and never retry a run of ordinary text.
@@ -264,6 +264,19 @@ def _valid_years(value: object):
     )
 
 
+def _valid_file_names(value: object):
+    return (
+        type(value) is list
+        and 1 <= len(value) <= 2
+        and all(
+            isinstance(name, str)
+            and name.strip()
+            and len(name) <= MAX_RESOURCE_NAME_CHARS
+            for name in value
+        )
+    )
+
+
 def _valid_missing_links(value: object):
     return (
         type(value) is list
@@ -280,6 +293,7 @@ def _valid_duplicate_key(value: object):
 PRESENTATION_FIELDS = {
     "summary": (_valid_summary, dict),
     "file_descriptions": (_valid_file_descriptions, list),
+    "file_names": (_valid_file_names, list),
     "process_step": (_valid_excerpt, str),
     "filename_years": (_valid_years, list),
     "missing_links": (_valid_missing_links, list),
@@ -541,41 +555,28 @@ def _file_descriptions(
     return list(shown.values())
 
 
-def omit_file_labels(card: dict[str, Any]):
-    presentation = card.get("presentation") or {}
-    if presentation.get("summary", {}).get("source") == "resource_name":
-        rest = presentation.copy()
-        del rest["summary"]
-        if rest:
-            card["presentation"] = rest
-        else:
-            del card["presentation"]
-
-
-def _file_labels(title: str, metadata: Mapping[str, Any], topic: str):
+def _file_names(title: str, metadata: Mapping[str, Any], topic: str):
     """Name up to two files that say more than the title."""
     subject = subject_terms(topic)
     known = subject_terms(title)
-    ranked = {}
+    ranked: dict[str, tuple[bool, int]] = {}
     for file in metadata.get("resources", ()):
-        name = _display_text(file["name"], MAX_SUMMARY_CHARS)
-        stem = filename(name).rpartition(".")[0] or name
-        if not catalog_label(stem) or citation_text(name) != name:
+        whole = " ".join(unicodedata.normalize("NFKC", file["name"]).split())
+        name = citation_text(
+            _display_text(file["name"], MAX_RESOURCE_NAME_CHARS)
+        )
+        # A name that lost a link or a contact isn't a whole name.
+        if not name or name != whole or "removed]" in name:
             continue
-        words = subject_terms(stem)
-        added = len(words - known)
-        if added >= 2:
-            # Many files begin with the title, which the card shows above.
-            rest = name.removeprefix(title).lstrip(" -_:：")
-            ranked[rest] = (not subject & words, -added)
-
-    shown: list[str] = []
-    for name in sorted(ranked, key=ranked.__getitem__):
-        if len("、".join([*shown, name])) <= MAX_SUMMARY_CHARS:
-            shown.append(name)
-        if len(shown) == 2:
-            break
-    return "、".join(shown)
+        words = subject_terms(_EXTENSION.sub("", name))
+        if (added := len(words - known)) < 2:
+            continue
+        # Many files begin with the title, which the card shows above.
+        rest = name.removeprefix(title)
+        if rest != name and (gap := _AFTER_TITLE.match(rest)):
+            name = rest[gap.end() :]
+        ranked.setdefault(name, (not subject & words, -added))
+    return sorted(ranked, key=ranked.__getitem__)[:2]
 
 
 def publisher_remarks(
@@ -631,9 +632,6 @@ def fallback(
             document.get("metadata_modified"),
             interval,
         )
-        if not text:
-            source = "resource_name"
-            text = _file_labels(title, metadata, topic)
     if text:
         return {
             "summary": {
@@ -641,7 +639,8 @@ def fallback(
                 "text": _ellipsize(text, MAX_SUMMARY_CHARS),
             }
         }
-    return {}
+    names = _file_names(title, metadata, topic)
+    return {"file_names": names} if names else {}
 
 
 def _basename(url: str, uploads: set[str]):

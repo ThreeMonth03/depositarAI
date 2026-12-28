@@ -40,6 +40,27 @@ test("a summary cites each visible rank once and keeps its language", () => {
     expect(() => read(sources)).toThrow("invalid_overview_response");
 });
 
+test("a break in a file name starts no new line in a copied summary", () => {
+  const cards = sampleCards(1);
+  const file = (resource_id: string, name: string) => ({
+    resource_id,
+    name,
+    format: "CSV" as const,
+    url: "",
+    columns: ["Depth"],
+    excerpt: "" as const,
+  });
+  cards[0].resource_context = [
+    file(first, "A[1]\u2028[2].csv"),
+    file(second, " A[1] [2].csv "),
+  ];
+  const copy = summaryText(
+    [{ text: "Depth.", sources: [1], field: "column", resource_id: first }],
+    cards,
+  );
+  expect(copy.split(/[\n\u2028]/)[1]).toBe("  A[1] [2].csv (1)");
+});
+
 test("copied sentences identify the specific file of the cited card", () => {
   const cards = sampleCards(2);
   const base = getSiteAddress() + "/dataset/water/resource/";

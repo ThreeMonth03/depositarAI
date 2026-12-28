@@ -245,11 +245,7 @@ export type Value4 = string;
 export type Url1 = string;
 export type Notes = PublicCardNote[];
 export type Source1 =
-  | "remarks"
-  | "process_step"
-  | "resource_description"
-  | "archived_extract"
-  | "resource_name";
+  "remarks" | "process_step" | "resource_description" | "archived_extract";
 export type Text10 = string;
 export type Name3 = string;
 export type Text11 = string;
@@ -258,6 +254,11 @@ export type Text11 = string;
  * @maxItems 2
  */
 export type FileDescriptions = PublicFileDescription[];
+/**
+ * @minItems 1
+ * @maxItems 2
+ */
+export type FileNames = string[];
 /**
  * @maxItems 150
  */
@@ -924,6 +925,7 @@ export interface PublicCardNote {
 export interface PublicCardPresentation {
   summary?: PublicCardSummary;
   file_descriptions?: FileDescriptions;
+  file_names?: FileNames;
   filename_years?: FilenameYears;
   missing_links?: MissingLinks;
   duplicate_key?: DuplicateKey;

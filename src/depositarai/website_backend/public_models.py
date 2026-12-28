@@ -215,11 +215,7 @@ class PdfResourceContext(PublicResourceContext):
 
 class PublicCardSummary(PublicModel):
     source: Literal[
-        "remarks",
-        "process_step",
-        "resource_description",
-        "archived_extract",
-        "resource_name",
+        "remarks", "process_step", "resource_description", "archived_extract"
     ]
     text: str = Field(min_length=1, max_length=320)
 
@@ -234,6 +230,14 @@ class PublicCardPresentation(PublicModel):
     file_descriptions: (
         Annotated[
             list[PublicFileDescription], Field(min_length=1, max_length=2)
+        ]
+        | MISSING
+    ) = MISSING
+    # The names of up to two files, if there is no other text.
+    file_names: (
+        Annotated[
+            list[Annotated[str, Field(min_length=1, max_length=160)]],
+            Field(min_length=1, max_length=2),
         ]
         | MISSING
     ) = MISSING

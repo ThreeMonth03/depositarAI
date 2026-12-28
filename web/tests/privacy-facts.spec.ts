@@ -3,7 +3,6 @@ import { expect, test } from "@playwright/test";
 
 import type { TracePolicy } from "../src/api/endpoints";
 import { periodOfDays } from "../src/privacy/facts";
-import { pauseClock } from "./access-fixture";
 import {
   promisedWords,
   wordsOfWork,

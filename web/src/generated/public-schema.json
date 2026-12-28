@@ -1214,6 +1214,17 @@
           "title": "File Descriptions",
           "type": "array"
         },
+        "file_names": {
+          "items": {
+            "maxLength": 160,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 2,
+          "minItems": 1,
+          "title": "File Names",
+          "type": "array"
+        },
         "filename_years": {
           "items": {
             "maximum": 2099,
@@ -1256,8 +1267,7 @@
             "remarks",
             "process_step",
             "resource_description",
-            "archived_extract",
-            "resource_name"
+            "archived_extract"
           ],
           "title": "Source",
           "type": "string"

@@ -699,29 +699,17 @@ def test_town_relation_reaches_only_readers_that_know_it():
     )
 
 
-def test_only_contract_40_receives_the_file_labels():
-    data = full_search_reply().model_dump()
-    summary = {"source": "resource_name", "text": "Daily water levels.csv"}
-    data["search"]["cards"][0]["presentation"] = {
-        "summary": summary,
-        "filename_years": [2020],
-    }
-    reply = TurnResponse.model_validate(data)
+def test_only_contract_40_receives_the_names_of_files():
+    reply = full_search_reply()
     for version in SUPPORTED_CONTRACTS:
         sent = _sent(reply, version)
         _validate(version, "TurnResponse", sent)
-        presentation = sent["search"]["cards"][0]["presentation"]
-        assert presentation.get("summary") == (
-            summary if version == 40 else None
+        card = _page(sent, current=True)["search"]["cards"][0]
+        shown = card["presentation"]
+        assert shown.get("file_names") == (
+            ["water.csv"] if version == 40 else None
         )
-        assert presentation["filename_years"] == [2020]
-    page = _page(sent, current=True)
-    assert page["search"]["cards"][0]["presentation"]["summary"] == summary
-    older = _page(sent)["search"]["cards"][0]["presentation"]
-    assert older == {"filename_years": [2020]}
-    assert sent["search"]["cards"][0]["presentation"]["summary"] == summary
-    reply.search.cards[0].presentation = {"summary": summary}
-    assert "presentation" not in _sent(reply, 39)["search"]["cards"][0]
+        assert shown["filename_years"] == [2020]
 
 
 def test_only_contract_40_and_the_current_page_receive_the_format_match():

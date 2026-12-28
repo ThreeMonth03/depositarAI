@@ -572,8 +572,18 @@ class CatalogPresentationTests(unittest.TestCase):
             [item.get("one_row") for item in contexts],
         )
 
-    def test_labels_rank_by_topic_then_new_words_then_catalog_order(self):
-        self.document["resource_context"] = []
+    def file_names(self, title: str, names: list[str], topic: str = ""):
+        self.document.update(title=title, notes="", resource_context=[])
+        self.metadata["resources"] = [
+            {"name": name, "description": ""} for name in names
+        ]
+        card = card_presentation(
+            self.document, self.metadata, self.coverage, topic=topic
+        )
+        self.assertNotIn("summary", card)
+        return card.get("file_names")
+
+    def test_file_names_rank_by_topic_then_new_words_then_catalog_order(self):
         names = [
             "河口水溫.csv",
             "每日鹽度變化",
@@ -581,67 +591,54 @@ class CatalogPresentationTests(unittest.TestCase):
             "河口潮汐.csv",
             "河口風速.csv",
         ]
-        self.metadata["resources"] = [
-            {"name": name, "description": ""} for name in names
-        ]
-        card = card_presentation(
-            self.document, self.metadata, self.coverage, topic="潮汐"
-        )
         self.assertEqual(
-            {"source": "resource_name", "text": "河口潮汐.csv、每日鹽度變化"},
-            card["summary"],
+            ["河口潮汐.csv", "每日鹽度變化"],
+            self.file_names("河口資料", names, "潮汐"),
         )
 
-    def test_only_whole_unmasked_labels_with_two_new_words_count(self):
-        self.document.update(
-            title="River levels", notes="", resource_context=[]
-        )
+    def test_only_whole_file_names_with_two_new_words_count(self):
         names = [
             "River levels",
             "River levels.csv",
             ".pdf",
             "River levels daily.csv",
-            "daily [email removed] levels",
+            "daily [email removed] rainfall",
+            "daily rainfall [e-mail removed]",
+            "daily rainfall [phone number removed]",
+            "daily rainfall https://example.test",
             "weekly rainfall ...[truncated]",
-            "weekly rainfall " + "x" * 320,
-            "daily salinity.csv",
+            "weekly rainfall " + "x" * 160,
         ]
-        self.metadata["resources"] = [
-            {"name": name, "description": ""} for name in names
-        ]
+        self.assertIsNone(self.file_names("River levels", names))
         self.assertEqual(
-            {"source": "resource_name", "text": names[-1]},
-            self.presentation()["summary"],
-        )
-        self.metadata["resources"].pop()
-        self.assertNotIn("summary", self.presentation())
-
-    def test_a_label_leaves_out_the_title_that_it_begins_with(self):
-        self.document.update(
-            title="River levels", notes="", resource_context=[]
-        )
-        self.metadata["resources"] = [
-            {"name": "River levels - planning form.pdf", "description": ""},
-            {"name": "River levels", "description": ""},
-        ]
-        self.assertEqual(
-            "planning form.pdf", self.presentation()["summary"]["text"]
+            ["daily salinity.csv"],
+            self.file_names(
+                "River levels", [*names, *["daily salinity.csv"] * 2]
+            ),
         )
 
-    def test_a_second_label_must_fit_whole_and_be_distinct(self):
-        self.document["resource_context"] = []
-        first = "daily salinity " + "x" * 290
-        names = [first, first, "monthly water depth", "rain gauge"]
-        self.metadata["resources"] = [
-            {"name": name, "description": ""} for name in names
-        ]
-        self.assertEqual(
-            first + "、rain gauge", self.presentation()["summary"]["text"]
-        )
+    def test_a_file_name_leaves_out_the_title_that_it_begins_with(self):
+        for title, name, shown in (
+            (
+                "River levels",
+                "River levels - planning form.pdf",
+                "planning form.pdf",
+            ),
+            ("河堤工程", "河堤工程-02.規劃階段表單", "02.規劃階段表單"),
+            (
+                "River",
+                "Rivers daily rainfall.csv",
+                "Rivers daily rainfall.csv",
+            ),
+            ("海", "海水溫度.csv", "海水溫度.csv"),
+            ("河堤工程", "河堤工程(規劃附件).pdf", "河堤工程(規劃附件).pdf"),
+        ):
+            with self.subTest(name=name):
+                self.assertEqual([shown], self.file_names(title, [name]))
 
     def test_fallback_order_and_original_description(self):
         resource = {
-            "name": "測站水位",
+            "name": "測站",
             "description": "水庫集水區與河口監測的長期資料收錄與統整",
         }
         self.metadata["resources"].append(resource)
@@ -679,11 +676,6 @@ class CatalogPresentationTests(unittest.TestCase):
         summary = self.presentation()["summary"]["text"]
         self.assertLessEqual(len(summary), 320)
         self.assertNotIn("https", summary)
-        self.document["resource_context"][0]["excerpt"] = ""
-        self.assertEqual(
-            {"source": "resource_name", "text": resource["name"]},
-            self.presentation()["summary"],
-        )
         self.assertEqual(" 河口資料。 ", self.document["notes"])
         self.document["notes"] = "發布者描述的測站資料"
         self.assertNotIn("summary", self.presentation())

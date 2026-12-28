@@ -901,16 +901,20 @@ test("a long matched heading and its position fit a phone", async ({
 });
 
 for (const language of ["zh-TW", "en"] as const)
-  test(`file labels use the fallback line in ${language}`, async ({ page }) => {
-    const text = "Daily water levels.csv、Monthly salinity.csv";
+  test(`a card without other text names its files in ${language}`, async ({
+    page,
+  }) => {
+    const names = ["Daily water levels.csv", "Monthly salinity.csv"];
     await show(page, language, [
-      { presentation: { summary: { source: "resource_name", text } } },
+      { presentation: { file_names: names } },
       { presentation: undefined },
     ]);
-    const line = page.locator(".excerpt").filter({ hasText: text });
-    const label = language === "en" ? "From file names:" : "摘自檔案名稱：";
-    await expect(line.locator(".summary-source")).toHaveText(label);
-    await expect(line.locator("span")).toHaveText(text);
+    const line = page.locator(".excerpt").filter({ hasText: names[0] });
+    await expect(line).toHaveText(
+      language === "en"
+        ? "Files: Daily water levels.csv, Monthly salinity.csv"
+        : "檔案： Daily water levels.csv、Monthly salinity.csv",
+    );
   });
 
 for (const language of ["zh-TW", "en"] as const)

@@ -53,6 +53,7 @@ def full_search_reply():
                 {"name": "water.csv", "text": "Water levels"},
                 {"name": "depth.csv", "text": "Depth readings"},
             ],
+            "file_names": ["water.csv"],
             "filename_years": [2020],
             "missing_links": ["missing.csv"],
             "duplicate_key": "a" * 64,

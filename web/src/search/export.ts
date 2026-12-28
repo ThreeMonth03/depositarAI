@@ -27,12 +27,15 @@ function citedFile(sentence: OverviewSentence, cards: Card[]) {
   const files = cards[sources[0] - 1].resource_context;
   const index = files.findIndex((file) => file.resource_id === resource_id);
   if (index < 0) return "";
-  const file = files[index];
-  const url = safeDatasetUrl(file.url);
-  const name = fileTitle(file.name, url, getMessages());
-  const number = files.some(
-    (other) => other !== file && other.name === file.name,
-  )
+  const url = safeDatasetUrl(files[index].url);
+  // A break inside a name must not start a line that looks like a source.
+  const names = files.map((file) =>
+    fileTitle(file.name, safeDatasetUrl(file.url), getMessages())
+      .replace(/\s+/gu, " ")
+      .trim(),
+  );
+  const name = names[index];
+  const number = names.some((other, at) => at !== index && other === name)
     ? ` (${String(index + 1)})`
     : "";
   return `\n  ${name}${number}` + (url ? `\n  ${url}` : "");

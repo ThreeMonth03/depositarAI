@@ -92,7 +92,7 @@ CHANGES = (
     "A time edit can keep the months and days of its bounds. "
     "The website can ask at /v1/dataset how complete a description is.",
     "A card can explain the first file matching a requested format. "
-    "The summary of a card can name files.",
+    "A card without any other text can name two files.",
 )
 CONVERSATION_CONTRACT_VERSION = 4 + len(CHANGES)
 # Remove after 2027-03-31: a site can go back to these versions, or update
