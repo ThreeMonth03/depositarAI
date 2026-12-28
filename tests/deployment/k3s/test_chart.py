@@ -879,12 +879,16 @@ class HelmTests(unittest.TestCase):
                 self.assertEqual(self.objects, objects)
 
     def test_restart_nonce_rejects_non_deployments(self):
-        for name in ("opensearch-search", "missing-deployment"):
+        for name in (
+            "opensearch-search",
+            "missing-deployment",
+            "frontMachineListener",  # Without a listener, there is none.
+        ):
             with self.subTest(name=name):
                 result = helm("--set-string", f"restartNonce.{name}=fixture")
                 self.assertNotEqual(0, result.returncode)
                 self.assertIn(
-                    "The listener is called office-origin here.",
+                    "The listener is called frontMachineListener here.",
                     result.stderr,
                 )
 

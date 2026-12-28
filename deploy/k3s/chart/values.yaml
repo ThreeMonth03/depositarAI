@@ -329,8 +329,8 @@ aiConcurrency:
   answer_ollama_parallel: 1  # Up to two at once in the local answer Ollama.
 
 # To restart a running Deployment, give its name a new string, for
-# example {web: restart-1}. Use office-origin for the listener here.
-# Leave empty for no restart.
+# example {web: restart-1}. Use frontMachineListener for the listener,
+# as in images. Leave empty for no restart.
 restartNonce: {}
 
 # What the commands fill in

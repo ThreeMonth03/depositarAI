@@ -26,7 +26,8 @@ repair](recovery.md#before-you-repair-something), with the lock on the refresh r
 - The node has no room for a second Pod of this part.
 
 Set `INCUMBENT_CHART` to the path of the chart that is installed. This is `deploy/k3s/chart` in a
-checkout of the commit that runs. Set `DEPLOYMENT` to the part, for example `web`:
+checkout of the commit that runs. Set `DEPLOYMENT` to the part, for example `web`. For the listener,
+this is `office-origin`, and the option is `restartNonce.frontMachineListener=$nonce`:
 
 ```bash
 nonce=$(date -u +%Y%m%dT%H%M%S%NZ)

@@ -62,10 +62,11 @@
 {{- end }}
 {{- end }}
 {{- range $target, $_ := .Values.restartNonce }}
-{{- if or (not (hasKey $groups $target)) (hasKey $storage $target) }}
+{{- $group := ternary "office-origin" $target (eq $target "frontMachineListener") }}
+{{- if or (eq $target "office-origin") (not (hasKey $groups $group)) (hasKey $storage $group) }}
 {{- $_ := set $faults (cat
     "restartNonce target must be a rendered Deployment. Check its name."
-    "The listener is called office-origin here.") true }}
+    "The listener is called frontMachineListener here.") true }}
 {{- end }}
 {{- end }}
 {{- if .Values.onlyIndex }}
@@ -130,7 +131,7 @@ spec:
       {{- end }}
   template:
     metadata:
-      {{- $nonce := get $.Values.restartNonce $group }}
+      {{- $nonce := get $.Values.restartNonce (ternary "frontMachineListener" $group (eq $group "office-origin")) }}
       {{- if or $nonce $checksum }}
       annotations:
         {{- if $checksum }}

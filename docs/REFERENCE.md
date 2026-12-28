@@ -37,7 +37,7 @@ uses a model service, keeps the site private and turns on the nightly refresh.
 | `sharedSearches` | To [let visitors share searches](guide/operations/visitor-data.md#let-visitors-share-a-search), prepare the folder and check the hourly deletion timer first. |
 | `requests`, `limits` | The CPU and memory that Kubernetes reserves for each part and the most a model may use. The example fits a machine with 16 GB and no cards. |
 | `aiConcurrency` | How many searches and model calls can run at once. Each limit starts at one. |
-| `restartNonce` | To [restart a program by hand](guide/operations/release-by-hand.md), give its Deployment name a new string. |
+| `restartNonce` | To [restart a program by hand](guide/operations/release-by-hand.md), give the name of its Deployment a new string. The listener is called `frontMachineListener` here, as in `images`. |
 
 `install` calls the namespace and the Helm release `depositarai`. For other names, set the variables
 `SITE_NAMESPACE` and `HELM_RELEASE` before you start it, and never change them later. Any namespace

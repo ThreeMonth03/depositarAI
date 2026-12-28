@@ -71,10 +71,12 @@ def test_each_old_name_moves_its_value_and_names_a_conflict(old, new, value):
 def test_listener_keeps_the_pin_and_the_address_of_the_machine_in_front():
     old = {
         "images": {"office-origin": "pin"},
+        "restartNonce": {"office-origin": "1"},
         "entry": {"proxy": {"vmCIDR": "192.0.2.7/32"}},
     }
     assert migrate(old) == {
         "images": {"frontMachineListener": "pin"},
+        "restartNonce": {"frontMachineListener": "1"},
         "entry": {"proxy": {"frontMachineCIDR": "192.0.2.7/32"}},
     }
 

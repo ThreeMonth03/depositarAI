@@ -39,6 +39,7 @@ RENAMES = {
     "images.office-origin": "images.frontMachineListener",
     "limits.office-origin": "limits.frontMachineListener",
     "requests.office-origin": "requests.frontMachineListener",
+    "restartNonce.office-origin": "restartNonce.frontMachineListener",
     "cutover.office.clientFingerprints": "entry.proxy.clientFingerprints",
     "cutover.office.settings": "entry.proxy.settings",
     "cutover.office.tls": "entry.proxy.tls",
