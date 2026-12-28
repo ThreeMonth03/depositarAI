@@ -76,6 +76,7 @@ class Score:
     missed: int
     doubt: bool
     unfinished: int = 0
+    places_reread: bool = False
 
 
 def score(row: dict[str, Any], expected: Expected):
@@ -111,6 +112,7 @@ def score(row: dict[str, Any], expected: Expected):
         and checks["action"]
         and checks["notices"],
         sum(call["status"] == "incomplete" for call in calls),
+        places_reread=row.get("places_reread", False),
     )
 
 

@@ -1,8 +1,8 @@
 """Replay recorded turns through the numbered-mention planner path.
 
-Each input line is a JSON object with a query and optional id, state, context
-and shown records. For publisher phrases, catalog.publisher lists the exact
-labels for this turn. Other keys, such as expected results, are not read.
+Record supports_place, empty_choices and publisher_names from the facets.
+Without supports_place the replay assumes areas work and marks places_reread.
+For examples catalog.publisher gives one publisher per title.
 
 Compare two versions by the number of right states. The output has the changes
 that the page shows, so only an error outside them goes unnoticed.
@@ -27,7 +27,11 @@ from depositarai.api.conversation.changes import condition_changes
 from depositarai.api.conversation.commit import PlannedSearch
 from depositarai.api.conversation.context import TurnContext
 from depositarai.api.conversation.conversation_backend import plan_reply
-from depositarai.api.conversation.message import Judged, MessageReading
+from depositarai.api.conversation.message import (
+    Judged,
+    MessageReading,
+    ReadMessage,
+)
 from depositarai.api.conversation.planning import (
     NoPlan,
     PlannerDecision,
@@ -36,6 +40,7 @@ from depositarai.api.conversation.planning import (
     catalog_kinds,
     count_scope,
 )
+from depositarai.api.conversation.turn import roles
 from depositarai.api.conversation.turn.apply import apply_roles
 from depositarai.api.conversation.turn.ask import (
     Order,
@@ -47,13 +52,8 @@ from depositarai.api.conversation.turn.ask import (
     planner_request,
     read_reply,
 )
-from depositarai.api.conversation.turn.mentions import (
-    committed_year,
-    only_conditions,
-    read_mentions,
-)
-from depositarai.api.conversation.turn.roles import COUNT_KINDS
 from depositarai.api.conversation.wire.types import (
+    MapArea,
     SearchState,
     ShownRecord,
     TurnRequest,
@@ -69,9 +69,9 @@ from depositarai.api.shared.config import Settings
 from depositarai.api.shared.model_slots import ModelSlots, current_model_slots
 from depositarai.api.shared.model_transport import ModelTransport
 from depositarai.api.shared.schemas import StrictModel
+from depositarai.catalog.publishers import names_from_labels
 from depositarai.catalog.query import MAX_QUERY_CHARS
 from depositarai.ollama import AnswerModelClient
-from depositarai.query_text import checked_message
 from depositarai.serialization import strict_json
 
 
@@ -87,6 +87,14 @@ class RecordedTurn(StrictModel):
     context: QueryContext | None = None
     shown: list[ShownRecord] = Field(default_factory=list, max_length=20)
     catalog: dict[str, list[str]] | None = None
+    supports_place: bool | None = None
+    empty_choices: list[str] = Field(default_factory=list)
+    publisher_names: dict[str, list[str]] | None = None
+    map_area: MapArea | None = None
+    record_question: str | None = None
+    previous_dataset_ids: list[str] = Field(default_factory=list)
+    overruled: bool = False
+    reference_ids: list[str] = Field(default_factory=list)
 
 
 def rotated(places: int, values: Values) -> Values:
@@ -209,10 +217,9 @@ class _Replay:
             current_model_slots.reset(token)
             call.setdefault("model_ms", (time.monotonic() - start) * 1000)
 
-    async def decide(self, turn: RecordedTurn):
-        request = TurnRequest(
-            query=turn.query, state=turn.state, context=turn.context
-        )
+    async def decide(
+        self, turn: RecordedTurn, request: TurnRequest, judged: Judged
+    ):
         now = time.monotonic()
         # The decision and application steps need only the fixed records and
         # the planner. No catalog, retrieval, scope or answer calls run here.
@@ -226,11 +233,11 @@ class _Replay:
             arrived=now,
             started=now,
         )
-        judged = Judged(self.read, catalog_kinds(turn.state, turn.shown))
         _, decision = await PlanSearch().decide(context, judged, turn.shown)
         row = {
             "id": turn.id,
-            "query": turn.query,
+            "query": request.query,
+            "places_reread": turn.supports_place is None,
             "calls": self.calls,
             "state": turn.state.model_dump(),
             "notices": [],
@@ -243,7 +250,7 @@ class _Replay:
             return {**row, "kind": "unavailable"}
         if not isinstance(decision, PlannerDecision):
             return {**row, "kind": "unsafe"}
-        if decision.plan.kind in COUNT_KINDS:
+        if decision.plan.kind in roles.COUNT_KINDS:
             scope = count_scope(request, self.read, decision.plan)
             return {
                 **row,
@@ -274,42 +281,63 @@ def replay(
     think: str = "low",
 ) -> dict[str, Any]:
     """Replay the first answer or the decision with retries and overrides."""
-    query = checked_message(turn.query)
-    context = turn.context.model_dump() if turn.context else None
-    year = committed_year(turn.state.time)
-    mentions = read_mentions(
-        query,
-        context,
-        year,
-        publisher_labels=(turn.catalog or {}).get("publisher", ()),
+    request = TurnRequest(
+        query=turn.query,
+        state=turn.state,
+        context=turn.context,
+        map_area=turn.map_area,
+        record_question=turn.record_question,
+        previous_dataset_ids=turn.previous_dataset_ids
+        or [record.dataset_id for record in turn.shown],
+    )
+    names = (
+        {key: tuple(values) for key, values in turn.publisher_names.items()}
+        if turn.publisher_names is not None
+        else names_from_labels((turn.catalog or {}).get("publisher", ()))
+    )
+    read = ReadMessage.read_conditions(
+        request,
+        supports_place=turn.supports_place is not False,
+        empty_choices=turn.empty_choices,
+        publisher_names=names,
+        reference_ids=tuple(turn.reference_ids),
+    )
+    allowed = (
+        roles.OVERRULED_KINDS
+        if turn.overruled
+        else catalog_kinds(read.state, request.previous_dataset_ids)
     )
     if production:
-        read = MessageReading(
-            turn.state, mentions, only_conditions(query, mentions)
-        )
-        return asyncio.run(_Replay(planner, read, hints, think).decide(turn))
+        runner = _Replay(planner, read, hints, think)
+        return asyncio.run(runner.decide(turn, request, Judged(read, allowed)))
+    query, state, mentions = request.query, read.state, read.condition_mentions
     shown = {record.rank: record.title for record in turn.shown}
-    allowed = catalog_kinds(turn.state, turn.shown)
-    request = planner_request(
-        query, turn.state, mentions, shown, order, allowed=allowed
+    question = planner_request(
+        query,
+        state,
+        mentions,
+        shown,
+        order,
+        open_question=request.record_question if shown else None,
+        allowed=allowed,
     )
-    result = generate(planner, request, think=think)
+    result = generate(planner, question, think=think)
     raw = result["visible_output"]
-    error, reply = plan_reply(request, result).get("error"), Reply()
+    error, reply = plan_reply(question, result).get("error"), Reply()
     if not error:
         try:
-            reply = read_reply(
-                raw, query, turn.state, mentions, shown, Reading(allowed)
-            )
+            reading = Reading(allowed, open_question=question.open_question)
+            reply = read_reply(raw, query, state, mentions, shown, reading)
         except ValueError:
             error = "planner_invalid_output"
     applied = apply_roles(
-        turn.state, mentions, reply.roles, reply.topic, reply.kind
+        state, mentions, reply.roles, reply.topic, reply.kind
     )
     changes = condition_changes(turn.state, applied.state)
     return {
         "id": turn.id,
         "query": query,
+        "places_reread": turn.supports_place is None,
         "error": error,
         **asdict(reply),
         "mentions": {
@@ -322,7 +350,7 @@ def replay(
         "changes": changes.model_dump() if changes else None,
         "notices": [str(notice) for notice in applied.notices],
         "raw": raw,
-        **(reply_order(raw, request.reply_schema) if not error else {}),
+        **(reply_order(raw, question.reply_schema) if not error else {}),
         "model_ms": result["model_http_ms"],
     }
 

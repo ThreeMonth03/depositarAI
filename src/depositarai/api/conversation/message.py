@@ -2,7 +2,7 @@
 
 import asyncio
 import logging
-from collections.abc import Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import replace
 from typing import ClassVar, NamedTuple
 
@@ -77,33 +77,41 @@ class ReadMessage(MessagePiece[TurnRequest, TurnRequest]):
 
     async def run(self, turn: TurnContext[TurnRequest], value: TurnRequest):
         turn.use_message(value)
-        state = value.state
-        if value.map_area:
-            state = state.with_place(value.map_area, source="map")
         with observe_stage("Read"):
-            if ids := await catalog_answers.reference(
-                turn.settings, value.query
-            ):
-                record_planning("Read", ["text"])
-                return "read", MessageReading(state, (), False, ids)
-            mentions = self._read(turn, value, state)
-        return "read", MessageReading(
-            state, mentions, only_conditions(value.query, mentions)
-        )
+            ids = await catalog_answers.reference(turn.settings, value.query)
+            facets = turn.retrieval.facets
+            bundle = facets.bundle
+            return "read", self.read_conditions(
+                value,
+                supports_place=facets.supports_place,
+                empty_choices=facets.empty_choices,
+                publisher_names=bundle.publishers.by_name if bundle else None,
+                reference_ids=ids,
+            )
 
-    def _read(
-        self,
-        turn: TurnContext[TurnRequest],
+    @staticmethod
+    def read_conditions(
         request: TurnRequest,
-        state: SearchState,
-    ):
+        *,
+        supports_place: bool,
+        empty_choices: Collection[str],
+        publisher_names: Mapping[str, tuple[str, ...]] | None,
+        reference_ids: tuple[str, ...] = (),
+    ) -> MessageReading:
+        """Read the conditions with the choices available on this turn."""
+        state = request.state
+        if request.map_area:
+            state = state.with_place(request.map_area, source="map")
+        if reference_ids:
+            record_planning("Read", ["text"])
+            return MessageReading(state, (), False, reference_ids)
+
         clock = request.context.model_dump() if request.context else None
-        bundle = turn.retrieval.facets.bundle
         mentions = read_mentions(
             request.query,
             clock,
             committed_year(state.time),
-            publisher_names=bundle.publishers.by_name if bundle else None,
+            publisher_names=publisher_names,
         )
         found = [
             name
@@ -116,21 +124,27 @@ class ReadMessage(MessagePiece[TurnRequest, TurnRequest]):
             if present
         ]
         record_planning("Read", found)
-        return tuple(self._applicable(turn, m) for m in mentions)
+        applicable = tuple(
+            ReadMessage._applicable(m, supports_place, empty_choices)
+            for m in mentions
+        )
+        return MessageReading(
+            state, applicable, only_conditions(request.query, applicable)
+        )
 
-    def _applicable(self, turn: TurnContext, mention: Mention):
+    @staticmethod
+    def _applicable(
+        mention: Mention, supports_place: bool, empty_choices: Collection[str]
+    ):
         """Keep only the words if the catalog has no data for the condition."""
         if mention.cue in {"any", "keep"}:
             return mention
-        if (
-            mention.field == "place"
-            and not turn.retrieval.facets.supports_place
-        ):
+        if mention.field == "place" and not supports_place:
             # A missing facet label cannot rule out an explicit restriction.
             if mention.cue == "only" and mention.values:
                 return mention
             return _without_area(mention)
-        if mention.field in turn.retrieval.facets.empty_choices:
+        if mention.field in empty_choices:
             return replace(mention, field="other", values=())
         return mention
 
