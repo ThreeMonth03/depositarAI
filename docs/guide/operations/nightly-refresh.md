@@ -241,6 +241,24 @@ wrong addresses.
 reading off. Then stop it yourself with
 `kubectl --namespace "$SITE_NAMESPACE" scale deployment resource-extractor --replicas=0`.
 
+### See how complete the descriptions are
+
+This command counts what the publishers filled in, for the ten entries that visitors see under
+**Description check**. [The rules](../using-search.md#see-how-complete-a-description-is) are the
+same. It reads the saved catalog, and asks neither the source nor a model. It leaves out the
+[withdrawn datasets](withdraw-a-dataset.md), so it needs the running site for their list:
+
+```sh
+as_refresh python3 -I -B scripts/depositarai.py catalog-report "$REFRESH_CONFIG"
+```
+
+With `--dataset` and an ID, you see one dataset, with the same words and points as its page at
+`/dataset/` and the ID. With `--csv`, a spreadsheet can read the counts. **From the publisher** gives
+a point and **Found by the site** half a point. **Unreadable** gives none, because the publisher
+wrote something that isn't a date or a shape, for example. You can tell the publisher about it.
+[A link from your CKAN site](another-ckan-site.md#a-link-from-your-ckan-site) shows the publishers
+the way to the page.
+
 ### How much a night may read
 
 These limits are `refresh.files` in the settings file of `install`. You need to write only what you

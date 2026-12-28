@@ -8,11 +8,13 @@ import re
 import sys
 from collections import defaultdict
 from collections.abc import Callable, Mapping
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 from urllib.parse import unquote
 
 from depositarai import private_io
+from depositarai.catalog.errors import CatalogError
 from depositarai.operations import refresh_policy
 from depositarai.serialization import strict_json
 
@@ -126,7 +128,7 @@ def _problems(package: dict[str, Any], tried: Mapping[str, Any]):
             yield cause, publisher, row
 
 
-def _settings(path: Path):
+def settings(path: Path):
     path = path.absolute()
     with private_io.opened_directory(path.parent) as fd:
         return strict_json(
@@ -136,10 +138,9 @@ def _settings(path: Path):
         )
 
 
-def _snapshot(config: Mapping[str, Any]):
-    from depositarai.catalog.layout import SOURCE_NAME
-    from depositarai.operations.documents import enrichment, pending_extraction
-
+@contextmanager
+def active_catalog(config: Mapping[str, Any]):
+    """Hold the refresh lock while a report reads the saved catalog."""
     root = Path(config["root"])
     if not root.is_absolute():
         raise ValueError
@@ -153,6 +154,14 @@ def _snapshot(config: Mapping[str, Any]):
             record.require_clear_journal(journal)
             active = journal["active"]
             source = record.STATE
+        yield fd, active, source
+
+
+def _snapshot(config: Mapping[str, Any]):
+    from depositarai.catalog.layout import SOURCE_NAME
+    from depositarai.operations.documents import enrichment, pending_extraction
+
+    with active_catalog(config) as (fd, active, source):
         has_attempts = True
         try:
             tried = pending_extraction.read_memory(fd)["tried"]
@@ -227,6 +236,34 @@ def _print(report: Mapping[str, Any]):
             _print_file(row)
 
 
+READ_ERRORS = (
+    CatalogError,
+    OSError,
+    ValueError,
+    TypeError,
+    LookupError,
+    AttributeError,
+    RecursionError,
+    OverflowError,
+)
+
+
+def failed(error: BaseException, advice: str):
+    """Tell the operator what to do when a report can't read the catalog."""
+    if isinstance(error, record.SlotPendingError):
+        code = {"error_code": str(error)}
+        advice = refresh_policy.next_step(code)["next_step"]
+    elif isinstance(error, BlockingIOError):
+        advice = "Refresh busy. Try again later."
+    elif isinstance(error, FileNotFoundError):
+        advice = (
+            "A file is missing. Check the path of refresh-settings.json, "
+            "and the refresh root and catalog folder that it names."
+        )
+    print(advice, file=sys.stderr)
+    return 1
+
+
 def main(set_site: Callable[[object], None]):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("config", type=Path, help="refresh-settings.json")
@@ -236,38 +273,15 @@ def main(set_site: Callable[[object], None]):
     parser.add_argument("--json", action="store_true", help="print JSON")
     args = parser.parse_args()
     try:
-        config = _settings(args.config)
+        config = settings(args.config)
         if "environment" in config:
             set_site(config["environment"])
         report = _report(config, args.cause)
-    except record.SlotPendingError as error:
-        advice = refresh_policy.next_step({"error_code": str(error)})
-        print(advice["next_step"], file=sys.stderr)
-        return 1
-    except BlockingIOError:
-        print("Refresh busy. Try again later.", file=sys.stderr)
-        return 1
-    except FileNotFoundError:
-        print(
-            "A file is missing. Check the path of refresh-settings.json, "
-            "and the refresh root and catalog folder that it names.",
-            file=sys.stderr,
-        )
-        return 1
-    except (
-        OSError,
-        ValueError,
-        TypeError,
-        LookupError,
-        AttributeError,
-        RecursionError,
-        OverflowError,
-    ):
-        print(
+    except READ_ERRORS as error:
+        return failed(
+            error,
             "Check access to the refresh settings, files.json and catalog.",
-            file=sys.stderr,
         )
-        return 1
     if args.json:
         print(json.dumps(report, ensure_ascii=False))
     else:
