@@ -312,6 +312,37 @@ back](../guide/operations/release.md#go-back), because a result changed or was i
 means that the recordings can't be compared. Fix the inputs and record again before continuing.
 Keep the files private.
 
+## Compare two embedding models
+
+A language model can answer the same request in another way each time. So the second run gets the
+replies that the first one got, and only the embedding differs. Keep the commit, the catalog, the
+settings and the order of the questions the same. Use invented questions, because the files hold
+them.
+
+1. Make a folder that only you can open (mode 0700). For the answer model, the model of the subject
+   check and the reranker, start one recorder each, with a port and a new file of its own. It needs
+   Python 3.13, but no packages:
+
+   ```sh
+   PYTHONPATH=src python3 -m depositarai.operations.evaluation.model_replay \
+     record "$file" "$model" --port "$port"
+   ```
+
+2. Run the search API on the same machine with the first embedding model and its vectors. Give it
+   the recorders as the addresses of the other models, for example
+   `SEARCH_API_ANSWER_ADDRESS=http://127.0.0.1:$port`. Ask the questions. If one ran out of time,
+   ask it again, because by then the reply is there.
+3. Press Ctrl+C in each recorder. It writes its file and prints its counts.
+4. Start the programs again with `replay` instead of `record`, and the API with the second
+   embedding model and its vectors. Ask the same questions.
+
+In the counts of the second run, `replayed` requests got a recorded reply. `new` ones went to the
+model, because the first run didn't make them, and `new_by_kind` names them by the beginning of
+their instructions. That is right for the reranker, the summary and a follow-up question, which
+read the datasets that were found. If the subject check has a new request, something else differs
+too, so look for that first. To prove that nothing is new, leave `"$model"` out. Then a new request
+gets the status 409. The program ends with 1 if a request failed.
+
 ## Keep a copy of the subject check
 
 We haven't published [our model for the subject
