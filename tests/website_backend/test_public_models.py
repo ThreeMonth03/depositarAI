@@ -14,6 +14,7 @@ from pydantic import ValidationError
 from depositarai.api.conversation.wire.condition_edits import (
     ConditionEditRequest,
 )
+from depositarai.api.conversation.wire.public_replies import OverviewResponse
 from depositarai.api.conversation.wire.turn_plan import CatalogTurnPlan
 from depositarai.api.conversation.wire.turn_replies import TurnResponse
 from depositarai.api.conversation.wire.types import (
@@ -23,6 +24,15 @@ from depositarai.api.conversation.wire.types import (
     TurnRequest,
 )
 from depositarai.api.retrieval.schemas import RetrievalText
+from depositarai.api.shared.admission import (
+    CLIENT_HEADER,
+    NETWORK_HEADER,
+    SESSION_EXPIRY_HEADER,
+    SESSION_HEADER,
+    ScoreCacheSessionKey,
+)
+from depositarai.api.shared.stages import StageTrace
+from depositarai.http_server.app_events import EVENT_SESSION_HEADER
 from depositarai.trace.contract import CaptureChoice
 from depositarai.transport.version import COUNT_SELECTION_VERSION
 from depositarai.website_backend.boundary import internal_error, problem
@@ -39,7 +49,11 @@ from depositarai.website_backend.sessions import (
 )
 from depositarai.website_backend.trace import SearchTrace
 from depositarai.website_backend.turn import _project_result, _settle
-from depositarai.website_backend.upstream import Upstream, UpstreamError
+from depositarai.website_backend.upstream import (
+    Upstream,
+    UpstreamError,
+    _overview_matches,
+)
 from depositarai.website_backend.visitor_data import read_features
 from tests.support.dataset_fixtures import IDS
 from tests.support.web_support import SETTINGS
@@ -60,6 +74,34 @@ def _count():
 
 
 class PublicModelTests(unittest.TestCase):
+    def test_a_turn_names_its_visitor_network_and_session(self):
+        upstream = Upstream(SETTINGS)
+        session = ScoreCacheSessionKey("cache", 123, "event")
+        with patch.object(upstream, "_post", AsyncMock()) as post:
+            asyncio.run(upstream.turn({}, "visitor", "network", session))
+        sent = post.await_args.kwargs["admission"]
+        names = {
+            CLIENT_HEADER: "visitor",
+            NETWORK_HEADER: "network",
+            SESSION_HEADER: "cache",
+            SESSION_EXPIRY_HEADER: "123",
+            EVENT_SESSION_HEADER: "event",
+        }
+        self.assertEqual(names, {key: sent.get(key) for key in names})
+
+    def test_a_summary_with_a_sentence_from_the_record_is_shown(self):
+        trace = StageTrace()
+        trace.overview_candidate([1], "no_match")
+        trace.overview_candidate([2], "metadata_fallback")
+        stage = trace.overview_data(IDS[:2], "ok")
+        self.assertEqual([False, True], stage["dataset_cited"])
+        summary = OverviewResponse(
+            status="ok",
+            sentences=[{"text": "Rain", "sources": [2]}],
+            revision="b" * 40,
+        )
+        self.assertTrue(_overview_matches(summary, stage))
+
     def test_only_consented_judged_turns_reach_the_writer(self):
         sink = MemorySink()
         trace = SearchTrace(SETTINGS, sink)

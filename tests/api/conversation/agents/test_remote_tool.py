@@ -198,6 +198,9 @@ def test_imported_required_null_reaches_the_server(monkeypatch):
         ({"kinds": "lake", "limit": "many"}, None),
         ({"kinds": "lake", "limit": "3"}, None),
         ({"kinds": "lake", "extra": 1}, None),
+        ({"years": 2024}, {"years": [2024]}),
+        ({"years": True}, None),
+        ({"years": 2024, "kinds": "lake"}, None),
     ],
 )
 def test_only_a_valid_single_item_repairs_an_mcp_list(
@@ -211,9 +214,9 @@ def test_only_a_valid_single_item_repairs_an_mcp_list(
 
     monkeypatch.setattr(mcp.Server, "ask", ask)
     settings = checked_settings(SETTINGS)
-    settings.tools["find"].input["other"] = settings.tools["find"].input[
-        "kinds"
-    ]
+    fields = settings.tools["find"].input
+    fields["other"] = fields["kinds"]
+    fields["years"] = fields["limit"].model_copy(update={"many": True})
     extensions = load(settings)
     turn = SimpleNamespace(request_id="r-1", timing={})
 
@@ -221,8 +224,8 @@ def test_only_a_valid_single_item_repairs_an_mcp_list(
         return function(*args)
 
     monkeypatch.setattr(extensions.tools["find"].threads, "run", inline)
-    fields = {"the-name": "Pond", **given}
-    step, _ = asyncio.run(use_tool(turn, extensions, "find", fields, 500))
+    given = {"the-name": "Pond", **given}
+    step, _ = asyncio.run(use_tool(turn, extensions, "find", given, 500))
     if expected is None:
         assert step.error.startswith("wrong input: ")
         assert sent == []

@@ -3,6 +3,7 @@
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
+from pydantic import ValidationError
 
 from depositarai.api.conversation.wire.condition_edits import (
     MAX_CONDITION_YEAR,
@@ -47,6 +48,18 @@ def test_adding_a_format_keeps_the_groups_existing_mode():
     assert apply_edit(state, edit).formats == FormatCondition(
         mode="all", include=["CSV", "PDF", "ZIP"]
     )
+
+
+def test_a_month_or_a_day_stays_exact_beside_a_year():
+    state = SearchState(topic="rain")
+    years = {"group": "time", "start_year": 2024, "end_year": 2025}
+    period = {"start": "2024-02", "end": "2025-03-15"}
+    edit = {"op": "add", "value": {**years, "period": period}}
+    assert apply_edit(state, edit).time == Interval(**period)
+    for wrong in ({"start": "2023-02"}, {"end": None}):
+        value = {**years, "period": {**period, **wrong}}
+        with pytest.raises(ValidationError):
+            apply_edit(state, {"op": "add", "value": value})
 
 
 @settings(max_examples=48)

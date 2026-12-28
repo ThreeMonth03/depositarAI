@@ -1,10 +1,12 @@
 import copy
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from hypothesis import example, given
 from hypothesis import strategies as st
 
+from depositarai.api.retrieval import index
 from depositarai.api.retrieval import metadata as presentation_metadata
 from depositarai.api.retrieval.metadata import (
     DISPLAY_STRING_LIMITS,
@@ -18,6 +20,7 @@ from depositarai.api.retrieval.metadata import (
 )
 from depositarai.api.retrieval.results import catalog_card
 from depositarai.api.shared.catalog import catalog_display_metadata
+from depositarai.api.shared.config import Settings
 from depositarai.catalog import presentation
 from depositarai.catalog.metadata import STRING_LIMITS
 from depositarai.catalog.presentation import repeated_descriptions
@@ -294,6 +297,12 @@ class CatalogPresentationTests(unittest.TestCase):
         row["resources"] = [
             {
                 "id": "a",
+                "format": "CSV",
+                "name": "rain",
+                "description": "Rainfall",
+            },
+            {
+                "id": "c",
                 "format": "PDF",
                 "name": "guide",
                 "description": "Salinity methods",
@@ -309,17 +318,19 @@ class CatalogPresentationTests(unittest.TestCase):
         self.addCleanup(fixture.close)
         bundle = fixture.bundle
         key = row["id"]
-        card = catalog_card(
-            bundle.by_id[key],
-            bundle.condition_metadata[key],
-            1,
-            display=catalog_display_metadata(
-                fixture.path, fixture.manifest_sha256
-            )[key],
-            wanted_formats={"NC"},
+        (found,) = index._result_rows(
+            Settings(
+                "a" * 40, fixture.manifest_sha256, fixture.path, fixture.path
+            ),
+            [SimpleNamespace(id=key, score=0.25)],
+            {},
+            bundle.by_id,
+            bundle.condition_metadata,
+            "salinity",
+            {"formats": ("any", ["NC"], [])},
         )
-        descriptions = card["presentation"]["file_descriptions"]
-        self.assertEqual(["grid", "guide"], [f["name"] for f in descriptions])
+        files = found["presentation"]["file_descriptions"]
+        self.assertEqual(["grid", "guide"], [f["name"] for f in files])
 
     def test_upload_year_uses_the_download_name(self):
         segment = "Tide%25202021%252Ecsv"

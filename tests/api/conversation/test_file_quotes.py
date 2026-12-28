@@ -1236,7 +1236,7 @@ def test_a_long_file_leaves_a_place_for_the_other_files(
     reports("Water temperature. " * 1200)
     texts = ["Water at dawn.", "Samples at dawn."]
     for number, text in enumerate(texts, 2):
-        row = entry("dataset-1", number, f"{number}.pdf", "PDF", text)
+        row = entry("dataset-1", number, "samples.pdf", "PDF", text)
         file_quotes.file_texts()[PONDS].append((row["context"], text))
     records = [ShownRecord(rank=1, dataset_id=PONDS, title="調查")]
     found = file_quotes._read(settings, records)

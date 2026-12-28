@@ -134,6 +134,10 @@ def test_a_refused_value_can_only_be_excluded(value, subject, state):
         ("2019 年的別給我，要 .zip", [False, True]),
         ("don't give me PDF, CSV is fine", [False, True]),
         ("CSV please, but I don't want Taipei", [True, False]),
+        ("不要台北但是台南", [False, True]),
+        ("台北的不要但台南也可以", [False, True]),
+        # Only the planner can tell whether 台北 is refused with the schools.
+        ("不要 CSV。不要學校的台北水質", [False, False]),
         # It rejects everything else.
         ("只要 CSV 其他不要", [True]),
         ("CSV 就好，別的不要", [True]),
@@ -224,6 +228,8 @@ IN_FORCE = SearchState.model_validate(
         "I don't want anything except PDF",
         "skip everything except PDF",
         "nothing but PDF",
+        "no formats but PDF",
+        "no file types but PDF",
         "其他的不要，PDF 除外",
         "不是 PDF 的都不要",
         "不是 PDF 的我一概不看",

@@ -41,6 +41,8 @@ def test_headers_refuse_a_body_before_it_is_read(limit, headers, status):
     with pytest.raises(BodyError) as refused:
         asyncio.run(json_body(unread, headers, limit=limit))
     assert refused.value.status == status
+    # The log tells an operator whether a body was too long or broken.
+    assert (refused.value.reason == "body_limit") == (status == 413)
 
 
 @pytest.mark.parametrize(

@@ -169,7 +169,7 @@ class FileReferenceTests(SealedSearch):
             cards=[SimpleNamespace(dataset_id=self.owners[0])]
         )
         with patch.object(catalog_answers, "resource_links") as links:
-            for result in (True, BundleError("missing")):
+            for result in (True, BundleError("missing"), OSError("stopped")):
                 with patch.object(
                     catalog_answers, "link_stored_files", side_effect=[result]
                 ):
@@ -186,13 +186,12 @@ class FileReferenceTests(SealedSearch):
     def test_stored_name_links_the_matching_file_on_each_card(self):
         query = "Tide_Levels.csv"
         resource = self.upload("tide%255Flevels.csv?day=1#view")
+        other = self.upload("tide_levels.csv", "")
         self.publish(
-            {
-                "east": {"resources": [resource]},
-                "west": {"resources": [resource | {"name": ""}]},
-            }
+            {"east": {"resources": [resource]}, "west": {"resources": [other]}}
         )
         owners = list(self.engine.search.facets.bundle.by_id)
+        files = dict(zip(owners, (resource["id"], other["id"]), strict=True))
         self.assertEqual(tuple(owners), self.reference(f"「{query}」"))
         self.assertEqual((), self.reference("find " + query))
         reply = self.runner.run(
@@ -203,7 +202,7 @@ class FileReferenceTests(SealedSearch):
             (link,) = card.matched_resources
             self.assertEqual(query, link.name)
             self.assertEqual(
-                card.url + "/resource/" + resource["id"], link.url
+                card.url + "/resource/" + files[card.dataset_id], link.url
             )
         with patch.object(
             catalog_answers,
@@ -237,8 +236,12 @@ class FileReferenceTests(SealedSearch):
                 "count",
             )
         )
+        # A visitor can count first, and has then searched for nothing.
         opening = repeat.model_copy(
-            update={"count_selection": count.count_selection}
+            update={
+                "count_selection": count.count_selection,
+                "previous_message": None,
+            }
         )
         for result in (
             page,
@@ -251,6 +254,23 @@ class FileReferenceTests(SealedSearch):
             self.assertEqual(
                 card.url + "/resource/" + resource["id"], link.url
             )
+
+    def test_a_format_filter_cannot_replace_the_named_file(self):
+        named = self.upload("levels.csv")
+        files = [self.upload("rain.csv", "Rain level readings"), named]
+        self.publish({"east": {"resources": files}})
+        request = ConditionEditRequest(
+            state=SearchState(topic="Levels.csv", formats=formats(["CSV"])),
+            edit={"op": "repeat"},
+            previous_message="Levels.csv",
+            previous_dataset_ids=self.owners[:1],
+        )
+        reply = self.runner.run(self.engine.turn(request, "test"))
+        (card,) = reply.search.cards
+        self.assertEqual(
+            [("Levels.csv", card.url + "/resource/" + named["id"])],
+            [(link.name, link.url) for link in card.matched_resources],
+        )
 
     def test_only_uploads_supply_stored_names(self):
         external = self.upload("river.csv") | {
@@ -323,6 +343,7 @@ class FileReferenceTests(SealedSearch):
             "water%ZZ.csv",
             "water%3Flevel.csv",
             "water%23level.csv",
+            "water%3Alevel.csv",
             "water%25level.csv",
             "water%E2%80%AElevel.csv",
             long_name,
@@ -456,6 +477,7 @@ class FileReferenceTests(SealedSearch):
             return_value=SimpleNamespace(ids={self.owners[1]}),
         ):
             self.assertEqual((), self.reference(self.filename))
+            self.assertEqual((), self.reference(self.owners[1]))
             self.assertEqual(
                 (self.owners[0], self.owners[2]), self.reference("shared.csv")
             )
