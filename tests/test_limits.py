@@ -11,6 +11,7 @@ from unittest.mock import Mock
 
 import pytest
 
+from depositarai.api.conversation.message import CROWDED_CHECK_SECONDS
 from depositarai.api.conversation.wire.condition_edits import (
     ConditionEditRequest,
 )
@@ -27,6 +28,7 @@ from depositarai.catalog.policy import MAX_DOCUMENTS
 from depositarai.catalog.query import (
     AREA_RESERVE,
     DEFAULT_TOP_K,
+    MAX_QUERY_TERMS,
     MAX_TOP_K,
 )
 from depositarai.eligibility import MAX_DATASETS
@@ -35,6 +37,7 @@ from depositarai.operations.deployment.public_entry.policy import (
     QUOTA_DEFAULTS,
 )
 from depositarai.operations.deployment.public_entry.quota import TURN_CEILINGS
+from depositarai.operations.deployment.refresh.status import RUN_LIMIT
 from depositarai.operations.image_recipes import ANUBIS_IMAGE
 from depositarai.reranker.contract import validate_request
 from depositarai.scope_classifier import (
@@ -349,6 +352,7 @@ RECORD_DAYS = LIMITS["sharedRecordDays"]
 BLOCK_MINUTES = LIMITS["abuseBlockMinutes"]
 UNSAFE_HITS, UNSAFE_MINUTES = abuse_rules()["unsafe_refusal"]
 LONGEST_HOURS = SEARCH_MINUTES * (1 + EXTENSIONS) / 60
+RUN_HOURS = RUN_LIMIT.total_seconds() / 3600
 PUBLIC_WAITING = SEARCH_WAITING - SEARCH_PRIVATE_RESERVE
 [KEPT] = re.findall(
     r'SEARCH_API_RERANK_CANDIDATES: "(\d+)"',
@@ -501,6 +505,36 @@ REFERENCE = "reference/limits.md"
             REFERENCE,
             r"can wait, for up to (\d+) seconds",
             SEARCH_WAIT_SECONDS,
+        ),
+        (
+            REFERENCE,
+            r"subject model gets (\w+) seconds",
+            CROWDED_CHECK_SECONDS,
+        ),
+        (
+            "reference/questions.md",
+            r"It has (\w+) seconds",
+            CROWDED_CHECK_SECONDS,
+        ),
+        (REFERENCE, r"up to\s+(\d+) words", MAX_QUERY_TERMS),
+        (REFERENCE, r"first (\d+) words of a topic", MAX_QUERY_TERMS),
+        (
+            "reference/api.md",
+            r"first (\d+) words of the subject",
+            MAX_QUERY_TERMS,
+        ),
+        ("operations/nightly-refresh.md", r"last (\d+) hours", RUN_HOURS),
+        ("operations/alarms.md", r"ended for (\d+) hours", RUN_HOURS),
+        ("operations/alarms.md", r"ended over (\d+) hours", RUN_HOURS),
+        (
+            "operations/alarms.zh-TW.md",
+            r"已有 (\d+) 小時沒有任何每晚更新",
+            RUN_HOURS,
+        ),
+        (
+            "operations/alarms.zh-TW.md",
+            r"上次更新已超過 (\d+) 小時",
+            RUN_HOURS,
         ),
         (REFERENCE, r"waits up to (\w+) seconds", PLAIN_WAIT_SECONDS),
         (

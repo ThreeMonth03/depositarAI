@@ -3,8 +3,10 @@
 import asyncio
 import json
 import os
+import re
 import unittest
 from itertools import product
+from pathlib import Path
 from types import SimpleNamespace
 from typing import ClassVar
 from unittest.mock import patch
@@ -17,6 +19,7 @@ from depositarai.api.conversation import (
 from depositarai.api.conversation.conversation_backend import (
     ConversationBackend,
 )
+from depositarai.api.conversation.wire import public_replies
 from depositarai.api.conversation.wire.public_replies import MESSAGES
 from depositarai.api.shared.admission import Busy
 from depositarai.api.shared.backend import BackendFailure, BackendTimeout
@@ -494,6 +497,31 @@ class SecondOpinionTests(ConversationHTTPCase):
                 self.assertEqual(
                     sessions, [row["session_id"] for row in submitted(submit)]
                 )
+
+
+def test_the_help_number_agrees_with_both_pages():
+    root = Path(__file__).parents[3]
+    api = Path(public_replies.__file__).resolve().relative_to(root)
+    # Check the built-in branch even on a site that uses the local fallback.
+    places = [(api, r"可以撥打 (\d+) 安心專線")]
+    for locale in ("en", "zh-tw"):
+        page = Path(f"web/src/locale-{locale}.ts")
+        places.extend(
+            [
+                (page, r'helpLines:\s*\[\s*\{\s*number: "(\d+)"'),
+                (page, r'helpNote:\s*"[^"\d]*(\d+)'),
+            ]
+        )
+    numbers = {}
+    for path, pattern in places:
+        text = (root / path).read_text()
+        match = re.search(pattern, text)
+        assert match, f"{path}: missing {pattern}"
+        line = text.count("\n", 0, match.start(1)) + 1
+        numbers[f"{path}:{line}"] = match[1]
+    assert len(set(numbers.values())) == 1, "\n".join(
+        f"{location} {number}" for location, number in numbers.items()
+    )
 
 
 class WithoutScopeModelTests(ConversationHTTPCase):

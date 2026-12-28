@@ -255,7 +255,11 @@ const en = (site: string, siteTitle: string): Messages => ({
   extensionLimit: "You can’t extend this search again.",
   downloadBeforeExpiry: "You can still download the list.",
   resultsExpiring:
-    "This search expires within two minutes. Its results and filters will then disappear.",
+    `This search expires within ${inUnit(
+      "en",
+      limits.searchWarningSeconds / 60,
+      "minute",
+    )}. ` + "Its results and filters will then disappear.",
   copyLink: "Copy link",
   copyQuestion: "Copy question",
   copyQuestionByHand:

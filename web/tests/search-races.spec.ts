@@ -932,7 +932,7 @@ for (const scenario of ["timer", "wake", "unavailable", "too late"]) {
     await submitWithEnter(page, "氣候");
     await searchEnded(page, 1);
     const warning = page.locator(".results .result-expiry").filter({
-      hasText: "這次搜尋將在兩分鐘內到期，結果和條件也會一併消失。",
+      hasText: "這次搜尋將在 2 分鐘內到期，結果和條件也會一併消失。",
     });
     await page.clock.fastForward(27 * 60_000);
     await submitWithEnter(page, "再搜尋");

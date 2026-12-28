@@ -254,7 +254,9 @@ const zhTW = (site: string, siteTitle: string) => ({
   extensionFailed: "無法確認是否已延長，請再試一次。",
   extensionLimit: "這次搜尋無法再延長。",
   downloadBeforeExpiry: "你仍可下載清單。",
-  resultsExpiring: "這次搜尋將在兩分鐘內到期，結果和條件也會一併消失。",
+  resultsExpiring:
+    `這次搜尋將在 ${String(limits.searchWarningSeconds / 60)} 分鐘內到期，` +
+    "結果和條件也會一併消失。",
   copyLink: "複製連結",
   copyQuestion: "複製問題",
   copyQuestionByHand: "無法自動複製，請自行選取問題並複製。",
