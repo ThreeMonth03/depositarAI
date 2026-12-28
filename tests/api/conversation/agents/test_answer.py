@@ -14,7 +14,10 @@ from pydantic import BaseModel, field_serializer, field_validator
 from depositarai.api.conversation import context
 from depositarai.api.conversation.agents import answer as agents
 from depositarai.api.conversation.agents.catalog_search import CatalogSearch
-from depositarai.api.conversation.agents.foreign_code import MAX_THREADS
+from depositarai.api.conversation.agents.foreign_code import (
+    MAX_THREADS,
+    ThreadsBusyError,
+)
 from depositarai.api.conversation.agents.load import load
 from depositarai.api.conversation.agents.use_tool import as_data
 from depositarai.api.conversation.engine import ConversationEngine
@@ -235,6 +238,20 @@ def test_a_declined_or_failed_batch_asks_again(batch):
     assert len(site.asked) == 2
 
 
+def test_a_broken_hook_logs_its_name_and_asks_again(monkeypatch, caplog):
+    def broken(self, turn):
+        raise KeyError("private")
+
+    monkeypatch.setattr(Direct, "after_tools", broken)
+    site = Site(use("hello"), DONE, **{"class": f"{HERE}.Direct"})
+    reply = site.ask("How tall?")
+    assert reply.message == "How tall? en Here you are. echo hello"
+    assert site.last_steps()[0]["result"] == {"text": "hello"}
+    assert "after_tools" in caplog.text
+    assert "KeyError" in caplog.text
+    assert "private" not in caplog.text
+
+
 def test_the_check_can_refuse_a_direct_answer():
     site = Site(use("a", "b"), **{"class": f"{HERE}.Direct"})
     assert site.ask().search
@@ -315,6 +332,23 @@ def test_repeats_cost_nothing_even_across_replies():
     assert site.ask().answer
     assert Threads.seen.count("run apart") == 1
     assert [step["tool"] for step in site.last_steps()] == ["threads", "echo"]
+
+
+def test_a_call_that_never_started_can_be_requested_again(monkeypatch):
+    site = Site(use("again", "again"), use("again"), DONE, steps=2)
+    threads = site.extensions.tools["echo"].threads
+    run = threads.run
+
+    async def busy_once(*args, **kwargs):
+        monkeypatch.setattr(threads, "run", run)
+        raise ThreadsBusyError
+
+    monkeypatch.setattr(threads, "run", busy_once)
+    [shown] = site.ask().answer.displays
+    assert shown.text == "again"
+    busy, success = site.last_steps()
+    assert busy["failure"] == "busy"
+    assert success["result"] == {"text": "again"}
 
 
 def test_a_python_tool_that_acted_before_timeout_runs_once(monkeypatch):
@@ -592,6 +626,7 @@ def test_long_catalog_lists_give_every_title_before_descriptions():
         str(n): item.text for n, item in enumerate(items, 1)
     }
     assert preview["descriptions"] == {"1": items[0].note}
+    assert preview["note"] == "4 descriptions omitted"
     assert len(json.dumps(preview, ensure_ascii=False)) <= 1000
 
 
@@ -603,6 +638,7 @@ def test_escaped_titles_share_the_room_and_notes_stay_whole():
     assert list(preview["titles"]) == [str(n) for n in range(1, 21)]
     assert all(title.endswith("…") for title in preview["titles"].values())
     assert "descriptions" not in preview
+    assert preview["note"] == "titles shortened"
     assert len(json.dumps(preview, ensure_ascii=False)) <= 500
 
     short = List(
@@ -610,6 +646,7 @@ def test_escaped_titles_share_the_room_and_notes_stay_whole():
     )
     preview = as_data(short, 100)
     assert preview["descriptions"] == {"2": "潮"}
+    assert preview["note"] == "1 description omitted"
 
 
 def test_a_long_table_keeps_whole_rows():

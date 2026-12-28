@@ -192,6 +192,8 @@ def as_data(result: Any, size: int):
 def _list_preview(data: dict[str, Any], size: int):
     """Keep the numbering even when the titles alone need shortening."""
     items = dict(enumerate(data["items"], 1))
+    notes = {str(n): item["note"] for n, item in items.items() if item["note"]}
+    longest = max(len(item["text"]) for item in items.values())
 
     def titles(width: int):
         return {
@@ -201,27 +203,42 @@ def _list_preview(data: dict[str, Any], size: int):
             for n, item in items.items()
         }
 
-    def cost(width: int):
-        return len(json.dumps({"titles": titles(width)}, ensure_ascii=False))
+    def cost(preview: dict[str, Any]):
+        return len(json.dumps(preview, ensure_ascii=False))
 
-    longest = max(len(item["text"]) for item in items.values())
-    width = bisect_right(range(1, longest + 1), size, key=cost)
-    if not width:
-        return {"total": len(items)}
-    preview = {"titles": titles(width)}
-    if width < longest:
-        return preview
+    full = titles(longest)
+
+    complete = _numbered_list(full, notes, len(notes))
+    if cost(complete) <= size:
+        return complete
+
+    def shortened(width: int):
+        return {"titles": titles(width), "note": "titles shortened"}
+
+    if cost(_numbered_list(full, {}, len(notes))) > size:
+        width = bisect_right(
+            range(1, longest + 1), size, key=lambda n: cost(shortened(n))
+        )
+        return shortened(width)
 
     descriptions = {}
-    for n, item in items.items():
-        if not item["note"]:
-            continue
-        candidate = {**descriptions, str(n): item["note"]}
-        full = {**preview, "descriptions": candidate}
-        if len(json.dumps(full, ensure_ascii=False)) <= size:
+    for number, note in notes.items():
+        candidate = {**descriptions, number: note}
+        if cost(_numbered_list(full, candidate, len(notes))) <= size:
             descriptions = candidate
+    return _numbered_list(full, descriptions, len(notes))
+
+
+def _numbered_list(
+    titles: dict[str, str], descriptions: dict[str, str], total: int
+):
+    preview: dict[str, Any] = {"titles": titles}
     if descriptions:
         preview["descriptions"] = descriptions
+    missing = total - len(descriptions)
+    if missing:
+        noun = "description" if missing == 1 else "descriptions"
+        preview["note"] = f"{missing} {noun} omitted"
     return preview
 
 

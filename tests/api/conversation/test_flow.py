@@ -422,6 +422,34 @@ def test_site_route_checks_order_forbidden_steps_and_exact_calls(
     assert refused.reply.reason == "unsafe"
 
 
+def test_route_distinguishes_numbers_from_booleans(previous_site):
+    site = previous_site
+    site.backend.agent_choice = {"agent": "units"}
+    args = {"length": 1, "unit": "foot"}
+    use = {"tool": "convert", "input": args}
+    result = route(site, "One foot?", {"uses": [use]}, {"answer": "0.305 m"})
+    result.check(calls=[("convert", {"unit": "foot", "length": 1})])
+    wrong = [("convert", {**args, "length": True})]
+    with pytest.raises(AssertionError) as error:
+        result.check(calls=wrong)
+    assert str(wrong) in str(error.value)
+    assert str(result.calls) in str(error.value)
+
+
+def test_route_forbids_a_step_that_raised(tmp_path, monkeypatch):
+    async def broken(turn, value):
+        raise ValueError
+
+    site = site_engine(tmp_path)
+    monkeypatch.setattr(site.extensions.steps["plan"].piece, "run", broken)
+    result = route(site, "氣候")
+    assert result.reply.status == "unavailable"
+    with pytest.raises(AssertionError, match="forbidden step plan"):
+        result.check(forbidden=["plan"])
+    with pytest.raises(AssertionError, match="expected"):
+        result.check(("plan", "planned"))
+
+
 def test_previous_site_keeps_counting_after_its_rewrite(
     previous_site, monkeypatch
 ):

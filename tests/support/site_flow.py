@@ -26,6 +26,7 @@ from depositarai.api.conversation.wire.agent_settings import (
 )
 from depositarai.api.conversation.wire.turn_replies import TurnResponse
 from depositarai.api.conversation.wire.types import TurnRequest
+from depositarai.serialization import compact_json
 from tests.support.dataset_fixtures import (
     IDS,
     ConversationFixture,
@@ -75,7 +76,7 @@ def site_engine(
 
 class Route(NamedTuple):
     reply: TurnResponse
-    steps: list[tuple[str, str]]
+    steps: list[tuple[str, str | None]]
     calls: list[tuple[str, dict[str, Any]]]
 
     def check(
@@ -86,8 +87,9 @@ class Route(NamedTuple):
     ) -> None:
         """Require these outcomes in order, allowing other steps between.
 
-        Forbid step IDs regardless of outcome. Expect exactly these tool
-        calls in order, including their inputs. By default expect none.
+        Forbid step IDs even if the step raised and has no outcome.
+        Expect exactly these calls in order, including their JSON inputs.
+        By default expect none.
         """
         visited = iter(self.steps)
         for step in required:
@@ -96,16 +98,21 @@ class Route(NamedTuple):
             assert all(key != name for key, _ in self.steps), (
                 f"forbidden step {name} in {self.steps}"
             )
-        assert self.calls == list(calls)
+        expected = list(calls)
+        assert compact_json(self.calls) == compact_json(expected), (
+            f"expected calls {expected}, got {self.calls}"
+        )
 
 
-def _observe(piece: Piece, steps: list[tuple[str, str]]):
+def _observe(piece: Piece, steps: list[tuple[str, str | None]]):
     run = piece.run
 
     async def visit(turn, value):
         name = turn.step
+        index = len(steps)
+        steps.append((name, None))
         result = await run(turn, value)
-        steps.append((name, result[0]))
+        steps[index] = (name, result[0])
         return result
 
     return patch.object(piece, "run", visit)
