@@ -11,7 +11,7 @@ web:
     DEPOSITAR_PAGE_TITLE: '{{ .Values.page.title | default "" }}'
     WEB_ORIGIN: http://127.0.0.1:18083
     # The HTTPS origin visitors open in their browsers.
-    WEB_NATIVE_PUBLIC_ORIGIN: '{{ .Values.entry.origin }}'
+    WEB_PUBLIC_ORIGIN: '{{ .Values.entry.origin }}'
     # Kubernetes mounts the site notice files together in this folder.
     WEB_PROJECTED_NOTICE_ROOT: /run/site-notice
     WEB_OPERATOR_NAME: '{{ .Values.operator.name }}'

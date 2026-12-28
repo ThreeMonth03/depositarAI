@@ -541,7 +541,7 @@ class NativePublicGatewayFixture(AnubisRuntimeFixture):
                     **base["environment"],
                     "WEB_ORIGIN": f"http://127.0.0.1:{cls.gateway.port}",
                     "WEB_UPSTREAM": "http://conversation-api:8000",
-                    "WEB_NATIVE_PUBLIC_ORIGIN": cls.profile.public_origin,
+                    "WEB_PUBLIC_ORIGIN": cls.profile.public_origin,
                     "WEB_EDGE_SECRET_FILE": "/run/secrets/public_edge_key",
                     "SOURCE_REVISION": revision,
                 },
@@ -1675,7 +1675,7 @@ class NativePublicGatewaySwitchTests(ProxyGatewayFixture):
 
     def assert_disabled_public_mode_reports_upgrade_required(self):
         web = self.composition["services"]["release-a"]
-        web["environment"].pop("WEB_NATIVE_PUBLIC_ORIGIN")
+        web["environment"].pop("WEB_PUBLIC_ORIGIN")
         self.check_incompatible_release()
         web["entrypoint"] = ["python", "-I", "-S", "-m", "http.server", "8000"]
         web["command"] = []

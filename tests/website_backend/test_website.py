@@ -2948,7 +2948,7 @@ class NativePublicBoundaryTests(unittest.TestCase):
         secret.chmod(0o600)
         settings = replace(
             SETTINGS,
-            native_public_origin=self.public_origin,
+            public_origin=self.public_origin,
             edge_secret_file=secret,
         )
         self.store, self.upstream = Sessions(), FakeUpstream()

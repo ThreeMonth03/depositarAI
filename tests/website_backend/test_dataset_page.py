@@ -502,7 +502,7 @@ def test_the_gateway_may_send_the_language(site, tmp_path):
     secret.chmod(0o600)
     public = replace(
         site.settings,
-        native_public_origin="https://public.example.test",
+        public_origin="https://public.example.test",
         edge_secret_file=secret,
     )
     headers = {

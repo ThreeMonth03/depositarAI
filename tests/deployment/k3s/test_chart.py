@@ -1525,7 +1525,7 @@ class HelmTests(unittest.TestCase):
         env = {item["name"]: item["value"] for item in web["env"]}
         origin = validate_origin(env["WEB_ORIGIN"])
         self.assertEqual("127.0.0.1", origin.hostname)
-        self.assertEqual(ORIGIN, env["WEB_NATIVE_PUBLIC_ORIGIN"])
+        self.assertEqual(ORIGIN, env["WEB_PUBLIC_ORIGIN"])
         self.assertEqual("session-redis", env["WEB_SESSION_REDIS_HOST"])
         self.assertNotIn("hostNetwork", pod)
         volume = next(

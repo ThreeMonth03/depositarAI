@@ -69,8 +69,8 @@ class ConfigurationTests(unittest.TestCase):
             ("WEB_UPSTREAM", "http://geheim.test"),
             ("WEB_UPSTREAM", "https://user:geheim@api.test"),
             ("WEB_UPSTREAM_CA_FILE", "geheim.pem"),
-            ("WEB_NATIVE_PUBLIC_ORIGIN", "https://geheim.test"),
-            ("WEB_NATIVE_PUBLIC_ORIGIN", "https://geheim.test/path"),
+            ("WEB_PUBLIC_ORIGIN", "https://geheim.test"),
+            ("WEB_PUBLIC_ORIGIN", "https://geheim.test/path"),
             ("WEB_TRACE_ROOT", "geheim"),
         ):
             variables = {**good, name: value}

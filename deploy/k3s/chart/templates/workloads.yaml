@@ -38,7 +38,7 @@
 {{- $_ := set $web "privateInputs" (without $web.privateInputs "entryCredentials") }}
 {{- $_ := unset $web.mounts "entryCredentials" }}
 {{- $_ := unset $web.env "WEB_EDGE_SECRET_FILE" }}
-{{- $_ := unset $web.env "WEB_NATIVE_PUBLIC_ORIGIN" }}
+{{- $_ := unset $web.env "WEB_PUBLIC_ORIGIN" }}
 {{- end }}
 {{- if .Values.inputs.entryMode }}
 {{- $web := get $contracts "web" }}

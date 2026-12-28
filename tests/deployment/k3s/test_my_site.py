@@ -101,7 +101,7 @@ class MySiteTests(unittest.TestCase):
         listener = "deploy/config/web-nginx/website-private.conf"
         text = (repository_root() / listener).read_text()
         self.assertIn(f"return 302 {origin}$request_uri;", text)
-        self.assertNotIn("WEB_NATIVE_PUBLIC_ORIGIN", web)
+        self.assertNotIn("WEB_PUBLIC_ORIGIN", web)
         self.assertNotIn("WEB_EDGE_SECRET_FILE", web)
 
     def test_it_needs_no_card_and_no_label(self):

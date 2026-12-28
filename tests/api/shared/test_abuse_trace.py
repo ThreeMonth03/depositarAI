@@ -331,7 +331,7 @@ class AbuseTraceTests(unittest.IsolatedAsyncioTestCase):
         app = website(
             replace(
                 self.web_settings,
-                native_public_origin="https://public.example.test",
+                public_origin="https://public.example.test",
             )
         )
         key = ("X-Depositar-Edge-Key", EDGE_KEY)
@@ -624,7 +624,7 @@ class AbuseTraceTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_bff_classifies_challenge_quota_and_redis_health(self):
         origin = "https://public.example.test"
-        settings = replace(self.web_settings, native_public_origin=origin)
+        settings = replace(self.web_settings, public_origin=origin)
         app = website(settings, sessions=UnreachableStore(capacity=1))
         client = self.client(
             app, {"Host": "public.example.test", **self.edge_headers(origin)}

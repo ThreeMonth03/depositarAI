@@ -861,7 +861,7 @@ def test_visitors_need_only_the_settings_of_their_page(
     assert {"public-edge", "quota-redis", "office-origin"} <= set(pods(text))
     [web] = pods(text)["web"]["containers"]
     origin = "https://search.example.org"
-    assert {"name": "WEB_NATIVE_PUBLIC_ORIGIN", "value": origin} in web["env"]
+    assert {"name": "WEB_PUBLIC_ORIGIN", "value": origin} in web["env"]
     # Until visitors may come in, no port of the machine is open.
     assert ("hostPort" in text) == (step == "Let a few visitors in")
 
