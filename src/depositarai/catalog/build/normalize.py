@@ -293,14 +293,7 @@ def resource_enrichment(
     for entry in validated:
         context = entry["context"]
         resource = resources_by_id.get(context["resource_id"])
-        if (
-            resource is None
-            or resource["format"].upper() != context["format"]
-            or context["url"]
-            != resource_contract.resource_url(
-                corpus["url"], context["resource_id"]
-            )
-        ):
+        if not provenance.matches_resource(context, resource, corpus["url"]):
             raise policy.BundleError(
                 "resource context does not match its dataset resource"
             )

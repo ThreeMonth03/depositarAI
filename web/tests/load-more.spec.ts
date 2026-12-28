@@ -8,6 +8,7 @@ import { repeatResult, selectTurns } from "../src/search/turn-views";
 import { pauseClock, privateAccess } from "./access-fixture";
 import { ask, composerReady, pressEnter, submitWithEnter } from "./ask";
 import { fixture, reply, results, sampleCards } from "./english-fixture";
+import { serveAccess } from "./fixture-replies";
 
 test("a retry keeps the limit chosen before the map changed", () => {
   const edit = {
@@ -190,9 +191,7 @@ async function showResults(
     reply(route, results({ cards, relevant_count: relevant }), {}, headers),
   );
   await page.goto(`/?lang=${locale}`);
-  const input = page.getByRole("textbox", { name: labels[locale].input });
-  await input.fill(labels[locale].query);
-  await submitWithEnter(page);
+  await submitWithEnter(page, labels[locale].query);
   const searchResults = page.locator(".results");
   await expect(searchResults.locator(".result-card")).toHaveCount(count);
   return searchResults;
@@ -349,9 +348,7 @@ test("only the last list says that it has ended", async ({ page }) => {
   const end = page.getByText(labels.en.end);
   await expect(end).toHaveCount(1);
   await composerReady(page);
-  const input = page.getByRole("textbox", { name: labels.en.input });
-  await input.fill("Air quality");
-  await input.press("Enter");
+  await submitWithEnter(page, "Air quality");
   await expect(page.locator(".message.assistant")).toHaveCount(2);
   await expect(end).toHaveCount(1);
 });
@@ -401,9 +398,7 @@ for (const { name, answer, stop, cards } of [
     await expect(end).toBeVisible();
     await page.route("**/api/turn", answer);
     await composerReady(page);
-    const input = page.getByRole("textbox", { name: labels.en.input });
-    await input.fill("Air quality");
-    await input.press("Enter");
+    await submitWithEnter(page, "Air quality");
     if (stop) await page.getByRole("button", { name: "Stop waiting" }).click();
     await expect(page.locator(".search-progress")).toHaveCount(0);
     // A failed or stopped follow-up leaves the older list open.
@@ -525,22 +520,18 @@ for (const [warning, text] of [
     await fixture(page, (route) =>
       reply(route, route.request().postDataJSON().edit ? results() : failed),
     );
-    await page.route("**/api/access", (route) =>
-      route.fulfill({
-        json: {
-          ...privateAccess,
-          trace_policy: {
-            available: false,
-            consent_version: "search-trace-v3",
-            retention_days: 3,
-            operator: {
-              name: "Library",
-              email: ["help", "example.test"].join("@"),
-            },
-          },
+    await serveAccess(page, {
+      ...privateAccess,
+      trace_policy: {
+        available: false,
+        consent_version: "search-trace-v3",
+        retention_days: 3,
+        operator: {
+          name: "Library",
+          email: ["help", "example.test"].join("@"),
         },
-      }),
-    );
+      },
+    });
     await page.goto("/?lang=en");
     await ask(page, "River temperatures");
     const answer = page.locator(".message.assistant");
@@ -595,9 +586,7 @@ test("a title carries its language only if the card and its letters agree", asyn
     reply(route, results({ cards, relevant_count: cards.length })),
   );
   await page.goto("/?lang=en");
-  const input = page.getByRole("textbox", { name: labels.en.input });
-  await input.fill(labels.en.query);
-  await submitWithEnter(page);
+  await submitWithEnter(page, labels.en.query);
   await expect(page.locator(".card-title")).toHaveCount(expected.length);
   for (const [index, { title, lang }] of expected.entries()) {
     // The words of the topic are marked within the title.

@@ -3,10 +3,11 @@
 import re
 from collections.abc import Mapping, Sequence
 
+from depositarai.api.conversation.dates.calendar_masking import same_clause
 from depositarai.catalog.publishers import publisher_key
 
 from .file_polarity import separates_values, starts_list
-from .mention_parts import Found, choice_refusal, same_clause, unread
+from .mention_parts import Found, choice_refusal, unread
 from .wording import (
     is_connecting,
     publisher_start,
@@ -80,13 +81,13 @@ def _chinese_publisher(
     names: Mapping[str, tuple[str, ...]],
 ):
     end = match.start("verb")
-    clause, _ = same_clause(text, (end, end))
+    clause, _ = same_clause(text[:end], "")
     lead = publisher_start(clause)
     phrase = clause[lead:].lstrip()
     begin = end - len(phrase)
     # An enumeration comma joins names, even though it ends a date clause.
     if text[:begin].rstrip().endswith("、"):
-        prior, _ = same_clause(text, (begin - 1, begin - 1))
+        prior, _ = same_clause(text[: begin - 1], "")
         begin -= len(prior) + 1 - publisher_start(prior)
         return Found((begin, _data_end(text, match.end())), "other")
     # 水利署發布，CSV starts another condition; 水利署發布、環境部 a list.
@@ -100,7 +101,7 @@ def _chinese_publisher(
     if explicit := re.search(r"(?:^|\s)(由\s*\S+)\s*$", phrase):
         return Found((begin + explicit.start(1), match.end()), "other")
     if match["zh"]:
-        notice = Found((start, match.end()), "other")
+        notice = Found((max(start, begin), match.end()), "other")
         if unread([notice], conditions):
             return notice
     return None
@@ -155,7 +156,7 @@ def _english_publisher(
     label = _longest_label(text, begin, limit, labels)
     stop = label[0] if label else limit
     if link := _ALTERNATIVE.match(text, stop):
-        _, rest = same_clause(text, (link.end(), link.end()))
+        _, rest = same_clause("", text[link.end() :])
         return Found((start, link.end() + len(rest.rstrip())), "other")
     if match["not"]:
         return (

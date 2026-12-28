@@ -31,7 +31,11 @@ from depositarai.api.shared.identifiers import verified_public_keys
 from depositarai.serialization import canonical_json
 from depositarai.website_backend.public_models import PublicCard
 from depositarai.website_backend.upstream import _check_turn_size
-from tests.support.dataset_fixtures import ConversationFixture, result
+from tests.support.dataset_fixtures import (
+    ConversationFixture,
+    in_memory,
+    result,
+)
 from tests.support.language_fixture import language_report
 from tests.support.sealed_catalog_fixture import SealedCatalogFixture, _record
 from tests.support.web_support import plain_search
@@ -64,9 +68,6 @@ def _recall(
 
 @pytest.mark.parametrize("locale", ["zh-TW", "en"])
 def test_downloaded_citations_find_their_dataset_first(monkeypatch, locale):
-    async def in_memory(function, *args, **kwargs):
-        return function(*args, **kwargs)
-
     monkeypatch.setattr(asyncio, "to_thread", in_memory)
     records = [
         _record(1, "river"),

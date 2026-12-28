@@ -54,6 +54,7 @@ ModelMetric = Literal[
 MAX_MODEL_CALLS = 32
 MAX_STAGE_BYTES = 64 * 1024
 MAX_OVERVIEW_RESPONSE_BYTES = 16 * 1024
+ACCEPTED_OVERVIEW = {"kept", "metadata_fallback"}
 
 
 def first_dataset_rank(
@@ -144,6 +145,17 @@ def _draft_sources(sources: object):
         else None
         for source in sources[:MAX_DRAFT_SOURCES]
     ]
+
+
+def cited_datasets(candidates: Sequence[Mapping[str, Any]], count: int):
+    """Mark the input positions cited by accepted overview sentences."""
+    cited = {
+        source
+        for row in candidates
+        if row["decision"] in ACCEPTED_OVERVIEW
+        for source in row["sources"]
+    }
+    return [source in cited for source in range(1, count + 1)]
 
 
 class RankedHit(Protocol):
@@ -283,7 +295,7 @@ class StageTrace:
     def suppress_overview(self):
         # Preserve the verdicts for drafts that failed sentence validation.
         for row in self.overview:
-            if row["decision"] in {"kept", "metadata_fallback"}:
+            if row["decision"] in ACCEPTED_OVERVIEW:
                 row["decision"] = "no_confirmed_source"
         if self.overview_reason == "validated":
             self.overview_reason = "all_removed"
@@ -343,12 +355,6 @@ class StageTrace:
             stage_status = "unmeasured"
         else:
             stage_status = "executed" if status == "ok" else "failed"
-        cited = {
-            source
-            for row in self.overview
-            if row["decision"] in {"kept", "metadata_fallback"}
-            for source in row["sources"]
-        }
         with self.lock:
             calls = deepcopy(self.model_calls)
         phases = {
@@ -368,7 +374,5 @@ class StageTrace:
             **({"model_calls": calls} if calls else {}),
             **({"timing_ms": phases} if phases else {}),
             "candidates": deepcopy(self.overview),
-            "dataset_cited": [
-                source in cited for source in range(1, len(ids) + 1)
-            ],
+            "dataset_cited": cited_datasets(self.overview, len(ids)),
         }

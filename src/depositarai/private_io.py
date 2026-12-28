@@ -261,6 +261,18 @@ def open_directory(
             os.close(fd)
 
 
+@contextmanager
+def opened_directory(
+    path: str | Path, *, mode: int = 0o700, create: bool = False
+):
+    """Open a private directory for one block, and then close it."""
+    fd = open_directory(path, mode=mode, create=create)
+    try:
+        yield fd
+    finally:
+        os.close(fd)
+
+
 def open_child_directory(parent_fd: int, name: str, *, create: bool = False):
     """Open a private child using an already trusted, retained parent FD."""
     _name(name)
@@ -360,10 +372,7 @@ def hold_lock(
 @contextmanager
 def locked_directory(path: str | Path):
     """Hold a private directory itself, so that one process works in it."""
-    fd = open_directory(path)
-    try:
+    with opened_directory(path) as fd:
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         verify_directory(fd, path)
         yield fd
-    finally:
-        os.close(fd)

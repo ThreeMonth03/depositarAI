@@ -7,7 +7,7 @@ from typing import Any, NamedTuple
 
 from depositarai.ckan_ids import CKAN_UUID
 
-from . import resources, spatial, steps
+from . import spatial, steps
 from .codec import _exact_int, _exact_json_equal, _strict_json
 from .document import validate_document
 from .errors import BundleError, ProtocolError
@@ -18,7 +18,7 @@ from .presentation import (
     display_row,
     presentation_digest,
 )
-from .provenance import validate_enrichment_resources
+from .provenance import matches_resource, validate_enrichment_resources
 
 # Catalogs before version 3 have this field. Nothing reads it.
 _OLD_FIELDS = {"derived_coverage"}
@@ -153,14 +153,9 @@ def _validate_context_resources(
         if isinstance(resource.get("id"), str)
     }
     for context in contexts:
-        resource = resources_by_id.get(context["resource_id"])
-        if (
-            resource is None
-            or context["resource_id"] not in source_resource_ids
-            or not isinstance(resource.get("format"), str)
-            or resource["format"].upper() != context["format"]
-            or context["url"]
-            != resources.resource_url(url, context["resource_id"])
+        identifier = context["resource_id"]
+        if identifier not in source_resource_ids or not matches_resource(
+            context, resources_by_id.get(identifier), url
         ):
             raise BundleError(
                 "catalog enrichment does not match its dataset resource"

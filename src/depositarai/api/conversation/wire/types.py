@@ -84,15 +84,9 @@ class SearchState(CatalogConditions):
     place_choices: dict[str, PlaceOptions] = Field(
         default_factory=dict, exclude_if=lambda value: not value
     )
-    place: Annotated[str, Field(pattern=PLACE_KEY)] | None = Field(
-        default=None, exclude_if=lambda value: value is None
-    )
-    place_source: PlaceSource | None = Field(
-        default=None, exclude_if=lambda value: value is None
-    )
-    place_anchor: PlaceAnchor | None = Field(
-        default=None, exclude_if=lambda value: value is None
-    )
+    place: Annotated[str, Field(pattern=PLACE_KEY)] | None = OMITTED
+    place_source: PlaceSource | None = OMITTED
+    place_anchor: PlaceAnchor | None = OMITTED
     topic: str = ""
     # List the catalog by date without a topic, applying any conditions.
     browse: bool = Field(default=False, exclude_if=lambda value: not value)
@@ -209,26 +203,18 @@ class TurnRequest(StrictModel):
         max_length=MAX_SAVED_SEARCHES,
         exclude_if=lambda value: not value,
     )
-    map_area: MapArea | None = Field(
-        default=None, exclude_if=lambda value: value is None
-    )
+    map_area: MapArea | None = OMITTED
     state: SearchState = Field(default_factory=SearchState)
     context: QueryContext | None = None
     top_k: int = Field(default=DEFAULT_TOP_K, ge=1, le=MAX_TOP_K)
-    previous_search: RetrievalText | None = Field(
-        default=None, exclude_if=lambda value: value is None
-    )
+    previous_search: RetrievalText | None = OMITTED
     previous_dataset_ids: list[DatasetId] = Field(
         default_factory=list,
         max_length=MAX_TOP_K,
         exclude_if=lambda value: not value,
     )
-    focused_dataset_id: DatasetId | None = Field(
-        default=None, exclude_if=lambda value: value is None
-    )
-    record_question: str | None = Field(
-        default=None, exclude_if=lambda value: value is None
-    )
+    focused_dataset_id: DatasetId | None = OMITTED
+    record_question: str | None = OMITTED
     # Set by the BFF after it verifies the session-bound refusal.
     scope_override: bool = Field(
         default=False, exclude_if=lambda value: not value

@@ -5,14 +5,14 @@ import { expect, type Page, type Route } from "@playwright/test";
 import Ajv from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
 
-import type { Reply } from "../src/api/endpoints";
+import type { Access, Reply } from "../src/api/endpoints";
 import { decodeOverview, decodeReply, overviewSources } from "../src/api/turn";
 import type { PublicOverviewReply } from "../src/generated/public-types";
 import {
   isPublicAccess,
   isPublicSession,
 } from "../src/generated/public-validators.mjs";
-import { newSession } from "./access-fixture";
+import { newSession, privateAccess } from "./access-fixture";
 
 // The page's generated validators deliberately accept future fields.
 const schema = JSON.parse(
@@ -45,6 +45,11 @@ export function sendAccess(route: Route, access: unknown) {
   const json = wire("PublicAccess", access);
   if (!isPublicAccess(json)) throw new Error("Invalid access reply");
   return route.fulfill({ json });
+}
+
+/** Answer every access check of the page like this. */
+export function serveAccess(page: Page, access: Access = privateAccess) {
+  return page.route("**/api/access", (route) => sendAccess(route, access));
 }
 
 export function sendSession(route: Route, session: unknown) {

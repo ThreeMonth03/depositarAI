@@ -4,7 +4,6 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import type { Session } from "../src/api/endpoints";
-import type { Access } from "../src/api/endpoints";
 import { ApiError } from "../src/api/errors";
 import { retryWhileBusy, sendTurn } from "../src/api/turn";
 import { getMessages, localize } from "../src/locale";
@@ -17,7 +16,8 @@ import {
   privateAccess,
   rejectedReply,
 } from "./access-fixture";
-import { ask, composerReady, newSearch } from "./ask";
+import { ask, composerReady, newSearch, submit } from "./ask";
+import { sendAccess, serveAccess } from "./fixture-replies";
 import { observeRequests } from "./late-reply";
 
 test("a classroom shares the entry without retrying in lockstep", async () => {
@@ -315,17 +315,6 @@ test("a reset during the wait prevents the next POST", async () => {
   expect(posts).toBe(1);
 });
 
-function useAccess(page: Page, access: Access) {
-  return page.route("**/api/access", (route) =>
-    route.fulfill({ json: access }),
-  );
-}
-
-async function submit(page: Page, query: string) {
-  await page.getByRole("textbox", { name: "搜尋或追問" }).fill(query);
-  await page.getByRole("button", { name: "送出搜尋" }).click();
-}
-
 function busy(route: Route, code = "busy", seconds = 1) {
   return route.fulfill({
     status: 429,
@@ -358,7 +347,7 @@ for (const stop of [true, false]) {
     await page.route("**/api/access", (route) =>
       ++checks === 1
         ? busy(route, "rate_limited")
-        : route.fulfill({ json: anonymousAccess }),
+        : sendAccess(route, anonymousAccess),
     );
     await page.route("**/api/session", (route) =>
       ++opens === 1
@@ -487,7 +476,7 @@ test("private mode: a busy search waits and retries with a fresh attempt", async
   const hold = new Promise<void>((resolve) => {
     release = resolve;
   });
-  await useAccess(page, privateAccess);
+  await serveAccess(page);
   await page.route("**/api/turn", async (route) => {
     sent.push(performance.now());
     bodies.push(route.request().postDataJSON());
@@ -537,7 +526,7 @@ for (const [name, access] of [["guest", anonymousAccess]] as const) {
     page,
   }) => {
     const bodies: unknown[] = [];
-    await useAccess(page, access);
+    await serveAccess(page, access);
     await page.route("**/api/turn", (route) => {
       bodies.push(route.request().postDataJSON());
       return bodies.length === 1 ? busy(route, "busy", 2) : route.continue();
@@ -569,7 +558,7 @@ for (const access of [anonymousAccess, privateAccess]) {
     const bodies: unknown[] = [];
     await pauseClock(page);
     const requests = await observeRequests(page, "POST", "/api/turn");
-    await useAccess(page, access);
+    await serveAccess(page, access);
     await page.route("**/api/turn", (route) => {
       bodies.push(route.request().postDataJSON());
       return bodies.length <= 4 ? busy(route) : route.continue();
@@ -610,7 +599,7 @@ for (const code of ["session_busy", "quota_exceeded", ""])
     let calls = 0;
     await pauseClock(page);
     const requests = await observeRequests(page, "POST", "/api/turn");
-    await useAccess(page, privateAccess);
+    await serveAccess(page);
     await page.route("**/api/turn", (route) => {
       calls++;
       return busy(route, code);
@@ -632,7 +621,7 @@ test("the entry holds manual retry without announcing each tick", async ({
   await page.addInitScript(() => {
     Math.random = () => 0;
   });
-  await useAccess(page, privateAccess);
+  await serveAccess(page);
   let calls = 0;
   await page.route("**/api/turn", (route) =>
     ++calls <= 4 ? busy(route, "rate_limited", 5) : route.continue(),
@@ -679,7 +668,7 @@ test("jitter preserves a busy retry that fits the remaining budget", async ({
   await page.addInitScript(() => {
     Math.random = () => 0.8;
   });
-  await useAccess(page, privateAccess);
+  await serveAccess(page);
   let posts = 0;
   await page.route("**/api/turn", async (route) => {
     if (++posts > 1) return route.continue();

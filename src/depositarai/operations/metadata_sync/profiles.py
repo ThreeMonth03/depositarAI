@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 from collections.abc import Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -102,8 +101,9 @@ def _profile_baseline(
     mismatch = enrichment.EnrichmentError(
         "document_enrichment_source_mismatch"
     )
-    descriptor = private_io.open_directory(captured_bundle, mode=0o500)
-    try:
+    with private_io.opened_directory(
+        captured_bundle, mode=0o500
+    ) as descriptor:
         captured_catalog = CatalogBundle.load(
             captured_bundle, expected_manifest_sha256=manifest_sha256
         )
@@ -130,8 +130,6 @@ def _profile_baseline(
         storage.read_manifest(
             descriptor, captured_bundle, manifest_sha256, mismatch
         )
-    finally:
-        os.close(descriptor)
 
 
 def apply_profiles(

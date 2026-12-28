@@ -20,6 +20,7 @@ from depositarai.api.conversation.conversation_backend import (
 from depositarai.api.conversation.wire.public_replies import MESSAGES
 from depositarai.api.shared.admission import Busy
 from depositarai.api.shared.backend import BackendFailure, BackendTimeout
+from depositarai.api.shared.catalog import CatalogLookups
 from depositarai.api.shared.stage_contract import TurnStages
 from depositarai.api.shared.stages import (
     STAGE_METRICS_HEADER,
@@ -592,7 +593,9 @@ class WithoutScopeModelTests(ConversationHTTPCase):
             with (
                 self.subTest(query=query),
                 patch.object(
-                    catalog_answers, "public_keys", return_value=index
+                    catalog_answers,
+                    "lookups",
+                    return_value=CatalogLookups(index, {}),
                 ),
                 patch.object(
                     catalog_answers,

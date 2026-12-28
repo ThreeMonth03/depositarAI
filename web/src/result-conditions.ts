@@ -11,7 +11,7 @@ import type {
   TemporalCoverage,
   TurnResult,
 } from "./api/endpoints";
-import { catalogFields } from "./api/endpoints";
+import { catalogFields, conditionFields } from "./api/endpoints";
 import type { ConditionChip } from "./condition-editor";
 import { getLocale, getMessages } from "./locale";
 import { areaLabel, boxCoordinates, isAreaPreference } from "./map-area";
@@ -339,14 +339,6 @@ function catalogChips(
   );
 }
 
-export const FIELDS: ConditionField[] = [
-  "time",
-  "place",
-  "formats",
-  "extensions",
-  ...catalogFields,
-];
-
 function conditionName(field: ConditionField) {
   const m = getMessages();
   return field in m.catalogNames
@@ -355,7 +347,9 @@ function conditionName(field: ConditionField) {
 }
 
 export function unknownFields(card: Card): ConditionField[] {
-  return FIELDS.filter((field) => card.condition_parts[field] === "unknown");
+  return conditionFields.filter(
+    (field) => card.condition_parts[field] === "unknown",
+  );
 }
 
 // Name the conditions the metadata cannot yet confirm for this dataset.

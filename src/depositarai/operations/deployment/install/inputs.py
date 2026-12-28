@@ -89,13 +89,10 @@ def image_store():
 
 def write(path: Path, text: str):
     """Write a file that only this user can read, in one step."""
-    folder = private_io.open_directory(path.parent)
-    try:
+    with private_io.opened_directory(path.parent) as folder:
         private_io.write_file(
             folder, path.name, text.encode(), replace=True, max_bytes=2**20
         )
-    finally:
-        os.close(folder)
 
 
 def make_files(folder: Path):

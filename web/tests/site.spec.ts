@@ -11,6 +11,7 @@ import {
   serializeResultExport,
 } from "../src/search/export";
 import { privateAccess } from "./access-fixture";
+import { submitWithEnter } from "./ask";
 import {
   conditions,
   fixture,
@@ -18,6 +19,7 @@ import {
   results,
   sampleCards,
 } from "./english-fixture";
+import { sendAccess, serveAccess } from "./fixture-replies";
 import { observeLateReply } from "./late-reply";
 
 const site: PublicSite = {
@@ -46,7 +48,7 @@ test("the page names our site before the website answers", async ({ page }) => {
   const answered = new Promise<void>((resolve) => (answer = resolve));
   await page.route("**/api/access", async (route) => {
     await answered;
-    await route.fulfill({ json: privateAccess });
+    await sendAccess(route, privateAccess);
   });
   await page.goto("/?lang=en");
   for (const step of [answer, () => {}]) {
@@ -220,14 +222,11 @@ test("a site without examples lets you edit an off-topic question", async ({
       message: { code: "off_topic", params: {} },
     }),
   );
-  await page.route("**/api/access", (route) =>
-    route.fulfill({ json: { ...privateAccess, site } }),
-  );
+  await serveAccess(page, { ...privateAccess, site });
   await page.goto("/?lang=en");
   await expect(page.locator(".home-title")).toHaveText(site.title!);
   const input = page.getByRole("textbox");
-  await input.fill("Name a café");
-  await input.press("Enter");
+  await submitWithEnter(page, "Name a café");
   await page.getByRole("button", { name: "Edit your question" }).click();
   await expect(input).toHaveValue("Name a café");
 });
@@ -252,9 +251,7 @@ test("the page takes over another site that the website names", async ({
   await fixture(page, (route) =>
     reply(route, results({ cards, relevant_count: 2 })),
   );
-  await page.route("**/api/access", (route) =>
-    route.fulfill({ json: { ...privateAccess, site } }),
-  );
+  await serveAccess(page, { ...privateAccess, site });
   await page.goto("/?lang=en");
   await expect(page.locator(".home-subtitle")).toHaveText(
     "Find research data on Open Data.",
@@ -268,8 +265,7 @@ test("the page takes over another site that the website names", async ({
     "City Search",
   );
 
-  await page.getByRole("textbox").fill("bridges");
-  await page.getByRole("textbox").press("Enter");
+  await submitWithEnter(page, "bridges");
   const shown = page.locator(".result-card");
   await expect(shown).toHaveCount(2);
   await expect(
@@ -304,10 +300,10 @@ test("a late access response cannot rename a restored page", async ({
   });
   let first = true;
   await page.route("**/api/access", async (route) => {
-    if (!first) return route.fulfill({ json: { ...privateAccess, site } });
+    if (!first) return sendAccess(route, { ...privateAccess, site });
     first = false;
     await hold;
-    return route.fulfill({ json: privateAccess });
+    return sendAccess(route, privateAccess);
   });
   try {
     const request = page.waitForRequest("**/api/access");
@@ -332,9 +328,7 @@ test("another site without a title keeps the one of the page", async ({
   page,
 }) => {
   const { title, ...untitled } = site;
-  await page.route("**/api/access", (route) =>
-    route.fulfill({ json: { ...privateAccess, site: untitled } }),
-  );
+  await serveAccess(page, { ...privateAccess, site: untitled });
   await page.goto("/?lang=en");
   await expect(catalogLink(page)).toHaveText("Explore Open Data ↗");
   await expect(page).toHaveTitle("depositar AI");
@@ -345,9 +339,7 @@ test("a Chinese wordmark keeps normal spacing beside the AI accent", async ({
   page,
 }) => {
   const title = "研究資料 AI";
-  await page.route("**/api/access", (route) =>
-    route.fulfill({ json: { ...privateAccess, site: { ...site, title } } }),
-  );
+  await serveAccess(page, { ...privateAccess, site: { ...site, title } });
   await page.goto("/?lang=zh-TW");
   const brand = page.locator(".home-title");
   await expect(brand).toHaveText(title);
@@ -368,9 +360,7 @@ test("the longest title fits on a narrow page", async ({ page }) => {
     "The Data Search of the Greenfield Valley",
     "W".repeat(40),
   ]) {
-    await page.route("**/api/access", (route) =>
-      route.fulfill({ json: { ...privateAccess, site: { ...site, title } } }),
-    );
+    await serveAccess(page, { ...privateAccess, site: { ...site, title } });
     await page.goto("/?lang=en");
     await expect(page).toHaveTitle(title);
     const wider = await page.evaluate(

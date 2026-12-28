@@ -19,6 +19,7 @@ import {
   sampleCards,
   switchToChinese,
 } from "./english-fixture";
+import { serveAccess } from "./fixture-replies";
 
 const en = englishTexts(startSite.name.en, startSite.title);
 const zhTW = chineseTexts(startSite.name.zh, startSite.title);
@@ -104,19 +105,15 @@ test.describe("a Chinese browser", () => {
     page,
   }) => {
     const notice = "系統將於預定時間維護。";
-    await page.route("**/api/access", (route) =>
-      route.fulfill({
-        json: {
-          ...privateAccess,
-          site_notice: {
-            kind: "scheduled",
-            start: "2099-01-15T13:00:00Z",
-            end: "2099-01-15T14:00:00Z",
-            text: notice,
-          },
-        },
-      }),
-    );
+    await serveAccess(page, {
+      ...privateAccess,
+      site_notice: {
+        kind: "scheduled",
+        start: "2099-01-15T13:00:00Z",
+        end: "2099-01-15T14:00:00Z",
+        text: notice,
+      },
+    });
     const requestedCatalogs: string[] = [];
     page.on("request", (request) => {
       if (/\/locale-en[.-]/.test(request.url()))
@@ -222,9 +219,7 @@ test("switching languages updates existing filter actions and result labels", as
 }) => {
   await fixture(page, (route) => reply(route));
   await page.goto("/");
-  const composer = page.getByRole("textbox");
-  await composer.fill("Find river monitoring data");
-  await composer.press("Enter");
+  await submitWithEnter(page, "Find river monitoring data");
   await page
     .getByRole("button", { name: "移除條件：CSV", exact: true })
     .click();
@@ -262,9 +257,7 @@ test("derived summary prefixes separate each source from its text in both langua
     reply(route, results({ cards, relevant_count: cards.length })),
   );
   await page.goto("/");
-  const composer = page.getByRole("textbox");
-  await composer.fill("Find river monitoring data");
-  await submitWithEnter(page);
+  await submitWithEnter(page, "Find river monitoring data");
   for (const [, chinese] of sources) {
     const label = page.getByText(chinese, { exact: true });
     await expect(label).toBeVisible();
@@ -285,9 +278,7 @@ test("derived summary prefixes separate each source from its text in both langua
 test.describe("an English browser", () => {
   test.use({ locale: "en-US" });
   test.beforeEach(async ({ page }) => {
-    await page.route("**/api/access", (route) =>
-      route.fulfill({ json: privateAccess }),
-    );
+    await serveAccess(page);
   });
 
   test("starts in English and honors an explicit preference on reload", async ({
@@ -362,9 +353,7 @@ test.describe("an English browser", () => {
       }),
     );
     await page.goto("/");
-    const query = page.getByRole("textbox");
-    await query.fill("Find river water quality observations");
-    await submitWithEnter(page);
+    await submitWithEnter(page, "Find river water quality observations");
     await expect(page.getByText(message, { exact: true })).toBeVisible();
     await expect(page.locator("html")).toHaveAttribute("lang", "en");
   });

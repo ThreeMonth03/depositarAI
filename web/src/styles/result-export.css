@@ -3,16 +3,11 @@
 }
 
 .result-export > summary {
-  list-style: none;
   padding: var(--space-1) var(--space-2);
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-sm);
   color: var(--ink);
   background: var(--surface);
-}
-
-.result-export > summary::-webkit-details-marker {
-  display: none;
 }
 
 .result-export > summary:hover,

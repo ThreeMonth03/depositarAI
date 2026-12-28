@@ -12,7 +12,8 @@ import {
   pauseClock,
   privateAccess,
 } from "./access-fixture";
-import { composerReady, newSearch } from "./ask";
+import { composerReady, newSearch, submit } from "./ask";
+import { sendAccess, serveAccess } from "./fixture-replies";
 
 const queryKey = "depositar.verification.query";
 const cooldownKey = "depositar.verification.redirectedAt";
@@ -60,11 +61,6 @@ const input = (page: Page) => page.getByRole("textbox", { name: "搜尋或追問
 const retryButton = (page: Page) =>
   page.getByRole("button", { name: "重新驗證", exact: true });
 
-async function search(page: Page, query: string) {
-  await input(page).fill(query);
-  await page.getByRole("button", { name: "送出搜尋" }).click();
-}
-
 function session(route: Route, token: string) {
   return route.fulfill({
     json: {
@@ -106,7 +102,7 @@ test("first access verifies in the same tab and accepts the first search", async
       await gate.promise;
       return requireVerification(route);
     }
-    if (path === "/api/access") return route.fulfill({ json: anonymousAccess });
+    if (path === "/api/access") return sendAccess(route, anonymousAccess);
     if (path === "/api/session") return session(route, "verification-test");
     return reply(route, 1);
   });
@@ -139,16 +135,14 @@ test("verification keeps the question and the draft while the box is locked", as
       String(Date.now()),
     );
   });
-  await page.route("**/api/access", (route) =>
-    route.fulfill({ json: anonymousAccess }),
-  );
+  await serveAccess(page, anonymousAccess);
   await page.route("**/api/session", async (route) => {
     await gate.promise;
     return requireVerification(route);
   });
   await stubVerification(page, (route) => route.fulfill({ status: 503 }));
   await page.goto("/");
-  await search(page, "A");
+  await submit(page, "A");
   await input(page).fill("B");
   gate.resolve();
   await expect(page.locator(".switch-question")).toBeDisabled();
@@ -165,9 +159,7 @@ test("verification replays only the question and restores the draft", async ({
   const visits = await stubVerification(page);
   const gate = Promise.withResolvers<void>();
   const turns: string[] = [];
-  await page.route("**/api/access", (route) =>
-    route.fulfill({ json: anonymousAccess }),
-  );
+  await serveAccess(page, anonymousAccess);
   await page.route("**/api/session", async (route) => {
     if (visits.length) return session(route, "verification-test");
     await gate.promise;
@@ -178,7 +170,7 @@ test("verification replays only the question and restores the draft", async ({
     return reply(route, 1);
   });
   await page.goto("/");
-  await search(page, "河川水質");
+  await submit(page, "河川水質");
   await input(page).fill("只要 CSV");
   gate.resolve();
   await expect(page.locator(".assistant")).toContainText(replyMessage);
@@ -192,7 +184,7 @@ test("an explicit English URL survives first-visit verification", async ({
   const visits = await stubVerification(page);
   await page.route("**/api/access", (route) =>
     route.request().headers().cookie?.includes("test_challenge=passed")
-      ? route.fulfill({ json: anonymousAccess })
+      ? sendAccess(route, anonymousAccess)
       : requireVerification(route),
   );
 
@@ -209,9 +201,7 @@ test("verification uses the language chosen in Help before Back", async ({
   const visits = await stubVerification(page, (route) =>
     route.fulfill({ status: 302, headers: { Location: "/?lang=zh-TW" } }),
   );
-  await page.route("**/api/access", (route) =>
-    route.fulfill({ json: anonymousAccess }),
-  );
+  await serveAccess(page, anonymousAccess);
   await page.route("**/api/session", (route) =>
     visits.length
       ? session(route, "verification-test")
@@ -222,7 +212,7 @@ test("verification uses the language chosen in Help before Back", async ({
   await page.getByRole("banner").getByRole("link", { name: "Help" }).click();
   await page.getByRole("button", { name: /Switch to Chinese/ }).click();
   await page.goBack();
-  await search(page, "河川水質");
+  await submit(page, "河川水質");
   await expect(page.locator(".assistant")).toContainText(replyMessage);
   expect(visits).toEqual(["/verify?lang=zh-TW"]);
 });
@@ -235,9 +225,7 @@ test("a refused follow-up stays visible until the user chooses to verify and rep
   const visits = await stubVerification(page);
   let sessions = 0;
   const turns: { query: string; version: number; authorization: string }[] = [];
-  await page.route("**/api/access", (route) =>
-    route.fulfill({ json: anonymousAccess }),
-  );
+  await serveAccess(page, anonymousAccess);
   await page.route("**/api/session", (route) =>
     session(route, `verification-test-${++sessions}`),
   );
@@ -253,9 +241,9 @@ test("a refused follow-up stays visible until the user chooses to verify and rep
       : reply(route, version + 1);
   });
   await page.goto("/");
-  await search(page, "河川水質");
+  await submit(page, "河川水質");
   await expect(page.locator(".assistant")).toContainText(replyMessage);
-  await search(page, "只要 CSV");
+  await submit(page, "只要 CSV");
   await expect(activeAlert(page)).toContainText(
     "請重新完成瀏覽器驗證，才能開始新搜尋。",
   );
@@ -307,14 +295,10 @@ test("expiry while waiting for verification saves a manual draft", async ({
   await pauseClock(page, new Date("2026-10-16T12:00:00Z"));
   await stubVerification(page);
   const turns: string[] = [];
-  await page.route("**/api/access", (route) =>
-    route.fulfill({
-      json: {
-        ...anonymousAccess,
-        agents: [{ name: "units", title: { zh: "單位換算", en: "Units" } }],
-      },
-    }),
-  );
+  await serveAccess(page, {
+    ...anonymousAccess,
+    agents: [{ name: "units", title: { zh: "單位換算", en: "Units" } }],
+  });
   await page.route("**/api/session", (route) => session(route, "guest"));
   await expireWhenDue(page);
   await page.route("**/api/turn", (route) => {
@@ -324,13 +308,13 @@ test("expiry while waiting for verification saves a manual draft", async ({
       : reply(route, turns.length);
   });
   await page.goto("/");
-  await search(page, "水質");
+  await submit(page, "水質");
   await expect(page.locator(".assistant")).toHaveCount(1);
   await page.clock.fastForward(1_799_000);
   const agent = page.getByRole("button", { name: "單位換算" });
   await agent.click();
   const question = "3 英尺是幾公尺？";
-  await search(page, question);
+  await submit(page, question);
   await expect(retryButton(page)).toBeVisible();
   await page.clock.runFor(1000);
   await expect(input(page)).toHaveValue(question);
@@ -350,9 +334,7 @@ test("a second challenge offers same-tab verification and the automatic cooldown
   const visits = await stubVerification(page);
   let verified = false;
   await page.route("**/api/access", (route) =>
-    verified
-      ? route.fulfill({ json: anonymousAccess })
-      : requireVerification(route),
+    verified ? sendAccess(route, anonymousAccess) : requireVerification(route),
   );
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
@@ -407,9 +389,7 @@ for (const code of ["challenge_required", "busy", "rate_limited"] as const) {
     const visits = await stubVerification(page);
     let sessions = 0;
     let turns = 0;
-    await page.route("**/api/access", (route) =>
-      route.fulfill({ json: anonymousAccess }),
-    );
+    await serveAccess(page, anonymousAccess);
     await page.route("**/api/session", (route) =>
       ++sessions === 1
         ? requireVerification(route)
@@ -426,7 +406,7 @@ for (const code of ["challenge_required", "busy", "rate_limited"] as const) {
           });
     });
     await page.goto("/");
-    await search(page, "河川水質");
+    await submit(page, "河川水質");
     const name = code === "challenge_required" ? "重新驗證" : "重試這次搜尋";
     await expect(page.getByRole("button", { name })).toBeVisible();
     if (code !== "challenge_required")
@@ -453,7 +433,7 @@ test("a private access reply drops a pending guest query without creating a sess
   const visits = await stubVerification(page);
   await page.route("**/api/**", (route) => {
     calls.push(new URL(route.request().url()).pathname);
-    return route.fulfill({ json: privateAccess });
+    return sendAccess(route, privateAccess);
   });
   await page.goto("/");
   await composerReady(page);
@@ -465,9 +445,7 @@ test("a private access reply drops a pending guest query without creating a sess
 async function refuseFirstSession(page: Page) {
   let sessions = 0;
   const turns: string[] = [];
-  await page.route("**/api/access", (route) =>
-    route.fulfill({ json: anonymousAccess }),
-  );
+  await serveAccess(page, anonymousAccess);
   await page.route("**/api/session", (route) =>
     ++sessions === 1
       ? requireVerification(route)
@@ -484,9 +462,7 @@ test("new search cancels an imminent verification and forgets the refused query"
   page,
 }) => {
   const visits = await stubVerification(page);
-  await page.route("**/api/access", (route) =>
-    route.fulfill({ json: anonymousAccess }),
-  );
+  await serveAccess(page, anonymousAccess);
   await page.route("**/api/session", (route) =>
     route.request().method() === "DELETE"
       ? route.fulfill({ status: 204 })
@@ -499,7 +475,7 @@ test("new search cancels an imminent verification and forgets the refused query"
   });
   await pauseClock(page);
   await page.goto("/");
-  await search(page, "取消的河川水質查詢");
+  await submit(page, "取消的河川水質查詢");
   await expect(page.getByRole("status")).toContainText("正在驗證瀏覽器");
   await newSearch(page).click();
   await composerReady(page);
@@ -517,9 +493,7 @@ test("a new search asks for access again, even if the old one can’t be deleted
   page,
 }) => {
   const visits = await stubVerification(page);
-  await page.route("**/api/access", (route) =>
-    route.fulfill({ json: anonymousAccess }),
-  );
+  await serveAccess(page, anonymousAccess);
   await page.route("**/api/session", (route) =>
     route.request().method() === "DELETE"
       ? route.fulfill({ status: 502 })
@@ -536,7 +510,7 @@ test("a new search asks for access again, even if the old one can’t be deleted
     (key) => sessionStorage.setItem(key, String(Date.now())),
     cooldownKey,
   );
-  await search(page, "河川水質");
+  await submit(page, "河川水質");
   await expect(retryButton(page)).toBeVisible();
   const access = page.waitForRequest("**/api/access");
   await newSearch(page).click();
@@ -561,7 +535,7 @@ test("a search by hand ends the notice about a failed verification", async ({
   );
   const turns = await refuseFirstSession(page);
   await page.goto("/");
-  await search(page, "河川水質");
+  await submit(page, "河川水質");
   await page.getByRole("link", { name: "回到搜尋" }).click();
   await expect(retryButton(page)).toBeVisible();
   await page.getByRole("button", { name: "送出搜尋" }).click();
@@ -581,7 +555,7 @@ test("a new blank search can verify automatically after an interrupted conversat
   await page.route("**/api/access", (route) =>
     accessNeedsVerification
       ? requireVerification(route)
-      : route.fulfill({ json: anonymousAccess }),
+      : sendAccess(route, anonymousAccess),
   );
   await page.route("**/api/session", (route) =>
     route.request().method() === "DELETE"
@@ -595,9 +569,9 @@ test("a new blank search can verify automatically after an interrupted conversat
     return requireVerification(route);
   });
   await page.goto("/");
-  await search(page, "河川水質");
+  await submit(page, "河川水質");
   await expect(page.locator(".assistant")).toContainText(replyMessage);
-  await search(page, "放棄這個追問");
+  await submit(page, "放棄這個追問");
   await expect(retryButton(page)).toBeVisible();
   expect(visits).toEqual([]);
   await newSearch(page).click();
@@ -627,7 +601,7 @@ test("retrying a failed verification preserves the edited draft for manual submi
   const edited = "找 2025 年的河川水質資料";
   const refused = page.waitForResponse("**/api/session");
   const failed = page.waitForResponse("**/verify");
-  await search(page, query);
+  await submit(page, query);
   expect((await refused).status()).toBe(403);
   expect((await failed).status()).toBe(503);
   await expect(page).toHaveURL(/\/verify$/);
@@ -685,7 +659,7 @@ for (const delay of [119_000, 120_000, 601_000]) {
     const turns = await refuseFirstSession(page);
     await page.goto("/");
     const query = "河川水質暫存";
-    await search(page, query);
+    await submit(page, query);
     const proofLink = page.getByRole("link", { name: "驗證完成" });
     await expect(proofLink).toBeVisible();
     await setTime(now + delay);
@@ -714,12 +688,10 @@ test("returning quickly still restores a draft when the access check refuses", a
   });
   const turns = await refuseFirstSession(page);
   await page.route("**/api/access", (route) =>
-    returned
-      ? requireVerification(route)
-      : route.fulfill({ json: anonymousAccess }),
+    returned ? requireVerification(route) : sendAccess(route, anonymousAccess),
   );
   await page.goto("/");
-  await search(page, "尚未通過的草稿");
+  await submit(page, "尚未通過的草稿");
   await expect(retryButton(page)).toBeVisible();
   await expect(input(page)).toHaveValue("尚未通過的草稿");
   expect(turns).toEqual([]);
@@ -752,7 +724,7 @@ for (const blocked of ["storage disabled", "query write quota"]) {
     const visits = await stubVerification(page);
     const turns = await refuseFirstSession(page);
     await page.goto("/");
-    await search(page, "這次查詢不能遺失");
+    await submit(page, "這次查詢不能遺失");
     const warning = page.getByText("無法暫存這次的查詢，驗證後請重新輸入");
     const retry = retryButton(page);
     if (blocked === "storage disabled") await retry.click();
@@ -810,7 +782,7 @@ test("the replay window can close while waiting for the lock", async ({
   const setTime = await holdTime(page, now);
   await page.goto("/");
   const visit = page.waitForRequest("**/verify");
-  await search(page, "水質");
+  await submit(page, "水質");
   await visit;
   await expect(page).toHaveURL(/\/$/);
   await expect(page.locator("html")).toHaveAttribute("data-replay", "waiting");
@@ -833,7 +805,7 @@ test("opening a session can outlast the replay window", async ({ page }) => {
   });
   await page.goto("/");
   const visit = page.waitForRequest("**/verify");
-  await search(page, "水質");
+  await submit(page, "水質");
   await visit;
   await expect(input(page)).toBeEnabled();
   await expect(input(page)).toHaveValue("水質");
@@ -849,17 +821,13 @@ for (const claimed of [false, true])
     const decideReplay = await holdReplay(page);
     await stubVerification(page);
     const turns = await refuseFirstSession(page);
-    await page.route("**/api/access", (route) =>
-      route.fulfill({
-        json: {
-          ...anonymousAccess,
-          agents: [{ name: "units", title: { zh: "單位換算", en: "Units" } }],
-        },
-      }),
-    );
+    await serveAccess(page, {
+      ...anonymousAccess,
+      agents: [{ name: "units", title: { zh: "單位換算", en: "Units" } }],
+    });
     await page.goto("/");
     const visit = page.waitForRequest("**/verify");
-    await search(page, "驗證前的查詢");
+    await submit(page, "驗證前的查詢");
     await visit;
     await expect(page).toHaveURL(/\/$/);
     const agent = page.getByRole("button", { name: "單位換算" });
@@ -887,16 +855,16 @@ test("a search by hand replaces a query that is still on its way back", async ({
   });
   await page.goto("/");
   const visit = page.waitForRequest("**/verify");
-  await search(page, "驗證前的查詢");
+  await submit(page, "驗證前的查詢");
   await visit;
   await expect(page).toHaveURL(/\/$/);
   await expect(input(page)).toBeEnabled();
-  await search(page, "手動送出的查詢");
+  await submit(page, "手動送出的查詢");
   await expect(page.locator(".assistant")).toHaveCount(1);
   await decideReplay();
   await expect(input(page)).toBeEnabled();
   await expect(input(page)).toHaveValue("驗證前的查詢");
-  await search(page, "接著追問");
+  await submit(page, "接著追問");
   await expect(page.locator(".assistant").last()).toContainText(replyMessage);
   await expect.poll(() => turns).toEqual(["手動送出的查詢", "接著追問"]);
 });
@@ -920,7 +888,7 @@ test("the same-origin opener copy cannot submit a second replay", async ({
   let sessions = 0;
   const turns: string[] = [];
   await context.route("**/api/access", (route) =>
-    route.fulfill({ json: anonymousAccess }),
+    sendAccess(route, anonymousAccess),
   );
   await context.route("**/api/session", (route) =>
     ++sessions === 1
@@ -934,7 +902,7 @@ test("the same-origin opener copy cannot submit a second replay", async ({
 
   await page.goto("/");
   const query = "只能重送一次的查詢";
-  await search(page, query);
+  await submit(page, query);
   const proofLink = page.getByRole("link", { name: "驗證完成" });
   await expect(proofLink).toBeVisible();
   const [copy] = await Promise.all([
@@ -959,7 +927,7 @@ test("unverified visitors can read the direct help URL before verifying on retur
   const visits = await stubVerification(page);
   await page.route("**/api/access", (route) =>
     route.request().headers().cookie?.includes("test_challenge=passed")
-      ? route.fulfill({ json: anonymousAccess })
+      ? sendAccess(route, anonymousAccess)
       : requireVerification(route),
   );
   const preflight = page.waitForResponse("**/api/access");

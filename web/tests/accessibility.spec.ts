@@ -4,6 +4,8 @@ import { expect, test } from "@playwright/test";
 
 import { privateAccess } from "./access-fixture";
 import { composerReady, searchEnded } from "./ask";
+import { contrast } from "./color-contrast";
+import { serveAccess } from "./fixture-replies";
 
 test.use({ launchOptions: { args: ["--disable-gpu"] } });
 
@@ -74,9 +76,7 @@ test.beforeEach(async ({ page, baseURL }) => {
     (url) => url.origin !== origin,
     (route) => route.abort(),
   );
-  await page.route("**/api/access", (route) =>
-    route.fulfill({ json: privateAccess }),
-  );
+  await serveAccess(page);
   await page.route("**/api/turn", (route) => {
     if (route.request().postDataJSON().query === errorQuery)
       return route.fulfill({
@@ -533,23 +533,6 @@ test("new results, condition omissions and errors update live semantics once per
   });
 });
 
-function luminance(color: string) {
-  const channels = color
-    .match(/\d+/g)!
-    .slice(0, 3)
-    .map((channel) => {
-      const srgb = Number(channel) / 255;
-      return srgb <= 0.04045 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
-    });
-  return channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722;
-}
-
-function contrast(first: string, second: string) {
-  const light = luminance(first);
-  const dark = luminance(second);
-  return (Math.max(light, dark) + 0.05) / (Math.min(light, dark) + 0.05);
-}
-
 async function textContrast(control: Locator) {
   await expect(control).toBeVisible();
   const { color, background } = await control.evaluate((element) => ({
@@ -668,19 +651,15 @@ test("reduced motion stops the loading pulse and map animation", async ({
 });
 
 test("recording disclosure returns focus on Escape", async ({ page }) => {
-  await page.route("**/api/access", (route) =>
-    route.fulfill({
-      json: {
-        ...privateAccess,
-        trace_policy: {
-          available: true,
-          consent_version: "search-trace-v3",
-          consent_versions: ["search-trace-v3", "search-trace-v4"],
-          retention_days: 14,
-        },
-      },
-    }),
-  );
+  await serveAccess(page, {
+    ...privateAccess,
+    trace_policy: {
+      available: true,
+      consent_version: "search-trace-v3",
+      consent_versions: ["search-trace-v3", "search-trace-v4"],
+      retention_days: 14,
+    },
+  });
   await page.goto("/");
   const disclosure = page.locator(".trace-choice");
   const trigger = disclosure.locator("summary");

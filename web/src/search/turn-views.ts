@@ -6,7 +6,7 @@ import type { Messages } from "../locale-zh-tw";
 import { isAreaPreference } from "../map-area";
 import { hasChangedConditions, resultChips } from "../result-conditions";
 import type { NewAttempt } from "./attempt";
-import type { SearchMessage } from "./messages";
+import { type SearchMessage, searchOfVersion } from "./messages";
 import { isValueSearch } from "./notices";
 import { questionFromFilters } from "./question-from-filters";
 import { questionWithoutQuotes } from "./question-texts";
@@ -318,8 +318,7 @@ export function originalQuestion(
 }
 
 function searchSource(messages: SearchMessage[], edit: ConditionEdit) {
-  if (edit.op === "restore")
-    return messages.find((item) => item.searchVersion === edit.version);
+  if (edit.op === "restore") return searchOfVersion(messages, edit.version);
   return previousSearch(messages);
 }
 

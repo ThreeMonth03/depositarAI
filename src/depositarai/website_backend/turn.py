@@ -22,7 +22,6 @@ from depositarai.api.conversation.wire.public_replies import (
 from depositarai.api.conversation.wire.turn_plan import CatalogTurnPlan
 from depositarai.api.conversation.wire.turn_replies import (
     TRACE_ONLY,
-    WITHOUT_SEARCH,
     TurnResponse,
     as_shown,
 )
@@ -90,7 +89,7 @@ def _commit(
     session.previous_answer = result.answer and PreviousAnswer(
         message=query, agent=result.answer.agent
     )
-    if _is_catalog_turn(result):
+    if result.is_catalog_turn:
         _commit_catalog_turn(session, result, query)
         return
     session.record_question = None
@@ -147,13 +146,6 @@ def _overview_query(result: TurnResponse, query: str):
     if continues or result.followup_notice:
         return result.ranking_query or result.state.topic or query
     return query
-
-
-def _is_catalog_turn(result: TurnResponse):
-    return (
-        isinstance(result.plan, CatalogTurnPlan)
-        or result.reason in WITHOUT_SEARCH
-    )
 
 
 def _commit_catalog_turn(session: Session, result: TurnResponse, query: str):
@@ -263,7 +255,7 @@ async def send_turn_and_update_session(
             response = problem(503, "upstream_unavailable")
         else:
             _settle(session, result, turn)
-            if not (_is_catalog_turn(result) or result.log_without_question):
+            if not (result.is_catalog_turn or result.log_without_question):
                 _link_overview(session, snapshot)
             projected = _project_result(session, result)
             response = WebsiteResponse(
@@ -289,7 +281,7 @@ async def send_turn_and_update_session(
 def _project_result(session: Session, result: TurnResponse):
     """Keep private plans in the trace and expose the kind of text reply."""
     projected = result.model_dump(exclude=TRACE_ONLY)
-    if result.reason == "catalog_count" and result.status == "ok":
+    if result.is_catalog_count:
         projected["catalog_count"] = True
         if session.pending_count:
             projected["count_version"] = session.version

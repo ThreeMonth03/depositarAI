@@ -32,9 +32,12 @@ from depositarai.api.retrieval.schemas import MAX_SUGGESTIONS
 from depositarai.catalog.choices import CHOICES
 from depositarai.catalog.query import MAX_TOP_K
 from depositarai.conditions.query import validate_conditions
-from tests.support.dataset_fixtures import ConversationFixture, formats
+from tests.support.dataset_fixtures import (
+    ConversationFixture,
+    formats,
+    in_memory,
+)
 
-from .test_catalog_counts import in_memory
 from .test_catalog_properties import (
     ROWS,
     SETTINGS,

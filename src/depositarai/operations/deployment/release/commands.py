@@ -19,6 +19,9 @@ from depositarai.operations.deployment.refresh.record import (
     FIRST_SLOTS,
     SLOT,
 )
+from depositarai.operations.deployment.refresh.record import (
+    name as deployment_name,
+)
 from depositarai.operations.shared.paths import repository_root
 from depositarai.operations.shared.source_identity import run_captured_command
 from depositarai.serialization import canonical_json, strict_json
@@ -290,7 +293,7 @@ class ReleaseCommands:
         self.manifest = manifest
         self.refresh_root = root
         self.routed = (
-            f"{API}-{slot}" if slot and slot not in FIRST_SLOTS else None
+            deployment_name(slot) if slot and slot not in FIRST_SLOTS else None
         )
         self.route = None
         self.resume = self.version_plan = None
@@ -345,9 +348,14 @@ class ReleaseCommands:
             )
         )
 
+    def items(self, resource: str, *filters: str, timeout: float):
+        output = self.kube(
+            "get", resource, *filters, "-o", "json", timeout=timeout
+        )
+        return strict_json(output)["items"]
+
     def inventory(self, *, timeout: float = 20):
-        output = self.kube("get", "deployments", "-o", "json", timeout=timeout)
-        return _deployments(strict_json(output)["items"])
+        return _deployments(self.items("deployments", timeout=timeout))
 
     def pin_input_checksums(
         self, deployments: Mapping[str, Mapping[str, Any]]

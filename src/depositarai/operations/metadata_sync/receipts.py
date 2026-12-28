@@ -191,20 +191,19 @@ def locked_state(root: str | Path, *, create: bool = False):
     if create and not root.exists():
         # Only create the folder below another private folder.
         os.close(private_io.open_directory(root.parent))
-    root_fd = private_io.open_directory(root, create=create)
-    try:
-        with private_io.hold_lock(
+    with (
+        private_io.opened_directory(root, create=create) as root_fd,
+        private_io.hold_lock(
             _open_lock(root_fd, create=create),
             root_fd,
             "operations.lock",
             busy=ProductStateError(OPERATION_BUSY),
             unsafe=ValueError("product_state_file_unsafe"),
             changed=ValueError("product_state_lock_changed"),
-        ):
-            _refuse_foreign_files(root_fd)
-            yield StateStore(root, root_fd)
-    finally:
-        os.close(root_fd)
+        ),
+    ):
+        _refuse_foreign_files(root_fd)
+        yield StateStore(root, root_fd)
 
 
 @contextmanager

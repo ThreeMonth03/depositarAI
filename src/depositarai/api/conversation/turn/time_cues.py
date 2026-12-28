@@ -10,6 +10,7 @@ from depositarai.api.conversation.dates.calendar_masking import (
     DATE_CLAUSE,
     QUOTED_TITLE,
     catalog_date_clause,
+    same_clause,
 )
 from depositarai.api.conversation.dates.calendar_ranges import (
     PERIOD_REPLACEMENT,
@@ -32,7 +33,7 @@ from .operands import Operand
 from .wording import BACK_LINK, RANGE_LINK, refusal
 
 # Adjacent cues can rule out a bare date without proving either endpoint.
-_BOUND_CLAUSE = re.compile(rf"{DATE_CLAUSE.pattern}|\n|\bbut\b|但是?", re.I)
+_BOUND_CLAUSE = re.compile(rf"{DATE_CLAUSE.pattern}|\n", re.I)
 _PERIOD_REPLACEMENT_PREFIX = re.compile(
     rf"^(?:{PERIOD_REPLACEMENT}|only|just)\b\s*", re.I
 )
@@ -242,11 +243,7 @@ def time_guard(query: str, mention: Operand) -> Guard | None:
         return "ambiguous"
     if bound := coverage_bound(before, after):
         return bound
-    clause = (
-        DATE_CLAUSE.split(before)[-1]
-        + mention.text
-        + DATE_CLAUSE.split(after, maxsplit=1)[0]
-    )
+    clause = mention.text.join(same_clause(before, after))
     if edit := _BOUND_EDIT.fullmatch(clause.strip(" .!?。")):
         return (
             "start"

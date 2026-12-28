@@ -11,6 +11,8 @@ from .calendar_masking import (
     DATE_CLAUSE,
     TOKEN_START,
     mask_parenthetical_breaks,
+    same_clause,
+    with_breaks,
     without_quoted_titles,
     without_titles,
 )
@@ -48,10 +50,6 @@ def excluded_range_label(bounds: tuple[None, str] | tuple[str, str | None]):
     return f"排除 {_date_text(start)}起"
 
 
-_CONTRAST = re.compile(r"\bbut\b|但是?", re.I)
-_RANGE_CLAUSE_BREAK = re.compile(
-    rf"{DATE_CLAUSE.pattern}|{_CONTRAST.pattern}", re.I
-)
 _RANGE_TAIL_JOIN = re.compile(
     r"[且並并和跟與与]|以及|同時|同时|\b(?:and|or|plus|also)\b", re.I
 )
@@ -87,14 +85,15 @@ _RANGE_EXCLUSION_SUFFIX = re.compile(
 
 def _range_clause_text(text: str):
     return mask_parenthetical_breaks(
-        without_quoted_titles(without_titles(text)), _RANGE_CLAUSE_BREAK
+        without_quoted_titles(without_titles(text)), DATE_CLAUSE
     )
 
 
 def excludes_period(before: str, after: str):
     """Read negation of the period within its own clause."""
-    before = _RANGE_CLAUSE_BREAK.split(_range_clause_text(before))[-1]
-    after = _RANGE_CLAUSE_BREAK.split(_range_clause_text(after), maxsplit=1)[0]
+    before, after = same_clause(
+        _range_clause_text(before), _range_clause_text(after)
+    )
     before = re.split(
         r"\band\s+(?=(?:use|set|keep|include|limit|change|show|find|list)\b)",
         before,
@@ -339,6 +338,7 @@ def _mark_year(value: str):
 
 
 def _english_mixed_edits(text: str):
+    text = with_breaks(text)
     open_period = _OPEN_ENGLISH_MONTH.search(text)
     for match in _ENGLISH_MIXED_RANGE.finditer(text):
         first, last = match.groups()

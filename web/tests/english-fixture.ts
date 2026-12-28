@@ -22,6 +22,7 @@ import {
   sendSession,
   sendTurn,
 } from "./fixture-replies";
+import { tracePolicy } from "./trace-fixture";
 
 const datasetTitle = "河川水質監測紀錄";
 export const switchToChinese = "Switch to Chinese, 中文";
@@ -135,8 +136,7 @@ export const advance = (page: Page) =>
   page.getByRole("textbox", { name: "Search or ask a follow-up" });
 
 export async function search(page: Page, query = "Find river monitoring data") {
-  await advance(page).fill(query);
-  await submitWithEnter(page);
+  await submitWithEnter(page, query);
 }
 
 export async function fixture(
@@ -146,12 +146,7 @@ export async function fixture(
   await page.route("**/api/access", (route) =>
     sendAccess(route, {
       ...privateAccess,
-      trace_policy: {
-        available: true,
-        consent_version: "search-trace-v3",
-        consent_versions: ["search-trace-v3", "search-trace-v4"],
-        retention_days: 3,
-      },
+      trace_policy: tracePolicy,
     }),
   );
   await page.route("**/api/session", (route) =>

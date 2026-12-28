@@ -26,7 +26,7 @@ from depositarai.model_policy import PLANNER_MODEL, PLANNER_MODEL_DIGEST
 from depositarai.reranker.contract import MODEL_REVISION
 from depositarai.transport.http import HTTPResponse
 from tests.support.asgi_client import ASGITestClient
-from tests.support.dataset_fixtures import KEY, formats, report
+from tests.support.dataset_fixtures import KEY, formats, in_memory, report
 from tests.support.language_fixture import language_bundle
 from tests.support.sealed_catalog_fixture import SealedCatalogFixture, _record
 
@@ -285,9 +285,6 @@ class WorkerReadinessTests(unittest.TestCase):
     def test_metrics_only_read_local_gpu_models(self):
         slots = ModelSlots()
 
-        async def read(fn):
-            return fn()
-
         def scrape():
             request = Mock(method="GET")
             response = asyncio.run(
@@ -304,7 +301,7 @@ class WorkerReadinessTests(unittest.TestCase):
         }
         with (
             patch.dict("os.environ", SEARCH_API_SCOPE_USE="answer"),
-            patch.object(asyncio, "to_thread", read),
+            patch.object(asyncio, "to_thread", in_memory),
         ):
             address = self.peer
             send = self.health.return_value.send

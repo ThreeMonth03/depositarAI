@@ -142,15 +142,12 @@ test("the place buttons name the options once in the page language", async ({
 });
 
 async function submit(page: Page, query: string): Promise<Response> {
-  const input = page.getByRole("textbox");
-  await input.fill(query);
-  await expect(page.getByRole("search").getByRole("button")).toBeEnabled();
   const pending = page.waitForResponse(
     (response) =>
       response.url().endsWith("/api/turn") &&
       response.request().method() === "POST",
   );
-  await input.press("Enter");
+  await submitWithEnter(page, query);
   return pending;
 }
 
@@ -327,9 +324,7 @@ test("a recovered refusal follows the UI locale", async ({ page }) => {
       response.request().method() === "GET" &&
       response.status() === 200,
   );
-  const input = page.getByRole("textbox");
-  await input.fill("Help me write a Python function.");
-  await submitWithEnter(page);
+  await submitWithEnter(page, "Help me write a Python function.");
   const value: unknown = await (await recovered).json();
   if (!isPublicTurnReply(value)) throw new Error("Invalid recovered reply");
   expect(replyHasCode(value.result, "off_topic")).toBe(true);

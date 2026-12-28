@@ -1,6 +1,5 @@
 """Read private tunnel settings and build a pinned SSH command."""
 
-import os
 import re
 from collections.abc import Mapping
 from pathlib import Path
@@ -102,11 +101,8 @@ def command(directory: Path, settings: Mapping[str, Any], origin_port: int):
 def reverse_command(settings_path: Path):
     """Build the tunnel to the machine in front."""
     directory = settings_path.parent
-    fd = private_io.open_directory(directory)
-    try:
+    with private_io.opened_directory(directory) as fd:
         settings = _read_settings(fd, settings_path.name)
-    finally:
-        os.close(fd)
     return command(
         directory, settings, port_number(settings["k3s_origin_port"])
     )

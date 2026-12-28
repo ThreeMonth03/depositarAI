@@ -23,7 +23,7 @@ from depositarai.operations.deployment.release.run import Release
 from depositarai.operations.shared import kubernetes_yaml
 from depositarai.operations.shared.paths import repository_root
 from depositarai.transport.http import ADDRESS
-from tests.deployment.k3s.test_chart import (
+from tests.deployment.k3s.chart import (
     CHART,
     assert_restricted,
     helm,

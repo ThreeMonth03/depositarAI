@@ -505,7 +505,7 @@ def _serving(
 ):
     selector = service["spec"]["selector"]
     slot = selector.get(record.SLOT, "seed")
-    if slot in record.FIRST_SLOTS or re.fullmatch("[0-9a-f]{16}", slot):
+    if record.valid_slot(slot):
         report["slot"] = slot
     manifest = None
     with _optional_read(report):

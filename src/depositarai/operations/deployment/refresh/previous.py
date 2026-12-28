@@ -1,13 +1,11 @@
 """Return to the preceding catalog and remember the rejected one."""
 
-import re
 import time
 from collections.abc import Callable, Mapping
 from typing import Any
 
 from depositarai.catalog import embedding
 from depositarai.catalog.codec import matches_catalog
-from depositarai.catalog.index_name import GENERATION
 from depositarai.operations.catalog import reuse
 
 from . import preflight, recovery
@@ -25,10 +23,11 @@ from .record import (
     name,
     rejected,
     rollback_catalog,
+    serves_restored,
+    valid_slot,
 )
 from .recovery import (
-    MAX_ROLLOUT_WAIT,
-    ROLLOUT_TIMEOUT_MARGIN,
+    API_ROLLOUT_SECONDS,
     set_api_replicas,
     undo_return,
 )
@@ -41,7 +40,7 @@ def previous_target(
     previous = state["previous"]
     slot = previous["slot"]
     check(slot != state["active"]["slot"])
-    check(slot in FIRST_SLOTS or re.fullmatch(GENERATION, slot))
+    check(valid_slot(slot))
     check(
         previous.get("generation") == (None if slot in FIRST_SLOTS else slot)
     )
@@ -78,9 +77,8 @@ def use_previous(
     cluster.verify_route(state["active"], state["service_uid"])
     active, previous = state["active"], state.get("previous")
     if (
-        "rejected" in state
+        serves_restored(state)
         and not rejected(state, active["bundle_id"])
-        and state.get("restored_slot", active["slot"]) == active["slot"]
         and previous
         and previous["bundle_id"] == state["rejected"]
     ):
@@ -103,7 +101,7 @@ def use_previous(
         raise
     try:
         if not state["returning"]:
-            cluster.deadline += MAX_ROLLOUT_WAIT + ROLLOUT_TIMEOUT_MARGIN
+            cluster.deadline += API_ROLLOUT_SECONDS
             set_api_replicas(cluster, previous["slot"], row, 1)
             recovery.wait_for_api(cluster, previous)
         else:

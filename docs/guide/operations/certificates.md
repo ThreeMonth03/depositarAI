@@ -74,7 +74,8 @@ Keep the old files and Secrets until the new ones work, because they are your wa
 This renews everything that is valid for 90 days with one release. `SITE_CA` and `OFFICE_HOP_CA` are
 the folders of the two CAs, and `NEW_FILES` is an empty folder with mode 0700.
 
-1. Make the new certificates. These commands print nothing if they work:
+1. Make the new certificates. These commands print nothing if they work. They stop if the CA would
+    end before the new certificates, so then [replace the CA](#replace-a-ca) first.
 
     ```sh
     PYTHONPATH=src python3 -m depositarai.operations.deployment.tls \

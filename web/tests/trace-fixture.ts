@@ -6,9 +6,19 @@ import type {
   PublicSession,
   PublicTurnReply,
 } from "../src/generated/public-types";
-import { privateAccess } from "./access-fixture";
+import { expiredSession, privateAccess } from "./access-fixture";
+import { submit } from "./ask";
+import { sendAccess } from "./fixture-replies";
 
 export const noticeVersion = "search-trace-v4";
+
+/** The records of a site that lets its visitors share a search. */
+export const tracePolicy = {
+  available: true,
+  consent_version: "search-trace-v3",
+  consent_versions: ["search-trace-v3", noticeVersion],
+  retention_days: 3,
+} satisfies TracePolicy;
 
 export function status(enabled = false): TraceStatus {
   return {
@@ -28,10 +38,7 @@ export async function installTrace(
   const state = {
     access: privateAccess,
     available: true,
-    versions: [
-      "search-trace-v3",
-      noticeVersion,
-    ] as TracePolicy["consent_versions"],
+    versions: tracePolicy.consent_versions as TracePolicy["consent_versions"],
     unavailableReason: undefined as TracePolicy["unavailable_reason"],
     features: undefined as TracePolicy["features"],
     operator,
@@ -58,10 +65,9 @@ export async function installTrace(
     deletes: 0,
   };
   const policy = (): TracePolicy => ({
+    ...tracePolicy,
     available: state.available,
-    consent_version: "search-trace-v3",
     consent_versions: state.versions,
-    retention_days: 3,
     operator: state.operator,
     unavailable_reason: state.unavailableReason,
     features: state.features,
@@ -70,11 +76,9 @@ export async function installTrace(
     route.fulfill({ json: policy() }),
   );
   await page.route("**/api/access", (route) =>
-    route.fulfill({
-      json: {
-        ...state.access,
-        trace_policy: policy(),
-      },
+    sendAccess(route, {
+      ...state.access,
+      trace_policy: policy(),
     }),
   );
   await page.route("**/api/session", (route) => {
@@ -166,11 +170,7 @@ export async function installTrace(
       body: request.postDataJSON(),
       authorization: request.headers().authorization,
     });
-    if (state.sessionLost)
-      return route.fulfill({
-        status: 410,
-        json: { error: { code: "session_expired" } },
-      });
+    if (state.sessionLost) return route.fulfill(expiredSession);
     if (state.failWithdraw)
       return route.fulfill({
         status: 503,
@@ -231,16 +231,11 @@ export function installAPI(page: Page) {
   return installTrace(page, operator);
 }
 
-export async function submit(page: Page, text = "氣候資料") {
-  await page.getByRole("textbox", { name: "搜尋或追問" }).fill(text);
-  await page.getByRole("button", { name: "送出搜尋" }).click();
-}
-
 export async function shareSearch(page: Page) {
   await page.goto("/");
   await openTrace(page);
   await choice(page).check();
-  await submit(page);
+  await submit(page, "氣候資料");
   await openTrace(page);
   await expect(completedReplies(page)).toHaveCount(1);
 }

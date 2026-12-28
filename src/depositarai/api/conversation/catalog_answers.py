@@ -31,7 +31,6 @@ from depositarai.api.shared.catalog import (
     catalog_display_metadata,
     filename,
     lookups,
-    public_keys,
     sealed_bundle,
     withdrawals,
 )
@@ -175,23 +174,28 @@ async def condition_metadata(settings: Settings, identifiers: Iterable[str]):
     }
 
 
-async def _public_keys(settings: Settings, message: str):
+async def _reference_index(settings: Settings):
+    """Read both indexes and the current withdrawals, or expose neither."""
     try:
-        index = await asyncio.to_thread(public_keys, settings)
-        withdrawn = withdrawals(settings).ids
+        index = await asyncio.to_thread(lookups, settings)
+        return index, withdrawals(settings).ids
     except (BundleError, EligibilityError, OSError):
-        return ()
-    return verified_public_keys(index, message, withdrawn)
+        return None
+
+
+async def _public_keys(settings: Settings, message: str):
+    if found := await _reference_index(settings):
+        index, withdrawn = found
+        return verified_public_keys(index.keys, message, withdrawn)
+    return ()
 
 
 async def reference(settings: Settings, message: str):
     """Resolve a complete reference before interpreting its metadata."""
     if name := filename(message):
-        try:
-            index = await asyncio.to_thread(lookups, settings)
-            withdrawn = withdrawals(settings).ids
-        except (BundleError, EligibilityError, OSError):
+        if not (found := await _reference_index(settings)):
             return ()
+        index, withdrawn = found
         return tuple(
             key for key in index.files.get(name, ()) if key not in withdrawn
         )

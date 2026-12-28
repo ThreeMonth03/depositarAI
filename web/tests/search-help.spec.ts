@@ -2,6 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import { renderToStaticMarkup } from "react-dom/server";
 
+import type { TracePolicy } from "../src/api/endpoints";
 import type {
   PublicSession,
   PublicTurnReply,
@@ -9,6 +10,8 @@ import type {
 import startSite from "../src/generated/site";
 import { examplesFor, getMessages, setSite } from "../src/locale";
 import { anonymousAccess, privateAccess } from "./access-fixture";
+import { submit } from "./ask";
+import { serveAccess } from "./fixture-replies";
 
 test("literal examples follow the catalog and its page settings", () => {
   try {
@@ -54,9 +57,7 @@ test("the help link and browser Back restore the live search, draft, and scroll"
     if (request.isNavigationRequest())
       documentPaths.push(new URL(request.url()).pathname);
   });
-  await page.route("**/api/access", (route) =>
-    route.fulfill({ json: privateAccess }),
-  );
+  await serveAccess(page);
   await page.route("**/api/session", (route) =>
     route.fulfill({
       json: {
@@ -88,8 +89,7 @@ test("the help link and browser Back restore the live search, draft, and scroll"
   const link = page
     .getByRole("banner")
     .getByRole("link", { name: "使用說明", exact: true });
-  await input.fill("河川水質");
-  await page.getByRole("button", { name: "送出搜尋" }).click();
+  await submit(page, "河川水質");
   await expect(page.locator(".assistant")).toContainText(answer);
   const draft = "草稿：只要 CSV";
   await input.fill(draft);
@@ -137,9 +137,7 @@ test("direct help navigation serves the app while unknown and hidden routes stay
   page,
   request,
 }) => {
-  await page.route("**/api/access", (route) =>
-    route.fulfill({ json: privateAccess }),
-  );
+  await serveAccess(page);
   const response = await page.goto("/help#limits");
   expect(response?.status()).toBe(200);
   expect(response?.headers()["cache-control"]).toBe("no-store");
@@ -199,9 +197,7 @@ test("Help qualifies filters and downloads in both languages", async ({
 test("the help page leads to the catalog file and to its instructions", async ({
   page,
 }) => {
-  await page.route("**/api/access", (route) =>
-    route.fulfill({ json: privateAccess }),
-  );
+  await serveAccess(page);
   await page.goto("/help#catalog");
   const links = page
     .locator('section[aria-labelledby="catalog"]')
@@ -244,19 +240,15 @@ test("help leaves out the summary and the file of a site without them", async ({
     sharing: true,
   };
   const open = async (lacks: Partial<typeof features>) => {
-    await page.route("**/api/access", (route) =>
-      route.fulfill({
-        json: {
-          ...privateAccess,
-          trace_policy: {
-            available: false,
-            consent_version: "search-trace-v3",
-            retention_days: 3,
-            features: { ...features, ...lacks },
-          },
-        },
-      }),
-    );
+    await serveAccess(page, {
+      ...privateAccess,
+      trace_policy: {
+        available: false,
+        consent_version: "search-trace-v3",
+        retention_days: 3,
+        features: { ...features, ...lacks },
+      },
+    });
     await page.goto("about:blank");
     // An old link to the file still opens the page at its beginning.
     await page.goto("/help#catalog");
@@ -294,9 +286,7 @@ test("help leaves out the summary and the file of a site without them", async ({
 test("the example opens a search in a new tab, ready to send", async ({
   page,
 }) => {
-  await page.route("**/api/access", (route) =>
-    route.fulfill({ json: privateAccess }),
-  );
+  await serveAccess(page);
   await page.goto("/help");
   const example = page.locator(".page-example").getByRole("link");
   const opened = page.waitForEvent("popup");
@@ -311,7 +301,7 @@ test("the example opens a search in a new tab, ready to send", async ({
 test("both pages and the record panel keep Chinese text together", async ({
   page,
 }) => {
-  const tracePolicy = {
+  const tracePolicy: TracePolicy = {
     available: true,
     consent_version: "search-trace-v3",
     consent_versions: ["search-trace-v3", "search-trace-v4"],
@@ -321,9 +311,7 @@ test("both pages and the record panel keep Chinese text together", async ({
   const unwantedSpace =
     /[、，。；：！？][^\S\t\r\n]|\p{Script=Han}[^\S\t\r\n]+\p{Script=Han}/u;
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.route("**/api/access", (route) =>
-    route.fulfill({ json: accessWithAllowance }),
-  );
+  await serveAccess(page, accessWithAllowance);
   // In print, each part of a page is visible.
   await page.emulateMedia({ media: "print" });
   for (const path of ["/help", "/privacy"]) {
@@ -336,9 +324,7 @@ test("both pages and the record panel keep Chinese text together", async ({
   await page.emulateMedia({ media: "screen" });
 
   await page.unroute("**/api/access");
-  await page.route("**/api/access", (route) =>
-    route.fulfill({ json: { ...privateAccess, trace_policy: tracePolicy } }),
-  );
+  await serveAccess(page, { ...privateAccess, trace_policy: tracePolicy });
   await page.goto("/");
   await page.locator(".trace-choice > summary").click();
   const panel = page.locator(".trace-choice[open] .header-panel");
@@ -355,9 +341,7 @@ for (const [device, viewport] of [
     }) => {
       await page.setViewportSize(viewport);
       await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
-      await page.route("**/api/access", (route) =>
-        route.fulfill({ json: accessWithAllowance }),
-      );
+      await serveAccess(page, accessWithAllowance);
       await page.goto("/");
       await expect(
         page.getByRole("textbox", { name: "搜尋或追問" }),
@@ -421,14 +405,10 @@ for (const [seconds, time] of [
   test(`the guest allowance uses the configured window of ${seconds} seconds`, async ({
     page,
   }) => {
-    await page.route("**/api/access", (route) =>
-      route.fulfill({
-        json: {
-          ...anonymousAccess,
-          limits: { turns: 9, window_seconds: seconds },
-        },
-      }),
-    );
+    await serveAccess(page, {
+      ...anonymousAccess,
+      limits: { turns: 9, window_seconds: seconds },
+    });
     await page.goto("/help#limits");
     await expect(page.locator('[data-value="allowance"]')).toHaveText(
       `每位訪客每${time}最多可以提問 9 次`,

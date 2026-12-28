@@ -15,7 +15,7 @@ import {
   submitWithEnter,
 } from "./ask";
 import { fixture, reply, results, sampleCards } from "./english-fixture";
-import { sendTurn } from "./fixture-replies";
+import { sendTurn, serveAccess } from "./fixture-replies";
 import { status } from "./trace-fixture";
 
 const site = {
@@ -39,9 +39,7 @@ async function prepare(page: Page, language: string, firstSucceeds = false) {
       );
     return fail(route);
   });
-  await page.route("**/api/access", (route) =>
-    route.fulfill({ json: { ...privateAccess, site } }),
-  );
+  await serveAccess(page, { ...privateAccess, site });
   await page.goto(`/?lang=${language}`);
   return turns;
 }
@@ -116,8 +114,7 @@ test("keyboard copy keeps the follow-up, draft and list", async ({ page }) => {
   const cards = page.locator(".result-card");
   await expect(cards).toHaveCount(10);
   const box = page.getByRole("search").getByRole("textbox");
-  await box.fill("Only CSV");
-  await submitWithEnter(page);
+  await submitWithEnter(page, "Only CSV");
   await expect(retry(page)).toBeEnabled();
   await box.fill("A different question");
   await pressEnter(retry(page));
@@ -226,9 +223,7 @@ for (const confirmed of [false, true]) {
     page,
   }) => {
     const turns = await prepare(page, "en");
-    await page.route("**/api/access", (route) =>
-      route.fulfill({ json: anonymousAccess }),
-    );
+    await serveAccess(page, anonymousAccess);
     await page.route("**/api/turn", (route) => {
       turns.push(route.request().postDataJSON());
       return route.fulfill({ status: 504 });
@@ -239,8 +234,7 @@ for (const confirmed of [false, true]) {
         ? route.fulfill({ json: { status: "failed" } })
         : route.fulfill({ status: 204 });
     });
-    await page.getByRole("search").getByRole("textbox").fill("Water quality");
-    await submitWithEnter(page);
+    await submitWithEnter(page, "Water quality");
     const links = notice(page).getByRole("link");
     if (!confirmed) {
       await expect(notice(page)).toContainText(

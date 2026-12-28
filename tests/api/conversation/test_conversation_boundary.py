@@ -22,6 +22,7 @@ from depositarai.api.shared.admission import Busy, FairQueue
 from depositarai.api.shared.config import Settings
 from depositarai.api.shared.middleware import BoundaryMiddleware
 from depositarai.api.shared.readiness import BackendReadiness
+from depositarai.http_server.app_events import AppEventSink
 from depositarai.http_server.body import bounded_body
 from tests.support.dataset_fixtures import (
     IDS,
@@ -369,6 +370,24 @@ class ConversationASGITests(unittest.IsolatedAsyncioTestCase):
             "server": ("testserver", 80),
         }
 
+    def receiver(self, disconnect):
+        """Give the body once, then nothing until the client goes away."""
+        consumed = False
+
+        async def receive():
+            nonlocal consumed
+            if not consumed:
+                consumed = True
+                return {
+                    "type": "http.request",
+                    "body": self.body,
+                    "more_body": False,
+                }
+            await disconnect.wait()
+            return {"type": "http.disconnect"}
+
+        return receive
+
     async def exchange(self, scope, receive):
         messages = []
 
@@ -432,14 +451,20 @@ class ConversationASGITests(unittest.IsolatedAsyncioTestCase):
         async def downstream(scope, receive, send):
             self.fail("Dispatched after expiry")
 
+        events = AppEventSink("api")
         self.app = BoundaryMiddleware(
-            downstream, self.settings.key_file, routes={"/v1/turn": "turn"}
+            downstream,
+            self.settings.key_file,
+            routes={"/v1/turn": "turn"},
+            events=events,
         )
         scope = self.scope()
         scope["headers"].append((b"x-depositar-remaining-ms", b"50"))
         with patch("time.monotonic", side_effect=lambda: now):
             result = await self.exchange(scope, receive)
         self.assertEqual(503, self.response(result)[0])
+        _, refused = events.queue.get_nowait()
+        self.assertEqual("turn_deadline", refused.fields(False)["reason"])
 
     async def test_summary_worker_gets_only_the_remaining_milliseconds(self):
         async def downstream(scope, receive, send):
@@ -751,41 +776,16 @@ class ConversationASGITests(unittest.IsolatedAsyncioTestCase):
             finally:
                 cancelled.set()
 
-        consumed = False
-
-        async def receive():
-            nonlocal consumed
-            if not consumed:
-                consumed = True
-                return {
-                    "type": "http.request",
-                    "body": self.body,
-                    "more_body": False,
-                }
-            await disconnect.wait()
-            return {"type": "http.disconnect"}
-
         with patch.object(self.backend, "call", blocking_call):
-            task = asyncio.create_task(self.exchange(self.scope(), receive))
+            task = asyncio.create_task(
+                self.exchange(self.scope(), self.receiver(disconnect))
+            )
             self.addAsyncCleanup(self.cancel_task, task)
             await asyncio.wait_for(started.wait(), timeout=2)
 
-            second_consumed = False
-
-            # The last wait ends only when the server cancels it.
-            async def second_receive():  # noqa: RET503
-                nonlocal second_consumed
-                if not second_consumed:
-                    second_consumed = True
-                    return {
-                        "type": "http.request",
-                        "body": self.body,
-                        "more_body": False,
-                    }
-                await asyncio.Future()
-
+            stays = self.receiver(asyncio.Event())
             overloaded = await asyncio.wait_for(
-                self.exchange(self.scope(), second_receive), timeout=2
+                self.exchange(self.scope(), stays), timeout=2
             )
             status, _headers, value = self.response(overloaded)
             self.assertEqual(status, 200)
@@ -795,10 +795,9 @@ class ConversationASGITests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(cancelled.is_set())
         self.assertEqual(self.backend.call, original_call)
 
-        consumed = False
         disconnect.clear()
         recovered = await asyncio.wait_for(
-            self.exchange(self.scope(), receive), timeout=2
+            self.exchange(self.scope(), self.receiver(disconnect)), timeout=2
         )
         self.assertEqual(self.response(recovered)[0], 200)
 
@@ -812,28 +811,11 @@ class ConversationASGITests(unittest.IsolatedAsyncioTestCase):
                 await release.wait()
             return await original_call(operation, payload, timeout)
 
-        def receiver(disconnect):
-            consumed = False
-
-            async def receive():
-                nonlocal consumed
-                if not consumed:
-                    consumed = True
-                    return {
-                        "type": "http.request",
-                        "body": self.body,
-                        "more_body": False,
-                    }
-                await disconnect.wait()
-                return {"type": "http.disconnect"}
-
-            return receive
-
         def request(disconnect, client=b"c" * 64):
             scope = self.scope()
             scope["headers"].append((b"x-depositar-client", client))
             task = asyncio.create_task(
-                self.exchange(scope, receiver(disconnect))
+                self.exchange(scope, self.receiver(disconnect))
             )
             self.addAsyncCleanup(self.cancel_task, task)
             return task

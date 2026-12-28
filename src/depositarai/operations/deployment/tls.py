@@ -11,12 +11,6 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from depositarai.operations.shared import openssl
-from depositarai.operations.shared.openssl import (
-    new_directory as _new_directory,
-)
-from depositarai.operations.shared.openssl import (
-    private_directory as _private_directory,
-)
 
 CA_CERT = "ca.pem"
 CA_KEY = "ca.key"
@@ -32,28 +26,12 @@ MOUNT_ROOT = "/run/secrets/local-tls"
 
 def create_ca(directory: Path, *, days: int = 1825):
     """Create a CA in a new directory owned by the local operator."""
-    with _new_directory(directory):
-        openssl.run(
-            "req",
-            "-x509",
-            "-newkey",
-            "ec",
-            "-pkeyopt",
-            "ec_paramgen_curve:prime256v1",
-            "-nodes",
-            "-sha256",
-            "-days",
-            str(days),
-            "-subj",
-            "/CN=Depositar local CA",
-            "-addext",
-            "basicConstraints=critical,CA:TRUE,pathlen:0",
-            "-addext",
-            "keyUsage=critical,keyCertSign,cRLSign",
-            "-keyout",
-            directory / CA_KEY,
-            "-out",
+    with openssl.new_directory(directory):
+        openssl.create_root(
             directory / CA_CERT,
+            directory / CA_KEY,
+            subject="/CN=Depositar local CA",
+            days=days,
         )
 
 
@@ -107,6 +85,9 @@ def _issue(ca: Path, directory: Path, name: str, usage: str, days: int):
         "-out",
         cert,
     )
+    root, *_ = openssl.certificates((ca / CA_CERT).read_bytes())
+    if openssl.expiry(cert.read_bytes()) > openssl.expiry(root):
+        raise ValueError("local_tls_issuer_expires_before_peer")
     request.unlink()
     extensions.unlink()
 
@@ -119,7 +100,7 @@ def issue_generation(
     Map each DNS name to server, client or peer (both extended key usages).
     The CA private key stays in its own directory during issuance and rotation.
     """
-    _private_directory(ca)
+    openssl.private_directory(ca)
     if not peers or any(
         not re.fullmatch(r"[a-z0-9][a-z0-9.-]{0,62}", name)
         or name == "ca"
@@ -127,7 +108,7 @@ def issue_generation(
         for name, usage in peers.items()
     ):
         raise ValueError("local_tls_peer_invalid")
-    with _new_directory(directory):
+    with openssl.new_directory(directory):
         shutil.copyfile(ca / CA_CERT, directory / CA_CERT)
         for name, usage in peers.items():
             _issue(ca, directory, name, usage, days)
@@ -166,7 +147,9 @@ def main():
             parser.error("provide a generation directory when issuing leaves")
     except (OSError, ValueError, RuntimeError):
         parser.exit(
-            1, "Local TLS issuance failed. Check permissions and paths.\n"
+            1,
+            "Local TLS issuance failed. Check the paths, their permissions, "
+            "and that the CA ends after the new certificates.\n",
         )
 
 

@@ -46,12 +46,6 @@ class VersionPlan(NamedTuple):
 class RoutedVerification(ReleaseCommands):
     """Read the new routed endpoint and API version after rollout."""
 
-    def items(self, resource: str, *filters: str, timeout: float):
-        output = self.kube(
-            "get", resource, *filters, "-o", "json", timeout=timeout
-        )
-        return strict_json(output)["items"]
-
     def routed_service(self, *, timeout: float = 20):
         if (service := self.check_route(timeout=timeout)) is None:
             raise ReleaseError("missing routed API Service")

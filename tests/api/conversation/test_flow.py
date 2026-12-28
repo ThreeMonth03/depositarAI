@@ -65,6 +65,7 @@ from depositarai.api.conversation.wire.types import (
     TurnRequest,
 )
 from depositarai.api.shared.backend import BackendFailure
+from depositarai.api.shared.catalog import CatalogLookups
 from depositarai.operations.shared.paths import repository_root
 from depositarai.website_backend.turn import _overview_query
 from tests.api.conversation import test_conversation_retrieval as retrieval
@@ -76,12 +77,11 @@ from tests.support.dataset_fixtures import (
     ConversationFixture,
     ConversationHTTPFixture,
     browse_bundle,
+    in_memory,
     report,
 )
 from tests.support.handbook import commands_under
 from tests.support.site_flow import search, site_engine, summarize
-
-from .test_catalog_counts import in_memory
 
 CHINESE_WORDS = repository_root() / "docs/guide/flow.zh-TW.yaml"
 SITE_FLOW = repository_root() / "tests/fixtures/site_flow"
@@ -179,7 +179,9 @@ def test_literal_search_pins_public_identifiers(monkeypatch):
         "https://example.org/dataset/river-water": (IDS[1], "slug"),
         "water": (IDS[1], "slug"),
     }
-    monkeypatch.setattr(catalog_answers, "public_keys", lambda _: index)
+    monkeypatch.setattr(
+        catalog_answers, "lookups", lambda _: CatalogLookups(index, {})
+    )
     monkeypatch.setattr(
         catalog_answers, "withdrawals", lambda _: SimpleNamespace(ids=set())
     )

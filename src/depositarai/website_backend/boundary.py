@@ -332,9 +332,7 @@ class WebBoundary:
         try:
             body = await json_body(receive, headers, limit=limit)
         except BodyError as error:
-            mark_refusal(
-                "body_limit" if error.status == 413 else "invalid_body"
-            )
+            mark_refusal(error.reason)
             return await reject(error.status, _BODY_PROBLEMS[error.status])
         if scope["path"] not in self.routes:
             return await reject(404, "not_found")

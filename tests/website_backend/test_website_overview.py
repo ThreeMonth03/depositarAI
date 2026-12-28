@@ -55,6 +55,7 @@ from tests.support.dataset_fixtures import (
     ConversationFixture,
     ConversationHTTPFixture,
     condition_document,
+    in_memory,
 )
 from tests.support.overview_fixtures import draft
 from tests.support.web_support import (
@@ -63,7 +64,8 @@ from tests.support.web_support import (
     FakeUpstream,
     plain_search,
 )
-from tests.website_backend.test_shared_sessions import full_search_reply
+
+from .search_replies import full_search_reply
 
 
 def test_a_follow_up_sends_the_applied_area_with_the_topic():
@@ -177,8 +179,6 @@ class LandUseFixture(ScoredFixture):
 
 class OverviewRoundTripTests(unittest.TestCase):
     def test_late_planner_and_plain_search_share_the_website_end(self):
-        from tests.api.conversation.test_catalog_counts import in_memory
-
         temporary = self.enterContext(tempfile.TemporaryDirectory())
         key = Path(temporary) / "key"
         key.write_text(KEY + "\n")

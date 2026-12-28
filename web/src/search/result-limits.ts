@@ -1,7 +1,7 @@
 import type { TurnResult } from "../api/endpoints";
 import type { ConditionEdit } from "../api/turn";
 import { isMapArea } from "../map-area";
-import type { SearchMessage } from "./messages";
+import { type SearchMessage, searchOfVersion, searchState } from "./messages";
 
 const DEFAULT_RESULT_LIMIT = 10;
 export const EXPANDED_RESULT_LIMIT = 20;
@@ -17,10 +17,8 @@ function committedArea(
   messages: readonly SearchMessage[],
   edit?: ConditionEdit,
 ) {
-  if (edit?.op === "restore") {
-    const source = messages.find((item) => item.searchVersion === edit.version);
-    return (source?.savedSearch ?? source?.result)?.state.place;
-  }
+  if (edit?.op === "restore")
+    return searchState(searchOfVersion(messages, edit.version))?.place;
   return [...messages].reverse().find((item) => item.result)?.result?.state
     .place;
 }

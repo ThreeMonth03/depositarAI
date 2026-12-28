@@ -3,7 +3,6 @@ import { expect, test } from "@playwright/test";
 import { resultSections } from "../src/search/result-sections";
 import { submitWithEnter } from "./ask";
 import {
-  advance,
   conditions,
   fixture,
   reply,
@@ -36,9 +35,7 @@ test("a pending choice survives its row, and a new question ends it", async ({
     await expect(prompt).toBeFocused();
     await expect(pdf).toBeChecked();
   }
-  const box = advance(page);
-  await box.fill("What about lakes?");
-  await submitWithEnter(page);
+  await submitWithEnter(page, "What about lakes?");
   await expect(bar.getByRole("form")).toHaveCount(0);
   await expect.poll(() => turns.length).toBe(2);
   expect(turns[1]).toMatchObject({ query: "What about lakes?" });

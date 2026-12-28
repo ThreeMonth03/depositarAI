@@ -1,18 +1,9 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
-import { searchEnded, submitWithEnter } from "./ask";
+import { ask } from "./ask";
 
 const latest = (page: Page) => page.locator(".message.assistant").last();
-
-async function ask(page: Page, query: string) {
-  const composer = page.getByRole("textbox");
-  const previous = await page.locator(".message.user").count();
-  await composer.fill(query);
-  await submitWithEnter(page);
-  await expect(page.locator(".message.user").last()).toContainText(query);
-  await searchEnded(page, previous + 1);
-}
 
 const copy = {
   "zh-TW": {

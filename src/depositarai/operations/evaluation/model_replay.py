@@ -7,7 +7,6 @@ steps are in docs/development/OUR_SITE.md#compare-two-embedding-models.
 
 import argparse
 import json
-import os
 import sys
 from base64 import b64decode, b64encode
 from collections import Counter
@@ -197,8 +196,7 @@ def main(argv: Sequence[str] | None = None):
     args = parser.parse_args(argv)
     path = args.file.absolute()
     # A folder that others can read has to stop the start, not the end.
-    folder = private_io.open_directory(path.parent)
-    try:
+    with private_io.opened_directory(path.parent) as folder:
         replies = {}
         if args.mode == "replay":
             raw = private_io.read_file(
@@ -220,8 +218,6 @@ def main(argv: Sequence[str] | None = None):
             private_io.write_file(
                 folder, path.name, encode(replay), max_bytes=MAX_FILE
             )
-    finally:
-        os.close(folder)
     print(json.dumps(replay.report(), indent=2))
     return int(replay.counts["failed"] > 0)
 

@@ -127,6 +127,7 @@ from tests.support.dataset_fixtures import (
     condition_document,
     facet_bundle,
     formats,
+    in_memory,
     ranked_with_digests,
     report,
     result,
@@ -3158,8 +3159,6 @@ class RawWebBoundaryTests(unittest.IsolatedAsyncioTestCase):
 
 class WebConcurrencyTests(unittest.IsolatedAsyncioTestCase):
     async def test_literal_search_filters_and_opens_a_card(self):
-        from tests.api.conversation.test_catalog_counts import in_memory
-
         store = Sessions()
         token = store.create()
         session = store.get(token)
@@ -3455,8 +3454,6 @@ class WebAdmissionTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(saved)
 
     async def test_private_calls_share_the_turn_budget(self):
-        from tests.api.conversation.test_catalog_counts import in_memory
-
         clock = 10
         limits = []
         result = TurnResponse(
@@ -3517,8 +3514,6 @@ class WebAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(bool(last_check), bool(saved.count_snapshot))
 
     async def test_recovered_count_pages_check_unseen_withdrawals(self):
-        from tests.api.conversation.test_catalog_counts import in_memory
-
         backend = ConversationFixture()
         backend.plan = {"kind": "count", "topic": None}
         engine = ConversationEngine(
@@ -4310,6 +4305,8 @@ class WebsiteFixtureTests(unittest.IsolatedAsyncioTestCase):
             ("農曆新年資料集", "", "農曆新年"),
             ("澎湖的古蹟", "", "澎湖古蹟"),
             ("找 2018 年的潮位觀測", "", "潮位觀測"),
+            ("雪" * 512, "", "雪" * 256),
+            ("x" * 512, "", "x" * 256),
             ("只要 CSV", "氣候", None),
         ):
             with self.subTest(query=query, topic=topic):

@@ -5,9 +5,6 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from typing import Literal, NamedTuple, TypeVar
 
-from depositarai.api.conversation.dates.calendar_masking import (
-    DATE_CLAUSE,
-)
 from depositarai.api.conversation.places.matching import Anchor
 from depositarai.catalog.choices import CatalogField
 
@@ -103,15 +100,6 @@ class Found(NamedTuple):
 
 
 Item = TypeVar("Item", Operand, Found)
-
-
-def same_clause(text: str, span: tuple[int, int]):
-    """Return the words of the clause on both sides of a mention."""
-    before, after = text[: span[0]], text[span[1] :]
-    return (
-        DATE_CLAUSE.split(before)[-1],
-        DATE_CLAUSE.split(after, maxsplit=1)[0],
-    )
 
 
 # 從 2022 年開始 is an open period, not only a new start.

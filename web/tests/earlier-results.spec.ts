@@ -1,7 +1,12 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
-import { activeAlert, anonymousAccess, installClock } from "./access-fixture";
+import {
+  activeAlert,
+  anonymousAccess,
+  expiredSession,
+  installClock,
+} from "./access-fixture";
 import { composerReady, earlierSearch as action, newSearch } from "./ask";
 import {
   advance,
@@ -11,7 +16,7 @@ import {
   sampleCards,
   search,
 } from "./english-fixture";
-import { sendTurn } from "./fixture-replies";
+import { sendTurn, serveAccess } from "./fixture-replies";
 import { observeLateReply } from "./late-reply";
 
 const trace = {
@@ -650,12 +655,7 @@ test("an expired search keeps the draft typed during access", async ({
     await gate.promise;
     return route.fallback();
   });
-  await page.route("**/api/session", (route) =>
-    route.fulfill({
-      status: 410,
-      json: { error: { code: "session_expired" } },
-    }),
-  );
+  await page.route("**/api/session", (route) => route.fulfill(expiredSession));
   await page.reload();
   await advance(page).fill("Birds in 2024");
   gate.resolve();
@@ -704,9 +704,7 @@ for (const outcome of ["expired", "empty", "abandon", "deadline", "identity"]) {
       await page.getByRole("button", { name: "Start a new search" }).click();
     if (outcome === "deadline") await page.clock.fastForward(10_800_000);
     if (outcome === "identity") {
-      await page.route("**/api/access", (route) =>
-        route.fulfill({ json: anonymousAccess }),
-      );
+      await serveAccess(page, anonymousAccess);
       await retry(page).click();
       await expect(activeAlert(page)).toContainText("access was renewed");
     }

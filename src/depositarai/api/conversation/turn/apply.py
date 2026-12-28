@@ -343,11 +343,10 @@ def without_area(
     A search without an area can have a place that no filter holds in its
     topic. 台中公廁 becomes 公廁, but 台北港 stays, because 港 is no subject.
     """
-    left = topic
     for mention in read_mentions(topic) if topic else ():
         if mention.text not in given and _ends_with(mention, area):
-            left = without_name(left, mention.text)
-    return trimmed(left, topic)
+            topic = without_name(topic, mention.text)
+    return trimmed(topic)
 
 
 def _with_new_place(

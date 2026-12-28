@@ -74,13 +74,6 @@ from depositarai.transport.http import (
     UrllibTransport,
 )
 
-from .metadata import (
-    add_row_descriptions,
-    card_coverage,
-    card_licence,
-    card_presentation,
-    card_time,
-)
 from .query import (
     catalog_filter,
     drawn_area,
@@ -94,6 +87,7 @@ from .results import (
     RANKING,
     SEARCHERS,
     ValidatedSearch,
+    card_fields,
 )
 
 _AREA_RECALL_WAIT_S = 0.25
@@ -764,42 +758,26 @@ def _result_rows(
     )
     for hit in fused:
         document = documents[hit.id]
-        row = {k: mutable_json(document[k]) for k in METADATA_FIELDS}
-        metadata = conditions[hit.id]
-        projected = project(metadata)
-        coverage = card_coverage(metadata, projected=projected)
-        contexts = mutable_json(document["resource_context"])
-        time = card_time(projected, interval)
-        if display := display_metadata.get(hit.id):
-            add_row_descriptions(contexts, display["resources"])
-            if presentation := card_presentation(
+        display = display_metadata.get(hit.id)
+        row = {
+            **{k: mutable_json(document[k]) for k in METADATA_FIELDS},
+            **card_fields(
                 document,
+                conditions[hit.id],
                 display,
-                coverage,
-                topic=topic,
-                time=time,
                 wanted_formats=wanted_formats,
-                evidence=metadata.get("resource_evidence", ()),
-            ):
-                row["presentation"] = presentation
-            if citation := card_citation(settings, hit.id, display):
-                row["citation"] = citation
-        elif time.outside_coverage:
-            row["presentation"] = {"filename_years": time.outside_coverage}
-        if inferred := metadata.get("inferred_language"):
-            row["inferred_language"] = inferred
-        row.update(
-            licence=card_licence(document, metadata),
-            language=list(metadata.get("language", ())),
-            resource_context=contexts,
-            temporal_coverage=coverage,
-            rank_fusion_score=hit.score,
-            searchers=[
+                interval=interval,
+                topic=topic,
+            ),
+            "rank_fusion_score": hit.score,
+            "searchers": [
                 label
                 for branch, label in SEARCHERS.items()
                 if hit.id in branches.get(branch, ())
             ],
-        )
+        }
+        if display and (citation := card_citation(settings, hit.id, display)):
+            row["citation"] = citation
         yield row
 
 

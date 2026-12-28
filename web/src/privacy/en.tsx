@@ -29,6 +29,7 @@ import {
   NoSharing,
   OutsideInShort,
   Period,
+  RecordsAndAddresses,
   SentOutside,
   SharedDays,
 } from "./parts";
@@ -75,26 +76,23 @@ const records = (facts: Facts) => ({
   ),
 });
 
-function account({ keepsAddresses, features }: Facts) {
+function account(facts: Facts) {
+  const { features } = facts;
   const recorded = `We record your ${features.literal_search ? "searches" : "questions"}, the filters that you change, ${features.ai_summary ? "what happened to the AI summary, " : ""}the datasets that you open and your feedback, in order to improve the search.`;
-  if (keepsAddresses === false)
-    return (
-      <p data-promise="records-without-account">
-        {recorded} These records contain no account and no IP address.
-      </p>
-    );
   return (
-    <p data-promise="records-can-lead-to-address">
-      {recorded}
-      {keepsAddresses && (
+    <RecordsAndAddresses
+      facts={facts}
+      recorded={recorded}
+      withoutAddresses=" These records contain no account and no IP address."
+      withAddresses={
         <>
           {" "}
           These records contain no account, but the connection logs can lead
           from them to an IP address. See{" "}
           <a href="#connection">IP address and cookies</a>.
         </>
-      )}
-    </p>
+      }
+    />
   );
 }
 

@@ -126,8 +126,10 @@ here without some of its fields:
 With events enabled, each program writes a `turn` for the searches it handles. A request refused
 before that point gives `turn_refused` without the question. Its `reason` is the code of the error,
 such as `session_expired`, or says what was wrong with the text: `query length`, `query characters`
-for one without words, or `query invisible characters`. Only the website server knows what the
-visitor did afterwards, and writes `result_click` and `feedback`.
+for one without words, or `query invisible characters`. If the program couldn't take the whole
+request, it is `body_limit` for one that is too large, `turn_deadline` if the time for the search
+was over before it arrived, and `invalid_body` for any other cause. Only the website server knows
+what the visitor did afterwards, and writes `result_click` and `feedback`.
 
 ### Fields of `turn`
 

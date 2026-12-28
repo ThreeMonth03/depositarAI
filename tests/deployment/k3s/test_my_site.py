@@ -10,7 +10,8 @@ import yaml
 from depositarai.operations.shared import kubernetes_yaml
 from depositarai.operations.shared.paths import repository_root
 from depositarai.site import read_site
-from tests.deployment.k3s.test_chart import (
+
+from .chart import (
     DEPLOY,
     LISTENER,
     cpu_millicores,

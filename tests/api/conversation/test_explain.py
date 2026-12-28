@@ -16,6 +16,7 @@ from depositarai.api.retrieval import (
     candidates,
     facets,
     index,
+    results,
     retrieval_backend,
 )
 from depositarai.api.shared import catalog
@@ -23,7 +24,7 @@ from depositarai.api.shared.admission import Busy, FairQueue
 from depositarai.api.shared.config import Settings
 from depositarai.api.shared.stages import current_trace, first_dataset_rank
 from depositarai.reranker.contract import rank_scores
-from tests.support.dataset_fixtures import KEY, ConversationFixture
+from tests.support.dataset_fixtures import KEY, ConversationFixture, in_memory
 from tests.support.sealed_catalog_fixture import SealedCatalogFixture, _record
 
 
@@ -47,12 +48,7 @@ def built():
 
 @pytest.fixture
 def site(monkeypatch, built, tmp_path):
-    # Run the fixture's in-memory reads on the test loop. No socket is
-    # needed to wake the loop from a worker thread.
-    async def read(function, *args):
-        return function(*args)
-
-    monkeypatch.setattr(asyncio, "to_thread", read)
+    monkeypatch.setattr(asyncio, "to_thread", in_memory)
     monkeypatch.setattr(
         facets,
         "Thread",
@@ -412,7 +408,7 @@ def test_a_count_that_asks_back_gives_its_status(site):
 
 def test_folded_duplicate(site, monkeypatch):
     monkeypatch.setattr(
-        index,
+        results,
         "card_presentation",
         lambda *args, **kwargs: {"duplicate_key": "a" * 64},
     )

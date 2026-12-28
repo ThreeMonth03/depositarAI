@@ -20,6 +20,8 @@ from depositarai.operations.documents import (
     source,
 )
 
+from .operator_identity import ROOT_CASES, root_identity
+
 IMAGE = {
     "image_id": "sha256:" + "a" * 64,
     "source_sha256": "b" * 64,
@@ -157,7 +159,6 @@ class BatchTests(unittest.TestCase):
     def test_root_identities_refuse_before_state_even_without_pending_work(
         self,
     ):
-        identity_names = ("getuid", "getgid", "geteuid", "getegid")
         for progress in ("unprepared", "prepared", "completed"):
             self.state = self.root / progress
             self.plan_sha = "d" * 64
@@ -173,25 +174,13 @@ class BatchTests(unittest.TestCase):
             self.fetch.reset_mock()
             self.parse.reset_mock()
             self.image.reset_mock()
-            for root_identity in (*identity_names, "all"):
+            for case in ROOT_CASES:
                 with (
-                    self.subTest(
-                        progress=progress, root_identity=root_identity
-                    ),
-                    ExitStack() as stack,
+                    self.subTest(progress=progress, root_identity=case),
+                    root_identity(case),
                     patch.object(batches, "_state") as state,
                     patch.object(batches.private_io, "write_json") as write,
                 ):
-                    for name in identity_names:
-                        stack.enter_context(
-                            patch.object(
-                                extractor.os,
-                                name,
-                                return_value=0
-                                if root_identity in (name, "all")
-                                else 1001,
-                            )
-                        )
                     with self.assertRaisesRegex(
                         extractor.ExtractorError,
                         "^document_extractor_operator_must_be_nonroot$",

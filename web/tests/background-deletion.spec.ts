@@ -5,14 +5,14 @@ import { expect, test } from "@playwright/test";
 
 import {
   activeAlert,
+  expiredSession,
   newSession as session,
   passTimeToAskAgain,
   pauseClock,
-  privateAccess,
 } from "./access-fixture";
-import { ask, composerReady, newSearch, submitWithEnter } from "./ask";
+import { ask, composerReady, newSearch, submit, submitWithEnter } from "./ask";
 import { results } from "./english-fixture";
-import { sendTurn } from "./fixture-replies";
+import { sendTurn, serveAccess } from "./fixture-replies";
 import { observeRequests } from "./late-reply";
 import {
   choice,
@@ -20,7 +20,6 @@ import {
   installAPI,
   openTrace,
   shareSearch,
-  submit,
 } from "./trace-fixture";
 
 const answer = (route: Route) =>
@@ -39,9 +38,7 @@ for (const failure of ["refused", "lost", "unreadable"]) {
     const deleted: string[] = [];
     let opened = 0;
     await pauseClock(page);
-    await page.route("**/api/access", (route) =>
-      route.fulfill({ json: privateAccess }),
-    );
+    await serveAccess(page);
     await page.route("**/api/session", (route) => {
       const request = route.request();
       if (request.method() === "POST")
@@ -96,9 +93,7 @@ test("a deletion that never succeeds is sent less often and ends with the search
       );
     };
   });
-  await page.route("**/api/access", (route) =>
-    route.fulfill({ json: privateAccess }),
-  );
+  await serveAccess(page);
   await page.route("**/api/session", (route) =>
     route.fulfill({ json: session }),
   );
@@ -128,9 +123,7 @@ for (const opening of ["lost", "cut short", "incomplete"]) {
   }) => {
     await pauseClock(page);
     const gate = Promise.withResolvers<void>();
-    await page.route("**/api/access", (route) =>
-      route.fulfill({ json: privateAccess }),
-    );
+    await serveAccess(page);
     await page.route("**/api/session", async (route) => {
       await gate.promise;
       if (opening === "lost") return route.abort("connectionreset");
@@ -140,8 +133,7 @@ for (const opening of ["lost", "cut short", "incomplete"]) {
     try {
       await page.goto("/?lang=en");
       const sent = page.waitForRequest("**/api/session");
-      await page.getByRole("textbox").fill("Rain");
-      await submitWithEnter(page);
+      await submitWithEnter(page, "Rain");
       await sent;
       await newSearch(page, "en").click();
       await composerReady(page);
@@ -264,10 +256,7 @@ test("a withdrawal that the deletion overtakes doesn’t block the next search",
   await page.route("**/api/session", async (route) => {
     if (route.request().method() !== "PATCH") return route.fallback();
     await withdrawing.promise;
-    return route.fulfill({
-      status: 410,
-      json: { error: { code: "session_expired" } },
-    });
+    return route.fulfill(expiredSession);
   });
   try {
     await openTrace(page);

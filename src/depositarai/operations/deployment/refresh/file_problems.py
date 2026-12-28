@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import re
 import sys
 from collections import defaultdict
@@ -129,15 +128,12 @@ def _problems(package: dict[str, Any], tried: Mapping[str, Any]):
 
 def _settings(path: Path):
     path = path.absolute()
-    fd = private_io.open_directory(path.parent)
-    try:
+    with private_io.opened_directory(path.parent) as fd:
         return strict_json(
             private_io.read_file(
                 fd, path.name, mode=0o600, max_bytes=record.MAX_BYTES
             )
         )
-    finally:
-        os.close(fd)
 
 
 def _snapshot(config: Mapping[str, Any]):

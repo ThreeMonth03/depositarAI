@@ -2,16 +2,16 @@ import { useState } from "react";
 
 import { AgentResults } from "./agents";
 import type { TurnResult } from "./api/endpoints";
-import { safeDatasetUrl } from "./api/endpoints";
+import { conditionFields, safeDatasetUrl } from "./api/endpoints";
+import { fileTitle } from "./card-facts";
 import type { SubmitEdit } from "./condition-editor";
-import { type RestoreAction, RestoreSearch } from "./earlier-results";
+import { type RestoreAction, UndoChange } from "./earlier-results";
 import type { PlaceChoice } from "./generated/public-types";
 import { getMessages, useMessages } from "./locale";
 import { areaLabel, isAreaPreference } from "./map-area";
 import { ResourceLanding } from "./result-cards";
 import {
   conditionChanges,
-  FIELDS,
   gaps,
   stateParts,
   wantedLabel,
@@ -288,11 +288,12 @@ function AboutResult({
     return <p className="result-context condition-caption">{caption}</p>;
   const counts = search.condition_counts;
   const wanted = applied
-    ? FIELDS.filter(
-        (field) =>
-          applied[field] &&
-          (field !== "place" || !isAreaPreference(applied.place)),
-      )
+    ? conditionFields
+        .filter(
+          (field) =>
+            applied[field] &&
+            (field !== "place" || !isAreaPreference(applied.place)),
+        )
         .map((field) => wantedLabel(field, applied))
         .filter(Boolean)
         .join(m.listSeparator)
@@ -345,7 +346,7 @@ export function ConditionChanges({
     text && (
       <p className={className}>
         <span className="condition-changes">{text}</span>
-        {undo && <RestoreSearch {...undo} undo={text} />}
+        {undo && <UndoChange {...undo} change={text} />}
       </p>
     )
   );
@@ -419,15 +420,16 @@ function ReplyNotice({
   if (result.version_resource) {
     const { name, date, url } = result.version_resource;
     const href = safeDatasetUrl(url);
+    const title = fileTitle(name, href, m);
     return (
       <p className="turn-notice">
         {m.fileVersion(date)}{" "}
         {href ? (
           <a href={href} target="_blank" rel="noopener noreferrer">
-            {name}
+            {title}
           </a>
         ) : (
-          name
+          title
         )}
       </p>
     );

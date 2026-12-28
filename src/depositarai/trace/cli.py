@@ -25,18 +25,13 @@ from .store import TraceStore
 def _limits(path: Path | None):
     if path is None:
         return TraceLimits()
-    fd = private_io.open_directory(path.parent)
-    try:
+    with private_io.opened_directory(path.parent) as fd:
         value = strict_json(
             private_io.read_file(fd, path.name, mode=0o600, max_bytes=65536)
         )
         if type(value) is not dict:
             raise ValueError("trace_limits_invalid")
         return TraceLimits(**value)
-    finally:
-        import os
-
-        os.close(fd)
 
 
 def _parser():

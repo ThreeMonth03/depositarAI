@@ -5,6 +5,7 @@ import type {
   PublicSession,
   PublicTurnReply,
 } from "../src/generated/public-types";
+import { submit } from "./ask";
 
 /** The fake clock hides how the page was opened, and so every reload. */
 export async function installClock(page: Page, time: Date) {
@@ -52,7 +53,7 @@ export const newSession = {
   max_turns: 20,
 } satisfies PublicSession;
 
-/** The answer to a read of a search that the site no longer has. */
+/** The answer about a search that the site no longer has. */
 export const expiredSession = {
   status: 410,
   json: { error: { code: "session_expired" } },
@@ -80,8 +81,7 @@ export const rejectedReply = {
 } satisfies PublicTurnReply;
 
 export async function submitRivers(page: Page) {
-  await page.getByRole("textbox", { name: "搜尋或追問" }).fill("河川水質");
-  await page.getByRole("button", { name: "送出搜尋" }).click();
+  await submit(page, "河川水質");
 }
 
 // The search keeps its live region mounted between messages.

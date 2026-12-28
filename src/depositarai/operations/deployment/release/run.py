@@ -291,10 +291,8 @@ class Release(SlotSync, RoutedVerification):
         deployments_by_uid = {
             live[name]["metadata"]["uid"]: name for name in scale_downs
         }
-        replica_sets = strict_json(
-            self.kube("get", "replicasets", "-o", "json")
-        )
-        return replica_set_owners(replica_sets["items"], deployments_by_uid)
+        replica_sets = self.items("replicasets", timeout=20)
+        return replica_set_owners(replica_sets, deployments_by_uid)
 
     def plan_budget(
         self,

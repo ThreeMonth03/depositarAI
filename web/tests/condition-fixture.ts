@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import { expect } from "@playwright/test";
 
 import type { Reply } from "../src/api/endpoints";
-import { pressEnter } from "./ask";
+import { pressEnter, submit } from "./ask";
 
 export const toolbar = (page: Page) =>
   page.getByRole("group", { name: "調整搜尋條件" });
@@ -31,7 +31,7 @@ export async function openList(page: Page, name: string) {
 
 export async function turn(
   page: Page,
-  action: () => Promise<void>,
+  action: () => Promise<unknown>,
 ): Promise<Reply> {
   const pending = page.waitForResponse(
     (response) =>
@@ -55,16 +55,13 @@ export async function turn(
 
 export async function firstSearch(page: Page, query = "氣候") {
   await page.goto("/");
-  await page.getByRole("textbox", { name: "搜尋或追問" }).fill(query);
-  const reply = await turn(page, () =>
-    page.getByRole("button", { name: "送出搜尋" }).click(),
-  );
+  const reply = await turn(page, () => submit(page, query));
   await expect(toolbar(page)).toBeVisible();
   return reply;
 }
 
 export async function apply(page: Page) {
-  const submit = byName(page, "套用並搜尋");
-  await expect(submit).toBeEnabled();
-  return turn(page, () => submit.press("Enter"));
+  const button = byName(page, "套用並搜尋");
+  await expect(button).toBeEnabled();
+  return turn(page, () => button.press("Enter"));
 }

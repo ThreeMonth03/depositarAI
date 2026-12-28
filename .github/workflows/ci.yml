@@ -212,7 +212,8 @@ jobs:
       - &tool-versions
         id: ci-tools
         run: grep -E '^(node|python)_version=' scripts/ci/install/tools.env >> "$GITHUB_OUTPUT"
-      - name: Set up Python
+      - &setup-python
+        name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ steps.ci-tools.outputs.python_version }}
@@ -475,10 +476,7 @@ jobs:
           name: ${{ needs.website-fixture.outputs.image_artifact }}
           path: ${{ runner.temp }}/web-fixture
       - *tool-versions
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: ${{ steps.ci-tools.outputs.python_version }}
+      - *setup-python
       - name: Install the locked packages
         run: bash scripts/ci/install/packages.sh "$RUNNER_TEMP/packages" checks
       - name: Run the tests of this suite

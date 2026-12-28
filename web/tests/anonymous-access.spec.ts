@@ -19,6 +19,7 @@ import {
   submitRivers,
 } from "./access-fixture";
 import { results } from "./english-fixture";
+import { sendAccess } from "./fixture-replies";
 
 async function expectNoLogin(page: Page) {
   await expect(page.getByRole("link", { name: /登入|登出/ })).toHaveCount(0);
@@ -32,13 +33,9 @@ test("anonymous mode lets guests search without any login or logout link", async
   await page.route("**/api/**", (route) => {
     const path = new URL(route.request().url()).pathname;
     calls.push(path);
+    if (path === "/api/access") return sendAccess(route, anonymousAccess);
     return route.fulfill({
-      json:
-        path === "/api/access"
-          ? anonymousAccess
-          : path === "/api/session"
-            ? newSession
-            : rejectedReply,
+      json: path === "/api/session" ? newSession : rejectedReply,
     });
   });
   await page.goto("/");
@@ -76,8 +73,7 @@ for (const [code, retryAfter, message] of [
     let turns = 0;
     await page.route("**/api/**", (route) => {
       const path = new URL(route.request().url()).pathname;
-      if (path === "/api/access")
-        return route.fulfill({ json: anonymousAccess });
+      if (path === "/api/access") return sendAccess(route, anonymousAccess);
       if (path === "/api/session") return route.fulfill({ json: newSession });
       turns++;
       return route.fulfill({
@@ -101,7 +97,7 @@ test("a failed search lookup shows the gateway reference", async ({ page }) => {
   await page.route("**/api/**", (route) => {
     const request = route.request();
     if (request.url().endsWith("/api/access"))
-      return route.fulfill({ json: anonymousAccess });
+      return sendAccess(route, anonymousAccess);
     if (request.url().endsWith("/api/turn"))
       return route.fulfill({
         status: 504,
@@ -130,9 +126,10 @@ test("the alert identifies the failed turn, not the open session", async ({
         headers: { "X-Request-ID": id },
         json: { error: { code: "invalid_request" } },
       });
+    if (path === "/api/access") return sendAccess(route, anonymousAccess);
     return route.fulfill({
       headers: { "X-Request-ID": "a".repeat(32) },
-      json: path === "/api/access" ? anonymousAccess : newSession,
+      json: newSession,
     });
   });
   await page.goto("/");
@@ -213,8 +210,7 @@ for (const [kind, result, found] of [
     const headers = { "X-Request-ID": "0123456789abcdef".repeat(2) };
     await page.route("**/api/**", (route) => {
       const path = new URL(route.request().url()).pathname;
-      if (path === "/api/access")
-        return route.fulfill({ json: anonymousAccess });
+      if (path === "/api/access") return sendAccess(route, anonymousAccess);
       if (path === "/api/turn")
         return lookup ? route.abort() : route.fulfill({ headers, json: reply });
       return route.request().method() === "GET"
@@ -618,7 +614,7 @@ test("an anonymous identity refusal starts over instead of asking for login", as
     if (path === "/api/access") {
       accessChecks++;
       return accessChecks === 1
-        ? route.fulfill({ json: anonymousAccess })
+        ? sendAccess(route, anonymousAccess)
         : route.fulfill({
             status: 401,
             json: { error: { code: "authentication_required" } },
@@ -649,6 +645,7 @@ test("an anonymous identity refusal starts over instead of asking for login", as
 
 test("a user principal never enables search", async ({ page }) => {
   const user = { kind: "user", id: "b".repeat(64) };
+  // The schema has no such principal, so `sendAccess` would refuse it.
   await page.route("**/api/**", (route) =>
     route.fulfill({ json: { ...anonymousAccess, principal: user } }),
   );

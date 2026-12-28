@@ -1,5 +1,6 @@
-import { type ToggleEvent, useState } from "react";
+import type { ToggleEvent } from "react";
 
+import { useCopy } from "./clipboard";
 import {
   columnPreview,
   firstNames,
@@ -11,21 +12,20 @@ import { useMessages } from "./locale";
 
 function Example({ language, code }: { language: string; code: string }) {
   const m = useMessages();
-  const [outcome, setOutcome] = useState<"codeCopied" | "copyCodeByHand">();
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(code);
-      setOutcome("codeCopied");
-    } catch {
-      setOutcome("copyCodeByHand");
-    }
-  }
+  const { outcome, copy } = useCopy();
   return (
     <div className="csv-example">
-      <button type="button" onClick={() => void copy()}>
+      <button
+        type="button"
+        disabled={outcome === "pending"}
+        onClick={() => void copy(code)}
+      >
         {m.copyCode(language)}
       </button>
-      <span aria-live="polite">{outcome && m[outcome]}</span>
+      <span aria-live="polite">
+        {outcome === "copied" && m.codeCopied}
+        {outcome === "refused" && m.copyCodeByHand}
+      </span>
       <pre>{code}</pre>
     </div>
   );

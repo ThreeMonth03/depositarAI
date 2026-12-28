@@ -52,6 +52,7 @@ from .record import (
     require_clear_journal,
     resume,
     save_record,
+    serves_restored,
 )
 from .recovery import (
     warm_rollback_target,
@@ -240,11 +241,8 @@ def _night(
 
 
 def _paused(state: Mapping[str, Any], scheduled: bool):
-    active = state["active"]
-    return rejected(state, active["bundle_id"]) or (
-        scheduled
-        and "rejected" in state
-        and state.get("restored_slot", active["slot"]) == active["slot"]
+    return rejected(state, state["active"]["bundle_id"]) or (
+        scheduled and serves_restored(state)
     )
 
 

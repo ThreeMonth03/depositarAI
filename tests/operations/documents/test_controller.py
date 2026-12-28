@@ -5,11 +5,12 @@ import hashlib
 import json
 import tempfile
 import unittest
-from contextlib import ExitStack
 from pathlib import Path
 from unittest.mock import patch
 
 from depositarai.operations.documents import controller, extractor, source
+
+from .operator_identity import ROOT_CASES, root_identity
 
 IMAGE = {"image_id": "sha256:" + "a" * 64, "source_sha256": "b" * 64}
 DATASET = "00000000-0000-4000-8000-000000000001"
@@ -132,7 +133,6 @@ class DocumentProfileTests(unittest.TestCase):
                 os.close(extractions)
 
     def test_root_identities_refuse_even_when_extraction_is_cached(self):
-        identity_names = ("getuid", "getgid", "geteuid", "getegid")
         state = self.root / "state"
         for cached in (False, True):
             if cached:
@@ -151,26 +151,16 @@ class DocumentProfileTests(unittest.TestCase):
                 for path in state.rglob("*")
                 if path.is_file()
             }
-            for root_identity in (*identity_names, "all"):
+            for case in ROOT_CASES:
                 with (
-                    self.subTest(cached=cached, root_identity=root_identity),
-                    ExitStack() as stack,
+                    self.subTest(cached=cached, root_identity=case),
+                    root_identity(case),
                     patch.object(source, "acquire") as acquire,
                     patch.object(controller, "_extraction") as extraction,
                     patch.object(controller, "_publish") as publish,
                     patch.object(extractor, "extract") as parse,
                     patch.object(extractor, "build_image") as build,
                 ):
-                    for name in identity_names:
-                        stack.enter_context(
-                            patch.object(
-                                extractor.os,
-                                name,
-                                return_value=0
-                                if root_identity in (name, "all")
-                                else 1001,
-                            )
-                        )
                     with self.assertRaisesRegex(
                         extractor.ExtractorError,
                         "^document_extractor_operator_must_be_nonroot$",

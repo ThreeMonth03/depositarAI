@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import pwd
+import re
 from collections.abc import Mapping
 from contextlib import contextmanager
 from datetime import date, datetime, time, timezone
@@ -11,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from depositarai import private_io
+from depositarai.catalog.index_name import GENERATION
 from depositarai.serialization import strict_json
 
 # Remove after 2027-03-31: earlier settings lacked environment.
@@ -149,6 +151,15 @@ def rejected(state: Mapping[str, Any], digest: str):
     )
 
 
+def serves_restored(state: Mapping[str, Any]):
+    """Say if the site still serves the catalog that an operator restored.
+
+    Older journals don't name its slot. Then it is the active one.
+    """
+    slot = state["active"]["slot"]
+    return "rejected" in state and state.get("restored_slot", slot) == slot
+
+
 def rollback_catalog(state: Mapping[str, Any]) -> Mapping[str, Any] | None:
     """A release can change again, but a rejected copy stays rejected."""
     previous = state.get("previous")
@@ -174,6 +185,11 @@ def initial_catalog(seed: Mapping[str, Any]):
     if slot not in FIRST_SLOTS:
         raise RefreshStateError("k3s_refresh_initial_slot_invalid")
     return {**seed, "slot": slot}
+
+
+def valid_slot(slot: str):
+    """Accept the first slot or one that is named after its generation."""
+    return slot in FIRST_SLOTS or re.fullmatch(GENERATION, slot) is not None
 
 
 def name(slot: str):

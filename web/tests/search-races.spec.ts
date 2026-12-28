@@ -951,15 +951,13 @@ for (const scenario of ["timer", "wake", "unavailable", "too late"]) {
     await expireWhenDue(page);
     await page.goto("/?lang=zh-TW");
     const box = page.getByRole("search").getByRole("textbox");
-    await box.fill("氣候");
-    await submitWithEnter(page);
+    await submitWithEnter(page, "氣候");
     await searchEnded(page, 1);
     const warning = page.locator(".results .result-expiry").filter({
       hasText: "這次搜尋將在兩分鐘內到期，結果和條件也會一併消失。",
     });
     await page.clock.fastForward(27 * 60_000);
-    await box.fill("再搜尋");
-    await box.press("Enter");
+    await submitWithEnter(page, "再搜尋");
     await searchEnded(page, 2);
     await box.fill("下一個問題");
     await expect(warning).toHaveCount(0);

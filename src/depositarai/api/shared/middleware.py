@@ -154,9 +154,7 @@ class BoundaryMiddleware:
         try:
             body = await _read_body(receive, headers, limit, end)
         except BodyError as error:
-            mark_refusal(
-                "body_limit" if error.status == 413 else "invalid_body"
-            )
+            mark_refusal(error.reason)
             return await reject(error.status)
         with before_deadline(end):
             await self.app(

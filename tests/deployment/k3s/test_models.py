@@ -13,18 +13,19 @@ from depositarai.api.shared import model_service
 from depositarai.api.shared.model_service import ModelService
 from depositarai.api.shared.setup_errors import SetupError
 from depositarai.operations.shared import kubernetes_yaml
-from tests.deployment.k3s.test_chart import (
-    GPU_MODELS,
-    LISTENER,
-    assert_restricted,
-    helm,
-    validate,
-)
 from tests.deployment.k3s.test_my_site import (
     containers,
     environment,
     pods,
     render,
+)
+
+from .chart import (
+    GPU_MODELS,
+    LISTENER,
+    assert_restricted,
+    helm,
+    validate,
 )
 
 MODELS = ("-f", str(Path(__file__).with_name("values-models.yaml")))

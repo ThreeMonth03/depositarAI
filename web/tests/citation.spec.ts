@@ -19,7 +19,7 @@ import {
   sampleCards,
   search,
 } from "./english-fixture";
-import { sendTurn } from "./fixture-replies";
+import { sendTurn, serveAccess } from "./fixture-replies";
 import { reply as listReply } from "./result-export-fixture";
 
 // Capture the Blob at the browser's save boundary with a fixed local date.
@@ -145,17 +145,13 @@ test("a missing title and an unsafe link leave the dataset in the file", () => {
 
 // Only a dataset of the site's own catalog can be cited.
 const useSite = (page: Page) =>
-  page.route("**/api/access", (route) =>
-    route.fulfill({
-      json: {
-        ...privateAccess,
-        site: {
-          address: "https://example.test",
-          name: { zh: "開放資料", en: "Open Data" },
-        },
-      },
-    }),
-  );
+  serveAccess(page, {
+    ...privateAccess,
+    site: {
+      address: "https://example.test",
+      name: { zh: "開放資料", en: "Open Data" },
+    },
+  });
 
 for (const [locale, name] of [
   ["en", "Cite 河川水質監測紀錄"],
@@ -176,9 +172,7 @@ for (const [locale, name] of [
     await useSite(page);
     await page.clock.setFixedTime(new Date(2026, 11, 24, 12));
     await page.goto(`/?lang=${locale}`);
-    const input = page.getByRole("textbox");
-    await input.fill("River water quality");
-    await submitWithEnter(page);
+    await submitWithEnter(page, "River water quality");
     const buttons = page.locator(".result-card .cite");
     await expect(buttons).toHaveCount(2);
     await expect(buttons.first()).toHaveAccessibleName(name);

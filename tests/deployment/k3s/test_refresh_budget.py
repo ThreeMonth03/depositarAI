@@ -3,7 +3,8 @@
 import unittest
 
 from depositarai.operations.shared import kubernetes_yaml
-from tests.deployment.k3s.test_chart import cpu_millicores, helm
+
+from .chart import cpu_millicores, helm
 
 ALLOCATABLE_CPU_M = 16_000
 # The measured 9,075 mCPU outside the API included 8,000 mCPU in this

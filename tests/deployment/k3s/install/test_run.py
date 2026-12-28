@@ -52,7 +52,7 @@ from depositarai.secrets import read_secret
 from depositarai.serialization import compact_json
 from depositarai.transport.http import HTTPResponse
 from tests.api.shared.test_model_service import completion, refusal
-from tests.deployment.k3s.test_chart import (
+from tests.deployment.k3s.chart import (
     CHART,
     DEPLOY,
     FIXTURE,

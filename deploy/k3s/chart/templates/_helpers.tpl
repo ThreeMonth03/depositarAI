@@ -164,13 +164,20 @@ timeoutSeconds: 5
 {{- if not (regexMatch "^[^[:space:]@]+@sha256:[a-f0-9]{64}$" (toString $image)) -}}
 {{- fail (printf "an immutable image reference is required for %s" $name) -}}
 {{- end -}}
-{{- $image -}}
+image: {{ $image | quote }}
+imagePullPolicy: IfNotPresent
+{{- end -}}
+
+{{- define "depositarai.containerSecurity" -}}
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities: {drop: [ALL]}
 {{- end -}}
 
 {{- define "depositarai.privateFiles" -}}
 - name: private-files
-  image: {{ include "depositarai.image" . | quote }}
-  imagePullPolicy: IfNotPresent
+  {{- include "depositarai.image" . | nindent 2 }}
   command: [/bin/sh, -ec]
   {{- if .trace }}
   args:
@@ -187,10 +194,7 @@ timeoutSeconds: 5
   resources:
     requests: {cpu: 25m, memory: 16Mi}
     limits: {cpu: 25m, memory: 16Mi}
-  securityContext:
-    allowPrivilegeEscalation: false
-    readOnlyRootFilesystem: true
-    capabilities: {drop: [ALL]}
+  {{- include "depositarai.containerSecurity" . | nindent 2 }}
   volumeMounts:
     - {name: private-files, mountPath: /private-files}
     {{- if .trace }}
@@ -245,8 +249,7 @@ timeoutSeconds: 5
 {{- $name := .name -}}
 {{- $c := .contract }}
 - name: {{ $name }}
-  image: {{ include "depositarai.image" . | quote }}
-  imagePullPolicy: IfNotPresent
+  {{- include "depositarai.image" . | nindent 2 }}
   {{- with .preStopSeconds }}
   lifecycle:
     preStop:
@@ -294,10 +297,7 @@ timeoutSeconds: 5
       {{- if $c.gpu }}
       nvidia.com/gpu: {{ $c.gpu }}
       {{- end }}
-  securityContext:
-    allowPrivilegeEscalation: false
-    readOnlyRootFilesystem: true
-    capabilities: {drop: [ALL]}
+  {{- include "depositarai.containerSecurity" . | nindent 2 }}
   startupProbe:
     failureThreshold: 60
     {{- include "depositarai.probe" $c | nindent 4 }}

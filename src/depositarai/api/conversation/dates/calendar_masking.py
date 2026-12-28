@@ -22,8 +22,50 @@ FULL_STOP = r"\.(?=\s|$)"
 # the parts of a name, identifier or date.
 TOKEN_START = r"(?<![^\s,;、。!?()])"
 TOKEN_END = rf"(?=$|[\s,;、。!?()]|{FULL_STOP})"
-DATE_CLAUSE = re.compile(rf"[,;、。!?！？；，]|{FULL_STOP}")
+_CLAUSE_MARKS = ",;、。!?！？；，"
+_ASKED = (
+    r"(?:[不別别勿沒没無无要需想給给留只僅仅限]|可以|照[舊旧]|[維维]持|沿用"
+    r"|改[成為为用找查看]|[換换]成|加[上入]|取消|[刪删]|拿掉|排除|除了"
+    rf"|{_CATALOG_DATE_ROLE.pattern})"
+)
+DATE_CLAUSE = re.compile(rf"[{_CLAUSE_MARKS}]|{FULL_STOP}")
+_VALUE_END = rf"[^{_CLAUSE_MARKS}的要找除掉消]"
+# 但 can also begin a name, such as 但丁. So before a Chinese word it ends a
+# clause only behind a space, or if something is asked after it. Behind a
+# request or 的, an 也 can come first: 不要但丁也不要莫內 refuses both.
+CONTRAST = re.compile(
+    rf"(?P<whole>{QUOTED_TITLE.pattern}"
+    r"|(?:thing|\b(?:all|files?|formats?|types?))\s+but\b(?!\s+not?\b))"
+    r"|(?P<both>[不非]但)|(?<![\w-])but(?![\w-])"
+    rf"|但(?:是|(?![\u3400-\u9fff])|[也還还]|(?<={_VALUE_END}\s但)"
+    rf"|(?<={_VALUE_END}但)(?=[^{_CLAUSE_MARKS}但]*?{_ASKED})"
+    rf"|(?=[^{_CLAUSE_MARKS}但也還还]*?(?:也可以|{_ASKED})))",
+    re.I,
+)
 _PARENTHETICAL = re.compile(r"\([^()]*\)|（[^（）]*）")
+
+
+def with_breaks(message: str):
+    """Write "but" and 但 between two clauses as a mark of the same length.
+
+    A part of a message can't tell them from "all but" or 但丁, so do this
+    before a reader cuts the message.
+    """
+
+    def mark(match: re.Match[str]):
+        if match["whole"]:
+            return match[0]
+        return (" " if match["both"] else ";").ljust(len(match[0]))
+
+    return CONTRAST.sub(mark, message)
+
+
+def same_clause(before: str, after: str):
+    """Return the words of the clause on both sides of a value."""
+    return (
+        DATE_CLAUSE.split(before)[-1],
+        DATE_CLAUSE.split(after, maxsplit=1)[0],
+    )
 
 
 def mask_parenthetical_breaks(text: str, breaks: re.Pattern[str]):
@@ -44,8 +86,7 @@ _COVERAGE_DATE = re.compile(
 
 def catalog_date_clause(before: str, after: str):
     """Recognize a catalog date role anywhere in the date's own clause."""
-    prefix = DATE_CLAUSE.split(before)[-1]
-    suffix = DATE_CLAUSE.split(after, maxsplit=1)[0]
+    prefix, suffix = same_clause(before, after)
     clause = f"{prefix} {suffix}"
     return bool(
         _CATALOG_DATE_ROLE.search(clause)

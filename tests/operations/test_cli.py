@@ -23,6 +23,8 @@ from depositarai.operations.shared.paths import repository_root
 from depositarai.query_text import message_refusal
 from tests.support.handbook import commands_under
 
+from .documents.operator_identity import ROOT_CASES, root_identity
+
 ROOT = repository_root()
 LAUNCHER = ROOT / "scripts/depositarai.py"
 EXISTING = str(Path(__file__).resolve())
@@ -769,23 +771,11 @@ class ResourceBatchCLITests(unittest.TestCase):
         from depositarai.operations import cli
         from depositarai.operations.documents import batches, extractor, source
 
-        identities = {
-            "getuid": 1001,
-            "getgid": 1002,
-            "geteuid": 1003,
-            "getegid": 1004,
-        }
-        for zero in (*identities, "all"):
-            values = {
-                name: (
-                    lambda value=0 if zero in (name, "all") else value: value
-                )
-                for name, value in identities.items()
-            }
+        for case in ROOT_CASES:
             output, errors = io.StringIO(), io.StringIO()
             with (
-                self.subTest(zero=zero),
-                patch.multiple(extractor.os, **values),
+                self.subTest(case=case),
+                root_identity(case),
                 patch.object(batches, "_state") as state,
                 patch.object(extractor, "build_image") as build,
                 patch.object(source, "acquire") as acquire,

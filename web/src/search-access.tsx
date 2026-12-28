@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 
 import type { SiteNotice } from "./api/endpoints";
+import { useClipped } from "./clipped";
 import { useLocale, useMessages } from "./locale";
 import { BusyNotice } from "./search-progress";
 
@@ -102,7 +103,6 @@ export function SiteNoticeBanner({
   const textId = useId();
   const textRef = useRef<HTMLDivElement>(null);
   const [expanded, setExpanded] = useState(false);
-  const [clipped, setClipped] = useState(false);
   const [hidden, setHidden] = useState(() => {
     if (end <= Date.now()) return true;
     try {
@@ -125,16 +125,7 @@ export function SiteNoticeBanner({
     return () => clearTimeout(timeout);
   }, [end, hidden]);
 
-  useEffect(() => {
-    const text = textRef.current;
-    if (!text || expanded) return undefined;
-    const observer = new ResizeObserver(() => {
-      if (text.clientHeight) setClipped(text.scrollHeight > text.clientHeight);
-    });
-    observer.observe(text);
-    return () => observer.disconnect();
-  }, [expanded, hidden]);
-
+  const clipped = useClipped(textRef, !expanded && !hidden);
   if (hidden) return null;
   const noticeTime = new Intl.DateTimeFormat(locale, {
     dateStyle: "medium",

@@ -47,10 +47,16 @@ export const commonFields = catalogFields.filter((field) =>
 export type ConditionField =
   "time" | "place" | "formats" | "extensions" | CatalogField;
 
+export const conditionFields: ConditionField[] = [
+  "time",
+  "place",
+  "formats",
+  "extensions",
+  ...catalogFields,
+];
+
 export function isConditionField(value: string): value is ConditionField {
-  return ["time", "place", "formats", "extensions", ...catalogFields].includes(
-    value,
-  );
+  return conditionFields.some((field) => field === value);
 }
 export function isPlaceKey(value: unknown): value is string {
   return (

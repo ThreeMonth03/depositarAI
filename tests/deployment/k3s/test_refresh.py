@@ -793,6 +793,20 @@ class RefreshFixture(unittest.TestCase):
             return self.version_fixture("seed")
         return self.version_fixture(slot)
 
+    @contextmanager
+    def no_api_start(self):
+        """Let the wait for the API fail, after it had its whole time."""
+        left = []
+
+        def time_out(cluster, _release):
+            left.append(cluster.deadline - self.tick)
+            raise TimeoutError
+
+        with patch.object(recovery, "wait_for_api", time_out):
+            yield
+        [seconds] = left
+        self.assertGreaterEqual(seconds, recovery.API_ROLLOUT_SECONDS)
+
     def advance(self, seconds):
         self.tick += seconds
         self.wall += timedelta(seconds=seconds)
@@ -1212,7 +1226,7 @@ class PreviousCatalogTests(RefreshFixture):
 
     def test_cold_start_failure_returns_the_standby_to_zero(self):
         self.standbys[record.API]["spec"]["replicas"] = 0
-        with patch.object(recovery, "wait_for_api", side_effect=TimeoutError):
+        with self.no_api_start():
             self.assertEqual(1, self.leave()[0])
         self.assert_unchanged()
         self.assertEqual(0, self.replicas["seed"])
@@ -3596,10 +3610,7 @@ class RefreshTests(RefreshFixture):
         candidate = self.state()["pending"]
         self.assertEqual(candidate["slot"], self.routed)
         self.standbys[record.API]["spec"]["replicas"] = 0
-        with (
-            patch.object(recovery, "wait_for_api", side_effect=TimeoutError),
-            self.assertRaises(TimeoutError),
-        ):
+        with self.no_api_start(), self.assertRaises(TimeoutError):
             self.run_window(rollback=True)
         self.assertEqual(1, self.replicas["seed"])
         self.assertEqual([candidate["slot"]], self.patches)

@@ -92,7 +92,7 @@
   },
   "src/search-access.tsx": {
     "@typescript-eslint/no-confusing-void-expression": {
-      "count": 3
+      "count": 2
     },
     "complexity": {
       "count": 1
@@ -106,11 +106,6 @@
   "src/search-progress.tsx": {
     "@typescript-eslint/no-confusing-void-expression": {
       "count": 4
-    }
-  },
-  "src/search-results.tsx": {
-    "jsx-a11y-x/no-noninteractive-element-interactions": {
-      "count": 1
     }
   },
   "src/search/export.ts": {

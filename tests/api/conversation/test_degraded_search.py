@@ -34,6 +34,7 @@ from tests.support.dataset_fixtures import (
     KEY,
     ConversationFixture,
     formats,
+    in_memory,
     report,
 )
 
@@ -144,8 +145,6 @@ class PlainSearchTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(payload["conditions"], {})
 
     async def test_late_translation_leaves_time_for_retrieval(self):
-        from .test_catalog_counts import in_memory
-
         self.backend = ConversationFixture()
         with (
             patch("asyncio.to_thread", in_memory),
@@ -159,8 +158,6 @@ class PlainSearchTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(25, limits["retrieve"])
 
     async def test_planner_minimum_cannot_spend_the_plain_search_reserve(self):
-        from .test_catalog_counts import in_memory
-
         self.backend = ConversationFixture()
         self.backend.fail = "conversation_plan"
         with (
@@ -176,8 +173,6 @@ class PlainSearchTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(12, limits["retrieve"])
 
     async def test_plain_search_inherits_the_local_turn_without_a_header(self):
-        from .test_catalog_counts import in_memory
-
         self.backend = ConversationFixture()
         self.backend.fail = "conversation_plan"
         clock = [100.0]

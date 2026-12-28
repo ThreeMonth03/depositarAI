@@ -19,10 +19,13 @@ export async function pressEnter(button: Locator) {
   await button.press("Enter");
 }
 
-export async function submitWithEnter(page: Page) {
+/** Send this question, or the one in the box, with the Enter key. */
+export async function submitWithEnter(page: Page, question?: string) {
   const form = page.getByRole("search");
+  const box = form.getByRole("textbox");
+  if (question !== undefined) await box.fill(question);
   await expect(form.getByRole("button")).toBeEnabled();
-  await form.getByRole("textbox").press("Enter");
+  await box.press("Enter");
 }
 
 export async function searchEnded(
@@ -44,7 +47,8 @@ export async function composerReady(page: Page, timeout?: number) {
   await expect(page.locator(".access-status")).toHaveCount(0, { timeout });
 }
 
-async function submit(page: Page, question: string) {
+/** Send a question with the button, and return its number on the page. */
+export async function submit(page: Page, question: string) {
   const form = page.getByRole("search");
   await form.getByRole("textbox").fill(question);
   const previous = await page.locator(".message.user").count();

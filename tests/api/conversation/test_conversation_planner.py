@@ -53,6 +53,7 @@ from tests.support.dataset_fixtures import (
     FixtureError,
     RoleChoice,
     browse_bundle,
+    in_memory,
 )
 from tests.support.dataset_fixtures import formats as format_state
 
@@ -808,8 +809,6 @@ class PlanningBoundaryTests(unittest.TestCase):
         self.engine = ConversationEngine(self.settings, self.backend)
 
     def scripted_turn(self, query, *plans, first_search=False, **fields):
-        from .test_catalog_counts import in_memory
-
         shown = [
             ShownRecord(rank=1, dataset_id=IDS[0], title=CENSUS),
             ShownRecord(rank=2, dataset_id=IDS[1], title="水鳥"),
@@ -1424,13 +1423,9 @@ class PlanningBoundaryTests(unittest.TestCase):
         )
         request = TurnRequest(query=query, context=CLOCK, state=state)
 
-        # The catalog is a fixture. Keep its reads on the test loop.
-        async def read(func, *args):
-            return func(*args)
-
         with (
             patch(SHOWN_RECORDS, return_value=[]),
-            patch("asyncio.to_thread", read),
+            patch("asyncio.to_thread", in_memory),
         ):
             result = asyncio.run(self.engine.turn(request, "year"))
         self.assertEqual("ok", result.status)

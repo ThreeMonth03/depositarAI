@@ -55,10 +55,12 @@ from depositarai.api.shared.admission import (
 )
 from depositarai.api.shared.stage_contract import OverviewStage, TurnStages
 from depositarai.api.shared.stages import (
+    ACCEPTED_OVERVIEW,
     MAX_OVERVIEW_RESPONSE_BYTES,
     MAX_STAGE_BYTES,
     STAGE_METRICS_HEADER,
     STAGE_TRACE_HEADER,
+    cited_datasets,
 )
 from depositarai.http_server.app_events import EVENT_SESSION_HEADER
 from depositarai.http_server.request_audit import (
@@ -173,14 +175,11 @@ def _overview_matches(
     kept = [
         sorted(set(row["sources"]))
         for row in stage["candidates"]
-        if row["decision"] in {"kept", "metadata_fallback"}
+        if row["decision"] in ACCEPTED_OVERVIEW
     ]
     if kept != [sentence.sources for sentence in value.sentences]:
         return False
-    cited = {source for sources in kept for source in sources}
-    expected = [
-        source in cited for source in range(1, len(stage["dataset_ids"]) + 1)
-    ]
+    expected = cited_datasets(stage["candidates"], len(stage["dataset_ids"]))
     return stage.get("dataset_cited") == expected and (
         stage["status"]
         in {
@@ -299,6 +298,19 @@ def _older_state(state: Mapping[str, Any], version: int):
     }
 
 
+def _admission_headers(
+    client: str | None, network: str | None, capture_stages: bool
+):
+    headers = {TURN_CONTRACT_HEADER: str(CONVERSATION_CONTRACT_VERSION)}
+    if client is not None:
+        headers[CLIENT_HEADER] = client
+    if network is not None:
+        headers[NETWORK_HEADER] = network
+    if capture_stages:
+        headers[STAGE_TRACE_HEADER] = headers[STAGE_METRICS_HEADER] = "1"
+    return headers
+
+
 class Upstream:
     def __init__(self, settings: WebSettings):
         self.settings = settings
@@ -322,28 +334,20 @@ class Upstream:
         capture_replay: bool = False,
     ):
         """Run one turn with any opaque keys set by the website."""
-        keys = {
-            OVERVIEW_PUBLISHER_HEADER: "1",
-            TURN_CONTRACT_HEADER: str(CONVERSATION_CONTRACT_VERSION),
-            CLIENT_HEADER: client,
-            NETWORK_HEADER: network,
-            RERANK_REPLAY_HEADER: "1" if capture_replay else None,
-            STAGE_TRACE_HEADER: "1" if capture_replay else None,
-            STAGE_METRICS_HEADER: "1" if capture_replay else None,
-            EVENT_SESSION_HEADER: session.event_session_id
-            if session is not None
-            else None,
-        }
+        headers = {OVERVIEW_PUBLISHER_HEADER: "1"}
+        headers.update(_admission_headers(client, network, capture_replay))
+        if capture_replay:
+            headers[RERANK_REPLAY_HEADER] = "1"
+        if session is not None and session.event_session_id is not None:
+            headers[EVENT_SESSION_HEADER] = session.event_session_id
+        headers.update(self._score_headers(session))
         return await self._post(
             "/v1/turn",
             await self._turn_payload(payload),
             TurnResponse,
             MAX_TURN_DOWNLOAD_BYTES,
             TURN_TIMEOUT,
-            admission={
-                **{k: v for k, v in keys.items() if v is not None},
-                **self._score_headers(session),
-            },
+            admission=headers,
         )
 
     @staticmethod
@@ -375,13 +379,7 @@ class Upstream:
         client: str | None = None,
         network: str | None = None,
     ):
-        keys = {
-            TURN_CONTRACT_HEADER: str(CONVERSATION_CONTRACT_VERSION),
-            CLIENT_HEADER: client,
-            NETWORK_HEADER: network,
-            STAGE_TRACE_HEADER: "1" if capture_stages else None,
-            STAGE_METRICS_HEADER: "1" if capture_stages else None,
-        }
+        headers = _admission_headers(client, network, capture_stages)
         if (
             "place" in payload
             and await self._contract() < PLACE_RELATION_VERSION
@@ -397,7 +395,7 @@ class Upstream:
             OverviewResponse,
             MAX_OVERVIEW_RESPONSE_BYTES,
             OVERVIEW_TIMEOUT,
-            admission={k: v for k, v in keys.items() if v is not None},
+            admission=headers,
         )
 
     async def _version(self) -> dict[str, Any]:

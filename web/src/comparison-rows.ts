@@ -5,6 +5,8 @@ import {
   cardPeriod,
   cardPreviews,
   datasetLanguage,
+  datasetName,
+  fileName,
   lacksFiles,
   licenceText,
   noteText,
@@ -50,8 +52,7 @@ function columnList(names: string[], separator: string) {
 function rowStatements(card: Card, m: Messages) {
   const lines = cardPreviews(card).flatMap((file) => {
     if (file.format !== "CSV" || !file.one_row) return [];
-    const name = file.name.trim() || m.unnamedFile;
-    return [name + "\n" + file.one_row];
+    return [fileName(file.name, m) + "\n" + file.one_row];
   });
   return lines.join("\n\n");
 }
@@ -148,7 +149,7 @@ function commonPeriod(cards: Card[], m: Messages) {
   for (const card of cards) {
     const period = declaredPeriod(card);
     if (period) periods.push(period);
-    else missing.push(card.title.trim() || m.untitledDataset);
+    else missing.push(datasetName(card.title, m));
   }
   if (!periods.length || cards.length < 2) return undefined;
   if (missing.length)
@@ -300,7 +301,7 @@ function fileLinks(card: Card, m: Messages) {
   const links = new Map<string, string>();
   for (const file of cardFiles(card)) {
     const url = safeDatasetUrl(file.url);
-    if (url) links.set(url, file.name.trim() || m.unnamedFile);
+    if (url) links.set(url, fileName(file.name, m));
   }
   return Array.from(links, ([url, name]) => `${name}\n  ${url}`);
 }
@@ -318,7 +319,7 @@ export function comparisonNotes(
     .map(({ label, values }) => `${label}\n  ${values[0]}`);
   const sections = chosen.map(({ card, weak }, index) => {
     const lines = [
-      card.title.trim() || m.untitledDataset,
+      datasetName(card.title, m),
       safeDatasetUrl(card.url),
       `${m.comparison.identifier} ${card.dataset_id}`,
       card.citation?.doi && `DOI ${card.citation.doi}`,

@@ -19,6 +19,22 @@ def test_refresh_without_a_namespace_uses_the_old_site(monkeypatch):
     assert module["NAMESPACE"] == "depositarai-shadow"
 
 
+@pytest.mark.parametrize(
+    ("restored", "expected"),
+    [
+        ({}, False),
+        ({"rejected": "wrong"}, True),
+        ({"rejected": "wrong", "restored_slot": "seed"}, True),
+        ({"rejected": "wrong", "restored_slot": "0" * 16}, False),
+    ],
+)
+def test_a_catalog_counts_as_restored_while_its_slot_serves(
+    restored, expected
+):
+    state = {"active": {"slot": "seed"}, **restored}
+    assert refresh_record.serves_restored(state) is expected
+
+
 @pytest.fixture
 def process(monkeypatch):
     """Stand in for the kernel, which lets only root change its rights."""

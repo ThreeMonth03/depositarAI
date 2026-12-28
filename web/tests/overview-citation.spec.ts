@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 import { decodeOverview } from "../src/api/turn";
+import { submitWithEnter } from "./ask";
 import {
   fixture,
   reply,
@@ -114,9 +115,7 @@ for (const [lang, label] of [
       }),
     );
     await page.goto(`/?lang=${lang}`);
-    const box = page.getByRole("textbox").first();
-    await box.fill("水質");
-    await box.press("Enter");
+    await submitWithEnter(page, "水質");
     const links = page.locator(".overview-cite");
     const target = links.nth(1);
     await expect(target).toHaveAccessibleName(new RegExp(label));

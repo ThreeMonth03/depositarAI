@@ -4,7 +4,10 @@ import re
 import unicodedata
 from typing import Literal
 
-from depositarai.api.conversation.dates.calendar_masking import DATE_CLAUSE
+from depositarai.api.conversation.dates.calendar_masking import (
+    DATE_CLAUSE,
+    same_clause,
+)
 from depositarai.api.conversation.format_wording import (
     EXTENSION_LIST,
     FORMAT_WORD,
@@ -21,7 +24,6 @@ from .wording import (
     count_refusals,
     keeps_value,
     refusal,
-    same_clause,
 )
 
 _NEGATIVE = (
@@ -88,7 +90,7 @@ _TAIL = re.compile(
     r"(?:isn|aren)[’']t\s+(?:needed|wanted)\b|"
     r"(?:的\s*)?(?:[請请]\s*)?(?:先|就|也|都)?"
     r"(?:不[用要必選选]|不需要|除外|免用|排除|剔除)"
-    r"(?=\s*(?:[嗎吗呢吧]\s*)?(?:$|\.(?!\w)|[,，、;；。!?！？)）]))|"
+    rf"(?=\s*(?:[嗎吗呢吧]\s*)?(?:$|{DATE_CLAUSE.pattern}|[)）]))|"
     r"[以之]外))",
     re.I,
 )
@@ -271,14 +273,9 @@ def overriding_cue(
     return "unclear_refusal" if any(map(_REFUSAL.search, rest)) else ""
 
 
-def _phrase(before: str, after: str):
-    """Return the words around a value up to the next punctuation mark."""
-    return DATE_CLAUSE.split(before)[-1], DATE_CLAUSE.split(after)[0]
-
-
 def _all_but(before: str, after: str):
     """Return the words around 除了 PDF or 不是 PDF, or nothing."""
-    phrase = _phrase(before, after)
+    phrase = same_clause(before, after)
     rest = tuple(_COMPLEMENT.sub(" ", side) for side in phrase)
     return () if rest == phrase else rest
 
@@ -295,7 +292,7 @@ def refused_twice(before: str, after: str):
         return count_refusals(*same_clause(before, after)) > 1
     if any(re.search(_REJECTS, side, re.I) for side in rest):
         return True
-    if any(map(_EXCEPT.search, _phrase(before, after))):
+    if any(map(_EXCEPT.search, same_clause(before, after))):
         rest = [_EXCEPT.sub(" ", side) for side in (before, after)]
     return count_refusals(*rest) > 0
 

@@ -5,7 +5,7 @@ import { expect, test } from "@playwright/test";
 import type { Reply } from "../src/api/endpoints";
 import choices from "../src/generated/choices";
 import { pauseClock } from "./access-fixture";
-import { composerReady } from "./ask";
+import { composerReady, submitWithEnter } from "./ask";
 import {
   apply,
   byName,
@@ -271,14 +271,12 @@ test("datasets without a file can be left out, by button and by question", async
   await expect(byName(page, "修改條件：取得方式 有提供檔案")).toBeVisible();
   expect(result.search?.cards.some((card) => card.notes)).toBe(false);
 
-  const box = page.getByRole("textbox", { name: "搜尋或追問" });
   for (const [message, include] of [
     ["不限取得方式", undefined],
     ["只要可以下載的", ["available"]],
   ] as const) {
     await composerReady(page);
-    await box.fill(message);
-    const reply = await turn(page, () => box.press("Enter"));
+    const reply = await turn(page, () => submitWithEnter(page, message));
     expect(reply.result.state.file_access?.include).toEqual(include);
   }
 });

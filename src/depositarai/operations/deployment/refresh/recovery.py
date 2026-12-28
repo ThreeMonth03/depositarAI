@@ -25,6 +25,8 @@ from .record import (
 # The conversation API startup probe allows 60 failures at 10 s intervals.
 MAX_ROLLOUT_WAIT = 600
 ROLLOUT_TIMEOUT_MARGIN = 5
+# Whoever starts an idle API extends the deadline by the same time.
+API_ROLLOUT_SECONDS = MAX_ROLLOUT_WAIT + ROLLOUT_TIMEOUT_MARGIN
 
 
 def recover(
@@ -126,7 +128,7 @@ def warm_rollback_target(cluster: Cluster, state: dict[str, Any]):
     if replicas and routed == slot:
         return
     # Manual recovery can wait for a cold start before it fences the route.
-    cluster.deadline += MAX_ROLLOUT_WAIT + ROLLOUT_TIMEOUT_MARGIN
+    cluster.deadline += API_ROLLOUT_SECONDS
     if not replicas:
         set_api_replicas(cluster, slot, deployment, 1)
     wait_for_api(cluster, active)
@@ -229,7 +231,7 @@ def wait_for_api(cluster: Cluster, release: Mapping[str, Any]):
         "rollout",
         "status",
         "deployment/" + name(release["slot"]),
-        timeout=MAX_ROLLOUT_WAIT + ROLLOUT_TIMEOUT_MARGIN,
+        timeout=API_ROLLOUT_SECONDS,
         kubectl_timeout_margin=ROLLOUT_TIMEOUT_MARGIN,
     )
     cluster.probe(cluster.target(release)[1], release)

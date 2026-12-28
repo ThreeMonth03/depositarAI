@@ -150,6 +150,34 @@ export function List({ items }: { items: readonly string[] }) {
   );
 }
 
+/** Say what we record, and whether a record leads to an IP address. */
+export function RecordsAndAddresses({
+  facts: { keepsAddresses },
+  recorded,
+  withoutAddresses,
+  withAddresses,
+}: {
+  facts: Facts;
+  recorded: string;
+  withoutAddresses: string;
+  withAddresses: ReactNode;
+}) {
+  if (keepsAddresses === false)
+    return (
+      <p data-promise="records-without-account">
+        {recorded}
+        {withoutAddresses}
+      </p>
+    );
+  // Without an answer from the server, the page claims neither.
+  return (
+    <p data-promise="records-can-lead-to-address">
+      {recorded}
+      {keepsAddresses && withAddresses}
+    </p>
+  );
+}
+
 /** Say when we delete a single record, and how to ask for it. */
 export function DeletionOnRequest({
   facts: { keepsAddresses, operator },

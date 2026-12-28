@@ -4,7 +4,7 @@ import { Fragment, useEffect, useLayoutEffect, useRef } from "react";
 import { withReference } from "./api/errors";
 import { inDistress } from "./api/turn";
 import type { SubmitEdit } from "./condition-editor";
-import { CopyButton, topicLink } from "./copy-link";
+import { CopyCurrentSearch, topicLink } from "./copy-link";
 import { HelpLines, HelpNote, helpText, searchHasHelp } from "./crisis-lines";
 import {
   describeSearch,
@@ -20,7 +20,11 @@ import { conditionChanges, shortConditionList } from "./result-conditions";
 import { omittedConditionNames, TurnNotice } from "./result-notices";
 import type { ExpiryWarning } from "./search/expiry";
 import type { ResultExportSnapshot } from "./search/export";
-import type { SearchMessage } from "./search/messages";
+import {
+  type SearchMessage,
+  searchOfVersion,
+  searchState,
+} from "./search/messages";
 import { hasNoticeCode, renderNotice } from "./search/notices";
 import { mapCounts, type ResultSections } from "./search/result-sections";
 import type { ResultView, selectTurns } from "./search/turn-views";
@@ -41,12 +45,8 @@ function copyControls(
     return null;
   if (searchHasHelp(source)) return null;
   return source.result?.status === "ok" ? (
-    <CopyButton current={source.result} />
+    <CopyCurrentSearch result={source.result} />
   ) : null;
-}
-
-function topicOf(message?: SearchMessage) {
-  return (message?.savedSearch ?? message?.result)?.state.topic;
 }
 
 /** A visitor can send this reference to ask what went wrong. */
@@ -66,7 +66,7 @@ function turnText(
   m: ReturnType<typeof useMessages>,
   view?: ResultView,
 ) {
-  const topic = topicOf(earlier);
+  const topic = searchState(earlier)?.topic;
   if (topic) return m.earlierSearchQuestion(topic);
   if (view) {
     const { checkFailed, emptyMessage } = view.sections;
@@ -102,7 +102,7 @@ function TurnHeading({
   headingControls: ReactNode;
 }) {
   const m = useMessages();
-  const state = (source.savedSearch ?? source.result)?.state;
+  const state = searchState(source);
   // The live count already names the added, removed and retained filters.
   const detail = source.result?.changes
     ? state?.topic
@@ -195,22 +195,18 @@ function EditQuestion({
   question,
   disabled,
   fillQuery,
-  refused = false,
-}: Pick<Actions, "disabled" | "fillQuery"> & {
-  question: string;
-  refused?: boolean;
-}) {
+}: Pick<Actions, "disabled" | "fillQuery"> & { question: string }) {
   const m = useMessages();
   return (
     <button
       type="button"
-      className={refused ? "primary-action" : "edit-question"}
+      className="edit-question"
       disabled={disabled}
       onClick={() => {
         fillQuery(question);
       }}
     >
-      {refused ? m.editQuestion : m.editThisQuestion}
+      {m.editThisQuestion}
     </button>
   );
 }
@@ -246,12 +242,16 @@ function ReplyActions({
       {(offTopic || override) && (
         <div className="notice-actions">
           {offTopic && (
-            <EditQuestion
-              refused
-              question={previous.text}
+            <button
+              type="button"
+              className="primary-action"
               disabled={disabled}
-              fillQuery={fillQuery}
-            />
+              onClick={() => {
+                fillQuery(previous.text);
+              }}
+            >
+              {m.editQuestion}
+            </button>
           )}
           {override && (
             <button
@@ -518,8 +518,7 @@ export function Transcript({
 
   function earlierSearch(source: SearchMessage) {
     const version = source.result?.earlier_search_version;
-    if (!version) return undefined;
-    return messages.find((item) => item.searchVersion === version);
+    return version ? searchOfVersion(messages, version) : undefined;
   }
 
   /** A reply has its controls beside the heading, a question below its text. */

@@ -34,7 +34,11 @@ from depositarai.catalog.index_name import catalog_index
 from depositarai.catalog.resources import publisher_url
 from depositarai.reranker.contract import rank_scores
 from tests.support.conversation_http import ConversationHTTPCase
-from tests.support.dataset_fixtures import ConversationFixture, formats
+from tests.support.dataset_fixtures import (
+    ConversationFixture,
+    formats,
+    in_memory,
+)
 from tests.support.sealed_catalog_fixture import (
     SealedCatalogFixture,
     _record,
@@ -115,9 +119,6 @@ class SealedSearch(unittest.TestCase):
 
     def setUp(self):
         super().setUp()
-
-        async def in_memory(function, *args, **kwargs):
-            return function(*args, **kwargs)
 
         self.enterContext(patch("asyncio.to_thread", in_memory))
 

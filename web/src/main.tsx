@@ -15,7 +15,7 @@ import TextareaAutosize from "react-textarea-autosize";
 import { AgentChoice, useAgentTitle } from "./agents";
 import type { Access } from "./api/endpoints";
 import { followVisualViewport } from "./composer-viewport";
-import { CopyButton } from "./copy-link";
+import { CopyText } from "./copy-link";
 import { HelpNote, helpPlace } from "./crisis-lines";
 import { isEnter } from "./enter-key";
 import { examplesFor, getSiteAddress, localize, useMessages } from "./locale";
@@ -501,7 +501,11 @@ function NoticeActions(
         {alternatives && (
           <>
             {alternatives.question && (
-              <CopyButton plainQuestion={alternatives.question} />
+              <CopyText
+                text={alternatives.question}
+                label={m.copyQuestion}
+                labelByHand={m.copyQuestionByHand}
+              />
             )}
             <a
               href={getSiteAddress()}

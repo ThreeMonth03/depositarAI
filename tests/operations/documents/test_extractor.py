@@ -15,6 +15,8 @@ from unittest.mock import call, patch
 from depositarai.catalog.build import normalize
 from depositarai.operations.documents import controller, extractor
 
+from .operator_identity import ROOT_CASES, root_identity
+
 IMAGE = {
     "image_id": "sha256:" + "b" * 64,
     "source_sha256": "a" * 64,
@@ -543,22 +545,10 @@ class ReportContractTests(unittest.TestCase):
 
 class OperatorIdentityTests(unittest.TestCase):
     def test_each_root_identity_is_rejected(self):
-        identities = {
-            "getuid": 1001,
-            "getgid": 1002,
-            "geteuid": 1003,
-            "getegid": 1004,
-        }
-        for zero in (*identities, "all"):
-            values = {
-                name: (
-                    lambda value=0 if zero in (name, "all") else value: value
-                )
-                for name, value in identities.items()
-            }
+        for case in ROOT_CASES:
             with (
-                self.subTest(zero=zero),
-                patch.multiple(extractor.os, **values),
+                self.subTest(case=case),
+                root_identity(case),
             ):
                 with self.assertRaisesRegex(
                     extractor.ExtractorError,
@@ -633,23 +623,11 @@ class RuntimeTests(unittest.TestCase):
         )
 
     def test_root_is_rejected_before_input_or_client_access(self):
-        identities = {
-            "getuid": 1001,
-            "getgid": 1002,
-            "geteuid": 1003,
-            "getegid": 1004,
-        }
-        for zero in (*identities, "all"):
+        for case in ROOT_CASES:
             docker = FakeDocker()
-            values = {
-                name: (
-                    lambda value=0 if zero in (name, "all") else value: value
-                )
-                for name, value in identities.items()
-            }
             with (
-                self.subTest(zero=zero),
-                patch.multiple(extractor.os, **values),
+                self.subTest(case=case),
+                root_identity(case),
                 patch.object(extractor, "_input_bytes") as read,
                 patch.object(extractor, "_client") as client,
                 self.assertRaisesRegex(

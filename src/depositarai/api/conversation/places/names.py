@@ -248,7 +248,7 @@ _NEGATED_RESTRICTION = re.compile(
 )
 # Commas can enclose parentheticals inside the same negated clause.
 _RESTRICTION_CLAUSE = re.compile(
-    rf"{FULL_STOP}|[。！？?!;；:]|\b(?:but|however|instead)\b|但是|但|而是",
+    rf"{FULL_STOP}|[。！？?!;；:]|\b(?:however|instead)\b|而是",
     re.I,
 )
 _WAIVE_AREA = re.compile(

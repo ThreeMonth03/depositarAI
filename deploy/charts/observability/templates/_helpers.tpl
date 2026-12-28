@@ -2,10 +2,14 @@
 {{- printf "%s-obs" (.Release.Name | trunc 43 | trimSuffix "-") -}}
 {{- end -}}
 
-{{- define "observability.groupPolicy" -}}
-{{- if semverCompare ">=1.35.0-0" .Capabilities.KubeVersion.Version -}}
-supplementalGroupsPolicy: Strict
-{{- end -}}
+{{- define "observability.podSecurity" -}}
+securityContext:
+  runAsNonRoot: true
+  runAsUser: 65532
+  runAsGroup: 65532
+  fsGroup: 65532
+  {{ if semverCompare ">=1.35.0-0" .Capabilities.KubeVersion.Version }}supplementalGroupsPolicy: Strict{{ end }}
+  seccompProfile: {type: RuntimeDefault}
 {{- end -}}
 
 {{- define "observability.apiIdentity" -}}
@@ -200,4 +204,26 @@ app.kubernetes.io/instance: {{ . | quote -}}
 allowPrivilegeEscalation: false
 readOnlyRootFilesystem: true
 capabilities: {drop: [ALL]}
+{{- end -}}
+
+{{- define "observability.productPeer" -}}
+{{- /* Older sites keep the second name, as in productPodSelector. */ -}}
+- namespaceSelector:
+    matchLabels:
+      kubernetes.io/metadata.name: {{ .root.Values.productNamespace | quote }}
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: {{ .component }}
+    matchExpressions:
+      - key: app.kubernetes.io/name
+        operator: In
+        values: [depositarai, depositarai-shadow]
+{{- end -}}
+
+{{- define "observability.apiServerEgress" -}}
+- to:
+    - ipBlock:
+        cidr: {{ printf "%s/32" .Values.apiServer.address | quote }}
+  ports:
+    - {port: {{ int .Values.apiServer.port }}, protocol: TCP}
 {{- end -}}

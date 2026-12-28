@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import os
 import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from itertools import batched, islice
@@ -501,8 +500,7 @@ def write_documents(
 ):
     """Resume against durable intents, then verify the whole index."""
     index = catalog_index(bundle.bundle_id, generation)
-    fd = private_io.open_directory(intent_root, create=True)
-    try:
+    with private_io.opened_directory(intent_root, create=True) as fd:
         return _build(
             client,
             bundle,
@@ -513,8 +511,6 @@ def write_documents(
             deadline,
             index,
         )
-    finally:
-        os.close(fd)
 
 
 def verify_blocked(
@@ -528,11 +524,8 @@ def verify_blocked(
     """Recheck the blocked index against its original intents."""
     index = catalog_index(bundle.bundle_id, generation)
     _index(client, index, recipe, write_block=True)
-    fd = private_io.open_directory(intent_root)
-    try:
+    with private_io.opened_directory(intent_root) as fd:
         return _verified(client, bundle, index, Intents(fd, recipe), 0)
-    finally:
-        os.close(fd)
 
 
 def _build(
