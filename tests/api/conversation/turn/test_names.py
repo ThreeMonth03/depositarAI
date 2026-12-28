@@ -150,7 +150,7 @@ def test_a_folder_can_name_a_format(tmp_path: Path):
     folder = _japanese_folder(tmp_path)
     question = "2020年のカンマ区切りの水質データ"
     year = ["time", ["2020", "2020"], ""]
-    csv = ["formats", ["CSV"], ""]
+    csv = ["formats", ["CSV"], "unclear_refusal"]
     assert _read(tmp_path, question, "水質データ") == [[year, csv], []]
     (folder / "format.toml").unlink()
     assert _read(tmp_path, question, "逗號分隔", "yesterday", "last year") == [
@@ -159,6 +159,19 @@ def test_a_folder_can_name_a_format(tmp_path: Path):
         [],
         [["time", [], ""]],
     ]
+
+
+def test_only_an_installed_language_opens_the_choice(tmp_path: Path):
+    shutil.copytree(WORDS, tmp_path, dirs_exist_ok=True)
+    question = "Wasser 2020 nicht als PDF"
+    year = ["time", ["2020", "2020"], ""]
+    pdf = ["formats", ["PDF"], ""]
+    assert _read(tmp_path, question) == [[year, pdf]]
+    folder = tmp_path / "de"
+    folder.mkdir()
+    (folder / "month.toml").write_text('[5]\nnames=["Mai"]')
+    pdf = ["formats", ["PDF"], "unclear_refusal"]
+    assert _read(tmp_path, question) == [[year, pdf]]
 
 
 @pytest.mark.parametrize(
