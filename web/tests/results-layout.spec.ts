@@ -184,6 +184,8 @@ interface ShiftEntry extends PerformanceEntry {
 }
 
 function observeLayoutShifts() {
+  // Layout entries always use the browser's clock, even after a clock jump.
+  const now = performance.now.bind(performance);
   let start = 0;
   let shifts: {
     time: number;
@@ -222,7 +224,7 @@ function observeLayoutShifts() {
   observer.observe({ type: "layout-shift", buffered: true });
   return {
     reset() {
-      start = performance.now();
+      start = now();
       shifts = [];
     },
     read() {
@@ -423,12 +425,13 @@ for (const [viewport, size] of Object.entries({
           if (response.ok()) overviews++;
           await route.fulfill({ response });
         });
+        const followUp = Promise.withResolvers<void>();
         await page.route(
           "**/api/turn",
           async (route) => {
             const [response] = await Promise.all([
               route.fetch(),
-              pause(followUpDelay),
+              followUp.promise,
             ]);
             if (outcome === "without_overview") {
               const body: Reply = await response.json();
@@ -446,8 +449,24 @@ for (const [viewport, size] of Object.entries({
 
         await settlePaint(page);
         await page.evaluate(() => window.resultsLayoutShifts.reset());
-        await activate(submit);
-        await expect(page.locator(".search-progress")).toBeInViewport();
+        await page.clock.install();
+        try {
+          await activate(submit);
+          const progress = page.locator(".search-progress");
+          await expect(progress).toBeInViewport();
+          await settlePaint(page);
+          await page.clock.runFor(followUpDelay);
+          await expect(progress.getByRole("timer")).toContainText(
+            /Elapsed time: (?:[89]|\d{2,}) s/,
+          );
+          await progress.locator(".pulse").evaluate((pulse) => {
+            for (const animation of pulse.getAnimations()) animation.finish();
+          });
+          // Chromium ignores shifts within 500 ms of the real click.
+          await pause(650);
+        } finally {
+          followUp.resolve();
+        }
         const latest = replies.nth(1);
         await expect(latest).toBeVisible({ timeout: followUpDelay + 7_000 });
         if (outcome === "notice") {
