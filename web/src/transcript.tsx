@@ -356,7 +356,6 @@ type TranscriptProps = Actions & {
   turns: ReturnType<typeof selectTurns>;
   setOpenResults: Dispatch<SetStateAction<Set<string>>>;
   versions: number[];
-  countVersion: number | undefined;
   progress: ReactNode;
   phase: string;
   helpReply?: SearchMessage;
@@ -375,7 +374,6 @@ export function Transcript({
   turns,
   setOpenResults,
   versions,
-  countVersion,
   progress,
   phase,
   helpReply,
@@ -459,28 +457,9 @@ export function Transcript({
     );
   }
 
-  function countAction(source: SearchMessage) {
-    const version = source.result?.count_version;
-    // The server keeps a count until it has answered the next question.
-    if (!version || version !== countVersion) return null;
-    return (
-      <button
-        type="button"
-        className="show-more-results"
-        disabled={disabled}
-        onClick={() =>
-          void editConditions({ op: "restore", version }, (t) => t.openCount)
-        }
-      >
-        {m.openCountButton}
-      </button>
-    );
-  }
-
   function resultsFor(source: SearchMessage) {
     const view = results.get(source.id);
     if (view?.current) return currentResults(source, view);
-    if (source.result?.catalog_count) return countAction(source);
     if (!view && !source.savedSearch) return <AnswerFeedback />;
     const available = goesBack(source);
     if (!available && view?.replaced) return <AnswerFeedback />;

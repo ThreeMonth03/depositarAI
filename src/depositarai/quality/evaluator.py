@@ -196,6 +196,13 @@ def _checked_topic(
     return topic, []
 
 
+def _text_count(result: Mapping[str, Any]):
+    return (
+        result.get("reason") == "catalog_count"
+        and result.get("search") is None
+    )
+
+
 def _topic_issues(
     result: Mapping[str, Any],
     state: Mapping[str, Any],
@@ -210,6 +217,8 @@ def _topic_issues(
         issues.append("status_mismatch")
     if result.get("reason") != expected.get("reason", "none"):
         issues.append("reason_mismatch")
+    if _text_count(result):
+        status = None
     topic, problems = _checked_topic(state, status, expected)
     issues.extend(problems)
     previous = previous_state or {}
@@ -269,6 +278,15 @@ def _non_search_issues(
     if turn["source_metadata"]:
         issues.append("unexpected_source_metadata")
     return issues
+
+
+def _count_issues(result: Mapping[str, Any], search: Mapping[str, Any]):
+    if (
+        result.get("reason") == "catalog_count"
+        and search.get("ranking") != "catalog-selection"
+    ):
+        return ["count_ranking_invalid"]
+    return []
 
 
 def _search_identities(search: Mapping[str, Any], revision: str | None):
@@ -447,6 +465,8 @@ def check_turn(
     report["status"] = (
         status if type(status) is str and status in OUTCOMES else None
     )
+    if result.get("reason") == "catalog_count":
+        report["reason"] = "catalog_count"
     topic_issues, topic = _topic_issues(
         result, state, status, expected, previous_state
     )
@@ -461,7 +481,10 @@ def check_turn(
         issues.append("revision_invalid")
         revision = None
     report["revision"] = revision
-    if report["status"] in {"clarification_required", "rejected"}:
+    if report["status"] in {
+        "clarification_required",
+        "rejected",
+    } or _text_count(result):
         issues.extend(
             _non_search_issues(turn, result, state, topic, previous_state)
         )
@@ -475,6 +498,7 @@ def check_turn(
     ):
         issues.append("search_not_ok")
         return report, previous_state
+    issues.extend(_count_issues(result, search))
     identities, identity_issues = _search_identities(search, revision)
     issues.extend(identity_issues)
     report.update(identities)

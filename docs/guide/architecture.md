@@ -46,8 +46,8 @@ quotation marks to require the words together in one field. The answer names the
 In a new search you can also ask which publisher has the most datasets, or which years they cover.
 
 After a search, "How many of these have a CSV file?" adds CSV to the topic and filters for the
-count. The page keeps your list and filters, and a button opens the datasets behind the number. If the
-site can't apply a condition, it says so.
+count. The answer gives the number and lists the datasets. If the site can't list them, your
+present list stays. If it can't apply a condition, it says so.
 
 There are two exceptions:
 

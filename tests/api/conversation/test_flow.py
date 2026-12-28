@@ -467,6 +467,9 @@ def test_previous_site_keeps_counting_after_its_rewrite(
     request = TurnRequest(query="How many  datasets?")
     result = asyncio.run(engine.turn(request, "test"))
     assert result.reason == "catalog_count"
+    assert result.count_selection is not None
+    assert result.search is None
+    assert result.plan is None
     calls = {op: payload for op, payload, *_ in engine.backend.calls}
     assert "conversation_choose_agent" in calls
     assert calls["scope"]["literal_query"] == "How many datasets?"
@@ -1428,7 +1431,10 @@ def test_a_count_skips_synonyms(with_synonyms):
     site.backend.plan = {"kind": "count"}
     result = route(site, "How many datasets?")
     result.check(
-        ("plan", "count"), ("count", "answered"), forbidden=["synonyms"]
+        ("plan", "count"),
+        ("count", "list_matches"),
+        ("search", "reply"),
+        forbidden=["synonyms"],
     )
     assert result.reply.reason == "catalog_count"
 

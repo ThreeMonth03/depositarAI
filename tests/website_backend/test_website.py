@@ -3586,13 +3586,17 @@ class WebAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 return_value=browse_bundle(),
             ),
         ):
-            count = await send(0, query="How many datasets?")
-            self.assertEqual(1, count["count_version"])
-            for version, edit in enumerate(
-                [{"op": "restore", "version": 1}, {"op": "repeat"}], 1
+            for version, data in enumerate(
+                (
+                    {"query": "How many datasets?"},
+                    {"edit": {"op": "repeat"}},
+                    {"edit": {"op": "restore", "version": 2}},
+                )
             ):
                 snapshot.return_value = initial
-                result = await send(version, edit=edit)
+                result = await send(version, **data)
+                self.assertNotIn("count_version", result)
+                self.assertNotIn("count_selection", result)
                 self.assertEqual(1, len(result["search"]["cards"]))
                 self.assertIn("5", result["followup_notice"])
                 saved = self.store.get(token).saved_reply

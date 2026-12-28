@@ -244,13 +244,18 @@ def test_saved_count_opens_only_the_confirmed_rows(rows, sizes):
             )
             assert reply.reason == "catalog_count"
             matched, unknown = _expected(bundle, rows, ["formats"])
-            assert _numbers(reply.message, lang) == (
+            assert _numbers(reply.followup_notice or reply.message, lang) == (
                 len(matched),
                 len(unknown),
             )
             if not matched:
                 assert reply.count_selection is None
                 continue
+            assert reply.state == reply.count_selection.scope
+            assert set(_ids(reply.search)) <= matched
+            assert reply.search.more_relevant == (
+                len(matched) > len(reply.search.cards)
+            )
             for size in sizes:
                 _open_pages(engine, reply, matched, size)
 
@@ -274,7 +279,7 @@ def _open_pages(engine, reply, matched, size):
             previous_dataset_ids=shown,
         )
         page = asyncio.run(engine.turn(request, "page"))
-        assert page.followup_notice == reply.message
+        assert page.followup_notice == reply.followup_notice
         assert page.search is not None
         ids = _ids(page.search)
         assert ids[: len(shown)] == shown

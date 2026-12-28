@@ -590,7 +590,7 @@ class QuestionOrders(unittest.IsolatedAsyncioTestCase):
 
     question = ("send", "receive", "publish")
 
-    async def test_a_shared_count_opens_a_browse_without_a_question(self):
+    async def test_a_shared_count_commits_one_browse_and_one_record(self):
         from tests.support.dataset_fixtures import browse_bundle
 
         token = self.sessions.create(
@@ -636,6 +636,7 @@ class QuestionOrders(unittest.IsolatedAsyncioTestCase):
                     user_turn(data), session, self.sessions, context
                 )
                 bundle.side_effect = OSError if status == 503 else None
+                result_event = TurnEvent("request", "session", turn.query)
                 response, _ = await send_turn_and_update_session(
                     turn,
                     session,
@@ -643,13 +644,26 @@ class QuestionOrders(unittest.IsolatedAsyncioTestCase):
                     trace,
                     context,
                     problem,
-                    event=TurnEvent("request", "session", turn.query),
+                    event=result_event,
                 )
                 self.assertEqual(status, response.status_code)
+                if not data["version"]:
+                    self.assertEqual(1, session.version)
+                    self.assertEqual("catalog_count", result_event.reason)
+                    self.assertTrue(result_event.has_search)
+                    self.assertEqual(
+                        "catalog_count", result_event.scope_outcome()
+                    )
+                    self.assertEqual(1, len(self.sink.events))
+                    self.assertTrue(response.data["result"]["search"]["cards"])
         self.assertEqual([], self.sink.gaps)
         count, failed, opened = self.sink.events
         self.assertEqual("unavailable", failed["output"]["status"])
         self.assertEqual("catalog_count", count["output"]["reason"])
+        self.assertEqual(
+            "catalog-selection", count["output"]["search"]["ranking"]
+        )
+        self.assertEqual(count, validate_event(count))
         self.assertEqual("", opened["input"]["query"])
         self.assertTrue(opened["state_after"]["browse"])
         self.assertEqual("new_search", opened["execution"]["plan"]["action"])

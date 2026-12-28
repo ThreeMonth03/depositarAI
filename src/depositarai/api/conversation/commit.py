@@ -34,7 +34,8 @@ from .wire.condition_edits import MAX_CONDITION_YEAR, MIN_CONDITION_YEAR
 from .wire.notice_codes import join_notices
 from .wire.public_replies import MESSAGES
 from .wire.turn_plan import TurnPlan
-from .wire.types import SearchState
+from .wire.turn_replies import TurnResponse
+from .wire.types import CountSelection, SearchState
 
 MAX_NOTICES = 4
 _YEARS = MIN_CONDITION_YEAR, MAX_CONDITION_YEAR
@@ -68,6 +69,11 @@ class PlannedSearch:
     exact_ids: Sequence[str] = ()
     added_words: str = ""
     reference: bool = False
+    count_selection: CountSelection | None = None
+    # A new question has a full answer. An edit only has the selection.
+    count_answer: TurnResponse | None = None
+    count_kind: str = "count"
+    translation_note: str = ""
 
     state: SearchState = data_field(init=False)
 

@@ -29,10 +29,14 @@ async def finish_reply(turn: TurnContext, reply: TurnResponse) -> TurnResponse:
         or turn.crowded
         or reply.status == "degraded"
         or reply.answer
-        or reply.reason == "catalog_count"
+        or (reply.reason == "catalog_count" and reply.search is None)
     ):
         reply = await _finish_page(turn, reply)
-    if reply.status == "ok" and turn.pending_commit is not None:
+    if (
+        reply.status == "ok"
+        and reply.search is not None
+        and turn.pending_commit is not None
+    ):
         action, omitted = turn.pending_commit
         with observe_stage("Commit"):
             record_commit(action, turn.request.state, reply.state, omitted)
@@ -40,7 +44,7 @@ async def finish_reply(turn: TurnContext, reply: TurnResponse) -> TurnResponse:
 
 
 async def _finish_page(turn: TurnContext, reply: TurnResponse):
-    if isinstance(turn.request, TurnRequest):
+    if isinstance(turn.request, TurnRequest) and not reply.is_catalog_count:
         reply = _with_file_notice(turn.request, reply)
         with suppress(TimeoutError):
             async with asyncio.timeout(turn.deadline - time.monotonic()):
@@ -58,7 +62,9 @@ async def _finish_page(turn: TurnContext, reply: TurnResponse):
         reply = await _ordered(turn, reply, found)
     # Reading the version of a file or an area takes time, in which a
     # dataset can be withdrawn.
-    return withdrawn_page(turn, found) or reply
+    if refusal := withdrawn_page(turn, found):
+        return turn.count_fallback or refusal
+    return reply
 
 
 def _with_file_notice(request: TurnRequest, reply: TurnResponse):

@@ -234,7 +234,11 @@ def test_example_searches_find_the_expected_datasets(
     ],
 )
 def test_example_count_names_the_words_it_counted(
-    ask: Callable[..., TurnResponse], locale: str, topic: str, answer: str
+    ask: Callable[..., TurnResponse],
+    locale: str,
+    topic: str,
+    answer: str,
+    tmp_path: Path,
 ):
     _, _, question = examples(locale)
     reply = ask(
@@ -244,5 +248,36 @@ def test_example_count_names_the_words_it_counted(
         en="water quality",
     )
     assert reply.reason == "catalog_count"
-    assert reply.search is None
-    assert reply.message == answer
+    assert reply.search is not None
+    assert len(reply.search.cards) == 3
+    assert reply.followup_notice == answer
+    from depositarai.website_backend.public_reply import browser_turn
+    from depositarai.website_backend.sessions import Session
+    from depositarai.website_backend.turn import _project_result, _settle
+
+    session = Session(expires=1)
+    received = TurnResponse.model_validate_json(reply.model_dump_json())
+    _settle(session, received, TurnRequest(query=question))
+    page = _project_result(session, received)
+    assert page["followup_notice"] == answer
+    assert len(page["search"]["cards"]) == 3
+    assert "count_selection" not in page
+    assert "count_version" not in page
+    assert session.saved_search(1).count_selection == reply.count_selection
+    key = tmp_path / "key"
+    key.write_text("a" * 64)
+    key.chmod(0o600)
+    public = browser_turn(
+        {
+            "version": 1,
+            "result": page,
+            "context_used": {
+                "reference_date": "2026-01-01",
+                "timezone": "UTC",
+            },
+        },
+        key,
+        current=True,
+    )
+    assert public["result"]["followup_notice"] == {"text": answer}
+    assert len(public["result"]["search"]["cards"]) == 3

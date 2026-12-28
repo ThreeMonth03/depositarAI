@@ -92,7 +92,9 @@ CHANGES = (
     "A time edit can keep the months and days of its bounds. "
     "The website can ask at /v1/dataset how complete a description is.",
     "A card can explain the first file matching a requested format. "
-    "A card without any other text can name two files.",
+    "A card without any other text can name two files. "
+    "A catalog count can commit a search with count_selection and give "
+    "its answer in followup_notice.",
 )
 CONVERSATION_CONTRACT_VERSION = 4 + len(CHANGES)
 # Remove after 2027-03-31: a site can go back to these versions, or update
@@ -110,6 +112,7 @@ ALTERNATIVES_VERSION = 38
 PLACE_RELATION_VERSION = 38
 COUNT_SELECTION_VERSION = 39
 FORMAT_MATCH_VERSION = 40
+COUNT_PAGE_VERSION = 40
 SUPPORTED_CONTRACTS = (
     OLDEST_VERSION,
     CITATION_VERSION,

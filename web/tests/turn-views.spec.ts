@@ -14,6 +14,7 @@ import {
   selectTurns,
   undoTarget,
 } from "../src/search/turn-views";
+import { newSession } from "./access-fixture";
 import { searchEnded } from "./ask";
 import {
   advance,
@@ -21,6 +22,7 @@ import {
   results,
   sampleCards,
   search,
+  turnBody,
 } from "./english-fixture";
 import { sendOverview, sendTurn } from "./fixture-replies";
 
@@ -212,7 +214,52 @@ test("undo uses only the preceding committed search across intervening replies",
   expect(undoTarget(selectTurns([second, unchanged]), [2, 5])).toBeUndefined();
 });
 
-test("a count or a dataset answer never offers undo", () => {
+test("the page decodes a count with cards in both languages", () => {
+  for (const text of [
+    "58 datasets match: title or description contains “water”.",
+    "有 58 筆資料集符合：標題或描述包含「水質」。",
+  ]) {
+    const result = {
+      ...results({
+        cards: sampleCards(10),
+        relevant_count: null,
+        more_relevant: true,
+      }),
+      followup_notice: { text },
+    };
+    const reply = decodeReply(turnBody(0, result), newSession);
+    expect(reply.result.followup_notice).toEqual({ text });
+    expect(reply.result.search?.cards).toHaveLength(10);
+    expect(reply.result.search?.more_relevant).toBe(true);
+  }
+});
+
+test("a count with cards becomes the current list and can be undone", () => {
+  const previous = listMessage(1);
+  const counted = listMessage(2);
+  counted.result = results({ relevant_count: null, more_relevant: true });
+  counted.result.followup_notice = { text: "58 datasets match." };
+  counted.result.changes = {
+    added: { time: null, formats: counted.result.state.formats },
+    removed: { time: null, formats: null },
+    kept: { time: null, formats: null },
+  };
+  const turns = selectTurns([previous, counted]);
+  expect(turns.results.get(counted.id)?.current).toBe(true);
+  expect(turns.results.get(previous.id)?.current).toBe(false);
+  expect(undoTarget(turns, [1, 2])).toBe(previous);
+  const text = {
+    ...listMessage(3),
+    result: {
+      ...counted.result,
+      catalog_count: true as const,
+      search: null,
+    },
+  };
+  expect(selectTurns([previous, counted, text]).latestResult).toBe(counted);
+});
+
+test("a text count or a dataset answer never offers undo", () => {
   const changed = listMessage(2);
   changed.result.changes = {
     added: { time: null, formats: changed.result.state.formats },

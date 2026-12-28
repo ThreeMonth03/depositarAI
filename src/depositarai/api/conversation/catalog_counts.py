@@ -33,7 +33,7 @@ from depositarai.conditions.query import is_area_preference
 from depositarai.eligibility import EligibilityError
 
 from . import cues, references
-from .commit import unread_exclusions
+from .commit import PlannedSearch, unread_exclusions
 from .context import TurnContext
 from .dates.calendar_masking import QUOTED_TITLE, with_breaks
 from .execute.periods import CountTopic, count_catalog
@@ -56,6 +56,7 @@ from .turn.roles import (
 from .turn.subjects import as_browse, topic_anchors, with_anchor_names
 from .turn.topic_text import own_words, says_more, words_beside
 from .turn.wording import refusal
+from .wire.turn_plan import executed_plan
 from .wire.turn_replies import TurnResponse
 from .wire.types import (
     PLACE_FIELDS,
@@ -608,9 +609,10 @@ class CountCatalog(MessagePiece[PlannerDecision, TurnRequest]):
     possible_models = ("answer",)
     # Remove after 2027-03-31: older flows of a site connect "search", or
     # "search_words" for no_count.
-    optional = ("no_count", "search", "search_words")
+    optional = ("no_count", "search", "search_words", "list_matches")
     Output: ClassVar[dict[str, type]] = {
         "answered": TurnResponse,
+        "list_matches": PlannedSearch,
         "no_count": NoPlan,
         "search": PlannerDecision,
         "search_words": NoPlan,
@@ -641,7 +643,7 @@ class CountCatalog(MessagePiece[PlannerDecision, TurnRequest]):
                 reason="catalog_count",
             )
         try:
-            answer, selection = await self._answer(
+            answer, selection, note = await self._answer(
                 turn, read, reply, scope, lang
             )
         except EligibilityError:
@@ -651,6 +653,18 @@ class CountCatalog(MessagePiece[PlannerDecision, TurnRequest]):
             return "answered", turn.response(
                 "unavailable", _COUNT_UNAVAILABLE[lang], reason="catalog_count"
             )
+        return self._result(turn, value, scope, answer, selection, note)
+
+    def _result(
+        self,
+        turn: TurnContext[TurnRequest],
+        value: PlannerDecision,
+        scope: _CountScope,
+        answer: str,
+        selection: CountSelection | None,
+        note: str,
+    ):
+        read = value.judged.read
         # The count ends at the dataset noun. Keep offsets for the
         # conditions in a following clause, as in "datasets except ...".
         query = re.sub(
@@ -663,12 +677,29 @@ class CountCatalog(MessagePiece[PlannerDecision, TurnRequest]):
             read.state.topic,
         )
         notices = [omitted_notice(rejected)] if rejected else []
-        return "answered", turn.response(
+        result = turn.response(
             "ok",
-            answer,
+            answer + note,
             reason="catalog_count",
             notices=notices,
             count_selection=selection,
+        )
+        if (
+            not selection
+            or not turn.count_pages
+            or "list_matches" not in self.connected
+        ):
+            return "answered", result
+        turn.count_fallback = result
+        previous = turn.request.state
+        return "list_matches", PlannedSearch(
+            executed_plan(previous, selection.scope, "new_search"),
+            previous,
+            notices=notices,
+            count_selection=selection,
+            count_answer=result,
+            count_kind=value.plan.kind,
+            translation_note=note,
         )
 
     async def _answer(
@@ -706,16 +737,17 @@ class CountCatalog(MessagePiece[PlannerDecision, TurnRequest]):
             basis,
             within=within,
         )
+        note = ""
         if failed:
-            answer += (
+            note = (
                 "這次無法翻譯，只計算你寫的詞。",
                 " Your words couldn't be translated this time, so only they"
                 " were counted.",
             )[lang]
         visible = _visible_scope(scope, within)
         if not confirmed or visible is None:
-            return answer, None
-        return answer, CountSelection(
+            return answer, None, note
+        selection = CountSelection(
             scope=visible if visible.topic else as_browse(visible),
             forms=list(forms),
             reference=bool(reference_ids),
@@ -723,3 +755,4 @@ class CountCatalog(MessagePiece[PlannerDecision, TurnRequest]):
             basis=basis,
             lang=lang,
         )
+        return answer, selection, note

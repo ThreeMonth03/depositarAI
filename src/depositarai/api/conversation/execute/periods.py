@@ -55,6 +55,7 @@ from depositarai.api.shared.catalog import (
 )
 from depositarai.api.shared.config import Settings
 from depositarai.api.shared.dates import Interval
+from depositarai.api.shared.stages import current_trace
 from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.choices import CHOICES
 from depositarai.catalog.errors import BundleError, ProtocolError
@@ -681,7 +682,11 @@ def _confirmed(
     candidates: Iterable[tuple[bool, Mapping[str, Any]]],
     totals: Counter[bool],
 ):
+    trace = current_trace.get()
+    target = trace.explanation if trace else None
     for match, row in candidates:
+        if target and row["dataset_id"] == target.dataset_id:
+            target.counted = match
         totals[match] += 1
         if match:
             yield match, row

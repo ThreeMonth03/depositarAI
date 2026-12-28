@@ -19,7 +19,7 @@ from depositarai.serialization import compact_json
 from .topic import normalized_form
 
 OUTCOMES: dict[str, set[Reason]] = {
-    "ok": {"none"},
+    "ok": {"none", "catalog_count"},
     "clarification_required": {"missing_topic", "catalog_reference"},
     "rejected": {
         "off_topic",

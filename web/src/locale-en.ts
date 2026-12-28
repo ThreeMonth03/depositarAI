@@ -793,8 +793,6 @@ const en = (site: string, siteTitle: string): Messages => ({
   viewNext: "View next results",
   undoChange,
   undoChangeLabel: (change: string) => `${undoChange} (${change})`,
-  openCount: "View matching datasets",
-  openCountButton: "View matching datasets · 1 question",
   restoreSearch,
   restoreSearchLabel: (version: number, description: string) =>
     `${restoreSearch} (number ${String(version)}): ${description}`,

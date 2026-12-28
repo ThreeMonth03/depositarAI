@@ -206,10 +206,14 @@ def test_downloaded_citations_find_their_dataset_first(monkeypatch, locale):
                 "test",
             )
         )
-        assert "1 dataset matches" in count.message
-        assert "dataset reference" in count.message
-        assert "10.5555/lake(2)" in count.message
-        assert records[2]["id"] not in count.message
+        assert count.count_selection.reference
+        assert [card.dataset_id for card in count.search.cards] == [
+            records[2]["id"]
+        ]
+        assert "1 dataset matches" in count.followup_notice
+        assert "dataset reference" in count.followup_notice
+        assert "10.5555/lake(2)" in count.followup_notice
+        assert records[2]["id"] not in count.followup_notice
     finally:
         clear()
         built.close()

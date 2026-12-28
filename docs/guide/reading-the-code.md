@@ -158,7 +158,8 @@ flowchart TB
     step_plan -->|count| step_count
     step_plan -->|no plan| step_plain
     step_answer --> reply
-    step_count --> step_plain
+    step_count -->|list matches| step_search
+    step_count -->|no count| step_plain
     step_apply ==> step_search
     step_edit --> step_search
     step_search ==> reply

@@ -85,6 +85,7 @@ from depositarai.serialization import canonical_json
 from depositarai.transport.version import (
     ALTERNATIVES_VERSION,
     CITATION_VERSION,
+    COUNT_PAGE_VERSION,
     COUNT_SELECTION_VERSION,
     FORMAT_MATCH_VERSION,
     OLDEST_VERSION,
@@ -169,7 +170,9 @@ def _downgrade_offers(search: dict[str, Any], version: int):
 
 
 def _downgrade_turn(data: dict[str, Any], version: int):
-    if version < COUNT_SELECTION_VERSION:
+    if version < COUNT_SELECTION_VERSION or (
+        version < COUNT_PAGE_VERSION and data.get("search")
+    ):
         data.pop("count_selection", None)
     search = data.get("search") or {}
     _downgrade_offers(search, version)
@@ -678,6 +681,10 @@ class Turn(PrivateView):
     ):
         engine = self.engine
         assert engine is not None
+        if isinstance(payload, TurnRequest):
+            payload._count_pages = (
+                _reader_version(self.request.headers) >= COUNT_PAGE_VERSION
+            )
         return await engine.turn(
             payload,
             request_id,

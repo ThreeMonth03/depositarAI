@@ -628,6 +628,20 @@ def test_a_question_without_a_subject_names_its_reason(site):
     assert not site.traces
 
 
+def test_a_count_explains_its_page_without_recall(site):
+    site.plan.update(kind="count", topic=None)
+    query = "How many datasets?"
+    report = run(site, query=query)
+    assert report["outcome"] == "catalog_count"
+    assert report["reason"] in {"shown", "newest"}
+    assert not site.traces
+    site.plan["topic"] = "River"
+    assert run(site, query="How many River datasets?") == {
+        "reason": "no_hit",
+        "outcome": "catalog_count",
+    }
+
+
 def test_a_count_that_asks_back_gives_its_status(site):
     site.plan["kind"] = "count"
     query = "How many datasets in Tainan and Taipei?"

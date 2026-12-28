@@ -147,11 +147,12 @@ up, calculate or compare values, open the file yourself.
 
 Ask "How many datasets are about water quality?", or after a search "How many of these have a CSV
 file?" The site counts datasets in the whole catalog, not values in their files. It says what it has
-counted, and how many more datasets it couldn't check, if there are any. Your list stays as it is.
-To see the matching datasets, select **View matching datasets · 1 question** below the number. There
-is no such button if no match is certain, or if your question and the list both filter the same
-thing, such as the format. In a new search, you can also ask which publisher has the most datasets,
-or which years they cover.
+counted, and how many more datasets it couldn't check, if there are any. Below the number, it lists
+the matching datasets, and your next question is about this list.
+
+You get only the number, and your list stays, if no match is certain, or if your question and the
+list both filter the same thing, such as the format. In a new search, you can also ask which
+publisher has the most datasets, or which years they cover.
 
 ## If you find too little
 
@@ -183,8 +184,7 @@ possible, so download the list in time if you need it.
 You can ask up to 20 questions in one search, and each changed filter counts as one. **View previous
 results** opens the earlier list and costs no question, but your next question is still about the
 latest list. **Search again · 1 question** runs an earlier search again with its filters, also after
-you load the page again. After a count, **View matching datasets · 1 question** opens the datasets
-behind the number. Save what you want to keep:
+you load the page again. Save what you want to keep:
 
 - **Download results list** saves the list as a CSV or JSON file, with a link to each dataset.
 - **Download comparison** saves the table of the two or three datasets that you compare as a

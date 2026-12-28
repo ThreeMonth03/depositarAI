@@ -123,12 +123,13 @@ def test_check_shows_the_arrows_to_and_from_a_site_step(folder, run):
 
     code, shown = run("check")
     assert code == 0
-    assert "message (flow.yaml): plan, total, plain" in shown
+    assert "message (flow.yaml): plan, total, search, plain" in shown
     assert "plan.count" in shown
     assert "from depositarai.api.conversation.catalog_counts" in shown
     assert "import PlannerDecision" in shown
     assert "count: PlannerDecision -> total" in shown
     assert "answered: TurnResponse -> end" in shown
+    assert "list_matches: PlannedSearch -> search" in shown
     assert "no_count: NoPlan -> plain" in shown
     assert "search: PlannerDecision -> unused" in shown
     assert "search_words: NoPlan -> unused" in shown
@@ -155,7 +156,7 @@ def test_check_compares_classes_and_routes_but_not_key_order(folder, run):
     assert "refused: TurnResponse -> end" in shown
 
 
-def test_check_shows_both_paths_to_a_replaced_search(folder, run):
+def test_check_shows_all_paths_to_a_replaced_search(folder, run):
     plan = yaml.safe_load(DEFAULT.read_bytes())["message"]
     search = next(row for row in plan if row.get("id") == "search")
     search["class"] = search["class"].replace(".Search", ".LiteralSearch")
@@ -163,7 +164,7 @@ def test_check_shows_both_paths_to_a_replaced_search(folder, run):
     code, shown = run("check")
     assert code == 0
     assert "message.search differs from built-in (class)" in shown
-    assert "apply.committed, edit.edited" in shown
+    assert "count.list_matches, apply.committed, edit.edited" in shown
     assert (
         "from depositarai.api.conversation.commit import PlannedSearch"
         in shown

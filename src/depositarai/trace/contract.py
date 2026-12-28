@@ -11,7 +11,7 @@ from depositarai.api.conversation.wire.turn_plan import (
     CommittedPlan,
     TurnPlan,
 )
-from depositarai.api.conversation.wire.turn_replies import WITHOUT_SEARCH
+from depositarai.api.conversation.wire.turn_replies import without_search
 from depositarai.api.conversation.wire.types import SearchState
 from depositarai.api.retrieval.schemas import (
     CardConditionStatus,
@@ -311,7 +311,9 @@ class TraceEvent(TraceRecord):
         plan = self.execution.plan
         if not self.input.query and not self._browse_edit(plan):
             raise ValueError("trace_query_missing")
-        no_search = self.output.reason in WITHOUT_SEARCH
+        no_search = without_search(self.output.reason, self.output.search)
+        if self.output.reason == "catalog_count" and self.output.search:
+            self._check_count_page()
         if no_search and (
             isinstance(plan, TurnPlan)
             or self.output.search is not None
@@ -330,6 +332,15 @@ class TraceEvent(TraceRecord):
         if expected != self.state_after or expected != self.output.state:
             raise ValueError("trace_replay_mismatch")
         return self
+
+    def _check_count_page(self):
+        search = self.output.search
+        if (
+            self.output.status != "ok"
+            or search is None
+            or search.ranking != "catalog-selection"
+        ):
+            raise ValueError("trace_invalid_count_page")
 
     def _browse_edit(self, plan: CommittedPlan | None):
         """A restore can open a topicless count from any prior state."""

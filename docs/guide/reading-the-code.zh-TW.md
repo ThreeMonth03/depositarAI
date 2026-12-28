@@ -126,7 +126,8 @@ flowchart TB
     step_plan -->|詢問數量| step_count
     step_plan -->|無法規劃| step_plain
     step_answer --> reply
-    step_count --> step_plain
+    step_count -->|列出資料集| step_search
+    step_count -->|無法計算| step_plain
     step_apply ==> step_search
     step_edit --> step_search
     step_search ==> reply
@@ -560,4 +561,4 @@ make test TESTS="tests/website_backend tests/deployment/public_entry \
 [site_flow.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/support/site_flow.py
 [short_names.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/api/conversation/fixtures/short_names.py
 
-<!-- English: b1843fea7a0b -->
+<!-- English: 7c58fa1e70f7 -->

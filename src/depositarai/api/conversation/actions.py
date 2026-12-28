@@ -146,15 +146,19 @@ class EditConditions(MessagePiece[ConditionEditRequest, ConditionEditRequest]):
         if isinstance(value.edit, RestoreCondition):
             plan = value.plan()
             return "edited", PlannedSearch(
-                plan, value.state, notices=place_notices(value.edit.state)
+                plan,
+                value.state,
+                notices=place_notices(value.edit.state),
+                count_selection=value.count_selection,
             )
         exact_ids: Sequence[str] = ()
         if isinstance(value.edit, RepeatCondition):
             turn.shown_ids = value.previous_dataset_ids
-            # The ID that the visitor typed can be all that finds a card.
-            exact_ids = await references.looked_up(
-                turn.settings, value.previous_message, turn.shown_ids
-            )
+            if not value.count_selection:
+                # The typed ID can be all that finds a card.
+                exact_ids = await references.looked_up(
+                    turn.settings, value.previous_message, turn.shown_ids
+                )
         previous = value.state
         state = value.plan().apply(previous)
         choosing = isinstance(value.edit, SetCondition) and isinstance(
@@ -173,6 +177,7 @@ class EditConditions(MessagePiece[ConditionEditRequest, ConditionEditRequest]):
             previous,
             notices=place_notices(state),
             exact_ids=exact_ids,
+            count_selection=value.count_selection,
         )
 
     async def _check_catalog_values(

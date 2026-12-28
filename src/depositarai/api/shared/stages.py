@@ -183,6 +183,7 @@ class DatasetSearchExplanation:
     parts: Mapping[str, str] = field(default_factory=dict)
     withdrawn: bool = False
     version_excluded: bool = False
+    counted: bool = False
     exact: bool = False
     vector_used: bool = False
     recall_limit: int | None = None

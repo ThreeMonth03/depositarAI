@@ -165,19 +165,6 @@ export function useDeletion() {
   return { start, warning: warnings > 0 };
 }
 
-/** The version whose count can still open its datasets. Withdrawing a shared
- * search deletes what the site saved of it. The status on the page can still
- * be about the search before this one.
- */
-export function openCountVersion(
-  opened: { session: Session } | null,
-  isWithdrawing: boolean,
-) {
-  const deletion = opened?.session.trace?.deletion_status ?? "none";
-  if (isWithdrawing || deletion !== "none") return undefined;
-  return opened?.session.version;
-}
-
 /** Whether the page still holds the key of the search that this record is of. */
 export function isOwnRecord(
   closing: Session | undefined,

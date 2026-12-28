@@ -718,8 +718,6 @@ const zhTW = (site: string, siteTitle: string) => ({
   viewNext: "查看下一次的結果",
   undoChange,
   undoChangeLabel: (change: string) => `${undoChange}（${change}）`,
-  openCount: "查看符合的資料集",
-  openCountButton: "查看符合的資料集（算 1 次提問）",
   restoreSearch,
   restoreSearchLabel: (version: number, description: string) =>
     `${restoreSearch}（第 ${String(version)} 次）：${description}`,
