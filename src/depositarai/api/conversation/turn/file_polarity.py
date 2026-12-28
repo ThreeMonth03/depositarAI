@@ -4,7 +4,10 @@ import re
 import unicodedata
 from typing import Literal
 
-from depositarai.api.conversation.dates.calendar_masking import DATE_CLAUSE
+from depositarai.api.conversation.dates.calendar_masking import (
+    DATE_CLAUSE,
+    same_clause,
+)
 from depositarai.api.conversation.format_wording import (
     EXTENSION_LIST,
     FORMAT_WORD,
@@ -21,7 +24,6 @@ from .wording import (
     count_refusals,
     keeps_value,
     refusal,
-    same_clause,
 )
 
 _NEGATIVE = (
@@ -88,7 +90,7 @@ _TAIL = re.compile(
     r"(?:isn|aren)[’']t\s+(?:needed|wanted)\b|"
     r"(?:的\s*)?(?:[請请]\s*)?(?:先|就|也|都)?"
     r"(?:不[用要必選选]|不需要|除外|免用|排除|剔除)"
-    r"(?=\s*(?:[嗎吗呢吧]\s*)?(?:$|\.(?!\w)|[,，、;；。!?！？)）]))|"
+    rf"(?=\s*(?:[嗎吗呢吧]\s*)?(?:$|{DATE_CLAUSE.pattern}|[)）]))|"
     r"[以之]外))",
     re.I,
 )
@@ -143,14 +145,16 @@ _OTHER_THAN = (
     r"(?:不是|非|(?<!有)[沒没][有附]|(?:n[’']t|\b(?:not|non|without))"
     r"(?:\W+(?:an?|as|in|the))*)\W*$"
 )
+_ALL = r"(?:thing|\b(?:all|files?|formats?|types?))"
 _EXCEPT = re.compile(
     r"除了|\b除(?!外)|[以之除]外|\b(?:except(?:ing)?|(?:other|rather)\s+than"
     r"|(?:apart|aside)\s+from|besides|unless)\b"
-    r"|(?:thing|\b(?:all|files?|formats?|types?))\s+but\b"
+    rf"|{_ALL}\s+but\b"
     rf"|(?:\bif\b|[若如])(?=.*{_OTHER_THAN})",
     re.I,
 )
 _COMPLEMENT = re.compile(rf"{_EXCEPT.pattern}|{_OTHER_THAN}", re.I)
+_ALL_BUT = re.compile(rf"({_ALL})\s+but(?=(?:\s+(?:an?|the))?\s*$)", re.I)
 _EXCLUSION = re.compile(r"排除|exclu\w+", re.I)
 _OPTIONAL = re.compile(
     r"(?:\bwhether\s+or\s+not|\bregardless\s+of(?:\s+whether)?|"
@@ -272,8 +276,11 @@ def overriding_cue(
 
 
 def _phrase(before: str, after: str):
-    """Return the words around a value up to the next punctuation mark."""
-    return DATE_CLAUSE.split(before)[-1], DATE_CLAUSE.split(after)[0]
+    """Return the words of the clause on both sides of a value.
+
+    In "no files but CSV", the word means "except" and ends no clause.
+    """
+    return same_clause(_ALL_BUT.sub(r"\1 except", before), after)
 
 
 def _all_but(before: str, after: str):

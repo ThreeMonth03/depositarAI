@@ -5,6 +5,7 @@ from collections.abc import Iterable
 from functools import lru_cache
 
 from depositarai.api.conversation.dates.calendar_masking import (
+    CONTRAST,
     FULL_STOP,
     mask_parenthetical_breaks,
 )
@@ -248,7 +249,8 @@ _NEGATED_RESTRICTION = re.compile(
 )
 # Commas can enclose parentheticals inside the same negated clause.
 _RESTRICTION_CLAUSE = re.compile(
-    rf"{FULL_STOP}|[。！？?!;；:]|\b(?:but|however|instead)\b|但是|但|而是",
+    rf"{FULL_STOP}|[。！？?!;；:]|{CONTRAST.pattern}"
+    r"|\b(?:however|instead)\b|而是",
     re.I,
 )
 _WAIVE_AREA = re.compile(

@@ -22,8 +22,32 @@ FULL_STOP = r"\.(?=\s|$)"
 # the parts of a name, identifier or date.
 TOKEN_START = r"(?<![^\s,;、。!?()])"
 TOKEN_END = rf"(?=$|[\s,;、。!?()]|{FULL_STOP})"
-DATE_CLAUSE = re.compile(rf"[,;、。!?！？；，]|{FULL_STOP}")
+_CLAUSE_MARKS = ",;、。!?！？；，"
+_ASKED = (
+    r"[不別别勿沒没無无要需想給给留只僅仅限也還还]|可以|照[舊旧]|[維维]持|沿用"
+    r"|改[成為为用找查看]|[換换]成|加[上入]|取消|[刪删]|拿掉|排除|除了"
+)
+# 但 can also begin a name, such as 但丁. So right behind a value, 的 or a
+# request it ends a clause only if something is asked after it, as in
+# 不要臺北的但保留 PDF. Then 取消臺北的但丁特展 stays one clause.
+CONTRAST = re.compile(
+    r"(?<![\w-])but(?![\w-])|[不非]但|但(?:是|(?![\u3400-\u9fff])"
+    rf"|(?<=[^{_CLAUSE_MARKS}的要找除掉消]但)"
+    rf"|(?=[^{_CLAUSE_MARKS}但]*?(?:{_ASKED})))",
+    re.I,
+)
+DATE_CLAUSE = re.compile(
+    rf"[{_CLAUSE_MARKS}]|{FULL_STOP}|{CONTRAST.pattern}", re.I
+)
 _PARENTHETICAL = re.compile(r"\([^()]*\)|（[^（）]*）")
+
+
+def same_clause(before: str, after: str):
+    """Return the words of the clause on both sides of a value."""
+    return (
+        DATE_CLAUSE.split(before)[-1],
+        DATE_CLAUSE.split(after, maxsplit=1)[0],
+    )
 
 
 def mask_parenthetical_breaks(text: str, breaks: re.Pattern[str]):
@@ -44,8 +68,7 @@ _COVERAGE_DATE = re.compile(
 
 def catalog_date_clause(before: str, after: str):
     """Recognize a catalog date role anywhere in the date's own clause."""
-    prefix = DATE_CLAUSE.split(before)[-1]
-    suffix = DATE_CLAUSE.split(after, maxsplit=1)[0]
+    prefix, suffix = same_clause(before, after)
     clause = f"{prefix} {suffix}"
     return bool(
         _CATALOG_DATE_ROLE.search(clause)

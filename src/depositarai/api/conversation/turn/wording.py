@@ -8,13 +8,13 @@ from depositarai.api.conversation import cues
 from depositarai.api.conversation.cues import _LATEST
 from depositarai.api.conversation.dates.calendar_cache import _memoize_for_turn
 from depositarai.api.conversation.dates.calendar_masking import (
+    CONTRAST,
     DATE_CLAUSE,
+    same_clause,
     without_titles,
 )
 from depositarai.api.conversation.dates.calendar_ranges import (
-    _CONTRAST,
     _MONTH_WORD,
-    _RANGE_CLAUSE_BREAK,
     _RANGE_EXCLUSION_PREFIX,
     _RANGE_EXCLUSION_SUFFIX,
 )
@@ -581,7 +581,7 @@ def exclusion_spans(text: str) -> Exclusions:
 
 # A subject refusal must begin a clause. Keep a quoted title opaque,
 # including punctuation inside it and a refusal immediately before it.
-_CLAUSE_START = rf"(?:^|{DATE_CLAUSE.pattern}|[但也而]|\b(?:but|and)\b)"
+_CLAUSE_START = rf"(?:^|{DATE_CLAUSE.pattern}|[也而]|\band\b)"
 _SUBJECT_REFUSAL = re.compile(
     rf"{_CLAUSE_START}\s*(?P<phrase>"
     rf"(?:(?P<between>除了)|{cues._REJECT}|{cues._REJECT_EN})\s*"
@@ -603,7 +603,7 @@ def subject_refusals(text: str):
         if not match["x"].strip():
             continue
         if phrase.casefold().startswith("not ") and (
-            _CONTRAST.match(tail) or is_connecting(match["x"].split()[0])
+            CONTRAST.match(tail) or is_connecting(match["x"].split()[0])
         ):
             continue
         yield match.span("x"), phrase
@@ -632,7 +632,7 @@ def _refused_span(match: re.Match[str]):
     lead = text[match.start() : start].strip()
     if _NEGATED.search(text[: match.start()]):
         return None
-    if stop := _CONTRAST.search(text, start, end):
+    if stop := CONTRAST.search(text, start, end):
         if lead.casefold() == "not":
             return None
         end = stop.start()
@@ -892,14 +892,6 @@ _NO_REFUSAL = re.compile(
     rf"|\b(?:others?|else|rest|why|if|or|limit)\b|n[’']t\s+you\b|{_ONLY}",
     re.I,
 )
-
-
-def same_clause(before: str, after: str):
-    """Return the words of the clause on both sides of a value."""
-    return (
-        _RANGE_CLAUSE_BREAK.split(before)[-1],
-        _RANGE_CLAUSE_BREAK.split(after, maxsplit=1)[0],
-    )
 
 
 def keeps_value(before: str, after: str):

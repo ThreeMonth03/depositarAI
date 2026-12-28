@@ -17,6 +17,7 @@ from depositarai.api.conversation.dates.calendar_masking import (
     TOKEN_END,
     TOKEN_START,
     catalog_date_clause,
+    same_clause,
     without_quantities,
     without_titles,
 )
@@ -79,7 +80,6 @@ from .mention_parts import (
     Mention,
     choice_refusal,
     kept_or,
-    same_clause,
     unread,
 )
 from .operands import Operand, bare_recent_spans, written_operands
@@ -409,7 +409,8 @@ def _apart(
 
 def _without_owned_doubt(text: str, item: Found, found: Sequence[Found]):
     """In 不要 CSV 的台北公廁, the refusal belongs to CSV and not to 台北."""
-    clause = "".join(same_clause(text, item.span))
+    start, end = item.span
+    clause = "".join(same_clause(text[:start], text[end:]))
     owned = item.cue == "undecided" and any(
         other.cue == "exclude" and text[slice(*other.span)] in clause
         for other in found
@@ -652,7 +653,8 @@ def _relative_periods(text: str, context: dict[str, str] | None):
 
 def _time(text: str, item: Operand, singles: int = 0):
     """Read one period; singles counts the separate dates of the message."""
-    around = same_clause(text, item.span)
+    start, end = item.span
+    around = same_clause(text[:start], text[end:])
     guard = time_guard(text, item)
     cue = _time_cue(text, item, around, guard, singles)
     cue = kept_or(cue, *around)
@@ -774,7 +776,7 @@ def _direction(
     first = not end or DATE_CLAUSE.search(before)
     if first and replaces_others(before):
         return "whole"
-    after = same_clause(text, item.span)[1] if ends else ""
+    after = same_clause("", text[item.span[1] :])[1] if ends else ""
     return "added" if adds_period(before, after) else ""
 
 

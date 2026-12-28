@@ -2151,3 +2151,66 @@ def test_unread_items_look_at_each_found_span_once():
     items = [Found((at, at + 2), "time") for at in range(1, 41)]
     assert unread(items, [Item()] * 5) == items[1::2]
     assert Item.reads == 5
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        ("拿掉花蓮", "但保留 GeoJSON"),
+        ("取消 2019 年", "但留著臺南"),
+        ("更新日期不限", "但要 2021 年的"),
+        ("不是 SHP", "但不要 CC BY"),
+        ("SHP 不要", "但是 ODS 可以"),
+        ("取消高雄", "但格式照舊"),
+        ("remove Hualien", " but keep GeoJSON"),
+        ("clear 2018", " but add .zip"),
+        ("only SHP files", " but no KML"),
+    ],
+)
+def test_but_ends_a_clause_as_a_comma_does(first, second):
+    def cues(query):
+        return [(field, *rest) for field, _, *rest in read(query)]
+
+    assert cues(first + second) == cues(f"{first},{second}")
+
+
+@pytest.mark.parametrize(
+    ("query", "cue"),
+    [
+        ("花蓮不但有 SHP，還有 ODS", ""),
+        ("2019 年不但有水質，還有雨量", ""),
+        ("ODS 非但沒有，SHP 也沒有", "unclear_refusal"),
+        ("拿掉花蓮的但丁特展", ""),
+        ("取消 2019 年的但澤港照片", ""),
+        ("取消臺南但馬牛肉展", ""),
+        ("drop the Hualien butterfly count", "exclude"),
+        ("remove 2019 all-but-one tests", "exclude"),
+    ],
+)
+def test_a_longer_word_with_but_in_it_is_not_cut(query, cue):
+    assert read(query)[0][-1] == cue
+
+
+def test_a_refused_name_with_but_in_it_stays_refused():
+    assert read("不要但丁 2019 年的展覽") == read("不要莫內 2019 年的展覽")
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "no files but KML",
+        "I don't want anything but the KML files",
+        "drop all but KML",
+    ],
+)
+def test_all_but_a_file_asks_for_that_file(query):
+    [(_, _, _, cue)] = read(query)
+    assert cue == "refused_twice"
+
+
+def test_a_publisher_after_but_is_noticed_without_a_comma():
+    found = read("拿掉 2019 年但只要林務署發布的")
+    assert [(field, text) for field, text, *_ in found] == [
+        ("time", "2019 年"),
+        ("other", "只要林務署發布"),
+    ]

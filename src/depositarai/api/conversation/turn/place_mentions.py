@@ -4,6 +4,7 @@ import re
 from collections.abc import Iterable, Mapping, Sequence
 
 from depositarai.api.conversation import cues
+from depositarai.api.conversation.dates.calendar_masking import same_clause
 from depositarai.api.conversation.dates.calendar_ranges import (
     excludes_period,
 )
@@ -12,7 +13,7 @@ from depositarai.api.conversation.places import matching as places
 from .file_polarity import (
     continues_list,
 )
-from .mention_parts import Cue, Found, Mention, kept_or, same_clause
+from .mention_parts import Cue, Found, Mention, kept_or
 from .wording import (
     NEAR_OTHER,
     exclusion_spans,
@@ -123,11 +124,10 @@ def _place_cue(
     spans: Sequence[tuple[int, int]],
     nearby: bool,
 ) -> Cue:
-    span = occurrences[0]
-    name = text[slice(*span)]
-    if lifts_value(" ".join(same_clause(text, span))):
+    span = start, end = occurrences[0]
+    name = text[start:end]
+    if lifts_value(" ".join(same_clause(text[:start], text[end:]))):
         return "remove"
-    start = span[0]
     end = _list_end(text, span, spans)
     exclusions = exclusion_spans(text)
     if listed := _holding(exclusions.place_lists, occurrences):
