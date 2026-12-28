@@ -2,14 +2,19 @@
 
 import json
 import os
+import string
 import unittest
 from asyncio import CancelledError
 from contextlib import redirect_stdout, suppress
 from dataclasses import replace
+from datetime import date, timedelta
 from io import StringIO
 from threading import Event
 from types import SimpleNamespace
 from unittest.mock import patch
+
+from hypothesis import given
+from hypothesis import strategies as st
 
 from depositarai.api.retrieval.schemas import CatalogCondition, Conditions
 from depositarai.api.shared.backend import BackendFailure
@@ -52,6 +57,29 @@ EVENT = InteractionEvent(REQUEST_ID, SESSION_ID, 1, "helpful", None, None)
 
 def records(stream):
     return [json.loads(line) for line in stream.getvalue().splitlines()]
+
+
+# What people type or paste into a number: spaces, one of them full-width,
+# and characters that nobody sees. A national ID can also have dashes.
+SPACES = " \u00a0\u3000\u200b"
+LETTER = st.sampled_from(string.ascii_letters)
+EIGHT_DIGITS = st.integers(0, 10**8 - 1).map("{:08}".format) | st.dates(
+    date(1900, 1, 1)
+).map("{:%Y%m%d}".format)
+
+
+def _id_number(second: str, separators: str):
+    gap = st.text(separators, max_size=2)
+    parts = LETTER, gap, st.sampled_from(second), gap, EIGHT_DIGITS
+    return st.tuples(*parts).map("".join)
+
+
+ID_NUMBERS = _id_number("1289", SPACES + "-–−") | _id_number(
+    "ABCDabcd", SPACES
+)
+DAYS = [date(2024, 1, 1) + timedelta(day) for day in range(366)]
+FULL_WIDTH = {code: code + 0xFEE0 for code in range(0x21, 0x7F)}
+PROSE = st.text("請查證號在資料 ", max_size=5)
 
 
 class TurnSignalTests(unittest.IsolatedAsyncioTestCase):
@@ -438,16 +466,37 @@ class AppEventTests(unittest.TestCase):
             "2024-02-29 2023–2024 23.456789, 121.234567"
         )
         self.assertEqual(redact(text), text)
-        for date in (
+        for phrase in (
             "air quality from 20240101 to 20241231 CSV",
             "rainfall in 20240101",
             "A 20240229",
             "2024-01-01 20241231",
         ):
-            self.assertEqual(redact(date), date)
+            self.assertEqual(redact(phrase), phrase)
         for number in ("AB20240229", "AB 20240229", "AB20240230"):
             self.assertEqual(redact(number), "[TAIWAN_ID]")
         self.assertEqual(redact("測站 AB12345678"), "測站 [TAIWAN_ID]")
+
+    @given(before=PROSE, number=ID_NUMBERS, after=PROSE, wide=st.booleans())
+    def test_no_id_number_survives_in_a_sentence(
+        self, before, number, after, wide
+    ):
+        """In every form that people type, also with a mistyped check digit."""
+        if wide:
+            number = number.translate(FULL_WIDTH)
+        self.assertEqual(
+            f"{before}[TAIWAN_ID]{after}", redact(before + number + after)
+        )
+
+    def test_every_id_number_is_masked_and_every_date_stays(self):
+        prefixes = [a + b for a in string.ascii_uppercase for b in "1289ABCD"]
+        masked = ["[TAIWAN_ID]"] * len(prefixes)
+        for day in DAYS:
+            digits = f"{day:%Y%m%d}"
+            numbers = "、".join(prefix + digits for prefix in prefixes)
+            self.assertEqual(redact(numbers).split("、"), masked, day)
+            dates = f"{digits} {day} {day:%Y/%m/%d}"
+            self.assertEqual(redact(dates), dates)
 
     def test_residence_numbers_use_the_same_boundaries_as_national_ids(self):
         for number in (
