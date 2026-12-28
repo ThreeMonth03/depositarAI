@@ -27,8 +27,7 @@ from .record import (
     valid_slot,
 )
 from .recovery import (
-    MAX_ROLLOUT_WAIT,
-    ROLLOUT_TIMEOUT_MARGIN,
+    API_ROLLOUT_SECONDS,
     set_api_replicas,
     undo_return,
 )
@@ -102,7 +101,7 @@ def use_previous(
         raise
     try:
         if not state["returning"]:
-            cluster.deadline += MAX_ROLLOUT_WAIT + ROLLOUT_TIMEOUT_MARGIN
+            cluster.deadline += API_ROLLOUT_SECONDS
             set_api_replicas(cluster, previous["slot"], row, 1)
             recovery.wait_for_api(cluster, previous)
         else:
