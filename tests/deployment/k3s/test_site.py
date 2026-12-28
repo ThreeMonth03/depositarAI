@@ -259,6 +259,11 @@ def report(capsys, *args: str, code: int = 0):
     return json.loads(out)
 
 
+def test_losses_are_absent_before_the_catalog_is_compared():
+    progress = status.Progress()
+    assert "lost_entries" not in progress.details()
+
+
 def test_site_shows_losses_without_copying_private_text(site, capsys):
     examples = [f"00000000-0000-4000-8000-{n:012d}" for n in range(3)]
     loss = {"count": 10, "shared": 1000, "examples": examples}
@@ -280,6 +285,31 @@ def test_site_shows_losses_without_copying_private_text(site, capsys):
     assert "notes" in output and "10/1000" in output
     assert all(key in output for key in examples)
     assert SECRET not in output
+
+
+def test_losses_reject_invalid_counts_and_examples(site, capsys):
+    ids = [f"00000000-0000-4000-8000-{n:012d}" for n in range(3)]
+    loss = {"count": 10, "shared": 1000, "examples": ids}
+    invalid = {
+        "notes": {"count": 9},
+        "publisher": {"count": "10"},
+        "formats": {"shared": "1000"},
+        "tags": {"count": 11, "shared": 10},
+        "language": {"examples": dict.fromkeys(ids)},
+        "time": {"examples": [*ids, ids[0]]},
+        "place": {"examples": [*ids[:2], 1]},
+        "process": {"examples": [*ids[:2], ids[2] + SECRET]},
+    }
+    status.record(
+        {
+            "status": "refreshed",
+            "lost_entries": {
+                key: {**loss, **fields} for key, fields in invalid.items()
+            },
+        }
+    )
+    assert "lost_entries" not in json.loads(status.STATUS_FILE.read_text())
+    assert "lost_entries" not in report(capsys)["last_refresh"]
 
 
 def test_site_reports_waiting_without_printing_ids(site, capsys, monkeypatch):

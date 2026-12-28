@@ -463,9 +463,28 @@ def test_two_failures_remove_only_that_tool_for_this_turn(monkeypatch):
         "echo",
     ]
     assert site.last_steps()[-1]["failure"] == "withdrawn"
+    assert "unavailable" in site.last_steps()[-2]["error"]
     site.replies.extend((use("first"), second_reply, DONE))
     assert site.ask().answer
     assert seen == ["first", "second"] * 2
+
+
+def test_a_withdrawn_tool_leaves_room_for_the_last_result(monkeypatch):
+    def fail(self, request):
+        raise TimeoutError
+
+    monkeypatch.setattr(Echo, "run", fail)
+    other = {"tool": "threads", "input": {"word": "水" * 9000}}
+    site = Site(
+        {"uses": [echo("a"), echo("b"), echo("c"), other]}, DONE, steps=4
+    )
+    site.ask()
+    steps = site.last_steps()
+    assert steps[2]["failure"] == "withdrawn"
+    outcomes = [step["error"] for step in steps[:3]] + [steps[3]["result"]]
+    assert sum(len(json.dumps(v, ensure_ascii=False)) for v in outcomes) == (
+        MAX_RESULTS_CHARS
+    )
 
 
 def test_a_withdrawn_tool_cannot_run_from_a_later_reply(monkeypatch):
@@ -643,6 +662,9 @@ def test_a_result_reaches_the_model_also_if_it_is_zero_or_long():
     assert start == '"' + "x" * (len(start) - 1)
     assert len(start) > MAX_RESULTS_CHARS // 4
     assert long["result"]["note"] == "the rest is too long"
+    assert len(json.dumps(long["result"])) + len(json.dumps(0)) == (
+        MAX_RESULTS_CHARS
+    )
 
 
 def test_long_catalog_lists_give_every_title_before_descriptions():
@@ -701,6 +723,31 @@ def test_a_cut_page_keeps_its_counts_and_the_next_page():
     # Without room for the other fields, the start of everything is left.
     fields = {str(n): "x" * 50 for n in range(10)}
     assert as_data(fields, 200)["start"].startswith('{"0": "xxx')
+
+
+def test_a_cut_page_keeps_the_longest_whole_prefix_that_fits():
+    items = ["水" * 90] * 3
+    page = {"items": items, "next": 4}
+    for count in (1, 2):
+        expected = {
+            "items": items[:count],
+            "next": 4,
+            "cut": f"items: the first {count} of 3",
+        }
+        size = len(json.dumps(expected, ensure_ascii=False))
+        assert as_data(page, size) == expected
+
+    text = '水"\\' * 100
+    short = {"text": text[:6], "cut": "text: only its start"}
+    size = len(json.dumps(short, ensure_ascii=False))
+    assert as_data({"text": text}, size) == short
+    assert as_data({"text": text}, size - 1)["text"] == text[:5]
+    # If even the first character won't fit, show the start of the page.
+    empty = {"description": "", "cut": "description: only its start"}
+    size = len(json.dumps(empty))
+    assert as_data({"description": text}, size)["start"].startswith('{"desc')
+    raw = as_data("水" * 100, 80)
+    assert len(json.dumps(raw, ensure_ascii=False)) == 80
 
 
 def test_a_long_table_keeps_whole_rows():

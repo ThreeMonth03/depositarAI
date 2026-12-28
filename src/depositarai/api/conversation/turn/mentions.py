@@ -779,7 +779,7 @@ def _files(text: str, operands: Sequence[Operand], others: Sequence[Found]):
 
 def _past_commas(gaps: Sequence[str], index: int):
     """In "ohne PDF, CSV" the unread word stands beside both formats."""
-    words = [gap if gap.strip(" ,，") else "" for gap in gaps]
+    words = [gap if gap.strip(" ,") else "" for gap in gaps]
     before = next(filter(None, reversed(words[:index])), "")
     return before, next(filter(None, words[index:]), "")
 

@@ -22,6 +22,7 @@ from depositarai.conditions import index_fields as filters
 from depositarai.operations.catalog import (
     access,
     build_index,
+    build_inputs,
     chunks,
     reuse,
     schema,
@@ -847,6 +848,24 @@ class ContractTests(unittest.TestCase):
             **compose,
             embedding.CATALOG_MANIFEST: embedding.C1_MODEL_DIGEST,
         }
+        directory = self.enterContext(tempfile.TemporaryDirectory())
+        bundle = make_bundle(Path(directory), count=1)
+        service = {
+            "project": "test",
+            "revision": "a" * 40,
+            "bundle": str(
+                next((Path(directory) / "bundles").glob("sha256-*"))
+            ),
+            "manifest_sha256": bundle.manifest_sha256,
+            "document_count": len(bundle.documents),
+            "state": directory,
+            "embedding": c1_compose,
+        }
+        context = build_inputs.service_context(service)
+        profile = build_index._inputs(context)["profile"]
+        self.assertEqual(
+            embedding.C1_MODEL_DIGEST, profile["model_manifest_sha256"]
+        )
         a = reuse._direct_profile(compose)
         c1 = reuse._direct_profile(c1_compose)
         self.assertEqual(a["request"], c1["request"])

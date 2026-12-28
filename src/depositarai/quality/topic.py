@@ -18,8 +18,11 @@ def _covers(words: str, concepts: Sequence[Sequence[str]]) -> bool:
         return not words.strip("\0")
     first, *others = concepts
     # A gap stays a gap, so that the words beside it can't form a new one.
-    return any(
-        _covers(f"{words[: at.start()]}\0{words[at.end() :]}", others)
-        for form in first
-        for at in re.finditer(re.escape(normalized_form(form)), words)
-    )
+    for form in first:
+        literal = re.escape(normalized_form(form))
+        # A lookahead also finds overlapping occurrences of the same form.
+        for match in re.finditer(f"(?=({literal}))", words):
+            start, end = match.span(1)
+            if _covers(f"{words[:start]}\0{words[end:]}", others):
+                return True
+    return False

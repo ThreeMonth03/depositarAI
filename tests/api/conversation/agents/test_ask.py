@@ -165,9 +165,9 @@ def test_all_calls_fit_with_errors_and_escaped_text(
     history = site.last_steps()
     assert len(history) == steps
     outcomes = [step.get("error", step.get("result")) for step in history]
-    assert (
-        sum(len(json.dumps(o, ensure_ascii=False)) for o in outcomes) <= room
-    )
+    used = sum(len(json.dumps(o, ensure_ascii=False)) for o in outcomes)
+    assert used <= room
+    _check_room(history, char, size, used)
     for n, step in enumerate(history):
         assert step["tool"] == "echo"
         assert step["input"] in (None, {"word": words[n]})
@@ -178,6 +178,17 @@ def test_all_calls_fit_with_errors_and_escaped_text(
             assert step["failure"] == "no_result"
     if size == 1800 and steps == 8:
         assert any(step["input"] is None for step in history)
+
+
+def _check_room(history, char, size, used):
+    if size == 20000:
+        assert history[0]["input"] is None
+    if size == 1:
+        assert all(step["input"] for step in history)
+        assert used == 4000
+    if char == "\x00":
+        assert history[0]["error"].endswith("…")
+        assert history[1]["result"]["start"].startswith('"\\u0000')
 
 
 def test_an_ascii_remainder_still_takes_a_token(monkeypatch):

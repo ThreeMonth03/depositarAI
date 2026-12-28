@@ -933,6 +933,11 @@ class ComposedSentenceTests(unittest.TestCase):
             self.assertEqual(
                 expected, text(words, english, file_years=range(2001, 2021))
             )
+        for count, listed in ((3, "2011, 2012, 2013"), (4, "2011 to 2014")):
+            sentence = text(
+                "covers streams", True, file_years=range(2011, 2011 + count)
+            )
+            self.assertIn(f"file names say {listed})", sentence)
         # The names of the files leave out 2014 and 2017 to 2019.
         gaps = [2011, 2012, 2013, 2015, 2016, 2020]
         self.assertEqual(

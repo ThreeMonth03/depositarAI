@@ -383,7 +383,17 @@ def test_unread_words_withhold_only_the_format(query: str):
         ("water except PDF and CSV", ["exclude", "exclude"]),
         ("水質不要PDF和CSV", ["exclude", "exclude"]),
         ("Wasser ohne PDF, CSV", ["unclear_refusal", "unclear_refusal"]),
+        ("Wasser ohne PDF，CSV", ["unclear_refusal", "unclear_refusal"]),
+        ("Wasser, PDF, CSV, XLSX", ["", "", ""]),
+        ("Wasser ohne PDF, CSV, XLSX", ["unclear_refusal"] * 3),
+        ("Wasser PDF,CSV。XLSX", ["unclear_refusal", "unclear_refusal", ""]),
         ("Wasser, PDF, CSV", ["", ""]),
+        (
+            "水質 PDF、CSV、XLSX以外",
+            ["unclear_refusal", "unclear_refusal", "exclude"],
+        ),
+        ("PDF、CSV、XLSX以外", ["exclude"] * 3),
+        ("PDF, CSV, XLSX nicht", ["unclear_refusal"] * 3),
     ],
 )
 def test_only_what_we_read_settles_the_formats_of_a_list(query, cues):

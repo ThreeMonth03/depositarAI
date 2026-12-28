@@ -120,6 +120,10 @@ class ComparisonTests(SyncFixture):
             diff = comparison.compare(other, after)
             self.assertNotIn("lost_entries", diff)
             self.assertEqual(10, len(diff["changed"]))
+        with mock.patch.object(comparison, "description_items") as items:
+            diff = comparison.compare(before, replace(after, display={}))
+            self.assertNotIn("lost_entries", diff)
+            items.assert_not_called()
         with (
             mock.patch.object(
                 comparison, "description_items", side_effect=KeyError("secret")

@@ -61,6 +61,11 @@ CASES = {
         "Another licence",
     ),
     "own": ({"license_id": "house-rules"}, "licence", "stated", "house-rules"),
+    "short title again": (
+        {"title": "水雨水", "notes": "水雨水"},
+        "notes",
+        "missing",
+    ),
     "title again": (
         {"title": "River water", "notes": "River  Water."},
         "notes",

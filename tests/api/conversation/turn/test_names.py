@@ -161,6 +161,17 @@ def test_a_folder_can_name_a_format(tmp_path: Path):
     ]
 
 
+@pytest.mark.parametrize("suffix", [".txt", ".tsv"])
+def test_a_language_with_only_a_word_list_opens_the_choice(tmp_path, suffix):
+    shutil.copytree(WORDS, tmp_path, dirs_exist_ok=True)
+    folder = tmp_path / "de"
+    folder.mkdir()
+    (folder / f"extra{suffix}").write_text("Wasser")
+    assert _read(tmp_path, "Wasser nicht als PDF") == [
+        [["formats", ["PDF"], "unclear_refusal"]]
+    ]
+
+
 def test_only_an_installed_language_opens_the_choice(tmp_path: Path):
     shutil.copytree(WORDS, tmp_path, dirs_exist_ok=True)
     question = "Wasser 2020 nicht als PDF"

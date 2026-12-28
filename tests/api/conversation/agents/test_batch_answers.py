@@ -117,6 +117,28 @@ def test_an_interrupted_batch_records_only_finished_calls(
     }
 
 
+def test_an_interrupted_batch_omits_the_tool_withdrawn_before_its_use(
+    monkeypatch, caplog
+):
+    async def run(self, function, *args, seconds):
+        if args[1]["word"] == "last":
+            raise asyncio.CancelledError
+        raise TimeoutError
+
+    monkeypatch.setattr(ForeignCode, "run", run)
+    batch = use("one", "two", "three")
+    batch["uses"].append({"tool": "threads", "input": {"word": "last"}})
+    site = Site(batch, steps=4)
+    with pytest.raises(asyncio.CancelledError):
+        site.ask()
+    [record] = [
+        json.loads(line)
+        for line in caplog.messages
+        if "conversation_agent_batch_interrupted" in line
+    ]
+    assert record["completed"] == [{"tool": "echo", "outcome": "timeout"}] * 2
+
+
 def test_an_empty_proposal_is_checked_like_an_empty_answer(monkeypatch):
     monkeypatch.setattr(Direct, "after_tools", lambda self, turn: "")
     monkeypatch.setattr(Direct, "answer", lambda self, turn: turn.reply)

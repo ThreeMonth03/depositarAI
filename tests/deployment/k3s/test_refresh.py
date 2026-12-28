@@ -4402,6 +4402,9 @@ class FieldLossTests(RefreshFixture):
             self.assertEqual(expected, outcome["lost_entries"])
         self.assertEqual(result["next_step"], saved["next_step"])
         self.assertIn("10/12", saved["next_step"])
+        code, preflight = self.run_cli("--preflight")
+        self.assertEqual(0, code)
+        self.assertEqual(expected, preflight["last_refresh"]["lost_entries"])
         self.assertEqual("ok", refresh_status.check())
 
     def test_ordinary_night_has_no_warning(self):

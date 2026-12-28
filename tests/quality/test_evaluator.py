@@ -48,6 +48,12 @@ class SearchQualityTests(unittest.TestCase):
                     length > MAX_QUERY_CHARS, "topic_missing" in issues
                 )
 
+    def test_a_search_needs_a_subject_or_an_explicit_browse_flag(self):
+        for fields in ({"topic": None}, {"topic": ""}, {"browse": 1}):
+            value = turn(None)
+            value["response"]["result"]["state"].update(fields)
+            self.assertIn("topic_missing", self.check(value)["issues"])
+
     def test_browse_can_keep_an_empty_topic_or_change_to_a_search(self):
         first, second, third = [
             turn(None, version=n, formats=CSV_ONLY) for n in (1, 2, 3)
@@ -953,6 +959,10 @@ class QualityPlanTests(unittest.TestCase):
             )
         )
         self.assertTrue(matches_concepts("AB A", [["a"], ["ab"]]))
+        # "aba" occurs twice, but only its second occurrence leaves "ab".
+        self.assertTrue(matches_concepts("ababa", [["aba"], ["ab"]]))
+        self.assertTrue(matches_concepts("C++", [["C++"]]))
+        self.assertFalse(matches_concepts("aab", [["a.b"]]))
         self.assertFalse(
             matches_concepts(
                 "air traffic quality", [["traffic"], ["air quality"]]
@@ -971,6 +981,8 @@ class QualityPlanTests(unittest.TestCase):
             [],
             [[]],
             ["winter"],
+            "winter",
+            {"winter": ["snow"]},
             [[""]],
             [["  "]],
             [[1]],
@@ -1026,6 +1038,7 @@ class QualityPlanTests(unittest.TestCase):
     def test_invalid_outcome_expectations_and_boolean_flags_are_rejected(self):
         for fields in (
             {"status": "unavailable"},
+            {"relevance_case": {"category": "rain", "examples": []}},
             {"status": True},
             {"reason": "unsafe"},
             {"status": "clarification_required"},

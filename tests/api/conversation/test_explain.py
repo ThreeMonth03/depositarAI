@@ -14,6 +14,7 @@ from depositarai.api.conversation.execute import search
 from depositarai.api.conversation.explain import (
     ExplainRequest,
     _describe_forms,
+    _recall,
     explain,
 )
 from depositarai.api.retrieval import (
@@ -30,6 +31,7 @@ from depositarai.api.shared.config import Settings
 from depositarai.api.shared.stages import (
     DatasetSearchExplanation,
     StageTrace,
+    capture_stages,
     current_trace,
     first_dataset_rank,
 )
@@ -292,6 +294,14 @@ def test_missing_words_explain_only_a_missing_hit(reason, expected):
     assert report["forms"][0]["reason"] == "no_words"
 
 
+def test_a_form_lists_all_its_words_in_stable_order(site):
+    site.english = {"topic_en": ["rain gauge"]}
+    report = run(site, "rain-6")
+    translation = report["forms"][1]
+    assert translation["words"] == ["gauge", "rain"]
+    assert translation["matched"] == ["gauge", "rain"]
+
+
 def test_words_present_without_a_hit(site):
     report = run(site, "rain-6")
     assert report["forms"][0]["matched"] == []
@@ -344,6 +354,12 @@ def test_cut_and_missing_forms_do_not_enter_fusion(native_site):
     report = run(site, "rain-21", top=20)
     assert report["reason"] == "list_cut"
     assert report["list_limit"] == 20
+    assert report["checked"] == 40
+    assert [row["form"] for row in report["forms"]] == [
+        "original",
+        "translation",
+        "synonym",
+    ]
     assert [row["reason"] for row in report["forms"]] == [
         "list_cut",
         "no_hit",
@@ -354,6 +370,41 @@ def test_cut_and_missing_forms_do_not_enter_fusion(native_site):
     assert all(body["size"] > 20 for body in site.requests)
     assert len(site.traces[0].rrf) == 20
     assert site.ids[20] not in str(site.traces[0].turn_data())
+
+
+def test_only_a_successful_branch_can_explain_a_cut():
+    evidence = DatasetSearchExplanation("target", recall_limit=40)
+    evidence.tail["rain", "vector"] = 21
+    assert _recall(evidence)["reason"] == "vector_failed"
+    evidence.tail["rain", "lexical"] = 22
+    assert _recall(evidence)["reason"] == "list_cut"
+    evidence.exact = True
+    assert _recall(evidence)["reason"] == "exact"
+
+
+def test_diagnostic_words_include_all_three_index_fields(site, built):
+    key = site.ids[0]
+    row = {
+        "title": "river",
+        "content": "depth",
+        "important_content": "station",
+    }
+    bundle = SimpleNamespace(
+        by_id={key: row}, condition_metadata=built.bundle.condition_metadata
+    )
+    with capture_stages(True) as trace:
+        trace.explanation = DatasetSearchExplanation(key)
+        index.inspect_target(bundle, {}, None, set(), ["river depth station"])
+        assert trace.explanation.words == {"river", "depth", "station"}
+
+
+def test_a_traced_visitor_cannot_request_the_diagnostic_tail(built):
+    rows = [row for _, row in indexed_documents(built.bundle)][:40]
+    response = index_response(rows, index_name="fixture")
+    with capture_stages(True), pytest.raises(ValueError, match="index hits"):
+        index.validate_hits(
+            response, built.bundle, "fixture", {}, set(), size=40
+        )
 
 
 def test_visitor_keeps_the_original_requests(native_site):

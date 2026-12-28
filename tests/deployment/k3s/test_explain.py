@@ -193,6 +193,49 @@ def test_each_form_explains_its_own_cut_before_the_numbers(site, capsys):
     assert output.index("list") < output.index("21")
     assert "雨量" in output and "rain" in output
     assert "11" in output and "20" in output and "40" in output
+    assert "of these in the record: none" in output
+    assert "rank by words 21, by meaning none" in output
+    assert "rank by words none, by meaning 11" in output
+    assert "Below the list cut" in output
+    assert "Check the title" not in output
+
+
+def test_the_joined_rank_only_appears_if_it_differs(site, capsys):
+    site.reply.update(
+        rank=1,
+        joined_rank=1,
+        list_limit=20,
+        checked=40,
+        joined_limit=40,
+        forms=[
+            {
+                "form": "original",
+                "reason": "page",
+                "words": ["rain"],
+                "matched": ["rain"],
+                "bm25": 1,
+                "vector": None,
+            }
+        ],
+    )
+    assert run(site) == 0
+    assert "Rank in the joined list" not in answer(capsys)
+    site.reply["joined_rank"] = 2
+    assert run(site) == 0
+    assert "Rank in the joined list 2" in answer(capsys)
+
+
+def test_the_largest_public_rank_is_printed(site, capsys):
+    site.reply["rank"] = 9999
+    assert run(site) == 0
+    assert "Rank 9999" in answer(capsys)
+
+
+@pytest.mark.parametrize("rank", [0, True, 10000])
+def test_only_public_ranks_can_be_printed(site, capsys, rank):
+    site.reply["rank"] = rank
+    assert run(site) != 0
+    assert "Rank " not in answer(capsys)
 
 
 def test_untrusted_words_cannot_write_to_the_terminal(site, capsys):
