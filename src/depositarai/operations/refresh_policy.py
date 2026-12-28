@@ -57,11 +57,31 @@ PAUSE_REASONS = (
         "refresh_recipe_changed",
     }
 )
+_STOPPED = (
+    "The program stopped before its end, so visitors may still find a "
+    "withdrawn dataset."
+)
 _LOOK_UP = (
     "Look up the cause, repair it, and run the command again "
     f"(see {_WITHDRAW_PAGE}#if-it-cant-be-taken-out)"
 )
+# What happened, for each cause that refresh/visibility.py can report.
 _VISIBILITY = {
+    "slot_pending": "The last refresh was cut off. Finish it first.",
+    "kubernetes_unreachable": "k3s doesn't answer.",
+    "kubeconfig_unusable": (
+        "Kubernetes doesn't accept the kubeconfig of the refresh, or the "
+        "file is missing."
+    ),
+    "kubernetes_right_missing": (
+        "Kubernetes refuses something to the user of the refresh."
+    ),
+    "kubectl_failed": (
+        "The command for Kubernetes is missing, or the site lacks an object."
+    ),
+    "list_not_changed": (
+        "Something else changed the list at the same moment, or it is damaged."
+    ),
     "settings_unreadable": "Check that refresh-settings.json is readable.",
     "refresh_root_unusable": "Check the refresh root in the settings.",
     "api_key_unreadable": "Check the api_key file in the settings.",
@@ -168,7 +188,7 @@ _NEXT_STEPS = {
         "delete the previous one "
         f"(see {_PAGE}#it-has-paused)."
     ),
-    "k3s_visibility_blocked": _LOOK_UP,
+    "k3s_visibility_blocked": f"{_STOPPED} {_LOOK_UP}",
     "catalog_rejected": (
         "Check the source and serving catalog. When safe, run "
         "k3s-refresh CONFIG --resume "
@@ -257,7 +277,7 @@ def next_step(result: Mapping[str, Any]):
     if code == "k3s_visibility_blocked" and isinstance(cause, str):
         action = _VISIBILITY.get(cause)
         if action:
-            return {"next_step": f"{action} {_LOOK_UP}"}
+            return {"next_step": f"{_STOPPED} {action} {_LOOK_UP}"}
     return {"next_step": _NEXT_STEPS[code]}
 
 

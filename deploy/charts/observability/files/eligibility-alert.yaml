@@ -36,5 +36,5 @@ groups:
                   reducer: {type: last, params: []}
                   type: query
         annotations:
-          summary: The routed API has no successful visibility check within three hours.
+          summary: The hourly check for withdrawn datasets hasn't worked for three hours.
           runbook_url: https://github.com/ThreeMonth03/depositarAI/blob/main/docs/guide/operations/alarms.md#dataset-visibility-check-stale

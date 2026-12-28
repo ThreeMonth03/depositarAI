@@ -17,7 +17,7 @@ from unittest.mock import Mock, call, patch
 import pytest
 
 from depositarai import eligibility, private_io
-from depositarai.operations import withdrawals
+from depositarai.operations import refresh_policy, withdrawals
 from depositarai.operations.deployment.refresh import (
     candidate,
     difference,
@@ -1055,6 +1055,10 @@ def test_a_failed_withdrawal_names_its_cause(withdraw, broken, stage, cause):
     assert (report["stage"], report["cause"]) == (stage, cause)
     page = "withdraw-a-dataset.md#if-it-cant-be-taken-out"
     assert page in report["next_step"]
+    assert report["next_step"].startswith(
+        "The program stopped before its end, so visitors may still find a "
+        f"withdrawn dataset. {refresh_policy._VISIBILITY[cause]} "
+    )
     if cause == "settings_unreadable":
         assert "refresh-settings.json" in report["next_step"]
     if cause == "site_differs_from_record":
