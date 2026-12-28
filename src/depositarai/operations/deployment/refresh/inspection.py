@@ -65,11 +65,8 @@ def _config_from_unit():
 
 
 def _journal(root: Path):
-    fd = private_io.open_directory(root)
-    try:
+    with private_io.opened_directory(root) as fd:
         return record.read_record(fd)
-    finally:
-        os.close(fd)
 
 
 # Remove after 2027-03-31: the original installer left the refresh

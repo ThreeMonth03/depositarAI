@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -17,22 +16,16 @@ def digest_record(value: Mapping[str, Any]):
 
 
 def read_record(root: Path, name: str):
-    descriptor = private_io.open_directory(root)
-    try:
+    with private_io.opened_directory(root) as descriptor:
         return storage.read_record(descriptor, name)
-    finally:
-        os.close(descriptor)
 
 
 def write_record(
     root: Path, name: str, value: Mapping[str, Any], *, replace: bool = False
 ):
-    descriptor = private_io.open_directory(root)
-    try:
+    with private_io.opened_directory(root) as descriptor:
         private_io.verify_directory(descriptor, root)
         storage.write_record(descriptor, name, value, replace=replace)
-    finally:
-        os.close(descriptor)
 
 
 def catalog_identity(context: Mapping[str, Any]):

@@ -413,12 +413,11 @@ def main(argv: Sequence[str] | None = None):
 
 def _active_refresh_slot(root: Path):
     try:
-        with refresh_record.as_owner(root):
-            fd = private_io.open_directory(root)
-            try:
-                state = refresh_record.read_record(fd)
-            finally:
-                os.close(fd)
+        with (
+            refresh_record.as_owner(root),
+            private_io.opened_directory(root) as fd,
+        ):
+            state = refresh_record.read_record(fd)
         if "pending" not in state:
             slot = state["active"]["slot"]
             if slot in refresh_record.FIRST_SLOTS or re.fullmatch(

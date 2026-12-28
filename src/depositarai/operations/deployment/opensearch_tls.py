@@ -3,7 +3,6 @@
 import argparse
 import base64
 import json
-import os
 import re
 import secrets
 import sys
@@ -55,16 +54,13 @@ def _extensions(dns_name: str, loopback_ip: str):
 def issue_node(ca: Path, directory: Path, *, dns_name: str, loopback_ip: str):
     """Issue a one-year RSA 2048 TLS server and transport peer."""
     extensions = _extensions(dns_name, loopback_ip)
-    descriptor = private_io.open_directory(ca)
-    try:
+    with private_io.opened_directory(ca) as descriptor:
         ca_key = private_io.read_file(
             descriptor, CA_KEY, mode=0o600, max_bytes=64 * 1024
         )
         ca_cert = private_io.read_file(
             descriptor, CA_CERT, mode=0o600, max_bytes=openssl.CERT_LIMIT
         )
-    finally:
-        os.close(descriptor)
     with openssl.new_directory(directory):
         _sign_node(ca_cert, ca_key, directory, dns_name, extensions)
 
@@ -153,16 +149,13 @@ def build_bundle(old: Path, new: Path, output: Path):
         != 2
     ):
         raise ValueError("index_tls_duplicate_root")
-    directory = private_io.open_directory(output.parent)
-    try:
+    with private_io.opened_directory(output.parent) as directory:
         private_io.write_file(
             directory,
             output.name,
             b"".join(roots),
             max_bytes=openssl.CERT_LIMIT,
         )
-    finally:
-        os.close(directory)
 
 
 def secret_data(secret: Mapping[str, Any]):

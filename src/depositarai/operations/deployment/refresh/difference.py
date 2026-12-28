@@ -11,7 +11,6 @@ from __future__ import annotations
 import argparse
 import json
 import logging
-import os
 import re
 from collections.abc import Mapping, Sequence
 from contextlib import contextmanager
@@ -112,16 +111,13 @@ def _read(fd: int):
 @contextmanager
 def _differences(root: Path | str, *, write: bool = False):
     """Give the last difference of each program. The caller has the lock."""
-    fd = private_io.open_directory(Path(root))
-    try:
+    with private_io.opened_directory(Path(root)) as fd:
         found = _read(fd)
         yield found
         if write:
             private_io.write_json(
                 fd, FILE, found, replace=True, max_bytes=MAX_BYTES
             )
-    finally:
-        os.close(fd)
 
 
 def accepted(root: Path | str):

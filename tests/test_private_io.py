@@ -9,6 +9,7 @@ import os
 import stat
 import tempfile
 import unittest
+from contextlib import suppress
 from pathlib import Path
 from unittest.mock import patch
 
@@ -412,6 +413,17 @@ def folder(tmp_path):
     fd = io.open_directory(tmp_path)
     yield fd
     os.close(fd)
+
+
+@pytest.mark.parametrize("error", [None, LockError])
+def test_a_directory_is_open_only_for_its_block(tmp_path, error):
+    root = tmp_path / "private"
+    with suppress(LockError), io.opened_directory(root, create=True) as fd:
+        assert os.path.samestat(os.fstat(fd), root.stat())
+        if error:
+            raise error
+    with pytest.raises(OSError, match="Bad file descriptor"):
+        os.fstat(fd)
 
 
 def lock(folder, **options):

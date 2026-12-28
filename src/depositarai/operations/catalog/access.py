@@ -9,7 +9,6 @@ automatic retries must not rotate it or overwrite an existing remote identity.
 from __future__ import annotations
 
 import contextlib
-import os
 import re
 import secrets
 from collections.abc import Mapping, Sequence
@@ -386,8 +385,7 @@ def provision_access(
     expected = _binding(bundle, index)
     user = expected["username"]
     root = Path(private_root)
-    fd = private_io.open_directory(root)
-    try:
+    with private_io.opened_directory(root) as fd:
         password = _local(fd, root, expected, require_complete=False)
         if password is not None:
             return _verify(
@@ -431,5 +429,3 @@ def provision_access(
         if _local(fd, root, expected, require_complete=True) != password:
             raise AccessError("catalog_access_secret_changed")
         return proof
-    finally:
-        os.close(fd)

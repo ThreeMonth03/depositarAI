@@ -1,6 +1,5 @@
 """Summarize the first observed operational failure in each trace turn."""
 
-import os
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -24,8 +23,7 @@ def _read(fd: int, name: str, limit: int, remaining: int):
 
 def read_export(path: str | Path, limits: TraceLimits):
     """Read the fixed, private directory layout made by trace export."""
-    fd = private_io.open_directory(path)
-    try:
+    with private_io.opened_directory(path) as fd:
         raw = _read(
             fd, "manifest.json", files.MANIFEST_BYTES, limits.max_session_bytes
         )
@@ -39,8 +37,6 @@ def read_export(path: str | Path, limits: TraceLimits):
             fd, names, limits, limits.max_session_bytes - len(raw)
         )
         return value
-    finally:
-        os.close(fd)
 
 
 def _read_events(

@@ -134,11 +134,8 @@ def bundle_manifest(
     unsafe: type[ValueError] = SyncError,
 ):
     """Open a bundle only to read its manifest."""
-    bundle_fd = private_io.open_directory(path, mode=0o500)
-    try:
+    with private_io.opened_directory(path, mode=0o500) as bundle_fd:
         return read_manifest(bundle_fd, path, expected, changed, unsafe)
-    finally:
-        os.close(bundle_fd)
 
 
 def bundle_source_sha256(path: str | Path, expected: str, changed: Exception):

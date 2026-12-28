@@ -69,24 +69,23 @@ def regular(
 
 @contextmanager
 def locked_root(path: str | Path, maximum: int, *, verify_names: bool = True):
-    root = private_io.open_directory(Path(path), create=True)
-    try:
-        with private_io.lock_file(
+    with (
+        private_io.opened_directory(Path(path), create=True) as root,
+        private_io.lock_file(
             root,
             ".trace.lock",
             busy=BlockingIOError("trace_lock_busy"),
             unsafe=ValueError("trace_lock_unsafe"),
             changed=ValueError("trace_lock_changed"),
-        ):
-            private_io.verify_directory(root, path)
-            if verify_names:
-                for name in names(root, maximum + 1):
-                    if name != ".trace.lock":
-                        session_id(name)
-            yield root
-            private_io.verify_directory(root, path)
-    finally:
-        os.close(root)
+        ),
+    ):
+        private_io.verify_directory(root, path)
+        if verify_names:
+            for name in names(root, maximum + 1):
+                if name != ".trace.lock":
+                    session_id(name)
+        yield root
+        private_io.verify_directory(root, path)
 
 
 @contextmanager

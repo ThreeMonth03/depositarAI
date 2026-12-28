@@ -68,8 +68,7 @@ def provision(root):
     """Create an empty store and return its service configuration."""
     directory = root / "sessions"
     directory.mkdir(mode=0o700)
-    fd = private_io.open_directory(directory)
-    try:
+    with private_io.opened_directory(directory) as fd:
         for name, data in {
             "password": secrets.token_hex(32).encode(),
             "start.sh": redis.START.encode(),
@@ -77,8 +76,6 @@ def provision(root):
         }.items():
             private_io.write_file(fd, name, data, max_bytes=16384)
         os.close(private_io.open_child_directory(fd, "data", create=True))
-    finally:
-        os.close(fd)
     return _service(root)
 
 
@@ -113,11 +110,8 @@ def prepare(root, project):
             },
         },
     }
-    fd = private_io.open_directory(root)
-    try:
+    with private_io.opened_directory(root) as fd:
         private_io.write_json(fd, "compose.json", compose, max_bytes=16384)
-    finally:
-        os.close(fd)
 
 
 if __name__ == "__main__":

@@ -68,9 +68,9 @@ def locked_cache(root: str | Path):
     root = storage.real_path(root)
     if root in (Path("/"), Path.home(), paths.repository_root()):
         raise storage.SyncError("use a dedicated private cache directory")
-    root_fd = private_io.open_directory(root)
-    try:
-        with private_io.lock_file(
+    with (
+        private_io.opened_directory(root) as root_fd,
+        private_io.lock_file(
             root_fd,
             ".sync.lock",
             busy=storage.SyncError("another metadata sync is running"),
@@ -78,16 +78,15 @@ def locked_cache(root: str | Path):
             changed=storage.SyncError(
                 "metadata sync lock changed while being opened"
             ),
-        ) as verify_lock:
-            folders: dict[str, int] = {}
-            try:
-                _admit_cache_layout(root_fd, folders)
-                yield root, root_fd, folders, verify_lock
-            finally:
-                for fd in folders.values():
-                    os.close(fd)
-    finally:
-        os.close(root_fd)
+        ) as verify_lock,
+    ):
+        folders: dict[str, int] = {}
+        try:
+            _admit_cache_layout(root_fd, folders)
+            yield root, root_fd, folders, verify_lock
+        finally:
+            for fd in folders.values():
+                os.close(fd)
 
 
 @contextmanager

@@ -75,14 +75,11 @@ def read_named_record(path: str | Path, prefix: str, max_bytes: int):
     name = re.fullmatch(prefix + r"([0-9a-f]{64})\.json", path.name)
     if name is None:
         raise ValueError("record is not named after a digest")
-    descriptor = private_io.open_directory(parent)
-    try:
+    with private_io.opened_directory(parent) as descriptor:
         raw = private_io.read_file(
             descriptor, path.name, mode=0o600, max_bytes=max_bytes
         )
         private_io.verify_directory(descriptor, parent)
-    finally:
-        os.close(descriptor)
     value = strict_json(raw)
     digest = hashlib.sha256(raw).hexdigest()
     if digest != name[1] or private_io.canonical(value) != raw:
@@ -146,8 +143,7 @@ def _catalog_artifact(bundle_path: Path, manifest_sha256: str, name: str):
     binding.
     """
     changed = ProfileError("document_catalog_changed")
-    descriptor = private_io.open_directory(bundle_path, mode=0o500)
-    try:
+    with private_io.opened_directory(bundle_path, mode=0o500) as descriptor:
         manifest = storage.read_manifest(
             descriptor, bundle_path, manifest_sha256, changed, ValueError
         )
@@ -155,8 +151,6 @@ def _catalog_artifact(bundle_path: Path, manifest_sha256: str, name: str):
         raw = private_io.read_file(
             descriptor, name, mode=0o400, max_bytes=64 * 1024**2
         )
-    finally:
-        os.close(descriptor)
     if (
         hashlib.sha256(raw).hexdigest() != artifact["sha256"]
         or len(raw) != artifact["bytes"]

@@ -428,26 +428,23 @@ def _load(fd: int) -> tuple[dict[str, Any], bytes | None]:
 @contextmanager
 def _memory(root: str | Path):
     """Give what earlier nights have tried. The refresh has the lock."""
-    fd = private_io.open_directory(root)
+    with private_io.opened_directory(root) as fd:
 
-    def save(*, final: bool = False):
-        nonlocal saved
-        encoded = private_io.canonical(memory)
-        if final and encoded == saved:
-            return
-        private_io.write_file(
-            fd, MEMORY, encoded, replace=True, max_bytes=MAX_MEMORY_BYTES
-        )
-        saved = encoded
+        def save(*, final: bool = False):
+            nonlocal saved
+            encoded = private_io.canonical(memory)
+            if final and encoded == saved:
+                return
+            private_io.write_file(
+                fd, MEMORY, encoded, replace=True, max_bytes=MAX_MEMORY_BYTES
+            )
+            saved = encoded
 
-    try:
         memory, saved = _load(fd)
         try:
             yield memory, save
         finally:
             save(final=True)
-    finally:
-        os.close(fd)
 
 
 class PendingExtraction:
