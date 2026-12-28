@@ -541,6 +541,7 @@
         },
         "schema": "shown_period_format",
         "same_search": true,
+        "outside_schema": true,
         "prompt_sha256":
           "3da72853b6a259b747bc1643cd09067eaae39229f56fa203cc771422405e5f63",
         "reply": {

@@ -7,6 +7,7 @@ import { composerReady, searchEnded } from "./ask";
 import { contrast } from "./color-contrast";
 import { serveAccess } from "./fixture-replies";
 
+test.describe.configure({ mode: "parallel" });
 test.use({ launchOptions: { args: ["--disable-gpu"] } });
 
 const query = (page: Page) => page.getByRole("textbox", { name: "搜尋或追問" });

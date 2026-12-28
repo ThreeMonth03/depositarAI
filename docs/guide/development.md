@@ -206,8 +206,8 @@ its own:
 | `lint`, at "Run the lint checks" | `lint` | Format and rules of all files but the page, and links in pages |
 | `lint`, at "Check Python types" | `python-types` | Types in Python |
 | `web-static` | `web-static` | Format, types and rules of the page |
-| `website-browser` | `website-browser` | The page in a real browser |
-| `core-host`, `core-host-api`, `core-host-contracts`, `k3s-offline` | The same name | The Python tests |
+| `website-browser (1/2)` and `(2/2)` | `website-browser` | The page in a real browser |
+| `core-host`, `core-host-api`, `core-host-contracts`, `k3s-install`, `k3s-offline` | The same name | The Python tests |
 | `observability-offline` | `observability-offline`, `observability-producers` | The tests of the monitoring |
 | `python-coverage` | `python-coverage` | Whether the Python tests run at least 80 % of your changed lines |
 | Build reader handbook | `docs` | This handbook |

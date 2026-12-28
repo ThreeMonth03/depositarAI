@@ -1389,10 +1389,10 @@ for (const [locale, name, open, chip, possible, unknown, missing, messages] of [
   test(`open licences can be picked and typed in ${locale}`, async ({
     page,
   }) => {
-    await firstSearch(page, "樣本觀測");
-    if (locale === "en")
-      await page.getByRole("button", { name: "English", exact: true }).click();
+    await page.goto(`/?lang=${locale}`);
+    await turn(page, () => submit(page, "樣本觀測"));
     const tools = page.locator(".condition-tools");
+    await expect(tools).toBeVisible();
     const button = (label: string) =>
       tools.getByRole("button", { name: label, exact: true });
     await button(name).click();

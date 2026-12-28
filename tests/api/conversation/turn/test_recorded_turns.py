@@ -28,6 +28,7 @@ from depositarai.api.conversation.wire.types import (
     TurnRequest,
 )
 from depositarai.api.shared.config import Settings
+from depositarai.api.shared.json_schema import matches_schema
 from depositarai.transport.http import HTTPRequest
 from tests.api.conversation.test_conversation_backend import OurModel, dispatch
 from tests.support.dataset_fixtures import (
@@ -115,6 +116,11 @@ class RecordedModel:
         )
         name = step["schema"]
         assert body["format"] == self.schemas[name], name
+        if matches_schema(step["reply"], body["format"]) == step.get(
+            "outside_schema", False
+        ):
+            # A backend exception would look like a failed planner call.
+            pytest.fail(f"{name}: unexpected reply schema result")
         if "correction" in step:
             assert system["content"].endswith("".join(step["correction"]))
         digest = hashlib.sha256(system["content"].encode()).hexdigest()
@@ -123,6 +129,20 @@ class RecordedModel:
         assert digest == step["prompt_sha256"]
         self.pending.popleft()
         return OurModel(json.dumps(step["reply"])).send(request, **limits)
+
+
+def _sent_conditions(expected: dict[str, Any]):
+    """Write the years and formats of a case as the index gets them."""
+    sent = {}
+    if time := expected.get("time"):
+        sent["time"] = {
+            "start": f"{time['start']}-01-01",
+            "end": f"{time['end']}-12-31",
+        }
+    if formats := expected.get("formats"):
+        both = {"mode": "any", "include": [], "exclude": []}
+        sent["formats"] = both | formats
+    return sent
 
 
 def _replay(case: dict[str, Any], schemas, tmp_path: Path, refresh: bool):
@@ -183,7 +203,9 @@ def _replay(case: dict[str, Any], schemas, tmp_path: Path, refresh: bool):
         assert result.status == "ok"
         commit.assert_called_once()
         assert result.plan.apply(previous) == result.state
-        assert [op for op, _, _ in backend.calls].count("retrieve") == 1
+        # The page shows the state, so a lost filter would be invisible there.
+        [sent] = [body for op, body, _ in backend.calls if op == "retrieve"]
+        assert sent["conditions"] == _sent_conditions(case["expected"])
 
 
 def _write_digests(path: Path, original: str, cases: list[dict[str, Any]]):
@@ -199,6 +221,19 @@ def _write_digests(path: Path, original: str, cases: list[dict[str, Any]]):
     assert next(digests, None) is None
     if updated != original:
         path.write_text(updated)
+
+
+def test_only_a_marked_reply_can_break_the_sent_schema(tmp_path: Path):
+    path = Path(__file__).parents[3] / "fixtures" / "planner-turns.json"
+    fixture = json.loads(path.read_text())
+    [case] = [
+        case
+        for case in fixture["cases"]
+        if case["steps"][0]["schema"] == "shown_period_format"
+    ]
+    case["steps"][0].pop("outside_schema", None)
+    with pytest.raises(pytest.fail.Exception, match="shown_period_format"):
+        _replay(case, fixture["schemas"], tmp_path, False)
 
 
 def test_recorded_planner_requests_and_replies(tmp_path: Path):

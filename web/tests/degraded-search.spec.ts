@@ -1,7 +1,7 @@
 import type { APIRequestContext } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
-import { activeAlert } from "./access-fixture";
+import { activeAlert, exhaustRetries, pauseClock } from "./access-fixture";
 import { ask, earlierSearch, submit } from "./ask";
 import { advance, search } from "./english-fixture";
 
@@ -134,6 +134,7 @@ test("a full queue retries a follow-up with its filters", async ({
 test("after three busy retries the visitor can keep the search", async ({
   page,
 }) => {
+  await pauseClock(page);
   await page.goto("/");
   await submit(page, "颱風路徑，2024 年，只要 CSV");
   const results = page.locator(".results");
@@ -151,8 +152,10 @@ test("after three busy retries the visitor can keep the search", async ({
     });
   });
   await submit(page, "只要 2024 年");
+  await exhaustRetries(page);
   const alert = page.locator(".state-notice");
   await expect(alert).toContainText("這次沒有修改條件", { timeout: 15_000 });
+  await page.clock.runFor(1000);
   await expect(alert.locator(".retry-countdown")).toHaveText(
     "現在可以按「重試這次搜尋」。",
   );
@@ -172,6 +175,7 @@ test("after three busy retries the visitor can keep the search", async ({
 test("a follow-up that never got a place still shows the help numbers", async ({
   page,
 }) => {
+  await pauseClock(page);
   await page.goto("/");
   await submit(page, "颱風路徑");
   await expect(page.locator(".results")).toHaveCount(1);
@@ -184,6 +188,7 @@ test("a follow-up that never got a place still shows the help numbers", async ({
     }),
   );
   await submit(page, "自殺率");
+  await exhaustRetries(page);
   await expect(activeAlert(page)).toBeVisible({
     timeout: 15_000,
   });

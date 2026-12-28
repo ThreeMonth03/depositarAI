@@ -171,6 +171,7 @@ def test_selected_lanes(checkout, monkeypatch, path, website, scans, extra):
         "core-host",
         "core-host-api",
         "core-host-contracts",
+        "k3s-install",
         "k3s-offline",
         "observability-offline",
     } <= local.keys()
@@ -774,6 +775,7 @@ def test_local_gate_receipt_waits_for_measured_lanes(
         "core-host",
         "core-host-api",
         "core-host-contracts",
+        "k3s-install",
         "k3s-offline",
     }
     selected = {

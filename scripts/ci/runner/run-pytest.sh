@@ -11,6 +11,7 @@ set -euo pipefail
 declare -A folders=(
   ["core-host-api"]=tests/api
   ["core-host-contracts"]=tests/ci
+  ["k3s-install"]=tests/deployment/k3s/install
   ["k3s-offline"]=tests/deployment/k3s
   ["observability-offline"]=tests/deployment/observability
   ["observability-producers"]=tests/integration/observability
@@ -23,6 +24,10 @@ options=(--basetemp="$(mktemp -d)/pytest")
 parallel=(-n "${PYTEST_WORKERS:-$(nproc)}" --maxprocesses=4 --dist loadgroup)
 if [[ -n ${folders[$job]:-} ]]; then
   options+=("${parallel[@]}" "${folders[$job]}")
+  # A folder inside this one can have a job of its own.
+  for folder in "${folders[@]}"; do
+    [[ $folder != "${folders[$job]}"/* ]] || options+=("--ignore=$folder")
+  done
 elif [[ $job == core-host ]]; then
   options+=("${parallel[@]}" tests "${folders[@]/#/--ignore=}")
 else

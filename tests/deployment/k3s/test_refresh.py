@@ -184,10 +184,9 @@ class RefreshFixture(unittest.TestCase):
         self.seed_path = template.seed_path
         self.vector_digest = template.vector_digest
         self.seed = copy.deepcopy(template.seed)
-        self.bundle = CatalogBundle.load(
-            self.root / self.seed_path,
-            expected_manifest_sha256=template.bundle.manifest_sha256,
-        )
+        # build_seed already verified this immutable snapshot. The refresh
+        # still loads and verifies the private copy on disk.
+        self.bundle = template.bundle
 
     def setUp(self):
         directory = TemporaryDirectory()
@@ -1720,6 +1719,10 @@ class NightlyCuts(RefreshFixture):
 
 
 class RefreshTests(RefreshFixture):
+    @classmethod
+    def setUpClass(cls):
+        cls.enterClassContext(cls.shared_seed())
+
     def test_an_unreachable_index_is_not_a_mismatch(self):
         self.extent(EXTENT_A)
         self.set_window()

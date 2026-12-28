@@ -155,14 +155,17 @@ LOG = explained("operations/messages.md", "A line in a log")
 CODES = explained("reference/catalog.md", "If the download fails")
 
 
-@pytest.mark.parametrize("message", sorted(messages()))
+MESSAGES = messages()
+
+
+@pytest.mark.parametrize("message", sorted(MESSAGES))
 def test_each_message_of_the_installation_is_explained(message):
     assert any(covers(row, message) for row in STOPS)
 
 
 @pytest.mark.parametrize("row", sorted(STOPS))
 def test_each_row_has_the_words_of_the_program(row):
-    assert any(covers(row, message) for message in messages() | OTHERS)
+    assert any(covers(row, message) for message in MESSAGES | OTHERS)
 
 
 @pytest.mark.parametrize("code", sorted(FAILURE_DESCRIPTIONS))

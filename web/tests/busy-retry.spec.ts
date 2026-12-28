@@ -1,4 +1,4 @@
-import type { Page, Route } from "@playwright/test";
+import type { Route } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -11,6 +11,7 @@ import { useOverviews } from "../src/search/overview";
 import {
   activeAlert,
   anonymousAccess,
+  exhaustRetries,
   newSession,
   pauseClock,
   privateAccess,
@@ -323,14 +324,6 @@ function busy(route: Route, code = "busy", seconds = 1) {
     contentType: "application/json",
     body: JSON.stringify({ error: { code } }),
   });
-}
-
-async function exhaustRetries(page: Page) {
-  for (let attempt = 1; attempt <= 3; attempt++) {
-    const hint = page.locator(".progress-hint");
-    await expect(hint).toContainText(new RegExp(`${attempt}(?:／| of )3`));
-    await page.clock.runFor(1000 + 250 * 2 ** (attempt - 1));
-  }
 }
 
 for (const stop of [true, false]) {

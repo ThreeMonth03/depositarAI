@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import { expect } from "@playwright/test";
 
 import type { Access } from "../src/api/endpoints";
 import type {
@@ -30,6 +31,15 @@ export async function pauseClock(page: Page, start = new Date()) {
 /** A page that asks again does so after about a second. */
 export async function passTimeToAskAgain(page: Page) {
   for (let second = 0; second < 5; second++) await page.clock.runFor(1000);
+}
+
+/** Advance each one-second busy retry only after the page shows its hint. */
+export async function exhaustRetries(page: Page) {
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    const hint = page.locator(".progress-hint");
+    await expect(hint).toContainText(new RegExp(`${attempt}(?:／| of )3`));
+    await page.clock.runFor(1000 + 250 * 2 ** (attempt - 1));
+  }
 }
 
 export const privateAccess: Access = {

@@ -186,7 +186,7 @@ one runs everything that your change needs. The merge script accepts only this o
 | `public-diff` | Private addresses and e-mail addresses in new lines and commit messages |
 | `duplication` | Copied code in new lines, and a list of similar functions |
 | `core-host`, `core-host-api`, `core-host-contracts` | Python tests of the product, of the search API, and of the CI scripts |
-| `k3s-offline` | Python tests of the Kubernetes chart and tools |
+| `k3s-offline`, `k3s-install` | Python tests of the Kubernetes chart and tools, and of the installation |
 
 A wrong name prints all of them. `scripts/ci/jobs.toml` defines them. When one fails, the command
 prints the path of its log. The logs lie beside `receipt.json`, whose path the first line names,
