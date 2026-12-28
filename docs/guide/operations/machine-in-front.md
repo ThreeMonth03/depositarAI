@@ -279,7 +279,8 @@ Then do all [checks](#check-the-machine-in-front) before visitors come in.
 
 Visitors still see the maintenance page. Take it off only when all of this is true:
 
-1. A computer of a visitor gets this page, and the `curl` command from above prints `2` there.
+1. A computer of a visitor gets this page, and `curl` as above shows `503` and the line
+   `X-DepositAR-Maintenance: planned` there.
 2. `docker ps --all` shows no other container of an old proxy, except the one that is your way back.
    A stopped container keeps its log until you delete it with `docker rm`.
 3. On the machine of the site, [old data is deleted](visitor-data.md#see-that-it-is-deleted).

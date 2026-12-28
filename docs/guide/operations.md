@@ -3,7 +3,8 @@
 This page has what you do regularly: see whether the site is well and whether the nightly
 refresh worked, release a new version, go back to the old one, and answer an alarm. What
 you do rarely has its own pages, such as [installing](operations/install.md),
-[certificates](operations/certificates.md) and [repairs](operations/recovery.md).
+[certificates](operations/certificates.md), [repairs](operations/recovery.md), and [opening the site
+to visitors](operations/open-to-visitors.md), which takes about a week.
 [Visitor data](operations/visitor-data.md) says what the site keeps about people, and how you
 delete it.
 
@@ -350,6 +351,9 @@ Grafana show only in Grafana. [A test alarm](operations/alarms-by-e-mail.md#send
 whether they reach you.
 
 ## Close the site for a day
+
+To shut visitors out at once, [put the maintenance page on without the other
+steps](operations/open-to-visitors.md#shut-visitors-out-at-once). For a planned day:
 
 1. Some days before, [put a notice on the page](operations/release.md#tell-visitors-about-the-work).
 2. On the day, [show the maintenance page](operations/release.md#show-the-maintenance-page) with the

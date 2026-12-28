@@ -1,6 +1,6 @@
 # 網站的日常維運
 
-本頁說明維運網站時經常進行的工作：確認網站狀態、確認每晚更新是否成功、發行新版、退回舊版，以及處理告警。較少進行的工作另有專頁，例如[修復](operations/recovery.zh-TW.md)、[安裝](operations/install.md)和[憑證](operations/certificates.md)。網站保存哪些訪客資料，以及如何刪除，詳見[訪客資料](operations/visitor-data.md)。除了修復，這些頁面目前只有英文版。
+本頁說明維運網站時經常進行的工作：確認網站狀態、確認每晚更新是否成功、發行新版、退回舊版，以及處理告警。較少進行的工作另有專頁，例如[修復](operations/recovery.zh-TW.md)、[安裝](operations/install.md)、約需一週的[對外開放](operations/open-to-visitors.md)和[憑證](operations/certificates.md)。網站保存哪些訪客資料，以及如何刪除，詳見[訪客資料](operations/visitor-data.md)。除了修復，這些頁面目前只有英文版。
 
 **如果你還不熟悉這個網站，請先在主機上切換到程式碼的資料夾，並執行以下指令。** 它不會變更任何內容。第一行讓 shell 找得到 Helm 和版本夠新的 Python：
 
@@ -272,6 +272,8 @@ Grafana 的告警信在結尾的 **Last Ping Body** 下方，另有一行文字�
 
 ## 關閉網站一天
 
+如果必須立即停止對外服務，請略過其他步驟，直接[顯示維護頁](operations/open-to-visitors.md#shut-visitors-out-at-once)（英文）。如果是事先安排的關閉，請依照下列步驟進行：
+
 1. 提前幾天在網站上[顯示公告](operations/release.md#tell-visitors-about-the-work)。
 2. 當天[顯示維護頁](operations/release.md#show-the-maintenance-page)，並填入重新開放的時間。沒有前置機器的網站請[改用另一種做法](#on-a-site-from-install)。顯示維護頁之後，你會收到一次 `depositar-office-vm` 告警。
 3. 主機保持開機。顯示維護頁期間，每晚更新、每小時的檢查，以及過期搜尋紀錄的刪除都會照常進行。如果主機必須關機，請先完成[關機前的準備](operations/visitor-data.md#after-a-time-offline)，開機後再進行[重新啟動之後的檢查](operations/recovery.zh-TW.md#after-a-restart-of-the-machine)。
@@ -328,4 +330,4 @@ Grafana 的告警信在結尾的 **Last Ping Body** 下方，另有一行文字�
 4. **[修改](operations/release.md#change-a-setting) `operator.email`。** 只有在原本填寫對方的信箱時才需要。
 5. **確認你能獨自操作。** 執行 `site`，再取得並歸還站台鎖。隔天早上[查看四項檢查](operations/alarms.zh-TW.md#read-both-checks)。
 
-<!-- English: 78ddbca5baca -->
+<!-- English: 7b4ed1c6a5d6 -->
