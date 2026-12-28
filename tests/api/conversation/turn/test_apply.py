@@ -13,8 +13,6 @@ from depositarai.api.conversation.commit import turn_notices
 from depositarai.api.conversation.turn import apply, topic_text
 from depositarai.api.conversation.turn.apply import (
     apply_roles,
-    without_area,
-    without_open_names,
 )
 from depositarai.api.conversation.turn.ask import Reading, read_reply
 from depositarai.api.conversation.turn.mention_parts import (
@@ -31,30 +29,23 @@ from depositarai.api.conversation.turn.roles import (
     allowed_roles,
     keeps,
 )
-from depositarai.api.conversation.wire.condition_edits import (
-    ConditionEditRequest,
-)
 from depositarai.api.conversation.wire.notice_codes import NoticeText
 from depositarai.api.conversation.wire.types import SearchState
 from depositarai.catalog.choices import CATALOG_FIELDS
 from depositarai.conditions.predicates import date_bounds
+from tests.api.conversation.fixtures.applied import (
+    HUALIEN,
+    IBIS,
+    YILAN,
+    conditions,
+    omitted_labels,
+    run,
+)
+from tests.api.conversation.fixtures.mentions import CLOCK
 from tests.support.dataset_fixtures import searched_as_text
 
-YILAN = "10002"
-HUALIEN = "10015"
 CHIAYI_COUNTY = "10010"
 CHIAYI_CITY = "10020"
-
-CLOCK = {
-    "reference_time": "2025-06-18T09:00:00+08:00",
-    "timezone": "Asia/Taipei",
-}
-IBIS = {
-    "topic": "朱鷺",
-    "time": {"start": "2004", "end": "2009"},
-    "formats": {"mode": "any", "include": ["KML"], "exclude": ["PDF"]},
-    "place": f"prefer:{YILAN}",
-}
 
 
 SIX = {"start": "2006", "end": "2006"}
@@ -276,14 +267,6 @@ def test_a_replacement_can_still_show_the_refused_place():
     assert "仍可能包含「宜蘭」" in applied.notices[0]
 
 
-def run(query, roles, topic=None, kind="refine", state=None):
-    mentions = read_mentions(query, CLOCK)
-    assert len(roles) == len(mentions), [m.text for m in mentions]
-    numbered = {str(n): role for n, role in enumerate(roles, 1)}
-    previous = SearchState.model_validate(state or {})
-    return apply_roles(previous, mentions, numbered, topic, kind)
-
-
 @pytest.mark.parametrize(
     ("query", "field", "value"),
     [
@@ -367,44 +350,6 @@ def test_a_refused_place_cannot_be_preferred():
     applied = run(query, ["exclude"], "水質", "new_search")
     assert applied.state == SearchState(topic="水質")
     assert "台北" in "".join(applied.notices)
-
-
-@pytest.mark.parametrize(
-    ("query", "roles"),
-    [
-        ("before:2014 OR after:2010", ["until", "from"]),
-        ("after:2010 or before:2014", ["from", "until"]),
-        ("before:2014 或 after:2010", ["until", "from"]),
-    ],
-)
-def test_alternative_bounds_do_not_change_the_period(query, roles):
-    applied = run(query, roles, state=IBIS)
-    assert applied.state == SearchState.model_validate(IBIS)
-    assert applied.placed == {"1": "notice", "2": "notice"}
-    assert all(year in "".join(applied.notices) for year in ("2010", "2014"))
-
-
-def test_conjunctive_bounds_still_set_both_ends():
-    query = "before:2014 and after:2010"
-    applied = run(query, ["until", "from"], state=IBIS)
-    assert applied.state.time
-    assert (applied.state.time.start, applied.state.time.end) == (
-        "2010",
-        "2014",
-    )
-    assert not applied.notices
-
-
-@pytest.mark.parametrize(
-    "query", ["不用 CSV 了，改 PDF", "不用 CSV 了，改成 PDF"]
-)
-def test_format_change_keeps_mixed_datasets(query):
-    state = {"topic": "rain", "formats": {"include": ["CSV"]}}
-    applied = run(query, ["remove", "only"], state=state)
-    assert applied.state.formats
-    assert applied.state.formats.include == ["PDF"]
-    assert not applied.state.formats.exclude
-    assert not applied.notices
 
 
 def test_a_long_cancellation_lifts_both_limits_and_keeps_the_topic():
@@ -503,63 +448,6 @@ def test_a_reversed_relative_range_reports_the_correction():
     (notice,) = notices
     assert isinstance(notice, NoticeText)
     assert [item.get("code") for item in notice.items] == ["range_corrected"]
-
-
-def conditions(state):
-    """Shorten the state for the tables below."""
-    short = {}
-    if state.time:
-        short["time"] = f"{state.time.start}/{state.time.end}"
-    if state.unapplied_time:
-        short["lunar"] = state.unapplied_time.text
-    for field in ("formats", "extensions", *CATALOG_FIELDS):
-        if group := getattr(state, field):
-            joiner = "&" if group.mode == "all" else "|"
-            short[field] = joiner.join(group.include) + "".join(
-                f"-{value}" for value in group.exclude
-            )
-    if state.place:
-        short["place"] = state.place
-    return short
-
-
-@pytest.mark.parametrize(
-    ("query", "time"),
-    [
-        ("1624 年的古地圖", "1624/1624"),
-        ("maps from 1624", "1624/1624"),
-        ("1624 到 1662 年的古地圖", "1624/1662"),
-        ("maps between 1624 and 1662", "1624/1662"),
-        ("1650 年以前的古地圖", "None/1650"),
-        ("maps before 1650", "None/1650"),
-        ("1870 年以後的古地圖", "1870/None"),
-        ("maps since 1870", "1870/None"),
-    ],
-)
-def test_a_period_before_1900_becomes_the_time_condition(query, time):
-    topic = "maps" if query.isascii() else "古地圖"
-    applied = run(query, ["include"], topic, "new_search")
-    assert conditions(applied.state) == {"time": time}
-    assert applied.notices == ()
-
-
-@pytest.mark.parametrize(
-    ("period", "roles"),
-    [
-        ("{}起、到 {}止", ["include", "include"]),
-        ("從 {}，到 {}", ["from", "until"]),
-        ("自 {}、至 {}", ["from", "until"]),
-        ("從 {}開始，到 {}為止", ["include", "include"]),
-    ],
-)
-def test_two_written_days_bound_one_period(period, roles):
-    start, end = "2022 年 1 月 1 日", "2023 年 12 月 31 日"
-    query = f"找 {period.format(start, end)}的河川水質資料"
-    applied = run(query, roles, "河川水質", "new_search")
-    assert applied.state.time.model_dump() == {
-        "start": "2022-01-01",
-        "end": "2023-12-31",
-    }
 
 
 @pytest.mark.parametrize(
@@ -773,126 +661,6 @@ def test_excluded_places_share_a_notice_that_explains_the_limit():
 
 
 @pytest.mark.parametrize(
-    ("query", "roles", "topic", "searched", "notice"),
-    [
-        ("花蓮或台東", ["include"] * 2, None, "花蓮 台東 朱鷺", "花蓮、台東"),
-        ("桃竹苗", ["include"], None, "桃竹苗 朱鷺", "桃竹苗"),
-        ("南部附近", ["near"], None, "南部 朱鷺", "南部"),
-        ("換成日本的", ["include"], None, "日本 朱鷺", "日本"),
-        (
-            "日本和花蓮的水獺",
-            ["include"] * 2,
-            "水獺",
-            "日本 花蓮 水獺",
-            "日本、花蓮",
-        ),
-        ("Japan 的水獺", ["include"], "Japan 水獺", "Japan 水獺", "Japan"),
-    ],
-)
-def test_a_place_that_no_filter_holds_is_looked_up_in_the_text(
-    query, roles, topic, searched, notice
-):
-    applied = run(query, roles, topic, state=IBIS)
-    assert applied.state.topic == searched
-    assert applied.state.place is None
-    assert applied.state.time == SearchState.model_validate(IBIS).time
-    assert {*applied.placed.values()} == {"text"}
-    assert applied.notices == (searched_as_text(*notice.split("、")),)
-
-
-@pytest.mark.parametrize(
-    ("name", "query", "topic", "area", "count"),
-    [
-        ("中正區", "中正區附近的道路", "道路", "near:10017010", 2),
-        ("中正區", "中正區附近學校", "學校", "prefer:63000050", 2),
-        ("東區", "只要東區的道路", "道路", "county:67000320", 4),
-        ("新竹", "新竹的道路", "道路", "prefer:10004", 2),
-        ("東沙島", "東沙島附近的道路", "道路", "near:64000100", 2),
-        ("東沙島", "roads near 東沙島", "roads", "near:09007040", 2),
-        ("新社區", "新社區的道路", "道路", "prefer:66000190", 5),
-    ],
-)
-def test_place_choices_keep_the_original_intent(
-    name, query, topic, area, count
-):
-    first = run(query, ["include"], topic, state=IBIS)
-    assert name in first.state.topic
-    (notice,) = first.notices
-    assert isinstance(notice, NoticeText)
-    (item,) = notice.items
-    assert item["code"] == "ambiguous_place"
-    codes = item["params"]["codes"]
-    assert isinstance(codes, list)
-    assert len(codes) == count
-    code = area.split(":")[1]
-    assert code in codes
-    value = {"group": "place_choice", "name": name, "code": code}
-    edit = {"op": "add", "value": value}
-    request = ConditionEditRequest.model_validate(
-        {"state": first.state, "edit": edit}
-    )
-    state = request.plan().apply(first.state)
-    assert state.place == area
-    expected = f"{name} {topic}" if name == "東沙島" else topic
-    assert state.topic == expected
-    assert state.time == first.state.time
-    assert state.formats == first.state.formats
-    assert not state.has_map_area
-    assert "place_choices" not in state.model_dump()
-    with pytest.raises(ValueError):
-        ConditionEditRequest.model_validate({"state": state, "edit": edit})
-
-
-def _add(state, **value):
-    edit = {"op": "add", "value": value}
-    return ConditionEditRequest(state=state, edit=edit).plan().apply(state)
-
-
-def test_another_filter_keeps_the_open_place_choice():
-    first = run("中正區附近的道路", ["include"], "道路", "new_search").state
-    button = _add(first, group="formats_include", values=["CSV"], mode="any")
-    message = run("只要 CSV", ["include"], state=first)
-    assert button.place_choices == first.place_choices
-    assert message.state == button
-    assert "中正區" in message.notices[0]
-    for changed in (button, message.state):
-        chosen = _add(
-            changed, group="place_choice", name="中正區", code="63000050"
-        )
-        assert chosen.place == "near:63000050"
-        assert chosen.formats == button.formats
-    assert not run("換成河川", [], "河川", state=first).state.place_choices
-
-
-def test_choosing_one_place_keeps_the_other_question():
-    first = run(
-        "中正區和大安區的道路", ["include", "include"], "道路", "new_search"
-    ).state
-    second = without_open_names(
-        _add(first, group="place_choice", name="中正區", code="63000050")
-    )
-    assert list(second.place_choices) == ["大安區"]
-    third = _add(second, group="place_choice", name="大安區", code="63000030")
-    assert third.topic == "道路"
-    assert third.place == "prefer:63000030"
-    assert not third.place_choices
-
-
-def test_the_next_place_replaces_the_one_in_the_text():
-    first = run("換成日本的", ["include"], state=IBIS).state
-    second = run("嘉義的呢", ["include"], state=first)
-    assert second.state.topic == "嘉義 朱鷺"
-    assert second.notices == ("嘉義可指嘉義縣、嘉義市。請選擇你指的地點。",)
-    county = run("那花蓮呢", ["include"], state=second.state)
-    assert (county.state.topic, county.state.place) == (
-        "朱鷺",
-        f"prefer:{HUALIEN}",
-    )
-    browsed = run("那花蓮呢", ["include"], state={"topic": "日本"}).state
-    assert browsed.browse and browsed.place == f"county:{HUALIEN}"
-
-
-@pytest.mark.parametrize(
     ("query", "roles", "place"),
     [
         ("只看宜蘭（Yilan）", ["include", "include"], f"county:{YILAN}"),
@@ -961,44 +729,6 @@ def test_one_unused_condition_does_not_hold_back_the_others():
 
 
 @pytest.mark.parametrize(
-    ("query", "roles", "topic", "expected"),
-    [
-        (
-            "《2006年植被圖》",
-            ["topic"],
-            "《2006年植被圖》",
-            "《2006年植被圖》",
-        ),
-        # The planner copied a condition that the state already holds.
-        ("2016年以後的朱鷺", ["include"], "2016年以後的朱鷺", "朱鷺"),
-        ("CSV 格式的朱鷺", ["include"], "CSV 格式的朱鷺", "朱鷺"),
-        ("花蓮附近的朱鷺", ["near"], "花蓮附近的朱鷺", "朱鷺"),
-        ("ibis near Hualien", ["near"], "ibis near Hualien", "ibis"),
-        ("ibis since 2016", ["include"], "ibis since 2016", "ibis"),
-        ("ibis in Hualien", ["include"], "ibis in Hualien", "ibis"),
-        ("CSV files, ibis", ["include"], "CSV files ibis", "ibis"),
-        (
-            "ibis, 2016, CSV only",
-            ["include"] * 2,
-            "ibis, 2016, CSV only",
-            "ibis",
-        ),
-        ("ibis, CSV files only", ["only"], "ibis, CSV files only", "ibis"),
-        ("ibis, Hualien only", ["include"], "ibis, Hualien only", "ibis"),
-        ("ibis, 2016 only", ["include"], "ibis, 2016 only", "ibis"),
-        # The place is a condition and also begins a longer name.
-        ("宜蘭河的朱鷺", ["include"], "宜蘭河的朱鷺", "宜蘭河的朱鷺"),
-        ("Hualien River ibis", ["include"], *["Hualien River ibis"] * 2),
-    ],
-)
-def test_topic_keeps_only_its_own_phrases(query, roles, topic, expected):
-    applied = run(query, roles, topic, "new_search")
-    assert applied.state.topic == expected
-    named = [searched_as_text("2006年")] if roles == ["topic"] else []
-    assert [*applied.notices] == named
-
-
-@pytest.mark.parametrize(
     ("query", "words"),
     [
         ("八掌溪淤沙2015到2020年", ["2015到2020年"]),
@@ -1032,12 +762,6 @@ def test_a_format_that_names_the_subject_filters_nothing(role, place):
     assert applied.placed == {"1": place, "2": "state"}
     # A role that contradicts the topic is not lost silently.
     assert bool(applied.notices) == (place == "notice")
-
-
-def test_ends_in_the_wrong_order_are_not_swapped():
-    applied = run("2018、2012 的朱鷺", ["from", "until"], "朱鷺", "new_search")
-    assert conditions(applied.state) == {}
-    assert applied.notices == ("未套用的條件：2018、2012。",)
 
 
 @pytest.mark.parametrize(
@@ -1077,19 +801,6 @@ def test_a_new_subject_keeps_the_conditions_that_stay(
     assert conditions(applied.state) == {**kept, **changed}
 
 
-@pytest.mark.parametrize(
-    ("query", "roles"),
-    [
-        ("時間照舊，2015 年的", [None, "include"]),
-        ("格式不變，只要 CSV", [None, "only"]),
-    ],
-)
-def test_a_kept_limit_wins_over_an_edit_of_the_same_limit(query, roles):
-    applied = run(query, roles, None, "refine", IBIS)
-    assert applied.state == SearchState.model_validate(IBIS)
-    assert len(applied.notices) == 1
-
-
 def test_a_new_search_does_not_borrow_the_year_it_ends():
     mentions = read_mentions("白鷺鷥，3月", CLOCK, "2006")
     state = SearchState.model_validate({"topic": "朱鷺", "time": SIX})
@@ -1100,63 +811,12 @@ def test_a_new_search_does_not_borrow_the_year_it_ends():
         assert bool(applied.notices) == (period is None)
 
 
-def test_condition_inside_a_kept_title_stays_in_the_title():
-    title = "《2006年植被圖》"
-    for query, roles in (
-        (f"2006年的{title}", ["include", "topic"]),
-        (f"{title}，2006年的", ["topic", "include"]),
-        (f"{title}，2006年的", ["unsure", "include"]),
-    ):
-        applied = run(query, roles, title, "new_search")
-        assert conditions(applied.state) == {"time": "2006/2006"}
-        assert applied.state.topic == title
-
-
-@pytest.mark.parametrize(
-    ("topic", "expected", "placed"),
-    [
-        ("2004到2009年 朱鷺", "朱鷺", "notice"),
-        ("2004到2009年 2009年朱鷺圖", "2009年朱鷺圖", "topic"),
-    ],
-)
-def test_unused_range_leaves_the_topic_with_the_date_in_it(
-    topic, expected, placed
-):
-    mentions = (
-        Mention("time", "2004到2009年", ("2004", "2009")),
-        Mention("time", "2009年", ("2009", "2009")),
-    )
-    roles = {"1": "unsure", "2": "topic"}
-    applied = apply_roles(SearchState(), mentions, roles, topic, "new_search")
-    assert applied.state.topic == expected
-    assert applied.placed == {"1": "notice", "2": placed}
-
-
-@pytest.mark.parametrize(
-    ("topic", "expected"),
-    [("宜蘭朱鷺", "朱鷺"), ("宜蘭朱鷺保育站", "宜蘭朱鷺保育站")],
-)
-def test_a_place_beside_the_subject_in_force_leaves_the_topic(topic, expected):
-    """A later change of place would otherwise keep the old one there."""
-    applied = run("那宜蘭呢", ["include"], topic, state={"topic": "朱鷺"})
-    assert applied.state.topic == expected
-    assert applied.state.place == f"prefer:{YILAN}"
-
-
 def test_a_copied_waiver_does_not_turn_a_format_into_a_name():
     query = "朱鷺 CSV 不限時間"
     applied = run(query, ["include", "remove"], query, "new_search")
     assert conditions(applied.state) == {"formats": "CSV"}
     assert applied.state.topic == "朱鷺"
     assert applied.placed == {"1": "state", "2": "state"}
-
-
-def test_topic_role_keeps_an_unquoted_title_whole():
-    title = "2006年植被圖"
-    query = f"2006年的資料，圖名是{title}"
-    applied = run(query, ["include", "topic"], title, "new_search")
-    assert conditions(applied.state) == {"time": "2006/2006"}
-    assert applied.state.topic == title
 
 
 def test_repeated_condition_can_have_two_roles():
@@ -1186,14 +846,6 @@ def test_a_new_search_ends_the_search_in_force(topic):
     )
 
 
-@pytest.mark.parametrize("kind", ["new_search", "refine"])
-def test_search_without_subject_or_condition_asks_for_one(kind):
-    applied = run("不限時間", ["remove"], None, kind)
-    assert applied.state == SearchState()
-    assert applied.needs_topic
-    assert applied.placed == {"1": "notice"}
-
-
 def test_new_search_drops_the_conditions_in_force():
     applied = run("CSV 的水獺", ["also"], "水獺", "new_search", IBIS)
     assert applied.state == SearchState.model_validate(
@@ -1206,29 +858,6 @@ def test_nearby_needs_a_town_or_county_in_force():
         applied = run("那附近呢", ["near"], state=state)
         assert applied.state == SearchState.model_validate(state)
         assert applied.notices == ("未套用的條件：附近。",)
-
-
-@pytest.mark.parametrize(
-    ("query", "role", "expected"),
-    [
-        ("也要 CC BY-NC-SA", "also", {"licence": "open|cc-by-nc-sa"}),
-        ("改成 CC BY", "only", {"licence": "cc-by"}),
-        # The wording says that it replaces, also if the planner adds it.
-        ("改成 CC BY", "also", {"licence": "cc-by"}),
-        ("授權換成 CC BY 或 CC0", "also", {"licence": "cc-by|cc-zero"}),
-        ("change the licence to CC BY", "also", {"licence": "cc-by"}),
-        ("add CC BY-NC-SA too", "only", {"licence": "open|cc-by-nc-sa"}),
-        ("不能商用的也可以", "remove", {}),
-        ("不限授權", "remove", {}),
-        ("any license is fine", "remove", {}),
-    ],
-)
-def test_a_follow_up_changes_the_licence(query, role, expected):
-    state = {"topic": "朱鷺", "licence": {"include": ["open"]}}
-    roles = [role] * len(read_mentions(query, CLOCK))
-    applied = run(query, roles, state=state)
-    assert conditions(applied.state) == expected
-    assert applied.notices == ()
 
 
 @pytest.mark.parametrize(
@@ -1688,16 +1317,6 @@ def file_fulfilled(state, mention, role):
     return values <= include and (joined or group.mode == "all")
 
 
-def omitted_labels(notices):
-    return [
-        label["value"]
-        for notice in notices
-        for item in notice.items
-        if item["code"] == "conditions_omitted"
-        for label in item["params"]["labels"]
-    ]
-
-
 def runs_on(mention, topic):
     """Whether the phrase begins a longer name in the planner's topic."""
     gap = " ?" if mention.text.isascii() else ""
@@ -1956,36 +1575,6 @@ def test_state_survives_the_public_wire():
 
 
 @pytest.mark.parametrize(
-    ("topic", "area", "left"),
-    [
-        ("花蓮 潮間帶", f"county:{HUALIEN}", "潮間帶"),
-        ("花蓮縣潮間帶", f"near:{HUALIEN}", "潮間帶"),
-        ("tidal pools in Hualien", f"prefer:{HUALIEN}", "tidal pools"),
-        # Another place is no part of the area that ends.
-        ("花蓮 潮間帶", f"county:{YILAN}", "花蓮 潮間帶"),
-        # The name of a harbour or of a river is one name.
-        ("花蓮港", f"county:{HUALIEN}", "花蓮港"),
-        ("花蓮溪流域魚類", f"prefer:{HUALIEN}", "花蓮溪流域魚類"),
-        ("宜蘭河水質", f"county:{YILAN}", "宜蘭河水質"),
-        ("宜蘭車站人流", f"county:{YILAN}", "宜蘭車站人流"),
-        (
-            "Hualien River basin fish",
-            f"prefer:{HUALIEN}",
-            ("Hualien River basin fish"),
-        ),
-        ("Yilan zoo visitors", f"county:{YILAN}", "Yilan zoo visitors"),
-        ("宜蘭河川水質", f"county:{YILAN}", "河川水質"),
-        ("花蓮縣山崩潛勢", f"prefer:{HUALIEN}", "山崩潛勢"),
-        ("Yilan County river levels", f"county:{YILAN}", "river levels"),
-        ("花蓮", f"county:{HUALIEN}", ""),
-        ("", f"county:{HUALIEN}", ""),
-    ],
-)
-def test_the_subject_loses_the_area_that_ends(topic, area, left):
-    assert without_area(topic, area) == left
-
-
-@pytest.mark.parametrize(
     ("query", "phrase"),
     [
         ("第二筆附近的自行車道", "附近"),
@@ -2052,133 +1641,6 @@ def near(query, kind, topic):
     state = SearchState(topic="dune", place=f"prefer:{YILAN}")
     mentions = read_mentions(query, CLOCK, None)
     return apply_roles(state, mentions, {"1": "include"}, topic, kind)
-
-
-def test_a_named_place_stays_in_the_subject():
-    area = f"county:{HUALIEN}"
-    assert without_area("花蓮 潮間帶", area, ("花蓮",)) == "花蓮 潮間帶"
-
-
-@pytest.mark.parametrize(
-    ("topic", "left"),
-    [
-        ("雲林溪與花蓮港的船班", "雲林溪與花蓮港的船班"),
-        ("臺中港和花蓮港的船班", "臺中港和花蓮港的船班"),
-        ("Yilan River and Hualien Harbor ferries", None),
-    ],
-)
-def test_a_topic_can_name_several_features(topic, left):
-    for area in (f"prefer:{HUALIEN}", f"county:{YILAN}", None):
-        assert without_area(topic, area) == (left or topic)
-
-
-@pytest.mark.parametrize(
-    ("query", "count", "period"),
-    [
-        ("2024 年 8 月 1 日前一週", 1, "2004/2009"),
-        ("8 月 1 日前一週和上一年度第一季", 3, "2024-01/2024-03"),
-        ("找 2024 年 8 月 1 日前一週", 1, None),
-        ("找 2024 年 8 月 1 日前一週和上一年度第一季", 2, "2024-01/2024-03"),
-        ("找 2024 年 8 月 1 日前一週和上週", 2, "2025-06-09/2025-06-15"),
-        ("找前一週和 2024-08-01 前一週", 2, "2025-06-09/2025-06-15"),
-        ("找 2024-08-01 前一週和民國 113 年 9 月 1 日前一週", 2, None),
-        ("找 2022 年到 2023 年和 2025 年", 2, None),
-        (
-            "找 2022 年 1 月 1 日起，至 2023 年 12 月 31 日止，以及 2025 年",
-            3,
-            None,
-        ),
-    ],
-)
-def test_only_usable_periods_reach_the_search(query, count, period):
-    topic = "河川水質" if query.startswith("找") else None
-    kind = "new_search" if topic else "refine"
-    if topic:
-        query += "的河川水質資料"
-    applied = run(query, ["include"] * count, topic, kind, IBIS)
-    assert conditions(applied.state).get("time") == period
-    assert applied.notices
-
-
-@pytest.mark.parametrize(
-    ("query", "roles", "years"),
-    [
-        ("再加上 2010 年", ["include"], "2004/2010"),
-        ("再加上 2001 到 2003 年", ["include"], "2001/2009"),
-        ("also add 2008 to 2012", ["include"], "2004/2012"),
-        ("再加上 2010 年 3 月", ["include"], None),
-        ("也加上 2011 年", ["include"], None),
-        ("add 2001 as well", ["include"], None),
-        (
-            "2019 年的 CSV 或 2020 年的 csv",
-            ["include", "only"] * 2,
-            "2019/2020",
-        ),
-        ("2020、2021 年", ["include"] * 2, "2020/2021"),
-        ("找 2022 年、2023 年的河川水質資料", ["include"] * 2, "2022/2023"),
-        ("上一年度與 2024 年第一季", ["include"] * 2, None),
-        ("2018、2019 和 2020 年", ["include"] * 3, "2018/2020"),
-        ("2020 or 2019", ["include"] * 2, "2019/2020"),
-        ("2020 年 12 月或 2021 年", ["include"] * 2, "2020-12/2021"),
-        ("2018 或 2020 年", ["include"] * 2, None),
-        ("2018 and 2021", ["include"] * 2, None),
-        # The second period narrows the first one.
-        ("近十年，限定 2016 到 2020 年", ["include"] * 2, None),
-        ("the last 10 years, limited to 2016-2020", ["include"] * 2, None),
-    ],
-)
-def test_periods_join_when_no_other_date_lies_between(query, roles, years):
-    applied = run(query, roles, state=IBIS)
-    start, end = (years or "2004/2009").split("/")
-    assert applied.state.time.start == start
-    assert applied.state.time.end == end
-    assert bool(applied.notices) == (years is None)
-
-
-@pytest.mark.parametrize(
-    ("query", "roles", "formats", "left"),
-    [
-        ("也要 CSV。改一下，只要 XLSX", ["also", "only"], "XLSX-PDF", "CSV"),
-        ("加上 JSON，算了，只要 CSV", ["also", "only"], "CSV-PDF", "JSON"),
-        ("add CSV. No, only JSON", ["also", "only"], "JSON-PDF", "CSV"),
-        ("只要 CSV。JSON 也可以", ["only", "also"], "CSV|JSON-PDF", None),
-        # One list has one restriction.
-        ("改成 CSV 和 XLSX", ["also", "only"], "CSV|XLSX-PDF", None),
-        (
-            "JSON, CSV or XLSX",
-            ["also", "also", "only"],
-            ("JSON|CSV|XLSX-PDF"),
-            None,
-        ),
-    ],
-)
-def test_the_last_restriction_replaces_the_earlier_formats(
-    query, roles, formats, left
-):
-    applied = run(query, roles, state=IBIS)
-    assert conditions(applied.state)["formats"] == formats
-    assert omitted_labels(applied.notices) == ([left] if left else [])
-
-
-@pytest.mark.parametrize(
-    ("query", "roles", "formats"),
-    [
-        ("改成 CSV", ["also"], "CSV-PDF"),
-        ("改成 CSV檔", ["only"], "CSV-PDF"),
-        ("改用 CSV", ["also"], "CSV-PDF"),
-        ("格式換成 CSV 和 JSON", ["also", "also"], "CSV|JSON-PDF"),
-        ("switch to CSV", ["also"], "CSV-PDF"),
-        ("change the format to CSV", ["also"], "CSV-PDF"),
-        # These replace the format that they name, and no other one.
-        ("把 KML 換成 CSV", ["remove", "also"], "CSV-PDF"),
-        ("把 SHP 換成 CSV", ["unsure", "also"], "KML|CSV-PDF"),
-        ("也要 CSV", ["also"], "KML|CSV-PDF"),
-        ("add CSV", ["also"], "KML|CSV-PDF"),
-    ],
-)
-def test_a_replacement_does_not_add_a_format(query, roles, formats):
-    applied = run(query, roles, state=IBIS)
-    assert conditions(applied.state)["formats"] == formats
 
 
 @pytest.mark.parametrize(

@@ -22,7 +22,7 @@ from depositarai.api.conversation.dates.time import (
     relative_literals,
 )
 from depositarai.api.conversation.overview.evidence import Evidence
-from depositarai.api.conversation.overview.sentences import _numbers
+from depositarai.api.conversation.overview.numbers import _numbers
 from depositarai.api.conversation.places.english_regions import (
     stated_region_name,
 )

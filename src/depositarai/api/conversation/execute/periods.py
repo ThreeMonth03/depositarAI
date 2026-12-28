@@ -21,7 +21,7 @@ from depositarai.api.conversation.dates.calendar_eras import (
 from depositarai.api.conversation.dates.civil_dates import stated_civil_periods
 from depositarai.api.conversation.dates.time import month_shift
 from depositarai.api.conversation.file_versions import filename_version
-from depositarai.api.conversation.turn.apply import as_browse
+from depositarai.api.conversation.turn.subjects import as_browse
 from depositarai.api.conversation.wire.condition_edits import (
     ConditionEditRequest,
 )

@@ -21,7 +21,7 @@ from depositarai.api.conversation.translation import (
     checked_forms,
     needs_translation,
 )
-from depositarai.api.conversation.turn.apply import without_area
+from depositarai.api.conversation.turn.subjects import without_area
 from depositarai.api.conversation.turn.topic_text import without_place_name
 from depositarai.api.conversation.wire.condition_edits import (
     ChoosePlace,

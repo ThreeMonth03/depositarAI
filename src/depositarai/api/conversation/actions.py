@@ -26,13 +26,12 @@ from .planning import PlannerDecision
 from .turn.apply import (
     Applied,
     apply_roles,
-    without_area,
-    without_open_names,
 )
 from .turn.roles import (
     SEARCH_KINDS,
     narrowed,
 )
+from .turn.subjects import without_area, without_open_names
 from .wire.condition_edits import (
     ChoosePlace,
     ConditionEdit,

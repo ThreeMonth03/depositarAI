@@ -24,11 +24,11 @@ from depositarai.serialization import strict_json
 from depositarai.site import SITE
 
 from .evidence import Preview, require_eligible, select_datasets
+from .record_text import absent_words
 from .reply import SummaryReply
 from .sentences import (
     MAX_EXPLANATION_CHARS,
     MAX_SENTENCES,
-    absent_words,
     checked_sentences,
 )
 
