@@ -42,11 +42,10 @@ from tests.support.dataset_fixtures import (
     browse_bundle,
     evidence_document,
     formats,
+    in_memory,
     result,
 )
 from tests.support.dataset_fixtures import resource as format_evidence
-
-from .test_catalog_counts import in_memory
 
 KAOHSIUNG = "64000"
 SETTINGS = Settings("a" * 40, "b" * 64, Path("/catalog"), Path("/unused"))

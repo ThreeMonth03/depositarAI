@@ -21,6 +21,7 @@ from depositarai.operations.shared.paths import repository_root
 from tests.support.dataset_fixtures import (
     ConversationFixture,
     browse_bundle,
+    in_memory,
     report,
 )
 
@@ -139,10 +140,6 @@ class ExampleBackend(ConversationFixture):
         }
 
 
-async def inline(function, *args, **kwargs):
-    return function(*args, **kwargs)
-
-
 @pytest.fixture
 def ask(catalog: SimpleNamespace):
     # ConversationFixture stands in for scope, planning and translation.
@@ -164,7 +161,7 @@ def ask(catalog: SimpleNamespace):
         return reply
 
     with (
-        patch("asyncio.to_thread", inline),
+        patch("asyncio.to_thread", in_memory),
         patch(
             "depositarai.api.conversation.execute.periods.sealed_bundle",
             return_value=catalog,

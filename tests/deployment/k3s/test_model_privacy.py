@@ -31,14 +31,13 @@ from depositarai.website_backend.visitor_data import (
     read_services,
 )
 from tests.api.conversation.agents.test_answer import DONE, Site
-from tests.api.conversation.test_catalog_counts import in_memory
 from tests.api.conversation.test_conversation_backend import OurModel
 from tests.api.conversation.test_file_quotes import PONDS, entry
 from tests.api.shared.test_model_service import completion
 from tests.catalog.test_verify_projection import make_bundle
 from tests.deployment.k3s.test_models import SITE, outside
 from tests.deployment.k3s.test_my_site import containers, environment, render
-from tests.support.dataset_fixtures import formats, planner_reply
+from tests.support.dataset_fixtures import formats, in_memory, planner_reply
 from tests.support.web_support import SETTINGS
 
 WORDS = {

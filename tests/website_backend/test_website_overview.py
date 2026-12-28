@@ -55,6 +55,7 @@ from tests.support.dataset_fixtures import (
     ConversationFixture,
     ConversationHTTPFixture,
     condition_document,
+    in_memory,
 )
 from tests.support.overview_fixtures import draft
 from tests.support.web_support import (
@@ -177,8 +178,6 @@ class LandUseFixture(ScoredFixture):
 
 class OverviewRoundTripTests(unittest.TestCase):
     def test_late_planner_and_plain_search_share_the_website_end(self):
-        from tests.api.conversation.test_catalog_counts import in_memory
-
         temporary = self.enterContext(tempfile.TemporaryDirectory())
         key = Path(temporary) / "key"
         key.write_text(KEY + "\n")

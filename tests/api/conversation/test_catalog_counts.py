@@ -39,14 +39,13 @@ from depositarai.api.shared.config import Settings
 from depositarai.api.shared.stages import capture_stages
 from depositarai.catalog.query import normalize_query
 from tests.support.answer_model import answering
-from tests.support.dataset_fixtures import ConversationFixture, browse_bundle
+from tests.support.dataset_fixtures import (
+    ConversationFixture,
+    browse_bundle,
+    in_memory,
+)
 
 BROWSE = "depositarai.api.conversation.execute.periods"
-
-
-async def in_memory(function, *args, **kwargs):
-    """Run fixture reads inline, without an executor or a socket."""
-    return function(*args, **kwargs)
 
 
 def count_once(topic=None, **fields):

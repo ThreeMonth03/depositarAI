@@ -51,6 +51,7 @@ from tests.support.dataset_fixtures import (
     ConversationFixture,
     browse_bundle,
     facet_bundle,
+    in_memory,
 )
 from tests.support.dataset_fixtures import formats as format_state
 
@@ -219,8 +220,6 @@ def test_publisher_from_facets_changes_only_the_publisher(tmp_path):
     ],
 )
 def test_publisher_decision_reaches_retrieval(query, role, field, monkeypatch):
-    from .test_catalog_counts import in_memory
-
     monkeypatch.setattr(asyncio, "to_thread", in_memory)
     backend = ConversationFixture()
     engine = ConversationEngine(backend.retrieval_settings, backend)
@@ -247,7 +246,7 @@ def test_publisher_decision_reaches_retrieval(query, role, field, monkeypatch):
 
 
 def test_count_survives_when_the_combined_filters_cannot_be_saved(monkeypatch):
-    from .test_catalog_counts import BROWSE, in_memory
+    from .test_catalog_counts import BROWSE
 
     monkeypatch.setattr(asyncio, "to_thread", in_memory)
     backend = ConversationFixture()

@@ -103,6 +103,7 @@ from tests.support.dataset_fixtures import (
     ConversationFixture,
     ConversationHTTPFixture,
     formats,
+    in_memory,
     planner_reply,
     ranked_with_digests,
     report,
@@ -590,7 +591,6 @@ class QuestionOrders(unittest.IsolatedAsyncioTestCase):
     question = ("send", "receive", "publish")
 
     async def test_a_shared_count_opens_a_browse_without_a_question(self):
-        from tests.api.conversation.test_catalog_counts import in_memory
         from tests.support.dataset_fixtures import browse_bundle
 
         token = self.sessions.create(

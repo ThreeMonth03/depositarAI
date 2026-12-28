@@ -39,7 +39,7 @@ from tests.catalog.test_verify_projection import (
     shards,
 )
 from tests.support.answer_model import answering
-from tests.support.dataset_fixtures import ConversationFixture
+from tests.support.dataset_fixtures import ConversationFixture, in_memory
 
 from .test_catalog_followups import about_dataset
 
@@ -271,8 +271,6 @@ def public_file_reply(engine, backend, hit, term: str):
 def test_a_pdf_hit_links_its_passage_only_in_the_catalog_that_read_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
-    from .test_catalog_counts import in_memory
-
     monkeypatch.setattr(asyncio, "to_thread", in_memory)
     term = "fluorometer"
     sentence = "A fluorometer measured the concentration of chlorophyll."
@@ -330,8 +328,6 @@ def test_a_pdf_hit_links_its_passage_only_in_the_catalog_that_read_it(
 def test_the_kept_year_breaks_a_tie_between_column_passages(
     ask: Callable[..., TurnResponse], monkeypatch: pytest.MonkeyPatch
 ):
-    from .test_catalog_counts import in_memory
-
     monkeypatch.setattr(asyncio, "to_thread", in_memory)
     files = [
         entry(
@@ -928,8 +924,6 @@ def by_shared_words(settings: Settings):
 
 @pytest.fixture
 def reports(monkeypatch: pytest.MonkeyPatch):
-    from .test_catalog_counts import in_memory
-
     monkeypatch.setattr(asyncio, "to_thread", in_memory)
     files = []
     monkeypatch.setattr(file_quotes, "file_texts", lambda *_: {PONDS: files})
@@ -1256,8 +1250,6 @@ def test_passages_and_choice_share_the_files_deadline(
     ranking: int,
     choice: int,
 ):
-    from .test_catalog_counts import in_memory
-
     monkeypatch.setattr(asyncio, "to_thread", in_memory)
     clock = SimpleNamespace(now=0.0, monotonic=lambda: clock.now)
     monkeypatch.setattr(file_quotes, "time", clock)

@@ -77,12 +77,11 @@ from tests.support.dataset_fixtures import (
     ConversationFixture,
     ConversationHTTPFixture,
     browse_bundle,
+    in_memory,
     report,
 )
 from tests.support.handbook import commands_under
 from tests.support.site_flow import search, site_engine, summarize
-
-from .test_catalog_counts import in_memory
 
 CHINESE_WORDS = repository_root() / "docs/guide/flow.zh-TW.yaml"
 SITE_FLOW = repository_root() / "tests/fixtures/site_flow"

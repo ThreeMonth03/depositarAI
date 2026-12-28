@@ -194,6 +194,11 @@ def facet_bundle(metadata: Mapping[str, Mapping[str, Any]]):
     return CatalogBundle("a" * 64, "b" * 64, documents, {}, metadata)
 
 
+async def in_memory(function, *args, **kwargs):
+    """Run fixture reads inline, without an executor or a socket."""
+    return function(*args, **kwargs)
+
+
 def browse_bundle():
     documents, metadata = [], {}
     rows = (

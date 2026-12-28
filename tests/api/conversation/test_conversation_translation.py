@@ -39,6 +39,7 @@ from tests.support.dataset_fixtures import (
     PLAN,
     ConversationFixture,
     ConversationHTTPFixture,
+    in_memory,
     report,
 )
 
@@ -526,9 +527,6 @@ class ChineseTopicTests(unittest.TestCase):
 
 
 def test_expanding_an_untranslated_list_keeps_its_words():
-    async def in_memory(function, *args, **kwargs):
-        return function(*args, **kwargs)
-
     backend = ConversationFixture()
     backend.translation = {"topic_zh": "珊瑚礁調查"}
     engine = ConversationEngine(backend.retrieval_settings, backend)

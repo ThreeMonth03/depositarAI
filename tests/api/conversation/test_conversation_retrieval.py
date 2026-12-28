@@ -69,6 +69,7 @@ from tests.support.dataset_fixtures import (
     csv_context,
     facet_bundle,
     formats,
+    in_memory,
     ranked_with_digests,
     report,
     searched_as_text,
@@ -1801,9 +1802,6 @@ class ConversationRankingLatencyTests(unittest.IsolatedAsyncioTestCase):
 
 class ConversationTranslatedRecallTests(unittest.IsolatedAsyncioTestCase):
     async def test_csv_only_keeps_the_columns_of_the_current_topic(self):
-        async def in_memory(function, *args, **kwargs):
-            return function(*args, **kwargs)
-
         self.enterContext(patch("asyncio.to_thread", in_memory))
         backend = ConversationFixture()
         engine = ConversationEngine(backend.retrieval_settings, backend)
