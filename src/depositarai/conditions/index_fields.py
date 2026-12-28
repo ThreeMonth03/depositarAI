@@ -8,7 +8,7 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
-from .predicates import FORMATS, project
+from .predicates import FORMATS, condition_fields
 
 FIELD = "depositar_conditions"
 # v8 adds inferred language, separate from the publisher's labels.
@@ -67,7 +67,7 @@ def mapping():
 
 def metadata(document: Mapping[str, Any], bundle_id: str):
     validate_bundle_id(bundle_id)
-    normalized = project(document)
+    normalized = condition_fields(document)
     return {
         **{k: normalized[k] for k in FIELDS},
         "schema": VERSION,

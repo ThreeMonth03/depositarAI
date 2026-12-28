@@ -22,7 +22,7 @@ from depositarai.catalog.resources import (
     publisher_url,
 )
 from depositarai.ckan_ids import CKAN_UUID
-from depositarai.conditions.predicates import project
+from depositarai.conditions.predicates import condition_fields
 from depositarai.serialization import mutable_json
 
 from .metadata import (
@@ -447,7 +447,7 @@ def card_fields(
     topic: str = "",
 ):
     """Return what a card shows beyond the text of the source record."""
-    projected = project(metadata)
+    projected = condition_fields(metadata)
     time = card_time(projected, interval)
     fields = {
         "resource_formats": format_labels(document, metadata),

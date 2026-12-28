@@ -26,7 +26,7 @@ from depositarai.api.shared.config import Settings
 from depositarai.catalog import spatial
 from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.licences import card_licence
-from depositarai.conditions.predicates import combine, project
+from depositarai.conditions.predicates import combine, condition_fields
 from depositarai.conditions.query import classify_parts, map_bounds
 from depositarai.reranker.contract import MODEL_SHA256, PROMPT_SHA256
 from depositarai.website_backend.upstream import Upstream
@@ -281,7 +281,8 @@ def catalog_bundle(metadata):
 
 def _catalog_parts(ids, conditions, metadata=CATALOG_METADATA):
     return {
-        key: classify_parts(project(metadata[key]), conditions) for key in ids
+        key: classify_parts(condition_fields(metadata[key]), conditions)
+        for key in ids
     }
 
 
@@ -463,7 +464,7 @@ def _map_place(key, place):
 
 def _map_parts(key, place, conditions):
     return classify_parts(
-        project(_MAP_METADATA[key]),
+        condition_fields(_MAP_METADATA[key]),
         conditions,
         place_state=_map_place(key, place) if place else None,
     )

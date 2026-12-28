@@ -24,7 +24,7 @@ from depositarai.catalog.policy import (
     CATALOG_VIRTUAL_HOST,
 )
 from depositarai.conditions import index_fields as index
-from depositarai.conditions.predicates import project, time_relation
+from depositarai.conditions.predicates import condition_fields, time_relation
 from depositarai.conditions.query import (
     compile_filters,
     supplemental_formats,
@@ -195,7 +195,9 @@ class IndexFilterTests(unittest.TestCase):
                     ):
                         conditions = {"formats": group}
                         actual = classify(
-                            project(document), conditions, declared=declared
+                            condition_fields(document),
+                            conditions,
+                            declared=declared,
                         )
                         self.assertEqual(state, actual)
                         query = compiler.condition_filter(
@@ -239,7 +241,7 @@ class IndexFilterTests(unittest.TestCase):
                     end="2020-06",
                 )
                 state = classify(
-                    project(document),
+                    condition_fields(document),
                     conditions,
                     declared=supplemental_formats(document),
                 )
@@ -295,7 +297,7 @@ class IndexFilterTests(unittest.TestCase):
                 "match",
                 "match",
             ],
-            [classify(project(row), conditions) for row in records],
+            [classify(condition_fields(row), conditions) for row in records],
         )
         self.assertTrue(
             index.metadata(
@@ -400,7 +402,7 @@ class IndexFilterTests(unittest.TestCase):
         filters = [(c, compiler.condition_filter(c)) for c in conditions]
         for start, end, listed in itertools.product(dates, dates, declared):
             doc = condition_document(start, end, formats=listed)
-            meta = project(doc)
+            meta = condition_fields(doc)
             flat = self._flat_catalog_doc(doc)
             for cond, filt in filters:
                 self.assertEqual(
@@ -440,7 +442,7 @@ class IndexFilterTests(unittest.TestCase):
         states = set()
         filters = [(c, compiler.condition_filter(c)) for c in conditions]
         for doc in documents:
-            meta = project(doc)
+            meta = condition_fields(doc)
             flat = self._flat_catalog_doc(doc)
             for cond, filt in filters:
                 state = classify(meta, cond)
@@ -567,10 +569,10 @@ class IndexFilterTests(unittest.TestCase):
         seen = set()
         filters = list(time_filters(queries))
         for start, end in itertools.product(dates, repeat=2):
-            initial = project(condition_document(start, end))
+            initial = condition_fields(condition_document(start, end))
             for found in years:
                 doc = condition_document(start, end, file_years=found)
-                meta = project(doc)
+                meta = condition_fields(doc)
                 flat = self._flat_catalog_doc(doc)
                 for cond, prefilters in filters:
                     state = classify(meta, cond)
@@ -609,12 +611,14 @@ class IndexFilterTests(unittest.TestCase):
             for cond, prefilters in time_filters(queries)
         ]
         for start, end, found in itertools.product(dates, dates, years):
-            initial = project(condition_document(start, end, file_years=found))
+            initial = condition_fields(
+                condition_document(start, end, file_years=found)
+            )
             for title in titles:
                 doc = condition_document(
                     start, end, file_years=found, title=title
                 )
-                meta = project(doc)
+                meta = condition_fields(doc)
                 flat = self._flat_catalog_doc(doc)
                 for cond, prefilters, compiled in filters:
                     state = classify(meta, cond)
@@ -665,7 +669,7 @@ class IndexFilterTests(unittest.TestCase):
             dates, dates, ((), (2022,))
         ):
             doc = condition_document(start, end, file_years=years)
-            meta = project(doc)
+            meta = condition_fields(doc)
             flat = self._flat_catalog_doc(doc)
             for cond, compiled in filters:
                 state = classify(meta, cond)
@@ -684,7 +688,9 @@ class IndexFilterTests(unittest.TestCase):
         conditions = {"time": {"start": low, "end": high}}
         common = covered[0] <= asked[1] and asked[0] <= covered[1]
         state = "match" if common else "outside"
-        self.assertEqual(classify(project(document), conditions), state)
+        self.assertEqual(
+            classify(condition_fields(document), conditions), state
+        )
         fields = self._flat_catalog_doc(document)
         self.assert_translated(translated_filters(conditions), fields, state)
 

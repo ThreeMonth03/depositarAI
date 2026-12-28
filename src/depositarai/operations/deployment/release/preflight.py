@@ -42,7 +42,7 @@ class Copy:
     count: int
 
 
-def project(
+def estimate_peak_storage(
     retained: int,
     copies: Sequence[Copy],
     free: Space,
@@ -246,7 +246,7 @@ def _space(cache: Mapping[str, Any], now: int):
         raise ValueError("invalid writer")
     identity = (_integer(cache["device"]), _integer(cache["inode"]))
     retained, free = measure(root, identity)
-    return project(
+    return estimate_peak_storage(
         retained + _integer(cache["other_bytes"]), copies, free, remaining
     )
 

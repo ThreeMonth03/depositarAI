@@ -24,7 +24,7 @@ from depositarai.catalog import presentation
 from depositarai.catalog.licences import card_licence
 from depositarai.catalog.metadata import STRING_LIMITS
 from depositarai.catalog.presentation import repeated_descriptions
-from depositarai.conditions.predicates import date_bounds, project
+from depositarai.conditions.predicates import condition_fields, date_bounds
 from depositarai.conditions.query import classify_parts
 from depositarai.website_backend.public_models import PublicCardPresentation
 from tests.support.dataset_fixtures import (
@@ -217,7 +217,7 @@ def test_a_card_and_the_filter_see_the_same_licence():
     found = []
     for document in documents:
         record = metadata[document["dataset_id"]]
-        parts = classify_parts(project(record), wanted)
+        parts = classify_parts(condition_fields(record), wanted)
         licence = card_licence(document, record)
         assert catalog_card(document, record, 1)["licence"] == licence
         if licence == {"text": "CC BY 4.0"}:

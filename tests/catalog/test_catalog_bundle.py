@@ -50,7 +50,7 @@ from depositarai.catalog.errors import BundleError
 from depositarai.catalog.layout import DOCUMENTS_NAME
 from depositarai.catalog.policy import recipe_source_identity
 from depositarai.conditions import index_fields
-from depositarai.conditions.predicates import project
+from depositarai.conditions.predicates import condition_fields
 from depositarai.conditions.query import classify_parts, supplemental_formats
 
 UUID_1 = "00000000-0000-4000-8000-000000000001"
@@ -713,7 +713,7 @@ class CatalogBundleTests(unittest.TestCase):
             result["bundle_path"],
             expected_manifest_sha256=result["manifest_sha256"],
         )
-        projected = project(bundle.condition_metadata[UUID_1])
+        projected = condition_fields(bundle.condition_metadata[UUID_1])
         self.assertEqual("zho", projected["inferred_language"])
         self.assertEqual([], projected["language"])
 
@@ -739,7 +739,7 @@ class CatalogBundleTests(unittest.TestCase):
                     result["bundle_path"],
                     expected_manifest_sha256=result["manifest_sha256"],
                 )
-                projected = project(bundle.condition_metadata[UUID_1])
+                projected = condition_fields(bundle.condition_metadata[UUID_1])
                 chinese = {
                     "language": {
                         "mode": "any",
@@ -1429,12 +1429,12 @@ class CatalogBundleTests(unittest.TestCase):
         document = bundle.documents[0]
         self.assertIn("[email removed]", document["organization_title"])
         self.assertNotIn(hidden, document["content"])
-        first = project(bundle.condition_metadata[UUID_1])
+        first = condition_fields(bundle.condition_metadata[UUID_1])
         self.assertEqual([], first["publisher"])
         self.assertEqual(["EN"], first["language"])
         self.assertEqual(["影像"], first["data_type"])
         for field in ("publisher", "language", "data_type"):
-            second = project(bundle.condition_metadata[UUID_2])
+            second = condition_fields(bundle.condition_metadata[UUID_2])
             self.assertEqual(
                 set(first[field]) | set(second[field]),
                 bundle.condition_values[field],
@@ -1634,8 +1634,10 @@ class CatalogBundleTests(unittest.TestCase):
         self.assertTrue(evidence[1]["conflict"])
         self.assertNotIn("conflict", evidence[3])
         self.assertNotIn("conflict", evidence[4])
-        self.assertTrue(project(metadata)["format_TIFF"])
-        projected = project({**metadata, "resource_evidence": evidence[:4]})
+        self.assertTrue(condition_fields(metadata)["format_TIFF"])
+        projected = condition_fields(
+            {**metadata, "resource_evidence": evidence[:4]}
+        )
         self.assertTrue(projected["format_PDF"])
         self.assertFalse(projected["format_TIFF"])
 
@@ -1659,7 +1661,7 @@ class CatalogBundleTests(unittest.TestCase):
             self.assertEqual(
                 {"formats": "match"},
                 classify_parts(
-                    project(metadata),
+                    condition_fields(metadata),
                     {"formats": group},
                     declared=supplemental_formats(metadata),
                 ),
@@ -1756,15 +1758,17 @@ class CatalogBundleTests(unittest.TestCase):
             )
             projected = index_fields.metadata(metadata, bundle.bundle_id)
             self.assertEqual(projected["time_status"], status)
-            self.assertEqual(project(metadata)["time_source"], source)
+            self.assertEqual(condition_fields(metadata)["time_source"], source)
         # Only the dataset without declared dates takes May 2025.
-        first = project(bundle.condition_metadata[packages[0]["id"]])
+        first = condition_fields(bundle.condition_metadata[packages[0]["id"]])
         self.assertEqual(
             (first["start_precision"], first["end_precision"]),
             ("month", "month"),
         )
         self.assertEqual(
-            project(bundle.condition_metadata[packages[2]["id"]])["end_hi"],
+            condition_fields(bundle.condition_metadata[packages[2]["id"]])[
+                "end_hi"
+            ],
             date(2024, 12, 31).toordinal(),
         )
 
@@ -1789,8 +1793,8 @@ class CatalogBundleTests(unittest.TestCase):
                 built["bundle_path"],
                 expected_manifest_sha256=built["manifest_sha256"],
             )
-        first = project(bundle.condition_metadata[UUID_1])
-        second = project(bundle.condition_metadata[UUID_2])
+        first = condition_fields(bundle.condition_metadata[UUID_1])
+        second = condition_fields(bundle.condition_metadata[UUID_2])
         self.assertEqual(first["time_source"], "title")
         self.assertEqual(first["end_hi"], date(2020, 12, 31).toordinal())
         self.assertEqual(second["time_source"], "metadata")

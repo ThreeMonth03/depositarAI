@@ -43,7 +43,7 @@ from depositarai.api.shared.config import Settings
 from depositarai.api.shared.session_cache import SIZES
 from depositarai.catalog.coverage import dated_versions
 from depositarai.catalog.query import MAX_QUERY_CHARS
-from depositarai.conditions.predicates import combine, project
+from depositarai.conditions.predicates import combine, condition_fields
 from depositarai.conditions.query import classify_parts
 from depositarai.query_text import checked_query
 from depositarai.reranker import model
@@ -2377,7 +2377,9 @@ class MetadataBackend(ConversationFixture):
             )
 
     def parts(self, identifier: str, conditions: dict[str, Any]):
-        return classify_parts(project(self.metadata[identifier]), conditions)
+        return classify_parts(
+            condition_fields(self.metadata[identifier]), conditions
+        )
 
     def condition(self, identifier: str, conditions: dict[str, Any]):
         return combine(self.parts(identifier, conditions).values())

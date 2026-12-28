@@ -30,7 +30,7 @@ from depositarai.catalog.policy import (
     CATALOG_VIRTUAL_HOST,
 )
 from depositarai.conditions import index_fields
-from depositarai.conditions.predicates import project
+from depositarai.conditions.predicates import condition_fields
 from depositarai.conditions.query import classify_parts, validate_conditions
 from depositarai.transport.http import HTTPResponse
 from tests.support.dataset_fixtures import (
@@ -279,7 +279,9 @@ class IndexBoundaryTests(unittest.TestCase):
             {**condition_document(), "publisher": [label]}
             for label in ("Lab", "Other", "Lab")
         ]
-        with patch.object(index, "project", wraps=project) as projected:
+        with patch.object(
+            index, "condition_fields", wraps=condition_fields
+        ) as projected:
             parts = [
                 index.condition_parts("a", row, conditions, None)
                 for row in rows
@@ -1625,7 +1627,7 @@ class LanguageIndexTests(unittest.TestCase):
                 ).encode(),
             )
             self.assertIsNone(projected["inferred_language"])
-        self.assertEqual([], project(rows[chinese])["language"])
+        self.assertEqual([], condition_fields(rows[chinese])["language"])
 
         conditions = {"language": formats(["zho"], exclude=["nld"])}
         payload = {
@@ -1648,7 +1650,7 @@ class LanguageIndexTests(unittest.TestCase):
         )
         for i, row in enumerate(found.cards()):
             parts = classify_parts(
-                project(rows[row["dataset_id"]]), conditions
+                condition_fields(rows[row["dataset_id"]]), conditions
             )
             state = "match" if i < 2 else "unknown"
             self.assertEqual({"language": state}, parts)

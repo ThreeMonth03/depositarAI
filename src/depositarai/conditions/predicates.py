@@ -116,8 +116,8 @@ def project_time(document: Mapping[str, Any]):
     return result
 
 
-def project(document: Mapping[str, Any]):
-    """Project conservative condition fields for the search index."""
+def condition_fields(document: Mapping[str, Any]):
+    """Return the conservative condition fields of a dataset for the index."""
     result = {"record": True, **project_time(document)}
     result["file_years_outside_coverage"] = _years_outside_coverage(
         result, _file_years(document)
