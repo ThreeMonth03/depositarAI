@@ -192,6 +192,25 @@ test("New search forgets a question queued for access", async ({ page }) => {
   }
 });
 
+test("the next draft can start before the first session opens", async ({
+  page,
+}) => {
+  const gate = Promise.withResolvers<void>();
+  await fixture(page, (route) => reply(route));
+  await page.route("**/api/session", async (route) => {
+    await gate.promise;
+    return route.fallback();
+  });
+  await page.goto("/?lang=en");
+  await search(page);
+  await expect(page.locator(".search-progress")).toBeVisible();
+  await expect(advance(page)).toBeEditable();
+  await advance(page).fill("Next");
+  gate.resolve();
+  await composerReady(page);
+  await expect(advance(page)).toHaveValue("Next");
+});
+
 test("the last answer keeps the next draft for a new search", async ({
   page,
 }) => {
