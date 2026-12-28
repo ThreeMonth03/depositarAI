@@ -13,6 +13,7 @@ from depositarai.api.retrieval.metadata import (
     validate_temporal_coverage,
 )
 from depositarai.catalog.bundle import CatalogBundle
+from depositarai.catalog.formats import format_labels
 from depositarai.catalog.query import MAX_QUERY_CHARS
 from depositarai.conditions.predicates import combine, project
 from depositarai.conditions.query import (
@@ -122,7 +123,7 @@ def _card_evidence_issues(
     ):
         issues.append("card_formats_invalid")
     elif {f.strip().upper() for f in formats} != {
-        f.strip().upper() for f in source["resource_formats"]
+        f.strip().upper() for f in format_labels(source, source)
     }:
         issues.append("formats_source_mismatch")
     return issues

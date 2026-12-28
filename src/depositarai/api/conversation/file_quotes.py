@@ -56,10 +56,25 @@ MAX_PASSAGES = 12
 # A call of the reranker reads twenty and takes over a second. More than four
 # calls could miss its deadline, and then the shared words choose.
 MAX_RANKED = 4 * MAX_CANDIDATES
+# No cut runs through a word, a number, a date or a range.
+_LETTER = "[a-zA-ZÀ-ɏ]"
+_WHOLE = (
+    r"(?<!\s)(?!(?<=\d)(?:\s{0,9}[年月日號百千萬億%％°–—~～−-]|[.,:/]?\d|[eE][-+]?\d)"
+    r"|(?<=\d[.,:/])\d|(?<=[年月–—~～−-])\s{0,9}(?:\d|" + _LETTER + ")"
+    rf"|(?<={_LETTER})(?:[-\d]|{_LETTER}))"
+)
+_BOX = "[■□☑☐]"
+# A form question ends with its options. Use lookbehind so the row end
+# counts towards the same 240 characters as ordinary punctuation.
+_SENTENCE_END = (
+    rf"(?<=[。!;])|(?<=\.)(?=\s|$)|(?<=\?)(?!\s*{_BOX})"
+    rf"|(?<={_BOX}否)|(?<={_BOX}否[:：,，、])"
+    rf"|(?<={_BOX}(?i:no))|(?<={_BOX} (?i:no))"
+)
 # Keep a fitting remainder together before looking for a sentence or word.
 _PASSAGE = re.compile(
-    r"\S(?:.{0,239}$|.{58,238}(?:[。!?;]|\.(?=\s|$))"
-    r"|.{58,238}(?=\s|$)|.{0,239})"
+    rf"\S(?:.{{0,239}}$|.{{59,239}}(?:{_SENTENCE_END}){_WHOLE}"
+    rf"|.{{58,239}}(?=\s|$){_WHOLE}|.{{58,239}}{_WHOLE}|.{{0,239}})"
 )
 _COLUMN_WORDS = " 欄位 columns fields"
 
@@ -110,6 +125,7 @@ class Passage(NamedTuple):
     names: int
     # Whether the passage itself has a word of the question.
     shared: bool
+    for_reranker: str
 
 
 def _select(ranked: list[Passage], limit: int, *, by_words: bool = False):
@@ -141,6 +157,15 @@ class Candidate(NamedTuple):
     place: int
     quote: FileQuote
     counts: tuple[int, int]
+    columns: Sequence[str]
+
+    def for_reranker(self, wanted: set[str]):
+        """Put the wanted columns first. The model cuts off a long list."""
+        names = sorted(
+            self.columns,
+            key=lambda name: wanted.isdisjoint(column_search_terms(name)),
+        )
+        return "、".join(names) or self.quote.text
 
 
 def _read(
@@ -168,9 +193,9 @@ def _read(
                 url=context["url"],
             )
             label = f"{record.title} {file.name} {file.format}"
-            if columns := context["columns"]:
+            names: Sequence[str] = public_value(context["columns"])
+            if names:
                 label += _COLUMN_WORDS
-                names = public_value(columns)
                 words = set().union(*map(column_search_terms, names))
                 parts = [("、".join(names), words)]
             else:
@@ -180,7 +205,7 @@ def _read(
                 ]
             label_words = search_terms(label)
             layout = context.get("csv_layout") or {}
-            counts = layout.get("column_count", 0), len(columns)
+            counts = layout.get("column_count", 0), len(names)
             for place, (part, words) in enumerate(parts):
                 quote = FileQuote(
                     dataset_id=record.dataset_id,
@@ -189,7 +214,7 @@ def _read(
                     text=part.strip(),
                 )
                 found.append(
-                    Candidate(label_words, words, place, quote, counts)
+                    Candidate(label_words, words, place, quote, counts, names)
                 )
     return found
 
@@ -244,18 +269,23 @@ def _rank(
             found[i].quote,
             *found[i].counts,
             shared=not found[i].words.isdisjoint(wanted[i]),
+            for_reranker=found[i].for_reranker(asked | translated),
         )
         for i in best
     ]
     return _select(ranked, MAX_RANKED)
 
 
-async def _translate(turn: TurnContext, question: str, deadline: float):
+async def _translate(
+    turn: TurnContext, question: str, deadline: float, *, needed: bool
+):
     topic, _ = read_query(question)
     if not topic:
         return ()
     if forms := kept_forms(turn, topic):
         return forms
+    if not needed:
+        return ()
     left = deadline - time.monotonic()
     if left < TRANSLATION_S + REQUEST_DEADLINE_S + CHOICE_RESERVE_S:
         return ()
@@ -281,14 +311,14 @@ async def best_passages(
         _read, turn.settings, records, turn.request.state.time
     )
     other = _other_language(found, question)
-    forms = await _translate(turn, question, deadline) if other else ()
+    forms = await _translate(turn, question, deadline, needed=bool(other))
     offered = await asyncio.to_thread(_rank, found, question, other, forms)
     chosen = None
     if turn.settings.rerank_enabled and len(offered) > MAX_PASSAGES:
         try:
             order, _ = await turn.retrieval.reranker.rank_passages(
                 [question] * len(offered),
-                [f"{_name(p.quote)}\n{p.quote.text}" for p in offered],
+                [f"{_name(p.quote)}\n{p.for_reranker}" for p in offered],
                 turn.call,
                 deadline - CHOICE_RESERVE_S,
             )

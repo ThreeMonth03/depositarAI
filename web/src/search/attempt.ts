@@ -7,7 +7,7 @@ import type {
   TurnReconciliation,
   TurnSubmission,
 } from "../api/turn";
-import { manualRetryUntil, newTurnAttempt } from "../api/turn";
+import { busyRetryAfter, manualRetryUntil, newTurnAttempt } from "../api/turn";
 import type { SearchMessage } from "./messages";
 import { questionForSearch } from "./question-texts";
 import { resultLimit } from "./result-limits";
@@ -131,6 +131,7 @@ export function isRecordingDeclined(error: unknown): boolean {
 export type Retry = {
   query: RetryQuery;
   until: number | null;
+  busy?: boolean;
   afterExpiry?: RetryQuery;
   alternatives?: { question?: string };
 };
@@ -155,6 +156,7 @@ export function retryFor(
   const query = { ...retryOf(attempt), confirmedFailure: failed };
   const retry: Retry = {
     query,
+    busy: busyRetryAfter(err) !== null,
     until: manualRetryUntil(err),
     afterExpiry:
       isPublicEntryMaintenance(err) && !attempt.edit

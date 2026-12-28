@@ -6,6 +6,7 @@ import logging
 import time
 from collections import Counter
 from collections.abc import Mapping, Sequence
+from copy import deepcopy
 from dataclasses import replace
 from typing import Any, Literal
 
@@ -23,7 +24,7 @@ from depositarai.http_server.request_audit import log_diagnostic
 from depositarai.serialization import compact_json
 
 from .ask import CHOOSE, STEP, choice_request, step_request, visitor_time
-from .load import Extensions, LoadedAgent, LoadedTool
+from .load import Extensions, LoadedTool
 from .remote_tool import RemoteTool
 from .use_tool import outcome, use_tool
 
@@ -37,8 +38,6 @@ AGENT_S = 60
 # Kept for the search if the agent fails: 30 for the plan, and 10 for a plain
 # search without one.
 SEARCH_S = 30 + PLAIN_RESERVE_S
-# All results of a message together, so that they fit into the context.
-MAX_RESULTS_CHARS = 8000
 MIN_RESULT_CHARS = 500
 MAX_FAILURES = 2
 MAX_DISPLAYS = 4
@@ -127,12 +126,13 @@ async def _run_agent(
 ):
     agent = extensions.agents[name]
     steps, displays = [], []
-    space = MAX_RESULTS_CHARS
+    space = agent.results_chars
     remaining = agent.settings.steps
     seen = set()
     failures: Counter[str] = Counter()
     allowed = {key: extensions.tools[key] for key in agent.settings.tools}
-    while True:
+    text = None
+    while text is None:
         tools = {
             key: tool
             for key, tool in allowed.items()
@@ -141,44 +141,54 @@ async def _run_agent(
         done = [_for_model(step) for step in steps]
         request = step_request(turn.request, agent, tools, done, remaining)
         for key in failures:
-            if key in tools:
-                continue
-            request["prompt"] += f"{key} is unavailable for this turn.\n"
+            if key not in tools:
+                request["prompt"] += f"{key} is unavailable for this turn.\n"
         reply = await turn.call(STEP, request, STEP_S)
+        language = request["payload"]["language"]
         if type(reply) is dict and reply.keys() == {"answer"}:
-            language = request["payload"]["language"]
             text = await _run_answer_check(
-                turn, agent, reply["answer"], steps, language
+                turn, extensions, name, reply["answer"], steps, language
             )
-            return turn.agent_answer(
-                text,
-                agent=name,
-                title=agent.settings.title,
-                displays=displays[-MAX_DISPLAYS:],
-            )
+            continue
         batch = _batch(reply, allowed, tools, remaining, seen)
         # Leave room for later calls even if this batch fills its share.
-        reserved = MIN_RESULT_CHARS * (remaining - len(batch))
+        share = min(MIN_RESULT_CHARS, space // remaining)
+        reserved = share * (remaining - len(batch))
         results, space = await _run_batch(
-            turn, extensions, batch, space, reserved, failures
+            turn, extensions, batch, space, reserved, failures, seen
         )
         steps.extend(step for step, _ in results)
         displays.extend(shown for _, shown in results if shown)
+        if (
+            type(agent.code).after_tools is not Agent.after_tools
+            and len(results) == len(reply["uses"])
+            and not any(step.failure for step, _ in results)
+        ):
+            text = await _run_answer_check(
+                turn, extensions, name, "", steps, language, after_tools=True
+            )
         # A reply with only repeats makes no progress. Ask for the answer.
         remaining = remaining - len(results) if results else 0
+    return turn.agent_answer(
+        text,
+        agent=name,
+        title=agent.settings.title,
+        displays=displays[-MAX_DISPLAYS:],
+    )
 
 
 async def _run_batch(
     turn: TurnContext[TurnRequest],
     extensions: Extensions,
-    batch: list[dict[str, Any]],
+    batch: Mapping[bytes, dict[str, Any]],
     space: int,
     reserved: int,
     failures: Counter[str],
+    seen: set[bytes],
 ):
     """Share the available space again after each tool returns."""
     results = []
-    for index, use in enumerate(batch):
+    for index, (key, use) in enumerate(batch.items()):
         name = use["tool"]
         unavailable = f"{name} is unavailable for this turn."
         if failures[name] >= MAX_FAILURES:
@@ -194,6 +204,8 @@ async def _run_batch(
         step, shown = await use_tool(
             turn, extensions, use["tool"], use["input"], size
         )
+        if step.failure != "busy":
+            seen.add(key)
         if not step.error:
             space -= len(json.dumps(step.result, ensure_ascii=False))
         elif step.failure != "no_result":
@@ -227,7 +239,7 @@ def _batch(
         raise NoAnswerError(wrong)
     if len(uses) > remaining:
         raise NoAnswerError(f"only {remaining} uses left for this message")
-    batch = []
+    batch = {}
     for use in uses:
         _check_use(use, allowed)
         if use["tool"] not in tools:
@@ -237,13 +249,12 @@ def _batch(
         except (TypeError, ValueError, RecursionError):
             raise NoAnswerError("the input must be JSON data") from None
         if key not in seen:
-            seen.add(key)
-            batch.append(use)
+            batch.setdefault(key, use)
     return batch
 
 
 def _call_key(use: dict[str, Any], tool: LoadedTool):
-    """Reserve the call before dispatch, even if the reply never arrives."""
+    """Identify the call before dispatch, even if the reply never arrives."""
     code = tool.code
     if isinstance(code, RemoteTool) and (
         call := code.call_identity(use["input"])
@@ -268,12 +279,15 @@ def _check_use(use: object, tools: Mapping[str, LoadedTool]):
 
 async def _run_answer_check(
     turn: TurnContext[TurnRequest],
-    agent: LoadedAgent,
+    extensions: Extensions,
+    name: str,
     reply: object,
     steps: Sequence[Step],
     language: Literal["zh", "en"],
+    *,
+    after_tools: bool = False,
 ):
-    """Let the agent judge the reply of its model."""
+    """Check the reply, or let the agent propose one after a batch."""
     if type(reply) is not str:
         raise NoAnswerError("the answer of the model is no text")
     message, previous = turn.request.query, turn.request.previous_answer
@@ -285,10 +299,36 @@ async def _run_answer_check(
         previous=previous.message if previous else "",
         now=visitor_time(turn.request) or "",
     )
+    agent = extensions.agents[name]
+    deadline = time.monotonic() + CHECK_S
+    if after_tools:
+        try:
+            # A hook that changes or keeps the steps must not alter ours.
+            proposed = await agent.threads.run(
+                agent.code.after_tools, deepcopy(seen), seconds=CHECK_S
+            )
+            if proposed is None:
+                return None
+            if type(proposed) is not str:
+                raise ValueError("after_tools must return text or None")
+        except Exception as error:  # noqa: BLE001
+            # The code of an operator can raise anything.
+            log_diagnostic(
+                LOGGER,
+                "conversation_agent_failed",
+                turn.request_id,
+                agent=name,
+                method="after_tools",
+                kind=type(error).__name__,
+            )
+            extensions.explain("the method after_tools", error)
+            return None
+        seen = replace(seen, reply=proposed)
+    left = deadline - time.monotonic()
+    if left <= 0:
+        raise NoAnswerError("no time left for the method answer")
     try:
-        return await agent.threads.run(
-            _shown, agent.code, seen, seconds=CHECK_S
-        )
+        return await agent.threads.run(_shown, agent.code, seen, seconds=left)
     except Exception as error:
         # The code of an operator can raise anything.
         raise NoAnswerError("the method answer") from error

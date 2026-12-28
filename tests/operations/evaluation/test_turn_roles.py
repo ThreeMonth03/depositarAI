@@ -1,13 +1,23 @@
 """Replay recorded turns with a fake planner."""
 
+import asyncio
 import json
+import time
 from datetime import date
 from types import SimpleNamespace
 
 import pytest
 
+from depositarai.api.conversation.actions import apply_plan
+from depositarai.api.conversation.context import TurnContext
+from depositarai.api.conversation.message import Judged, ReadMessage
+from depositarai.api.conversation.planning import PlanSearch, catalog_kinds
+from depositarai.api.conversation.wire.types import TurnRequest
+from depositarai.api.retrieval.engine import RetrievalEngine
+from depositarai.api.retrieval.facets import FacetLabels
 from depositarai.model_policy import PLANNER_MODEL, PLANNER_MODEL_DIGEST
 from depositarai.operations.evaluation import turn_roles
+from tests.support.dataset_fixtures import ConversationFixture
 
 DATASET = "00000000-0000-4000-8000-000000000001"
 STATE = {"topic": "水獺", "time": {"start": "2010", "end": "2014"}}
@@ -50,7 +60,13 @@ class FakePlanner:
     def generate(self, prompt, query, schema, **options):
         self.requests.append((json.loads(query), schema))
         status, text = self.outputs.pop(0)
-        return {"status": status, "visible_output": text, "model_http_ms": 7.5}
+        return {
+            "status": status,
+            "visible_output": text,
+            "model_http_ms": 7.5,
+            "done": True,
+            "done_reason": "length" if status == "incomplete" else "stop",
+        }
 
 
 def run(tmp_path, turns, planner, *options):
@@ -63,6 +79,203 @@ def run(tmp_path, turns, planner, *options):
     return [json.loads(line) for line in target.read_text().splitlines()]
 
 
+@pytest.mark.parametrize("production", [False, True])
+@pytest.mark.parametrize(
+    ("query", "support", "place", "topic"),
+    [
+        ("Yilan first", False, None, "Yilan birds"),
+        ("Yilan first", True, "prefer:10002", "birds"),
+        ("Yilan only", False, "county:10002", "birds"),
+    ],
+)
+def test_replay_uses_the_sites_area_choices(
+    monkeypatch, production, query, support, place, topic
+):
+    monkeypatch.setattr(FacetLabels, "supports_place", support)
+    backend = ConversationFixture()
+    backend.plan = {"kind": "refine", "roles": {"1": "include"}}
+    settings = backend.retrieval_settings
+    request = TurnRequest(query=query, state={"topic": "birds"})
+    now = time.monotonic()
+    context = TurnContext(
+        settings,
+        backend,
+        RetrievalEngine(backend, settings),
+        request,
+        "test",
+        arrived=now,
+        started=now,
+    )
+    _, read = asyncio.run(ReadMessage().run(context, request))
+    judged = Judged(read, catalog_kinds(read.state, []))
+    _, decision = asyncio.run(PlanSearch().decide(context, judged, []))
+    site = apply_plan(request, decision, {}).state
+    assert (site.place, site.topic) == (place, topic)
+
+    ((_, sent, _),) = backend.calls
+    raw = json.dumps({**backend.plan, "topic": None})
+    planner = FakePlanner(("ok", raw))
+    (turn,) = turn_roles.read_turns(
+        [json.dumps({**request.model_dump(), "supports_place": support})]
+    )
+    row = turn_roles.replay(planner, turn, production=production)
+    assert planner.requests == [
+        (json.loads(sent["message"]), sent["reply_schema"])
+    ]
+    assert row["state"] == site.model_dump()
+    assert row["places_reread"] is False
+
+
+@pytest.mark.parametrize("production", [False, True])
+def test_old_turn_keeps_its_reading_and_marks_it(production):
+    (turn,) = turn_roles.read_turns(
+        ['{"query":"Yilan first","state":{"topic":"birds"}}']
+    )
+    raw = '{"kind":"refine","topic":null,"roles":{"1":"include"}}'
+    row = turn_roles.replay(
+        FakePlanner(("ok", raw)), turn, production=production
+    )
+    assert row["state"]["place"] == "prefer:10002"
+    assert row["places_reread"] is True
+
+
+@pytest.mark.parametrize("production", [False, True])
+def test_empty_choice_changes_the_menu_and_the_search(production):
+    turn = turn_roles.RecordedTurn.model_validate(
+        {
+            "query": "English datasets",
+            "state": {"topic": "birds"},
+            "supports_place": True,
+            "empty_choices": ["language"],
+        }
+    )
+    raw = '{"kind":"refine","topic":null,"roles":{"1":"include"}}'
+    planner = FakePlanner(("ok", raw))
+    row = turn_roles.replay(planner, turn, production=production)
+    message, _ = planner.requests[0]
+    assert "only" not in message["conditions"]["1"]["roles"]
+    assert not row["state"].get("language")
+
+
+@pytest.mark.parametrize("production", [False, True])
+def test_replay_uses_the_map_and_the_pending_question(production):
+    turn = turn_roles.RecordedTurn.model_validate(
+        {
+            **TURNS[1],
+            "query": "the winter one",
+            "map_area": "county:10002",
+            "record_question": "Who made it?",
+        }
+    )
+    raw = json.dumps(
+        {
+            "kind": "record_question",
+            "topic": "winter",
+            "roles": {},
+            "record": None,
+        }
+    )
+    planner = FakePlanner(("ok", raw))
+    row = turn_roles.replay(planner, turn, production=production)
+    message, _ = planner.requests[0]
+    assert message["open_question"] == "Who made it?"
+    assert "place" in message["search"]
+    assert row["kind"] == "record_question"
+
+
+@pytest.mark.parametrize("production", [False, True])
+def test_replay_preserves_a_publisher_collision(production):
+    (turn,) = turn_roles.read_turns(
+        [
+            json.dumps(
+                {
+                    "query": "tides published by Bay Lab",
+                    "catalog": {"publisher": ["Bay Lab"]},
+                    "publisher_names": {"bay lab": []},
+                }
+            )
+        ]
+    )
+    raw = '{"kind":"new_search","topic":"tides","roles":{"1":"include"}}'
+    planner = FakePlanner(("ok", raw))
+    row = turn_roles.replay(planner, turn, production=production)
+    assert "publisher" not in row["state"]
+    assert "only" not in planner.requests[0][0]["conditions"]["1"]["roles"]
+
+
+@pytest.mark.parametrize("production", [False, True])
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"previous_dataset_ids": [DATASET]},
+        {"map_area": "county:10002"},
+        {"overruled": True},
+    ],
+)
+def test_replay_offers_counts_only_when_the_site_can(fields, production):
+    (turn,) = turn_roles.read_turns(
+        [json.dumps({"query": "waterbirds", **fields})]
+    )
+    raw = '{"kind":"new_search","topic":"waterbirds","roles":{}}'
+    planner = FakePlanner(("ok", raw))
+    turn_roles.replay(planner, turn, production=production)
+    _, schema = planner.requests[0]
+    kinds = schema["anyOf"][0]["properties"]["kind"]["enum"]
+    assert "count" not in kinds
+    assert ("clarify" not in kinds) == fields.get("overruled", False)
+
+
+@pytest.mark.parametrize("production", [False, True])
+@pytest.mark.parametrize("query", ["birds-2017.csv", "水位-2017.csv"])
+def test_exact_reference_skips_the_planner(production, query):
+    turn = turn_roles.RecordedTurn(
+        query=query, reference_ids=[DATASET], supports_place=True
+    )
+    raw = '{"kind":"new_search","topic":"elsewhere","roles":{}}'
+    planner = FakePlanner(("ok", raw))
+    row = turn_roles.replay(planner, turn, production=production)
+    assert planner.requests == []
+    assert row["kind"] == "new_search"
+    assert row["state"]["topic"] == query
+    assert row["exact_ids"] == [DATASET]
+    assert row["notices"] == []
+    if production:
+        assert row["calls"] == []
+    else:
+        assert row["model_ms"] == 0
+        assert row["raw"] is None
+        assert row["error"] is None
+
+
+def test_help_names_every_record_field(capsys):
+    with pytest.raises(SystemExit):
+        turn_roles.main(["--help"])
+    help_text = capsys.readouterr().out
+    assert all(
+        name in help_text for name in turn_roles.RecordedTurn.model_fields
+    )
+
+
+@pytest.mark.parametrize("production", [False, True])
+def test_a_reference_that_reached_the_planner_has_no_conditions(production):
+    (turn,) = turn_roles.read_turns(
+        [
+            json.dumps(
+                {
+                    "query": "birds-2017.csv",
+                    "reference_ids": [DATASET],
+                    "overruled": True,
+                }
+            )
+        ]
+    )
+    raw = '{"kind":"new_search","topic":"birds-2017.csv","roles":{}}'
+    planner = FakePlanner(("ok", raw))
+    turn_roles.replay(planner, turn, production=production)
+    message, _ = planner.requests[0]
+    assert message["conditions"] == {}
+
+
 def test_writes_state_notices_and_raw_reply(tmp_path):
     raw = [json.dumps(reply, ensure_ascii=False) for reply in REPLIES]
     planner = FakePlanner(*(("ok", text) for text in raw))
@@ -71,6 +284,7 @@ def test_writes_state_notices_and_raw_reply(tmp_path):
     assert date.fromisoformat(second["capture_date"])
 
     assert first["id"] == "new" and first["error"] is None
+    assert first["places_reread"] is True
     assert first["state"]["topic"] == "水獺"
     assert first["state"]["time"]["start"] == "2016"
     assert first["state"]["formats"]["exclude"] == ["PDF"]
@@ -92,6 +306,47 @@ def test_writes_state_notices_and_raw_reply(tmp_path):
     sent = [request for request, _ in planner.requests]
     assert "never sent" not in json.dumps(sent)
     assert sent[1]["shown"] == {"1": "Otter sightings"}
+
+
+@pytest.mark.parametrize("production", [False, True])
+@pytest.mark.parametrize("cut", [False, True])
+def test_replay_uses_only_a_complete_plan_at_the_limit(production, cut):
+    raw = json.dumps(REPLIES[0])
+    planner = FakePlanner(
+        ("incomplete", raw[:-1] if cut else raw), ("ok", raw)
+    )
+    result = turn_roles.replay(
+        planner,
+        turn_roles.RecordedTurn(query=TURNS[0]["query"]),
+        production=production,
+    )
+    assert len(planner.requests) == (2 if production and cut else 1)
+    if cut and not production:
+        assert result["error"] == "planner_incomplete"
+    else:
+        assert result["state"]["topic"] == "水獺"
+        assert result.get("error") is None
+
+
+@pytest.mark.parametrize(
+    "envelope", [{"visible_characters": 8193}, {"done": None}]
+)
+def test_production_retries_an_unconfirmed_plan(envelope):
+    raw = json.dumps(REPLIES[0])
+    planner = FakePlanner(("incomplete", raw), ("ok", raw))
+    original = planner.generate
+
+    def unconfirmed(*args, **kwargs):
+        return {**original(*args, **kwargs), **envelope}
+
+    planner.generate = unconfirmed
+    result = turn_roles.replay(
+        planner,
+        turn_roles.RecordedTurn(query=TURNS[0]["query"]),
+        production=True,
+    )
+    assert len(planner.requests) == 2
+    assert result["state"]["topic"] == "水獺"
 
 
 @pytest.mark.parametrize("production", [False, True])

@@ -195,7 +195,10 @@ test("a middle click on the dataset or a file of a card counts as opening it", a
   context,
 }) => {
   const dataset = "https://data.depositar.io/dataset/water-0";
-  await context.route(dataset + "**", (route) => route.abort());
+  // An empty page: a new tab whose request is aborted crashes now and then.
+  await context.route(dataset + "**", (route) =>
+    route.fulfill({ contentType: "text/html", body: "" }),
+  );
   const cards = sampleCards(1);
   cards[0].url = dataset;
   cards[0].matched_resources = [

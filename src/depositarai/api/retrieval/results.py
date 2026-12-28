@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any, Optional
 from depositarai.api.shared.catalog_limits import MAX_RETRIEVED
 from depositarai.catalog import spatial
 from depositarai.catalog.choices import CHOICES
+from depositarai.catalog.formats import format_labels
 from depositarai.catalog.licences import card_licence
 from depositarai.catalog.policy import INFERRED_LANGUAGES
 from depositarai.catalog.query import normalize_query
@@ -30,6 +31,8 @@ from .metadata import (
     card_coverage,
     card_presentation,
     card_time,
+    first_format_match,
+    link_labels,
     period_links,
     validate_card_licence,
     validate_card_presentation,
@@ -70,9 +73,6 @@ _MAX_SNIPPET_SOURCE_CHARS = 4 * MAX_SNIPPET_CHARS
 _MARKDOWN_HEADING = re.compile(
     r"(?m)^\s{0,3}#{1,6}[ \t]*(?=(?:\*{1,3}|_{1,3})?\w)"
     r"|(?<=\s)#{2,6}(?=\s)"
-)
-_MARKDOWN_LINK = re.compile(
-    r"(?<!\\)!?\[([^\[\]\n]*)\]\((?:[^()\n]|\([^()\n]*\))+\)"
 )
 _MARKDOWN_EMPHASIS = re.compile(
     r"(?<!\w)(\*{1,3}|_{1,3}|~~|`)(?=\S)(.{0,255}?\S)\1(?!\w)"
@@ -163,6 +163,12 @@ def _copy_catalog_context(row: Mapping[str, Any]):
             context["presentation"] = validate_card_presentation(
                 row["presentation"]
             )
+        if "format_match" in row:
+            from .schemas import FormatMatch
+
+            context["format_match"] = FormatMatch.model_validate(
+                row["format_match"]
+            ).model_dump()
     except ValueError:
         raise ResultError("invalid catalog context") from None
     else:
@@ -182,7 +188,13 @@ def validate_result(row: Any) -> dict[str, Any]:
     if (
         type(row) is not dict
         or set(row)
-        - {"language", "inferred_language", "presentation", "citation"}
+        - {
+            "language",
+            "inferred_language",
+            "presentation",
+            "citation",
+            "format_match",
+        }
         != _RESULT_FIELDS
     ):
         raise ResultError("invalid retrieval result")
@@ -289,7 +301,7 @@ def _validated_rows(
 
 def card_snippet(notes: str, title: str = "") -> dict[str, str | bool]:
     text = _MARKDOWN_HEADING.sub("", notes[:_MAX_SNIPPET_SOURCE_CHARS])
-    text = _MARKDOWN_LINK.sub(r"\1", text)
+    text = link_labels(text)
     text = _MARKDOWN_EMPHASIS.sub(r"\2", text).strip()
     text = re.sub(r" {2,}", " ", text)
     if (
@@ -327,6 +339,8 @@ def _card(row: Mapping[str, Any], rank: int) -> dict[str, Any]:
         card["citation"] = dict(citation)
     if presentation := row.get("presentation"):
         card["presentation"] = validate_card_presentation(presentation)
+    if match := row.get("format_match"):
+        card["format_match"] = dict(match)
     return card
 
 
@@ -436,6 +450,7 @@ def card_fields(
     projected = project(metadata)
     time = card_time(projected, interval)
     fields = {
+        "resource_formats": format_labels(document, metadata),
         "licence": card_licence(document, metadata),
         "temporal_coverage": card_coverage(metadata, projected=projected),
         "language": list(metadata.get("language", ())),
@@ -444,6 +459,12 @@ def card_fields(
     if inferred := metadata.get("inferred_language"):
         fields["inferred_language"] = inferred
     if display:
+        if wanted_formats and (
+            match := first_format_match(
+                metadata, display["resources"], wanted_formats
+            )
+        ):
+            fields["format_match"] = match
         add_row_descriptions(fields["resource_context"], display["resources"])
         if presentation := card_presentation(
             document,

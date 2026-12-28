@@ -209,6 +209,29 @@ class SearchQualityTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     contract.normalized({**expected, "extensions": bad})
 
+    def test_a_capture_without_file_evidence_keeps_its_labels(self):
+        value = turn(None)
+        value["source_metadata"][IDS[0]]["resource_evidence"] = None
+        self.assertEqual([], self.check(value)["issues"])
+
+    def test_a_confirmed_reading_is_the_expected_card_format(self):
+        value = turn(None)
+        source = value["source_metadata"][IDS[0]]
+        source["resource_formats"] = ["XLSX"]
+        source["resource_evidence"] = [
+            {
+                "declared": "CSV",
+                "extensions": ["xlsx"],
+                "content": "CSV",
+                "link": None,
+            }
+        ]
+        card = value["response"]["result"]["search"]["cards"][0]
+        card["resource_formats"] = ["CSV"]
+        self.assertEqual([], self.check(value)["issues"])
+        card["resource_formats"] = ["XLSX"]
+        self.assertIn("formats_source_mismatch", self.check(value)["issues"])
+
     def test_dates_and_formats_must_come_from_same_source_document(self):
         value = turn({"start": "2024", "end": "2024"})
         card = value["response"]["result"]["search"]["cards"][0]

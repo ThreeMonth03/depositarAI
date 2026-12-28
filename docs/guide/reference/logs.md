@@ -79,7 +79,7 @@ under `warnings`, `stage` and `cause`.
 | `conversation_file_quotes_failed` | A step in the files of a dataset failed. If `stage` is `rerank` or `translate`, the words of the question chose the passages. Otherwise the answer came without quotes. |
 | `conversation_agent_failed`, `conversation_tool_failed` | [Your own agent](../operations/your-own-agents.md) or its tool failed. |
 | `overview_failed` | There was no AI summary. |
-| `model_reply_failed` | A model's reply was empty (`empty_stop`), too long (`length_stop`) or in the wrong form (`invalid_output`). The site may have asked again. |
+| `model_reply_failed` | A model's reply was empty (`empty_stop`), the site rejected it at the token limit (`length_stop`) or it had the wrong form (`invalid_output`). The site may have asked again. |
 
 `kind` is the type of the error in Python. `BackendTimeout` means that a model or the index took too
 long.
@@ -186,13 +186,14 @@ and adds its wait. A missing measurement leaves the corresponding total
 
 With `scrapeWithdrawals`, Grafana also counts what the answer model sent
 back (`depositar_model_replies_total`), by stage and outcome. If a stage
-asks twice, both replies count.
+asks twice, both replies count. Here, “complete” means that the reply has
+the requested form.
 
 | Outcome | Meaning |
 | --- | --- |
 | `used` | The reply has the requested form. The planner can still ask again, for example because the topic came from a title. |
-| `cut_at_limit` | The model ran out of tokens in the middle of the reply. |
-| `complete_at_limit` | The model ran out of tokens, but the reply is complete. The API doesn't use it. |
+| `cut_at_limit` | The model reached its token limit without a complete reply in the requested form. |
+| `complete_at_limit` | The model reached its token limit with a complete reply in the requested form. Only the planner can use it. The usual checks still apply. |
 | `thinking_only` | The model thought, and wrote nothing. |
 | `empty` | The model wrote nothing at all. |
 | `wrapped` | The JSON is right, but stands in a Markdown block or in quotation marks. The API doesn't use it. |

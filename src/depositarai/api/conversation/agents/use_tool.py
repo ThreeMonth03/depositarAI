@@ -4,6 +4,7 @@ import asyncio
 import json
 import logging
 import time
+from bisect import bisect_right
 from collections.abc import Callable
 from typing import Any, TypeVar
 
@@ -26,6 +27,7 @@ from depositarai.extension import (
 from depositarai.http_server.request_audit import log_diagnostic
 
 from .catalog_search import CatalogSearch
+from .foreign_code import ThreadsBusyError, ThreadTimeoutError
 from .load import Extensions
 from .remote_tool import RemoteTool
 
@@ -80,6 +82,12 @@ async def use_tool(
             else "no_result"
         )
         error = str(raised)[:500] or "the tool has no result"
+    except ThreadsBusyError:
+        failure = "busy"
+        error = "all threads of this tool are busy. The call did not start."
+    except ThreadTimeoutError:
+        failure = "timeout"
+        error = "the tool took too long and may still be running"
     except TimeoutError:
         failure = "timeout"
         error = "the tool took too long"
@@ -157,6 +165,7 @@ def as_data(result: Any, size: int):
     :raises TypeError: for a result that JSON can't hold.
     """
     is_table = isinstance(result, Table)
+    is_list = isinstance(result, List)
     if isinstance(result, BaseModel):
         display = isinstance(result, Text | Table | List)
         result = result.model_dump(
@@ -167,6 +176,8 @@ def as_data(result: Any, size: int):
         return json.loads(text)
     if is_table:
         return _first_rows(result, size)
+    if is_list:
+        return _list_preview(result, size)
     preview = {"start": "", "note": "the rest is too long"}
     left = size - len(json.dumps(preview))
     # The JSON text becomes a string, so quotes and backslashes cost two.
@@ -175,6 +186,70 @@ def as_data(result: Any, size: int):
         if left < 0:
             preview["start"] = text[:index]
             break
+    return preview
+
+
+def _list_preview(data: dict[str, Any], size: int):
+    """Keep the numbering even when the titles alone need shortening."""
+    items = dict(enumerate(data["items"], 1))
+    notes = {str(n): item["note"] for n, item in items.items() if item["note"]}
+    longest = max(len(item["text"]) for item in items.values())
+
+    def titles(width: int):
+        return {
+            str(n): item["text"]
+            if len(item["text"]) <= width
+            else item["text"][: width - 1] + "…"
+            for n, item in items.items()
+        }
+
+    def cost(preview: dict[str, Any]):
+        return len(json.dumps(preview, ensure_ascii=False))
+
+    full = titles(longest)
+
+    complete = _numbered_list(full, notes, len(notes))
+    if cost(complete) <= size:
+        return complete
+
+    def shortened(width: int):
+        preview = _numbered_list(titles(width), {}, len(notes))
+        left_out = f", {preview['note']}" if notes else ""
+        return {**preview, "note": f"titles shortened{left_out}"}
+
+    if cost(_numbered_list(full, {}, len(notes))) > size:
+        width = bisect_right(
+            range(1, longest + 1), size, key=lambda n: cost(shortened(n))
+        )
+        if width:
+            return shortened(width)
+        # At 250 characters, 20 numbered ellipses leave room only for
+        # a short note. A zero width would keep all but the last letter.
+        note = "all text cut" if notes else "titles cut"
+        preview = {"titles": titles(1), "note": note}
+        if cost(preview) > size:
+            # Even one character can take two places in JSON.
+            preview["titles"] = {str(n): "…" for n in items}
+        return preview
+
+    descriptions = {}
+    for number, note in notes.items():
+        candidate = {**descriptions, number: note}
+        if cost(_numbered_list(full, candidate, len(notes))) <= size:
+            descriptions = candidate
+    return _numbered_list(full, descriptions, len(notes))
+
+
+def _numbered_list(
+    titles: dict[str, str], descriptions: dict[str, str], total: int
+):
+    preview: dict[str, Any] = {"titles": titles}
+    if descriptions:
+        preview["descriptions"] = descriptions
+    missing = total - len(descriptions)
+    if missing:
+        noun = "description" if missing == 1 else "descriptions"
+        preview["note"] = f"{missing} {noun} omitted"
     return preview
 
 

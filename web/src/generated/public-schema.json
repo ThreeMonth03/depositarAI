@@ -512,6 +512,50 @@
       "title": "FileVersion",
       "type": "object"
     },
+    "FormatMatch": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "maxLength": 160,
+          "title": "Name",
+          "type": "string"
+        },
+        "reason": {
+          "enum": [
+            "archive",
+            "conflict",
+            "read"
+          ],
+          "title": "Reason",
+          "type": "string"
+        },
+        "format": {
+          "pattern": "^[A-Z0-9]{1,12}$",
+          "title": "Format",
+          "type": "string"
+        },
+        "declared": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Z0-9]{1,12}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Declared"
+        }
+      },
+      "required": [
+        "name",
+        "reason",
+        "format"
+      ],
+      "title": "FormatMatch",
+      "type": "object"
+    },
     "Item": {
       "additionalProperties": false,
       "description": "One entry of a :class:`List`.",
@@ -978,6 +1022,9 @@
           },
           "title": "Resource Formats",
           "type": "array"
+        },
+        "format_match": {
+          "$ref": "#/$defs/FormatMatch"
         },
         "metadata_modified": {
           "title": "Metadata Modified",

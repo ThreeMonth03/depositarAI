@@ -269,6 +269,28 @@ class CatalogPresentationTests(unittest.TestCase):
             card_presentation(self.document, self.metadata, self.coverage)
         )
 
+    def test_fallback_reads_link_labels_before_removing_addresses(self):
+        text = "逐日[河口鹽度](https://example.test/map)測量"
+        self.metadata["resources"] = [
+            {"name": "levels.csv", "description": text, "format": "CSV"}
+        ]
+        [file] = self.presentation()["file_descriptions"]
+        self.assertEqual("逐日河口鹽度測量", file["text"])
+        self.metadata["remarks"] = text
+        self.assertEqual(
+            "逐日河口鹽度測量", self.presentation()["summary"]["text"]
+        )
+
+    def test_link_labels_cannot_rescue_an_overlong_description(self):
+        prefix = "河口每日[水位](./map)"
+        exact = prefix.ljust(16_384)
+        file = {"name": "water", "format": "CSV", "description": exact}
+        self.metadata["resources"] = [file]
+        [shown] = self.presentation()["file_descriptions"]
+        self.assertEqual("河口每日水位", shown["text"])
+        file["description"] += " "
+        self.assertNotIn("file_descriptions", self.presentation())
+
     def test_file_descriptions_follow_format_then_topic_before_id(self):
         files = [
             ("guide.pdf", "Installation guide", "PDF"),

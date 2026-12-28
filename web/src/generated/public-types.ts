@@ -223,6 +223,10 @@ export type Id1 = string;
 export type Text9 = string;
 export type FileCount = number;
 export type ResourceFormats = string[];
+export type Name2 = string;
+export type Reason = "archive" | "conflict" | "read";
+export type Format = string;
+export type Declared = string | null;
 export type MetadataModified = string;
 export type Start3 = string | null;
 export type End3 = string | null;
@@ -243,7 +247,7 @@ export type Notes = PublicCardNote[];
 export type Source1 =
   "remarks" | "process_step" | "resource_description" | "archived_extract";
 export type Text10 = string;
-export type Name2 = string;
+export type Name3 = string;
 export type Text11 = string;
 /**
  * @minItems 1
@@ -265,15 +269,15 @@ export type ProcessStep = string;
  */
 export type Language = string[];
 export type InferredLanguage = "zho" | "eng";
-export type Name3 = string;
-export type Format = string;
+export type Name4 = string;
+export type Format1 = string;
 export type Url2 = string;
 /**
  * @maxItems 3
  */
 export type MatchedResources = PublicResourceLink[];
-export type Name4 = string;
-export type Format1 = "CSV";
+export type Name5 = string;
+export type Format2 = "CSV";
 export type Url3 = string;
 export type ResourceId = string;
 /**
@@ -305,8 +309,8 @@ export type OneRow = string;
  * @maxItems 3
  */
 export type MatchingColumns = number[];
-export type Name5 = string;
-export type Format2 = "PDF";
+export type Name6 = string;
+export type Format3 = "PDF";
 export type Url4 = string;
 export type ResourceId1 = string;
 /**
@@ -491,7 +495,7 @@ export type Items = Item[];
  * @maxItems 4
  */
 export type Displays = (Text14 | Table | List)[];
-export type Name6 = string;
+export type Name7 = string;
 export type Date2 = string;
 export type Url7 = string;
 export type ComparisonVisibleCount = number;
@@ -871,6 +875,7 @@ export interface PublicCard {
   licence?: Licence;
   file_count?: FileCount;
   resource_formats: ResourceFormats;
+  format_match?: FormatMatch;
   metadata_modified?: MetadataModified;
   temporal_coverage: PublicCoverage;
   coverage_counties?: CoverageCounties;
@@ -894,6 +899,12 @@ export interface PublicNamedLicence {
 }
 export interface PublicOwnLicence {
   text: Text9;
+}
+export interface FormatMatch {
+  name: Name2;
+  reason: Reason;
+  format: Format;
+  declared?: Declared;
 }
 export interface PublicCoverage {
   start: Start3;
@@ -919,17 +930,17 @@ export interface PublicCardSummary {
   text: Text10;
 }
 export interface PublicFileDescription {
-  name: Name2;
+  name: Name3;
   text: Text11;
 }
 export interface PublicResourceLink {
-  name: Name3;
-  format: Format;
+  name: Name4;
+  format: Format1;
   url: Url2;
 }
 export interface CsvResourceContext {
-  name: Name4;
-  format: Format1;
+  name: Name5;
+  format: Format2;
   url: Url3;
   resource_id: ResourceId;
   columns: Columns;
@@ -947,8 +958,8 @@ export interface CsvLayout {
   positions: Positions;
 }
 export interface PdfResourceContext {
-  name: Name5;
-  format: Format2;
+  name: Name6;
+  format: Format3;
   url: Url4;
   resource_id: ResourceId1;
   columns: Columns1;
@@ -1108,7 +1119,7 @@ export interface Item {
   url: Url6;
 }
 export interface PublicVersionResource {
-  name: Name6;
+  name: Name7;
   date: Date2;
   url: Url7;
 }

@@ -60,7 +60,9 @@ and [replies.yaml](https://github.com/ThreeMonth03/depositarAI/blob/main/tests/o
 | `prompt` | Tells the model of the agent what to do. The site adds how to use the tools, and that the answer is in the language of the page. A request that doesn't name the language of the page gets the language of the message. |
 | `tools` of an agent | The names of the tools that it may use, or `[]`. `catalog_search` searches your catalog and needs no entry under the first `tools`. |
 | `steps` | How often the agent may use a tool for one message: 1 to 8, or 4 without this key |
-| `class` of an agent | A subclass of `Agent` that checks each answer of the model, or writes it itself |
+| `class` of an agent | A subclass of `Agent` that checks each answer. When all tools in one reply work, you can offer an answer with `after_tools`. If it returns `None` or raises an error, the agent asks the model again. |
+
+In `after_tools` you see the same shortened results as the model, so check `step.result` for a `note`.
 
 **With `model`, start with at most three agents.** The more agents a site has, the more often the
 model chooses the wrong one. We measured this in December 2026 with our own answer model, gpt-oss 20B:
@@ -150,6 +152,34 @@ kind. An agent that takes searches away does more harm than one that misses a me
 `agents ask` can also do without a model: `--agent units --replies replies.yaml` plays the replies
 from a file. `catalog_search` finds only four invented datasets in a trial.
 
+Save the settings above as `~/my-site/agents/extensions.yaml` and put `my_tools.py` beside it.
+Save this test as `~/my-site/test_units.py`. The tools really run.
+
+```python
+from pathlib import Path
+from tests.support.site_flow import route, site_engine
+
+
+def test_units():
+    site = site_engine(Path.home() / "my-site/agents")
+    site.backend.agent_choice = {"agent": "units"}
+    args = {"length": 3, "unit": "foot"}
+    use = {"uses": [{"tool": "convert", "input": args}]}
+    result = route(site, "3 feet in metres?", use, {"answer": "0.914 m"})
+    result.check(
+        ("read", "read"),
+        ("agents", "answered"),
+        forbidden=["plan"],
+        calls=[("convert", args)],
+    )
+```
+
+Run this from the root of the repository. You should see one test pass.
+
+```sh
+PYTHONPATH=src python -m pytest ~/my-site/test_units.py
+```
+
 `agents ask` and `agents choose` take the address of the model from the environment, with the values
 that also stand under `models` in the settings of your site:
 
@@ -223,9 +253,9 @@ If you start the two programs without `install`, `SEARCH_API_EXTENSIONS_FILE` an
 | A tool | 10 seconds. `seconds` allows up to 30. `catalog_search` has 25. |
 | Failures of one tool | After two, the agent does without it for the rest of the message. Finding nothing isn't a failure. |
 | All steps of an agent | 60 seconds, and at most 8 uses of a tool. On a busy site it can be less, about 20 seconds, because the search needs 40 seconds if the agent fails. |
-| All results of a message | The model reads at most 8,000 characters. If it uses several tools at once, they share them. It reads only the start of a longer result. Of a longer table, it reads the column names, the whole rows that fit, and how many rows there are. The page shows more, as the last row says. |
+| All results of a message | The model reads at most 8,000 characters. If it uses several tools at once, they share them. It reads only the start of a longer result. For a long list it reads numbered titles first, then the whole descriptions that fit. A note says if titles were shortened or how many descriptions were left out. Of a longer table, it reads the column names, the whole rows that fit, and how many rows there are. The page shows more, as the last row says. |
 | A reply of an MCP server | 256 KB, or 4 MB for the list of its tools |
-| The tools of an agent | Their `purpose` and their fields have 16,000 characters together. |
+| The tools of an agent | Their `purpose` and their fields have 16,000 characters together. If these and the `prompt` leave the model fewer than 2,000 characters for results, the site refuses the settings and names the agent. |
 | An answer | 2,000 characters |
 | The texts in the settings | `title` 60 characters, `when` 500, `prompt` 8,000, and `purpose` of a tool from an MCP server 1,000 |
 | On the page | The last 4 results that the page can show. A table has up to 8 columns and 50 rows, with 200 characters in a cell, a list 20 items, and a text 2,000 characters. |

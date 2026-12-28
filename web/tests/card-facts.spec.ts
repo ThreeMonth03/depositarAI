@@ -8,6 +8,7 @@ import {
   cardPeriod,
   datasetLanguage,
   fileTitle,
+  formatMatch,
 } from "../src/card-facts";
 import {
   columnPreview,
@@ -18,8 +19,9 @@ import type { CsvResourceContext } from "../src/generated/public-types";
 import site from "../src/generated/site";
 import en from "../src/locale-en";
 import zhTW from "../src/locale-zh-tw";
-import { submitWithEnter } from "./ask";
+import { newSearch, submitWithEnter } from "./ask";
 import {
+  conditions,
   fixture,
   reply,
   results,
@@ -57,6 +59,82 @@ const csv: CsvResourceContext = {
   columns: [],
   excerpt: "",
 };
+test("the card names the file and translates only the server's reason", () => {
+  const card = sampleCards(1)[0];
+  const english = en("", "");
+  const chinese = zhTW("", "");
+  expect(formatMatch(card, english)).toBeUndefined();
+  const file = { name: "boundaries", format: "ZIP", declared: "SHP" };
+  card.format_match = { ...file, reason: "archive" };
+  expect(formatMatch(card, english)).toEqual({
+    name: file.name,
+    text: "ZIP · the catalog says SHP",
+  });
+  expect(formatMatch(card, chinese)?.text).toBe("ZIP 壓縮檔，目錄標示 SHP");
+  card.format_match = {
+    name: "data.csv",
+    reason: "conflict",
+    format: "XLSX",
+    declared: "CSV",
+  };
+  expect(formatMatch(card, english)?.text).toBe(
+    "The catalog says CSV, the link suggests XLSX",
+  );
+  expect(formatMatch(card, chinese)?.text).toBe(
+    "資料集目錄標示 CSV，從連結的副檔名看來是 XLSX",
+  );
+  card.format_match = { name: "", reason: "read", format: "CSV" };
+  expect(formatMatch(card, english)).toEqual({
+    name: "Unnamed file",
+    text: "Read as CSV",
+  });
+  expect(formatMatch(card, chinese)).toEqual({
+    name: "未命名檔案",
+    text: "已讀出 CSV 內容",
+  });
+});
+
+test("only the matching card explains the conflict until reset", async ({
+  page,
+}) => {
+  await fixture(page, (route) => {
+    const cards = sampleCards(2);
+    for (const card of cards) card.resource_formats = ["XLSX"];
+    const filtered = route.request().postDataJSON().query.includes("XLSX");
+    if (filtered) {
+      cards[1].format_match = {
+        name: "stations.xlsx",
+        reason: "conflict",
+        format: "XLSX",
+        declared: "CSV",
+      };
+      const applied_conditions = {
+        ...conditions,
+        formats: { mode: "any" as const, include: ["XLSX"], exclude: [] },
+      };
+      return reply(route, results({ cards, applied_conditions }));
+    }
+    for (const card of cards) card.condition_parts = {};
+    return reply(route, results({ cards, applied_conditions: null }));
+  });
+  await page.goto("/?lang=en");
+  await submitWithEnter(page, "River stations in XLSX");
+  const cards = page.locator(".result-card");
+  await expect(cards).toHaveCount(2);
+  const match = cards.nth(1).locator(".format-match");
+  const line = "stations.xlsx · The catalog says CSV, the link suggests XLSX";
+  await expect(match).toBeVisible();
+  await expect(match).toHaveText(line);
+  await expect(match).toHaveAttribute("title", line);
+  await expect(cards.first().locator(".format-match")).toHaveCount(0);
+
+  await newSearch(page, "en").click();
+  await expect(cards).toHaveCount(0);
+  await submitWithEnter(page, "River stations");
+  await expect(cards).toHaveCount(2);
+  await expect(cards.locator(".format-match")).toHaveCount(0);
+});
+
 test("a format match keeps an unnamed preview in English", () => {
   const name = "目錄未標示名稱";
   const card = {
@@ -187,6 +265,84 @@ for (const language of ["zh-TW", "en"] as const)
     );
     await expect(bylines(page)).toContainText(terms);
   });
+
+for (const [language, archive, conflict] of [
+  [
+    "en",
+    "ZIP · the catalog says SHP",
+    "The catalog says GEOTIFF, the link suggests GEOJSON",
+  ],
+  [
+    "zh-TW",
+    "ZIP 壓縮檔，目錄標示 SHP",
+    "資料集目錄標示 GEOTIFF，從連結的副檔名看來是 GEOJSON",
+  ],
+] as const) {
+  test(`only the file name is clipped at 320px in ${language}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 320, height: 800 });
+    const name = "station-".repeat(20);
+    const cards = sampleCards(2);
+    cards[0].resource_formats = ["ZIP"];
+    cards[0].format_match = {
+      name,
+      reason: "archive",
+      format: "ZIP",
+      declared: "SHP",
+    };
+    cards[1].resource_formats = ["GEOJSON"];
+    cards[1].format_match = {
+      name,
+      reason: "conflict",
+      format: "GEOJSON",
+      declared: "GEOTIFF",
+    };
+    const applied_conditions = {
+      ...conditions,
+      formats: {
+        mode: "any" as const,
+        include: ["ZIP", "GEOJSON"],
+        exclude: [],
+      },
+    };
+    await fixture(page, (route) =>
+      reply(route, results({ cards, applied_conditions })),
+    );
+    await page.goto(`/?lang=${language}`);
+    await submitWithEnter(page, "ZIP or GEOJSON");
+    const shown = page.locator(".result-card");
+    await expect(shown).toHaveCount(2);
+    await page.evaluate(() => document.fonts.ready);
+    for (const [index, reason] of [archive, conflict].entries()) {
+      const card = shown.nth(index);
+      const line = card.locator(".format-match");
+      const text = `${name} · ${reason}`;
+      await expect(line).toBeVisible();
+      await expect(line).toHaveText(text);
+      await expect(line).toHaveAttribute("title", text);
+      const file = line.locator("span");
+      await expect(file).toHaveCSS("text-overflow", "ellipsis");
+      expect(
+        await file.evaluate((node) => node.scrollWidth > node.clientWidth),
+      ).toBe(true);
+      const layout = await card.evaluate((node) => {
+        const bounds = node.getBoundingClientRect();
+        const row = node.querySelector(".format-match")!;
+        return {
+          fits: bounds.left >= 0 && bounds.right <= window.innerWidth,
+          cardOverflow: node.scrollWidth - node.clientWidth,
+          reasonOverflow: row.scrollWidth - row.clientWidth,
+        };
+      });
+      expect.soft(layout, reason).toEqual({
+        fits: true,
+        cardOverflow: 0,
+        reasonOverflow: 0,
+      });
+    }
+  });
+}
 
 test("long titles, publishers and file names fit at 320px", async ({
   page,

@@ -22,7 +22,6 @@ from depositarai.conditions import index_fields as filters
 from depositarai.operations.catalog import (
     access,
     build_index,
-    build_records,
     chunks,
     reuse,
     schema,
@@ -33,6 +32,7 @@ from depositarai.operations.catalog.errors import (
     CatalogBuildError,
 )
 from depositarai.operations.catalog.transport import OFF_INDEX, _operation
+from depositarai.operations.shared.digests import canonical_json_sha256
 from depositarai.operations.shared.paths import repository_root
 from tests.catalog.test_verify_projection import make_bundle
 
@@ -366,6 +366,10 @@ class WriterTests(unittest.TestCase):
         )
         path.chmod(0o600)
         identity = chunks.embedding_identity({})
+        self.assertEqual(
+            identity.input_sha256,
+            "43e19f2754e58d507063119e645ecefed033b523e73d0d30505b2614dd7c1042",
+        )
         for changed in (
             identity._replace(dimensions=256),
             identity._replace(query_prefix="other"),
@@ -447,6 +451,10 @@ class WriterTests(unittest.TestCase):
         )
         self.assertEqual(75, result.returncode)
         (published,) = self.intents.glob("*.json")
+        self.assertEqual(
+            published.stem,
+            "87ebf2e944ee267daa6d72290549a99290da4f0514b34b3fe02fbe5d49a62eac",
+        )
         self.assertEqual(2, published.stat().st_nlink)
         fd = private_io.open_directory(self.intents)
         try:
@@ -456,6 +464,20 @@ class WriterTests(unittest.TestCase):
             os.close(fd)
         self.assertEqual(1, published.stat().st_nlink)
         self.assertEqual([published], list(self.intents.iterdir()))
+
+    def test_resume_rejects_changed_pending_content(self):
+        fd = private_io.open_directory(self.intents, create=True)
+        try:
+            intents = writer.Intents(fd, "a" * 64)
+            intents.intend({"dataset_id": "fixture", "content": ["text"]})
+            (saved,) = self.intents.glob("*.json")
+            record = json.loads(saved.read_text())
+            record["pending"]["content"] = ["changed"]
+            saved.write_bytes(private_io.canonical(record))
+            with self.assertRaisesRegex(ValueError, "intent_digest_mismatch"):
+                intents.read("fixture")
+        finally:
+            os.close(fd)
 
     def test_ambiguous_write_resumes_and_counts_origins(self):
         self.index.interrupted = True
@@ -829,7 +851,7 @@ class ContractTests(unittest.TestCase):
         c1 = reuse._direct_profile(c1_compose)
         self.assertEqual(a["request"], c1["request"])
         self.assertNotEqual(
-            build_records.digest_record(a), build_records.digest_record(c1)
+            canonical_json_sha256(a), canonical_json_sha256(c1)
         )
         client = IndexClient.__new__(IndexClient)
         self.enterContext(

@@ -45,7 +45,9 @@ agents:
 | `prompt` | 告訴代理的模型該做什麼。網站會補充工具的用法，並要求模型以網頁的語言回答。請求沒有註明網頁的語言時，則使用訊息的語言。 |
 | 代理的 `tools` | 可以使用的工具名稱，沒有則寫 `[]`。`catalog_search` 會搜尋你的資料集目錄，不必另外列在上方的 `tools`。 |
 | `steps` | 代理處理一則訊息時最多可以使用幾次工具：1 到 8 次，省略時為 4 次 |
-| 代理的 `class` | `Agent` 的子類別，用來檢查模型的每則回答，或直接由程式寫出回答 |
+| 代理的 `class` | `Agent` 的子類別，用來檢查每則回答。模型在一次回覆中要求使用的工具都成功執行後，你可以用 `after_tools` 提出回答。回傳 `None` 或發生錯誤時，代理會再問模型。 |
+
+你在 `after_tools` 中也會讀到縮短的結果，請查看 `step.result` 中的 `note`。
 
 **採用 `model` 時，建議一開始最多設定三個代理。** 代理愈多，模型愈常選錯。以下是我們在 2026 年 12 月以自己的回答模型 gpt-oss 20B 測得的結果：
 
@@ -119,6 +121,34 @@ agents() { python3 ~/depositarAI/scripts/depositarai.py agents "$@"; }
 
 `agents ask` 也可以不使用模型：`--agent units --replies replies.yaml` 會依序採用檔案中的回覆。試用時，`catalog_search` 只會找到四個虛構的資料集。
 
+將上面的設定存成 `~/my-site/agents/extensions.yaml`，把 `my_tools.py` 放在同一個資料夾。
+將以下測試存成 `~/my-site/test_units.py`。工具會實際執行。
+
+```python
+from pathlib import Path
+from tests.support.site_flow import route, site_engine
+
+
+def test_units():
+    site = site_engine(Path.home() / "my-site/agents")
+    site.backend.agent_choice = {"agent": "units"}
+    args = {"length": 3, "unit": "foot"}
+    use = {"uses": [{"tool": "convert", "input": args}]}
+    result = route(site, "3 feet in metres?", use, {"answer": "0.914 m"})
+    result.check(
+        ("read", "read"),
+        ("agents", "answered"),
+        forbidden=["plan"],
+        calls=[("convert", args)],
+    )
+```
+
+在程式碼庫的根目錄執行以下指令。你會看到一項測試通過。
+
+```sh
+PYTHONPATH=src python -m pytest ~/my-site/test_units.py
+```
+
 `agents ask` 和 `agents choose` 從環境變數取得模型的位址，內容與網站設定中 `models` 之下的相同：
 
 ```sh
@@ -179,9 +209,9 @@ sudo install -D -m 0600 -o "$(id -un)" ~/my-key.txt /run/secrets/models_service_
 | 工具 | 10 秒，可用 `seconds` 延長到 30 秒。`catalog_search` 為 25 秒。 |
 | 同一個工具失敗的次數 | 失敗兩次後，代理在這則訊息中不再使用該工具。查無結果不算失敗。 |
 | 代理的所有步驟 | 60 秒，最多使用 8 次工具。網站忙碌時可能較短，約 20 秒，因為代理失敗時，還需要保留 40 秒給搜尋。 |
-| 一則訊息的所有結果 | 模型最多讀取 8,000 個字元。同時使用多個工具時，各工具共用這些字元。結果較長時，模型只會讀到開頭；若是表格，則會讀到欄名、放得下的完整資料列，以及總共有幾列。頁面會顯示較多內容，上限請見最後一列。 |
+| 一則訊息的所有結果 | 模型最多讀取 8,000 個字元。同時使用多個工具時，各工具共用這些字元。結果較長時，模型只會讀到開頭；若是長清單，模型會先讀到編號與標題，再讀到放得下的完整說明。備註會告訴你標題是否縮短，或省略了幾則說明。若是表格，模型會讀到欄名、放得下的完整資料列，以及總共有幾列。頁面會顯示較多內容，上限請見最後一列。 |
 | MCP 伺服器的回應 | 256 KB。工具清單則為 4 MB。 |
-| 一個代理的所有工具 | `purpose` 與欄位合計 16,000 個字元 |
+| 一個代理的所有工具 | `purpose` 與欄位合計 16,000 個字元。如果這些內容和 `prompt` 太長，使模型能讀取的結果不到 2,000 個字元，網站就會拒絕這份設定，並指出是哪一個代理。 |
 | 回答 | 2,000 個字元 |
 | 設定檔中的文字 | `title` 60 個字元，`when` 500 個，`prompt` 8,000 個，MCP 伺服器工具的 `purpose` 1,000 個 |
 | 頁面 | 頁面能夠顯示的最後 4 個結果。表格最多 8 欄 50 列，每格最多 200 個字元，清單最多 20 項，文字最多 2,000 個字元。 |
@@ -196,4 +226,4 @@ sudo install -D -m 0600 -o "$(id -un)" ~/my-key.txt /run/secrets/models_service_
 - **結果中可能含有指示**，例如來自網路的文字。提示詞會要求模型不要照做，但沒有其他機制可以阻止。不該出現的內容，請由你的 `Agent` 子類別拒絕：若它的 `answer` 引發 `ValueError`，訊息會交給搜尋。
 - **請檢查網站的「資料與隱私」頁面。** 頁面會列出你的代理，以及除了你以外，還有誰會從代理的工具收到資料。頁面只知道 `extensions.yaml` 中的內容。若你自己的程式會將訪客輸入的文字再轉交給別人，請在 `provider` 中寫出對方的名稱。
 
-<!-- English: 06206c8c531b -->
+<!-- English: 7c3a540b0d46 -->

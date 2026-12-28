@@ -2,6 +2,7 @@
 
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
+from functools import partial
 
 from depositarai.api.conversation.wire.types import SearchState, ShownRecord
 from depositarai.api.retrieval.schemas import FormatCondition, QueryContext
@@ -12,6 +13,7 @@ from .turn_roles import RecordedTurn
 CLOCK = QueryContext(
     reference_time="2026-09-18T01:00:00Z", timezone="Asia/Taipei"
 )
+_turn = partial(RecordedTurn, context=CLOCK, supports_place=True)
 PDF = FormatCondition(include=["PDF"])
 CSV = FormatCondition(include=["CSV"])
 NO_PDF = FormatCondition(exclude=["PDF"])
@@ -75,12 +77,8 @@ def _groups(language: str) -> Iterator[Group]:
         start: SearchState = state,
     ):
         def trial(query: str, expected: Expected):
-            return Trial(
-                RecordedTurn(
-                    query=query, state=start, context=CLOCK, shown=shown
-                ),
-                expected,
-            )
+            turn = _turn(query=query, state=start, shown=shown)
+            return Trial(turn, expected)
 
         a, b, c = zh if chinese else en
         return Group(name, (trial(a, same), trial(b, same), trial(c, changed)))
@@ -284,15 +282,9 @@ def _count_questions(
     empty = SearchState()
 
     def count(query: str, scope: SearchState, before: SearchState = empty):
-        return Trial(
-            RecordedTurn(
-                query=query,
-                state=before,
-                context=CLOCK,
-                shown=shown if before.has_search else [],
-            ),
-            Expected(before, "count", count_scope=scope),
-        )
+        records = shown if before.has_search else []
+        turn = _turn(query=query, state=before, shown=records)
+        return Trial(turn, Expected(before, "count", count_scope=scope))
 
     value_notice = (
         "相關資料集可能含有你要的數據，可開啟資料集頁面查閱原始數值。",
@@ -300,14 +292,14 @@ def _count_questions(
 
     def search(query: str, result: SearchState, notices: tuple[str, ...] = ()):
         return Trial(
-            RecordedTurn(query=query, context=CLOCK),
+            _turn(query=query),
             Expected(result, "new_search", notices=notices),
         )
 
     def record(query: str, topic: str, rank: int):
         state = SearchState(topic=topic)
         return Trial(
-            RecordedTurn(query=query, state=state, context=CLOCK, shown=shown),
+            _turn(query=query, state=state, shown=shown),
             Expected(state, "record_question", rank),
         )
 

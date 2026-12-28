@@ -157,6 +157,7 @@ class Tool:
 Failure = Literal[
     "",
     "timeout",
+    "busy",
     "refused",
     "wrong_input",
     "unreachable",
@@ -176,6 +177,9 @@ class Step:
     tool: str
     input: dict[str, Any]
     # JSON data. A Table is an object with "columns" and "rows".
+    # A List has "items". A preview has "titles" and optional
+    # "descriptions", both keyed by number as text, starting at "1".
+    # A "note" says what was cut.
     result: Any = None
     # Says why there is no result.
     error: str = ""
@@ -199,6 +203,15 @@ class Turn:
 
 class Agent:
     """Checks the reply of the model. The settings file has all the rest."""
+
+    def after_tools(self, turn: Turn) -> str | None:
+        """Offer an answer after a successful batch, or None to ask again.
+
+        The reply is empty. The steps include earlier batches and the same
+        shortened results the model reads. An error is logged and the agent
+        asks again. Your answer method checks any text you offer.
+        """
+        return None
 
     def answer(self, turn: Turn) -> str:
         """Return the words that the page shows.

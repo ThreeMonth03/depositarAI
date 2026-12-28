@@ -1,9 +1,11 @@
 """Ask the answer model who takes a message, and what an agent does next."""
 
+from __future__ import annotations
+
 import json
 from collections.abc import Mapping, Sequence
 from datetime import datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from depositarai.api.conversation.second_opinion import MAX_TOKENS
 from depositarai.api.conversation.translation import needs_translation
@@ -12,7 +14,8 @@ from depositarai.api.conversation.wire.types import TurnRequest
 from depositarai.api.shared.answer_model import ask, closed_object
 from depositarai.conditions.clock import normalize_context
 
-from .load import LoadedAgent, LoadedTool
+if TYPE_CHECKING:
+    from .load import LoadedAgent, LoadedTool
 
 CHOOSE = "conversation_choose_agent"
 STEP = "conversation_agent"
@@ -121,22 +124,18 @@ def step_request(
     """Offer the remaining uses, or only an answer when none are left."""
     # Ollama uses the form only to restrict the reply. The model never reads
     # it, so the prompt has the fields and their descriptions, too.
-    offer = ""
     schema = closed_object({"answer": {"type": "string", "minLength": 1}})
     if remaining and tools:
-        offer = TOOL_OFFER + "".join(
-            f"  - {name}: {t.code.purpose}\n    {_fields(t.form)}\n"
-            for name, t in tools.items()
-        )
         schema = {"anyOf": [_batch_form(tools, remaining), schema]}
-    rules = RULES.format(offer=offer)
     english = (
         request.locale == "en"
         if request.locale
         else needs_translation(request.query)
     )
     return {
-        "prompt": f"{agent.settings.prompt.rstrip()}\n{rules}",
+        "prompt": step_prompt(
+            agent.settings.prompt, tools if remaining else {}
+        ),
         "payload": {
             **_given(request),
             "language": "en" if english else "zh",
@@ -166,8 +165,14 @@ def _batch_form(tools: Mapping[str, LoadedTool], remaining: int):
     return closed_object({"uses": uses})
 
 
-def _fields(form: Mapping[str, Any]):
-    return json.dumps(form.get("properties", {}), ensure_ascii=False)
+def step_prompt(prompt: str, tools: Mapping[str, LoadedTool]):
+    offer = TOOL_OFFER + "".join(
+        f"  - {name}: {t.code.purpose}\n    "
+        f"{json.dumps(t.form.get('properties', {}), ensure_ascii=False)}\n"
+        for name, t in tools.items()
+    )
+    rules = RULES.format(offer=offer if tools else "")
+    return f"{prompt.rstrip()}\n{rules}"
 
 
 def choose(request: dict[str, Any]):

@@ -18,6 +18,7 @@ from threading import Lock
 from typing import Any
 
 from depositarai.model_policy import MAX_REQUEST_BYTES
+from depositarai.ollama import MAX_VISIBLE_CHARS
 from depositarai.secrets import SERVICE_KEY, read_secret
 from depositarai.serialization import strict_json
 from depositarai.transport.http import ADDRESS, HTTPRequest, HTTPResponse
@@ -196,9 +197,11 @@ class ModelService:
             usage = value.get("usage") or {}
             if type(text) is not str:
                 raise TypeError("the content is no text")
-            if (
-                "anyOf" in asked["format"]
-                and choice["finish_reason"] == "stop"
+            reason = choice["finish_reason"]
+            # Keep the size of an oversized reply visible to the client.
+            if "anyOf" in asked["format"] and (
+                reason == "stop"
+                or (reason == "length" and len(text) <= MAX_VISIBLE_CHARS)
             ):
                 text = _unpacked(text, self.require_wrapper)
             return json.dumps(
@@ -206,7 +209,7 @@ class ModelService:
                     "model": asked["model"],
                     "message": {"role": "assistant", "content": text},
                     "done": True,
-                    "done_reason": choice["finish_reason"],
+                    "done_reason": reason,
                     "prompt_eval_count": usage.get("prompt_tokens"),
                     "eval_count": usage.get("completion_tokens"),
                 }
@@ -318,7 +321,7 @@ def _unpacked(text: str, required: bool):
     """Keep the planner's retry for bad replies during a search."""
     try:
         value = strict_json(text.encode())
-    except ValueError:
+    except (ValueError, RecursionError):
         if required:
             raise
         return text

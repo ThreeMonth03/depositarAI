@@ -157,6 +157,12 @@ def test_all_groups_and_resume(tmp_path, capsys, monkeypatch):
     assert len(rows) == 39
     assert rows[-1]["groups_passed"] == 36, rows
     assert rows[-1]["correct"] == 108
+    assert all(
+        t.turn.supports_place
+        for cases in suite.values()
+        for group in cases
+        for t in group.trials
+    )
     assert rows[-1]["justified_doubts"] == 4
     assert rows[-1]["calls"] == 108
     assert rows[-1]["median_ms"] == rows[-1]["p95_ms"] == 3
@@ -227,7 +233,8 @@ def test_only_the_variant_shows_applied_effects():
     reply = {"kind": "refine", "roles": {"1": "also"}}
     model = Planner([reply, reply])
     for hints in (False, True):
-        replay(model, turn, production=True, hints=hints)
+        row = replay(model, turn, production=True, hints=hints)
+        assert row["places_reread"] is True
     first, second = [r["conditions"]["1"] for r in model.requests]
     assert "effects" not in first
     assert second["effects"]["also"] == "CSV or PDF"

@@ -201,10 +201,18 @@ def operations(backend: ConversationFixture):
 def search_projection(
     root: Path, bundle, term: str, monkeypatch: pytest.MonkeyPatch
 ):
-    projection = ProjectionClient(bundle)
-    verify_projection.verify_vectors(projection, bundle, INDEX)
     (path,) = (root / "bundles").glob("sha256-*")
     settings = Settings("a" * 40, bundle.manifest_sha256, path, path / "key")
+    backend = projected_backend(settings, bundle, term, monkeypatch)
+    engine = ConversationEngine(settings, backend)
+    result = asyncio.run(engine.turn(TurnRequest(query=term), "test"))
+    assert result.status == "ok"
+    return engine, backend, result
+
+
+def projected_backend(settings, bundle, term, monkeypatch):
+    projection = ProjectionClient(bundle)
+    verify_projection.verify_vectors(projection, bundle, INDEX)
 
     def search(_client, body):
         # Only the lexical transport is simulated. Match the actual field
@@ -238,10 +246,7 @@ def search_projection(
     backend.retrieve.side_effect = index.retrieve_from_index
     backend.retrieval_settings = settings
     backend.plan = {"kind": "new_search", "topic": term}
-    engine = ConversationEngine(settings, backend)
-    result = asyncio.run(engine.turn(TurnRequest(query=term), "test"))
-    assert result.status == "ok"
-    return engine, backend, result
+    return backend
 
 
 def public_file_reply(engine, backend, hit, term: str):
@@ -371,6 +376,51 @@ def test_a_translated_question_finds_a_column_by_its_words(settings, reports):
     ranked = ranked_for_two_languages(settings, "水溫", "water temperature")
     # Both languages take turns.
     assert ranked[1] == "waterTempC"
+
+
+def test_the_reranker_reads_the_asked_columns_first(settings, monkeypatch):
+    names = [f"測站{n}" for n in range(30)]
+    columns = [*names, "水溫", "日期", "水深"]
+    row = entry("dataset-1", 1, "survey.csv", "CSV", columns)
+    files = {PONDS: [(row["context"], row["index_text"])]}
+    monkeypatch.setattr(file_quotes, "file_texts", lambda *_: files)
+    [passage] = offered_passages(settings, "有水深和水溫嗎？", PONDS)
+    assert passage.for_reranker == "、".join(["水溫", "水深", *names, "日期"])
+    # The page keeps the order of the file.
+    assert passage.quote.text == "、".join(columns)
+
+
+def test_the_reranker_gets_a_translated_column_first(
+    ask: Callable[..., TurnResponse],
+    ask_with: Callable[..., tuple[TurnResponse, list[str]]],
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setattr(asyncio, "to_thread", in_memory)
+    monkeypatch.setattr(file_quotes, "MAX_PASSAGES", 1)
+    monkeypatch.setattr(file_quotes, "kept_forms", lambda *_: ("water depth",))
+    rows = [
+        entry("dataset-1", i, f"{i}.csv", "CSV", ["station", "date", "depth"])
+        for i in (1, 2)
+    ]
+    texts = [(row["context"], row["index_text"]) for row in rows]
+    monkeypatch.setattr(file_quotes, "file_texts", lambda *_: {PONDS: texts})
+    given = []
+
+    def rank(payload: dict[str, Any]):
+        given.extend(payload["passages"])
+        return rank_scores([1.0, 0.0])
+
+    reply, offered = ask_with(
+        rank,
+        question="第一個資料集有水深嗎？",
+        choice=pick("depth"),
+        datasets=(PONDS,),
+    )
+    assert [text.split("\n")[1] for text in given] == [
+        "depth、station、date"
+    ] * 2
+    # The page keeps the order of the file.
+    assert offered == ["station、date、depth"]
 
 
 def test_the_kept_year_breaks_a_tie_between_column_passages(
@@ -1412,10 +1462,62 @@ def test_a_long_text_is_cut_between_sentences_or_words():
             assert all(part.strip()[-5:] == "days." for part in parts)
 
 
+@pytest.mark.parametrize(
+    "row",
+    [
+        "是否需要進行水質監測? ■是 □否",
+        "是否需要進行水質監測? ■是 □否,",
+        "Is the spring protected? ☐ Yes ☑ No",
+    ],
+)
+def test_a_question_keeps_its_checkboxes(row: str):
+    for length in (220, 240):
+        first = "水" * (length - len(row)) + row
+        text = first + " " + "水" * 240
+        assert file_quotes._PASSAGE.findall(text) == [first, "水" * 240]
+
+
 def test_a_short_last_sentence_stays_with_its_subject():
     text = "The probe hung 0.5 m below the surface for two days. " * 4
     text += "It broke"
     assert file_quotes._PASSAGE.findall(text) == [text]
+
+
+@pytest.mark.parametrize(
+    "whole",
+    [
+        "2024 年 3 月 15 日",
+        "2024 年  3 月 15 日",
+        "2024-03-15",
+        "2024/03/15",
+        "0.5",
+        "1,234.56",
+        "12:30:45",
+        "10–20",
+        "3 ～ 5",
+        "90 %",
+        "23°",
+        "1.25e-5",
+        "100 萬",
+        "５％",
+        "3號",
+        "PM2.5",
+        "café",
+        "water- quality",
+    ],
+)
+def test_no_cut_runs_through_a_date_or_a_number(whole: str):
+    for filler in ("水", "水 "):
+        for offset in range(1, len(whole)):
+            before = (filler * 240)[: 240 - offset]
+            parts = file_quotes._PASSAGE.findall(before + whole + filler * 240)
+            assert any(whole in part for part in parts)
+            assert all(len(part) <= 240 for part in parts)
+
+
+def test_a_cut_may_part_a_number_from_the_next_word():
+    text = "水" * 237 + "0.5 公分" + "水" * 240
+    assert file_quotes._PASSAGE.findall(text)[0] == text[:240]
 
 
 def test_an_order_in_a_file_reaches_the_model_only_as_data(settings: Settings):

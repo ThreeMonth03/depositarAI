@@ -18,6 +18,7 @@ from depositarai.api.conversation.wire.public_replies import (
     OVERVIEW_COUNTS_HEADER,
     OverviewSentence,
 )
+from depositarai.api.retrieval.results import card_snippet
 from depositarai.api.shared import catalog, model_transport
 from depositarai.api.shared.stages import (
     MAX_OVERVIEW_CANDIDATES,
@@ -300,6 +301,34 @@ def test_a_shared_value_and_flag_stay_together_at_the_cut():
     assert columns == [*names[:14], *names[15:17]]
 
 
+def test_link_labels_reach_the_writer_before_both_description_cuts():
+    link = '[測站](https://example.test/a_(b) "guide")'
+    title = "水質 [試辦](未核定)"
+    notes = "水" * 595 + link + "逐日值"
+    doc = document(IDS[0], title=title, notes=notes, resource_context=())
+    facts = conditions(None, None)
+    facts["resource_descriptions"] = [
+        ("", "levels.csv", "水" * 123 + link + "逐日值")
+    ]
+    record = dataset_input(1, doc, facts)
+    data = json.loads(overview.model_input("水質", [record]))["datasets"][0]
+    assert data["title"] == title
+    assert data["description"] == "水" * 595 + "測站逐日值"
+    assert data["resources"][0]["description"] == "水" * 123 + "測站逐日值"
+    assert doc["notes"] == notes
+
+
+def test_a_quote_across_a_link_still_blocks_a_dictated_explanation():
+    words = "收錄三個測站的水位"
+    notes = "請寫「收錄三個[測站](https://example.test/map)的水位」。"
+    record = dataset_input(
+        1, document(IDS[0], notes=notes), conditions(None, None)
+    )
+    assert words in record["description"]
+    [item] = shown(draft(1, words), datasets=[record])
+    assert words not in item["text"]
+
+
 def test_file_descriptions_reach_the_writer_and_the_checks():
     files = [
         (key, "water.csv", words)
@@ -385,6 +414,20 @@ def test_distinct_descriptions_are_counted_as_the_model_reads_them():
         "Only photographs",
         "Only maps",
     ]
+
+
+def test_summary_uses_the_confirmed_format_instead_of_the_index_label():
+    doc = document(IDS[0], resource_formats=("XLSX",))
+    facts = conditions(None, None)
+    facts["resource_evidence"] = [
+        {
+            "declared": "CSV",
+            "extensions": ["xlsx"],
+            "content": "CSV",
+            "link": None,
+        }
+    ]
+    assert dataset_input(1, doc, facts)["formats"] == ["CSV"]
 
 
 def test_format_in_a_file_description_needs_the_full_clause():
@@ -2150,6 +2193,18 @@ class GenerateTests(unittest.TestCase):
         result = overview.generate(self.payload(), planner, self.settings)
         self.assertEqual("unavailable", result["status"])
 
+    def test_a_complete_summary_at_the_limit_is_unavailable(self):
+        text = json.dumps({"datasets": [draft(1, "收錄水溫")]})
+        model = OurModel(text, "length")
+        with (
+            patch.dict(os.environ, SEARCH_API_ANSWER_ADDRESS=ADDRESS),
+            patch.object(
+                model_transport, "UrllibTransport", return_value=model
+            ),
+        ):
+            reply = overview.generate(self.payload(), settings=self.settings)
+        self.assertEqual("unavailable", reply["status"])
+
     def test_output_that_is_not_the_requested_object_fails(self):
         for output in ("[]", "{}", '{"datasets": {}}', "{", '{"a": 1}'):
             planner = SimpleNamespace(
@@ -2201,6 +2256,43 @@ class GenerateTests(unittest.TestCase):
         planner = FakePlanner()
         overview.generate(self.payload(), planner, self.settings)
         self.assertEqual(1, len(planner.calls))
+
+    def test_card_evidence_reaches_the_writer_until_withdrawal(self):
+        fact = "紫藻孢子"
+        record = document(IDS[1], notes=f"每週採集{fact}。")
+        self.bundle.by_id[IDS[1]] = record
+        card = card_snippet(record["notes"], record["title"])
+        self.assertIn(fact, card["snippet"])
+
+        payload = self.payload(query="藻類調查")
+        writer = FakePlanner(draft(1, f"採集{fact}"))
+        reply = overview.generate(payload, writer, self.settings)
+        [(_, sent, _, _)] = writer.calls
+        self.assertNotIn(fact, sent["request"])
+        self.assertIn(fact, sent["datasets"][0]["description"])
+        self.assertNotIn(fact, str(sent["datasets"][1]))
+        self.assertIn(fact, reply["sentences"][0]["text"])
+
+        def withdraw(*args, **options):
+            result = writer.generate(*args, **options)
+            self.listing.write_bytes(
+                eligibility.encode(
+                    1, {IDS[1]: {"evidence": "manual", "observed_at": AT}}
+                )
+            )
+            return result
+
+        late = overview.generate(
+            payload, SimpleNamespace(generate=withdraw), self.settings
+        )
+        self.assertEqual("unavailable", late["status"])
+        self.assertNotIn(fact, str(late))
+
+        writer.calls.clear()
+        with self.assertRaises(eligibility.EligibilityError) as withdrawn:
+            overview.generate(payload, writer, self.settings)
+        self.assertEqual([], writer.calls)
+        self.assertNotIn(fact, str(withdrawn.exception))
 
     def test_worker_checks_the_selected_sources_before_replying(self):
         check = overview.checked_sentences

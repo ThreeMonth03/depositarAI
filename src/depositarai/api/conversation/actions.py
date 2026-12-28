@@ -69,6 +69,7 @@ class ApplyPlan(MessagePiece[PlannerDecision, TurnRequest]):
     """Turn the plan into the next search."""
 
     Input = PlannerDecision
+    usual = "committed"
     Output: ClassVar[dict[str, type]] = {
         "committed": PlannedSearch,
         "needs_topic": TurnResponse,

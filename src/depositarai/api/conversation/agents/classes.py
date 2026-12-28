@@ -17,6 +17,10 @@ _Code = TypeVar("_Code")
 _diagnostics = ContextVar("constructor_diagnostics", default=False)
 
 
+def operator_diagnostics_enabled() -> bool:
+    return _diagnostics.get()
+
+
 @contextmanager
 def operator_diagnostics():
     """Only the operator's command gets messages from foreign constructors."""
@@ -47,10 +51,11 @@ def check_call(
     asynchronous: bool = False,
 ) -> None:
     """Check the actual positional call, including binding to the instance."""
-    module, _, cls = path.rpartition(".")
-    file = _file(module)
-    method = f".{name}" if name else ""
-    call = f"{file}: {cls}{method}({', '.join(arguments)})"
+    call = name or "constructor"
+    if operator_diagnostics_enabled():
+        module, _, cls = path.rpartition(".")
+        method = f".{name}" if name else ""
+        call = f"{_file(module)}: {cls}{method}({', '.join(arguments)})"
     if not callable(function):
         raise SettingsError(f"{call}: define a method")
     if inspect.iscoroutinefunction(function) != asynchronous:
@@ -66,7 +71,10 @@ def check_call(
     except TypeError as error:
         # Only the binding error belongs here. Never print defaults or
         # exceptions raised by the operator's code in a site log.
-        raise SettingsError(f"{call}: {error}") from None
+        detail = "check the arguments with agents check"
+        if operator_diagnostics_enabled():
+            detail = str(error)
+        raise SettingsError(f"{call}: {detail}") from None
 
 
 def _file(module: str) -> str:
@@ -93,7 +101,7 @@ def _import_failure(path: str, error: Exception) -> str:
 def create(path: str, base: type[_Code]) -> _Code:
     """Create an object of a class in the code of the operator."""
     # Only the operator's command can show values from flow.yaml.
-    hidden = inspect.isabstract(base) and not _diagnostics.get()
+    hidden = inspect.isabstract(base) and not operator_diagnostics_enabled()
     label = "the class" if hidden else path
     try:
         found = import_string(path)
@@ -118,7 +126,7 @@ def create(path: str, base: type[_Code]) -> _Code:
         # The class of an operator can raise anything.
         except Exception as error:  # noqa: BLE001
             kind = type(error).__name__
-            if _diagnostics.get():
+            if operator_diagnostics_enabled():
                 raise SettingsError(f"{path}: {kind}: {error}") from None
             raise SettingsError(
                 f"{label} constructor failed ({kind})"

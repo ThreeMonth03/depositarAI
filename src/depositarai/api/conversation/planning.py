@@ -174,6 +174,20 @@ class Question(NamedTuple):
     rank: int | None
 
 
+def reference_plan(query: str, value: Judged):
+    """Settle a catalog reference without interpreting its digits."""
+    if (
+        "new_search" in value.allowed_kinds
+        and not value.refusal_if_no_plan
+        and (ids := value.read.reference_ids)
+    ):
+        return PlannerDecision(
+            value._replace(exact_ids=ids),
+            Reply(kind="new_search", topic=query),
+        )
+    return None
+
+
 class PlanSearch(MessagePiece[Judged, TurnRequest]):
     """Choose the subject of the search and the role of each filter."""
 
@@ -186,6 +200,7 @@ class PlanSearch(MessagePiece[Judged, TurnRequest]):
         "no_plan": NoPlan,
     }
     optional = ("count",)
+    usual = "planned"
     retry_counts = True
     possible_models = ("answer",)
 
@@ -193,17 +208,8 @@ class PlanSearch(MessagePiece[Judged, TurnRequest]):
         if not value.allowed_kinds:
             return "refused", rejected(turn, "off_topic")
         request, state = turn.request, value.read.state
-        # Once the subject check accepts a dataset ID, its identity is
-        # settled by the catalog. No planner needs to interpret its digits.
-        if (
-            "new_search" in value.allowed_kinds
-            and not value.refusal_if_no_plan
-            and (ids := value.read.reference_ids)
-        ):
-            return "planned", PlannerDecision(
-                value._replace(exact_ids=ids),
-                Reply(kind="new_search", topic=request.query),
-            )
+        if exact := reference_plan(request.query, value):
+            return "planned", exact
         if (
             state.topic
             and cues.requests_file_rows(request.query)

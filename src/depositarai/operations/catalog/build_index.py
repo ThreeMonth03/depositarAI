@@ -20,6 +20,7 @@ from depositarai.operations.catalog import (
 )
 from depositarai.operations.catalog.errors import CatalogBuildError
 from depositarai.operations.catalog.transport import OpenSearchClient
+from depositarai.operations.shared.digests import canonical_json_sha256
 
 MIN_BUILD_SECONDS = 2400
 # A night has time for so many datasets with new vectors, also without a GPU. A
@@ -32,7 +33,7 @@ def _inputs(context: Mapping[str, Any]):
     return {
         **build_records.catalog_identity(context),
         "profile": reuse._direct_profile(context["compose"]),
-        "runtime_sha256": build_records.digest_record(context["service"]),
+        "runtime_sha256": canonical_json_sha256(context["service"]),
         "document_count": context["plan"]["document_count"],
         "index": catalog_index(
             context["bundle"].bundle_id, context.get("generation")
@@ -48,7 +49,7 @@ def _direct_gate(context: Mapping[str, Any]):
         not verify_projection.same_json(
             {key: value.get(key) for key in expected}, expected
         )
-        or value.get("recipe_sha256") != build_records.digest_record(expected)
+        or value.get("recipe_sha256") != canonical_json_sha256(expected)
         or value.get("status") != "vectors-complete"
         or value.get("done_count") != count
         or value.get("pending_count") != 0
@@ -93,7 +94,7 @@ def _build(
 ):
     service = context["service"]
     identity = _inputs(context)
-    digest = build_records.digest_record(identity)
+    digest = canonical_json_sha256(identity)
     try:
         existing = _direct_gate(context)
     except FileNotFoundError:

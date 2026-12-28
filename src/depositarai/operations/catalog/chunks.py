@@ -2,11 +2,9 @@
 
 from __future__ import annotations
 
-import hashlib
 from collections.abc import Mapping
 from typing import Any
 
-from depositarai import private_io
 from depositarai.catalog import embedding
 from depositarai.catalog.codec import (
     EmbeddingIdentity,
@@ -17,6 +15,7 @@ from depositarai.catalog.embedding import DIMENSIONS as DIMENSIONS
 from depositarai.catalog.embedding import valid_vector
 from depositarai.catalog.metadata import STRING_LIMITS
 from depositarai.operations.catalog import chunk_boundary
+from depositarai.operations.shared.digests import canonical_json_sha256
 
 MAX_CONTENT_CHARACTERS = STRING_LIMITS["fess_content"]
 PROFILE = {
@@ -40,7 +39,7 @@ def embedding_identity(compose: Mapping[str, Any]):
     return EmbeddingIdentity(
         embedding.MODEL,
         embedding.catalog_manifest(compose),
-        hashlib.sha256(private_io.canonical(inputs)).hexdigest(),
+        canonical_json_sha256(inputs),
         embedding.DIMENSIONS,
         embedding.QUERY_PREFIX,
     )
@@ -107,9 +106,3 @@ def validate(
             raise ValueError("catalog_chunk_vectors_invalid")
         copied.append({"vector": list(vector)})
     return {"content": list(content_chunks), "content_chunk_vector": copied}
-
-
-def digest(payload: Mapping[str, Any]):
-    """Hash a validated native payload, binding text boundaries to vector
-    order."""
-    return hashlib.sha256(private_io.canonical(payload)).hexdigest()

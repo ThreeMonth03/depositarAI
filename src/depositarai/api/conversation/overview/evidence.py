@@ -20,7 +20,7 @@ from depositarai.api.shared.catalog import withdrawals
 from depositarai.api.shared.config import Settings
 from depositarai.catalog import regions, resources, spatial
 from depositarai.catalog.bundle import CatalogBundle
-from depositarai.catalog.formats import canonical_format
+from depositarai.catalog.formats import canonical_format, format_labels
 from depositarai.catalog.search_terms import (
     catalog_comparison_key,
     column_search_terms,
@@ -30,6 +30,7 @@ from depositarai.catalog.search_terms import (
 from depositarai.eligibility import EligibilityError
 
 from .publisher_text import (
+    clean_description,
     clean_publisher_label,
     clean_publisher_text,
     without_contacts,
@@ -122,7 +123,7 @@ def _files(document: Mapping[str, Any], conditions: Mapping[str, Any]):
     )
     seen: set[str] = set()
     for key, name, description in conditions.get("resource_descriptions", ()):
-        text = _without_at_signs(clean_publisher_text(description))
+        text = _without_at_signs(clean_description(description))
         text = without_contacts(text[:MAX_FILE_DESCRIPTION_CHARS])
         comparison = catalog_comparison_key(text)
         if not comparison or comparison == title or comparison in seen:
@@ -173,9 +174,7 @@ class SummaryRecord(dict[str, Any]):
             )
         remarks = publisher_remarks(document, conditions)
         self.uses_remarks = bool(remarks)
-        self.description = clean_publisher_text(
-            remarks or document["notes"], 600
-        )
+        self.description = clean_description(remarks or document["notes"], 600)
         self.snippet = remarks or str(
             card_snippet(document["notes"], document["title"])["snippet"]
         )
@@ -270,7 +269,7 @@ def dataset_input(
                 "source": temporal.get("source", "metadata"),
             },
             "file_years": sorted(conditions["file_years"]),
-            "formats": _formats(document["resource_formats"]),
+            "formats": _formats(format_labels(document, conditions)),
             "tags": [
                 clean_publisher_label(tag) for tag in document["tags"][:12]
             ],

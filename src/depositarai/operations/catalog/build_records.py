@@ -8,11 +8,6 @@ from typing import Any
 
 from depositarai import private_io
 from depositarai.operations.metadata_sync import storage
-from depositarai.operations.shared.digests import canonical_json_sha256
-
-
-def digest_record(value: Mapping[str, Any]):
-    return canonical_json_sha256(value)
 
 
 def read_record(root: Path, name: str):

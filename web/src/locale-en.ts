@@ -414,6 +414,13 @@ const en = (site: string, siteTitle: string): Messages => ({
   coverageTime: (label: string) => `Time coverage: ${label}`,
   coverageArea: (label: string) => `Area coverage: ${label}`,
   cardFormat: (label: string) => `Format: ${label}`,
+  formatReason: {
+    archive: (format: string, declared: string) =>
+      `${format} · the catalog says ${declared}`,
+    conflict: (format: string, declared: string) =>
+      `The catalog says ${declared}, the link suggests ${format}`,
+    read: (format: string) => `Read as ${format}`,
+  },
   areaMore: (label: string, count: number) => `${label} +${count} more`,
   mappedArea: "Mapped area",
   showCoverage: "Show coverage",
@@ -653,6 +660,8 @@ const en = (site: string, siteTitle: string): Messages => ({
   rateLimit: (seconds: number) =>
     "Too many searches in a short time." + retryHint(seconds),
   searchBusy: "Search is busy, so nothing has changed. Try again in a moment.",
+  busyCatalog:
+    "You can also download the catalog and search it on your computer",
   searchAnywayExpired:
     "“Search anyway” has expired. Enter your question again.",
   conditionExpired: "Your filters changed or expired. Start a new search.",

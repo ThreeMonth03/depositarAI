@@ -88,7 +88,10 @@ class PublicEntryTests(unittest.TestCase):
             "file appendonly.aof.1.base.rdb seq 1 type b\n"
             "file appendonly.aof.1.incr.aof seq 1 type i\n"
         )
-        self.assertIn(START_GUARD, entry()["redis-start.sh"])
+        script = entry()["redis-start.sh"]
+        self.assertIn(START_GUARD, script)
+        # 512 MiB for the store, 2 MiB for metadata, 112 MiB per file.
+        self.assertIn("\nquota_disk_limit /data 524288 2048 114688\n", script)
         command = [
             "/bin/sh",
             "-eu",

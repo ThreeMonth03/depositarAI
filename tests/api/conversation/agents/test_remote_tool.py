@@ -313,6 +313,7 @@ def test_an_uncertain_call_is_not_repeated_with_equivalent_arguments(
         {"the-name": "Pond", "kinds": ["lake"]},
         {"the-name": "River"},
     ]
+    assert site.last_steps()[0]["input"] == first["input"]
     assert site.asked[-1]["payload"]["uses_left"] == 2
     assert site.ask().answer
     assert len(effects) == 4
@@ -413,7 +414,7 @@ def test_the_model_reads_why_a_tool_failed_but_no_other_words(use, caplog):
 
 def test_a_server_that_hangs_ends_like_a_slow_tool(use):
     step, _, _ = use({**result({}), "open": 3})
-    assert step.error == "the tool took too long"
+    assert step.error == "the tool took too long and may still be running"
 
 
 ROWS = [{"name": "Pond", "area": 1.5}, {"name": "Lake", "deep": True}]

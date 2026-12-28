@@ -49,6 +49,23 @@ export const privateAccess: Access = {
   limits: { turns: null, window_seconds: null },
 };
 
+export function catalogAccess(enabled: boolean): Access {
+  return {
+    ...privateAccess,
+    trace_policy: {
+      available: false,
+      consent_version: "search-trace-v3",
+      retention_days: 3,
+      features: {
+        ai_summary: true,
+        catalog_file: enabled,
+        public_entry: false,
+        sharing: false,
+      },
+    },
+  };
+}
+
 export const anonymousAccess: Access = {
   mode: "anonymous",
   principal: { kind: "guest", id: "c".repeat(64) },

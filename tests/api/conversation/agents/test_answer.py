@@ -6,7 +6,7 @@ import logging
 import threading
 from pathlib import Path
 from typing import ClassVar
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 from pydantic import BaseModel, field_serializer, field_validator
@@ -14,14 +14,19 @@ from pydantic import BaseModel, field_serializer, field_validator
 from depositarai.api.conversation import context
 from depositarai.api.conversation.agents import answer as agents
 from depositarai.api.conversation.agents.catalog_search import CatalogSearch
-from depositarai.api.conversation.agents.foreign_code import MAX_THREADS
-from depositarai.api.conversation.agents.load import load
+from depositarai.api.conversation.agents.foreign_code import (
+    MAX_THREADS,
+    ThreadsBusyError,
+)
+from depositarai.api.conversation.agents.load import MAX_RESULTS_CHARS, load
 from depositarai.api.conversation.agents.use_tool import as_data
 from depositarai.api.conversation.engine import ConversationEngine
 from depositarai.api.conversation.scope import SCOPE_TIMEOUT_S
 from depositarai.api.conversation.wire.agent_settings import checked_settings
 from depositarai.api.conversation.wire.types import TurnRequest
+from depositarai.api.retrieval.engine import RetrievalEngine
 from depositarai.api.shared.admission import SEARCH_WAIT_SECONDS
+from depositarai.api.shared.backend_contract import BackendFailure
 from depositarai.api.shared.config import Settings
 from depositarai.extension import Agent, Form, Item, List, Table, Text, Tool
 from depositarai.extension import ToolError as KnownError
@@ -44,8 +49,8 @@ class Echo(Tool):
         return {
             "known": self.known,
             "empty": self.empty,
-            "limit": lambda: "x" * (agents.MAX_RESULTS_CHARS - 3),
-            "over": lambda: "x" * (agents.MAX_RESULTS_CHARS - 2),
+            "limit": lambda: "x" * (MAX_RESULTS_CHARS - 3),
+            "over": lambda: "x" * (MAX_RESULTS_CHARS - 2),
             "secret": self.secret,
             "exit": exit,
             "link": lambda: List(items=[Item(text="a", url="www.test")]),
@@ -125,6 +130,13 @@ class Strict(Agent):
         return " ".join(
             (turn.message, turn.language, turn.reply, step.tool, word)
         )
+
+
+class Direct(Strict):
+    def after_tools(self, turn):
+        if turn.steps[-1].result.get("text") == "wait":
+            return None
+        return "\x00ready"
 
 
 class Follows(Agent):
@@ -209,6 +221,60 @@ def use(*words):
 DONE = {"answer": "Here you are."}
 
 
+def test_a_finished_tool_still_goes_through_answer():
+    site = Site(use("hello"), **{"class": f"{HERE}.Direct"})
+    reply = site.ask("How tall?")
+    assert reply.message == "How tall? en ready echo hello"
+    assert reply.answer.displays == [Text(text="hello")]
+    assert len(site.asked) == 1
+
+
+@pytest.mark.parametrize(
+    "batch", [use("wait"), use("empty", "hello"), use("hello", "hello")]
+)
+def test_a_declined_or_failed_batch_asks_again(batch):
+    site = Site(batch, DONE, **{"class": f"{HERE}.Direct"})
+    site.ask()
+    assert len(site.asked) == 2
+
+
+def test_a_broken_hook_logs_its_name_and_asks_again(monkeypatch, caplog):
+    def broken(self, turn):
+        turn.steps[0].result["text"] = "changed"
+        raise KeyError("private")
+
+    monkeypatch.setattr(Direct, "after_tools", broken)
+    site = Site(use("hello"), DONE, **{"class": f"{HERE}.Direct"})
+    reply = site.ask("How tall?")
+    assert reply.message == "How tall? en Here you are. echo hello"
+    assert site.last_steps()[0]["result"] == {"text": "hello"}
+    assert "after_tools" in caplog.text
+    assert "KeyError" in caplog.text
+    assert "private" not in caplog.text
+
+
+def test_a_hook_that_takes_all_the_time_leads_to_a_search(monkeypatch):
+    """The method answer must not start without any time left."""
+    now = [100.0]
+
+    def slow(self, turn):
+        now[0] += agents.CHECK_S
+        return "ready"
+
+    monkeypatch.setattr(Direct, "after_tools", slow)
+    monkeypatch.setattr(Direct, "answer", Mock(side_effect=AssertionError))
+    site = Site(use("hello"), **{"class": f"{HERE}.Direct"})
+    with patch.object(agents, "time", Mock(monotonic=lambda: now[0])):
+        assert site.ask().search
+    Direct.answer.assert_not_called()
+
+
+def test_the_check_can_refuse_a_direct_answer():
+    site = Site(use("a", "b"), **{"class": f"{HERE}.Direct"})
+    assert site.ask().search
+    assert len(site.asked) == 1
+
+
 def test_configured_title_is_kept_as_validated():
     title = {"en": " ", "zh": "幫手"}
     reply = Site(DONE, title=title).ask()
@@ -285,6 +351,23 @@ def test_repeats_cost_nothing_even_across_replies():
     assert [step["tool"] for step in site.last_steps()] == ["threads", "echo"]
 
 
+def test_a_call_that_never_started_can_be_requested_again(monkeypatch):
+    site = Site(use("again", "again"), use("again"), DONE, steps=2)
+    threads = site.extensions.tools["echo"].threads
+    run = threads.run
+
+    async def busy_once(*args, **kwargs):
+        monkeypatch.setattr(threads, "run", run)
+        raise ThreadsBusyError
+
+    monkeypatch.setattr(threads, "run", busy_once)
+    [shown] = site.ask().answer.displays
+    assert shown.text == "again"
+    busy, success = site.last_steps()
+    assert busy["failure"] == "busy"
+    assert success["result"] == {"text": "again"}
+
+
 def test_a_python_tool_that_acted_before_timeout_runs_once(monkeypatch):
     effects = []
 
@@ -326,6 +409,8 @@ def test_the_model_gets_a_fixed_failure_beside_the_tool_words(
     assert site.ask().answer
     [step] = site.last_steps()
     assert step["failure"] == failure
+    if word == "slow":
+        assert step["error"] == "the tool took too long"
     if word == "stop":
         assert step["error"] == words
     assert site.asked[-1]["payload"]["message"] == "氣候觀測資料的說明"
@@ -544,8 +629,41 @@ def test_a_result_reaches_the_model_also_if_it_is_zero_or_long():
     assert zero["result"] == 0
     start = long["result"]["start"]
     assert start == '"' + "x" * (len(start) - 1)
-    assert len(start) > agents.MAX_RESULTS_CHARS // 4
+    assert len(start) > MAX_RESULTS_CHARS // 4
     assert long["result"]["note"] == "the rest is too long"
+
+
+def test_long_catalog_lists_give_every_title_before_descriptions():
+    items = [
+        Item(text=f"{n}水" * 55, note="雨" * 200, url="https://example.org")
+        for n in range(5)
+    ]
+    preview = as_data(List(items=items), 1000)
+    assert preview["titles"] == {
+        str(n): item.text for n, item in enumerate(items, 1)
+    }
+    assert preview["descriptions"] == {"1": items[0].note}
+    assert preview["note"] == "4 descriptions omitted"
+    assert len(json.dumps(preview, ensure_ascii=False)) <= 1000
+
+
+def test_escaped_titles_share_the_room_and_notes_stay_whole():
+    items = [
+        Item(text=f'{n}"' + "\\" * 200, note="雨" * 400) for n in range(20)
+    ]
+    preview = as_data(List(items=items), 500)
+    assert list(preview["titles"]) == [str(n) for n in range(1, 21)]
+    assert all(title.endswith("…") for title in preview["titles"].values())
+    assert "descriptions" not in preview
+    assert preview["note"] == "titles shortened, 20 descriptions omitted"
+    assert len(json.dumps(preview, ensure_ascii=False)) <= 500
+
+    short = List(
+        items=[Item(text="雨", note="水" * 400), Item(text="海", note="潮")]
+    )
+    preview = as_data(short, 100)
+    assert preview["descriptions"] == {"2": "潮"}
+    assert preview["note"] == "1 description omitted"
 
 
 def test_a_long_table_keeps_whole_rows():
@@ -592,7 +710,7 @@ def test_the_whole_message_fits_even_with_escaped_previews():
     assert results[3] == {"text": "last"}
     assert table.rows == [["x" * 200]] * 10
     used = sum(len(json.dumps(r, ensure_ascii=False)) for r in results)
-    assert used <= agents.MAX_RESULTS_CHARS
+    assert used <= MAX_RESULTS_CHARS
 
 
 def test_even_the_eighth_long_result_has_a_start():
@@ -602,15 +720,21 @@ def test_even_the_eighth_long_result_has_a_start():
     results = [step["result"] for step in site.last_steps()]
     assert all(result.get("start") or result["rows"] for result in results)
     used = sum(len(json.dumps(r, ensure_ascii=False)) for r in results)
-    assert used <= agents.MAX_RESULTS_CHARS
+    assert used <= MAX_RESULTS_CHARS
 
 
 def test_a_tool_that_hangs_stops_no_search():
     site = Site({"uses": [{"tool": "hanging", "input": {}}]}, DONE, steps=1)
     try:
-        for _ in range(MAX_THREADS + 1):
+        for _ in range(MAX_THREADS):
             assert site.ask().message == "Here you are."
-        assert site.last_steps()[0]["error"] == "the tool took too long"
+            step = site.last_steps()[0]
+            assert step["failure"] == "timeout"
+            assert "may still be running" in step["error"]
+        assert site.ask().message == "Here you are."
+        step = site.last_steps()[0]
+        assert step["failure"] == "busy"
+        assert "did not start" in step["error"]
         site.replies = (use("hello"), DONE)
         assert site.ask().answer.displays[0].text == "hello"
         site.agent = "search"
@@ -669,18 +793,44 @@ def test_the_search_in_force_adds_nothing_to_an_answer():
 
 
 @pytest.mark.parametrize(
-    "status, reason",
+    "status, error, reason",
     [
-        ("unavailable", "the search doesn't work at the moment"),
-        ("ok", "the catalog has nothing on this subject"),
+        (
+            "unavailable",
+            BackendFailure,
+            "the search doesn't work at the moment",
+        ),
+        ("ok", KnownError, "the catalog has nothing on this subject"),
     ],
 )
-def test_the_agent_distinguishes_failure_from_no_matches(status, reason):
+def test_the_agent_distinguishes_failure_from_no_matches(
+    status, error, reason
+):
     found = {"status": status, "cards": [], "relevant_count": 0}
     turn = Mock(retrieval=Mock(search=AsyncMock(return_value=found)))
-    with pytest.raises(KnownError, match=reason):
+    with pytest.raises(error, match=reason):
         query = CatalogSearch.Input(query="ponds")
         asyncio.run(CatalogSearch().search(query, turn))
+
+
+@pytest.mark.parametrize(
+    ("status", "calls", "failures"),
+    [
+        ("unavailable", 2, ["failed", "failed", "withdrawn"]),
+        ("ok", 3, ["no_result"] * 3),
+    ],
+)
+def test_catalog_search_withdrawal_in_a_batch(status, calls, failures):
+    uses = [
+        {"tool": "catalog_search", "input": {"query": query}}
+        for query in ("ponds", "rivers", "lakes")
+    ]
+    site = Site({"uses": uses}, DONE)
+    found = {"status": status, "cards": [], "relevant_count": 0}
+    with patch.object(RetrievalEngine, "search", return_value=found) as search:
+        assert site.ask().answer
+    assert search.call_count == calls
+    assert [step["failure"] for step in site.last_steps()] == failures
 
 
 def test_catalog_search_checks_its_input_before_searching():

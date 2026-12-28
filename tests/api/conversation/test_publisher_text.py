@@ -18,6 +18,62 @@ def published(title, notes, **fields):
 
 
 class PublisherTextTests(unittest.TestCase):
+    def test_an_empty_image_keeps_a_following_phone_number_masked(self):
+        notes = "A![](https://example.test/)0912-345-678"
+        self.assertEqual("A", published("River", notes)["description"])
+
+    def test_the_writer_only_sees_the_label_of_a_linked_image(self):
+        notes = "[![地圖](https://example.test/map.png)](/dataset/abc)"
+        self.assertEqual("地圖", published("River", notes)["description"])
+
+    def test_contacts_in_and_around_links_stay_out_of_the_description(self):
+        url = "https://example.test/map"
+        for contact in (
+            "sample@example.test",
+            "0912-345-678",
+            "+886223456789",
+        ):
+            for notes in (
+                f"[Map {contact}]({url})",
+                f"[Map]({url}?contact={contact})",
+                f"[Map]({url}){contact}",
+            ):
+                with self.subTest(notes=notes):
+                    record = published("River levels", notes)
+                    self.assertEqual("Map", record["description"])
+
+    def test_a_link_cannot_pull_words_past_the_source_limit(self):
+        notes = "[Map](./" + "a" * 3980 + ")"
+        notes += " " * (4000 - len(notes)) + "Outside"
+        self.assertEqual("Map", published("River", notes)["description"])
+
+    def test_the_writer_reads_the_card_remarks_when_notes_repeat_the_title(
+        self,
+    ):
+        facts = conditions(None, None)
+        facts["remarks"] = "Daily [levels](./table)"
+        doc = document("fixture", title="River", notes="River")
+        self.assertEqual(
+            "Daily levels", dataset_input(1, doc, facts)["description"]
+        )
+
+    def test_link_reading_is_confined_to_descriptions(self):
+        link = "[Map](https://example.test/map)"
+        record = published(
+            link,
+            link,
+            tags=(link,),
+            resource_context=[
+                {"name": link, "format": "PDF", "columns": [], "excerpt": link}
+            ],
+        )
+        self.assertEqual("Map", record["description"])
+        self.assertEqual("[Map]( )", record["title"])
+        self.assertEqual(["[Map]( )"], record["tags"])
+        file = record["resources"][0]
+        self.assertEqual("[Map]( )", file["name"])
+        self.assertEqual("[Map]( )", file["excerpt"])
+
     def test_contacts_are_removed_from_publisher_evidence(self):
         for locale, title, contacts in (
             (

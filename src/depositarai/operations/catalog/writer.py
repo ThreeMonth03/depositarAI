@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from itertools import batched, islice
@@ -18,6 +17,7 @@ from depositarai.catalog.policy import SHA256_RE
 from depositarai.conditions import index_fields as filters
 from depositarai.operations.catalog import chunks, schema, verify_projection
 from depositarai.operations.catalog.transport import MAX_REQUEST_BYTES
+from depositarai.operations.shared.digests import canonical_json_sha256
 from depositarai.serialization import mutable_json
 from depositarai.transport.http import UrllibTransport
 
@@ -107,10 +107,6 @@ def _index(
     )
 
 
-def _digest(document: Any):
-    return hashlib.sha256(private_io.canonical(document)).hexdigest()
-
-
 class Intents:
     """Keep a digest per ID and retain the payload until read-back succeeds."""
 
@@ -119,7 +115,7 @@ class Intents:
         self.recipe = recipe
 
     def _name(self, identifier: str):
-        return _digest(identifier) + ".json"
+        return canonical_json_sha256(identifier) + ".json"
 
     def read(self, identifier: str):
         try:
@@ -145,7 +141,7 @@ class Intents:
         pending = value.get("pending")
         if pending is not None:
             _require(
-                _digest(pending) == value["sha256"],
+                canonical_json_sha256(pending) == value["sha256"],
                 "catalog_direct_intent_digest_mismatch",
             )
 
@@ -169,7 +165,7 @@ class Intents:
             document["dataset_id"],
             {
                 "recipe": self.recipe,
-                "sha256": _digest(document),
+                "sha256": canonical_json_sha256(document),
                 "pending": document,
             },
         )
@@ -183,7 +179,7 @@ class Intents:
         compact: bool = False,
     ):
         value = self.read(identifier)
-        if value is None or _digest(document) != value["sha256"]:
+        if value is None or canonical_json_sha256(document) != value["sha256"]:
             raise CatalogBuildError("catalog_direct_readback_intent_mismatch")
         if compact and "pending" in value:
             del value["pending"]

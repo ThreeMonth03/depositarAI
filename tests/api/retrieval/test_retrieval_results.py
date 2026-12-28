@@ -81,6 +81,92 @@ class RetrievalResultTests(unittest.TestCase):
             results.card_snippet(notes),
         )
 
+    def test_ordinary_markdown_links_keep_their_labels(self):
+        for address in (
+            "/dataset/abc",
+            "../tables/river.csv",
+            "tables/river.csv",
+            "river.csv",
+            "#section",
+            "?year=2024",
+            "mailto:sample@example.test",
+            "ftp://example.test/log",
+            "<https://example.test/a b>",
+            "https://example.test/log 'Read'",
+            "https://example.test/a b",
+            "https://river_data.test/abc",
+            "https://水質.測試/資料",
+            "geo+map:pond",
+            '<./map> "Read"',
+        ):
+            with self.subTest(address=address):
+                notes = f"[欄位表]({address})"
+                self.assertEqual(
+                    {"snippet": "欄位表"}, results.card_snippet(notes)
+                )
+
+    def test_a_linked_image_keeps_only_its_label(self):
+        notes = "[![地圖](map.png)](/dataset/abc)"
+        self.assertEqual({"snippet": "地圖"}, results.card_snippet(notes))
+
+    def test_an_empty_image_separates_words(self):
+        notes = "River![](https://example.test/icon)levels"
+        self.assertEqual(
+            {"snippet": "River levels"}, results.card_snippet(notes)
+        )
+
+    def test_literal_notes_and_incomplete_links_stay_visible(self):
+        for text in (
+            "[試辦](未核定)",
+            "[試辦](未核定:2025)",
+            "[x](未核定)",
+            "[x](revised)",
+            "[x](https://example.test/a(b)",
+            "[x](<https://example.test/a)",
+            "[x](https://)",
+            "[x](note:)",
+            "[A.B](revised)",
+            "[x](https://example.test/a",
+            r"\[x](https://example.test/)",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual({"snippet": text}, results.card_snippet(text))
+        self.assertEqual(
+            {"snippet": "A map B"},
+            results.card_snippet("A[map](HTTP://example.test)B"),
+        )
+        self.assertEqual(
+            {"snippet": "A B, mail"},
+            results.card_snippet("[A](./a)[B](./b), [mail](mailto:a@b)"),
+        )
+
+    def test_link_labels_preserve_their_words_and_neighbours(self):
+        long = "A" * 256
+        for notes, expected in (
+            ("[  Map  ](./a)", "Map"),
+            ("A[![ ](./icon)](./a)B", "A B"),
+            ("A[![](./icon)](./a)B", "A B"),
+            ("[__Map__](./a)2", "Map 2"),
+            ("[**Map** and key](./a)", "Map and key"),
+            (f"[**{long}**](./a)2", f"{long} 2"),
+            ("河[Map](./a)川", "河Map川"),
+            ("A[河](./a)B", "A河B"),
+            ("A[河Map](./a)B", "A河Map B"),
+            ("A[Map河](./a)B", "A Map河B"),
+            ("A,[Map](./a)!", "A,Map!"),
+            ("[Map](./a)+1", "Map +1"),
+        ):
+            with self.subTest(notes=notes):
+                self.assertEqual(
+                    {"snippet": expected}, results.card_snippet(notes)
+                )
+
+        # The label is read before the card strips general emphasis.
+        self.assertEqual(
+            results.link_labels(f"[__{long}__](./a)2"), f"{long} 2"
+        )
+        self.assertEqual(results.link_labels("A[ map ](./a)B"), "A map B")
+
     def test_emphasis_marks_go_only_around_words_that_they_touch(self):
         long = "水" * 256
         for notes, expected in (
@@ -325,6 +411,35 @@ class RetrievalResultTests(unittest.TestCase):
                 ValidatedSearch.from_report(
                     "水質", invalid, conditions={}, manifest_sha256="b" * 64
                 )
+
+    def test_format_match_is_checked_and_detached_from_the_report(self):
+        wanted = {"formats": formats(["PDF"])}
+        source = report("水質", count=1, conditions=wanted)
+        row = source["results"][0]
+        read = {"name": "levels", "reason": "read", "format": "PDF"}
+        row["format_match"] = dict(read)
+        found = ValidatedSearch.from_report(
+            "水質", source, conditions=wanted, manifest_sha256="b" * 64
+        )
+        row["format_match"].clear()
+        found.cards()[0]["format_match"].clear()
+        self.assertEqual(read, found.cards()[0]["format_match"])
+        conflict = dict(read, reason="conflict", declared="7Z")
+        row["format_match"] = conflict
+        self.assertEqual(
+            conflict, results.validate_result(row)["format_match"]
+        )
+        for bad in (
+            dict(read, name="水" * 161),
+            dict(read, declared="CSV"),
+            dict(read, format="XLSX"),
+            dict(conflict, declared="PDF"),
+            dict(conflict, declared=None),
+            dict(conflict, declared="zip"),
+            dict(conflict, declared="A" * 13),
+        ):
+            with self.subTest(bad=bad), self.assertRaises(ResultError):
+                results.validate_result(dict(row, format_match=bad))
 
     def test_malformed_retrieval_shapes_fail_closed(self):
         query = "臺灣氣候資料"

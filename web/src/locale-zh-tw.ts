@@ -396,6 +396,13 @@ const zhTW = (site: string, siteTitle: string) => ({
   coverageTime: (label: string) => `資料涵蓋時間：${label}`,
   coverageArea: (label: string) => `資料涵蓋地區：${label}`,
   cardFormat: (label: string) => `格式：${label}`,
+  formatReason: {
+    archive: (format: string, declared: string) =>
+      `${format} 壓縮檔，目錄標示 ${declared}`,
+    conflict: (format: string, declared: string) =>
+      `資料集目錄標示 ${declared}，從連結的副檔名看來是 ${format}`,
+    read: (format: string) => `已讀出 ${format} 內容`,
+  },
   areaMore: (label: string, count: number) => `${label}，另有 ${count} 處`,
   mappedArea: "有地理範圍",
   showCoverage: "顯示涵蓋範圍",
@@ -597,6 +604,7 @@ const zhTW = (site: string, siteTitle: string) => ({
   searchesRunning: "先前的搜尋還在進行。等其中一個完成後再試一次。",
   rateLimit: (seconds: number) => "短時間內的搜尋太多，" + retryHint(seconds),
   searchBusy: "服務正在處理其他搜尋。這次沒有修改條件，請稍後再送出。",
+  busyCatalog: "也可以下載資料集目錄，在自己的電腦上搜尋",
   searchAnywayExpired: "「仍要搜尋」已失效，請重新輸入問題。",
   conditionExpired: "條件已變更或失效，請開始新搜尋。",
   invalidCondition: "無法套用這項條件。請檢查剛才修改的內容，再試一次。",

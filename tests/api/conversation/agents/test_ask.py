@@ -5,20 +5,134 @@ import os.path
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler
 
+import pytest
+
 from depositarai.api.conversation.agents.ask import STEP
 from depositarai.api.conversation.agents.foreign_code import ForeignCode
 from depositarai.api.conversation.conversation_backend import (
     ConversationBackend,
 )
+from depositarai.api.conversation.wire.agent_settings import SettingsError
+from depositarai.api.shared.answer_model import ReplyError
 from depositarai.api.shared.model_service import ModelService
+from depositarai.extension import Item, List
 from depositarai.model_policy import PLANNER_MODEL, PLANNER_MODEL_DIGEST
 from depositarai.transport.http import HTTPResponse
 from tests.api.conversation.test_conversation_backend import OurModel, dispatch
 from tests.support.loopback import serve_loopback
 
-from .test_answer import Site, use
+from .test_answer import Echo, Site, use
 
 WANTED = {"word": "hello"}
+
+
+def _tokens(text):
+    ascii_chars = sum(c.isascii() for c in text)
+    return len(text) - ascii_chars + (ascii_chars + 2) // 3
+
+
+@pytest.mark.parametrize("long_list", [False, True])
+def test_the_largest_agent_keeps_its_instructions_and_results(
+    monkeypatch, long_list
+):
+    async def inline(self, function, *args, seconds):
+        return function(*args)
+
+    monkeypatch.setattr(ForeignCode, "run", inline)
+    result = "魚" * 998
+    if long_list:
+        result = List(
+            items=[Item(text="魚" * 300, note="水") for _ in range(20)]
+        )
+    monkeypatch.setattr(Echo, "run", lambda self, request: result)
+    prompt = "說明" * 4000
+    settings = {"prompt": prompt, "tools": ["echo"], "steps": 8}
+    # Find the boundary from the actual prompt, including the site's rules.
+    monkeypatch.setattr(Echo, "purpose", "查")
+    sample = Site({"answer": "好"}, **settings)
+    sample.ask()
+    fixed = _tokens(sample.asked[0]["prompt"])
+    length = 1 + 16384 - 2048 - 3 * 512 - 512 - 2000 - fixed
+    monkeypatch.setattr(Echo, "purpose", "查" * length)
+    site = Site(*(use(str(n)) for n in range(8)), {"answer": "好"}, **settings)
+    question = "請問" * 256
+    reply = site.ask(
+        question,
+        state={"topic": "海" * 512},
+        previous_answer={"agent": "helper", "message": "河" * 512},
+    )
+    assert reply.message == "好"
+    assert len(site.asked) == 9
+    model = OurModel('{"answer":"好"}')
+    for request in site.asked:
+        dispatch(STEP, request, model)
+    for _, body in model.requests:
+        sent = json.loads(body)
+        options = sent["options"]
+        messages = sent["messages"]
+        assert messages[0]["content"].startswith(prompt)
+        given = json.loads(messages[1]["content"])
+        assert given["message"] == question
+        used = sum(_tokens(m["content"]) for m in messages)
+        assert used + options["num_predict"] < options["num_ctx"]
+    results = [step["result"] for step in site.last_steps()]
+    used = sum(len(json.dumps(r, ensure_ascii=False)) for r in results)
+    if long_list:
+        assert used <= 2000
+        for preview in results:
+            assert list(preview["titles"]) == [str(n) for n in range(1, 21)]
+            assert preview["note"] == "all text cut"
+    else:
+        assert used == 2000
+        assert all(r["start"].startswith('"魚') for r in results)
+    monkeypatch.setattr(Echo, "purpose", "查" * (length + 1))
+    with pytest.raises(
+        SettingsError, match="agents.helper: .*fewer than 2000"
+    ):
+        Site(**settings)
+
+
+def test_an_ascii_remainder_still_takes_a_token(monkeypatch):
+    settings = {"prompt": "說明" * 4000, "tools": ["echo"]}
+    monkeypatch.setattr(Echo, "purpose", "查")
+    site = Site({"answer": "OK"}, **settings)
+    site.ask()
+    prompt = site.asked[0]["prompt"]
+    padding = (-sum(c.isascii() for c in prompt)) % 3
+    spare = (
+        16384 - 2048 - 3 * 512 - 512 - 2000 - _tokens(prompt + "x" * padding)
+    )
+    fit = "查" * (spare + 1) + "x" * padding
+    monkeypatch.setattr(Echo, "purpose", fit)
+    Site(**settings)
+    monkeypatch.setattr(Echo, "purpose", fit + "x")
+    with pytest.raises(SettingsError, match="fewer than 2000"):
+        Site(**settings)
+
+
+def test_the_prompt_and_tool_fields_fit_together():
+    site = Site({"answer": "OK"}, tools=["echo"], prompt="Help.  \n")
+    site.ask()
+    prompt = site.asked[0]["prompt"]
+    assert prompt.startswith("Help.\n")
+    assert 'echo: Return the word.\n    {"word": {"type": "string"}}' in prompt
+    site = Site({"answer": "OK"}, tools=[])
+    site.ask()
+    assert "input fields" not in site.asked[0]["prompt"]
+
+
+def test_the_last_reply_can_use_the_room_left_after_two_tools(monkeypatch):
+    monkeypatch.setattr(Echo, "purpose", "查" * 6000)
+    settings = {"tools": ["echo"], "prompt": "幫忙" * 1300, "steps": 3}
+    site = Site(
+        use("huge"), use("wide", "short"), {"answer": "OK"}, **settings
+    )
+    assert site.ask().message == "OK"
+    first, second, last = site.last_steps()
+    assert first["result"]["start"].startswith('"x')
+    assert "rows" in second["result"]
+    assert last["result"] == {"text": "short"}
+    assert "echo:" not in site.asked[-1]["prompt"]
 
 
 def ollama(asked):
@@ -147,6 +261,15 @@ def test_each_request_offers_only_the_uses_left(monkeypatch):
     assert '{"answer": "..."}' in prompt
     history = json.loads(last["messages"][1]["content"])["steps"]
     assert [step["input"]["word"] for step in history] == ["one", "two"]
+
+
+def test_an_agent_cannot_use_a_complete_answer_at_the_limit():
+    site = Site({"answer": "Hello."}, steps=2)
+    site.ask("Hello?")
+    [question] = site.asked
+    model = OurModel('{"answer":"Hello."}', "length")
+    with pytest.raises(ReplyError):
+        dispatch(STEP, question, model)
 
 
 def test_a_service_wraps_the_choice_and_returns_the_whole_batch():

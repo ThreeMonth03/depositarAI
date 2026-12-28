@@ -44,7 +44,7 @@
 
 [flow.py] 中的 `Piece` 是所有步驟的基底類別。每個步驟都會宣告它接受的資料（`Input`）、可能傳回的結果（`Output`），以及可能詢問的模型（`possible_models`）。若要更改流程，請修改 `flow.yaml` 中的連線，或在那裡寫上另一個類別。搜尋 API 啟動時，會檢查每個步驟收到的資料型別是否正確。[網站也可以有自己的步驟](#add-a-step-of-your-own)，不必修改本專案。
 
-`message` 和 `literal` 的第一列會指定兩個起點。`entry: {message: read, edit: edit}` 會將訊息交給 `ReadMessage`，將條件變更交給 `EditConditions`。每個步驟的 `next` 中，第一個是最常見的結果。以下是另外兩種情況：
+`message` 和 `literal` 的第一列會指定兩個起點。`entry: {message: read, edit: edit}` 會將訊息交給 `ReadMessage`，將條件變更交給 `EditConditions`。畫圖時，`next` 指定每種結果會交給哪個步驟。如果有多種結果，你可以在步驟的類別中用 `usual` 標示一般搜尋會走的路線。以下是另外兩種情況：
 
 - **網站有代理：** `JudgeMessage` 會先將訊息交給 `AskAgents`。
 - **訪客詢問有幾筆資料集：** `CountCatalog` 會統計符合條件的資料集。若有條件無法核對，就會說明原因。
@@ -74,7 +74,7 @@ read —read→ judge —refused→ unsafe
 
 兩次的訊息都是「氣候」，模型和搜尋索引則由事先準備好的回覆代替。箭頭上的字是該步驟傳回的結果，也就是 `flow.yaml` 中 `next` 下的其中一項。第一則訊息最後得到資料集清單。第二則訊息則假設主題模型認為內容不安全，因此 `JudgeMessage` 拒絕回答，後面的步驟都不會執行。更改本專案的步驟之後，你可以再執行一次測試，看看訊息現在會走哪條路線。
 
-圖中的粗線沿著最常見的結果前進，也就是一般的搜尋。每個色框代表一個檔案，按一下步驟就能開啟該檔案。
+粗線表示一般搜尋的路線。排隊名額已滿時，如果主題模型接受第一個問題，搜尋引擎就會沿著虛線箭頭，以 `NoPlan` 重新開始，執行簡易搜尋。每個色框代表一個檔案，按一下步驟就能開啟該檔案。
 
 ```mermaid
 ---
@@ -131,6 +131,7 @@ flowchart TB
     step_edit --> step_search
     step_search ==> reply
     step_plain --> reply
+    step_judge -.->|排隊名額已滿| step_plain
     overview(["AI 摘要"]):::door
     reply ==> summary_collect
     subgraph summarys["<b>撰寫 AI 摘要</b> · SummaryPiece"]
@@ -556,4 +557,4 @@ make test TESTS="tests/website_backend tests/deployment/public_entry \
 [site_flow.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/support/site_flow.py
 [short_names.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/api/conversation/fixtures/short_names.py
 
-<!-- English: 5a0d847327b5 -->
+<!-- English: 9f3afce4f7d4 -->

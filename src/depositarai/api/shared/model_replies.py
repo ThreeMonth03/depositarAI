@@ -88,7 +88,11 @@ def _reply_outcome(
     if result.get("done_reason") == "length":
         # The client retains only a prefix of an oversized reply.
         size = result.get("visible_characters", len(text))
-        if size <= MAX_VISIBLE_CHARS and _fits(text, schema):
+        if (
+            result.get("done") is True
+            and size <= MAX_VISIBLE_CHARS
+            and _fits(text, schema)
+        ):
             return "complete_at_limit"
         return "cut_at_limit"
     if result.get("done_reason") == "stop" and not text.strip():
@@ -114,19 +118,22 @@ def record_model_call(
     result: Mapping[str, Any],
     schema: Mapping[str, Any],
     elapsed: float | None = None,
-):
+) -> ReplyOutcome | None:
+    """Record the outcome once and return it even without a trace."""
     result = result if isinstance(result, dict) else {}
     outcome = _reply_outcome(result, schema)
     if outcome and (slots := current_model_slots.get()) is not None:
         slots.record_reply(stage, outcome)
     reason = _FAILURES.get(outcome) if outcome else None
+    if stage == "conversation_plan" and outcome == "complete_at_limit":
+        reason = None
     if reason:
         log_diagnostic(
             LOGGER, "model_reply_failed", stage=stage, reason=reason
         )
     trace = current_trace.get()
     if trace is None or not trace.metrics:
-        return
+        return outcome
     counts = _model_counts(result, elapsed)
     if outcome:
         counts[outcome] = 1
@@ -136,6 +143,7 @@ def record_model_call(
         calls = trace.model_calls.setdefault(stage, [])
         if len(calls) < MAX_MODEL_CALLS:
             calls.append(counts)
+    return outcome
 
 
 def _model_counts(result: Mapping[str, Any], elapsed: float | None):

@@ -10,9 +10,10 @@ from urllib.parse import unquote, urlsplit
 from depositarai.api.shared.catalog_limits import MAX_CARD_LANGUAGES
 from depositarai.catalog.choices import Text
 from depositarai.catalog.coverage import filename_periods
-from depositarai.catalog.formats import decode_upload, file_urls
+from depositarai.catalog.formats import decode_upload, file_urls, format_reason
 from depositarai.catalog.licences import LICENCE, card_licence, licence_name
 from depositarai.catalog.policy import MAX_CATALOG_LABEL, catalog_label
+from depositarai.catalog.public_values import citation_text
 from depositarai.catalog.query import MAX_TOP_K
 from depositarai.catalog.resources import (
     MAX_COLUMN_TOTAL_CHARS,
@@ -69,6 +70,49 @@ SUMMARY_LABELS = {
     "archived_extract": ("摘自檔案內容", "From archived file contents"),
 }
 NO_LICENCE = Text("沒有標示授權", "No licence listed")
+# A title can follow an angle-bracketed address. In a bare address keep
+# balanced parentheses together, and never retry a run of ordinary text.
+_DESTINATION = (
+    r"\((?:<[^<>\n]++>(?:[ \t]++[^()\n]++)?"
+    r"|(?:[^()<>\n]++|\([^()\n]*+\))++)\)"
+)
+_MARKDOWN_LINK = re.compile(
+    rf"(?<!\\)(?P<image>!?)\[(?:!\[(?P<alt>[^\[\]\n]*+)\]{_DESTINATION}"
+    rf"|(?P<label>[^\[\]\n]*+))\](?P<target>{_DESTINATION})"
+)
+_STRONG = re.compile(r"(\*\*|__)([^*_]{1,256})\1")
+
+
+# A bare note such as [試辦](未核定:2025) has no sign of an address.
+_ADDRESS = re.compile(r"[/.#?]\w|\([a-z][a-z0-9+.-]*:\w", re.IGNORECASE)
+
+
+def _link_label(match: re.Match[str]) -> str:
+    if not _ADDRESS.search(match["target"]):
+        return match[0]
+    alt = match["alt"]
+    label = (alt if alt is not None else match["label"]).strip()
+    if not label:
+        return " " if match["image"] or alt is not None else match[0]
+    if strong := _STRONG.fullmatch(label):
+        label = strong[2]
+    # Keep neighbouring Latin words and contact details apart.
+    before = match.string[max(0, match.start() - 1) : match.start()]
+    after = match.string[match.end() : match.end() + 1]
+    if before.isascii() and before.isalnum() and label[0].isascii():
+        label = " " + label
+    if label[-1].isascii() and (
+        after in {"+", "["} or after.isascii() and after.isalnum()
+    ):
+        label += " "
+    return label
+
+
+def link_labels(text: str) -> str:
+    """Keep the labels of complete Markdown links in a reading copy."""
+    return _MARKDOWN_LINK.sub(_link_label, text)
+
+
 # Scan each scheme or email run from its start. A scheme can begin after
 # leading digits or punctuation. Preserve that prefix and let an email
 # starting there take precedence over the later scheme.
@@ -279,6 +323,8 @@ def _display_text(value: object, maximum: int):
 def _independent_text(
     value: object, maximum: int, *labels: str, minimum: int = 1
 ):
+    if isinstance(value, str) and len(value) <= maximum:
+        value = link_labels(value)
     text = _display_text(value, maximum)
     key = catalog_comparison_key(text)
     if (
@@ -425,6 +471,26 @@ def _file_description(file: Mapping[str, Any], title: str):
     )
     if text:
         return name, text
+    return None
+
+
+def first_format_match(
+    metadata: Mapping[str, Any],
+    files: Sequence[Mapping[str, Any]],
+    wanted: set[str],
+):
+    """Stop at the first positive match, even when it needs no explanation."""
+    for entry, file in zip(metadata.get("resource_evidence", ()), files):
+        if wanted.isdisjoint(resource_formats(entry)[0]):
+            continue
+        if reason := format_reason(entry):
+            name = _display_text(
+                file.get("file_name") or file["name"],
+                DISPLAY_STRING_LIMITS["resource_name"],
+            )
+            name = _ellipsize(citation_text(name), MAX_RESOURCE_NAME_CHARS)
+            return {"name": name, **reason}
+        break
     return None
 
 

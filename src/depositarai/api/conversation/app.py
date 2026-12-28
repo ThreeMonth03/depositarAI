@@ -86,6 +86,7 @@ from depositarai.transport.version import (
     ALTERNATIVES_VERSION,
     CITATION_VERSION,
     COUNT_SELECTION_VERSION,
+    FORMAT_MATCH_VERSION,
     OLDEST_VERSION,
     OVERVIEW_FIELDS_VERSION,
     PLACE_CHOICES_VERSION,
@@ -145,8 +146,10 @@ def error_response(status: int, request_id: str, retry_after: int = 2):
 
 
 def _downgrade_offers(search: dict[str, Any], version: int):
-    if version < PLACE_RELATION_VERSION:
-        for card in search.get("cards", ()):
+    for card in search.get("cards", ()):
+        if version < FORMAT_MATCH_VERSION:
+            card.pop("format_match", None)
+        if version < PLACE_RELATION_VERSION:
             card.pop("place_relation", None)
     if version < ALTERNATIVES_VERSION:
         search.pop("alternatives", None)

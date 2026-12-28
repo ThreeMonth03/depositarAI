@@ -1,5 +1,5 @@
 # Each outcome under next leads to a row below, or to end for the reply. The
-# first one is the usual way. MessagePiece and SummaryPiece in
+# steps mark the usual way for show_flow. MessagePiece and SummaryPiece in
 # api/conversation/flow.py say how to write a step.
 # The flow.yaml of a site replaces whole lists. Copy each list that you change.
 message:

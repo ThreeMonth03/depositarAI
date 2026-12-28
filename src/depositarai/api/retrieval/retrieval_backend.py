@@ -15,6 +15,7 @@ from depositarai.api.shared.config import Settings
 from depositarai.api.shared.stages import current_trace
 from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.choices import CHOICES
+from depositarai.catalog.formats import format_labels
 from depositarai.catalog.licences import card_licence
 from depositarai.catalog.query import normalize_query
 from depositarai.catalog.search_terms import (
@@ -332,7 +333,7 @@ def _example(group: str, row: Mapping[str, Any], metadata: Mapping[str, Any]):
         "dataset_id": row["dataset_id"],
         "title": row["title"],
         "url": row["url"],
-        "resource_formats": list(row["resource_formats"]),
+        "resource_formats": format_labels(row, metadata),
         "temporal_coverage": card_coverage(metadata),
         "licence": card_licence(row, metadata),
         "language": list(metadata.get("language", ())),

@@ -31,6 +31,8 @@ in one of these ways:
 One file can have two formats. An entry `SHP` with the file `roads.zip` fits a
 search for SHP and one for ZIP. If the catalog says CSV and the file is
 `report.pdf`, both count too, unless the MIME type or the content also says PDF.
+If the site read the file as CSV, the card shows CSV even when the link and MIME
+type suggest PDF.
 
 An ending counts only if we can trust the name. That is always so for files that
 were uploaded to the catalog site. For other links, it must be the ending of a known

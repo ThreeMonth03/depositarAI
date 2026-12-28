@@ -311,6 +311,7 @@ def _replies():
                     {
                         **search.search.cards[0].model_dump(),
                         "time_relation": None,
+                        "format_match": None,
                         "condition_parts": {"file_access": "match"},
                     }
                 ],
@@ -695,6 +696,21 @@ def test_town_relation_reaches_only_readers_that_know_it():
     assert (
         _page(sent, current=True)["search"]["cards"][0]["place_relation"]
         == "town"
+    )
+
+
+def test_only_contract_40_and_the_current_page_receive_the_format_match():
+    reply = full_search_reply()
+    match = reply.model_dump()["search"]["cards"][0]["format_match"]
+    for version in (39, 40):
+        sent = _sent(reply, version)
+        _validate(version, "TurnResponse", sent)
+        card = sent["search"]["cards"][0]
+        assert card.get("format_match") == (match if version == 40 else None)
+    assert "format_match" not in _page(sent)["search"]["cards"][0]
+    assert (
+        _page(sent, current=True)["search"]["cards"][0]["format_match"]
+        == match
     )
 
 

@@ -20,6 +20,7 @@ import yaml
 
 from depositarai.api.conversation import catalog_answers
 from depositarai.api.conversation.agents import load
+from depositarai.api.conversation.agents.classes import operator_diagnostics
 from depositarai.api.conversation.agents.load import (
     DEFAULT,
     VARIABLE,
@@ -82,7 +83,13 @@ from tests.support.dataset_fixtures import (
     report,
 )
 from tests.support.handbook import commands_under
-from tests.support.site_flow import search, site_engine, summarize
+from tests.support.site_flow import (
+    Route,
+    route,
+    search,
+    site_engine,
+    summarize,
+)
 
 CHINESE_WORDS = repository_root() / "docs/guide/flow.zh-TW.yaml"
 SITE_FLOW = repository_root() / "tests/fixtures/site_flow"
@@ -99,9 +106,13 @@ def rows(name="message"):
         ("judge", {"model": "scope"}, "only id"),
         ("judge", {"next": {}}, "next"),
         ("judge", {"next": {"judged": "agents", "other": "end"}}, "next"),
-        ("read", {"next": {"read": "agents"}}, "MessageReading.*judge"),
-        ("read", {"next": {"read": "read"}}, "later"),
-        ("read", {"next": {"read": "missing"}}, "later"),
+        (
+            "read",
+            {"next": {"read": "agents"}},
+            "MessageReading.*Judged.*row 3",
+        ),
+        ("read", {"next": {"read": "read"}}, "must be below"),
+        ("read", {"next": {"read": "missing"}}, "no row has"),
         ("read", {"next": {"read": "end"}}, "TurnResponse"),
         ("plan", {"next": {"planned": "apply"}}, "next"),
         ("edit", {"next": {"edited": "end"}}, "TurnResponse"),
@@ -138,16 +149,22 @@ def test_a_list_for_messages_begins_with_its_entries(first):
 
 
 @pytest.mark.parametrize("name", ["message", "literal"])
-@pytest.mark.parametrize("key", ["id", "next", "extra"])
+@pytest.mark.parametrize("key", ["id", "next", "private_key"])
 def test_only_entry_belongs_in_the_first_row(tmp_path, name, key):
     plan = yaml.safe_load(DEFAULT.read_bytes())[name]
     plan[0][key] = "EXAMPLE_PRIVATE_TEXT"
     (tmp_path / "flow.yaml").write_text(yaml.safe_dump({name: plan}))
     with pytest.raises(
-        SettingsError, match=f"flow.yaml: {name}: row 1: {key}: use only entry"
+        SettingsError, match="row 1: .*use only entry"
     ) as caught:
         load.load(load.read_settings(None), tmp_path)
+    assert "private_key" not in str(caught.value)
     assert "EXAMPLE_PRIVATE_TEXT" not in str(caught.value)
+    with (
+        operator_diagnostics(),
+        pytest.raises(SettingsError, match=f'"{key}": use only entry'),
+    ):
+        load.load(load.read_settings(None), tmp_path)
 
 
 def test_old_flow_reports_entry_and_moved_class_together(tmp_path):
@@ -171,6 +188,12 @@ def test_step_for_the_wrong_list_fails_at_start():
     plan[1]["class"] = f"{WriteDrafts.__module__}.WriteDrafts"
     with pytest.raises(SettingsError, match="row 2.*MessagePiece"):
         prepare(plan, MessagePiece)
+
+
+def test_usual_must_name_an_outcome(monkeypatch):
+    monkeypatch.setattr(PlanSearch, "usual", "planed")
+    with pytest.raises(SettingsError, match="row 5: .*usual.*planned"):
+        prepare(rows(), MessagePiece)
 
 
 def test_literal_search_pins_public_identifiers(monkeypatch):
@@ -282,13 +305,13 @@ def test_message_paths(tmp_path, monkeypatch, capsys):
     monkeypatch.delenv("SEARCH_API_SCOPE_USE", raising=False)
     monkeypatch.setattr(asyncio, "to_thread", in_memory)
     engine = site_engine(tmp_path)
-    path = _message_path(engine, "氣候", monkeypatch)
+    path = _message_path(route(engine, "氣候"))
     assert path == (
         "read —read→ judge —judged→ plan —planned→ "
         "apply —committed→ search —reply→ ok"
     )
     engine.backend.scope = {"decision": "unsafe"}
-    refused = _message_path(engine, "氣候", monkeypatch)
+    refused = _message_path(route(engine, "氣候"))
     assert refused == "read —read→ judge —refused→ unsafe"
     with capsys.disabled():
         print("", path, refused, sep="\n")
@@ -303,19 +326,9 @@ def test_message_paths(tmp_path, monkeypatch, capsys):
         ]
 
 
-def _message_path(engine, query, monkeypatch):
-    visited = []
-    with monkeypatch.context() as patch:
-        for step in engine.extensions.steps.values():
-            original = step.piece.run
-
-            async def visit(turn, value, run=original):
-                result = await run(turn, value)
-                visited.append(f"{turn.step} —{result[0]}→")
-                return result
-
-            patch.setattr(step.piece, "run", visit)
-        reply = asyncio.run(engine.turn(TurnRequest(query=query), "test"))
+def _message_path(result: Route):
+    visited = [f"{name} —{port}→" for name, port in result.steps]
+    reply = result.reply
     ending = reply.reason if reply.reason != "none" else reply.status
     return " ".join([*visited, ending])
 
@@ -360,32 +373,104 @@ def test_a_sites_own_count_keeps_its_answer(monkeypatch):
     assert [op for op, *_ in backend.calls].count("conversation_plan") == 1
 
 
-def test_previous_site_keeps_counting_after_its_rewrite(monkeypatch):
-    monkeypatch.setattr(asyncio, "to_thread", in_memory)
+@pytest.fixture
+def previous_site(monkeypatch):
+    monkeypatch.delenv("SEARCH_API_SCOPE_USE", raising=False)
     monkeypatch.setattr(sys, "path", sys.path.copy())
-    folder = SITE_FLOW.parent / "previous_site"
-    engine = site_engine(folder, monkeypatch=monkeypatch)
-    try:
-        engine.backend.plan = {"kind": "count"}
-        request = TurnRequest(query="How many  datasets?")
-        result = asyncio.run(engine.turn(request, "test"))
-        assert result.reason == "catalog_count"
-        calls = {op: payload for op, payload, *_ in engine.backend.calls}
-        assert "conversation_choose_agent" in calls
-        assert calls["scope"]["literal_query"] == "How many datasets?"
-        engine.backend.calls.clear()
-        engine.search.facets.bundle = browse_bundle()
-        query = "How many herons did the survey find in Tainan in 2020?"
-        result = asyncio.run(engine.turn(TurnRequest(query=query), "test"))
-        assert result.status == "clarification_required"
-        assert result.reason == "catalog_count"
-        assert [op for op, *_ in engine.backend.calls].count(
-            "conversation_plan"
-        ) == 1
-    finally:
-        sys.modules.pop("old_step", None)
-        sys.modules.pop("old_agent", None)
-        sys.modules.pop("old_tools", None)
+    yield site_engine(
+        SITE_FLOW.parent / "previous_site", monkeypatch=monkeypatch
+    )
+    for name in ("old_step", "old_agent", "old_tools"):
+        sys.modules.pop(name, None)
+
+
+def test_site_route_checks_order_forbidden_steps_and_exact_calls(
+    previous_site,
+):
+    site = previous_site
+    site.backend.agent_choice = {"agent": "units"}
+    args = {"length": 3, "unit": "foot"}
+    use = {"tool": "convert", "input": args}
+    batch = {"uses": [use, use]}
+    done = {"answer": "0.914 metres"}
+    query = "3 feet in metres?"
+    result = route(site, query, batch, done)
+    read, judge = ("read", "read"), ("judge", "agents")
+    result.check(
+        read,
+        ("agents", "answered"),
+        forbidden=["plan"],
+        calls=[("convert", args)],
+    )
+    assert result.reply.answer.agent == "units"
+    assert result.steps[0] == ("tidy", "ready")
+    for required in [(judge, read), (read, read), (("read", "other"),)]:
+        with pytest.raises(AssertionError):
+            result.check(*required, calls=result.calls)
+    with pytest.raises(AssertionError):
+        result.check(forbidden=["judge"], calls=result.calls)
+    for calls in ([], result.calls * 2, [("convert", {})]):
+        with pytest.raises(AssertionError):
+            result.check(calls=calls)
+    with pytest.raises(AssertionError, match="missing"):
+        route(site, query, batch)
+    with pytest.raises(AssertionError, match="unused"):
+        route(site, query, batch, done, done)
+    site.backend.scope = {"decision": "unsafe"}
+    refused = route(site, query)
+    refused.check(("judge", "refused"), forbidden=["agents", "plan"])
+    assert refused.reply.reason == "unsafe"
+
+
+def test_route_distinguishes_numbers_from_booleans(previous_site):
+    site = previous_site
+    site.backend.agent_choice = {"agent": "units"}
+    args = {"length": 1, "unit": "foot"}
+    use = {"tool": "convert", "input": args}
+    result = route(site, "One foot?", {"uses": [use]}, {"answer": "0.305 m"})
+    result.check(calls=[("convert", {"unit": "foot", "length": 1})])
+    wrong = [("convert", {**args, "length": True})]
+    with pytest.raises(AssertionError) as error:
+        result.check(calls=wrong)
+    assert str(wrong) in str(error.value)
+    assert str(result.calls) in str(error.value)
+
+
+def test_route_forbids_a_step_that_raised(tmp_path, monkeypatch):
+    async def broken(turn, value):
+        raise ValueError
+
+    site = site_engine(tmp_path)
+    monkeypatch.setattr(site.extensions.steps["plan"].piece, "run", broken)
+    result = route(site, "氣候")
+    assert result.reply.status == "unavailable"
+    with pytest.raises(AssertionError, match="forbidden step plan"):
+        result.check(forbidden=["plan"])
+    with pytest.raises(AssertionError, match="expected"):
+        result.check(("plan", "planned"))
+
+
+def test_previous_site_keeps_counting_after_its_rewrite(
+    previous_site, monkeypatch
+):
+    monkeypatch.setattr(asyncio, "to_thread", in_memory)
+    engine = previous_site
+    engine.backend.plan = {"kind": "count"}
+    request = TurnRequest(query="How many  datasets?")
+    result = asyncio.run(engine.turn(request, "test"))
+    assert result.reason == "catalog_count"
+    calls = {op: payload for op, payload, *_ in engine.backend.calls}
+    assert "conversation_choose_agent" in calls
+    assert calls["scope"]["literal_query"] == "How many datasets?"
+    engine.backend.calls.clear()
+    engine.search.facets.bundle = browse_bundle()
+    query = "How many herons did the survey find in Tainan in 2020?"
+    result = asyncio.run(engine.turn(TurnRequest(query=query), "test"))
+    assert result.status == "clarification_required"
+    assert result.reason == "catalog_count"
+    assert [op for op, *_ in engine.backend.calls].count(
+        "conversation_plan"
+    ) == 1
 
 
 def test_without_count_the_original_planner_browses_by_format(monkeypatch):
@@ -430,8 +515,11 @@ def test_a_judged_flow_requires_one_plain_step(extra):
                 "next": {"answered": "end"},
             },
         )
-    with pytest.raises(SettingsError, match="NoPlan"):
+    with pytest.raises(SettingsError, match="NoPlan") as caught:
         prepare(plan, MessagePiece)
+    if extra:
+        assert f"row {len(plan) - 1}" in str(caught.value)
+        assert f"row {len(plan)}" in str(caught.value)
 
 
 class Stop(MessagePiece):
@@ -460,8 +548,8 @@ def test_every_step_must_be_reachable():
     with pytest.raises(SettingsError) as error:
         prepare(plan, MessagePiece)
     assert str(error.value) == (
-        f"row {len(plan)}: id: no row above leads to it. "
-        "Write this id under next there"
+        f"row {len(plan)}: id: no row above leads to it, "
+        "so write this id under next there"
     )
 
 
@@ -481,8 +569,8 @@ def test_a_row_above_the_ones_that_name_it_learns_its_place():
         prepare(plan, MessagePiece)
     last = len(plan)
     assert str(error.value) == (
-        f"row {last - 2}: id: put this row below search (row {last - 1}), "
-        f"plain (row {last}). A row can only lead to rows below it"
+        f"row {last - 2}: id: put this row below row {last - 1}, "
+        f"row {last} because a row can only lead to rows below it"
     )
     prepare([*plan[:-3], *plan[-2:], plan[-3]], MessagePiece)
 
@@ -691,7 +779,39 @@ def test_full_flow_copy_and_literal_diagram(tmp_path, monkeypatch):
     assert "edit --> step_edit\n" in shown
     assert "<b>LiteralTopic</b><br>Take the words of the visitor" in shown
     assert "JudgeMessage" not in shown
+    assert "-.->" not in shown
     assert "summary" not in shown
+
+
+def test_sorted_next_keys_keep_the_picture_and_the_turn(tmp_path, monkeypatch):
+    monkeypatch.setattr(asyncio, "to_thread", in_memory)
+    plan = yaml.safe_load(DEFAULT.read_text())
+    (tmp_path / "flow.yaml").write_text(yaml.safe_dump(plan, sort_keys=True))
+    default = ConversationEngine(SETTINGS, ConversationFixture())
+    sorted_site = site_engine(tmp_path)
+    assert _message_path(route(sorted_site, "氣候")) == _message_path(
+        route(default, "氣候")
+    )
+    assert show_flow(tmp_path).strip() == picture(
+        default.extensions.steps, default.extensions.summary
+    )
+
+
+def test_diagram_follows_the_crowded_restart_by_type(tmp_path):
+    source = DEFAULT.read_text().replace(": plain", ": fallback")
+    source = source.replace(": judge", ": decide")
+    (tmp_path / "flow.yaml").write_text(source)
+    shown = show_flow(tmp_path)
+    assert "step_decide -.->|queue full| step_fallback" in shown
+    assert shown.count("-.->") == 1
+    assert "step_plan -->|no plan| step_fallback" in shown
+
+
+def test_shared_model_server_has_no_crowded_route(monkeypatch):
+    for role in ("SCOPE", "ANSWER"):
+        monkeypatch.setenv(f"SEARCH_API_{role}_ADDRESS", "https://models.test")
+    site = extensions_from_environment()
+    assert "-.->" not in picture(site.steps, site.summary)
 
 
 def test_the_diagram_names_missing_summary_rows(tmp_path):
@@ -1064,8 +1184,9 @@ def test_operator_file_inserts_and_replaces_pieces(operator, monkeypatch):
     monkeypatch.setattr(asyncio, "to_thread", in_memory)
     backend = ConversationFixture()
     engine = ConversationEngine(SETTINGS, backend, extensions=operator)
-    reply = asyncio.run(engine.turn(TurnRequest(query="氣候資料"), "test"))
-    assert reply.status == "ok"
+    result = route(engine, "氣候資料")
+    result.check(("read", "read"), ("review", "reviewed"), ("judge", "judged"))
+    assert result.reply.status == "ok"
     assert not backend.opinion_calls
     assert [call[0] for call in backend.calls] == [
         "conversation_plan",
@@ -1427,9 +1548,9 @@ def test_picture_and_judge_use_the_same_setting(monkeypatch):
     monkeypatch.setenv("SEARCH_API_SCOPE_USE", "answer")
     backend = ConversationFixture()
     engine = ConversationEngine(SETTINGS, backend)
-    assert "scope" not in picture(
-        engine.extensions.steps, engine.extensions.summary
-    )
+    shown = picture(engine.extensions.steps, engine.extensions.summary)
+    assert "scope" not in shown
+    assert "-.->" not in shown
     asyncio.run(engine.turn(TurnRequest(query="氣候"), "test"))
     assert not any(op == "scope" for op, *_ in backend.calls)
 
@@ -1539,7 +1660,11 @@ def test_failed_step_logs_only_the_contract(caplog, returned, expected):
     [
         ("pass", "method run"),
         ("def run(self, turn, value): pass", "async def run"),
-        ("async def run(self, turn): pass", "too many positional arguments"),
+        ("async def run(self, turn): pass", "check the arguments"),
+        (
+            "async def run(self, turn, value, EXAMPLE_PRIVATE_TEXT): pass",
+            "check the arguments",
+        ),
         (
             "async def run(self, turn, value): pass\n"
             "    possible_model = ('summary',)",
@@ -1581,6 +1706,8 @@ def test_invalid_methods_fail_at_start(tmp_path, monkeypatch, code, error):
         ) as caught:
             extensions_from_environment()
         assert "EXAMPLE_PRIVATE_TEXT" not in str(caught.value)
+        assert "bad_step" not in str(caught.value)
+        assert "Bad" not in str(caught.value)
     finally:
         sys.modules.pop("bad_step", None)
 
@@ -1772,7 +1899,7 @@ def rewriting(change, settings=SETTINGS):
             "start with Input = OverviewRequest",
         ),
         (0, {"next": {"records": "end"}}, "SummaryRecords.*row 2"),
-        (1, {"next": {"drafts": "check"}}, "use exactly.*incomplete"),
+        (1, {"next": {"drafts": "check"}}, "missing.*incomplete"),
         (
             1,
             {"next": {"incomplete": "end", "drafts": "end"}},
@@ -1989,18 +2116,17 @@ def _check_rejected_overview(monkeypatch, backend, request):
     assert not reply.sentences
 
 
-def test_previous_site_picture_follows_the_first_outcome(monkeypatch):
-    monkeypatch.setattr(sys, "path", sys.path.copy())
-    site = site_engine(SITE_FLOW.parent / "previous_site").extensions
-    for words, refused in (
-        (None, "refused"),
-        (yaml.safe_load(CHINESE_WORDS.read_text()), "拒絕回答"),
+def test_previous_site_picture_follows_the_steps(previous_site):
+    site = previous_site.extensions
+    for words, label in (
+        (None, "queue full"),
+        (yaml.safe_load(CHINESE_WORDS.read_text()), "排隊名額已滿"),
     ):
         shown = picture(site.steps, site.summary, words)
         assert "step_judge ==> step_plan" in shown
-        assert f"step_plan ==>|{refused}| reply" in shown
-        assert "step_plan -->" in shown
-        assert "step_apply ==>" not in shown
+        assert "step_plan ==> step_apply" in shown
+        assert "step_apply ==> step_search" in shown
+        assert f"step_judge -.->|{label}| step_plain" in shown
 
 
 def test_the_picture_follows_the_path_even_with_an_earlier_target_row():
@@ -2095,3 +2221,34 @@ def test_installed_flow_is_read_once(monkeypatch):
     monkeypatch.setattr(load, "read_yaml", record)
     load._load_flow(None)
     assert calls == [DEFAULT]
+
+
+def test_bad_connections_keep_file_text_out_of_service_errors(tmp_path):
+    plan = rows()
+    plan[1]["id"] = "private_source"
+    plan[0]["entry"]["message"] = "private_source"
+    plan[1]["next"]["read"] = "private_target"
+    (tmp_path / "flow.yaml").write_text(yaml.safe_dump({"message": plan}))
+    with pytest.raises(SettingsError) as caught:
+        site_engine(tmp_path)
+    assert "private_" not in str(caught.value)
+    assert "row 2: next.read" in str(caught.value)
+    assert "MessageReading" in str(caught.value)
+    assert "row 3" in str(caught.value)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"id": "private_source"},
+        {"private_key": 1},
+        {"next": {"private_outcome": "end"}},
+    ],
+)
+def test_wrong_names_stay_out_of_service_errors(change):
+    plan = rows()
+    plan[1]["id"] = "private_source"
+    plan[2].update(change)
+    with pytest.raises(SettingsError) as caught:
+        prepare(plan, MessagePiece)
+    assert "private_" not in str(caught.value)

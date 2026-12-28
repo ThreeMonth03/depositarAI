@@ -1,4 +1,3 @@
-import type { Route } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -11,6 +10,7 @@ import { useOverviews } from "../src/search/overview";
 import {
   activeAlert,
   anonymousAccess,
+  catalogAccess,
   exhaustRetries,
   newSession,
   pauseClock,
@@ -19,7 +19,7 @@ import {
 } from "./access-fixture";
 import { ask, composerReady, newSearch, submit } from "./ask";
 import { paletteColor } from "./color-contrast";
-import { sendAccess, serveAccess } from "./fixture-replies";
+import { busy, sendAccess, serveAccess } from "./fixture-replies";
 import { observeRequests } from "./late-reply";
 
 test("a classroom shares the entry without retrying in lockstep", async () => {
@@ -317,15 +317,6 @@ test("a reset during the wait prevents the next POST", async () => {
   expect(posts).toBe(1);
 });
 
-function busy(route: Route, code = "busy", seconds = 1) {
-  return route.fulfill({
-    status: 429,
-    headers: { "Retry-After": String(seconds) },
-    contentType: "application/json",
-    body: JSON.stringify({ error: { code } }),
-  });
-}
-
 for (const stop of [true, false]) {
   test(`access and opening wait for the entry, stop=${stop}`, async ({
     page,
@@ -545,6 +536,30 @@ for (const [name, access] of [["guest", anonymousAccess]] as const) {
   });
 }
 
+for (const [lang, label] of [
+  ["zh-TW", "也可以下載資料集目錄，在自己的電腦上搜尋"],
+  ["en", "You can also download the catalog and search it on your computer"],
+  ["en", ""],
+] as const) {
+  test(`busy notice in ${lang} with catalog file ${Boolean(label)}`, async ({
+    page,
+  }) => {
+    await pauseClock(page);
+    await serveAccess(page, catalogAccess(Boolean(label)));
+    await page.route("**/api/turn", (route) => busy(route));
+    await page.goto(`/?lang=${lang}`);
+    await submit(page, "氣候");
+    await exhaustRetries(page);
+    const alert = page.locator(".state-notice");
+    await expect(alert.getByRole("alert")).toContainText(
+      lang === "en" ? "Search is busy" : "服務正在處理其他搜尋",
+    );
+    const link = alert.locator('a[href="/catalog"]');
+    if (label) await expect(link).toHaveText(label);
+    else await expect(link).toHaveCount(0);
+  });
+}
+
 for (const access of [anonymousAccess, privateAccess]) {
   test(`${access.mode}: a search that stays busy stops retrying and leaves the choice to the user`, async ({
     page,
@@ -591,38 +606,66 @@ for (const access of [anonymousAccess, privateAccess]) {
   });
 }
 
-for (const code of ["session_busy", "quota_exceeded", ""])
-  test(`${code} is not retried automatically`, async ({ page }) => {
-    let calls = 0;
+for (const [code, label] of [
+  ["session_busy", "session_busy"],
+  ["quota_exceeded", "quota_exceeded"],
+  ["busy", "charged busy"],
+  ["", "unknown refusal"],
+]) {
+  test(`${label} keeps the question without a download`, async ({ page }) => {
+    const bodies: unknown[] = [];
     await pauseClock(page);
     const requests = await observeRequests(page, "POST", "/api/turn");
-    await serveAccess(page);
+    await serveAccess(page, catalogAccess(true));
+    await page.route("**/api/session", (route) =>
+      route.request().method() === "GET"
+        ? route.fulfill({
+            status: 204,
+            headers: { "X-Search-Turn-Status": "not_admitted" },
+          })
+        : route.continue(),
+    );
     await page.route("**/api/turn", (route) => {
-      calls++;
+      bodies.push(route.request().postDataJSON());
+      if (bodies.length > 1) return route.continue();
+      if (code === "busy")
+        return route.fulfill({
+          status: 429,
+          headers: { "X-Depositar-Turn-Charged": "1", "Retry-After": "1" },
+          json: { error: { code } },
+        });
       return busy(route, code);
     });
     await page.goto("/");
     await submit(page, "氣候");
-    await expect(activeAlert(page)).toBeVisible();
+    const alert = page.locator(".state-notice");
+    const retry = alert.getByRole("button", { name: "重試這次搜尋" });
+    await expect(retry).toBeVisible();
+    await expect(alert.locator('a[href="/catalog"]')).toHaveCount(0);
     await page.clock.runFor(60_000);
     await requests.expectStarted(1);
-    expect(calls).toBe(1);
+    await retry.click();
+    await expect(page.locator(".results")).toHaveCount(1);
+    expect(bodies).toEqual([bodies[0], bodies[0]]);
   });
+}
 
 test("the entry holds manual retry without announcing each tick", async ({
   page,
 }) => {
   const start = new Date("2026-11-12T12:00:00Z");
-  await page.clock.install({ time: start });
-  await page.clock.pauseAt(new Date("2026-11-12T12:00:01Z"));
+  await pauseClock(page, start);
   await page.addInitScript(() => {
     Math.random = () => 0;
   });
-  await serveAccess(page);
-  let calls = 0;
-  await page.route("**/api/turn", (route) =>
-    ++calls <= 4 ? busy(route, "rate_limited", 5) : route.continue(),
-  );
+  await serveAccess(page, catalogAccess(true));
+  const bodies: unknown[] = [];
+  await page.route("**/api/turn", (route) => {
+    bodies.push(route.request().postDataJSON());
+    return bodies.length <= 4
+      ? busy(route, "rate_limited", 5)
+      : route.continue();
+  });
   await page.goto("/");
   const region = page.getByRole("alert");
   await expect(region).toBeEmpty();
@@ -635,6 +678,7 @@ test("the entry holds manual retry without announcing each tick", async ({
   const alert = page.locator(".state-notice");
   const button = alert.getByRole("button", { name: "重試這次搜尋" });
   await expect(button).toBeDisabled();
+  await expect(alert.locator('a[href="/catalog"]')).toHaveCount(0);
   const countdown = alert.locator(".retry-countdown");
   const live = alert.locator('[aria-live="polite"]');
   await expect(live).toBeEmpty();
@@ -648,13 +692,14 @@ test("the entry holds manual retry without announcing each tick", async ({
   await page.clock.runFor(4_500);
   await expect(live).toBeEmpty();
   await expect(button).toBeDisabled();
-  expect(calls).toBe(4);
+  expect(bodies).toHaveLength(4);
   await page.clock.runFor(500);
   await expect(live).toHaveText("現在可以按「重試這次搜尋」。");
   await expect(button).toBeEnabled();
   await button.press("Enter");
   await expect(page.locator(".results")).toHaveCount(1);
-  expect(calls).toBe(5);
+  expect(bodies).toHaveLength(5);
+  for (const body of bodies) expect(body).toEqual(bodies[0]);
 });
 
 test("jitter preserves a busy retry that fits the remaining budget", async ({

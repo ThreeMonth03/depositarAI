@@ -234,6 +234,19 @@ class FormatEvidenceTests(unittest.TestCase):
             "CSV",
         )
 
+    def test_a_format_explanation_requires_two_different_known_signs(self):
+        for declared, suffix in (
+            ("", "zip"),
+            ("CSV", "unknown"),
+            ("CSV", "xlsx"),
+            ("ZIP", "tar"),
+            ("text/csv", "csv"),
+        ):
+            file = {"format": declared, "url": upload(f"data.{suffix}")}
+            with self.subTest(file=file):
+                evidence = formats.format_evidence(file)
+                self.assertIsNone(formats.format_reason(evidence))
+
     def test_mime_type_is_never_read(self):
         value = formats.format_evidence(
             {

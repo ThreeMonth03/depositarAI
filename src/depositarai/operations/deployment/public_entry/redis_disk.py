@@ -14,16 +14,9 @@ GUARD_PATH = ASSETS / "quota-redis-disk.sh"
 START_GUARD = GUARD_PATH.read_text(encoding="utf-8").partition("\n")[2]
 
 
-def _budget_arguments():
-    return (
-        str(persistent_usage.QUOTA_BYTES // 1024),
-        str(METADATA_KIB),
-        str(FILE_KIB),
-    )
-
-
 START_COMMAND = (
-    "quota_disk_limit /data " + " ".join(_budget_arguments()) + "\n"
+    f"quota_disk_limit /data {persistent_usage.QUOTA_BYTES // 1024} "
+    f"{METADATA_KIB} {FILE_KIB}\n"
 )
 
 

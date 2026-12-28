@@ -2,9 +2,11 @@
 
 import io
 import json
+import os
 import re
 import shlex
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -43,9 +45,34 @@ def blocks(request):
 def test_the_files_of_the_guide_are_those_of_the_fixtures(blocks):
     files = [file.read_text() for file in FILES.iterdir() if file.is_file()]
     shown = [text for kind, text in blocks if kind in {"python", "yaml"}]
+    trial = next(text for text in shown if "def test_units(" in text)
+    shown.remove(trial)
     assert len(shown) in (2, 8)
     for text in shown:
         assert any(text in file for file in files), text
+
+
+def test_the_route_of_the_guide_works(blocks, tmp_path):
+    agents = tmp_path / "my-site/agents"
+    agents.mkdir(parents=True)
+    shutil.copy(FILES / "my_tools.py", agents)
+    settings = next(text for kind, text in blocks if kind == "yaml")
+    (agents / "extensions.yaml").write_text(settings)
+    trial = next(text for kind, text in blocks if "def test_units(" in text)
+    (agents.parent / "test_units.py").write_text(trial)
+    command = next(text for kind, text in blocks if "test_units.py" in text)
+    path, python, *args = shlex.split(command)
+    assert (path, python) == ("PYTHONPATH=src", "python")
+    result = subprocess.run(
+        [sys.executable, *args[:-1], args[-1].replace("~", str(tmp_path))],
+        env={**os.environ, "HOME": str(tmp_path), "PYTHONPATH": "src"},
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "1 passed" in result.stdout
 
 
 def _model(_self, operation, payload):

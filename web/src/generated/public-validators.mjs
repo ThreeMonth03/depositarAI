@@ -8483,6 +8483,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 				"title": "Resource Formats",
 				"type": "array"
 			},
+			"format_match": { "$ref": "#/$defs/FormatMatch" },
 			"metadata_modified": {
 				"title": "Metadata Modified",
 				"type": "string"
@@ -8732,6 +8733,248 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 	};
 	var schema84 = {
 		"properties": {
+			"name": {
+				"maxLength": 160,
+				"title": "Name",
+				"type": "string"
+			},
+			"reason": {
+				"enum": [
+					"archive",
+					"conflict",
+					"read"
+				],
+				"title": "Reason",
+				"type": "string"
+			},
+			"format": {
+				"pattern": "^[A-Z0-9]{1,12}$",
+				"title": "Format",
+				"type": "string"
+			},
+			"declared": {
+				"anyOf": [{
+					"pattern": "^[A-Z0-9]{1,12}$",
+					"type": "string"
+				}, { "type": "null" }],
+				"default": null,
+				"title": "Declared"
+			}
+		},
+		"required": [
+			"name",
+			"reason",
+			"format"
+		],
+		"title": "FormatMatch",
+		"type": "object"
+	};
+	var pattern13 = /* @__PURE__ */ new RegExp("^[A-Z0-9]{1,12}$", "u");
+	function validate195(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+		let vErrors = null;
+		let errors = 0;
+		const evaluated0 = validate195.evaluated;
+		if (evaluated0.dynamicProps) evaluated0.props = void 0;
+		if (evaluated0.dynamicItems) evaluated0.items = void 0;
+		if (errors === 0) {
+			if (data && typeof data == "object" && !Array.isArray(data)) {
+				let missing0;
+				if (data.name === void 0 && (missing0 = "name") || data.reason === void 0 && (missing0 = "reason") || data.format === void 0 && (missing0 = "format")) {
+					validate195.errors = [{
+						instancePath,
+						schemaPath: "#/required",
+						keyword: "required",
+						params: { missingProperty: missing0 },
+						message: "must have required property '" + missing0 + "'"
+					}];
+					return false;
+				} else {
+					if (data.name !== void 0) {
+						let data0 = data.name;
+						const _errs1 = errors;
+						if (errors === _errs1) {
+							if (typeof data0 === "string") {
+								if (func1(data0) > 160) {
+									validate195.errors = [{
+										instancePath: instancePath + "/name",
+										schemaPath: "#/properties/name/maxLength",
+										keyword: "maxLength",
+										params: { limit: 160 },
+										message: "must NOT have more than 160 characters"
+									}];
+									return false;
+								}
+							} else {
+								validate195.errors = [{
+									instancePath: instancePath + "/name",
+									schemaPath: "#/properties/name/type",
+									keyword: "type",
+									params: { type: "string" },
+									message: "must be string"
+								}];
+								return false;
+							}
+						}
+						var valid0 = _errs1 === errors;
+					} else var valid0 = true;
+					if (valid0) {
+						if (data.reason !== void 0) {
+							let data1 = data.reason;
+							const _errs3 = errors;
+							if (typeof data1 !== "string") {
+								validate195.errors = [{
+									instancePath: instancePath + "/reason",
+									schemaPath: "#/properties/reason/type",
+									keyword: "type",
+									params: { type: "string" },
+									message: "must be string"
+								}];
+								return false;
+							}
+							if (!(data1 === "archive" || data1 === "conflict" || data1 === "read")) {
+								validate195.errors = [{
+									instancePath: instancePath + "/reason",
+									schemaPath: "#/properties/reason/enum",
+									keyword: "enum",
+									params: { allowedValues: schema84.properties.reason.enum },
+									message: "must be equal to one of the allowed values"
+								}];
+								return false;
+							}
+							var valid0 = _errs3 === errors;
+						} else var valid0 = true;
+						if (valid0) {
+							if (data.format !== void 0) {
+								let data2 = data.format;
+								const _errs5 = errors;
+								if (errors === _errs5) {
+									if (typeof data2 === "string") {
+										if (!pattern13.test(data2)) {
+											validate195.errors = [{
+												instancePath: instancePath + "/format",
+												schemaPath: "#/properties/format/pattern",
+												keyword: "pattern",
+												params: { pattern: "^[A-Z0-9]{1,12}$" },
+												message: "must match pattern \"^[A-Z0-9]{1,12}$\""
+											}];
+											return false;
+										}
+									} else {
+										validate195.errors = [{
+											instancePath: instancePath + "/format",
+											schemaPath: "#/properties/format/type",
+											keyword: "type",
+											params: { type: "string" },
+											message: "must be string"
+										}];
+										return false;
+									}
+								}
+								var valid0 = _errs5 === errors;
+							} else var valid0 = true;
+							if (valid0) {
+								if (data.declared !== void 0) {
+									let data3 = data.declared;
+									const _errs7 = errors;
+									const _errs8 = errors;
+									let valid1 = false;
+									const _errs9 = errors;
+									if (errors === _errs9) {
+										if (typeof data3 === "string") {
+											if (!pattern13.test(data3)) {
+												const err0 = {
+													instancePath: instancePath + "/declared",
+													schemaPath: "#/properties/declared/anyOf/0/pattern",
+													keyword: "pattern",
+													params: { pattern: "^[A-Z0-9]{1,12}$" },
+													message: "must match pattern \"^[A-Z0-9]{1,12}$\""
+												};
+												if (vErrors === null) vErrors = [err0];
+												else vErrors.push(err0);
+												errors++;
+											}
+										} else {
+											const err1 = {
+												instancePath: instancePath + "/declared",
+												schemaPath: "#/properties/declared/anyOf/0/type",
+												keyword: "type",
+												params: { type: "string" },
+												message: "must be string"
+											};
+											if (vErrors === null) vErrors = [err1];
+											else vErrors.push(err1);
+											errors++;
+										}
+									}
+									var _valid0 = _errs9 === errors;
+									valid1 = valid1 || _valid0;
+									const _errs11 = errors;
+									if (data3 !== null) {
+										const err2 = {
+											instancePath: instancePath + "/declared",
+											schemaPath: "#/properties/declared/anyOf/1/type",
+											keyword: "type",
+											params: { type: "null" },
+											message: "must be null"
+										};
+										if (vErrors === null) vErrors = [err2];
+										else vErrors.push(err2);
+										errors++;
+									}
+									var _valid0 = _errs11 === errors;
+									valid1 = valid1 || _valid0;
+									if (!valid1) {
+										const err3 = {
+											instancePath: instancePath + "/declared",
+											schemaPath: "#/properties/declared/anyOf",
+											keyword: "anyOf",
+											params: {},
+											message: "must match a schema in anyOf"
+										};
+										if (vErrors === null) vErrors = [err3];
+										else vErrors.push(err3);
+										errors++;
+										validate195.errors = vErrors;
+										return false;
+									} else {
+										errors = _errs8;
+										if (vErrors !== null) {
+											if (_errs8) vErrors.length = _errs8;
+											else vErrors = null;
+										}
+									}
+									var valid0 = _errs7 === errors;
+								} else var valid0 = true;
+							}
+						}
+					}
+				}
+			} else {
+				validate195.errors = [{
+					instancePath,
+					schemaPath: "#/type",
+					keyword: "type",
+					params: { type: "object" },
+					message: "must be object"
+				}];
+				return false;
+			}
+		}
+		validate195.errors = vErrors;
+		return errors === 0;
+	}
+	validate195.evaluated = {
+		"props": {
+			"name": true,
+			"reason": true,
+			"format": true,
+			"declared": true
+		},
+		"dynamicProps": false,
+		"dynamicItems": false
+	};
+	var schema85 = {
+		"properties": {
 			"start": {
 				"anyOf": [{
 					"maxLength": 128,
@@ -8772,17 +9015,17 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 		"title": "PublicCoverage",
 		"type": "object"
 	};
-	function validate195(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate197(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
 		let errors = 0;
-		const evaluated0 = validate195.evaluated;
+		const evaluated0 = validate197.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (errors === 0) {
 			if (data && typeof data == "object" && !Array.isArray(data)) {
 				let missing0;
 				if (data.start === void 0 && (missing0 = "start") || data.end === void 0 && (missing0 = "end") || data.status === void 0 && (missing0 = "status")) {
-					validate195.errors = [{
+					validate197.errors = [{
 						instancePath,
 						schemaPath: "#/required",
 						keyword: "required",
@@ -8863,7 +9106,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 							if (vErrors === null) vErrors = [err4];
 							else vErrors.push(err4);
 							errors++;
-							validate195.errors = vErrors;
+							validate197.errors = vErrors;
 							return false;
 						} else {
 							errors = _errs2;
@@ -8947,7 +9190,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 								if (vErrors === null) vErrors = [err9];
 								else vErrors.push(err9);
 								errors++;
-								validate195.errors = vErrors;
+								validate197.errors = vErrors;
 								return false;
 							} else {
 								errors = _errs8;
@@ -8963,7 +9206,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 								let data2 = data.status;
 								const _errs13 = errors;
 								if (typeof data2 !== "string") {
-									validate195.errors = [{
+									validate197.errors = [{
 										instancePath: instancePath + "/status",
 										schemaPath: "#/properties/status/type",
 										keyword: "type",
@@ -8973,11 +9216,11 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 									return false;
 								}
 								if (!(data2 === "complete" || data2 === "partial" || data2 === "absent" || data2 === "invalid")) {
-									validate195.errors = [{
+									validate197.errors = [{
 										instancePath: instancePath + "/status",
 										schemaPath: "#/properties/status/enum",
 										keyword: "enum",
-										params: { allowedValues: schema84.properties.status.enum },
+										params: { allowedValues: schema85.properties.status.enum },
 										message: "must be equal to one of the allowed values"
 									}];
 									return false;
@@ -8989,7 +9232,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 									let data3 = data.source;
 									const _errs15 = errors;
 									if (typeof data3 !== "string") {
-										validate195.errors = [{
+										validate197.errors = [{
 											instancePath: instancePath + "/source",
 											schemaPath: "#/properties/source/type",
 											keyword: "type",
@@ -8999,11 +9242,11 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 										return false;
 									}
 									if (!(data3 === "metadata" || data3 === "title")) {
-										validate195.errors = [{
+										validate197.errors = [{
 											instancePath: instancePath + "/source",
 											schemaPath: "#/properties/source/enum",
 											keyword: "enum",
-											params: { allowedValues: schema84.properties.source.enum },
+											params: { allowedValues: schema85.properties.source.enum },
 											message: "must be equal to one of the allowed values"
 										}];
 										return false;
@@ -9015,7 +9258,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 					}
 				}
 			} else {
-				validate195.errors = [{
+				validate197.errors = [{
 					instancePath,
 					schemaPath: "#/type",
 					keyword: "type",
@@ -9025,10 +9268,10 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 				return false;
 			}
 		}
-		validate195.errors = vErrors;
+		validate197.errors = vErrors;
 		return errors === 0;
 	}
-	validate195.evaluated = {
+	validate197.evaluated = {
 		"props": {
 			"start": true,
 			"end": true,
@@ -9038,15 +9281,15 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	function validate197(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate199(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
-		const evaluated0 = validate197.evaluated;
+		const evaluated0 = validate199.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (data && typeof data == "object" && !Array.isArray(data)) {
 			let missing0;
 			if (data.condition === void 0 && (missing0 = "condition") || data.value === void 0 && (missing0 = "value")) {
-				validate197.errors = [{
+				validate199.errors = [{
 					instancePath,
 					schemaPath: "#/required",
 					keyword: "required",
@@ -9057,7 +9300,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 			} else {
 				if (data.condition !== void 0) {
 					if (typeof data.condition !== "string") {
-						validate197.errors = [{
+						validate199.errors = [{
 							instancePath: instancePath + "/condition",
 							schemaPath: "#/properties/condition/type",
 							keyword: "type",
@@ -9073,7 +9316,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 						let data1 = data.value;
 						if (typeof data1 === "string") {
 							if (func1(data1) > 512) {
-								validate197.errors = [{
+								validate199.errors = [{
 									instancePath: instancePath + "/value",
 									schemaPath: "#/properties/value/maxLength",
 									keyword: "maxLength",
@@ -9082,7 +9325,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 								}];
 								return false;
 							} else if (func1(data1) < 1) {
-								validate197.errors = [{
+								validate199.errors = [{
 									instancePath: instancePath + "/value",
 									schemaPath: "#/properties/value/minLength",
 									keyword: "minLength",
@@ -9092,7 +9335,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 								return false;
 							}
 						} else {
-							validate197.errors = [{
+							validate199.errors = [{
 								instancePath: instancePath + "/value",
 								schemaPath: "#/properties/value/type",
 								keyword: "type",
@@ -9108,7 +9351,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 							let data2 = data.url;
 							if (typeof data2 === "string") {
 								if (func1(data2) > 2048) {
-									validate197.errors = [{
+									validate199.errors = [{
 										instancePath: instancePath + "/url",
 										schemaPath: "#/properties/url/maxLength",
 										keyword: "maxLength",
@@ -9118,7 +9361,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 									return false;
 								}
 							} else {
-								validate197.errors = [{
+								validate199.errors = [{
 									instancePath: instancePath + "/url",
 									schemaPath: "#/properties/url/type",
 									keyword: "type",
@@ -9133,7 +9376,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 				}
 			}
 		} else {
-			validate197.errors = [{
+			validate199.errors = [{
 				instancePath,
 				schemaPath: "#/type",
 				keyword: "type",
@@ -9142,10 +9385,10 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 			}];
 			return false;
 		}
-		validate197.errors = vErrors;
+		validate199.errors = vErrors;
 		return true;
 	}
-	validate197.evaluated = {
+	validate199.evaluated = {
 		"props": {
 			"condition": true,
 			"value": true,
@@ -9154,7 +9397,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	var schema87 = {
+	var schema88 = {
 		"properties": {
 			"source": {
 				"enum": [
@@ -9177,15 +9420,15 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 		"title": "PublicCardSummary",
 		"type": "object"
 	};
-	function validate200(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate202(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
-		const evaluated0 = validate200.evaluated;
+		const evaluated0 = validate202.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (data && typeof data == "object" && !Array.isArray(data)) {
 			let missing0;
 			if (data.source === void 0 && (missing0 = "source") || data.text === void 0 && (missing0 = "text")) {
-				validate200.errors = [{
+				validate202.errors = [{
 					instancePath,
 					schemaPath: "#/required",
 					keyword: "required",
@@ -9197,7 +9440,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 				if (data.source !== void 0) {
 					let data0 = data.source;
 					if (typeof data0 !== "string") {
-						validate200.errors = [{
+						validate202.errors = [{
 							instancePath: instancePath + "/source",
 							schemaPath: "#/properties/source/type",
 							keyword: "type",
@@ -9207,121 +9450,12 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 						return false;
 					}
 					if (!(data0 === "remarks" || data0 === "process_step" || data0 === "resource_description" || data0 === "archived_extract")) {
-						validate200.errors = [{
+						validate202.errors = [{
 							instancePath: instancePath + "/source",
 							schemaPath: "#/properties/source/enum",
 							keyword: "enum",
-							params: { allowedValues: schema87.properties.source.enum },
+							params: { allowedValues: schema88.properties.source.enum },
 							message: "must be equal to one of the allowed values"
-						}];
-						return false;
-					}
-					var valid0 = true;
-				} else var valid0 = true;
-				if (valid0) {
-					if (data.text !== void 0) {
-						let data1 = data.text;
-						if (typeof data1 === "string") {
-							if (func1(data1) > 320) {
-								validate200.errors = [{
-									instancePath: instancePath + "/text",
-									schemaPath: "#/properties/text/maxLength",
-									keyword: "maxLength",
-									params: { limit: 320 },
-									message: "must NOT have more than 320 characters"
-								}];
-								return false;
-							} else if (func1(data1) < 1) {
-								validate200.errors = [{
-									instancePath: instancePath + "/text",
-									schemaPath: "#/properties/text/minLength",
-									keyword: "minLength",
-									params: { limit: 1 },
-									message: "must NOT have fewer than 1 characters"
-								}];
-								return false;
-							}
-						} else {
-							validate200.errors = [{
-								instancePath: instancePath + "/text",
-								schemaPath: "#/properties/text/type",
-								keyword: "type",
-								params: { type: "string" },
-								message: "must be string"
-							}];
-							return false;
-						}
-						var valid0 = true;
-					} else var valid0 = true;
-				}
-			}
-		} else {
-			validate200.errors = [{
-				instancePath,
-				schemaPath: "#/type",
-				keyword: "type",
-				params: { type: "object" },
-				message: "must be object"
-			}];
-			return false;
-		}
-		validate200.errors = vErrors;
-		return true;
-	}
-	validate200.evaluated = {
-		"props": {
-			"source": true,
-			"text": true
-		},
-		"dynamicProps": false,
-		"dynamicItems": false
-	};
-	function validate202(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
-		let vErrors = null;
-		const evaluated0 = validate202.evaluated;
-		if (evaluated0.dynamicProps) evaluated0.props = void 0;
-		if (evaluated0.dynamicItems) evaluated0.items = void 0;
-		if (data && typeof data == "object" && !Array.isArray(data)) {
-			let missing0;
-			if (data.name === void 0 && (missing0 = "name") || data.text === void 0 && (missing0 = "text")) {
-				validate202.errors = [{
-					instancePath,
-					schemaPath: "#/required",
-					keyword: "required",
-					params: { missingProperty: missing0 },
-					message: "must have required property '" + missing0 + "'"
-				}];
-				return false;
-			} else {
-				if (data.name !== void 0) {
-					let data0 = data.name;
-					if (typeof data0 === "string") {
-						if (func1(data0) > 160) {
-							validate202.errors = [{
-								instancePath: instancePath + "/name",
-								schemaPath: "#/properties/name/maxLength",
-								keyword: "maxLength",
-								params: { limit: 160 },
-								message: "must NOT have more than 160 characters"
-							}];
-							return false;
-						} else if (func1(data0) < 1) {
-							validate202.errors = [{
-								instancePath: instancePath + "/name",
-								schemaPath: "#/properties/name/minLength",
-								keyword: "minLength",
-								params: { limit: 1 },
-								message: "must NOT have fewer than 1 characters"
-							}];
-							return false;
-						}
-					} else {
-						validate202.errors = [{
-							instancePath: instancePath + "/name",
-							schemaPath: "#/properties/name/type",
-							keyword: "type",
-							params: { type: "string" },
-							message: "must be string"
 						}];
 						return false;
 					}
@@ -9379,30 +9513,139 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 	}
 	validate202.evaluated = {
 		"props": {
+			"source": true,
+			"text": true
+		},
+		"dynamicProps": false,
+		"dynamicItems": false
+	};
+	function validate204(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+		let vErrors = null;
+		const evaluated0 = validate204.evaluated;
+		if (evaluated0.dynamicProps) evaluated0.props = void 0;
+		if (evaluated0.dynamicItems) evaluated0.items = void 0;
+		if (data && typeof data == "object" && !Array.isArray(data)) {
+			let missing0;
+			if (data.name === void 0 && (missing0 = "name") || data.text === void 0 && (missing0 = "text")) {
+				validate204.errors = [{
+					instancePath,
+					schemaPath: "#/required",
+					keyword: "required",
+					params: { missingProperty: missing0 },
+					message: "must have required property '" + missing0 + "'"
+				}];
+				return false;
+			} else {
+				if (data.name !== void 0) {
+					let data0 = data.name;
+					if (typeof data0 === "string") {
+						if (func1(data0) > 160) {
+							validate204.errors = [{
+								instancePath: instancePath + "/name",
+								schemaPath: "#/properties/name/maxLength",
+								keyword: "maxLength",
+								params: { limit: 160 },
+								message: "must NOT have more than 160 characters"
+							}];
+							return false;
+						} else if (func1(data0) < 1) {
+							validate204.errors = [{
+								instancePath: instancePath + "/name",
+								schemaPath: "#/properties/name/minLength",
+								keyword: "minLength",
+								params: { limit: 1 },
+								message: "must NOT have fewer than 1 characters"
+							}];
+							return false;
+						}
+					} else {
+						validate204.errors = [{
+							instancePath: instancePath + "/name",
+							schemaPath: "#/properties/name/type",
+							keyword: "type",
+							params: { type: "string" },
+							message: "must be string"
+						}];
+						return false;
+					}
+					var valid0 = true;
+				} else var valid0 = true;
+				if (valid0) {
+					if (data.text !== void 0) {
+						let data1 = data.text;
+						if (typeof data1 === "string") {
+							if (func1(data1) > 320) {
+								validate204.errors = [{
+									instancePath: instancePath + "/text",
+									schemaPath: "#/properties/text/maxLength",
+									keyword: "maxLength",
+									params: { limit: 320 },
+									message: "must NOT have more than 320 characters"
+								}];
+								return false;
+							} else if (func1(data1) < 1) {
+								validate204.errors = [{
+									instancePath: instancePath + "/text",
+									schemaPath: "#/properties/text/minLength",
+									keyword: "minLength",
+									params: { limit: 1 },
+									message: "must NOT have fewer than 1 characters"
+								}];
+								return false;
+							}
+						} else {
+							validate204.errors = [{
+								instancePath: instancePath + "/text",
+								schemaPath: "#/properties/text/type",
+								keyword: "type",
+								params: { type: "string" },
+								message: "must be string"
+							}];
+							return false;
+						}
+						var valid0 = true;
+					} else var valid0 = true;
+				}
+			}
+		} else {
+			validate204.errors = [{
+				instancePath,
+				schemaPath: "#/type",
+				keyword: "type",
+				params: { type: "object" },
+				message: "must be object"
+			}];
+			return false;
+		}
+		validate204.errors = vErrors;
+		return true;
+	}
+	validate204.evaluated = {
+		"props": {
 			"name": true,
 			"text": true
 		},
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	function validate199(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate201(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
 		let errors = 0;
-		const evaluated0 = validate199.evaluated;
+		const evaluated0 = validate201.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (errors === 0) {
 			if (data && typeof data == "object" && !Array.isArray(data)) {
 				if (data.summary !== void 0) {
 					const _errs1 = errors;
-					if (!validate200(data.summary, {
+					if (!validate202(data.summary, {
 						instancePath: instancePath + "/summary",
 						parentData: data,
 						parentDataProperty: "summary",
 						rootData,
 						dynamicAnchors
 					})) {
-						vErrors = vErrors === null ? validate200.errors : vErrors.concat(validate200.errors);
+						vErrors = vErrors === null ? validate202.errors : vErrors.concat(validate202.errors);
 						errors = vErrors.length;
 					}
 					var valid0 = _errs1 === errors;
@@ -9414,7 +9657,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 						if (errors === _errs2) {
 							if (Array.isArray(data1)) {
 								if (data1.length > 2) {
-									validate199.errors = [{
+									validate201.errors = [{
 										instancePath: instancePath + "/file_descriptions",
 										schemaPath: "#/properties/file_descriptions/maxItems",
 										keyword: "maxItems",
@@ -9423,7 +9666,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 									}];
 									return false;
 								} else if (data1.length < 1) {
-									validate199.errors = [{
+									validate201.errors = [{
 										instancePath: instancePath + "/file_descriptions",
 										schemaPath: "#/properties/file_descriptions/minItems",
 										keyword: "minItems",
@@ -9435,21 +9678,21 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 									const len0 = data1.length;
 									for (let i0 = 0; i0 < len0; i0++) {
 										const _errs4 = errors;
-										if (!validate202(data1[i0], {
+										if (!validate204(data1[i0], {
 											instancePath: instancePath + "/file_descriptions/" + i0,
 											parentData: data1,
 											parentDataProperty: i0,
 											rootData,
 											dynamicAnchors
 										})) {
-											vErrors = vErrors === null ? validate202.errors : vErrors.concat(validate202.errors);
+											vErrors = vErrors === null ? validate204.errors : vErrors.concat(validate204.errors);
 											errors = vErrors.length;
 										}
 										if (!(_errs4 === errors)) break;
 									}
 								}
 							} else {
-								validate199.errors = [{
+								validate201.errors = [{
 									instancePath: instancePath + "/file_descriptions",
 									schemaPath: "#/properties/file_descriptions/type",
 									keyword: "type",
@@ -9468,7 +9711,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 							if (errors === _errs5) {
 								if (Array.isArray(data3)) {
 									if (data3.length > 150) {
-										validate199.errors = [{
+										validate201.errors = [{
 											instancePath: instancePath + "/filename_years",
 											schemaPath: "#/properties/filename_years/maxItems",
 											keyword: "maxItems",
@@ -9482,7 +9725,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 											let data4 = data3[i1];
 											const _errs7 = errors;
 											if (!(typeof data4 == "number" && !(data4 % 1) && !isNaN(data4) && isFinite(data4))) {
-												validate199.errors = [{
+												validate201.errors = [{
 													instancePath: instancePath + "/filename_years/" + i1,
 													schemaPath: "#/properties/filename_years/items/type",
 													keyword: "type",
@@ -9494,7 +9737,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 											if (errors === _errs7) {
 												if (typeof data4 == "number" && isFinite(data4)) {
 													if (data4 > 2099 || isNaN(data4)) {
-														validate199.errors = [{
+														validate201.errors = [{
 															instancePath: instancePath + "/filename_years/" + i1,
 															schemaPath: "#/properties/filename_years/items/maximum",
 															keyword: "maximum",
@@ -9506,7 +9749,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 														}];
 														return false;
 													} else if (data4 < 1950 || isNaN(data4)) {
-														validate199.errors = [{
+														validate201.errors = [{
 															instancePath: instancePath + "/filename_years/" + i1,
 															schemaPath: "#/properties/filename_years/items/minimum",
 															keyword: "minimum",
@@ -9524,7 +9767,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 										}
 									}
 								} else {
-									validate199.errors = [{
+									validate201.errors = [{
 										instancePath: instancePath + "/filename_years",
 										schemaPath: "#/properties/filename_years/type",
 										keyword: "type",
@@ -9543,7 +9786,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 								if (errors === _errs9) {
 									if (Array.isArray(data5)) {
 										if (data5.length > 256) {
-											validate199.errors = [{
+											validate201.errors = [{
 												instancePath: instancePath + "/missing_links",
 												schemaPath: "#/properties/missing_links/maxItems",
 												keyword: "maxItems",
@@ -9559,7 +9802,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 												if (errors === _errs11) {
 													if (typeof data6 === "string") {
 														if (func1(data6) > 80) {
-															validate199.errors = [{
+															validate201.errors = [{
 																instancePath: instancePath + "/missing_links/" + i2,
 																schemaPath: "#/properties/missing_links/items/maxLength",
 																keyword: "maxLength",
@@ -9569,7 +9812,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 															return false;
 														}
 													} else {
-														validate199.errors = [{
+														validate201.errors = [{
 															instancePath: instancePath + "/missing_links/" + i2,
 															schemaPath: "#/properties/missing_links/items/type",
 															keyword: "type",
@@ -9583,7 +9826,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 											}
 										}
 									} else {
-										validate199.errors = [{
+										validate201.errors = [{
 											instancePath: instancePath + "/missing_links",
 											schemaPath: "#/properties/missing_links/type",
 											keyword: "type",
@@ -9602,7 +9845,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 									if (errors === _errs13) {
 										if (typeof data7 === "string") {
 											if (!pattern3.test(data7)) {
-												validate199.errors = [{
+												validate201.errors = [{
 													instancePath: instancePath + "/duplicate_key",
 													schemaPath: "#/properties/duplicate_key/pattern",
 													keyword: "pattern",
@@ -9612,7 +9855,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 												return false;
 											}
 										} else {
-											validate199.errors = [{
+											validate201.errors = [{
 												instancePath: instancePath + "/duplicate_key",
 												schemaPath: "#/properties/duplicate_key/type",
 												keyword: "type",
@@ -9631,7 +9874,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 										if (errors === _errs15) {
 											if (typeof data8 === "string") {
 												if (func1(data8) > 320) {
-													validate199.errors = [{
+													validate201.errors = [{
 														instancePath: instancePath + "/process_step",
 														schemaPath: "#/properties/process_step/maxLength",
 														keyword: "maxLength",
@@ -9640,7 +9883,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 													}];
 													return false;
 												} else if (func1(data8) < 1) {
-													validate199.errors = [{
+													validate201.errors = [{
 														instancePath: instancePath + "/process_step",
 														schemaPath: "#/properties/process_step/minLength",
 														keyword: "minLength",
@@ -9650,7 +9893,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 													return false;
 												}
 											} else {
-												validate199.errors = [{
+												validate201.errors = [{
 													instancePath: instancePath + "/process_step",
 													schemaPath: "#/properties/process_step/type",
 													keyword: "type",
@@ -9668,7 +9911,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 					}
 				}
 			} else {
-				validate199.errors = [{
+				validate201.errors = [{
 					instancePath,
 					schemaPath: "#/type",
 					keyword: "type",
@@ -9678,10 +9921,10 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 				return false;
 			}
 		}
-		validate199.errors = vErrors;
+		validate201.errors = vErrors;
 		return errors === 0;
 	}
-	validate199.evaluated = {
+	validate201.evaluated = {
 		"props": {
 			"summary": true,
 			"file_descriptions": true,
@@ -9693,15 +9936,15 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	function validate205(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate207(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
-		const evaluated0 = validate205.evaluated;
+		const evaluated0 = validate207.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (data && typeof data == "object" && !Array.isArray(data)) {
 			let missing0;
 			if (data.name === void 0 && (missing0 = "name") || data.format === void 0 && (missing0 = "format") || data.url === void 0 && (missing0 = "url")) {
-				validate205.errors = [{
+				validate207.errors = [{
 					instancePath,
 					schemaPath: "#/required",
 					keyword: "required",
@@ -9714,7 +9957,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 					let data0 = data.name;
 					if (typeof data0 === "string") {
 						if (func1(data0) > 160) {
-							validate205.errors = [{
+							validate207.errors = [{
 								instancePath: instancePath + "/name",
 								schemaPath: "#/properties/name/maxLength",
 								keyword: "maxLength",
@@ -9724,7 +9967,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 							return false;
 						}
 					} else {
-						validate205.errors = [{
+						validate207.errors = [{
 							instancePath: instancePath + "/name",
 							schemaPath: "#/properties/name/type",
 							keyword: "type",
@@ -9740,7 +9983,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 						let data1 = data.format;
 						if (typeof data1 === "string") {
 							if (func1(data1) > 40) {
-								validate205.errors = [{
+								validate207.errors = [{
 									instancePath: instancePath + "/format",
 									schemaPath: "#/properties/format/maxLength",
 									keyword: "maxLength",
@@ -9750,7 +9993,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 								return false;
 							}
 						} else {
-							validate205.errors = [{
+							validate207.errors = [{
 								instancePath: instancePath + "/format",
 								schemaPath: "#/properties/format/type",
 								keyword: "type",
@@ -9766,7 +10009,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 							let data2 = data.url;
 							if (typeof data2 === "string") {
 								if (func1(data2) > 2048) {
-									validate205.errors = [{
+									validate207.errors = [{
 										instancePath: instancePath + "/url",
 										schemaPath: "#/properties/url/maxLength",
 										keyword: "maxLength",
@@ -9776,7 +10019,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 									return false;
 								}
 							} else {
-								validate205.errors = [{
+								validate207.errors = [{
 									instancePath: instancePath + "/url",
 									schemaPath: "#/properties/url/type",
 									keyword: "type",
@@ -9791,7 +10034,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 				}
 			}
 		} else {
-			validate205.errors = [{
+			validate207.errors = [{
 				instancePath,
 				schemaPath: "#/type",
 				keyword: "type",
@@ -9800,10 +10043,10 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 			}];
 			return false;
 		}
-		validate205.errors = vErrors;
+		validate207.errors = vErrors;
 		return true;
 	}
-	validate205.evaluated = {
+	validate207.evaluated = {
 		"props": {
 			"name": true,
 			"format": true,
@@ -9812,8 +10055,8 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	var pattern15 = /* @__PURE__ */ new RegExp("^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$", "u");
-	var schema91 = {
+	var pattern17 = /* @__PURE__ */ new RegExp("^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$", "u");
+	var schema92 = {
 		"properties": {
 			"encoding": {
 				"enum": [
@@ -9878,17 +10121,17 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 		"title": "CsvLayout",
 		"type": "object"
 	};
-	function validate208(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate210(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
 		let errors = 0;
-		const evaluated0 = validate208.evaluated;
+		const evaluated0 = validate210.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (errors === 0) {
 			if (data && typeof data == "object" && !Array.isArray(data)) {
 				let missing0;
 				if (data.encoding === void 0 && (missing0 = "encoding") || data.separator === void 0 && (missing0 = "separator") || data.header_line === void 0 && (missing0 = "header_line") || data.column_count === void 0 && (missing0 = "column_count") || data.certain === void 0 && (missing0 = "certain") || data.positions === void 0 && (missing0 = "positions")) {
-					validate208.errors = [{
+					validate210.errors = [{
 						instancePath,
 						schemaPath: "#/required",
 						keyword: "required",
@@ -9901,7 +10144,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 						let data0 = data.encoding;
 						const _errs1 = errors;
 						if (typeof data0 !== "string") {
-							validate208.errors = [{
+							validate210.errors = [{
 								instancePath: instancePath + "/encoding",
 								schemaPath: "#/properties/encoding/type",
 								keyword: "type",
@@ -9911,11 +10154,11 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 							return false;
 						}
 						if (!(data0 === "utf-8" || data0 === "utf-8-sig" || data0 === "utf-16" || data0 === "utf-16-le" || data0 === "utf-16-be" || data0 === "cp950" || data0 === "utf-32")) {
-							validate208.errors = [{
+							validate210.errors = [{
 								instancePath: instancePath + "/encoding",
 								schemaPath: "#/properties/encoding/enum",
 								keyword: "enum",
-								params: { allowedValues: schema91.properties.encoding.enum },
+								params: { allowedValues: schema92.properties.encoding.enum },
 								message: "must be equal to one of the allowed values"
 							}];
 							return false;
@@ -9946,7 +10189,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 									instancePath: instancePath + "/separator",
 									schemaPath: "#/properties/separator/anyOf/0/enum",
 									keyword: "enum",
-									params: { allowedValues: schema91.properties.separator.anyOf[0].enum },
+									params: { allowedValues: schema92.properties.separator.anyOf[0].enum },
 									message: "must be equal to one of the allowed values"
 								};
 								if (vErrors === null) vErrors = [err1];
@@ -9981,7 +10224,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 								if (vErrors === null) vErrors = [err3];
 								else vErrors.push(err3);
 								errors++;
-								validate208.errors = vErrors;
+								validate210.errors = vErrors;
 								return false;
 							} else {
 								errors = _errs4;
@@ -9997,7 +10240,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 								let data2 = data.header_line;
 								const _errs9 = errors;
 								if (!(typeof data2 == "number" && !(data2 % 1) && !isNaN(data2) && isFinite(data2))) {
-									validate208.errors = [{
+									validate210.errors = [{
 										instancePath: instancePath + "/header_line",
 										schemaPath: "#/properties/header_line/type",
 										keyword: "type",
@@ -10009,7 +10252,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 								if (errors === _errs9) {
 									if (typeof data2 == "number" && isFinite(data2)) {
 										if (data2 > 16777216 || isNaN(data2)) {
-											validate208.errors = [{
+											validate210.errors = [{
 												instancePath: instancePath + "/header_line",
 												schemaPath: "#/properties/header_line/maximum",
 												keyword: "maximum",
@@ -10021,7 +10264,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 											}];
 											return false;
 										} else if (data2 < 1 || isNaN(data2)) {
-											validate208.errors = [{
+											validate210.errors = [{
 												instancePath: instancePath + "/header_line",
 												schemaPath: "#/properties/header_line/minimum",
 												keyword: "minimum",
@@ -10042,7 +10285,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 									let data3 = data.column_count;
 									const _errs11 = errors;
 									if (!(typeof data3 == "number" && !(data3 % 1) && !isNaN(data3) && isFinite(data3))) {
-										validate208.errors = [{
+										validate210.errors = [{
 											instancePath: instancePath + "/column_count",
 											schemaPath: "#/properties/column_count/type",
 											keyword: "type",
@@ -10054,7 +10297,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 									if (errors === _errs11) {
 										if (typeof data3 == "number" && isFinite(data3)) {
 											if (data3 > 256 || isNaN(data3)) {
-												validate208.errors = [{
+												validate210.errors = [{
 													instancePath: instancePath + "/column_count",
 													schemaPath: "#/properties/column_count/maximum",
 													keyword: "maximum",
@@ -10066,7 +10309,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 												}];
 												return false;
 											} else if (data3 < 1 || isNaN(data3)) {
-												validate208.errors = [{
+												validate210.errors = [{
 													instancePath: instancePath + "/column_count",
 													schemaPath: "#/properties/column_count/minimum",
 													keyword: "minimum",
@@ -10086,7 +10329,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 									if (data.certain !== void 0) {
 										const _errs13 = errors;
 										if (typeof data.certain !== "boolean") {
-											validate208.errors = [{
+											validate210.errors = [{
 												instancePath: instancePath + "/certain",
 												schemaPath: "#/properties/certain/type",
 												keyword: "type",
@@ -10104,7 +10347,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 											if (errors === _errs15) {
 												if (Array.isArray(data5)) {
 													if (data5.length > 32) {
-														validate208.errors = [{
+														validate210.errors = [{
 															instancePath: instancePath + "/positions",
 															schemaPath: "#/properties/positions/maxItems",
 															keyword: "maxItems",
@@ -10113,7 +10356,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 														}];
 														return false;
 													} else if (data5.length < 1) {
-														validate208.errors = [{
+														validate210.errors = [{
 															instancePath: instancePath + "/positions",
 															schemaPath: "#/properties/positions/minItems",
 															keyword: "minItems",
@@ -10127,7 +10370,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 															let data6 = data5[i0];
 															const _errs17 = errors;
 															if (!(typeof data6 == "number" && !(data6 % 1) && !isNaN(data6) && isFinite(data6))) {
-																validate208.errors = [{
+																validate210.errors = [{
 																	instancePath: instancePath + "/positions/" + i0,
 																	schemaPath: "#/properties/positions/items/type",
 																	keyword: "type",
@@ -10139,7 +10382,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 															if (errors === _errs17) {
 																if (typeof data6 == "number" && isFinite(data6)) {
 																	if (data6 > 256 || isNaN(data6)) {
-																		validate208.errors = [{
+																		validate210.errors = [{
 																			instancePath: instancePath + "/positions/" + i0,
 																			schemaPath: "#/properties/positions/items/maximum",
 																			keyword: "maximum",
@@ -10151,7 +10394,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																		}];
 																		return false;
 																	} else if (data6 < 1 || isNaN(data6)) {
-																		validate208.errors = [{
+																		validate210.errors = [{
 																			instancePath: instancePath + "/positions/" + i0,
 																			schemaPath: "#/properties/positions/items/minimum",
 																			keyword: "minimum",
@@ -10169,7 +10412,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 														}
 													}
 												} else {
-													validate208.errors = [{
+													validate210.errors = [{
 														instancePath: instancePath + "/positions",
 														schemaPath: "#/properties/positions/type",
 														keyword: "type",
@@ -10188,7 +10431,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 					}
 				}
 			} else {
-				validate208.errors = [{
+				validate210.errors = [{
 					instancePath,
 					schemaPath: "#/type",
 					keyword: "type",
@@ -10198,10 +10441,10 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 				return false;
 			}
 		}
-		validate208.errors = vErrors;
+		validate210.errors = vErrors;
 		return errors === 0;
 	}
-	validate208.evaluated = {
+	validate210.evaluated = {
 		"props": {
 			"encoding": true,
 			"separator": true,
@@ -10213,17 +10456,17 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	function validate207(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate209(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
 		let errors = 0;
-		const evaluated0 = validate207.evaluated;
+		const evaluated0 = validate209.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (errors === 0) {
 			if (data && typeof data == "object" && !Array.isArray(data)) {
 				let missing0;
 				if (data.name === void 0 && (missing0 = "name") || data.format === void 0 && (missing0 = "format") || data.url === void 0 && (missing0 = "url") || data.resource_id === void 0 && (missing0 = "resource_id") || data.columns === void 0 && (missing0 = "columns") || data.excerpt === void 0 && (missing0 = "excerpt")) {
-					validate207.errors = [{
+					validate209.errors = [{
 						instancePath,
 						schemaPath: "#/required",
 						keyword: "required",
@@ -10238,7 +10481,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 						if (errors === _errs1) {
 							if (typeof data0 === "string") {
 								if (func1(data0) > 160) {
-									validate207.errors = [{
+									validate209.errors = [{
 										instancePath: instancePath + "/name",
 										schemaPath: "#/properties/name/maxLength",
 										keyword: "maxLength",
@@ -10248,7 +10491,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 									return false;
 								}
 							} else {
-								validate207.errors = [{
+								validate209.errors = [{
 									instancePath: instancePath + "/name",
 									schemaPath: "#/properties/name/type",
 									keyword: "type",
@@ -10265,7 +10508,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 							let data1 = data.format;
 							const _errs3 = errors;
 							if (typeof data1 !== "string") {
-								validate207.errors = [{
+								validate209.errors = [{
 									instancePath: instancePath + "/format",
 									schemaPath: "#/properties/format/type",
 									keyword: "type",
@@ -10275,7 +10518,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 								return false;
 							}
 							if ("CSV" !== data1) {
-								validate207.errors = [{
+								validate209.errors = [{
 									instancePath: instancePath + "/format",
 									schemaPath: "#/properties/format/const",
 									keyword: "const",
@@ -10293,7 +10536,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 								if (errors === _errs5) {
 									if (typeof data2 === "string") {
 										if (func1(data2) > 2048) {
-											validate207.errors = [{
+											validate209.errors = [{
 												instancePath: instancePath + "/url",
 												schemaPath: "#/properties/url/maxLength",
 												keyword: "maxLength",
@@ -10303,7 +10546,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 											return false;
 										}
 									} else {
-										validate207.errors = [{
+										validate209.errors = [{
 											instancePath: instancePath + "/url",
 											schemaPath: "#/properties/url/type",
 											keyword: "type",
@@ -10321,8 +10564,8 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 									const _errs7 = errors;
 									if (errors === _errs7) {
 										if (typeof data3 === "string") {
-											if (!pattern15.test(data3)) {
-												validate207.errors = [{
+											if (!pattern17.test(data3)) {
+												validate209.errors = [{
 													instancePath: instancePath + "/resource_id",
 													schemaPath: "#/properties/resource_id/pattern",
 													keyword: "pattern",
@@ -10332,7 +10575,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 												return false;
 											}
 										} else {
-											validate207.errors = [{
+											validate209.errors = [{
 												instancePath: instancePath + "/resource_id",
 												schemaPath: "#/properties/resource_id/type",
 												keyword: "type",
@@ -10351,7 +10594,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 										if (errors === _errs9) {
 											if (Array.isArray(data4)) {
 												if (data4.length > 32) {
-													validate207.errors = [{
+													validate209.errors = [{
 														instancePath: instancePath + "/columns",
 														schemaPath: "#/properties/columns/maxItems",
 														keyword: "maxItems",
@@ -10360,7 +10603,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 													}];
 													return false;
 												} else if (data4.length < 1) {
-													validate207.errors = [{
+													validate209.errors = [{
 														instancePath: instancePath + "/columns",
 														schemaPath: "#/properties/columns/minItems",
 														keyword: "minItems",
@@ -10376,7 +10619,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 														if (errors === _errs11) {
 															if (typeof data5 === "string") {
 																if (func1(data5) > 128) {
-																	validate207.errors = [{
+																	validate209.errors = [{
 																		instancePath: instancePath + "/columns/" + i0,
 																		schemaPath: "#/properties/columns/items/maxLength",
 																		keyword: "maxLength",
@@ -10385,7 +10628,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																	}];
 																	return false;
 																} else if (!pattern5.test(data5)) {
-																	validate207.errors = [{
+																	validate209.errors = [{
 																		instancePath: instancePath + "/columns/" + i0,
 																		schemaPath: "#/properties/columns/items/pattern",
 																		keyword: "pattern",
@@ -10395,7 +10638,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																	return false;
 																}
 															} else {
-																validate207.errors = [{
+																validate209.errors = [{
 																	instancePath: instancePath + "/columns/" + i0,
 																	schemaPath: "#/properties/columns/items/type",
 																	keyword: "type",
@@ -10409,7 +10652,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 													}
 												}
 											} else {
-												validate207.errors = [{
+												validate209.errors = [{
 													instancePath: instancePath + "/columns",
 													schemaPath: "#/properties/columns/type",
 													keyword: "type",
@@ -10426,7 +10669,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 											let data6 = data.excerpt;
 											const _errs13 = errors;
 											if (typeof data6 !== "string") {
-												validate207.errors = [{
+												validate209.errors = [{
 													instancePath: instancePath + "/excerpt",
 													schemaPath: "#/properties/excerpt/type",
 													keyword: "type",
@@ -10436,7 +10679,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 												return false;
 											}
 											if ("" !== data6) {
-												validate207.errors = [{
+												validate209.errors = [{
 													instancePath: instancePath + "/excerpt",
 													schemaPath: "#/properties/excerpt/const",
 													keyword: "const",
@@ -10450,14 +10693,14 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 										if (valid0) {
 											if (data.csv_layout !== void 0) {
 												const _errs15 = errors;
-												if (!validate208(data.csv_layout, {
+												if (!validate210(data.csv_layout, {
 													instancePath: instancePath + "/csv_layout",
 													parentData: data,
 													parentDataProperty: "csv_layout",
 													rootData,
 													dynamicAnchors
 												})) {
-													vErrors = vErrors === null ? validate208.errors : vErrors.concat(validate208.errors);
+													vErrors = vErrors === null ? validate210.errors : vErrors.concat(validate210.errors);
 													errors = vErrors.length;
 												}
 												var valid0 = _errs15 === errors;
@@ -10469,7 +10712,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 													if (errors === _errs16) {
 														if (typeof data8 === "string") {
 															if (func1(data8) > 320) {
-																validate207.errors = [{
+																validate209.errors = [{
 																	instancePath: instancePath + "/one_row",
 																	schemaPath: "#/properties/one_row/maxLength",
 																	keyword: "maxLength",
@@ -10478,7 +10721,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																}];
 																return false;
 															} else if (!pattern5.test(data8)) {
-																validate207.errors = [{
+																validate209.errors = [{
 																	instancePath: instancePath + "/one_row",
 																	schemaPath: "#/properties/one_row/pattern",
 																	keyword: "pattern",
@@ -10488,7 +10731,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																return false;
 															}
 														} else {
-															validate207.errors = [{
+															validate209.errors = [{
 																instancePath: instancePath + "/one_row",
 																schemaPath: "#/properties/one_row/type",
 																keyword: "type",
@@ -10507,7 +10750,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 														if (errors === _errs18) {
 															if (Array.isArray(data9)) {
 																if (data9.length > 3) {
-																	validate207.errors = [{
+																	validate209.errors = [{
 																		instancePath: instancePath + "/matching_columns",
 																		schemaPath: "#/properties/matching_columns/maxItems",
 																		keyword: "maxItems",
@@ -10516,7 +10759,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																	}];
 																	return false;
 																} else if (data9.length < 1) {
-																	validate207.errors = [{
+																	validate209.errors = [{
 																		instancePath: instancePath + "/matching_columns",
 																		schemaPath: "#/properties/matching_columns/minItems",
 																		keyword: "minItems",
@@ -10530,7 +10773,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																		let data10 = data9[i1];
 																		const _errs20 = errors;
 																		if (!(typeof data10 == "number" && !(data10 % 1) && !isNaN(data10) && isFinite(data10))) {
-																			validate207.errors = [{
+																			validate209.errors = [{
 																				instancePath: instancePath + "/matching_columns/" + i1,
 																				schemaPath: "#/properties/matching_columns/items/type",
 																				keyword: "type",
@@ -10542,7 +10785,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																		if (errors === _errs20) {
 																			if (typeof data10 == "number" && isFinite(data10)) {
 																				if (data10 > 31 || isNaN(data10)) {
-																					validate207.errors = [{
+																					validate209.errors = [{
 																						instancePath: instancePath + "/matching_columns/" + i1,
 																						schemaPath: "#/properties/matching_columns/items/maximum",
 																						keyword: "maximum",
@@ -10554,7 +10797,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																					}];
 																					return false;
 																				} else if (data10 < 0 || isNaN(data10)) {
-																					validate207.errors = [{
+																					validate209.errors = [{
 																						instancePath: instancePath + "/matching_columns/" + i1,
 																						schemaPath: "#/properties/matching_columns/items/minimum",
 																						keyword: "minimum",
@@ -10572,7 +10815,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																	}
 																}
 															} else {
-																validate207.errors = [{
+																validate209.errors = [{
 																	instancePath: instancePath + "/matching_columns",
 																	schemaPath: "#/properties/matching_columns/type",
 																	keyword: "type",
@@ -10594,7 +10837,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 					}
 				}
 			} else {
-				validate207.errors = [{
+				validate209.errors = [{
 					instancePath,
 					schemaPath: "#/type",
 					keyword: "type",
@@ -10604,10 +10847,10 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 				return false;
 			}
 		}
-		validate207.errors = vErrors;
+		validate209.errors = vErrors;
 		return errors === 0;
 	}
-	validate207.evaluated = {
+	validate209.evaluated = {
 		"props": {
 			"name": true,
 			"format": true,
@@ -10622,15 +10865,15 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	function validate211(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate213(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
-		const evaluated0 = validate211.evaluated;
+		const evaluated0 = validate213.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (data && typeof data == "object" && !Array.isArray(data)) {
 			let missing0;
 			if (data.name === void 0 && (missing0 = "name") || data.format === void 0 && (missing0 = "format") || data.url === void 0 && (missing0 = "url") || data.resource_id === void 0 && (missing0 = "resource_id") || data.columns === void 0 && (missing0 = "columns") || data.excerpt === void 0 && (missing0 = "excerpt")) {
-				validate211.errors = [{
+				validate213.errors = [{
 					instancePath,
 					schemaPath: "#/required",
 					keyword: "required",
@@ -10643,7 +10886,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 					let data0 = data.name;
 					if (typeof data0 === "string") {
 						if (func1(data0) > 160) {
-							validate211.errors = [{
+							validate213.errors = [{
 								instancePath: instancePath + "/name",
 								schemaPath: "#/properties/name/maxLength",
 								keyword: "maxLength",
@@ -10653,7 +10896,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 							return false;
 						}
 					} else {
-						validate211.errors = [{
+						validate213.errors = [{
 							instancePath: instancePath + "/name",
 							schemaPath: "#/properties/name/type",
 							keyword: "type",
@@ -10668,7 +10911,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 					if (data.format !== void 0) {
 						let data1 = data.format;
 						if (typeof data1 !== "string") {
-							validate211.errors = [{
+							validate213.errors = [{
 								instancePath: instancePath + "/format",
 								schemaPath: "#/properties/format/type",
 								keyword: "type",
@@ -10678,7 +10921,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 							return false;
 						}
 						if ("PDF" !== data1) {
-							validate211.errors = [{
+							validate213.errors = [{
 								instancePath: instancePath + "/format",
 								schemaPath: "#/properties/format/const",
 								keyword: "const",
@@ -10694,7 +10937,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 							let data2 = data.url;
 							if (typeof data2 === "string") {
 								if (func1(data2) > 2048) {
-									validate211.errors = [{
+									validate213.errors = [{
 										instancePath: instancePath + "/url",
 										schemaPath: "#/properties/url/maxLength",
 										keyword: "maxLength",
@@ -10704,7 +10947,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 									return false;
 								}
 							} else {
-								validate211.errors = [{
+								validate213.errors = [{
 									instancePath: instancePath + "/url",
 									schemaPath: "#/properties/url/type",
 									keyword: "type",
@@ -10719,8 +10962,8 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 							if (data.resource_id !== void 0) {
 								let data3 = data.resource_id;
 								if (typeof data3 === "string") {
-									if (!pattern15.test(data3)) {
-										validate211.errors = [{
+									if (!pattern17.test(data3)) {
+										validate213.errors = [{
 											instancePath: instancePath + "/resource_id",
 											schemaPath: "#/properties/resource_id/pattern",
 											keyword: "pattern",
@@ -10730,7 +10973,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 										return false;
 									}
 								} else {
-									validate211.errors = [{
+									validate213.errors = [{
 										instancePath: instancePath + "/resource_id",
 										schemaPath: "#/properties/resource_id/type",
 										keyword: "type",
@@ -10746,7 +10989,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 									let data4 = data.columns;
 									if (Array.isArray(data4)) {
 										if (data4.length > 0) {
-											validate211.errors = [{
+											validate213.errors = [{
 												instancePath: instancePath + "/columns",
 												schemaPath: "#/properties/columns/maxItems",
 												keyword: "maxItems",
@@ -10757,7 +11000,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 										} else {
 											const len0 = data4.length;
 											for (let i0 = 0; i0 < len0; i0++) if (typeof data4[i0] !== "string") {
-												validate211.errors = [{
+												validate213.errors = [{
 													instancePath: instancePath + "/columns/" + i0,
 													schemaPath: "#/properties/columns/items/type",
 													keyword: "type",
@@ -10768,7 +11011,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 											}
 										}
 									} else {
-										validate211.errors = [{
+										validate213.errors = [{
 											instancePath: instancePath + "/columns",
 											schemaPath: "#/properties/columns/type",
 											keyword: "type",
@@ -10784,7 +11027,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 										let data6 = data.excerpt;
 										if (typeof data6 === "string") {
 											if (func1(data6) > 320) {
-												validate211.errors = [{
+												validate213.errors = [{
 													instancePath: instancePath + "/excerpt",
 													schemaPath: "#/properties/excerpt/maxLength",
 													keyword: "maxLength",
@@ -10793,7 +11036,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 												}];
 												return false;
 											} else if (!pattern5.test(data6)) {
-												validate211.errors = [{
+												validate213.errors = [{
 													instancePath: instancePath + "/excerpt",
 													schemaPath: "#/properties/excerpt/pattern",
 													keyword: "pattern",
@@ -10803,7 +11046,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 												return false;
 											}
 										} else {
-											validate211.errors = [{
+											validate213.errors = [{
 												instancePath: instancePath + "/excerpt",
 												schemaPath: "#/properties/excerpt/type",
 												keyword: "type",
@@ -10821,7 +11064,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 				}
 			}
 		} else {
-			validate211.errors = [{
+			validate213.errors = [{
 				instancePath,
 				schemaPath: "#/type",
 				keyword: "type",
@@ -10830,10 +11073,10 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 			}];
 			return false;
 		}
-		validate211.errors = vErrors;
+		validate213.errors = vErrors;
 		return true;
 	}
-	validate211.evaluated = {
+	validate213.evaluated = {
 		"props": {
 			"name": true,
 			"format": true,
@@ -10845,7 +11088,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	var schema93 = {
+	var schema94 = {
 		"properties": {
 			"place": {
 				"enum": ["match", "unknown"],
@@ -10896,16 +11139,16 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 		"title": "PublicConditionParts",
 		"type": "object"
 	};
-	function validate213(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate215(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
-		const evaluated0 = validate213.evaluated;
+		const evaluated0 = validate215.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (data && typeof data == "object" && !Array.isArray(data)) {
 			if (data.place !== void 0) {
 				let data0 = data.place;
 				if (typeof data0 !== "string") {
-					validate213.errors = [{
+					validate215.errors = [{
 						instancePath: instancePath + "/place",
 						schemaPath: "#/properties/place/type",
 						keyword: "type",
@@ -10915,11 +11158,11 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 					return false;
 				}
 				if (!(data0 === "match" || data0 === "unknown")) {
-					validate213.errors = [{
+					validate215.errors = [{
 						instancePath: instancePath + "/place",
 						schemaPath: "#/properties/place/enum",
 						keyword: "enum",
-						params: { allowedValues: schema93.properties.place.enum },
+						params: { allowedValues: schema94.properties.place.enum },
 						message: "must be equal to one of the allowed values"
 					}];
 					return false;
@@ -10930,7 +11173,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 				if (data.time !== void 0) {
 					let data1 = data.time;
 					if (typeof data1 !== "string") {
-						validate213.errors = [{
+						validate215.errors = [{
 							instancePath: instancePath + "/time",
 							schemaPath: "#/properties/time/type",
 							keyword: "type",
@@ -10940,11 +11183,11 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 						return false;
 					}
 					if (!(data1 === "match" || data1 === "unknown")) {
-						validate213.errors = [{
+						validate215.errors = [{
 							instancePath: instancePath + "/time",
 							schemaPath: "#/properties/time/enum",
 							keyword: "enum",
-							params: { allowedValues: schema93.properties.time.enum },
+							params: { allowedValues: schema94.properties.time.enum },
 							message: "must be equal to one of the allowed values"
 						}];
 						return false;
@@ -10955,7 +11198,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 					if (data.formats !== void 0) {
 						let data2 = data.formats;
 						if (typeof data2 !== "string") {
-							validate213.errors = [{
+							validate215.errors = [{
 								instancePath: instancePath + "/formats",
 								schemaPath: "#/properties/formats/type",
 								keyword: "type",
@@ -10965,11 +11208,11 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 							return false;
 						}
 						if (!(data2 === "match" || data2 === "unknown")) {
-							validate213.errors = [{
+							validate215.errors = [{
 								instancePath: instancePath + "/formats",
 								schemaPath: "#/properties/formats/enum",
 								keyword: "enum",
-								params: { allowedValues: schema93.properties.formats.enum },
+								params: { allowedValues: schema94.properties.formats.enum },
 								message: "must be equal to one of the allowed values"
 							}];
 							return false;
@@ -10980,7 +11223,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 						if (data.extensions !== void 0) {
 							let data3 = data.extensions;
 							if (typeof data3 !== "string") {
-								validate213.errors = [{
+								validate215.errors = [{
 									instancePath: instancePath + "/extensions",
 									schemaPath: "#/properties/extensions/type",
 									keyword: "type",
@@ -10990,11 +11233,11 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 								return false;
 							}
 							if (!(data3 === "match" || data3 === "unknown")) {
-								validate213.errors = [{
+								validate215.errors = [{
 									instancePath: instancePath + "/extensions",
 									schemaPath: "#/properties/extensions/enum",
 									keyword: "enum",
-									params: { allowedValues: schema93.properties.extensions.enum },
+									params: { allowedValues: schema94.properties.extensions.enum },
 									message: "must be equal to one of the allowed values"
 								}];
 								return false;
@@ -11005,7 +11248,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 							if (data.publisher !== void 0) {
 								let data4 = data.publisher;
 								if (typeof data4 !== "string") {
-									validate213.errors = [{
+									validate215.errors = [{
 										instancePath: instancePath + "/publisher",
 										schemaPath: "#/properties/publisher/type",
 										keyword: "type",
@@ -11015,11 +11258,11 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 									return false;
 								}
 								if (!(data4 === "match" || data4 === "unknown")) {
-									validate213.errors = [{
+									validate215.errors = [{
 										instancePath: instancePath + "/publisher",
 										schemaPath: "#/properties/publisher/enum",
 										keyword: "enum",
-										params: { allowedValues: schema93.properties.publisher.enum },
+										params: { allowedValues: schema94.properties.publisher.enum },
 										message: "must be equal to one of the allowed values"
 									}];
 									return false;
@@ -11030,7 +11273,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 								if (data.data_type !== void 0) {
 									let data5 = data.data_type;
 									if (typeof data5 !== "string") {
-										validate213.errors = [{
+										validate215.errors = [{
 											instancePath: instancePath + "/data_type",
 											schemaPath: "#/properties/data_type/type",
 											keyword: "type",
@@ -11040,11 +11283,11 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 										return false;
 									}
 									if (!(data5 === "match" || data5 === "unknown")) {
-										validate213.errors = [{
+										validate215.errors = [{
 											instancePath: instancePath + "/data_type",
 											schemaPath: "#/properties/data_type/enum",
 											keyword: "enum",
-											params: { allowedValues: schema93.properties.data_type.enum },
+											params: { allowedValues: schema94.properties.data_type.enum },
 											message: "must be equal to one of the allowed values"
 										}];
 										return false;
@@ -11055,7 +11298,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 									if (data.language !== void 0) {
 										let data6 = data.language;
 										if (typeof data6 !== "string") {
-											validate213.errors = [{
+											validate215.errors = [{
 												instancePath: instancePath + "/language",
 												schemaPath: "#/properties/language/type",
 												keyword: "type",
@@ -11065,11 +11308,11 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 											return false;
 										}
 										if (!(data6 === "match" || data6 === "unknown")) {
-											validate213.errors = [{
+											validate215.errors = [{
 												instancePath: instancePath + "/language",
 												schemaPath: "#/properties/language/enum",
 												keyword: "enum",
-												params: { allowedValues: schema93.properties.language.enum },
+												params: { allowedValues: schema94.properties.language.enum },
 												message: "must be equal to one of the allowed values"
 											}];
 											return false;
@@ -11080,7 +11323,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 										if (data.licence !== void 0) {
 											let data7 = data.licence;
 											if (typeof data7 !== "string") {
-												validate213.errors = [{
+												validate215.errors = [{
 													instancePath: instancePath + "/licence",
 													schemaPath: "#/properties/licence/type",
 													keyword: "type",
@@ -11090,11 +11333,11 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 												return false;
 											}
 											if (!(data7 === "match" || data7 === "unknown")) {
-												validate213.errors = [{
+												validate215.errors = [{
 													instancePath: instancePath + "/licence",
 													schemaPath: "#/properties/licence/enum",
 													keyword: "enum",
-													params: { allowedValues: schema93.properties.licence.enum },
+													params: { allowedValues: schema94.properties.licence.enum },
 													message: "must be equal to one of the allowed values"
 												}];
 												return false;
@@ -11105,7 +11348,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 											if (data.file_access !== void 0) {
 												let data8 = data.file_access;
 												if (typeof data8 !== "string") {
-													validate213.errors = [{
+													validate215.errors = [{
 														instancePath: instancePath + "/file_access",
 														schemaPath: "#/properties/file_access/type",
 														keyword: "type",
@@ -11115,11 +11358,11 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 													return false;
 												}
 												if (!(data8 === "match" || data8 === "unknown")) {
-													validate213.errors = [{
+													validate215.errors = [{
 														instancePath: instancePath + "/file_access",
 														schemaPath: "#/properties/file_access/enum",
 														keyword: "enum",
-														params: { allowedValues: schema93.properties.file_access.enum },
+														params: { allowedValues: schema94.properties.file_access.enum },
 														message: "must be equal to one of the allowed values"
 													}];
 													return false;
@@ -11132,147 +11375,6 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 							}
 						}
 					}
-				}
-			}
-		} else {
-			validate213.errors = [{
-				instancePath,
-				schemaPath: "#/type",
-				keyword: "type",
-				params: { type: "object" },
-				message: "must be object"
-			}];
-			return false;
-		}
-		validate213.errors = vErrors;
-		return true;
-	}
-	validate213.evaluated = {
-		"props": {
-			"place": true,
-			"time": true,
-			"formats": true,
-			"extensions": true,
-			"publisher": true,
-			"data_type": true,
-			"language": true,
-			"licence": true,
-			"file_access": true
-		},
-		"dynamicProps": false,
-		"dynamicItems": false
-	};
-	var pattern20 = /* @__PURE__ */ new RegExp("^10\\.[0-9]{4,9}/[A-Za-z0-9._/%~+;()-]+$", "u");
-	function validate215(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
-		let vErrors = null;
-		const evaluated0 = validate215.evaluated;
-		if (evaluated0.dynamicProps) evaluated0.props = void 0;
-		if (evaluated0.dynamicItems) evaluated0.items = void 0;
-		if (data && typeof data == "object" && !Array.isArray(data)) {
-			if (data.author !== void 0) {
-				let data0 = data.author;
-				if (typeof data0 === "string") {
-					if (func1(data0) > 512) {
-						validate215.errors = [{
-							instancePath: instancePath + "/author",
-							schemaPath: "#/properties/author/maxLength",
-							keyword: "maxLength",
-							params: { limit: 512 },
-							message: "must NOT have more than 512 characters"
-						}];
-						return false;
-					} else if (func1(data0) < 1) {
-						validate215.errors = [{
-							instancePath: instancePath + "/author",
-							schemaPath: "#/properties/author/minLength",
-							keyword: "minLength",
-							params: { limit: 1 },
-							message: "must NOT have fewer than 1 characters"
-						}];
-						return false;
-					}
-				} else {
-					validate215.errors = [{
-						instancePath: instancePath + "/author",
-						schemaPath: "#/properties/author/type",
-						keyword: "type",
-						params: { type: "string" },
-						message: "must be string"
-					}];
-					return false;
-				}
-				var valid0 = true;
-			} else var valid0 = true;
-			if (valid0) {
-				if (data.version !== void 0) {
-					let data1 = data.version;
-					if (typeof data1 === "string") {
-						if (func1(data1) > 512) {
-							validate215.errors = [{
-								instancePath: instancePath + "/version",
-								schemaPath: "#/properties/version/maxLength",
-								keyword: "maxLength",
-								params: { limit: 512 },
-								message: "must NOT have more than 512 characters"
-							}];
-							return false;
-						} else if (func1(data1) < 1) {
-							validate215.errors = [{
-								instancePath: instancePath + "/version",
-								schemaPath: "#/properties/version/minLength",
-								keyword: "minLength",
-								params: { limit: 1 },
-								message: "must NOT have fewer than 1 characters"
-							}];
-							return false;
-						}
-					} else {
-						validate215.errors = [{
-							instancePath: instancePath + "/version",
-							schemaPath: "#/properties/version/type",
-							keyword: "type",
-							params: { type: "string" },
-							message: "must be string"
-						}];
-						return false;
-					}
-					var valid0 = true;
-				} else var valid0 = true;
-				if (valid0) {
-					if (data.doi !== void 0) {
-						let data2 = data.doi;
-						if (typeof data2 === "string") {
-							if (func1(data2) > 256) {
-								validate215.errors = [{
-									instancePath: instancePath + "/doi",
-									schemaPath: "#/properties/doi/maxLength",
-									keyword: "maxLength",
-									params: { limit: 256 },
-									message: "must NOT have more than 256 characters"
-								}];
-								return false;
-							} else if (!pattern20.test(data2)) {
-								validate215.errors = [{
-									instancePath: instancePath + "/doi",
-									schemaPath: "#/properties/doi/pattern",
-									keyword: "pattern",
-									params: { pattern: "^10\\.[0-9]{4,9}/[A-Za-z0-9._/%~+;()-]+$" },
-									message: "must match pattern \"^10\\.[0-9]{4,9}/[A-Za-z0-9._/%~+;()-]+$\""
-								}];
-								return false;
-							}
-						} else {
-							validate215.errors = [{
-								instancePath: instancePath + "/doi",
-								schemaPath: "#/properties/doi/type",
-								keyword: "type",
-								params: { type: "string" },
-								message: "must be string"
-							}];
-							return false;
-						}
-						var valid0 = true;
-					} else var valid0 = true;
 				}
 			}
 		} else {
@@ -11290,6 +11392,147 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 	}
 	validate215.evaluated = {
 		"props": {
+			"place": true,
+			"time": true,
+			"formats": true,
+			"extensions": true,
+			"publisher": true,
+			"data_type": true,
+			"language": true,
+			"licence": true,
+			"file_access": true
+		},
+		"dynamicProps": false,
+		"dynamicItems": false
+	};
+	var pattern22 = /* @__PURE__ */ new RegExp("^10\\.[0-9]{4,9}/[A-Za-z0-9._/%~+;()-]+$", "u");
+	function validate217(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+		let vErrors = null;
+		const evaluated0 = validate217.evaluated;
+		if (evaluated0.dynamicProps) evaluated0.props = void 0;
+		if (evaluated0.dynamicItems) evaluated0.items = void 0;
+		if (data && typeof data == "object" && !Array.isArray(data)) {
+			if (data.author !== void 0) {
+				let data0 = data.author;
+				if (typeof data0 === "string") {
+					if (func1(data0) > 512) {
+						validate217.errors = [{
+							instancePath: instancePath + "/author",
+							schemaPath: "#/properties/author/maxLength",
+							keyword: "maxLength",
+							params: { limit: 512 },
+							message: "must NOT have more than 512 characters"
+						}];
+						return false;
+					} else if (func1(data0) < 1) {
+						validate217.errors = [{
+							instancePath: instancePath + "/author",
+							schemaPath: "#/properties/author/minLength",
+							keyword: "minLength",
+							params: { limit: 1 },
+							message: "must NOT have fewer than 1 characters"
+						}];
+						return false;
+					}
+				} else {
+					validate217.errors = [{
+						instancePath: instancePath + "/author",
+						schemaPath: "#/properties/author/type",
+						keyword: "type",
+						params: { type: "string" },
+						message: "must be string"
+					}];
+					return false;
+				}
+				var valid0 = true;
+			} else var valid0 = true;
+			if (valid0) {
+				if (data.version !== void 0) {
+					let data1 = data.version;
+					if (typeof data1 === "string") {
+						if (func1(data1) > 512) {
+							validate217.errors = [{
+								instancePath: instancePath + "/version",
+								schemaPath: "#/properties/version/maxLength",
+								keyword: "maxLength",
+								params: { limit: 512 },
+								message: "must NOT have more than 512 characters"
+							}];
+							return false;
+						} else if (func1(data1) < 1) {
+							validate217.errors = [{
+								instancePath: instancePath + "/version",
+								schemaPath: "#/properties/version/minLength",
+								keyword: "minLength",
+								params: { limit: 1 },
+								message: "must NOT have fewer than 1 characters"
+							}];
+							return false;
+						}
+					} else {
+						validate217.errors = [{
+							instancePath: instancePath + "/version",
+							schemaPath: "#/properties/version/type",
+							keyword: "type",
+							params: { type: "string" },
+							message: "must be string"
+						}];
+						return false;
+					}
+					var valid0 = true;
+				} else var valid0 = true;
+				if (valid0) {
+					if (data.doi !== void 0) {
+						let data2 = data.doi;
+						if (typeof data2 === "string") {
+							if (func1(data2) > 256) {
+								validate217.errors = [{
+									instancePath: instancePath + "/doi",
+									schemaPath: "#/properties/doi/maxLength",
+									keyword: "maxLength",
+									params: { limit: 256 },
+									message: "must NOT have more than 256 characters"
+								}];
+								return false;
+							} else if (!pattern22.test(data2)) {
+								validate217.errors = [{
+									instancePath: instancePath + "/doi",
+									schemaPath: "#/properties/doi/pattern",
+									keyword: "pattern",
+									params: { pattern: "^10\\.[0-9]{4,9}/[A-Za-z0-9._/%~+;()-]+$" },
+									message: "must match pattern \"^10\\.[0-9]{4,9}/[A-Za-z0-9._/%~+;()-]+$\""
+								}];
+								return false;
+							}
+						} else {
+							validate217.errors = [{
+								instancePath: instancePath + "/doi",
+								schemaPath: "#/properties/doi/type",
+								keyword: "type",
+								params: { type: "string" },
+								message: "must be string"
+							}];
+							return false;
+						}
+						var valid0 = true;
+					} else var valid0 = true;
+				}
+			}
+		} else {
+			validate217.errors = [{
+				instancePath,
+				schemaPath: "#/type",
+				keyword: "type",
+				params: { type: "object" },
+				message: "must be object"
+			}];
+			return false;
+		}
+		validate217.errors = vErrors;
+		return true;
+	}
+	validate217.evaluated = {
+		"props": {
 			"author": true,
 			"version": true,
 			"doi": true
@@ -11297,7 +11540,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	var pattern13 = /* @__PURE__ */ new RegExp("^[0-9]{5}$", "u");
+	var pattern15 = /* @__PURE__ */ new RegExp("^[0-9]{5}$", "u");
 	function validate190(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
 		let errors = 0;
@@ -11554,432 +11797,340 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 														var valid0 = _errs21 === errors;
 													} else var valid0 = true;
 													if (valid0) {
-														if (data.metadata_modified !== void 0) {
+														if (data.format_match !== void 0) {
 															const _errs25 = errors;
-															if (typeof data.metadata_modified !== "string") {
-																validate190.errors = [{
-																	instancePath: instancePath + "/metadata_modified",
-																	schemaPath: "#/properties/metadata_modified/type",
-																	keyword: "type",
-																	params: { type: "string" },
-																	message: "must be string"
-																}];
-																return false;
+															if (!validate195(data.format_match, {
+																instancePath: instancePath + "/format_match",
+																parentData: data,
+																parentDataProperty: "format_match",
+																rootData,
+																dynamicAnchors
+															})) {
+																vErrors = vErrors === null ? validate195.errors : vErrors.concat(validate195.errors);
+																errors = vErrors.length;
 															}
 															var valid0 = _errs25 === errors;
 														} else var valid0 = true;
 														if (valid0) {
-															if (data.temporal_coverage !== void 0) {
-																const _errs27 = errors;
-																if (!validate195(data.temporal_coverage, {
-																	instancePath: instancePath + "/temporal_coverage",
-																	parentData: data,
-																	parentDataProperty: "temporal_coverage",
-																	rootData,
-																	dynamicAnchors
-																})) {
-																	vErrors = vErrors === null ? validate195.errors : vErrors.concat(validate195.errors);
-																	errors = vErrors.length;
+															if (data.metadata_modified !== void 0) {
+																const _errs26 = errors;
+																if (typeof data.metadata_modified !== "string") {
+																	validate190.errors = [{
+																		instancePath: instancePath + "/metadata_modified",
+																		schemaPath: "#/properties/metadata_modified/type",
+																		keyword: "type",
+																		params: { type: "string" },
+																		message: "must be string"
+																	}];
+																	return false;
 																}
-																var valid0 = _errs27 === errors;
+																var valid0 = _errs26 === errors;
 															} else var valid0 = true;
 															if (valid0) {
-																if (data.coverage_counties !== void 0) {
-																	let data12 = data.coverage_counties;
+																if (data.temporal_coverage !== void 0) {
 																	const _errs28 = errors;
-																	if (errors === _errs28) {
-																		if (Array.isArray(data12)) {
-																			if (data12.length > 22) {
-																				validate190.errors = [{
-																					instancePath: instancePath + "/coverage_counties",
-																					schemaPath: "#/properties/coverage_counties/maxItems",
-																					keyword: "maxItems",
-																					params: { limit: 22 },
-																					message: "must NOT have more than 22 items"
-																				}];
-																				return false;
-																			} else {
-																				const len1 = data12.length;
-																				for (let i1 = 0; i1 < len1; i1++) {
-																					let data13 = data12[i1];
-																					const _errs30 = errors;
-																					if (errors === _errs30) {
-																						if (typeof data13 === "string") {
-																							if (!pattern13.test(data13)) {
-																								validate190.errors = [{
-																									instancePath: instancePath + "/coverage_counties/" + i1,
-																									schemaPath: "#/properties/coverage_counties/items/pattern",
-																									keyword: "pattern",
-																									params: { pattern: "^[0-9]{5}$" },
-																									message: "must match pattern \"^[0-9]{5}$\""
-																								}];
-																								return false;
-																							}
-																						} else {
-																							validate190.errors = [{
-																								instancePath: instancePath + "/coverage_counties/" + i1,
-																								schemaPath: "#/properties/coverage_counties/items/type",
-																								keyword: "type",
-																								params: { type: "string" },
-																								message: "must be string"
-																							}];
-																							return false;
-																						}
-																					}
-																					if (!(_errs30 === errors)) break;
-																				}
-																			}
-																		} else {
-																			validate190.errors = [{
-																				instancePath: instancePath + "/coverage_counties",
-																				schemaPath: "#/properties/coverage_counties/type",
-																				keyword: "type",
-																				params: { type: "array" },
-																				message: "must be array"
-																			}];
-																			return false;
-																		}
+																	if (!validate197(data.temporal_coverage, {
+																		instancePath: instancePath + "/temporal_coverage",
+																		parentData: data,
+																		parentDataProperty: "temporal_coverage",
+																		rootData,
+																		dynamicAnchors
+																	})) {
+																		vErrors = vErrors === null ? validate197.errors : vErrors.concat(validate197.errors);
+																		errors = vErrors.length;
 																	}
 																	var valid0 = _errs28 === errors;
 																} else var valid0 = true;
 																if (valid0) {
-																	if (data.coverage_source !== void 0) {
-																		let data14 = data.coverage_source;
-																		const _errs32 = errors;
-																		if (typeof data14 !== "string") {
-																			validate190.errors = [{
-																				instancePath: instancePath + "/coverage_source",
-																				schemaPath: "#/properties/coverage_source/type",
-																				keyword: "type",
-																				params: { type: "string" },
-																				message: "must be string"
-																			}];
-																			return false;
-																		}
-																		if (!(data14 === "files" || data14 === "text")) {
-																			validate190.errors = [{
-																				instancePath: instancePath + "/coverage_source",
-																				schemaPath: "#/properties/coverage_source/enum",
-																				keyword: "enum",
-																				params: { allowedValues: schema81.properties.coverage_source.enum },
-																				message: "must be equal to one of the allowed values"
-																			}];
-																			return false;
-																		}
-																		var valid0 = _errs32 === errors;
-																	} else var valid0 = true;
-																	if (valid0) {
-																		if (data.place_relation !== void 0) {
-																			let data15 = data.place_relation;
-																			const _errs34 = errors;
-																			if (typeof data15 !== "string") {
-																				validate190.errors = [{
-																					instancePath: instancePath + "/place_relation",
-																					schemaPath: "#/properties/place_relation/type",
-																					keyword: "type",
-																					params: { type: "string" },
-																					message: "must be string"
-																				}];
-																				return false;
-																			}
-																			if (!(data15 === "town" || data15 === "nearby" || data15 === "county_only" || data15 === "unknown" || data15 === "outside")) {
-																				validate190.errors = [{
-																					instancePath: instancePath + "/place_relation",
-																					schemaPath: "#/properties/place_relation/enum",
-																					keyword: "enum",
-																					params: { allowedValues: schema81.properties.place_relation.enum },
-																					message: "must be equal to one of the allowed values"
-																				}];
-																				return false;
-																			}
-																			var valid0 = _errs34 === errors;
-																		} else var valid0 = true;
-																		if (valid0) {
-																			if (data.notes !== void 0) {
-																				let data16 = data.notes;
-																				const _errs36 = errors;
-																				if (errors === _errs36) {
-																					if (Array.isArray(data16)) {
-																						const len2 = data16.length;
-																						for (let i2 = 0; i2 < len2; i2++) {
-																							const _errs38 = errors;
-																							if (!validate197(data16[i2], {
-																								instancePath: instancePath + "/notes/" + i2,
-																								parentData: data16,
-																								parentDataProperty: i2,
-																								rootData,
-																								dynamicAnchors
-																							})) {
-																								vErrors = vErrors === null ? validate197.errors : vErrors.concat(validate197.errors);
-																								errors = vErrors.length;
-																							}
-																							if (!(_errs38 === errors)) break;
-																						}
-																					} else {
-																						validate190.errors = [{
-																							instancePath: instancePath + "/notes",
-																							schemaPath: "#/properties/notes/type",
-																							keyword: "type",
-																							params: { type: "array" },
-																							message: "must be array"
-																						}];
-																						return false;
-																					}
-																				}
-																				var valid0 = _errs36 === errors;
-																			} else var valid0 = true;
-																			if (valid0) {
-																				if (data.presentation !== void 0) {
-																					const _errs39 = errors;
-																					if (!validate199(data.presentation, {
-																						instancePath: instancePath + "/presentation",
-																						parentData: data,
-																						parentDataProperty: "presentation",
-																						rootData,
-																						dynamicAnchors
-																					})) {
-																						vErrors = vErrors === null ? validate199.errors : vErrors.concat(validate199.errors);
-																						errors = vErrors.length;
-																					}
-																					var valid0 = _errs39 === errors;
-																				} else var valid0 = true;
-																				if (valid0) {
-																					if (data.language !== void 0) {
-																						let data19 = data.language;
-																						const _errs40 = errors;
-																						if (errors === _errs40) {
-																							if (Array.isArray(data19)) {
-																								if (data19.length > 32) {
+																	if (data.coverage_counties !== void 0) {
+																		let data13 = data.coverage_counties;
+																		const _errs29 = errors;
+																		if (errors === _errs29) {
+																			if (Array.isArray(data13)) {
+																				if (data13.length > 22) {
+																					validate190.errors = [{
+																						instancePath: instancePath + "/coverage_counties",
+																						schemaPath: "#/properties/coverage_counties/maxItems",
+																						keyword: "maxItems",
+																						params: { limit: 22 },
+																						message: "must NOT have more than 22 items"
+																					}];
+																					return false;
+																				} else {
+																					const len1 = data13.length;
+																					for (let i1 = 0; i1 < len1; i1++) {
+																						let data14 = data13[i1];
+																						const _errs31 = errors;
+																						if (errors === _errs31) {
+																							if (typeof data14 === "string") {
+																								if (!pattern15.test(data14)) {
 																									validate190.errors = [{
-																										instancePath: instancePath + "/language",
-																										schemaPath: "#/properties/language/maxItems",
-																										keyword: "maxItems",
-																										params: { limit: 32 },
-																										message: "must NOT have more than 32 items"
+																										instancePath: instancePath + "/coverage_counties/" + i1,
+																										schemaPath: "#/properties/coverage_counties/items/pattern",
+																										keyword: "pattern",
+																										params: { pattern: "^[0-9]{5}$" },
+																										message: "must match pattern \"^[0-9]{5}$\""
 																									}];
 																									return false;
-																								} else {
-																									const len3 = data19.length;
-																									for (let i3 = 0; i3 < len3; i3++) {
-																										let data20 = data19[i3];
-																										const _errs42 = errors;
-																										if (errors === _errs42) {
-																											if (typeof data20 === "string") {
-																												if (func1(data20) > 512) {
-																													validate190.errors = [{
-																														instancePath: instancePath + "/language/" + i3,
-																														schemaPath: "#/properties/language/items/maxLength",
-																														keyword: "maxLength",
-																														params: { limit: 512 },
-																														message: "must NOT have more than 512 characters"
-																													}];
-																													return false;
-																												} else if (func1(data20) < 1) {
-																													validate190.errors = [{
-																														instancePath: instancePath + "/language/" + i3,
-																														schemaPath: "#/properties/language/items/minLength",
-																														keyword: "minLength",
-																														params: { limit: 1 },
-																														message: "must NOT have fewer than 1 characters"
-																													}];
-																													return false;
-																												}
-																											} else {
-																												validate190.errors = [{
-																													instancePath: instancePath + "/language/" + i3,
-																													schemaPath: "#/properties/language/items/type",
-																													keyword: "type",
-																													params: { type: "string" },
-																													message: "must be string"
-																												}];
-																												return false;
-																											}
-																										}
-																										if (!(_errs42 === errors)) break;
-																									}
 																								}
 																							} else {
 																								validate190.errors = [{
-																									instancePath: instancePath + "/language",
-																									schemaPath: "#/properties/language/type",
-																									keyword: "type",
-																									params: { type: "array" },
-																									message: "must be array"
-																								}];
-																								return false;
-																							}
-																						}
-																						var valid0 = _errs40 === errors;
-																					} else var valid0 = true;
-																					if (valid0) {
-																						if (data.inferred_language !== void 0) {
-																							let data21 = data.inferred_language;
-																							const _errs44 = errors;
-																							if (typeof data21 !== "string") {
-																								validate190.errors = [{
-																									instancePath: instancePath + "/inferred_language",
-																									schemaPath: "#/properties/inferred_language/type",
+																									instancePath: instancePath + "/coverage_counties/" + i1,
+																									schemaPath: "#/properties/coverage_counties/items/type",
 																									keyword: "type",
 																									params: { type: "string" },
 																									message: "must be string"
 																								}];
 																								return false;
 																							}
-																							if (!(data21 === "zho" || data21 === "eng")) {
-																								validate190.errors = [{
-																									instancePath: instancePath + "/inferred_language",
-																									schemaPath: "#/properties/inferred_language/enum",
-																									keyword: "enum",
-																									params: { allowedValues: schema81.properties.inferred_language.enum },
-																									message: "must be equal to one of the allowed values"
-																								}];
-																								return false;
+																						}
+																						if (!(_errs31 === errors)) break;
+																					}
+																				}
+																			} else {
+																				validate190.errors = [{
+																					instancePath: instancePath + "/coverage_counties",
+																					schemaPath: "#/properties/coverage_counties/type",
+																					keyword: "type",
+																					params: { type: "array" },
+																					message: "must be array"
+																				}];
+																				return false;
+																			}
+																		}
+																		var valid0 = _errs29 === errors;
+																	} else var valid0 = true;
+																	if (valid0) {
+																		if (data.coverage_source !== void 0) {
+																			let data15 = data.coverage_source;
+																			const _errs33 = errors;
+																			if (typeof data15 !== "string") {
+																				validate190.errors = [{
+																					instancePath: instancePath + "/coverage_source",
+																					schemaPath: "#/properties/coverage_source/type",
+																					keyword: "type",
+																					params: { type: "string" },
+																					message: "must be string"
+																				}];
+																				return false;
+																			}
+																			if (!(data15 === "files" || data15 === "text")) {
+																				validate190.errors = [{
+																					instancePath: instancePath + "/coverage_source",
+																					schemaPath: "#/properties/coverage_source/enum",
+																					keyword: "enum",
+																					params: { allowedValues: schema81.properties.coverage_source.enum },
+																					message: "must be equal to one of the allowed values"
+																				}];
+																				return false;
+																			}
+																			var valid0 = _errs33 === errors;
+																		} else var valid0 = true;
+																		if (valid0) {
+																			if (data.place_relation !== void 0) {
+																				let data16 = data.place_relation;
+																				const _errs35 = errors;
+																				if (typeof data16 !== "string") {
+																					validate190.errors = [{
+																						instancePath: instancePath + "/place_relation",
+																						schemaPath: "#/properties/place_relation/type",
+																						keyword: "type",
+																						params: { type: "string" },
+																						message: "must be string"
+																					}];
+																					return false;
+																				}
+																				if (!(data16 === "town" || data16 === "nearby" || data16 === "county_only" || data16 === "unknown" || data16 === "outside")) {
+																					validate190.errors = [{
+																						instancePath: instancePath + "/place_relation",
+																						schemaPath: "#/properties/place_relation/enum",
+																						keyword: "enum",
+																						params: { allowedValues: schema81.properties.place_relation.enum },
+																						message: "must be equal to one of the allowed values"
+																					}];
+																					return false;
+																				}
+																				var valid0 = _errs35 === errors;
+																			} else var valid0 = true;
+																			if (valid0) {
+																				if (data.notes !== void 0) {
+																					let data17 = data.notes;
+																					const _errs37 = errors;
+																					if (errors === _errs37) {
+																						if (Array.isArray(data17)) {
+																							const len2 = data17.length;
+																							for (let i2 = 0; i2 < len2; i2++) {
+																								const _errs39 = errors;
+																								if (!validate199(data17[i2], {
+																									instancePath: instancePath + "/notes/" + i2,
+																									parentData: data17,
+																									parentDataProperty: i2,
+																									rootData,
+																									dynamicAnchors
+																								})) {
+																									vErrors = vErrors === null ? validate199.errors : vErrors.concat(validate199.errors);
+																									errors = vErrors.length;
+																								}
+																								if (!(_errs39 === errors)) break;
 																							}
-																							var valid0 = _errs44 === errors;
-																						} else var valid0 = true;
-																						if (valid0) {
-																							if (data.matched_resources !== void 0) {
-																								let data22 = data.matched_resources;
-																								const _errs46 = errors;
-																								if (errors === _errs46) {
-																									if (Array.isArray(data22)) {
-																										if (data22.length > 3) {
-																											validate190.errors = [{
-																												instancePath: instancePath + "/matched_resources",
-																												schemaPath: "#/properties/matched_resources/maxItems",
-																												keyword: "maxItems",
-																												params: { limit: 3 },
-																												message: "must NOT have more than 3 items"
-																											}];
-																											return false;
-																										} else {
-																											const len4 = data22.length;
-																											for (let i4 = 0; i4 < len4; i4++) {
-																												const _errs48 = errors;
-																												if (!validate205(data22[i4], {
-																													instancePath: instancePath + "/matched_resources/" + i4,
-																													parentData: data22,
-																													parentDataProperty: i4,
-																													rootData,
-																													dynamicAnchors
-																												})) {
-																													vErrors = vErrors === null ? validate205.errors : vErrors.concat(validate205.errors);
-																													errors = vErrors.length;
-																												}
-																												if (!(_errs48 === errors)) break;
-																											}
-																										}
-																									} else {
+																						} else {
+																							validate190.errors = [{
+																								instancePath: instancePath + "/notes",
+																								schemaPath: "#/properties/notes/type",
+																								keyword: "type",
+																								params: { type: "array" },
+																								message: "must be array"
+																							}];
+																							return false;
+																						}
+																					}
+																					var valid0 = _errs37 === errors;
+																				} else var valid0 = true;
+																				if (valid0) {
+																					if (data.presentation !== void 0) {
+																						const _errs40 = errors;
+																						if (!validate201(data.presentation, {
+																							instancePath: instancePath + "/presentation",
+																							parentData: data,
+																							parentDataProperty: "presentation",
+																							rootData,
+																							dynamicAnchors
+																						})) {
+																							vErrors = vErrors === null ? validate201.errors : vErrors.concat(validate201.errors);
+																							errors = vErrors.length;
+																						}
+																						var valid0 = _errs40 === errors;
+																					} else var valid0 = true;
+																					if (valid0) {
+																						if (data.language !== void 0) {
+																							let data20 = data.language;
+																							const _errs41 = errors;
+																							if (errors === _errs41) {
+																								if (Array.isArray(data20)) {
+																									if (data20.length > 32) {
 																										validate190.errors = [{
-																											instancePath: instancePath + "/matched_resources",
-																											schemaPath: "#/properties/matched_resources/type",
-																											keyword: "type",
-																											params: { type: "array" },
-																											message: "must be array"
+																											instancePath: instancePath + "/language",
+																											schemaPath: "#/properties/language/maxItems",
+																											keyword: "maxItems",
+																											params: { limit: 32 },
+																											message: "must NOT have more than 32 items"
 																										}];
 																										return false;
+																									} else {
+																										const len3 = data20.length;
+																										for (let i3 = 0; i3 < len3; i3++) {
+																											let data21 = data20[i3];
+																											const _errs43 = errors;
+																											if (errors === _errs43) {
+																												if (typeof data21 === "string") {
+																													if (func1(data21) > 512) {
+																														validate190.errors = [{
+																															instancePath: instancePath + "/language/" + i3,
+																															schemaPath: "#/properties/language/items/maxLength",
+																															keyword: "maxLength",
+																															params: { limit: 512 },
+																															message: "must NOT have more than 512 characters"
+																														}];
+																														return false;
+																													} else if (func1(data21) < 1) {
+																														validate190.errors = [{
+																															instancePath: instancePath + "/language/" + i3,
+																															schemaPath: "#/properties/language/items/minLength",
+																															keyword: "minLength",
+																															params: { limit: 1 },
+																															message: "must NOT have fewer than 1 characters"
+																														}];
+																														return false;
+																													}
+																												} else {
+																													validate190.errors = [{
+																														instancePath: instancePath + "/language/" + i3,
+																														schemaPath: "#/properties/language/items/type",
+																														keyword: "type",
+																														params: { type: "string" },
+																														message: "must be string"
+																													}];
+																													return false;
+																												}
+																											}
+																											if (!(_errs43 === errors)) break;
+																										}
 																									}
+																								} else {
+																									validate190.errors = [{
+																										instancePath: instancePath + "/language",
+																										schemaPath: "#/properties/language/type",
+																										keyword: "type",
+																										params: { type: "array" },
+																										message: "must be array"
+																									}];
+																									return false;
 																								}
-																								var valid0 = _errs46 === errors;
+																							}
+																							var valid0 = _errs41 === errors;
+																						} else var valid0 = true;
+																						if (valid0) {
+																							if (data.inferred_language !== void 0) {
+																								let data22 = data.inferred_language;
+																								const _errs45 = errors;
+																								if (typeof data22 !== "string") {
+																									validate190.errors = [{
+																										instancePath: instancePath + "/inferred_language",
+																										schemaPath: "#/properties/inferred_language/type",
+																										keyword: "type",
+																										params: { type: "string" },
+																										message: "must be string"
+																									}];
+																									return false;
+																								}
+																								if (!(data22 === "zho" || data22 === "eng")) {
+																									validate190.errors = [{
+																										instancePath: instancePath + "/inferred_language",
+																										schemaPath: "#/properties/inferred_language/enum",
+																										keyword: "enum",
+																										params: { allowedValues: schema81.properties.inferred_language.enum },
+																										message: "must be equal to one of the allowed values"
+																									}];
+																									return false;
+																								}
+																								var valid0 = _errs45 === errors;
 																							} else var valid0 = true;
 																							if (valid0) {
-																								if (data.resource_context !== void 0) {
-																									let data24 = data.resource_context;
-																									const _errs49 = errors;
-																									if (errors === _errs49) {
-																										if (Array.isArray(data24)) {
-																											if (data24.length > 3) {
+																								if (data.matched_resources !== void 0) {
+																									let data23 = data.matched_resources;
+																									const _errs47 = errors;
+																									if (errors === _errs47) {
+																										if (Array.isArray(data23)) {
+																											if (data23.length > 3) {
 																												validate190.errors = [{
-																													instancePath: instancePath + "/resource_context",
-																													schemaPath: "#/properties/resource_context/maxItems",
+																													instancePath: instancePath + "/matched_resources",
+																													schemaPath: "#/properties/matched_resources/maxItems",
 																													keyword: "maxItems",
 																													params: { limit: 3 },
 																													message: "must NOT have more than 3 items"
 																												}];
 																												return false;
 																											} else {
-																												const len5 = data24.length;
-																												for (let i5 = 0; i5 < len5; i5++) {
-																													let data25 = data24[i5];
-																													const _errs51 = errors;
-																													const _errs52 = errors;
-																													let valid8 = false;
-																													const _errs53 = errors;
-																													if (!validate207(data25, {
-																														instancePath: instancePath + "/resource_context/" + i5,
-																														parentData: data24,
-																														parentDataProperty: i5,
+																												const len4 = data23.length;
+																												for (let i4 = 0; i4 < len4; i4++) {
+																													const _errs49 = errors;
+																													if (!validate207(data23[i4], {
+																														instancePath: instancePath + "/matched_resources/" + i4,
+																														parentData: data23,
+																														parentDataProperty: i4,
 																														rootData,
 																														dynamicAnchors
 																													})) {
 																														vErrors = vErrors === null ? validate207.errors : vErrors.concat(validate207.errors);
 																														errors = vErrors.length;
 																													}
-																													var _valid1 = _errs53 === errors;
-																													valid8 = valid8 || _valid1;
-																													if (_valid1) {
-																														var props1 = {};
-																														props1.name = true;
-																														props1.format = true;
-																														props1.url = true;
-																														props1.resource_id = true;
-																														props1.columns = true;
-																														props1.excerpt = true;
-																														props1.csv_layout = true;
-																														props1.one_row = true;
-																														props1.matching_columns = true;
-																													}
-																													const _errs54 = errors;
-																													if (!validate211(data25, {
-																														instancePath: instancePath + "/resource_context/" + i5,
-																														parentData: data24,
-																														parentDataProperty: i5,
-																														rootData,
-																														dynamicAnchors
-																													})) {
-																														vErrors = vErrors === null ? validate211.errors : vErrors.concat(validate211.errors);
-																														errors = vErrors.length;
-																													}
-																													var _valid1 = _errs54 === errors;
-																													valid8 = valid8 || _valid1;
-																													if (_valid1) {
-																														if (props1 !== true) {
-																															props1 = props1 || {};
-																															props1.name = true;
-																															props1.format = true;
-																															props1.url = true;
-																															props1.resource_id = true;
-																															props1.columns = true;
-																															props1.excerpt = true;
-																														}
-																													}
-																													if (!valid8) {
-																														const err2 = {
-																															instancePath: instancePath + "/resource_context/" + i5,
-																															schemaPath: "#/properties/resource_context/items/anyOf",
-																															keyword: "anyOf",
-																															params: {},
-																															message: "must match a schema in anyOf"
-																														};
-																														if (vErrors === null) vErrors = [err2];
-																														else vErrors.push(err2);
-																														errors++;
-																														validate190.errors = vErrors;
-																														return false;
-																													} else {
-																														errors = _errs52;
-																														if (vErrors !== null) {
-																															if (_errs52) vErrors.length = _errs52;
-																															else vErrors = null;
-																														}
-																													}
-																													if (!(_errs51 === errors)) break;
+																													if (!(_errs49 === errors)) break;
 																												}
 																											}
 																										} else {
 																											validate190.errors = [{
-																												instancePath: instancePath + "/resource_context",
-																												schemaPath: "#/properties/resource_context/type",
+																												instancePath: instancePath + "/matched_resources",
+																												schemaPath: "#/properties/matched_resources/type",
 																												keyword: "type",
 																												params: { type: "array" },
 																												message: "must be array"
@@ -11987,142 +12138,250 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																											return false;
 																										}
 																									}
-																									var valid0 = _errs49 === errors;
+																									var valid0 = _errs47 === errors;
 																								} else var valid0 = true;
 																								if (valid0) {
-																									if (data.condition_status !== void 0) {
-																										let data26 = data.condition_status;
-																										const _errs55 = errors;
-																										if (typeof data26 !== "string") {
-																											validate190.errors = [{
-																												instancePath: instancePath + "/condition_status",
-																												schemaPath: "#/properties/condition_status/type",
-																												keyword: "type",
-																												params: { type: "string" },
-																												message: "must be string"
-																											}];
-																											return false;
+																									if (data.resource_context !== void 0) {
+																										let data25 = data.resource_context;
+																										const _errs50 = errors;
+																										if (errors === _errs50) {
+																											if (Array.isArray(data25)) {
+																												if (data25.length > 3) {
+																													validate190.errors = [{
+																														instancePath: instancePath + "/resource_context",
+																														schemaPath: "#/properties/resource_context/maxItems",
+																														keyword: "maxItems",
+																														params: { limit: 3 },
+																														message: "must NOT have more than 3 items"
+																													}];
+																													return false;
+																												} else {
+																													const len5 = data25.length;
+																													for (let i5 = 0; i5 < len5; i5++) {
+																														let data26 = data25[i5];
+																														const _errs52 = errors;
+																														const _errs53 = errors;
+																														let valid8 = false;
+																														const _errs54 = errors;
+																														if (!validate209(data26, {
+																															instancePath: instancePath + "/resource_context/" + i5,
+																															parentData: data25,
+																															parentDataProperty: i5,
+																															rootData,
+																															dynamicAnchors
+																														})) {
+																															vErrors = vErrors === null ? validate209.errors : vErrors.concat(validate209.errors);
+																															errors = vErrors.length;
+																														}
+																														var _valid1 = _errs54 === errors;
+																														valid8 = valid8 || _valid1;
+																														if (_valid1) {
+																															var props1 = {};
+																															props1.name = true;
+																															props1.format = true;
+																															props1.url = true;
+																															props1.resource_id = true;
+																															props1.columns = true;
+																															props1.excerpt = true;
+																															props1.csv_layout = true;
+																															props1.one_row = true;
+																															props1.matching_columns = true;
+																														}
+																														const _errs55 = errors;
+																														if (!validate213(data26, {
+																															instancePath: instancePath + "/resource_context/" + i5,
+																															parentData: data25,
+																															parentDataProperty: i5,
+																															rootData,
+																															dynamicAnchors
+																														})) {
+																															vErrors = vErrors === null ? validate213.errors : vErrors.concat(validate213.errors);
+																															errors = vErrors.length;
+																														}
+																														var _valid1 = _errs55 === errors;
+																														valid8 = valid8 || _valid1;
+																														if (_valid1) {
+																															if (props1 !== true) {
+																																props1 = props1 || {};
+																																props1.name = true;
+																																props1.format = true;
+																																props1.url = true;
+																																props1.resource_id = true;
+																																props1.columns = true;
+																																props1.excerpt = true;
+																															}
+																														}
+																														if (!valid8) {
+																															const err2 = {
+																																instancePath: instancePath + "/resource_context/" + i5,
+																																schemaPath: "#/properties/resource_context/items/anyOf",
+																																keyword: "anyOf",
+																																params: {},
+																																message: "must match a schema in anyOf"
+																															};
+																															if (vErrors === null) vErrors = [err2];
+																															else vErrors.push(err2);
+																															errors++;
+																															validate190.errors = vErrors;
+																															return false;
+																														} else {
+																															errors = _errs53;
+																															if (vErrors !== null) {
+																																if (_errs53) vErrors.length = _errs53;
+																																else vErrors = null;
+																															}
+																														}
+																														if (!(_errs52 === errors)) break;
+																													}
+																												}
+																											} else {
+																												validate190.errors = [{
+																													instancePath: instancePath + "/resource_context",
+																													schemaPath: "#/properties/resource_context/type",
+																													keyword: "type",
+																													params: { type: "array" },
+																													message: "must be array"
+																												}];
+																												return false;
+																											}
 																										}
-																										if (!(data26 === "match" || data26 === "unknown" || data26 === "not_checked")) {
-																											validate190.errors = [{
-																												instancePath: instancePath + "/condition_status",
-																												schemaPath: "#/properties/condition_status/enum",
-																												keyword: "enum",
-																												params: { allowedValues: schema81.properties.condition_status.enum },
-																												message: "must be equal to one of the allowed values"
-																											}];
-																											return false;
-																										}
-																										var valid0 = _errs55 === errors;
+																										var valid0 = _errs50 === errors;
 																									} else var valid0 = true;
 																									if (valid0) {
-																										if (data.condition_parts !== void 0) {
-																											const _errs57 = errors;
-																											if (!validate213(data.condition_parts, {
-																												instancePath: instancePath + "/condition_parts",
-																												parentData: data,
-																												parentDataProperty: "condition_parts",
-																												rootData,
-																												dynamicAnchors
-																											})) {
-																												vErrors = vErrors === null ? validate213.errors : vErrors.concat(validate213.errors);
-																												errors = vErrors.length;
+																										if (data.condition_status !== void 0) {
+																											let data27 = data.condition_status;
+																											const _errs56 = errors;
+																											if (typeof data27 !== "string") {
+																												validate190.errors = [{
+																													instancePath: instancePath + "/condition_status",
+																													schemaPath: "#/properties/condition_status/type",
+																													keyword: "type",
+																													params: { type: "string" },
+																													message: "must be string"
+																												}];
+																												return false;
 																											}
-																											var valid0 = _errs57 === errors;
+																											if (!(data27 === "match" || data27 === "unknown" || data27 === "not_checked")) {
+																												validate190.errors = [{
+																													instancePath: instancePath + "/condition_status",
+																													schemaPath: "#/properties/condition_status/enum",
+																													keyword: "enum",
+																													params: { allowedValues: schema81.properties.condition_status.enum },
+																													message: "must be equal to one of the allowed values"
+																												}];
+																												return false;
+																											}
+																											var valid0 = _errs56 === errors;
 																										} else var valid0 = true;
 																										if (valid0) {
-																											if (data.file_access !== void 0) {
-																												let data28 = data.file_access;
+																											if (data.condition_parts !== void 0) {
 																												const _errs58 = errors;
-																												if (typeof data28 !== "string") {
-																													validate190.errors = [{
-																														instancePath: instancePath + "/file_access",
-																														schemaPath: "#/properties/file_access/type",
-																														keyword: "type",
-																														params: { type: "string" },
-																														message: "must be string"
-																													}];
-																													return false;
-																												}
-																												if (!(data28 === "available" || data28 === "on_request" || data28 === "none")) {
-																													validate190.errors = [{
-																														instancePath: instancePath + "/file_access",
-																														schemaPath: "#/properties/file_access/enum",
-																														keyword: "enum",
-																														params: { allowedValues: schema81.properties.file_access.enum },
-																														message: "must be equal to one of the allowed values"
-																													}];
-																													return false;
+																												if (!validate215(data.condition_parts, {
+																													instancePath: instancePath + "/condition_parts",
+																													parentData: data,
+																													parentDataProperty: "condition_parts",
+																													rootData,
+																													dynamicAnchors
+																												})) {
+																													vErrors = vErrors === null ? validate215.errors : vErrors.concat(validate215.errors);
+																													errors = vErrors.length;
 																												}
 																												var valid0 = _errs58 === errors;
 																											} else var valid0 = true;
 																											if (valid0) {
-																												if (data.time_relation !== void 0) {
-																													let data29 = data.time_relation;
-																													const _errs60 = errors;
+																												if (data.file_access !== void 0) {
+																													let data29 = data.file_access;
+																													const _errs59 = errors;
 																													if (typeof data29 !== "string") {
 																														validate190.errors = [{
-																															instancePath: instancePath + "/time_relation",
-																															schemaPath: "#/properties/time_relation/type",
+																															instancePath: instancePath + "/file_access",
+																															schemaPath: "#/properties/file_access/type",
 																															keyword: "type",
 																															params: { type: "string" },
 																															message: "must be string"
 																														}];
 																														return false;
 																													}
-																													if (!(data29 === "covers" || data29 === "inside" || data29 === "partial")) {
+																													if (!(data29 === "available" || data29 === "on_request" || data29 === "none")) {
 																														validate190.errors = [{
-																															instancePath: instancePath + "/time_relation",
-																															schemaPath: "#/properties/time_relation/enum",
+																															instancePath: instancePath + "/file_access",
+																															schemaPath: "#/properties/file_access/enum",
 																															keyword: "enum",
-																															params: { allowedValues: schema81.properties.time_relation.enum },
+																															params: { allowedValues: schema81.properties.file_access.enum },
 																															message: "must be equal to one of the allowed values"
 																														}];
 																														return false;
 																													}
-																													var valid0 = _errs60 === errors;
+																													var valid0 = _errs59 === errors;
 																												} else var valid0 = true;
 																												if (valid0) {
-																													if (data.citation !== void 0) {
-																														const _errs62 = errors;
-																														if (!validate215(data.citation, {
-																															instancePath: instancePath + "/citation",
-																															parentData: data,
-																															parentDataProperty: "citation",
-																															rootData,
-																															dynamicAnchors
-																														})) {
-																															vErrors = vErrors === null ? validate215.errors : vErrors.concat(validate215.errors);
-																															errors = vErrors.length;
+																													if (data.time_relation !== void 0) {
+																														let data30 = data.time_relation;
+																														const _errs61 = errors;
+																														if (typeof data30 !== "string") {
+																															validate190.errors = [{
+																																instancePath: instancePath + "/time_relation",
+																																schemaPath: "#/properties/time_relation/type",
+																																keyword: "type",
+																																params: { type: "string" },
+																																message: "must be string"
+																															}];
+																															return false;
 																														}
-																														var valid0 = _errs62 === errors;
+																														if (!(data30 === "covers" || data30 === "inside" || data30 === "partial")) {
+																															validate190.errors = [{
+																																instancePath: instancePath + "/time_relation",
+																																schemaPath: "#/properties/time_relation/enum",
+																																keyword: "enum",
+																																params: { allowedValues: schema81.properties.time_relation.enum },
+																																message: "must be equal to one of the allowed values"
+																															}];
+																															return false;
+																														}
+																														var valid0 = _errs61 === errors;
 																													} else var valid0 = true;
 																													if (valid0) {
-																														if (data.snippet_truncated !== void 0) {
-																															let data31 = data.snippet_truncated;
+																														if (data.citation !== void 0) {
 																															const _errs63 = errors;
-																															if (typeof data31 !== "boolean") {
-																																validate190.errors = [{
-																																	instancePath: instancePath + "/snippet_truncated",
-																																	schemaPath: "#/properties/snippet_truncated/type",
-																																	keyword: "type",
-																																	params: { type: "boolean" },
-																																	message: "must be boolean"
-																																}];
-																																return false;
-																															}
-																															if (true !== data31) {
-																																validate190.errors = [{
-																																	instancePath: instancePath + "/snippet_truncated",
-																																	schemaPath: "#/properties/snippet_truncated/const",
-																																	keyword: "const",
-																																	params: { allowedValue: true },
-																																	message: "must be equal to constant"
-																																}];
-																																return false;
+																															if (!validate217(data.citation, {
+																																instancePath: instancePath + "/citation",
+																																parentData: data,
+																																parentDataProperty: "citation",
+																																rootData,
+																																dynamicAnchors
+																															})) {
+																																vErrors = vErrors === null ? validate217.errors : vErrors.concat(validate217.errors);
+																																errors = vErrors.length;
 																															}
 																															var valid0 = _errs63 === errors;
 																														} else var valid0 = true;
+																														if (valid0) {
+																															if (data.snippet_truncated !== void 0) {
+																																let data32 = data.snippet_truncated;
+																																const _errs64 = errors;
+																																if (typeof data32 !== "boolean") {
+																																	validate190.errors = [{
+																																		instancePath: instancePath + "/snippet_truncated",
+																																		schemaPath: "#/properties/snippet_truncated/type",
+																																		keyword: "type",
+																																		params: { type: "boolean" },
+																																		message: "must be boolean"
+																																	}];
+																																	return false;
+																																}
+																																if (true !== data32) {
+																																	validate190.errors = [{
+																																		instancePath: instancePath + "/snippet_truncated",
+																																		schemaPath: "#/properties/snippet_truncated/const",
+																																		keyword: "const",
+																																		params: { allowedValue: true },
+																																		message: "must be equal to constant"
+																																	}];
+																																	return false;
+																																}
+																																var valid0 = _errs64 === errors;
+																															} else var valid0 = true;
+																														}
 																													}
 																												}
 																											}
@@ -12174,6 +12433,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 			"licence": true,
 			"file_count": true,
 			"resource_formats": true,
+			"format_match": true,
 			"metadata_modified": true,
 			"temporal_coverage": true,
 			"coverage_counties": true,
@@ -12195,15 +12455,15 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	function validate219(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate221(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
-		const evaluated0 = validate219.evaluated;
+		const evaluated0 = validate221.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (data && typeof data == "object" && !Array.isArray(data)) {
 			let missing0;
 			if (data.value === void 0 && (missing0 = "value") || data.count === void 0 && (missing0 = "count")) {
-				validate219.errors = [{
+				validate221.errors = [{
 					instancePath,
 					schemaPath: "#/required",
 					keyword: "required",
@@ -12216,7 +12476,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 					let data0 = data.value;
 					if (typeof data0 === "string") {
 						if (func1(data0) > 512) {
-							validate219.errors = [{
+							validate221.errors = [{
 								instancePath: instancePath + "/value",
 								schemaPath: "#/properties/value/maxLength",
 								keyword: "maxLength",
@@ -12225,7 +12485,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 							}];
 							return false;
 						} else if (func1(data0) < 1) {
-							validate219.errors = [{
+							validate221.errors = [{
 								instancePath: instancePath + "/value",
 								schemaPath: "#/properties/value/minLength",
 								keyword: "minLength",
@@ -12235,7 +12495,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 							return false;
 						}
 					} else {
-						validate219.errors = [{
+						validate221.errors = [{
 							instancePath: instancePath + "/value",
 							schemaPath: "#/properties/value/type",
 							keyword: "type",
@@ -12250,7 +12510,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 					if (data.count !== void 0) {
 						let data1 = data.count;
 						if (!(typeof data1 == "number" && !(data1 % 1) && !isNaN(data1) && isFinite(data1))) {
-							validate219.errors = [{
+							validate221.errors = [{
 								instancePath: instancePath + "/count",
 								schemaPath: "#/properties/count/type",
 								keyword: "type",
@@ -12261,7 +12521,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 						}
 						if (typeof data1 == "number" && isFinite(data1)) {
 							if (data1 > 20 || isNaN(data1)) {
-								validate219.errors = [{
+								validate221.errors = [{
 									instancePath: instancePath + "/count",
 									schemaPath: "#/properties/count/maximum",
 									keyword: "maximum",
@@ -12273,7 +12533,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 								}];
 								return false;
 							} else if (data1 < 0 || isNaN(data1)) {
-								validate219.errors = [{
+								validate221.errors = [{
 									instancePath: instancePath + "/count",
 									schemaPath: "#/properties/count/minimum",
 									keyword: "minimum",
@@ -12291,7 +12551,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 				}
 			}
 		} else {
-			validate219.errors = [{
+			validate221.errors = [{
 				instancePath,
 				schemaPath: "#/type",
 				keyword: "type",
@@ -12300,10 +12560,10 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 			}];
 			return false;
 		}
-		validate219.errors = vErrors;
+		validate221.errors = vErrors;
 		return true;
 	}
-	validate219.evaluated = {
+	validate221.evaluated = {
 		"props": {
 			"value": true,
 			"count": true
@@ -12311,10 +12571,10 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	function validate218(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate220(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
 		let errors = 0;
-		const evaluated0 = validate218.evaluated;
+		const evaluated0 = validate220.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (errors === 0) {
@@ -12327,20 +12587,20 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 							const len0 = data0.length;
 							for (let i0 = 0; i0 < len0; i0++) {
 								const _errs3 = errors;
-								if (!validate219(data0[i0], {
+								if (!validate221(data0[i0], {
 									instancePath: instancePath + "/publisher/" + i0,
 									parentData: data0,
 									parentDataProperty: i0,
 									rootData,
 									dynamicAnchors
 								})) {
-									vErrors = vErrors === null ? validate219.errors : vErrors.concat(validate219.errors);
+									vErrors = vErrors === null ? validate221.errors : vErrors.concat(validate221.errors);
 									errors = vErrors.length;
 								}
 								if (!(_errs3 === errors)) break;
 							}
 						} else {
-							validate218.errors = [{
+							validate220.errors = [{
 								instancePath: instancePath + "/publisher",
 								schemaPath: "#/properties/publisher/type",
 								keyword: "type",
@@ -12361,20 +12621,20 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 								const len1 = data2.length;
 								for (let i1 = 0; i1 < len1; i1++) {
 									const _errs6 = errors;
-									if (!validate219(data2[i1], {
+									if (!validate221(data2[i1], {
 										instancePath: instancePath + "/data_type/" + i1,
 										parentData: data2,
 										parentDataProperty: i1,
 										rootData,
 										dynamicAnchors
 									})) {
-										vErrors = vErrors === null ? validate219.errors : vErrors.concat(validate219.errors);
+										vErrors = vErrors === null ? validate221.errors : vErrors.concat(validate221.errors);
 										errors = vErrors.length;
 									}
 									if (!(_errs6 === errors)) break;
 								}
 							} else {
-								validate218.errors = [{
+								validate220.errors = [{
 									instancePath: instancePath + "/data_type",
 									schemaPath: "#/properties/data_type/type",
 									keyword: "type",
@@ -12395,20 +12655,20 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 									const len2 = data4.length;
 									for (let i2 = 0; i2 < len2; i2++) {
 										const _errs9 = errors;
-										if (!validate219(data4[i2], {
+										if (!validate221(data4[i2], {
 											instancePath: instancePath + "/language/" + i2,
 											parentData: data4,
 											parentDataProperty: i2,
 											rootData,
 											dynamicAnchors
 										})) {
-											vErrors = vErrors === null ? validate219.errors : vErrors.concat(validate219.errors);
+											vErrors = vErrors === null ? validate221.errors : vErrors.concat(validate221.errors);
 											errors = vErrors.length;
 										}
 										if (!(_errs9 === errors)) break;
 									}
 								} else {
-									validate218.errors = [{
+									validate220.errors = [{
 										instancePath: instancePath + "/language",
 										schemaPath: "#/properties/language/type",
 										keyword: "type",
@@ -12429,20 +12689,20 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 										const len3 = data6.length;
 										for (let i3 = 0; i3 < len3; i3++) {
 											const _errs12 = errors;
-											if (!validate219(data6[i3], {
+											if (!validate221(data6[i3], {
 												instancePath: instancePath + "/licence/" + i3,
 												parentData: data6,
 												parentDataProperty: i3,
 												rootData,
 												dynamicAnchors
 											})) {
-												vErrors = vErrors === null ? validate219.errors : vErrors.concat(validate219.errors);
+												vErrors = vErrors === null ? validate221.errors : vErrors.concat(validate221.errors);
 												errors = vErrors.length;
 											}
 											if (!(_errs12 === errors)) break;
 										}
 									} else {
-										validate218.errors = [{
+										validate220.errors = [{
 											instancePath: instancePath + "/licence",
 											schemaPath: "#/properties/licence/type",
 											keyword: "type",
@@ -12463,20 +12723,20 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 											const len4 = data8.length;
 											for (let i4 = 0; i4 < len4; i4++) {
 												const _errs15 = errors;
-												if (!validate219(data8[i4], {
+												if (!validate221(data8[i4], {
 													instancePath: instancePath + "/file_access/" + i4,
 													parentData: data8,
 													parentDataProperty: i4,
 													rootData,
 													dynamicAnchors
 												})) {
-													vErrors = vErrors === null ? validate219.errors : vErrors.concat(validate219.errors);
+													vErrors = vErrors === null ? validate221.errors : vErrors.concat(validate221.errors);
 													errors = vErrors.length;
 												}
 												if (!(_errs15 === errors)) break;
 											}
 										} else {
-											validate218.errors = [{
+											validate220.errors = [{
 												instancePath: instancePath + "/file_access",
 												schemaPath: "#/properties/file_access/type",
 												keyword: "type",
@@ -12493,7 +12753,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 					}
 				}
 			} else {
-				validate218.errors = [{
+				validate220.errors = [{
 					instancePath,
 					schemaPath: "#/type",
 					keyword: "type",
@@ -12503,10 +12763,10 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 				return false;
 			}
 		}
-		validate218.errors = vErrors;
+		validate220.errors = vErrors;
 		return errors === 0;
 	}
-	validate218.evaluated = {
+	validate220.evaluated = {
 		"props": {
 			"publisher": true,
 			"data_type": true,
@@ -12517,9 +12777,9 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	function validate226(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate228(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
-		const evaluated0 = validate226.evaluated;
+		const evaluated0 = validate228.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -12527,7 +12787,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 				let data0 = data.publisher;
 				if (Array.isArray(data0)) {
 					if (data0.length > 32) {
-						validate226.errors = [{
+						validate228.errors = [{
 							instancePath: instancePath + "/publisher",
 							schemaPath: "#/properties/publisher/maxItems",
 							keyword: "maxItems",
@@ -12536,7 +12796,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 						}];
 						return false;
 					} else if (data0.length < 1) {
-						validate226.errors = [{
+						validate228.errors = [{
 							instancePath: instancePath + "/publisher",
 							schemaPath: "#/properties/publisher/minItems",
 							keyword: "minItems",
@@ -12550,7 +12810,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 							let data1 = data0[i0];
 							if (typeof data1 === "string") {
 								if (func1(data1) > 512) {
-									validate226.errors = [{
+									validate228.errors = [{
 										instancePath: instancePath + "/publisher/" + i0,
 										schemaPath: "#/properties/publisher/items/maxLength",
 										keyword: "maxLength",
@@ -12559,7 +12819,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 									}];
 									return false;
 								} else if (func1(data1) < 1) {
-									validate226.errors = [{
+									validate228.errors = [{
 										instancePath: instancePath + "/publisher/" + i0,
 										schemaPath: "#/properties/publisher/items/minLength",
 										keyword: "minLength",
@@ -12569,7 +12829,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 									return false;
 								}
 							} else {
-								validate226.errors = [{
+								validate228.errors = [{
 									instancePath: instancePath + "/publisher/" + i0,
 									schemaPath: "#/properties/publisher/items/type",
 									keyword: "type",
@@ -12581,7 +12841,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 						}
 					}
 				} else {
-					validate226.errors = [{
+					validate228.errors = [{
 						instancePath: instancePath + "/publisher",
 						schemaPath: "#/properties/publisher/type",
 						keyword: "type",
@@ -12597,7 +12857,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 					let data2 = data.data_type;
 					if (Array.isArray(data2)) {
 						if (data2.length > 32) {
-							validate226.errors = [{
+							validate228.errors = [{
 								instancePath: instancePath + "/data_type",
 								schemaPath: "#/properties/data_type/maxItems",
 								keyword: "maxItems",
@@ -12606,7 +12866,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 							}];
 							return false;
 						} else if (data2.length < 1) {
-							validate226.errors = [{
+							validate228.errors = [{
 								instancePath: instancePath + "/data_type",
 								schemaPath: "#/properties/data_type/minItems",
 								keyword: "minItems",
@@ -12620,7 +12880,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 								let data3 = data2[i1];
 								if (typeof data3 === "string") {
 									if (func1(data3) > 512) {
-										validate226.errors = [{
+										validate228.errors = [{
 											instancePath: instancePath + "/data_type/" + i1,
 											schemaPath: "#/properties/data_type/items/maxLength",
 											keyword: "maxLength",
@@ -12629,7 +12889,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 										}];
 										return false;
 									} else if (func1(data3) < 1) {
-										validate226.errors = [{
+										validate228.errors = [{
 											instancePath: instancePath + "/data_type/" + i1,
 											schemaPath: "#/properties/data_type/items/minLength",
 											keyword: "minLength",
@@ -12639,7 +12899,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 										return false;
 									}
 								} else {
-									validate226.errors = [{
+									validate228.errors = [{
 										instancePath: instancePath + "/data_type/" + i1,
 										schemaPath: "#/properties/data_type/items/type",
 										keyword: "type",
@@ -12651,7 +12911,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 							}
 						}
 					} else {
-						validate226.errors = [{
+						validate228.errors = [{
 							instancePath: instancePath + "/data_type",
 							schemaPath: "#/properties/data_type/type",
 							keyword: "type",
@@ -12667,7 +12927,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 						let data4 = data.language;
 						if (Array.isArray(data4)) {
 							if (data4.length > 32) {
-								validate226.errors = [{
+								validate228.errors = [{
 									instancePath: instancePath + "/language",
 									schemaPath: "#/properties/language/maxItems",
 									keyword: "maxItems",
@@ -12676,7 +12936,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 								}];
 								return false;
 							} else if (data4.length < 1) {
-								validate226.errors = [{
+								validate228.errors = [{
 									instancePath: instancePath + "/language",
 									schemaPath: "#/properties/language/minItems",
 									keyword: "minItems",
@@ -12690,7 +12950,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 									let data5 = data4[i2];
 									if (typeof data5 === "string") {
 										if (func1(data5) > 512) {
-											validate226.errors = [{
+											validate228.errors = [{
 												instancePath: instancePath + "/language/" + i2,
 												schemaPath: "#/properties/language/items/maxLength",
 												keyword: "maxLength",
@@ -12699,7 +12959,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 											}];
 											return false;
 										} else if (func1(data5) < 1) {
-											validate226.errors = [{
+											validate228.errors = [{
 												instancePath: instancePath + "/language/" + i2,
 												schemaPath: "#/properties/language/items/minLength",
 												keyword: "minLength",
@@ -12709,7 +12969,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 											return false;
 										}
 									} else {
-										validate226.errors = [{
+										validate228.errors = [{
 											instancePath: instancePath + "/language/" + i2,
 											schemaPath: "#/properties/language/items/type",
 											keyword: "type",
@@ -12721,7 +12981,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 								}
 							}
 						} else {
-							validate226.errors = [{
+							validate228.errors = [{
 								instancePath: instancePath + "/language",
 								schemaPath: "#/properties/language/type",
 								keyword: "type",
@@ -12737,7 +12997,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 							let data6 = data.licence;
 							if (Array.isArray(data6)) {
 								if (data6.length > 32) {
-									validate226.errors = [{
+									validate228.errors = [{
 										instancePath: instancePath + "/licence",
 										schemaPath: "#/properties/licence/maxItems",
 										keyword: "maxItems",
@@ -12746,7 +13006,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 									}];
 									return false;
 								} else if (data6.length < 1) {
-									validate226.errors = [{
+									validate228.errors = [{
 										instancePath: instancePath + "/licence",
 										schemaPath: "#/properties/licence/minItems",
 										keyword: "minItems",
@@ -12760,7 +13020,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 										let data7 = data6[i3];
 										if (typeof data7 === "string") {
 											if (func1(data7) > 512) {
-												validate226.errors = [{
+												validate228.errors = [{
 													instancePath: instancePath + "/licence/" + i3,
 													schemaPath: "#/properties/licence/items/maxLength",
 													keyword: "maxLength",
@@ -12769,7 +13029,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 												}];
 												return false;
 											} else if (func1(data7) < 1) {
-												validate226.errors = [{
+												validate228.errors = [{
 													instancePath: instancePath + "/licence/" + i3,
 													schemaPath: "#/properties/licence/items/minLength",
 													keyword: "minLength",
@@ -12779,7 +13039,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 												return false;
 											}
 										} else {
-											validate226.errors = [{
+											validate228.errors = [{
 												instancePath: instancePath + "/licence/" + i3,
 												schemaPath: "#/properties/licence/items/type",
 												keyword: "type",
@@ -12791,7 +13051,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 									}
 								}
 							} else {
-								validate226.errors = [{
+								validate228.errors = [{
 									instancePath: instancePath + "/licence",
 									schemaPath: "#/properties/licence/type",
 									keyword: "type",
@@ -12807,7 +13067,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 								let data8 = data.file_access;
 								if (Array.isArray(data8)) {
 									if (data8.length > 32) {
-										validate226.errors = [{
+										validate228.errors = [{
 											instancePath: instancePath + "/file_access",
 											schemaPath: "#/properties/file_access/maxItems",
 											keyword: "maxItems",
@@ -12816,7 +13076,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 										}];
 										return false;
 									} else if (data8.length < 1) {
-										validate226.errors = [{
+										validate228.errors = [{
 											instancePath: instancePath + "/file_access",
 											schemaPath: "#/properties/file_access/minItems",
 											keyword: "minItems",
@@ -12830,7 +13090,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 											let data9 = data8[i4];
 											if (typeof data9 === "string") {
 												if (func1(data9) > 512) {
-													validate226.errors = [{
+													validate228.errors = [{
 														instancePath: instancePath + "/file_access/" + i4,
 														schemaPath: "#/properties/file_access/items/maxLength",
 														keyword: "maxLength",
@@ -12839,7 +13099,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 													}];
 													return false;
 												} else if (func1(data9) < 1) {
-													validate226.errors = [{
+													validate228.errors = [{
 														instancePath: instancePath + "/file_access/" + i4,
 														schemaPath: "#/properties/file_access/items/minLength",
 														keyword: "minLength",
@@ -12849,7 +13109,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 													return false;
 												}
 											} else {
-												validate226.errors = [{
+												validate228.errors = [{
 													instancePath: instancePath + "/file_access/" + i4,
 													schemaPath: "#/properties/file_access/items/type",
 													keyword: "type",
@@ -12861,7 +13121,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 										}
 									}
 								} else {
-									validate226.errors = [{
+									validate228.errors = [{
 										instancePath: instancePath + "/file_access",
 										schemaPath: "#/properties/file_access/type",
 										keyword: "type",
@@ -12877,7 +13137,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 				}
 			}
 		} else {
-			validate226.errors = [{
+			validate228.errors = [{
 				instancePath,
 				schemaPath: "#/type",
 				keyword: "type",
@@ -12886,10 +13146,10 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 			}];
 			return false;
 		}
-		validate226.errors = vErrors;
+		validate228.errors = vErrors;
 		return true;
 	}
-	validate226.evaluated = {
+	validate228.evaluated = {
 		"props": {
 			"publisher": true,
 			"data_type": true,
@@ -12900,7 +13160,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	var schema98 = {
+	var schema99 = {
 		"properties": {
 			"group": {
 				"anyOf": [{
@@ -12944,7 +13204,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 		"title": "PublicFilterSuggestion",
 		"type": "object"
 	};
-	var schema99 = {
+	var schema100 = {
 		"description": "A dataset outside one filter, with the same facts as a card.",
 		"properties": {
 			"title": {
@@ -13027,7 +13287,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 		"title": "PublicFilterExample",
 		"type": "object"
 	};
-	var schema100 = {
+	var schema101 = {
 		"properties": {
 			"start": {
 				"anyOf": [{
@@ -13068,17 +13328,17 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 		"title": "TemporalCoverage",
 		"type": "object"
 	};
-	function validate230(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate232(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
 		let errors = 0;
-		const evaluated0 = validate230.evaluated;
+		const evaluated0 = validate232.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (errors === 0) {
 			if (data && typeof data == "object" && !Array.isArray(data)) {
 				let missing0;
 				if (data.start === void 0 && (missing0 = "start") || data.end === void 0 && (missing0 = "end") || data.status === void 0 && (missing0 = "status")) {
-					validate230.errors = [{
+					validate232.errors = [{
 						instancePath,
 						schemaPath: "#/required",
 						keyword: "required",
@@ -13148,7 +13408,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 							if (vErrors === null) vErrors = [err3];
 							else vErrors.push(err3);
 							errors++;
-							validate230.errors = vErrors;
+							validate232.errors = vErrors;
 							return false;
 						} else {
 							errors = _errs2;
@@ -13221,7 +13481,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 								if (vErrors === null) vErrors = [err7];
 								else vErrors.push(err7);
 								errors++;
-								validate230.errors = vErrors;
+								validate232.errors = vErrors;
 								return false;
 							} else {
 								errors = _errs8;
@@ -13237,7 +13497,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 								let data2 = data.status;
 								const _errs13 = errors;
 								if (typeof data2 !== "string") {
-									validate230.errors = [{
+									validate232.errors = [{
 										instancePath: instancePath + "/status",
 										schemaPath: "#/properties/status/type",
 										keyword: "type",
@@ -13247,11 +13507,11 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 									return false;
 								}
 								if (!(data2 === "complete" || data2 === "partial" || data2 === "absent" || data2 === "invalid")) {
-									validate230.errors = [{
+									validate232.errors = [{
 										instancePath: instancePath + "/status",
 										schemaPath: "#/properties/status/enum",
 										keyword: "enum",
-										params: { allowedValues: schema100.properties.status.enum },
+										params: { allowedValues: schema101.properties.status.enum },
 										message: "must be equal to one of the allowed values"
 									}];
 									return false;
@@ -13263,7 +13523,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 									let data3 = data.source;
 									const _errs15 = errors;
 									if (typeof data3 !== "string") {
-										validate230.errors = [{
+										validate232.errors = [{
 											instancePath: instancePath + "/source",
 											schemaPath: "#/properties/source/type",
 											keyword: "type",
@@ -13273,11 +13533,11 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 										return false;
 									}
 									if (!(data3 === "metadata" || data3 === "title")) {
-										validate230.errors = [{
+										validate232.errors = [{
 											instancePath: instancePath + "/source",
 											schemaPath: "#/properties/source/enum",
 											keyword: "enum",
-											params: { allowedValues: schema100.properties.source.enum },
+											params: { allowedValues: schema101.properties.source.enum },
 											message: "must be equal to one of the allowed values"
 										}];
 										return false;
@@ -13289,7 +13549,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 					}
 				}
 			} else {
-				validate230.errors = [{
+				validate232.errors = [{
 					instancePath,
 					schemaPath: "#/type",
 					keyword: "type",
@@ -13299,10 +13559,10 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 				return false;
 			}
 		}
-		validate230.errors = vErrors;
+		validate232.errors = vErrors;
 		return errors === 0;
 	}
-	validate230.evaluated = {
+	validate232.evaluated = {
 		"props": {
 			"start": true,
 			"end": true,
@@ -13312,15 +13572,15 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	function validate232(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate234(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
-		const evaluated0 = validate232.evaluated;
+		const evaluated0 = validate234.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (data && typeof data == "object" && !Array.isArray(data)) {
 			let missing0;
 			if (data.id === void 0 && (missing0 = "id")) {
-				validate232.errors = [{
+				validate234.errors = [{
 					instancePath,
 					schemaPath: "#/required",
 					keyword: "required",
@@ -13332,7 +13592,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 				let data0 = data.id;
 				if (typeof data0 === "string") {
 					if (func1(data0) > 512) {
-						validate232.errors = [{
+						validate234.errors = [{
 							instancePath: instancePath + "/id",
 							schemaPath: "#/properties/id/maxLength",
 							keyword: "maxLength",
@@ -13341,7 +13601,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 						}];
 						return false;
 					} else if (func1(data0) < 1) {
-						validate232.errors = [{
+						validate234.errors = [{
 							instancePath: instancePath + "/id",
 							schemaPath: "#/properties/id/minLength",
 							keyword: "minLength",
@@ -13351,76 +13611,9 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 						return false;
 					}
 				} else {
-					validate232.errors = [{
+					validate234.errors = [{
 						instancePath: instancePath + "/id",
 						schemaPath: "#/properties/id/type",
-						keyword: "type",
-						params: { type: "string" },
-						message: "must be string"
-					}];
-					return false;
-				}
-			}
-		} else {
-			validate232.errors = [{
-				instancePath,
-				schemaPath: "#/type",
-				keyword: "type",
-				params: { type: "object" },
-				message: "must be object"
-			}];
-			return false;
-		}
-		validate232.errors = vErrors;
-		return true;
-	}
-	validate232.evaluated = {
-		"props": { "id": true },
-		"dynamicProps": false,
-		"dynamicItems": false
-	};
-	function validate234(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
-		let vErrors = null;
-		const evaluated0 = validate234.evaluated;
-		if (evaluated0.dynamicProps) evaluated0.props = void 0;
-		if (evaluated0.dynamicItems) evaluated0.items = void 0;
-		if (data && typeof data == "object" && !Array.isArray(data)) {
-			let missing0;
-			if (data.text === void 0 && (missing0 = "text")) {
-				validate234.errors = [{
-					instancePath,
-					schemaPath: "#/required",
-					keyword: "required",
-					params: { missingProperty: missing0 },
-					message: "must have required property '" + missing0 + "'"
-				}];
-				return false;
-			} else if (data.text !== void 0) {
-				let data0 = data.text;
-				if (typeof data0 === "string") {
-					if (func1(data0) > 512) {
-						validate234.errors = [{
-							instancePath: instancePath + "/text",
-							schemaPath: "#/properties/text/maxLength",
-							keyword: "maxLength",
-							params: { limit: 512 },
-							message: "must NOT have more than 512 characters"
-						}];
-						return false;
-					} else if (func1(data0) < 1) {
-						validate234.errors = [{
-							instancePath: instancePath + "/text",
-							schemaPath: "#/properties/text/minLength",
-							keyword: "minLength",
-							params: { limit: 1 },
-							message: "must NOT have fewer than 1 characters"
-						}];
-						return false;
-					}
-				} else {
-					validate234.errors = [{
-						instancePath: instancePath + "/text",
-						schemaPath: "#/properties/text/type",
 						keyword: "type",
 						params: { type: "string" },
 						message: "must be string"
@@ -13442,21 +13635,88 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 		return true;
 	}
 	validate234.evaluated = {
+		"props": { "id": true },
+		"dynamicProps": false,
+		"dynamicItems": false
+	};
+	function validate236(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+		let vErrors = null;
+		const evaluated0 = validate236.evaluated;
+		if (evaluated0.dynamicProps) evaluated0.props = void 0;
+		if (evaluated0.dynamicItems) evaluated0.items = void 0;
+		if (data && typeof data == "object" && !Array.isArray(data)) {
+			let missing0;
+			if (data.text === void 0 && (missing0 = "text")) {
+				validate236.errors = [{
+					instancePath,
+					schemaPath: "#/required",
+					keyword: "required",
+					params: { missingProperty: missing0 },
+					message: "must have required property '" + missing0 + "'"
+				}];
+				return false;
+			} else if (data.text !== void 0) {
+				let data0 = data.text;
+				if (typeof data0 === "string") {
+					if (func1(data0) > 512) {
+						validate236.errors = [{
+							instancePath: instancePath + "/text",
+							schemaPath: "#/properties/text/maxLength",
+							keyword: "maxLength",
+							params: { limit: 512 },
+							message: "must NOT have more than 512 characters"
+						}];
+						return false;
+					} else if (func1(data0) < 1) {
+						validate236.errors = [{
+							instancePath: instancePath + "/text",
+							schemaPath: "#/properties/text/minLength",
+							keyword: "minLength",
+							params: { limit: 1 },
+							message: "must NOT have fewer than 1 characters"
+						}];
+						return false;
+					}
+				} else {
+					validate236.errors = [{
+						instancePath: instancePath + "/text",
+						schemaPath: "#/properties/text/type",
+						keyword: "type",
+						params: { type: "string" },
+						message: "must be string"
+					}];
+					return false;
+				}
+			}
+		} else {
+			validate236.errors = [{
+				instancePath,
+				schemaPath: "#/type",
+				keyword: "type",
+				params: { type: "object" },
+				message: "must be object"
+			}];
+			return false;
+		}
+		validate236.errors = vErrors;
+		return true;
+	}
+	validate236.evaluated = {
 		"props": { "text": true },
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	function validate229(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate231(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
 		let errors = 0;
-		const evaluated0 = validate229.evaluated;
+		const evaluated0 = validate231.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (errors === 0) {
 			if (data && typeof data == "object" && !Array.isArray(data)) {
 				let missing0;
 				if (data.title === void 0 && (missing0 = "title") || data.url === void 0 && (missing0 = "url") || data.resource_formats === void 0 && (missing0 = "resource_formats") || data.temporal_coverage === void 0 && (missing0 = "temporal_coverage") || data.licence === void 0 && (missing0 = "licence")) {
-					validate229.errors = [{
+					validate231.errors = [{
 						instancePath,
 						schemaPath: "#/required",
 						keyword: "required",
@@ -13471,7 +13731,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 						if (errors === _errs1) {
 							if (typeof data0 === "string") {
 								if (func1(data0) > 512) {
-									validate229.errors = [{
+									validate231.errors = [{
 										instancePath: instancePath + "/title",
 										schemaPath: "#/properties/title/maxLength",
 										keyword: "maxLength",
@@ -13480,7 +13740,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 									}];
 									return false;
 								} else if (func1(data0) < 1) {
-									validate229.errors = [{
+									validate231.errors = [{
 										instancePath: instancePath + "/title",
 										schemaPath: "#/properties/title/minLength",
 										keyword: "minLength",
@@ -13490,7 +13750,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 									return false;
 								}
 							} else {
-								validate229.errors = [{
+								validate231.errors = [{
 									instancePath: instancePath + "/title",
 									schemaPath: "#/properties/title/type",
 									keyword: "type",
@@ -13509,7 +13769,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 							if (errors === _errs3) {
 								if (typeof data1 === "string") {
 									if (func1(data1) > 4096) {
-										validate229.errors = [{
+										validate231.errors = [{
 											instancePath: instancePath + "/url",
 											schemaPath: "#/properties/url/maxLength",
 											keyword: "maxLength",
@@ -13519,7 +13779,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 										return false;
 									}
 								} else {
-									validate229.errors = [{
+									validate231.errors = [{
 										instancePath: instancePath + "/url",
 										schemaPath: "#/properties/url/type",
 										keyword: "type",
@@ -13538,7 +13798,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 								if (errors === _errs5) {
 									if (Array.isArray(data2)) {
 										if (data2.length > 256) {
-											validate229.errors = [{
+											validate231.errors = [{
 												instancePath: instancePath + "/resource_formats",
 												schemaPath: "#/properties/resource_formats/maxItems",
 												keyword: "maxItems",
@@ -13554,7 +13814,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 												if (errors === _errs7) {
 													if (typeof data3 === "string") {
 														if (func1(data3) > 1024) {
-															validate229.errors = [{
+															validate231.errors = [{
 																instancePath: instancePath + "/resource_formats/" + i0,
 																schemaPath: "#/properties/resource_formats/items/maxLength",
 																keyword: "maxLength",
@@ -13564,7 +13824,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 															return false;
 														}
 													} else {
-														validate229.errors = [{
+														validate231.errors = [{
 															instancePath: instancePath + "/resource_formats/" + i0,
 															schemaPath: "#/properties/resource_formats/items/type",
 															keyword: "type",
@@ -13578,7 +13838,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 											}
 										}
 									} else {
-										validate229.errors = [{
+										validate231.errors = [{
 											instancePath: instancePath + "/resource_formats",
 											schemaPath: "#/properties/resource_formats/type",
 											keyword: "type",
@@ -13593,14 +13853,14 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 							if (valid0) {
 								if (data.temporal_coverage !== void 0) {
 									const _errs9 = errors;
-									if (!validate230(data.temporal_coverage, {
+									if (!validate232(data.temporal_coverage, {
 										instancePath: instancePath + "/temporal_coverage",
 										parentData: data,
 										parentDataProperty: "temporal_coverage",
 										rootData,
 										dynamicAnchors
 									})) {
-										vErrors = vErrors === null ? validate230.errors : vErrors.concat(validate230.errors);
+										vErrors = vErrors === null ? validate232.errors : vErrors.concat(validate232.errors);
 										errors = vErrors.length;
 									}
 									var valid0 = _errs9 === errors;
@@ -13612,14 +13872,14 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 										const _errs11 = errors;
 										let valid2 = false;
 										const _errs12 = errors;
-										if (!validate232(data5, {
+										if (!validate234(data5, {
 											instancePath: instancePath + "/licence",
 											parentData: data,
 											parentDataProperty: "licence",
 											rootData,
 											dynamicAnchors
 										})) {
-											vErrors = vErrors === null ? validate232.errors : vErrors.concat(validate232.errors);
+											vErrors = vErrors === null ? validate234.errors : vErrors.concat(validate234.errors);
 											errors = vErrors.length;
 										}
 										var _valid0 = _errs12 === errors;
@@ -13629,14 +13889,14 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 											props0.id = true;
 										}
 										const _errs13 = errors;
-										if (!validate234(data5, {
+										if (!validate236(data5, {
 											instancePath: instancePath + "/licence",
 											parentData: data,
 											parentDataProperty: "licence",
 											rootData,
 											dynamicAnchors
 										})) {
-											vErrors = vErrors === null ? validate234.errors : vErrors.concat(validate234.errors);
+											vErrors = vErrors === null ? validate236.errors : vErrors.concat(validate236.errors);
 											errors = vErrors.length;
 										}
 										var _valid0 = _errs13 === errors;
@@ -13673,7 +13933,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 											if (vErrors === null) vErrors = [err1];
 											else vErrors.push(err1);
 											errors++;
-											validate229.errors = vErrors;
+											validate231.errors = vErrors;
 											return false;
 										} else {
 											errors = _errs11;
@@ -13778,7 +14038,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 												if (vErrors === null) vErrors = [err7];
 												else vErrors.push(err7);
 												errors++;
-												validate229.errors = vErrors;
+												validate231.errors = vErrors;
 												return false;
 											} else {
 												errors = _errs17;
@@ -13856,7 +14116,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 													if (vErrors === null) vErrors = [err11];
 													else vErrors.push(err11);
 													errors++;
-													validate229.errors = vErrors;
+													validate231.errors = vErrors;
 													return false;
 												} else {
 													errors = _errs25;
@@ -13961,7 +14221,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 														if (vErrors === null) vErrors = [err17];
 														else vErrors.push(err17);
 														errors++;
-														validate229.errors = vErrors;
+														validate231.errors = vErrors;
 														return false;
 													} else {
 														errors = _errs33;
@@ -13996,7 +14256,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																instancePath: instancePath + "/inferred_language",
 																schemaPath: "#/properties/inferred_language/anyOf/0/enum",
 																keyword: "enum",
-																params: { allowedValues: schema99.properties.inferred_language.anyOf[0].enum },
+																params: { allowedValues: schema100.properties.inferred_language.anyOf[0].enum },
 																message: "must be equal to one of the allowed values"
 															};
 															if (vErrors === null) vErrors = [err19];
@@ -14031,7 +14291,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 															if (vErrors === null) vErrors = [err21];
 															else vErrors.push(err21);
 															errors++;
-															validate229.errors = vErrors;
+															validate231.errors = vErrors;
 															return false;
 														} else {
 															errors = _errs41;
@@ -14052,7 +14312,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 					}
 				}
 			} else {
-				validate229.errors = [{
+				validate231.errors = [{
 					instancePath,
 					schemaPath: "#/type",
 					keyword: "type",
@@ -14062,10 +14322,10 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 				return false;
 			}
 		}
-		validate229.errors = vErrors;
+		validate231.errors = vErrors;
 		return errors === 0;
 	}
-	validate229.evaluated = {
+	validate231.evaluated = {
 		"props": {
 			"title": true,
 			"url": true,
@@ -14080,17 +14340,17 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	function validate228(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate230(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
 		let errors = 0;
-		const evaluated0 = validate228.evaluated;
+		const evaluated0 = validate230.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (errors === 0) {
 			if (data && typeof data == "object" && !Array.isArray(data)) {
 				let missing0;
 				if (data.group === void 0 && (missing0 = "group") || data.count === void 0 && (missing0 = "count")) {
-					validate228.errors = [{
+					validate230.errors = [{
 						instancePath,
 						schemaPath: "#/required",
 						keyword: "required",
@@ -14122,7 +14382,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 								instancePath: instancePath + "/group",
 								schemaPath: "#/properties/group/anyOf/0/enum",
 								keyword: "enum",
-								params: { allowedValues: schema98.properties.group.anyOf[0].enum },
+								params: { allowedValues: schema99.properties.group.anyOf[0].enum },
 								message: "must be equal to one of the allowed values"
 							};
 							if (vErrors === null) vErrors = [err1];
@@ -14169,7 +14429,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 							if (vErrors === null) vErrors = [err4];
 							else vErrors.push(err4);
 							errors++;
-							validate228.errors = vErrors;
+							validate230.errors = vErrors;
 							return false;
 						} else {
 							errors = _errs2;
@@ -14185,7 +14445,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 							let data1 = data.count;
 							const _errs7 = errors;
 							if (!(typeof data1 == "number" && !(data1 % 1) && !isNaN(data1) && isFinite(data1))) {
-								validate228.errors = [{
+								validate230.errors = [{
 									instancePath: instancePath + "/count",
 									schemaPath: "#/properties/count/type",
 									keyword: "type",
@@ -14197,7 +14457,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 							if (errors === _errs7) {
 								if (typeof data1 == "number" && isFinite(data1)) {
 									if (data1 > 1e4 || isNaN(data1)) {
-										validate228.errors = [{
+										validate230.errors = [{
 											instancePath: instancePath + "/count",
 											schemaPath: "#/properties/count/maximum",
 											keyword: "maximum",
@@ -14209,7 +14469,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 										}];
 										return false;
 									} else if (data1 < 1 || isNaN(data1)) {
-										validate228.errors = [{
+										validate230.errors = [{
 											instancePath: instancePath + "/count",
 											schemaPath: "#/properties/count/minimum",
 											keyword: "minimum",
@@ -14232,14 +14492,14 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 								const _errs10 = errors;
 								let valid2 = false;
 								const _errs11 = errors;
-								if (!validate229(data2, {
+								if (!validate231(data2, {
 									instancePath: instancePath + "/example",
 									parentData: data,
 									parentDataProperty: "example",
 									rootData,
 									dynamicAnchors
 								})) {
-									vErrors = vErrors === null ? validate229.errors : vErrors.concat(validate229.errors);
+									vErrors = vErrors === null ? validate231.errors : vErrors.concat(validate231.errors);
 									errors = vErrors.length;
 								}
 								var _valid1 = _errs11 === errors;
@@ -14282,7 +14542,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 									if (vErrors === null) vErrors = [err6];
 									else vErrors.push(err6);
 									errors++;
-									validate228.errors = vErrors;
+									validate230.errors = vErrors;
 									return false;
 								} else {
 									errors = _errs10;
@@ -14297,7 +14557,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 					}
 				}
 			} else {
-				validate228.errors = [{
+				validate230.errors = [{
 					instancePath,
 					schemaPath: "#/type",
 					keyword: "type",
@@ -14307,10 +14567,10 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 				return false;
 			}
 		}
-		validate228.errors = vErrors;
+		validate230.errors = vErrors;
 		return errors === 0;
 	}
-	validate228.evaluated = {
+	validate230.evaluated = {
 		"props": {
 			"group": true,
 			"count": true,
@@ -14319,17 +14579,17 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	function validate244(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate246(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
 		let errors = 0;
-		const evaluated0 = validate244.evaluated;
+		const evaluated0 = validate246.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (errors === 0) {
 			if (data && typeof data == "object" && !Array.isArray(data)) {
 				let missing0;
 				if (data.start === void 0 && (missing0 = "start") || data.end === void 0 && (missing0 = "end") || data.field === void 0 && (missing0 = "field") || data.relation === void 0 && (missing0 = "relation") || data.endpoints === void 0 && (missing0 = "endpoints")) {
-					validate244.errors = [{
+					validate246.errors = [{
 						instancePath,
 						schemaPath: "#/required",
 						keyword: "required",
@@ -14384,7 +14644,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 							if (vErrors === null) vErrors = [err2];
 							else vErrors.push(err2);
 							errors++;
-							validate244.errors = vErrors;
+							validate246.errors = vErrors;
 							return false;
 						} else {
 							errors = _errs2;
@@ -14442,7 +14702,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 								if (vErrors === null) vErrors = [err5];
 								else vErrors.push(err5);
 								errors++;
-								validate244.errors = vErrors;
+								validate246.errors = vErrors;
 								return false;
 							} else {
 								errors = _errs8;
@@ -14458,7 +14718,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 								let data2 = data.field;
 								const _errs13 = errors;
 								if (typeof data2 !== "string") {
-									validate244.errors = [{
+									validate246.errors = [{
 										instancePath: instancePath + "/field",
 										schemaPath: "#/properties/field/type",
 										keyword: "type",
@@ -14468,7 +14728,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 									return false;
 								}
 								if ("data_coverage" !== data2) {
-									validate244.errors = [{
+									validate246.errors = [{
 										instancePath: instancePath + "/field",
 										schemaPath: "#/properties/field/const",
 										keyword: "const",
@@ -14484,7 +14744,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 									let data3 = data.relation;
 									const _errs15 = errors;
 									if (typeof data3 !== "string") {
-										validate244.errors = [{
+										validate246.errors = [{
 											instancePath: instancePath + "/relation",
 											schemaPath: "#/properties/relation/type",
 											keyword: "type",
@@ -14494,7 +14754,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 										return false;
 									}
 									if ("overlaps" !== data3) {
-										validate244.errors = [{
+										validate246.errors = [{
 											instancePath: instancePath + "/relation",
 											schemaPath: "#/properties/relation/const",
 											keyword: "const",
@@ -14510,7 +14770,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 										let data4 = data.endpoints;
 										const _errs17 = errors;
 										if (typeof data4 !== "string") {
-											validate244.errors = [{
+											validate246.errors = [{
 												instancePath: instancePath + "/endpoints",
 												schemaPath: "#/properties/endpoints/type",
 												keyword: "type",
@@ -14520,7 +14780,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 											return false;
 										}
 										if ("inclusive" !== data4) {
-											validate244.errors = [{
+											validate246.errors = [{
 												instancePath: instancePath + "/endpoints",
 												schemaPath: "#/properties/endpoints/const",
 												keyword: "const",
@@ -14537,7 +14797,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 					}
 				}
 			} else {
-				validate244.errors = [{
+				validate246.errors = [{
 					instancePath,
 					schemaPath: "#/type",
 					keyword: "type",
@@ -14547,10 +14807,10 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 				return false;
 			}
 		}
-		validate244.errors = vErrors;
+		validate246.errors = vErrors;
 		return errors === 0;
 	}
-	validate244.evaluated = {
+	validate246.evaluated = {
 		"props": {
 			"start": true,
 			"end": true,
@@ -14561,17 +14821,17 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	function validate238(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate240(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
 		let errors = 0;
-		const evaluated0 = validate238.evaluated;
+		const evaluated0 = validate240.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (errors === 0) {
 			if (data && typeof data == "object" && !Array.isArray(data)) {
 				let missing0;
 				if (data.time === void 0 && (missing0 = "time") || data.place === void 0 && (missing0 = "place") || data.formats === void 0 && (missing0 = "formats")) {
-					validate238.errors = [{
+					validate240.errors = [{
 						instancePath,
 						schemaPath: "#/required",
 						keyword: "required",
@@ -14630,7 +14890,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 							if (vErrors === null) vErrors = [err1];
 							else vErrors.push(err1);
 							errors++;
-							validate238.errors = vErrors;
+							validate240.errors = vErrors;
 							return false;
 						} else {
 							errors = _errs2;
@@ -14692,7 +14952,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 								if (vErrors === null) vErrors = [err3];
 								else vErrors.push(err3);
 								errors++;
-								validate238.errors = vErrors;
+								validate240.errors = vErrors;
 								return false;
 							} else {
 								errors = _errs7;
@@ -14754,7 +15014,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 									if (vErrors === null) vErrors = [err5];
 									else vErrors.push(err5);
 									errors++;
-									validate238.errors = vErrors;
+									validate240.errors = vErrors;
 									return false;
 								} else {
 									errors = _errs12;
@@ -14816,7 +15076,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 										if (vErrors === null) vErrors = [err7];
 										else vErrors.push(err7);
 										errors++;
-										validate238.errors = vErrors;
+										validate240.errors = vErrors;
 										return false;
 									} else {
 										errors = _errs17;
@@ -14878,7 +15138,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 											if (vErrors === null) vErrors = [err9];
 											else vErrors.push(err9);
 											errors++;
-											validate238.errors = vErrors;
+											validate240.errors = vErrors;
 											return false;
 										} else {
 											errors = _errs22;
@@ -14896,14 +15156,14 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 											const _errs27 = errors;
 											let valid6 = false;
 											const _errs28 = errors;
-											if (!validate244(data5, {
+											if (!validate246(data5, {
 												instancePath: instancePath + "/time",
 												parentData: data,
 												parentDataProperty: "time",
 												rootData,
 												dynamicAnchors
 											})) {
-												vErrors = vErrors === null ? validate244.errors : vErrors.concat(validate244.errors);
+												vErrors = vErrors === null ? validate246.errors : vErrors.concat(validate246.errors);
 												errors = vErrors.length;
 											}
 											var _valid5 = _errs28 === errors;
@@ -14942,7 +15202,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 												if (vErrors === null) vErrors = [err11];
 												else vErrors.push(err11);
 												errors++;
-												validate238.errors = vErrors;
+												validate240.errors = vErrors;
 												return false;
 											} else {
 												errors = _errs27;
@@ -15015,7 +15275,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 													if (vErrors === null) vErrors = [err15];
 													else vErrors.push(err15);
 													errors++;
-													validate238.errors = vErrors;
+													validate240.errors = vErrors;
 													return false;
 												} else {
 													errors = _errs32;
@@ -15077,7 +15337,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 														if (vErrors === null) vErrors = [err17];
 														else vErrors.push(err17);
 														errors++;
-														validate238.errors = vErrors;
+														validate240.errors = vErrors;
 														return false;
 													} else {
 														errors = _errs38;
@@ -15139,7 +15399,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 															if (vErrors === null) vErrors = [err19];
 															else vErrors.push(err19);
 															errors++;
-															validate238.errors = vErrors;
+															validate240.errors = vErrors;
 															return false;
 														} else {
 															errors = _errs43;
@@ -15160,7 +15420,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 					}
 				}
 			} else {
-				validate238.errors = [{
+				validate240.errors = [{
 					instancePath,
 					schemaPath: "#/type",
 					keyword: "type",
@@ -15170,10 +15430,10 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 				return false;
 			}
 		}
-		validate238.errors = vErrors;
+		validate240.errors = vErrors;
 		return errors === 0;
 	}
-	validate238.evaluated = {
+	validate240.evaluated = {
 		"props": {
 			"publisher": true,
 			"data_type": true,
@@ -15188,15 +15448,15 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	function validate250(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate252(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
-		const evaluated0 = validate250.evaluated;
+		const evaluated0 = validate252.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (data && typeof data == "object" && !Array.isArray(data)) {
 			let missing0;
 			if (data.match === void 0 && (missing0 = "match") || data.unknown === void 0 && (missing0 = "unknown") || data.outside === void 0 && (missing0 = "outside") || data.not_checked === void 0 && (missing0 = "not_checked")) {
-				validate250.errors = [{
+				validate252.errors = [{
 					instancePath,
 					schemaPath: "#/required",
 					keyword: "required",
@@ -15208,7 +15468,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 				if (data.match !== void 0) {
 					let data0 = data.match;
 					if (!(typeof data0 == "number" && !(data0 % 1) && !isNaN(data0) && isFinite(data0))) {
-						validate250.errors = [{
+						validate252.errors = [{
 							instancePath: instancePath + "/match",
 							schemaPath: "#/properties/match/type",
 							keyword: "type",
@@ -15219,7 +15479,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 					}
 					if (typeof data0 == "number" && isFinite(data0)) {
 						if (data0 < 0 || isNaN(data0)) {
-							validate250.errors = [{
+							validate252.errors = [{
 								instancePath: instancePath + "/match",
 								schemaPath: "#/properties/match/minimum",
 								keyword: "minimum",
@@ -15238,7 +15498,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 					if (data.unknown !== void 0) {
 						let data1 = data.unknown;
 						if (!(typeof data1 == "number" && !(data1 % 1) && !isNaN(data1) && isFinite(data1))) {
-							validate250.errors = [{
+							validate252.errors = [{
 								instancePath: instancePath + "/unknown",
 								schemaPath: "#/properties/unknown/type",
 								keyword: "type",
@@ -15249,7 +15509,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 						}
 						if (typeof data1 == "number" && isFinite(data1)) {
 							if (data1 < 0 || isNaN(data1)) {
-								validate250.errors = [{
+								validate252.errors = [{
 									instancePath: instancePath + "/unknown",
 									schemaPath: "#/properties/unknown/minimum",
 									keyword: "minimum",
@@ -15268,7 +15528,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 						if (data.outside !== void 0) {
 							let data2 = data.outside;
 							if (!(typeof data2 == "number" && !(data2 % 1) && !isNaN(data2) && isFinite(data2))) {
-								validate250.errors = [{
+								validate252.errors = [{
 									instancePath: instancePath + "/outside",
 									schemaPath: "#/properties/outside/type",
 									keyword: "type",
@@ -15279,7 +15539,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 							}
 							if (typeof data2 == "number" && isFinite(data2)) {
 								if (data2 < 0 || isNaN(data2)) {
-									validate250.errors = [{
+									validate252.errors = [{
 										instancePath: instancePath + "/outside",
 										schemaPath: "#/properties/outside/minimum",
 										keyword: "minimum",
@@ -15298,7 +15558,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 							if (data.not_checked !== void 0) {
 								let data3 = data.not_checked;
 								if (!(typeof data3 == "number" && !(data3 % 1) && !isNaN(data3) && isFinite(data3))) {
-									validate250.errors = [{
+									validate252.errors = [{
 										instancePath: instancePath + "/not_checked",
 										schemaPath: "#/properties/not_checked/type",
 										keyword: "type",
@@ -15309,7 +15569,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 								}
 								if (typeof data3 == "number" && isFinite(data3)) {
 									if (data3 < 0 || isNaN(data3)) {
-										validate250.errors = [{
+										validate252.errors = [{
 											instancePath: instancePath + "/not_checked",
 											schemaPath: "#/properties/not_checked/minimum",
 											keyword: "minimum",
@@ -15329,7 +15589,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 				}
 			}
 		} else {
-			validate250.errors = [{
+			validate252.errors = [{
 				instancePath,
 				schemaPath: "#/type",
 				keyword: "type",
@@ -15338,10 +15598,10 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 			}];
 			return false;
 		}
-		validate250.errors = vErrors;
+		validate252.errors = vErrors;
 		return true;
 	}
-	validate250.evaluated = {
+	validate252.evaluated = {
 		"props": {
 			"match": true,
 			"unknown": true,
@@ -15351,7 +15611,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	var pattern22 = /* @__PURE__ */ new RegExp("^data-[0-9a-f]{24}$", "u");
+	var pattern24 = /* @__PURE__ */ new RegExp("^data-[0-9a-f]{24}$", "u");
 	function validate189(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
 		let errors = 0;
@@ -15418,14 +15678,14 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 					if (valid0) {
 						if (data.facets !== void 0) {
 							const _errs4 = errors;
-							if (!validate218(data.facets, {
+							if (!validate220(data.facets, {
 								instancePath: instancePath + "/facets",
 								parentData: data,
 								parentDataProperty: "facets",
 								rootData,
 								dynamicAnchors
 							})) {
-								vErrors = vErrors === null ? validate218.errors : vErrors.concat(validate218.errors);
+								vErrors = vErrors === null ? validate220.errors : vErrors.concat(validate220.errors);
 								errors = vErrors.length;
 							}
 							var valid0 = _errs4 === errors;
@@ -15433,14 +15693,14 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 						if (valid0) {
 							if (data.alternatives !== void 0) {
 								const _errs5 = errors;
-								if (!validate226(data.alternatives, {
+								if (!validate228(data.alternatives, {
 									instancePath: instancePath + "/alternatives",
 									parentData: data,
 									parentDataProperty: "alternatives",
 									rootData,
 									dynamicAnchors
 								})) {
-									vErrors = vErrors === null ? validate226.errors : vErrors.concat(validate226.errors);
+									vErrors = vErrors === null ? validate228.errors : vErrors.concat(validate228.errors);
 									errors = vErrors.length;
 								}
 								var valid0 = _errs5 === errors;
@@ -15464,14 +15724,14 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 												const len1 = data4.length;
 												for (let i1 = 0; i1 < len1; i1++) {
 													const _errs8 = errors;
-													if (!validate228(data4[i1], {
+													if (!validate230(data4[i1], {
 														instancePath: instancePath + "/filter_suggestions/" + i1,
 														parentData: data4,
 														parentDataProperty: i1,
 														rootData,
 														dynamicAnchors
 													})) {
-														vErrors = vErrors === null ? validate228.errors : vErrors.concat(validate228.errors);
+														vErrors = vErrors === null ? validate230.errors : vErrors.concat(validate230.errors);
 														errors = vErrors.length;
 													}
 													if (!(_errs8 === errors)) break;
@@ -15527,14 +15787,14 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 									if (valid0) {
 										if (data.parsed_conditions !== void 0) {
 											const _errs13 = errors;
-											if (!validate238(data.parsed_conditions, {
+											if (!validate240(data.parsed_conditions, {
 												instancePath: instancePath + "/parsed_conditions",
 												parentData: data,
 												parentDataProperty: "parsed_conditions",
 												rootData,
 												dynamicAnchors
 											})) {
-												vErrors = vErrors === null ? validate238.errors : vErrors.concat(validate238.errors);
+												vErrors = vErrors === null ? validate240.errors : vErrors.concat(validate240.errors);
 												errors = vErrors.length;
 											}
 											var valid0 = _errs13 === errors;
@@ -15546,14 +15806,14 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 												const _errs15 = errors;
 												let valid4 = false;
 												const _errs16 = errors;
-												if (!validate238(data9, {
+												if (!validate240(data9, {
 													instancePath: instancePath + "/applied_conditions",
 													parentData: data,
 													parentDataProperty: "applied_conditions",
 													rootData,
 													dynamicAnchors
 												})) {
-													vErrors = vErrors === null ? validate238.errors : vErrors.concat(validate238.errors);
+													vErrors = vErrors === null ? validate240.errors : vErrors.concat(validate240.errors);
 													errors = vErrors.length;
 												}
 												var _valid0 = _errs16 === errors;
@@ -15610,14 +15870,14 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 											if (valid0) {
 												if (data.condition_counts !== void 0) {
 													const _errs19 = errors;
-													if (!validate250(data.condition_counts, {
+													if (!validate252(data.condition_counts, {
 														instancePath: instancePath + "/condition_counts",
 														parentData: data,
 														parentDataProperty: "condition_counts",
 														rootData,
 														dynamicAnchors
 													})) {
-														vErrors = vErrors === null ? validate250.errors : vErrors.concat(validate250.errors);
+														vErrors = vErrors === null ? validate252.errors : vErrors.concat(validate252.errors);
 														errors = vErrors.length;
 													}
 													var valid0 = _errs19 === errors;
@@ -15734,7 +15994,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																const _errs28 = errors;
 																if (errors === _errs28) {
 																	if (typeof data13 === "string") {
-																		if (!pattern22.test(data13)) {
+																		if (!pattern24.test(data13)) {
 																			validate189.errors = [{
 																				instancePath: instancePath + "/data_version",
 																				schemaPath: "#/properties/data_version/pattern",
@@ -15799,17 +16059,17 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	function validate253(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate255(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
 		let errors = 0;
-		const evaluated0 = validate253.evaluated;
+		const evaluated0 = validate255.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (errors === 0) {
 			if (data && typeof data == "object" && !Array.isArray(data)) {
 				let missing0;
 				if (data.your_words === void 0 && (missing0 = "your_words") || data.translation === void 0 && (missing0 = "translation") || data.also_looked_for === void 0 && (missing0 = "also_looked_for") || data.preferred_place === void 0 && (missing0 = "preferred_place") || data.translation_unavailable === void 0 && (missing0 = "translation_unavailable") || data.missing_phrases === void 0 && (missing0 = "missing_phrases")) {
-					validate253.errors = [{
+					validate255.errors = [{
 						instancePath,
 						schemaPath: "#/required",
 						keyword: "required",
@@ -15824,7 +16084,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 						if (errors === _errs1) {
 							if (typeof data0 === "string") {
 								if (func1(data0) > 512) {
-									validate253.errors = [{
+									validate255.errors = [{
 										instancePath: instancePath + "/your_words",
 										schemaPath: "#/properties/your_words/maxLength",
 										keyword: "maxLength",
@@ -15833,7 +16093,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 									}];
 									return false;
 								} else if (func1(data0) < 1) {
-									validate253.errors = [{
+									validate255.errors = [{
 										instancePath: instancePath + "/your_words",
 										schemaPath: "#/properties/your_words/minLength",
 										keyword: "minLength",
@@ -15843,7 +16103,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 									return false;
 								}
 							} else {
-								validate253.errors = [{
+								validate255.errors = [{
 									instancePath: instancePath + "/your_words",
 									schemaPath: "#/properties/your_words/type",
 									keyword: "type",
@@ -15928,7 +16188,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 								if (vErrors === null) vErrors = [err4];
 								else vErrors.push(err4);
 								errors++;
-								validate253.errors = vErrors;
+								validate255.errors = vErrors;
 								return false;
 							} else {
 								errors = _errs4;
@@ -15946,7 +16206,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 								if (errors === _errs9) {
 									if (Array.isArray(data2)) {
 										if (data2.length > 3) {
-											validate253.errors = [{
+											validate255.errors = [{
 												instancePath: instancePath + "/also_looked_for",
 												schemaPath: "#/properties/also_looked_for/maxItems",
 												keyword: "maxItems",
@@ -15962,7 +16222,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 												if (errors === _errs11) {
 													if (typeof data3 === "string") {
 														if (func1(data3) > 512) {
-															validate253.errors = [{
+															validate255.errors = [{
 																instancePath: instancePath + "/also_looked_for/" + i0,
 																schemaPath: "#/properties/also_looked_for/items/maxLength",
 																keyword: "maxLength",
@@ -15971,7 +16231,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 															}];
 															return false;
 														} else if (func1(data3) < 1) {
-															validate253.errors = [{
+															validate255.errors = [{
 																instancePath: instancePath + "/also_looked_for/" + i0,
 																schemaPath: "#/properties/also_looked_for/items/minLength",
 																keyword: "minLength",
@@ -15981,7 +16241,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 															return false;
 														}
 													} else {
-														validate253.errors = [{
+														validate255.errors = [{
 															instancePath: instancePath + "/also_looked_for/" + i0,
 															schemaPath: "#/properties/also_looked_for/items/type",
 															keyword: "type",
@@ -15995,7 +16255,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 											}
 										}
 									} else {
-										validate253.errors = [{
+										validate255.errors = [{
 											instancePath: instancePath + "/also_looked_for",
 											schemaPath: "#/properties/also_looked_for/type",
 											keyword: "type",
@@ -16014,7 +16274,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 									if (errors === _errs13) {
 										if (Array.isArray(data4)) {
 											if (data4.length > 4) {
-												validate253.errors = [{
+												validate255.errors = [{
 													instancePath: instancePath + "/preferred_place",
 													schemaPath: "#/properties/preferred_place/maxItems",
 													keyword: "maxItems",
@@ -16030,7 +16290,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 													if (errors === _errs15) {
 														if (typeof data5 === "string") {
 															if (func1(data5) > 512) {
-																validate253.errors = [{
+																validate255.errors = [{
 																	instancePath: instancePath + "/preferred_place/" + i1,
 																	schemaPath: "#/properties/preferred_place/items/maxLength",
 																	keyword: "maxLength",
@@ -16039,7 +16299,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																}];
 																return false;
 															} else if (func1(data5) < 1) {
-																validate253.errors = [{
+																validate255.errors = [{
 																	instancePath: instancePath + "/preferred_place/" + i1,
 																	schemaPath: "#/properties/preferred_place/items/minLength",
 																	keyword: "minLength",
@@ -16049,7 +16309,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																return false;
 															}
 														} else {
-															validate253.errors = [{
+															validate255.errors = [{
 																instancePath: instancePath + "/preferred_place/" + i1,
 																schemaPath: "#/properties/preferred_place/items/type",
 																keyword: "type",
@@ -16063,7 +16323,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 												}
 											}
 										} else {
-											validate253.errors = [{
+											validate255.errors = [{
 												instancePath: instancePath + "/preferred_place",
 												schemaPath: "#/properties/preferred_place/type",
 												keyword: "type",
@@ -16079,7 +16339,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 									if (data.translation_unavailable !== void 0) {
 										const _errs17 = errors;
 										if (typeof data.translation_unavailable !== "boolean") {
-											validate253.errors = [{
+											validate255.errors = [{
 												instancePath: instancePath + "/translation_unavailable",
 												schemaPath: "#/properties/translation_unavailable/type",
 												keyword: "type",
@@ -16097,7 +16357,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 											if (errors === _errs19) {
 												if (Array.isArray(data7)) {
 													if (data7.length > 170) {
-														validate253.errors = [{
+														validate255.errors = [{
 															instancePath: instancePath + "/missing_phrases",
 															schemaPath: "#/properties/missing_phrases/maxItems",
 															keyword: "maxItems",
@@ -16113,7 +16373,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 															if (errors === _errs21) {
 																if (typeof data8 === "string") {
 																	if (func1(data8) > 512) {
-																		validate253.errors = [{
+																		validate255.errors = [{
 																			instancePath: instancePath + "/missing_phrases/" + i2,
 																			schemaPath: "#/properties/missing_phrases/items/maxLength",
 																			keyword: "maxLength",
@@ -16122,7 +16382,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																		}];
 																		return false;
 																	} else if (func1(data8) < 1) {
-																		validate253.errors = [{
+																		validate255.errors = [{
 																			instancePath: instancePath + "/missing_phrases/" + i2,
 																			schemaPath: "#/properties/missing_phrases/items/minLength",
 																			keyword: "minLength",
@@ -16132,7 +16392,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																		return false;
 																	}
 																} else {
-																	validate253.errors = [{
+																	validate255.errors = [{
 																		instancePath: instancePath + "/missing_phrases/" + i2,
 																		schemaPath: "#/properties/missing_phrases/items/type",
 																		keyword: "type",
@@ -16146,7 +16406,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 														}
 													}
 												} else {
-													validate253.errors = [{
+													validate255.errors = [{
 														instancePath: instancePath + "/missing_phrases",
 														schemaPath: "#/properties/missing_phrases/type",
 														keyword: "type",
@@ -16165,7 +16425,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 					}
 				}
 			} else {
-				validate253.errors = [{
+				validate255.errors = [{
 					instancePath,
 					schemaPath: "#/type",
 					keyword: "type",
@@ -16175,10 +16435,10 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 				return false;
 			}
 		}
-		validate253.errors = vErrors;
+		validate255.errors = vErrors;
 		return errors === 0;
 	}
-	validate253.evaluated = {
+	validate255.evaluated = {
 		"props": {
 			"your_words": true,
 			"translation": true,
@@ -16190,16 +16450,16 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	function validate255(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate257(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
-		const evaluated0 = validate255.evaluated;
+		const evaluated0 = validate257.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (data && typeof data == "object" && !Array.isArray(data)) {
 			if (data.total !== void 0) {
 				let data0 = data.total;
 				if (!(typeof data0 == "number" && isFinite(data0))) {
-					validate255.errors = [{
+					validate257.errors = [{
 						instancePath: instancePath + "/total",
 						schemaPath: "#/properties/total/type",
 						keyword: "type",
@@ -16210,7 +16470,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 				}
 			}
 		} else {
-			validate255.errors = [{
+			validate257.errors = [{
 				instancePath,
 				schemaPath: "#/type",
 				keyword: "type",
@@ -16219,25 +16479,25 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 			}];
 			return false;
 		}
-		validate255.errors = vErrors;
+		validate257.errors = vErrors;
 		return true;
 	}
-	validate255.evaluated = {
+	validate257.evaluated = {
 		"props": { "total": true },
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	function validate272(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate274(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
 		let errors = 0;
-		const evaluated0 = validate272.evaluated;
+		const evaluated0 = validate274.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (errors === 0) {
 			if (data && typeof data == "object" && !Array.isArray(data)) {
 				let missing0;
 				if (data.dataset_id === void 0 && (missing0 = "dataset_id") || data.dataset_title === void 0 && (missing0 = "dataset_title") || data.file === void 0 && (missing0 = "file") || data.text === void 0 && (missing0 = "text")) {
-					validate272.errors = [{
+					validate274.errors = [{
 						instancePath,
 						schemaPath: "#/required",
 						keyword: "required",
@@ -16249,7 +16509,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 					if (data.dataset_id !== void 0) {
 						const _errs1 = errors;
 						if (typeof data.dataset_id !== "string") {
-							validate272.errors = [{
+							validate274.errors = [{
 								instancePath: instancePath + "/dataset_id",
 								schemaPath: "#/properties/dataset_id/type",
 								keyword: "type",
@@ -16264,7 +16524,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 						if (data.dataset_title !== void 0) {
 							const _errs3 = errors;
 							if (typeof data.dataset_title !== "string") {
-								validate272.errors = [{
+								validate274.errors = [{
 									instancePath: instancePath + "/dataset_title",
 									schemaPath: "#/properties/dataset_title/type",
 									keyword: "type",
@@ -16278,14 +16538,14 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 						if (valid0) {
 							if (data.file !== void 0) {
 								const _errs5 = errors;
-								if (!validate205(data.file, {
+								if (!validate207(data.file, {
 									instancePath: instancePath + "/file",
 									parentData: data,
 									parentDataProperty: "file",
 									rootData,
 									dynamicAnchors
 								})) {
-									vErrors = vErrors === null ? validate205.errors : vErrors.concat(validate205.errors);
+									vErrors = vErrors === null ? validate207.errors : vErrors.concat(validate207.errors);
 									errors = vErrors.length;
 								}
 								var valid0 = _errs5 === errors;
@@ -16297,7 +16557,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 									if (errors === _errs6) {
 										if (typeof data3 === "string") {
 											if (func1(data3) > 2080) {
-												validate272.errors = [{
+												validate274.errors = [{
 													instancePath: instancePath + "/text",
 													schemaPath: "#/properties/text/maxLength",
 													keyword: "maxLength",
@@ -16307,7 +16567,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 												return false;
 											}
 										} else {
-											validate272.errors = [{
+											validate274.errors = [{
 												instancePath: instancePath + "/text",
 												schemaPath: "#/properties/text/type",
 												keyword: "type",
@@ -16324,7 +16584,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 					}
 				}
 			} else {
-				validate272.errors = [{
+				validate274.errors = [{
 					instancePath,
 					schemaPath: "#/type",
 					keyword: "type",
@@ -16334,113 +16594,14 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 				return false;
 			}
 		}
-		validate272.errors = vErrors;
+		validate274.errors = vErrors;
 		return errors === 0;
 	}
-	validate272.evaluated = {
+	validate274.evaluated = {
 		"props": {
 			"dataset_id": true,
 			"dataset_title": true,
 			"file": true,
-			"text": true
-		},
-		"dynamicProps": false,
-		"dynamicItems": false
-	};
-	function validate277(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
-		let vErrors = null;
-		const evaluated0 = validate277.evaluated;
-		if (evaluated0.dynamicProps) evaluated0.props = void 0;
-		if (evaluated0.dynamicItems) evaluated0.items = void 0;
-		if (data && typeof data == "object" && !Array.isArray(data)) {
-			let missing0;
-			if (data.kind === void 0 && (missing0 = "kind") || data.text === void 0 && (missing0 = "text")) {
-				validate277.errors = [{
-					instancePath,
-					schemaPath: "#/required",
-					keyword: "required",
-					params: { missingProperty: missing0 },
-					message: "must have required property '" + missing0 + "'"
-				}];
-				return false;
-			} else {
-				if (data.kind !== void 0) {
-					let data0 = data.kind;
-					if (typeof data0 !== "string") {
-						validate277.errors = [{
-							instancePath: instancePath + "/kind",
-							schemaPath: "#/properties/kind/type",
-							keyword: "type",
-							params: { type: "string" },
-							message: "must be string"
-						}];
-						return false;
-					}
-					if ("text" !== data0) {
-						validate277.errors = [{
-							instancePath: instancePath + "/kind",
-							schemaPath: "#/properties/kind/const",
-							keyword: "const",
-							params: { allowedValue: "text" },
-							message: "must be equal to constant"
-						}];
-						return false;
-					}
-					var valid0 = true;
-				} else var valid0 = true;
-				if (valid0) {
-					if (data.text !== void 0) {
-						let data1 = data.text;
-						if (typeof data1 === "string") {
-							if (func1(data1) > 2e3) {
-								validate277.errors = [{
-									instancePath: instancePath + "/text",
-									schemaPath: "#/properties/text/maxLength",
-									keyword: "maxLength",
-									params: { limit: 2e3 },
-									message: "must NOT have more than 2000 characters"
-								}];
-								return false;
-							} else if (func1(data1) < 1) {
-								validate277.errors = [{
-									instancePath: instancePath + "/text",
-									schemaPath: "#/properties/text/minLength",
-									keyword: "minLength",
-									params: { limit: 1 },
-									message: "must NOT have fewer than 1 characters"
-								}];
-								return false;
-							}
-						} else {
-							validate277.errors = [{
-								instancePath: instancePath + "/text",
-								schemaPath: "#/properties/text/type",
-								keyword: "type",
-								params: { type: "string" },
-								message: "must be string"
-							}];
-							return false;
-						}
-						var valid0 = true;
-					} else var valid0 = true;
-				}
-			}
-		} else {
-			validate277.errors = [{
-				instancePath,
-				schemaPath: "#/type",
-				keyword: "type",
-				params: { type: "object" },
-				message: "must be object"
-			}];
-			return false;
-		}
-		validate277.errors = vErrors;
-		return true;
-	}
-	validate277.evaluated = {
-		"props": {
-			"kind": true,
 			"text": true
 		},
 		"dynamicProps": false,
@@ -16453,7 +16614,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (data && typeof data == "object" && !Array.isArray(data)) {
 			let missing0;
-			if (data.kind === void 0 && (missing0 = "kind") || data.columns === void 0 && (missing0 = "columns") || data.rows === void 0 && (missing0 = "rows")) {
+			if (data.kind === void 0 && (missing0 = "kind") || data.text === void 0 && (missing0 = "text")) {
 				validate279.errors = [{
 					instancePath,
 					schemaPath: "#/required",
@@ -16475,12 +16636,12 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 						}];
 						return false;
 					}
-					if ("table" !== data0) {
+					if ("text" !== data0) {
 						validate279.errors = [{
 							instancePath: instancePath + "/kind",
 							schemaPath: "#/properties/kind/const",
 							keyword: "const",
-							params: { allowedValue: "table" },
+							params: { allowedValue: "text" },
 							message: "must be equal to constant"
 						}];
 						return false;
@@ -16488,134 +16649,40 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 					var valid0 = true;
 				} else var valid0 = true;
 				if (valid0) {
-					if (data.columns !== void 0) {
-						let data1 = data.columns;
-						if (Array.isArray(data1)) {
-							if (data1.length > 8) {
+					if (data.text !== void 0) {
+						let data1 = data.text;
+						if (typeof data1 === "string") {
+							if (func1(data1) > 2e3) {
 								validate279.errors = [{
-									instancePath: instancePath + "/columns",
-									schemaPath: "#/properties/columns/maxItems",
-									keyword: "maxItems",
-									params: { limit: 8 },
-									message: "must NOT have more than 8 items"
+									instancePath: instancePath + "/text",
+									schemaPath: "#/properties/text/maxLength",
+									keyword: "maxLength",
+									params: { limit: 2e3 },
+									message: "must NOT have more than 2000 characters"
 								}];
 								return false;
-							} else if (data1.length < 1) {
+							} else if (func1(data1) < 1) {
 								validate279.errors = [{
-									instancePath: instancePath + "/columns",
-									schemaPath: "#/properties/columns/minItems",
-									keyword: "minItems",
+									instancePath: instancePath + "/text",
+									schemaPath: "#/properties/text/minLength",
+									keyword: "minLength",
 									params: { limit: 1 },
-									message: "must NOT have fewer than 1 items"
+									message: "must NOT have fewer than 1 characters"
 								}];
 								return false;
-							} else {
-								const len0 = data1.length;
-								for (let i0 = 0; i0 < len0; i0++) {
-									let data2 = data1[i0];
-									if (typeof data2 === "string") {
-										if (func1(data2) > 200) {
-											validate279.errors = [{
-												instancePath: instancePath + "/columns/" + i0,
-												schemaPath: "#/properties/columns/items/maxLength",
-												keyword: "maxLength",
-												params: { limit: 200 },
-												message: "must NOT have more than 200 characters"
-											}];
-											return false;
-										}
-									} else {
-										validate279.errors = [{
-											instancePath: instancePath + "/columns/" + i0,
-											schemaPath: "#/properties/columns/items/type",
-											keyword: "type",
-											params: { type: "string" },
-											message: "must be string"
-										}];
-										return false;
-									}
-								}
 							}
 						} else {
 							validate279.errors = [{
-								instancePath: instancePath + "/columns",
-								schemaPath: "#/properties/columns/type",
+								instancePath: instancePath + "/text",
+								schemaPath: "#/properties/text/type",
 								keyword: "type",
-								params: { type: "array" },
-								message: "must be array"
+								params: { type: "string" },
+								message: "must be string"
 							}];
 							return false;
 						}
 						var valid0 = true;
 					} else var valid0 = true;
-					if (valid0) {
-						if (data.rows !== void 0) {
-							let data3 = data.rows;
-							if (Array.isArray(data3)) {
-								if (data3.length > 50) {
-									validate279.errors = [{
-										instancePath: instancePath + "/rows",
-										schemaPath: "#/properties/rows/maxItems",
-										keyword: "maxItems",
-										params: { limit: 50 },
-										message: "must NOT have more than 50 items"
-									}];
-									return false;
-								} else {
-									const len1 = data3.length;
-									for (let i1 = 0; i1 < len1; i1++) {
-										let data4 = data3[i1];
-										if (Array.isArray(data4)) {
-											const len2 = data4.length;
-											for (let i2 = 0; i2 < len2; i2++) {
-												let data5 = data4[i2];
-												if (typeof data5 === "string") {
-													if (func1(data5) > 200) {
-														validate279.errors = [{
-															instancePath: instancePath + "/rows/" + i1 + "/" + i2,
-															schemaPath: "#/properties/rows/items/items/maxLength",
-															keyword: "maxLength",
-															params: { limit: 200 },
-															message: "must NOT have more than 200 characters"
-														}];
-														return false;
-													}
-												} else {
-													validate279.errors = [{
-														instancePath: instancePath + "/rows/" + i1 + "/" + i2,
-														schemaPath: "#/properties/rows/items/items/type",
-														keyword: "type",
-														params: { type: "string" },
-														message: "must be string"
-													}];
-													return false;
-												}
-											}
-										} else {
-											validate279.errors = [{
-												instancePath: instancePath + "/rows/" + i1,
-												schemaPath: "#/properties/rows/items/type",
-												keyword: "type",
-												params: { type: "array" },
-												message: "must be array"
-											}];
-											return false;
-										}
-									}
-								}
-							} else {
-								validate279.errors = [{
-									instancePath: instancePath + "/rows",
-									schemaPath: "#/properties/rows/type",
-									keyword: "type",
-									params: { type: "array" },
-									message: "must be array"
-								}];
-								return false;
-							}
-							var valid0 = true;
-						} else var valid0 = true;
-					}
 				}
 			}
 		} else {
@@ -16634,21 +16701,214 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 	validate279.evaluated = {
 		"props": {
 			"kind": true,
+			"text": true
+		},
+		"dynamicProps": false,
+		"dynamicItems": false
+	};
+	function validate281(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+		let vErrors = null;
+		const evaluated0 = validate281.evaluated;
+		if (evaluated0.dynamicProps) evaluated0.props = void 0;
+		if (evaluated0.dynamicItems) evaluated0.items = void 0;
+		if (data && typeof data == "object" && !Array.isArray(data)) {
+			let missing0;
+			if (data.kind === void 0 && (missing0 = "kind") || data.columns === void 0 && (missing0 = "columns") || data.rows === void 0 && (missing0 = "rows")) {
+				validate281.errors = [{
+					instancePath,
+					schemaPath: "#/required",
+					keyword: "required",
+					params: { missingProperty: missing0 },
+					message: "must have required property '" + missing0 + "'"
+				}];
+				return false;
+			} else {
+				if (data.kind !== void 0) {
+					let data0 = data.kind;
+					if (typeof data0 !== "string") {
+						validate281.errors = [{
+							instancePath: instancePath + "/kind",
+							schemaPath: "#/properties/kind/type",
+							keyword: "type",
+							params: { type: "string" },
+							message: "must be string"
+						}];
+						return false;
+					}
+					if ("table" !== data0) {
+						validate281.errors = [{
+							instancePath: instancePath + "/kind",
+							schemaPath: "#/properties/kind/const",
+							keyword: "const",
+							params: { allowedValue: "table" },
+							message: "must be equal to constant"
+						}];
+						return false;
+					}
+					var valid0 = true;
+				} else var valid0 = true;
+				if (valid0) {
+					if (data.columns !== void 0) {
+						let data1 = data.columns;
+						if (Array.isArray(data1)) {
+							if (data1.length > 8) {
+								validate281.errors = [{
+									instancePath: instancePath + "/columns",
+									schemaPath: "#/properties/columns/maxItems",
+									keyword: "maxItems",
+									params: { limit: 8 },
+									message: "must NOT have more than 8 items"
+								}];
+								return false;
+							} else if (data1.length < 1) {
+								validate281.errors = [{
+									instancePath: instancePath + "/columns",
+									schemaPath: "#/properties/columns/minItems",
+									keyword: "minItems",
+									params: { limit: 1 },
+									message: "must NOT have fewer than 1 items"
+								}];
+								return false;
+							} else {
+								const len0 = data1.length;
+								for (let i0 = 0; i0 < len0; i0++) {
+									let data2 = data1[i0];
+									if (typeof data2 === "string") {
+										if (func1(data2) > 200) {
+											validate281.errors = [{
+												instancePath: instancePath + "/columns/" + i0,
+												schemaPath: "#/properties/columns/items/maxLength",
+												keyword: "maxLength",
+												params: { limit: 200 },
+												message: "must NOT have more than 200 characters"
+											}];
+											return false;
+										}
+									} else {
+										validate281.errors = [{
+											instancePath: instancePath + "/columns/" + i0,
+											schemaPath: "#/properties/columns/items/type",
+											keyword: "type",
+											params: { type: "string" },
+											message: "must be string"
+										}];
+										return false;
+									}
+								}
+							}
+						} else {
+							validate281.errors = [{
+								instancePath: instancePath + "/columns",
+								schemaPath: "#/properties/columns/type",
+								keyword: "type",
+								params: { type: "array" },
+								message: "must be array"
+							}];
+							return false;
+						}
+						var valid0 = true;
+					} else var valid0 = true;
+					if (valid0) {
+						if (data.rows !== void 0) {
+							let data3 = data.rows;
+							if (Array.isArray(data3)) {
+								if (data3.length > 50) {
+									validate281.errors = [{
+										instancePath: instancePath + "/rows",
+										schemaPath: "#/properties/rows/maxItems",
+										keyword: "maxItems",
+										params: { limit: 50 },
+										message: "must NOT have more than 50 items"
+									}];
+									return false;
+								} else {
+									const len1 = data3.length;
+									for (let i1 = 0; i1 < len1; i1++) {
+										let data4 = data3[i1];
+										if (Array.isArray(data4)) {
+											const len2 = data4.length;
+											for (let i2 = 0; i2 < len2; i2++) {
+												let data5 = data4[i2];
+												if (typeof data5 === "string") {
+													if (func1(data5) > 200) {
+														validate281.errors = [{
+															instancePath: instancePath + "/rows/" + i1 + "/" + i2,
+															schemaPath: "#/properties/rows/items/items/maxLength",
+															keyword: "maxLength",
+															params: { limit: 200 },
+															message: "must NOT have more than 200 characters"
+														}];
+														return false;
+													}
+												} else {
+													validate281.errors = [{
+														instancePath: instancePath + "/rows/" + i1 + "/" + i2,
+														schemaPath: "#/properties/rows/items/items/type",
+														keyword: "type",
+														params: { type: "string" },
+														message: "must be string"
+													}];
+													return false;
+												}
+											}
+										} else {
+											validate281.errors = [{
+												instancePath: instancePath + "/rows/" + i1,
+												schemaPath: "#/properties/rows/items/type",
+												keyword: "type",
+												params: { type: "array" },
+												message: "must be array"
+											}];
+											return false;
+										}
+									}
+								}
+							} else {
+								validate281.errors = [{
+									instancePath: instancePath + "/rows",
+									schemaPath: "#/properties/rows/type",
+									keyword: "type",
+									params: { type: "array" },
+									message: "must be array"
+								}];
+								return false;
+							}
+							var valid0 = true;
+						} else var valid0 = true;
+					}
+				}
+			}
+		} else {
+			validate281.errors = [{
+				instancePath,
+				schemaPath: "#/type",
+				keyword: "type",
+				params: { type: "object" },
+				message: "must be object"
+			}];
+			return false;
+		}
+		validate281.errors = vErrors;
+		return true;
+	}
+	validate281.evaluated = {
+		"props": {
+			"kind": true,
 			"columns": true,
 			"rows": true
 		},
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	function validate282(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate284(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
-		const evaluated0 = validate282.evaluated;
+		const evaluated0 = validate284.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (data && typeof data == "object" && !Array.isArray(data)) {
 			let missing0;
 			if (data.text === void 0 && (missing0 = "text") || data.note === void 0 && (missing0 = "note") || data.url === void 0 && (missing0 = "url")) {
-				validate282.errors = [{
+				validate284.errors = [{
 					instancePath,
 					schemaPath: "#/required",
 					keyword: "required",
@@ -16661,7 +16921,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 					let data0 = data.text;
 					if (typeof data0 === "string") {
 						if (func1(data0) > 300) {
-							validate282.errors = [{
+							validate284.errors = [{
 								instancePath: instancePath + "/text",
 								schemaPath: "#/properties/text/maxLength",
 								keyword: "maxLength",
@@ -16670,7 +16930,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 							}];
 							return false;
 						} else if (func1(data0) < 1) {
-							validate282.errors = [{
+							validate284.errors = [{
 								instancePath: instancePath + "/text",
 								schemaPath: "#/properties/text/minLength",
 								keyword: "minLength",
@@ -16680,7 +16940,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 							return false;
 						}
 					} else {
-						validate282.errors = [{
+						validate284.errors = [{
 							instancePath: instancePath + "/text",
 							schemaPath: "#/properties/text/type",
 							keyword: "type",
@@ -16696,7 +16956,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 						let data1 = data.note;
 						if (typeof data1 === "string") {
 							if (func1(data1) > 400) {
-								validate282.errors = [{
+								validate284.errors = [{
 									instancePath: instancePath + "/note",
 									schemaPath: "#/properties/note/maxLength",
 									keyword: "maxLength",
@@ -16706,7 +16966,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 								return false;
 							}
 						} else {
-							validate282.errors = [{
+							validate284.errors = [{
 								instancePath: instancePath + "/note",
 								schemaPath: "#/properties/note/type",
 								keyword: "type",
@@ -16722,7 +16982,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 							let data2 = data.url;
 							if (typeof data2 === "string") {
 								if (func1(data2) > 2048) {
-									validate282.errors = [{
+									validate284.errors = [{
 										instancePath: instancePath + "/url",
 										schemaPath: "#/properties/url/maxLength",
 										keyword: "maxLength",
@@ -16732,7 +16992,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 									return false;
 								}
 							} else {
-								validate282.errors = [{
+								validate284.errors = [{
 									instancePath: instancePath + "/url",
 									schemaPath: "#/properties/url/type",
 									keyword: "type",
@@ -16747,7 +17007,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 				}
 			}
 		} else {
-			validate282.errors = [{
+			validate284.errors = [{
 				instancePath,
 				schemaPath: "#/type",
 				keyword: "type",
@@ -16756,10 +17016,10 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 			}];
 			return false;
 		}
-		validate282.errors = vErrors;
+		validate284.errors = vErrors;
 		return true;
 	}
-	validate282.evaluated = {
+	validate284.evaluated = {
 		"props": {
 			"text": true,
 			"note": true,
@@ -16768,17 +17028,17 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	function validate281(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate283(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
 		let errors = 0;
-		const evaluated0 = validate281.evaluated;
+		const evaluated0 = validate283.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (errors === 0) {
 			if (data && typeof data == "object" && !Array.isArray(data)) {
 				let missing0;
 				if (data.kind === void 0 && (missing0 = "kind") || data.items === void 0 && (missing0 = "items")) {
-					validate281.errors = [{
+					validate283.errors = [{
 						instancePath,
 						schemaPath: "#/required",
 						keyword: "required",
@@ -16791,7 +17051,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 						let data0 = data.kind;
 						const _errs1 = errors;
 						if (typeof data0 !== "string") {
-							validate281.errors = [{
+							validate283.errors = [{
 								instancePath: instancePath + "/kind",
 								schemaPath: "#/properties/kind/type",
 								keyword: "type",
@@ -16801,7 +17061,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 							return false;
 						}
 						if ("list" !== data0) {
-							validate281.errors = [{
+							validate283.errors = [{
 								instancePath: instancePath + "/kind",
 								schemaPath: "#/properties/kind/const",
 								keyword: "const",
@@ -16819,7 +17079,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 							if (errors === _errs3) {
 								if (Array.isArray(data1)) {
 									if (data1.length > 20) {
-										validate281.errors = [{
+										validate283.errors = [{
 											instancePath: instancePath + "/items",
 											schemaPath: "#/properties/items/maxItems",
 											keyword: "maxItems",
@@ -16828,7 +17088,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 										}];
 										return false;
 									} else if (data1.length < 1) {
-										validate281.errors = [{
+										validate283.errors = [{
 											instancePath: instancePath + "/items",
 											schemaPath: "#/properties/items/minItems",
 											keyword: "minItems",
@@ -16840,21 +17100,21 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 										const len0 = data1.length;
 										for (let i0 = 0; i0 < len0; i0++) {
 											const _errs5 = errors;
-											if (!validate282(data1[i0], {
+											if (!validate284(data1[i0], {
 												instancePath: instancePath + "/items/" + i0,
 												parentData: data1,
 												parentDataProperty: i0,
 												rootData,
 												dynamicAnchors
 											})) {
-												vErrors = vErrors === null ? validate282.errors : vErrors.concat(validate282.errors);
+												vErrors = vErrors === null ? validate284.errors : vErrors.concat(validate284.errors);
 												errors = vErrors.length;
 											}
 											if (!(_errs5 === errors)) break;
 										}
 									}
 								} else {
-									validate281.errors = [{
+									validate283.errors = [{
 										instancePath: instancePath + "/items",
 										schemaPath: "#/properties/items/type",
 										keyword: "type",
@@ -16869,7 +17129,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 					}
 				}
 			} else {
-				validate281.errors = [{
+				validate283.errors = [{
 					instancePath,
 					schemaPath: "#/type",
 					keyword: "type",
@@ -16879,10 +17139,10 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 				return false;
 			}
 		}
-		validate281.errors = vErrors;
+		validate283.errors = vErrors;
 		return errors === 0;
 	}
-	validate281.evaluated = {
+	validate283.evaluated = {
 		"props": {
 			"kind": true,
 			"items": true
@@ -16890,17 +17150,17 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	function validate275(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate277(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
 		let errors = 0;
-		const evaluated0 = validate275.evaluated;
+		const evaluated0 = validate277.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (errors === 0) {
 			if (data && typeof data == "object" && !Array.isArray(data)) {
 				let missing0;
 				if (data.agent === void 0 && (missing0 = "agent") || data.title === void 0 && (missing0 = "title") || data.displays === void 0 && (missing0 = "displays")) {
-					validate275.errors = [{
+					validate277.errors = [{
 						instancePath,
 						schemaPath: "#/required",
 						keyword: "required",
@@ -16915,7 +17175,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 						if (errors === _errs1) {
 							if (typeof data0 === "string") {
 								if (!pattern6.test(data0)) {
-									validate275.errors = [{
+									validate277.errors = [{
 										instancePath: instancePath + "/agent",
 										schemaPath: "#/properties/agent/pattern",
 										keyword: "pattern",
@@ -16925,7 +17185,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 									return false;
 								}
 							} else {
-								validate275.errors = [{
+								validate277.errors = [{
 									instancePath: instancePath + "/agent",
 									schemaPath: "#/properties/agent/type",
 									keyword: "type",
@@ -16959,7 +17219,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 								if (errors === _errs4) {
 									if (Array.isArray(data2)) {
 										if (data2.length > 4) {
-											validate275.errors = [{
+											validate277.errors = [{
 												instancePath: instancePath + "/displays",
 												schemaPath: "#/properties/displays/maxItems",
 												keyword: "maxItems",
@@ -16975,14 +17235,14 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 												const _errs7 = errors;
 												let valid2 = false;
 												const _errs8 = errors;
-												if (!validate277(data3, {
+												if (!validate279(data3, {
 													instancePath: instancePath + "/displays/" + i0,
 													parentData: data2,
 													parentDataProperty: i0,
 													rootData,
 													dynamicAnchors
 												})) {
-													vErrors = vErrors === null ? validate277.errors : vErrors.concat(validate277.errors);
+													vErrors = vErrors === null ? validate279.errors : vErrors.concat(validate279.errors);
 													errors = vErrors.length;
 												}
 												var _valid0 = _errs8 === errors;
@@ -16993,14 +17253,14 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 													props0.text = true;
 												}
 												const _errs9 = errors;
-												if (!validate279(data3, {
+												if (!validate281(data3, {
 													instancePath: instancePath + "/displays/" + i0,
 													parentData: data2,
 													parentDataProperty: i0,
 													rootData,
 													dynamicAnchors
 												})) {
-													vErrors = vErrors === null ? validate279.errors : vErrors.concat(validate279.errors);
+													vErrors = vErrors === null ? validate281.errors : vErrors.concat(validate281.errors);
 													errors = vErrors.length;
 												}
 												var _valid0 = _errs9 === errors;
@@ -17014,14 +17274,14 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 													}
 												}
 												const _errs10 = errors;
-												if (!validate281(data3, {
+												if (!validate283(data3, {
 													instancePath: instancePath + "/displays/" + i0,
 													parentData: data2,
 													parentDataProperty: i0,
 													rootData,
 													dynamicAnchors
 												})) {
-													vErrors = vErrors === null ? validate281.errors : vErrors.concat(validate281.errors);
+													vErrors = vErrors === null ? validate283.errors : vErrors.concat(validate283.errors);
 													errors = vErrors.length;
 												}
 												var _valid0 = _errs10 === errors;
@@ -17044,7 +17304,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 													if (vErrors === null) vErrors = [err0];
 													else vErrors.push(err0);
 													errors++;
-													validate275.errors = vErrors;
+													validate277.errors = vErrors;
 													return false;
 												} else {
 													errors = _errs7;
@@ -17057,7 +17317,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 											}
 										}
 									} else {
-										validate275.errors = [{
+										validate277.errors = [{
 											instancePath: instancePath + "/displays",
 											schemaPath: "#/properties/displays/type",
 											keyword: "type",
@@ -17073,7 +17333,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 					}
 				}
 			} else {
-				validate275.errors = [{
+				validate277.errors = [{
 					instancePath,
 					schemaPath: "#/type",
 					keyword: "type",
@@ -17083,10 +17343,10 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 				return false;
 			}
 		}
-		validate275.errors = vErrors;
+		validate277.errors = vErrors;
 		return errors === 0;
 	}
-	validate275.evaluated = {
+	validate277.evaluated = {
 		"props": {
 			"agent": true,
 			"title": true,
@@ -17095,16 +17355,16 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	var pattern25 = /* @__PURE__ */ new RegExp("^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "u");
-	function validate286(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	var pattern27 = /* @__PURE__ */ new RegExp("^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "u");
+	function validate288(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
-		const evaluated0 = validate286.evaluated;
+		const evaluated0 = validate288.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (data && typeof data == "object" && !Array.isArray(data)) {
 			let missing0;
 			if (data.name === void 0 && (missing0 = "name") || data.date === void 0 && (missing0 = "date") || data.url === void 0 && (missing0 = "url")) {
-				validate286.errors = [{
+				validate288.errors = [{
 					instancePath,
 					schemaPath: "#/required",
 					keyword: "required",
@@ -17115,7 +17375,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 			} else {
 				if (data.name !== void 0) {
 					if (typeof data.name !== "string") {
-						validate286.errors = [{
+						validate288.errors = [{
 							instancePath: instancePath + "/name",
 							schemaPath: "#/properties/name/type",
 							keyword: "type",
@@ -17130,8 +17390,8 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 					if (data.date !== void 0) {
 						let data1 = data.date;
 						if (typeof data1 === "string") {
-							if (!pattern25.test(data1)) {
-								validate286.errors = [{
+							if (!pattern27.test(data1)) {
+								validate288.errors = [{
 									instancePath: instancePath + "/date",
 									schemaPath: "#/properties/date/pattern",
 									keyword: "pattern",
@@ -17141,7 +17401,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 								return false;
 							}
 						} else {
-							validate286.errors = [{
+							validate288.errors = [{
 								instancePath: instancePath + "/date",
 								schemaPath: "#/properties/date/type",
 								keyword: "type",
@@ -17155,7 +17415,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 					if (valid0) {
 						if (data.url !== void 0) {
 							if (typeof data.url !== "string") {
-								validate286.errors = [{
+								validate288.errors = [{
 									instancePath: instancePath + "/url",
 									schemaPath: "#/properties/url/type",
 									keyword: "type",
@@ -17170,7 +17430,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 				}
 			}
 		} else {
-			validate286.errors = [{
+			validate288.errors = [{
 				instancePath,
 				schemaPath: "#/type",
 				keyword: "type",
@@ -17179,10 +17439,10 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 			}];
 			return false;
 		}
-		validate286.errors = vErrors;
+		validate288.errors = vErrors;
 		return true;
 	}
-	validate286.evaluated = {
+	validate288.evaluated = {
 		"props": {
 			"name": true,
 			"date": true,
@@ -17191,7 +17451,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	var pattern23 = /* @__PURE__ */ new RegExp("^\\S(?:[^\\r\\n\\x0b\\x0c\\x1c-\\x1e\\x85\\u2028\\u2029]*\\S)?$", "u");
+	var pattern25 = /* @__PURE__ */ new RegExp("^\\S(?:[^\\r\\n\\x0b\\x0c\\x1c-\\x1e\\x85\\u2028\\u2029]*\\S)?$", "u");
 	function validate144(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
 		let errors = 0;
@@ -17582,14 +17842,14 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 											if (valid0) {
 												if (data.search_words !== void 0) {
 													const _errs23 = errors;
-													if (!validate253(data.search_words, {
+													if (!validate255(data.search_words, {
 														instancePath: instancePath + "/search_words",
 														parentData: data,
 														parentDataProperty: "search_words",
 														rootData,
 														dynamicAnchors
 													})) {
-														vErrors = vErrors === null ? validate253.errors : vErrors.concat(validate253.errors);
+														vErrors = vErrors === null ? validate255.errors : vErrors.concat(validate255.errors);
 														errors = vErrors.length;
 													}
 													var valid0 = _errs23 === errors;
@@ -17597,14 +17857,14 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 												if (valid0) {
 													if (data.timing_ms !== void 0) {
 														const _errs24 = errors;
-														if (!validate255(data.timing_ms, {
+														if (!validate257(data.timing_ms, {
 															instancePath: instancePath + "/timing_ms",
 															parentData: data,
 															parentDataProperty: "timing_ms",
 															rootData,
 															dynamicAnchors
 														})) {
-															vErrors = vErrors === null ? validate255.errors : vErrors.concat(validate255.errors);
+															vErrors = vErrors === null ? validate257.errors : vErrors.concat(validate257.errors);
 															errors = vErrors.length;
 														}
 														var valid0 = _errs24 === errors;
@@ -17824,7 +18084,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																				message: "must NOT have fewer than 1 characters"
 																			}];
 																			return false;
-																		} else if (!pattern23.test(data11)) {
+																		} else if (!pattern25.test(data11)) {
 																			validate144.errors = [{
 																				instancePath: instancePath + "/result_note",
 																				schemaPath: "#/properties/result_note/pattern",
@@ -18038,14 +18298,14 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																					const len1 = data13.length;
 																					for (let i1 = 0; i1 < len1; i1++) {
 																						const _errs49 = errors;
-																						if (!validate205(data13[i1], {
+																						if (!validate207(data13[i1], {
 																							instancePath: instancePath + "/catalog_sources/" + i1,
 																							parentData: data13,
 																							parentDataProperty: i1,
 																							rootData,
 																							dynamicAnchors
 																						})) {
-																							vErrors = vErrors === null ? validate205.errors : vErrors.concat(validate205.errors);
+																							vErrors = vErrors === null ? validate207.errors : vErrors.concat(validate207.errors);
 																							errors = vErrors.length;
 																						}
 																						if (!(_errs49 === errors)) break;
@@ -18083,14 +18343,14 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																						const len2 = data15.length;
 																						for (let i2 = 0; i2 < len2; i2++) {
 																							const _errs52 = errors;
-																							if (!validate272(data15[i2], {
+																							if (!validate274(data15[i2], {
 																								instancePath: instancePath + "/quotes/" + i2,
 																								parentData: data15,
 																								parentDataProperty: i2,
 																								rootData,
 																								dynamicAnchors
 																							})) {
-																								vErrors = vErrors === null ? validate272.errors : vErrors.concat(validate272.errors);
+																								vErrors = vErrors === null ? validate274.errors : vErrors.concat(validate274.errors);
 																								errors = vErrors.length;
 																							}
 																							if (!(_errs52 === errors)) break;
@@ -18112,14 +18372,14 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																		if (valid0) {
 																			if (data.answer !== void 0) {
 																				const _errs53 = errors;
-																				if (!validate275(data.answer, {
+																				if (!validate277(data.answer, {
 																					instancePath: instancePath + "/answer",
 																					parentData: data,
 																					parentDataProperty: "answer",
 																					rootData,
 																					dynamicAnchors
 																				})) {
-																					vErrors = vErrors === null ? validate275.errors : vErrors.concat(validate275.errors);
+																					vErrors = vErrors === null ? validate277.errors : vErrors.concat(validate277.errors);
 																					errors = vErrors.length;
 																				}
 																				var valid0 = _errs53 === errors;
@@ -18127,14 +18387,14 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																			if (valid0) {
 																				if (data.version_resource !== void 0) {
 																					const _errs54 = errors;
-																					if (!validate286(data.version_resource, {
+																					if (!validate288(data.version_resource, {
 																						instancePath: instancePath + "/version_resource",
 																						parentData: data,
 																						parentDataProperty: "version_resource",
 																						rootData,
 																						dynamicAnchors
 																					})) {
-																						vErrors = vErrors === null ? validate286.errors : vErrors.concat(validate286.errors);
+																						vErrors = vErrors === null ? validate288.errors : vErrors.concat(validate288.errors);
 																						errors = vErrors.length;
 																					}
 																					var valid0 = _errs54 === errors;
@@ -18316,15 +18576,15 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	function validate289(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate291(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
-		const evaluated0 = validate289.evaluated;
+		const evaluated0 = validate291.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (data && typeof data == "object" && !Array.isArray(data)) {
 			let missing0;
 			if (data.reference_date === void 0 && (missing0 = "reference_date") || data.timezone === void 0 && (missing0 = "timezone")) {
-				validate289.errors = [{
+				validate291.errors = [{
 					instancePath,
 					schemaPath: "#/required",
 					keyword: "required",
@@ -18336,8 +18596,8 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 				if (data.reference_date !== void 0) {
 					let data0 = data.reference_date;
 					if (typeof data0 === "string") {
-						if (!pattern25.test(data0)) {
-							validate289.errors = [{
+						if (!pattern27.test(data0)) {
+							validate291.errors = [{
 								instancePath: instancePath + "/reference_date",
 								schemaPath: "#/properties/reference_date/pattern",
 								keyword: "pattern",
@@ -18347,7 +18607,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 							return false;
 						}
 					} else {
-						validate289.errors = [{
+						validate291.errors = [{
 							instancePath: instancePath + "/reference_date",
 							schemaPath: "#/properties/reference_date/type",
 							keyword: "type",
@@ -18363,7 +18623,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 						let data1 = data.timezone;
 						if (typeof data1 === "string") {
 							if (func1(data1) > 64) {
-								validate289.errors = [{
+								validate291.errors = [{
 									instancePath: instancePath + "/timezone",
 									schemaPath: "#/properties/timezone/maxLength",
 									keyword: "maxLength",
@@ -18372,7 +18632,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 								}];
 								return false;
 							} else if (func1(data1) < 1) {
-								validate289.errors = [{
+								validate291.errors = [{
 									instancePath: instancePath + "/timezone",
 									schemaPath: "#/properties/timezone/minLength",
 									keyword: "minLength",
@@ -18382,7 +18642,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 								return false;
 							}
 						} else {
-							validate289.errors = [{
+							validate291.errors = [{
 								instancePath: instancePath + "/timezone",
 								schemaPath: "#/properties/timezone/type",
 								keyword: "type",
@@ -18396,7 +18656,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 					if (valid0) {
 						if (data.reference_time !== void 0) {
 							if (typeof data.reference_time !== "string") {
-								validate289.errors = [{
+								validate291.errors = [{
 									instancePath: instancePath + "/reference_time",
 									schemaPath: "#/properties/reference_time/type",
 									keyword: "type",
@@ -18410,7 +18670,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 						if (valid0) {
 							if (data.local_datetime !== void 0) {
 								if (typeof data.local_datetime !== "string") {
-									validate289.errors = [{
+									validate291.errors = [{
 										instancePath: instancePath + "/local_datetime",
 										schemaPath: "#/properties/local_datetime/type",
 										keyword: "type",
@@ -18426,7 +18686,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 				}
 			}
 		} else {
-			validate289.errors = [{
+			validate291.errors = [{
 				instancePath,
 				schemaPath: "#/type",
 				keyword: "type",
@@ -18435,10 +18695,10 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 			}];
 			return false;
 		}
-		validate289.errors = vErrors;
+		validate291.errors = vErrors;
 		return true;
 	}
-	validate289.evaluated = {
+	validate291.evaluated = {
 		"props": {
 			"reference_date": true,
 			"timezone": true,
@@ -18448,9 +18708,9 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	function validate293(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate295(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
-		const evaluated0 = validate293.evaluated;
+		const evaluated0 = validate295.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -18458,7 +18718,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 				let data0 = data.time;
 				if (typeof data0 === "string") {
 					if (!pattern3.test(data0)) {
-						validate293.errors = [{
+						validate295.errors = [{
 							instancePath: instancePath + "/time",
 							schemaPath: "#/properties/time/pattern",
 							keyword: "pattern",
@@ -18468,7 +18728,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 						return false;
 					}
 				} else {
-					validate293.errors = [{
+					validate295.errors = [{
 						instancePath: instancePath + "/time",
 						schemaPath: "#/properties/time/type",
 						keyword: "type",
@@ -18484,7 +18744,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 					let data1 = data.place;
 					if (typeof data1 === "string") {
 						if (!pattern3.test(data1)) {
-							validate293.errors = [{
+							validate295.errors = [{
 								instancePath: instancePath + "/place",
 								schemaPath: "#/properties/place/pattern",
 								keyword: "pattern",
@@ -18494,7 +18754,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 							return false;
 						}
 					} else {
-						validate293.errors = [{
+						validate295.errors = [{
 							instancePath: instancePath + "/place",
 							schemaPath: "#/properties/place/type",
 							keyword: "type",
@@ -18510,7 +18770,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 						let data2 = data.formats_include;
 						if (typeof data2 === "string") {
 							if (!pattern3.test(data2)) {
-								validate293.errors = [{
+								validate295.errors = [{
 									instancePath: instancePath + "/formats_include",
 									schemaPath: "#/properties/formats_include/pattern",
 									keyword: "pattern",
@@ -18520,7 +18780,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 								return false;
 							}
 						} else {
-							validate293.errors = [{
+							validate295.errors = [{
 								instancePath: instancePath + "/formats_include",
 								schemaPath: "#/properties/formats_include/type",
 								keyword: "type",
@@ -18536,7 +18796,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 							let data3 = data.formats_exclude;
 							if (typeof data3 === "string") {
 								if (!pattern3.test(data3)) {
-									validate293.errors = [{
+									validate295.errors = [{
 										instancePath: instancePath + "/formats_exclude",
 										schemaPath: "#/properties/formats_exclude/pattern",
 										keyword: "pattern",
@@ -18546,7 +18806,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 									return false;
 								}
 							} else {
-								validate293.errors = [{
+								validate295.errors = [{
 									instancePath: instancePath + "/formats_exclude",
 									schemaPath: "#/properties/formats_exclude/type",
 									keyword: "type",
@@ -18562,7 +18822,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 								let data4 = data.extensions_include;
 								if (typeof data4 === "string") {
 									if (!pattern3.test(data4)) {
-										validate293.errors = [{
+										validate295.errors = [{
 											instancePath: instancePath + "/extensions_include",
 											schemaPath: "#/properties/extensions_include/pattern",
 											keyword: "pattern",
@@ -18572,7 +18832,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 										return false;
 									}
 								} else {
-									validate293.errors = [{
+									validate295.errors = [{
 										instancePath: instancePath + "/extensions_include",
 										schemaPath: "#/properties/extensions_include/type",
 										keyword: "type",
@@ -18588,7 +18848,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 									let data5 = data.extensions_exclude;
 									if (typeof data5 === "string") {
 										if (!pattern3.test(data5)) {
-											validate293.errors = [{
+											validate295.errors = [{
 												instancePath: instancePath + "/extensions_exclude",
 												schemaPath: "#/properties/extensions_exclude/pattern",
 												keyword: "pattern",
@@ -18598,7 +18858,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 											return false;
 										}
 									} else {
-										validate293.errors = [{
+										validate295.errors = [{
 											instancePath: instancePath + "/extensions_exclude",
 											schemaPath: "#/properties/extensions_exclude/type",
 											keyword: "type",
@@ -18614,7 +18874,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 										let data6 = data.publisher_include;
 										if (typeof data6 === "string") {
 											if (!pattern3.test(data6)) {
-												validate293.errors = [{
+												validate295.errors = [{
 													instancePath: instancePath + "/publisher_include",
 													schemaPath: "#/properties/publisher_include/pattern",
 													keyword: "pattern",
@@ -18624,7 +18884,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 												return false;
 											}
 										} else {
-											validate293.errors = [{
+											validate295.errors = [{
 												instancePath: instancePath + "/publisher_include",
 												schemaPath: "#/properties/publisher_include/type",
 												keyword: "type",
@@ -18640,7 +18900,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 											let data7 = data.publisher_exclude;
 											if (typeof data7 === "string") {
 												if (!pattern3.test(data7)) {
-													validate293.errors = [{
+													validate295.errors = [{
 														instancePath: instancePath + "/publisher_exclude",
 														schemaPath: "#/properties/publisher_exclude/pattern",
 														keyword: "pattern",
@@ -18650,7 +18910,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 													return false;
 												}
 											} else {
-												validate293.errors = [{
+												validate295.errors = [{
 													instancePath: instancePath + "/publisher_exclude",
 													schemaPath: "#/properties/publisher_exclude/type",
 													keyword: "type",
@@ -18666,7 +18926,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 												let data8 = data.data_type_include;
 												if (typeof data8 === "string") {
 													if (!pattern3.test(data8)) {
-														validate293.errors = [{
+														validate295.errors = [{
 															instancePath: instancePath + "/data_type_include",
 															schemaPath: "#/properties/data_type_include/pattern",
 															keyword: "pattern",
@@ -18676,7 +18936,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 														return false;
 													}
 												} else {
-													validate293.errors = [{
+													validate295.errors = [{
 														instancePath: instancePath + "/data_type_include",
 														schemaPath: "#/properties/data_type_include/type",
 														keyword: "type",
@@ -18692,7 +18952,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 													let data9 = data.data_type_exclude;
 													if (typeof data9 === "string") {
 														if (!pattern3.test(data9)) {
-															validate293.errors = [{
+															validate295.errors = [{
 																instancePath: instancePath + "/data_type_exclude",
 																schemaPath: "#/properties/data_type_exclude/pattern",
 																keyword: "pattern",
@@ -18702,7 +18962,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 															return false;
 														}
 													} else {
-														validate293.errors = [{
+														validate295.errors = [{
 															instancePath: instancePath + "/data_type_exclude",
 															schemaPath: "#/properties/data_type_exclude/type",
 															keyword: "type",
@@ -18718,7 +18978,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 														let data10 = data.language_include;
 														if (typeof data10 === "string") {
 															if (!pattern3.test(data10)) {
-																validate293.errors = [{
+																validate295.errors = [{
 																	instancePath: instancePath + "/language_include",
 																	schemaPath: "#/properties/language_include/pattern",
 																	keyword: "pattern",
@@ -18728,7 +18988,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																return false;
 															}
 														} else {
-															validate293.errors = [{
+															validate295.errors = [{
 																instancePath: instancePath + "/language_include",
 																schemaPath: "#/properties/language_include/type",
 																keyword: "type",
@@ -18744,7 +19004,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 															let data11 = data.language_exclude;
 															if (typeof data11 === "string") {
 																if (!pattern3.test(data11)) {
-																	validate293.errors = [{
+																	validate295.errors = [{
 																		instancePath: instancePath + "/language_exclude",
 																		schemaPath: "#/properties/language_exclude/pattern",
 																		keyword: "pattern",
@@ -18754,7 +19014,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																	return false;
 																}
 															} else {
-																validate293.errors = [{
+																validate295.errors = [{
 																	instancePath: instancePath + "/language_exclude",
 																	schemaPath: "#/properties/language_exclude/type",
 																	keyword: "type",
@@ -18770,7 +19030,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																let data12 = data.licence_include;
 																if (typeof data12 === "string") {
 																	if (!pattern3.test(data12)) {
-																		validate293.errors = [{
+																		validate295.errors = [{
 																			instancePath: instancePath + "/licence_include",
 																			schemaPath: "#/properties/licence_include/pattern",
 																			keyword: "pattern",
@@ -18780,7 +19040,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																		return false;
 																	}
 																} else {
-																	validate293.errors = [{
+																	validate295.errors = [{
 																		instancePath: instancePath + "/licence_include",
 																		schemaPath: "#/properties/licence_include/type",
 																		keyword: "type",
@@ -18796,7 +19056,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																	let data13 = data.licence_exclude;
 																	if (typeof data13 === "string") {
 																		if (!pattern3.test(data13)) {
-																			validate293.errors = [{
+																			validate295.errors = [{
 																				instancePath: instancePath + "/licence_exclude",
 																				schemaPath: "#/properties/licence_exclude/pattern",
 																				keyword: "pattern",
@@ -18806,7 +19066,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																			return false;
 																		}
 																	} else {
-																		validate293.errors = [{
+																		validate295.errors = [{
 																			instancePath: instancePath + "/licence_exclude",
 																			schemaPath: "#/properties/licence_exclude/type",
 																			keyword: "type",
@@ -18822,7 +19082,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																		let data14 = data.file_access_include;
 																		if (typeof data14 === "string") {
 																			if (!pattern3.test(data14)) {
-																				validate293.errors = [{
+																				validate295.errors = [{
 																					instancePath: instancePath + "/file_access_include",
 																					schemaPath: "#/properties/file_access_include/pattern",
 																					keyword: "pattern",
@@ -18832,7 +19092,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																				return false;
 																			}
 																		} else {
-																			validate293.errors = [{
+																			validate295.errors = [{
 																				instancePath: instancePath + "/file_access_include",
 																				schemaPath: "#/properties/file_access_include/type",
 																				keyword: "type",
@@ -18848,7 +19108,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																			let data15 = data.file_access_exclude;
 																			if (typeof data15 === "string") {
 																				if (!pattern3.test(data15)) {
-																					validate293.errors = [{
+																					validate295.errors = [{
 																						instancePath: instancePath + "/file_access_exclude",
 																						schemaPath: "#/properties/file_access_exclude/pattern",
 																						keyword: "pattern",
@@ -18858,7 +19118,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																					return false;
 																				}
 																			} else {
-																				validate293.errors = [{
+																				validate295.errors = [{
 																					instancePath: instancePath + "/file_access_exclude",
 																					schemaPath: "#/properties/file_access_exclude/type",
 																					keyword: "type",
@@ -18885,7 +19145,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 				}
 			}
 		} else {
-			validate293.errors = [{
+			validate295.errors = [{
 				instancePath,
 				schemaPath: "#/type",
 				keyword: "type",
@@ -18894,10 +19154,10 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 			}];
 			return false;
 		}
-		validate293.errors = vErrors;
+		validate295.errors = vErrors;
 		return true;
 	}
-	validate293.evaluated = {
+	validate295.evaluated = {
 		"props": {
 			"time": true,
 			"place": true,
@@ -18919,17 +19179,17 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	function validate292(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate294(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
 		let errors = 0;
-		const evaluated0 = validate292.evaluated;
+		const evaluated0 = validate294.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (errors === 0) {
 			if (data && typeof data == "object" && !Array.isArray(data)) {
 				let missing0;
 				if (data.ids === void 0 && (missing0 = "ids") || data.formats === void 0 && (missing0 = "formats") || data.max_formats === void 0 && (missing0 = "max_formats") || data.min_year === void 0 && (missing0 = "min_year") || data.max_year === void 0 && (missing0 = "max_year")) {
-					validate292.errors = [{
+					validate294.errors = [{
 						instancePath,
 						schemaPath: "#/required",
 						keyword: "required",
@@ -18940,14 +19200,14 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 				} else {
 					if (data.ids !== void 0) {
 						const _errs1 = errors;
-						if (!validate293(data.ids, {
+						if (!validate295(data.ids, {
 							instancePath: instancePath + "/ids",
 							parentData: data,
 							parentDataProperty: "ids",
 							rootData,
 							dynamicAnchors
 						})) {
-							vErrors = vErrors === null ? validate293.errors : vErrors.concat(validate293.errors);
+							vErrors = vErrors === null ? validate295.errors : vErrors.concat(validate295.errors);
 							errors = vErrors.length;
 						}
 						var valid0 = _errs1 === errors;
@@ -18962,7 +19222,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 									for (let i0 = 0; i0 < len0; i0++) {
 										const _errs4 = errors;
 										if (typeof data1[i0] !== "string") {
-											validate292.errors = [{
+											validate294.errors = [{
 												instancePath: instancePath + "/formats/" + i0,
 												schemaPath: "#/properties/formats/items/type",
 												keyword: "type",
@@ -18974,7 +19234,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 										if (!(_errs4 === errors)) break;
 									}
 								} else {
-									validate292.errors = [{
+									validate294.errors = [{
 										instancePath: instancePath + "/formats",
 										schemaPath: "#/properties/formats/type",
 										keyword: "type",
@@ -18991,7 +19251,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 								let data3 = data.max_formats;
 								const _errs6 = errors;
 								if (!(typeof data3 == "number" && !(data3 % 1) && !isNaN(data3) && isFinite(data3))) {
-									validate292.errors = [{
+									validate294.errors = [{
 										instancePath: instancePath + "/max_formats",
 										schemaPath: "#/properties/max_formats/type",
 										keyword: "type",
@@ -19003,7 +19263,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 								if (errors === _errs6) {
 									if (typeof data3 == "number" && isFinite(data3)) {
 										if (data3 <= 0 || isNaN(data3)) {
-											validate292.errors = [{
+											validate294.errors = [{
 												instancePath: instancePath + "/max_formats",
 												schemaPath: "#/properties/max_formats/exclusiveMinimum",
 												keyword: "exclusiveMinimum",
@@ -19024,7 +19284,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 									let data4 = data.max_catalog_values;
 									const _errs8 = errors;
 									if (!(typeof data4 == "number" && !(data4 % 1) && !isNaN(data4) && isFinite(data4))) {
-										validate292.errors = [{
+										validate294.errors = [{
 											instancePath: instancePath + "/max_catalog_values",
 											schemaPath: "#/properties/max_catalog_values/type",
 											keyword: "type",
@@ -19034,7 +19294,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 										return false;
 									}
 									if (4 !== data4) {
-										validate292.errors = [{
+										validate294.errors = [{
 											instancePath: instancePath + "/max_catalog_values",
 											schemaPath: "#/properties/max_catalog_values/const",
 											keyword: "const",
@@ -19050,7 +19310,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 										let data5 = data.min_year;
 										const _errs10 = errors;
 										if (!(typeof data5 == "number" && !(data5 % 1) && !isNaN(data5) && isFinite(data5))) {
-											validate292.errors = [{
+											validate294.errors = [{
 												instancePath: instancePath + "/min_year",
 												schemaPath: "#/properties/min_year/type",
 												keyword: "type",
@@ -19062,7 +19322,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 										if (errors === _errs10) {
 											if (typeof data5 == "number" && isFinite(data5)) {
 												if (data5 <= 0 || isNaN(data5)) {
-													validate292.errors = [{
+													validate294.errors = [{
 														instancePath: instancePath + "/min_year",
 														schemaPath: "#/properties/min_year/exclusiveMinimum",
 														keyword: "exclusiveMinimum",
@@ -19083,7 +19343,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 											let data6 = data.max_year;
 											const _errs12 = errors;
 											if (!(typeof data6 == "number" && !(data6 % 1) && !isNaN(data6) && isFinite(data6))) {
-												validate292.errors = [{
+												validate294.errors = [{
 													instancePath: instancePath + "/max_year",
 													schemaPath: "#/properties/max_year/type",
 													keyword: "type",
@@ -19095,7 +19355,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 											if (errors === _errs12) {
 												if (typeof data6 == "number" && isFinite(data6)) {
 													if (data6 <= 0 || isNaN(data6)) {
-														validate292.errors = [{
+														validate294.errors = [{
 															instancePath: instancePath + "/max_year",
 															schemaPath: "#/properties/max_year/exclusiveMinimum",
 															keyword: "exclusiveMinimum",
@@ -19118,7 +19378,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 					}
 				}
 			} else {
-				validate292.errors = [{
+				validate294.errors = [{
 					instancePath,
 					schemaPath: "#/type",
 					keyword: "type",
@@ -19128,10 +19388,10 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 				return false;
 			}
 		}
-		validate292.errors = vErrors;
+		validate294.errors = vErrors;
 		return errors === 0;
 	}
-	validate292.evaluated = {
+	validate294.evaluated = {
 		"props": {
 			"ids": true,
 			"formats": true,
@@ -19285,14 +19545,14 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 							if (valid0) {
 								if (data.context_used !== void 0) {
 									const _errs9 = errors;
-									if (!validate289(data.context_used, {
+									if (!validate291(data.context_used, {
 										instancePath: instancePath + "/context_used",
 										parentData: data,
 										parentDataProperty: "context_used",
 										rootData,
 										dynamicAnchors
 									})) {
-										vErrors = vErrors === null ? validate289.errors : vErrors.concat(validate289.errors);
+										vErrors = vErrors === null ? validate291.errors : vErrors.concat(validate291.errors);
 										errors = vErrors.length;
 									}
 									var valid0 = _errs9 === errors;
@@ -19315,14 +19575,14 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 									if (valid0) {
 										if (data.condition_editor !== void 0) {
 											const _errs11 = errors;
-											if (!validate292(data.condition_editor, {
+											if (!validate294(data.condition_editor, {
 												instancePath: instancePath + "/condition_editor",
 												parentData: data,
 												parentDataProperty: "condition_editor",
 												rootData,
 												dynamicAnchors
 											})) {
-												vErrors = vErrors === null ? validate292.errors : vErrors.concat(validate292.errors);
+												vErrors = vErrors === null ? validate294.errors : vErrors.concat(validate294.errors);
 												errors = vErrors.length;
 											}
 											var valid0 = _errs11 === errors;
@@ -19477,8 +19737,8 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	exports.isPublicOverviewReply = validate297;
-	var schema120 = {
+	exports.isPublicOverviewReply = validate299;
+	var schema121 = {
 		"properties": {
 			"output_language": {
 				"enum": ["zh-TW", "en"],
@@ -19501,7 +19761,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 		"title": "PublicOverview",
 		"type": "object"
 	};
-	var schema121 = {
+	var schema122 = {
 		"properties": {
 			"field": {
 				"enum": [
@@ -19546,15 +19806,15 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 		"title": "PublicOverviewSentence",
 		"type": "object"
 	};
-	function validate300(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate302(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
-		const evaluated0 = validate300.evaluated;
+		const evaluated0 = validate302.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (data && typeof data == "object" && !Array.isArray(data)) {
 			let missing0;
 			if (data.text === void 0 && (missing0 = "text") || data.sources === void 0 && (missing0 = "sources")) {
-				validate300.errors = [{
+				validate302.errors = [{
 					instancePath,
 					schemaPath: "#/required",
 					keyword: "required",
@@ -19566,7 +19826,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 				if (data.field !== void 0) {
 					let data0 = data.field;
 					if (typeof data0 !== "string") {
-						validate300.errors = [{
+						validate302.errors = [{
 							instancePath: instancePath + "/field",
 							schemaPath: "#/properties/field/type",
 							keyword: "type",
@@ -19576,11 +19836,11 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 						return false;
 					}
 					if (!(data0 === "title" || data0 === "description" || data0 === "publisher" || data0 === "period" || data0 === "place" || data0 === "format" || data0 === "filename" || data0 === "column" || data0 === "excerpt")) {
-						validate300.errors = [{
+						validate302.errors = [{
 							instancePath: instancePath + "/field",
 							schemaPath: "#/properties/field/enum",
 							keyword: "enum",
-							params: { allowedValues: schema121.properties.field.enum },
+							params: { allowedValues: schema122.properties.field.enum },
 							message: "must be equal to one of the allowed values"
 						}];
 						return false;
@@ -19591,8 +19851,8 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 					if (data.resource_id !== void 0) {
 						let data1 = data.resource_id;
 						if (typeof data1 === "string") {
-							if (!pattern15.test(data1)) {
-								validate300.errors = [{
+							if (!pattern17.test(data1)) {
+								validate302.errors = [{
 									instancePath: instancePath + "/resource_id",
 									schemaPath: "#/properties/resource_id/pattern",
 									keyword: "pattern",
@@ -19602,7 +19862,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 								return false;
 							}
 						} else {
-							validate300.errors = [{
+							validate302.errors = [{
 								instancePath: instancePath + "/resource_id",
 								schemaPath: "#/properties/resource_id/type",
 								keyword: "type",
@@ -19618,7 +19878,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 							let data2 = data.text;
 							if (typeof data2 === "string") {
 								if (func1(data2) > 400) {
-									validate300.errors = [{
+									validate302.errors = [{
 										instancePath: instancePath + "/text",
 										schemaPath: "#/properties/text/maxLength",
 										keyword: "maxLength",
@@ -19627,7 +19887,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 									}];
 									return false;
 								} else if (func1(data2) < 1) {
-									validate300.errors = [{
+									validate302.errors = [{
 										instancePath: instancePath + "/text",
 										schemaPath: "#/properties/text/minLength",
 										keyword: "minLength",
@@ -19636,7 +19896,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 									}];
 									return false;
 								} else if (!pattern5.test(data2)) {
-									validate300.errors = [{
+									validate302.errors = [{
 										instancePath: instancePath + "/text",
 										schemaPath: "#/properties/text/pattern",
 										keyword: "pattern",
@@ -19646,7 +19906,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 									return false;
 								}
 							} else {
-								validate300.errors = [{
+								validate302.errors = [{
 									instancePath: instancePath + "/text",
 									schemaPath: "#/properties/text/type",
 									keyword: "type",
@@ -19662,7 +19922,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 								let data3 = data.sources;
 								if (Array.isArray(data3)) {
 									if (data3.length > 3) {
-										validate300.errors = [{
+										validate302.errors = [{
 											instancePath: instancePath + "/sources",
 											schemaPath: "#/properties/sources/maxItems",
 											keyword: "maxItems",
@@ -19671,7 +19931,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 										}];
 										return false;
 									} else if (data3.length < 1) {
-										validate300.errors = [{
+										validate302.errors = [{
 											instancePath: instancePath + "/sources",
 											schemaPath: "#/properties/sources/minItems",
 											keyword: "minItems",
@@ -19684,7 +19944,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 										for (let i0 = 0; i0 < len0; i0++) {
 											let data4 = data3[i0];
 											if (!(typeof data4 == "number" && !(data4 % 1) && !isNaN(data4) && isFinite(data4))) {
-												validate300.errors = [{
+												validate302.errors = [{
 													instancePath: instancePath + "/sources/" + i0,
 													schemaPath: "#/properties/sources/items/type",
 													keyword: "type",
@@ -19695,7 +19955,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 											}
 											if (typeof data4 == "number" && isFinite(data4)) {
 												if (data4 > 20 || isNaN(data4)) {
-													validate300.errors = [{
+													validate302.errors = [{
 														instancePath: instancePath + "/sources/" + i0,
 														schemaPath: "#/properties/sources/items/maximum",
 														keyword: "maximum",
@@ -19707,7 +19967,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 													}];
 													return false;
 												} else if (data4 < 1 || isNaN(data4)) {
-													validate300.errors = [{
+													validate302.errors = [{
 														instancePath: instancePath + "/sources/" + i0,
 														schemaPath: "#/properties/sources/items/minimum",
 														keyword: "minimum",
@@ -19723,7 +19983,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 										}
 									}
 								} else {
-									validate300.errors = [{
+									validate302.errors = [{
 										instancePath: instancePath + "/sources",
 										schemaPath: "#/properties/sources/type",
 										keyword: "type",
@@ -19739,7 +19999,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 				}
 			}
 		} else {
-			validate300.errors = [{
+			validate302.errors = [{
 				instancePath,
 				schemaPath: "#/type",
 				keyword: "type",
@@ -19748,10 +20008,10 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 			}];
 			return false;
 		}
-		validate300.errors = vErrors;
+		validate302.errors = vErrors;
 		return true;
 	}
-	validate300.evaluated = {
+	validate302.evaluated = {
 		"props": {
 			"field": true,
 			"resource_id": true,
@@ -19761,17 +20021,17 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	function validate299(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate301(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
 		let errors = 0;
-		const evaluated0 = validate299.evaluated;
+		const evaluated0 = validate301.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (errors === 0) {
 			if (data && typeof data == "object" && !Array.isArray(data)) {
 				let missing0;
 				if (data.status === void 0 && (missing0 = "status") || data.sentences === void 0 && (missing0 = "sentences")) {
-					validate299.errors = [{
+					validate301.errors = [{
 						instancePath,
 						schemaPath: "#/required",
 						keyword: "required",
@@ -19784,7 +20044,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 						let data0 = data.output_language;
 						const _errs1 = errors;
 						if (typeof data0 !== "string") {
-							validate299.errors = [{
+							validate301.errors = [{
 								instancePath: instancePath + "/output_language",
 								schemaPath: "#/properties/output_language/type",
 								keyword: "type",
@@ -19794,11 +20054,11 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 							return false;
 						}
 						if (!(data0 === "zh-TW" || data0 === "en")) {
-							validate299.errors = [{
+							validate301.errors = [{
 								instancePath: instancePath + "/output_language",
 								schemaPath: "#/properties/output_language/enum",
 								keyword: "enum",
-								params: { allowedValues: schema120.properties.output_language.enum },
+								params: { allowedValues: schema121.properties.output_language.enum },
 								message: "must be equal to one of the allowed values"
 							}];
 							return false;
@@ -19810,7 +20070,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 							let data1 = data.status;
 							const _errs3 = errors;
 							if (typeof data1 !== "string") {
-								validate299.errors = [{
+								validate301.errors = [{
 									instancePath: instancePath + "/status",
 									schemaPath: "#/properties/status/type",
 									keyword: "type",
@@ -19820,11 +20080,11 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 								return false;
 							}
 							if (!(data1 === "ok" || data1 === "none")) {
-								validate299.errors = [{
+								validate301.errors = [{
 									instancePath: instancePath + "/status",
 									schemaPath: "#/properties/status/enum",
 									keyword: "enum",
-									params: { allowedValues: schema120.properties.status.enum },
+									params: { allowedValues: schema121.properties.status.enum },
 									message: "must be equal to one of the allowed values"
 								}];
 								return false;
@@ -19838,7 +20098,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 								if (errors === _errs5) {
 									if (Array.isArray(data2)) {
 										if (data2.length > 3) {
-											validate299.errors = [{
+											validate301.errors = [{
 												instancePath: instancePath + "/sentences",
 												schemaPath: "#/properties/sentences/maxItems",
 												keyword: "maxItems",
@@ -19850,21 +20110,21 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 											const len0 = data2.length;
 											for (let i0 = 0; i0 < len0; i0++) {
 												const _errs7 = errors;
-												if (!validate300(data2[i0], {
+												if (!validate302(data2[i0], {
 													instancePath: instancePath + "/sentences/" + i0,
 													parentData: data2,
 													parentDataProperty: i0,
 													rootData,
 													dynamicAnchors
 												})) {
-													vErrors = vErrors === null ? validate300.errors : vErrors.concat(validate300.errors);
+													vErrors = vErrors === null ? validate302.errors : vErrors.concat(validate302.errors);
 													errors = vErrors.length;
 												}
 												if (!(_errs7 === errors)) break;
 											}
 										}
 									} else {
-										validate299.errors = [{
+										validate301.errors = [{
 											instancePath: instancePath + "/sentences",
 											schemaPath: "#/properties/sentences/type",
 											keyword: "type",
@@ -19880,7 +20140,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 					}
 				}
 			} else {
-				validate299.errors = [{
+				validate301.errors = [{
 					instancePath,
 					schemaPath: "#/type",
 					keyword: "type",
@@ -19890,10 +20150,10 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 				return false;
 			}
 		}
-		validate299.errors = vErrors;
+		validate301.errors = vErrors;
 		return errors === 0;
 	}
-	validate299.evaluated = {
+	validate301.evaluated = {
 		"props": {
 			"output_language": true,
 			"status": true,
@@ -19902,17 +20162,17 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	function validate298(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate300(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
 		let errors = 0;
-		const evaluated0 = validate298.evaluated;
+		const evaluated0 = validate300.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
 		if (errors === 0) {
 			if (data && typeof data == "object" && !Array.isArray(data)) {
 				let missing0;
 				if (data.version === void 0 && (missing0 = "version") || data.overview === void 0 && (missing0 = "overview")) {
-					validate298.errors = [{
+					validate300.errors = [{
 						instancePath,
 						schemaPath: "#/required",
 						keyword: "required",
@@ -19925,7 +20185,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 						let data0 = data.version;
 						const _errs1 = errors;
 						if (!(typeof data0 == "number" && !(data0 % 1) && !isNaN(data0) && isFinite(data0))) {
-							validate298.errors = [{
+							validate300.errors = [{
 								instancePath: instancePath + "/version",
 								schemaPath: "#/properties/version/type",
 								keyword: "type",
@@ -19937,7 +20197,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 						if (errors === _errs1) {
 							if (typeof data0 == "number" && isFinite(data0)) {
 								if (data0 > 20 || isNaN(data0)) {
-									validate298.errors = [{
+									validate300.errors = [{
 										instancePath: instancePath + "/version",
 										schemaPath: "#/properties/version/maximum",
 										keyword: "maximum",
@@ -19949,7 +20209,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 									}];
 									return false;
 								} else if (data0 < 1 || isNaN(data0)) {
-									validate298.errors = [{
+									validate300.errors = [{
 										instancePath: instancePath + "/version",
 										schemaPath: "#/properties/version/minimum",
 										keyword: "minimum",
@@ -19968,14 +20228,14 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 					if (valid0) {
 						if (data.overview !== void 0) {
 							const _errs3 = errors;
-							if (!validate299(data.overview, {
+							if (!validate301(data.overview, {
 								instancePath: instancePath + "/overview",
 								parentData: data,
 								parentDataProperty: "overview",
 								rootData,
 								dynamicAnchors
 							})) {
-								vErrors = vErrors === null ? validate299.errors : vErrors.concat(validate299.errors);
+								vErrors = vErrors === null ? validate301.errors : vErrors.concat(validate301.errors);
 								errors = vErrors.length;
 							}
 							var valid0 = _errs3 === errors;
@@ -19983,7 +20243,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 					}
 				}
 			} else {
-				validate298.errors = [{
+				validate300.errors = [{
 					instancePath,
 					schemaPath: "#/type",
 					keyword: "type",
@@ -19993,10 +20253,10 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 				return false;
 			}
 		}
-		validate298.errors = vErrors;
+		validate300.errors = vErrors;
 		return errors === 0;
 	}
-	validate298.evaluated = {
+	validate300.evaluated = {
 		"props": {
 			"version": true,
 			"overview": true
@@ -20004,26 +20264,26 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	function validate297(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+	function validate299(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
 		let errors = 0;
-		const evaluated0 = validate297.evaluated;
+		const evaluated0 = validate299.evaluated;
 		if (evaluated0.dynamicProps) evaluated0.props = void 0;
 		if (evaluated0.dynamicItems) evaluated0.items = void 0;
-		if (!validate298(data, {
+		if (!validate300(data, {
 			instancePath,
 			parentData,
 			parentDataProperty,
 			rootData,
 			dynamicAnchors
 		})) {
-			vErrors = vErrors === null ? validate298.errors : vErrors.concat(validate298.errors);
+			vErrors = vErrors === null ? validate300.errors : vErrors.concat(validate300.errors);
 			errors = vErrors.length;
 		}
-		validate297.errors = vErrors;
+		validate299.errors = vErrors;
 		return errors === 0;
 	}
-	validate297.evaluated = {
+	validate299.evaluated = {
 		"props": {
 			"version": true,
 			"overview": true

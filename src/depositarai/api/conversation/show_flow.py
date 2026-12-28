@@ -16,9 +16,12 @@ from pathlib import Path
 
 from depositarai.api.shared.config import literal_search_enabled
 
+from .agents.classes import operator_diagnostics
 from .agents.load import load
 from .agents.yaml_settings import read_yaml
 from .flow import MessagePiece, Piece, PlacedPiece, SummaryPiece, first_step
+from .message import Judged, has_separate_subject
+from .planning import NoPlan
 from .wire.agent_settings import ExtensionSettings
 from .wire.types import TurnRequest
 
@@ -70,6 +73,8 @@ def picture(
             draw.arrow(entry, f"step_{name}", thick=entry == "message")
     main = first_step(steps, TurnRequest)
     draw.steps("step", MessagePiece, steps, main, "reply")
+    if has_separate_subject():
+        draw.crowded(steps, main)
     if summary:
         first = next(iter(summary))
         draw.door("overview", "AI summary")
@@ -99,17 +104,29 @@ class _Picture:
         arrow = "==>" if thick else "-->"
         self.lines.append(f"    {start} {arrow}{label} {end}")
 
+    def crowded(self, steps: Steps, main: str):
+        """The engine stops at the first Judged and restarts with NoPlan."""
+        before = {main}
+        for name, step in steps.items():
+            if name not in before:
+                continue
+            if any(step.piece.Output[p] is Judged for p in step.targets):
+                plain = first_step(steps, NoPlan)
+                label = self.say("queue full")
+                self.lines.append(
+                    f"    step_{name} -.->|{label}| step_{plain}"
+                )
+            for port, target in step.targets.items():
+                if step.piece.Output[port] is not Judged:
+                    before.add(target)
+
     def steps(
         self, prefix: str, base: type[Piece], steps: Steps, main: str, end: str
     ):
         """Draw one list of steps, with a thick line along the usual way."""
         title = f"<b>{self.say(_sentence(base))}</b> · {base.__name__}"
         self.lines.append(f'    subgraph {prefix}s["{title}"]')
-        usual = {}
-        while main in steps:
-            port, target = next(iter(steps[main].targets.items()))
-            usual[main] = port
-            main = target
+        usual = _usual_path(steps, main)
         for file, names in _by_file(steps):
             self.frame(
                 file, prefix, {name: steps[name] for name in names}, usual
@@ -163,8 +180,8 @@ class _Picture:
         drawn = {port for port, _ in _arrows(step, usual)}
         lines += [
             self.say("Can end here: {}").format(self.outcome(port))
-            for port in step.targets
-            if port not in drawn
+            for port in piece.Output
+            if port in step.targets and port not in drawn
         ]
         if piece.possible_models:
             models = self.say(", ").join(map(self.say, piece.possible_models))
@@ -175,12 +192,31 @@ class _Picture:
         return self.say(port.replace("_", " "))
 
 
+def _usual_path(steps: Steps, name: str):
+    path = {}
+    while name in steps:
+        step = steps[name]
+        port = step.piece.usual
+        if len(step.targets) == 1:
+            (port,) = step.targets
+        if port is None or port not in step.targets:
+            break
+        path[name] = port
+        name = step.targets[port]
+    return path
+
+
 def _arrows(step: PlacedPiece, usual: str | None):
     """Keep an end on the usual path visible even beside continuing arrows."""
+    arrows = [
+        (port, step.targets[port])
+        for port in step.piece.Output
+        if port in step.targets
+    ]
     if usual and step.targets[usual] == "end":
-        return list(step.targets.items())
-    later = [row for row in step.targets.items() if row[1] != "end"]
-    return later or list(step.targets.items())
+        return arrows
+    later = [row for row in arrows if row[1] != "end"]
+    return later or arrows
 
 
 def _by_file(steps: Steps):
@@ -205,9 +241,12 @@ if __name__ == "__main__":
     parser.add_argument("words", nargs="?", type=Path)
     parser.add_argument("--folder", type=Path)
     options = parser.parse_args()
-    site = load(
-        ExtensionSettings(), options.folder, literal=literal_search_enabled()
-    )
+    with operator_diagnostics():
+        site = load(
+            ExtensionSettings(),
+            options.folder,
+            literal=literal_search_enabled(),
+        )
     words = read_yaml(options.words, dict) if options.words else None
     print(picture(site.steps, site.summary, words))
     for line in site.missing_rows():
