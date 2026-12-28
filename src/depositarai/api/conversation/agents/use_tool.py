@@ -4,6 +4,7 @@ import asyncio
 import json
 import logging
 import time
+from bisect import bisect_right
 from collections.abc import Callable
 from typing import Any, TypeVar
 
@@ -157,6 +158,7 @@ def as_data(result: Any, size: int):
     :raises TypeError: for a result that JSON can't hold.
     """
     is_table = isinstance(result, Table)
+    is_list = isinstance(result, List)
     if isinstance(result, BaseModel):
         display = isinstance(result, Text | Table | List)
         result = result.model_dump(
@@ -167,6 +169,8 @@ def as_data(result: Any, size: int):
         return json.loads(text)
     if is_table:
         return _first_rows(result, size)
+    if is_list:
+        return _list_preview(result, size)
     preview = {"start": "", "note": "the rest is too long"}
     left = size - len(json.dumps(preview))
     # The JSON text becomes a string, so quotes and backslashes cost two.
@@ -175,6 +179,42 @@ def as_data(result: Any, size: int):
         if left < 0:
             preview["start"] = text[:index]
             break
+    return preview
+
+
+def _list_preview(data: dict[str, Any], size: int):
+    """Keep the numbering even when the titles alone need shortening."""
+    items = dict(enumerate(data["items"], 1))
+
+    def titles(width: int):
+        return {
+            str(n): item["text"]
+            if len(item["text"]) <= width
+            else item["text"][: width - 1] + "…"
+            for n, item in items.items()
+        }
+
+    def cost(width: int):
+        return len(json.dumps({"titles": titles(width)}, ensure_ascii=False))
+
+    longest = max(len(item["text"]) for item in items.values())
+    width = bisect_right(range(1, longest + 1), size, key=cost)
+    if not width:
+        return {"total": len(items)}
+    preview = {"titles": titles(width)}
+    if width < longest:
+        return preview
+
+    descriptions = {}
+    for n, item in items.items():
+        if not item["note"]:
+            continue
+        candidate = {**descriptions, str(n): item["note"]}
+        full = {**preview, "descriptions": candidate}
+        if len(json.dumps(full, ensure_ascii=False)) <= size:
+            descriptions = candidate
+    if descriptions:
+        preview["descriptions"] = descriptions
     return preview
 
 

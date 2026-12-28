@@ -580,6 +580,36 @@ def test_a_result_reaches_the_model_also_if_it_is_zero_or_long():
     assert long["result"]["note"] == "the rest is too long"
 
 
+def test_long_catalog_lists_give_every_title_before_descriptions():
+    items = [
+        Item(text=f"{n}水" * 55, note="雨" * 200, url="https://example.org")
+        for n in range(5)
+    ]
+    preview = as_data(List(items=items), 1000)
+    assert preview["titles"] == {
+        str(n): item.text for n, item in enumerate(items, 1)
+    }
+    assert preview["descriptions"] == {"1": items[0].note}
+    assert len(json.dumps(preview, ensure_ascii=False)) <= 1000
+
+
+def test_escaped_titles_share_the_room_and_notes_stay_whole():
+    items = [
+        Item(text=f'{n}"' + "\\" * 200, note="雨" * 400) for n in range(20)
+    ]
+    preview = as_data(List(items=items), 500)
+    assert list(preview["titles"]) == [str(n) for n in range(1, 21)]
+    assert all(title.endswith("…") for title in preview["titles"].values())
+    assert "descriptions" not in preview
+    assert len(json.dumps(preview, ensure_ascii=False)) <= 500
+
+    short = List(
+        items=[Item(text="雨", note="水" * 400), Item(text="海", note="潮")]
+    )
+    preview = as_data(short, 100)
+    assert preview["descriptions"] == {"2": "潮"}
+
+
 def test_a_long_table_keeps_whole_rows():
     rows = [[f'"{n}"', "水" * 100] for n in range(50)]
     table = Table(columns=["number", "text"], rows=rows)
