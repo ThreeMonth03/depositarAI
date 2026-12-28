@@ -304,7 +304,8 @@ Three things are left:
 ### Set up the checks from outside
 
 Four checks at Healthchecks.io watch the site from outside the cluster. If one fails,
-[Alarms](alarms.md#checks-from-outside) says what to do.
+[Alarms](alarms.md#checks-from-outside) says what to do. In a few names, `office` and
+`vm` are [old words](../operations.md#old-words) for the machine in front.
 
 | Check | Runs on | What it reports |
 | --- | --- | --- |

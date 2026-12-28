@@ -15,7 +15,7 @@ from depositarai.api.conversation.conversation_backend import (
 )
 from depositarai.api.conversation.engine import ConversationEngine
 from depositarai.api.conversation.message import MessageReading
-from depositarai.api.conversation.turn import mentions
+from depositarai.api.conversation.turn import file_mentions
 from depositarai.api.conversation.turn.ask import (
     MAX_TOPIC_CHARS,
     planner_request,
@@ -69,7 +69,7 @@ from tests.support.dataset_fixtures import (
 )
 from tests.support.dataset_fixtures import formats as format_state
 
-EVIDENCE = "depositarai.api.conversation.catalog_answers.evidence"
+EVIDENCE = "depositarai.api.conversation.catalog_records.evidence"
 CENSUS = "度冬族群同步普查"
 WATERBIRDS = {
     "topic": "水鳥",
@@ -884,7 +884,7 @@ class PlanningBoundaryTests(unittest.TestCase):
                 ["XLSX"],
             ),
         ]
-        with patch.object(mentions, "_THIRD_LANGUAGE", True):
+        with patch.object(file_mentions, "_THIRD_LANGUAGE", True):
             for query, topic, wanted, refused in cases:
                 with self.subTest(query=query):
                     roles = dict.fromkeys(wanted, "include")

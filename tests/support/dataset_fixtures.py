@@ -34,7 +34,7 @@ IDS = [f"00000000-0000-0000-0000-{index:012d}" for index in range(1, 8)]
 PLAN = {"kind": "new_search", "topic": "氣候"}
 # The model calls of a message that both models refuse.
 REFUSAL_CALLS = ["scope"]
-SHOWN_RECORDS = "depositarai.api.conversation.catalog_answers.shown_records"
+SHOWN_RECORDS = "depositarai.api.conversation.catalog_records.shown_records"
 
 
 _USES = ("include", "also", "only", "exclude", "remove")

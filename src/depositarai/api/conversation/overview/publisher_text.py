@@ -5,7 +5,7 @@ import unicodedata
 from bisect import bisect_left, bisect_right
 from itertools import accumulate
 
-from depositarai.api.retrieval.metadata import link_labels
+from depositarai.api.retrieval.card_text import link_labels
 
 # Fold full-width forms for matching while preserving retained characters.
 _WIDE_ASCII = {code: code - 0xFEE0 for code in range(0xFF01, 0xFF5F)}

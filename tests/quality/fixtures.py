@@ -6,8 +6,8 @@ import copy
 from collections.abc import Mapping
 from typing import Any
 
+from depositarai.api.retrieval.card_fields import card_coverage
 from depositarai.api.retrieval.conditions import public_conditions
-from depositarai.api.retrieval.metadata import card_coverage
 from depositarai.api.retrieval.results import ValidatedSearch
 from depositarai.conditions.predicates import combine, condition_fields
 from depositarai.conditions.query import (

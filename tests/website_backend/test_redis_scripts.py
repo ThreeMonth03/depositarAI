@@ -4,7 +4,7 @@ import json
 from unittest import mock
 
 from depositarai.api.shared.schemas import Feedback
-from depositarai.website_backend import redis_sessions
+from depositarai.website_backend import redis_scripts, redis_sessions
 from depositarai.website_backend.sessions import SavedReply, SessionError
 from tests.website_backend.test_shared_sessions import SharedSessionsFixture
 
@@ -114,14 +114,14 @@ class RedisScriptTests(SharedSessionsFixture):
         lease = key + ":turn"
         args = (raw, "claim", 60000, 0, "", 64, 0)
         result = await store._script(
-            redis_sessions._CLAIM,
+            redis_scripts.CLAIM,
             [key, lease, key + ":cache-generation", key + ":attempts"],
             *args,
         )
         self.assertEqual(0, result)
         self.assertEqual(0, await store._update(key, raw, old))
         result = await store._script(
-            redis_sessions._CLEAR,
+            redis_scripts.CLEAR,
             [key, redis_sessions.CACHE_GENERATION, *store._indexes(old)],
             raw,
             0,
@@ -147,7 +147,7 @@ class RedisScriptTests(SharedSessionsFixture):
 
         async def extend(record, count):
             args = (record, count, 120000, 1800000, 1000)
-            return await store._script(redis_sessions._EXTEND, keys, *args)
+            return await store._script(redis_scripts.EXTEND, keys, *args)
 
         self.assertEqual(0, await extend(raw, 1))
         await store.redis.pexpireat(key, session.expires_at_ms - 1740000)
@@ -171,11 +171,11 @@ class RedisScriptTests(SharedSessionsFixture):
         async with store.turn(token, 0, None):
             self.assertIsNone(
                 await store._script(
-                    redis_sessions._TAKE_HELP, keys, raw, attempt
+                    redis_scripts.TAKE_HELP, keys, raw, attempt
                 )
             )
         self.assertIsNone(
-            await store._script(redis_sessions._TAKE_HELP, keys, b"", attempt)
+            await store._script(redis_scripts.TAKE_HELP, keys, b"", attempt)
         )
         self.assertIsNotNone(await store.redis.get(help_key))
         await self.turn(self.b, token, 0)

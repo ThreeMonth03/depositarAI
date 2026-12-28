@@ -14,21 +14,45 @@ import {
   isPlaceKey,
   safeDatasetUrl,
 } from "../api/endpoints";
-import { countyNames, datasetTitle } from "../card-facts";
+import { countyNames, datasetTitle, fileTitle } from "../card-facts";
 import limits from "../generated/limits";
 import { PUBLIC_WARNINGS } from "../generated/public-types";
 import { getMessages } from "../locale";
 import { isAreaPreference } from "../map-area";
 import { EXPANDED_RESULT_LIMIT } from "./result-limits";
 
+function citedFile(sentence: OverviewSentence, cards: Card[]) {
+  const { sources, resource_id } = sentence;
+  if (!resource_id || sources.length !== 1) return "";
+  const files = cards[sources[0] - 1].resource_context;
+  const index = files.findIndex((file) => file.resource_id === resource_id);
+  if (index < 0) return "";
+  const url = safeDatasetUrl(files[index].url);
+  // A break inside a name must not start a line that looks like a source.
+  const names = files.map((file) =>
+    fileTitle(file.name, safeDatasetUrl(file.url), getMessages())
+      .replace(/\s+/gu, " ")
+      .trim(),
+  );
+  const name = names[index];
+  if (url) return `\n  ${name}\n  ${url}`;
+  // Without a link, only their order tells files of the same name apart.
+  const same = [...names.keys()].filter((at) => names[at] === name);
+  const number = same.indexOf(index) + 1;
+  return `\n  ${name}` + (same.length > 1 ? ` (${String(number)})` : "");
+}
+
 /** Use the checked ranks from this turn, including cards inside a group. */
 export function summaryText(sentences: OverviewSentence[], cards: Card[]) {
   const m = getMessages();
   const ranks = new Set<number>();
-  const lines = sentences.map(({ text: sentence, sources }) => {
+  const lines = sentences.map((sentence) => {
+    const { sources } = sentence;
     for (const rank of sources) ranks.add(rank);
     const references = sources.map((rank) => `[${String(rank)}]`).join(" ");
-    return `${sentence.trimEnd()} ${references}`;
+    return (
+      `${sentence.text.trimEnd()} ${references}` + citedFile(sentence, cards)
+    );
   });
   const sources = [...ranks].map((rank) => {
     const card = cards[rank - 1];

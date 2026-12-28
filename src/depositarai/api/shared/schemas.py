@@ -1,4 +1,4 @@
-"""Strict validation and feedback contracts shared by the API and BFF."""
+"""Validation and feedback shared by the API and website server."""
 
 from collections.abc import Sequence
 from dataclasses import dataclass

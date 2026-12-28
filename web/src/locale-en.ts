@@ -233,6 +233,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   columnPosition: (name: string, position: number) =>
     `${name} (Column ${String(position)})`,
   overviewRetry: "Try again",
+  overviewRetryNow: "You can try the AI summary again now.",
   overviewRetrying: "Writing the AI summary again.",
   weakerLabel: "Possible match",
   possibleMatches: "Possible matches",
@@ -700,6 +701,7 @@ const en = (site: string, siteTitle: string): Messages => ({
     resource_description: "From the resource description:",
     archived_extract: "From file contents:",
   },
+  namesOfFiles: "Files:",
   traceRetention: (period: string) =>
     `The record is kept for up to ${period}. Until then, you can ask us to delete it.`,
   traceId: (id: string) => `Record ID: ${id}`,

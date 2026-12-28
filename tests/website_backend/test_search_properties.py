@@ -19,7 +19,7 @@ from depositarai.website_backend.public_models import (
     PublicConditionEditor,
     PublicSavedSearch,
 )
-from depositarai.website_backend.redis_sessions import RedisSessions, _decode
+from depositarai.website_backend.redis_sessions import RedisSessions
 from depositarai.website_backend.session_limits import MAX_TURN_ATTEMPTS
 from depositarai.website_backend.session_status import (
     _condition_editor,
@@ -30,6 +30,7 @@ from depositarai.website_backend.sessions import (
     Session,
     SessionError,
     Sessions,
+    decode_session,
     encode_session,
 )
 from depositarai.website_backend.trace import SearchTrace
@@ -412,7 +413,7 @@ def test_chips_and_restored_search_preserve_conditions(
     text = RetrievalText(query=topic, query_en=["water quality"])
     session = Session(0, state=state, version=1, retrieval_text=text)
     session.remember_search()
-    session = _decode(encode_session(session, shared=True))
+    session = decode_session(encode_session(session, shared=True))
     saved = PublicSavedSearch.model_validate(session.history[0].model_dump())
     visible = saved.model_dump(mode="json")
     visible_state = visible["state"]

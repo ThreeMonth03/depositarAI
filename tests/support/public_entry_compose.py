@@ -131,7 +131,7 @@ def _attach_native_gateway(config, compose):
 
 def _apisix_healthcheck(config):
     # The edge's own readiness is local. Once APISIX starts, this probe
-    # follows both authenticated hops and waits for the routed BFF.
+    # follows both authenticated hops and waits for the routed website server.
     address = (
         "public-edge/8080"
         if config.native_gateway_subnet

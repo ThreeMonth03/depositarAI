@@ -18,7 +18,7 @@ from tests.catalog.test_verify_projection import make_bundle
 from tests.support.conversation_http import ConversationHTTPCase
 from tests.support.dataset_fixtures import KEY, PLAN, in_memory
 
-from .test_catalog_followups import about_dataset
+from .fixtures.records import about_dataset
 from .test_conversation_backend import OurModel
 from .test_file_quotes import PONDS, entry, projected_backend
 

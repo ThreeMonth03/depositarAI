@@ -4,8 +4,10 @@ import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
+import threading
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -46,6 +48,7 @@ from depositarai.scope_classifier import (
 )
 from depositarai.trace.limits import TraceLimits
 from depositarai.website_backend.user_turn import UserTurn
+from tests.support.asgi_client import ASGITestClient
 
 ROOT = Path(__file__).parents[1]
 CHANGED = {
@@ -65,6 +68,24 @@ ENTRY = "deploy/config/public-entry"
 ANTIBOT = f"{ENTRY}/antibot/abuse-control"
 MONITORING = "deploy/charts/observability/templates/workloads.yaml"
 EXPIRY = "deploy/systemd/depositarai-k3s-expiry.service"
+
+
+@pytest.mark.parametrize(
+    ("owner", "method", "missing"),
+    [
+        (threading.Thread, "start", "threads"),
+        (socket, "socketpair", "socket pair"),
+    ],
+)
+def test_client_reports_what_the_shell_denies(
+    monkeypatch, owner, method, missing
+):
+    def denied(*args, **kwargs):
+        raise PermissionError
+
+    monkeypatch.setattr(owner, method, denied)
+    with pytest.raises(RuntimeError, match=missing):
+        ASGITestClient(None)
 
 
 def test_changed_package_keeps_the_offline_guard(tmp_path):
@@ -216,6 +237,12 @@ def _run_changed_package(tmp_path: Path, arguments: list[str]):
             1,
         ),
         ("logFileHours", EXPIRY, r"-mmin \+(\d+) ", 60),
+        (
+            "dashboardNoteDays",
+            "deploy/charts/observability/README.md",
+            r"notes in the charts for up to (\d+) days",
+            1,
+        ),
         *(
             (
                 "dashboardNoteDays",
@@ -403,6 +430,11 @@ REFERENCE = "reference/limits.md"
         ("using-search.zh-TW.md", r"提問 (\d+) 次", LIMITS["searchQuestions"]),
         ("using-search.zh-TW.md", r"紀錄會在(\w)天後刪除", RECORD_DAYS),
         (VISITOR_DATA, r"The (\w+) days of a shared search", RECORD_DAYS),
+        (
+            "deploy/k3s/chart/values.yaml",
+            r"A shared link opens a copy for (\w+) days",
+            RECORD_DAYS,
+        ),
         (
             VISITOR_DATA,
             r"replaces every (\d+) hours",
@@ -598,8 +630,8 @@ REFERENCE = "reference/limits.md"
         ),
     ],
 )
-def test_guide_repeats_the_limit(page, pattern, expected):
-    path = f"docs/guide/{page}"
+def test_prose_repeats_the_limit(page, pattern, expected):
+    path = page if page.startswith("deploy/") else f"docs/guide/{page}"
     text = (ROOT / path).read_text()
     matches = list(re.finditer(pattern, text))
     assert matches, f"{path}: missing {pattern}"

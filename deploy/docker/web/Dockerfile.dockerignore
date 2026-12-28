@@ -3,6 +3,7 @@
 # The image owns these packages and ships every module in them.
 !src/depositarai/http_server/*.py
 !src/depositarai/website_backend/*.py
+!src/depositarai/website_backend/redis_lua/*.lua
 
 # The other packages belong to the API, the catalog or operators. The web image
 # borrows only the modules it imports; list a new one here when it needs it.
@@ -29,13 +30,11 @@
 !src/depositarai/catalog/search_terms.py
 !src/depositarai/catalog/language.py
 !src/depositarai/catalog/licences.py
-!src/depositarai/catalog/coverage.py
 !src/depositarai/catalog/errors.py
 !src/depositarai/catalog/names.py
 !src/depositarai/catalog/choices.py
 !src/depositarai/catalog/formats.py
 !src/depositarai/catalog/policy.py
-!src/depositarai/catalog/public_values.py
 !src/depositarai/catalog/query.py
 !src/depositarai/catalog/geometry_limits.py
 !src/depositarai/catalog/geometry.py
@@ -45,7 +44,7 @@
 !src/depositarai/api/conversation/__init__.py
 !src/depositarai/api/conversation/wire/*.py
 !src/depositarai/api/retrieval/__init__.py
-!src/depositarai/api/retrieval/metadata.py
+!src/depositarai/api/retrieval/card_fields.py
 !src/depositarai/api/retrieval/schemas.py
 !src/depositarai/api/shared/__init__.py
 !src/depositarai/api/shared/admission.py

@@ -19,9 +19,9 @@ from depositarai.conditions.predicates import time_relation
 from depositarai.conditions.query import is_map_area, validate_conditions
 
 from .candidates import SearchHints
+from .card_fields import separate_copies
 from .facets import FacetLabels
 from .languages import translated_forms
-from .metadata import separate_copies
 from .pins import pin_first
 from .ranking import ordered_rows
 from .results import ValidatedSearch, add_card_facts

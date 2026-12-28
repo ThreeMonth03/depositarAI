@@ -16,7 +16,7 @@ from depositarai.api.shared.backend_contract import before_deadline
 from depositarai.api.shared.model_calls import planner_attempt
 from depositarai.api.shared.stages import Action, record_planning, stage_status
 
-from . import catalog_answers, cues
+from . import catalog_records, cues
 from .catalog_counts import CountCatalog as CountCatalog
 from .catalog_counts import (
     NoPlan,
@@ -43,18 +43,14 @@ from .turn.ask import (
     read_list,
     read_reply,
 )
-from .turn.mentions import (
-    MAX_MENTIONS,
-    Mention,
-    may_name_subject,
-    says_more,
-)
+from .turn.mention_parts import MAX_MENTIONS, Mention
 from .turn.roles import (
     COUNT_KINDS,
     KINDS,
     SEARCH_KINDS,
     plain_roles,
 )
+from .turn.topic_text import may_name_subject, says_more
 from .wire.public_replies import MESSAGES
 from .wire.turn_replies import TurnResponse
 from .wire.types import (
@@ -229,7 +225,7 @@ class PlanSearch(MessagePiece[Judged, TurnRequest]):
         records = []
         if request.previous_dataset_ids:
             records = await asyncio.to_thread(
-                catalog_answers.shown_records, turn.settings, request
+                catalog_records.shown_records, turn.settings, request
             )
         return await self.decide(turn, value, records)
 

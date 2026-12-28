@@ -103,6 +103,25 @@ export function SearchProgress({
   );
 }
 
+export function RetryAnnouncement({
+  left,
+  message,
+}: {
+  left: number;
+  message: string;
+}) {
+  // Only a wait seen here can end here. Keep the words spoken at that
+  // instant so changing the page language cannot announce them again.
+  const [spoken, setSpoken] = useState<string | null>(left > 0 ? null : "");
+  if (left > 0 && spoken !== null) setSpoken(null);
+  if (left === 0 && spoken === null) setSpoken(message);
+  return (
+    <span className="sr-only" aria-live="polite">
+      {spoken}
+    </span>
+  );
+}
+
 export function RetryCountdown({ left }: { left: number }) {
   const m = useMessages();
   return (
@@ -110,9 +129,7 @@ export function RetryCountdown({ left }: { left: number }) {
       <p className="retry-countdown" aria-hidden="true">
         {left > 0 ? m.retryLater(left) : m.retryNow}
       </p>
-      <span className="sr-only" aria-live="polite">
-        {left === 0 && m.retryNow}
-      </span>
+      <RetryAnnouncement left={left} message={m.retryNow} />
     </>
   );
 }

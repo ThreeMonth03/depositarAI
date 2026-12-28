@@ -18,7 +18,7 @@ from typing import Annotated, Any, Literal, NamedTuple
 
 from pydantic import Field
 
-from depositarai.api.retrieval.metadata import file_matches_period
+from depositarai.api.retrieval.file_years import file_matches_period
 from depositarai.api.retrieval.schemas import ResourceLink
 from depositarai.api.shared.admission import Busy
 from depositarai.api.shared.answer_model import ask
@@ -37,7 +37,7 @@ from depositarai.http_server.request_audit import log_diagnostic
 from depositarai.query_text import read_query
 from depositarai.reranker.contract import MAX_CANDIDATES, REQUEST_DEADLINE_S
 
-from . import catalog_answers, cues
+from . import catalog_records, cues
 from .context import TurnContext
 from .execute.search import kept_forms, topic_forms
 from .translation import needs_translation
@@ -188,7 +188,7 @@ def _read(
             )
         for context, text in entries:
             file = ResourceLink(
-                name=context["name"] or catalog_answers.UNNAMED,
+                name=context["name"] or catalog_records.UNNAMED,
                 format=context["format"],
                 url=context["url"],
             )
@@ -423,7 +423,7 @@ async def answer(
     shown = [
         passage
         for passage in (chosen if found else offered)
-        if catalog_answers.still_eligible(
+        if catalog_records.still_eligible(
             turn.settings, passage.quote.dataset_id
         )
     ]

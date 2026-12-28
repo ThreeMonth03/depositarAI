@@ -11,7 +11,10 @@ from unittest.mock import patch
 
 from pytest import MonkeyPatch
 
-from depositarai.api.conversation import actions, catalog_answers
+from depositarai.api.conversation import (
+    actions,
+    catalog_records,
+)
 from depositarai.api.conversation.agents import answer
 from depositarai.api.conversation.agents.ask import STEP
 from depositarai.api.conversation.agents.load import load
@@ -27,10 +30,12 @@ from depositarai.api.conversation.wire.agent_settings import (
 from depositarai.api.conversation.wire.turn_replies import TurnResponse
 from depositarai.api.conversation.wire.types import TurnRequest
 from depositarai.serialization import compact_json
+from tests.support.asyncio_support import require_thread_wakeup
 from tests.support.dataset_fixtures import (
     IDS,
     ConversationFixture,
     browse_bundle,
+    in_memory,
 )
 from tests.support.overview_fixtures import FakePlanner, draft
 
@@ -69,7 +74,7 @@ def site_engine(
     extensions = load(agents, folder, literal=literal)
     if monkeypatch is not None:
         bundle = browse_bundle()
-        for module in (actions, catalog_answers, periods):
+        for module in (actions, catalog_records, periods):
             monkeypatch.setattr(module, "sealed_bundle", lambda _: bundle)
     return ConversationEngine(settings, backend, extensions=extensions)
 
@@ -118,6 +123,12 @@ def _observe(piece: Piece, steps: list[tuple[str, str | None]]):
     return patch.object(piece, "run", visit)
 
 
+def _turn(site: ConversationEngine, request: TurnRequest):
+    if asyncio.to_thread is not in_memory:
+        require_thread_wakeup()
+    return asyncio.run(site.turn(request, "test"))
+
+
 def route(
     site: ConversationEngine, query: str, *replies: Any, **fields: Any
 ) -> Route:
@@ -156,9 +167,7 @@ def route(
             stack.enter_context(_observe(step.piece, steps))
         stack.enter_context(patch.object(backend, "call", scripted))
         stack.enter_context(patch.object(answer, "use_tool", observe_tool))
-        reply = asyncio.run(
-            site.turn(TurnRequest(query=query, **fields), "test")
-        )
+        reply = _turn(site, TurnRequest(query=query, **fields))
     assert not missing, "missing agent reply"
     assert not list(pending), "unused agent reply"
     return Route(reply, steps, calls)
@@ -173,7 +182,7 @@ def search(site: ConversationEngine, query: str, **fields: Any):
     calls = site.backend.calls
     calls.clear()
     request = TurnRequest(query=query, **fields)
-    reply = asyncio.run(site.turn(request, "test"))
+    reply = _turn(site, request)
     if site.settings.literal_search:
         return reply.state.topic, reply
     checked = [sent for name, sent, _ in calls if name == "scope"]

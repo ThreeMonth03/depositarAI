@@ -152,7 +152,7 @@ async function submit(page: Page, query: string): Promise<Response> {
 }
 
 for (const [code, expected] of Object.entries(copy)) {
-  test(`real BFF projects ${code} and the English UI renders it`, async ({
+  test(`real website server projects ${code} and the English UI renders it`, async ({
     page,
   }) => {
     await page.goto("/?lang=en");

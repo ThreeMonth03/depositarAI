@@ -8,7 +8,8 @@ import pytest
 
 from depositarai.api.conversation.places.names import foreign_areas
 from depositarai.api.conversation.turn.apply import apply_roles
-from depositarai.api.conversation.turn.mentions import numbered, read_mentions
+from depositarai.api.conversation.turn.mention_parts import numbered
+from depositarai.api.conversation.turn.mentions import read_mentions
 from depositarai.api.conversation.turn.roles import allowed_roles
 from depositarai.api.conversation.wire.types import SearchState
 from depositarai.query_text import checked_query

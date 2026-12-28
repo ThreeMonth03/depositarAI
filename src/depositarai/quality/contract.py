@@ -9,7 +9,7 @@ from datetime import date
 from typing import Any
 
 from depositarai.api.conversation.wire.turn_replies import Reason
-from depositarai.api.retrieval.metadata import bounded_text
+from depositarai.api.retrieval.card_fields import bounded_text
 from depositarai.catalog.choices import CATALOG_FIELDS
 from depositarai.catalog.query import MAX_QUERY_CHARS
 from depositarai.conditions.query import validate_conditions

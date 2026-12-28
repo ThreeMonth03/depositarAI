@@ -22,7 +22,7 @@ ROUTE_ROOT = "/etc/nginx/routes"
 class GatewaySwitchFixture:
     def __init__(self, fixture, subnet, image, *, render_route, listener):
         self.fixture = fixture
-        # Both BFFs need their exact WEB_ORIGIN before nginx starts.
+        # Both website servers need their exact WEB_ORIGIN before nginx starts.
         self.listener = listener
         self.port = self.listener.getsockname()[1]
         self.project = fixture.project + "-gateway"
@@ -199,7 +199,7 @@ class GatewaySwitchFixture:
         self._nginx("-s", "reload", "-c", f"{ROUTE_ROOT}/active.conf")
 
     def switch(self, revision):
-        """Reload the same gateway toward a ready fixture BFF."""
+        """Reload the same gateway toward a ready fixture website server."""
         self._write_route("candidate.conf", revision)
         self._nginx("-t", "-c", f"{ROUTE_ROOT}/candidate.conf")
         self._write_route("active.conf", revision)
@@ -227,7 +227,9 @@ class GatewaySwitchFixture:
                 # A draining Nginx worker can close an accepted connection.
                 pass
             time.sleep(0.1)
-        raise AssertionError("reloaded gateway did not reach the fixture BFF")
+        raise AssertionError(
+            "reloaded gateway did not reach the fixture website server"
+        )
 
     def _served_revision(self, timeout):
         origin = f"http://127.0.0.1:{self.port}"

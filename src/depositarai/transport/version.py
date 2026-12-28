@@ -28,7 +28,7 @@ CHANGES = (
     "Cards can carry a separately inferred language.",
     "Cards can carry the publisher's language labels.",
     "Degraded text searches commit their literal query and clear conditions. "
-    "The BFF preserves a displayed choice's literal reply for fallback.",
+    "The website server keeps the literal reply to a choice for fallback.",
     "Search state carries typed versus map area provenance.",
     "Localized file conflict and open coverage omission labels.",
     "Cards can carry a private publisher ID when the website asks for it.",
@@ -91,7 +91,8 @@ CHANGES = (
     "A count can offer its selection for a catalog search. "
     "A time edit can keep the months and days of its bounds. "
     "The website can ask at /v1/dataset how complete a description is.",
-    "A card can explain the first file matching a requested format.",
+    "A card can explain the first file matching a requested format. "
+    "A card without any other text can name two files.",
 )
 CONVERSATION_CONTRACT_VERSION = 4 + len(CHANGES)
 # Remove after 2027-03-31: a site can go back to these versions, or update

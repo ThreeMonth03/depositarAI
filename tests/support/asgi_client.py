@@ -6,11 +6,14 @@ import httpx
 from anyio.from_thread import start_blocking_portal
 from asgi_lifespan import LifespanManager
 
+from tests.support.asyncio_support import require_thread_wakeup
+
 
 class ASGITestClient:
     """Use HTTPX and ASGI Lifespan without a web framework's test transport."""
 
     def __init__(self, app, *, raise_app_exceptions=True):
+        require_thread_wakeup()
         self._portal_context = start_blocking_portal()
         self._portal = self._portal_context.__enter__()
         self._closed = False

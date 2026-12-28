@@ -12,7 +12,7 @@ from hypothesis import example, given, settings, target
 from hypothesis import strategies as st
 
 from depositarai.api.conversation import catalog_counts, planning
-from depositarai.api.conversation.catalog_answers import Resource
+from depositarai.api.conversation.catalog_records import Resource
 from depositarai.api.conversation.execute import periods
 from depositarai.api.conversation.execute.card_order import order_as_shown
 from depositarai.api.conversation.file_versions import filename_version

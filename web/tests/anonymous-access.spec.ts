@@ -14,12 +14,14 @@ import {
   activeAlert,
   anonymousAccess,
   newSession,
+  pauseClock,
   privateAccess,
   rejectedReply,
   submitRivers,
 } from "./access-fixture";
 import { results } from "./english-fixture";
 import { sendAccess } from "./fixture-replies";
+import { reconnect } from "./late-reply";
 
 async function expectNoLogin(page: Page) {
   await expect(page.getByRole("link", { name: /登入|登出/ })).toHaveCount(0);
@@ -202,6 +204,7 @@ for (const [kind, result, found] of [
     page,
   }) => {
     const lookup = kind.startsWith("a recovered");
+    if (lookup) await pauseClock(page);
     const reply = {
       ...rejectedReply,
       version: kind === "help in distress" ? 0 : 1,
@@ -219,6 +222,7 @@ for (const [kind, result, found] of [
     });
     await page.goto("/");
     await submitRivers(page);
+    if (lookup) await reconnect(page, 625);
     const text = page.locator(".assistant").locator(".message-text, .results");
     await expect(text.first()).not.toBeEmpty();
     await expect(page.getByText("參考編號")).toHaveCount(found ? 1 : 0);

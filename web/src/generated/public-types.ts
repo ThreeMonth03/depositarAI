@@ -255,6 +255,11 @@ export type Text11 = string;
  */
 export type FileDescriptions = PublicFileDescription[];
 /**
+ * @minItems 1
+ * @maxItems 2
+ */
+export type FileNames = string[];
+/**
  * @maxItems 150
  */
 export type FilenameYears = number[];
@@ -920,6 +925,7 @@ export interface PublicCardNote {
 export interface PublicCardPresentation {
   summary?: PublicCardSummary;
   file_descriptions?: FileDescriptions;
+  file_names?: FileNames;
   filename_years?: FilenameYears;
   missing_links?: MissingLinks;
   duplicate_key?: DuplicateKey;

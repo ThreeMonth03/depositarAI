@@ -26,7 +26,8 @@ from .dates.calendar_masking import (
 from .dates.civil_dates import compares_quantities
 from .format_wording import split_clauses
 from .turn.apply import Applied
-from .turn.mentions import Mention, says_more, words_beside
+from .turn.mention_parts import Mention
+from .turn.topic_text import says_more, words_beside
 from .turn.wording import is_connecting, keeps_value, subject_refusals
 from .wire.catalog_edits import GROUP_EDITS
 from .wire.condition_edits import MAX_CONDITION_YEAR, MIN_CONDITION_YEAR

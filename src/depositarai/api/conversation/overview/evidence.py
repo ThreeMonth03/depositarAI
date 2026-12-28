@@ -10,7 +10,8 @@ from typing import Any, NamedTuple
 from depositarai import site
 from depositarai.api.conversation.places import matching, names
 from depositarai.api.conversation.wire.public_replies import SourceField
-from depositarai.api.retrieval.metadata import card_coverage, publisher_remarks
+from depositarai.api.retrieval.card_fields import card_coverage
+from depositarai.api.retrieval.card_text import publisher_remarks
 from depositarai.api.retrieval.results import (
     card_snippet,
     coverage_counties,

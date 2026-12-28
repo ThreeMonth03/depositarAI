@@ -50,7 +50,7 @@ def with_headers(send, headers):
 
 
 def static_reply(files, method, path):
-    """Return the status and the file for a request that the BFF never sees."""
+    """Return the status and file for a request handled before the server."""
     if path not in files:
         return 404, DIST / "404.html"
     if method not in {"GET", "HEAD"}:
@@ -75,7 +75,7 @@ async def slot_control(slot: web_fixture.SearchSlot, method: str, path: str):
 
 
 def site(backend, slot: web_fixture.SearchSlot | None = None):
-    """Answer like nginx: files from the build, and the BFF behind them."""
+    """Serve build files and forward requests to the website server."""
     files = {
         f"/{path.relative_to(DIST)}": path
         for path in DIST.rglob("*")

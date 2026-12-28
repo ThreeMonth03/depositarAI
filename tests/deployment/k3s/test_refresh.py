@@ -54,7 +54,9 @@ from depositarai.operations.catalog import (
 from depositarai.operations.catalog import errors as catalog_errors
 from depositarai.operations.deployment import certificate_check
 from depositarai.operations.deployment.install import nightly
-from depositarai.operations.deployment.install import run as install
+from depositarai.operations.deployment.install import (
+    recovery as install_recovery,
+)
 from depositarai.operations.deployment.refresh import (
     candidate as refresh_candidate,
 )
@@ -2145,10 +2147,10 @@ class RefreshTests(RefreshFixture):
         service = self.cluster.get("service", record.API)
         with self.subTest("recovery"):
             with (
-                patch.object(install, "_get", return_value=service),
+                patch.object(install_recovery, "_get", return_value=service),
                 self.assertRaisesRegex(record.RefreshStateError, missing),
             ):
-                install._recovery([{"status": "deployed"}], False)
+                install_recovery._recovery([{"status": "deployed"}], False)
         with self.subTest("hourly"):
             with self.assertRaisesRegex(
                 record.RefreshStateError, missing

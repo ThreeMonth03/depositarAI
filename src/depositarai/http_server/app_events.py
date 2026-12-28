@@ -22,7 +22,7 @@ from depositarai.http_server.request_audit import mark_turn_signal
 
 SCHEMA_VERSION = 1
 QUEUE_CAPACITY = 256
-# The log field source uses bff for the website server (backend for frontend).
+# Existing log readers use "bff" for the website server.
 EventSource = Literal["api", "bff"]
 EVENT_SESSION_HEADER = "X-Depositar-Event-Session"
 EVENT_SESSION_PATTERN = re.compile(r"[0-9a-f]{64}")

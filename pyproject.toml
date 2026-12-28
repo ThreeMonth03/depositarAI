@@ -50,6 +50,7 @@ depositarai = [
 "depositarai.operations.agents" = ["datasets.json"]
 "depositarai.operations.catalog" = ["chunk_unicode.txt"]
 "depositarai.operations.deployment.public_entry" = ["identity.lua", "quota_refund.lua", "quota_response.lua"]
+"depositarai.website_backend" = ["redis_lua/*.lua"]
 
 [tool.importlinter]
 root_packages = ["depositarai", "scripts"]

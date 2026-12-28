@@ -425,13 +425,19 @@ test("an entry limit on a summary leaves the cards usable", async ({
   await expect(panel).toContainText("短時間內的搜尋太多，請約 1 分鐘後再試。");
   await expect(page.locator(".result-card").first()).toBeVisible();
   const retry = panel.getByRole("button", { name: "再試一次" });
+  const live = panel.locator('.overview-status [aria-live="polite"]');
   await expect(retry).toBeDisabled();
-  await page.clock.fastForward(60_000);
+  await expect(live).toBeEmpty();
+  await page.clock.fastForward(59_000);
+  await expect(live).toBeEmpty();
+  await page.clock.fastForward(1_000);
   await expect(retry).toBeEnabled();
+  await expect(live).toHaveText("現在可以重新產生 AI 摘要了。");
   await requests.expectStarted(1);
   expect(calls).toBe(1);
   await retry.click();
   await expect(panel.locator(".overview-cite")).toHaveCount(2);
+  await expect(live).toHaveCount(0);
 });
 
 test("an unavailable requested summary keeps the focused heading", async ({

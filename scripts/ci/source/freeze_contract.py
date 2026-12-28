@@ -15,7 +15,7 @@ from depositarai.api.conversation.wire.public_replies import (
 )
 from depositarai.api.conversation.wire.turn_replies import TurnResponse
 from depositarai.api.conversation.wire.types import TurnRequest
-from depositarai.api.retrieval import metadata
+from depositarai.api.retrieval import card_fields
 from depositarai.transport.version import CONVERSATION_CONTRACT_VERSION
 
 SCHEMAS = Path("tests/website_backend/schemas")
@@ -43,7 +43,7 @@ def reader_schema():
             name: {
                 "type": {dict: "object", list: "array", str: "string"}[kind]
             }
-            for name, (_, kind) in metadata.PRESENTATION_FIELDS.items()
+            for name, (_, kind) in card_fields.PRESENTATION_FIELDS.items()
         },
     }
     for definition in schema["$defs"].values():

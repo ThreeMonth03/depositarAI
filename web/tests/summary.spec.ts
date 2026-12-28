@@ -103,6 +103,91 @@ for (const outcome of ["ready", "failed"]) {
   });
 }
 
+test("a summary announces each wait once and stops for a new search", async ({
+  page,
+}) => {
+  await pauseClock(page);
+  const pending = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const retries = [
+    Promise.withResolvers<void>(),
+    Promise.withResolvers<void>(),
+  ];
+  let attempts = 0;
+  await fixture(page, async (route) => {
+    if (route.request().postDataJSON().version) {
+      pending.resolve();
+      await release.promise;
+    }
+    await reply(route);
+  });
+  await page.route("**/api/overview", async (route) => {
+    if (route.request().postDataJSON().manual)
+      await retries[attempts++].promise;
+    await route.fulfill({
+      status: 429,
+      headers: { "Retry-After": "60" },
+      json: { error: { code: "rate_limited" } },
+    });
+  });
+  await page.goto("/?lang=en");
+  await submit(page, "Water");
+  const panel = page.getByRole("region", { name: "AI summary" });
+  const retry = panel.getByRole("button", { name: "Try again" });
+  const live = panel.locator('.overview-status [aria-live="polite"]');
+  const ready = "You can try the AI summary again now.";
+  try {
+    await panel.evaluate((node, message) => {
+      let count = 0;
+      let previous = "";
+      const observer = new MutationObserver(() => {
+        const region = node.querySelector(".overview-status [aria-live]");
+        const current = region?.textContent ?? "";
+        if (current === message && previous !== message)
+          node.setAttribute("data-announcements", String(++count));
+        previous = current;
+      });
+      observer.observe(node, {
+        subtree: true,
+        childList: true,
+        characterData: true,
+      });
+    }, ready);
+    for (let wait = 0; wait < 2; wait++) {
+      await expect(retry).toBeDisabled();
+      await expect(live).toBeEmpty();
+      await page.clock.fastForward(60_000);
+      await expect(live).toHaveText(ready);
+      await page.clock.runFor(1000);
+      if (wait === 0) {
+        const toggle = page.locator(".locale-toggle");
+        await toggle.click();
+        await expect(page.locator("html")).toHaveAttribute("lang", "zh-TW");
+        await toggle.click();
+        await expect(page.locator("html")).toHaveAttribute("lang", "en");
+      }
+      await expect(panel).toHaveAttribute(
+        "data-announcements",
+        String(wait + 1),
+      );
+      await retry.press("Enter");
+      await expect(live).toHaveCount(0);
+      retries[wait].resolve();
+    }
+    await expect(retry).toBeDisabled();
+    await submit(page, "Rain");
+    await pending.promise;
+    await expect(page.locator(".search-progress")).toBeVisible();
+    await page.clock.fastForward(60_000);
+    await expect(retry).toBeEnabled();
+    await expect(panel).not.toContainText(ready);
+    await expect(panel).toHaveAttribute("data-announcements", "2");
+  } finally {
+    for (const retrying of retries) retrying.resolve();
+    release.resolve();
+  }
+});
+
 test("the copied sources use full ranks once and only safe URLs", () => {
   const cards = sampleCards(6);
   cards[0].url = "javascript:void(0)";

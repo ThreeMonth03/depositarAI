@@ -4,17 +4,53 @@ import re
 from collections.abc import Mapping, Sequence
 
 from depositarai.api.conversation.dates.calendar_masking import same_clause
+from depositarai.api.conversation.dates.calendar_ranges import (
+    _RANGE_EXCLUSION_SUFFIX,
+)
 from depositarai.catalog.publishers import publisher_key
 
 from .file_polarity import separates_values, starts_list
 from .mention_parts import Found, choice_refusal, unread
 from .wording import (
     is_connecting,
-    publisher_start,
-    publisher_tail,
-    publishers,
     refusal,
 )
+
+_ASKING = re.compile(
+    r"(?:[請请]|[幫帮](?:我|忙)|我[想要]*|想|要|[尋寻]?找|[搜查][尋寻詢询]?)*"
+)
+
+
+_PUBLISHING_VERB = r"所?(?:[發发][布佈]|提供|出版)"
+_PUBLISHER = re.compile(
+    r"(?:(?:由\s*)?(?P<zh>[^\s,;。、的]{1,16}?(?:[局署部處处院所館馆]|中心|政府"
+    r"|公司|大[學学]|[協协學学]?[會会])))?"
+    rf"(?P<verb>{_PUBLISHING_VERB}(?:\s*或\s*{_PUBLISHING_VERB})*)"
+    r"|\b(?:(?:published|released|issued|provided)|(?P<not>not))"
+    r"\s+by\s+(?P<en>[^,;.]+?)"
+    r"(?=\s+(?:since|from|in|after|before|on|about)\b|[,;.]|$)",
+    re.I,
+)
+
+
+def publisher_tail(text: str):
+    """A complete label can be followed by a restriction or a refusal."""
+    return bool(
+        re.fullmatch(r"\s+only\s*", text, re.I)
+        or _RANGE_EXCLUSION_SUFFIX.fullmatch(text.strip())
+    )
+
+
+def publisher_start(text: str):
+    match = _ASKING.match(text)
+    return match.end() if match else 0
+
+
+def publishers(query: str):
+    """Keep the name offsets so a catalog label can extend past a comma."""
+    for match in _PUBLISHER.finditer(query):
+        yield match.start() + publisher_start(match[0]), match
+
 
 _PUBLISHED_DATA = re.compile(r"\s*(?:的\s*)?(?:[資资]料集?|[數数][據据])?")
 

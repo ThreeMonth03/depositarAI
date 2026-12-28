@@ -278,7 +278,7 @@ class TurnRequest(StrictModel):
     )
     focused_dataset_id: DatasetId | None = OMITTED
     record_question: str | None = OMITTED
-    # Set by the BFF after it verifies the session-bound refusal.
+    # Set by the website server after it verifies the session-bound refusal.
     scope_override: bool = Field(
         default=False, exclude_if=lambda value: not value
     )

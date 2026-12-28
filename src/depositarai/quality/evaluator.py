@@ -7,7 +7,7 @@ from collections import Counter
 from collections.abc import Mapping, Sequence
 from typing import Any, TypeVar
 
-from depositarai.api.retrieval.metadata import (
+from depositarai.api.retrieval.card_fields import (
     bounded_text,
     card_coverage,
     validate_temporal_coverage,

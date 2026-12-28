@@ -13,7 +13,7 @@ from depositarai.api.shared.stages import Action, record_planning
 from depositarai.catalog.choices import CATALOG_FIELDS
 from depositarai.catalog.errors import BundleError
 
-from . import catalog_answers
+from . import references
 from .commit import (
     PlannedSearch,
     pack_notices,
@@ -26,13 +26,12 @@ from .planning import PlannerDecision
 from .turn.apply import (
     Applied,
     apply_roles,
-    without_area,
-    without_open_names,
 )
 from .turn.roles import (
     SEARCH_KINDS,
     narrowed,
 )
+from .turn.subjects import without_area, without_open_names
 from .wire.condition_edits import (
     ChoosePlace,
     ConditionEdit,
@@ -61,7 +60,7 @@ class LiteralTopic(MessagePiece[TurnRequest, TurnRequest]):
         if value.map_area:
             state = state.with_place(value.map_area, source="map")
         plan = executed_plan(value.state, state, "new_search")
-        ids = await catalog_answers.named(turn.settings, value.query)
+        ids = await references.named(turn.settings, value.query)
         return "committed", PlannedSearch(plan, value.state, exact_ids=ids)
 
 
@@ -153,7 +152,7 @@ class EditConditions(MessagePiece[ConditionEditRequest, ConditionEditRequest]):
         if isinstance(value.edit, RepeatCondition):
             turn.shown_ids = value.previous_dataset_ids
             # The ID that the visitor typed can be all that finds a card.
-            exact_ids = await catalog_answers.looked_up(
+            exact_ids = await references.looked_up(
                 turn.settings, value.previous_message, turn.shown_ids
             )
         previous = value.state

@@ -5,7 +5,10 @@ from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
-from depositarai.api.conversation import catalog_answers
+from depositarai.api.conversation import (
+    catalog_answers,
+    catalog_records,
+)
 from depositarai.api.conversation.execute.periods import (
     CountTopic,
     browse_search,
@@ -144,7 +147,7 @@ def _counts(settings: Settings, state: SearchState):
 
 def _downloads(settings: Settings, identifier: str, card: Card):
     question = "Which files are available?"
-    evidence = catalog_answers.evidence(settings, identifier, question)
+    evidence = catalog_records.evidence(settings, identifier, question)
     assert evidence is not None
     selection = {
         "status": "answer",
@@ -155,7 +158,7 @@ def _downloads(settings: Settings, identifier: str, card: Card):
     }
     return (
         catalog_answers.render_answer(selection, evidence, question, True),
-        catalog_answers.resource_links(settings, [card], "CSV", question),
+        catalog_records.resource_links(settings, [card], "CSV", question),
     )
 
 

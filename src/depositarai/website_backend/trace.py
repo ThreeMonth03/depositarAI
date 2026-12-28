@@ -426,9 +426,9 @@ class SearchTrace:
             missing.append("reranker_scores")
         if search is None or search["rerank_replay"] is None:
             missing.append("reranker_replay")
-        bff_revision = source_revision(self.settings.revision)
+        website_revision = source_revision(self.settings.revision)
         backend_revision = source_revision(result.revision)
-        if bff_revision is None:
+        if website_revision is None:
             missing.append("bff_identity")
         if backend_revision is None:
             missing.append("backend_identity")
@@ -453,7 +453,7 @@ class SearchTrace:
             "stages": stages,
             "overview": _overview_stage("skipped", "not_requested", []),
             "identities": {
-                "bff_revision": bff_revision,
+                "bff_revision": website_revision,
                 "backend_revision": backend_revision,
                 "catalog_manifest_sha256": search["catalog_manifest_sha256"]
                 if search

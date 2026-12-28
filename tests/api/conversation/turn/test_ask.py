@@ -29,12 +29,8 @@ from depositarai.api.conversation.turn.ask import (
     reply_schema,
     turn_message,
 )
-from depositarai.api.conversation.turn.mentions import (
-    numbered,
-    only_conditions,
-    own_words,
-    read_mentions,
-)
+from depositarai.api.conversation.turn.mention_parts import numbered
+from depositarai.api.conversation.turn.mentions import read_mentions
 from depositarai.api.conversation.turn.roles import (
     COUNT_KINDS,
     KINDS,
@@ -43,7 +39,11 @@ from depositarai.api.conversation.turn.roles import (
     SEARCH_KINDS,
     allowed_roles,
 )
-from depositarai.api.conversation.turn.topic_text import linked_subject
+from depositarai.api.conversation.turn.topic_text import (
+    linked_subject,
+    only_conditions,
+    own_words,
+)
 from depositarai.api.conversation.wire.types import SearchState, TurnRequest
 from depositarai.api.retrieval.conditions import public_conditions
 from depositarai.api.retrieval.schemas import RetrievalRequest

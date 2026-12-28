@@ -15,11 +15,9 @@ import pytest
 from depositarai.api.conversation import actions
 from depositarai.api.conversation.engine import ConversationEngine
 from depositarai.api.conversation.turn.apply import apply_roles
-from depositarai.api.conversation.turn.mentions import (
-    committed_year,
-    numbered,
-    read_mentions,
-)
+from depositarai.api.conversation.turn.mention_parts import numbered
+from depositarai.api.conversation.turn.mentions import read_mentions
+from depositarai.api.conversation.turn.period_mentions import committed_year
 from depositarai.api.conversation.turn.roles import allowed_roles
 from depositarai.api.conversation.wire.turn_plan import executed_plan
 from depositarai.api.conversation.wire.types import (
@@ -191,7 +189,7 @@ def _replay(case: dict[str, Any], schemas, tmp_path: Path, refresh: bool):
         patch.object(backend, "call", answer),
         patch(SHOWN_RECORDS, return_value=records),
         patch(
-            "depositarai.api.conversation.catalog_answers.evidence",
+            "depositarai.api.conversation.catalog_records.evidence",
             return_value=None,
         ),
         patch(

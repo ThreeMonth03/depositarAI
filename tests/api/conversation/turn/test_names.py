@@ -22,7 +22,7 @@ from depositarai.api.conversation.dates.time import (
     relative_literals,
 )
 from depositarai.api.conversation.overview.evidence import Evidence
-from depositarai.api.conversation.overview.sentences import _numbers
+from depositarai.api.conversation.overview.numbers import _numbers
 from depositarai.api.conversation.places.english_regions import (
     stated_region_name,
 )
@@ -30,7 +30,7 @@ from depositarai.api.conversation.turn.mentions import read_mentions
 from depositarai.catalog.names import WORDS
 from depositarai.catalog.regions import lookup_query_place
 from depositarai.operations.shared.paths import repository_root
-from tests.api.conversation.turn.test_mentions import CLOCK
+from tests.api.conversation.fixtures.mentions import CLOCK
 
 
 def examples(root: Path = WORDS):

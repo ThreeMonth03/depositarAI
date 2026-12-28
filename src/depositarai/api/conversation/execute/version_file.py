@@ -5,7 +5,7 @@ from collections.abc import Iterable
 from datetime import date
 
 from depositarai.api.conversation import cues
-from depositarai.api.conversation.catalog_answers import condition_metadata
+from depositarai.api.conversation.catalog_records import condition_metadata
 from depositarai.api.conversation.dates.calendar import calendar_text
 from depositarai.api.conversation.dates.time import (
     RelativeTime,
@@ -20,7 +20,7 @@ from depositarai.api.conversation.wire.turn_replies import (
     VersionResource,
 )
 from depositarai.api.conversation.wire.types import SearchState, TurnRequest
-from depositarai.api.retrieval.metadata import MISSING_LINK
+from depositarai.api.retrieval.card_fields import MISSING_LINK
 from depositarai.api.retrieval.schemas import RetrievalResponse
 from depositarai.api.shared.catalog import catalog_display_metadata
 from depositarai.api.shared.config import Settings

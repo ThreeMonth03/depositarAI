@@ -24,7 +24,10 @@ from depositarai.api.conversation.planning import (
     count_scope,
 )
 from depositarai.api.conversation.turn.ask import Reply
-from depositarai.api.conversation.turn.mentions import MAX_MENTIONS, Mention
+from depositarai.api.conversation.turn.mention_parts import (
+    MAX_MENTIONS,
+    Mention,
+)
 from depositarai.api.conversation.wire.condition_edits import (
     ConditionEditRequest,
 )

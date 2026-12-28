@@ -389,7 +389,7 @@ class RealAnubisIdentityTests(AnubisRuntimeFixture):
 
 
 class NativePublicGatewayFixture(AnubisRuntimeFixture):
-    """Serve both gateway listeners with the same native release BFFs."""
+    """Use the same website servers for both gateway listeners."""
 
     revisions = ("a" * 40, "b" * 40)
 
@@ -469,14 +469,14 @@ class NativePublicGatewayFixture(AnubisRuntimeFixture):
         services["probe"]["volumes"].append(
             f"{cls.profile.edge_secret_file}:/run/secrets/fixture-edge-key:ro"
         )
-        cls.configure_release_bffs(root, services, base)
+        cls.configure_website_servers(root, services, base)
         runtime_fixture._install_counter_reader(root)
         cls.gateway.prepare_gateway()
 
     render_route = staticmethod(gateway_routes)
 
     @classmethod
-    def configure_release_bffs(cls, root, services, base):
+    def configure_website_servers(cls, root, services, base):
         cls.command(
             [
                 "openssl",
@@ -570,7 +570,7 @@ class NativePublicGatewayFixture(AnubisRuntimeFixture):
 
     @classmethod
     def start_entry(cls):
-        # Nginx resolves the route after the BFF aliases exist.
+        # Nginx resolves the route after the website server aliases exist.
         cls.compose(
             "up",
             "--wait",
@@ -628,8 +628,8 @@ class NativePublicGatewayFixture(AnubisRuntimeFixture):
 @pytest.mark.docker(job="entry-policy")
 class NativePublicTraceTests(NativePublicGatewayFixture):
     @classmethod
-    def configure_release_bffs(cls, root, services, base):
-        super().configure_release_bffs(root, services, base)
+    def configure_website_servers(cls, root, services, base):
+        super().configure_website_servers(root, services, base)
         cls.trace_root = root / "traces"
         cls.trace_root.mkdir(mode=0o700)
         web = services["release-a"]
@@ -1724,8 +1724,8 @@ class NativePublicGatewaySwitchTests(ProxyGatewayFixture):
 
 class ProxyAuditFixture(ProxyGatewayFixture):
     @classmethod
-    def configure_release_bffs(cls, root, services, base):
-        super().configure_release_bffs(root, services, base)
+    def configure_website_servers(cls, root, services, base):
+        super().configure_website_servers(root, services, base)
         api = services["conversation-api"]
         api["mem_limit"] = "256m"
         api["entrypoint"] = [
@@ -1998,13 +1998,18 @@ class ProxyAbuseTests(ProxyAuditFixture):
 
     def _assert_listener_overload(self, rows, ids):
         self._assert_edge_record(
-            rows, "native", ids["bff_overload"], "upstream_503", "health", 502
+            rows,
+            "native",
+            ids["website_overload"],
+            "upstream_503",
+            "health",
+            502,
         )
         self._assert_application_record(
             rows["release-a"], ids["api_overload"], "upstream_503", "turn"
         )
         for name, event in (
-            ("release-a", "bff_overload"),
+            ("release-a", "website_overload"),
             ("conversation-api", "api_overload"),
         ):
             self.assertFalse(
@@ -2027,13 +2032,13 @@ class ProxyAbuseTests(ProxyAuditFixture):
 @pytest.mark.docker(job="entry-policy")
 class ProxyRollbackAuditTests(ProxyAuditFixture):
     @classmethod
-    def configure_release_bffs(cls, root, services, base):
-        super().configure_release_bffs(root, services, base)
+    def configure_website_servers(cls, root, services, base):
+        super().configure_website_servers(root, services, base)
         old = services["release-a"]
         if os.environ.get("DEPOSITAR_TEST_ROLLBACK_WEB_IMAGE"):
             old["image"] = cls.image("DEPOSITAR_TEST_ROLLBACK_WEB_IMAGE", "")
         else:
-            # Keep the earlier BFF's ID behavior with the regular CI image.
+            # Keep the old website server's IDs with the regular CI image.
             # All requests still go through its real ASGI and API clients.
             old["command"] = [
                 "python",
@@ -2071,7 +2076,7 @@ class ProxyRollbackAuditTests(ProxyAuditFixture):
                 "turn",
             )
 
-    def test_can_follow_browser_id_after_bff_rollback(self):
+    def test_can_follow_browser_id_after_website_rollback(self):
         self.gateway.switch(self.revisions[1])
         self._assert_browser_join("release-b", "client-a", rolled_back=False)
         self.gateway.switch(self.revisions[0])
