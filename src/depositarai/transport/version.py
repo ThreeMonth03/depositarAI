@@ -28,7 +28,7 @@ CHANGES = (
     "Cards can carry a separately inferred language.",
     "Cards can carry the publisher's language labels.",
     "Degraded text searches commit their literal query and clear conditions. "
-    "The BFF preserves a displayed choice's literal reply for fallback.",
+    "The website server keeps the literal reply to a choice for fallback.",
     "Search state carries typed versus map area provenance.",
     "Localized file conflict and open coverage omission labels.",
     "Cards can carry a private publisher ID when the website asks for it.",

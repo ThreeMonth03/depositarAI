@@ -794,7 +794,7 @@ def _proxy_audit():
                 "denied": denied,
                 "gated": gated,
                 "turn": turn,
-                "bff_overload": overload,
+                "website_overload": overload,
                 "api_overload": api_overload,
             }
         )

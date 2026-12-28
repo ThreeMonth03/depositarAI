@@ -53,7 +53,7 @@ for (const outage of [
   "network reset",
   "lost reply",
 ] as const) {
-  test(`recovers a turn through the real BFF after ${outage}`, async ({
+  test(`recovers a turn through the real website server after ${outage}`, async ({
     page,
   }) => {
     const exchanges: string[] = [];

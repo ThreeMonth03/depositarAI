@@ -233,7 +233,7 @@ test("gateway API routes stay distinct from frontend files", async ({
   }
 });
 
-test("website ingress rejects the direct BFF diagnostics route", async ({
+test("website ingress rejects the direct website server diagnostics route", async ({
   request,
   baseURL,
 }) => {

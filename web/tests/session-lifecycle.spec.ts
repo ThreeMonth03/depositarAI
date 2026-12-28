@@ -596,7 +596,7 @@ test("a clarification and a rejected reply keep the earlier result and its condi
   );
   await expect(page.locator(".result-card:visible")).toHaveCount(1);
   await expect(csv).toBeEnabled();
-  // The BFF advances the version on every admitted turn, whatever its status.
+  // The website server advances the version on every admitted turn, whatever its status.
   expect(turns).toEqual([
     { query: RIVER, version: 0 },
     { query: "改成最近，只要 PDF", version: 1 },

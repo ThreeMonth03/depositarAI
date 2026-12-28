@@ -7,6 +7,7 @@ import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import textwrap
@@ -377,6 +378,7 @@ def test_a_sites_own_count_keeps_its_answer(monkeypatch):
 
 @pytest.fixture
 def previous_site(monkeypatch):
+    monkeypatch.setattr(asyncio, "to_thread", in_memory)
     monkeypatch.delenv("SEARCH_API_SCOPE_USE", raising=False)
     monkeypatch.setattr(sys, "path", sys.path.copy())
     yield site_engine(
@@ -442,6 +444,7 @@ def test_route_forbids_a_step_that_raised(tmp_path, monkeypatch):
     async def broken(turn, value):
         raise ValueError
 
+    monkeypatch.setattr(asyncio, "to_thread", in_memory)
     site = site_engine(tmp_path)
     monkeypatch.setattr(site.extensions.steps["plan"].piece, "run", broken)
     result = route(site, "氣候")
@@ -871,6 +874,17 @@ def test_site_engine_checks_settings_and_runs_literal_flow(
     assert "topic" in engine.extensions.steps
 
 
+def test_search_reports_a_blocked_wakeup_before_waiting(tmp_path, monkeypatch):
+    def denied(*args):
+        raise PermissionError
+
+    site = site_engine(tmp_path)
+    monkeypatch.setattr(socket.socket, "send", denied)
+    monkeypatch.setattr(site, "turn", pytest.fail)
+    with pytest.raises(RuntimeError, match="socket pair"):
+        search(site, "water")
+
+
 def test_first_question_does_not_read_titles(monkeypatch):
     def fail(_):
         pytest.fail("There are no previous titles to read")
@@ -1045,16 +1059,20 @@ def test_what_the_page_shows_works_where_a_reader_puts_it(new_question):
     ],
 )
 def test_the_search_and_the_summary_get_the_new_question(
-    new_question, typed, read
+    new_question, typed, read, monkeypatch
 ):
+    monkeypatch.setattr(asyncio, "to_thread", in_memory)
     site = site_engine(new_question)
     assert (search(site, typed)[0], summarize(site, typed)[0]) == (read, read)
     question, reply = search(site_engine(new_question, literal=True), typed)
     assert (question, reply.status) == (read, "ok")
 
 
-def test_the_website_gives_the_typed_question_to_the_summary(new_question):
+def test_the_website_gives_the_typed_question_to_the_summary(
+    new_question, monkeypatch
+):
     """That is why the page has a step for the summary too."""
+    monkeypatch.setattr(asyncio, "to_thread", in_memory)
     site = site_engine(new_question)
     site.backend.plan = {"kind": "new_search", "topic": "water quality"}
     question, reply = search(site, "WQ-7")
@@ -1215,7 +1233,12 @@ def test_operator_file_inserts_and_replaces_pieces(operator, monkeypatch):
     ],
 )
 def test_operator_flow_keeps_evidence_checks(operator, case, method):
-    case(method).debug()
+    test = case(method)
+    try:
+        test.debug()
+    finally:
+        # debug() skips cleanups if the HTTP fixture fails to start.
+        test.doCleanups()
 
 
 @pytest.mark.parametrize("name", [row["id"] for row in rows()[1:]])

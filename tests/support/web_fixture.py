@@ -683,7 +683,7 @@ _NOTICE_PARAMS = {
 
 
 class NoticeFixtureUpstream(Upstream):
-    """Supply rare notice cases at the private side of the real BFF."""
+    """Send rare notices to the website server from the private API."""
 
     async def turn(self, payload, *args, **kwargs):
         query = payload.get("query", "")
@@ -741,7 +741,7 @@ def _notice_fixture_result(reply, code, value):
 
 
 def website(origin=None, api=None):
-    """Create the BFF. The spec server passes the two addresses it uses."""
+    """Create the website server with both addresses from the spec server."""
     from depositarai.website_backend.app import create_app as website_app
     from depositarai.website_backend.settings import WebSettings
     from depositarai.website_backend.visitor_data import (

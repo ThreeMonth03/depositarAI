@@ -22,7 +22,7 @@ async function ask(page: Page, query: string) {
   return value;
 }
 
-test("real BFF consent captures two turns, polls status, withdraws and resets to off", async ({
+test("real website server consent captures two turns, polls status, withdraws and resets to off", async ({
   page,
 }) => {
   const root = process.env.DEPOSITAR_TRACE_FIXTURE_ROOT;
@@ -227,7 +227,7 @@ test("real BFF consent captures two turns, polls status, withdraws and resets to
 });
 
 for (const locale of ["en", "zh-TW"] as const) {
-  test(`privacy and the opt-in panel agree on the BFF's configured TTL in ${locale}`, async ({
+  test(`privacy and the opt-in panel agree on the website server's configured TTL in ${locale}`, async ({
     page,
     request,
   }) => {

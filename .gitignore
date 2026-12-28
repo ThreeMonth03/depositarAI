@@ -1,7 +1,6 @@
 .env
 .env.*
-# Caches and local data that stay in old checkouts after the rename.
-/search/
+# Editable installs can leave package metadata here or under src/.
 /depositarai.egg-info/
 *.log
 __pycache__/

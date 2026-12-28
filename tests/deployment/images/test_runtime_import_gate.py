@@ -298,7 +298,7 @@ class RuntimeImportGateTests(unittest.TestCase):
                 )
                 self.assertNotIn(name, forbidden_calls)
 
-    def test_gateway_fixture_validates_then_reloads_the_selected_bff(self):
+    def test_gateway_fixture_validates_then_reloads_the_selected_website(self):
         from tests.integration.public_entry.gateway_switch_fixture import (
             GatewaySwitchFixture,
         )

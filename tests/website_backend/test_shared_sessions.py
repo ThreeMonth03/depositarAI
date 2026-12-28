@@ -1,4 +1,4 @@
-"""Run two independent BFFs against a disposable, authenticated CPU Redis."""
+"""Run two website servers against a disposable, authenticated Redis."""
 
 import asyncio
 import base64
@@ -2116,7 +2116,7 @@ return values
         with self.assertRaisesRegex(SessionError, "session_expired"):
             await self.store_b.extend(token, "owner", 0)
 
-    async def test_update_timeout_recovers_the_same_turn_across_bffs(self):
+    async def test_update_timeout_recovers_the_same_turn_across_servers(self):
         redis = self.store_a.redis
         for after in (False, True):
             with self.subTest(after=after):
@@ -2199,7 +2199,7 @@ return values
                 store._trace_digest("trace-visitor:" + network),
             )
         self.assertTrue(await original.claim_trace_slot(network))
-        # Both BFFs reach the same Redis data even though they have different
+        # Both website servers share the Redis data despite having different
         # session password settings. Authentication is outside this assertion.
         with mock.patch.object(new_password, "_script", original._script):
             self.assertFalse(await new_password.claim_trace_slot(network))
@@ -2310,7 +2310,7 @@ return values
         self.assertEqual(2, len(self.upstream_a.calls))
         self.assertEqual([], self.upstream_b.calls)
 
-    async def test_only_load_more_sends_the_first_search_across_bffs(self):
+    async def test_only_load_more_sends_the_first_search_across_servers(self):
         message = "河川水質 不要 PDF"
         years = {"group": "time", "start_year": 2021, "end_year": 2024}
         files = {"group": "formats_include", "mode": "any", "values": ["CSV"]}
@@ -2340,7 +2340,7 @@ return values
                     outgoing.get("previous_dataset_ids"),
                 )
 
-    async def test_edit_reuses_committed_text_across_bffs_without_a_snapshot(
+    async def test_edit_reuses_text_across_servers_without_a_snapshot(
         self,
     ):
         token = await self.start(self.a)
@@ -2371,7 +2371,7 @@ return values
         self.assertEqual(200, cleared.status_code, cleared.text)
         self.assertIsNone(await redis.get(key))
 
-    async def test_switch_rollback_and_replacing_the_old_bff(self):
+    async def test_switch_rollback_and_replacing_the_old_server(self):
         token = await self.start(self.a)
         first = await self.turn(self.a, token, 0)
         self.assertEqual(first.status_code, 200, first.text)
@@ -2403,7 +2403,9 @@ return values
         self.assertEqual(upstream.calls[-1]["state"], state)
         self.assertEqual(upstream.clients[-1], self.upstream_a.clients[-1])
 
-    async def test_previous_results_cross_bffs_without_a_reply_snapshot(self):
+    async def test_previous_results_cross_servers_without_a_reply_snapshot(
+        self,
+    ):
         token = await self.start(self.a)
         text = RetrievalText(
             query="河川水質", query_en=["river water quality"]
@@ -2420,7 +2422,9 @@ return values
         self.assertEqual(200, (await self.turn(self.a, token, 2)).status_code)
         self.assertNotIn("previous_search", self.upstream_a.calls[-1])
 
-    async def test_reconcile_reads_the_matching_commit_from_another_bff(self):
+    async def test_reconcile_reads_the_matching_commit_from_another_server(
+        self,
+    ):
         token = await self.start(self.a)
         attempt = "0:" + "a" * 32
         headers = {**self.bearer(token), "X-Search-Turn": attempt}
@@ -2472,7 +2476,7 @@ return values
         )
         self.problem(mismatch, 409, "session_changed")
 
-    async def test_feedback_is_replaced_across_bffs(self):
+    async def test_feedback_is_replaced_across_servers(self):
         token = await self.start(self.a)
         first = (await self.turn(self.a, token, 0)).raise_for_status().json()
         key = self.store_a._key(token) + ":feedback"
@@ -2526,7 +2530,7 @@ return values
             self.assertEqual(reply.json(), saved.json())
             self.assertNotIn("interaction", saved.json())
 
-    async def test_failed_attempts_are_fenced_across_bffs(self):
+    async def test_failed_attempts_are_fenced_across_servers(self):
         token = await self.start(self.a)
         first, second, fresh = (digit * 32 for digit in "abc")
         key = self.store_a._key(token)
@@ -2798,7 +2802,9 @@ return values
         stale = await self.turn(self.a, token, 0, attempt=fresh)
         self.problem(stale, 409, "session_changed")
 
-    async def test_batch_lookup_reads_a_matching_commit_from_another_bff(self):
+    async def test_batch_lookup_reads_a_matching_commit_from_another_server(
+        self,
+    ):
         token = await self.start(self.a)
         winner = "b" * 32
         saved = await self.turn(self.a, token, 0, attempt=winner)
@@ -2873,7 +2879,9 @@ return values
         self.problem(result, 410, "session_expired")
         self.problem(await self.turn(self.b, token, 0), 410, "session_expired")
 
-    async def test_two_bffs_use_the_shared_session_identity_and_expiry(self):
+    async def test_two_servers_use_the_shared_session_identity_and_expiry(
+        self,
+    ):
         token = await self.start(self.a)
         other = await self.start(self.b)
         self.assertEqual(200, (await self.turn(self.a, token, 0)).status_code)

@@ -743,7 +743,7 @@ class AppEventTests(unittest.TestCase):
 
 
 class FixtureUpstream(Upstream):
-    """Run BFF calls and correlation headers through the private API."""
+    """Send website server calls and their IDs through the private API."""
 
     def __init__(self, settings, api):
         super().__init__(settings)
@@ -816,9 +816,11 @@ class EventHTTPTests(unittest.TestCase):
             api = ConversationHTTPFixture(self)
             settings = replace(SETTINGS, key_file=api.key_file)
             expected = []
-            with ASGITestClient(create_app(settings, FakeUpstream())) as bff:
+            with ASGITestClient(
+                create_app(settings, FakeUpstream())
+            ) as website:
                 for client, path, headers in (
-                    (bff, "/api/turn", {"Origin": ORIGIN}),
+                    (website, "/api/turn", {"Origin": ORIGIN}),
                     (api.client, "/v1/turn", api.headers),
                 ):
                     for query, status, reason in (
@@ -840,7 +842,7 @@ class EventHTTPTests(unittest.TestCase):
                     ("", {}, 401, "session_required"),
                     ("x" * 43, {"timezone": "x"}, 422, "invalid_timezone"),
                 ):
-                    reply = bff.post(
+                    reply = website.post(
                         "/api/turn",
                         json={"query": "private", "version": 1, **fields},
                         headers={
@@ -877,20 +879,20 @@ class EventHTTPTests(unittest.TestCase):
             settings = replace(SETTINGS, key_file=api.key_file)
             with ASGITestClient(
                 create_app(settings, FixtureUpstream(settings, api.client))
-            ) as bff:
+            ) as website:
                 request_id, probe_request_id, session_token = self.interact(
-                    bff
+                    website
                 )
             api.client.close()
         self.assertNotIn(session_token, output.getvalue())
         return records(output), request_id, probe_request_id
 
-    def interact(self, bff):
+    def interact(self, website):
         origin = {"Origin": ORIGIN}
-        opened = bff.post("/api/session", json={}, headers=origin)
+        opened = website.post("/api/session", json={}, headers=origin)
         session_token = opened.json()["token"]
         headers = {**origin, "Authorization": "Bearer " + session_token}
-        first = bff.post(
+        first = website.post(
             "/api/turn",
             json={"query": QUESTION, "version": 0},
             headers={**headers, "X-Search-Turn": "0:" + "e" * 32},
@@ -901,14 +903,14 @@ class EventHTTPTests(unittest.TestCase):
             "rank": 1,
             "proof": reply["interaction"]["cards"][0],
         }
-        recovery = bff.get(
+        recovery = website.get(
             "/api/session",
             headers={**headers, "X-Search-Turn": "0:" + "e" * 32},
         )
         self.assertEqual(recovery.json()["interaction"], reply["interaction"])
 
         def send(action, fields):
-            return bff.post(
+            return website.post(
                 "/api/interactions",
                 json={"action": action, "version": reply["version"], **fields},
                 headers=headers,
@@ -919,7 +921,7 @@ class EventHTTPTests(unittest.TestCase):
         )
         self.assertEqual(probe.status_code, 422)
         self.assertEqual(probe.json(), {"error": {"code": "invalid_request"}})
-        bff.post(
+        website.post(
             "/api/turn",
             json={"query": "氣候資料", "version": 1},
             headers=headers,
@@ -953,7 +955,7 @@ class EventHTTPTests(unittest.TestCase):
             send("not_helpful", {"proof": card["proof"]}).status_code, 422
         )
 
-    def test_bff_turns_and_interactions_join_the_private_api(self):
+    def test_website_turns_and_interactions_join_the_private_api(self):
         rows, request_id, probe_request_id = self.exercise("1")
         self.assertNotIn(probe_request_id, {row["request_id"] for row in rows})
         first = {
@@ -962,11 +964,11 @@ class EventHTTPTests(unittest.TestCase):
             if row["event"] == "turn" and row["request_id"] == request_id
         }
         self.assertEqual(set(first), {"api", "bff"})
-        api, bff = first["api"], first["bff"]
-        self.assertEqual(api["session_id"], bff["session_id"])
-        self.assertEqual(api["dataset_ids"], bff["dataset_ids"])
-        self.assertEqual(bff["question_analysis"], "  氣候資料  [EMAIL]  ")
-        self.assertEqual(bff["turn_version"], 1)
+        api, website = first["api"], first["bff"]
+        self.assertEqual(api["session_id"], website["session_id"])
+        self.assertEqual(api["dataset_ids"], website["dataset_ids"])
+        self.assertEqual(website["question_analysis"], "  氣候資料  [EMAIL]  ")
+        self.assertEqual(website["turn_version"], 1)
         interactions = [row for row in rows if row["event"] != "turn"]
         self.assertEqual(
             [row["action"] for row in interactions],
@@ -980,11 +982,11 @@ class EventHTTPTests(unittest.TestCase):
         )
         for row in interactions:
             self.assertEqual(row["source"], "bff")
-            self.assertEqual(row["session_id"], bff["session_id"])
+            self.assertEqual(row["session_id"], website["session_id"])
             self.assertEqual(row["turn_version"], 1)
             self.assertNotEqual(row["request_id"], request_id)
         click, _, answer, replacement, _ = interactions
-        self.assertEqual(click["dataset_id"], bff["dataset_ids"][0])
+        self.assertEqual(click["dataset_id"], website["dataset_ids"][0])
         self.assertEqual(click["rank"], 1)
         self.assertIsNone(answer["dataset_id"])
         self.assertIsNone(answer["rank"])
@@ -1008,11 +1010,11 @@ class EventHTTPTests(unittest.TestCase):
             ),
         ):
             with self.subTest(case):
-                api, bff = self.turn_lines("找氣候資料", **broken)
+                api, website = self.turn_lines("找氣候資料", **broken)
                 self.assertEqual(
-                    [warnings] * 2, [api["warnings"], bff["warnings"]]
+                    [warnings] * 2, [api["warnings"], website["warnings"]]
                 )
-                self.assertTrue(api["has_search"] and bff["has_search"])
+                self.assertTrue(api["has_search"] and website["has_search"])
         for line in self.turn_lines("找氣候資料，不要宜蘭"):
             self.assertEqual(["place_exclusion_unapplied"], line["warnings"])
 
@@ -1023,10 +1025,10 @@ class EventHTTPTests(unittest.TestCase):
             ({"fail": "retrieve"}, "error", "retrieval_unavailable", None),
         ):
             with self.subTest(broken):
-                api, bff = self.turn_lines("找氣候資料", **broken)
+                api, website = self.turn_lines("找氣候資料", **broken)
                 self.assertEqual((stage, cause), (api["stage"], api["cause"]))
-                self.assertEqual(status, bff["status"])
-                self.assertEqual({None}, {bff["stage"], bff["cause"]})
+                self.assertEqual(status, website["status"])
+                self.assertEqual({None}, {website["stage"], website["cause"]})
 
     def turn_lines(self, query, **broken):
         """Search once, and return the lines of the API and the website."""
@@ -1041,11 +1043,11 @@ class EventHTTPTests(unittest.TestCase):
             settings = replace(SETTINGS, key_file=api.key_file)
             with ASGITestClient(
                 create_app(settings, FixtureUpstream(settings, api.client))
-            ) as bff:
+            ) as website:
                 origin = {"Origin": ORIGIN}
-                opened = bff.post("/api/session", json={}, headers=origin)
+                opened = website.post("/api/session", json={}, headers=origin)
                 token = opened.json()["token"]
-                bff.post(
+                website.post(
                     "/api/turn",
                     json={"query": query, "version": 0},
                     headers={**origin, "Authorization": "Bearer " + token},
