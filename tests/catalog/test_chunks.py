@@ -6,6 +6,7 @@ import copy
 import unittest
 
 from depositarai.operations.catalog import chunks
+from depositarai.operations.shared.digests import canonical_json_sha256
 
 
 def vector():
@@ -38,7 +39,9 @@ class NativeChunksTests(unittest.TestCase):
         shifted = chunks.validate(
             ["abc", "def"], [vector(), vector()], "abcdef"
         )
-        self.assertNotEqual(chunks.digest(first), chunks.digest(shifted))
+        self.assertNotEqual(
+            canonical_json_sha256(first), canonical_json_sha256(shifted)
+        )
 
     def test_invalid_order_overlap_text_and_chunks_are_rejected(
         self,

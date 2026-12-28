@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import re
-import shlex
 import unittest
 
 import tomllib
@@ -14,6 +13,7 @@ from depositarai.operations import image_recipes
 from depositarai.operations.shared.paths import repository_root
 from scripts.ci.images.image_context import API_PROGRAM
 from scripts.ci.images.source_imports import imported_files
+from tests.deployment.test_repository_layout import copy_sources
 
 ROOT = repository_root()
 API_DOCKERFILE = "deploy/docker/api/Dockerfile"
@@ -25,25 +25,6 @@ RUNTIME_DOCKERFILES = (
     RERANKER_DOCKERFILE,
     "deploy/docker/web/Dockerfile",
 )
-
-
-def copy_sources(source: str) -> list[str]:
-    """Extract the simple local COPY forms used by the product images."""
-    inputs = []
-    for line in re.sub(r"\\\s*\n", " ", source).splitlines():
-        instruction, _, arguments = line.strip().partition(" ")
-        if instruction.upper() != "COPY":
-            continue
-        if re.search(r"(?:^|\s)--from(?:=|\s)", arguments):
-            continue
-        arguments = re.sub(r"^(?:--[\w-]+=\S+\s+)+", "", arguments)
-        words = (
-            json.loads(arguments)
-            if arguments.startswith("[")
-            else shlex.split(arguments)
-        )
-        inputs.extend(words[:-1])
-    return inputs
 
 
 class RuntimeDependencyTests(unittest.TestCase):

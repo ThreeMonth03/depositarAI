@@ -22,7 +22,6 @@ from depositarai.conditions import index_fields as filters
 from depositarai.operations.catalog import (
     access,
     build_index,
-    build_records,
     chunks,
     reuse,
     schema,
@@ -33,6 +32,7 @@ from depositarai.operations.catalog.errors import (
     CatalogBuildError,
 )
 from depositarai.operations.catalog.transport import OFF_INDEX, _operation
+from depositarai.operations.shared.digests import canonical_json_sha256
 from depositarai.operations.shared.paths import repository_root
 from tests.catalog.test_verify_projection import make_bundle
 
@@ -829,7 +829,7 @@ class ContractTests(unittest.TestCase):
         c1 = reuse._direct_profile(c1_compose)
         self.assertEqual(a["request"], c1["request"])
         self.assertNotEqual(
-            build_records.digest_record(a), build_records.digest_record(c1)
+            canonical_json_sha256(a), canonical_json_sha256(c1)
         )
         client = IndexClient.__new__(IndexClient)
         self.enterContext(

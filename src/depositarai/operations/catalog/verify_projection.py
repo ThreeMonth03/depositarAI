@@ -9,7 +9,6 @@ names from an HTTP caller, and never imports research/deployment scripts.
 
 from __future__ import annotations
 
-import hashlib
 from collections.abc import Callable, Iterator, Mapping
 from typing import Any
 
@@ -21,6 +20,7 @@ from depositarai.catalog.index_response import complete_shards
 from depositarai.catalog.policy import MAX_DOCUMENTS
 from depositarai.conditions import index_fields as filters
 from depositarai.operations.catalog import chunks
+from depositarai.operations.shared.digests import canonical_json_sha256
 from depositarai.serialization import mutable_json
 
 from .transport import OpenSearchClient
@@ -384,15 +384,14 @@ def _inventory(
             verify_payload(identifier, source)
         vectors = native[filters.VECTOR_PATH]
         chunk_count += len(vectors)
-        vector_hashes[identifier] = chunks.digest(native)
+        # Bind the chunk boundaries to the order of the vectors.
+        vector_hashes[identifier] = canonical_json_sha256(native)
         if capture is not None:
             capture(
                 identifier, document["content"], native["content"], vectors
             )
         reused[identifier] = source["depositar_embedding_reused"]
-    vector_digest = hashlib.sha256(
-        private_io.canonical(sorted(vector_hashes.items()))
-    ).hexdigest()
+    vector_digest = canonical_json_sha256(sorted(vector_hashes.items()))
     return sum(reused.values()), chunk_count, vector_digest
 
 
@@ -421,23 +420,21 @@ def _vector_report(
         "vector_dimension": VECTOR_DIMENSION,
         "vector_chunk_count": count,
         "vectors_sha256": vector_digest,
-        "inventory_sha256": hashlib.sha256(
-            private_io.canonical(bundle.expected_inventory_entries)
-        ).hexdigest(),
+        "inventory_sha256": canonical_json_sha256(
+            bundle.expected_inventory_entries
+        ),
     }
 
 
 def complete_state_digest(bundle: CatalogBundle):
     """Retain the terminal partition digest used by legacy query receipts."""
-    return hashlib.sha256(
-        private_io.canonical(
-            {
-                "document_count": len(bundle.documents),
-                "done_entries": bundle.expected_inventory_entries,
-                "pending_entries": [],
-            }
-        )
-    ).hexdigest()
+    return canonical_json_sha256(
+        {
+            "document_count": len(bundle.documents),
+            "done_entries": bundle.expected_inventory_entries,
+            "pending_entries": [],
+        }
+    )
 
 
 def verify_vectors(
