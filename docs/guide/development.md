@@ -140,7 +140,11 @@ make test TESTS=web/tests/privacy.spec.ts SHOTS="$(mktemp -d)"
     ```
 
     For Python files and shell scripts, use `make format` instead. It needs Docker, and corrects all
-    of them, not only yours.
+    of them, not only yours. This command needs no Docker, and corrects one Python file:
+
+    ```sh
+    uv run --project dependencies --only-group checkout ruff format tests/test_limits.py
+    ```
 
 3. Commit, and send the branch to your fork:
 

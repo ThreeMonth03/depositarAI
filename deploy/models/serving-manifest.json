@@ -42,7 +42,7 @@
     "base_developer": "Google",
     "base_developer_country": "US",
     "upstream_source": "https://huggingface.co/google/embeddinggemma-2",
-    "upstream_release": "EmbeddingGemma 2, C1 epoch-1 Q8_0",
+    "upstream_release": "C1: EmbeddingGemma 2 after our own training, only for comparisons (epoch 1, Q8_0)",
     "license": "unverified",
     "digest": "009082b0cb5ee99f639fe3a2d8fe3debc678bef976e8e51b6d4be2b1d973b94b",
     "model_card": "https://github.com/ThreeMonth03/depositarAI-research/blob/1eda590684f26281a1356b28631ae6d960a39cbb/embedding/MODEL_CARD.md"

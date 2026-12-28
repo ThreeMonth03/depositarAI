@@ -759,6 +759,7 @@ const zhTW = (site: string, siteTitle: string) => ({
   distressMessage:
     "聽起來你現在很難受。你不必一個人撐著，這些電話有人願意聽你說。",
   // Checked on the official pages on 2026-12-23. Only 1925 is always free.
+  // The search API repeats 1925 in public_replies.py.
   helpLines: [
     { number: "1925", label: "安心專線，24 小時，免付費" },
     { number: "1995", label: "生命線，大部分地區 24 小時" },

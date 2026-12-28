@@ -594,7 +594,6 @@ replies. There is no database, no `manage.py` and no admin page. Start with
 [public_models.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/website_backend/public_models.py
 [public_reply.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/website_backend/public_reply.py
 [API app.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/app.py
-[middleware.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/shared/middleware.py
 [backend_operations.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/backend_operations.py
 [conversation_backend.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/conversation_backend.py
 [actions.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/actions.py
@@ -632,8 +631,6 @@ replies. There is no database, no `manage.py` and no admin page. Start with
 [policy.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/operations/deployment/public_entry/policy.py
 [audit-route.conf]: https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/config/web-nginx/audit-route.conf
 [collector.alloy]: https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/charts/observability/files/collector.alloy
-[http.conf]: https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/config/web-nginx/http.conf
-[abuse.conf]: https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/edge-tls/abuse.conf
 [planning.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/planning.py
 [message.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/message.py
 [scope.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/scope.py

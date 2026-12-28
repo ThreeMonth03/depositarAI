@@ -47,7 +47,7 @@ folder.
 | `conftest.py` | Settings and checks for all Python tests | pytest reads it for every test below it. |
 | `ruff.toml`, `eslint.config.mjs`, `.editorconfig` | Rules for Python, for JavaScript outside `web/`, and for shell scripts | The tools look in the folder of each file and then upwards. |
 | `.hadolint.yaml`, `.yamllint.yml` | Rules for Dockerfiles and YAML files | The tools look in the folder where they start. |
-| `.pre-commit-config.yaml`, `mkdocs.yml` | The checks before each commit, and the menu of the handbook | Both tools look here. |
+| `.pre-commit-config.yaml`, `mkdocs.yml`, `mkdocs.zh-TW.yml` | The checks before each commit, and the menus of the handbook | Both tools look here. |
 | `.github/` | CI, Dependabot, and the forms for Issues and pull requests | GitHub reads them only there. |
 | `.gitignore`, `.gitattributes`, `.gitleaksignore` | What stays out of Git, which files are binary or generated, and old secrets that are none | Git and Gitleaks look here. |
 | `.git-blame-ignore-revs` | Commits that only moved or formatted code, so that `git blame` shows who really wrote a line | GitHub reads it only here. |
@@ -71,7 +71,7 @@ git config blame.ignoreRevsFile .git-blame-ignore-revs
 | A program that only CI needs | `scripts/ci/` |
 | An image | `deploy/docker/<name>/`, with a `Dockerfile.dockerignore` |
 | A test | The folder in `tests/` with the name of the package. Helpers for several tests go to `tests/support/`. |
-| A page for users, operators or new developers | `docs/guide/`, with a line in `mkdocs.yml` |
+| A page for users, operators or new developers | `docs/guide/`, with a line in `mkdocs.yml`, and for a Chinese page in `mkdocs.zh-TW.yml` |
 | Details of one part | The page in `docs/guide/reference/` that explains this part |
 
 A file is named after its task, without the name of its folder. See the

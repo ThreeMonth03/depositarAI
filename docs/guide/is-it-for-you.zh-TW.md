@@ -46,6 +46,7 @@
 
 - **無法讀取其他網址的檔案。** 網站每晚會讀取部分 CSV 和 PDF 檔案的內容，但僅限存放在 CKAN 網站本身的檔案。
 - **只認得臺灣的地名。** 訪客可以在地圖上框選範圍，但網站不認得其他國家的城市名稱。
+- **無法更改每日更新的時間。** 更新固定在 UTC 19:30 開始，也就是臺灣的凌晨 3:30，目前沒有設定可以更改。
 
 相關工作的進度請見 [Issue #1239](https://github.com/ThreeMonth03/depositarAI/issues/1239)（英文）。
 
@@ -56,4 +57,4 @@
 3. [在 GitHub 上詢問我們](https://github.com/ThreeMonth03/depositarAI/issues/new?template=bug.yml)能否使用程式碼，因為它尚未採用任何授權條款。請告訴我們你的資料集目錄是哪一個，中文、英文都可以。
 4. 為自己的資料集目錄[安裝網站](operations/install.md)（英文），並試著搜尋。
 
-<!-- English: fca800f56c9e -->
+<!-- English: cf8e2f90bfe2 -->
