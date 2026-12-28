@@ -240,6 +240,7 @@ def test_a_declined_or_failed_batch_asks_again(batch):
 
 def test_a_broken_hook_logs_its_name_and_asks_again(monkeypatch, caplog):
     def broken(self, turn):
+        turn.steps[0].result["text"] = "changed"
         raise KeyError("private")
 
     monkeypatch.setattr(Direct, "after_tools", broken)
@@ -250,6 +251,22 @@ def test_a_broken_hook_logs_its_name_and_asks_again(monkeypatch, caplog):
     assert "after_tools" in caplog.text
     assert "KeyError" in caplog.text
     assert "private" not in caplog.text
+
+
+def test_a_hook_that_takes_all_the_time_leads_to_a_search(monkeypatch):
+    """The method answer must not start without any time left."""
+    now = [100.0]
+
+    def slow(self, turn):
+        now[0] += agents.CHECK_S
+        return "ready"
+
+    monkeypatch.setattr(Direct, "after_tools", slow)
+    monkeypatch.setattr(Direct, "answer", Mock(side_effect=AssertionError))
+    site = Site(use("hello"), **{"class": f"{HERE}.Direct"})
+    with patch.object(agents, "time", Mock(monotonic=lambda: now[0])):
+        assert site.ask().search
+    Direct.answer.assert_not_called()
 
 
 def test_the_check_can_refuse_a_direct_answer():
@@ -638,7 +655,7 @@ def test_escaped_titles_share_the_room_and_notes_stay_whole():
     assert list(preview["titles"]) == [str(n) for n in range(1, 21)]
     assert all(title.endswith("…") for title in preview["titles"].values())
     assert "descriptions" not in preview
-    assert preview["note"] == "titles shortened"
+    assert preview["note"] == "titles shortened, 20 descriptions omitted"
     assert len(json.dumps(preview, ensure_ascii=False)) <= 500
 
     short = List(

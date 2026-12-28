@@ -213,7 +213,9 @@ def _list_preview(data: dict[str, Any], size: int):
         return complete
 
     def shortened(width: int):
-        return {"titles": titles(width), "note": "titles shortened"}
+        preview = _numbered_list(titles(width), {}, len(notes))
+        left_out = f", {preview['note']}" if notes else ""
+        return {**preview, "note": f"titles shortened{left_out}"}
 
     if cost(_numbered_list(full, {}, len(notes))) > size:
         width = bisect_right(

@@ -83,8 +83,8 @@ _MARKDOWN_LINK = re.compile(
 _STRONG = re.compile(r"(\*\*|__)([^*_]{1,256})\1")
 
 
-# A bare note such as [試辦](未核定) has no sign of an address.
-_ADDRESS = re.compile(r"[/.:#?]\w")
+# A bare note such as [試辦](未核定:2025) has no sign of an address.
+_ADDRESS = re.compile(r"[/.#?]\w|\([a-z][a-z0-9+.-]*:\w", re.IGNORECASE)
 
 
 def _link_label(match: re.Match[str]) -> str:
@@ -102,7 +102,7 @@ def _link_label(match: re.Match[str]) -> str:
     if before.isascii() and before.isalnum() and label[0].isascii():
         label = " " + label
     if label[-1].isascii() and (
-        after == "+" or after.isascii() and after.isalnum()
+        after in {"+", "["} or after.isascii() and after.isalnum()
     ):
         label += " "
     return label

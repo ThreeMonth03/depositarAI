@@ -115,6 +115,7 @@ class RetrievalResultTests(unittest.TestCase):
     def test_literal_notes_and_incomplete_links_stay_visible(self):
         for text in (
             "[試辦](未核定)",
+            "[試辦](未核定:2025)",
             "[x](未核定)",
             "[x](revised)",
             "[x](https://example.test/a(b)",
@@ -128,6 +129,10 @@ class RetrievalResultTests(unittest.TestCase):
         self.assertEqual(
             {"snippet": "A map B"},
             results.card_snippet("A[map](HTTP://example.test)B"),
+        )
+        self.assertEqual(
+            {"snippet": "A B, mail"},
+            results.card_snippet("[A](./a)[B](./b), [mail](mailto:a@b)"),
         )
 
     def test_emphasis_marks_go_only_around_words_that_they_touch(self):

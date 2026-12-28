@@ -6,6 +6,7 @@ import logging
 import time
 from collections import Counter
 from collections.abc import Mapping, Sequence
+from copy import deepcopy
 from dataclasses import replace
 from typing import Any, Literal
 
@@ -302,8 +303,9 @@ async def _run_answer_check(
     deadline = time.monotonic() + CHECK_S
     if after_tools:
         try:
+            # A hook that changes or keeps the steps must not alter ours.
             proposed = await agent.threads.run(
-                agent.code.after_tools, seen, seconds=CHECK_S
+                agent.code.after_tools, deepcopy(seen), seconds=CHECK_S
             )
             if proposed is None:
                 return None
@@ -322,10 +324,11 @@ async def _run_answer_check(
             extensions.explain("the method after_tools", error)
             return None
         seen = replace(seen, reply=proposed)
+    left = deadline - time.monotonic()
+    if left <= 0:
+        raise NoAnswerError("no time left for the method answer")
     try:
-        return await agent.threads.run(
-            _shown, agent.code, seen, seconds=deadline - time.monotonic()
-        )
+        return await agent.threads.run(_shown, agent.code, seen, seconds=left)
     except Exception as error:
         # The code of an operator can raise anything.
         raise NoAnswerError("the method answer") from error

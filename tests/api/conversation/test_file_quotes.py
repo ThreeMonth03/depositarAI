@@ -390,6 +390,39 @@ def test_the_reranker_reads_the_asked_columns_first(settings, monkeypatch):
     assert passage.quote.text == "、".join(columns)
 
 
+def test_the_reranker_gets_a_translated_column_first(
+    ask: Callable[..., TurnResponse],
+    ask_with: Callable[..., tuple[TurnResponse, list[str]]],
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setattr(asyncio, "to_thread", in_memory)
+    monkeypatch.setattr(file_quotes, "MAX_PASSAGES", 1)
+    monkeypatch.setattr(file_quotes, "kept_forms", lambda *_: ("water depth",))
+    rows = [
+        entry("dataset-1", i, f"{i}.csv", "CSV", ["station", "date", "depth"])
+        for i in (1, 2)
+    ]
+    texts = [(row["context"], row["index_text"]) for row in rows]
+    monkeypatch.setattr(file_quotes, "file_texts", lambda *_: {PONDS: texts})
+    given = []
+
+    def rank(payload: dict[str, Any]):
+        given.extend(payload["passages"])
+        return rank_scores([1.0, 0.0])
+
+    reply, offered = ask_with(
+        rank,
+        question="第一個資料集有水深嗎？",
+        choice=pick("depth"),
+        datasets=(PONDS,),
+    )
+    assert [text.split("\n")[1] for text in given] == [
+        "depth、station、date"
+    ] * 2
+    # The page keeps the order of the file.
+    assert offered == ["station、date、depth"]
+
+
 def test_the_kept_year_breaks_a_tie_between_column_passages(
     ask: Callable[..., TurnResponse], monkeypatch: pytest.MonkeyPatch
 ):

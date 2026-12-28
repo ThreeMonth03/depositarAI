@@ -254,19 +254,23 @@ def _rank(
             found[i].quote,
             *found[i].counts,
             shared=not found[i].words.isdisjoint(wanted[i]),
-            for_reranker=found[i].for_reranker(wanted[i]),
+            for_reranker=found[i].for_reranker(asked | translated),
         )
         for i in best
     ]
     return _select(ranked, MAX_RANKED)
 
 
-async def _translate(turn: TurnContext, question: str, deadline: float):
+async def _translate(
+    turn: TurnContext, question: str, deadline: float, *, needed: bool
+):
     topic, _ = read_query(question)
     if not topic:
         return ()
     if forms := kept_forms(turn, topic):
         return forms
+    if not needed:
+        return ()
     left = deadline - time.monotonic()
     if left < TRANSLATION_S + REQUEST_DEADLINE_S + CHOICE_RESERVE_S:
         return ()
@@ -292,7 +296,7 @@ async def best_passages(
         _read, turn.settings, records, turn.request.state.time
     )
     other = _other_language(found, question)
-    forms = await _translate(turn, question, deadline) if other else ()
+    forms = await _translate(turn, question, deadline, needed=bool(other))
     offered = await asyncio.to_thread(_rank, found, question, other, forms)
     chosen = None
     if turn.settings.rerank_enabled and len(offered) > MAX_PASSAGES:

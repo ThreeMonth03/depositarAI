@@ -546,7 +546,7 @@ for (const [name, access] of [["guest", anonymousAccess]] as const) {
 }
 
 for (const [lang, label] of [
-  ["zh-TW", "也可以下載目錄，在自己的電腦上搜尋"],
+  ["zh-TW", "也可以下載資料集目錄，在自己的電腦上搜尋"],
   ["en", "You can also download the catalog and search it on your computer"],
   ["en", ""],
 ] as const) {
