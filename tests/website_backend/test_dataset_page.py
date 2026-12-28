@@ -1,5 +1,6 @@
 """Read the page of a dataset through the website and the search API."""
 
+import asyncio
 import json
 import re
 from contextlib import closing
@@ -17,6 +18,8 @@ from depositarai import eligibility
 from depositarai.api.conversation import app as api
 from depositarai.api.conversation import dataset_check
 from depositarai.api.conversation.wire.types import DatasetCheck
+from depositarai.catalog.resources import canonical_dataset_url
+from depositarai.http_server import request_audit
 from depositarai.website_backend import app as website
 from depositarai.website_backend import dataset_page, upstream
 from depositarai.website_backend.origin import NATIVE_PUBLIC_PREFIX
@@ -104,6 +107,10 @@ def test_a_complete_description(site):
     assert '<html lang="zh-Hant-TW">' in html
     assert '<meta name="robots" content="noindex">' in html
     assert "<strong>10</strong> / 10" in html
+    assert "最後更新 2026-03-04" in html
+    assert canonical_dataset_url("example-bay-water") in Reading(html).links
+    assert "評分規則第 1 版" in html
+    assert "結構化資料" in html
     assert "發布者寫了 10 項。" in html.replace("\u00a0", " ")
     assert "先補" not in html
     found = entries(html)
@@ -150,6 +157,10 @@ def test_gaps_name_what_to_add_first(site):
     assert "first row" not in html
     assert "<li>120.4512</li>" in html
     assert "No publisher given" in html
+    assert "None, or only the title." in found["Description"][1]
+    assert found["Place"][1].startswith("Found in the files: ")
+    first = html.split('<section class="first">')[1].split("</section>")[0]
+    assert "Not given." not in first
 
 
 def test_texts_of_the_catalog_are_escaped_and_cut(site):
@@ -160,6 +171,11 @@ def test_texts_of_the_catalog_are_escaped_and_cut(site):
     assert entries(html)["Description"][1].endswith(" means that…")
     assert "No columns read from 8 other files so far." in html
     assert "13 columns" in html
+    assert '<h1 class="long">' in html
+    assert "<li>observer</li>" in html
+    assert "<li>remarks</li>" not in html
+    assert "3 columns, the same" not in html
+    assert "Rules, version 1" in html
     assert html.count("<li>…</li>") == 1
 
 
@@ -201,6 +217,8 @@ def test_no_text_of_a_reply_can_write_html():
         assert "<script" not in html
         assert html.count(escape(bad)) > 15
         assert "%3Cscript%3E%22%26?lang=" in html
+        assert f"<title>{escape(bad)} · " in html
+        assert f'<a href="{escape(bad)}" rel="noreferrer">' in html
 
 
 def test_the_page_needs_no_script_and_has_its_styles(site):
@@ -210,6 +228,7 @@ def test_the_page_needs_no_script_and_has_its_styles(site):
     assert "set-cookie" not in reply.headers
     assert reply.headers["cache-control"] == "no-store"
     assert "script-src 'self'" in reply.headers["content-security-policy"]
+    assert "site-symbol" in page.classes
     assert reply.headers["x-content-type-options"] == "nosniff"
     styles = CSS.read_text()
     for name in re.findall(r'@import "(.+)";', styles):
@@ -244,7 +263,7 @@ def test_language_of_the_link_or_the_browser(site, link, browser, expected):
 
 def test_unknown_malformed_and_withdrawn_datasets_look_the_same(site):
     unknown = COMPLETE.replace("1", "9")
-    assert site.get(f"/dataset/{COMPLETE.upper()}").status_code == 200
+    assert site.get(f"/dataset/{COMPLETE}").status_code == 200
     entry = {"evidence": "manual", "observed_at": "2026-01-31T09:00:00Z"}
     site.withdrawn.write_bytes(eligibility.encode(1, {COMPLETE: entry}))
     pages = set()
@@ -278,16 +297,100 @@ def test_unknown_malformed_and_withdrawn_datasets_look_the_same(site):
     ],
 )
 def test_a_withdrawal_during_the_check(site, monkeypatch, list_, status):
-    read = dataset_check.sealed_bundle
+    read = dataset_check.completeness
 
-    def withdraw(settings):
+    def withdraw(*args):
+        result = read(*args)
         site.withdrawn.write_bytes(list_)
-        return read(settings)
+        return result
 
-    monkeypatch.setattr(dataset_check, "sealed_bundle", withdraw)
+    monkeypatch.setattr(dataset_check, "completeness", withdraw)
     reply = site.get(f"/dataset/{COMPLETE}")
     assert reply.status_code == status
     assert "範例灣" not in reply.text
+    if status == 503:
+        assert "Not available right now" in reply.text
+        result = dataset_check.check_dataset(site.catalog, COMPLETE)
+        assert result.status == "unavailable"
+
+
+def test_the_audit_uses_the_route_and_not_the_id(site, monkeypatch):
+    routes = []
+
+    def record(logger, level, fields):
+        if fields.get("event") == "request":
+            routes.append(fields["route"])
+
+    monkeypatch.setattr(request_audit, "_write", record)
+    assert site.get("/dataset/example").status_code == 404
+    assert site.get("/catalogue").status_code == 404
+    assert routes == ["static", "other"]
+
+
+def test_title_and_publisher_do_not_show_a_phone_number(site, monkeypatch):
+    bundle = dataset_check.sealed_bundle(site.catalog)
+    doc = bundle.by_id[COMPLETE]
+    phone = "02-1234-5678"
+    record = {**doc, "title": f"Rain {phone}", "organization_title": phone}
+    catalog = replace(bundle, documents=(record,))
+    monkeypatch.setattr(dataset_check, "sealed_bundle", lambda _: catalog)
+    reply = site.get(f"/dataset/{COMPLETE}?lang=en")
+    assert reply.status_code == 200
+    assert "<h1>Rain</h1>" in reply.text
+    assert "No publisher given" in reply.text
+    assert phone not in reply.text
+
+
+def test_only_the_whole_lowercase_id_reaches_the_checker(site, monkeypatch):
+    identifier = "abcdef12-0000-4000-8000-000000000001"
+    seen = []
+
+    def check(settings, dataset_id):
+        seen.append(dataset_id)
+        return dataset_check.check_dataset(settings, dataset_id)
+
+    monkeypatch.setattr(api, "check_dataset", check)
+    for suffix in ("", "/other", "0"):
+        reply = site.get(f"/dataset/{identifier.upper()}{suffix}")
+        assert reply.status_code == 404
+    assert seen == [identifier]
+
+
+def test_the_page_reserves_connections_for_searches(site, monkeypatch):
+    entered = asyncio.Event()
+    release = asyncio.Event()
+    waiting = 0
+
+    async def wait(self, identifier):
+        nonlocal waiting
+        waiting += 1
+        if waiting == 4:
+            entered.set()
+        if waiting <= 4:
+            await release.wait()
+
+    monkeypatch.setattr(upstream.Upstream, "dataset", wait)
+
+    async def visit():
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(website.create_app(site.settings)),
+            base_url="http://testserver",
+        ) as client:
+            path = f"/dataset/{COMPLETE}"
+            tasks = [asyncio.create_task(client.get(path)) for _ in range(4)]
+            try:
+                await entered.wait()
+                fifth = await client.get(path)
+            finally:
+                release.set()
+                replies = await asyncio.gather(*tasks)
+            assert [r.status_code for r in replies] == [404] * 4
+            assert fifth.status_code == 503
+            assert fifth.headers["retry-after"] == "2"
+            assert "Not available right now" in fifth.text
+            assert (await client.get(path)).status_code == 404
+
+    asyncio.run(visit())
 
 
 def test_a_reply_that_contradicts_itself_shows_no_page(site):
@@ -351,6 +454,18 @@ def test_a_dataset_without_files_needs_one_first(site):
     assert "沒有填" not in html
     html = dataset_page._Page("en", "/dataset/x").check(check).decode()
     assert "<h2>Add a file first</h2>" in html
+    assert "This dataset has no files." in html
+    assert "Not given. This dataset" not in html
+    # The first missing entry may be the licence, even without files.
+    data = check.model_dump()
+    data["items"]["licence"] = {**item, "words": {"zh": "", "en": ""}}
+    data.update(score=8, missing=["licence", "formats"])
+    html = (
+        dataset_page._Page("en", "/dataset/x")
+        .check(DatasetCheck.model_validate(data))
+        .decode()
+    )
+    assert "Add “Licence” first" in html
 
 
 def test_problems_ask_to_come_back(site):
@@ -402,6 +517,8 @@ def test_the_gateway_may_send_the_language(site, tmp_path):
         assert "說明完整度" in reply.text
         # The address of the visitor, without the prefix of the gateway.
         assert f"/dataset/{COMPLETE}?lang=en" in Reading(reply.text).links
+        duplicate = [*headers.items(), ("Host", headers["Host"])]
+        assert client.get(path, headers=duplicate).status_code == 400
         assert (
             client.get(
                 f"{NATIVE_PUBLIC_PREFIX}/healthz?lang=en", headers=headers
@@ -422,7 +539,53 @@ def test_another_site_shows_its_own_name(site, monkeypatch):
     monkeypatch.setattr(dataset_page, "SITE", other)
     html = site.get(f"/dataset/{GAPS}?lang=en").text
     assert "River &lt;Library&gt;" in html
+    assert "River <Library>" not in html
     assert "Open on River &lt;Data&gt;" in html
     assert "site-symbol" not in html
+    assert "Open on River <Data>" not in html
     page = Reading(html)
     assert other.address in page.links
+    zh = site.get(f"/dataset/{GAPS}?lang=zh-TW").text
+    assert "在 河川資料庫 開啟" in zh
+    assert any("/zh-TW/using-search/" in link for link in Reading(zh).links)
+
+
+def test_a_single_unnamed_file_and_unknown_width(site):
+    check = dataset_check.check_dataset(site.catalog, COMPLETE).check
+    data = check.model_dump()
+    data["title"] = "A" * 60
+    data["tables"] = [
+        {"files": [""], "columns": ["site"], "count": 1, "named": True},
+        {"files": ["wide"], "columns": ["date"], "count": None, "named": True},
+    ]
+    page = dataset_page._Page("en", "/dataset/x")
+    html = page.check(DatasetCheck.model_validate(data)).decode()
+    assert "<h1>" in html
+    data["title"] += "A"
+    long = page.check(DatasetCheck.model_validate(data)).decode()
+    assert '<h1 class="long">' in long
+    assert "<h3>Unnamed file</h3>" in html
+    assert "<p>1 column</p>" in html
+    assert "No columns read from 1 other file so far." in html
+    assert "The first columns" in html
+    assert html.count("<li>…</li>") == 1
+    assert "<li>date</li><li>…</li>" in html
+    data["tables"] = []
+    html = page.check(DatasetCheck.model_validate(data)).decode()
+    assert "No columns read from 3 files so far." in html
+
+
+def test_an_unreadable_period_needs_a_correction(site):
+    check = dataset_check.check_dataset(site.catalog, COMPLETE).check
+    data = check.model_dump()
+    data["items"]["time"] = {
+        "state": "unreadable",
+        "words": {"zh": "", "en": ""},
+        "source": "",
+    }
+    data.update(score=9, missing=["time"])
+    page = dataset_page._Page("en", "/dataset/x")
+    html = page.check(DatasetCheck.model_validate(data)).decode()
+    assert entries(html)["Period"][1].startswith("The entry can't be read.")
+    assert "Add “Period” first" in html
+    assert "With it, the score is at least 10." in html

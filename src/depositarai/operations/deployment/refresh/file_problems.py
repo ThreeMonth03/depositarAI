@@ -142,8 +142,6 @@ def settings(path: Path):
 def active_catalog(config: Mapping[str, Any]):
     """Hold the refresh lock while a report reads the saved catalog."""
     root = Path(config["root"])
-    if not root.is_absolute():
-        raise ValueError
     with private_io.locked_directory(root) as fd:
         try:
             journal = record.read_record(fd)

@@ -107,6 +107,7 @@ class FileProblems(ReportFixture):
         self.assertNotIn("No problems found", self.report())
         report = self.report("--json")
         self.assertFalse(report["has_attempts_file"])
+        self.assertEqual(record.STATE, report["catalog_source"])
         active = json.loads((self.root / record.STATE).read_bytes())["active"]
         self.assertEqual(active["manifest"], report["catalog_manifest_sha256"])
         self.config.unlink()
@@ -314,6 +315,16 @@ class FileProblems(ReportFixture):
         )
         out = self.launch("--cause", "address")
         self.assertIn("https://example.org/library/dataset/dataset-1", out)
+        save(self.config, {"root": str(self.root), "seed": seed})
+        self.assertEqual("seed", self.report("--json")["catalog_source"])
+        for config in (
+            {"root": ".", "seed": seed},
+            {"root": str(self.root), "seed": {**seed, "slot": "invalid"}},
+            {"root": str(self.root), "seed": None},
+        ):
+            save(self.config, config)
+            self.report(code=1)
+        save(self.config, {"root": str(self.root), "seed": seed})
         save(journal, {"active": seed, "pending": {}})
         for options in ((), ("--json",)):
             error = self.report(*options, code=1)

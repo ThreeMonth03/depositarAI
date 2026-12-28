@@ -15,6 +15,7 @@ from depositarai.api.conversation.dataset_check import check_dataset
 from depositarai.api.shared.config import Settings
 from depositarai.catalog import layout, resources
 from depositarai.catalog.build.builder import build_bundle
+from depositarai.catalog.bundle import CatalogBundle
 from depositarai.operations.deployment.refresh import record, visibility
 from depositarai.site import SITE
 from depositarai.website_backend.dataset_page import _Page
@@ -90,6 +91,8 @@ class CatalogReport(ReportFixture):
                 )
         output = self.report()
         self.assertIn(f"3 datasets · {total / 3:.1f} of 10 points", output)
+        self.assertIn("From the publisher", output)
+        self.assertIn("Period 2 1 0 0", " ".join(output.split()))
         self.assertNotIn("範例", output)
 
     def test_leave_out_withdrawn_datasets(self):
@@ -102,6 +105,10 @@ class CatalogReport(ReportFixture):
         config, action = self.withdrawals.call_args.args
         self.assertEqual("list", action)
         self.assertEqual(str(self.root), config["root"])
+        self.withdrawals.return_value = {
+            "datasets": {row["id"]: {} for row in RECORDS}
+        }
+        self.report("--csv", code=1)
         # Without the list, nobody knows which ones to leave out.
         for error in (
             subprocess.CalledProcessError(1, "kubectl"),
@@ -111,8 +118,25 @@ class CatalogReport(ReportFixture):
             self.withdrawals.side_effect = error
             self.report(code=1)
 
+    def test_a_withdrawal_during_the_load_stays_out_of_the_report(self):
+        self.catalog(*RECORDS, files=FILES)
+        load = CatalogBundle.load
+
+        def withdraw(*args, **kwargs):
+            bundle = load(*args, **kwargs)
+            self.withdrawals.return_value = {"datasets": {COMPLETE: {}}}
+            return bundle
+
+        with patch.object(CatalogBundle, "load", withdraw):
+            self.report("--dataset", COMPLETE, code=1)
+
     def test_refuse_invalid_options_and_unknown_ids(self):
-        self.catalog(dataset())
+        identifier = "abcdef12-0000-4000-8000-000000000001"
+        self.catalog(dataset(id=identifier, start_time="soon"))
+        self.assertIn("Period,0,0,0,1", self.report("--csv"))
+        self.assertIn(
+            "Unreadable", self.report("--dataset", identifier.upper())
+        )
         for identifier in ("", "private", dataset(2)["id"]):
             self.report("--dataset", identifier, code=1)
         for options in (
@@ -165,3 +189,24 @@ class CatalogReport(ReportFixture):
         source.chmod(0o600)
         source.write_bytes(b"broken")
         self.report("--dataset", COMPLETE, code=1)
+
+    def test_a_bad_setting_is_not_a_missing_file(self):
+        save(self.config, {"root": str(self.root), "seed": None})
+        self.assertIn("dataset ID", self.report(code=1))
+        save(self.config, {"root": None})
+        self.assertIn("dataset ID", self.report(code=1))
+        with patch.object(visibility, "run", side_effect=OSError):
+            self.catalog(dataset())
+            self.assertIn("dataset ID", self.report(code=1))
+
+    def test_another_bundle_cannot_supply_the_download(self):
+        self.catalog(dataset())
+        active = {**self.active, "bundle_id": "0" * 64}
+        with self.assertRaises(ValueError):
+            visibility.catalog_bundle(active)
+
+    def test_a_programming_error_is_not_a_problem_with_the_catalog(self):
+        with patch.object(visibility, "run", side_effect=RuntimeError):
+            self.catalog(dataset())
+            with self.assertRaises(RuntimeError):
+                self.report()

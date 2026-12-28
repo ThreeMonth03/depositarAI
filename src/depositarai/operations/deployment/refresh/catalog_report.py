@@ -45,8 +45,6 @@ def _checks(config: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
 
     from . import visibility
 
-    withdrawn = visibility.run(config, visibility.LIST)["datasets"]
-
     # Reading it can take a minute. A refresh may start in the meantime.
     with active_catalog(config) as (_, active, _):
         catalog = active
@@ -56,18 +54,21 @@ def _checks(config: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
         verify_membership=False,
         retain_display=True,
     )
-    if (
-        bundle.bundle_id != catalog["bundle_id"]
-        or not bundle.by_id.keys() - withdrawn
-    ):
+    if bundle.bundle_id != catalog["bundle_id"]:
         raise ValueError
-    return {
+    checks = {
         key: completeness(
             document, bundle.condition_metadata[key], bundle.display[key]
         )
         for key, document in bundle.by_id.items()
-        if key not in withdrawn
     }
+    # A withdrawal during the load or scoring must still take effect.
+    withdrawn = visibility.run(config, visibility.LIST)["datasets"]
+    for key in withdrawn:
+        checks.pop(key, None)
+    if not checks:
+        raise ValueError
+    return checks
 
 
 def _print_dataset(identifier: str, check: Mapping[str, Any]):

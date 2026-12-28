@@ -284,17 +284,18 @@ class _Page:
     def _group(
         self, check: DatasetCheck, name: Text, keys: tuple[CheckedEntry, ...]
     ):
-        rows = "".join(
-            f"""<li class="{item.state}">
+        rows = []
+        for key in keys:
+            item = check.items[key]
+            rows.append(
+                f"""<li class="{item.state}">
 <span class="mark" aria-hidden="true"></span>
 <b>{self.of(_ITEMS[key][0])}</b>
 <span class="value">{escape(self._value(key, item))}</span>
 <span class="points">{_POINTS.get(item.state, 0)}</span></li>"""
-            for key in keys
-            if (item := check.items[key])
-        )
+            )
         title = f'<h3 class="group">{self.of(name)}</h3>'
-        return f'{title}<ul class="items">{rows}</ul>'
+        return f'{title}<ul class="items">{"".join(rows)}</ul>'
 
     def _value(self, key: str, item: CheckedItem, first: bool = False):
         words = self.say(item.words.zh, item.words.en)

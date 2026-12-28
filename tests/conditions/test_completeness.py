@@ -77,6 +77,7 @@ CASES = {
         "stated",
         "Owls",
     ),
+    "no words": ({"notes": "……"}, "notes", "missing"),
     "only a contact": (
         {"notes": "me@example.org"},
         "notes",
@@ -84,6 +85,37 @@ CASES = {
         "Given",
     ),
     "long": ({"notes": "水" * 90}, "notes", "stated", "水" * 60 + "…"),
+    "full width": (
+        {"notes": "水文站" + "。" * 58},
+        "notes",
+        "stated",
+        "水文站" + "。" * 57 + "…",
+    ),
+    "one word": ({"notes": "a" * 121}, "notes", "stated", "a" * 120 + "…"),
+    "two lines": (
+        {"notes": "Rain " + "a" * 111 + " stations"},
+        "notes",
+        "stated",
+        "Rain " + "a" * 111 + "…",
+    ),
+    "punctuation": (
+        {"notes": "Rain " + "a" * 115 + "."},
+        "notes",
+        "stated",
+        "Rain " + "a" * 115 + "…",
+    ),
+    "space before punctuation": (
+        {"notes": "a" * 119 + " !"},
+        "notes",
+        "stated",
+        "a" * 119 + "…",
+    ),
+    "contact": (
+        {"notes": "Call 02-1234-5678"},
+        "notes",
+        "stated",
+        "Call",
+    ),
     "formats": (
         {"resources": [_file(), _file("b", id="b", format="PDF")]},
         "formats",
@@ -133,6 +165,12 @@ CASES = {
         "formats",
         "missing",
     ),
+    "publisher format": (
+        {"resources": [_file(format="Lab sheet")]},
+        "formats",
+        "stated",
+        "Lab sheet",
+    ),
     "no files": (
         {"resources": []},
         "formats",
@@ -141,6 +179,12 @@ CASES = {
     ),
     "start": ({"start_time": "2020"}, "time", "stated", "Since 2020"),
     "end": ({"end_time": "2020-05"}, "time", "stated", "Until 2020-05"),
+    "period": (
+        {"start_time": "2021-02", "end_time": "2023-05"},
+        "time",
+        "stated",
+        "2021-02 to 2023-05",
+    ),
     "one year": (
         {"start_time": "2020", "end_time": "2020"},
         "time",
@@ -181,6 +225,13 @@ CASES = {
         "Taipei",
         "text",
     ),
+    "county in the title and the tags": (
+        {"title": "宜蘭縣雨量", "tags": [{"name": "宜蘭縣"}]},
+        "place",
+        "read",
+        "Yilan",
+        "text",
+    ),
     "coordinate columns": (
         ("site", "decimalLatitude", "decimalLongitude"),
         "place",
@@ -201,6 +252,43 @@ CASES = {
         "read",
         "X座標, Y座標",
         "coordinates",
+    ),
+    "grid with height": (
+        ("X座標", "Y座標", "Z座標"),
+        "place",
+        "read",
+        "X座標, Y座標",
+        "coordinates",
+    ),
+    "lowercase": (
+        ("latitude", "longitude"),
+        "place",
+        "read",
+        "latitude, longitude",
+        "coordinates",
+    ),
+    "coordinates": (
+        ("測站", "坐標"),
+        "place",
+        "read",
+        "坐標",
+        "coordinates",
+    ),
+    "abbreviations": (
+        ("site", "lat_deg", "lng_deg"),
+        "place",
+        "read",
+        "lat_deg, lng_deg",
+        "coordinates",
+    ),
+    "not a latitude": (("flat", "longitude"), "place", "missing"),
+    "outside": (("1.001", "2.002"), "place", "missing"),
+    "file place": (
+        ("station", "120.4512", "23.5034"),
+        "place",
+        "read",
+        "Chiayi City",
+        "files",
     ),
     "one axis": (("site", "latitude"), "place", "missing"),
     "one axis in Chinese": (("測站", "緯度座標"), "place", "missing"),
@@ -231,6 +319,48 @@ CASES = {
         "tags",
         "stated",
         "2 Wikidata topics",
+    ),
+    "one topic": (
+        {"keywords": ["Q42"]},
+        "tags",
+        "stated",
+        "1 Wikidata topic",
+    ),
+    "a keyword beginning with Q": (
+        {"keywords": ["Q2-rain"]},
+        "tags",
+        "stated",
+        "Q2-rain",
+    ),
+    "mixed": (
+        {"tags": [{"name": "rain"}], "keywords": ["Q42", "wind"]},
+        "tags",
+        "stated",
+        "rain, wind",
+    ),
+    "four": (
+        {"keywords": ["rain", "mist", "wind", "snow"]},
+        "tags",
+        "stated",
+        "mist, rain, snow, wind",
+    ),
+    "five": (
+        {"keywords": ["rain", "mist", "wind", "snow", "hail"]},
+        "tags",
+        "stated",
+        "hail, mist, rain, snow and 1 more",
+    ),
+    "long labels": (
+        {"keywords": ["water", "w" * 120]},
+        "tags",
+        "stated",
+        "water,…",
+    ),
+    "masked tags": (
+        {"tags": [{"name": "02-1234-5678"}]},
+        "tags",
+        "stated",
+        "Given",
     ),
     "language": (
         {"title": "河川水溫", "notes": "這份資料記錄河川的水溫。"},
@@ -324,6 +454,26 @@ def test_points_and_the_order_of_what_is_missing(checks):
         *("licence", "notes", "formats", "place", "process", "tags"),
         *("publisher", "language", "data_type"),
     ]
+    assert checks["period"]["score"] == 1
+    assert checks["wrong date"]["score"] == 0
+    assert "time" in checks["wrong date"]["missing"]
+    assert checks["period"]["items"]["time"].words.zh == "2021-02 到 2023-05"
+
+
+def test_the_second_file_can_give_a_place(catalog):
+    doc, meta, display = catalog["coordinate columns"]
+    files = [
+        {"name": "rain.csv", "columns": ["station", "rain"]},
+        *doc["resource_context"],
+    ]
+    check = completeness({**doc, "resource_context": files}, meta, display)
+    assert check["items"]["place"].words.en == (
+        "decimalLatitude, decimalLongitude"
+    )
+    # A pair of coordinates embedded in prose isn't a row of numbers.
+    files[0]["columns"] = ["120.1234", "23.1234 m"]
+    check = completeness({**doc, "resource_context": files[:1]}, meta, display)
+    assert check["items"]["place"].state == "missing"
 
 
 def test_columns(checks):
@@ -378,3 +528,42 @@ def test_columns_of_files_with_another_layout_stay_apart():
         (["4.csv"], 3),
         (["5.csv"], 2),
     ]
+
+
+def test_a_clipped_table_keeps_its_own_count_and_identity():
+    names = [f"station{i}" for i in range(31)]
+    contexts = [
+        {"name": "short.csv", "columns": names},
+        {"name": "long.csv", "columns": [*names, "temperature"]},
+        {"name": "other.csv", "columns": [*names, "wind"]},
+    ]
+    short, long, other = _tables(contexts)
+    assert short["count"] == 31
+    assert long["count"] is other["count"] is None
+    assert long["columns"] == other["columns"] == names[:12]
+    assert long["files"] == ["long.csv"]
+    assert other["files"] == ["other.csv"]
+
+
+@pytest.mark.parametrize(
+    ("columns", "named"),
+    [
+        (["site", "year", "2024", "-3.5"], False),
+        (["site", "year", "day", "2024", "3.5"], True),
+        (["2022", "2023", "2024"], True),
+        (["site", "rain", "3.5"], True),
+        (["site"] * 12 + ["12.5"] * 12, False),
+    ],
+)
+def test_a_row_of_values_is_distinct_from_column_names(columns, named):
+    [table] = _tables([{"name": "rain.csv", "columns": columns}])
+    assert table["named"] is named
+
+
+def test_contacts_stay_out_of_the_table():
+    phone = "02-1234-5678"
+    [table] = _tables(
+        [{"name": f"rain {phone}", "columns": [f"station {phone}"]}]
+    )
+    assert table["files"] == ["rain"]
+    assert table["columns"] == ["station"]
