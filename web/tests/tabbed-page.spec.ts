@@ -5,6 +5,8 @@ import type { TracePolicy } from "../src/api/endpoints";
 import { privateAccess } from "./access-fixture";
 import { sendAccess, serveAccess } from "./fixture-replies";
 
+test.describe.configure({ mode: "parallel" });
+
 // Classic scroll bars take up room, so they can move a page sideways.
 test.use({ launchOptions: { ignoreDefaultArgs: ["--hide-scrollbars"] } });
 
