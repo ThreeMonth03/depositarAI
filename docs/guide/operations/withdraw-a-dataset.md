@@ -119,9 +119,8 @@ If the refresh has a user of its own, this user may change only this ConfigMap a
 notice. It may also create and delete ConfigMaps and Secrets, because each catalog needs its own. The [check of its rights](nightly-refresh.md#rights-in-the-cluster) shows this.
 
 An alarm can tell you when the hourly check stops. [Monitor a small site](monitoring.md) shows how to
-install it. If you have a monitoring already, turn on `scrapeWithdrawals` there, and set
-`withdrawals.metricsNamespace` and `withdrawals.metricsRelease` in the values of the site to where it
-runs.
+install it. If you have a monitoring already, turn on `scrapeSearchApi` there, and set
+`monitoring.namespace` and `monitoring.release` in the values of the site to where it runs.
 
 If the list is damaged, keep a copy of it, and put the last good one back. This copies the list into a
 file:

@@ -20,13 +20,13 @@ OBS_SITE_VALUES=~/my-site/monitoring.yaml    # the settings of the monitoring
 在監控的設定檔中開啟告警：
 
 ```bash
-echo 'scrapeWithdrawals: true' > "$OBS_SITE_VALUES"
+echo 'scrapeSearchApi: true' > "$OBS_SITE_VALUES"
 ```
 
 在 `~/my-site/site.yaml` 加入以下設定，再[執行一次 `install`](install.md#start-the-installation)（英文）。這樣只有這個 Prometheus 可以讀取搜尋 API 的數據：
 
 ```yaml
-withdrawals: {metricsNamespace: metrics, metricsRelease: metrics}
+monitoring: {namespace: metrics, release: metrics}
 ```
 
 ## 2. 產生 Grafana 的密碼
@@ -179,4 +179,4 @@ kubectl --namespace "$OBS_NAMESPACE" rollout status "statefulset/$OBS_RELEASE-ob
 
 最後一行出現 `complete`，就表示舊版本已恢復運作。
 
-<!-- English: 5c3760ebf3fc -->
+<!-- English: 623a92e49a46 -->

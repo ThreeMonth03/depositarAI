@@ -41,17 +41,20 @@ app.kubernetes.io/instance: {{ . | quote -}}
 {{- toJson $logs -}}
 {{- end -}}
 
-{{- define "observability.scrapeWithdrawals" -}}
-{{- $scrape := .Values.scrapeWithdrawals -}}
-{{- /* Remove after 2027-03-31: older monitoring values use scrapeEligibility. */}}
-{{- if hasKey .Values "scrapeEligibility" -}}
-  {{- if and (ne $scrape nil) (ne (toJson $scrape) (toJson .Values.scrapeEligibility)) -}}
-    {{- fail "scrapeEligibility and scrapeWithdrawals disagree" -}}
+{{- define "observability.scrapeSearchApi" -}}
+{{- $scrape := .Values.scrapeSearchApi -}}
+{{- /* Remove after 2027-03-31: older monitoring values use these names. */}}
+{{- range $old := list "scrapeWithdrawals" "scrapeEligibility" -}}
+  {{- if hasKey $.Values $old -}}
+    {{- $value := get $.Values $old -}}
+    {{- if and (ne $scrape nil) (ne (toJson $scrape) (toJson $value)) -}}
+      {{- fail (printf "%s and scrapeSearchApi disagree" $old) -}}
+    {{- end -}}
+    {{- $scrape = $value -}}
   {{- end -}}
-  {{- $scrape = .Values.scrapeEligibility -}}
 {{- end -}}
 {{- if and (ne $scrape nil) (not (kindIs "bool" $scrape)) -}}
-  {{- fail "scrapeWithdrawals must be a boolean" -}}
+  {{- fail "scrapeSearchApi must be a boolean" -}}
 {{- end -}}
 {{- if $scrape }}true{{ end -}}
 {{- end -}}
@@ -63,8 +66,8 @@ app.kubernetes.io/instance: {{ . | quote -}}
 {{- if not (kindIs "bool" .Values.collectLogs) -}}
   {{- fail "collectLogs must be a boolean" -}}
 {{- end -}}
-{{- if and (include "observability.scrapeWithdrawals" .) .Values.grafana.alertRulesConfigMap -}}
-  {{- fail "scrapeWithdrawals requires the bundled Grafana rule mount" -}}
+{{- if and (include "observability.scrapeSearchApi" .) .Values.grafana.alertRulesConfigMap -}}
+  {{- fail "scrapeSearchApi requires the bundled Grafana rule mount" -}}
 {{- end -}}
 {{- if .Values.imageFilesystem -}}
   {{- fail "Remove imageFilesystem and set up the depositar-disk timer" -}}

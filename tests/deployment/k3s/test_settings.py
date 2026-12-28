@@ -1413,6 +1413,19 @@ def test_old_overrides_win_over_installed_values(tmp_path):
     }
 
 
+def test_an_old_switch_leaves_the_table_that_has_its_name_now(tmp_path):
+    place = {"namespace": "obs", "release": "metrics"}
+    stored = tmp_path / "values.json"
+    stored.write_text(json.dumps({"monitoring": place}))
+    given = tmp_path / "given.yaml"
+    given.write_text("monitoring: false\n")
+    options = ("-f", stored, "-f", given)
+    assert settings._release_values("site", tmp_path, options) == {
+        "monitoring": place,
+        "monitoringKeepsLogs": False,
+    }
+
+
 @pytest.mark.parametrize(
     ("installed", "sets"),
     [

@@ -25,14 +25,14 @@ OBS_SITE_VALUES=~/my-site/monitoring.yaml    # the settings of the monitoring
 Turn on the alarms in the settings of the monitoring:
 
 ```bash
-echo 'scrapeWithdrawals: true' > "$OBS_SITE_VALUES"
+echo 'scrapeSearchApi: true' > "$OBS_SITE_VALUES"
 ```
 
 Add this to `~/my-site/site.yaml`, and [run `install` again](install.md#start-the-installation). Then
 the search shows its numbers to this Prometheus, and to nobody else:
 
 ```yaml
-withdrawals: {metricsNamespace: metrics, metricsRelease: metrics}
+monitoring: {namespace: metrics, release: metrics}
 ```
 
 ## 2. Make a password for Grafana

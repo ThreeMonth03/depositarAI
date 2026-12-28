@@ -1,8 +1,8 @@
 # The monitoring with its logs, and every alarm that needs no name of your site.
 # README.md of the chart says how you get the six others.
 collectLogs: true
-# Needs withdrawals in the settings of the site.
-scrapeWithdrawals: true
+# Needs monitoring in the settings of the site.
+scrapeSearchApi: true
 scrapeK3sCertificates: true
 grafana:
   credentialsSecret: depositarai-metrics-grafana

@@ -29,7 +29,7 @@ uses a model service, keeps the site private and turns on the nightly refresh.
 | `refresh.enabled` | Set to `true` for the [nightly refresh](guide/operations/install.md#the-refresh-at-night) and hourly check for withdrawn datasets. Without it the site keeps the first day's catalog. For visitors, `install` requires this switch or `refresh.withdrawals: manual` if you remove withdrawn datasets by hand. |
 | `refresh.files` | [How much a night may read](guide/operations/nightly-refresh.md#how-much-a-night-may-read). Set `per_night` to 0 to skip files. |
 | `refresh.user` | Only for a separate account, give the Kubernetes user that needs rights to refresh the catalog. |
-| `withdrawals` | For the [alarm](guide/operations/withdraw-a-dataset.md), name the namespace and Helm release of the monitoring that checks for missed withdrawals. |
+| `monitoring` | The `namespace` and the Helm `release` of [the monitoring](guide/operations/monitoring.md). It may then read the numbers of the search API, which its alarms about withdrawn datasets and models need. |
 | `monitoringKeepsLogs` | Set to `false` if no monitoring collects logs. This changes only what the privacy page says. |
 | `logCleanupConfirmed` | Set to `true` once you have tested [daily deletion of old logs](guide/operations/visitor-data.md#set-up-the-deletion). A public entry or full questions in logs require it. |
 | `rawQuestionEvents` | Set to `true` only if you need to keep the original question beside the masked one. |

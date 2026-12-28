@@ -26,7 +26,7 @@ SECRET = "fixture-healthchecks"
 GUIDE = ROOT / "docs/guide/operations/alarms.md"
 EVERY_RULE = (
     "--set",
-    "productNamespace=fixture-product,scrapeWithdrawals=true,"
+    "productNamespace=fixture-product,scrapeSearchApi=true,"
     "grafana.provisionAbuseAlerts=true,"
     "productHealth.secretNames={fixture-tls},scrapeK3sCertificates=true",
 )

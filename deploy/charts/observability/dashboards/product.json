@@ -494,7 +494,7 @@
       "id": 13,
       "type": "timeseries",
       "title": "Call nearest its deadline by model role",
-      "description": "The API reports elapsed time and the limit of the same call. Both are zero when idle. Enable scrapeWithdrawals to see both.",
+      "description": "The API reports elapsed time and the limit of the same call. Both are zero when idle. Enable scrapeSearchApi to see both.",
       "datasource": {
         "type": "prometheus",
         "uid": "observability-metrics"
@@ -520,7 +520,7 @@
       "id": 14,
       "type": "timeseries",
       "title": "Replies of the answer model per hour",
-      "description": "By stage and outcome. A stage that asks twice counts two replies. Enable scrapeWithdrawals to see them.",
+      "description": "By stage and outcome. A stage that asks twice counts two replies. Enable scrapeSearchApi to see them.",
       "datasource": {
         "type": "prometheus",
         "uid": "observability-metrics"

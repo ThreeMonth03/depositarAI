@@ -26,7 +26,7 @@ def commands(heading, block=1):
 # What an operator installed, with a setting that no file has any more.
 INSTALLED = {
     "collectLogs": False,
-    "scrapeWithdrawals": True,
+    "scrapeSearchApi": True,
     "productNamespace": "library",
 }
 HELM = """

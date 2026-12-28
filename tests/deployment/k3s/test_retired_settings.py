@@ -9,12 +9,10 @@ from depositarai.operations.deployment.release.retired_settings import migrate
         ("storage.quota", "storage.visitorCounters", "768Mi"),
         ("monitoring", "monitoringKeepsLogs", False),
         ("inputs.eligibility", "inputs.withdrawals", "eligibility"),
-        (
-            "eligibility.metricsNamespace",
-            "withdrawals.metricsNamespace",
-            "obs",
-        ),
-        ("eligibility.metricsRelease", "withdrawals.metricsRelease", "obs"),
+        ("eligibility.metricsNamespace", "monitoring.namespace", "obs"),
+        ("eligibility.metricsRelease", "monitoring.release", "obs"),
+        ("withdrawals.metricsNamespace", "monitoring.namespace", "obs"),
+        ("withdrawals.metricsRelease", "monitoring.release", "obs"),
         ("sourceLogExpiryReady", "logCleanupConfirmed", True),
         ("cutover.publicOrigin", "entry.origin", "https://example.org"),
         ("cutover.nodeName", "placement.nodeName", "node"),
@@ -79,6 +77,24 @@ def test_listener_keeps_the_pin_and_the_address_of_the_machine_in_front():
         "images": {"frontMachineListener": "pin"},
         "entry": {"proxy": {"frontMachineCIDR": "192.0.2.7/32"}},
     }
+
+
+def test_monitoring_was_a_switch_and_names_a_place_now():
+    place = {"namespace": "obs", "release": "metrics"}
+    assert migrate({"monitoring": place}) == {"monitoring": place}
+    assert migrate({"monitoring": None}) == {"monitoring": None}
+    given = {
+        "monitoring": False,
+        "withdrawals": {"metricsNamespace": "other"},
+    }
+    installed = {"monitoring": place}
+    assert migrate(given, installed) == {
+        "monitoring": place | {"namespace": "other"},
+        "monitoringKeepsLogs": False,
+    }
+    assert installed == {"monitoring": place}
+    with pytest.raises(ValueError, match="unknown setting below withdrawals"):
+        migrate({"withdrawals": {"metricsName": "obs"}})
 
 
 def test_partial_proxy_and_equal_values():

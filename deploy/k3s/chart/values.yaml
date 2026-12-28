@@ -253,11 +253,12 @@ refresh:
   slot: ""  # Set by release. The copy that answers searches.
   firstSlot: ""  # Set by release. The first copy, first or seed.
 
-# To let monitoring check when the site last looked for withdrawn
-# datasets, turn on scrapeWithdrawals there and give both names here.
-withdrawals:
-  metricsNamespace: ""  # The Kubernetes namespace of the monitoring.
-  metricsRelease: ""  # Its Helm release name.
+# With these names the monitoring may read all numbers of the search
+# API: the last check for withdrawn datasets, the calls to the models
+# and their replies. Its alarms about them need scrapeSearchApi there.
+monitoring:
+  namespace: ""  # The Kubernetes namespace of the monitoring.
+  release: ""  # Its Helm release name.
 
 # Set to false if no monitoring collects logs. The privacy page then says
 # so, even while one collects them. So set it to true before monitoring

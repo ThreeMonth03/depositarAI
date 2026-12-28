@@ -185,7 +185,7 @@ and adds its wait. A missing measurement leaves the corresponding total
 95th percentile of measured planner times and second plans by reason
 (`depositar_planner_retries_total`).
 
-With `scrapeWithdrawals`, Grafana also counts what the answer model sent
+With `scrapeSearchApi`, Grafana also counts what the answer model sent
 back (`depositar_model_replies_total`), by stage and outcome. If a stage
 asks twice, both replies count. Here, “complete” means that the reply has
 the requested form.

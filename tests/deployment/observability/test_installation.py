@@ -131,7 +131,7 @@ def test_monitoring_upgrade_enables_all_alarms(
         "collectLogs: true\n"
         "grafana: {credentialsSecret: old, provisionAbuseAlerts: true}\n"
     )
-    own = settings.read_text().replace("scrapeWithdrawals: true\n", "")
+    own = settings.read_text().replace("scrapeSearchApi: true\n", "")
     settings.write_text(own)
     block = commands_under(README, "Install it", block=2)
     follow(block.replace("deploy/k3s/values-observability.yaml", str(earlier)))

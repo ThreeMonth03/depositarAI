@@ -1,5 +1,5 @@
 # With false, there are only measurements: no logs, no dashboards, and only the
-# alarms of scrapeWithdrawals. If you collect logs, also set
+# alarms of scrapeSearchApi. If you collect logs, also set
 # monitoringKeepsLogs in the settings of the site, for its privacy page.
 collectLogs: true
 # Count visits by country, without storing an address. Needs collectLogs, the
@@ -12,10 +12,10 @@ storageClassName: observability-quota
 productPodSelector: app.kubernetes.io/name in (depositarai,depositarai-shadow)
 # The namespace of the site, also for metrics alone.
 productNamespace: ""
-# With true, there are alarms when the site stops checking for withdrawn
-# datasets, and when a model hangs. Needs withdrawals.metricsNamespace and
-# withdrawals.metricsRelease in the settings of the site.
-scrapeWithdrawals: null
+# Read the numbers of the search API. With true, there are alarms when the
+# site stops checking for withdrawn datasets, and when a model hangs. Needs
+# monitoring.namespace and monitoring.release in the settings of the site.
+scrapeSearchApi: null
 # Raise an alarm before the certificates of k3s end. Needs collectLogs.
 scrapeK3sCertificates: false
 # Needed for collectLogs: where k3s itself answers. This prints both:
@@ -56,7 +56,7 @@ grafana:
   # Alarms about abuse. Need collectLogs.
   provisionAbuseAlerts: false
   # Your own alarm rules instead of ours. Only the log collection alarm stays.
-  # Leave out scrapeWithdrawals, scrapeK3sCertificates, productHealth,
+  # Leave out scrapeSearchApi, scrapeK3sCertificates, productHealth,
   # provisionAbuseAlerts and healthchecks.secret then.
   alertRulesConfigMap: ""
   # Where the alarms go. Empty shows them only in Grafana.
