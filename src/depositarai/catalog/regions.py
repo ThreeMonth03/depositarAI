@@ -402,6 +402,12 @@ def _county_names_from(pattern: str):
 
 COUNTY_NAMES = _county_names_from("county")
 ENGLISH_COUNTIES = _county_names_from("en/county")
+# The first unambiguous spelling is the name used for ranking and display.
+ENGLISH_COUNTY_NAMES = {
+    codes[0]: name
+    for name, codes in reversed(ENGLISH_COUNTIES.items())
+    if len(codes) == 1
+}
 _COUNTIES = {
     county_key(name): codes for name, codes in COUNTY_NAMES.items() if codes
 }

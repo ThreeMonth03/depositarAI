@@ -17,7 +17,7 @@ from depositarai.catalog.coordinates import points
 from depositarai.catalog.formats import declared_format, format_labels
 from depositarai.catalog.licences import LICENCE, card_licence, licence_name
 from depositarai.catalog.public_values import citation_text
-from depositarai.catalog.regions import ENGLISH_COUNTIES
+from depositarai.catalog.regions import ENGLISH_COUNTY_NAMES
 from depositarai.catalog.resources import MAX_COLUMNS
 from depositarai.catalog.search_terms import catalog_comparison_key
 from depositarai.catalog.spatial import area_name
@@ -60,11 +60,6 @@ _DATA_TYPES = {
     "software": Text("軟體", "Software"),
     "structured": Text("結構化資料", "Structured data"),
     "text": Text("文字", "Text"),
-}
-_COUNTIES = {
-    codes[0]: name
-    for name, codes in reversed(ENGLISH_COUNTIES.items())
-    if len(codes) == 1
 }
 _COORDINATE = re.compile("[座坐]標")
 _AXES = (
@@ -219,7 +214,7 @@ def _place(metadata: Mapping[str, Any], contexts: Sequence[Mapping[str, Any]]):
     county = metadata.get("inferred_county")
     towns = extent.get("codes") or ([county] if county else [])
     codes = dict.fromkeys(town[:5] for town in towns)
-    words = _listed(Text(area_name(c), _COUNTIES[c]) for c in codes)
+    words = _listed(Text(area_name(c), ENGLISH_COUNTY_NAMES[c]) for c in codes)
     source = extent.get("provenance")
     if source in {"geometry", "bbox_derived"}:
         return Item("stated", words if codes else _MAPPED)
