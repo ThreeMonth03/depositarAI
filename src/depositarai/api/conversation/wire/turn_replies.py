@@ -265,12 +265,20 @@ class TurnResponse(StrictModel):
         given = {notice.get("code") for notice in details.get("notices", ())}
         return codes + [code for code in UNAPPLIED_FILTERS if code in given]
 
-    @model_validator(mode="after")
-    def search_has_its_plan(self):
-        if (
+    @property
+    def is_catalog_turn(self):
+        return (
             isinstance(self.plan, CatalogTurnPlan)
             or self.reason in WITHOUT_SEARCH
-        ):
+        )
+
+    @property
+    def is_catalog_count(self):
+        return self.reason == "catalog_count" and self.status == "ok"
+
+    @model_validator(mode="after")
+    def search_has_its_plan(self):
+        if self.is_catalog_turn:
             self._check_catalog_reply()
             return self
         if self.status == "ok" and (
@@ -281,7 +289,7 @@ class TurnResponse(StrictModel):
         return self.suggestions_name_removable_groups()
 
     def _check_catalog_reply(self):
-        count = self.reason == "catalog_count" and self.status == "ok"
+        count = self.is_catalog_count
         if self.search or self.followup_notice or (self.notices and not count):
             raise ValueError("catalog replies do not run search")
         if self.reason == "catalog_count" and self.plan is not None:
