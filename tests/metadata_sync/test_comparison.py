@@ -149,7 +149,10 @@ class ComparisonTests(SyncFixture):
         self.assertEqual(
             [dataset()["id"]], [row["dataset_id"] for row in diff["changed"]]
         )
-        self.assertIn("title", diff["changed"][0]["fields"])
+        change = diff["changed"][0]
+        self.assertIn("title", change["fields"])
+        self.assertNotEqual(change["before_sha256"], change["after_sha256"])
+        self.assertFalse(diff["same_bundle"])
         self.assertEqual(1, diff["unchanged_count"])
         self.assertFalse(report["promotion_allowed"])
 
@@ -254,6 +257,30 @@ class ComparisonTests(SyncFixture):
         )
         for change in (licence, evidence):
             self.assertEqual(change["before_sha256"], change["after_sha256"])
+
+    def test_rotating_a_polygon_is_not_a_change_but_moving_it_is(self):
+        ring = [[0, 0], [1, 0], [1, 1], [0, 0]]
+
+        def catalog(points):
+            shape = {"type": "Polygon", "coordinates": [points]}
+            return SimpleNamespace(
+                documents=[
+                    {"dataset_id": "a", "depositar_document_sha256": "a" * 64}
+                ],
+                presentation={},
+                display={},
+                condition_metadata={"a": {"extent": {"shape": shape}}},
+                bundle_id="one",
+                recipe_version=1,
+                embedding_identity=None,
+            )
+
+        before = catalog(ring)
+        rotated = catalog([*ring[1:], ring[1]])
+        self.assertEqual(comparison.compare(before, rotated)["changed"], [])
+        moved = catalog([[0, 0], [2, 0], [1, 1], [0, 0]])
+        [change] = comparison.compare(before, moved)["changed"]
+        self.assertEqual(change["fields"], ["extent"])
 
     def test_only_search_changes_count_toward_the_limit(self):
         def catalog(count):

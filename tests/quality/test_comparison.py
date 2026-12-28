@@ -234,6 +234,8 @@ class ComparisonTests(unittest.TestCase):
             "rerank": hits(["shown", "page"])
             + [{"dataset_id": "weak", "score": -15.0}],
         }
+        # At the cutoff, a card can still be lost at the page limit.
+        stages["rerank"][1]["score"] = -6.0
         before["response"]["stages"] = stages
         old = capture(before)
         report = compare(old, capture(after), plan_for(old))
@@ -423,6 +425,21 @@ class ComparisonTests(unittest.TestCase):
         self.assertEqual(1, report["losses"])
         self.assertTrue(report["cases"][0]["turns"][0]["visible_loss"])
         self.assertIsNone(report["next_judgment"])
+
+    def test_losing_the_last_hit_matters_when_only_one_run_has_scores(self):
+        pool = {"moss": "irrelevant", "reed": "relevant"}
+        before = capture(survey(["moss", "reed"], pool))
+        after = capture(survey(["moss", "reed"], None, scores=[0, -9]))
+        report = compare(before, after, plan_for(before))
+        self.assertEqual("loss", report["verdict"])
+        self.assertTrue(report["cases"][0]["turns"][0]["visible_loss"])
+
+    def test_an_unknown_lost_card_might_have_been_the_only_hit(self):
+        pool = {"moss": "irrelevant", "reed": "undetermined"}
+        before = capture(survey(["reed"], pool, scores=[0]))
+        after = capture(survey(["moss"], None, scores=[0]))
+        report = compare(before, after, plan_for(before))
+        self.assertIsNone(report["cases"][0]["turns"][0]["visible_loss"])
 
     def test_a_visible_unknown_can_prevent_a_loss(self):
         ids = ["moss", "reed"]

@@ -34,11 +34,8 @@ JOBS = frozenset({"private-website", *PATH_SCOPES})
 
 
 def _is_invalid_path(path: str) -> bool:
-    return (
-        not path
-        or path.startswith("/")
-        or any(part in {"", ".", ".."} for part in path.split("/"))
-        or any(ord(character) < 32 for character in path)
+    return any(part in {"", ".", ".."} for part in path.split("/")) or any(
+        ord(character) < 32 for character in path
     )
 
 

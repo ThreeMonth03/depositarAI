@@ -5,9 +5,10 @@ from __future__ import annotations
 
 import json
 from dataclasses import replace
+from http.client import IncompleteRead
 from pathlib import Path
 from unittest.mock import patch
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 
 from depositarai.catalog.build import snapshot as snapshots
 from depositarai.operations.metadata_sync import (
@@ -304,6 +305,37 @@ class DownloadTests(SyncFixture):
         )
         self.assertTrue(self.pointer().is_file())
 
+    def test_connection_and_server_errors_retry_the_whole_pair(self):
+        for error, code in (
+            (IncompleteRead(b"part"), "source_connection_failed"),
+            (
+                HTTPError("https://example.test", 500, "", {}, None),
+                "source_http_5xx",
+            ),
+            (
+                HTTPError("https://example.test", 599, "", {}, None),
+                "source_http_5xx",
+            ),
+        ):
+            page = keyset_page(self.rows, None, 500)
+            empty = {"count": 0, "results": []}
+            responses = iter([error, page, empty, page, empty])
+
+            def fetch(*_args):
+                response = next(responses)
+                if isinstance(response, Exception):
+                    raise response
+                return response
+
+            with patch("time.sleep"):
+                report = syncer.sync(
+                    self.cache,
+                    fetch=fetch,
+                    settings=SyncPolicy(retry_source=True),
+                )
+            [retry] = report["retry_reasons"]
+            self.assertEqual(code, retry["error_code"])
+
     def test_three_timeouts_leave_the_last_good_catalog_in_place(self):
         self.sync()
         previous = self.pointer().read_bytes()
@@ -325,6 +357,20 @@ class DownloadTests(SyncFixture):
         self.assertEqual("timeout", caught.exception.code)
         self.assertEqual(3, len(attempts))
         self.assertEqual(previous, self.pointer().read_bytes())
+
+    def test_retry_must_leave_a_full_pair_even_after_sleep(self):
+        attempt = download.Download(445, retry=True)
+        for ticks, sleeps in (([0], 0), ([0, 121], 1)):
+            with (
+                patch.object(download.time, "monotonic", side_effect=ticks),
+                patch.object(download.random, "uniform", return_value=120),
+                patch.object(download.time, "sleep") as sleep,
+            ):
+                attempt.deadline = 445 + sleeps
+                self.assertFalse(
+                    attempt._wait_to_retry("source_count_changed")
+                )
+            self.assertEqual(sleeps, sleep.call_count)
 
     def test_consistency_retry_requires_time_for_a_full_pair(self):
         now = 1000.0

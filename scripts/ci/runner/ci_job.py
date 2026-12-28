@@ -111,7 +111,7 @@ def run_job(argv: list[str], suites: list[str], lane: str = "") -> int:
         output = cast(TextIO, process.stdout)
         totals, errors = count_tests(output_lines(output, tail), suites)
         status = process.wait()
-    if suites or totals:
+    if suites:
         print(COUNTS_PREFIX + json.dumps(totals, sort_keys=True), flush=True)
     for error in errors:
         message = f"test execution proof: {error}"

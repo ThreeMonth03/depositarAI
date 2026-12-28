@@ -255,6 +255,14 @@ def test_formats_are_sets_but_extra_limits_fail():
         ).model_dump(),
     }
     assert planner_trials.score(row, Expected(state)).failures == []
+    row["state"]["topic"] = "BIRDS"
+    assert planner_trials.score(row, Expected(state)).failures == []
+    assert planner_trials.score(
+        {**row, "latest_first": True}, Expected(state)
+    ).failures == ["ranking"]
+    row["state"]["place"] = "prefer:63000"
+    assert planner_trials.score(row, Expected(state)).failures == ["ranking"]
+    row["state"]["place"] = None
     row["state"]["time"] = {"start": "2012", "end": "2012"}
     assert planner_trials.score(row, Expected(state)).failures == ["filters"]
     summary = planner_trials._summary(
@@ -266,6 +274,70 @@ def test_formats_are_sets_but_extra_limits_fail():
     )
     assert summary["correct"] == 1
     assert summary["correct_within_8s"] == 0
+
+
+def test_recording_requires_both_identities(tmp_path, capsys):
+    for flag, value in (("--image-digest", "a" * 64), ("--start-id", "one")):
+        with pytest.raises(SystemExit):
+            planner_trials.main(
+                [str(tmp_path / "run"), flag, value], Planner([])
+            )
+        assert (
+            "expected --image-digest and --start-id" in capsys.readouterr().err
+        )
+
+
+def test_resume_refuses_out_of_order_results(tmp_path):
+    path = tmp_path / "run"
+    path.write_text(json.dumps({"run": "one", "index": 1, "score": {}}) + "\n")
+    with (
+        path.open("rb") as stream,
+        pytest.raises(ValueError, match="turn order"),
+    ):
+        planner_trials._read(stream, "one")
+
+
+def test_unavailable_result_cannot_be_a_successful_recording():
+    trial = groups()["en"][0].trials[0]
+    recording = planner_trials.Recording(
+        model_swap.Start.model_construct(request_count=0)
+    )
+    for calls in ([], [{"status": "timeout"}]):
+        row = {"kind": "unavailable", "calls": calls}
+        recording.record(0, trial, row, "2026-01-01")
+        assert recording.cases[-1].failed
+        assert recording.cases[-1].replies == []
+
+
+def test_doubt_with_the_wrong_notice_does_not_count():
+    state = SearchState(topic="birds")
+    expected = Expected(state, kind="record_question")
+    row = {
+        "kind": "record_question",
+        "record": None,
+        "notices": ["unexpected"],
+        "latest_first": False,
+        "calls": [],
+        "state": state.model_dump(),
+    }
+    assert not planner_trials.score(row, expected).doubt
+
+
+def test_hints_preserve_a_joint_requirement():
+    state = SearchState(
+        topic="birds", formats={"include": ["CSV", "XLS"], "mode": "all"}
+    )
+    model = Planner([{"kind": "refine", "roles": {"1": "also"}}])
+    replay(
+        model,
+        RecordedTurn(query="PDF", state=state),
+        production=True,
+        hints=True,
+    )
+    assert (
+        model.requests[0]["conditions"]["1"]["effects"]["also"]
+        == "CSV and XLS and PDF"
+    )
 
 
 def test_hints_distinguish_lifting_a_limit_and_exclusion():

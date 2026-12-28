@@ -78,6 +78,20 @@ def test_sensitive_summary_omits_output(launcher, tmp_path, monkeypatch, lane):
     assert summary.read_text().splitlines()[2:-1] == expected
 
 
+def test_summary_hides_indented_counts_and_keeps_code_blocks_intact(
+    launcher, tmp_path, monkeypatch
+):
+    summary = tmp_path / "summary"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+    command = "echo '  CI_TEST_COUNTS {}'; echo '```'; exit 1"
+    (tmp_path / MANIFEST).write_text(f'[jobs.lint]\ncommand = "{command}"')
+    assert launcher("lint").returncode == 1
+    lines = summary.read_text().splitlines()
+    assert lines[1] == lines[-1] == "~~~"
+    assert "```" in lines
+    assert "CI_TEST_COUNTS" not in summary.read_text()
+
+
 def test_summary_is_optional(launcher, tmp_path, monkeypatch):
     monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(tmp_path / "summary"))
     assert launcher("--local", "probe").returncode == 0

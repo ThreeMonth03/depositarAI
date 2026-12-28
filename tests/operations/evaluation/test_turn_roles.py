@@ -208,6 +208,7 @@ def test_replay_preserves_a_publisher_collision(production):
     "fields",
     [
         {"previous_dataset_ids": [DATASET]},
+        {"shown": TURNS[1]["shown"]},
         {"map_area": "county:10002"},
         {"overruled": True},
     ],
@@ -216,11 +217,14 @@ def test_replay_offers_counts_only_when_the_site_can(fields, production):
     (turn,) = turn_roles.read_turns(
         [json.dumps({"query": "waterbirds", **fields})]
     )
-    raw = '{"kind":"new_search","topic":"waterbirds","roles":{}}'
+    answer = {"kind": "new_search", "topic": "waterbirds", "roles": {}}
+    if turn.shown:
+        answer["record"] = None
+    raw = json.dumps(answer)
     planner = FakePlanner(("ok", raw))
     turn_roles.replay(planner, turn, production=production)
     _, schema = planner.requests[0]
-    kinds = schema["anyOf"][0]["properties"]["kind"]["enum"]
+    kinds = schema.get("anyOf", [schema])[0]["properties"]["kind"]["enum"]
     assert "count" not in kinds
     assert ("clarify" not in kinds) == fields.get("overruled", False)
 
@@ -245,6 +249,24 @@ def test_exact_reference_skips_the_planner(production, query):
         assert row["model_ms"] == 0
         assert row["raw"] is None
         assert row["error"] is None
+
+
+def test_first_turn_has_no_previous_search_or_pending_question():
+    turn = turn_roles.RecordedTurn(
+        query="birds in PDF", record_question="Who?"
+    )
+    raw = '{"kind":"new_search","topic":"birds","roles":{"1":"include"}}'
+    for production in (True, False):
+        planner = FakePlanner(("ok", raw))
+        turn_roles.replay(planner, turn, production=production, hints=True)
+        message, _ = planner.requests[0]
+        assert "open_question" not in message
+        assert "effects" not in message["conditions"]["1"]
+
+
+def test_replay_skips_blank_lines():
+    [turn] = turn_roles.read_turns(["  ", '{"query":"birds"}', "\n"])
+    assert turn.query == "birds"
 
 
 def test_help_names_every_record_field(capsys):

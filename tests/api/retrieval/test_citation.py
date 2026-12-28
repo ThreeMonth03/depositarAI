@@ -28,6 +28,7 @@ from depositarai.api.retrieval.schemas import Card
 from depositarai.api.shared.catalog import clear, public_keys
 from depositarai.api.shared.config import Settings
 from depositarai.api.shared.identifiers import verified_public_keys
+from depositarai.ckan_ids import citation_id
 from depositarai.serialization import canonical_json
 from depositarai.website_backend.public_models import PublicCard
 from depositarai.website_backend.upstream import _check_turn_size
@@ -212,6 +213,28 @@ def test_downloaded_citations_find_their_dataset_first(monkeypatch, locale):
     finally:
         clear()
         built.close()
+
+
+def test_only_one_complete_citation_can_name_a_dataset():
+    identifier = "00000000-0000-4000-8000-000000000001"
+    item = {
+        "type": "dataset",
+        "title": "Water",
+        "URL": "https://example.org/dataset/water",
+        "id": identifier,
+    }
+    text = json.dumps(item)
+    assert citation_id(text.ljust(16384)) == identifier
+    assert citation_id(text.ljust(16385)) is None
+    assert citation_id(json.dumps([item, item])) is None
+    for change in (
+        {"type": "article"},
+        {"title": " "},
+        {"id": "water"},
+        {"URL": "https://example.org/water"},
+        {"URL": None},
+    ):
+        assert citation_id(json.dumps({**item, **change})) is None
 
 
 def test_citation_from_verified_catalog_on_both_card_paths():

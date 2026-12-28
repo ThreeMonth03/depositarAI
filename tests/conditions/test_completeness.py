@@ -71,6 +71,17 @@ CASES = {
         "notes",
         "missing",
     ),
+    "two extra letters": (
+        {"title": "Water", "notes": "Water v2"},
+        "notes",
+        "missing",
+    ),
+    "isolated letters": (
+        {"title": "aXbYc", "notes": "abc"},
+        "notes",
+        "stated",
+        "abc",
+    ),
     "short, but new": (
         {"title": "2024 bird survey", "notes": "Owls"},
         "notes",

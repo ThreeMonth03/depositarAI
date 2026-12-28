@@ -77,7 +77,10 @@ class PrivateIOTests(unittest.TestCase):
             "a/b",
             "a\0b",
         ):
-            with self.subTest(name=name), self.assertRaises(ValueError):
+            with (
+                self.subTest(name=name),
+                self.assertRaisesRegex(ValueError, "name_invalid"),
+            ):
                 self.read(name)
             with self.subTest(write=name), self.assertRaises(ValueError):
                 self.write(name, {})
@@ -134,6 +137,30 @@ class PrivateIOTests(unittest.TestCase):
         for limit in (0, -1, True, 1.5):
             with self.subTest(limit=limit), self.assertRaises(ValueError):
                 self.read("large.json", limit=limit)
+
+    def test_zero_limit_even_for_an_empty_file_is_invalid(self):
+        self.private_file("empty", b"")
+        with self.assertRaisesRegex(ValueError, "byte_limit_invalid"):
+            io.read_file(
+                self.fd, "empty", mode=0o600, max_bytes=0, allow_empty=True
+            )
+
+    def test_a_full_file_is_read_but_growth_is_refused(self):
+        self.private_file("full", b"abc")
+        self.assertEqual(self.read("full", limit=3), b"abc")
+        # A read can see more than the original stat even before metadata
+        # reports the change. The reader must probe for one extra byte.
+        chunks = iter([b"abc", b"d", b""])
+
+        def read(_fd, size):
+            return next(chunks)[:size]
+
+        with (
+            patch.object(io.os, "read", side_effect=read),
+            patch.object(io, "unchanged", return_value=True),
+            self.assertRaisesRegex(ValueError, "file_changed"),
+        ):
+            self.read("full", limit=3)
 
     def test_a_record_that_disappears_during_the_read_is_missing(self):
         target = self.private_file("race.json")
