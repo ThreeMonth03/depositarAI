@@ -32,7 +32,7 @@ Add this to `~/my-site/site.yaml`, and [run `install` again](install.md#start-th
 the search shows its numbers to this Prometheus, and to nobody else:
 
 ```yaml
-monitoring: {namespace: metrics, release: metrics}
+monitoringAccess: {namespace: metrics, release: metrics}
 ```
 
 ## 2. Make a password for Grafana

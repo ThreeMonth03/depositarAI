@@ -1528,6 +1528,8 @@ def test_monitoring_accepts_the_old_names_of_the_search_switch(name):
     conflict = render("--set", f"{name}=true,scrapeSearchApi=false")
     assert conflict.returncode != 0
     assert f"{name} and scrapeSearchApi disagree" in conflict.stderr
+    cleared = render("--set", f"{name}=null,scrapeSearchApi=false")
+    assert cleared.stdout == render().stdout
 
 
 class MetricsOnlyTests(unittest.TestCase):

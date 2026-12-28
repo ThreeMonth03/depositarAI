@@ -45,7 +45,7 @@ python3 scripts/depositarai.py site
 | `depositar-`、`depositar_` | depositar AI 這套軟體，而不是資料集目錄 depositar |
 | `office`、`vm` | 前置機器。只有 `office-origin` 在主機上執行，負責接收前置機器轉送的請求。 |
 | `bff` | 網站伺服器 |
-| `native` | 網站本身。`native-gateway` 是網站在內部使用的憑證，`WEB_NATIVE_PUBLIC_ORIGIN` 是網站對外的網址。 |
+| `native` | 網站本身。`native-gateway` 是網站在內部使用的憑證。 |
 | `scope` | 判斷訊息是否在找資料的[小型模型](reference/questions.md#when-a-message-is-refused)（英文） |
 | `filtered-embedding` | 比較意思所用的向量模型 |
 | `shadow` | 網站本身，例如網路規則 `shadow-dns`。它不是測試用的複本。 |
@@ -350,4 +350,4 @@ Grafana 的告警信在結尾的 **Last Ping Body** 下方，另有一行文字�
 4. **[修改](operations/release.md#change-a-setting) `operator.email`。** 只有在原本填寫對方的信箱時才需要。
 5. **確認你能獨自操作。** 執行 `site`，再取得並歸還站台鎖。隔天早上[查看四項檢查](operations/alarms.zh-TW.md#read-both-checks)。
 
-<!-- English: b833843e660c -->
+<!-- English: ed6a71efbcd5 -->

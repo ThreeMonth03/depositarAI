@@ -14,7 +14,7 @@ productPodSelector: app.kubernetes.io/name in (depositarai,depositarai-shadow)
 productNamespace: ""
 # Read the numbers of the search API. With true, there are alarms when the
 # site stops checking for withdrawn datasets, and when a model hangs. Needs
-# monitoring.namespace and monitoring.release in the settings of the site.
+# monitoringAccess in the settings of the site.
 scrapeSearchApi: null
 # Raise an alarm before the certificates of k3s end. Needs collectLogs.
 scrapeK3sCertificates: false

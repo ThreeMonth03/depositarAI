@@ -58,8 +58,8 @@ PAUSE_REASONS = (
     }
 )
 _STOPPED = (
-    "The program stopped before its end, so visitors may still find a "
-    "withdrawn dataset."
+    "The program stopped before its end, so the site may still use an "
+    "older list of withdrawn datasets."
 )
 _LOOK_UP = (
     "Look up the cause, repair it, and run the command again "

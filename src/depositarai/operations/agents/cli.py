@@ -166,7 +166,7 @@ def _show_arrows(
 
     names = [name for name in steps if name in visible]
     heading = f"{listing} (flow.yaml)"
-    print(f"{heading}: {', '.join(names)}" if names else heading)
+    print(f"{heading}: {', '.join(names or steps)}")
     for name in names:
         step = steps[name]
         cls = type(step.piece)

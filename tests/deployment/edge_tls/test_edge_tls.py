@@ -8,7 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -372,6 +372,23 @@ class EdgeTransportTests(unittest.TestCase):
                     443,
                     client_cidrs=cidrs,
                 )
+
+    def test_the_command_names_the_option_to_correct(self):
+        command = [
+            "edge-tls",
+            "render-front-machine",
+            f"--public-origin={self.entry.public_origin}",
+            "--origin-name=origin.test",
+            f"--origin-address={edge.LOOPBACK}",
+            "--origin-port=443",
+            "--allow-client-cidr=192.0.2.0/24",
+            f"--front-machine-bind-address={edge.LOOPBACK}",
+        ]
+        errors = io.StringIO()
+        with patch("sys.argv", command), redirect_stderr(errors):
+            code = edge_tls_cli.main()
+        self.assertEqual(1, code)
+        self.assertIn("--front-machine-bind-address:", errors.getvalue())
 
 
 class VmRunbookTests(unittest.TestCase):

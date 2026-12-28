@@ -3853,10 +3853,12 @@ class RefreshTests(RefreshFixture):
 
     def test_candidate_manifest_mismatch_fails_before_readiness_retry(self):
         self.wrong_candidate_manifest = True
-        with self.assertRaisesRegex(
-            ValueError, "^k3s_refresh_verification_failed$"
-        ):
-            self.run_window()
+        self.set_window()
+        code, report = self.run_cli()
+        self.assertEqual(1, code)
+        self.assertEqual(
+            "k3s_refresh_verification_failed", report["error_code"]
+        )
         self.candidate_status.assert_not_called()
         self.time.sleep.assert_not_called()
         self.assertEqual([], self.patches)
@@ -4110,6 +4112,7 @@ class RefreshTests(RefreshFixture):
                     "reason": "k3s_refresh_blocked",
                     "stage": "reverify_candidate",
                     "exception": "APIStatusError",
+                    "error_code": "k3s_refresh_api_status",
                     "http_status": 503,
                     "idle_api": "failed",
                     "candidate_scale_down_error": "CalledProcessError",

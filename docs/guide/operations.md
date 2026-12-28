@@ -56,7 +56,7 @@ Some names of programs, files and alarms are older than the words above:
 | `depositar-`, `depositar_` | This software, depositar AI, and not the catalog depositar |
 | `office`, `vm` | The machine in front. Only `office-origin` runs on the host, where it takes the requests of this machine. |
 | `bff` | The website server |
-| `native` | The website. `native-gateway` is its certificate inside the site, and `WEB_NATIVE_PUBLIC_ORIGIN` its public address. |
+| `native` | The website. `native-gateway` is its certificate inside the site. |
 | `scope` | The [subject check](reference/questions.md#when-a-message-is-refused) |
 | `filtered-embedding` | The embedding model, for the search by meaning |
 | `shadow` | The site itself, as in the network rule `shadow-dns`. It is no copy for tests. |

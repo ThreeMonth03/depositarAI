@@ -99,7 +99,7 @@ def main():
         return 1
     except (
         tls.ConnectionBudgetError,
-        front_proxy_config.ClientAllowlistError,
+        front_proxy_config.OptionError,
     ) as exc:
         print(exc, file=sys.stderr)
         return 1

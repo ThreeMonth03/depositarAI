@@ -256,7 +256,7 @@ refresh:
 # With these names the monitoring may read all numbers of the search
 # API: the last check for withdrawn datasets, the calls to the models
 # and their replies. Its alarms about them need scrapeSearchApi there.
-monitoring:
+monitoringAccess:
   namespace: ""  # The Kubernetes namespace of the monitoring.
   release: ""  # Its Helm release name.
 

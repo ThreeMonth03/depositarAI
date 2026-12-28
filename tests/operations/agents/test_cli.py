@@ -105,6 +105,14 @@ def test_check_compares_only_the_replaced_list_by_id(folder, run):
     assert "literal." not in shown
 
 
+def test_check_names_the_steps_of_an_unchanged_copy(folder, run):
+    (folder / "flow.yaml").write_bytes(DEFAULT.read_bytes())
+    status, shown = run("check")
+    assert status == 0
+    assert "message (flow.yaml): read, judge, agents, plan" in shown
+    assert "summary (flow.yaml): collect, write, check" in shown
+
+
 def test_check_shows_the_arrows_to_and_from_a_site_step(folder, run):
     plan = yaml.safe_load(DEFAULT.read_bytes())["message"]
     count = next(row for row in plan if row.get("id") == "count")

@@ -385,8 +385,7 @@ You can delete old ConfigMaps of the entry when no revision in `helm history` ne
 
 ## Retired settings
 
-Remove these settings from your file before upgrading. The release discards them from the
-installed values.
+Delete these settings from your file before you update.
 
 | Setting | What to do |
 | --- | --- |

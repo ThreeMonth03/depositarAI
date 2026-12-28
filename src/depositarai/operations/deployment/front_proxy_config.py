@@ -14,7 +14,11 @@ VM_MAINTENANCE_FILE = "maintenance"
 VM_MAINTENANCE_HEADER = "X-DepositAR-Maintenance"
 
 
-class ClientAllowlistError(ValueError):
+class OptionError(ValueError):
+    """An option of the command that the operator has to correct."""
+
+
+class ClientAllowlistError(OptionError):
     def __init__(self):
         super().__init__(
             "--allow-client-cidr: expected the first address and the prefix "
@@ -58,8 +62,10 @@ def render_front_proxy(
         listen = f"{tls.ipv4(front_bind_address)}:{port}"
     else:
         if front_bind_address is not None:
-            # Omit the bind address unless using a reverse SSH tunnel.
-            raise ValueError("edge_tls_vm_bind_requires_ssh_reverse")
+            raise OptionError(
+                "--front-machine-bind-address: use it only with "
+                "--transport ssh-reverse"
+            )
         listen = str(tls.PORT)
     return tls.render_proxy(
         ("vm", tls.ASSETS / "vm.conf.template"),

@@ -142,9 +142,21 @@ agents() { python3 ~/depositarAI/scripts/depositarai.py agents "$@"; }
 | `agents ask extensions.yaml "3 feet in metres?"` | Answers a message with your model service |
 | `agents choose extensions.yaml messages.yaml` | Counts how often the model chooses the right agent. `messages.yaml` has a list of messages for each agent, and one for `search`. |
 
-`agents check` first prints the steps of a search, also if none is yours. `Missing from message: count`
-means that your `flow.yaml` leaves out our step `count`. If a class can't start, the terminal shows
-the error. The site logs only its kind and the name.
+`agents check` first prints the steps of a search. With a `flow.yaml` of yours, it shows your steps and
+those beside them, for example [`ours`](../reading-the-code.md#add-a-step-of-your-own):
+
+```text
+   ours: our_datasets.CountOurs <- search.reply | from ….turn_replies import TurnResponse
+      counted: TurnResponse -> end
+```
+
+- `<-` names the step and the outcome that lead to yours, and the line to import what it gets.
+- Below stands where each outcome leads. `unused` means that your file gives it no next step.
+- `message.search differs from built-in (next)` means that your file changes `next` of our step
+  `search`.
+- `Missing from message: count` means that your file leaves out our step `count`.
+
+If a class can't start, the terminal shows the error. The site logs only its kind and the name.
 
 Before you use `chooser: model`, and before you add an agent, count with at least 20 messages of each
 kind. An agent that takes searches away does more harm than one that misses a message.

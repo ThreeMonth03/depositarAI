@@ -263,7 +263,7 @@
         }
       }
     },
-    "monitoring": {
+    "monitoringAccess": {
       "type": "object",
       "additionalProperties": false,
       "properties": {

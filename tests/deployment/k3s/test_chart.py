@@ -902,8 +902,8 @@ class HelmTests(unittest.TestCase):
         self.assertNotIn("name: conversation-api-metrics", self.render)
         result = helm(
             "--set",
-            "monitoring.namespace=fixture-observability,"
-            "monitoring.release=fixture",
+            "monitoringAccess.namespace=fixture-observability,"
+            "monitoringAccess.release=fixture",
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         rendered = {

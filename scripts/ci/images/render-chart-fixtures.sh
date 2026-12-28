@@ -28,7 +28,7 @@ observability() {
 k3s k3s-full -f tests/deployment/k3s/values-listener.yaml
 k3s k3s-my-site -f deploy/k3s/my-site/site.yaml
 k3s k3s-eligibility --set \
-  monitoring.namespace=fixture-observability,monitoring.release=fixture,refresh.user=fixture-refresh
+  monitoringAccess.namespace=fixture-observability,monitoringAccess.release=fixture,refresh.user=fixture-refresh
 
 observability obs-default depositarai-shadow 1.34.0
 observability obs-metrics depositarai-metrics "$k3s_schema_version" -f deploy/k3s/values-metrics.yaml

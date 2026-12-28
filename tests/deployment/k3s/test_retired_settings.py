@@ -9,10 +9,10 @@ from depositarai.operations.deployment.release.retired_settings import migrate
         ("storage.quota", "storage.visitorCounters", "768Mi"),
         ("monitoring", "monitoringKeepsLogs", False),
         ("inputs.eligibility", "inputs.withdrawals", "eligibility"),
-        ("eligibility.metricsNamespace", "monitoring.namespace", "obs"),
-        ("eligibility.metricsRelease", "monitoring.release", "obs"),
-        ("withdrawals.metricsNamespace", "monitoring.namespace", "obs"),
-        ("withdrawals.metricsRelease", "monitoring.release", "obs"),
+        ("eligibility.metricsNamespace", "monitoringAccess.namespace", "obs"),
+        ("eligibility.metricsRelease", "monitoringAccess.release", "obs"),
+        ("withdrawals.metricsNamespace", "monitoringAccess.namespace", "obs"),
+        ("withdrawals.metricsRelease", "monitoringAccess.release", "obs"),
         ("sourceLogExpiryReady", "logCleanupConfirmed", True),
         ("cutover.publicOrigin", "entry.origin", "https://example.org"),
         ("cutover.nodeName", "placement.nodeName", "node"),
@@ -81,20 +81,18 @@ def test_listener_keeps_the_pin_and_the_address_of_the_machine_in_front():
     }
 
 
-def test_monitoring_was_a_switch_and_names_a_place_now():
+def test_old_names_of_the_monitoring_change_only_their_own_setting():
     place = {"namespace": "obs", "release": "metrics"}
-    assert migrate({"monitoring": place}) == {"monitoring": place}
-    assert migrate({"monitoring": None}) == {"monitoring": None}
     given = {
         "monitoring": False,
         "withdrawals": {"metricsNamespace": "other"},
     }
-    installed = {"monitoring": place}
-    assert migrate(given, installed) == {
-        "monitoring": place | {"namespace": "other"},
+    installed = {"monitoringAccess": place}
+    assert migrate(installed | given, installed) == {
+        "monitoringAccess": place | {"namespace": "other"},
         "monitoringKeepsLogs": False,
     }
-    assert installed == {"monitoring": place}
+    assert installed == {"monitoringAccess": place}
     with pytest.raises(ValueError, match="unknown setting below withdrawals"):
         migrate({"withdrawals": {"metricsName": "obs"}})
 

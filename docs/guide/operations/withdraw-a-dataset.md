@@ -122,7 +122,7 @@ notice. It may also create and delete ConfigMaps and Secrets, because each catal
 
 An alarm can tell you when the hourly check stops. [Monitor a small site](monitoring.md) shows how to
 install it. If you have a monitoring already, turn on `scrapeSearchApi` there, and set
-`monitoring.namespace` and `monitoring.release` in the values of the site to where it runs.
+`monitoringAccess.namespace` and `monitoringAccess.release` in the values of the site to where it runs.
 
 If the list is damaged, keep a copy of it, and put the last good one back. This copies the list into a
 file:

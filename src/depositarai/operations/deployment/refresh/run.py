@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import re
 import sys
 import time
 from collections.abc import Callable, Mapping, Sequence
@@ -330,8 +331,13 @@ def _failed(error: Exception, stage: str):
     if isinstance(error, InvalidFileLimitError):
         result["error_code"] = "k3s_refresh_file_limit_invalid"
         result["file_limit"] = error.field
-    if isinstance(error, (CatalogBuildError, RefreshStateError)):
-        result["error_code"] = str(error)
+    code = str(error)
+    if isinstance(error, (CatalogBuildError, RefreshStateError)) or (
+        # Only our own codes: another text can hold a private value.
+        type(error) in {ValueError, TimeoutError, APIStatusError}
+        and re.fullmatch("k3s_refresh_[a-z_]+", code)
+    ):
+        result["error_code"] = code
     if isinstance(error, BulkWriteError):
         result["bulk_failures"] = error.failures
     if isinstance(error, APIStatusError):

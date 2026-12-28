@@ -45,10 +45,10 @@ app.kubernetes.io/instance: {{ . | quote -}}
 {{- $scrape := .Values.scrapeSearchApi -}}
 {{- /* Remove after 2027-03-31: older monitoring values use these names. */}}
 {{- range $old := list "scrapeWithdrawals" "scrapeEligibility" -}}
-  {{- if hasKey $.Values $old -}}
-    {{- $value := get $.Values $old -}}
+  {{- $value := index $.Values $old -}}
+  {{- if ne $value nil -}}
     {{- if and (ne $scrape nil) (ne (toJson $scrape) (toJson $value)) -}}
-      {{- fail (printf "%s and scrapeSearchApi disagree" $old) -}}
+      {{- fail (printf "%s and scrapeSearchApi disagree. Clear the old name: set %s: null" $old $old) -}}
     {{- end -}}
     {{- $scrape = $value -}}
   {{- end -}}

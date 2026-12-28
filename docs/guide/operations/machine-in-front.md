@@ -252,12 +252,7 @@ front_machine_direct_compose pull &&
 front_machine_start_closed front_machine_direct_compose
 ```
 
-If `render-front-machine` stops, correct the settings and run it again.
-
-| Code | What to correct |
-| --- | --- |
-| `edge_tls_vm_client_allowlist_invalid` | Give at least one IPv4 network with `--allow-client-cidr`. Use the network address, for example `192.0.2.0/24`, and a prefix from 1 to 32. |
-| `edge_tls_vm_bind_requires_ssh_reverse` | For a direct connection, omit `--front-machine-bind-address`. Use it only with `--transport ssh-reverse`. |
+If `render-front-machine` stops and names an option, correct it and run the command again.
 
 ### Use your own reverse proxy
 

@@ -1056,8 +1056,9 @@ def test_a_failed_withdrawal_names_its_cause(withdraw, broken, stage, cause):
     page = "withdraw-a-dataset.md#if-it-cant-be-taken-out"
     assert page in report["next_step"]
     assert report["next_step"].startswith(
-        "The program stopped before its end, so visitors may still find a "
-        f"withdrawn dataset. {refresh_policy._VISIBILITY[cause]} "
+        "The program stopped before its end, so the site may still use an "
+        "older list of withdrawn datasets. "
+        f"{refresh_policy._VISIBILITY[cause]} "
     )
     if cause == "settings_unreadable":
         assert "refresh-settings.json" in report["next_step"]
