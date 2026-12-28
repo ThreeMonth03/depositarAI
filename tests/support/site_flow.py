@@ -11,7 +11,10 @@ from unittest.mock import patch
 
 from pytest import MonkeyPatch
 
-from depositarai.api.conversation import actions, catalog_answers
+from depositarai.api.conversation import (
+    actions,
+    catalog_records,
+)
 from depositarai.api.conversation.agents import answer
 from depositarai.api.conversation.agents.ask import STEP
 from depositarai.api.conversation.agents.load import load
@@ -71,7 +74,7 @@ def site_engine(
     extensions = load(agents, folder, literal=literal)
     if monkeypatch is not None:
         bundle = browse_bundle()
-        for module in (actions, catalog_answers, periods):
+        for module in (actions, catalog_records, periods):
             monkeypatch.setattr(module, "sealed_bundle", lambda _: bundle)
     return ConversationEngine(settings, backend, extensions=extensions)
 

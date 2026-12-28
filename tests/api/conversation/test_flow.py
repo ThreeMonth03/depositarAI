@@ -19,7 +19,10 @@ from typing import ClassVar
 import pytest
 import yaml
 
-from depositarai.api.conversation import catalog_answers
+from depositarai.api.conversation import (
+    catalog_records,
+    references,
+)
 from depositarai.api.conversation.agents import load
 from depositarai.api.conversation.agents.classes import operator_diagnostics
 from depositarai.api.conversation.agents.load import (
@@ -207,10 +210,10 @@ def test_literal_search_pins_public_identifiers(monkeypatch):
         "water": (IDS[1], "slug"),
     }
     monkeypatch.setattr(
-        catalog_answers, "lookups", lambda _: CatalogLookups(index, {})
+        references, "lookups", lambda _: CatalogLookups(index, {})
     )
     monkeypatch.setattr(
-        catalog_answers, "withdrawals", lambda _: SimpleNamespace(ids=set())
+        references, "withdrawals", lambda _: SimpleNamespace(ids=set())
     )
     settings = replace(SETTINGS, literal_search=True, rerank_enabled=False)
     backend = ConversationFixture()
@@ -889,8 +892,8 @@ def test_first_question_does_not_read_titles(monkeypatch):
     def fail(_):
         pytest.fail("There are no previous titles to read")
 
-    monkeypatch.setattr(catalog_answers, "sealed_bundle", fail)
-    assert not catalog_answers.shown_records(
+    monkeypatch.setattr(catalog_records, "sealed_bundle", fail)
+    assert not catalog_records.shown_records(
         SETTINGS, TurnRequest(query="水質")
     )
 
@@ -1269,7 +1272,7 @@ def test_each_piece_can_be_replaced(name, monkeypatch):
         )
         record = ShownRecord(rank=1, title="Data", dataset_id=IDS[0])
         monkeypatch.setattr(
-            "depositarai.api.conversation.catalog_answers.shown_records",
+            "depositarai.api.conversation.catalog_records.shown_records",
             lambda *_: [record],
         )
     if name == "plain":

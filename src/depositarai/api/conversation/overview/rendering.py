@@ -9,7 +9,7 @@ from typing import Any
 from depositarai.api.conversation.wire.public_replies import (
     MAX_OVERVIEW_SENTENCE_CHARS,
 )
-from depositarai.api.retrieval.metadata import coverage_status
+from depositarai.api.retrieval.card_fields import coverage_status
 from depositarai.catalog.formats import canonical_format
 
 from .publisher_text import clean_publisher_label

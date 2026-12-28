@@ -6,7 +6,10 @@ import time
 from collections import Counter
 from typing import ClassVar
 
-from depositarai.api.conversation import catalog_answers, cues
+from depositarai.api.conversation import (
+    cues,
+    references,
+)
 from depositarai.api.conversation import notices as condition_notices
 from depositarai.api.conversation.agents.catalog_search import SEARCH_MODELS
 from depositarai.api.conversation.commit import (
@@ -135,9 +138,7 @@ async def _browse(
     if count:
         ids = ()
         if count.reference:
-            ids = await catalog_answers.reference(
-                turn.settings, count.scope.topic
-            )
+            ids = await references.reference(turn.settings, count.scope.topic)
             if ids is None:
                 return _refusal(turn, "browse_unavailable")
             if not ids:

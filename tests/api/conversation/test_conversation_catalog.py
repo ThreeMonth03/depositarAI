@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 import pytest
 
-from depositarai.api.conversation import catalog_answers, file_quotes
+from depositarai.api.conversation import catalog_records, file_quotes
 from depositarai.api.conversation.context import TurnContext
 from depositarai.api.conversation.engine import ConversationEngine
 from depositarai.api.conversation.execute import (
@@ -582,7 +582,7 @@ def test_a_later_withdrawal_during_link_lookup_blocks_the_reply(monkeypatch):
         hidden.add(cards[1].dataset_id)
         return {}
 
-    monkeypatch.setattr(catalog_answers, "resource_links", links)
+    monkeypatch.setattr(catalog_records, "resource_links", links)
     reply = asyncio.run(engine.turn(request, "test"))
     assert hidden and reply.status == "unavailable" and reply.search is None
 
@@ -664,7 +664,7 @@ def test_a_follow_up_names_the_file_of_the_dataset_on_the_page(
     versions = {"dated_versions": dated_versions(url, VERSIONS)}
     files = [{**row, "url": "https://example.test/pond"} for row in VERSIONS]
     monkeypatch.setattr(
-        catalog_answers,
+        catalog_records,
         "sealed_bundle",
         lambda _: SimpleNamespace(condition_metadata={key: versions}),
     )

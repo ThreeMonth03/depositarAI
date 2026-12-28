@@ -144,7 +144,7 @@ class LoadMoreTests(unittest.TestCase):
                 ),
             )
         )
-        for module in ("catalog_answers", "execute.periods"):
+        for module in ("catalog_records", "execute.periods"):
             self.enterContext(
                 patch(
                     f"depositarai.api.conversation.{module}.sealed_bundle",
@@ -153,7 +153,7 @@ class LoadMoreTests(unittest.TestCase):
             )
         self.enterContext(
             patch(
-                "depositarai.api.conversation.catalog_answers.lookups",
+                "depositarai.api.conversation.references.lookups",
                 side_effect=lambda _: CatalogLookups(
                     public_key_index(self.catalog.rows(), {}), {}
                 ),

@@ -13,8 +13,10 @@ from functools import cached_property
 from heapq import nlargest
 from typing import Any
 
-from depositarai.api.conversation import catalog_answers
-from depositarai.api.conversation.catalog_answers import Resource
+from depositarai.api.conversation import (
+    catalog_answers,
+)
+from depositarai.api.conversation.catalog_records import Resource
 from depositarai.api.conversation.dates.calendar_eras import (
     series_title_period,
 )
@@ -29,6 +31,7 @@ from depositarai.api.conversation.wire.types import (
     SearchState,
     TurnRequest,
 )
+from depositarai.api.retrieval.card_fields import card_coverage
 from depositarai.api.retrieval.conditions import (
     executable_conditions,
     public_conditions,
@@ -38,7 +41,6 @@ from depositarai.api.retrieval.index import (
     condition_parts,
     inspect_target,
 )
-from depositarai.api.retrieval.metadata import card_coverage
 from depositarai.api.retrieval.pins import catalog_time
 from depositarai.api.retrieval.results import catalog_card
 from depositarai.api.retrieval.schemas import (

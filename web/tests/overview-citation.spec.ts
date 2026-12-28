@@ -87,11 +87,11 @@ test("copied sentences identify the specific file of the cited card", () => {
   expect(copy.split("\n\n")[0]).toBe(
     [
       "Depth. [1]",
-      "  water.csv (2)",
+      "  water.csv",
       "  " + files[1].url,
       "River. [1]",
       "Depth. [1]",
-      "  water.csv (1)",
+      "  water.csv",
       "  " + files[0].url,
       "Depth. [1]",
       "Depth. [2]",
@@ -195,10 +195,10 @@ for (const [lang, label] of [
       [
         "水質紀錄。 [1]",
         "水質紀錄。 [1]",
-        "  water.csv (2)",
+        "  water.csv",
         "  " + cards[0].resource_context[1].url,
         "water.csv [1]",
-        "  water.csv (1)",
+        "  water.csv",
         "  " + cards[0].resource_context[0].url,
       ].join("\n"),
     );

@@ -5,8 +5,13 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
-from depositarai.api.conversation import catalog_answers, cues, file_quotes
-from depositarai.api.conversation.catalog_answers import Evidence
+from depositarai.api.conversation import (
+    catalog_answers,
+    catalog_records,
+    cues,
+    file_quotes,
+)
+from depositarai.api.conversation.catalog_records import Evidence
 from depositarai.api.conversation.context import TurnContext
 from depositarai.api.conversation.translation import needs_translation
 from depositarai.api.conversation.turn.mention_parts import Mention
@@ -77,7 +82,7 @@ async def answer_record_question(
         if answer := await _place_answer(turn, record, question):
             return answer
         evidence = await asyncio.to_thread(
-            catalog_answers.evidence,
+            catalog_records.evidence,
             turn.settings,
             record.dataset_id,
             question,
@@ -96,7 +101,7 @@ async def answer_record_question(
             turn, record, evidence, question
         )
     status, text, links = answered
-    if not catalog_answers.still_eligible(turn.settings, record.dataset_id):
+    if not catalog_records.still_eligible(turn.settings, record.dataset_id):
         return _ask_another(turn)
     return quoted or _record_reply(
         turn, request, records, record, status, text, links
@@ -165,11 +170,11 @@ async def _place_answer(turn: TurnContext, record: ShownRecord, question: str):
     if not place.startswith("county:"):
         return None
     key = record.dataset_id
-    rows = await catalog_answers.condition_metadata(turn.settings, [key])
+    rows = await catalog_records.condition_metadata(turn.settings, [key])
     if key not in rows:
         return _ask_another(turn)
     text = _area_text(rows[key], place, int(english))
-    if not catalog_answers.still_eligible(turn.settings, key):
+    if not catalog_records.still_eligible(turn.settings, key):
         return _ask_another(turn)
     return turn.response(
         "ok",
@@ -236,7 +241,7 @@ async def _answer_from_any(
         shown = rank <= len(turn.request.previous_dataset_ids)
         return _ask_another(turn) if shown else _ask_which(turn)
     count = cues.file_count_format(question)
-    if count is not None or catalog_answers.asks_licence(question):
+    if count is not None or catalog_records.asks_licence(question):
         # The catalog has it for each dataset, so no file answers instead.
         return _ask_which(turn)
     message = turn.request.query
@@ -298,7 +303,7 @@ async def _adjacent_answer(
     adjacent = periods.adjacent_request(question)
     if not adjacent or cues.requests_file_rows(question):
         return None
-    shown = await catalog_answers.condition_metadata(
+    shown = await catalog_records.condition_metadata(
         turn.settings, request.previous_dataset_ids
     )
     if record.dataset_id not in shown:
@@ -328,7 +333,7 @@ async def _catalog_and_files(
     """Answer from the catalog, and quote the files if they may say more."""
     fmt = cues.file_count_format(question)
     if fmt is not None and record.file_count is not None:
-        text = catalog_answers.file_count_answer(
+        text = catalog_records.file_count_answer(
             turn.settings,
             record,
             fmt.upper(),

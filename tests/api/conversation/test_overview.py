@@ -432,7 +432,7 @@ def test_shared_file_evidence_does_not_choose_a_preview():
 
 
 def test_summary_uses_the_same_remarks_as_the_card():
-    from depositarai.api.retrieval.metadata import fallback
+    from depositarai.api.retrieval.card_text import fallback
 
     doc = document(IDS[0], notes="")
     remarks = "僅限花蓮縣試測。" * 60

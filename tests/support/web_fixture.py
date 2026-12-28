@@ -618,11 +618,11 @@ def conversation(slot: SearchSlot | None = None):
                     return_value=catalog,
                 ),
                 patch(
-                    "depositarai.api.conversation.catalog_answers.sealed_bundle",
+                    "depositarai.api.conversation.catalog_records.sealed_bundle",
                     return_value=shown,
                 ),
                 patch(
-                    "depositarai.api.conversation.catalog_answers.catalog_display_metadata",
+                    "depositarai.api.conversation.catalog_records.catalog_display_metadata",
                     return_value={key: {"resources": ()} for key in titles},
                 ),
                 patch(

@@ -35,10 +35,11 @@ function citedFile(sentence: OverviewSentence, cards: Card[]) {
       .trim(),
   );
   const name = names[index];
-  const number = names.some((other, at) => at !== index && other === name)
-    ? ` (${String(index + 1)})`
-    : "";
-  return `\n  ${name}${number}` + (url ? `\n  ${url}` : "");
+  if (url) return `\n  ${name}\n  ${url}`;
+  // Without a link, only their order tells files of the same name apart.
+  const same = [...names.keys()].filter((at) => names[at] === name);
+  const number = same.indexOf(index) + 1;
+  return `\n  ${name}` + (same.length > 1 ? ` (${String(number)})` : "");
 }
 
 /** Use the checked ranks from this turn, including cards inside a group. */

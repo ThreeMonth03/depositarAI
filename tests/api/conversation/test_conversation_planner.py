@@ -69,7 +69,7 @@ from tests.support.dataset_fixtures import (
 )
 from tests.support.dataset_fixtures import formats as format_state
 
-EVIDENCE = "depositarai.api.conversation.catalog_answers.evidence"
+EVIDENCE = "depositarai.api.conversation.catalog_records.evidence"
 CENSUS = "度冬族群同步普查"
 WATERBIRDS = {
     "topic": "水鳥",

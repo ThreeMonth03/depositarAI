@@ -32,7 +32,7 @@ from depositarai.catalog.search_terms import (
 from depositarai.conditions.query import is_area_preference
 from depositarai.eligibility import EligibilityError
 
-from . import catalog_answers, cues
+from . import cues, references
 from .commit import unread_exclusions
 from .context import TurnContext
 from .dates.calendar_masking import QUOTED_TITLE, with_breaks
@@ -646,9 +646,7 @@ class CountCatalog(MessagePiece[PlannerDecision, TurnRequest]):
         scope = count.filters
         if is_area_preference(scope.place):
             scope = scope.with_place(as_browse(scope).place)
-        reference_ids = await catalog_answers.reference(
-            turn.settings, scope.topic
-        )
+        reference_ids = await references.reference(turn.settings, scope.topic)
         if reference_ids is None:
             raise EligibilityError("the catalog can't be read")
         forms, failed = (

@@ -158,20 +158,27 @@ class RuntimeDependencyTests(unittest.TestCase):
     def test_web_contract_shares_metadata_without_retrieval_implementation(
         self,
     ):
-        metadata = "src/depositarai/api/retrieval/metadata.py"
-        results = "src/depositarai/api/retrieval/results.py"
+        fields = "src/depositarai/api/retrieval/card_fields.py"
         recipes = image_recipes.reviewed_recipes()
         for service in ("conversation-api", "web"):
             with self.subTest(service=service):
                 for shared in (
-                    metadata,
+                    fields,
                     "src/depositarai/api/conversation/wire/types.py",
                     "src/depositarai/api/shared/catalog_limits.py",
                     "src/depositarai/api/shared/dates.py",
                 ):
                     self.assertIn(shared, recipes[service]["inputs"])
-        self.assertIn(results, recipes["conversation-api"]["inputs"])
-        self.assertNotIn(results, recipes["web"]["inputs"])
+        for module in (
+            "card_presentation",
+            "card_text",
+            "file_years",
+            "results",
+        ):
+            path = f"src/depositarai/api/retrieval/{module}.py"
+            with self.subTest(module=module):
+                self.assertIn(path, recipes["conversation-api"]["inputs"])
+                self.assertNotIn(path, recipes["web"]["inputs"])
 
     def test_api_test_target_cannot_supply_test_files_to_production(
         self,

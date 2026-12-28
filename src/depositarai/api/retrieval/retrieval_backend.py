@@ -26,8 +26,8 @@ from depositarai.conditions.predicates import combine, condition_fields
 from depositarai.conditions.query import validate_conditions
 
 from . import index
+from .card_fields import card_coverage
 from .languages import alternate_queries
-from .metadata import card_coverage
 from .results import coverage_counties
 from .schemas import MAX_SUGGESTIONS, FilterExample, RetrievalText
 

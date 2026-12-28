@@ -11,7 +11,7 @@ from pydantic import (
     model_validator,
 )
 
-from depositarai.api.retrieval.metadata import (
+from depositarai.api.retrieval.card_fields import (
     MAX_TURN_CITATION_BYTES,
     MAX_TURN_LANGUAGE_BYTES,
     MAX_TURN_PRESENTATION_BYTES,

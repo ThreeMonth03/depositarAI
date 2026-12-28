@@ -855,7 +855,8 @@ class EventHTTPTests(unittest.TestCase):
                     expected.append((reply.headers["X-Request-ID"], reason))
             api.client.close()
         self.assertNotIn("private", output.getvalue())
-        self.assertEqual(
+        # The website and the API each write their own records.
+        self.assertCountEqual(
             [(row["request_id"], row["reason"]) for row in records(output)],
             expected,
         )

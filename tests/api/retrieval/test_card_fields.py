@@ -1,0 +1,118 @@
+import unittest
+from unittest.mock import patch
+
+from depositarai.api.retrieval.card_fields import (
+    card_coverage,
+    licence_line,
+    validate_card_presentation,
+)
+from depositarai.api.retrieval.results import catalog_card
+from depositarai.catalog.licences import card_licence
+from depositarai.conditions.predicates import condition_fields
+from depositarai.conditions.query import classify_parts
+from tests.support.dataset_fixtures import (
+    condition_document,
+    formats,
+)
+from tests.support.sealed_catalog_fixture import SealedCatalogFixture, _record
+
+
+def test_coverage_does_not_project_file_formats():
+    row = condition_document("2020", "2021", formats=["CSV", "PDF"])
+    with patch(
+        "depositarai.conditions.predicates._project_formats",
+        return_value={},
+    ) as files:
+        assert card_coverage(row)["start"] == "2020"
+    files.assert_not_called()
+
+
+def test_a_card_and_the_filter_see_the_same_licence():
+    rows = (
+        ("cc-by", "Creative Commons Attribution", True),
+        ("cc-by", "CC BY 4.0", True),
+        ("cc-by-sa", "CC BY-SA 3.0", True),
+        ("cc-by", "CC-BY 4.0", True),
+        ("cc-by", "cc-by 2.01 International", True),
+        ("cc-by", "CC-BY 4x0", True),
+        ("cc-by", "CC-BY 4.0 with restrictions", True),
+        ("cc-by-sa", "CC-BY-SA 4.0", True),
+        ("cc-by-nc-sa", "CC-BY-NC-SA 4.0", False),
+        ("cc-by", "CC-BY-NC-SA 4.0", True),
+        ("cc-by", "CC BY-NC-SA 4.0", False),
+        ("cc-by-nc-sa", "CC BY-NC-SA", False),
+        # The words of a record can look like an ID or a group of ours.
+        ("other-open", "cc-by", True),
+        ("my-own", "open", False),
+        ("my-own", "cc-zero", False),
+        ("station-1", "<b>Terms</b> of the station", False),
+        ("station-1", "", False),
+        ("open", "open", False),
+        ("notspecified", "License not specified", False),
+        ("", "", False),
+    )
+    built = SealedCatalogFixture(
+        [
+            _record(n, f"d-{n}")
+            | {"license_id": name, "license_title": title, "isopen": is_open}
+            for n, (name, title, is_open) in enumerate(rows)
+        ]
+    )
+    built.close()
+    wanted = {"licence": formats(["open"])}
+    metadata = built.bundle.condition_metadata
+    documents = sorted(
+        built.bundle.documents, key=lambda document: document["dataset_id"]
+    )
+    found = []
+    for document in documents:
+        record = metadata[document["dataset_id"]]
+        parts = classify_parts(condition_fields(record), wanted)
+        licence = card_licence(document, record)
+        assert catalog_card(document, record, 1)["licence"] == licence
+        if licence == {"text": "CC BY 4.0"}:
+            assert licence_line(document, record) == (
+                "授權 — CC BY 4.0",
+                "Licence — CC BY 4.0",
+            )
+        found.append((licence, parts["licence"]))
+    assert found == [
+        ({"id": "cc-by"}, "match"),
+        ({"text": "CC BY 4.0"}, "match"),
+        ({"text": "CC BY-SA 3.0"}, "match"),
+        ({"text": "CC-BY 4.0"}, "match"),
+        ({"text": "cc-by 2.01 International"}, "match"),
+        ({"id": "cc-by"}, "match"),
+        ({"id": "cc-by"}, "match"),
+        ({"text": "CC-BY-SA 4.0"}, "match"),
+        ({"text": "CC-BY-NC-SA 4.0"}, "outside"),
+        ({"id": "cc-by"}, "match"),
+        ({"id": "cc-by"}, "outside"),
+        ({"id": "cc-by-nc-sa"}, "outside"),
+        ({"text": "cc-by"}, "match"),
+        ({"text": "open"}, "outside"),
+        ({"text": "cc-zero"}, "outside"),
+        # The catalog drops markup.
+        ({"text": "Terms of the station"}, "outside"),
+        ({"text": "station-1"}, "outside"),
+        (None, "unknown"),
+        (None, "unknown"),
+        (None, "unknown"),
+    ]
+
+
+class CardFieldTests(unittest.TestCase):
+    def test_file_description_validation_copies_and_bounds_each_pair(self):
+        file = {"name": "water.csv", "text": "河口逐日鹽度"}
+        data = {"file_descriptions": [file]}
+        copy = validate_card_presentation(data)
+        self.assertIsNot(file, copy["file_descriptions"][0])
+        for entries in (
+            [],
+            [file, file],
+            [{**file, "name": ""}],
+            [{**file, "text": "字" * 321}],
+            [{**file, "id": "private"}],
+        ):
+            with self.assertRaises(ValueError):
+                validate_card_presentation({"file_descriptions": entries})

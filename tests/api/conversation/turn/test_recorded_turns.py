@@ -189,7 +189,7 @@ def _replay(case: dict[str, Any], schemas, tmp_path: Path, refresh: bool):
         patch.object(backend, "call", answer),
         patch(SHOWN_RECORDS, return_value=records),
         patch(
-            "depositarai.api.conversation.catalog_answers.evidence",
+            "depositarai.api.conversation.catalog_records.evidence",
             return_value=None,
         ),
         patch(

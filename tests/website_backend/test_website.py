@@ -56,13 +56,13 @@ from depositarai.api.conversation.wire.types import (
     TurnRequest,
 )
 from depositarai.api.retrieval import index as retrieval_index
-from depositarai.api.retrieval.facets import FacetLabels
-from depositarai.api.retrieval.metadata import (
+from depositarai.api.retrieval.card_fields import (
     MAX_TURN_CITATION_BYTES,
     MAX_TURN_LANGUAGE_BYTES,
     MAX_TURN_PRESENTATION_BYTES,
     card_presentation_bytes,
 )
+from depositarai.api.retrieval.facets import FacetLabels
 from depositarai.api.retrieval.results import _card
 from depositarai.api.retrieval.schemas import RetrievalResponse
 from depositarai.api.shared.admission import (
@@ -759,11 +759,11 @@ class WebHTTPTests(unittest.TestCase):
         with (
             patch.object(self.upstream, "turn", side_effect=run),
             patch(
-                "depositarai.api.conversation.catalog_answers.sealed_bundle",
+                "depositarai.api.conversation.catalog_records.sealed_bundle",
                 return_value=bundle,
             ),
             patch(
-                "depositarai.api.conversation.catalog_answers.catalog_display_metadata",
+                "depositarai.api.conversation.catalog_records.catalog_display_metadata",
                 return_value={
                     key: {"resources": value} for key, value in corpus.items()
                 },
@@ -837,7 +837,7 @@ class WebHTTPTests(unittest.TestCase):
                 row["dataset_id"]: {"title": row["title"]} for row in records
             },
         )
-        answers = "depositarai.api.conversation.catalog_answers"
+        answers = "depositarai.api.conversation.catalog_records"
         with (
             patch.object(backend, "call", side_effect=scored),
             patch.object(self.upstream, "turn", side_effect=run),
@@ -947,11 +947,11 @@ class WebHTTPTests(unittest.TestCase):
         with (
             patch.object(self.upstream, "turn", side_effect=run),
             patch(
-                "depositarai.api.conversation.catalog_answers.sealed_bundle",
+                "depositarai.api.conversation.catalog_records.sealed_bundle",
                 return_value=titles,
             ),
             patch(
-                "depositarai.api.conversation.catalog_answers.catalog_display_metadata",
+                "depositarai.api.conversation.catalog_records.catalog_display_metadata",
                 return_value={
                     row["dataset_id"]: {"resources": [file]} for row in rows
                 },
