@@ -444,8 +444,21 @@ def test_a_long_table_keeps_whole_rows():
     assert cut["rows"] == rows[: len(cut["rows"])]
     assert cut["note"] == f"the first {len(cut['rows'])} of 50 rows"
     assert len(json.dumps(cut, ensure_ascii=False)) < size
-    # Not even one row fits, so the model reads the start of the text.
-    assert as_data(table, 100)["start"].startswith('{"columns": ')
+    assert as_data(table, 100) == {
+        "columns": table.columns,
+        "rows": [],
+        "note": "the first 0 of 50 rows",
+    }
+
+
+def test_a_wide_table_never_sends_a_partial_row_or_heading():
+    rows = [["水" * 200] * 8 for _ in range(2)]
+    columns = [str(n) for n in range(8)]
+    table = Table(columns=columns, rows=rows)
+    empty = {"rows": [], "note": "the first 0 of 2 rows"}
+    assert as_data(table, 1000) == {"columns": columns, **empty}
+    table = Table(columns=["欄" * 200] * 8, rows=rows)
+    assert as_data(table, 1000) == empty
 
 
 def test_the_whole_message_fits_even_with_escaped_previews():

@@ -134,8 +134,8 @@ def as_data(result: Any, size: int):
     text = json.dumps(result, ensure_ascii=False, allow_nan=False)
     if len(text) <= size:
         return json.loads(text)
-    if is_table and (table := _first_rows(result, size)):
-        return table
+    if is_table:
+        return _first_rows(result, size)
     preview = {"start": "", "note": "the rest is too long"}
     left = size - len(json.dumps(preview))
     # The JSON text becomes a string, so quotes and backslashes cost two.
@@ -150,9 +150,9 @@ def as_data(result: Any, size: int):
 def _first_rows(table: dict[str, Any], size: int):
     """Keep the whole rows that fit, and say how many there are."""
     rows = table["rows"]
-    for count in range(len(rows) - 1, 0, -1):
+    for count in range(len(rows) - 1, -1, -1):
         note = f"the first {count} of {len(rows)} rows"
         cut = {**table, "rows": rows[:count], "note": note}
         if len(json.dumps(cut, ensure_ascii=False)) <= size:
             return cut
-    return None
+    return {"rows": [], "note": f"the first 0 of {len(rows)} rows"}

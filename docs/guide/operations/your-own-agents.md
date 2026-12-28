@@ -222,7 +222,7 @@ If you start the two programs without `install`, `SEARCH_API_EXTENSIONS_FILE` an
 | A message | 512 characters. An agent also knows the subject of the current search, and the message before if an agent answered it. It knows nothing older. |
 | A tool | 10 seconds. `seconds` allows up to 30. `catalog_search` has 25. |
 | All steps of an agent | 60 seconds, and at most 8 uses of a tool. On a busy site it can be less, about 20 seconds, because the search needs 40 seconds if the agent fails. |
-| All results of a message | The model reads at most 8,000 characters. If it uses several tools at once, they share them. It reads only the start of a longer result. Of a longer table, it reads the first rows and how many there are. The page shows more, as the last row says. |
+| All results of a message | The model reads at most 8,000 characters. If it uses several tools at once, they share them. It reads only the start of a longer result. Of a longer table, it reads the column names, the whole rows that fit, and how many rows there are. The page shows more, as the last row says. |
 | A reply of an MCP server | 256 KB, or 4 MB for the list of its tools |
 | The tools of an agent | Their `purpose` and their fields have 16,000 characters together. |
 | An answer | 2,000 characters |
