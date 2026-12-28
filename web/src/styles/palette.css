@@ -43,6 +43,7 @@
   --action: #17664d;
   --action-hover: #104b38;
   --on-action: #fff;
+  --unconfirmed: #b07015;
   --warning-bg: #fbf1df;
   --warning-ink: #745019;
   --error-bg: #fcf0ed;
@@ -66,6 +67,7 @@
     --action: #a0dfbf;
     --action-hover: #c0eed4;
     --on-action: #102a1e;
+    --unconfirmed: #d89a44;
     --warning-bg: #3b3121;
     --warning-ink: #f3cd89;
     --error-bg: #422c27;

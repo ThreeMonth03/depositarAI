@@ -241,6 +241,8 @@ const zhTW = (site: string, siteTitle: string) => ({
   missingFileLinks: "此目錄未提供檔案連結",
   namedFiles: "資料集列出的檔案",
   unnamedFile: "未命名檔案",
+  descriptionCheck: "說明完整度",
+  descriptionCheckOf: (title: string) => `說明完整度：${title}（另開新視窗）`,
   cite: "引用",
   citeDataset: (title: string) => `引用「${title}」`,
   citationFailed: "無法下載引用資料，請再試一次。",

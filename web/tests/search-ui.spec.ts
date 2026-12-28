@@ -1139,6 +1139,9 @@ for (const [device, viewport] of Object.entries(viewports)) {
       const back = card.getByRole("link", { name: "回到 AI 摘要" });
       await expect(back).toBeFocused();
       await page.keyboard.press("Tab");
+      const check = card.getByRole("link", { name: /^說明完整度：/ });
+      await expect(check).toBeFocused();
+      await page.keyboard.press("Tab");
       await expect(card.locator(".cite")).toBeFocused();
       await page.keyboard.press("Tab");
       await expect(button).toBeFocused();

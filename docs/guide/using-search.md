@@ -82,6 +82,40 @@ It can also happen with a format. It often happens with a licence, because almos
 two thirds of the datasets name none. Open the page of the dataset to find out. If it doesn't
 name any terms either, ask the publisher before you use the data.
 
+## See how complete a description is
+
+**Description check** beside a result opens a page about its description. The page shows ten entries
+with what the publisher wrote, and says which missing one to add first. A program counts the points
+by fixed rules, without an AI model:
+
+| Points | When |
+| --- | --- |
+| 1 | The publisher gave the entry. |
+| 0.5 | The publisher left it out, but the site found it in the title, the description or the files. |
+| 0 | Nobody gave it, and the site found nothing. |
+
+The ten entries are the description, the keywords, the period, the place, the language, the data
+type, the method, the licence, the file format and the publisher. Some of them have a rule of their
+own:
+
+- **Description:** One that only repeats the title gets no point.
+- **Period:** Years in the title, such as 「民國112年」, get half a point. A column with the name
+  "date" gets none, because the name doesn't say which years the file covers.
+- **Place:** Without a place from the publisher, a CSV file can bring half a point. It needs
+  columns for both latitude and longitude, or a column for coordinates (座標). Without column names,
+  its first row needs a longitude and a latitude of Taiwan side by side, with at least three
+  decimals each.
+- **Licence:** "License not specified" gets no point. Neither does a dataset that is only marked as
+  open, because nobody can tell under which licence.
+- **File format:** The page names the same formats as the result. If the file contradicts the format
+  that the publisher gave, only the format of the file counts, for half a point.
+
+The page suggests the licence first, then the description and the file format, because people need
+these three before all others.
+
+**The score says nothing about the quality of the data.** Good data can have a poor description.
+Only the publisher can improve it, on depositar. The page usually shows the change on the next day.
+
 ## How far you can trust the summary
 
 For a list with relevant results, the **AI summary** says in one to three sentences which

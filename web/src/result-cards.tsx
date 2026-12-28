@@ -35,7 +35,7 @@ import {
 import { CsvPreview } from "./csv-preview";
 import type { PublicFilterExample } from "./generated/public-types";
 import type { TopicHighlighter } from "./highlight-topic";
-import { useMessages } from "./locale";
+import { getLocale, useMessages } from "./locale";
 import { CoverageMap } from "./map-search";
 import type { AppliedConditions } from "./result-conditions";
 import { gap, goal, unknownFields, unknownLabel } from "./result-conditions";
@@ -647,6 +647,21 @@ function CardDetails({
   );
 }
 
+/** Open the page that the website server writes about a dataset. */
+function DescriptionCheck({ card }: { card: Card }) {
+  const m = useMessages();
+  return (
+    <a
+      href={`/dataset/${card.dataset_id}?lang=${getLocale()}`}
+      target="_blank"
+      rel="noopener"
+      aria-label={m.descriptionCheckOf(card.title.trim() || m.untitledDataset)}
+    >
+      {m.descriptionCheck}
+    </a>
+  );
+}
+
 function Cite({ card }: { card: Card }) {
   const m = useMessages();
   const [failed, setFailed] = useState(false);
@@ -727,6 +742,7 @@ export function ResultCard({
           <CardSource card={card} />
           <span className="card-marks">
             {summaryHref && <a href={summaryHref}>{m.backToOverview}</a>}
+            <DescriptionCheck card={card} />
             <Cite card={card} />
             {weak && <span className="weak-label">{m.weakerLabel}</span>}
             <span className="card-rank">{String(rank).padStart(2, "0")}</span>

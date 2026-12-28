@@ -20,6 +20,7 @@ from depositarai.http_server.request_audit import (
     identify_source,
     mark_event,
     mark_refusal,
+    route_label,
 )
 from depositarai.http_server.responses import (
     Send,
@@ -34,6 +35,7 @@ from .identity import (
     private_edge_peer,
 )
 from .origin import (
+    DATASET_FOLDER,
     NATIVE_PUBLIC_HEADER,
     NATIVE_PUBLIC_PREFIX,
     NATIVE_PUBLIC_ROOT,
@@ -223,7 +225,13 @@ class WebBoundary:
             NATIVE_PUBLIC_PREFIX + "/"
         ):
             response = _boundary_error(409, "public_entry_contract_changed")
-        elif duplicate or scope.get("query_string"):
+        elif duplicate or (
+            scope.get("query_string")
+            # The page of a dataset takes its language from the link.
+            and not scope["path"].startswith(
+                NATIVE_PUBLIC_PREFIX + DATASET_FOLDER
+            )
+        ):
             response = _boundary_error(400, "invalid_request")
         elif headers.get(b"host") != urlsplit(self.public_origin).netloc:
             response = _boundary_error(421, "host_denied")
@@ -334,7 +342,7 @@ class WebBoundary:
         except BodyError as error:
             mark_refusal(error.reason)
             return await reject(error.status, _BODY_PROBLEMS[error.status])
-        if scope["path"] not in self.routes:
+        if route_label(self.routes, scope["path"]) is None:
             return await reject(404, "not_found")
         # The catalog view pins its own JSON-LD to the bytes of this reply.
         fixed = _RESPONSE_HEADERS

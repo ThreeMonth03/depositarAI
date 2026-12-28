@@ -457,6 +457,8 @@ def test_challenge_methods():
             else:
                 assert destination == "@gateway", path
             assert mapped(allow, f"405:{path}:405") == '""'
+    # Everybody can read the page of a dataset, also without JavaScript.
+    assert mapped(routes, "GET:/dataset/1") == "@gateway"
 
 
 def test_only_public_assets_can_enter_the_office_cache():
@@ -465,7 +467,7 @@ def test_only_public_assets_can_enter_the_office_cache():
     cache_policy = nginx_map(
         website, '"$status:$uri"', "website_cache_control"
     )
-    for path in ("/api/turn", "/catalog", "/assets/unversioned.js"):
+    for path in ("/api/turn", "/catalog", "/dataset/1", "/assets/page.css"):
         assert mapped(cache_policy, f"200:{path}") == '"no-store"'
     assert "proxy_hide_header Cache-Control;" in website
     key = "$status:$uri:$upstream_http_cache_control:$upstream_http_set_cookie"

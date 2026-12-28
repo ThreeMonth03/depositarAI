@@ -27,11 +27,11 @@ def django_methods(boundary):
     methods = {}
     for pattern in boundary.app.urlconf.urlpatterns:
         view = pattern.callback
-        path = "/" + str(pattern.pattern)
         if view is api.missing_endpoint:
             # The private catch-all only returns 404 for unknown paths.
-            assert path == "/^"
+            assert str(pattern.pattern) == "^"
             continue
+        path = "/" + str(pattern.pattern).removeprefix("^")
         assert path not in methods
         if view is api.eligibility_metrics:
             # The metrics function checks GET itself, outside DRF.
@@ -130,7 +130,8 @@ def gateway_methods():
         path = route["uri"]
         if path in static:
             continue
-        names = gateway.setdefault(path, set())
+        # A route of the website that ends with a slash is a folder, too.
+        names = gateway.setdefault(path.removesuffix("*"), set())
         for method in route["methods"]:
             assert method not in names
             names.add(method)

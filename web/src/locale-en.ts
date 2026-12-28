@@ -239,6 +239,9 @@ const en = (site: string, siteTitle: string): Messages => ({
   missingFileLinks: "The catalog has no links for these files",
   namedFiles: "Files that the dataset names",
   unnamedFile: "Unnamed file",
+  descriptionCheck: "Description check",
+  descriptionCheckOf: (title: string) =>
+    `Description check: ${title} (opens in a new tab)`,
   cite: "Cite",
   citeDataset: (title: string) => `Cite ${title}`,
   citationFailed: "Couldn’t download the citation. Try again.",

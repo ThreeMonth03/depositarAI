@@ -83,6 +83,21 @@ Put the address of your own site at its beginning. The link opens the page with 
 search box. The search starts only when the visitor sends it, so they can write a whole question
 first. A browser keeps the part of an address after `#` to itself, so no server log contains it.
 
+The page of a dataset can have a link, too. It opens [how complete its description
+is](../using-search.md#see-how-complete-a-description-is). In `templates/package/read.html`:
+
+```jinja
+{% ckan_extends %}
+
+{% block package_additional_info %}
+  {{ super() }}
+  <p><a href="https://search.example.org/dataset/{{ pkg.id }}">Check this description</a></p>
+{% endblock %}
+```
+
+The address needs the ID of the dataset, not its name. A dataset that the search doesn't have yet
+gets the page **Dataset not found**, usually until the next day.
+
 ## The size of your site
 
 The copy waits ten seconds between requests, as for depositar. Check that your site allows this rate.

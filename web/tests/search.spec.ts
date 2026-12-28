@@ -944,10 +944,11 @@ test("untrusted text is not HTML, model URLs cannot become executable links", as
     await route.fulfill({ json: value });
   });
   await ask(page, "氣候");
-  await expect(page.locator(".result-card").first()).toContainText("<img");
-  await expect(
-    page.locator(".result-card").first().locator("a, img"),
-  ).toHaveCount(0);
+  const card = page.locator(".result-card").first();
+  await expect(card).toContainText("<img");
+  await expect(card.locator("img")).toHaveCount(0);
+  await expect(card.locator("a")).toHaveCount(1);
+  await expect(card.locator("a")).toHaveAttribute("href", /^\/dataset\//);
 });
 
 test("website HTTP cannot expose the private GPU endpoint", async ({

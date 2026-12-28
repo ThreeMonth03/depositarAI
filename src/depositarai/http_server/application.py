@@ -178,8 +178,14 @@ class Application:
 
 
 def route_classes(routes: Mapping[URLPattern | URLResolver, str]):
-    """Key audit classes by the absolute paths of literal Django routes."""
-    return {f"/{route.pattern}": label for route, label in routes.items()}
+    """Key audit classes by the absolute paths of literal Django routes.
+
+    A path that ends with a slash stands for everything below it.
+    """
+    return {
+        "/" + str(route.pattern).removeprefix("^"): label
+        for route, label in routes.items()
+    }
 
 
 def application(
