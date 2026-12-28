@@ -73,6 +73,15 @@ def _tell_nobody(what: str, error: BaseException) -> None:
 
 
 @dataclass(frozen=True)
+class FlowOverride:
+    """Where one list of the site differs from the installed flow."""
+
+    missing: tuple[str, ...] = ()
+    own: frozenset[str] = frozenset()
+    changed: dict[str, tuple[str, ...]] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
 class Extensions:
     """The agents, tools and steps of one site."""
 
@@ -81,17 +90,16 @@ class Extensions:
     tools: dict[str, LoadedTool]
     steps: dict[str, PlacedPiece[TurnContext]]
     summary: dict[str, PlacedPiece["Summary"]]
-    # For each replaced list, the built-in IDs that the site left out.
-    flow_overrides: dict[str, tuple[str, ...]]
+    flow_overrides: dict[str, FlowOverride]
     # Gets what failed, and why. Only the command of the operator prints it.
     explain: Callable[[str, BaseException], None] = _tell_nobody
 
     literal: dict[str, PlacedPiece[TurnContext]] = field(default_factory=dict)
 
     def missing_rows(self):
-        for name, ids in self.flow_overrides.items():
-            if ids:
-                yield f"Missing from {name}: {', '.join(ids)}"
+        for name, override in self.flow_overrides.items():
+            if override.missing:
+                yield f"Missing from {name}: {', '.join(override.missing)}"
 
 
 def extensions_from_environment(*, literal: bool = False) -> Extensions:
@@ -205,16 +213,32 @@ def _load_flow(folder: Path | None, *, literal: bool = False):
         key: _prepare(path if key in overrides else DEFAULT, key, plan[key])
         for key in lists
     }
-    missing = {
-        name: tuple(
-            row["id"]
-            for row in ours[name]
-            if "id" in row and row["id"] not in effective[name]
-        )
+    differences = {
+        name: _compare_rows(ours[name], plan[name])
         for name in overrides
         if name in effective
     }
-    return effective, missing
+    return effective, differences
+
+
+def _compare_rows(built_in: list[dict], site: list[dict]) -> FlowOverride:
+    """Compare the validated lists by ID, leaving out the entry row."""
+    original = {row["id"]: row for row in built_in if "id" in row}
+    current = {row["id"]: row for row in site if "id" in row}
+    missing = tuple(name for name in original if name not in current)
+    own = set(current.keys() - original.keys())
+    changed = {}
+    for name, row in current.items():
+        if name not in original:
+            continue
+        fields = tuple(
+            key for key in ("class", "next") if row[key] != original[name][key]
+        )
+        if fields:
+            changed[name] = fields
+        if "class" in fields:
+            own.add(name)
+    return FlowOverride(missing, frozenset(own), changed)
 
 
 @cache
