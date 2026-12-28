@@ -108,11 +108,6 @@
       "count": 4
     }
   },
-  "src/search-results.tsx": {
-    "jsx-a11y-x/no-noninteractive-element-interactions": {
-      "count": 1
-    }
-  },
   "src/search/export.ts": {
     "@typescript-eslint/restrict-template-expressions": {
       "count": 1

@@ -1,10 +1,11 @@
 import type { ReactNode } from "react";
-import { useCallback, useEffect, useId, useLayoutEffect, useRef } from "react";
+import { useId, useLayoutEffect, useRef } from "react";
 
 import type { CaptureStatus, TracePolicy, TraceStatus } from "./api/endpoints";
 import { consentVersion } from "./api/endpoints";
 import { traceRetentionPeriod, useLocale, useMessages } from "./locale";
 import type { Messages } from "./locale-zh-tw";
+import { closePanel, PopupPanel } from "./popup-panel";
 import { besideSearch, siteHref } from "./site-chrome";
 import { siteFeaturesOf } from "./site-features";
 
@@ -199,12 +200,11 @@ function TraceDisclosure({
   closeLabel: string;
   children: ReactNode;
 }) {
-  const disclosure = useRef<HTMLDetailsElement>(null);
-  const trigger = useRef<HTMLElement>(null);
+  const panel = useRef<HTMLDetailsElement>(null);
   const headingId = useId();
 
   useLayoutEffect(() => {
-    const details = disclosure.current;
+    const details = panel.current;
     return () => {
       // An ordinary search removes the offer to share its record.
       if (details?.contains(document.activeElement)) {
@@ -215,62 +215,19 @@ function TraceDisclosure({
     };
   }, []);
 
-  const close = useCallback(() => {
-    if (disclosure.current) disclosure.current.open = false;
-    trigger.current?.focus({ preventScroll: true });
-  }, []);
-
-  useEffect(() => {
-    const details = disclosure.current;
-    if (!details) return undefined;
-    const dismissOutside = (event: MouseEvent) => {
-      if (
-        details.open &&
-        event.target instanceof Node &&
-        !details.contains(event.target)
-      ) {
-        const focused = document.activeElement;
-        if (!focused || focused === document.body || details.contains(focused))
-          close();
-        else details.open = false;
-      }
-    };
-    const dismissOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && details.open && !event.defaultPrevented) {
-        event.preventDefault();
-        close();
-      }
-    };
-    document.addEventListener("click", dismissOutside);
-    document.addEventListener("keydown", dismissOnEscape);
-    return () => {
-      document.removeEventListener("click", dismissOutside);
-      document.removeEventListener("keydown", dismissOnEscape);
-    };
-  }, [close]);
-
   return (
-    <details
+    <PopupPanel
       className="trace-choice header-disclosure"
-      ref={disclosure}
-      // The open panel would cover what the Tab key reaches next.
-      onBlur={({ currentTarget, relatedTarget }) => {
-        if (relatedTarget && !currentTarget.contains(relatedTarget))
-          currentTarget.open = false;
-      }}
+      panel={panel}
+      label={
+        <>
+          <span>{label}</span>
+          <span className="disclosure-caret" aria-hidden="true">
+            ▾
+          </span>
+        </>
+      }
     >
-      <summary
-        ref={trigger}
-        onClick={(event) => {
-          if (disclosure.current?.open)
-            event.currentTarget.focus({ preventScroll: true });
-        }}
-      >
-        <span>{label}</span>
-        <span className="disclosure-caret" aria-hidden="true">
-          ▾
-        </span>
-      </summary>
       <div className="header-panel" role="group" aria-labelledby={headingId}>
         <div className="trace-sheet-header">
           <h2 id={headingId}>{heading}</h2>
@@ -278,13 +235,15 @@ function TraceDisclosure({
             className="trace-close"
             type="button"
             aria-label={closeLabel}
-            onClick={close}
+            onClick={() => {
+              closePanel(panel.current);
+            }}
           >
             ×
           </button>
         </div>
         {children}
       </div>
-    </details>
+    </PopupPanel>
   );
 }

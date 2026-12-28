@@ -1,4 +1,4 @@
-import type { FocusEvent, ReactNode, RefObject } from "react";
+import type { ReactNode, RefObject } from "react";
 import { Component, useEffect, useId, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
@@ -23,6 +23,7 @@ import type { RestoreAction } from "./earlier-results";
 import { FindableGroup } from "./findable-group";
 import { makeTopicHighlighter } from "./highlight-topic";
 import { localize, useMessages } from "./locale";
+import { closePanel, PopupPanel } from "./popup-panel";
 import { RelaxConditions } from "./relax-conditions";
 import { cardAnchor, ResultCard } from "./result-cards";
 import type { AppliedConditions } from "./result-conditions";
@@ -148,13 +149,6 @@ export function ExpiryNotice({
   );
 }
 
-function closeOnFocusExit({
-  currentTarget,
-  relatedTarget,
-}: FocusEvent<HTMLDetailsElement>) {
-  if (!currentTarget.contains(relatedTarget)) currentTarget.open = false;
-}
-
 function ExportControls({
   cards,
   snapshot,
@@ -168,17 +162,11 @@ function ExportControls({
 }) {
   const m = useMessages();
   const menuId = useId();
-  const disclosure = useRef<HTMLDetailsElement>(null);
-  const trigger = useRef<HTMLElement>(null);
+  const menu = useRef<HTMLDetailsElement>(null);
   const [error, setError] = useState<
     "exportUnavailable" | "exportTooLarge" | "exportFailed" | ""
   >("");
   const available = snapshot !== null && canExport?.(snapshot) === true;
-
-  function closeMenu() {
-    trigger.current?.focus();
-    if (disclosure.current) disclosure.current.open = false;
-  }
 
   function download(format: "csv" | "json" | "ris") {
     if (!snapshot || !canExport?.(snapshot)) {
@@ -195,7 +183,7 @@ function ExportControls({
         return;
       }
       downloadFile(file);
-      closeMenu();
+      closePanel(menu.current);
     } catch (failure) {
       setError(
         failure instanceof ResultExportError && failure.message === "too_large"
@@ -207,28 +195,24 @@ function ExportControls({
 
   return (
     <>
-      <details
+      <PopupPanel
+        id={menuId}
         className="result-export"
-        ref={disclosure}
+        panel={menu}
         onToggle={(event) => {
           setError(
             event.currentTarget.open && !available ? "exportUnavailable" : "",
           );
         }}
-        onBlur={closeOnFocusExit}
-        onKeyDown={(event) => {
-          if (event.key === "Escape" && event.currentTarget.open) {
-            event.preventDefault();
-            closeMenu();
-          }
-        }}
+        label={
+          <>
+            {m.download}{" "}
+            <span className="disclosure-caret" aria-hidden="true">
+              ▾
+            </span>
+          </>
+        }
       >
-        <summary ref={trigger} id={menuId}>
-          {m.download}{" "}
-          <span className="disclosure-caret" aria-hidden="true">
-            ▾
-          </span>
-        </summary>
         <div className="export-actions">
           {(["csv", "json"] as const).map((format) => (
             <button
@@ -254,7 +238,7 @@ function ExportControls({
           </button>
           {error && <p role="alert">{m[error]}</p>}
         </div>
-      </details>
+      </PopupPanel>
       {expiring && (
         <ExpiryNotice expiring={expiring}>
           {available && (
@@ -264,8 +248,8 @@ function ExportControls({
                 href={"#" + menuId}
                 onClick={(event) => {
                   event.preventDefault();
-                  if (disclosure.current) disclosure.current.open = true;
-                  trigger.current?.focus();
+                  if (menu.current) menu.current.open = true;
+                  menu.current?.querySelector("summary")?.focus();
                 }}
               >
                 {m.download}
@@ -660,6 +644,7 @@ function SearchWords({
   words: NonNullable<TurnResult["search_words"]>;
 }) {
   const m = useMessages();
+  const panel = useRef<HTMLDetailsElement>(null);
   const groups = [
     [m.yourWords, [words.your_words]],
     [m.translation, words.translation ? [words.translation] : []],
@@ -668,17 +653,7 @@ function SearchWords({
   ] as const;
   return (
     <>
-      <details className="search-words" onBlur={closeOnFocusExit}>
-        <summary
-          onKeyDown={(event) => {
-            if (event.key === "Escape") {
-              const details = event.currentTarget.closest("details");
-              if (details) details.open = false;
-            }
-          }}
-        >
-          {m.searchWords}
-        </summary>
+      <PopupPanel className="search-words" panel={panel} label={m.searchWords}>
         <div className="result-details">
           <dl>
             {groups.map(([label, forms]) =>
@@ -695,7 +670,7 @@ function SearchWords({
             )}
           </dl>
         </div>
-      </details>
+      </PopupPanel>
       {words.translation_unavailable && (
         <p className="result-context">{m.translationUnavailable}</p>
       )}
