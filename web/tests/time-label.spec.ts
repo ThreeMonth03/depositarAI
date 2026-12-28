@@ -5,6 +5,7 @@ import type {
   PublicSession,
   PublicTurnReply,
 } from "../src/generated/public-types";
+import { timeEdit } from "../src/result-conditions";
 import { privateAccess } from "./access-fixture";
 import { ask } from "./ask";
 import { sendAccess } from "./fixture-replies";
@@ -147,6 +148,21 @@ test("year ranges, mixed precision and open endpoints retain their meaning", asy
   }
   await ask(page, "取消時間限制");
   await expect(retained(page)).toHaveText("目前保留：河川水質 · CSV");
+});
+
+test("a chosen day stays exact beside an open end or a whole year", () => {
+  for (const [start, end, sent] of [
+    ["2024-02-17", "", { start: "2024-02-17", end: null }],
+    ["", "2024-02-29", { start: null, end: "2024-02" }],
+    ["2023", "2024-03-02", { start: "2023-01-01", end: "2024-03-02" }],
+  ] as const)
+    expect(timeEdit(start, end).period).toEqual(sent);
+  // Whole years need no days.
+  expect(timeEdit("2023", "2024-12")).toEqual({
+    group: "time",
+    start_year: 2023,
+    end_year: 2024,
+  });
 });
 
 test("a full date range fits narrow mobile screens without an extra change log", async ({
