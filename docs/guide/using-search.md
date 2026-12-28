@@ -84,15 +84,15 @@ name any terms either, ask the publisher before you use the data.
 
 ## See how complete a description is
 
-**Description check** in a result opens a page about its description. The page shows ten entries
-with what the publisher wrote, and says which missing one to add first. A program counts the points
-by fixed rules, without an AI model:
+**Description check** in a result opens a page about its description. The page shows what is
+given for ten entries, and tells the publisher which missing one to add first. A program counts the
+points by fixed rules, without an AI model:
 
 | Points | When |
 | --- | --- |
-| 1 | The publisher gave the entry. |
-| 0.5 | The publisher left it out, but the site found it in the title, the description or the files. |
-| 0 | Nobody gave it, and the site found nothing. |
+| 1 | The entry is given. |
+| 0.5 | The entry is empty, but the site found it in the title, the description or the files. |
+| 0 | The entry is empty, and the site found nothing. |
 
 The ten entries are the description, the keywords, the period, the place, the language, the data
 type, the method, the licence, the file format and the publisher. Some of them have a rule of their

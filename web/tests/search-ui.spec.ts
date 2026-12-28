@@ -456,7 +456,7 @@ async function verifyGlowContrast(page: Page) {
 async function verifyHomeBrand(page: Page, height: number) {
   const heading = page.getByRole("heading", { name: "depositar AI" });
   await verifyBrand(heading);
-  const subtitle = page.getByText("用一句話搜尋 depositar 的研究資料");
+  const subtitle = page.getByText("用一句話，在 depositar 找公開的研究資料");
   await expect(subtitle).toBeVisible();
   await expect(brandLink(page.getByRole("banner"))).toBeVisible();
   const logo = heading.locator("img");

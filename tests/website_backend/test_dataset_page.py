@@ -54,16 +54,17 @@ class Reading(HTMLParser):
 
 
 def entries(html):
-    """Return the class, the words and the points of each entry."""
+    """Return the class, the words and the spoken state of each entry."""
     rows = re.findall(
-        r'<li class="(\w+)">.*?<b>(.*?)</b>\s*<span class="value">(.*?)'
-        r'</span>\s*<span class="points">(.*?)</span></li>',
+        r'<li class="(\w+)">\s*<span class="mark" role="img" '
+        r'aria-label="(.*?)"></span>\s*<b>(.*?)</b>\s*'
+        r'<span class="value">(.*?)</span></li>',
         html,
         re.S,
     )
     return {
-        name: (state, unescape(value), points)
-        for state, name, value, points in rows
+        name: (state, unescape(value), spoken)
+        for state, spoken, name, value in rows
     }
 
 
@@ -110,7 +111,7 @@ def test_a_complete_description(site):
     assert "<strong>10</strong> / 10" in html
     assert "最後更新 2026-03-04" in html
     assert canonical_dataset_url("example-bay-water") in Reading(html).links
-    assert "評分規則第 1 版" in html.replace("\u00a0", " ")
+    assert "評分規則（第 1 版）" in html.replace("\u00a0", " ")
     assert "結構化資料" in html
     assert "已填 10 項。" in html.replace("\u00a0", " ")
     assert "先補" not in html
@@ -119,8 +120,8 @@ def test_a_complete_description(site):
         *("描述", "關鍵字", "資料期間", "地點", "語言", "資料類型"),
         *("製作過程", "授權", "檔案格式", "發布單位"),
     ]
-    assert {(state, points) for state, _, points in found.values()} == {
-        ("stated", "1")
+    assert {(state, spoken) for state, _, spoken in found.values()} == {
+        ("stated", "已填")
     }
     assert found["資料期間"][1] == "2021-01-04 到 2023-12-25"
     assert found["授權"][1] == "CC BY 4.0"
@@ -137,7 +138,7 @@ def test_gaps_name_what_to_add_first(site):
     html = site.get(f"/dataset/{GAPS}?lang=en").text
     assert '<html lang="en">' in html
     assert "<strong>2.5</strong> / 10" in html
-    counts = "1 given, 3 found by this site, 6 missing."
+    counts = "1 given, 3 found by this site (half a point each), 6 missing."
     assert counts in html.replace("\u00a0", " ")
     assert "Add “Licence” first" in html
     assert "With it, the score is at least 3.5." in html
@@ -146,17 +147,17 @@ def test_gaps_name_what_to_add_first(site):
     assert found["Period"] == (
         "read",
         f"Found in the title: 2023. {end}",
-        "0.5",
+        "Found by this site",
     )
     assert (
         found["Language"][1]
         == f"Found in the text of the record: Chinese. {end}"
     )
-    assert found["Description"][::2] == ("missing", "0")
+    assert found["Description"][::2] == ("missing", "Missing")
     assert found["Licence"][1].startswith("Not given. Nobody knows")
     assert "This row looks like data" in html
     assert "first row" not in html
-    assert "<li>120.4512</li>" in html
+    assert ", 120.4512, " in html
     assert "No publisher given" in html
     assert "None, or only the title." in found["Description"][1]
     assert found["Place"][1].startswith("Found in the files: ")
@@ -177,7 +178,7 @@ def test_unconfirmed_year_agrees_with_the_title_on_the_dataset_page():
     assert entries(html)["Period"] == (
         "read",
         "Found in the title: 2023. The publisher hasn't confirmed it.",
-        "0.5",
+        "Found by this site",
     )
 
 
@@ -190,11 +191,11 @@ def test_texts_of_the_catalog_are_escaped_and_cut(site):
     assert "No columns read from 8 other files so far." in html
     assert "13 columns" in html
     assert '<h1 class="long">' in html
-    assert "<li>observer</li>" in html
-    assert "<li>remarks</li>" not in html
+    assert ", observer, " in html or ", observer</p>" in html
+    assert "remarks" not in html
     assert "3 columns, the same" not in html
-    assert "Rules, version 1" in html.replace("\u00a0", " ")
-    assert html.count("<li>…</li>") == 1
+    assert "Scoring rules (version 1)" in html.replace("\u00a0", " ")
+    assert html.count(", …</p>") == 1
 
 
 def test_no_text_of_a_reply_can_write_html():
@@ -467,11 +468,11 @@ def test_a_dataset_without_files_needs_one_first(site):
         }
     )
     html = dataset_page._Page("zh-TW", "/dataset/x").check(check).decode()
-    assert "<h2>先加上檔案</h2>" in html
+    assert "<h2>給發布者：先加上檔案</h2>" in html
     assert "這個資料集沒有檔案。補上後至少\u00a010\u00a0分。" in html
     assert "沒有填" not in html
     html = dataset_page._Page("en", "/dataset/x").check(check).decode()
-    assert "<h2>Add a file first</h2>" in html
+    assert "<h2>For the publisher: Add a file first</h2>" in html
     assert "This dataset has no files." in html
     assert "Not given. This dataset" not in html
     # The first missing entry may be the licence, even without files.
@@ -586,8 +587,8 @@ def test_a_single_unnamed_file_and_unknown_width(site):
     assert "<p>1 column</p>" in html
     assert "No columns read from 1 other file so far." in html
     assert "The first columns" in html
-    assert html.count("<li>…</li>") == 1
-    assert "<li>date</li><li>…</li>" in html
+    assert html.count(", …</p>") == 1
+    assert "<p>date, …</p>" in html
     data["tables"] = []
     html = page.check(DatasetCheck.model_validate(data)).decode()
     assert "No columns read from 3 files so far." in html

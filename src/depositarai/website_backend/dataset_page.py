@@ -106,7 +106,7 @@ _ITEMS = {
     ),
     "publisher": (
         Text("發布單位", "Publisher"),
-        Text("有問題時不知道該問誰。", "Nobody knows whom to ask."),
+        Text("有問題時不知道該問誰。", "No contact for questions."),
     ),
 }
 _FOUND = {
@@ -117,7 +117,12 @@ _FOUND = {
     "files": Text("本站從檔案讀到：", "Found in the files: "),
     "coordinates": Text("檔案裡有座標：", "The files have coordinates: "),
 }
-_POINTS = {"stated": 1, "read": 0.5}
+_STATES = {
+    "stated": Text("已填", "Given"),
+    "read": Text("本站讀到", "Found by this site"),
+    "missing": Text("沒有", "Missing"),
+    "unreadable": Text("沒有", "Missing"),
+}
 
 
 class _Page:
@@ -210,11 +215,10 @@ class _Page:
 {updated} {escape(check.modified)}{_NO_BREAK}·
 <a href="{escape(check.url)}" rel="noreferrer">{escape(source)}</a></p>
 {self._score(check)}
-{self._first(check)}
-<section><h2>{self.say("十個項目", "Ten entries")}</h2>
-{"".join(self._group(check, *group) for group in _GROUPS)}</section>
+{"".join(self._group(check, *group) for group in _GROUPS)}
 <section><h2>{self.say("檔案裡有什麼", "What the files contain")}</h2>
-{self._files(check)}</section>""",
+{self._files(check)}</section>
+{self._first(check)}""",
         )
 
     def _score(self, check: DatasetCheck):
@@ -233,8 +237,8 @@ class _Page:
             ),
             (
                 states.count("read"),
-                "本站讀到 {} 項",
-                "{} found by this site",
+                "本站讀到 {} 項（各算半分）",
+                "{} found by this site (half a point each)",
             ),
             (len(check.missing), "還缺 {} 項", "{} missing"),
         )
@@ -245,24 +249,22 @@ class _Page:
             if count
         ) + self.say("。", ".")
         note = self.say(
-            "分數只看說明寫得多完整，不代表資料的品質。",
-            "The score is about the description, not the quality of the data.",
-        )
-        fair = self.say(
-            "本站用同一套公開規則檢查所有資料集，發布者不參與評分。",
-            "This site checks all datasets by the same public rules. "
-            "Publishers take no part in it.",
+            "分數只看說明寫得多完整，不代表資料的品質。"
+            "所有資料集都用同一套公開規則，發布者不參與評分。",
+            "The score is about the description, not the quality of the data. "
+            "All datasets are checked by the same public rules, and "
+            "publishers take no part in it.",
         )
         address = _RULES.format(self.say("zh-TW/", ""))
         rules = self.say(
-            f"評分規則第{_NO_BREAK}{check.rules}{_NO_BREAK}版",
-            f"Rules, version{_NO_BREAK}{check.rules}",
+            f"評分規則（第{_NO_BREAK}{check.rules}{_NO_BREAK}版）",
+            f"Scoring rules (version{_NO_BREAK}{check.rules})",
         )
         return f"""<section class="score">
 <p class="number"><strong>{check.score:g}</strong> / 10</p>
 <div><div class="strip" aria-hidden="true">{strip}</div>
-<p>{legend}</p><p class="note">{note}</p></div>
-<p class="basis">{fair} <a href="{address}">{rules}</a></p>
+<p>{legend}</p></div>
+<p class="note">{note} <a href="{address}">{rules}</a></p>
 </section>"""
 
     def _first(self, check: DatasetCheck):
@@ -280,13 +282,15 @@ class _Page:
             f" With it, the score is at least {after}.",
         )
         who = self.say(
-            f"只有發布者能在 {self.site} 修改。本站不會更動資料集。",
-            f"Only the publisher can change it on {self.site}. This site "
-            "never changes a dataset.",
+            f"資料集由發布者在 {self.site} 修改，本站不會更動。",
+            f" The publisher changes it on {self.site}. This site never "
+            "changes a dataset.",
         )
-        return f"""<section class="first"><h2>{title}</h2>
-<p>{escape(why)}{gain}</p>
-<p class="note">{escape(who)}</p></section>"""
+        heading = self.say("給發布者", "For the publisher")
+        return f"""<section class="first"><h2>{heading}{self.say("：", ": ")}{
+            title
+        }</h2>
+<p>{escape(why)}{gain}{escape(who)}</p></section>"""
 
     def _group(
         self, check: DatasetCheck, name: Text, keys: tuple[CheckedEntry, ...]
@@ -294,15 +298,15 @@ class _Page:
         rows = []
         for key in keys:
             item = check.items[key]
+            state = self.of(_STATES[item.state])
             rows.append(
                 f"""<li class="{item.state}">
-<span class="mark" aria-hidden="true"></span>
+<span class="mark" role="img" aria-label="{state}"></span>
 <b>{self.of(_ITEMS[key][0])}</b>
-<span class="value">{escape(self._value(key, item))}</span>
-<span class="points">{_POINTS.get(item.state, 0)}</span></li>"""
+<span class="value">{escape(self._value(key, item))}</span></li>"""
             )
-        title = f'<h3 class="group">{self.of(name)}</h3>'
-        return f'{title}<ul class="items">{"".join(rows)}</ul>'
+        return f"""<section class="group"><h2>{self.of(name)}</h2>
+<ul class="items">{"".join(rows)}</ul></section>"""
 
     def _value(self, key: str, item: CheckedItem, first: bool = False):
         words = self.say(item.words.zh, item.words.en)
@@ -351,9 +355,9 @@ class _Page:
         columns = [*table.columns]
         if table.count != len(columns):
             columns.append("…")
-        chips = "".join(f"<li>{escape(name)}</li>" for name in columns)
+        row = escape(self.say("、", ", ").join(columns))
         return f"""<div class="file"><h3>{escape(names)}</h3>
-{self._header(table)}<ul class="chips">{chips}</ul></div>"""
+{self._header(table)}<p>{row}</p></div>"""
 
     def _header(self, table: FileColumns):
         if not table.named:

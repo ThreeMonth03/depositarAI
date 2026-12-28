@@ -831,7 +831,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   newSearch: "+ New search",
   explorePrefix: "Explore ",
   help: "Help",
-  homeSubtitle: `Find research data on ${site}.`,
+  homeSubtitle: `Find open research data on ${site}.`,
   resultsUpdated: "Results updated",
   moreResultsLoaded: "Loaded more results",
   yourSearch: "Your search",

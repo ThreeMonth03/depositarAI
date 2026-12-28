@@ -630,7 +630,7 @@ test("brand and new-search button fit narrow mobile headers", async ({
   await page.setViewportSize({ width: 320, height: 780 });
   await page.goto("/");
   await expect(
-    page.getByText("用一句話搜尋 depositar 的研究資料"),
+    page.getByText("用一句話，在 depositar 找公開的研究資料"),
   ).toBeVisible();
   expect(
     await page.evaluate(
