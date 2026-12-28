@@ -2278,14 +2278,36 @@ def test_a_repeated_file_name_is_looked_up_once_in_the_topic(monkeypatch):
         ("和牛的產量", "和牛的產量"),
         ("及格率", "及格率"),
         ("與會人數，CSV", "與會人數"),
-        ("的水質和", "水質"),
+        ("2019 年的和平島公園", "和平島公園"),
+        ("臺南市的及時雨量", "及時雨量"),
+        ("CSV，與鯨共游紀錄", "與鯨共游紀錄"),
+        ("埃及", "埃及"),
+        ("2019 年公民參與", "公民參與"),
+        ("總和，PDF", "總和"),
+        ("海龜，2019 年和 2021 年", "海龜"),
+        ("2019 年、2020 年及 2021 年的海龜", "海龜"),
     ],
 )
-def test_a_connecting_character_can_begin_a_word(query, topic):
+def test_a_connecting_character_can_belong_to_a_word(query, topic):
     mentions = read_mentions(query)
     roles = dict.fromkeys(numbered(mentions), "include")
     result = apply_roles(SearchState(), mentions, roles, query, "new_search")
     assert result.state.topic == topic
+
+
+@pytest.mark.parametrize(
+    ("topic", "left"),
+    [
+        ("大安區的及格率", "及格率"),
+        ("和平島公園 大安區", "和平島公園"),
+        ("大安區和服展", "和服展"),
+        ("大安區 和 海龜", "海龜"),
+        ("埃及文物，埃及 大安區", "埃及文物，埃及"),
+    ],
+)
+def test_a_word_stays_whole_beside_a_chosen_place(topic, left):
+    """The text can't tell 和海龜 from 和服, so only a lone 和 goes."""
+    assert topic_text.without_place_name(topic, "大安區") == left
 
 
 def test_a_place_repeated_behind_a_distance_leaves_the_topic():

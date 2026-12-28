@@ -124,19 +124,20 @@ def without_conditions(
     while copied := _last_copy(topic, others.values(), named, subject):
         before, after = _around(topic, *copied)
         topic = f"{before} {after}"
-    return trimmed(topic, original, named)
+    return trimmed(topic)
 
 
-def trimmed(topic: str, original: str, named: Sequence[str] = ()):
-    """Drop the connecting words that a removed condition leaves behind.
+# 和 joins two conditions or belongs to a word, as in 和牛 and 飽和. Only the
+# space that a removed condition leaves on its other side tells them apart.
+_LEFT_OVER = re.compile(
+    r"^(?:[\s的、,]|[和與与及](?![^\s的、,]))+"
+    r"|(?:[\s的、,]|(?<![^\s的、,])[和與与及])+$"
+)
 
-    和平公園 and 及格率 begin with such a character. It stays if the topic or
-    a name in it began with that character before.
-    """
-    topic = " ".join(topic.split())
-    whole = topic.startswith((*named, original.lstrip()[:1]))
-    filler = cues._OUTER_FILLER if whole else cues._EDGE_FILLER
-    return filler.sub("", topic)
+
+def trimmed(topic: str):
+    """Drop the connecting words that removed conditions leave behind."""
+    return _LEFT_OVER.sub("", " ".join(topic.split()))
 
 
 def copy_key(mention: Mention):
@@ -180,9 +181,7 @@ def without_signed_lists(
 
 def without_place_name(topic: str, name: str):
     """Remove just the chosen phrase, leaving other names in the subject."""
-    return cues._EDGE_FILLER.sub(
-        "", " ".join(without_name(topic, name).split())
-    )
+    return trimmed(without_name(topic, name))
 
 
 def without_name(topic: str, name: str):
