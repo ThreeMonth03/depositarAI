@@ -512,12 +512,15 @@ for (const access of [privateAccess, anonymousAccess])
     page,
   }) => {
     let calls = 0;
+    await pauseClock(page);
+    const requests = await observeRequests(page, "POST", "/api/overview");
     await serveAccess(page, access);
     await page.route("**/api/overview", (route) =>
       ++calls > 1 ? route.fulfill({ json: summaryReply }) : busyOverview(route),
     );
     await page.goto("/");
     await ask(page, "颱風路徑");
+    await requests.advance([1250]);
     await expect(overview(page).locator(".overview-cite")).toHaveCount(1);
     await expect(
       overview(page).getByRole("button", { name: "再試一次" }),

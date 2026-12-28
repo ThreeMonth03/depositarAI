@@ -39,13 +39,28 @@ export async function observeRequests(
     { method: verb, path: endpoint },
   );
   const root = page.locator("html");
+  const finished = (count: number) =>
+    expect(root).toHaveAttribute("data-finished", String(count));
   return {
-    finished: (count: number) =>
-      expect(root).toHaveAttribute("data-finished", String(count)),
+    finished,
+    async advance(delays: number[]) {
+      for (const [index, delay] of delays.entries()) {
+        await finished(index + 1);
+        await page.clock.runFor(delay);
+      }
+    },
     async expectStarted(count: number) {
       expect(await root.getAttribute("data-started")).toBe(String(count));
     },
   };
+}
+
+/** Wait for the reconnect timer to be scheduled before advancing the page. */
+export async function reconnect(page: Page, delay: number) {
+  await expect(page.locator(".turn-announcement")).toContainText(
+    "正在重新連線",
+  );
+  await page.clock.runFor(delay);
 }
 
 /** Let the first matching response reach the page even after cancellation. */

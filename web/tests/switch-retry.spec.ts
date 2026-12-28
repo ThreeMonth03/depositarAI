@@ -15,7 +15,9 @@ import {
 } from "./access-fixture";
 import { composerReady, submit } from "./ask";
 import { serveAccess } from "./fixture-replies";
-import { observeLateReply, observeRequests } from "./late-reply";
+import { observeLateReply, observeRequests, reconnect } from "./late-reply";
+
+test.describe.configure({ mode: "parallel" });
 
 test("maintenance honors the full manual retry deadline", () => {
   const now = Date.now();
@@ -298,11 +300,7 @@ test("a slow lookup after busy recovers the turn beyond the resend window", asyn
   });
 
   await openAndSubmit(page);
-  await expect(page.locator(".turn-announcement")).toContainText(
-    "正在重新連線",
-  );
-  // The page asks about the lost reply after half a second, at most 625 ms.
-  await page.clock.runFor(625);
+  await reconnect(page, 625);
   await expect.poll(() => lookups.length).toBe(1);
   await page.clock.runFor(6_500);
   replies[0].resolve();
@@ -722,6 +720,8 @@ for (const failure of ["connection", "entry"] as const)
   test(`a guest gets the reply after a lost ${failure}, without a second search`, async ({
     page,
   }) => {
+    await pauseClock(page);
+    const reads = await observeRequests(page, "GET", "/api/session");
     let lookups = 0;
     const exchanges = await searchAsGuest(page, {
       reply: async (route) => {
@@ -737,6 +737,8 @@ for (const failure of ["connection", "entry"] as const)
         ++lookups < 3 ? route.abort("internetdisconnected") : route.continue(),
     });
     await expect(page.locator(".turn-announcement")).toContainText("連線中斷");
+    await page.clock.runFor(625);
+    await reads.advance([1250, 2500]);
     await expect(page.locator(".results")).toHaveCount(1, { timeout: 15_000 });
     await expect(activeAlert(page)).toHaveCount(0);
     await composerReady(page);
