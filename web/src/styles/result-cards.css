@@ -96,18 +96,19 @@
   margin-block: -0.625rem;
 }
 
+/* A long file name stays on one line, and the reason goes on below it. */
 .format-match {
-  display: flex;
-  gap: var(--space-1);
   margin: var(--space-2) 0 0;
   font-size: var(--text-sm);
-  white-space: nowrap;
-  overflow: hidden;
 }
 
 .format-match span {
+  display: inline-block;
+  max-width: calc(100% - 1rem);
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
 }
 
 /* The rank stays beside the text while both have room. */
