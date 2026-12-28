@@ -15,6 +15,7 @@ from depositarai.api.conversation.conversation_backend import (
 from depositarai.api.conversation.wire.agent_settings import SettingsError
 from depositarai.api.shared.answer_model import ReplyError
 from depositarai.api.shared.model_service import ModelService
+from depositarai.extension import Item, List
 from depositarai.model_policy import PLANNER_MODEL, PLANNER_MODEL_DIGEST
 from depositarai.transport.http import HTTPResponse
 from tests.api.conversation.test_conversation_backend import OurModel, dispatch
@@ -30,12 +31,20 @@ def _tokens(text):
     return len(text) - ascii_chars + (ascii_chars + 2) // 3
 
 
-def test_the_largest_agent_keeps_its_instructions_and_results(monkeypatch):
+@pytest.mark.parametrize("long_list", [False, True])
+def test_the_largest_agent_keeps_its_instructions_and_results(
+    monkeypatch, long_list
+):
     async def inline(self, function, *args, seconds):
         return function(*args)
 
     monkeypatch.setattr(ForeignCode, "run", inline)
-    monkeypatch.setattr(Echo, "run", lambda self, request: "魚" * 998)
+    result = "魚" * 998
+    if long_list:
+        result = List(
+            items=[Item(text="魚" * 300, note="水") for _ in range(20)]
+        )
+    monkeypatch.setattr(Echo, "run", lambda self, request: result)
     prompt = "說明" * 4000
     settings = {"prompt": prompt, "tools": ["echo"], "steps": 8}
     # Find the boundary from the actual prompt, including the site's rules.
@@ -67,8 +76,15 @@ def test_the_largest_agent_keeps_its_instructions_and_results(monkeypatch):
         used = sum(_tokens(m["content"]) for m in messages)
         assert used + options["num_predict"] < options["num_ctx"]
     results = [step["result"] for step in site.last_steps()]
-    assert sum(len(json.dumps(r, ensure_ascii=False)) for r in results) == 2000
-    assert all(r["start"].startswith('"魚') for r in results)
+    used = sum(len(json.dumps(r, ensure_ascii=False)) for r in results)
+    if long_list:
+        assert used <= 2000
+        for preview in results:
+            assert list(preview["titles"]) == [str(n) for n in range(1, 21)]
+            assert "20" in preview["note"]
+    else:
+        assert used == 2000
+        assert all(r["start"].startswith('"魚') for r in results)
     monkeypatch.setattr(Echo, "purpose", "查" * (length + 1))
     with pytest.raises(
         SettingsError, match="agents.helper: .*fewer than 2000"

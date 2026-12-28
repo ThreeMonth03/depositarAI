@@ -221,7 +221,16 @@ def _list_preview(data: dict[str, Any], size: int):
         width = bisect_right(
             range(1, longest + 1), size, key=lambda n: cost(shortened(n))
         )
-        return shortened(width)
+        if width:
+            return shortened(width)
+        # At 250 characters, 20 numbered ellipses leave room only for
+        # a short note. A zero width would keep all but the last letter.
+        note = f"{len(notes)} notes cut" if notes else "titles cut"
+        preview = {"titles": titles(1), "note": note}
+        if cost(preview) > size:
+            # Even one character can take two places in JSON.
+            preview["titles"] = {str(n): "…" for n in items}
+        return preview
 
     descriptions = {}
     for number, note in notes.items():

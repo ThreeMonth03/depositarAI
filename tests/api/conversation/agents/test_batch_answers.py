@@ -160,6 +160,18 @@ def test_the_titles_fit_exactly_even_when_the_notes_do_not():
     assert len(json.dumps(trimmed, ensure_ascii=False)) == size - 1
 
 
+@pytest.mark.parametrize(
+    ("title", "note", "message"),
+    [("水" * 300, "", "titles cut"), ('"', "雨" * 400, "20 notes cut")],
+)
+def test_the_smallest_share_keeps_every_item_number(title, note, message):
+    items = [Item(text=title, note=note) for _ in range(20)]
+    preview = as_data(List(items=items), 250)
+    assert preview["note"] == message
+    assert list(preview["titles"]) == [str(n) for n in range(1, 21)]
+    assert len(json.dumps(preview, ensure_ascii=False)) <= 250
+
+
 def test_a_single_ellipsis_per_title_can_fill_the_share():
     items = [Item(text="水" * 300, note="雨") for _ in range(20)]
     items[0] = Item(text="水", note="雨")
