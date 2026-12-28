@@ -55,10 +55,12 @@ from depositarai.api.shared.admission import (
 )
 from depositarai.api.shared.stage_contract import OverviewStage, TurnStages
 from depositarai.api.shared.stages import (
+    ACCEPTED_OVERVIEW,
     MAX_OVERVIEW_RESPONSE_BYTES,
     MAX_STAGE_BYTES,
     STAGE_METRICS_HEADER,
     STAGE_TRACE_HEADER,
+    cited_datasets,
 )
 from depositarai.http_server.app_events import EVENT_SESSION_HEADER
 from depositarai.http_server.request_audit import (
@@ -173,14 +175,11 @@ def _overview_matches(
     kept = [
         sorted(set(row["sources"]))
         for row in stage["candidates"]
-        if row["decision"] in {"kept", "metadata_fallback"}
+        if row["decision"] in ACCEPTED_OVERVIEW
     ]
     if kept != [sentence.sources for sentence in value.sentences]:
         return False
-    cited = {source for sources in kept for source in sources}
-    expected = [
-        source in cited for source in range(1, len(stage["dataset_ids"]) + 1)
-    ]
+    expected = cited_datasets(stage["candidates"], len(stage["dataset_ids"]))
     return stage.get("dataset_cited") == expected and (
         stage["status"]
         in {

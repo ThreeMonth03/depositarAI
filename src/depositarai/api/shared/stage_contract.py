@@ -15,6 +15,7 @@ from depositarai.reranker.contract import MAX_BATCH_METRICS
 from .catalog_limits import MAX_PUBLIC_KEYS, MAX_RETRIEVED
 from .schemas import StrictModel
 from .stages import (
+    ACCEPTED_OVERVIEW,
     MAX_DRAFT_SOURCES,
     MAX_MODEL_CALLS,
     MAX_OVERVIEW_CANDIDATES,
@@ -183,7 +184,7 @@ class OverviewCandidate(StrictModel):
 
     @model_validator(mode="after")
     def accepted_sources(self):
-        if self.decision in {"kept", "metadata_fallback"} and (
+        if self.decision in ACCEPTED_OVERVIEW and (
             not self.sources or len(self.sources) > 3 or None in self.sources
         ):
             raise ValueError("accepted overview requires valid citations")
