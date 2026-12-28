@@ -25,6 +25,8 @@ const defaultTemp = path.join(path.sep, "tmp");
 const pageTimeout = 50_000;
 const searchTimeout = 160_000;
 const evidenceTimeout = 15_000;
+// The page itself gives up after 55 seconds.
+const summaryTimeout = 60_000;
 
 class ProductFailure extends Error {}
 
@@ -119,56 +121,57 @@ function matchesResponse(response, entry, method, pathname) {
   );
 }
 
-async function interactionProof(reply, { version, interaction }) {
-  const proof = interaction?.answer;
-  const authorization = await reply.request().headerValue("authorization");
-  if (
-    !Number.isInteger(version) ||
-    version < 1 ||
-    typeof proof !== "string" ||
-    !/^[a-f0-9]{32}$/.test(proof) ||
-    !authorization
-  ) {
-    throw new ProductFailure("interaction_proof_missing");
+/** Name the step that a visitor would see fail. */
+async function named(reason, step) {
+  try {
+    return await step;
+  } catch (error) {
+    if (error.name === "TimeoutError") throw new ProductFailure(reason);
+    throw error;
   }
-  return { authorization, version, proof };
 }
 
-async function probeInteractionRoute(page, reply, turn) {
-  const response = await page.evaluate(
-    async ({ authorization, version, proof }) => {
-      const result = await fetch("/api/interactions", {
-        method: "POST",
-        credentials: "same-origin",
-        redirect: "error",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: authorization,
-        },
-        body: JSON.stringify({ action: "smoke_route_probe", version, proof }),
-        signal: AbortSignal.timeout(5_000),
-      }).catch(() => null);
-      return result
-        ? {
-            status: result.status,
-            requestId: result.headers.get("x-request-id"),
-            errorCode:
-              result.status === 422
-                ? (await result.json().catch(() => null))?.error?.code
-                : null,
-          }
-        : null;
-    },
-    await interactionProof(reply, turn),
-  );
-  if (!response) throw new ProductFailure("interaction_request_failed");
-  if (response.status !== 422) {
-    throw new ProductFailure(`interaction_http_${response.status}`);
+/** Open the first result as a visitor does, but load nothing from outside. */
+async function openResult(page, entry) {
+  await page
+    .context()
+    .route("**", (route) =>
+      route.request().isNavigationRequest() ? route.abort() : route.fallback(),
+    );
+  const timeout = evidenceTimeout;
+  const [response, opened] = await Promise.all([
+    page.waitForResponse(
+      (reply) => matchesResponse(reply, entry, "POST", "/api/interactions"),
+      { timeout },
+    ),
+    page.waitForEvent("popup", { timeout }),
+    page
+      .locator(".results article.result-card:visible .card-title a")
+      .first()
+      .click({ timeout }),
+  ]);
+  await opened.close();
+  if (response.status() !== 204) {
+    throw new ProductFailure(`interaction_http_${response.status()}`);
   }
-  if (response.errorCode !== "invalid_request") {
-    throw new ProductFailure("interaction_validation_response_missing");
-  }
-  return /^[a-f0-9]{32}$/.test(response.requestId) ? response.requestId : null;
+  const requestId = await response.headerValue("x-request-id");
+  return /^[a-f0-9]{32}$/.test(requestId) ? requestId : null;
+}
+
+/** Follow a source of the AI summary. A site can also have no summary. */
+async function openSummarySource(page) {
+  await page
+    .locator('.overview-preview[data-absent="false"] .overview-status')
+    .filter({ hasNot: page.locator(".overview-retry") })
+    .waitFor({ state: "hidden", timeout: summaryTimeout });
+  const source = page.locator("a.overview-cite").first();
+  if (!(await source.isVisible())) return false;
+  const card = (await source.getAttribute("href")).slice(1);
+  await source.click({ timeout: evidenceTimeout });
+  await page
+    .locator(`article[id="${card}"]:focus`)
+    .waitFor({ timeout: evidenceTimeout });
+  return true;
 }
 
 /** The page "Data and privacy" can't say how long logs stay in this case. */
@@ -218,8 +221,7 @@ async function search(page, entry, query, report) {
   await input.or(accessError).first().waitFor();
   if (await accessError.isVisible())
     throw new ProductFailure("entry_unavailable");
-  await input.fill(query);
-  const submit = page.getByRole("button", { name: "送出搜尋", exact: true });
+  await input.pressSequentially(query);
   if (await page.locator("#query-length-error").isVisible()) {
     throw new Error("query_too_long");
   }
@@ -231,7 +233,7 @@ async function search(page, entry, query, report) {
           matchesResponse(response, entry, "POST", "/api/session")),
       { timeout: searchTimeout },
     ),
-    submit.click(),
+    input.press("Enter"),
   ]);
   if (!reply.ok()) throw new ProductFailure(`search_http_${reply.status()}`);
   const turn = (await reply.json().catch(() => null)) ?? {};
@@ -240,12 +242,18 @@ async function search(page, entry, query, report) {
   const visibleCards = page.locator(".results article.result-card:visible");
   await visibleCards.first().waitFor({ timeout: evidenceTimeout });
   report.default_visible_count = await visibleCards.count();
-  report.interaction_request_id = await probeInteractionRoute(
-    page,
-    reply,
-    turn,
+}
+
+async function useResults(page, entry, report) {
+  report.interaction_request_id = await named(
+    "result_link_failed",
+    openResult(page, entry),
   );
   await checkRecords(page);
+  report.summary_source_opened = await named(
+    "summary_source_failed",
+    openSummarySource(page),
+  );
 }
 
 async function releaseSession(page, entry) {
@@ -295,12 +303,15 @@ async function runQuery(context, entry, query, output, index, summary) {
   const page = context.pages()[0];
   page.setDefaultTimeout(pageTimeout);
   const started = performance.now();
+  const elapsed = () => Math.round(performance.now() - started);
   try {
     await search(page, entry, query, report);
+    report.elapsed_ms = elapsed();
+    await useResults(page, entry, report);
   } catch (error) {
     [report.status, report.reason] = failure(error);
   } finally {
-    report.elapsed_ms = Math.round(performance.now() - started);
+    report.elapsed_ms ||= elapsed();
     try {
       const notices = await page
         .locator(
@@ -463,5 +474,6 @@ module.exports = {
   exitCode,
   localTempBase,
   parseOptions,
-  probeInteractionRoute,
+  search,
+  useResults,
 };
