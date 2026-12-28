@@ -638,7 +638,8 @@ TOOLS = [
         "search_datasets",
         "Count datasets and find up to three matching files per dataset. "
         "If without.year is 12, ask whether to drop the year filter. "
-        "Report uncertain matches separately.",
+        "Report uncertain matches separately. "
+        "The catalog has no rows, so it cannot filter or add them up.",
         PROPERTIES,
         [],
     ),

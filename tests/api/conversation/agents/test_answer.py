@@ -678,6 +678,31 @@ def test_escaped_titles_share_the_room_and_notes_stay_whole():
     assert preview["note"] == "1 description omitted"
 
 
+def test_a_cut_page_keeps_its_counts_and_the_next_page():
+    items = [{"ref": f"r{n}", "title": '水"\n' * 40} for n in range(5)]
+    page = {"matched": 9, "items": items, "next": "r4:cursor"}
+    whole = len(json.dumps(page, ensure_ascii=False))
+    assert as_data(page, whole) == page
+    for size in range(100, whole):
+        cut = as_data(page, size)
+        assert len(json.dumps(cut, ensure_ascii=False)) <= size
+        assert (cut["matched"], cut["next"]) == (9, "r4:cursor")
+        shown = cut["items"]
+        if isinstance(shown, list):
+            assert shown == items[: len(shown)]
+            assert cut["cut"] == f"items: the first {len(shown)} of 5"
+        else:
+            assert json.dumps(items, ensure_ascii=False).startswith(shown)
+            assert cut["cut"] == "items: only its start"
+    assert isinstance(as_data(page, whole - 1)["items"], list)
+
+    # A field that is already called "cut" is never replaced.
+    assert as_data({**page, "cut": "x"}, 300)["start"].startswith("{")
+    # Without room for the other fields, the start of everything is left.
+    fields = {str(n): "x" * 50 for n in range(10)}
+    assert as_data(fields, 200)["start"].startswith('{"0": "xxx')
+
+
 def test_a_long_table_keeps_whole_rows():
     rows = [[f'"{n}"', "水" * 100] for n in range(50)]
     table = Table(columns=["number", "text"], rows=rows)
@@ -730,7 +755,10 @@ def test_even_the_eighth_long_result_has_a_start():
     site = Site(*(use(word) for word in words), DONE, steps=8)
     site.ask()
     results = [step["result"] for step in site.last_steps()]
-    assert all(result.get("start") or result["rows"] for result in results)
+    assert all(
+        result.get("start") or result.get("text") or result["rows"]
+        for result in results
+    )
     used = sum(len(json.dumps(r, ensure_ascii=False)) for r in results)
     assert used <= MAX_RESULTS_CHARS
 

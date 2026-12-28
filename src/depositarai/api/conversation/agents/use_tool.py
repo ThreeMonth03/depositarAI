@@ -186,15 +186,45 @@ def as_data(result: Any, size: int):
         return _first_rows(result, size)
     if is_list:
         return _list_preview(result, size)
+    if (
+        isinstance(result, dict)
+        and "cut" not in result
+        and (cut := _short_fields(result, size))
+    ):
+        return cut
     preview = {"start": "", "note": "the rest is too long"}
-    left = size - len(json.dumps(preview))
-    # The JSON text becomes a string, so quotes and backslashes cost two.
-    for index, char in enumerate(text):
-        left -= 2 if char in '"\\' else 1
-        if left < 0:
-            preview["start"] = text[:index]
-            break
-    return preview
+    return {**preview, "start": _start(text, size - _length(preview))}
+
+
+def _length(value: Any):
+    return len(json.dumps(value, ensure_ascii=False))
+
+
+def _start(text: str, left: int):
+    lengths = range(1, len(text) + 1)
+    count = bisect_right(lengths, left, key=lambda n: _length(text[:n]) - 2)
+    return text[:count]
+
+
+def _short_fields(data: dict[str, Any], size: int):
+    """Cut only the longest field, because another can name the next page."""
+    longest = max(data, key=lambda name: _length(data[name]))
+    value = data[longest]
+    if isinstance(value, list):
+        for count in range(len(value) - 1, 0, -1):
+            note = f"{longest}: the first {count} of {len(value)}"
+            cut = {**data, longest: value[:count], "cut": note}
+            if _length(cut) <= size:
+                return cut
+    cut = {**data, longest: "", "cut": f"{longest}: only its start"}
+    if (left := size - _length(cut)) < 0:
+        return None
+    text = (
+        value
+        if isinstance(value, str)
+        else json.dumps(value, ensure_ascii=False)
+    )
+    return {**cut, longest: _start(text, left)}
 
 
 def _list_preview(data: dict[str, Any], size: int):
