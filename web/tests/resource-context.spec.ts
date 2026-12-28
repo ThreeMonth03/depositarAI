@@ -508,6 +508,16 @@ test("a selected version links to its resource without a content preview", async
   await expect(page.getByLabel("資料檔案")).toHaveCount(0);
 });
 
+test("a selected version without a name still has words to click", async ({
+  page,
+}) => {
+  await mockSearch(page, [], { name: " ", date: "2026-08-01", url: csv.url });
+  await ask(page);
+  await expect(
+    page.locator(".turn-notice").getByRole("link", { name: "查看檔案來源" }),
+  ).toHaveAttribute("href", csv.url);
+});
+
 test("catalog answers retain the earlier card and link to verified resources", async ({
   page,
 }) => {

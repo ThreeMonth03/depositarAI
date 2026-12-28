@@ -3,6 +3,7 @@ import { useState } from "react";
 import { AgentResults } from "./agents";
 import type { TurnResult } from "./api/endpoints";
 import { conditionFields, safeDatasetUrl } from "./api/endpoints";
+import { fileTitle } from "./card-facts";
 import type { SubmitEdit } from "./condition-editor";
 import { type RestoreAction, UndoChange } from "./earlier-results";
 import type { PlaceChoice } from "./generated/public-types";
@@ -419,15 +420,16 @@ function ReplyNotice({
   if (result.version_resource) {
     const { name, date, url } = result.version_resource;
     const href = safeDatasetUrl(url);
+    const title = fileTitle(name, href, m);
     return (
       <p className="turn-notice">
         {m.fileVersion(date)}{" "}
         {href ? (
           <a href={href} target="_blank" rel="noopener noreferrer">
-            {name}
+            {title}
           </a>
         ) : (
-          name
+          title
         )}
       </p>
     );
