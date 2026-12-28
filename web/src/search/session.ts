@@ -267,6 +267,7 @@ export function useSearchSession(
     return !!work.current() || recording.isBusy();
   }
 
+  /** Only a button that says so keeps the texts. */
   function reset(keepTexts = false) {
     const withdrawal = recording.withdrawal();
     const current = history.current();
@@ -278,8 +279,7 @@ export function useSearchSession(
         }
       : reload;
     const opening = work.retire();
-    // While the search has to load again, no other button keeps the question.
-    clearSession(keepTexts || !!reload);
+    clearSession(keepTexts);
     if (access.status === "verify") access.recheck();
     deletion.start(target, opening, withdrawal, recording);
   }

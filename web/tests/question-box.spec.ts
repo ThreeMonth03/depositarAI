@@ -11,7 +11,7 @@ import {
   privateAccess,
   rejectedReply,
 } from "./access-fixture";
-import { ask, composerReady, keepQuestion } from "./ask";
+import { ask, composerReady, keepQuestion, newSearch } from "./ask";
 import { fixture, reply, results } from "./english-fixture";
 import { status } from "./trace-fixture";
 
@@ -314,3 +314,28 @@ test("a last answer without its text leaves the question to keep", async ({
   await expect(page.locator(".message")).toHaveCount(0);
   await expect(box(page)).toHaveValue("River");
 });
+
+for (const name of ["+ New search", "Start a new search"])
+  test(`“${name}” forgets every text`, async ({ page }) => {
+    await open(page);
+    const read = Promise.withResolvers<void>();
+    await page.route("**/api/session", async (route) => {
+      if (route.request().method() !== "GET") return route.fallback();
+      await read.promise;
+      return route.fulfill(refusal);
+    });
+    await holdNext(page, refusal);
+    await send(page, "River");
+    await box(page).fill("Lakes");
+    await leaveAndReturn(page);
+    if (name === "Start a new search") {
+      read.resolve();
+      await expect(switcher(page)).toContainText("River");
+      await expect(keepQuestion(page)).toBeVisible();
+      await page.getByRole("button", { name, exact: true }).click();
+    } else await newSearch(page, "en").click();
+    await composerReady(page);
+    await expect(box(page)).toHaveValue("");
+    await expect(switcher(page)).toHaveCount(0);
+    await expect(keepQuestion(page)).toHaveCount(0);
+  });

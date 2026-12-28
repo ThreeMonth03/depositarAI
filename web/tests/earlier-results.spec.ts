@@ -6,7 +6,12 @@ import {
   expiredSession,
   installClock,
 } from "./access-fixture";
-import { composerReady, earlierSearch as action, newSearch } from "./ask";
+import {
+  composerReady,
+  earlierSearch as action,
+  keepQuestion,
+  newSearch,
+} from "./ask";
 import {
   advance,
   fixture,
@@ -699,10 +704,7 @@ for (const outcome of ["expired", "empty", "abandon", "deadline", "identity"]) {
     if (outcome === "empty" || outcome === "expired") {
       await expect(activeAlert(page)).toContainText("no longer kept");
     } else await expect(retry(page)).toBeVisible();
-    if (outcome === "abandon")
-      await page
-        .getByRole("button", { name: "Start a new search", exact: true })
-        .click();
+    if (outcome === "abandon") await keepQuestion(page).click();
     if (outcome === "deadline") await page.clock.fastForward(10_800_000);
     if (outcome === "identity") {
       await serveAccess(page, anonymousAccess);
@@ -974,9 +976,7 @@ for (const reason of ["stop", "restore"] as const)
         await advance(page).fill("Fresh search");
         await stop.press("Enter");
         await expect(retry(page)).toBeVisible();
-        await page
-          .getByRole("button", { name: "Start a new search", exact: true })
-          .click();
+        await keepQuestion(page).click();
         await expect(advance(page)).toHaveValue("Fresh search");
       } else {
         await page.evaluate(() => {
