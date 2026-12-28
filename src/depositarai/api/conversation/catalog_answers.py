@@ -188,14 +188,14 @@ async def _public_keys(settings: Settings, message: str):
     if found := await _reference_index(settings):
         index, withdrawn = found
         return verified_public_keys(index.keys, message, withdrawn)
-    return ()
+    return None
 
 
 async def reference(settings: Settings, message: str):
-    """Resolve a complete reference before interpreting its metadata."""
+    """Return None for an unreadable catalog, () for a missing reference."""
     if name := filename(message):
         if not (found := await _reference_index(settings)):
-            return ()
+            return None
         index, withdrawn = found
         return tuple(
             owner.dataset_id
@@ -205,6 +205,8 @@ async def reference(settings: Settings, message: str):
     if not (kind := reference_kind(message)):
         return ()
     keys = await _public_keys(settings, message)
+    if keys is None:
+        return None
     return tuple(dict.fromkeys(k.dataset_id for k in keys if k.kind == kind))
 
 
@@ -214,10 +216,11 @@ async def named(settings: Settings, message: str):
     The name of a dataset can also be a word or a number of any sentence, so
     only one with a mark such as "-" counts, or an ID.
     """
+    keys = await _public_keys(settings, message)
     return list(
         dict.fromkeys(
             key.dataset_id
-            for key in await _public_keys(settings, message)
+            for key in keys or ()
             if key.kind != "slug" or re.search("[-_/]", key.value)
         )
     )
@@ -230,8 +233,8 @@ async def looked_up(
     if not message or not shown:
         return []
     if filename(message):
-        return list(await reference(settings, message))
-    keys = await _public_keys(settings, message)
+        return list(await reference(settings, message) or ())
+    keys = await _public_keys(settings, message) or ()
     found = dict.fromkeys(key.dataset_id for key in keys)
     found = [key for key in found if key in shown]
     # The answer to a single ID leads the page. If it doesn't, the message
