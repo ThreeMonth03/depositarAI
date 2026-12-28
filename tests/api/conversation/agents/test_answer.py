@@ -509,6 +509,7 @@ def test_the_page_shows_only_the_last_four_displays():
     reply = site.ask()
     assert len(site.last_steps()) == 5
     assert [item.text for item in reply.answer.displays] == list("bcde")
+    assert "last 4" in site.asked[-1]["prompt"]
 
 
 def test_the_last_step_offers_no_tool_so_the_agent_always_ends():

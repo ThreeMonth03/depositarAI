@@ -32,8 +32,16 @@ from depositarai.extension import (
 from depositarai.http_server.request_audit import log_diagnostic
 from depositarai.serialization import compact_json
 
-from .ask import CHOOSE, STEP, choice_request, step_request, visitor_time
-from .load import Extensions, LoadedTool
+from .ask import (
+    CHOOSE,
+    MAX_DISPLAYS,
+    STEP,
+    choice_request,
+    fit_text,
+    step_request,
+    visitor_time,
+)
+from .load import Extensions, LoadedTool, include_inputs
 from .remote_tool import RemoteTool
 from .use_tool import outcome, use_tool
 
@@ -49,7 +57,6 @@ AGENT_S = 60
 SEARCH_S = 30 + PLAIN_RESERVE_S
 MIN_RESULT_CHARS = 500
 MAX_FAILURES = 2
-MAX_DISPLAYS = 4
 # What each judge may say about a message for an agent.
 _HARMLESS = {
     "scope_verdict": {"search", "out_of_scope"},
@@ -152,6 +159,7 @@ async def _run_agent(
         for key in failures:
             if key not in tools:
                 request["prompt"] += f"{key} is unavailable for this turn.\n"
+        include_inputs(request, steps)
         reply = await turn.call(STEP, request, STEP_S)
         language = request["payload"]["language"]
         if type(reply) is dict and reply.keys() == {"answer"}:
@@ -231,6 +239,7 @@ async def _run_batch(
                     error=unavailable,
                 )
                 results.append((skipped, None))
+                space -= len(json.dumps(unavailable))
                 continue
             size = (space - reserved) // (len(batch) - index)
             step, shown = await use_tool(
@@ -238,21 +247,23 @@ async def _run_batch(
             )
             if step.failure != "busy":
                 seen.add(key)
-            if not step.error:
-                space -= len(json.dumps(step.result, ensure_ascii=False))
-            elif step.failure != "no_result":
+            if step.error and step.failure != "no_result":
                 failures[name] += 1
                 if failures[name] == MAX_FAILURES:
                     step = replace(
                         step,
                         error=f"{step.error}\n{unavailable}",
                     )
+            if step.error:
+                step = replace(step, error=fit_text(step.error, size))
+            data = step.error or step.result
+            space -= len(json.dumps(data, ensure_ascii=False))
             results.append((step, shown))
     return results, space
 
 
 def _for_model(step: Step):
-    return {"tool": step.tool, "input": step.input, **outcome(step)}
+    return {"tool": step.tool, "input": None, **outcome(step)}
 
 
 def _batch(
