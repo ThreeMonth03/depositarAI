@@ -186,6 +186,7 @@ class PlanSearch(MessagePiece[Judged, TurnRequest]):
         "no_plan": NoPlan,
     }
     optional = ("count",)
+    usual = "planned"
     retry_counts = True
     possible_models = ("answer",)
 

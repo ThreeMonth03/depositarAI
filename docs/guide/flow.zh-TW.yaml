@@ -41,6 +41,7 @@ count: 詢問數量
 incomplete: 無法完成
 needs topic: 缺少主題
 no plan: 無法規劃
+queue full: 排隊名額已滿
 refused: 拒絕回答
 
 # Models

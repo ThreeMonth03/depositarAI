@@ -57,8 +57,9 @@ arrow in `flow.yaml`, or name another class there. When the API starts, it check
 the type that it takes. [A site can do the same](#add-a-step-of-your-own) without a change here.
 
 The first row of `message` and `literal` names two entries. `entry: {message: read, edit: edit}`
-sends a message to `ReadMessage`, and a changed filter to `EditConditions`. In each step, the first
-result under `next` is the usual one. Two examples of the others:
+sends a message to `ReadMessage`, and a changed filter to `EditConditions`. For the picture,
+`next` names the destination and a step with several results can mark one as `usual`.
+Two examples of other results:
 
 - **Your site has agents:** `JudgeMessage` first hands the message to `AskAgents`.
 - **Somebody asks how many datasets there are:** `CountCatalog` counts a supported request.
@@ -101,8 +102,8 @@ first message ends with a list of datasets. For the second, the stand-in for the
 says that the message is unsafe: `JudgeMessage` refuses it, and no later step runs. After you
 change a step of this repository, run the test again to see where a message goes now.
 
-In the picture, the thick line follows the usual results: this is an ordinary search. A frame
-stands for a file, and a click on a step opens it.
+The thick line shows an ordinary search. The dashed arrow shows the shortcut when the queue
+is full. A frame stands for a file, and a click on a step opens it.
 
 ```mermaid
 ---
@@ -159,6 +160,7 @@ flowchart TB
     step_edit --> step_search
     step_search ==> reply
     step_plain --> reply
+    step_judge -.->|queue full| step_plain
     overview(["AI summary"]):::door
     reply ==> summary_collect
     subgraph summarys["<b>Write the AI summary</b> · SummaryPiece"]

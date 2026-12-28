@@ -241,6 +241,7 @@ class WriteDrafts(SummaryPiece[SummaryRecords]):
 
     Input = SummaryRecords
     Output: ClassVar = {"drafts": SummaryDrafts, "incomplete": SummaryReply}
+    usual = "drafts"
     possible_models = ("summary",)
 
     async def run(self, turn: Summary, value: SummaryRecords):

@@ -17,6 +17,10 @@ _Code = TypeVar("_Code")
 _diagnostics = ContextVar("constructor_diagnostics", default=False)
 
 
+def operator_diagnostics_enabled() -> bool:
+    return _diagnostics.get()
+
+
 @contextmanager
 def operator_diagnostics():
     """Only the operator's command gets messages from foreign constructors."""
@@ -93,7 +97,7 @@ def _import_failure(path: str, error: Exception) -> str:
 def create(path: str, base: type[_Code]) -> _Code:
     """Create an object of a class in the code of the operator."""
     # Only the operator's command can show values from flow.yaml.
-    hidden = inspect.isabstract(base) and not _diagnostics.get()
+    hidden = inspect.isabstract(base) and not operator_diagnostics_enabled()
     label = "the class" if hidden else path
     try:
         found = import_string(path)
@@ -118,7 +122,7 @@ def create(path: str, base: type[_Code]) -> _Code:
         # The class of an operator can raise anything.
         except Exception as error:  # noqa: BLE001
             kind = type(error).__name__
-            if _diagnostics.get():
+            if operator_diagnostics_enabled():
                 raise SettingsError(f"{path}: {kind}: {error}") from None
             raise SettingsError(
                 f"{label} constructor failed ({kind})"

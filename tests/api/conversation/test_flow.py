@@ -99,9 +99,13 @@ def rows(name="message"):
         ("judge", {"model": "scope"}, "only id"),
         ("judge", {"next": {}}, "next"),
         ("judge", {"next": {"judged": "agents", "other": "end"}}, "next"),
-        ("read", {"next": {"read": "agents"}}, "MessageReading.*judge"),
-        ("read", {"next": {"read": "read"}}, "later"),
-        ("read", {"next": {"read": "missing"}}, "later"),
+        (
+            "read",
+            {"next": {"read": "agents"}},
+            "MessageReading.*Judged.*row 3",
+        ),
+        ("read", {"next": {"read": "read"}}, "must be below"),
+        ("read", {"next": {"read": "missing"}}, "no row has"),
         ("read", {"next": {"read": "end"}}, "TurnResponse"),
         ("plan", {"next": {"planned": "apply"}}, "next"),
         ("edit", {"next": {"edited": "end"}}, "TurnResponse"),
@@ -460,8 +464,8 @@ def test_every_step_must_be_reachable():
     with pytest.raises(SettingsError) as error:
         prepare(plan, MessagePiece)
     assert str(error.value) == (
-        f"row {len(plan)}: id: no row above leads to it. "
-        "Write this id under next there"
+        f"row {len(plan)}: id: no row above leads to it, "
+        "so write this id under next there"
     )
 
 
@@ -481,8 +485,8 @@ def test_a_row_above_the_ones_that_name_it_learns_its_place():
         prepare(plan, MessagePiece)
     last = len(plan)
     assert str(error.value) == (
-        f"row {last - 2}: id: put this row below search (row {last - 1}), "
-        f"plain (row {last}). A row can only lead to rows below it"
+        f"row {last - 2}: id: put this row below row {last - 1}, "
+        f"row {last} because a row can only lead to rows below it"
     )
     prepare([*plan[:-3], *plan[-2:], plan[-3]], MessagePiece)
 
@@ -691,7 +695,32 @@ def test_full_flow_copy_and_literal_diagram(tmp_path, monkeypatch):
     assert "edit --> step_edit\n" in shown
     assert "<b>LiteralTopic</b><br>Take the words of the visitor" in shown
     assert "JudgeMessage" not in shown
+    assert "-.->" not in shown
     assert "summary" not in shown
+
+
+def test_sorted_next_keys_keep_the_picture_and_the_turn(tmp_path, monkeypatch):
+    monkeypatch.setattr(asyncio, "to_thread", in_memory)
+    plan = yaml.safe_load(DEFAULT.read_text())
+    (tmp_path / "flow.yaml").write_text(yaml.safe_dump(plan, sort_keys=True))
+    default = ConversationEngine(SETTINGS, ConversationFixture())
+    sorted_site = site_engine(tmp_path)
+    assert _message_path(sorted_site, "氣候", monkeypatch) == _message_path(
+        default, "氣候", monkeypatch
+    )
+    assert show_flow(tmp_path).strip() == picture(
+        default.extensions.steps, default.extensions.summary
+    )
+
+
+def test_diagram_follows_the_crowded_restart_by_type(tmp_path):
+    source = DEFAULT.read_text().replace(": plain", ": fallback")
+    source = source.replace(": judge", ": decide")
+    (tmp_path / "flow.yaml").write_text(source)
+    shown = show_flow(tmp_path)
+    assert "step_decide -.->|queue full| step_fallback" in shown
+    assert shown.count("-.->") == 1
+    assert "step_plan -->|no plan| step_fallback" in shown
 
 
 def test_the_diagram_names_missing_summary_rows(tmp_path):
@@ -1772,7 +1801,7 @@ def rewriting(change, settings=SETTINGS):
             "start with Input = OverviewRequest",
         ),
         (0, {"next": {"records": "end"}}, "SummaryRecords.*row 2"),
-        (1, {"next": {"drafts": "check"}}, "use exactly.*incomplete"),
+        (1, {"next": {"drafts": "check"}}, "missing.*incomplete"),
         (
             1,
             {"next": {"incomplete": "end", "drafts": "end"}},
@@ -1989,18 +2018,18 @@ def _check_rejected_overview(monkeypatch, backend, request):
     assert not reply.sentences
 
 
-def test_previous_site_picture_follows_the_first_outcome(monkeypatch):
+def test_previous_site_picture_follows_the_steps(monkeypatch):
     monkeypatch.setattr(sys, "path", sys.path.copy())
     site = site_engine(SITE_FLOW.parent / "previous_site").extensions
-    for words, refused in (
-        (None, "refused"),
-        (yaml.safe_load(CHINESE_WORDS.read_text()), "拒絕回答"),
+    for words, label in (
+        (None, "queue full"),
+        (yaml.safe_load(CHINESE_WORDS.read_text()), "排隊名額已滿"),
     ):
         shown = picture(site.steps, site.summary, words)
         assert "step_judge ==> step_plan" in shown
-        assert f"step_plan ==>|{refused}| reply" in shown
-        assert "step_plan -->" in shown
-        assert "step_apply ==>" not in shown
+        assert "step_plan ==> step_apply" in shown
+        assert "step_apply ==> step_search" in shown
+        assert f"step_judge -.->|{label}| step_plain" in shown
 
 
 def test_the_picture_follows_the_path_even_with_an_earlier_target_row():
@@ -2095,3 +2124,17 @@ def test_installed_flow_is_read_once(monkeypatch):
     monkeypatch.setattr(load, "read_yaml", record)
     load._load_flow(None)
     assert calls == [DEFAULT]
+
+
+def test_bad_connections_keep_file_text_out_of_service_errors(tmp_path):
+    plan = rows()
+    plan[1]["id"] = "private_source"
+    plan[0]["entry"]["message"] = "private_source"
+    plan[1]["next"]["read"] = "private_target"
+    (tmp_path / "flow.yaml").write_text(yaml.safe_dump({"message": plan}))
+    with pytest.raises(SettingsError) as caught:
+        site_engine(tmp_path)
+    assert "private_" not in str(caught.value)
+    assert "row 2: next.read" in str(caught.value)
+    assert "MessageReading" in str(caught.value)
+    assert "row 3" in str(caught.value)

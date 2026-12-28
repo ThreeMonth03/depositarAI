@@ -76,8 +76,8 @@ class Loader(yaml.SafeLoader):
             ):
                 name = self._field(row, key)
             raise SettingsError(
-                f"{place}{name} stands twice. "
-                "Put everything below the first one"
+                f"{place}{name} stands twice, so put everything "
+                "below the first one"
             )
         return super().construct_mapping(node, deep)
 

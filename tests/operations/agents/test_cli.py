@@ -612,3 +612,29 @@ def test_check_reports_flow_mistakes(folder, run, filename, contents, error):
     assert code == 1
     assert text.startswith(f"wrong: {filename}:")
     assert error in text
+
+
+@pytest.mark.parametrize(
+    ("connection", "reason"),
+    [
+        ({}, "missing next.read"),
+        ({"raed": "judge"}, "unknown outcome"),
+        ({"read": "judeg"}, "no row has"),
+        ({"read": "plan"}, '"plan" takes Judged'),
+        ({"read": "read"}, "must be below"),
+        ({"read": []}, "list"),
+        ({"read": "end"}, "end takes TurnResponse"),
+    ],
+)
+def test_check_explains_the_broken_arrow(folder, run, connection, reason):
+    plan = yaml.safe_load(DEFAULT.read_text())
+    plan["message"][1]["next"] = connection
+    (folder / "flow.yaml").write_text(yaml.safe_dump(plan))
+    code, shown = run("check")
+    assert code == 1
+    assert 'row "read"' in shown
+    assert reason in shown
+    if "read" in connection:
+        assert "next.read" in shown
+        assert "MessageReading" in shown
+        assert '"judge"' in shown

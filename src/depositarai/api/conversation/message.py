@@ -153,6 +153,7 @@ class JudgeMessage(MessagePiece[MessageReading, TurnRequest]):
     }
 
     optional = ("agents",)
+    usual = "judged"
 
     def __init__(self):
         self._answer_only = checked_by_answer_model()
@@ -295,6 +296,7 @@ class AskAgents(MessagePiece[Judged, TurnRequest]):
     """Let an agent of this site answer, if one fits the question."""
 
     Input = Judged
+    usual = "search"
     Output: ClassVar[dict[str, type]] = {
         "answered": TurnResponse,
         "search": Judged,

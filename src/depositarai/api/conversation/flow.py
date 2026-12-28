@@ -1,5 +1,6 @@
 """Define, check and run the steps of a message or summary."""
 
+import json
 import re
 from abc import ABC, abstractmethod
 from collections.abc import Mapping
@@ -12,7 +13,12 @@ from depositarai.api.shared.model_slots import CHAT_ROLES
 from depositarai.catalog.query import MAX_QUERY_CHARS
 from depositarai.query_text import message_refusal
 
-from .agents.classes import check_call, collect_mistakes, create
+from .agents.classes import (
+    check_call,
+    collect_mistakes,
+    create,
+    operator_diagnostics_enabled,
+)
 from .context import Request, TurnContext
 from .wire.agent_settings import SettingsError
 from .wire.condition_edits import ConditionEditRequest
@@ -44,6 +50,8 @@ class Piece(ABC, Generic[_Turn, _Value]):
     # Outcomes that a flow may leave out, and those that this flow connects.
     optional: ClassVar[tuple[str, ...]] = ()
     connected: frozenset[str] = frozenset()
+    # For the picture only. A single connected outcome needs no choice.
+    usual: ClassVar[str | None] = None
     # Roles the piece may ask, for the picture. This does not select models.
     possible_models: tuple[str, ...] = ()
 
@@ -181,15 +189,33 @@ def _row(
     if row.keys() - {"id", "class", "next"}:
         raise SettingsError("use only id, class and next")
     piece = _piece(row.get("class"), base)
-    targets = row.get("next")
-    ports = piece.Output.keys()
-    needed = ports - set(piece.optional)
-    if not isinstance(targets, dict) or not needed <= targets.keys() <= ports:
-        optional = (
-            f", optional {list(piece.optional)}" if piece.optional else ""
-        )
-        raise SettingsError(f"next: use exactly {sorted(needed)}{optional}")
-    steps[name] = PlacedPiece(piece, targets.copy())
+    targets = _check_outcomes(name, piece, row.get("next"))
+    steps[name] = PlacedPiece(piece, targets)
+
+
+def _row_name(name: str) -> str:
+    return f'row "{name}", ' if operator_diagnostics_enabled() else ""
+
+
+def _destination(name: str, row: int) -> str:
+    if operator_diagnostics_enabled():
+        return f'"{name}" (row {row})'
+    return f"row {row}"
+
+
+def _check_outcomes(name: str, piece: Piece, targets: Any):
+    place = f"{_row_name(name)}next: "
+    if not isinstance(targets, dict):
+        raise SettingsError(f"{place}give a mapping of outcomes to rows")
+    missing = piece.Output.keys() - set(piece.optional) - targets.keys()
+    extra = targets.keys() - piece.Output.keys()
+    if missing or extra:
+        problems = [f"missing next.{port}" for port in sorted(missing)]
+        if extra:
+            problems.append(f"unknown outcomes: {len(extra)}")
+        names = ", ".join(piece.Output)
+        raise SettingsError(f"{place}{', '.join(problems)}, use only {names}")
+    return targets.copy()
 
 
 def prepare(
@@ -247,12 +273,17 @@ def _entries(steps: dict[str, PlacedPiece], links: Mapping[str, Any]):
         name = links[port]
         if not isinstance(name, str) or name not in steps:
             raise SettingsError(
-                f"row 1: entry.{port}: no row has this id. Copy the whole "
+                f"row 1: entry.{port}: no row has this id, copy the whole "
                 "list from src/depositarai/flow.yaml, then change it"
             )
-        if steps[name].piece.Input not in (kind, Request):
+        takes = steps[name].piece.Input
+        if takes not in (kind, Request):
+            label = (
+                f'"{name}"' if operator_diagnostics_enabled() else "the target"
+            )
             raise SettingsError(
-                f"row 1: entry.{port} must name a step taking {kind.__name__}"
+                f"row 1: entry.{port} gives {kind.__name__}, but "
+                f"{label} takes {getattr(takes, '__name__', takes)}"
             )
         step = steps[name]
         steps[name] = step._replace(entries=(*step.entries, port))
@@ -263,7 +294,7 @@ def _check_message(steps: dict[str, PlacedPiece]):
     from .message import Judged
     from .planning import CountCatalog, NoPlan, PlanSearch
 
-    for index, step in enumerate(steps.values(), 2):
+    for index, (name, step) in enumerate(steps.items(), 2):
         if isinstance(step.piece, PlanSearch) and "count" in step.targets:
             target = steps[step.targets["count"]]
             step.piece.retry_counts = any(
@@ -274,8 +305,9 @@ def _check_message(steps: dict[str, PlacedPiece]):
             target = steps[step.targets["planned"]]
             if isinstance(target.piece, CountCatalog):
                 raise SettingsError(
-                    f"row {index}: next.planned: send ordinary plans to "
-                    "ApplyPlan. Use next.count for CountCatalog."
+                    f"row {index}: {_row_name(name)}next.planned: send "
+                    "ordinary plans to ApplyPlan and use next.count "
+                    "for CountCatalog"
                 )
 
     judged = any(Judged in s.piece.Output.values() for s in steps.values())
@@ -290,27 +322,61 @@ def _check(steps: dict[str, PlacedPiece[_Turn]], finish: type, begin: int):
     reached = {k for k, s in steps.items() if s.entries} or {next(iter(steps))}
     later = dict(enumerate(steps, begin))
     for index, (name, (piece, targets, _)) in enumerate(steps.items(), begin):
-        place = f"row {index}: "
+        place = f"row {index}: {_row_name(name)}"
         del later[index]
         if name not in reached:
             raise SettingsError(f"{place}id: {_unreached(name, steps, later)}")
         piece.connected = frozenset(targets)
         for port, target in targets.items():
             given = piece.Output[port]
-            allowed = {
-                key: f"{key} (row {row})"
-                for row, key in later.items()
-                if steps[key].piece.Input is given
-            }
-            if given is finish:
-                allowed["end"] = "end"
-            if target not in allowed:
-                raise SettingsError(
-                    f"{place}next.{port}: send {given.__name__} to a later "
-                    f"step or end for {finish.__name__}. "
-                    f"Allowed: {list(allowed.values())}"
+            if target == "end" and given is finish:
+                continue
+            if (
+                not isinstance(target, str)
+                or target not in later.values()
+                or steps[target].piece.Input is not given
+            ):
+                problem = _connection_error(
+                    steps, later, given, target, finish
                 )
+                raise SettingsError(f"{place}next.{port}: {problem}")
             reached.add(target)
+
+
+def _connection_error(
+    steps: Mapping[str, PlacedPiece],
+    later: Mapping[int, str],
+    given: type,
+    target: object,
+    finish: type,
+) -> str:
+    show = operator_diagnostics_enabled()
+    choices = [
+        _destination(key, row)
+        for row, key in later.items()
+        if steps[key].piece.Input is given
+    ]
+    if given is finish:
+        choices.append("end")
+    if not isinstance(target, str):
+        reason = f"the target is a {type(target).__name__}, use a row id"
+    elif target == "end":
+        reason = f"end takes {finish.__name__}"
+    elif target not in steps:
+        reason = "no row has this id"
+        if show:
+            reason = f"no row has the id {json.dumps(target)}"
+    else:
+        takes = steps[target].piece.Input
+        label = f'"{target}"' if show else "the target"
+        kind = takes.__name__ if isinstance(takes, type) else str(takes)
+        reason = f"{label} takes {kind}"
+        if target not in later.values():
+            reason += " and must be below this row"
+    return (
+        f"gives {given.__name__}, but {reason}, "
+        f"later destinations: {', '.join(choices) or 'none'}"
+    )
 
 
 def _unreached(
@@ -318,16 +384,16 @@ def _unreached(
 ):
     """Tell a row in the wrong place from one that no row names."""
     below = [
-        f"{key} (row {row})"
+        _destination(key, row)
         for row, key in later.items()
         if name in steps[key].targets.values()
     ]
     if below:
         return (
-            f"put this row below {', '.join(below)}. "
-            "A row can only lead to rows below it"
+            f"put this row below {', '.join(below)} because "
+            "a row can only lead to rows below it"
         )
-    return "no row above leads to it. Write this id under next there"
+    return "no row above leads to it, so write this id under next there"
 
 
 def first_step(steps: Mapping[str, PlacedPiece], kind: type) -> str:
