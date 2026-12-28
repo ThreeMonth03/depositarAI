@@ -199,6 +199,50 @@ def test_a_partial_reply_cannot_pass_as_a_complete_document(monkeypatch):
             read(httpx.Response(200), budget)
 
 
+@pytest.mark.parametrize("failure", ["visitor", "eof", "timeout"])
+def test_interrupted_upstream_closes_stream_and_client(monkeypatch, failure):
+    closed = []
+
+    class Reply(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            try:
+                yield b'{"status":'
+                if failure == "visitor":
+                    asyncio.current_task().cancel()
+                    await asyncio.sleep(0)
+                if failure == "timeout":
+                    raise httpx.ReadTimeout("missing reply")
+                raise httpx.RemoteProtocolError("early EOF")
+            finally:
+                closed.append("reader")
+
+        async def aclose(self):
+            closed.append("response")
+
+    class Transport(httpx.MockTransport):
+        async def aclose(self):
+            closed.append("client")
+
+    async def handle(request):
+        return httpx.Response(200, stream=Reply())
+
+    factory = httpx.AsyncClient
+    monkeypatch.setattr(upstream, "read_secret", lambda _: "a" * 64)
+    monkeypatch.setattr(
+        httpx,
+        "AsyncClient",
+        lambda **options: factory(transport=Transport(handle), **options),
+    )
+    error = (
+        asyncio.CancelledError
+        if failure == "visitor"
+        else upstream.UpstreamError
+    )
+    with pytest.raises(error):
+        asyncio.run(upstream.Upstream(SETTINGS).turn({"query": "氣候"}))
+    assert closed == ["reader", "response", "client"]
+
+
 def test_a_cancelled_loser_cannot_return_the_winners_offer():
     async def run():
         store = RedisSessions("example.test", "fixture")
