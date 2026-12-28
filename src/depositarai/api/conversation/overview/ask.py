@@ -23,7 +23,7 @@ from depositarai.ollama import AnswerModelClient
 from depositarai.serialization import strict_json
 from depositarai.site import SITE
 
-from .evidence import require_eligible, select_datasets
+from .evidence import Preview, require_eligible, select_datasets
 from .reply import SummaryReply
 from .sentences import (
     MAX_EXPLANATION_CHARS,
@@ -128,6 +128,11 @@ def model_input(request: str, datasets: Sequence[Mapping[str, Any]]):
             for key, value in dataset.items()
             if key not in {"coverage", "file_years"}
         }
+        if "resources" in record:
+            record["resources"] = [
+                file.for_writer(request) if isinstance(file, Preview) else file
+                for file in record["resources"]
+            ]
         if absent := absent_words(request, dataset):
             record["not_in_record"] = absent
         records.append(record)
